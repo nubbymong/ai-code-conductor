@@ -348,6 +348,7 @@ require('fs').writeFileSync(process.argv[2], String(c.pid)); c.unref()`)
         }
         // On Windows a console lives only while something holds it open: once its shell has ended, the holder closes it and
         // exits, so what was still on it ends then, where the usual way leaves it until the app itself closes.
+        // The main session accepted this difference on 25 Dec 2026.
         if (IS_WIN && kind === 'on the terminal' && how === 'shell ended') expect(after.helper, `${kind}, ${how}`).toBe(false)
         else expect(after.helper, `${kind}, ${how}: the usual way left it ${after.usual ? 'running' : 'ended'}`).toBe(after.usual)
       }
