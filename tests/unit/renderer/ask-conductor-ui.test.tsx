@@ -466,21 +466,24 @@ describe('the Ask Conductor dock row (P4.3)', () => {
     })
 
     // Two wait on a starting assistant: each answer's notice goes to its own question.
+    const refused = { delivered: false, reason: 'prompt-on-screen' }
     it.each([
-      ['both not sent', { delivered: false, reason: 'prompt-on-screen' }, ['"another?"', `"${Q}"`]],
-      ['the second delivered', { delivered: true }, [`"${Q}"`]],
-    ])('two questions waiting, %s: each one not sent is kept to send again or copy, and none is left waiting', async (_name, second, kept) => {
+      ['both not sent', refused, refused, ['"another?"', `"${Q}"`], 'Your question was not sent'],
+      ['the second delivered', refused, { delivered: true }, [`"${Q}"`], 'Your question was not sent'],
+      // Main has no running session for it while its tab is live: it was still starting.
+      ['the first answered while the tab was starting', { delivered: false, reason: 'session-gone' }, { delivered: true }, [`"${Q}"`], 'the Ask session was still starting'],
+    ])('two questions waiting, %s: each one not sent is kept to send again or copy, and none is left waiting', async (_name, first, second, kept, says) => {
       const answers: Array<(v: unknown) => void> = []
       handOff.mockImplementation(() => new Promise((resolve) => { answers.push(resolve) }))
       await asked()
       push({ kind: 'waiting', cancel: true })
       await act(async () => { await askConductor.launchAskConductor('another?'); await flush() })
       push({ kind: 'waiting', cancel: true, question: 'another?' })
-      await act(async () => { answers[0]({ delivered: false, reason: 'prompt-on-screen' }); await flush() })
+      await act(async () => { answers[0](first); await flush() })
       await act(async () => { answers[1](second); await flush() })
       for (const question of kept) {
         expect(q('sidebar-ask-notice-question')!.textContent).toBe(question)
-        expect(q('sidebar-ask-notice-line')!.textContent).toContain('Your question was not sent')
+        expect(q('sidebar-ask-notice-line')!.textContent).toContain(says)
         expect(q('sidebar-ask-notice-send')).not.toBeNull()
         expect(q('sidebar-ask-notice-copy')).not.toBeNull()
         expect(q('sidebar-ask-notice-cancel')).toBeNull()

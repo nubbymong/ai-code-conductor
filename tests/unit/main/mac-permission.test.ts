@@ -244,6 +244,29 @@ describe('the two entry points, on a Mac', () => {
       await vi.waitFor(() => expect(shown.map((s) => s.detail)).toEqual([mac.FOLDER_BEFORE_MESSAGE, mac.FOLDER_REFUSED_MESSAGE]))
     })
 
+    it('a start that joins the notice on the screen waits five seconds for its folder, then goes ahead', async () => {
+      let release: () => void = () => {}
+      dialogGate = new Promise<void>((r) => { release = r })
+      const open = opendir().mockImplementation(() => new Promise(() => {}))
+      const first = mac.beforeFolder(GUARDED('first'), null)!
+      await vi.waitFor(() => expect(shown).toHaveLength(1))
+      let done = false
+      void mac.beforeFolder(GUARDED('second'), null)!.then(() => { done = true })
+      // The second has joined the notice before it is answered.
+      for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r))
+      vi.useFakeTimers()
+      release()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(open).toHaveBeenCalledTimes(2)
+      await vi.advanceTimersByTimeAsync(4_999)
+      expect(done).toBe(false)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(done).toBe(true)
+      expect(shown).toHaveLength(1)
+      await vi.advanceTimersByTimeAsync(55_000)
+      await first
+    })
+
     it('a folder that does not answer is waited for five seconds, then the start goes ahead, said once without its name', async () => {
       await mac.beforeFolder(GUARDED('first'), null)
       opendir().mockImplementation(() => new Promise(() => {}))
