@@ -1744,7 +1744,7 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
     await clean()
   }, F6_CASE_MS)
 
-  it('reading (e): the take-back\'s keys (Ctrl+U, then Backspace and Ctrl+U a line at a time) clear a three-line paste', async () => {
+  it('reading (e): the take-back\'s keys (one write of Ctrl+U, two for each line less one) clear a three-line paste', async () => {
     expect(started, notReady()).toBe(true)
     await clean()
     const run = 'ann-takeback-1'
@@ -1753,12 +1753,11 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
     await sleep(2_000)
     await settled()
     const drafts: Array<string | null> = [codexComposerDraft(screen(), null)]
-    for (const keys of [[TAKE_BACK_KEY], [TAKE_BACK_JOIN_KEY, TAKE_BACK_KEY], [TAKE_BACK_JOIN_KEY, TAKE_BACK_KEY]]) {
-      for (const k of keys) { write(k); await sleep(400) }
-      await sleep(600)
-      await settled()
-      drafts.push(codexComposerDraft(screen(), null))
-    }
+    // As composer-submit.ts takes a paste of three lines back (SLSH44).
+    write(TAKE_BACK_KEY.repeat(5))
+    await sleep(1_000)
+    await settled()
+    drafts.push(codexComposerDraft(screen(), null))
     const got = await turnText(run, 3_000)
     record({ case: 'e: take-back keys on three lines', drafts, turn: got })
     expect(drafts[0]).toBe(text.replace(/\s+/g, ''))
