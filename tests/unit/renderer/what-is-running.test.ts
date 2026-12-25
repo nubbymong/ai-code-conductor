@@ -34,7 +34,7 @@ vi.mock('../../../src/renderer/stores/settingsStore', () => {
 })
 
 const { composeRendererProviders } = await import('../../../src/renderer/providers')
-const { useActiveStore, setupActiveListeners, teardownActiveListeners, CHECK_EVERY_MS, IDLE_AFTER_MS, AGENT_LOST_MS } =
+const { useActiveStore, setupActiveListeners, teardownActiveListeners, CHECK_EVERY_MS, IDLE_AFTER_MS, AGENT_LOST_MS, AGENT_END_HOLD_MS } =
   await import('../../../src/renderer/stores/activeStore')
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
 const { useTabLinkStore } = await import('../../../src/renderer/stores/tabLinkStore')
@@ -269,6 +269,21 @@ describe('what lowers a count that no event lowers', () => {
     expect(cardOn('far')).toBe(false)
     useTabLinkStore.getState().set('far', null)
     expect(counts('far')).toEqual(of(0, 3, 0))
+  })
+
+  it.each([100, 500, 900])('an agent\'s end that leaves nothing running is taken a second later, whatever the screen is looked at for in between (%ims before a look)', (before) => {
+    turn('cl')
+    // The shell has ended: the footer no longer counts it.
+    screens.cl = readyWith(`  ${MODE_ROW}`)
+    hook('cl', 'Stop', { tasks: [task('subagent', 'a1'), task('shell', 's1')] })
+    // One look has said so; the second is due `before` after the agent's end.
+    vi.advanceTimersByTime(CHECK_EVERY_MS * 2 - before)
+    hook('cl', 'SubagentStop', { agentId: 'a1', tasks: [task('subagent', 'a1')] })
+    vi.advanceTimersByTime(AGENT_END_HOLD_MS)
+    expect(counts('cl')).toBeUndefined()
+    vi.advanceTimersByTime(IDLE_AFTER_MS * 2)
+    expect(counts('cl')).toBeUndefined()
+    expect(cardOn('cl')).toBe(false)
   })
 })
 
