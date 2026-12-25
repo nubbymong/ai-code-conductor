@@ -105,10 +105,10 @@ describe('the Codex recipe registry', () => {
     }
   })
 
-  it('the app answers that question itself where it runs the installer, on each system, and answers no other recipe', () => {
+  it('the app answers that question itself wherever it runs the installer, to install or to update, and answers no other recipe', () => {
     for (const p of platforms) {
       for (const r of codexInstallRecipes(p)) {
-        const asked = r.purpose === 'install' && r.method === 'script'
+        const asked = r.method === 'script'
         expect(r.answers, `${p} ${r.id}`).toEqual(asked ? [{ when: 'Start Codex now?', send: 'n\r' }] : undefined)
       }
     }

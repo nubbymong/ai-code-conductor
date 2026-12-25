@@ -29,10 +29,12 @@ const recipe = (over: Partial<Recipe> = {}): Recipe => ({
 const REQUEST = { providerId: ID, recipeId: 'tool-npm-install', method: 'package-manager' as const }
 const ENV = { SystemRoot: 'C:\\Windows', PATH: 'C:\\tools', HOME: '/home/u', SHELL: '/bin/bash' }
 
-/** Stand-ins: one terminal at a time, what it was told, and what the looks for the program answer. */
-function world(o: { platform?: NodeJS.Platform; recipes?: Recipe[]; found?: boolean[] } = {}) {
+/** Stand-ins: one terminal at a time, what it was told, and what the looks for the program answer (`found`, or
+ *  `looked`: what each look reads of the version, or that it fails). */
+function world(o: { platform?: NodeJS.Platform; recipes?: Recipe[]; found?: boolean[]; looked?: Array<Record<string, unknown> | Error> } = {}) {
   const found = [...(o.found ?? [true])]
-  const seen = { commands: [] as Command[], answers: [] as string[], ends: 0, looks: 0, order: [] as string[] }
+  const looked = [...(o.looked ?? [])]
+  const seen = { commands: [] as Command[], answers: [] as string[], ends: 0, looks: 0, order: [] as string[], startedAtLook: [] as number[] }
   let data: (d: string) => void = () => {}
   let exit: () => void = () => {}
   const ports: Ports = {
@@ -42,7 +44,15 @@ function world(o: { platform?: NodeJS.Platform; recipes?: Recipe[]; found?: bool
       ? {
           setup: {
             installRecipes: () => o.recipes ?? [recipe()],
-            discover: async () => { seen.looks++; seen.order.push('look'); return { state: (found.length > 1 ? found.shift() : found[0]) ? 'found' : 'missing', compatibility: 'unknown', checkedAt: 0 } as never },
+            discover: async () => {
+              seen.looks++
+              seen.order.push('look')
+              seen.startedAtLook.push(seen.commands.length)
+              const read = looked.length > 1 ? looked.shift() : looked[0]
+              if (read instanceof Error) throw read
+              if (read) return { state: 'found', compatibility: 'unknown', checkedAt: 0, ...read } as never
+              return { state: (found.length > 1 ? found.shift() : found[0]) ? 'found' : 'missing', compatibility: 'unknown', checkedAt: 0 } as never
+            },
           },
         }
       : undefined),
@@ -64,9 +74,9 @@ beforeEach(() => { logged.length = 0; _resetAssistantRunForTest() })
 afterEach(() => { vi.useRealTimers(); _resetAssistantRunForTest() })
 
 describe('what may run', () => {
-  it('an assistant there is none of, a recipe it has none of, another method and an update are refused', () => {
-    const w = world({ recipes: [recipe(), recipe({ id: 'tool-update', purpose: 'update' })] })
-    for (const request of [{ ...REQUEST, providerId: 'other' as never }, { ...REQUEST, recipeId: 'none' }, { ...REQUEST, method: 'script' as const }, { ...REQUEST, recipeId: 'tool-update' }]) {
+  it('an assistant there is none of, a recipe it has none of and another method are refused', () => {
+    const w = world()
+    for (const request of [{ ...REQUEST, providerId: 'other' as never }, { ...REQUEST, recipeId: 'none' }, { ...REQUEST, method: 'script' as const }]) {
       expect(startAssistantRun(request, w.listener, w.ports), JSON.stringify(request)).toEqual({ started: false, reason: 'unknown' })
     }
     expect(w.seen.commands).toEqual([])
@@ -131,6 +141,58 @@ describe('what the window hears', () => {
     w.say('ol now? [y/N] ')
     w.say('\r\nStart the tool now? [y/N] ')
     expect(w.seen.answers).toEqual(['n\r'])
+  })
+})
+
+describe('an update', () => {
+  const UPDATE = { ...REQUEST, recipeId: 'tool-npm-update' }
+  const updating = (looked: Array<Record<string, unknown> | Error>) => world({ recipes: [recipe({ id: 'tool-npm-update', purpose: 'update' })], looked })
+  const old = { version: '1.0.0', compatibility: 'too-old' }
+
+  it('is run by the same names, once the version there now has been read', async () => {
+    const w = updating([old, { version: '1.1.0', compatibility: 'supported' }])
+    expect(startAssistantRun(UPDATE, w.listener, w.ports)).toEqual({ started: true })
+    expect(startAssistantRun(UPDATE, w.listener, w.ports)).toEqual({ started: false, reason: 'busy' })
+    await settled()
+    expect([w.seen.commands.length, w.seen.startedAtLook]).toEqual([1, [0]])
+    w.say('Start the tool now? [y/N] ')
+    expect(w.seen.answers).toEqual(['n\r'])
+    w.end()
+    await settled()
+    expect(w.ends).toEqual(['installed'])
+  })
+
+  it.each([
+    ['another version', old, { version: '1.1.0', compatibility: 'supported' }, 'installed'],
+    ['another version that is still too old', old, { version: '1.0.1', compatibility: 'too-old' }, 'installed'],
+    ['the same version, no longer too old', old, { version: '1.0.0', compatibility: 'supported' }, 'installed'],
+    ['the same version, still too old', old, old, 'not-updated'],
+    ['a version that no longer answers', old, { compatibility: 'unknown' }, 'not-updated'],
+    ['a version still too old where none could be read before', new Error('no answer'), old, 'not-updated'],
+  ])('that leaves %s is told as it is', async (_what, before, after, outcome) => {
+    const w = updating([before as Record<string, unknown>, after])
+    startAssistantRun(UPDATE, w.listener, w.ports)
+    await settled()
+    w.end()
+    await settled()
+    expect(w.ends).toEqual([outcome])
+  })
+
+  it('stopped while the version is still being read starts nothing', async () => {
+    const w = updating([old])
+    startAssistantRun(UPDATE, w.listener, w.ports)
+    stopAssistantRun()
+    expect(w.ends).toEqual(['stopped'])
+    await settled()
+    expect([w.seen.commands, assistantRunUnderWay()]).toEqual([[], false])
+  })
+
+  it('whose terminal cannot be opened ends as not updated, and holds nothing', async () => {
+    const w = updating([old])
+    w.ports.open = () => { throw new Error('no terminal') }
+    expect(startAssistantRun(UPDATE, w.listener, w.ports)).toEqual({ started: true })
+    await settled()
+    expect([w.ends, assistantRunUnderWay()]).toEqual([['not-updated'], false])
   })
 })
 
