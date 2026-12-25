@@ -166,7 +166,7 @@ describe('the two entry points, on a Mac', () => {
     }
   })
 
-  // 2.1.3-beta.44: starts that come together share the notice only; each opens its own folder, and waits five seconds for it.
+  // 2.1.3-beta.44: starts that come together share the notice only; each opens its own folder, and waits five seconds for it (sixty on the one that said the notice).
   describe('each start opens its own folder', () => {
     const GUARDED = (name: string) => path.posix.join('/Volumes', 'not-a-disk-of-this-machine', name)
     const answers = () => ({ close: async () => {} }) as never

@@ -180,14 +180,16 @@ function sayOnce(kind: MacKind, win: BrowserWindow | null, title: string, messag
 }
 
 const FOLDER_OPEN_BOUND_MS = 5_000
+/** On the start that has just said the notice macOS asks its question, and a person answers it. */
+const FOLDER_ASKED_BOUND_MS = 60_000
 
 /** Opens `full`, which is when macOS asks, and answers as macOS did. */
-function opensFolder(full: string): Promise<string> {
+function opensFolder(full: string, boundMs: number): Promise<string> {
   return new Promise((resolve) => {
     const bound = setTimeout(() => {
       logWarn('[mac-permission] folder: no answer in time, so the start goes ahead')
       resolve('unknown')
-    }, FOLDER_OPEN_BOUND_MS)
+    }, boundMs)
     void fs.opendir(full)
       .then(async (dir) => { await dir.close(); return 'granted' })
       // macOS's refusal is EPERM; a folder's own rights are EACCES, which this says nothing about.
@@ -202,10 +204,11 @@ export function beforeFolder(dir: string | undefined, win: BrowserWindow | null)
   if (process.platform !== 'darwin' || typeof dir !== 'string' || !guardedFolder(dir, os.homedir())) return null
   const full = dir === '~' || dir.startsWith('~/') ? os.homedir() + dir.slice(1) : dir
   const dialogs = macDialogs(win)
+  let boundMs = FOLDER_OPEN_BOUND_MS
   return macAllowed('folder', {
     platform: 'darwin',
-    status: async () => (await noticeDue('folder')) ? 'not-determined' : opensFolder(full),
-    tell: (message, title) => sayOnce('folder', win, title, message),
+    status: async () => (await noticeDue('folder')) ? 'not-determined' : opensFolder(full, boundMs),
+    tell: (message, title) => { if (!saidNow.has('folder')) boundMs = FOLDER_ASKED_BOUND_MS; return sayOnce('folder', win, title, message) },
     prompt: async () => {},
     ask: async (message, canOpen, title) => {
       if (refusedFolderShown) return false
