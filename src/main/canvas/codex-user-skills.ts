@@ -35,19 +35,22 @@
 // When (startCodexUserSkills, wired by the composition root):
 //  - before a launch on this computer's sign-in: copied while the built-in
 //    tools are on, removed while their switch is off (codexLaunchGuidance);
+//    a skill its own switch keeps back (skillsSwitchedOff: conductor-vision
+//    while Vision is off) is not copied, and the copy there is removed;
 //  - when Codex or the built-in tools are turned off (a settings save, or a
 //    change the accounts service announces), and once after the app starts:
 //    removed from every recorded folder;
-//  - while both are on, once after the app starts and when one is turned
-//    back on: the app's copies already there are made exact again (an app
-//    update changes their text); no folder gets new ones (a launch does).
+//  - while both are on, once after the app starts and at every change of what
+//    the switches keep: the app's copies already there are made exact again
+//    (an app update changes their text) and a switched-off skill's copy is
+//    removed; no folder gets new ones (a launch does).
 import * as fs from 'fs'
 import * as path from 'path'
 import { atomicWriteSecure } from '../account-profiles'
 import { getDataDirectory } from '../ipc/setup-handlers'
 import { canvasSkillFiles } from './canvas-plugin'
 import { logInfo, logWarn } from '../debug-logger'
-import { conductorToolSwitchesOfSettings } from '../conductor-tools-switch'
+import { conductorToolSwitchesOfSettings, skillsSwitchedOff } from '../conductor-tools-switch'
 import { stageCanvasSkillsIn, removeCanvasSkillsFrom, canvasSkillsLeft, realRealmSkillsIo, type CanvasSkillsStaging, type RealmSkillsIo } from './codex-realm-skills'
 
 /** The record's file name, in the app's data folder. */
@@ -319,12 +322,12 @@ export function removeCodexUserSkills(home: string, deps: CodexUserSkillsDeps = 
 
 /**
  * Every recorded folder, by the switches: `wanted` (Codex and the built-in
- * tools on), the app's copies already there are made exact again and none is
- * added; otherwise they are removed. A folder holding none of the app's
- * copies afterwards leaves the record; one that cannot be read now stays in
- * it (canvasSkillsLeft). Never throws.
+ * tools on), the app's copies already there are made exact again, those of the
+ * skills in `off` are removed, and none is added; otherwise all are removed.
+ * A folder holding none of the app's copies afterwards leaves the record; one
+ * that cannot be read now stays in it (canvasSkillsLeft). Never throws.
  */
-export function reconcileCodexUserSkills(wanted: boolean, deps: CodexUserSkillsDeps = {}): void {
+export function reconcileCodexUserSkills(wanted: boolean, deps: CodexUserSkillsDeps = {}, off: readonly string[] = []): void {
   const platform = deps.platform ?? process.platform
   const io = deps.io ?? realRealmSkillsIo
   try {
@@ -334,7 +337,7 @@ export function reconcileCodexUserSkills(wanted: boolean, deps: CodexUserSkillsD
     for (const home of rec.homes) {
       const skillsDir = path.join(home, 'skills')
       if (wanted) {
-        stageCanvasSkillsIn(home, skillsDir, { place: 'own', onlyExisting: true }, io)
+        stageCanvasSkillsIn(home, skillsDir, { place: 'own', onlyExisting: true, off }, io)
         if (canvasSkillsLeft(home, skillsDir, 'own', io) === 'none') gone.push(home)
       } else if (removeCanvasSkillsFrom(home, skillsDir, 'own', io) === 'clear') {
         gone.push(home)
@@ -368,35 +371,43 @@ export interface CodexUserSkillsWiring {
   deps?: CodexUserSkillsDeps
 }
 
-/** Whether the copies are wanted now: the built-in tools on (not switched
- *  off) and Codex on; null when the settings cannot be read. */
-export function codexUserSkillsWanted(w: Pick<CodexUserSkillsWiring, 'settings' | 'codexOn'>): boolean | null {
+/** What the switches say now: whether the copies are wanted (the built-in tools on and Codex on), and the skills
+ *  kept back though they are (skillsSwitchedOff). Null when the settings cannot be read. */
+function switchesNow(w: Pick<CodexUserSkillsWiring, 'settings' | 'codexOn'>): { wanted: boolean; off: readonly string[] } | null {
   let s: Record<string, unknown> | null
   try { s = w.settings() } catch { return null }
   if (!s || typeof s !== 'object') return null
-  // The master switch, read the one way every reader of it reads it.
+  // The switches, read the one way every reader of them reads them.
   const tools = conductorToolSwitchesOfSettings(s)
   if (tools.switches === null) return null
-  if (!tools.master) return false
-  try { return w.codexOn() === true } catch { return null }
+  if (!tools.master) return { wanted: false, off: [] }
+  try { return w.codexOn() === true ? { wanted: true, off: skillsSwitchedOff(tools) } : { wanted: false, off: [] } } catch { return null }
+}
+
+/** Whether the copies are wanted now: the built-in tools on (not switched
+ *  off) and Codex on; null when the settings cannot be read. */
+export function codexUserSkillsWanted(w: Pick<CodexUserSkillsWiring, 'settings' | 'codexOn'>): boolean | null {
+  return switchesNow(w)?.wanted ?? null
 }
 
 let wiring: CodexUserSkillsWiring | null = null
 let started = false
 let startTimer: ReturnType<typeof setTimeout> | null = null
 let unsubscribe: (() => void) | null = null
-let lastWanted: boolean | null = null
+/** What the last pass applied: `off`, or `on` with the skills kept back. */
+let lastApplied: string | null = null
 
 function apply(force: boolean): void {
   const w = wiring
   if (!w || !started) return
-  const wanted = codexUserSkillsWanted(w)
-  if (wanted === null) return
+  const now = switchesNow(w)
+  if (now === null) return
+  const key = now.wanted ? ['on', ...now.off].join(' ') : 'off'
   // On and unchanged: nothing to do between launches.
-  if (!force && wanted && lastWanted === true) return
-  if (wanted !== lastWanted) logInfo(`[codex-skills] this computer's Codex folders: the canvas skills are ${wanted ? 'kept current' : 'removed'}`)
-  lastWanted = wanted
-  reconcileCodexUserSkills(wanted, w.deps ?? {})
+  if (!force && now.wanted && key === lastApplied) return
+  if (key !== lastApplied) logInfo(`[codex-skills] this computer's Codex folders: the canvas skills are ${now.wanted ? 'kept current' : 'removed'}${now.off.length ? `, ${now.off.join(', ')} removed` : ''}`)
+  lastApplied = key
+  reconcileCodexUserSkills(now.wanted, w.deps ?? {}, now.off)
 }
 
 /** Wire the switches (the composition root, at start): one pass after the
@@ -423,7 +434,7 @@ export function stopCodexUserSkills(): void {
   unsubscribe = null
   wiring = null
   started = false
-  lastWanted = null
+  lastApplied = null
 }
 
 /** The saved settings changed, or the accounts service announced a change:
