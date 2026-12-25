@@ -10,9 +10,13 @@ built app on GitHub's Windows runners, never on a person's computer:
   either can be typed into;
 - a walk can press, right press, type, drag, scroll, and close and start the
   app again;
-- every picture's text is read, a terminal's wrapped rows joined again, and a
-  walk that would show something private fails and keeps no picture; a picture
-  is put into the run's files only after its step's text has passed;
+- every picture's text is read, a terminal's wrapped rows joined again by the
+  terminal's width, and a walk that would show something private fails and
+  keeps no picture; a picture is put into the run's files only after its
+  step's text has passed;
+- a step may ring several parts of the app as one, their common frame, where
+  rings of their own would lie over one another: each part is checked like any
+  other, and one more than 64 of the app's pixels from the rest fails the step;
 - a step whose part is not there, not wholly inside its view, drawn outside the
   allowed sizes, cut short, standing on a picture that is nearly one colour or
   cutting an open list fails by its name;
