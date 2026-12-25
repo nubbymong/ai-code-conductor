@@ -98,7 +98,7 @@ function parts(walk: Walk): [string, PartRef][] {
   for (const [i, a] of (walk.sample?.setup ?? []).entries()) act(`setup ${i + 1}`, a)
   walk.steps.forEach((s, i) => {
     s.acts.forEach((a) => act(`step ${i + 1}`, a))
-    for (const t of s.shows ?? []) out.push([`step ${i + 1} shows`, t])
+    for (const t of s.shows ?? []) for (const p of [t, ...(t.with ?? [])]) out.push([`step ${i + 1} shows`, p])
     for (const t of s.varies ?? []) out.push([`step ${i + 1} varies`, t])
   })
   for (const [name, v] of Object.entries(walk.views ?? {})) for (const p of v.parts) if (p !== 'window') out.push([`view ${name}`, p])

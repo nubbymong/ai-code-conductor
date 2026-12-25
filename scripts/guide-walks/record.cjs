@@ -603,14 +603,25 @@ function failPrivate(rules) {
 }
 
 // ── one walk ─────────────────────────────────────────────────────────────────
-/** What a step says it shows, as it stands now; an element that was there only
- *  before the acts is told as it was then. */
+/** The parts one ring of a step goes round: the one it names, and those `with` it. */
+const partsOf = (t) => [t, ...(t.with || [])]
+
+/** A part a step shows, as it stands now; one that was there only before the
+ *  acts is told as it was then. */
+async function shownPart(page, part, before) {
+  const now = (await visibleCount(page, part)) ? await describe(page, part) : null
+  if (!now && !before) await describe(page, part) // throws, naming it
+  return { ...(now || before), in: [before && 'before', now && 'after'].filter(Boolean), ...(before && now ? { boxBefore: before.box } : {}) }
+}
+
+/** What a step says it shows, one entry a ring (`before`: each ring's parts as
+ *  they stood before the acts). */
 async function shownNow(page, wanted, before) {
   const found = []
   for (const [k, t] of wanted.entries()) {
-    const now = (await visibleCount(page, t)) ? await describe(page, t) : null
-    if (!now && !before[k]) await describe(page, t) // throws, naming it
-    found.push({ ...(now || before[k]), ...(t.view ? { view: t.view } : {}), in: [before[k] && 'before', now && 'after'].filter(Boolean), ...(before[k] && now ? { boxBefore: before[k].box } : {}) })
+    const parts = []
+    for (const [m, part] of partsOf(t).entries()) parts.push(await shownPart(page, part, before[k][m]))
+    found.push({ ...(t.with ? boxes.together(parts) : parts[0]), ...(t.view ? { view: t.view } : {}) })
   }
   return found
 }
@@ -661,7 +672,11 @@ async function recordWalk(ctx, walk, dir) {
     try {
       const wanted = step.shows || []
       const shownBefore = []
-      for (const t of wanted) shownBefore.push((await visibleCount(ctx.page, t)) ? await describe(ctx.page, t) : null)
+      for (const t of wanted) {
+        const was = []
+        for (const part of partsOf(t)) was.push((await visibleCount(ctx.page, part)) ? await describe(ctx.page, part) : null)
+        shownBefore.push(was)
+      }
       await lookAt(ctx.page, walk, step, views)
       const record = { n, title: step.title, says: step.says, view: step.view, ...(step.cut ? { cut: true } : {}), ...(step.rest ? { rest: step.rest } : {}), ...(step.words ? { words: step.words } : {}), acts: [] }
       for (const [j, act] of step.acts.entries()) {
@@ -677,7 +692,8 @@ async function recordWalk(ctx, walk, dir) {
         await ctx.read()
         record.after = await picture(`${pad(n)}-after.webp`, await ctx.cam.still())
         const next = await shownNow(ctx.page, wanted, shownBefore)
-        if (go === 3 || JSON.stringify(next.map((x) => x.box)) === JSON.stringify(shows.map((x) => x.box))) break
+        const stood = (list) => JSON.stringify(list.map((x) => (x.parts || [x]).map((p) => p.box)))
+        if (go === 3 || stood(next) === stood(shows)) break
       }
       record.shows = shows
       record.lists = listsAt.get(boxes.restPicture(record)) || []
@@ -757,7 +773,7 @@ async function judgeBoxes(ctx, walk, steps, views, dir) {
 function toMap(steps) {
   const found = new Map()
   for (const s of steps) {
-    for (const t of [...s.acts.map((a) => a.target), ...(s.shows || [])]) {
+    for (const t of [...s.acts.map((a) => a.target), ...(s.shows || []).flatMap((x) => x.parts || [x])]) {
       if (!t || t.mapped || !t.file) continue
       const key = `${t.file}\t${JSON.stringify(t.anchor)}`
       if (!found.has(key)) found.set(key, { file: t.file, anchor: t.anchor, hasTestId: !!t.anchor.testid, name: t.name.slice(0, 60), steps: [] })
