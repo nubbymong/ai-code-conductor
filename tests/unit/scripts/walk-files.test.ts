@@ -12,7 +12,7 @@ import { describe, it, expect } from 'vitest'
 import { existsSync, readFileSync } from 'fs'
 import { join, resolve } from 'path'
 import { createRequire } from 'module'
-import { GUIDE_NAMES, GUIDE_WALKS, STILL_TO_COME, STEP_RULES, type PartRef, type Walk, type WalkAct } from '../../../src/shared/guide'
+import { GUIDE_NAMES, GUIDE_PAGE_NAMES, GUIDE_POPOVERS, GUIDE_SETTINGS_TABS, GUIDE_WALKS, STILL_TO_COME, STEP_RULES, type GuideOpens, type PartRef, type Walk, type WalkAct } from '../../../src/shared/guide'
 
 const REPO = resolve(__dirname, '..', '..', '..')
 const req = createRequire(join(REPO, 'scripts', 'guide-walks', 'lib', 'map.cjs'))
@@ -59,6 +59,7 @@ function drawn(source: string, id: string): boolean {
 function faults(t: PartRef): string[] {
   const out: string[] = []
   // A terminal's line and a part of the page in the canvas are not the app's own code.
+  if (t.through !== undefined && t.terminal === undefined) return ['a block is a terminal line through another']
   if (t.terminal !== undefined) return out
   if (t.frame !== undefined) return t.uxid ? out : ['a part of a page needs its own id']
   if (t.session !== undefined && !CONTENT.SESSIONS.some((s) => s.label === t.session) && !t.file) out.push(`no sample session is called ${t.session}`)
@@ -74,6 +75,16 @@ function faults(t: PartRef): string[] {
   for (const k of found) if (!drawn(source, String(t[k]))) out.push(`${t.file} draws no ${k} ${t[k]}`)
   if (!found.length && !source.includes('data-session-id')) out.push(`${t.file} draws no session card`)
   return out
+}
+
+/** What is wrong with the name of where a button goes, or nothing. */
+function opensFaults(opens: GuideOpens): string[] {
+  const held: [name: string | undefined, of: readonly string[], what: string][] = [
+    ['page' in opens ? opens.page : undefined, GUIDE_PAGE_NAMES, 'page'],
+    ['settings' in opens ? opens.settings : undefined, GUIDE_SETTINGS_TABS, 'tab of Settings'],
+    ['popover' in opens ? opens.popover : undefined, GUIDE_POPOVERS, 'small window'],
+  ]
+  return held.filter(([name, of]) => name !== undefined && !of.includes(name)).map(([name, , what]) => `no ${what} is called ${name}`)
 }
 
 /** Every part a walk names, with where it names it. */
@@ -114,13 +125,13 @@ describe('the rules of a step', () => {
     }
   })
 
-  it('a sentence is one of at most 150 characters, and a title is in sentence case', () => {
+  it('a step’s text is at most 150 characters and ends with a full stop, and a title is in sentence case', () => {
     const wrong: string[] = []
     for (const key of GUIDE_NAMES) {
       const walk = GUIDE_WALKS[key]
       walk.steps.forEach((s, i) => {
         if (s.says.length > STEP_RULES.sentence) wrong.push(`${key} step ${i + 1}: ${s.says.length} characters`)
-        if (!/\.$/.test(s.says)) wrong.push(`${key} step ${i + 1}: the sentence does not end`)
+        if (!/\.$/.test(s.says)) wrong.push(`${key} step ${i + 1}: the text does not end with a full stop`)
       })
       for (const [where, t] of [['name', walk.name], ['button', walk.button.label], ...walk.steps.map((s, i) => [`step ${i + 1}`, s.title])]) {
         if (!/^[A-Z]/.test(t)) wrong.push(`${key} ${where}: "${t}" does not begin with a capital`)
@@ -179,10 +190,31 @@ describe('the rules of a step', () => {
     expect(wrong).toEqual([])
   })
 
+  it('a pointer that rests on a part of a tab leaves before the picture at rest', () => {
+    // A pointer on a tab shows the tab's close cross, which covers part of its name.
+    const stays: string[] = []
+    for (const key of GUIDE_NAMES) {
+      GUIDE_WALKS[key].steps.forEach((s, i) => {
+        for (const a of s.acts) if (a.do === 'rest' && a.target?.map?.startsWith('tab-strip.session-tab.') && !a.leave) stays.push(`${key} step ${i + 1}`)
+      })
+    }
+    expect(stays).toEqual([])
+  })
+
   it('every part is on the feature map or is drawn by the file it names', () => {
     const wrong: string[] = []
     for (const key of GUIDE_NAMES) for (const [where, t] of parts(GUIDE_WALKS[key])) for (const f of faults(t)) wrong.push(`${key} ${where}: ${f}`)
     expect(wrong).toEqual([])
+  })
+
+  it('a button goes to a page, a tab of Settings or a window the app has', () => {
+    expect(GUIDE_NAMES.flatMap((key) => opensFaults(GUIDE_WALKS[key].button.opens).map((f) => `${key}: ${f}`))).toEqual([])
+  })
+
+  it('the check finds a button that goes to a name that is not there', () => {
+    for (const opens of [{ page: 'nowhere' }, { settings: 'nowhere' }, { popover: 'nowhere' }]) {
+      expect(opensFaults(opens as unknown as GuideOpens), JSON.stringify(opens)).not.toEqual([])
+    }
   })
 
   it('the check finds a part that is not there', () => {
@@ -190,6 +222,7 @@ describe('the rules of a step', () => {
     expect(faults({ map: 'no.such.part' })).not.toEqual([])
     expect(faults({ file: 'src/renderer/components/no-such-file.tsx', testid: 'x' })).not.toEqual([])
     expect(faults({ testid: 'x' })).not.toEqual([])
+    expect(faults({ file: 'src/renderer/components/TitleBar.tsx', through: 'x' })).not.toEqual([])
     expect(drawn('testid={`${prefix}-menu-item`}', 'model-menu-item')).toBe(true)
     expect(drawn('key={`${a}-${b}`}', 'model-menu-item')).toBe(false)
   })

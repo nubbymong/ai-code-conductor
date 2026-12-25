@@ -25,9 +25,10 @@ const P = req('./private-text.cjs') as {
   runnerNames: (who?: { user: string; computer: string }) => string[]
   findPrivate: (text: string, terms?: string[]) => Hit[]
   redact: (text: string, hits: Hit[]) => string
-  reader: (page: () => Page) => { read: () => Promise<void>; text: () => string; unread: () => string[]; reset: () => void }
-  judge: (where: string, text: string, terms: string[]) => { text: string; rules: string[] }
+  reader: (page: () => Page) => { read: () => Promise<void>; text: () => string; joined: () => string[]; unread: () => string[]; reset: () => void }
+  judge: (where: string, text: string, terms: string[], more?: string[]) => { text: string; rules: string[] }
   checkRun: (dir: string, terms: string[]) => { file: string; rules: string[] }[]
+  command: (args: string[], env: Record<string, string | undefined>, print: (line: string) => void) => number
   listTerms: (env: Record<string, string | undefined>) => string[]
 }
 
@@ -70,6 +71,22 @@ describe('what is private', () => {
     expect(rules('/home/devon/secret')).toContain('home path')
   })
 
+  it('a list of folders is judged one home at a time', () => {
+    for (const text of ['PATH=/home/dev/bin:/home/qrobertson/bin', 'PATH=/home/qrobertson/bin:/home/dev/bin', 'dirs: /home/dev/a,/home/qrobertson/b', '/home/deploy/x;/home/qrobertson']) {
+      expect(rules(text), text).toContain('home path')
+      expect(P.redact(text, P.findPrivate(text, TERMS)), text).not.toContain('qrobertson')
+    }
+    expect(rules('PATH=/home/dev/bin:/home/deploy/bin')).toEqual([])
+    expect(rules('/home/dev:/home/deploy,')).toEqual([])
+  })
+
+  it('a listed name is found whatever white space stands inside it', () => {
+    for (const text of ['made by Quibbleton\nWidgets for the team', 'by Quibbleton\u00a0Widgets ltd', 'by Quibbleton  Widgets ltd', 'by Quibbleton\r\n   Widgets']) {
+      expect(rules(text), JSON.stringify(text)).toContain('deny-list term #3')
+      expect(P.judge('step 1', text, TERMS).text, JSON.stringify(text)).not.toMatch(/Quibbleton/i)
+    }
+  })
+
   it('short names of the runner are left out: they would match everything', () => {
     expect(P.runnerNames({ user: 'ci', computer: '' })).toEqual([])
   })
@@ -103,6 +120,75 @@ describe('reading the screen', () => {
     r.reset()
     expect(r.text()).toBe('')
     expect(r.unread()).toEqual([])
+  })
+})
+
+describe('what a terminal wrapped over two rows', () => {
+  /** A long line as a terminal shows it: cut at its edge, mid-word or not. */
+  const wrap = (line: string, width = 24) => Array.from({ length: Math.ceil(line.length / width) }, (_, i) => line.slice(i * width, (i + 1) * width))
+  const screenOf = async (rows: string[]) => {
+    const main = { evaluate: async () => ({ title: '', text: rows.join('\n'), values: [], drawn: [], terminals: [rows] }) }
+    const r = P.reader(() => ({ frames: () => [main], mainFrame: () => main }))
+    await r.read()
+    return r
+  }
+
+  it.each([
+    ['a user folder', "$ cd 'C:\\Users\\qrobertson\\work' && npm test", 'user-folder path'],
+    ['the runner’s user', 'the owner of it: zz-runner-user (this pc)', 'deny-list term #1'],
+    ['an e-mail', 'a change from q.robertson@somewhere-real.com today', 'e-mail outside the example domains'],
+    ['a name from the list', 'a site of the Quibbleton Widgets team', 'deny-list term #3'],
+  ])('%s is found in the rows joined, and none of the step’s text is kept', async (_what, line, rule) => {
+    const r = await screenOf(wrap(line))
+    const out = P.judge('step 2', r.text(), TERMS, r.joined())
+    expect(out.rules).toContain(rule)
+    for (const piece of ['robertson', 'runner', 'Quibbleton', 'Widgets']) expect(out.text).not.toContain(piece)
+    r.reset()
+    expect(r.joined()).toEqual([])
+  })
+
+  it('rows that end before the edge stay apart: an allowed address does not run into the next row', async () => {
+    const r = await screenOf(['─'.repeat(60), 'alex@example.dev', 'Running the tests', '/home/dev', 'total 8'])
+    expect(P.judge('step 3', r.text(), TERMS, r.joined()).rules).toEqual([])
+  })
+})
+
+describe('the check as a command', () => {
+  const run = (files: Record<string, string>) => {
+    const d = folder()
+    const dir = join(d, 'run', 'dark')
+    mkdirSync(dir, { recursive: true })
+    for (const [name, text] of Object.entries(files)) writeFileSync(join(dir, name), text)
+    const list = join(d, 'names.txt')
+    writeFileSync(list, 'Quibbleton Widgets\n')
+    return { dir: join(d, 'run'), env: { CCC_SHOTS_DENYLIST: list } }
+  }
+  const call = (args: string[], env: Record<string, string | undefined>) => {
+    const said: string[] = []
+    return { code: P.command(args, env, (l) => said.push(l)), said: said.join('\n') }
+  }
+
+  it('ends well on a clean run, and with 1 on a run with a listed name', () => {
+    const clean = run({ '01-text.txt': 'nothing' })
+    expect(call([clean.dir], clean.env).code).toBe(0)
+    const bad = run({ '01-text.txt': 'the Quibbleton Widgets site' })
+    expect(call([bad.dir], bad.env).code).toBe(1)
+    const split = run({ 'steps.json': JSON.stringify({ name: 'Quibbleton\nWidgets' }) })
+    expect(call([split.dir], split.env).code).toBe(1)
+  })
+
+  it('ends with a fault where no list is named: nothing was checked', () => {
+    const { dir } = run({ '01-text.txt': 'nothing' })
+    const out = call([dir], {})
+    expect(out.code).toBe(2)
+    expect(out.said).toMatch(/no list/)
+  })
+
+  it('ends with a fault where it finds no text file', () => {
+    const { dir, env } = run({ '01-after.webp': 'x' })
+    const out = call([dir], env)
+    expect(out.code).toBe(2)
+    expect(out.said).toMatch(/no text file/)
   })
 })
 

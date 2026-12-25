@@ -69,6 +69,20 @@ const hasPillow = (() => {
   } catch { return false }
 })()
 
+const hasPil = (() => {
+  try {
+    execFileSync(python, ['-c', 'import PIL.Image'], { stdio: 'ignore', timeout: 60000 })
+    return true
+  } catch { return false }
+})()
+
+describe('the sheets', () => {
+  it.runIf(hasPil)('ring a thing outside it, in the ring’s colour of each theme, and draw nothing over it', () => {
+    const out = execFileSync(python, ['-B', join(WALKS, 'sheets.py'), '--self-test'], { encoding: 'utf8', timeout: 120000 })
+    expect(out).toContain('self-test: ok')
+  }, 130000)
+})
+
 describe('the packer', () => {
   it.runIf(hasPillow)('packs two made-up pictures into a whole picture and what changed, and reads them back', () => {
     const out = execFileSync(python, ['-B', join(WALKS, 'pack.py'), '--self-test'], { encoding: 'utf8', timeout: 120000 })

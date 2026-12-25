@@ -58,19 +58,27 @@ function aim([x, y, w, h], how) {
 }
 
 const PRESSES = ['press', 'right-press', 'restart']
-/** Which picture a step rests on: a press on the press (`over`), a press the
- *  pointer leaves again on the part before it (`before`), and everything else
- *  on the screen as it stands (`after`). */
+/** Which picture a step rests on: a press on the press (`over`; the part before
+ *  it where there is no picture of the pointer on it), and everything else on
+ *  the screen as it stands (`after`). */
 function restsOn(step) {
   const last = step.acts[step.acts.length - 1]
   if (step.rest === 'after' || !last || !PRESSES.includes(last.do)) return 'after'
-  return last.leave || !last.over ? 'before' : 'over'
+  return last.over ? 'over' : 'before'
 }
 /** The file of that picture. */
 function restPicture(step) {
   const picture = restsOn(step)
   if (picture === 'after') return step.after
   return step.acts[step.acts.length - 1][picture]
+}
+
+/** The one box round several, or none for none. */
+function unionOf(list) {
+  if (!list.length) return null
+  const x = Math.min(...list.map((b) => b.x))
+  const y = Math.min(...list.map((b) => b.y))
+  return { x, y, width: Math.max(...list.map((b) => b.x + b.width)) - x, height: Math.max(...list.map((b) => b.y + b.height)) - y }
 }
 
 /** What is ringed at rest, each with the view it is seen through. */
@@ -99,6 +107,10 @@ function faultsOf(step, views, stage = STAGE) {
     const box = (picture !== 'after' && t.boxBefore) || t.box
     if (!box) faults.push(`${named} has no box`)
     else if (!inside(box, through, stage)) faults.push(`${named} is not wholly inside the picture`)
+  }
+  // A list that is open in the picture at rest is never cut by its edge.
+  for (const list of step.lists || []) {
+    if (!inside(list.box, view, stage)) faults.push(`the open list "${list.name}" is not wholly inside the picture`)
   }
   for (const [name, v] of used) {
     if (v.s < SCALE.least - 0.001 || v.s > SCALE.most + 0.001) faults.push(`the view ${name} is at size ${v.s.toFixed(2)}, not between ${SCALE.least} and ${SCALE.most}`)
@@ -153,4 +165,4 @@ function themesAgree(dark, light, views) {
   return dark.flatMap((step, i) => (moment(step, views.dark) === moment(light[i], views.light) ? [] : [`step ${i + 1}: dark rests on ${moment(step, views.dark)}, light on ${moment(light[i], views.light)}`]))
 }
 
-module.exports = { WINDOW, STAGE, SCALE, FLAT_MOST, pickView, inside, aim, restsOn, restPicture, ringsOf, faultsOf, oneColourShare, stageShare, shown, themesAgree }
+module.exports = { WINDOW, STAGE, SCALE, FLAT_MOST, pickView, inside, aim, restsOn, restPicture, ringsOf, unionOf, faultsOf, oneColourShare, stageShare, shown, themesAgree }

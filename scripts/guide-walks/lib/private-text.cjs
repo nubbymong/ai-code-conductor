@@ -2,12 +2,16 @@
 // on the screen is read at every picture and after every step, with the
 // staging's own scan (scripts/readme-shots/stage/scan-text.js): a user folder,
 // a home folder, an address, a private host, an e-mail outside the invented
-// ones, and the runner's own user and computer name. A hit fails the walk, and
-// says only the rule: the log of a public repository is public.
+// ones, and the runner's own user and computer name. It is judged as it
+// stands, with every run of white space as one space, and, for a terminal,
+// with the rows it wrapped joined again. A hit fails the walk, and says only
+// the rule: the log of a public repository is public.
 //
 // The list of real names is not in the repository. The caller names a file of
 // it, outside the tree (CCC_SHOTS_DENYLIST), and checks a run's text files:
 //   node scripts/guide-walks/lib/private-text.cjs <run folder>
+// It ends with 0 when they hold nothing private, 1 when they do, and 2 when
+// nothing was checked: no list named, or no text file there.
 'use strict'
 
 const fs = require('fs')
@@ -39,38 +43,82 @@ function listTerms(env = process.env) {
   return env.CCC_SHOTS_DENYLIST ? loadDenyList(env, REPO).terms : []
 }
 
-/** Every private thing in `text`: the rule and what it matched. */
+/** White space of any kind, a no-break space and a line end too, as one space. */
+const oneSpaced = (text) => String(text).replace(/\s+/g, ' ')
+
+/** The homes of one match of the home-path rule: a PATH or a list of folders
+ *  is one match of it, and each home in it is judged on its own. */
+const homesOf = (match) => match.split(/(?=\/home\/)/).map((one) => one.replace(/[:;,]+$/, ''))
+
+/** Every private thing in `text`: the rule and what it matched. The text is
+ *  looked through as it stands and with its white space as one space. */
 function findPrivate(text, terms = []) {
-  return Object.keys(scanText(text, terms)).map((key) => {
-    const i = key.indexOf(': ')
-    if (i < 0) return { rule: key, match: terms[Number(key.slice(key.indexOf('#') + 1)) - 1] }
-    return { rule: key.slice(0, i), match: key.slice(i + 2) }
-  }).filter((h) => !INVENTED.some((re) => re.test(h.match)))
+  const found = new Map()
+  const look = (searched, names) => {
+    for (const key of Object.keys(scanText(searched, names))) {
+      const i = key.indexOf(': ')
+      const rule = i < 0 ? key : key.slice(0, i)
+      const whole = i < 0 ? terms[Number(key.slice(key.indexOf('#') + 1)) - 1] : key.slice(i + 2)
+      for (const match of rule === 'home path' ? homesOf(whole) : [whole]) {
+        if (!INVENTED.some((re) => re.test(match))) found.set(`${rule}\n${match}`, { rule, match })
+      }
+    }
+  }
+  look(String(text), terms)
+  look(oneSpaced(text), terms.map(oneSpaced))
+  return [...found.values()]
 }
 
-/** `text` with every match replaced by its rule. */
+/** `text` with every match replaced by its rule, whatever white space stands
+ *  where the match has a space. */
 function redact(text, hits) {
   let out = String(text)
   for (const h of [...hits].sort((a, b) => b.match.length - a.match.length)) {
-    const at = new RegExp(h.match.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi')
-    out = out.replace(at, `[${h.rule}]`)
+    const words = h.match.trim().split(/\s+/).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+    out = out.replace(new RegExp(words.join('\\s+'), 'gi'), `[${h.rule}]`)
   }
   return out
 }
 
-/** The text to keep in the run's files and the rules it breaks. */
-function judge(where, text, terms) {
-  const hits = findPrivate(text, terms)
-  return { text: redact(text, hits), rules: [...new Set(hits.map((h) => h.rule))] }
+/** The text to keep in the run's files and the rules it breaks. `more` is
+ *  what else holds the same screen (a terminal's rows joined, the strings of a
+ *  file): where only that shows a private thing, its words cannot be taken out
+ *  of the text by name, and nothing of the text is kept. */
+function judge(where, text, terms, more = []) {
+  const inText = findPrivate(text, terms)
+  const beyond = more.flatMap((other) => findPrivate(other, terms))
+  const rules = [...new Set([...inText, ...beyond].map((h) => h.rule))]
+  const out = redact(text, inText)
+  const apart = beyond.some((h) => !inText.some((t) => t.rule === h.rule && t.match === h.match))
+  return { text: apart || findPrivate(out, terms).length ? `[text not kept: ${rules.join(', ')}]` : out, rules }
+}
+
+/** Every string in a value read from a file, keys included. */
+function stringsOf(value) {
+  if (typeof value === 'string') return [value]
+  if (!value || typeof value !== 'object') return []
+  return Object.entries(value).flatMap(([key, one]) => [key, ...stringsOf(one)])
+}
+
+/** A terminal's rows as one line, white space as one space. A row that runs to
+ *  the terminal's edge goes on in the next with nothing between (a path or a
+ *  name it wrapped is whole again); any other row is followed by a space. The
+ *  edge is the longest row, a few cells given for wide characters. */
+function joinRows(rows) {
+  const edge = Math.max(0, ...rows.map((r) => r.length)) - 4
+  return oneSpaced(rows.map((r) => (r.length >= edge ? r : `${r} `)).join('')).trim()
 }
 
 /** Everything a frame draws as text, and what it draws that cannot be read. */
 function readFrame() {
   const seen = (el) => { const r = el.getBoundingClientRect(); return r.width > 48 && r.height > 48 && el.checkVisibility() }
   const fields = [...document.querySelectorAll('input, textarea, select')].filter((el) => el.type !== 'password' && el.getClientRects().length)
+  // The rows of each terminal in view, as it shows them.
+  const terminals = [...document.querySelectorAll('.xterm-rows')].filter(seen).map((el) => [...el.children].map((row) => row.textContent))
   return {
     title: document.title,
     text: document.body ? document.body.innerText : '',
+    terminals,
     values: fields.map((el) => el.value || el.getAttribute('placeholder') || ''),
     drawn: [...document.querySelectorAll('canvas, img, video, webview, object, embed')].filter(seen).map((el) => el.tagName.toLowerCase()),
   }
@@ -80,6 +128,7 @@ function readFrame() {
  *  gives the window as it is now (it changes when the app is started again). */
 function reader(page) {
   const lines = new Set()
+  const joined = new Set()
   const unread = new Set()
   const read = async () => {
     const now = page()
@@ -87,42 +136,61 @@ function reader(page) {
       let got
       try { got = await frame.evaluate(readFrame) } catch { unread.add('a frame could not be read'); continue }
       for (const part of [got.title, got.text, ...got.values]) for (const line of String(part || '').split('\n')) if (line.trim()) lines.add(line)
+      for (const rows of got.terminals || []) {
+        const line = joinRows(rows)
+        if (line) joined.add(line)
+      }
       for (const tag of got.drawn) unread.add(`a ${tag} in ${frame === now.mainFrame() ? 'the window' : 'a frame'}`)
     }
   }
   return {
     read,
     text: () => [...lines].join('\n'),
+    /** Each screen a terminal showed, its wrapped rows joined. */
+    joined: () => [...joined],
     unread: () => [...unread].sort(),
-    reset: () => { lines.clear(); unread.clear() },
+    reset: () => { lines.clear(); joined.clear(); unread.clear() },
   }
+}
+
+/** The text files of a run. */
+function textFiles(dir) {
+  return fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name)).flatMap((e) => {
+    const file = path.join(dir, e.name)
+    if (e.isDirectory()) return textFiles(file)
+    return /\.(txt|json)$/i.test(e.name) ? [file] : []
+  })
 }
 
 /** Every file of a run that holds something private, with the rules. */
 function checkRun(dir, terms) {
   const out = []
-  const walk = (folder) => {
-    for (const e of fs.readdirSync(folder, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
-      const file = path.join(folder, e.name)
-      if (e.isDirectory()) walk(file)
-      else if (/\.(txt|json)$/i.test(e.name)) {
-        const { rules } = judge(e.name, fs.readFileSync(file, 'utf8'), terms)
-        if (rules.length) out.push({ file: path.relative(dir, file), rules })
-      }
-    }
+  for (const file of textFiles(dir)) {
+    const text = fs.readFileSync(file, 'utf8')
+    // A JSON file writes a line end inside a string as two characters.
+    let inside = []
+    if (/\.json$/i.test(file)) try { inside = stringsOf(JSON.parse(text)) } catch { /* judged as it stands */ }
+    const { rules } = judge(path.basename(file), text, terms, inside)
+    if (rules.length) out.push({ file: path.relative(dir, file), rules })
   }
-  walk(dir)
   return out
 }
 
-module.exports = { INVENTED, runnerNames, listTerms, findPrivate, redact, judge, reader, checkRun }
-
-if (require.main === module) {
-  const dir = process.argv[2]
-  if (!dir) { console.error('usage: node private-text.cjs <run folder>'); process.exit(64) }
-  const terms = listTerms()
-  const found = checkRun(path.resolve(dir), terms)
-  for (const f of found) console.log(`${f.file}: ${f.rules.join(', ')}`)
-  console.log(`${found.length} file(s) with private text; ${terms.length} name(s) from the list`)
-  process.exit(found.length ? 1 : 0)
+/** The check as a command: a run's text files against the caller's own list.
+ *  Without a list, or without a file, nothing was checked, and it says so. */
+function command(args, env = process.env, print = console.log) {
+  if (!args[0]) { print('usage: node private-text.cjs <run folder>'); return 64 }
+  const terms = listTerms(env)
+  if (!terms.length) { print('CCC_SHOTS_DENYLIST names no list: nothing was checked'); return 2 }
+  const dir = path.resolve(args[0])
+  const files = textFiles(dir)
+  if (!files.length) { print('no text file in the folder: nothing was checked'); return 2 }
+  const found = checkRun(dir, terms)
+  for (const f of found) print(`${f.file}: ${f.rules.join(', ')}`)
+  print(`${found.length} of ${files.length} text file(s) with private text; ${terms.length} name(s) from the list`)
+  return found.length ? 1 : 0
 }
+
+module.exports = { INVENTED, runnerNames, listTerms, findPrivate, redact, judge, stringsOf, reader, checkRun, command }
+
+if (require.main === module) process.exit(command(process.argv.slice(2)))

@@ -143,6 +143,10 @@
         {
           "file": "src/renderer/components/sidebar/SessionRow.tsx",
           "session": "pipeline"
+        },
+        {
+          "terminal": "Do you want to proceed?",
+          "through": "3. No"
         }
       ]
     },
@@ -284,7 +288,8 @@
           "target": {
             "map": "tab-strip.session-tab.needs-you-mark"
           },
-          "aim": "at"
+          "aim": "at",
+          "leave": true
         }
       ]
     },
@@ -302,7 +307,8 @@
           "session": "api-gateway"
         },
         {
-          "terminal": "Do you want to proceed?"
+          "terminal": "Do you want to proceed?",
+          "through": "3. No"
         }
       ],
       "acts": [

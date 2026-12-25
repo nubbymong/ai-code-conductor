@@ -4,16 +4,18 @@
 built app on GitHub's Windows runners, never on a person's computer:
 
 - each feature is a walk file (`src/shared/guide/walks/`), held by a test to 4
-  to 12 steps, one sentence a step, and parts found on the feature map;
+  to 12 steps, a text of at most 150 characters a step, and parts found on
+  the feature map;
 - a stand-in for Codex joins the stand-in for Claude Code, so a session of
   either can be typed into;
 - a walk can press, right press, type, drag, scroll, and close and start the
   app again;
-- every picture's text is read, and a walk that would show something private
-  fails and keeps no picture;
+- every picture's text is read, a terminal's wrapped rows joined again, and a
+  walk that would show something private fails and keeps no picture; a picture
+  is put into the run's files only after its step's text has passed;
 - a step whose part is not there, not wholly inside its view, drawn outside the
-  allowed sizes, cut short, or standing on a picture that is nearly one colour
-  fails by its name;
+  allowed sizes, cut short, standing on a picture that is nearly one colour or
+  cutting an open list fails by its name;
 - the last job packs each feature and theme into one file and makes a sheet of
   each feature to look at.
 

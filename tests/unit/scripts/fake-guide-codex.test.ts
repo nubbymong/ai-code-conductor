@@ -11,7 +11,7 @@
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { spawn, type ChildProcessWithoutNullStreams } from 'child_process'
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join, resolve } from 'path'
 import { Terminal } from '@xterm/headless'
@@ -34,7 +34,9 @@ let hookLog: string
 const children: ChildProcessWithoutNullStreams[] = []
 
 beforeAll(() => {
-  root = mkdtempSync(join(tmpdir(), 'fake-guide-codex-'))
+  // The real path: a stand-in writes the folder it runs in as the system knows
+  // it, and a temp folder can stand behind a link (macOS) or a short name.
+  root = realpathSync.native(mkdtempSync(join(tmpdir(), 'fake-guide-codex-')))
   bin = join(root, 'bin')
   codexHome = join(root, 'codex-home')
   work = join(root, 'work')

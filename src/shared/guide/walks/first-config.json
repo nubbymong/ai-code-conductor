@@ -106,6 +106,14 @@
         {
           "file": "src/renderer/components/ConfigEditor.tsx",
           "uxid": "dialog"
+        },
+        {
+          "file": "src/renderer/components/config-editor/ModelEffortFields.tsx",
+          "testid": "model-menu"
+        },
+        {
+          "file": "src/renderer/components/config-editor/ModelEffortFields.tsx",
+          "testid": "effort-menu"
         }
       ],
       "max": 1,
