@@ -15005,7 +15005,7 @@
       "predicates": [
         "P13"
       ],
-      "category": "OTHER",
+      "category": "TEST",
       "disposition": "added",
       "evidence": "2.1.3-beta.44: a new tab on a machine asks which account among those signed in or ticked there, and a program whose accounts sign in by registry (Codex's) asks none there (WP1.68); tests/unit/renderer/machine-start-accounts.test.ts",
       "note": "names Codex for the registry case only; no legacy Codex code path"

@@ -12,7 +12,7 @@ import { createMachineConversations, type MachineConversationsDeps, type Machine
 import { codexConversationKey } from '../../../src/shared/codex-conversation-key'
 import { LOGGING_CONSENT_VERSION } from '../../../src/shared/logging-consent-version'
 import { noteCuts } from '../../../src/main/logging/machine-copies-worker'
-import { cutNoted } from '../../../src/main/logging/machine-copies'
+import { cutNoted, metaOf } from '../../../src/main/logging/machine-copies'
 import type { ConversationAsk, ConversationKind } from '../../../src/main/session-helper/protocol'
 import type { RemoteSignalDeps } from '../../../src/main/remote-helper/signals'
 import { RemoteMachines } from '../../../src/main/remote-helper/machines'
@@ -1873,6 +1873,20 @@ describe('what a removal that did not finish left behind', () => {
     let dropped = false
     await expect(mc.deleteAll(async () => { dropped = true })).rejects.toThrow('EPERM')
     expect(dropped).toBe(false)
+  })
+})
+
+describe('what is beside a copy', () => {
+  const note = { file: `${sid(1)}.jsonl`, format: 'claude-jsonl', accounts: [], len: 0, taken: 0, rev: 0, skipping: false, tail: '', wordsFrom: 0, seenOff: false }
+
+  it.each([
+    ['not a whole number', 1.5],
+    ['before the clock began', -1],
+    ['a text', 'yesterday'],
+  ])('is no note where the time of a delete is %s', (_, deleted) => {
+    expect(metaOf(JSON.stringify(note))).toEqual(note)
+    expect(metaOf(JSON.stringify({ ...note, deleted: 1_772_362_800_000 }))).toMatchObject({ deleted: 1_772_362_800_000 })
+    expect(metaOf(JSON.stringify({ ...note, deleted }))).toBeNull()
   })
 })
 
