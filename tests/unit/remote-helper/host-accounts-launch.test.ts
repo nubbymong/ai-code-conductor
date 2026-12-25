@@ -1418,6 +1418,20 @@ describe('a setup token on a ticked machine', () => {
     forgetRemoteHelperTab(id)
   })
 
+  it('once the launch frame has gone, this computer lets the value go, and keeps only whose it was', async () => {
+    extraProfiles = [UNSIGNED]
+    plugIn(undefined, { setupTokenFor: async (profileId) => ({ token: TOKEN, email: `${profileId}@example.com` }) })
+    const id = 'token-gone'
+    const pty = start(id, { profileId: 'profile-unsigned' })
+    await until(() => launchOf() !== null)
+    expect(launchOf()?.env?.AICC_SETUP_TOKEN).toBe(TOKEN)
+    const held = pty as unknown as { driver: { token: { email: string } | null; spec: { env: Record<string, string> } }; inner: { spec: { env: Record<string, string> } } }
+    expect(JSON.stringify([held.driver.token, held.driver.spec.env, held.inner.spec.env]).includes(TOKEN.slice(13))).toBe(false)
+    expect(held.driver.token?.email).toBe('profile-unsigned@example.com')
+    pty.kill()
+    forgetRemoteHelperTab(id)
+  })
+
   it('a start with a post-connect command carries none, and none is read for it', async () => {
     ticked('profile-personal')
     const id = 'token-post'
