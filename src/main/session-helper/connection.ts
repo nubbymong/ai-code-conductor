@@ -488,9 +488,10 @@ export class HolderConnection extends EventEmitter<HolderConnectionEvents> {
   readonly holder: { readonly session: string; readonly started: number }
   /** A picture is being sent on this connection now (one at a time). */
   private putting = false
-  /** The one conversation read open on this connection: its request's number, the bytes it may take and those that came. It is
-   *  kept past the app's own wait, until the holder's answer, so bytes that are late are not taken for bytes nobody asked for. */
-  private reading: { id: number; max: number; got: number; chunks: Buffer[] } | null = null
+  /** The one conversation read open on this connection: its request's number, the bytes it may take, those that came and the one
+   *  buffer of the asked size they are copied into, so a read holds that and no more however its pieces are cut. It is kept past
+   *  the app's own wait, until the holder's answer, so bytes that are late are not taken for bytes nobody asked for. */
+  private reading: { id: number; max: number; got: number; into: Buffer } | null = null
   private readonly stream: Duplex
   private readonly reader = new FrameReader('helper_to_app')
   private nextId = 2
@@ -808,12 +809,13 @@ export class HolderConnection extends EventEmitter<HolderConnectionEvents> {
     if (this.closed) throw new HolderError('io', 'the connection is closed')
     const { gen, n, from, max } = ask
     // The number request() takes next, so the holder's answer lets the slot go.
-    const slot = { id: this.nextId, max, got: 0, chunks: [] as Buffer[] }
+    const slot = { id: this.nextId, max, got: 0, into: Buffer.allocUnsafe(max) }
     this.reading = slot
     let done = null as { bytes: Buffer; size: number } | null
     await this.request({ t: CONVERSATION_READ, gen, n, from, max }, (m) => {
       const end = readConversationChunk(m, { gen, n, from, max }, slot.got)
-      if (end) done = { bytes: Buffer.concat(slot.chunks), size: end.size }
+      // A copy of what came, so a short answer does not keep the whole buffer.
+      if (end) done = { bytes: Buffer.from(slot.into.subarray(0, slot.got)), size: end.size }
     }, CONVERSATION_WAIT_MS)
     if (!done) throw new HolderError('bad-frame', 'the holder answered conversation.read with a reply that does not read')
     return done
@@ -826,8 +828,8 @@ export class HolderConnection extends EventEmitter<HolderConnectionEvents> {
       this.close()
       return
     }
+    bytes.copy(slot.into, slot.got)
     slot.got += bytes.length
-    slot.chunks.push(bytes)
   }
 
   /**
