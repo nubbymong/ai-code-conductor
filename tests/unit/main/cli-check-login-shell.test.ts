@@ -96,6 +96,7 @@ vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi
 const { registerCliHandlers } = await import('../../../src/main/ipc/cli-handlers')
 const { _resetKeptLoginShellPathForTest, keepLoginShellPath, keptLoginShellPath } = await import('../../../src/main/login-shell')
 const { IPC } = await import('../../../src/shared/ipc-channels')
+const { declareInstallFolder, programToRun, _resetInstallFoldersForTest } = await import('../../../src/main/assistant-install-folder')
 
 const ORIGINAL_PLATFORM = Object.getOwnPropertyDescriptor(process, 'platform')!
 const cliCheck = (): Promise<unknown> => Promise.resolve(h.handlers.get(IPC.CLI_CHECK)!({ sender: {} }))
@@ -263,5 +264,58 @@ describe('the CLI check on macOS and Linux (IPC.CLI_CHECK)', () => {
     h.which = 'exit1-named'
     expect(await cliCheck()).toBe(true)
     expect(h.asked).toEqual(['plain'])
+  })
+})
+
+// Where its installer puts it (the package's installFolder): the check asks there only when the shells answered and
+// named none, and keeps the full path for what the app then starts.
+describe('the CLI check: the installer\'s own folder', () => {
+  const IN_FOLDER = '/ccc-none/home/.local/bin/claude'
+  const savedHome = process.env.HOME
+  beforeEach(async () => {
+    const { promises } = await import('fs')
+    process.env.HOME = '/ccc-none/home'
+    _resetInstallFoldersForTest()
+    declareInstallFolder({ program: 'claude', folders: { linux: ['.local', 'bin'] } })
+    vi.spyOn(promises, 'stat').mockImplementation((async (p: unknown) => {
+      if (p === IN_FOLDER) return { isFile: () => true, uid: 0 }
+      throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' })
+    }) as never)
+    vi.spyOn(promises, 'access').mockImplementation(async () => {})
+    h.interactive = marked('', '/ccc-none/usr')
+  })
+  afterEach(() => {
+    vi.restoreAllMocks()
+    _resetInstallFoldersForTest()
+    if (savedHome === undefined) delete process.env.HOME
+    else process.env.HOME = savedHome
+  })
+
+  it('the shells name none and the folder holds it: true, and it is what the app starts', async () => {
+    h.which = 'exit1'
+    expect(await cliCheck()).toBe(true)
+    expect(programToRun('claude')).toBe(IN_FOLDER)
+  })
+
+  it('the login shell names one again: the folder\'s answer is forgotten', async () => {
+    h.which = 'exit1'
+    await cliCheck()
+    h.which = 'found'
+    expect(await cliCheck()).toBe(true)
+    expect(programToRun('claude')).toBe('claude')
+  })
+
+  it('the login shell gave no answer: null, and the folder is not asked', async () => {
+    h.which = 'timeout'
+    expect(await cliCheck()).toBe(null)
+    expect(programToRun('claude')).toBe('claude')
+  })
+
+  it('the user\'s own shell gave no answer and which misses: null, and the folder is not asked', async () => {
+    h.ownPathShell = true
+    h.ownPath = null
+    h.which = 'exit1'
+    expect(await cliCheck()).toBe(null)
+    expect(programToRun('claude')).toBe('claude')
   })
 })

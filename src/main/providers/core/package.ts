@@ -68,6 +68,15 @@ export interface InstallRecipe {
   note?: string
 }
 
+/** The folder below the user's home where the assistant's own installer puts its program, on each system it has
+ *  one, as path segments. The lookups for the program ask it after the user's login shell, never before it
+ *  (assistant-install-folder.ts). */
+export interface ProviderInstallFolder {
+  /** The program's plain file name. */
+  readonly program: string
+  readonly folders: Readonly<Partial<Record<'win32' | 'darwin' | 'linux', readonly string[]>>>
+}
+
 /** An opaque realm reference resolved inside the main process. */
 export interface RealmRef { authRealmId: string }
 
@@ -869,6 +878,8 @@ export interface ProviderPackage {
    *  Each the whole name, anchored, with no flags. The app does not bring one into an account home, and removes one there
    *  once it is thirty days old (leftover-sweep.ts). */
   readonly homeLeftovers?: readonly RegExp[]
+  /** Where its own installer puts its program, when that folder is not always on the PATH a login shell builds. */
+  readonly installFolder?: ProviderInstallFolder
   readonly setup?: ProviderSetupOperations
   readonly auth?: ProviderAuthOperations
   /** Present when the provider's accounts launch through the accounts

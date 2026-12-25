@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "0bc33c5547331d439b1fcfebfeb0b4b0593ee7ce6723e48f50ce1565037d8e41",
-  "manifestHead": "6f849a92d33428e95a1400a3c8ef329753fdeb78",
+  "manifestPathDigest": "37434a37bd70b2522f38b468ab19fcd8eda6a535fdfbc1b6260b4cc41064cc84",
+  "manifestHead": "38a9dbeee511941aa02ecade416f3beb24036641",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -9332,6 +9332,28 @@
       "disposition": "added",
       "evidence": "new WP2 PR 4 P4.3 re-review test (RASK-1, 56200cd5): through the real spawnPty, an Ask launch of either assistant runs in the help folder main has just rebuilt, and a resumed Ask conversation (a restored tab's, a Restart's, Codex's kept one, the picker's) is resumed only when it ran in that folder, otherwise a fresh start there; a non-Ask launch is unchanged (WP1.68); tests/unit/main/ask-launch-folder.test.ts; WP2 PR 4 ADR-009 round 1 (63968ba0): changed by the pass's fixes (WP1.68); tests/unit/main/ask-launch-folder.test.ts; WP2 PR 4 (c1c34f1f, f5370bad): changed by those commits (WP1.68); tests/unit/main/ask-launch-folder.test.ts; WP2 PR 4 owner answers (2026-10-04) (integration round 3): the fake provider no longer offers a launch route (WP1.68); tests/unit/main/ask-launch-folder.test.ts; WP2 PR 4 fix pass 13 (cdde4930): its mock of the Conductor MCP server names releaseMcpSessionProvider; no Codex text changed",
       "note": ""
+    },
+    {
+      "path": "tests/unit/main/assistant-found-in-its-folder.test.ts",
+      "predicates": [
+        "P07",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.45 SET45 test (tests/unit/main/assistant-found-in-its-folder.test.ts, run on macOS and Linux by CI): each assistant found where its own installer puts it, with a real login shell whose PATH lacks the folder and a real link in it, for Claude Code and Codex (WP1.2)",
+      "note": "created by SET45 PR 2"
+    },
+    {
+      "path": "tests/unit/main/assistant-install-folder.test.ts",
+      "predicates": [
+        "P07",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.45 SET45 test (tests/unit/main/assistant-install-folder.test.ts): the installer's folder a package declares, asked after the login shell and never before it, and what a session and Codex's lookup then run, on stand-ins (WP1.2)",
+      "note": "created by SET45 PR 2"
     },
     {
       "path": "tests/unit/main/attention-rule.test.ts",

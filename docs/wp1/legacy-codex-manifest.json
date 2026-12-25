@@ -1,9 +1,9 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-25T17:29:06.365Z",
-  "head": "6f849a92d33428e95a1400a3c8ef329753fdeb78",
-  "tree": "5ccb1be8531085865ec5661278401e27f4a96a7b",
-  "scannedWorkingTree": false,
+  "generatedAt": "2026-12-25T19:00:55.394Z",
+  "head": "38a9dbeee511941aa02ecade416f3beb24036641",
+  "tree": "9c99a5630edb2d981a01719c974b10893a5feaf2",
+  "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
     {
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 6625,
+  "trackedFileCount": 6629,
   "excludedFileCount": 1225,
-  "scannedFileCount": 5400,
+  "scannedFileCount": 5404,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -140,8 +140,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1468,
-  "pathDigest": "0bc33c5547331d439b1fcfebfeb0b4b0593ee7ce6723e48f50ce1565037d8e41",
+  "matchedPathCount": 1470,
+  "pathDigest": "37434a37bd70b2522f38b468ab19fcd8eda6a535fdfbc1b6260b4cc41064cc84",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -6132,6 +6132,22 @@
         "P13"
       ],
       "lineCount": 36
+    },
+    {
+      "path": "tests/unit/main/assistant-found-in-its-folder.test.ts",
+      "predicates": [
+        "P07",
+        "P13"
+      ],
+      "lineCount": 12
+    },
+    {
+      "path": "tests/unit/main/assistant-install-folder.test.ts",
+      "predicates": [
+        "P07",
+        "P13"
+      ],
+      "lineCount": 19
     },
     {
       "path": "tests/unit/main/attention-rule.test.ts",
