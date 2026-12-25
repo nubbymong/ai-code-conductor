@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-25T17:01:21.325Z",
-  "head": "261afce48cbad9f7605613ed183a9c833e55398e",
-  "tree": "e36927c95ff2cea8e92f1fc398343dbb43c499aa",
+  "generatedAt": "2026-12-25T20:24:49.079Z",
+  "head": "87fcbc06f3c444a0f9ca0b389a53695108c2d92d",
+  "tree": "0161aa73a68c4ce80ae1d0286e675a47052831df",
   "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 6623,
-  "excludedFileCount": 1215,
-  "scannedFileCount": 5408,
+  "trackedFileCount": 6650,
+  "excludedFileCount": 1217,
+  "scannedFileCount": 5433,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -140,8 +140,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1457,
-  "pathDigest": "53a448b608f090fb5a95c666915aa0bb84fe416f28ee365a284be536f8994d47",
+  "matchedPathCount": 1461,
+  "pathDigest": "3d5c267b438045365b08c9a95d0d1780a9939872c0fca34778a69d83e0546197",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -1425,6 +1425,21 @@
         "P14"
       ],
       "lineCount": 41
+    },
+    {
+      "path": "scripts/guide-walks/stand-in/review-turn.cjs",
+      "predicates": [
+        "P14"
+      ],
+      "lineCount": 9
+    },
+    {
+      "path": "scripts/guide-walks/states/assistants.cjs",
+      "predicates": [
+        "P05",
+        "P14"
+      ],
+      "lineCount": 6
     },
     {
       "path": "scripts/lib/codex-resume-picker-lib.js",
@@ -4290,7 +4305,14 @@
       "predicates": [
         "P14"
       ],
-      "lineCount": 1
+      "lineCount": 20
+    },
+    {
+      "path": "src/shared/guide/walks/code-review.json",
+      "predicates": [
+        "P14"
+      ],
+      "lineCount": 20
     },
     {
       "path": "src/shared/guide/walks/first-config.json",
@@ -4304,7 +4326,7 @@
       "predicates": [
         "P14"
       ],
-      "lineCount": 3
+      "lineCount": 4
     },
     {
       "path": "src/shared/guide/walks/tokenomics.json",
@@ -11096,7 +11118,14 @@
         "P04",
         "P13"
       ],
-      "lineCount": 34
+      "lineCount": 36
+    },
+    {
+      "path": "tests/unit/scripts/guide-walks-review-turn.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 8
     },
     {
       "path": "tests/unit/scripts/helper-probe-p3-p6.test.ts",
