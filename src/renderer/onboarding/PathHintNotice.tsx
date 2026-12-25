@@ -40,7 +40,7 @@ export function pathHintText(hint: PathHintView, toolName: string): string {
     case 'restart':
       return hint.unresolved
         ? `Your PATH in Windows also names a folder through a variable set after this app started (such as nvm-windows' NVM_SYMLINK), which the app cannot look in until it starts again. If you installed ${toolName} there, quit AI Code Conductor and start it again.`
-        : 'Quit the app and open it again to use it.'
+        : `${toolName} is installed. Quit the app and open it again to use it.`
   }
 }
 
