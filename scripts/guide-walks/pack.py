@@ -2,7 +2,8 @@
 
 The recorder's pictures become one chain of layers: a layer is a whole picture of the window (a plate) or the part that
 changed since the state before (a patch), AVIF at twice the window's size. Every pixel is cut from a recorded picture.
-A step's pictures are "the layers up to number k".
+A picture of a step is "the layers up to number k". A step's picture at rest is `still`; an act that moves the screen
+also has the pictures it goes through, and one that only rests the pointer has none of its own.
 
     python pack.py <recording folder> --out <folder>      one <feature>-<theme>.pack for each steps.json found
     python pack.py --self-test                            packs two made-up pictures and reads them back
@@ -30,7 +31,7 @@ QUALITY, QUALITY_PLATE, SUBSAMPLING = 46, 40, '4:4:4'
 CELL = 16
 # A still against stills is read finely, anything with a frame coarsely.
 T_STILL, T_FRAME = 7, 10
-# Frames kept of one act: the large changes are left out, and at most this many small ones (typing).
+# Frames kept of one act: at most this many of its small changes (typing).
 SMALL_FRAMES = 14
 # The acts whose motion the page plays; a resting pointer and a wait for nothing film only what moves by itself.
 MOVING = ('press', 'right-press', 'type', 'key', 'drag', 'scroll')
@@ -43,6 +44,7 @@ class Chain:
     def __init__(self, folder):
         self.folder = folder
         self.images, self.index, self.layers, self.bytes = [], {}, [], []
+        self.at = {}
         self.prev = self.prev4 = self.prev_name = None
         self.dirty = []
         self.snaps = []
@@ -120,9 +122,12 @@ class Chain:
         self.prev, self.prev4 = comp, self.down(comp)
 
     def state(self, name):
-        """Adds what `name` changes against the state before; the number of layers after it."""
+        """Adds what `name` changes against the state before; the number of layers after it. A picture already laid is
+        the layers up to where it was laid, and costs nothing again."""
         if name == self.prev_name:
             return len(self.layers)
+        if name in self.at:
+            return self.at[name]
         a = self.load(name)
         frame = bool(FRAME_RE.search(name))
         if self.prev is None:
@@ -139,6 +144,7 @@ class Chain:
             else:
                 self.screen_back(a, a4, frame)
         self.prev_name = name
+        self.at[name] = len(self.layers)
         return len(self.layers)
 
     def screen_back(self, a, a4, frame):
@@ -158,22 +164,18 @@ class Chain:
         self.dirty = [[0, 0] + list(self.size)] if frame else []
 
     def frames(self, frames):
-        """Of one act's frames, the ones that are kept, as states."""
-        sizes, p4 = [], self.prev4
-        for f in frames:
-            c4 = self.down(self.load(f['file']))
-            sizes.append(self.area(self.rects(p4, c4, T_FRAME)))
-            p4 = c4
-        small = [k for k, s in enumerate(sizes) if s <= 0.10]
+        """Of one act's frames, the small changes, as states: a frame that redraws much of the window is left out, and
+        the picture after it draws that once."""
+        small = [f for f in frames if self.area(self.rects(self.prev4, self.down(self.load(f['file'])), T_FRAME)) <= 0.10]
         if len(small) > SMALL_FRAMES:
             step = len(small) / float(SMALL_FRAMES)
-            small = sorted(set([small[int(k * step)] for k in range(SMALL_FRAMES)] + [small[-1]]))
+            small = [small[k] for k in sorted(set([int(n * step) for n in range(SMALL_FRAMES)] + [len(small) - 1]))]
         kept = []
-        for k in small:
+        for f in small:
             before = len(self.layers)
-            end = self.state(frames[k]['file'])
+            end = self.state(f['file'])
             if end != before:
-                kept.append({'ms': frames[k]['ms'], 'end': end})
+                kept.append({'ms': f['ms'], 'end': end})
         return kept
 
 
@@ -247,14 +249,15 @@ def pack_walk(folder):
             moves = act['do'] in MOVING or act.get('expected')
             if act.get('target'):
                 out['target'] = pick(act['target'], ['id', 'file', 'name', 'box'])
-            out['before'] = chain.state(act['before'])
-            if act.get('over'):
-                out['over'] = chain.state(act['over'])
-            out['frames'] = chain.frames(act.get('frames') or []) if moves else []
-            out['after'] = chain.state(act['after'])
+            if moves:
+                out['before'] = chain.state(act['before'])
+                if act.get('over'):
+                    out['over'] = chain.state(act['over'])
+                out['frames'] = chain.frames(act.get('frames') or [])
+                out['after'] = chain.state(act['after'])
             step['acts'].append(out)
         step['shows'] = [pick(t, ['id', 'file', 'name', 'box', 'boxBefore', 'in', 'view']) for t in s.get('shows') or []]
-        step['after'] = chain.state(s['after'])
+        step['still'] = chain.state((s.get('atRest') or {}).get('picture') or s['after'])
         steps.append(step)
     header = {
         'v': 1, 'feature': record['feature'], 'theme': record['theme'], 'name': record['name'], 'build': record.get('build'),
@@ -321,7 +324,7 @@ def self_test():
     assert (plate['x'], plate['y'], plate['w'], plate['h']) == (0, 0, 160, 96)
     assert patch['x'] <= 112 and patch['y'] <= 64 and patch['x'] + patch['w'] >= 144 and patch['y'] + patch['h'] >= 80 and patch['w'] < 80, patch
     act = header['steps'][0]['acts'][0]
-    assert (act['before'], act['after'], header['steps'][0]['after']) == (1, 2, 2), act
+    assert (act['before'], act['after'], header['steps'][0]['still']) == (1, 2, 2), act
     assert act['target'] == {'name': 'Launch', 'box': [1, 2, 3, 4]}
     at = 12 + length
     for image in header['images']:
