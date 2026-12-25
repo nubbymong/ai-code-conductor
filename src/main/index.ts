@@ -1284,7 +1284,7 @@ if (!gotTheLock) {
     const ptyMonitor = new PtyIntegrityMonitor({ say: logAt })
     setPtyIntegrityMonitor(ptyMonitor)
     // Before any tab can spawn (this callback runs through without a wait):
-    // with the setting on, terminals a crash left held are kept for their tabs.
+    // terminals a crash left held are kept for their tabs.
     // The version of Claude Code its tabs' hook entries follow (read at once from what the app has, never waited for).
     setClaudeVersionSource(peekClaudeCliVersion)
     try { initSessionHelper(pushDiagnostics) } catch (err) { logError('[main] session helper start failed:', err) }
