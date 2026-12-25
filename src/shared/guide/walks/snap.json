@@ -13,5 +13,199 @@
   },
   "since": "1.4",
   "small": "Capture a region of any screen.",
-  "steps": []
+  "steps": [
+    {
+      "title": "Press Snap",
+      "says": "Press Snap under the terminal. It offers Rectangle, or a whole window.",
+      "words": "snap button screenshot menu",
+      "view": [
+        "whole"
+      ],
+      "rest": "after",
+      "shows": [
+        {
+          "file": "src/renderer/components/ScreenshotButton.tsx",
+          "testid": "snap-menu"
+        }
+      ],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/ScreenshotButton.tsx",
+            "testid": "snap-button"
+          },
+          "expect": {
+            "file": "src/renderer/components/ScreenshotButton.tsx",
+            "testid": "snap-rectangle"
+          }
+        }
+      ]
+    },
+    {
+      "title": "The screen dims",
+      "says": "Choose Rectangle. The screen dims and stands still, ready for you to drag.",
+      "words": "dim screen still rectangle",
+      "view": [
+        "whole"
+      ],
+      "rest": "after",
+      "cut": true,
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/ScreenshotButton.tsx",
+            "testid": "snap-rectangle"
+          },
+          "expect": {
+            "snap": "shown"
+          }
+        }
+      ]
+    },
+    {
+      "title": "Drag a region",
+      "says": "Drag round what you want to show. Its size stands beside the rectangle.",
+      "words": "drag region area select",
+      "view": [
+        "whole"
+      ],
+      "rest": "after",
+      "cut": true,
+      "acts": [
+        {
+          "do": "drag",
+          "on": "snap",
+          "target": {
+            "terminal": "Bash(npm test"
+          },
+          "at": [
+            -0.05,
+            -0.2
+          ],
+          "to": {
+            "terminal": "PromoField.test.tsx"
+          },
+          "toAt": [
+            1.04,
+            2.3
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Take the picture",
+      "says": "Press Enter. Your session gets the picture, with a short line asking it to look.",
+      "words": "enter send session picture",
+      "view": [
+        "whole"
+      ],
+      "rest": "after",
+      "cut": true,
+      "shows": [
+        {
+          "terminal": "[Image #1]"
+        }
+      ],
+      "acts": [
+        {
+          "do": "key",
+          "on": "snap",
+          "key": "Enter",
+          "expect": [
+            {
+              "snap": "gone"
+            },
+            {
+              "terminal": "[Image #1]"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "What the session does",
+      "says": "It reads the picture like anything else you send, and answers about it.",
+      "words": "answer read picture reply",
+      "view": [
+        "whole"
+      ],
+      "rest": "after",
+      "shows": [
+        {
+          "terminal": "I see the test run"
+        }
+      ],
+      "acts": [
+        {
+          "do": "wait",
+          "expect": {
+            "terminal": "I see the test run"
+          }
+        }
+      ]
+    }
+  ],
+  "words": "snap screenshot screen capture region rectangle window picture",
+  "sample": {
+    "states": {
+      "storefront": "idle"
+    },
+    "ownScale": true,
+    "setup": [
+      {
+        "do": "press",
+        "target": {
+          "file": "src/renderer/components/ResumeWindow.tsx",
+          "testid": "resume-window-resume"
+        },
+        "expect": [
+          {
+            "gone": {
+              "file": "src/renderer/components/ResumeWindow.tsx",
+              "testid": "resume-window"
+            }
+          },
+          {
+            "terminal": "accept edits on"
+          },
+          {
+            "gone": {
+              "file": "src/renderer/components/RestoringCover.tsx",
+              "testid": "restoring-overlay"
+            }
+          },
+          {
+            "gone": {
+              "file": "src/renderer/components/RestoringCover.tsx",
+              "testid": "restoring-cover"
+            }
+          }
+        ]
+      },
+      {
+        "do": "press",
+        "target": {
+          "map": "tab-strip.session-tab.tab",
+          "text": "promo codes"
+        },
+        "expect": {
+          "map": "tab-strip.session-tab.tab",
+          "text": "promo codes",
+          "attr": [
+            "aria-current",
+            "true"
+          ]
+        }
+      }
+    ]
+  },
+  "views": {
+    "whole": {
+      "parts": [
+        "window"
+      ]
+    }
+  }
 }

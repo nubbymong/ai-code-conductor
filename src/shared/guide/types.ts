@@ -34,7 +34,7 @@ export type GuideName = (typeof GUIDE_NAMES)[number]
  *  is recorded. PR 11 takes this away. */
 export const STILL_TO_COME: readonly GuideName[] = [
   'saved-configs', 'ask', 'kept-and-sent', 'tips',
-  'restart', 'snap', 'dynamic-workflows', 'switch-account', 'coming-back',
+  'restart', 'dynamic-workflows', 'switch-account', 'coming-back',
   'tokenomics', 'insights', 'memory', 'sentinel',
   'machines', 'remote-sessions', 'accounts', 'services', 'agent-tools', 'settings', 'orchestration',
 ]
@@ -111,6 +111,8 @@ export interface WalkAct {
   by?: [number, number]
   /** Where in the target the pointer stops, as shares of its box. */
   at?: [number, number]
+  /** drag: where in `to` it ends, as shares of its box; its middle without. */
+  toAt?: [number, number]
   /** How the page's pointer stands at the part: by (beside it), at (on its
    *  corner), under, in (inside a field), type (at the end of a field). */
   aim?: 'by' | 'at' | 'under' | 'in' | 'type'

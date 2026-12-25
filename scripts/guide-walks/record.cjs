@@ -578,7 +578,7 @@ async function recordAct(ctx, act, step, dir, stem, picture, write) {
 function point(record, act) {
   const at = (box, shares) => (shares ? actions.pointIn({ x: box[0], y: box[1], width: box[2], height: box[3] }, shares) : boxes.aim(box, act.aim))
   if (record.target && record.target.box) record.point = at(record.target.box, act.at)
-  if (record.to && record.to.box) record.toPoint = at(record.to.box)
+  if (record.to && record.to.box) record.toPoint = at(record.to.box, act.toAt)
 }
 
 /** The pointer goes to the part, and the picture with it there is taken. */
