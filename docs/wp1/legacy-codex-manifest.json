@@ -1,9 +1,9 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-25T17:01:21.325Z",
-  "head": "261afce48cbad9f7605613ed183a9c833e55398e",
-  "tree": "e36927c95ff2cea8e92f1fc398343dbb43c499aa",
-  "scannedWorkingTree": true,
+  "generatedAt": "2026-12-25T22:27:47.065Z",
+  "head": "95bbf8a132f4f750cbfb8956b15be4d1656e3c9e",
+  "tree": "c720c7d8b1de46d7a7d031b51b605e59bac1d10b",
+  "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
     {
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 6623,
-  "excludedFileCount": 1215,
-  "scannedFileCount": 5408,
+  "trackedFileCount": 6641,
+  "excludedFileCount": 1216,
+  "scannedFileCount": 5425,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -4304,7 +4304,7 @@
       "predicates": [
         "P14"
       ],
-      "lineCount": 3
+      "lineCount": 4
     },
     {
       "path": "src/shared/guide/walks/tokenomics.json",
@@ -11096,7 +11096,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 34
+      "lineCount": 36
     },
     {
       "path": "tests/unit/scripts/helper-probe-p3-p6.test.ts",
