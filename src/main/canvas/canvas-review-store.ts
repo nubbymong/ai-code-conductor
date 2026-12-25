@@ -70,6 +70,7 @@ import {
 } from '../../shared/canvas'
 import { atomicWriteSecure, mkdirSecure } from '../account-profiles'
 import { logInfo } from '../debug-logger'
+import { mark } from '../log-marks'
 import { dropKept, keepText, keptText, type KeptIo } from '../config-kept'
 import { keptFileIo } from '../kept-file-io'
 import { getResourcesDirectory } from '../ipc/setup-handlers'
@@ -2369,6 +2370,8 @@ export function submitReview(
     for (const write of pngWrites) atomicWriteSecure(write.absPath, write.bytes)
   }
   commit(next)
+  // #849: a review sent, with its number of notes and nothing of what they say.
+  mark('canvas review', nextReview.annotationIds.length)
   for (const img of doomedComposer) unlinkPastedImage(canvas.canvasId, img)
   // Submitting IS responding: the ready-marked round leaves the review queue
   // (#366). After the commit, so a failed submit never clears what is owed;

@@ -11,6 +11,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import AgentCanvasButton from '../../../src/renderer/components/AgentCanvasButton'
 import { useExcalidrawStore } from '../../../src/renderer/stores/excalidrawStore'
+import { openAltPane } from '../../../src/renderer/stores/altPane'
 import { sanitizePasteIntoTerminal } from '../../../src/renderer/utils/terminalInput'
 import { logPageOpened, markTextPaste } from '../../../src/renderer/utils/logMarks'
 import { PAGE_ORDER } from '../../../src/renderer/page-tabs'
@@ -55,10 +56,13 @@ describe('a page opened', () => {
   })
 })
 
-describe('the canvas button', () => {
-  it('opening the canvas is marked, closing it is not', () => {
-    const SID = 'session-mark'
-    useExcalidrawStore.getState().setOpen(SID, false)
+describe('the canvas pane opened and closed', () => {
+  const SID = 'session-mark'
+  const pane = () => useExcalidrawStore.getState()
+
+  it('the button opens it (one mark) and closes it (one mark)', () => {
+    pane().setOpen(SID, false)
+    mark.mockClear()
     const host = document.createElement('div')
     document.body.appendChild(host)
     const root = createRoot(host)
@@ -66,8 +70,44 @@ describe('the canvas button', () => {
     const press = () => act(() => { host.querySelector('button')!.click() })
     press()
     press()
-    expect(mark.mock.calls).toEqual([['canvas', 1]])
+    expect(mark.mock.calls).toEqual([['canvas', 1], ['canvas closed', 1]])
     act(() => root.unmount())
     host.remove()
+  })
+
+  it('every other way it closes is one mark too: its own Close, another surface opening over it, the hand-back after a submit', () => {
+    vi.useFakeTimers()
+    try {
+      pane().setOpen(SID, true)
+      mark.mockClear()
+      pane().setOpen(SID, false)
+      pane().setOpen(SID, false)
+      expect(mark.mock.calls).toEqual([['canvas closed', 1]])
+
+      pane().setOpen(SID, true)
+      mark.mockClear()
+      openAltPane(SID, 'logs')
+      expect(mark.mock.calls).toEqual([['canvas closed', 1]])
+
+      pane().setOpen(SID, true)
+      mark.mockClear()
+      pane().beginSubmitReturn(SID, 10)
+      vi.advanceTimersByTime(20)
+      expect(mark.mock.calls).toEqual([['canvas closed', 1]])
+
+      pane().togglePane(SID)
+      mark.mockClear()
+      pane().togglePane(SID)
+      expect(mark.mock.calls).toEqual([['canvas closed', 1]])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('a tab that went away with its pane open is not a close, and a saved drawing read in is not an opening', () => {
+    pane().setOpen(SID, true)
+    mark.mockClear()
+    pane().reconcile([])
+    expect(mark).not.toHaveBeenCalled()
   })
 })

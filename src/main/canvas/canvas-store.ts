@@ -51,6 +51,7 @@ import { atomicWriteSecure, mkdirSecure } from '../account-profiles'
 import { helpWorkspaceDir } from '../help-workspace'
 import { deriveInstallKey } from '../install-secret'
 import { getResourcesDirectory } from '../ipc/setup-handlers'
+import { mark } from '../log-marks'
 import { isHomeOrAncestor } from '../path-utils'
 import {
   FORMAT_CONTROLS_RE,
@@ -1883,6 +1884,8 @@ export function setVersionVerdict(
   persist(next)
   canvases.set(record.canvasId, next)
   emitChanged(next)
+  // #849: the one place a version is ruled on is where the app log hears it. Dismissed is neither.
+  if (decision.state !== 'dismissed') mark(decision.state === 'approved' ? 'canvas approved' : 'canvas rejected')
   return toState(next)
 }
 
