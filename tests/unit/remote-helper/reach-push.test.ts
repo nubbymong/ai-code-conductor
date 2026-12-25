@@ -10,7 +10,8 @@
  *
  * Mutants this must catch: a view sent again when nothing changed; a Checking that lasts under a second or never ends; a second timer
  * of main's own; Needs Check read as Checking; an up machine listed; a reader that lets an unknown state, a non-number `since` or a
- * non-string id through; a view and its hold's timer worked from two readings of the clock.
+ * non-string id through; a view and its hold's timer worked from two readings of the clock; a hold kept for as long as the clock was
+ * set back.
  */
 
 import { describe, it, expect } from 'vitest'
@@ -165,6 +166,31 @@ describe('Checking is seen', () => {
     await clock.advance(REACH_CHECKING_HOLD_MS + 50)
     expect(sent.at(-1)!.machines[0].state).toBe('reconnecting')
     expect(clock.armed).toBe(0)
+  })
+
+  it('a clock set back does not stretch a held Checking, and the old hold does not come back when the clock reaches it', async () => {
+    const r = rig([machine({ busy: true })])
+    r.push.changed()
+    r.state.machines = [machine({ busy: false, quick: false })]
+    // The clock is set back by a minute (the user, a time service) while the hold is on.
+    r.clock.t -= 60_000
+    r.push.changed()
+    expect(r.sent.at(-1)!.machines[0].state).toBe('unreachable')
+    expect(r.clock.armed).toBe(0)
+    await r.clock.advance(60_000 + REACH_CHECKING_HOLD_MS / 2)
+    expect(r.push.current().machines[0].state).toBe('unreachable')
+    r.push.changed()
+    expect(r.sent.at(-1)!.machines[0].state).toBe('unreachable')
+  })
+
+  it('nor the held Checking of a machine that is no longer in the list', () => {
+    const r = rig([machine({ busy: true })])
+    r.push.changed()
+    r.state.machines = []
+    r.clock.t -= 60_000
+    r.push.changed()
+    expect(r.sent.at(-1)!.machines).toEqual([])
+    expect(r.clock.armed).toBe(0)
   })
 })
 
