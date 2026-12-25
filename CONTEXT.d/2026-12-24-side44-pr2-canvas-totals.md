@@ -36,8 +36,9 @@ the bound of the removed listing sweep.
 
 Touches IPC and the preload: one new read, `canvas:totals`, and two channels
 removed. It takes a strict payload from the app's own window, two lists of up to
-256 session ids (asked about, and open), and answers ids, titles, times, flags and
-counts: no path, no folder and no text of a note. To attack: learn of a live other
+256 session ids (asked about, and open), and answers ids, titles, times, flags,
+counts and, of a canvas offered to resume, its kind and the name of the config it was
+made under: no path, no folder and no text of a note. To attack: learn of a live other
 session's canvas from any part of the answer; get an answer from another sender or
 frame; pass a payload of another shape; use the open-tab ids to widen what is
 offered to resume rather than narrow it. The adversarial pass is run once before
