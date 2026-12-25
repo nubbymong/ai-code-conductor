@@ -284,7 +284,8 @@
           "target": {
             "map": "tab-strip.session-tab.needs-you-mark"
           },
-          "aim": "at"
+          "aim": "at",
+          "leave": true
         }
       ]
     },
