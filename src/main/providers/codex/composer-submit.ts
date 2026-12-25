@@ -343,7 +343,8 @@ export interface ComposerSubmitOptions {
    *  Codex's own commands (`/plan`), whose popup replaces the footer once it
    *  is typed: it is confirmed as the app's Codex commands are
    *  (codexCommandTyped: the composer holding exactly it, and under it only
-   *  its popup or the footer). Absent or false: a text, confirmed as one. */
+   *  its popup or the footer), and as a text where Codex draws no popup for
+   *  it. Absent or false: a text, confirmed as one. */
   command?: boolean
   /** 2.1.3-beta.25 plan phase 3, fix round 1: the text is for the CLI's
    *  FIRST ready prompt only (a Plan mode launch's /plan, here and on another
@@ -731,11 +732,11 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
     // A folded text is shown whole when the placeholders and what is drawn beside them are all of it: Codex draws
     // one placeholder for it, or takes it in parts (#885). Codex folds from 1,001 code points on.
     const inParts = (t: string): boolean => folded && pastedParts(codexComposerDraft(screen.lines, models, screen.title, turn ?? {}) ?? '', t) === 'whole'
-    const confirmed = opts.command === true
-      ? codexCommandTyped(screen.lines, text, models, screen.title, turn)
-      : folded ? inParts(body) : codexTextTyped(screen.lines, body, models, screen.title, turn)
+    const asText = folded ? inParts(body) : codexTextTyped(screen.lines, body, models, screen.title, turn)
+    // A command is confirmed under its popup too; with no popup (words after the name, or none for it) it is read as a text.
+    const confirmed = (opts.command === true && codexCommandTyped(screen.lines, text, models, screen.title, turn)) || asText
     if (confirmed) return { delivered: true }
-    return kept.removed > 0 && opts.command !== true && (codexTextTyped(screen.lines, kept.text, models, screen.title, turn) || inParts(kept.text))
+    return kept.removed > 0 && (codexTextTyped(screen.lines, kept.text, models, screen.title, turn) || inParts(kept.text))
       ? { delivered: true, leftOut: kept.removed } : null
   }
 

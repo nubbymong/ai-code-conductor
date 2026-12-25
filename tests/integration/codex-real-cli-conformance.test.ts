@@ -134,6 +134,7 @@ import { askCodexMxcInBackground } from '../../src/main/providers/codex/index'
 import { codexMxcReadingFor } from '../../src/main/providers/codex/discovery'
 import { codexFileChoices } from '../../src/main/providers/codex/settings'
 import { CODEX_C_WARNING_FROM, CODEX_HOLDS_QUESTIONS_MIN_VERSION, CODEX_MXC_MIN_VERSION, codexVersionAtLeast } from '../../src/main/providers/codex/cli-contract'
+import { codexDoorMembers } from '../../src/main/providers/codex/run-screen-doors'
 import { submitToCodexComposer, needsBracketedPaste, PASTE_START, PASTE_END, TAKE_BACK_KEY, TAKE_BACK_JOIN_KEY, type ComposerSubmitDeps, type ComposerSubmitResult } from '../../src/main/providers/codex/composer-submit'
 import { pasteClipboardIntoCodexComposer } from '../../src/main/providers/codex/session-screen'
 import { codexImagePasteKey } from '../../src/main/providers/codex/clipboard-paste'
@@ -1508,8 +1509,9 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
   }, F6_CASE_MS)
 
   /** The app's own prompt door into this Codex: submitToCodexComposer with `paste`. */
-  async function door(text: string): Promise<ComposerSubmitResult> {
-    const deps: ComposerSubmitDeps = {
+  const door = (text: string): Promise<ComposerSubmitResult> => submitToCodexComposer(text, doorDeps(), { readyWaitMs: 20_000, paste: true })
+  function doorDeps(): ComposerSubmitDeps {
+    return {
       readScreen: () => screen(),
       readTitle: () => title,
       settle: settled,
@@ -1521,8 +1523,10 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
       // CODEX177 round 3: the door's own lines, in the job's log.
       log: (msg) => note(`F6 door: ${msg}`),
     }
-    return submitToCodexComposer(text, deps, { readyWaitMs: 20_000, paste: true })
   }
+  /** A prompt button's Send, through the package's own member, which hands a command line to the composer as one. */
+  const button = (text: string) => codexDoorMembers({ has: () => true, submit: (_id, t, o) => submitToCodexComposer(t, doorDeps(), o) })
+    .prompt('f6', text, { readyWaitMs: 20_000, maxCodePoints: 4_000, enterDelayMs: 0 }, {} as never)
 
   it('the start was on a file the app merged (ADR-068): the user\'s key binding left out whole, its other setting brought', () => {
     expect(startedOn).toContain('project_doc_max_bytes = 65536')
@@ -1595,6 +1599,33 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
       expect(result).toEqual({ delivered: true })
       expect(got, PROVE_RED ? WRONG : 'the turn carries the text, its emoji kept').toBe(PROVE_RED ? WRONG : text)
     }
+    await clean()
+  }, F6_CASE_MS)
+
+  it('a prompt button sends one of Codex\'s own commands: confirmed under its list of commands, and it runs with no turn', async () => {
+    expect(started, notReady()).toBe(true)
+    await clean()
+    const turns = () => events.filter((e) => e.ev === 'request' && e.kind === 'turn').length
+    const before = turns()
+    const result = await button('/status')
+    await sleep(1_500)
+    await settled()
+    record({ case: 'door: a command of Codex\'s own from a prompt button', result, turnsMade: turns() - before, rows: rowsShown() })
+    expect(result).toEqual({ outcome: PROVE_RED ? WRONG : 'sent' })
+    expect(turns() - before, '/status is Codex\'s own: no request to the model').toBe(0)
+    await clean()
+  }, F6_CASE_MS)
+
+  it('a prompt button sends a text that starts with a path as text: one turn with all of it', async () => {
+    expect(started, notReady()).toBe(true)
+    await clean()
+    const run = 'ann-door-path-1'
+    const text = `/p11/notes p11 probe ${run} a folder's path, not a command`
+    const result = await button(text)
+    const got = await turnText(run)
+    record({ case: 'door: a text that starts with a path, from a prompt button', result, turn: got })
+    expect(result).toEqual({ outcome: 'sent' })
+    expect(got, PROVE_RED ? WRONG : 'the turn carries the text exactly').toBe(PROVE_RED ? WRONG : text)
     await clean()
   }, F6_CASE_MS)
 
