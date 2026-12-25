@@ -304,7 +304,10 @@ export function showAskNotice(raw: unknown): void {
   const notice = parseAskNotice(raw)
   if (!notice) return
   if (notice.kind === 'sent') { saidSent(notice.sessionId, notice.question); return }
-  if (notice.kind === 'not-delivered' && notice.question) takenBack.delete(askKey(notice.sessionId, notice.question))
+  if (notice.kind === 'not-delivered' && notice.question) {
+    const ask = asks.get(askKey(notice.sessionId, notice.question))
+    if (ask) ask.takenBack = false
+  }
   const { question, ...shown } = notice
   useAskNoticeStore.getState().show(shown, question)
 }
@@ -325,31 +328,38 @@ export function listenForAskNotices(): void {
 export function _resetAskNoticesForTest(): void {
   stopNotices?.()
   stopNotices = null
-  lastHandOff.clear()
-  takenBack.clear()
+  asks.clear()
   useAskNoticeStore.setState({ kept: null, notice: null, under: null, behind: [] })
 }
 
-/** The last hand-off of each question: an answer of an earlier one, or of one taken back, says nothing more. */
-const lastHandOff = new Map<string, number>()
+/** Each question handed to the running tab, by session and text: the number of its last hand-off, and whether it was
+ *  taken back with no word yet on whether it went. Only the last hand-off's answer changes anything. */
+const asks = new Map<string, { handOff: number; takenBack: boolean }>()
 let handOffCount = 0
 const askKey = (sessionId: string, question: string): string => `${sessionId}\n${question}`
-/** Questions taken back with no word yet on whether they went. */
-const takenBack = new Set<string>()
 
-function saidSent(sessionId: string, question: string): void {
-  if (takenBack.delete(askKey(sessionId, question))) useAskNoticeStore.getState().show({ sessionId, kind: 'went' }, question)
+/** It went: one taken back says so, else its waiting line goes. */
+function went(sessionId: string, question: string, takenBack: boolean): void {
+  if (takenBack) useAskNoticeStore.getState().show({ sessionId, kind: 'went' }, question)
   else useAskNoticeStore.getState().sent(sessionId, question)
+}
+
+/** Main's word that a question went. */
+function saidSent(sessionId: string, question: string): void {
+  const ask = asks.get(askKey(sessionId, question))
+  went(sessionId, question, ask?.takenBack === true)
+  if (ask) ask.takenBack = false
 }
 
 /** Take back a question that waits: main types nothing for it from now on. Where main had nothing left to take back, it went. */
 export function cancelAsk(sessionId: string, question: string): void {
   const key = askKey(sessionId, question)
-  lastHandOff.delete(key)
-  takenBack.add(key)
+  const ask = asks.get(key) ?? { handOff: 0, takenBack: false }
+  ask.takenBack = true
+  asks.set(key, ask)
   useAskNoticeStore.getState().drop(sessionId, question)
   void window.electronAPI?.askConductor?.cancel?.({ sessionId, question })
-    ?.then((taken) => { if (taken === false && takenBack.has(key)) saidSent(sessionId, question) })
+    ?.then((taken) => { if (taken === false && ask.takenBack && asks.get(key) === ask) saidSent(sessionId, question) })
     .catch(() => {})
 }
 
@@ -365,12 +375,20 @@ export function cancelAsk(sessionId: string, question: string): void {
  */
 function handQuestionToRunning(id: string, question: string): void {
   useAskNoticeStore.getState().keep(id, question)
+  const key = askKey(id, question)
   const own = ++handOffCount
-  lastHandOff.set(askKey(id, question), own)
-  takenBack.delete(askKey(id, question))
+  asks.set(key, { handOff: own, takenBack: false })
+  /** This hand-off's record, taken as it is answered, while it is still the last for its question. */
+  const answered = () => {
+    const ask = asks.get(key)
+    if (ask?.handOff !== own) return undefined
+    asks.delete(key)
+    return ask
+  }
   const notDelivered = (reason: SubmitNotDeliveredReason, mainAnswered = false, typed = false): void => {
-    // Taken back, or handed over again since. One already written still says so.
-    if (!typed && lastHandOff.get(askKey(id, question)) !== own) return
+    const ask = answered()
+    // An earlier hand-off's, or taken back with nothing typed: nothing to say.
+    if (!ask || (ask.takenBack && !typed)) return
     useAskNoticeStore.getState().keep(id, question)
     // Main answered that it has no such running session while the tab is
     // open and has not ended: its process is still starting (a second click,
@@ -388,8 +406,11 @@ function handQuestionToRunning(id: string, question: string): void {
   void Promise.resolve()
     .then(() => handOff({ sessionId: id, question }))
     .then((answer) => {
-      if (answer?.delivered === true) { saidSent(id, question); return }
-      takenBack.delete(askKey(id, question))
+      if (answer?.delivered === true) {
+        const ask = answered()
+        if (ask) went(id, question, ask.takenBack)
+        return
+      }
       const said = (answer as { reason?: unknown } | null | undefined)?.reason
       notDelivered(isNotDeliveredReason(said) ? said : 'session-gone', isNotDeliveredReason(said), (answer as { typed?: unknown } | null | undefined)?.typed === true)
     })
