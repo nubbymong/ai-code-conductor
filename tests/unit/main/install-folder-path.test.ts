@@ -17,6 +17,19 @@ import {
 import type { RegistryPaths, UserPathAppendResult } from '../../../src/main/windows-registry-path'
 import { findOnWindowsPathAsync, pathWalkDeadline, WINDOWS_PATH_WALK_WAIT_MS } from '../../../src/main/windows-programs'
 
+// `host.posix` plays a macOS or Linux host for the path module's name splitting,
+// which a test cannot choose otherwise; off for every other case.
+const host = vi.hoisted(() => ({ posix: false }))
+vi.mock('path', async (importOriginal) => {
+  const real = await importOriginal<typeof import('path')>()
+  return {
+    ...real,
+    basename: (p: string, ext?: string) => (host.posix ? real.posix : real).basename(p, ext),
+    dirname: (p: string) => (host.posix ? real.posix : real).dirname(p),
+    default: real,
+  }
+})
+
 const BS = String.fromCharCode(92)
 const DS = '$'
 /** The run-once append the copied text is, into `target` (as the user's shell writes it). */
@@ -515,21 +528,30 @@ describe('Add it to PATH for me: only ever the one folder main computes, appende
 // the few threads file tests share for tens of seconds, so a path whose
 // look has not ended is not looked at again until it has (review of #732).
 describe('the real looks: an entry the folder listing marks', () => {
-  it('is a link and not taken for an install; an entry not marked is what lstat says', async () => {
-    const file = () => Promise.resolve({ isSymbolicLink: () => false, isDirectory: () => false, isFile: () => true })
-    const lstat = vi.spyOn(fs.promises, 'lstat').mockImplementation(file as never)
-    const entry = (name: string, link: boolean) => ({ name, isSymbolicLink: () => link })
-    const readdir = vi.spyOn(fs.promises, 'readdir').mockImplementation((() => Promise.resolve([entry('TOOL.exe', true), entry('plain.exe', false)])) as never)
-    try {
-      expect(await installFolderDeps().entryKind(w('C:/marked/tool.exe'))).toBe('link')
-      expect(await installFolderDeps().entryKind(w('C:/marked/plain.exe'))).toBe('file')
-      readdir.mockImplementation((() => Promise.reject(new Error('cannot list'))) as never)
-      expect(await installFolderDeps().entryKind(w('C:/marked/unlisted.exe'))).toBe('none')
-    } finally {
-      readdir.mockRestore()
-      lstat.mockRestore()
-    }
-  })
+  for (const posix of [false, true]) {
+    it(`is a link and not taken for an install; an entry not marked is what lstat says${posix ? ' (on a host with macOS and Linux path rules)' : ''}`, async () => {
+      const file = () => Promise.resolve({ isSymbolicLink: () => false, isDirectory: () => false, isFile: () => true })
+      const lstat = vi.spyOn(fs.promises, 'lstat').mockImplementation(file as never)
+      const entry = (name: string, link: boolean) => ({ name, isSymbolicLink: () => link })
+      const listed: unknown[] = []
+      const readdir = vi.spyOn(fs.promises, 'readdir').mockImplementation(((dir: unknown) => {
+        listed.push(dir)
+        return Promise.resolve([entry('TOOL.exe', true), entry('plain.exe', false)])
+      }) as never)
+      host.posix = posix
+      try {
+        expect(await installFolderDeps().entryKind(w('C:/marked/tool.exe'))).toBe('link')
+        expect(await installFolderDeps().entryKind(w('C:/marked/plain.exe'))).toBe('file')
+        expect(listed).toEqual([w('C:/marked'), w('C:/marked')])
+        readdir.mockImplementation((() => Promise.reject(new Error('cannot list'))) as never)
+        expect(await installFolderDeps().entryKind(w('C:/marked/unlisted.exe'))).toBe('none')
+      } finally {
+        host.posix = false
+        readdir.mockRestore()
+        lstat.mockRestore()
+      }
+    })
+  }
 })
 
 describe('the real looks: one lstat outstanding per path', () => {
