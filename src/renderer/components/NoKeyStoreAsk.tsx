@@ -15,8 +15,15 @@ export const useNoKeyStore = create<{ kind: KeyStoreKind | null; pending: (() =>
 /** Run `save`, which keeps a secret; on a computer with no key store, only once the person has gone on. `without`: what runs
  *  instead where they do not, for a step that goes on either way and keeps nothing. */
 export function savingASecret(save: () => void, without?: () => void): void {
-  if (useNoKeyStore.getState().kind === 'none' && !useSettingsStore.getState().settings.noKeyStoreAccepted) useNoKeyStore.setState({ pending: save, without: without ?? null })
-  else save()
+  const go = (kind: KeyStoreKind | null): void => {
+    if (kind === 'none' && !useSettingsStore.getState().settings.noKeyStoreAccepted) useNoKeyStore.setState({ kind, pending: save, without: without ?? null })
+    else save()
+  }
+  // Pressed before main has said which it is: main is asked now, and the save waits for the answer.
+  const { kind } = useNoKeyStore.getState()
+  const api = kind === null ? window.electronAPI?.keyStore : undefined
+  if (!api) go(kind)
+  else void api.kind().then((said) => { useNoKeyStore.setState({ kind: said }); go(said) }, () => go(null))
 }
 
 export function NoKeyStoreAsk() {
