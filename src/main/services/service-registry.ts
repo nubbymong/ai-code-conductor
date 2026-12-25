@@ -224,13 +224,13 @@ export function createServiceStateLog(write: (line: string) => void): (services:
 
 /** What a person can see of a picture outside the open Services page: each service's state (a stopped one that only
  *  sleeps, and the hooks row fallen back into the app, are states), the reason the helper card gives, each watched
- *  session's quiet, monitor and sub-flow marks, today's freezes (Slow), the causes the week raised, the last run
+ *  session's quiet and monitor marks, today's freezes (Slow), the causes the week raised, the last run
  *  that did not answer, and the terminals out of step (their tabs say it). Everything else in the picture (counters,
  *  ports, costs, the week's rows) is the page's alone. */
 export function shownOutsidePage(s: DiagnosticsSnapshot): string {
   return JSON.stringify([
     s.services.map((r) => [r.id, r.state, r.onDemand === true, r.host, r.id === SERVICE_ID.helper ? r.lastError?.message ?? '' : '']),
-    (s.watchdog?.sessions ?? []).map((w) => [w.sessionId, w.silent === true, w.hasMonitors === true, w.hasSubflows === true]).sort(),
+    (s.watchdog?.sessions ?? []).map((w) => [w.sessionId, w.silent === true, w.hasMonitors === true]).sort(),
     [s.freezes?.length ?? 0, s.freezes?.[s.freezes.length - 1]?.at ?? 0],
     s.raise ?? [],
     s.weekRead === true,

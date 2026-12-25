@@ -31,7 +31,8 @@ import { RestartControl } from './RestartControl'
 import { RowDot, RowTick } from './switch-account/SwitchRows'
 import { SIGNING_IN, SWITCH_WAITING } from './accounts/words'
 import { useTabLinkStore } from '../stores/tabLinkStore'
-import { sendCodexCommand, codexFooterShown, codexFooterAfter, codexCommandNoteTitle, type CodexFooterReading } from '../lib/codexComposer'
+import { sendCodexCommand, codexCommandNoteTitle } from '../lib/codexComposer'
+import { readShownTab, readTabScreen, screenRules } from '../stores/activeStore'
 import { sessionViewKey } from '../utils/tabViewKeys'
 import { typeAtClaudePrompt } from '../lib/claudePrompt'
 import type { ProviderId, RemoteUsageNotShown } from '../../shared/types'
@@ -105,35 +106,22 @@ const EMPTY_HIDDEN: string[] = []
  *  and the Model and Effort controls' notes too (2.1.3-beta.38). */
 export const CODEX_NOTE_MS = 6000
 
-/** How often the shown live Codex session's footer is read. */
-const FOOTER_READ_MS = 1000
-
-const sameFooter = (a: CodexFooterReading | null | undefined, b: CodexFooterReading | null | undefined): boolean =>
-  !!a && !!b && a.model === b.model && a.level === b.level && a.planMode === b.planMode
+/** How often the tab on show is looked at for what its screen says. */
+const SHOWN_READ_MS = 1000
 
 /**
- * P3.8 rounds 2 and 3 (PM1, T19), CXF38 (2.1.3-beta.38): Codex's own footer
- * on the shown tab's live run, read once a second while `active` (the footer
- * row under its composer, by the typing gate's rule and the session's
- * models): its model, its level and its Plan mode, for the Model, Effort and
- * mode controls, through the record. The last reading holds while no footer
- * shows (a popup or a prompt is up) and goes with the run; it is written to
- * the tab's record only when it changed (runtime only).
+ * The tab on show's run, while it is live: its screen is read by the one reader
+ * of every open tab (stores/activeStore.ts), at once, and then once a second
+ * where it printed since. What it reads goes to the tab's record (its model,
+ * level and mode) and to what it runs.
  */
-function useCodexFooterReading(session: Session | null, active: boolean): void {
+function useShownTabReading(session: Session | null, active: boolean): void {
   const sessionId = session?.id ?? null
   const run = active && session ? session.createdAt : null
   React.useEffect(() => {
     if (sessionId === null || run === null) return
-    const read = () => {
-      const now = codexFooterShown(sessionId)
-      if (now === null) return
-      const store = useSessionStore.getState()
-      const record = store.sessions.find((x) => x.id === sessionId)
-      if (record && record.createdAt === run && !sameFooter(record.codexFooter, now)) store.updateSession?.(sessionId, { codexFooter: codexFooterAfter(record.codexFooter, now) })
-    }
-    read()
-    const t = setInterval(read, FOOTER_READ_MS)
+    readTabScreen(sessionId)
+    const t = setInterval(() => readShownTab(sessionId), SHOWN_READ_MS)
     return () => clearInterval(t)
   }, [sessionId, run])
 }
@@ -235,10 +223,8 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
   const canSwitchAccount = canSwitchAccountForSession({ provider: session?.provider, isSsh: !!session?.sshConfig, viaHelper: helperTab.viaHelper, shellOnly: !!session?.shellOnly, profileCount: profiles.length, providerAccountCount: switchItems.length })
   // 2.1.3-beta.44: what the account of this line says of a switch.
   const next = useSwitchNext(session, switchItems)
-  // CXF38: the shown tab's Codex footer, read once a second while its run is
-  // live (useCodexFooterReading).
+  useShownTabReading(session, !!session && !!screenRules(session) && !session.ptyExited && !session.neverStarted)
   const isCodexSession = !!session && session.provider === 'codex'
-  useCodexFooterReading(session, isCodexSession && !session.ptyExited && !session.neverStarted)
   // Copilot AI-credit meter gate. The chip self-gates on githubAiUsageEnabled
   // (returns null when off), so we read the same flag here to avoid rendering
   // an orphaned separator with no chip after it.

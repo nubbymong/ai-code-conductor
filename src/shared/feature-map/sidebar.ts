@@ -44,4 +44,15 @@ export const SIDEBAR_FEATURES = [
       },
     ],
   },
+  {
+    id: 'sidebar.cards',
+    name: 'Session cards',
+    files: [R + 'components/sidebar/Badges.tsx'],
+    knowledge: [{ section: 'sessions', starts: SIDEBAR_PARAGRAPH, covers: 'A number beside that mark says how many agents, shells or watchers the session runs' }],
+    guide: [],
+    tour: [],
+    elements: [
+      { id: 'sidebar.cards.run-count', name: 'Running count', anchor: { testid: 'card-run-count' }, kinds: ['hover'], hover: 'What the session runs, by kind' },
+    ],
+  },
 ] as const satisfies readonly MapFeature[]

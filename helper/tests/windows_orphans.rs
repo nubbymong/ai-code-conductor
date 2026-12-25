@@ -11,16 +11,21 @@
 //! self-test, so a test that waits for a host to stay by chance cannot fail
 //! there.
 //!
-//! So the forced ends here do not wait for chance. As soon as the self-test's
-//! host is seen, every thread of it is suspended, so it cannot end by itself
-//! on any build, and the self-test is then ended by force. From then on only
-//! the self-test's job can end that host (a suspended process can still be
-//! ended). Without the job the host stays, on every build, and the test
-//! fails; with it, the host goes when the self-test does. The test needs
-//! `FORCED` such ends in at most `MAX_TRIES` tries, and fails if fewer land.
-//! It also runs the self-test to its normal end `NORMAL_RUNS` times, with
-//! nothing suspended, and expects nothing it started to outlive it, and no
-//! note on its standard error that it ran without its job.
+//! So the forced ends here do not wait for chance, and do not race the
+//! self-test: its host lives only for one echo round trip, which on a slow
+//! machine is over before a search of the process list finds it. The test is
+//! the self-test's debugger, and of what the self-test starts, and leaves one
+//! event unanswered: the creation of the terminal's child. That child does not
+//! run until it is answered, so the self-test waits for its reply with its
+//! terminal open. The host is there (it is made before the child); every
+//! thread of it is suspended, so it cannot end by itself on any build, and the
+//! self-test is then ended by force. From then on only the self-test's job can
+//! end that host (a suspended process can still be ended). Without the job the
+//! host stays, on every build, and the test fails; with it, the host goes when
+//! the self-test does. Each of `FORCED` such ends must land. It also runs the
+//! self-test to its normal end `NORMAL_RUNS` times, with nothing suspended,
+//! and expects nothing it started to outlive it, and no note on its standard
+//! error that it ran without its job.
 //!
 //! The self-test is started with no console of its own, so every
 //! `conhost.exe` child it has is its terminal's host. Every process it starts
@@ -40,13 +45,17 @@ use std::os::windows::process::CommandExt;
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
-use windows_sys::Win32::Foundation::{CloseHandle, FILETIME, HANDLE, INVALID_HANDLE_VALUE};
+use windows_sys::Win32::Foundation::{CloseHandle, DBG_CONTINUE, DBG_EXCEPTION_NOT_HANDLED, EXCEPTION_BREAKPOINT, FILETIME, HANDLE, INVALID_HANDLE_VALUE};
+use windows_sys::Win32::System::Diagnostics::Debug::{
+    ContinueDebugEvent, DebugActiveProcessStop, WaitForDebugEvent, CREATE_PROCESS_DEBUG_EVENT, DEBUG_EVENT, EXCEPTION_DEBUG_EVENT, EXIT_PROCESS_DEBUG_EVENT,
+    LOAD_DLL_DEBUG_EVENT,
+};
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, Thread32First, Thread32Next, PROCESSENTRY32W, TH32CS_SNAPPROCESS, TH32CS_SNAPTHREAD, THREADENTRY32,
 };
 use windows_sys::Win32::System::Threading::{
-    GetProcessIdOfThread, GetProcessTimes, OpenProcess, OpenThread, SuspendThread, TerminateProcess, WaitForSingleObject, PROCESS_QUERY_LIMITED_INFORMATION,
-    PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, THREAD_QUERY_LIMITED_INFORMATION, THREAD_SUSPEND_RESUME,
+    GetProcessIdOfThread, GetProcessTimes, OpenProcess, OpenThread, SuspendThread, TerminateProcess, WaitForSingleObject, DEBUG_PROCESS,
+    PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, THREAD_QUERY_LIMITED_INFORMATION, THREAD_SUSPEND_RESUME,
 };
 
 const HELPER: &str = env!("CARGO_BIN_EXE_aicc-helper");
@@ -58,11 +67,9 @@ const WAIT_OBJECT_0: u32 = 0;
 const WAIT_TIMEOUT: u32 = 0x0000_0102;
 /// How long a process the self-test started may outlive it.
 const GONE_WITHIN: Duration = Duration::from_secs(5);
-/// Forced ends that must land: the host seen and suspended, then the
+/// Forced ends, each of which must land: the host seen and suspended, then the
 /// self-test ended by force while it still ran.
 const FORCED: usize = 5;
-/// Forced ends tried at most to land them.
-const MAX_TRIES: usize = 30;
 /// Self-tests run to their normal end.
 const NORMAL_RUNS: usize = 6;
 /// How long the test waits for the self-test's output once it has gone.
@@ -208,10 +215,11 @@ impl Drop for Held {
     }
 }
 
-fn start_selftest() -> Child {
+/// `flags`: what is asked of its creation besides having no console.
+fn start_selftest(flags: u32) -> Child {
     Command::new(HELPER)
         .arg("selftest")
-        .creation_flags(DETACHED_PROCESS)
+        .creation_flags(DETACHED_PROCESS | flags)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -256,24 +264,98 @@ fn read_all(mut pipe: impl Read + Send + 'static) -> mpsc::Receiver<String> {
     rx
 }
 
-/// One forced end. Holds what the self-test starts as it appears; once its
-/// host is seen, suspends it and, if the self-test still runs, ends the
-/// self-test by force: that end has landed. Landed or not, the self-test is
-/// ended, and everything it was seen to start is looked for again and
-/// returned, held.
+/// The next debug event of what the test debugs, if one comes within a
+/// moment. `running` follows which of those processes have not exited. The
+/// image handle an event carries is the debugger's to close.
+fn next_event(running: &mut Vec<u32>) -> Option<DEBUG_EVENT> {
+    let mut event: DEBUG_EVENT = unsafe { std::mem::zeroed() };
+    if unsafe { WaitForDebugEvent(&mut event, 100) } == 0 {
+        return None;
+    }
+    let image = match event.dwDebugEventCode {
+        CREATE_PROCESS_DEBUG_EVENT => {
+            running.push(event.dwProcessId);
+            unsafe { event.u.CreateProcessInfo.hFile }
+        }
+        LOAD_DLL_DEBUG_EVENT => unsafe { event.u.LoadDll.hFile },
+        EXIT_PROCESS_DEBUG_EVENT => {
+            running.retain(|p| *p != event.dwProcessId);
+            std::ptr::null_mut()
+        }
+        _ => std::ptr::null_mut(),
+    };
+    if !image.is_null() {
+        unsafe { CloseHandle(image) };
+    }
+    Some(event)
+}
+
+/// Lets the process of `event` go on. A breakpoint is the debugger's to pass;
+/// any other exception is the process's own to handle.
+fn answer(event: &DEBUG_EVENT) {
+    let other = event.dwDebugEventCode == EXCEPTION_DEBUG_EVENT && unsafe { event.u.Exception.ExceptionRecord.ExceptionCode } != EXCEPTION_BREAKPOINT;
+    let how = if other { DBG_EXCEPTION_NOT_HANDLED } else { DBG_CONTINUE };
+    unsafe { ContinueDebugEvent(event.dwProcessId, event.dwThreadId, how) };
+}
+
+/// Answers debug events until the self-test's terminal's child is made, and
+/// leaves that one unanswered (returned, by process and thread): the child
+/// does not run until it is answered, so the self-test waits for its reply
+/// with its terminal open. The terminal's host is made before its child, so
+/// at that event the self-test has it; the copy of itself the self-test
+/// starts first is made while it has no host. None: the self-test ended, or
+/// no such event came in time.
+fn hold_at_the_terminals_child(selftest: u32, running: &mut Vec<u32>) -> Option<(u32, u32)> {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while Instant::now() < deadline {
+        let Some(event) = next_event(running) else { continue };
+        let pid = event.dwProcessId;
+        if event.dwDebugEventCode == CREATE_PROCESS_DEBUG_EVENT && children(selftest, CHILD).contains(&pid) && !children(selftest, HOST).is_empty() {
+            return Some((pid, event.dwThreadId));
+        }
+        answer(&event);
+        if event.dwDebugEventCode == EXIT_PROCESS_DEBUG_EVENT && pid == selftest {
+            break;
+        }
+    }
+    None
+}
+
+/// One forced end. Holds the self-test where its terminal is open, suspends
+/// the host and, if the self-test still runs, ends the self-test by force:
+/// that end has landed. Landed or not, the self-test is ended, and everything
+/// it was seen to start is looked for again and returned, held.
 fn forced_end() -> (Vec<Held>, bool) {
-    let mut selftest = start_selftest();
+    // Debugged from this thread, which alone can answer its events.
+    let mut selftest = start_selftest(DEBUG_PROCESS);
     let pid = selftest.id();
     let since = made_at_of(&selftest);
-    let deadline = Instant::now() + Duration::from_secs(20);
+    let mut running: Vec<u32> = Vec::new();
+    let child = hold_at_the_terminals_child(pid, &mut running);
     let mut started: Vec<Held> = Vec::new();
     let mut frozen = false;
-    while !frozen && Instant::now() < deadline && matches!(selftest.try_wait(), Ok(None)) {
+    if child.is_some() {
         hold_new(pid, since, &mut started);
         frozen = started.iter().any(|h| h.host && h.freeze());
     }
     let landed = frozen && matches!(selftest.try_wait(), Ok(None)) && selftest.kill().is_ok();
     let _ = selftest.kill();
+    // The child's event only once the self-test is ended, so the child never
+    // answers it. A debugged process has not exited until its last event is
+    // answered, and until then the self-test's job is not let go.
+    if let Some((id, thread)) = child {
+        unsafe { ContinueDebugEvent(id, thread, DBG_CONTINUE) };
+    }
+    let until = Instant::now() + GONE_WITHIN;
+    while !running.is_empty() && Instant::now() < until {
+        if let Some(event) = next_event(&mut running) {
+            answer(&event);
+        }
+    }
+    // What still runs is let go as any process (a suspended one stays so).
+    for id in running {
+        unsafe { DebugActiveProcessStop(id) };
+    }
     let _ = selftest.wait();
     // Before `selftest` is dropped and its id let go.
     hold_new(pid, since, &mut started);
@@ -291,7 +373,7 @@ struct NormalRun {
 }
 
 fn normal_end() -> NormalRun {
-    let mut selftest = start_selftest();
+    let mut selftest = start_selftest(0);
     let out = read_all(selftest.stdout.take().expect("the self-test's standard output"));
     let err = read_all(selftest.stderr.take().expect("the self-test's standard error"));
     let pid = selftest.id();
@@ -327,10 +409,8 @@ fn left_running(started: &[Held], how: &str) -> Vec<String> {
 fn nothing_the_self_test_starts_outlives_it_however_it_ends() {
     let mut left = Vec::new();
     let mut landed = 0;
-    let mut tries = 0;
-    while landed < FORCED && tries < MAX_TRIES {
-        tries += 1;
-        // Every try is checked, also one that did not land: it still ended
+    for _ in 0..FORCED {
+        // Every one is checked, also one that did not land: it still ended
         // the self-test, or let it end.
         let (started, mid_run) = forced_end();
         if mid_run {
@@ -356,10 +436,10 @@ fn nothing_the_self_test_starts_outlives_it_however_it_ends() {
     }
     assert!(
         left.is_empty(),
-        "{} of the self-test's processes outlived it by {GONE_WITHIN:?} ({landed} forced ends landed in {tries} tries, {NORMAL_RUNS} normal ends): {left:?}",
+        "{} of the self-test's processes outlived it by {GONE_WITHIN:?} ({landed} of {FORCED} forced ends landed, {NORMAL_RUNS} normal ends): {left:?}",
         left.len()
     );
-    assert!(landed >= FORCED, "only {landed} of {tries} forced ends landed with the self-test's host suspended; {FORCED} are needed");
+    assert_eq!(landed, FORCED, "only {landed} of {FORCED} forced ends landed with the self-test's host suspended");
     assert!(failed.is_empty(), "the self-test itself failed: {failed:?}");
     assert!(notes.is_empty(), "the self-test ran without its job: {notes:?}");
 }

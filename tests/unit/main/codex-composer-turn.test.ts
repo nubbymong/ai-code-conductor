@@ -1227,4 +1227,31 @@ describe('an Ask question taken back in a turn, then its Cancel', () => {
     expect(result).toEqual({ delivered: true })
     expect(s.sent).toEqual([{ text: TEXT, inTurn: false }])
   })
+
+  // The other take-back: a question held at the prompt under a turn is taken out because something else wants the keys.
+  // Only a question that begins with "/" is held so (every other goes by the turn rule).
+  it('taken out because something else wants the keys: accepted while it waits, and nothing of it is sent', async () => {
+    const input = await import('../../../src/main/session-input')
+    const SLASH = '/tmp/build fails now, say why'
+    const s = codex({ unseen: true, turnEndsAt: 30_000 })
+    let accepted: boolean | undefined
+    let writes = 0
+    s.deps.keysWanted = () => accepted === undefined && s.now >= 3_000
+    s.deps.whileWaiting = async (over) => {
+      if (accepted === undefined) {
+        expect(s.composer).toBe('')
+        writes = s.writes.length
+        accepted = input.cancelAskQuestion('sid', SLASH)
+      }
+      await over()
+    }
+    ask.screen = codexDoorMembers({ has: () => true, submit: (_sid: string, text: string, opts: object) => submitToCodexComposer(text, s.deps, opts as never) } as never)
+    const win = { isDestroyed: () => false, webContents: { send: () => {} } } as never
+    const result = await input.handOffAskQuestion(win, 'sid', SLASH)
+    expect(writes, 'it was written and taken back out').toBe(2)
+    expect(accepted).toBe(true)
+    expect(s.writes.slice(writes)).toEqual([])
+    expect(s.sent).toEqual([])
+    expect(result).toEqual({ delivered: false, reason: 'session-gone' })
+  })
 })

@@ -18,6 +18,8 @@ interface SessionRec {
   bytesFromPty: number
   lastAppliedCols: number | null
   bytesReceived: number
+  /** What main had sent when the window's last report arrived (checkByteGap). */
+  sentAtReport: number
   lastRendererCols: number | null
   byteGapFlagged: boolean
   desyncFlagged: boolean
@@ -42,7 +44,7 @@ interface SessionRec {
 
 function freshRec(sessionId: string, retiredGenerations: string[] = []): SessionRec {
   return {
-    sessionId, bytesFromPty: 0, lastAppliedCols: null, bytesReceived: 0, lastRendererCols: null,
+    sessionId, bytesFromPty: 0, lastAppliedCols: null, bytesReceived: 0, sentAtReport: 0, lastRendererCols: null,
     byteGapFlagged: false, desyncFlagged: false, mountGeneration: null, retiredGenerations,
     lastAppliedRows: null, lastRendererRows: null, reportStale: false, apartAt: null, resentAt: null, outOfStep: false, wait: null,
   }
@@ -263,7 +265,11 @@ export class PtyIntegrityMonitor {
 
   private checkByteGap(r: SessionRec): void {
     const gap = r.bytesFromPty - r.bytesReceived
-    if (gap > this.gapThreshold && !r.byteGapFlagged) {
+    // A loss is what main had sent by the last report and the window still has not: later bytes may be on their way.
+    // (A new mount's count starts main's again, below what was sent by the last report: never more than is sent now.)
+    const lost = Math.min(r.sentAtReport, r.bytesFromPty) - r.bytesReceived
+    r.sentAtReport = r.bytesFromPty
+    if (lost > this.gapThreshold && !r.byteGapFlagged) {
       r.byteGapFlagged = true
       this.say('warn', `[pty] ${r.sessionId}: ${gap} bytes unaccounted (sent ${r.bytesFromPty}, received ${r.bytesReceived})`)
     } else if (gap <= 0 && r.byteGapFlagged) {

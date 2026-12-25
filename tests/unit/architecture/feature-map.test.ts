@@ -60,6 +60,10 @@ const CEILINGS = {
 /** Action names longer than three words that exist today, each with its element: a counted list that only shrinks. */
 const LONG_NAMES: readonly string[] = []
 
+/** Test ids of sites whose hover the app draws itself: the title is empty on purpose, so the browser shows no
+ *  ancestor's title beside the app's own. A counted list, each with its element on the map. */
+const OWN_HOVER: readonly string[] = ['card-run-count']
+
 // --- rule 1: shape ------------------------------------------------------------------------
 
 const SLUG = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/
@@ -360,7 +364,9 @@ function consistency(w: World): string[] {
     }
   }
   // No literal title is empty (a hover that is there and says nothing): the scan marks it on its site.
-  for (const [file, s] of w.scan) for (const site of s.sites) if (site.emptyTitle) out.push(`${file}: an empty title at line ${site.line}`)
+  for (const [file, s] of w.scan) {
+    for (const site of s.sites) if (site.emptyTitle && !site.anchors.some((a) => OWN_HOVER.includes(a.value))) out.push(`${file}: an empty title at line ${site.line}`)
+  }
   return out
 }
 

@@ -488,7 +488,7 @@ describe('the harness contract: each registered package claims a level, and is h
    *  fails; a listed one that is closed fails until it is taken out. S2.11
    *  starts here: first it extends this list by surface, then it empties it.
    *  A gap may sit on a cell where the package HAS the members the other Full
-   *  harness names (Codex's status line at helperThere): see SAME_MEMBER_GAPS.
+   *  harness names: see SAME_MEMBER_GAPS.
    *  Image paste on a machine (both harnesses): lane MACP41 (2.1.3-beta.42,
    *  issue 813) closed the gap this list held for it (`pictureOnMacMachine`):
    *  one request serves every machine the app adds, a Mac's too, so the cells
@@ -502,12 +502,6 @@ describe('the harness contract: each registered package claims a level, and is h
     ['claude', 'mode', 'local', 'modeFromTheApp'],
     ['claude', 'mode', 'helperHere', 'modeFromTheApp'],
     ['claude', 'mode', 'helperThere', 'modeFromTheApp'],
-    ['codex', 'status', 'local', 'activeStatusInEveryState'],
-    ['codex', 'status', 'helperHere', 'activeStatusInEveryState'],
-    ['codex', 'status', 'helperThere', 'activeStatusInEveryState'],
-    ['codex', 'statusLine', 'local', 'runningModelAndReasoning'],
-    ['codex', 'statusLine', 'helperHere', 'runningModelAndReasoning'],
-    ['codex', 'statusLine', 'helperThere', 'runningModelAndReasoning'],
   ]
 
   /** THE ITEMS THE CHECKLIST GAINED when it went from 13 items to 19 (the harness
@@ -545,15 +539,10 @@ describe('the harness contract: each registered package claims a level, and is h
   /** THE SAME-MEMBER GAPS (harness, item, place): a pinned gap whose item and
    *  place the other Full harness does with members this package has too, so the
    *  stale rule below would call it closed. It is not: the member exists, and
-   *  what it reports is short of the item (Codex's status line on a machine
-   *  names its remote status line, which reads the model and the reasoning level
-   *  from the last turn only: the evidence is in the lane's fragment). The test
-   *  holds the seam, not what a member reports, so each such row is named here;
-   *  each must be a pinned gap, and one the stale rule would not call stale
-   *  fails as unneeded. */
-  const SAME_MEMBER_GAPS: ReadonlyArray<readonly [string, string, Place]> = [
-    ['codex', 'statusLine', 'helperThere'],
-  ]
+   *  what it reports is short of the item. The test holds the seam, not what a
+   *  member reports, so each such row is named here; each must be a pinned gap,
+   *  and one the stale rule would not call stale fails as unneeded. None today. */
+  const SAME_MEMBER_GAPS: ReadonlyArray<readonly [string, string, Place]> = []
 
   const builtInRows = (pkg: ProviderPackage) => cellsOf(pkg).flatMap((c) => ('builtIn' in c.cell ? [[pkg.id, c.item, c.place, c.cell.builtIn.file, c.cell.builtIn.export] as const] : []))
   const allGapRows = (pkg: ProviderPackage) => cellsOf(pkg).flatMap((c) => ('gap' in c.cell ? [[pkg.id, c.item, c.place, c.cell.gap] as const] : []))

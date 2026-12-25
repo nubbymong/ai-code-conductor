@@ -49,6 +49,7 @@ export const changelog: ChangelogEntry[] = [
     changes: [
       { type: 'feature', description: 'Restart is in a session\'s right-click menu.' },
       { type: 'feature', description: 'A config can start a new conversation each time. Thanks to ssbn for the contribution.' },
+      { type: 'feature', description: 'A card shows what its session is running.' },
       { type: 'improvement', description: 'The session list has no scrollbar. When there is more above or below, a chevron shows at that edge.' },
       { type: 'improvement', description: 'The left panel has groups only. Your sections show as groups, in the same order.' },
       { type: 'improvement', description: 'A group stays in Saved until you delete it, also when it is empty.' },
@@ -68,6 +69,7 @@ export const changelog: ChangelogEntry[] = [
       { type: 'improvement', description: 'Each skill now follows its switch: the canvas skills with Agent tools, the browser skill with Vision too. A Codex session on another machine gets them.' },
       { type: 'improvement', description: 'A Mac on macOS 26 or later now says beforehand what macOS may ask before a paste, and where the setting is.' },
       { type: 'improvement', description: 'Removing a machine takes the app\'s skills off it.' },
+      { type: 'improvement', description: 'A Codex session you are not looking at shows its own model and level on its card.' },
       { type: 'fix', description: 'The canvas list no longer says a canvas could not be read when it was only never annotated.' },
       { type: 'fix', description: 'On Linux, an account page closed because the key store does not answer offers Start again when no sign-in is kept on it.' },
       { type: 'fix', description: 'A user name with an apostrophe or brackets now works on a machine you added.' },
@@ -77,6 +79,7 @@ export const changelog: ChangelogEntry[] = [
       { type: 'fix', description: 'A throwaway account now works all of its last day and goes inactive at midnight after it.' },
       { type: 'fix', description: 'A terminal whose width gets out of step is put right by the app. If that does not do it, the tab says so, and Restart puts it right.' },
       { type: 'fix', description: 'A machine no longer stays shown as Checking after the check is over, which could leave a session under Left running with nothing to press.' },
+      { type: 'fix', description: 'A quoted notice in your own message is not taken for a real one, in screen reader mode too.' },
     ],
   },
   {

@@ -1321,6 +1321,7 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
         log('something else waits for the keys; the held text is taken back and typed again after it')
         const back = await takeBackText({ wroteAt, own, entered: false, tallest, turn: true, keys })
         if (!back.cleared) return back.answer
+        wanted(false) // taken back: not written while it waits, so its caller may still take it off
       } else log('something else waits for the keys; the held text stays where it is meanwhile')
       await deps.whileWaiting(async () => true)
       if (!deps.live()) return notDelivered('session-gone')

@@ -4,6 +4,7 @@
  * cards" mockup v7 draws them. Pure, so the card and its tests read the same
  * rules.
  */
+import type { RunningCount } from '../../../shared/hook-types'
 import type { Session } from '../../stores/sessionStore'
 import { CARD_ALERTS, type CardConn, type CardState, type GroupFlags } from './Badges'
 import { configIsPersistent, resolveTransportBadge } from './transportBadge'
@@ -19,6 +20,23 @@ import { configIsPersistent, resolveTransportBadge } from './transportBadge'
  */
 export function cardWorking(input: { agent: boolean; outputMoving: boolean; asleep: boolean; needsAttention: boolean }): boolean {
   return input.agent && input.outputMoving && !input.asleep && !input.needsAttention
+}
+
+/** The most a card's count of what runs says (2.1.3-beta.44): the events another machine keeps list no more. */
+export const RUN_SHOWN_MAX = 16
+
+/** What a card says of what its session runs: the number, and the words its hover and its pill say. */
+export interface CardRun { n: number; words: string }
+
+/** The count and words for what a session runs (stores/activeStore.ts `running`); none where nothing does.
+ *  `shellCalled`: what the session's assistant calls a shell it keeps running (its descriptor's). */
+export function cardRunOf(count: RunningCount | undefined, shellCalled = 'shell'): CardRun | undefined {
+  if (!count) return undefined
+  const kinds: Array<[number, string]> = [[count.agents, 'agent'], [count.shells, shellCalled], [count.watchers, 'watcher']]
+  const said = kinds.filter(([n]) => n > 0).map(([n, kind]) => `${Math.min(n, RUN_SHOWN_MAX)} ${kind}${n === 1 ? '' : 's'}`)
+  const last = said.pop()
+  if (last === undefined) return undefined
+  return { n: Math.min(count.agents + count.shells + count.watchers, RUN_SHOWN_MAX), words: `${said.length ? `${said.join(', ')} and ${last}` : last} running` }
 }
 
 /**

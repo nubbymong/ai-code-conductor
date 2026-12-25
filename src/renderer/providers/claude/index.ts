@@ -2,7 +2,7 @@
 // Descriptor and copy only; every action is a provider-neutral request.
 import type { RendererProviderDescriptor } from '../core'
 import { defaultProviderActions } from '../core'
-import { claudeBackgroundTasks, claudeTurnOnScreen, claudeUpdateInstalled } from '../../../shared/claude-screen'
+import { claudeRunningOnScreen, claudeTurnOnScreen, claudeUpdateInstalled } from '../../../shared/claude-screen'
 import { claudeModelControl } from './model-control'
 import { claudeConfigForm } from './config-form'
 
@@ -52,7 +52,7 @@ export const claudeDescriptor: RendererProviderDescriptor = {
   // the status line's one Restart then says the update is waiting, on every
   // kind of tab, and its warning counts the background tasks a restart ends.
   updateInstalledOnScreen: claudeUpdateInstalled,
-  backgroundTasksOnScreen: claudeBackgroundTasks,
+  backgroundTasksOnScreen: claudeRunningOnScreen,
   // QWARN40: a turn running on its screen, which the close dialog lists and the Restart warning says.
   turnOnScreen: (lines) => claudeTurnOnScreen(lines),
   // 2.1.3-beta.38 (lane PICKM38): the status strip's Model and Effort: the

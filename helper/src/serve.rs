@@ -4494,10 +4494,8 @@ mod tests {
         }
     }
 
-    /// `wayland` (2.1.3-beta.25, ADR-032 R4) is offered last, on Linux only:
-    /// a holder there takes `wayland` in a launch. An ack of it is taken and
-    /// allows nothing more; no helper mode acks it. Elsewhere it is not
-    /// offered, so an ack of it is refused.
+    /// `wayland` (2.1.3-beta.25, ADR-032 R4) was offered on Linux until helper
+    /// 0.5.0. No system offers it now, so an ack of it is refused.
     #[test]
     fn wayland_is_offered_by_no_system_any_more_and_an_ack_of_it_is_refused() {
         // From helper 0.5.0 (lane MACP41, stage 6) a Linux holder offers `picture` where it offered `wayland`;

@@ -10,12 +10,12 @@ import { codexEffortSupported, codexNewConfigModel } from '../../codex-models'
 import { codexExtraArgsProblem } from '../../../shared/extra-args'
 import { CODEX_PERMISSION_PRESETS, type CodexPermissionsPreset } from '../../../shared/types'
 import { buildEffortRows, buildModelPickerRows, codexModelShown, resolveModelInfo, type ModelRegistry } from '../../../shared/model-registry'
-import { CODEX_PERSISTENT_LEVEL, codexBackgroundTerminals, codexModelLine, codexTurnOnScreen } from '../../../shared/codex-screen'
+import { CODEX_PERSISTENT_LEVEL, codexModelLine, codexRunningOnScreen, codexTurnOnScreen, type ScreenLine } from '../../../shared/codex-screen'
 import { liveRun, takesLine } from './run'
 import { compareVersions } from '../../../shared/version-order'
 import { DEFAULT_CHOICE, NOT_OFFERED, type LevelChoice, type ModelChoice, type ModelReading, type ModelSent } from '../../../shared/providers/model-control'
 import {
-  codexModelSources, codexNextStartPatch, sendCodexCommand,
+  codexFooterPatch, codexModelSources, codexNextStartPatch, sendCodexCommand,
 } from '../../lib/codexComposer'
 
 // 2.1.3-beta.38 (lane PICKM38; ADR-053): Codex's model and effort control,
@@ -352,8 +352,12 @@ export const codexDescriptor: RendererProviderDescriptor = {
   },
   // QWARN40: a turn running on its screen or its title's spinner, which the close dialog lists and the Restart warning says.
   turnOnScreen: (lines, title) => codexTurnOnScreen(lines, title),
-  // #857: and the commands it keeps running in the background, by Codex's own line.
-  backgroundTasksOnScreen: codexBackgroundTerminals,
+  // #857: and the commands it keeps running in the background, by Codex's own line: its events list none, so this is the
+  // count, and its footer is where it says its model, level and Plan mode (2.1.3-beta.44: every open tab is read).
+  backgroundTasksOnScreen: codexRunningOnScreen,
+  runningFromScreenOnly: true,
+  shellCalled: 'background terminal',
+  footerShown: (lines, sessionId, record) => codexFooterPatch(lines as ScreenLine[], sessionId, record as Session),
   // #854: Codex draws its own screen and keeps its own selection. A plain right
   // press on a selection copies it (0.156.0 on); with nothing selected it pastes
   // the clipboard into its prompt (0.158.0 on; on by default on Windows and

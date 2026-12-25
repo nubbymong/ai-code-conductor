@@ -287,10 +287,10 @@ pub fn of_session(_sid: u32) -> Session {
 /// counts, then the ids. One id more than fits is a walk past its cap.
 #[cfg(windows)]
 #[repr(C)]
-struct JobPids {
-    assigned: u32,
-    listed: u32,
-    ids: [usize; MAX_PROCS as usize],
+pub(crate) struct JobPids {
+    pub(crate) assigned: u32,
+    pub(crate) listed: u32,
+    pub(crate) ids: [usize; MAX_PROCS as usize],
 }
 
 /// The session's figures on Windows, from the terminal's job `job` (a handle

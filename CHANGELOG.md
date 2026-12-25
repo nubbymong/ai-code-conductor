@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - Restart is in a session's right-click menu.
 - A config can start a new conversation each time. Thanks to ssbn for the contribution.
+- A card shows what its session is running.
 
 ### Changed
 - The session list has no scrollbar. When there is more above or below, a chevron shows at that edge.
@@ -37,6 +38,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Each skill now follows its switch: the canvas skills with Agent tools, the browser skill with Vision too. A Codex session on another machine gets them.
 - A Mac on macOS 26 or later now says beforehand what macOS may ask before a paste, and where the setting is.
 - Removing a machine takes the app's skills off it.
+- A Codex session you are not looking at shows its own model and level on its card.
 
 ### Fixed
 - The canvas list no longer says a canvas could not be read when it was only never annotated.
@@ -48,6 +50,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A throwaway account now works all of its last day and goes inactive at midnight after it.
 - A terminal whose width gets out of step is put right by the app. If that does not do it, the tab says so, and Restart puts it right.
 - A machine no longer stays shown as Checking after the check is over, which could leave a session under Left running with nothing to press.
+- A quoted notice in your own message is not taken for a real one, in screen reader mode too.
 
 ## [2.1.3-beta.43] - 2026-12-24
 

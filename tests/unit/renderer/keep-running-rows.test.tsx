@@ -85,7 +85,7 @@ beforeEach(() => {
     session: { gracefulExit: calls.gracefulExit },
     update: { getVersion: async () => '2.1.3-beta.40', sessionsKept: calls.sessionsKept },
   }
-  useActiveStore.setState({ activeIds: new Set(), subflowIds: new Set() })
+  useActiveStore.setState({ activeIds: new Set(), running: {} })
   useHostAccountsStore.setState({ machines: [{ did: DID, name: 'rocky-box (ops@rocky.lan:22)', target: 'ops@rocky.lan:22', label: 'rocky-box' }], loaded: true } as never)
   useRestartFlowStore.setState({ told: {}, warning: {} })
   useCloseTellStore.setState({ told: {} })
@@ -206,12 +206,12 @@ describe('a session that works, or holds background tasks, is a row', () => {
     expect(part('c', 'state').textContent).toBe('working')
   })
 
-  it('output moving, with no screen to read, is working; the Watchdog\'s flag too', async () => {
-    useActiveStore.setState({ activeIds: new Set(['a']), subflowIds: new Set(['b']) })
+  it('output moving, with no screen to read, is working; what a session runs is listed too', async () => {
+    useActiveStore.setState({ activeIds: new Set(['a']), running: { b: { agents: 0, shells: 1, watchers: 0 } } })
     await open('close', [A, B])
     expect(rows().map((r) => r.getAttribute('data-session-id'))).toEqual(['a', 'b'])
     expect(part('a', 'state').textContent).toBe('working')
-    expect(part('b', 'state').textContent).toBe('working')
+    expect(part('b', 'state').textContent).toBe('idle + 1 background task')
   })
 
   it('the first reading is before the first paint: the dialog never opens on Keep running and then moves', async () => {
