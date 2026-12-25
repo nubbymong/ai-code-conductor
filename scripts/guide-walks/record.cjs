@@ -24,6 +24,7 @@ const hooks = require('./lib/hooks.cjs')
 const actions = require('./lib/actions.cjs')
 const again = require('./lib/again.cjs')
 const privateText = require('./lib/private-text.cjs')
+const boxes = require('./lib/boxes.cjs')
 
 const refusal = hostedRunnerRefusal({ platform: process.platform, env: process.env })
 if (refusal) { console.error('refusing: ' + refusal); process.exit(2) }
@@ -426,14 +427,14 @@ async function told(page, act) {
 /** How a frame is told from the one before it: with the parts that change by
  *  themselves (`varies`) left out. */
 async function framesHash(page, varies) {
-  const boxes = []
+  const masked = []
   for (const ref of varies || []) {
     for (const one of await locate(page, ref).filter({ visible: true }).all()) {
       const box = await boxOf(one)
-      if (box) boxes.push([box.x, box.y, box.width, box.height])
+      if (box) masked.push([box.x, box.y, box.width, box.height])
     }
   }
-  return boxes.length ? (data) => actions.maskedHash(page, data, boxes, WINDOW.scale) : hashOf
+  return masked.length ? (data) => actions.maskedHash(page, data, masked, WINDOW.scale) : hashOf
 }
 
 async function recordAct(ctx, act, step, dir, stem, picture, write) {
@@ -446,6 +447,7 @@ async function recordAct(ctx, act, step, dir, stem, picture, write) {
   const base = await cam.quick()
   const hashFrame = await framesHash(page, step.varies)
   const record = { do: act.do, ...(act.text ? { text: act.text } : {}), ...(act.key ? { key: act.key } : {}), ...(act.by ? { by: act.by } : {}), ...(act.aim ? { aim: act.aim } : {}), target, ...(act.to ? { to: await describe(page, act.to) } : {}), before: picture(`${stem}-before.webp`, before) }
+  point(record, act)
   if (move && act.do !== 'rest') await overPart(ctx, act, one, move, record, stem, picture, hashFrame)
   const action = act.do === 'rest' && move ? move : go
   const { frames, tookMs } = await film(page, cam, action, act.expect, { base, hashFrame, read: ctx.read })
@@ -468,6 +470,13 @@ async function recordAct(ctx, act, step, dir, stem, picture, write) {
   if (whole) record.changed = cut(`${stem}-after-part.webp`, whole)
   record.tookMs = tookMs
   return record
+}
+
+/** Where the page's pointer goes for an act, on the boxes taken before it. */
+function point(record, act) {
+  const at = (box, shares) => (shares ? actions.pointIn({ x: box[0], y: box[1], width: box[2], height: box[3] }, shares) : boxes.aim(box, act.aim))
+  if (record.target && record.target.box) record.point = at(record.target.box, act.at)
+  if (record.to && record.to.box) record.toPoint = at(record.to.box)
 }
 
 /** The pointer goes to the part, and the picture with it there is taken. */
@@ -493,6 +502,7 @@ async function recordRestart(ctx, act, stem, picture) {
   const answer = async () => {
     const { one, move, go } = await prepare(ctx.page, { ...act, do: 'press' })
     record.target = await describe(ctx.page, act.target)
+    point(record, act)
     await ctx.read()
     record.before = picture(`${stem}-before.webp`, await ctx.cam.still())
     await overPart(ctx, act, one, move, record, stem, picture, hashOf)
@@ -616,7 +626,46 @@ async function recordWalk(ctx, walk, dir) {
       throw failed
     }
   }
-  return { steps, views }
+  const through = Object.fromEntries(Object.entries(views).map(([name, box]) => {
+    const { pad, min, max } = walk.views[name]
+    return [name, { b: box, ...(pad === undefined ? {} : { pad }), ...(min === undefined ? {} : { min }), ...(max === undefined ? {} : { max }) }]
+  }))
+  await judgeBoxes(ctx, walk, steps, through, dir)
+  return { steps, views: through }
+}
+
+/** How much of the stage is one colour, in a step's picture at rest. */
+async function flatShare(page, file, view) {
+  const { box, covered } = boxes.shown(view)
+  const raw = await page.evaluate(async ([b64, [x, y, w, h], scale]) => {
+    const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], { type: 'image/webp' }))
+    const canvas = new OffscreenCanvas(237, 155)
+    const g = canvas.getContext('2d', { willReadFrequently: true })
+    g.imageSmoothingEnabled = false
+    g.drawImage(bitmap, x * scale, y * scale, w * scale, h * scale, 0, 0, canvas.width, canvas.height)
+    const bytes = g.getImageData(0, 0, canvas.width, canvas.height).data
+    let s = ''
+    for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000))
+    return btoa(s)
+  }, [fs.readFileSync(file).toString('base64'), box, WINDOW.scale])
+  return boxes.stageShare(Buffer.from(raw, 'base64'), covered)
+}
+
+/** The view rules (lib/boxes.cjs) on a recorded walk: a step that cannot be
+ *  shown fails the walk by its name. */
+async function judgeBoxes(ctx, walk, steps, views, dir) {
+  const wrong = []
+  for (const step of steps) {
+    const faults = boxes.faultsOf(step, views)
+    const view = boxes.pickView(step.view, views)
+    if (view) {
+      const flat = await flatShare(ctx.page, path.join(dir, boxes.restPicture(step)), view)
+      step.flat = Math.round(flat * 1000) / 1000
+      if (flat > boxes.FLAT_MOST) faults.push(`the picture at rest is ${Math.round(flat * 100)} % one colour`)
+    }
+    for (const f of faults) wrong.push(`step ${step.n} "${step.title}": ${f}`)
+  }
+  if (wrong.length) throw new Error(`WALK FAILED ${walk.name}: ${wrong.join('; ')}`)
 }
 
 /** Every element a walk names that the feature map does not have yet. */
@@ -644,6 +693,8 @@ async function main() {
   const files = walkFiles()
   const failures = []
   const todo = []
+  /** What each theme of a walk recorded, to hold the two to the same moments. */
+  const recorded = new Map()
   const terms = [...privateText.runnerNames(), ...privateText.listTerms()]
   for (const theme of THEMES) {
     for (const file of files) {
@@ -674,6 +725,7 @@ async function main() {
           }
         }
         const { steps, views } = await recordWalk(ctx, walk, dir)
+        recorded.set(id, { ...(recorded.get(id) || {}), [theme]: { walk, steps, views } })
         const unmapped = toMap(steps)
         // The names, titles and words the file holds are public too.
         const told = privateText.judge('steps.json', JSON.stringify({ feature: id, name: walk.name, theme, build: VERSION, window: WINDOW, views, steps, toMap: unmapped }, null, 2), terms)
@@ -698,6 +750,12 @@ async function main() {
       }
     }
   }
+  for (const [id, by] of recorded) {
+    if (!by.dark || !by.light) continue
+    const apart = boxes.themesAgree(by.dark.steps, by.light.steps, { dark: by.dark.views, light: by.light.views })
+    if (apart.length) failures.push(`WALK FAILED ${by.dark.walk.name}: dark and light are apart: ${apart.join('; ')}`)
+  }
+  for (const f of failures.filter((x) => x.includes('are apart'))) console.error(f)
   fs.writeFileSync(path.join(OUT, 'to-map.json'), JSON.stringify(todo.sort((a, b) => a.file.localeCompare(b.file)), null, 2) + '\n')
   if (failures.length) {
     console.error(`\n${failures.length} walk(s) failed:\n${failures.join('\n')}`)
