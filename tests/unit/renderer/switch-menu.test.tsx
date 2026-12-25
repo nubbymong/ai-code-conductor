@@ -498,6 +498,22 @@ describe('the one panel', () => {
     expect(useSwitchChoiceStore.getState().waiting['sess-1']).toBe(pid('l4b'))
   })
 
+  it('the question turns to another account under the pointer: a press right after it takes nothing', async () => {
+    onConversation()
+    await open()
+    await press(row('Lab'))
+    later()
+    const proceed = vi.fn()
+    await act(async () => { useSwitchChoiceStore.getState().ask({ sessionId: 'sess-1', toId: pid('cl1entc'), proceed }) })
+    await settle()
+    expect(byTest('switch-ask-title')!.textContent).toBe('Switch to Client C?')
+    await press(byTest('switch-ask-carry')!)
+    expect(proceed).not.toHaveBeenCalled()
+    later()
+    await press(byTest('switch-ask-carry')!)
+    expect(proceed).toHaveBeenCalledWith(true)
+  })
+
   it('with no conversation to decide on, the work\'s end switches by itself', async () => {
     work(true)
     await open()
@@ -592,6 +608,11 @@ describe('Sign in from the list, on this computer', () => {
   // The tab's one waiting record (hostAccountsStore), the same a sign-in on a machine has.
   const waiting = () => useHostAccountsStore.getState().waiting
   const signInTab = () => useSessionStore.getState().sessions.find((x) => x.signInAgain === true)!
+  /** The account's sign-in on disk, as main reads it. */
+  const stamps = (read: () => { ok: boolean; stamp: string | null; signedIn: boolean; identityBehind?: boolean }) => {
+    ;(window as any).electronAPI.accountProfiles.credentialStamp = vi.fn(async () => read())
+    ;(window as any).electronAPI.accountProfiles.refreshIdentity = vi.fn(async () => null)
+  }
   const nothingGoesOn = async () => {
     await flush(20_000)
     expect(account()).not.toBe(C)
@@ -679,6 +700,21 @@ describe('Sign in from the list, on this computer', () => {
     expect(waiting()).toEqual([])
   })
 
+  it('a sign-in that ends as another account moves nothing; the right account, signed in after it, does', async () => {
+    let onDisk: 'nothing' | 'other' | 'right' = 'nothing'
+    stamps(() => ({ ok: true, stamp: onDisk === 'nothing' ? null : onDisk, signedIn: onDisk !== 'nothing' }))
+    ;(window as any).electronAPI.accountProfiles.refreshIdentity = vi.fn(async () => ({ email: 'c***@example.net', otherAccount: onDisk === 'other' }))
+    await signIn()
+    onDisk = 'other'
+    await flush(12_000)
+    expect(account()).toBe(W)
+    expect(waiting()).toHaveLength(1)
+    onDisk = 'right'
+    await flush(12_000)
+    expect(account()).toBe(C)
+    expect(waiting()).toEqual([])
+  })
+
   it('where two accounts share the name, the sign-in tab is named by the address', async () => {
     useProviderAccountsStore.setState({ snapshot: { ...SEED.accounts, identities: SEED.accounts.identities.map((i) => (i.friendlyName === 'Client C' ? { ...i, friendlyName: 'Client A' } : i)) } } as never)
     useSessionStore.setState({ sessions: [tab], activeSessionId: 'sess-1' })
@@ -704,11 +740,6 @@ describe('Sign in from the list, on this computer', () => {
     off()
   })
 
-  /** The account's sign-in on disk, as main reads it. */
-  const stamps = (read: () => { ok: boolean; stamp: string | null; signedIn: boolean; identityBehind?: boolean }) => {
-    ;(window as any).electronAPI.accountProfiles.credentialStamp = vi.fn(async () => read())
-    ;(window as any).electronAPI.accountProfiles.refreshIdentity = vi.fn(async () => null)
-  }
   /** The sign-in tab closed, and the watch's next look (well inside the grace). */
   const closeSignInTab = async () => {
     await act(async () => { useSessionStore.getState().removeSession(signInTab().id) })
