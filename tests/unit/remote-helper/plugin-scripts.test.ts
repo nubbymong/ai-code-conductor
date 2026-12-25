@@ -141,6 +141,19 @@ describe('LEFT44 (c): the homeskills script of each table, for a CLI that takes 
     expect(text).toContain("try{if([IO.File]::Exists($t)){[IO.File]::Replace($Q+'\\'+$m,$t,[NullString]::Value)}else{[IO.File]::Move($Q+'\\'+$m,$t)}}catch{AiccNo 'cannot-place'}")
     expect(text).not.toContain('[IO.File]::Delete($t)')
   })
+
+  // A skill that cannot be placed refuses the script there, so nothing not named may still be waiting behind it.
+  it('each script takes away every skill not named before it places a named one', () => {
+    const sh = scriptText('homeskills')
+    expect(sh).toContain('for p in take place; do for e in ')
+    expect(sh).toContain('case ",$L," in *",$m,"*) [ $p = place ] || continue; ')
+    expect(sh).toContain(' *) [ $p = take ] && [ -n "$o" ] || continue; { rm -f -- "$d/SKILL.md"')
+    expect(sh.endsWith('esac; done; done; r end ok')).toBe(true)
+    const windows = loadedText()
+    expect(windows).toContain('foreach($put in $false,$true){foreach($e in ')
+    expect(windows).toContain("if(($L.Split(',') -ccontains $m) -ne $put){continue}")
+    expect(windows).toContain('if($put){if(!$y){')
+  })
 })
 
 describe('the exec core makes: the session and the four names, the same on both flavours', () => {

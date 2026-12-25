@@ -338,6 +338,22 @@ describe.skipIf(!WIN)('the Windows table\'s scripts under the real powershell.ex
       fs.rmSync(sessionDir(), { recursive: true, force: true })
     }, 180_000)
 
+    it('homeskills: a skill that cannot be placed keeps no skill that is not named from being taken away', async () => {
+      const profile = fs.mkdtempSync(path.join(root, 'profile-'))
+      const dir = path.join(profile, '.codex', 'skills')
+      fs.rmSync(sessionDir(), { recursive: true, force: true })
+      await upload(FILES)
+      expect(await run('homeskills', ['.codex', 'sk-canvas.md,sk-plan.md,sk-vision.md'], profile)).toEqual(['end ok'])
+      // The first of the three cannot be written: a folder is where its file goes.
+      const blocked = path.join(dir, 'agent-canvas', 'SKILL.md')
+      fs.rmSync(blocked)
+      fs.mkdirSync(blocked)
+      await upload(FILES)
+      expect(await run('homeskills', ['.codex', 'sk-canvas.md'], profile)).toEqual(['end refused cannot-place'])
+      expect(fs.readdirSync(dir)).toEqual(['agent-canvas'])
+      fs.rmSync(sessionDir(), { recursive: true, force: true })
+    }, 180_000)
+
     it('homeskills: a junction at the skills folder is left alone and said so', async () => {
       const profile = fs.mkdtempSync(path.join(root, 'profile-'))
       const elsewhere = fs.mkdtempSync(path.join(root, 'elsewhere-'))

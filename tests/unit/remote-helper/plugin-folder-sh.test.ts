@@ -272,6 +272,21 @@ describe.skipIf(!POSIX || !BASE)('the session\'s plugin tree on a real sh', () =
     expect(fs.readdirSync(dir)).toEqual([])
   })
 
+  it('homeskills: a skill that cannot be placed keeps no skill that is not named from being taken away', () => {
+    const h = home('cannot-place')
+    expect(h.files(SKILL_FILES).out).toBe(ok)
+    expect(h.skills(SKILL_NAMES).out).toBe(ok)
+    const dir = path.join(h.home, '.codex', 'skills')
+    // The first of the three cannot be written: a folder is where its file goes.
+    const blocked = path.join(dir, 'agent-canvas', 'SKILL.md')
+    fs.rmSync(blocked)
+    fs.mkdirSync(blocked, { mode: 0o700 })
+    expect(h.files(SKILL_FILES).out).toBe(ok)
+    const r = h.skills('sk-canvas.md')
+    expect(r.out, r.err).toBe(refused('cannot-place'))
+    expect(fs.readdirSync(dir)).toEqual(['agent-canvas'])
+  })
+
   it('homeskills: a linked skills folder is left alone and said so', () => {
     const h = home('linked-skills')
     const elsewhere = path.join(h.home, 'dotfiles')
