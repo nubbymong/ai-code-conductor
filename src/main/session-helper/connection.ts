@@ -58,6 +58,7 @@ import {
   HOOK_HTTP_CAP,
   HOOK_LISTEN,
   READING_CAP,
+  USUAL_END_CAP,
   READING_DONE,
   READING_RUN,
   READING_WAIT_MS,
@@ -473,6 +474,8 @@ export class HolderConnection extends EventEmitter<HolderConnectionEvents> {
    *  request that runs only the line a launch declared (section 15, "The limits reading"). Only then may a launch declare one and
    *  readingRun() ask. */
   readonly reading: boolean
+  /** 2.1.3-beta.44: true when the holder offered `usual-end`. Only then may a launch ask for the usual end. */
+  readonly usualEnd: boolean
   /** The added machine the holder runs on (ConnectionOptions.machine); null
    *  for a holder on this computer. */
   readonly machine: string | null
@@ -537,6 +540,7 @@ export class HolderConnection extends EventEmitter<HolderConnectionEvents> {
     this.limits = hello.caps.includes(HELPER_LIMITS_CAP)
     this.hookHttp = opts.hookHttp === true && hello.caps.includes(HOOK_HTTP_CAP)
     this.reading = hello.caps.includes(READING_CAP)
+    this.usualEnd = hello.caps.includes(USUAL_END_CAP)
     this.machine = typeof opts.machine === 'string' && opts.machine !== '' ? opts.machine : null
     this.holder = { session: opts.record.session, started: opts.record.started }
     this.replyTimeoutMs = opts.replyTimeoutMs ?? REPLY_TIMEOUT_MS

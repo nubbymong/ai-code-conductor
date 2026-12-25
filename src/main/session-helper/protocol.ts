@@ -36,6 +36,9 @@ export const READING_WAIT_MS = 75_000
 /** The one path the port takes, and the header its token goes in (helper/src/hook_http.rs). */
 export const HOOK_HTTP_PATH = '/event'
 /** The kinds a holder takes from that port (helper/src/hook_http.rs). */
+/** Section 15, from 2.1.3-beta.44: a holder that offers it takes `usualEnd` in a launch, so a plain terminal ends as it does
+ *  without the helper. The app reads it from the hello and need not ack it. */
+export const USUAL_END_CAP = 'usual-end'
 export const HOOK_HTTP_KINDS: readonly string[] = Object.freeze(['PreToolUse', 'PostToolUse'])
 export const HOOK_HTTP_TOKEN_HEADER = 'X-CCC-Hook-Token'
 const HOOK_HTTP_TOKEN_RE = /^[0-9a-f]{64}$/
@@ -1152,6 +1155,13 @@ export interface LaunchSpec {
    * `pathFirst`; it runs in the launch's folder.
    */
   reading?: { argv: string[]; env: Record<string, string>; line?: string }
+  /**
+   * A plain terminal (`term.launch` `usualEnd`, 2.1.3-beta.44): it ends as it
+   * ends without the helper, and what that leaves running runs on. Only a
+   * holder that offers `usual-end` takes it; with an older one the terminal
+   * starts the usual way.
+   */
+  usualEnd?: true
 }
 
 /** The most folders a launch may put in front of Path (`pathFirst`; the

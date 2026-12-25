@@ -910,6 +910,13 @@ export class HelperPty implements IPty {
     }
     this.useConnection(conn)
     if (this.ending) { void this.endHolder(null); return }
+    // 2.1.3-beta.44: a holder from before `usual-end` would end a plain
+    // terminal's programs where the usual way leaves them. That is no fault of
+    // this start, so the tab says nothing: the log has the line.
+    if (this.spec.usualEnd && !conn.usualEnd) {
+      this.fallBack('its holder is from an earlier version, which cannot end a plain terminal as it ends without the helper', record, conn, false, undefined, true, true)
+      return
+    }
     if (this.driver.prepareHooks) {
       try {
         await this.driver.prepareHooks(conn)
@@ -980,6 +987,8 @@ export class HelperPty implements IPty {
         ...(inbox ? { inbox: true } : {}),
         // PARI42 PR 9: the line that renews the CLI's saved limits, only to a holder that offers `reading`.
         ...(conn.reading && this.spec.reading ? { reading: this.spec.reading } : {}),
+        // 2.1.3-beta.44: a plain terminal ends as it does without the helper.
+        ...(this.spec.usualEnd ? { usualEnd: true } : {}),
       })
       if (typeof launched.pid === 'number') this.childPid = launched.pid
     } catch (err) {
@@ -1980,7 +1989,7 @@ export class HelperPty implements IPty {
    * closes with `back`, and the bar does not go red Unreachable for a machine that answered. `gaveup` is for the
    * failures that did not reach it.
    */
-  private fallBack(why: string, record?: HolderRecord, conn?: HolderConnection, nothing = false, err?: unknown, answered: boolean = connectAnswered(err)): void {
+  private fallBack(why: string, record?: HolderRecord, conn?: HolderConnection, nothing = false, err?: unknown, answered: boolean = connectAnswered(err), quiet = false): void {
     if (this.exited) return
     if (nothing || this.driver.startsNothing === true) this.endOpenRetry(answered)
     this.driver.log(nothing || this.ending || this.driver.startsNothing
@@ -2010,7 +2019,7 @@ export class HelperPty implements IPty {
     this.inner = inner
     this.guardInner(inner)
     // A tab is told it is not held: its start's answer has gone.
-    if (this.driver.notHeldNote && !nothing && !this.driver.startsNothing) notHeldNotice?.(this.label, notHeldSentence(why))
+    if (this.driver.notHeldNote && !quiet && !nothing && !this.driver.startsNothing) notHeldNotice?.(this.label, notHeldSentence(why))
     inner.onData((d) => this.dataEmitter.fire(d))
     // This terminal stands in for the new one, so a start of it that did not connect is said as this one's (#870).
     inner.onExit((e) => { carryStartFailure(inner, this); this.finish(e.exitCode, e.signal); this.resolveEnded() })

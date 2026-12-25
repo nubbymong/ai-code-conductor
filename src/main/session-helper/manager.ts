@@ -1717,7 +1717,8 @@ export class SessionHelperManager implements MachinesSource {
     if (ctx.elevated || /^g?sudo(\.exe)?$/i.test(file.split(/[\\/]/).pop() ?? '')) return this.unheld(ctx.sessionId, 'it asks for administrator rights', direct)
     const cannot = this.cannotHold()
     if (cannot) return this.unheld(ctx.sessionId, cannot, direct)
-    const spec = this.launchSpec(file, args, opts)
+    // 2.1.3-beta.44: a plain terminal ends as it does without the helper.
+    const spec: LaunchSpec = { ...this.launchSpec(file, args, opts), usualEnd: true }
     const refused = checkLaunch(spec, this.os)
     if (refused) return this.unheld(ctx.sessionId, `the helper would refuse ${refused.why}`, direct)
     this.pinOwnId(ctx.sessionId, sid)
