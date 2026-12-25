@@ -2323,8 +2323,10 @@ describe('the 2.1.3-beta.6 sweep', () => {
 
   it('the Machines section and its card name a terminal not held by the words its toast shows', () => {
     expect(body('machines')).toContain('and its tab says Not held (Known issues and workarounds)')
-    expect(card('machines')).toContain('one it cannot take says **Not held**')
-    for (const text of [body('machines'), card('machines')]) expect(text).not.toContain('Not held by the session helper')
+    // The card says it in a bullet, so the whole card is read.
+    const card = JSON.stringify(trainingSteps.find((s) => s.id === 'machines'))
+    expect(card).toContain('one it cannot take says **Not held**')
+    for (const text of [body('machines'), card]) expect(text).not.toContain('Not held by the session helper')
   })
 
   it('the Services section says This computer\'s card reads failed or not installed and turns the pill Down', () => {
