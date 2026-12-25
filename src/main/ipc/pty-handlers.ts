@@ -1386,8 +1386,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     const profileReadCouldMatter = startWritesSpawnFolders && restoredStart && profileReadPending() && !keptForItsTab(sessionId)
     const wouldGoDirect = profileReadCouldMatter ? claudeStartWouldGoDirect() : false
     const holdForProfileRead = wouldGoDirect === true || (wouldGoDirect === undefined && holdForClaudeLookup)
-    // A session on another machine is bound to its saved config (below) before anything is asked or
-    // held: a request refused here leaves a start under way as it was.
+    // On a Mac, the notice comes after the connection is checked against the saved config.
     const plainShell = options?.shellOnly === true && isPartnerPtyId(sessionId)
     const bound = options?.ssh && options.configId ? bindSshToSavedConfig(options.ssh, options.configId, readConfig('configs'), { plainShell }) : null
     if (bound && !bound.ok) {
