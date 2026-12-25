@@ -1857,7 +1857,6 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
       // spawn's own ticket is settled; a spawn refused or thrown before here
       // changes nothing the gate holds.
       settleConfigLaunch(configClaim.ticket)
-      if (startsNewHere && claim.keptAtStart !== true) dropResumeAtFreshStart(sessionId, resolvedOptions)
       // 2.1.3-beta.37 (crash recovery, phase 2): a start on This computer of
       // a config, on an account it names, is that config's last account here
       // (config-accounts.ts); a Switch account's restart is one such start. A

@@ -15,7 +15,9 @@
  * Its second value, `'when-started'` (startsWhenStarted), is a config's New
  * conversation each time, for a start that may only attach to a session that
  * runs: nothing is let go of before the start is known to be real. On this
- * computer the spawn door turns it into `true` behind its last refusal; on
+ * computer the spawn door turns it into `true` behind its last refusal, and
+ * the kept conversation is let go of where the new process starts
+ * (pty-manager.ts, at the adoption), which a held start may never reach; on
  * another machine the session helper's path leaves the conversation out of the
  * launch and lets go of it once a new session runs.
  *

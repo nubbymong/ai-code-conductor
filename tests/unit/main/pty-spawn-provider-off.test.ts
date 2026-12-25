@@ -428,14 +428,13 @@ describe('pty:spawn lets go of the tab\'s conversation for \'when-started\' only
     expect(spawnPty).not.toHaveBeenCalled()
   })
 
-  it('a start that happens starts a new conversation, and tells them after it', async () => {
+  // Letting go is the start's own, where its process runs (pty-manager; launch-bindings-take-over.test.ts), so a
+  // held start that is refused after its wait has let go of nothing.
+  it('a start that goes ahead is one for a new conversation; the door itself lets go of nothing', async () => {
     told.length = 0
-    let toldBefore = -1
-    spawnPty.mockImplementationOnce(() => { toldBefore = told.length })
     await spawn({}, SID, { cwd: 'C:/w', freshConversation: 'when-started' })
     expect((spawnPty.mock.calls[0] as unknown[])[2]).toMatchObject({ freshConversation: true })
-    expect(toldBefore).toBe(0)
-    expect(told).toEqual([SID])
+    expect(told).toEqual([])
   })
 
   // A restored tab's start carries the conversation it was saved on, in the folder that ran in.

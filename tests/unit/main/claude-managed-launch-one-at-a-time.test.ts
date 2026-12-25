@@ -163,6 +163,21 @@ describe('Claude managed launch, deferred by the project gate', () => {
   })
 })
 
+describe('a held start for a new conversation lets go of the kept one only where its process runs', () => {
+  it('held by the project gate and failing there: nothing is let go of, held or after', async () => {
+    const { onFreshStart } = await import('../../../src/main/fresh-conversation')
+    const told: string[] = []
+    onFreshStart((id) => { told.push(id) })
+    await spawnAs(S(7), { freshConversation: 'when-started' })
+    expect(isSessionLiveOrStarting(S(7))).toBe(true)
+    expect(h.ptys).toHaveLength(0)
+    expect(told).toEqual([])
+    h.gate!.reject(new Error('gate failed'))
+    await tick()
+    expect(told).toEqual([])
+  })
+})
+
 describe('Claude managed launch, deferred by a profile-refresh wait', () => {
   it('a second copy during the refresh wait is refused, and still once the re-entry waits on the project gate', async () => {
     const rf = mk()
