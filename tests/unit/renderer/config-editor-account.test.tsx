@@ -207,7 +207,7 @@ describe('ACCOUNT: the models of the account', () => {
     open([as({ ...work, servedModels: { ids: ['gpt-5.5'], whole: true } }), as(personal)])
     const n = await mount()
     n.type('field-name', 'api-server'); n.type('field-folder', 'C:\\proj')
-    const lacked = () => { n.press('field-model'); const t = document.querySelector('[data-testid="model-menu"]')!.textContent ?? ''; n.press('field-model'); return t.includes('GPT-5.2') }
+    const lacked = () => { n.press('field-model'); const more = document.querySelector<HTMLButtonElement>('[data-testid="model-menu-more"]'); if (more && !document.querySelector('[data-testid="model-menu-more-list"]')) act(() => { more.click() }); const t = document.querySelector('[data-testid="model-menu"]')!.textContent ?? ''; n.press('field-model'); return t.includes('GPT-5.2') }
     expect(lacked()).toBe(false)
     n.press('field-account'); pick('acc-personal')
     expect(lacked()).toBe(true)

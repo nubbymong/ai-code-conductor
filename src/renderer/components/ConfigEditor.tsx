@@ -98,7 +98,9 @@ export default function ConfigEditor({ onConfirm, onCancel, initial, liveSession
   useConfigStore((s) => s.sections)
 
   const persistentReason = usePersistentHeldReason()
-  const [d, setD] = useState<Draft>(() => openDraft(initial, { registry, firstChoosable: firstChoosable(tabs, initialProvider), defaultFolder: useSettingsStore.getState().settings.defaultWorkingDirectory, firstHarnessOff: !!persistentReason }))
+  // 2.1.3-beta.44: a new config starts on a model the default account of its harness is served.
+  const registryOf = (id: ProviderId) => registryForAccount(registry, sessionServedModels(id, {}, useProviderAccountsStore.getState().snapshot))
+  const [d, setD] = useState<Draft>(() => openDraft(initial, { registry, registryOf, firstChoosable: firstChoosable(tabs, initialProvider), defaultFolder: useSettingsStore.getState().settings.defaultWorkingDirectory, firstHarnessOff: !!persistentReason }))
   const update = (f: (d: Draft) => Draft) => setD(f)
   const baseline = useRef('')
   if (baseline.current === '') baseline.current = JSON.stringify(d)
