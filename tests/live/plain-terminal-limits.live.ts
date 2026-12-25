@@ -389,21 +389,41 @@ process.stdin.on('data', () => process.exit(0))`)
   it('a program that ends at once: its output and its exit code', async () => {
     for (const way of WAYS) {
       const ms: number[] = []
+      // The same time in parts, so a change in it says where: to the first bytes of any kind, to the program's own
+      // output, and from that output to the exit (below zero where the output came after the exit).
+      const firstBytes: number[] = []
+      const toOutput: number[] = []
+      const toExit: number[] = []
       let lost = 0
       for (let i = 0; i < 20; i++) {
         const at = performance.now()
         const t = open(way, process.execPath, ['-e', "process.stdout.write('BYE' + 'NOW'); process.exit(3)"])
+        let firstAt = 0
+        let outputAt = 0
+        t.heard(() => {
+          firstAt ||= performance.now()
+          if (!outputAt && plain(t.text()).includes('BYENOW')) outputAt = performance.now()
+        })
         const e = await Promise.race([t.exit, sleep(30_000).then(() => null)])
         expect(e, `${way}: run ${i}: no exit`).not.toBeNull()
-        ms.push(performance.now() - at)
+        const endedAt = performance.now()
+        ms.push(endedAt - at)
         // Output can follow the exit by a moment; what never comes is lost. The usual way's losses are recorded only.
         if (!plain(t.text()).includes('BYENOW')) await sleep(500)
         if (!plain(t.text()).includes('BYENOW')) lost++
+        if (outputAt) {
+          firstBytes.push(firstAt - at)
+          toOutput.push(outputAt - at)
+          toExit.push(endedAt - outputAt)
+        }
         if (way === 'helper') expect(plain(t.text()), `${way}: run ${i}: the output was lost`).toContain('BYENOW')
         expect(e!.exitCode, `${way}: run ${i}: the exit code`).toBe(3)
         await t.end()
       }
       readings.push({ item: 'ends at once: start to exit', way, ms, note: `output lost in ${lost} of 20` })
+      for (const [part, of] of [['start to first bytes', firstBytes], ['start to its output', toOutput], ['its output to exit', toExit]] as const) {
+        if (of.length) readings.push({ item: `ends at once: ${part}`, way, ms: of })
+      }
     }
   }, 600_000)
 })
