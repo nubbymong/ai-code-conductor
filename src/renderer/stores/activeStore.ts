@@ -359,17 +359,17 @@ function readsScreen(id: string): boolean {
 }
 
 /** Read a tab's screen now, by its harness's rules: its footer onto its record, and what it keeps running. False where
- *  there was no screen to read. Read quietly: a hidden terminal keeps its batches. */
+ *  there was no screen to read, and the tab keeps what it has unread. Read quietly: a hidden terminal keeps its batches. */
 export function readTabScreen(id: string): boolean {
   const session = sessionOf(id)
   const rules = screenRules(session)
   if (!rules || !session || session.neverStarted || !isLive(id)) return false
-  unread.delete(id)
-  readDue.delete(id)
   readAt.set(id, Date.now())
   return quietScreenRead(() => {
     const lines = readSessionScreen(id)
     if (!lines || lines.length === 0) return false
+    unread.delete(id)
+    readDue.delete(id)
     const patch = rules.footerShown?.(lines, id, session)
     if (patch) useSessionStore.getState().updateSession?.(id, patch as Partial<Session>)
     const said = rules.runningFromScreenOnly ? rules.backgroundTasksOnScreen?.(lines) : null
@@ -389,12 +389,22 @@ export function readShownTab(id: string): void {
   if (!dataSubs.has(id) || unread.has(id)) readTabScreen(id)
 }
 
-/** A chunk of a tab's output: its screen, where it has one to read, is due once it rests. */
-function noteUnread(id: string): void {
-  unread.add(id)
+/** A tab with something unread, where it has a screen to read, is due once it rests, at most once in HIDDEN_READ_MS. */
+function readWhenRested(id: string): void {
   if (readDue.has(id) || !readsScreen(id)) return
   readDue.set(id, { at: Math.max(Date.now() + SCREEN_REST_MS, (readAt.get(id) ?? 0) + HIDDEN_READ_MS) })
   armCheck()
+}
+
+/** A chunk of a tab's output: its screen is unread. */
+function noteUnread(id: string): void {
+  unread.add(id)
+  readWhenRested(id)
+}
+
+/** A tab that could not be read is due again once it can be: its link cleared, or its machine is reached. */
+function readWhatIsUnread(): void {
+  for (const id of unread) if (isLive(id)) readWhenRested(id)
 }
 
 /** Read the screens that are due and whose output has come to rest. One found still printing is looked at again when it
@@ -405,10 +415,11 @@ function readScreens(now: number): void {
     if (!unread.has(id)) { readDue.delete(id); continue }
     const rested = (printedAt.get(id) ?? 0) + SCREEN_REST_MS
     if (now < rested) { readDue.set(id, { ...due, at: due.again ? now + CHECK_EVERY_MS : rested, again: true }); continue }
-    // No screen there (a batch not yet parsed, a link that is not up): once more, ten seconds on, and then no more.
+    // No screen there (a batch not yet parsed, a link that is not up): once more, ten seconds on, and then when it is
+    // next heard from or comes back.
     if (readTabScreen(id)) continue
     readDue.delete(id)
-    if (!due.missed) { unread.add(id); readDue.set(id, { at: now + HIDDEN_READ_MS, missed: true }) }
+    if (!due.missed) readDue.set(id, { at: now + HIDDEN_READ_MS, missed: true })
   }
 }
 
@@ -627,7 +638,7 @@ export function setupActiveListeners(): () => void {
     publishRunning()
   })
   // A tab whose machine is waited for, or that another connection took, is not there to be read.
-  reachUnsub = useReachStore.subscribe(() => { publishRunning(); armCheck() })
+  reachUnsub = useReachStore.subscribe(() => { publishRunning(); readWhatIsUnread(); armCheck() })
 
   // A tab whose link turns to restarting ends its run; one whose link clears opens again (what it missed is drawn).
   linkUnsub = useTabLinkStore.subscribe((state, before) => {
@@ -637,6 +648,7 @@ export function setupActiveListeners(): () => void {
       if (before.links[id] && !state.links[id]) openingUntil.set(id, Date.now() + OPENING_GRACE_MS)
     }
     publishRunning()
+    readWhatIsUnread()
     armCheck()
   })
 
