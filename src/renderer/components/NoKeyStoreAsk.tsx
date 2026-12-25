@@ -10,18 +10,23 @@ import { DialogButton, DialogFooter, DialogHeader, DialogOverlay, DialogPanel } 
 export const NO_KEY_STORE_TITLE = 'No key store on this computer'
 export const NO_KEY_STORE_WORDS = 'Passwords, GitHub sign-ins and protected notes are saved here with a fixed key. A person or program that can read your files can read them.'
 
-export const useNoKeyStore = create<{ kind: KeyStoreKind | null; pending: (() => void) | null }>(() => ({ kind: null, pending: null }))
+export const useNoKeyStore = create<{ kind: KeyStoreKind | null; pending: (() => void) | null; without?: (() => void) | null }>(() => ({ kind: null, pending: null }))
 
-/** Run `save`, which keeps a secret; on a computer with no key store, only once the person has gone on. */
-export function savingASecret(save: () => void): void {
-  if (useNoKeyStore.getState().kind === 'none' && !useSettingsStore.getState().settings.noKeyStoreAccepted) useNoKeyStore.setState({ pending: save })
+/** Run `save`, which keeps a secret; on a computer with no key store, only once the person has gone on. `without`: what runs
+ *  instead where they do not, for a step that goes on either way and keeps nothing. */
+export function savingASecret(save: () => void, without?: () => void): void {
+  if (useNoKeyStore.getState().kind === 'none' && !useSettingsStore.getState().settings.noKeyStoreAccepted) useNoKeyStore.setState({ pending: save, without: without ?? null })
   else save()
 }
 
 export function NoKeyStoreAsk() {
   const pending = useNoKeyStore((s) => s.pending)
   const panel = useRef<HTMLDivElement>(null)
-  const stop = (): void => useNoKeyStore.setState({ pending: null })
+  const stop = (): void => {
+    const { without } = useNoKeyStore.getState()
+    useNoKeyStore.setState({ pending: null, without: null })
+    without?.()
+  }
   useEffect(() => {
     void window.electronAPI.keyStore?.kind().then((kind) => useNoKeyStore.setState({ kind })).catch(() => undefined)
   }, [])
@@ -40,7 +45,7 @@ export function NoKeyStoreAsk() {
   }, [pending])
   if (!pending) return null
   const goOn = (): void => {
-    stop()
+    useNoKeyStore.setState({ pending: null, without: null })
     void useSettingsStore.getState().updateSettings({ noKeyStoreAccepted: true })
     pending()
   }

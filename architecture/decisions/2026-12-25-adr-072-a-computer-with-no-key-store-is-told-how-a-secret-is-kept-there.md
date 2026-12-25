@@ -18,8 +18,9 @@ with a fixed key that is part of it.
    a computer, the window says how it is kept there (`NoKeyStoreAsk`), and the person saves it or stops. After going on
    it is not asked again. Where the engine chose no key store on Linux, main asks it to use its fixed key, so that the
    save goes through.
-3. **A password main would keep without one of the app's forms** (an answer to ssh's own question) is kept on such a
-   computer only after the person has gone on once.
+3. **A password typed in answer to ssh's own question while a machine is added** is kept with that machine, so the window
+   it is typed in asks the same question before the answer goes. **Do not save** signs in with the password all the same
+   and keeps nothing. Main keeps such a password only where the person has gone on (`keepMachinePassword`).
 4. **`closed`: nothing is saved**, as where the desktop names a key store and it gives no key.
 5. **A Claude setup token is kept only with `own`.** It is made to be used on other machines for a year.
 6. The built-in browser's kept stores have their own rule (`src/main/browser-store/door.ts`), which reads the same fact

@@ -20,6 +20,7 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { remoteSignInText, signInAnswerProblem } from '../../shared/remote-sign-in'
 import { useRemoteSignInStore, type QueuedSignIn } from '../stores/remoteSignInStore'
+import { savingASecret } from './NoKeyStoreAsk'
 import {
   DialogOverlay, DialogPanel, DialogHeader, DialogBody, DialogFooter, DialogButton,
   DIALOG_INPUT_CLASS, DIALOG_INPUT_STYLE, DIALOG_LABEL_CLASS, DIALOG_LABEL_STYLE, DIALOG_HINT_CLASS, DIALOG_HINT_STYLE, useDialogEscape,
@@ -48,6 +49,12 @@ function Question({ ask, onDone }: { ask: QueuedSignIn; onDone: (id: string) => 
     return () => clearTimeout(t)
   }, [ask.id, ask.arrivedAt, ask.waitMs, onDone])
   const canSend = value !== '' && problem === null
+  // A password an Add asks for is kept with the machine: on a computer with no key store, the person is asked first, and Do
+  // not save signs in with it all the same.
+  const submit = () => {
+    if (ask.kind === 'password' && ask.firstConnection) savingASecret(() => send(value), () => send(value))
+    else send(value)
+  }
   return (
     // Over the onboarding pages too (.ob-root is z-index 100; the dialogs opened over
     // them are z-[110]): the update flow's machines page asks a passphrase here (2.1.3-beta.38).
@@ -55,7 +62,7 @@ function Question({ ask, onDone }: { ask: QueuedSignIn; onDone: (id: string) => 
       <DialogPanel width="w-[440px]" ariaLabel={words.title}>
         <DialogHeader title={words.title} subtitle={ask.machine} />
         <DialogBody>
-          <form onSubmit={(e) => { e.preventDefault(); if (canSend) send(value) }}>
+          <form onSubmit={(e) => { e.preventDefault(); if (canSend) submit() }}>
             <p className="text-[12.5px] leading-snug mb-3" style={{ color: 'var(--text-primary)' }}>{words.prompt}</p>
             {words.note && <p className="text-[12px] leading-snug mb-3" style={{ color: 'var(--text-muted)' }} data-testid="remote-sign-in-first">{words.note}</p>}
             <label className={DIALOG_LABEL_CLASS} style={DIALOG_LABEL_STYLE} htmlFor="remote-sign-in-value">{words.label}</label>
@@ -80,7 +87,7 @@ function Question({ ask, onDone }: { ask: QueuedSignIn; onDone: (id: string) => 
         </DialogBody>
         <DialogFooter>
           <DialogButton variant="secondary" onClick={cancel} testId="remote-sign-in-cancel">Cancel</DialogButton>
-          <DialogButton variant="primary" onClick={() => send(value)} disabled={!canSend} testId="remote-sign-in-send">Sign in</DialogButton>
+          <DialogButton variant="primary" onClick={submit} disabled={!canSend} testId="remote-sign-in-send">Sign in</DialogButton>
         </DialogFooter>
       </DialogPanel>
     </DialogOverlay>
