@@ -133,6 +133,38 @@ describe('the two entry points, on a Mac', () => {
     }
   })
 
+  it('both notices asked at once are both kept: after a restart neither is said again', async () => {
+    asMac()
+    try {
+      const both = () => Promise.all([mac.beforeFolder(path.posix.join('/Volumes', 'not-a-disk-of-this-machine', 'app'), null), mac.beforeLocalNetwork('studio.local', null)])
+      await both()
+      expect(shown).toHaveLength(2)
+      mac.forgetMacNoticesForTest()
+      await both()
+      expect(shown).toHaveLength(2)
+    } finally {
+      back()
+    }
+  })
+
+  it('a mark that cannot be written does not stop the next one', async () => {
+    asMac()
+    try {
+      warned.length = 0
+      vi.spyOn(fs.promises, 'writeFile').mockRejectedValueOnce(Object.assign(new Error('full'), { code: 'ENOSPC' }))
+      const both = () => Promise.all([mac.beforeFolder(path.posix.join('/Volumes', 'not-a-disk-of-this-machine', 'app'), null), mac.beforeLocalNetwork('studio.local', null)])
+      await both()
+      expect(shown).toHaveLength(2)
+      expect(warned.filter((m) => m.includes('could not be kept'))).toHaveLength(1)
+      mac.forgetMacNoticesForTest()
+      await both()
+      expect(shown).toHaveLength(3)
+    } finally {
+      vi.restoreAllMocks()
+      back()
+    }
+  })
+
   it('once its notice was said and is off the screen there is nothing to wait for, and nothing before that', async () => {
     asMac()
     try {
