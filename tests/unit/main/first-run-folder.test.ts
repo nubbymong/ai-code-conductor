@@ -1,0 +1,277 @@
+// The move of the first run's data folder (src/main/first-run-folder.ts), with real files in folders this file makes.
+// Links are first-run-folder-links.test.ts.
+import { describe, it, expect, afterEach } from 'vitest'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import * as fsp from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { moveFirstRunFolder, FIRST_RUN_MOVE_MARK, type FirstRunMovePorts, type FirstRunMoveStep } from '../../../src/main/first-run-folder'
+
+const made: string[] = []
+afterEach(() => { for (const dir of made.splice(0)) rmSync(dir, { recursive: true, force: true }) })
+
+const SIGN_IN = join('resources', 'account-profiles', 'p1', '.claude', '.credentials.json')
+const FILES: Record<string, string> = {
+  [join('config', 'settings.json')]: '{"a":1}',
+  [join('sessions', 'one.json')]: 'x'.repeat(100_000),
+  'transcripts.db': 'database',
+  [join('resources', 'CONFIG', 'accounts.json')]: '[]',
+  [SIGN_IN]: 'secret',
+}
+
+/** A default data folder of the test's own, and a place to move it to. */
+function world(extra: Partial<FirstRunMovePorts> = {}) {
+  const root = mkdtempSync(join(tmpdir(), 'ccc-move-'))
+  made.push(root)
+  const from = join(root, 'default')
+  const to = join(root, 'chosen')
+  for (const [rel, text] of Object.entries(FILES)) {
+    mkdirSync(join(from, rel, '..'), { recursive: true })
+    writeFileSync(join(from, rel), text)
+  }
+  mkdirSync(join(from, 'logs'))
+  const seen = { recorded: '', relinked: [] as string[], madePrivate: [] as Array<{ dir: string; held: string[] }> }
+  const ports: FirstRunMovePorts = {
+    setupUnderWay: () => true,
+    folderRefusal: () => null,
+    makePrivate: async (dir) => {
+      mkdirSync(dir, { recursive: true, mode: 0o700 })
+      seen.madePrivate.push({ dir, held: readdirSync(dir) })
+      return true
+    },
+    record: (dir) => { seen.recorded = dir; return true },
+    isRecorded: (dir) => seen.recorded === dir,
+    links: { realHome: join(root, 'home'), sharedRoot: join(root, 'home', '.claude'), sharedNames: ['projects'], mirrored: (n) => n.startsWith('.') && n !== '.claude' && n !== '.claude.json' },
+    relink: (name) => { seen.relinked.push(name) },
+    ...extra,
+  }
+  return { root, from, to, ports, seen, move: () => moveFirstRunFolder(from, to, ports) }
+}
+
+/** Every entry below `dir`, with each file's text. */
+function holdsOf(dir: string, rel = ''): Record<string, string> {
+  const out: Record<string, string> = {}
+  for (const name of readdirSync(join(dir, rel))) {
+    const at = join(rel, name)
+    if (statSync(join(dir, at)).isDirectory()) Object.assign(out, { [at]: '<folder>' }, holdsOf(dir, at))
+    else out[at] = readFileSync(join(dir, at), 'utf8')
+  }
+  return out
+}
+
+describe('a move', () => {
+  it('takes every file and folder to the new place, records it, then takes the old folder away', async () => {
+    const w = world()
+    const before = holdsOf(w.from)
+    expect(await w.move()).toEqual({ moved: true, left: [] })
+    expect(holdsOf(w.to)).toEqual(before)
+    expect(existsSync(w.from)).toBe(false)
+    expect(w.seen.recorded).toBe(w.to)
+    expect(w.seen.relinked).toEqual(['p1'])
+    expect(existsSync(join(w.to, FIRST_RUN_MOVE_MARK))).toBe(false)
+  })
+
+  it.each(['win32', 'darwin', 'linux'] as const)('the same move with the system set to %s', async (platform) => {
+    const w = world({ platform })
+    const before = holdsOf(w.from)
+    expect(await w.move()).toEqual({ moved: true, left: [] })
+    expect(holdsOf(w.to)).toEqual(before)
+  })
+
+  it('makes the new folder this user\'s alone before anything is in it, a sign-in\'s file included', async () => {
+    const copied: string[] = []
+    const w = world()
+    w.ports.copy = async (a, b) => { copied.push(b); expect(w.seen.madePrivate).toHaveLength(1); await fsp.copyFile(a, b) }
+    await w.move()
+    expect(w.seen.madePrivate).toEqual([{ dir: w.to, held: [] }])
+    expect(copied.some((p) => p.endsWith('.credentials.json'))).toBe(true)
+  })
+
+  it.skipIf(process.platform === 'win32')('keeps each folder\'s own rights, a folder that may not be written included', async () => {
+    const w = world()
+    chmodSync(join(w.from, 'logs'), 0o500)
+    expect(await w.move()).toEqual({ moved: true, left: [] })
+    expect(statSync(join(w.to, 'logs')).mode & 0o777).toBe(0o500)
+    chmodSync(join(w.to, 'logs'), 0o700)
+  })
+
+  it('an empty folder of the person\'s choosing is taken, with the Finder\'s note in it or not', async () => {
+    const w = world()
+    mkdirSync(w.to)
+    writeFileSync(join(w.to, '.DS_Store'), 'finder')
+    expect(await w.move()).toEqual({ moved: true, left: [] })
+    expect(readFileSync(join(w.to, '.DS_Store'), 'utf8')).toBe('finder')
+  })
+})
+
+describe('refused before anything is written', () => {
+  const untouched = async (w: ReturnType<typeof world>, why: string): Promise<void> => {
+    const before = holdsOf(w.from)
+    expect(await w.move()).toMatchObject({ moved: false, why })
+    expect(holdsOf(w.from)).toEqual(before)
+    expect([w.seen.recorded, w.seen.madePrivate]).toEqual(['', []])
+  }
+
+  it('a folder the rule refuses, one holding something else, and a place that is a file', async () => {
+    await untouched(world({ folderRefusal: () => 'on a network drive' }), 'folder-refused')
+    const used = world()
+    mkdirSync(used.to)
+    writeFileSync(join(used.to, 'theirs.txt'), 'theirs')
+    await untouched(used, 'not-empty')
+    expect(readdirSync(used.to)).toEqual(['theirs.txt'])
+    const file = world()
+    writeFileSync(file.to, 'a file')
+    await untouched(file, 'folder-refused')
+    const below = world()
+    writeFileSync(join(below.root, 'f'), 'a file')
+    await untouched({ ...below, move: () => moveFirstRunFolder(below.from, join(below.root, 'f', 'in'), below.ports) }, 'folder-refused')
+  })
+
+  it('a folder inside the old one, or around it', async () => {
+    for (const where of [(w: ReturnType<typeof world>) => join(w.from, 'inner'), (w: ReturnType<typeof world>) => w.root]) {
+      const w = world()
+      await untouched({ ...w, move: () => moveFirstRunFolder(w.from, where(w), w.ports) }, 'folder-refused')
+    }
+  })
+
+  it('a setup that is not under way, and the same folder', async () => {
+    await untouched(world({ setupUnderWay: () => false }), 'not-in-setup')
+    const w = world()
+    await untouched({ ...w, move: () => moveFirstRunFolder(w.from, w.from, w.ports) }, 'nothing-to-move')
+  })
+
+  it.each([['win32', 'nothing-to-move'], ['darwin', 'nothing-to-move']] as const)('on %s another spelling of the same folder is the same folder', async (platform, why) => {
+    const w = world({ platform })
+    await untouched({ ...w, move: () => moveFirstRunFolder(w.from, w.from.toUpperCase(), w.ports) }, why)
+  })
+})
+
+describe('anything that fails leaves everything where it was', () => {
+  const failed = async (w: ReturnType<typeof world>, why: string, before = holdsOf(w.from)): Promise<void> => {
+    expect(await w.move()).toMatchObject({ moved: false, why })
+    expect(holdsOf(w.from)).toEqual(before)
+    expect(existsSync(w.to)).toBe(false)
+    expect(w.seen.recorded).toBe('')
+  }
+
+  it('a new folder that cannot be made this user\'s alone', async () => {
+    await failed(world({ makePrivate: async () => false }), 'not-private')
+  })
+
+  it('a copy that cannot be written', async () => {
+    let n = 0
+    const w = world({ copy: async (a, b) => { if (++n === 3) throw new Error('ENOSPC'); await fsp.copyFile(a, b) } })
+    await failed(w, 'copy-failed')
+  })
+
+  it('a copy that is cut short', async () => {
+    const w = world({ copy: async (a, b) => { await fsp.writeFile(b, (await fsp.readFile(a)).subarray(0, 2)) } })
+    await failed(w, 'changed')
+  })
+
+  it('a copy of the right size and other bytes', async () => {
+    const w = world({ copy: async (a, b) => { const bytes = await fsp.readFile(a); bytes[0] ^= 1; await fsp.writeFile(b, bytes) } })
+    await failed(w, 'changed')
+  })
+
+  it('a file that changes while the folder is moved, and a file that appears', async () => {
+    const changing = world()
+    changing.ports.checkpoint = (step) => { if (step === 'copied') writeFileSync(join(changing.from, 'transcripts.db'), 'database, and more') }
+    expect(await changing.move()).toMatchObject({ moved: false, why: 'changed' })
+    expect(readFileSync(join(changing.from, 'transcripts.db'), 'utf8')).toBe('database, and more')
+    expect(existsSync(changing.to)).toBe(false)
+    const appearing = world()
+    appearing.ports.checkpoint = (step) => { if (step === 'copied') writeFileSync(join(appearing.from, 'late.txt'), 'late') }
+    expect(await appearing.move()).toMatchObject({ moved: false, why: 'changed' })
+    expect(readFileSync(join(appearing.from, 'late.txt'), 'utf8')).toBe('late')
+  })
+
+  it.each([['says no', () => false], ['throws', () => { throw new Error('no') }]])('a record that %s', async (_how, record) => {
+    await failed(world({ record }), 'record-failed')
+  })
+
+  it('a record that saved and then said no is taken as saved: a folder the app points at is never emptied', async () => {
+    const w = world()
+    w.ports.record = (dir) => { w.seen.recorded = dir; return false }
+    const before = holdsOf(w.from)
+    expect(await w.move()).toEqual({ moved: true, left: [] })
+    expect(holdsOf(w.to)).toEqual(before)
+  })
+
+  it('a folder the person chose stays, empty as it was', async () => {
+    const w = world({ record: () => false })
+    mkdirSync(w.to)
+    expect(await w.move()).toMatchObject({ moved: false, why: 'record-failed' })
+    expect(readdirSync(w.to)).toEqual([])
+  })
+})
+
+describe('a start after a crash', () => {
+  class Crash extends Error {}
+  const crashAt = (step: FirstRunMoveStep) => (at: FirstRunMoveStep) => { if (at === step) throw new Crash(step) }
+
+  it.each(['marked', 'copied', 'recorded'] as const)('crashed after "%s": the next one finishes the move', async (step) => {
+    const w = world()
+    const before = holdsOf(w.from)
+    w.ports.checkpoint = crashAt(step)
+    await expect(w.move()).rejects.toThrow(Crash)
+    expect(holdsOf(w.from)).toEqual(before)
+    delete w.ports.checkpoint
+    expect(await w.move()).toEqual({ moved: true, left: [] })
+    expect(holdsOf(w.to)).toEqual(before)
+    expect(existsSync(w.from)).toBe(false)
+  })
+
+  it('a copy left half made is made again', async () => {
+    const w = world({ checkpoint: crashAt('copied') })
+    await expect(w.move()).rejects.toThrow(Crash)
+    writeFileSync(join(w.to, 'transcripts.db'), 'dat')
+    delete w.ports.checkpoint
+    expect(await w.move()).toEqual({ moved: true, left: [] })
+    expect(readFileSync(join(w.to, 'transcripts.db'), 'utf8')).toBe('database')
+  })
+
+  it('a half made copy with something else beside it is left alone, whole', async () => {
+    const w = world({ checkpoint: crashAt('copied') })
+    await expect(w.move()).rejects.toThrow(Crash)
+    writeFileSync(join(w.to, 'theirs.txt'), 'theirs')
+    const [from, to] = [holdsOf(w.from), holdsOf(w.to)]
+    delete w.ports.checkpoint
+    expect(await w.move()).toMatchObject({ moved: false, why: 'not-empty' })
+    expect([holdsOf(w.from), holdsOf(w.to)]).toEqual([from, to])
+  })
+
+  it('crashed while the old folder was being taken away: the next start takes the rest, and nothing that changed', async () => {
+    const w = world({ checkpoint: crashAt('recorded') })
+    await expect(w.move()).rejects.toThrow(Crash)
+    rmSync(join(w.from, 'config'), { recursive: true })
+    writeFileSync(join(w.from, 'transcripts.db'), 'database, written since')
+    delete w.ports.checkpoint
+    expect(await w.move()).toEqual({ moved: true, left: ['transcripts.db', '.'] })
+    expect(readFileSync(join(w.from, 'transcripts.db'), 'utf8')).toBe('database, written since')
+    expect(readFileSync(join(w.to, 'transcripts.db'), 'utf8')).toBe('database')
+    expect(readFileSync(join(w.to, 'config', 'settings.json'), 'utf8')).toBe('{"a":1}')
+  })
+
+  it('noted as recorded and recorded no longer: nothing of either folder is touched', async () => {
+    const w = world({ checkpoint: crashAt('recorded') })
+    await expect(w.move()).rejects.toThrow(Crash)
+    const note = JSON.parse(readFileSync(join(w.to, FIRST_RUN_MOVE_MARK), 'utf8'))
+    writeFileSync(join(w.to, FIRST_RUN_MOVE_MARK), JSON.stringify({ ...note, state: 'recorded' }))
+    w.seen.recorded = w.from
+    const [from, to] = [holdsOf(w.from), holdsOf(w.to)]
+    delete w.ports.checkpoint
+    expect(await w.move()).toMatchObject({ moved: false, why: 'not-empty' })
+    expect([holdsOf(w.from), holdsOf(w.to)]).toEqual([from, to])
+  })
+
+  it('a note that names a path out of the folder is no note', async () => {
+    const w = world()
+    mkdirSync(w.to)
+    writeFileSync(join(w.root, 'outside.txt'), 'outside')
+    writeFileSync(join(w.to, FIRST_RUN_MOVE_MARK), JSON.stringify({ v: 1, from: w.from, state: 'recorded', dirs: [], files: [{ rel: join('..', 'outside.txt'), size: '7', mtime: '0' }], links: [] }))
+    w.seen.recorded = w.to
+    expect(await w.move()).toMatchObject({ moved: false, why: 'not-empty' })
+    expect(readFileSync(join(w.root, 'outside.txt'), 'utf8')).toBe('outside')
+  })
+})
