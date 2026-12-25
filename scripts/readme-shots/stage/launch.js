@@ -123,6 +123,12 @@ async function start(argv) {
   }
 }
 
+/** What is said of a recorded pid that is not the app: what was recorded, and
+ *  what was found under it, so that the next time says why. */
+function notOursLine(rec, ident) {
+  return `pid ${rec.pid} is not the app launch.js started (ended, or another process now): not touched; recorded ${JSON.stringify({ exe: rec.exe, startedAt: rec.startedAt })}, found ${JSON.stringify(ident)}`
+}
+
 function stop() {
   const stage = S.resolveStage(process.env)
   S.ensureMarker(stage.ROOT, { create: false })
@@ -130,7 +136,8 @@ function stop() {
   // The pid must still be the app this launcher started (its executable, or
   // its command on macOS and Linux, started no earlier than the record), on
   // every platform: PIDs are reused.
-  if (!S.isRecordedProcess(rec, S.processIdentity(rec.pid))) { console.log(`pid ${rec.pid} is not the app launch.js started (ended, or another process now): not touched`); return }
+  const ident = S.processIdentity(rec.pid)
+  if (!S.isRecordedProcess(rec, ident)) { console.log(notOursLine(rec, ident)); return }
   if (process.platform === 'win32') endTreeWin(rec)
   else process.kill(-rec.pid, 'SIGTERM') // its own process group (started detached)
   console.log(`ended the app's tree (pid ${rec.pid})`)
@@ -162,7 +169,7 @@ function endTreeWin(rec, deps = {}) {
   }
 }
 
-module.exports = { planLaunch, installedExe, DEAD_PROXY, endTreeWin, appRunning }
+module.exports = { planLaunch, installedExe, DEAD_PROXY, endTreeWin, appRunning, notOursLine }
 
 if (require.main === module) {
   const [cmd, ...rest] = process.argv.slice(2)
