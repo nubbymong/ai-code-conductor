@@ -1642,6 +1642,34 @@ describe('#880: the Enter over a prompt that cannot be read, and a prompt with n
       expect(s.writes).toEqual([])
     }
   })
+
+  // TYPE44: a command with a "/" in its words is typed name first. The same rule holds between the two writes: a
+  // prompt that cannot be read holds its words back no more than it holds back its Enter.
+  const UNKNOWN_UNDER = [plain('  Tip: New Build faster with Codex.'), plain(''), plain(`${P} /goal`), plain('a row the app does not know'), plain(''), plain('  my own status line')]
+
+  it.each([['no prompt box at all', UNREADABLE], ['a row the app does not know under the composer', UNKNOWN_UNDER]] as const)('a command typed name first over %s: its words and its Enter all the same, through a button and a retry', async (_what, after) => {
+    for (const text of ['/goal fix src/main', '/review check src/main']) {
+      for (const way of ['button', 'retry'] as const) {
+        const { s, deps } = thenShows(after)
+        const door = codexDoorMembers({ has: () => true, submit: (_id, t, opts) => submitToCodexComposer(t, deps, opts) })
+        if (way === 'button') expect(await door.prompt('t', text, { readyWaitMs: 10_000, maxCodePoints: 4_000, enterDelayMs: 0 }, {} as never), `${way}: ${text}`).toEqual({ outcome: 'sent' })
+        else expect(await door.retry('t', text, { readyWaitMs: 10_000, readyBy: 60_000 }), `${way}: ${text}`).toMatchObject({ delivered: true })
+        const space = text.indexOf(' ') + 1
+        expect(s.writes.map((w) => w.data), `${way}: ${text}`).toEqual([text.slice(0, space), text.slice(space), ENTER])
+        expect(s.submitted, `${way}: ${text}`).toEqual([text])
+      }
+    }
+  })
+
+  it('with Codex saying it asks, or a list up, the words of a command are not typed', async () => {
+    const opts = { readyWaitMs: 10_000, command: true }
+    const asked = thenShows(UNREADABLE)
+    expect(await submitToCodexComposer('/goal fix src/main', { ...asked.deps, asking: () => asked.s.writes.length > 0 }, opts)).toEqual({ delivered: false, reason: 'prompt-on-screen', typed: true })
+    expect(asked.s.writes.map((w) => w.data)).toEqual(['/goal '])
+    const listed = thenShows(PICKER_ROWS)
+    expect(await submitToCodexComposer('/goal fix src/main', listed.deps, opts)).toEqual({ delivered: false, reason: 'not-drawn' })
+    expect(listed.s.writes.map((w) => w.data)).toEqual(['/goal '])
+  })
 })
 
 // #880: Codex draws a composer before its session takes anything. The door
