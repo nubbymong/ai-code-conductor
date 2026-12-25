@@ -350,7 +350,8 @@ export function createMachineConversations(deps: MachineConversationsDeps) {
       if (same) same.push(entry)
       else wanted.set(of, [entry])
     }
-    // A copy another tab of the machine is writing is not this file's: two files of one conversation keep a copy each.
+    // A copy another tab of the machine is writing is this file's only where what was taken of it is there as it was: two tabs
+    // on one file share one copy, two files of one conversation keep a copy each.
     const used = new Set(ofMachine(t.did).flatMap((other) => [...other.ids.values()]))
     const give = (entry: ConversationEntry, id: string): void => { used.add(id); t.ids.set(entry.n, id) }
     for (const [of, left] of wanted) {
@@ -362,9 +363,10 @@ export function createMachineConversations(deps: MachineConversationsDeps) {
         made.push({ id, meta })
       }
       const free = made.filter((c) => !used.has(c.id))
+      const mine = new Set(t.ids.values())
       // One file and one copy: whether it is that file is seen as it is read on. With more, each copy goes to the file it matches.
       if (left.length === 1 && made.length === 1 && free.length === 1) give(left.pop()!, free[0].id)
-      else for (const c of free) {
+      else for (const c of [...free, ...made.filter((c) => c.meta.taken && used.has(c.id) && !mine.has(c.id))]) {
         for (const entry of left) {
           if (!await isOf(files, gen, entry, c.meta)) continue
           give(entry, c.id)

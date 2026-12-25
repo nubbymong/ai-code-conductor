@@ -359,6 +359,27 @@ describe('which file is which', () => {
     expect(copyText()).toContain('after it')
   })
 
+  it('keeps one copy for two tabs that list one file, as when one takes up a conversation the other had', async () => {
+    const mc = createMachineConversations(deps())
+    const one = watch(mc, 'tab1')
+    const two = watch(mc, 'tab2')
+    const own = machine()
+    machines.set('tab2', own)
+    tabMachine.set('tab2', 'tab2')
+    const first = said('said once') + answered(1)
+    one.machine.put(1, first, 'conversation', 1, sid(9))
+    await one.turn()
+    one.machine.put(2, said('after clear'), 'conversation', 2, sid(10))
+    await one.turn()
+    own.put(1, first, 'conversation', 1, sid(9))
+    await two.turn()
+    own.more(1, said('said on in the second tab'))
+    await two.turn()
+    expect(copies()).toHaveLength(2)
+    expect(holding('said once')).toHaveLength(1)
+    expect(holding('said on in the second tab')).toHaveLength(1)
+  })
+
   it('keeps a copy each for two tabs that list different files of one conversation id', async () => {
     const mc = createMachineConversations(deps())
     const one = watch(mc, 'tab1')
