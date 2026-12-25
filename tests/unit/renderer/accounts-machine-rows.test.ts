@@ -151,7 +151,7 @@ describe('a Mac whose sign-in is in its keychain (2.1.3-beta.44)', () => {
   })
 
   it('with a token it has its tick like any other machine', () => {
-    const r = accountMachines({ providerId: 'claude', accountId: ID, sessions: [], here: NOT_HERE, data: data({ [M]: kept }), ticked: new Set() })
+    const r = accountMachines({ providerId: 'claude', accountId: ID, sessions: [], here: NOT_HERE, data: data({ [M]: kept }), token: { machines: [], stands: 'ok' } })
     expect(r.rows.map((x) => x.end)).toEqual(['In the Mac\'s keychain'])
   })
 })

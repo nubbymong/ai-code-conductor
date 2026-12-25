@@ -23,7 +23,7 @@ beforeEach(() => {
   state = { making: null, keyStore: 'own', accounts: {}, supported: ['p1'] }
   bridge = {
     state: vi.fn(async () => structuredClone(state)),
-    make: vi.fn(async () => { state.accounts.p1 = { made: 1, until: UNTIL, check: 'ok', machines: [] }; return { ok: true, check: 'ok', start: 'made-up-start-' } }),
+    make: vi.fn(async () => { state.accounts.p1 = { made: 1, until: UNTIL, check: 'ok', machines: [], stands: 'ok' }; return { ok: true, check: 'ok', start: 'made-up-start-' } }),
     cancel: vi.fn(async () => true),
     remove: vi.fn(async () => { delete state.accounts.p1; return true }),
     tick: vi.fn(async () => true),
@@ -98,7 +98,7 @@ describe('the Setup token row', () => {
   })
 
   it('Delete asks first, names the machines, and says the token itself stays valid', async () => {
-    state.accounts.p1 = { made: 1, until: UNTIL, check: 'unchecked', machines: [A, B] }
+    state.accounts.p1 = { made: 1, until: UNTIL, check: 'unchecked', machines: [A, B], stands: 'ok' }
     await show(<Row machines={['mac-studio', 'build-box']} />)
     expect(q('setup-token-unchecked')!.textContent).toBe('Not checked')
     await press('setup-token-delete')
@@ -108,17 +108,37 @@ describe('the Setup token row', () => {
     await press('delete-window-delete')
     expect(bridge.remove).toHaveBeenCalledWith('p1')
   })
+
+  it.each([
+    ['ended', 'Ended on 25 Dec 2027'],
+    ['other-account', 'Made for another account'],
+    ['unreadable', 'Could not be read on this computer'],
+  ] as const)('a token no start takes (%s): the row says so, never that it is valid, and offers Replace and Delete', async (stands, words) => {
+    state.accounts.p1 = { made: 1, until: UNTIL, check: 'unchecked', machines: [A], stands }
+    await show(<Row machines={['mac-studio']} />)
+    expect(q('setup-token-valid')!.textContent).toBe(words)
+    expect(q('accounts-setup-token')!.textContent).not.toContain('Valid until')
+    expect(q('setup-token-unchecked')).toBeNull()
+    expect(q('setup-token-replace')).not.toBeNull()
+    expect(q('setup-token-delete')).not.toBeNull()
+  })
 })
 
 describe('the Machines list of an account with a token', () => {
   const data = { machines: [{ did: A, label: 'mac-studio' }, { did: B, label: 'build-box' }], reads: {}, signingIn: [] } as unknown as AccountMachinesData
-  const machines = (ticked?: Set<string>) => accountMachines({ providerId: 'claude', accountId: 'p1', sessions: [], here: { signedIn: true, words: 'Signed in' }, data, ...(ticked ? { ticked } : {}) })
+  const machines = (ticked?: Set<string>, stands: 'ok' | 'ended' = 'ok') => accountMachines({ providerId: 'claude', accountId: 'p1', sessions: [], here: { signedIn: true, words: 'Signed in' }, data, ...(ticked ? { token: { machines: [...ticked], stands } } : {}) })
 
   it('holds every machine, and counts the ticked ones as signed in', () => {
     expect(machines().rows).toHaveLength(1)
     const r = machines(new Set([B]))
     expect(r.rows.map((x) => [x.name, x.end])).toEqual([['This computer', 'Signed in'], ['mac-studio', 'Not read'], ['build-box', 'Uses the token']])
     expect(r.count).toBe(2)
+  })
+
+  it('a token no start takes: its machines are not counted as signed in and say nothing of the token, their ticks stay', () => {
+    const r = machines(new Set([B]), 'ended')
+    expect(r.rows.map((x) => [x.name, x.end, x.signedIn])).toEqual([['This computer', 'Signed in', true], ['mac-studio', 'Not read', false], ['build-box', 'Not read', false]])
+    expect(r.count).toBe(1)
   })
 
   it('opens on the first tick when a new token\'s window closes, and a press on a name ticks it', async () => {
