@@ -13,14 +13,14 @@ const AMBIENT = ['ANTHROPIC_API_KEY', 'ANTHROPIC_BASE_URL']
 const COMMAND: Command = { file: '/usr/bin/claude', args: ['auth', 'login', '--claudeai'], env: {} }
 
 /** Stand-ins: what the status answers each time it is asked, how the terminal ends, and what was asked of them. */
-function world(o: { signedIn?: boolean[]; ended?: 'ended' | 'stopped' | 'not-started'; command?: Command | null } = {}) {
+function world(o: { signedIn?: boolean[]; ended?: 'ended' | 'stopped' | 'not-started'; command?: Command | null; account?: { email: string } | null } = {}) {
   const answers = [...(o.signedIn ?? [false, true])]
   const seen = { envs: [] as Array<Record<string, string>>, runs: [] as Command[], captures: 0 }
   const ports: Ports = {
     env: () => ({ PATH: '/bin', ANTHROPIC_API_KEY: 'k', Anthropic_Base_Url: 'https://example.test' }),
     status: async (env) => { seen.envs.push(env); return { authenticated: (answers.length > 1 ? answers.shift() : answers[0]) === true } },
     loginCommand: async (env) => { seen.envs.push(env); return o.command === undefined ? COMMAND : o.command },
-    capture: () => { seen.captures++ },
+    capture: () => { seen.captures++; return o.account === undefined ? { email: 'someone@example.test' } : o.account },
   }
   const run: Run = { terminal: async (command) => { seen.runs.push(command); return o.ended ?? 'ended' } }
   return { ports, run, seen, signIn: () => claudeFirstSignIn(ports, AMBIENT)(run) }
@@ -31,6 +31,14 @@ describe('signed in already', () => {
     const w = world({ signedIn: [true] })
     expect(await w.signIn()).toBe('signed-in')
     expect([w.seen.runs.length, w.seen.captures]).toEqual([0, 1])
+  })
+})
+
+describe('a capture that makes no account', () => {
+  it.each([['signed in already', { signedIn: [true] }], ['signed in just now', {}]])('%s: the first sign-in failed, since the app has no account', async (_what, o) => {
+    const w = world({ ...o, account: null })
+    expect(await w.signIn()).toBe('failed')
+    expect(w.seen.captures).toBe(1)
   })
 })
 
