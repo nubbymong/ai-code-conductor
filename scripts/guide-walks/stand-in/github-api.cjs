@@ -110,6 +110,7 @@ const real = () => ({
   readFile: (file) => fs.readFileSync(file),
   writeFile: (file, text) => fs.writeFileSync(file, text),
   makeFolder: () => fs.mkdtempSync(path.join(os.tmpdir(), 'guide-github-')),
+  remove: (folder) => fs.rmSync(folder, { recursive: true, force: true }),
   listen: (tls, host, handle) => new Promise((resolve, reject) => {
     const server = https.createServer(tls, handle)
     server.once('error', reject)
@@ -124,6 +125,13 @@ function makeCertificates(deps, dir) {
   deps.exec(['req', '-newkey', 'rsa:2048', '-nodes', '-subj', `/CN=${HOST}`, '-keyout', 'leaf.key', '-out', 'leaf.csr'], dir)
   deps.exec(['x509', '-req', '-in', 'leaf.csr', '-CA', 'ca.pem', '-CAkey', 'ca.key', '-CAcreateserial', '-sha256', '-days', '2', '-extfile', 'leaf.cnf', '-out', 'leaf.pem'], dir)
   return { ca: path.join(dir, 'ca.pem'), tls: { key: deps.readFile(path.join(dir, 'leaf.key')), cert: deps.readFile(path.join(dir, 'leaf.pem')) } }
+}
+
+/** Undo what was changed: the hosts file as it read before, and the folder with
+ *  the run's key gone, even where the file cannot be written. */
+function putBack(deps, hosts, folder) {
+  try { deps.writeFile(HOSTS_FILE, hosts) } catch (e) { console.error(`the hosts file was not put back: ${e.message}`) }
+  deps.remove(folder)
 }
 
 let running = null
@@ -146,10 +154,7 @@ async function setUp(env, deps) {
     } catch (e) { console.log(`  github stand-in: no server on ::1 (${e.code || e.message})`) }
     const before = deps.readFile(HOSTS_FILE).toString('utf8')
     deps.writeFile(HOSTS_FILE, `${before}\r\n${names.map(([, line]) => line).join('\r\n')}\r\n`)
-    process.on('exit', () => {
-      try { deps.writeFile(HOSTS_FILE, before) } catch (e) { console.error(`the hosts file was not put back: ${e.message}`) }
-      fs.rmSync(dir, { recursive: true, force: true })
-    })
+    process.on('exit', () => putBack(deps, before, dir))
     running = { ca }
   }
   env.NODE_EXTRA_CA_CERTS = running.ca
@@ -163,4 +168,4 @@ function install(env, deps = real()) {
   return setUp(env, deps)
 }
 
-module.exports = { refusal, install, answer, LOGIN, SLUG }
+module.exports = { refusal, install, answer, putBack, LOGIN, SLUG }

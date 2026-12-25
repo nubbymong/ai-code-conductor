@@ -2,11 +2,12 @@
  * [host] The stand-in for GitHub the recordings of the GitHub panel and of the
  * Copilot credits walk use (scripts/guide-walks/stand-in/github-api.cjs): it
  * changes a machine (a certificate, a name in the hosts file, a server), so it
- * refuses every machine but a GitHub-hosted Windows runner, and what it answers
- * is what the app's own readers take. Nothing here writes, listens or runs a
- * program: the machine is fakes.
+ * refuses every machine but a GitHub-hosted Windows runner, and puts back what
+ * it changed. Of its answers, the usage report is read by the app's own reader
+ * (normalizeAiUsage); the others are held to the fields the walks read. Nothing
+ * here writes, listens or runs a program: the machine is fakes.
  */
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { join, resolve } from 'path'
 import { createRequire } from 'module'
 import { normalizeAiUsage } from '../../../src/main/github/copilot-usage'
@@ -19,6 +20,7 @@ const api = req('./github-api.cjs') as {
   refusal: (f: Facts) => string | null
   install: (env: Record<string, string>, deps: Record<string, unknown>) => unknown
   answer: (url: string, now: number) => Answer
+  putBack: (deps: { writeFile: (file: string, text: string) => void; remove: (folder: string) => void }, hosts: string, folder: string) => void
 }
 
 const runner: Facts = {
@@ -58,6 +60,27 @@ describe('the stand-in for GitHub changes a hosted runner and nothing else', () 
     }
     expect(() => api.install({}, deps)).toThrow(/refusing/)
     expect(done).toEqual([])
+  })
+})
+
+// What it changed is undone when the recorder ends: the hosts file reads as it
+// did, and the folder with the run's key is gone.
+describe('the stand-in’s clean-up', () => {
+  const old = '127.0.0.1 localhost\r\n'
+
+  it('writes the old hosts text back and takes the run’s folder away', () => {
+    const done: string[][] = []
+    api.putBack({ writeFile: (file, text) => { done.push(['write', file, text]) }, remove: (folder) => { done.push(['remove', folder]) } }, old, 'run-folder')
+    expect(done).toEqual([['write', 'C:\\Windows\\System32\\drivers\\etc\\hosts', old], ['remove', 'run-folder']])
+  })
+
+  it('takes the folder away even where the hosts file cannot be written, and says so', () => {
+    const said = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const removed: string[] = []
+    api.putBack({ writeFile: () => { throw new Error('held by another program') }, remove: (folder) => { removed.push(folder) } }, old, 'run-folder')
+    expect(removed).toEqual(['run-folder'])
+    expect(said.mock.calls.flat().join(' ')).toContain('the hosts file was not put back: held by another program')
+    said.mockRestore()
   })
 })
 

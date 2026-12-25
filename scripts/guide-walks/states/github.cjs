@@ -2,7 +2,7 @@
 // made a git repository on a branch, with a commit history and a few changes,
 // and an origin that names a repository on GitHub. Its answers come from the
 // stand-in (../stand-in/github-api.cjs); nothing is ever sent to it. Made once
-// for both themes, and taken away when the recorder ends.
+// for both themes; its .git folder is taken away when the recorder ends.
 'use strict'
 
 const fs = require('fs')
