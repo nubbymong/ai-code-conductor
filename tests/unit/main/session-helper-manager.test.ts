@@ -199,6 +199,19 @@ describe('2.1.3-beta.44: a plain terminal asks its holder for the usual end', ()
     expect(helper.holders.get(agent)!.launch).not.toHaveProperty('usualEnd')
   })
 
+  it('one whose program has exited is counted no more, though what it started may run on', async () => {
+    const m = await started(makeManager())
+    setSessionHelper(m)
+    spawnPlainPty({ plain: true, sessionId: TAB }, SHELL, [], opts())
+    const sid = heldSessionId(TAB)
+    await until(() => !!helper.holders.get(sid)?.attached, 'attached')
+    expect(m.serviceState().held).toBe(1)
+    const holder = helper.holders.get(sid)!
+    holder.exitChild(0)
+    await until(() => m.serviceState().held === 0, 'nothing held')
+    await until(() => holder.requests.some((r) => r.t === 'term.end'), 'the holder to be ended')
+  })
+
   it('a holder from before it takes no plain terminal: started the usual way, one line in the log, no note in the tab', async () => {
     const logs: string[] = []
     const m = await started(makeManager({ log: (s) => logs.push(s) }))
