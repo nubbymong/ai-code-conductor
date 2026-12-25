@@ -438,6 +438,37 @@ describe('pty:spawn lets go of the tab\'s conversation for \'when-started\' only
     expect(told).toEqual([SID])
   })
 
+  // A restored tab's start carries the conversation it was saved on, in the folder that ran in.
+  const SAVED = { uuid: '0f8fad5b-d9cb-469f-a165-70867728950e', cwd: 'C:/old-folder' }
+  async function canvasToldOf(freshConversation: true | 'when-started'): Promise<{ told: unknown; launched: Record<string, unknown> }> {
+    const { noteSessionSpawnForCanvas } = await import('../../../src/main/canvas/canvas-session-link')
+    const note = vi.mocked(noteSessionSpawnForCanvas)
+    note.mockClear()
+    spawnPty.mockClear()
+    await spawn({}, SID, { cwd: 'C:/w', resume: SAVED, freshConversation })
+    return { told: note.mock.calls[0]?.[1], launched: (spawnPty.mock.calls[0] as unknown[])[2] as Record<string, unknown> }
+  }
+
+  it('from the door on it is a start for a new conversation: the canvas is told the tab\'s folder and no conversation', async () => {
+    const { told: note, launched } = await canvasToldOf('when-started')
+    expect(note).toMatchObject({ cwd: 'C:/w' })
+    expect((note as { resumeUuid?: string }).resumeUuid).toBeUndefined()
+    expect(launched.freshConversation).toBe(true)
+    expect(launched.resume).toBeUndefined()
+  })
+
+  it('a session the helper kept keeps its saved conversation on the start and on the canvas', async () => {
+    const { setKeptTabSignals } = await import('../../../src/main/sessions/kept-launches')
+    setKeptTabSignals({ restored: () => {}, shown: () => {}, closed: () => {}, waits: (id) => id === SID })
+    try {
+      const { told: note, launched } = await canvasToldOf('when-started')
+      expect(note).toMatchObject({ cwd: SAVED.cwd, resumeUuid: SAVED.uuid })
+      expect(launched.resume).toEqual(SAVED)
+    } finally {
+      setKeptTabSignals(null)
+    }
+  })
+
   it('a session the helper kept for the tab is taken over: nothing is let go of', async () => {
     const { setKeptTabSignals } = await import('../../../src/main/sessions/kept-launches')
     setKeptTabSignals({ restored: () => {}, shown: () => {}, closed: () => {}, waits: (id) => id === SID })

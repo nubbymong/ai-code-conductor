@@ -1732,6 +1732,15 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
       // `target.cwd`, i.e. transcript content, so registering it would have
       // laundered the same model-chosen path through a different file (second
       // pass, 2026-08-15). Only the configured directory may become a served root.
+
+      // A config's New conversation each time, on this computer: every refusal
+      // is behind, so from here the start begins one as any such start does,
+      // for what is told of it too. A session the helper kept for the tab is
+      // taken over by its own record, with its conversation, whatever this
+      // says, so its saved conversation stays on the start and on the labels.
+      const startsNewHere = !options?.ssh && startsWhenStarted(resolvedOptions)
+      if (startsNewHere) resolvedOptions = { ...resolvedOptions!, freshConversation: true, ...(keptForItsTab(sessionId) ? {} : { resume: undefined }) }
+
       // Canvas continuity: stamp this session's work identity so it can find
       // (and resume) work stranded by a previous session of the same
       // conversation / project (the VM "repush" bug, 2026-08-14). The folder
@@ -1743,7 +1752,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
       // canvas (ordering, the resume list, the audit line); they never
       // authorize a read.
       noteSessionSpawnForCanvas(sessionId, {
-        ...(options?.ssh ? {} : { cwd: options?.resume?.cwd ?? options?.cwd, resumeUuid: options?.resume?.uuid }),
+        ...(options?.ssh ? {} : { cwd: resolvedOptions?.resume?.cwd ?? options?.cwd, resumeUuid: resolvedOptions?.resume?.uuid }),
         // The config's display name, for the Testing pack's generated title
         // (M3). A label like the two above it: it names a run for the user and
         // authorizes nothing.
@@ -1841,12 +1850,6 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
       // take-over of a session the helper kept for this tab is decided; from
       // 2.1.3-beta.43 (#877), of a plain terminal it holds too.
       if (keptForItsTab(sessionId) || (options?.plainTerminal === true && heldTerminalForItsTab(sessionId))) claim.keptAtStart = true
-      // A config's New conversation each time, on this computer: every refusal
-      // is behind, so from here the start begins one as any such start does. A
-      // session the helper kept for the tab is taken over by its own record,
-      // with its conversation, whatever this says, and it is not let go of.
-      const startsNewHere = !options?.ssh && startsWhenStarted(resolvedOptions)
-      if (startsNewHere) resolvedOptions = { ...resolvedOptions!, freshConversation: true }
       claim.spawnCalled = true
       if (preparation) preparation.spawn(resolvedOptions)
       else spawnPty(win, sessionId, resolvedOptions)
