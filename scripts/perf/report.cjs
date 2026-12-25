@@ -211,7 +211,7 @@ function groupCpu(cell, group) {
   return { value, sources: [...sources].sort() }
 }
 
-const MARK = Object.freeze({ cycles: '', app: ' a', windows: ' w' })
+const { MARK } = A
 /** A CPU cell for a table: the value, then its source's mark when it is not the cycle counts. */
 const markCpu = (c, d = 2) => (c.value === null ? '-' : A.fixed(c.value, d) + (MARK[c.source] || ''))
 // A group none of whose roles gave a reading is not 0: it was not measured.

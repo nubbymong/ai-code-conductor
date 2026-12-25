@@ -1533,14 +1533,14 @@ describe('the terminals part in the report', () => {
   const REPORT = resolve(__dirname, '../../../scripts/perf/report.cjs')
   const HOLD = '"C:\\stage\\data\\home\\aicc-helper.exe" hold --store C:\\stage\\data\\store'
   /** A results folder of one terminals run: the app, `held` holders each with a console host and a shell, and Defender. */
-  const terminalsFolder = (dir: string, held: number, n: number, errors: string[] = [], appMb = 100) => {
+  const terminalsFolder = (dir: string, held: number, n: number, errors: string[] = [], appMb = 100, cycles = true) => {
     mkdirSync(dir, { recursive: true })
     const procs: Array<[number, number, string, number, string]> = [[100, 4, 'AI Code Conductor.exe', appMb, APP], [5, 4, 'MsMpEng.exe', 900, '']]
     for (let i = 0; i < held; i++) procs.push([300 + i, 4, 'aicc-helper.exe', 2, HOLD], [310 + i, 300 + i, 'conhost.exe', 5, 'conhost.exe'], [320 + i, 310 + i, 'powershell.exe', 50, 'powershell.exe'])
-    const lines = [JSON.stringify({ kind: 'header', t: 0, samplerPid: 9001, cyclesPerSec: HZ })]
+    const lines = [JSON.stringify({ kind: 'header', t: 0, samplerPid: 9001, ...(cycles ? { cyclesPerSec: HZ } : {}) })]
     for (const k of [0, 1, 2]) {
       lines.push(JSON.stringify({ kind: 'tick', t: k * 5000, k }))
-      for (const [pid, ppid, name, mb, cmd] of procs) lines.push(JSON.stringify({ kind: 'p', t: k * 5000, pid, ppid, name, created: 1000 + pid, user: 0, kernel: 0, priv: mb * 1024 * 1024, cyc: k * (pid === 320 ? 0.02 : 0) * 5 * HZ, tc: k * 5000, ...(k === 0 ? { cmd } : {}) }))
+      for (const [pid, ppid, name, mb, cmd] of procs) lines.push(JSON.stringify({ kind: 'p', t: k * 5000, pid, ppid, name, created: 1000 + pid, user: 0, kernel: 0, priv: mb * 1024 * 1024, ...(cycles ? { cyc: k * (pid === 320 ? 0.02 : 0) * 5 * HZ } : {}), tc: k * 5000, ...(k === 0 ? { cmd } : {}) }))
     }
     writeFileSync(join(dir, 'samples-n.jsonl'), lines.join('\n') + '\n')
     writeFileSync(join(dir, 'window-n.json'), JSON.stringify({ tag: 'n', n, mode: 'idle', from: 0, to: 10000, samples: 'samples-n.jsonl' }))
@@ -1584,6 +1584,20 @@ describe('the terminals part in the report', () => {
       const rows = readFileSync(out, 'utf8').split('\n')
       expect(rows).toContain('| The whole, private MB | 214.0, 222.0 (middle 218.0) |')
       expect(rows).toContain("| The app's own processes, private MB | 100.0, 108.0 (middle 104.0) |")
+    } finally { rmSync(root, { recursive: true, force: true }) }
+  })
+
+  it("marks a processor figure that is from Windows' own time, and the middle it is part of", () => {
+    const root = mkdtempSync(join(tmpdir(), 'perf-terminals-time-'))
+    try {
+      terminalsFolder(join(root, 'two', 'terminals-1'), 2, 2)
+      terminalsFolder(join(root, 'two', 'terminals-2'), 2, 2, [], 100, false)
+      const out = join(root, 'out', 'stable-notes.md')
+      const r = spawnSync(process.execPath, [REPORT, '--builds', join(root, 'two'), '--out', out], { encoding: 'utf8' })
+      expect(r.status, r.stderr).toBe(0)
+      const md = readFileSync(out, 'utf8')
+      expect(md.split('\n')).toContain('| The shells, processor % | 2.00, 0.00 w (middle 1.00 w) |')
+      expect(md).toContain("A figure marked w is from Windows' own time")
     } finally { rmSync(root, { recursive: true, force: true }) }
   })
 

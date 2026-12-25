@@ -22,7 +22,7 @@ const GROUPS = Object.freeze({
 })
 const FIGURES = Object.freeze([['mb', 'private MB', 1], ['processes', 'processes', 0], ['cpu', 'processor %', 2]])
 const NOT_COUNTED = /^(defender|wmi|harness)$/
-const NOTE = "Counted: every process of the app, of the session helper with its holders, and every shell, console host and program in the terminals; not the harness, Defender or WMI. Private MB is private bytes, processor % is of one core from the cycle counts, processes is the fewest in any sample. A reading is one run's samples at rest; each build's two come from one runner, in turn, after one pass of 12 terminals that is not counted."
+const NOTE = "Counted: every process of the app, of the session helper with its holders, and every shell, console host and program in the terminals; not the harness, Defender or WMI. Private MB is private bytes, processor % is of one core from the cycle counts, processes is the fewest in any sample. A reading is one run's samples at rest; each build's two come from one runner, in turn, after one pass of 12 terminals that is not counted. A figure marked w is from Windows' own time, which can read low or high."
 
 /** One run's window: each part's memory, processes and processor, and what keeps the run from being a figure for n terminals.
  *  roleOf: report.cjs roleFunction (null for a process that is not this run's). */
@@ -31,7 +31,7 @@ function reading(parsed, roleOf, { from, to }, cyclesPerSec, n) {
   const figures = {}
   for (const [key, [, has]] of Object.entries(GROUPS)) {
     const s = sum(key, (row, role) => !!role && !NOT_COUNTED.test(role) && has(role))
-    figures[key] = { mb: s ? s.privateMb : 0, processes: s ? s.minConcurrent : 0, cpu: s ? s.cpuMean || 0 : 0 }
+    figures[key] = { mb: s ? s.privateMb : 0, processes: s ? s.minConcurrent : 0, cpu: s ? s.cpuMean || 0 : 0, cpuSource: s ? s.cpuSource : null }
   }
   const problems = []
   const shells = sum('ps', (row, role) => !!role && /^(powershell|pwsh)\.exe$/i.test(row.name))
@@ -42,10 +42,12 @@ function reading(parsed, roleOf, { from, to }, cyclesPerSec, n) {
 
 /** A build's readings of one figure and their middle. A run with a problem or an error gives none. */
 function cell(runs, { key, figure, digits }) {
-  const values = runs.filter((t) => t.figures && !t.problems.length && !t.errors.length).map((t) => t.figures[key][figure])
-  if (!values.length) return 'no figure'
-  const list = values.map((v) => A.fixed(v, digits)).join(', ')
-  return values.length > 1 ? `${list} (middle ${A.fixed(A.mean(values), digits)})` : `${list} (one reading)`
+  const read = runs.filter((t) => t.figures && !t.problems.length && !t.errors.length).map((t) => t.figures[key])
+  if (!read.length) return 'no figure'
+  // A processor figure that is not wholly from the cycle counts is marked, and so is a middle it is part of.
+  const mark = (f) => (figure === 'cpu' && f.cpuSource && f.cpuSource !== 'cycles' ? A.MARK.windows : '')
+  const list = read.map((f) => A.fixed(f[figure], digits) + mark(f)).join(', ')
+  return read.length > 1 ? `${list} (middle ${A.fixed(A.mean(read.map((f) => f[figure])), digits)}${read.some(mark) ? A.MARK.windows : ''})` : `${list} (one reading)`
 }
 
 /** The tables, one for each number of terminals, the builds side by side, and why a reading is missing; [] when no build ran the part. */
