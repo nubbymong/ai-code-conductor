@@ -126,10 +126,11 @@ describe('a block of a terminal', () => {
   })
   const holding = (text: string) => {
     const found = ROWS.flatMap((r, i) => (r.includes(text) ? [i] : []))
-    const rows = { count: async () => found.length, all: async () => found.map(row), first: () => row(found[0]), last: () => row(found[found.length - 1]), filter: () => rows }
+    const none = { waitFor: async () => { throw new Error('nothing to wait for') } }
+    const rows = { count: async () => found.length, all: async () => found.map(row), first: () => (found.length ? row(found[0]) : none), last: () => row(found[found.length - 1]), filter: () => rows }
     return rows
   }
-  const shown = async (part: Record<string, string>) => {
+  const shown = async (part: Record<string, unknown>) => {
     const ctx = window_()
     const locator = ctx.page.locator
     ctx.page.locator = ((css: string) => (css === '.xterm-rows > div' ? { filter: (o: { hasText: string }) => holding(o.hasText) } : locator(css))) as typeof locator
@@ -145,6 +146,23 @@ describe('a block of a terminal', () => {
 
   it('whose last row stands above its first fails the walk', async () => {
     await expect(shown({ terminal: 'Set effort level to high', through: '/model sonnet' })).rejects.toThrow(/stands above/)
+  }, 20000)
+
+  type Ringed = { steps: { shows: { box: Box; parts: { name: string; box: Box }[] }[]; atRest: { rings: Box[] } }[]; wrong: string[] }
+
+  it('ringed with another part is one show and one ring, the common frame of the two', async () => {
+    const out = (await shown({ terminal: '/model sonnet', with: [{ terminal: 'Set effort level to high' }] })) as unknown as Ringed
+    expect(out.wrong).toEqual([])
+    expect(out.steps[0].shows).toHaveLength(1)
+    expect(out.steps[0].shows[0].box).toEqual([100, 200, 240, 100])
+    expect(out.steps[0].shows[0].parts.map((p) => p.box)).toEqual([[100, 200, 150, 20], [100, 280, 240, 20]])
+    expect(out.steps[0].atRest.rings).toEqual([[100, 200, 240, 100]])
+  }, 20000)
+
+  it('a part of a ring that is not on the screen fails the walk, and one far off fails the step', async () => {
+    await expect(shown({ terminal: '/model sonnet', with: [{ terminal: 'no such words' }] })).rejects.toThrow(/terminal text "no such words" is not there/)
+    const far = await shown({ terminal: '/model sonnet', with: [{ terminal: 'later words' }] })
+    expect(far.wrong.join('; ')).toMatch(/"later words" is more than 64 px from the rest of its ring/)
   }, 20000)
 })
 

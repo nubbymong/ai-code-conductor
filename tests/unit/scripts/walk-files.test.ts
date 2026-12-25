@@ -226,6 +226,11 @@ describe('the rules of a step', () => {
     expect(drawn('testid={`${prefix}-menu-item`}', 'model-menu-item')).toBe(true)
     expect(drawn('key={`${a}-${b}`}', 'model-menu-item')).toBe(false)
   })
+
+  it('the check reads every part of a ring round several', () => {
+    const walk = { button: { opens: { page: 'logs' } }, steps: [{ acts: [], shows: [{ terminal: 'x', with: [{ map: 'no.such.part' }] }] }] } as unknown as Walk
+    expect(parts(walk).flatMap(([, t]) => faults(t))).toEqual(['no.such.part is not on the feature map'])
+  })
 })
 
 describe('a part named by its file and test id', () => {

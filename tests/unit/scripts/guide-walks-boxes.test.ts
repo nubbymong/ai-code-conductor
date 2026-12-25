@@ -30,6 +30,8 @@ const B = req('./boxes.cjs') as {
   oneColourShare: (rgba: Uint8Array) => number
   stageShare: (rgba: Uint8Array, covered: number) => number
   themesAgree: (dark: Step[], light: Step[], views: { dark: Views; light: Views }) => string[]
+  together: (parts: Step[]) => Step
+  RING_GAP: number
 }
 
 const views: Views = {
@@ -171,5 +173,43 @@ describe('dark and light rest on the same moment', () => {
     expect(B.themesAgree([step()], [step({ rest: 'after' })], both).join()).toMatch(/step 1/)
     expect(B.themesAgree([step()], [step()], { dark: views, light: { ...views, dialog: { b: [0, 0, 1500, 940], min: 0, max: 1 } } }).join()).toMatch(/step 1/)
     expect(B.themesAgree([step(), step({ n: 2 })], [step()], both).join()).toMatch(/2 steps in dark and 1 in light/)
+  })
+})
+
+describe('one ring round several parts of the app', () => {
+  const part = (name: string, box: Box, extra: Record<string, unknown> = {}) => ({ name, box, boxBefore: box, in: ['before', 'after'], ...extra })
+  const ringed = (...parts: ReturnType<typeof part>[]) => step({ rest: 'after', shows: [B.together(parts)] })
+
+  it('is their common frame, where it was before the acts too', () => {
+    const ring = B.together([part('5h', [400, 300, 100, 16]), part('Weekly', [512, 300.2, 80, 16])])
+    expect(ring).toMatchObject({ name: '5h', box: [400, 300, 192, 16.2], boxBefore: [400, 300, 192, 16.2], in: ['before', 'after'] })
+    expect((ring.parts as { name: string }[]).map((p) => p.name)).toEqual(['5h', 'Weekly'])
+    expect(B.faultsOf(ringed(part('5h', [400, 300, 100, 16]), part('Weekly', [512, 300, 80, 16])), views)).toEqual([])
+    expect(B.ringsOf(ringed(part('Rows', [400, 300, 100, 32]), part('More rows', [400, 333, 100, 32])))).toHaveLength(1)
+  })
+
+  it('takes parts at most 64 pixels apart, each near one of the others, side by side or one under another', () => {
+    expect(B.RING_GAP).toBe(64)
+    // A chain: the first and the last are far apart, each step between them is not.
+    expect(B.faultsOf(ringed(part('a', [400, 300, 50, 16]), part('b', [514, 300, 50, 16]), part('c', [628, 300, 50, 16])), views)).toEqual([])
+    expect(B.faultsOf(ringed(part('a', [400, 300, 50, 16]), part('b', [400, 380, 50, 16])), views)).toEqual([])
+    // Named in another order, the chain still holds.
+    expect(B.faultsOf(ringed(part('a', [400, 300, 50, 16]), part('c', [628, 300, 50, 16]), part('b', [514, 300, 50, 16])), views)).toEqual([])
+  })
+
+  it.each([
+    ['beside', [515, 300, 50, 16] as Box],
+    ['below', [400, 381, 50, 16] as Box],
+  ])('refuses a part that stands further off, %s the others, by its name', (_where, box) => {
+    expect(B.faultsOf(ringed(part('Account', [400, 300, 50, 16]), part('Model', box)), views)).toEqual(['"Model" is more than 64 px from the rest of its ring'])
+  })
+
+  it('names the part that is not in the picture it rests on', () => {
+    const gone = part('Saved', [452, 300, 50, 16], { in: ['before'], boxBefore: undefined })
+    expect(B.faultsOf(ringed(part('Draft', [400, 300, 50, 16]), gone), views)).toEqual(['"Saved" is not in the picture at rest'])
+  })
+
+  it('has to stand wholly inside the picture as one', () => {
+    expect(B.faultsOf(ringed(part('a', [1150, 300, 40, 16]), part('b', [1196, 300, 40, 16])), views).join()).toMatch(/"a" is not wholly inside/)
   })
 })
