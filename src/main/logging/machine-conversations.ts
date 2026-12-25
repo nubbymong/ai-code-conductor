@@ -283,7 +283,7 @@ export function createMachineConversations(deps: MachineConversationsDeps) {
       const numbers = deps.usageOn()
       const kept: string[] = []
       said = false
-      let stamp = 0
+      let stamp = meta.stamp ?? 0
       for (let start = 0, end = lines.indexOf(10); end >= 0; start = end + 1, end = lines.indexOf(10, start)) {
         // A line past the bound of one line is passed over: neither worker reads it.
         const line = end - start > lineMax ? '' : lines.toString('utf8', start, end)
@@ -294,6 +294,7 @@ export function createMachineConversations(deps: MachineConversationsDeps) {
         const number = (numbers ? USAGE_LINE_OF : SESSION_LINE_OF)[t.format](line)
         if (number !== null) kept.push(number)
       }
+      meta.stamp = stamp || undefined
       out = kept.length ? `${kept.join('\n')}\n` : ''
     }
     if (!out.length) return 0
@@ -424,7 +425,7 @@ export function createMachineConversations(deps: MachineConversationsDeps) {
       await rm(copyPath(base, t.did, meta.file), { force: true })
       totals.delete(t.did)
       const seenOff = meta.seenOff || (!!conversation && await partial(t, conversation))
-      meta = { ...meta, file: copyName(id, meta.rev + 1, t.format), rev: meta.rev + 1, accounts: [], len: 0, taken: 0, skipping: false, tail: '', seenOff, never: undefined }
+      meta = { ...meta, file: copyName(id, meta.rev + 1, t.format), rev: meta.rev + 1, accounts: [], len: 0, taken: 0, skipping: false, tail: '', seenOff, never: undefined, stamp: undefined }
       await writeCopyMeta(base, t.did, id, meta)
       await fromHere()
       return true

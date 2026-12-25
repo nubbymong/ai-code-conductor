@@ -67,6 +67,8 @@ export interface CopyMeta {
   never?: [number, number]
   /** When words of its conversation were last deleted here, by hand or by Keep for (this computer's clock). */
   deleted?: number
+  /** The time of the last line judged by its time: a line that names none belongs to the one before it. */
+  stamp?: number
   /** On a conversation's note alone: its own id, and whose Index conversation logs switch its words go by. */
   conversation?: string
   provider?: string
@@ -285,7 +287,7 @@ export async function forgetMachineCopies(root: string, did: string, rows: boole
       if (meta?.len !== 0) held = true
       if (!meta?.conversation) continue
       const id = name.slice(0, -META_END.length)
-      kept.set(id, meta.taken ? { ...meta, file: copyName(id, meta.rev + 1, meta.format), rev: meta.rev + 1, accounts: [], len: 0, taken: 0, skipping: false, tail: '', was: { taken: meta.taken, tail: meta.tail } } : meta)
+      kept.set(id, meta.taken ? { ...meta, file: copyName(id, meta.rev + 1, meta.format), rev: meta.rev + 1, accounts: [], len: 0, taken: 0, skipping: false, tail: '', stamp: undefined, was: { taken: meta.taken, tail: meta.tail } } : meta)
     }
   }
   await rename(folder, gone).catch(() => {})
