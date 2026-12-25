@@ -129,7 +129,7 @@ import * as os from 'os'
 import * as path from 'path'
 import { RemoteMachines, type MachineStore, type RemoteMachineRecord } from '../../src/main/remote-helper/machines'
 import { nodeSshRunner, execArgv, sshEnv, newNonce, readScriptResult, runScript, afterHashLine, openScriptStream, type SshRunner, type SshTarget } from '../../src/main/remote-helper/ssh-exec'
-import { POST_CONNECT_CLI_WRAPPER, RemoteHelperPty, remoteHelperCommands, remoteLaunchSpec, remotePlainLaunchSpec, remoteSessionId, type RemoteLaunchPlan } from '../../src/main/remote-helper/session'
+import { POST_CONNECT_CLI_WRAPPER, RemoteHelperPty, remoteHelperCommands, remoteLaunchSpec, remotePlainLaunchSpec, remoteSessionId, tokenStartSpec, type RemoteLaunchPlan } from '../../src/main/remote-helper/session'
 import { HolderConnection, openHolderLinks } from '../../src/main/session-helper/connection'
 import { HelperHealthCollector } from '../../src/main/helper-health'
 import { createMachineUsageReader } from '../../src/main/helper-usage'
@@ -836,6 +836,47 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
       inUse = 0
       if (OUT) fs.writeFileSync(path.join(OUT, 'session-2.txt'), out)
     }
+    await untilHost('the holder to end', `pgrep -f -- "--store $HOME/[.]aicc/${machine.did}/store" | wc -l`, '0')
+  })
+
+  // 2.1.3-beta.44: a setup token goes to a machine in the environment of the program started there, and nowhere else. A made-up
+  // one, looked for while that program runs in the arguments of every process there, in the account's own folders and the
+  // temporary folder, and in the app's lines.
+  it('a setup token reaches its program in its environment alone: no argument of a process there, no file and no log line holds it', async () => {
+    const m: RemoteMachineRecord = { ...machine, claudePath: '/bin/sh', check: { at: Date.now(), ok: true } }
+    const tail = randomBytes(48).toString('base64url')
+    const value = `sk-ant-oat01-${tail}`
+    const plain = remoteLaunchSpec(m, { program: '/bin/sh', args: [], env: { ANTHROPIC_API_KEY: 'set-before' } }, {}, '~', 100, 30)
+    const spec = tokenStartSpec(m, plain, { name: 'CLAUDE_CODE_OAUTH_TOKEN', value, clears: ['ANTHROPIC_API_KEY'], email: 'someone@example.com' })
+    expect(spec.argv.join(' ')).not.toContain(tail)
+    inUse = 1
+    const pty = new RemoteHelperPty({ appPtyId: 'e2e-token-1', machine: m, installId: machines.installId(), runner, spec, log: sessionLog })
+    let out = ''
+    pty.onData((d) => { out += d })
+    const control = `aicc-e2e-control-${Date.now().toString(36)}`
+    try {
+      await new Promise((r) => setTimeout(r, 1500))
+      // The program has the value (its hash is printed, never the value), the carrier is gone, and what outranks it is cleared.
+      pty.write('printf %s "$CLAUDE_CODE_OAUTH_TOKEN" | { sha256sum 2>/dev/null || shasum -a 256; }; echo "carrier:${AICC_SETUP_TOKEN:-gone} other:${ANTHROPIC_API_KEY:-gone}"\r')
+      await until('the program\'s own answer', () => out.includes(createHash('sha256').update(value).digest('hex')) && /carrier:gone other:gone/.test(out))
+      const processes = sshRun('ps -A -o args=')
+      expect(processes.code, processes.err).toBe(0)
+      expect(processes.out).toContain('aicc-helper')
+      expect(processes.out.includes(tail), 'the value on a process\'s command line').toBe(false)
+      // The value goes to the search on its standard input, so the search carries it on no command line. The control proves it reads.
+      sshRun(`printf '%s' ${control} > "$HOME/.aicc/aicc-e2e-control"`)
+      const search = (pattern: string) => sshRun('grep -rlF -D skip -f - "$HOME/.aicc" "$HOME/.claude" "${TMPDIR:-/tmp}" 2>/dev/null; true', Buffer.from(`${pattern}\n`)).out.trim()
+      expect(search(control)).toContain('aicc-e2e-control')
+      expect(search(tail)).toBe('')
+      note('setup-token-look', { processes: processes.out.split('\n').length, filesWithValue: 0 })
+    } finally {
+      sshRun('rm -f -- "$HOME/.aicc/aicc-e2e-control"')
+      pty.kill()
+      await pty.ended
+      inUse = 0
+    }
+    expect([...sessionLogs, ...machineLogs].join('\n').includes(tail), 'the value in a line the app wrote').toBe(false)
+    expect(out.includes(tail), 'the value on the screen').toBe(false)
     await untilHost('the holder to end', `pgrep -f -- "--store $HOME/[.]aicc/${machine.did}/store" | wc -l`, '0')
   })
 
