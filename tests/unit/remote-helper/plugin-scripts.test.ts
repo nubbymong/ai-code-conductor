@@ -107,8 +107,10 @@ describe('LEFT44 (c): the homeskills script of each table, for a CLI that takes 
     expect(text).toContain('k=$d/.ai-code-conductor-skill')
     expect(text).toContain('[ -d "$d" ] && [ ! -L "$d" ] && [ -f "$k" ] && [ ! -L "$k" ] && o=1')
     expect(text).toContain('[ -n "$o" ] || { [ ! -L "$d" ] || { r linked skill; continue; }; [ ! -e "$d" ] || { r own skill; continue; }; }')
-    // Removal: the app's two files of its own folder, then the folder only if that left it empty.
-    expect(text.match(/\brm\b[^;]*/g)).toEqual(['rm -f -- "$d/SKILL.md" "$k" || r left skill'])
+    // Removal: the skill file, then the mark only when that went (a folder that keeps its mark is taken at a later run), then
+    // the folder only if that left it empty.
+    expect(text).toContain('{ rm -f -- "$d/SKILL.md" && rm -f -- "$k"; } || r left skill;')
+    expect(text.match(/\brm\b[^;]*/g)).toEqual(['rm -f -- "$d/SKILL.md" && rm -f -- "$k"'])
     expect(text).not.toContain('rm -r')
   })
 

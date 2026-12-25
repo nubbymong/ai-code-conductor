@@ -1274,7 +1274,7 @@ const SPECS = {
       '[ ! -L "$C" ] && [ ! -L "$S" ] || { r skills linked; r end ok; exit 0; }',
       `for e in ${PLUGIN_SKILLS.map(([flat, name]) => `${flat}:${name}`).join(' ')}; do m=\${e%:*}; d=$S/\${e#*:}; k=$d/${STAGED_SKILL_MARK}; o=; [ -d "$d" ] && [ ! -L "$d" ] && [ -f "$k" ] && [ ! -L "$k" ] && o=1`,
       'case ",$L," in *",$m,"*) [ -n "$o" ] || { [ ! -L "$d" ] || { r linked skill; continue; }; [ ! -e "$d" ] || { r own skill; continue; }; }; [ ! -d "$d/SKILL.md" ] && mkdir -p -- "$d" && cp -f -- "$Q/sk-mark" "$k" && mv -f -- "$Q/$m" "$d/SKILL.md" || no cannot-place;;'
-        + ' *) [ -z "$o" ] || { rm -f -- "$d/SKILL.md" "$k" || r left skill; rmdir -- "$d" 2>/dev/null || :; };; esac; done',
+        + ' *) [ -z "$o" ] || { { rm -f -- "$d/SKILL.md" && rm -f -- "$k"; } || r left skill; rmdir -- "$d" 2>/dev/null || :; };; esac; done',
       'r end ok',
     ]),
   },

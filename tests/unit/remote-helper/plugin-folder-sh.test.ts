@@ -254,6 +254,24 @@ describe.skipIf(!POSIX || !BASE)('the session\'s plugin tree on a real sh', () =
     expect(fs.readdirSync(path.join(h.home, '.codex', 'skills'))).toEqual([])
   })
 
+  it('homeskills: a skill file that cannot be removed keeps its mark, so a later run takes the folder', () => {
+    const h = home('stuck-skill')
+    expect(h.files(SKILL_FILES).out).toBe(ok)
+    expect(h.skills(SKILL_NAMES).out).toBe(ok)
+    const dir = path.join(h.home, '.codex', 'skills')
+    // A folder where the skill file was: `rm -f` removes no folder, for any user.
+    const stuck = path.join(dir, 'canvas-plan', 'SKILL.md')
+    fs.rmSync(stuck)
+    fs.mkdirSync(stuck, { mode: 0o700 })
+    const r = h.skills('-')
+    expect(r.out, r.err).toBe(`AICC-RESULT ${N} left skill\n${ok}`)
+    expect(fs.readFileSync(path.join(dir, 'canvas-plan', MARK), 'utf8')).toBe('mark\n')
+    expect(fs.readdirSync(dir)).toEqual(['canvas-plan'])
+    fs.rmdirSync(stuck)
+    expect(h.skills('-').out).toBe(ok)
+    expect(fs.readdirSync(dir)).toEqual([])
+  })
+
   it('homeskills: a linked skills folder is left alone and said so', () => {
     const h = home('linked-skills')
     const elsewhere = path.join(h.home, 'dotfiles')
