@@ -39,7 +39,8 @@ const keyOf = (p: string): string => p.replace(/\\/g, '/')
 const server = (command: string): object => ({ type: 'stdio', command, args: ['--flag'], env: { TOKEN: SECRET } })
 
 beforeEach(() => {
-  sandbox = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ccc-carried-servers-')))
+  // The native real path, as the program finds the repository by (a short name in a Windows temp path is not the long one).
+  sandbox = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'ccc-carried-servers-')))
   folder = path.join(sandbox, 'work', 'project')
   fs.mkdirSync(folder, { recursive: true })
   _setRootsForTest({ resourcesDir: path.join(sandbox, 'resources'), sharedRoot: path.join(sandbox, 'home', '.claude') })
