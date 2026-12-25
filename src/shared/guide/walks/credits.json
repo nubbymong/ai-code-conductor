@@ -8,5 +8,311 @@
       "settings": "github"
     }
   },
-  "steps": []
+  "steps": [
+    {
+      "title": "Turn it on",
+      "says": "In Settings, GitHub, open your account and turn on AI credits usage.",
+      "words": "turn on enable setting account switch ai credits",
+      "view": [
+        "card"
+      ],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/github/config/github-feature-meta.tsx",
+            "label": "AI credits usage"
+          }
+        }
+      ]
+    },
+    {
+      "title": "The figure under the terminal",
+      "says": "Back in a session, the status line shows GitHub Copilot's figure: the credits used this month.",
+      "words": "status line figure chip under terminal credits used month",
+      "view": [
+        "chip"
+      ],
+      "shows": [
+        {
+          "file": "src/renderer/lib/ai-usage-format.ts",
+          "label": "GitHub Copilot credits used: 711"
+        }
+      ],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "map": "tab-strip.session-tab.tab",
+            "text": "promo codes"
+          },
+          "expect": {
+            "file": "src/renderer/lib/ai-usage-format.ts",
+            "label": "GitHub Copilot credits used: 711"
+          }
+        }
+      ]
+    },
+    {
+      "title": "Open the figure",
+      "says": "Press the figure to see this month's credits, and each assistant's limits under them.",
+      "words": "press open figure popup limits",
+      "view": [
+        "usage"
+      ],
+      "rest": "after",
+      "shows": [
+        {
+          "file": "src/renderer/components/AiUsagePopover.tsx",
+          "label": "AI usage"
+        }
+      ],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/lib/ai-usage-format.ts",
+            "label": "GitHub Copilot credits used: 711"
+          },
+          "expect": {
+            "file": "src/renderer/components/AiUsagePopover.tsx",
+            "label": "AI usage"
+          }
+        }
+      ]
+    },
+    {
+      "title": "What each model used",
+      "says": "Press This month, by model for each model's credits, and what was covered and billed.",
+      "words": "models breakdown covered billed total month",
+      "view": [
+        "usage"
+      ],
+      "rest": "after",
+      "shows": [
+        {
+          "file": "src/renderer/components/AiUsagePopover.tsx",
+          "label": "AI usage"
+        }
+      ],
+      "acts": [
+        {
+          "do": "key",
+          "key": "Tab"
+        },
+        {
+          "do": "key",
+          "key": "Tab"
+        },
+        {
+          "do": "key",
+          "key": "Enter"
+        }
+      ]
+    }
+  ],
+  "words": "copilot github ai credits usage billing models cost status line figure",
+  "sample": {
+    "states": {
+      "storefront": "idle"
+    },
+    "setup": [
+      {
+        "do": "press",
+        "target": {
+          "file": "src/renderer/components/ResumeWindow.tsx",
+          "testid": "resume-window-resume"
+        },
+        "expect": [
+          {
+            "gone": {
+              "file": "src/renderer/components/ResumeWindow.tsx",
+              "testid": "resume-window"
+            }
+          },
+          {
+            "terminal": "accept edits on"
+          },
+          {
+            "gone": {
+              "file": "src/renderer/components/RestoringCover.tsx",
+              "testid": "restoring-overlay"
+            }
+          },
+          {
+            "gone": {
+              "file": "src/renderer/components/RestoringCover.tsx",
+              "testid": "restoring-cover"
+            }
+          }
+        ]
+      },
+      {
+        "do": "press",
+        "target": {
+          "file": "src/renderer/components/sidebar/SidebarNav.tsx",
+          "label": "Settings"
+        },
+        "expect": {
+          "file": "src/renderer/components/SettingsPage.tsx",
+          "button": "GitHub"
+        }
+      },
+      {
+        "do": "press",
+        "target": {
+          "file": "src/renderer/components/SettingsPage.tsx",
+          "button": "GitHub"
+        },
+        "expect": {
+          "file": "src/renderer/components/github/config/AccountsSection.tsx",
+          "button": "Sign in with GitHub / Add account"
+        }
+      },
+      {
+        "do": "press",
+        "target": {
+          "file": "src/renderer/components/github/config/AccountsSection.tsx",
+          "button": "Sign in with GitHub / Add account"
+        },
+        "expect": {
+          "file": "src/renderer/components/github/config/AddProfileModal.tsx",
+          "button": "Sign in with GitHub"
+        }
+      },
+      {
+        "do": "key",
+        "key": "Shift+Tab"
+      },
+      {
+        "do": "key",
+        "key": "Shift+Tab"
+      },
+      {
+        "do": "key",
+        "key": "Enter",
+        "expect": {
+          "file": "src/renderer/components/github/config/AddProfileModal.tsx",
+          "button": "Save PAT"
+        }
+      },
+      {
+        "do": "key",
+        "key": "Shift+Tab"
+      },
+      {
+        "do": "key",
+        "key": "Shift+Tab"
+      },
+      {
+        "do": "key",
+        "key": "d"
+      },
+      {
+        "do": "key",
+        "key": "e"
+      },
+      {
+        "do": "key",
+        "key": "m"
+      },
+      {
+        "do": "key",
+        "key": "o"
+      },
+      {
+        "do": "key",
+        "key": "Shift+Tab"
+      },
+      {
+        "do": "key",
+        "key": "w"
+      },
+      {
+        "do": "key",
+        "key": "o"
+      },
+      {
+        "do": "key",
+        "key": "r"
+      },
+      {
+        "do": "key",
+        "key": "k"
+      },
+      {
+        "do": "key",
+        "key": "Shift+Tab"
+      },
+      {
+        "do": "key",
+        "key": "ArrowDown"
+      },
+      {
+        "do": "press",
+        "target": {
+          "file": "src/renderer/components/github/config/AddProfileModal.tsx",
+          "button": "Save PAT"
+        },
+        "expect": {
+          "file": "src/renderer/components/github/config/AccountPanel.tsx",
+          "label": "alex-larkspur avatar"
+        }
+      },
+      {
+        "do": "press",
+        "target": {
+          "file": "src/renderer/components/github/config/AccountPanel.tsx",
+          "label": "alex-larkspur avatar"
+        },
+        "expect": {
+          "file": "src/renderer/components/github/config/github-feature-meta.tsx",
+          "label": "AI credits usage"
+        }
+      }
+    ]
+  },
+  "views": {
+    "card": {
+      "parts": [
+        {
+          "file": "src/renderer/components/github/config/AccountPanel.tsx",
+          "label": "alex-larkspur avatar"
+        },
+        {
+          "file": "src/renderer/components/github/config/github-feature-meta.tsx",
+          "label": "AI credits usage"
+        }
+      ],
+      "min": 0.6,
+      "pad": 40
+    },
+    "chip": {
+      "parts": [
+        {
+          "file": "src/renderer/lib/ai-usage-format.ts",
+          "label": "GitHub Copilot credits used: 711"
+        },
+        {
+          "file": "src/renderer/components/SessionStatusStrip.tsx",
+          "testid": "strip-account-pill"
+        }
+      ],
+      "min": 0.6
+    },
+    "usage": {
+      "parts": [
+        {
+          "file": "src/renderer/components/AiUsagePopover.tsx",
+          "label": "AI usage"
+        },
+        {
+          "file": "src/renderer/lib/ai-usage-format.ts",
+          "label": "GitHub Copilot credits used: 711"
+        }
+      ],
+      "min": 0.6,
+      "pad": 12
+    }
+  }
 }
