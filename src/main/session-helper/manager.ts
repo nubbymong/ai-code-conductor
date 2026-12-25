@@ -4046,13 +4046,20 @@ export class SessionHelperManager implements MachinesSource {
     return this.heldRecords()
   }
 
+  /** The holders' records on disk whose process still runs, oldest first: what the listing gives, by no program. */
+  private storedHeld(): HolderRecord[] {
+    return this.readStoreRecords().filter((r) => !this.deps.processGone(r.pid)).sort((a, b) => a.started - b.started || (a.session < b.session ? -1 : 1))
+  }
+
   private knownRecord(id: string): HolderRecord | undefined {
     return this.listing.find((r) => r.session === id) ?? this.heldRecords().find((r) => r.session === id)
   }
 
-  async status(): Promise<MachineStatus> {
+  /** `quiet` (2.1.3-beta.44, the Accounts page's repeated read): the held terminals with no program started. */
+  async status(quiet = false): Promise<MachineStatus> {
     const base = { id: 'this-computer' as const, name: 'This computer' }
-    const sessions = (await this.heldListing()).map((r) => this.toHeld(r)).filter((s): s is HeldSession => s !== null)
+    const records = !quiet ? await this.heldListing() : this.info ? this.storedHeld() : this.heldRecords()
+    const sessions = records.map((r) => this.toHeld(r)).filter((s): s is HeldSession => s !== null)
     // 2.1.3-beta.32 (plan D57, section 3.4): the joined sentence stays for
     // older readers; beside it, each part on its own: the reason's code and
     // data, and whether the helper can outlive the app here.

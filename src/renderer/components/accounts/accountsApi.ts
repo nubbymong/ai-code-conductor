@@ -15,7 +15,7 @@ import type { SetupTokenBridge } from '../../../shared/setup-token'
 export interface AccountsBridge {
   usageHistory: () => Promise<AccountUsageHistory[]>
   setThrowaway: (req: SetThrowawayRequest) => Promise<SetThrowawayResult>
-  sessions: () => Promise<SessionAccountEntry[]>
+  sessions: (quiet?: boolean) => Promise<SessionAccountEntry[]>
   /** 2.1.3-beta.37: each saved config's record of the account it last ran
    *  on. Optional: an older preload has none, and answers as none. */
   configAccounts?: () => Promise<ConfigAccountEntry[]>

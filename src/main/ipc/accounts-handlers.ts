@@ -138,9 +138,10 @@ export function registerAccountsHandlers(getWindow: () => BrowserWindow | null):
 
   handle(IPC.ACCOUNTS_SET_THROWAWAY, (_e, req): SetThrowawayResult => setThrowaway(req))
 
-  handle(IPC.ACCOUNTS_SESSIONS, (): SessionAccountEntry[] => {
+  handle(IPC.ACCOUNTS_SESSIONS, (_e, quiet): SessionAccountEntry[] => {
     const entries = sessionAccountEntries()
-    void listThisComputerForRecord()
+    // A quiet read (the Accounts page's repeated one) lists nothing: the listing starts the helper's program.
+    if (quiet !== true) void listThisComputerForRecord()
     return entries
   })
 

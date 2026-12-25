@@ -1001,7 +1001,7 @@ export interface ElectronAPI {
   }
   /** The Machines page: This computer's session helper and the terminals it holds. */
   machines: {
-    status: () => Promise<import('../../shared/machines').MachineStatus>
+    status: (quiet?: boolean) => Promise<import('../../shared/machines').MachineStatus>
     runSelfTest: () => Promise<import('../../shared/machines').SelfTestResult>
     endSession: (id: string) => Promise<import('../../shared/machines').MachineActionResult>
     reattach: (id: string) => Promise<import('../../shared/machines').MachineActionResult>

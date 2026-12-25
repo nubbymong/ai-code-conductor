@@ -155,12 +155,12 @@ export function registerMachinesHandlers(
     return answer('tools', TOOLS_MODE_TIMEOUT_MS + 3_000, () => tools().read(refresh === true), () => TOOLS_NOT_READ)
   })
 
-  ipcMain.handle(IPC.MACHINES_STATUS, async (event): Promise<MachineStatus> => {
+  ipcMain.handle(IPC.MACHINES_STATUS, async (event, quiet?: unknown): Promise<MachineStatus> => {
     if (!fromApp(event)) {
       logWarn('[machines] status refused: not the app window')
       return failedStatus(MACHINES_NOT_APP)
     }
-    const status = await answer('status', MACHINES_STATUS_TIMEOUT_MS, () => getSource().status(), () => failedStatus(MACHINES_NO_ANSWER))
+    const status = await answer('status', MACHINES_STATUS_TIMEOUT_MS, () => getSource().status(quiet === true), () => failedStatus(MACHINES_NO_ANSWER))
     // 2.1.3-beta.23: this computer's system, for its card,
     // whatever the source says of the helper. A read that fails adds nothing.
     try {

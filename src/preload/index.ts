@@ -1396,7 +1396,7 @@ const electronAPI: ElectronAPI = {
   accounts: {
     usageHistory: () => ipcRenderer.invoke(IPC.ACCOUNTS_USAGE_HISTORY),
     setThrowaway: (req) => ipcRenderer.invoke(IPC.ACCOUNTS_SET_THROWAWAY, req),
-    sessions: () => ipcRenderer.invoke(IPC.ACCOUNTS_SESSIONS),
+    sessions: (quiet?: boolean) => ipcRenderer.invoke(IPC.ACCOUNTS_SESSIONS, quiet),
     configAccounts: () => ipcRenderer.invoke(IPC.ACCOUNTS_CONFIG_ACCOUNTS),
     forgetConfigAccount: (req) => ipcRenderer.invoke(IPC.ACCOUNTS_CONFIG_ACCOUNT_FORGET, req),
     onConfigAccountsChanged: (cb) => onChannel(IPC.ACCOUNTS_CONFIG_ACCOUNTS_CHANGED, cb),
@@ -1868,8 +1868,8 @@ const electronAPI: ElectronAPI = {
       ipcRenderer.invoke(IPC.MACHINE_USAGE_GET, typeof machine === 'string' ? machine.slice(0, USAGE_MACHINE_KEY_MAX) : ''),
   },
   machines: {
-    status: (): Promise<import('../shared/machines').MachineStatus> =>
-      ipcRenderer.invoke(IPC.MACHINES_STATUS),
+    status: (quiet?: boolean): Promise<import('../shared/machines').MachineStatus> =>
+      ipcRenderer.invoke(IPC.MACHINES_STATUS, quiet),
     runSelfTest: (): Promise<import('../shared/machines').SelfTestResult> =>
       ipcRenderer.invoke(IPC.MACHINES_SELF_TEST),
     endSession: (id: string): Promise<import('../shared/machines').MachineActionResult> =>
