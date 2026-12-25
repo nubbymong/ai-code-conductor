@@ -555,10 +555,8 @@ describe('Ask Conductor on Codex: askQuestion and handOffAskQuestion', () => {
     expect(term.writes).toEqual([])
   })
 
-  // 2.1.3-beta.44: a question that takes a while says so, and says when it went.
-  // This door cannot be stopped once asked (the run screen's ask member has no
-  // way to), so its waiting line offers no Cancel.
-  it('a question that takes a while is told to the dock as waiting, then as sent; a quick one says neither', async () => {
+  // 2.1.3-beta.44: a question that takes a while says so, can be taken back, and says when it went.
+  it('a question that takes a while is told to the dock as waiting, with Cancel, then as sent; a quick one says neither', async () => {
     await codexSession({ isAsk: true })
     let answer: (v: unknown) => void = () => {}
     h.submitAnswer = new Promise((resolve) => { answer = resolve }) as never
@@ -567,7 +565,7 @@ describe('Ask Conductor on Codex: askQuestion and handOffAskQuestion', () => {
     await vi.advanceTimersByTimeAsync(ASK_WAITING_SAID_MS - 1)
     expect(h.notices).toEqual([])
     await vi.advanceTimersByTimeAsync(1)
-    expect(h.notices).toEqual([{ sessionId: SID, kind: 'waiting', question: 'what now' }])
+    expect(h.notices).toEqual([{ sessionId: SID, kind: 'waiting', question: 'what now', cancel: true }])
     answer({ delivered: true })
     expect(await asked).toEqual({ delivered: true })
     expect(h.notices.at(-1)).toEqual({ sessionId: SID, kind: 'sent', question: 'what now' })
@@ -576,6 +574,56 @@ describe('Ask Conductor on Codex: askQuestion and handOffAskQuestion', () => {
     await handOffAskQuestion(fakeWin, SID, 'quick')
     await vi.advanceTimersByTimeAsync(10_000)
     expect(h.notices).toEqual([])
+  })
+
+  /** A submit held until answered, as one that waits for Codex's composer is. */
+  function held(): (v: Record<string, unknown>) => void {
+    let answer: (v: Record<string, unknown>) => void = () => {}
+    h.submitAnswer = new Promise((resolve) => { answer = resolve }) as never
+    return (v) => answer(v)
+  }
+  const stillWanted = (): boolean => (h.submitOpts.at(-1) as { stillWanted: () => boolean }).stillWanted()
+
+  it.each([
+    ['the live tab\'s question', (q: string) => handOffAskQuestion(fakeWin, SID, q)],
+    ['the launch\'s opening question', (q: string) => askQuestion(fakeWin, SID, q)],
+  ])('%s taken back while it waits: the run screen is told, and nothing more is said of it', async (_name, ask) => {
+    await codexSession({ isAsk: true })
+    const answer = held()
+    const asked = ask('what now')
+    await Promise.resolve()
+    expect(stillWanted()).toBe(true)
+    expect(cancelAskQuestion(SID, 'what now')).toBe(true)
+    expect(stillWanted()).toBe(false)
+    answer({ delivered: false, reason: 'session-gone' })
+    expect(await asked).toEqual({ delivered: false, reason: 'session-gone' })
+    expect(h.notices).toEqual([])
+    expect(cancelAskQuestion(SID, 'what now')).toBe(false)
+  })
+
+  it('one taken back after it may be at the prompt still says so', async () => {
+    await codexSession({ isAsk: true })
+    const answer = held()
+    const asked = handOffAskQuestion(fakeWin, SID, 'what now')
+    await Promise.resolve()
+    cancelAskQuestion(SID, 'what now')
+    answer({ delivered: false, reason: 'not-drawn', typed: true })
+    await asked
+    expect(h.notices).toEqual([{ sessionId: SID, kind: 'not-delivered', reason: 'not-drawn', typed: true, question: 'what now' }])
+  })
+
+  it('the same question asked again while it waits joins it: one submit, and both take its answer', async () => {
+    await codexSession({ isAsk: true })
+    const answer = held()
+    const one = askQuestion(fakeWin, SID, 'what now')
+    const two = handOffAskQuestion(fakeWin, SID, 'what now')
+    await Promise.resolve()
+    expect(h.submits).toHaveLength(1)
+    answer({ delivered: true })
+    expect([await one, await two]).toEqual([{ delivered: true }, { delivered: true }])
+    h.submitAnswer = { delivered: true }
+    expect(await handOffAskQuestion(fakeWin, SID, 'what now')).toEqual({ delivered: true })
+    expect(h.submits).toHaveLength(2)
   })
 })
 
