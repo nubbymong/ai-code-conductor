@@ -47,7 +47,7 @@ import * as nodeFs from 'fs'
 import { createHash, type Hash } from 'crypto'
 import { basename as pathBasename, dirname as pathDirname, join as pathJoin, sep as pathSep } from 'path'
 import { copiesRoot } from './machine-copies'
-import { cutCopies, takeForgotten } from './machine-copies-worker'
+import { cutNoted, noteCuts, standingCuts, takeForgotten } from './machine-copies-worker'
 import { homedir, tmpdir } from 'os'
 import { claudeFolderKey, claudeProjectsRootKey } from './claude-folder-key'
 import { normaliseFolder } from './folder-key'
@@ -1059,9 +1059,9 @@ export function createTranscriptsWorker(
     clearPruneTimer()
     if (!db || !prunePending) return
     try {
-      const gone = new Set<string>()
-      const step = db.pruneOlderThan(pruneCutoff, PRUNE_CHUNK, (keys) => { for (const k of keys) gone.add(k) })
-      cutDeletedCopies(gone)
+      const dids = new Set<string>()
+      const step = db.pruneOlderThan(pruneCutoff, PRUNE_CHUNK, (keys) => { for (const did of noteDeleted(new Set(keys))) dids.add(did) })
+      askCuts([...dids])
       pruneRemoved += step.deleted
       if (step.more) {
         armPrune()
@@ -1092,10 +1092,14 @@ export function createTranscriptsWorker(
   // -------------------------------------------------------------------------
 
   /** 2.1.3-beta.44: the copies of other machines' conversations (machine-copies.ts) lie beside the database; a conversation
-   *  deleted takes the words of its copy with it, and a machine left out takes its rows. */
+   *  deleted takes the words of its copy with it, and a machine left out takes its rows. Each copy to be cut is noted before
+   *  the rows go; main has it cut in that machine's own turn, where nothing is appended beside it. */
   let copies = ''
-  function cutDeletedCopies(keys: ReadonlySet<string>): void {
-    if (keys.size) cutCopies(copies, (file) => keys.has(codexConversationKey(file)))
+  function noteDeleted(keys: ReadonlySet<string>, note = true): string[] {
+    return keys.size ? noteCuts(copies, (file) => keys.has(codexConversationKey(file)), note) : []
+  }
+  function askCuts(dids: string[]): void {
+    if (dids.length) post({ type: 'cut-copies', dids })
   }
   /** The machines main left a note of are let go of and their rows deleted, each in its own job: it can be long. */
   function forgetNoted(): number {
@@ -1364,8 +1368,10 @@ export function createTranscriptsWorker(
         const res = job('delete', WORKER_JOB_LIMIT_MS, () => {
           const id = typeof args.conversationId === 'number' ? args.conversationId : -1
           const keys = new Set(db!.conversationKeys(id))
+          const dids = noteDeleted(keys)
           const deleted = db!.deleteConversation(id)
-          if (deleted.deleted) { cutDeletedCopies(keys); db!.checkpoint() } // honest dbBytes after a delete
+          if (deleted.deleted) { askCuts(dids); db!.checkpoint() } // honest dbBytes after a delete
+          else noteDeleted(keys, false)
           return deleted
         })
         if (res.deleted) healthOwed = true // settle() posts the smaller size: no interval beats any more
@@ -1399,6 +1405,9 @@ export function createTranscriptsWorker(
         rows = res ? [res] : []
         break
       }
+      case 'cut-copies':
+        rows = [{ cut: job('cut-copies', WORKER_JOB_LIMIT_MS, () => cutNoted(copies, String(args.did))) }]
+        break
       case 'delete-machine': {
         // The note main left is taken now, so it is not done again at the next open.
         const deleted = forgetNoted()
@@ -1409,10 +1418,10 @@ export function createTranscriptsWorker(
       }
       case 'clear-all': {
         const res = job('delete-all', WORKER_JOB_LIMIT_MS, () => {
-          const gone = new Set(db!.conversationKeys())
+          const dids = noteDeleted(new Set(db!.conversationKeys()))
           const cleared = db!.clearAll()
-          for (const kept of db!.conversationKeys()) gone.delete(kept)
-          cutDeletedCopies(gone)
+          noteDeleted(new Set(db!.conversationKeys()), false) // a conversation that stays keeps its words
+          askCuts(dids)
           db!.checkpoint()
           return cleared
         })
@@ -1485,6 +1494,7 @@ export function createTranscriptsWorker(
           job('open', WORKER_OPEN_LIMIT_MS, () => open(msg.dbPath))
           // A machine left out while no worker ran is gone before the next message is read.
           forgetNoted()
+          askCuts(standingCuts(copies))
         } catch (err) {
           post({ type: 'error', message: `failed to open DB: ${err instanceof Error ? err.message : String(err)}` })
         }

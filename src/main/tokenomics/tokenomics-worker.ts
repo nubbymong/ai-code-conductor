@@ -1057,12 +1057,15 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
   function forgetLeftOut(): void {
     takeForgotten(copiesDir, 'usage', (machine) => { db!.forgetMachine(machine, copiesDir) })
   }
-  function ingestCopies(): number {
+  async function ingestCopies(): Promise<number> {
     copiesDirty = false
     let events = 0
     try {
       forgetLeftOut()
-      for (const c of listCopies(copiesDir)) {
+      for (const [i, c] of listCopies(copiesDir).entries()) {
+        // The event loop is given back between copies, as between transcripts.
+        if (i > 0) await new Promise<void>((r) => setImmediate(r))
+        if (!db) break
         const copy = { machine: c.did, accounts: c.meta.accounts }
         events += c.meta.format === 'codex-rollout' ? ingestCodexFile(c.path, accountAt(copy.accounts, Number.MAX_SAFE_INTEGER), copy) : ingestClaudeFile(c.path, copy)
       }
@@ -1127,7 +1130,8 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
         done++; tick(); if (done % YIELD_EVERY === 0) { await new Promise<void>((r) => setImmediate(r)); if (!db) return }
       }
       if (!db) return
-      events += ingestCopies()
+      events += await ingestCopies()
+      if (!db) return
       lastProgress = { filesDone: done, filesTotal: total, eventsIngested: events }
       post({ type: 'index-progress', filesDone: done, filesTotal: total, eventsIngested: events, phase, accountReread: accountReread() })
       db.setMeta('lastIndexAt', String(Date.now()))
@@ -1287,7 +1291,7 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
     sweeping = true
     sweepPending = false
     try {
-      if (copiesDirty) ingestCopies()
+      if (copiesDirty) { await ingestCopies(); if (!db) return }
       const files = [...dirtyClaude]
       dirtyClaude.clear()
       let done = 0

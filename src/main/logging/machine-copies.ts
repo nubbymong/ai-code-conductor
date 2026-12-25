@@ -15,7 +15,7 @@
  * No default export (project convention).
  */
 import { createHash } from 'crypto'
-import { mkdir, readdir, readFile, rm, stat, writeFile } from 'fs/promises'
+import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'fs/promises'
 import { join } from 'path'
 import { atomicWriteFileDurable } from '../atomic-write'
 import { USAGE_LINE_OF, type TranscriptFormat } from '../tokenomics/tk-parse'
@@ -37,6 +37,8 @@ export const copiesRoot = (dataDir: string): string => join(dataDir, COPIES_DIR)
 export const DID_RE = /^[0-9a-f]{32}$/
 const COPY_RE = /^(rollout-)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.jsonl$/
 export const META_END = '.copy.json'
+/** Beside a copy that is still to be cut to its numbers. */
+export const CUT_END = '.tocut'
 export const KEEP_MODE = { file: 0o600, dir: 0o700 }
 
 /** What is beside a copy. `taken`: how many bytes of the machine's file have been taken in; a copy cut to its numbers is shorter
@@ -123,6 +125,11 @@ export async function machineBytes(root: string, did: string): Promise<number> {
   return total
 }
 
+/** Whether a copy of machine `did` is still to be cut. */
+export async function hasCuts(root: string, did: string): Promise<boolean> {
+  return DID_RE.test(did) && (await readdir(join(root, did)).catch((): string[] => [])).some((name) => name.endsWith(CUT_END))
+}
+
 /** The lines of `text` (whole lines) as their numbers alone; `keep` says which are kept as they are. */
 export function numbersOf(text: string, format: TranscriptFormat, keep: (line: string) => boolean = () => false): string {
   const out: string[] = []
@@ -138,11 +145,16 @@ export function numbersOf(text: string, format: TranscriptFormat, keep: (line: s
 export type MachineStore = 'transcripts' | 'usage'
 export const forgetLead = (store: MachineStore): string => `${store}.forget-`
 
-/** A machine's copies go now; with `rows`, each store is told to delete its rows of it the next time it looks. */
+/** A machine's copies go now; with `rows`, each store is told to delete its rows of it the next time it looks. The folder is
+ *  renamed before the notes are written, so no copy is read again once a note stands; either name left by a stop is taken up. */
 export async function forgetMachineCopies(root: string, did: string, rows: boolean): Promise<void> {
   if (!DID_RE.test(did)) return
-  await rm(join(root, did), { recursive: true, force: true, maxRetries: 3 })
-  if (!rows) return
-  await mkdir(root, { recursive: true, mode: KEEP_MODE.dir })
-  for (const store of ['transcripts', 'usage'] satisfies MachineStore[]) await writeFile(join(root, `${forgetLead(store)}${did}`), '', { mode: KEEP_MODE.file })
+  const folder = join(root, did)
+  const gone = `${folder}.gone`
+  await rename(folder, gone).catch(() => {})
+  const there = (p: string): Promise<boolean> => stat(p).then(() => true, () => false)
+  // Nothing of this machine here: nothing to say to either store.
+  if (!await there(folder) && !await there(gone)) return
+  if (rows) for (const store of ['transcripts', 'usage'] satisfies MachineStore[]) await writeFile(join(root, `${forgetLead(store)}${did}`), '', { mode: KEEP_MODE.file })
+  for (const p of [folder, gone]) await rm(p, { recursive: true, force: true, maxRetries: 3 })
 }

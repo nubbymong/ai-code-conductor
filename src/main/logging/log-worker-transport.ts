@@ -134,6 +134,8 @@ export type FromTranscriptsWorker =
   | { type: 'health'; inFlight: number; tailing: number; messagesTotal: number; dbBytes: number }
   | { type: 'log'; entry: { level: 'info' | 'warn' | 'error'; message: string } }
   | { type: 'query-result'; id: number; rows: unknown[] }
+  /** 2.1.3-beta.44: conversations of these machines were deleted; their copies are noted to be cut ('cut-copies' query). */
+  | { type: 'cut-copies'; dids: string[] }
   /** `count` is the rows stored by one batch. A count of 0 says a tail started for
    *  the session (its transcript is bound) with nothing stored: no row arrived. */
   | {

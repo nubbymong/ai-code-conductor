@@ -412,6 +412,7 @@ export interface TranscriptsDb {
    * leaves empty, its search entries), so a conversation that is live is never taken. Index rows only: a
    * harness's own transcript file is not touched. `more` says another call may find some left. Never called
    * by a timer: the worker steps it after the age is set, and checkpoints the file when it ends.
+   * `gone` is told each one's file keys before its rows go.
    */
   pruneOlderThan(cutoff: number, maxConversations: number, gone?: (fileKeys: string[]) => void): { deleted: number; deletedMessages: number; more: boolean }
 
@@ -2492,10 +2493,11 @@ export function openTranscriptsDb(dbPath: string): TranscriptsDb {
       const limit = Math.max(1, Math.floor(maxConversations))
       const ids = stmtOlderIds.all({ cutoff, limit }) as Array<{ convId: number }>
       for (const { convId } of ids) {
-        const keys = gone ? this.conversationKeys(convId) : []
+        // Told before the rows go: what is noted then stands whatever stops the delete half way.
+        gone?.(this.conversationKeys(convId))
         const res = runDeleteConversation(convId)
         // a conversation that turned live between the read and the delete is refused by deleteConversation itself
-        if (res.deleted) { deleted++; deletedMessages += res.deletedMessages; gone?.(keys) }
+        if (res.deleted) { deleted++; deletedMessages += res.deletedMessages }
       }
       // no progress (every candidate refused) ends the chain, so a conversation that cannot go never spins it
       return { deleted, deletedMessages, more: deleted > 0 && ids.length === limit }

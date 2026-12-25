@@ -1391,6 +1391,7 @@ if (!gotTheLock) {
       now: Date.now,
     })
     setAppMachineConversations(conversations)
+    getLogSupervisor()?.onCutCopies((dids) => conversations.cut(dids))
     void conversations.settingsSaved().catch((err) => logError('[main] machine conversations settings failed:', err))
     // Logs v2 read surface (the transcript-chat viewer). Registered AFTER
     // initLogging so the new-messages push can subscribe to the live supervisor;
