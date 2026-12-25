@@ -158,6 +158,13 @@ describe("which sampled processes are the app's", () => {
   it('always keeps Defender, WMI and the harness (by pid)', () => {
     expect([of(5), of(6), of(9001), of(9002)]).toEqual(['defender', 'wmi', 'harness', 'harness'])
   })
+
+  it("counts a process of the app under its own role when an ended harness process had its pid before: Windows gives the number out again", () => {
+    // What kept the 25 tab figure from every build: a CLI, a shell or a holder carried the pid of one of the harness's earlier samplers, so it was left out of
+    // the window and one session read as not running. The window's own sampler is alive all through it, and stays the harness's.
+    const again = R.roleFunction(parsed, C.contextFrom({ stageRoot: STAGE }), { stageRoot: STAGE, harnessPids: [9002, 110, 300, 312] }, { appPid: 100 })
+    expect([110, 300, 312, 9001, 9002].map((pid) => again(parsed.rows.find((r) => r.pid === pid)!))).toEqual(['renderer', 'helper-hold', 'fake-claude', 'harness', 'harness'])
+  })
 })
 
 describe('the reduced-motion A/B/A parts', () => {

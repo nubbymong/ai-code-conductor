@@ -135,8 +135,10 @@ function contextOf(w, record, extra = []) {
  *  with what each of that root's holders runs (its console hosts, shells and CLIs): a holder is
  *  started detached, so its parent is gone and they are not in main's own tree. */
 function roleFunction(parsed, ctx, record, runRec) {
-  const harness = new Set([...(record.harnessPids || []), parsed.header && parsed.header.samplerPid].filter(Boolean))
-  const c = { ...ctx, harnessPids: harness }
+  // harnessPids holds every process the harness ever started, most of them long ended, and Windows gives such a number out again:
+  // a process of the app keeps its own role whatever its number. The window's own sampler is alive all through it.
+  const sampler = parsed.header && parsed.header.samplerPid
+  const harness = new Set((record.harnessPids || []).filter(Boolean))
   const procs = new Map()
   for (const r of parsed.rows) {
     const k = A.procKey(r)
@@ -149,13 +151,15 @@ function roleFunction(parsed, ctx, record, runRec) {
   const root = String(record.stageRoot || '').toLowerCase()
   const namesRoot = (row) => !!root && String(row.cmd || '').toLowerCase().includes(root)
   for (const row of list) {
-    if (!namesRoot(row) || C.classifyProcess(row, c) !== 'helper-hold') continue
+    if (!namesRoot(row) || C.classifyProcess(row, ctx) !== 'helper-hold') continue
     for (const pid of C.processTree(list, row.pid)) tree.add(pid)
   }
   const always = /^(msmpeng\.exe|wmiprvse\.exe)$/i
   return (row) => {
-    const role = C.classifyProcess(row, c)
-    if (role === 'harness' || tree.has(row.pid)) return role
+    if (sampler && row.pid === sampler) return 'harness'
+    const role = C.classifyProcess(row, ctx)
+    if (tree.has(row.pid)) return role
+    if (harness.has(row.pid)) return 'harness'
     if (always.test(row.name)) return role
     if ((role === 'vision-chrome' || role === 'helper' || role === 'helper-hold') && namesRoot(row)) return role
     return null
