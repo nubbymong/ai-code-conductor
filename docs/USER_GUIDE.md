@@ -490,7 +490,8 @@ are listed.
   keeps it in its credential store. A form filled from a config that keeps
   a password uses that config's password when you type none. Where this
   computer has no credential store the app can use, Saved password is
-  refused, and **Key file** still works.
+  refused, and **Key file** still works. On a Linux computer with no key store
+  the app says so first, and saves the password with a fixed key if you go on.
 - **After an app update.** The helper on each machine you added updates
   itself when a tab next starts there: the tab's screen is held back while
   its status line says **Updating helper**, and a session the machine keeps
@@ -967,6 +968,27 @@ sign an account in for you: Claude Code signs in from the account's own stored
 login exactly as it does in a normal terminal. The app
 never renews a sign-in itself either: Claude Code renews an account's sign-in
 when a session opens on it.
+
+### Setup token
+
+A setup token signs in Claude Code on the machines you added, without signing
+in on each one. In an account's details on the Accounts page, under Sign-in,
+press **Make** beside **Setup token**. Your browser opens; approve as the
+account the row names. The token lasts a year.
+
+The app shows the new token once, by how it starts, with **Copy**. Then tick,
+under **Machines** in the same details, the machines it signs in. A Claude Code
+session you start on a ticked machine uses it. A new tab there asks which
+account when two or more are signed in or ticked on that machine.
+
+- The token is kept encrypted on this computer and is never saved on a machine.
+  Claude Code there gets it in its environment, so the programs it starts can
+  read it too.
+- Remote Control and the claude.ai connectors do not work in a session that
+  uses the token.
+- **Delete** removes it from this computer. The token itself stays valid until
+  its date.
+- A computer with no key store of its own makes none.
 
 ## Choosing your assistants (Claude Code and Codex)
 

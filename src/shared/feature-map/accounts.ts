@@ -24,7 +24,7 @@ export const ACCOUNTS_FEATURES = [
     id: 'accounts.setup-token',
     name: 'Setup token',
     files: [R + 'components/accounts/bar/SetupTokenRow.tsx', R + 'components/accounts/bar/MachinesRow.tsx'],
-    knowledge: [],
+    knowledge: [{ section: 'accounts', starts: 'Setup token (from 2.1.3-beta.44', covers: 'the machines it signs in' }],
     guide: [],
     tour: [],
     elements: [

@@ -145,6 +145,18 @@ each machine you added. On Windows a registry key keeps the app's settings.
 - for each machine you added, its address, user and port, what its last Check
   read, the address this computer reached it from, and a password you saved for
   it, encrypted by your system's credential store
+- a setup token for a Claude account, when you make one (Accounts, the
+  account's Setup token): encrypted with this computer's own key store, with
+  its dates and the machines you ticked for it. Claude Code's own command makes
+  it, and the app uses it for no request of its own. It hands it to Claude
+  Code, in the environment it is started with, on each machine you ticked,
+  where Claude Code and the programs it starts can read it; the app writes it
+  to no file there. Delete removes it from this computer, and the token itself
+  stays valid until the date the app shows
+- on a Linux computer with no key store, a password, a GitHub sign-in or a
+  protected note is encrypted with a fixed key. The app says so before it saves
+  one, and you save it or stop. A person or program that can read your files
+  can read what is saved so
 - the sign-ins you make to claude.ai and chatgpt.com inside the app, kept as
   each account's own browser storage. The built-in browser keeps its sign-ins
   encrypted with this computer's own key store (Windows data protection, the

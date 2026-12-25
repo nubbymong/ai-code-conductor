@@ -23,7 +23,7 @@ export const APP_FEATURES = [
     id: 'app.key-store',
     name: 'No key store on this computer',
     files: [R + 'components/NoKeyStoreAsk.tsx'],
-    knowledge: [],
+    knowledge: [{ section: 'privacy', starts: 'On a Linux computer with no key store', covers: 'you save it or stop' }],
     guide: [],
     tour: [],
     elements: [

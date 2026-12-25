@@ -136,7 +136,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Keep notes and secrets beside a session',
         title: 'Encrypted notes',
-        body: "Click the small **lock** on the command bar, then Add note, to keep a key, a query or an address beside a session. Each note is stored encrypted, with your desktop's keyring (libsecret or KWallet) when it finds one. A note's text reaches the app window only while you have that note open.",
+        body: "Click the small **lock** on the command bar, then Add note, to keep a key, a query or an address beside a session. Each note is stored encrypted with your desktop's keyring (libsecret or KWallet), or, where there is none, with a fixed key, which the app says first. A note's text reaches the app window only while you have that note open.",
         bodyMac: "Click the small **lock** on the command bar, then Add note, to keep a key, a query or an address beside a session. Each note is stored encrypted with the macOS Keychain. A note's text reaches the app window only while you have that note open.",
         bodyWin: "Click the small **lock** on the command bar, then Add note, to keep a key, a query or an address beside a session. Each note is stored encrypted for your Windows account. A note's text reaches the app window only while you have that note open.",
         actionLabel: 'Got it',
@@ -719,7 +719,7 @@ export const TIPS_LIBRARY: Tip[] = [
         shortText: 'How your saved passwords are kept',
         title: 'Your saved passwords',
         // `body` is the Linux text: bodyMac and bodyWin cover the other two.
-        body: "SSH and sudo passwords, the secrets of your terminals and command buttons, and GitHub tokens are encrypted with your desktop's keyring (libsecret or KWallet) when it finds one, and are never handed back to the app window. They are kept under your resources folder, in `~/.ai-code-conductor/data/resources/CONFIG/` on a new install, `~/.claude-conductor/data/...` if you upgraded. That folder holds the passwords and secret arguments in `ssh-credentials.json` and the GitHub tokens in `github-config.json`; on a new computer you type them again.",
+        body: "SSH and sudo passwords, the secrets of your terminals and command buttons, and GitHub tokens are encrypted with your desktop's keyring (libsecret or KWallet), or, where there is none, with a fixed key, which the app says before it saves, and are never handed back to the app window. They are kept under your resources folder, in `~/.ai-code-conductor/data/resources/CONFIG/` on a new install, `~/.claude-conductor/data/...` if you upgraded. That folder holds the passwords and secret arguments in `ssh-credentials.json` and the GitHub tokens in `github-config.json`; on a new computer you type them again.",
         bodyMac: 'SSH and sudo passwords, the secrets of your terminals and command buttons, and GitHub tokens are encrypted with the macOS **Keychain** and are never handed back to the app window. They are kept under your resources folder, in `~/Library/Application Support/AI Code Conductor/resources/CONFIG/` on a new install, `.../Claude Conductor/...` if you upgraded. That folder holds the passwords and secret arguments in `ssh-credentials.json` and the GitHub tokens in `github-config.json`; on a new computer you type them again.',
         bodyWin: 'SSH and sudo passwords, the secrets of your terminals and command buttons, and GitHub tokens are encrypted with **Windows DPAPI**, tied to your Windows account, and are never handed back to the app window. They are kept under your resources folder, in `%LOCALAPPDATA%\\AI Code Conductor\\resources\\CONFIG\\` on a new install, `...\\Claude Command Center\\...` if you upgraded. That folder holds the passwords and secret arguments in `ssh-credentials.json` and the GitHub tokens in `github-config.json`; on a new computer you type them again.',
       },
@@ -1065,6 +1065,25 @@ export const TIPS_LIBRARY: Tip[] = [
         title: 'Keep a session running on its machine',
         body: 'Turn on **Persistent** under More, Session behaviour, in a config on another machine, and the session keeps running if your connection drops. When you close it, choose Leave running or End session. A machine that cannot keep it says so on the Machines page.',
         focusHint: 'Edit config: More, Session behaviour, Persistent',
+      },
+    },
+  },
+
+  {
+    id: 'tip.setup-token',
+    map: 'accounts.setup-token',
+    category: 'sessions',
+    complexity: 'intermediate',
+    priority: 61,
+    provider: 'claude',
+    requires: ['sessions.session-type'],
+    variants: {
+      primary: {
+        shortText: 'Sign your machines in from here',
+        title: 'Setup token',
+        body: 'Open a Claude Code account on Accounts and press **Make** beside Setup token. Approve once in your browser, then tick the machines it signs in.',
+        actionLabel: 'Open Accounts',
+        actionTarget: 'accounts',
       },
     },
   },
