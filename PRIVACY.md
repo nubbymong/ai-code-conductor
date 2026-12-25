@@ -149,10 +149,12 @@ each machine you added. On Windows a registry key keeps the app's settings.
   account's Setup token): encrypted with this computer's own key store, with
   its dates and the machines you ticked for it. Claude Code's own command makes
   it, and the app uses it for no request of its own. It hands it to Claude
-  Code, in the environment it is started with, on each machine you ticked,
-  where Claude Code and the programs it starts can read it; the app writes it
-  to no file there. Delete removes it from this computer, and the token itself
-  stays valid until the date the app shows
+  Code on each machine you ticked. There it is in the environment of the
+  session it is used for, so the programs that session starts can read it,
+  those your login shell's start-up files start among them; it is never written
+  to a file there, never on a command line and never in a log. Delete removes
+  it from this computer, and the token itself stays valid until the date the
+  app shows
 - on a Linux computer with no key store, a password, a GitHub sign-in or a
   protected note is encrypted with a fixed key. The app says so before it saves
   one, and you save it or stop. A person or program that can read your files

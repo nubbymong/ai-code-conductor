@@ -983,8 +983,11 @@ account when two or more are signed in or ticked on that machine, and starts on
 a ticked one when it is the only account there.
 
 - The token is kept encrypted on this computer and is never saved on a machine.
-  Claude Code there gets it in its environment, so the programs it starts can
-  read it too.
+  On a machine it is in the environment of the session it is used for, so the
+  programs that session starts can read it, those your login shell's start-up
+  files start among them. It is never written to a file there, never on a
+  command line and never in a log. If a start-up file clears the environment,
+  nothing is started and the tab says the setup token did not reach the session.
 - Remote Control and the claude.ai connectors do not work in a session that
   uses the token.
 - A config with an **After connecting** command or a container does not take
