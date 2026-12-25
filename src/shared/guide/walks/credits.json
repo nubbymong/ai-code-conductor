@@ -33,6 +33,8 @@
       "view": [
         "chip"
       ],
+      "rest": "after",
+      "cut": true,
       "shows": [
         {
           "file": "src/renderer/lib/ai-usage-format.ts",
@@ -55,7 +57,7 @@
     },
     {
       "title": "Open the figure",
-      "says": "Press the figure to see this month's credits, and each assistant's limits under them.",
+      "says": "Press the figure to see this month's credits. Claude's own limits are listed under them.",
       "words": "press open figure popup limits",
       "view": [
         "usage"
