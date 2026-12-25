@@ -3887,7 +3887,7 @@ describe('installer: a real uninstall removes the caches, and the user\'s data o
     // What the app makes when a folder is chosen, and what the installer's folder pages make.
     const paths = read('src', 'main', 'data-paths.ts')
     const fnBody = (src: string, name: string) => src.slice(src.indexOf(`export function ${name}(`), src.indexOf('\n}\n', src.indexOf(`export function ${name}(`)))
-    const made = (src: string, v: string) => [...src.matchAll(new RegExp(`mkdirSync\\(path\\.join\\(${v}, '([^']+)'\\)`, 'g'))].map((m) => m[1])
+    const made = (src: string, v: string) => [...(new RegExp(`makeAndSave\\(${v}, \\[([^\\]]*)\\]`).exec(src)?.[1] ?? '').matchAll(/'([^']+)'/g)].map((m) => m[1])
     expect(made(fnBody(paths, 'setDataDirectory'), 'dataDir')).toEqual(['sessions', 'logs', 'debug', 'config'])
     // `skills` is no longer made (leftover-sweep.ts removes an empty one); it stays a name of the app's for the folders older installs hold.
     expect(made(fnBody(paths, 'setResourcesDirectory'), 'resourcesDir')).toEqual(['insights', 'screenshots', 'scripts', 'status'])

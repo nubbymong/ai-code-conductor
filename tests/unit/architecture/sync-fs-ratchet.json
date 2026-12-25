@@ -33,7 +33,7 @@
   "src/main/config-manager.ts": 18,
   "src/main/console-host-leftovers.ts": 4,
   "src/main/credential-store.ts": 2,
-  "src/main/data-paths.ts": 10,
+  "src/main/data-paths.ts": 5,
   "src/main/debug-logger.ts": 14,
   "src/main/git-local-settings-root.ts": 8,
   "src/main/github-update.ts": 43,
