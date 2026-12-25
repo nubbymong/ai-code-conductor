@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Warnings
 - If you go back to 2.1.3-beta.43, its Tokenomics counts the usage copied from your other machines as this computer's, its Transcripts shows those conversations under a long code in place of the machine's name, and your sections are drawn again; a section's own configs may then be in a group of its name.
-- The warnings of 2.1.3-beta.43 still apply, except that the session helper can no longer be turned off: its switches are gone.
+- The warnings of 2.1.3-beta.43 still apply, except that the session helper can no longer be turned off, as its switches are gone, and that Switch account now lists every account you added, with Sign in beside one that is not signed in on that machine.
 
 > Switch account is one list, and after a sign-in the session goes on to that account by itself. The left panel has groups only and no scrollbar, a card shows what its session is running, and the conversations of your tabs on other machines are in Transcripts and Tokenomics.
 
