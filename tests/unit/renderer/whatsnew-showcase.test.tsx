@@ -60,7 +60,7 @@ const { SHOWCASES_21, showcasesFor } = S
 const { ShowcaseVignette } = await import('../../../src/renderer/onboarding/ShowcaseVignette')
 const { changelog } = await import('../../../src/renderer/changelog')
 const { whatsNewAnchorFor, seenVersionFor } = await import('../../../src/renderer/onboarding/upgrade-flow')
-const { finalRelease } = await import('../../../src/shared/version-order')
+const { finalRelease, compareVersions } = await import('../../../src/shared/version-order')
 
 type Page = (typeof SHOWCASES_21)[number]
 const SHOWCASES: readonly Page[] = (S as any).SHOWCASES ?? SHOWCASES_21
@@ -1030,29 +1030,42 @@ describe('since tags: pinned, parseable, and curated for the newest release', ()
   // used to ask for any line of the FINAL release, so once beta.1 had lines,
   // every later beta passed on them: beta.41, beta.42 and beta.43 all did. A
   // release of fixes alone needs none.
-  const NO_LINE_OF_ITS_OWN: Readonly<Record<string, string>> = {
-    // The release is still being put together: the release sweep before the cut writes its lines and takes this name out.
-    '2.1.3-beta.44': 'its lines are written in the release sweep before the cut',
-  }
+  const NO_LINE_OF_ITS_OWN: Readonly<Record<string, string>> = {}
+
+  // The release still being put together: the release sweep before its cut
+  // writes its lines. It passes without them only while package.json is older
+  // than it, so the version bump of the cut asks for them.
+  const STILL_BEING_PUT_TOGETHER = '2.1.3-beta.44'
+  const APP_VERSION: string = JSON.parse(readFileSync(resolve(__dirname, '../../../package.json'), 'utf8')).version
 
   type Release = { version: string; changes: ReadonlyArray<{ type: string }> }
   type Lines = ReadonlyArray<{ items: ReadonlyArray<{ since: string; freshOnly?: boolean }> }>
 
   /** What is wrong with the newest changelog entry that brought something new (the list is newest first), or null. */
-  function driftProblem(log: ReadonlyArray<Release>, sections: Lines, named: Readonly<Record<string, string>>): string | null {
+  function driftProblem(
+    log: ReadonlyArray<Release>,
+    sections: Lines,
+    named: Readonly<Record<string, string>>,
+    unreleased?: { release: string; appVersion: string },
+  ): string | null {
     const news = log.find((e) => e.changes.some((c) => c.type !== 'fix'))
     if (!news) return 'no changelog entry has a feature or an improvement'
     const own = sections.flatMap((s) => s.items).filter((it) => !it.freshOnly && it.since === news.version).length
     const why = named[news.version]
-    if (why === undefined) return own > 0 ? null : `no What's New line of ${news.version}'s own`
+    if (why === undefined) {
+      const notCutYet = unreleased?.release === news.version && compareVersions(unreleased.appVersion, news.version) < 0
+      return own > 0 || notCutYet ? null : `no What's New line of ${news.version}'s own`
+    }
     if (!why.trim()) return `${news.version} is named with no reason`
     return own === 0 ? null : `${news.version} is named as having no line, and it has ${own}`
   }
 
   it('DRIFT GUARD: the newest changelog release with something new has a line of its own for upgraders, or is named here with why', () => {
     // Writing the next release's changelog entry fails this until its lines
-    // (tagged with its own version) are added, or its reason is written above.
-    expect(driftProblem(changelog, ALL_SECTIONS, NO_LINE_OF_ITS_OWN)).toBeNull()
+    // (tagged with its own version) are added, or its reason is written above,
+    // or it is named above as still being put together.
+    const unreleased = { release: STILL_BEING_PUT_TOGETHER, appVersion: APP_VERSION }
+    expect(driftProblem(changelog, ALL_SECTIONS, NO_LINE_OF_ITS_OWN, unreleased)).toBeNull()
     for (const v of Object.keys(NO_LINE_OF_ITS_OWN)) expect(changelog.some((e) => e.version === v), `${v} is not a changelog entry`).toBe(true)
   })
 
