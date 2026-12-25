@@ -6,9 +6,9 @@
  *
  * No default export (project convention).
  */
-import { readdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'fs'
+import { readdirSync, readFileSync, unlinkSync, writeFileSync } from 'fs'
 import { join } from 'path'
-import { CUT_END, DID_RE, KEEP_MODE, META_END, forgetLead, metaOf, type CopyMeta, type MachineStore } from './machine-copies'
+import { COPY_RE, CUT_END, DID_RE, KEEP_MODE, META_END, forgetLead, metaOf, noneIfGone, type CopyMeta, type MachineStore } from './machine-copies'
 
 const names = (dir: string): string[] => { try { return readdirSync(dir) } catch { return [] } }
 
@@ -28,18 +28,19 @@ export function listCopies(root: string): Array<{ did: string; path: string; bes
   return out
 }
 
-/** Note each copy `chosen` takes (by its file name) as one to be cut to its numbers, or with `note` false take that note back.
- *  The machines of those. Written before the rows go, so a stop in between loses nothing. */
+/** Note each copy `chosen` takes (by its file name) as one to be cut to its numbers, or with `note` false take that note back;
+ *  the machines of those. By the files in each machine's folder, as noteAllCuts goes, so a copy with no note beside it is taken
+ *  too. Written before the rows go, so a stop in between loses nothing. */
 export function noteCuts(root: string, chosen: (file: string) => boolean, note = true): string[] {
+  const listed = (dir: string): string[] => { try { return readdirSync(dir) } catch (err) { return noneIfGone(err) } }
   const dids = new Set<string>()
-  for (const { did, path, meta } of listCopies(root)) {
-    if (!chosen(meta.file)) continue
-    try {
-      statSync(path)
-      if (note) writeFileSync(`${path}${CUT_END}`, '', { mode: KEEP_MODE.file })
-      else unlinkSync(`${path}${CUT_END}`)
+  for (const did of listed(root).filter((n) => DID_RE.test(n))) {
+    for (const file of listed(join(root, did)).filter((n) => COPY_RE.test(n) && chosen(n))) {
+      const mark = join(root, did, `${file}${CUT_END}`)
+      if (note) writeFileSync(mark, '', { mode: KEEP_MODE.file })
+      else try { unlinkSync(mark) } catch { continue }
       dids.add(did)
-    } catch { /* nothing was appended to it, or it has no note */ }
+    }
   }
   return [...dids]
 }

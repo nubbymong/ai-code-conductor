@@ -1426,7 +1426,7 @@ export function createTranscriptsWorker(
       }
       case 'clear-all': {
         const res = job('delete-all', WORKER_JOB_LIMIT_MS, () => {
-          const dids = noteDeleted(new Set(db!.conversationKeys()))
+          const dids = noteCuts(copies, () => true) // every copy: also one with no note, or that the index never read
           const cleared = db!.clearAll()
           noteDeleted(new Set(db!.conversationKeys()), false) // a conversation that stays keeps its words
           askCuts(dids)

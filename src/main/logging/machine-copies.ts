@@ -36,7 +36,7 @@ export const copiesRoot = (dataDir: string): string => join(dataDir, COPIES_DIR)
 
 /** The id the Machines page gave a machine (remote-helper/scripts.ts DID_RE). */
 export const DID_RE = /^[0-9a-f]{32}$/
-const COPY_RE = /^(rollout-)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.jsonl$/
+export const COPY_RE = /^(rollout-)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.jsonl$/
 export const META_END = '.copy.json'
 /** Beside a copy that is still to be cut to its numbers. */
 export const CUT_END = '.tocut'
@@ -150,11 +150,17 @@ export const notedMachines = async (root: string): Promise<string[]> =>
 /** The machines with a folder of copies here. */
 export const machineFolders = async (root: string): Promise<string[]> => (await readdir(root).catch((): string[] => [])).filter((did) => DID_RE.test(did))
 
+/** A folder that is not there holds nothing; one that cannot be listed is not an empty one, and stops what asked. */
+export function noneIfGone(err: unknown): string[] {
+  const { code } = err as NodeJS.ErrnoException
+  if (code === 'ENOENT' || code === 'ENOTDIR') return []
+  throw err
+}
+
 /** Note every copy there is as one to be cut to its numbers (a note already there is kept); the machines of those. */
 export async function noteAllCuts(root: string): Promise<string[]> {
   const dids = new Set<string>()
-  // A folder that cannot be listed is not an empty one: any failure but "not there" stops the delete.
-  const listed = (folder: string): Promise<string[]> => readdir(folder).catch((err: NodeJS.ErrnoException) => { if (err.code === 'ENOENT' || err.code === 'ENOTDIR') return []; throw err })
+  const listed = (folder: string): Promise<string[]> => readdir(folder).catch(noneIfGone)
   for (const did of (await listed(root)).filter((name) => DID_RE.test(name))) {
     for (const name of await listed(join(root, did))) {
       if (!COPY_RE.test(name)) continue
