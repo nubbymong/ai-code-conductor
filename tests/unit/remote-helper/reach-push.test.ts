@@ -10,7 +10,7 @@
  *
  * Mutants this must catch: a view sent again when nothing changed; a Checking that lasts under a second or never ends; a second timer
  * of main's own; Needs Check read as Checking; an up machine listed; a reader that lets an unknown state, a non-number `since` or a
- * non-string id through.
+ * non-string id through; a view and its hold's timer worked from two readings of the clock.
  */
 
 import { describe, it, expect } from 'vitest'
@@ -137,6 +137,34 @@ describe('Checking is seen', () => {
     r.push.changed()
     await r.clock.advance(5_000)
     expect(r.sent.length).toBe(n)
+  })
+
+  it('a hold whose timer fires a millisecond early still ends, when the clock moves on while the view is worked out', async () => {
+    // The app's timer and its clock can disagree by a millisecond: here each of the owner's timers fires 1 ms early, and the
+    // clock moves 1 ms between the first and the second reading of that firing.
+    class EarlyTimerClock extends FakeClock {
+      private moves = false
+      override now(): number {
+        const at = this.t
+        if (this.moves) { this.moves = false; this.t += 1 }
+        return at
+      }
+      override setTimer(fn: () => void, ms: number): unknown {
+        return super.setTimer(() => { this.moves = true; fn() }, ms - 1)
+      }
+    }
+    const clock = new EarlyTimerClock()
+    let machines = [machine({ busy: true })]
+    const sent: ReachView[] = []
+    const push = createReachPush({ clock, machines: () => machines, tabs: () => ({ waiting: [], taken: [], ended: [], notMade: [] }), send: (v) => { sent.push(v) } })
+    push.changed()
+    // The try is over; nothing but the hold's own timer works the view out again.
+    machines = [machine({ busy: false })]
+    push.changed()
+    expect(sent.at(-1)!.machines[0].state).toBe('checking')
+    await clock.advance(REACH_CHECKING_HOLD_MS + 50)
+    expect(sent.at(-1)!.machines[0].state).toBe('reconnecting')
+    expect(clock.armed).toBe(0)
   })
 })
 
