@@ -11,6 +11,9 @@
 //
 // Without --walks, every walk that has steps. Boxes are in CSS pixels of a 1500
 // by 940 window; pictures have twice as many.
+//
+// A test loads this file for the code that records one walk (recordWalk), with
+// a page and a camera of its own: loading it starts nothing.
 
 'use strict'
 
@@ -25,9 +28,6 @@ const actions = require('./lib/actions.cjs')
 const again = require('./lib/again.cjs')
 const privateText = require('./lib/private-text.cjs')
 const boxes = require('./lib/boxes.cjs')
-
-const refusal = hostedRunnerRefusal({ platform: process.platform, env: process.env })
-if (refusal) { console.error('refusing: ' + refusal); process.exit(2) }
 
 const { chromium } = require(path.join(REPO, 'node_modules', 'playwright-core'))
 const STAGE_DIR = path.join(REPO, 'scripts', 'readme-shots', 'stage')
@@ -794,4 +794,12 @@ async function main() {
   process.exit(0)
 }
 
-main().catch((e) => { console.error(e && e.stack ? e.stack : e); process.exit(1) })
+module.exports = { recordWalk }
+
+// Run as a program, it refuses before anything else: the app starts only on a
+// GitHub-hosted Windows runner.
+if (require.main === module) {
+  const refusal = hostedRunnerRefusal({ platform: process.platform, env: process.env })
+  if (refusal) { console.error('refusing: ' + refusal); process.exit(2) }
+  main().catch((e) => { console.error(e && e.stack ? e.stack : e); process.exit(1) })
+}
