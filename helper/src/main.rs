@@ -444,7 +444,6 @@ fn cmd_hold(args: &[String]) -> ExitCode {
     // but its standard error (`detach.rs`).
     #[cfg(unix)]
     detach::close_inherited_descriptors();
-    aicc_helper::holder::look_stamp("holder-main");
     let opts = Options { store: store_dir, sid, label, lifetime, ring_bytes, hook_port };
     match serve::run(opts) {
         Ok(()) => ExitCode::SUCCESS,
@@ -459,7 +458,6 @@ fn cmd_hold(args: &[String]) -> ExitCode {
 /// Start the same holder as a process of its own and report it once its
 /// record is written.
 fn detached(store_dir: &Path, sid: &str, label: &str, lifetime: Lifetime, ring_bytes: usize, hook_port: bool) -> ExitCode {
-    aicc_helper::holder::look_stamp("starter-begins");
     let exe = match std::env::current_exe() {
         Ok(p) => p,
         Err(e) => return fail(&format!("cannot find this program: {e}")),
@@ -506,7 +504,6 @@ fn detached(store_dir: &Path, sid: &str, label: &str, lifetime: Lifetime, ring_b
     }
     #[cfg(windows)]
     let job_line = detach::job_line(started.in_starters_job);
-    aicc_helper::holder::look_stamp("starter-spawned");
     let mut child = started.child;
     // What the holder says before it is ready: why it failed, if it does.
     let (said_tx, said) = mpsc::channel();
@@ -537,7 +534,6 @@ fn detached(store_dir: &Path, sid: &str, label: &str, lifetime: Lifetime, ring_b
         last_check = Some(check);
         if let Some(Ok(rec)) = store::read(&store_dir, sid) {
             if rec.pid == pid {
-                aicc_helper::holder::look_stamp("starter-sees-record");
                 println!("{}", rec.to_json());
                 // The job reading (Windows, plan step L4.4), only once the
                 // holder is ready: a start that fails gives no reading, so

@@ -61,19 +61,6 @@ pub const INPUT_QUEUE_FRAMES: usize = 64;
 /// How long the rest of the tree has after a hangup before it is killed.
 pub const END_GRACE: Duration = Duration::from_secs(2);
 
-/// TEMPORARY: one CI look at where a start's time goes; the next commit takes it out.
-pub fn look_stamp(what: &str) {
-    #[cfg(unix)]
-    {
-        let us = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_micros());
-        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open("/tmp/aicc-look-stamps.log") {
-            let _ = f.write_all(format!("{us} {what}\n").as_bytes());
-        }
-    }
-    #[cfg(not(unix))]
-    let _ = what;
-}
-
 /// The drain after a plain terminal's program exits on macOS and Linux, where
 /// a job that still holds the terminal keeps its output open: what node-pty
 /// gives it (`SpawnOptions::usual_end`).
@@ -353,15 +340,11 @@ impl Holder {
         let mut gate = SCREEN_GATE.with(|g| g.borrow_mut().take());
         thread::Builder::new().spawn(move || {
             let mut buf = vec![0u8; 16 * 1024];
-            let mut first = true;
             loop {
                 let n = match reader.read(&mut buf) {
                     Ok(0) | Err(_) => break,
                     Ok(n) => n,
                 };
-                if std::mem::take(&mut first) {
-                    look_stamp("first-byte");
-                }
                 {
                     let mut st = lock(&out_shared.state);
                     st.ring.push(&buf[..n]);
@@ -396,7 +379,6 @@ impl Holder {
         let watch_pty = Arc::clone(&pty);
         thread::Builder::new().spawn(move || {
             let waited = watch.wait();
-            look_stamp("exit-seen");
             // The first process is gone. In one critical section: reap it and
             // read its code, end what it left behind on the terminal, then
             // close the terminal so the output can end.
@@ -417,7 +399,6 @@ impl Holder {
             while !lock(&watch_shared.state).output_ended && Instant::now() < deadline {
                 thread::sleep(Duration::from_millis(1));
             }
-            look_stamp("output-drained");
             let mut st = lock(&watch_shared.state);
             st.exit_code = Some(code);
             // Dropping the sender closes the live channel after the last chunk.

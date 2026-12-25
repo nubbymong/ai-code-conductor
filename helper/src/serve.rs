@@ -684,7 +684,6 @@ impl Conn {
     /// `term.exit`, once per connection; the caller holds `live`.
     fn send_exit(&self, code: i32) {
         if !self.told_exit.swap(true, Ordering::SeqCst) {
-            crate::holder::look_stamp("term-exit-sent");
             let _ = self.send_json(Value::obj(vec![("t", Value::str("term.exit")), ("code", code_value(code))]));
         }
     }
@@ -3290,7 +3289,6 @@ impl Serve {
     }
 
     fn launch(&self, conn: &Conn, l: Launch) {
-        crate::holder::look_stamp("launch-frame");
         {
             let mut st = lock(&self.state);
             if st.ending {
@@ -3356,7 +3354,6 @@ impl Serve {
             own_env: l.own_env.as_deref(),
             usual_end: l.usual_end,
         };
-        crate::holder::look_stamp("program-spawn-begins");
         match Holder::start_with(&opts, self.opts.ring_bytes) {
             Ok(h) => {
                 let pid = h.child_pid();
@@ -3455,7 +3452,6 @@ impl Serve {
     /// keeps a clock holder from now on in place of the one before
     /// (`pinned_after_attach`), once the attach is taken.
     fn attach(self: &Arc<Self>, conn: &Arc<Conn>, id: u64, from: u64, app_pid: Option<u32>, allowed: Allowed) -> Flow {
-        crate::holder::look_stamp("attach-frame");
         // Looked at before any lock is taken, while that process sends this.
         let named = app_pid.map(AppProcess::of);
         let taken = {
@@ -3780,7 +3776,6 @@ pub fn run(opts: Options) -> io::Result<()> {
         code: None,
     };
     store::write(&opts.store, &record)?;
-    crate::holder::look_stamp("record-written");
     drop(store_lock);
     // The holder's own figures (`health.rs`), from its record's start.
     let meter = health::Meter::new(record.started);
