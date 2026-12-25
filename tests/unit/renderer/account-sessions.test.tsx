@@ -135,6 +135,25 @@ describe('useAccountSessions: the sessions on each account', () => {
   // 2.1.3-beta.33 lane V2 fix round: nothing on the page draws the kept usage
   // history any more (no spark, no weekly curve), so it is never read, on
   // open or on screen: a read every minute re-drew the page for nothing.
+  // 2.1.3-beta.44: the repeated read asks main for what it holds with no program started (the helper's listing is one).
+  it('ten re-reads ask quietly; the first read and a return to the page do not, and what comes shows at the next', async () => {
+    vi.useFakeTimers()
+    await mount([])
+    expect(held.mock.calls).toEqual([[false]])
+    expect(record.mock.calls).toEqual([[false]])
+    for (let i = 0; i < 10; i++) await act(async () => { vi.advanceTimersByTime(SESSIONS_REREAD_MS) })
+    expect(held.mock.calls.slice(1)).toEqual(Array(10).fill([true]))
+    expect(record.mock.calls.slice(1)).toEqual(Array(10).fill([true]))
+    record.mockResolvedValue([entry('t-new', 'p9')])
+    held.mockResolvedValue({ sessions: [{ id: 'h1', kind: 'claude', label: 'API', tabId: 't-new', accountId: 'p9' }] })
+    await act(async () => { vi.advanceTimersByTime(SESSIONS_REREAD_MS) })
+    await flush()
+    expect(ids('claude:p9')).toEqual(['t-new'])
+    await mount([], false)
+    await mount([])
+    expect(held.mock.calls.at(-1)).toEqual([false])
+  })
+
   it('the kept usage history is never read, on open or after a minute on screen, and is not handed on', async () => {
     vi.useFakeTimers()
     await mount([], true)
