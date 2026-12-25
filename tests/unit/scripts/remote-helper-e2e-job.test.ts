@@ -3263,8 +3263,15 @@ describe('ci.yml: the real app on the linux-x64 and macos-arm64 entries (plan 2.
     // dispatch). Since 2.1.3-beta.32 (lane L6) Add is the Add panel: it waits for Fill from config to offer the saved config.
     expect(spec).toContain("  }, { message: `${what}: Fill from config does not offer the saved config`, timeout: 20_000 }).toBe(1)")
     const pwCase = spec.slice(spec.indexOf('const saved = await page.evaluate('))
-    expect(pwCase.indexOf("await openPage(page, 'insights')")).toBeGreaterThan(0)
-    expect(pwCase.indexOf("await openPage(page, 'insights')")).toBeLessThan(pwCase.indexOf('await addMachine(page, PASSWORD.id, '))
+    // That press is the first of the second start and goes through clickKept (issue #816): once, under its own label,
+    // judged by the page's tab coming to the front, before Add, and no plain press of the page from that start to it.
+    const firstPress = "await clickKept(page.locator('aside [data-tour=\"nav-insights\"]'), 'saved-password-first-press', () => expect(page.locator('[data-testid=\"page-tab\"][data-page=\"insights\"][aria-current=\"page\"]')).toBeVisible({ timeout: 10_000 }), {"
+    const secondStart = pwCase.indexOf("live = await relaunch('3')")
+    expect(secondStart).toBeGreaterThan(0)
+    expect(pwCase.split(firstPress)).toHaveLength(2)
+    expect(pwCase.indexOf(firstPress)).toBeGreaterThan(secondStart)
+    expect(pwCase.indexOf(firstPress)).toBeLessThan(pwCase.indexOf('await addMachine(page, PASSWORD.id, '))
+    expect(pwCase.slice(secondStart, pwCase.indexOf(firstPress))).not.toContain("openPage(page, 'insights')")
     // The case runs on a Linux and a macOS app machine, and the password one start saved is read back by the next (lane L7 part 2c);
     // from lane L7 part 2e on a Windows app machine too.
     expect(spec).toContain('const SAVED_PASSWORD_CASE = IS_LINUX || IS_MAC || IS_WIN\n')
