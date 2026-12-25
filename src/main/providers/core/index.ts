@@ -5,7 +5,7 @@ export type {
   ProviderManagedLaunchOperations, ProviderSettingsPart, ProviderInstructionsFile, ComposedSettings, SettingsChoice, ProviderRealmFolderOperations, ProviderLaunchOperations, LaunchPreparation, ProviderReviewOperations, ProviderRemoteReview, ReviewRunInput, ReviewRunResult, ReviewUsage, RealmFolderResult, RealmFolderFailureCode, ExternalDefaultRealmSpec, ProviderEnablementSpec,
   ProviderBackgroundOperations, BackgroundRunInput, BackgroundRunResult,
   ProviderInsightsOperations, InsightsRunInput, InsightsRunResult,
-  DiscoveryResult, InstallRecipe, InstalledCli, ProviderLocalUpdate, RealmRef, AuthOperationResult, AuthLoginInput, AuthLogoutOptions, AuthStatusOptions, AuthFailureCode, AuthCredentialKind,
+  DiscoveryResult, InstallRecipe, InstalledCli, ProviderInstallFolder, ProviderHomeThrowaway, FirstSignInCommand, FirstSignInRun, FirstSignInOutcome, ProviderLocalUpdate, RealmRef, AuthOperationResult, AuthLoginInput, AuthLogoutOptions, AuthStatusOptions, AuthFailureCode, AuthCredentialKind,
   ModelCatalogueEntry, ModelCatalogueFailureCode, ModelCatalogueResult,
   ProviderUsageOperations, TabUsageSession, UsageReading, UsageLookup, UsageReadOutcome, UsageReadResult, UsageReadOptions, ModelListReadResult,
   ProviderPricingOperations, ModelPrice,

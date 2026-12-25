@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Setup on Windows no longer asks for the data and resources folders. A new install chooses them when the app first opens; an install that has them keeps them.
 - Run it for me shows one line, the one it will type.
 - Stricter checks on the folder that is added to PATH and on the fixed install address.
+- On a Mac or Linux, Claude Code and Codex are now found where their own installers put them, even when your shell's PATH does not include that folder.
 
 ### Fixed
 - A folder that is not a full path is refused, and a save that did not happen leaves no new folder behind.

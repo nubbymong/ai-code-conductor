@@ -15,6 +15,7 @@ import { checkClaudeOnWindowsAsync, claudeInLoginShellPathAsync } from '../claud
 import { warmPickerNodeOnWindows } from '../spawn-claude-command'
 import { awaitClaudeLaunchWalk } from '../claude-launch-walk'
 import { claudeStartLookupSettled, CLAUDE_START_LOOKUP_WAIT_MS } from '../claude-start-lookup'
+import { findInInstallFolder, installFolderOf, keepInstallFolderAnswer } from '../assistant-install-folder'
 import { logInfo } from '../debug-logger'
 import { IPC } from '../../shared/ipc-channels'
 import { providerProbeRefusal } from '../provider-launch-gate'
@@ -34,7 +35,7 @@ export function registerCliHandlers(): void {
   // CLAUDE_WINDOWS_NAMES), found in-process in PATH's folders
   // macOS/Linux: what a Claude session's launcher will run (claude-cli-probe.ts
   // claudeInLoginShellPathAsync, else login-shell.ts findInLoginShell in the
-  // launcher's login shell)
+  // launcher's login shell, else the folder its installer puts it in)
   ipcMain.handle(IPC.CLI_CHECK, async (): Promise<boolean | null> => {
     // Async (not sync): this runs every 30s for the app's lifetime from
     // BottomBar, so a synchronous probe would stall PTY data delivery to
@@ -92,7 +93,10 @@ export function registerCliHandlers(): void {
         let ownShellSilent = false
         if (loginShellWithOwnPath(process.env, process.platform)) {
           const own = await claudeInLoginShellPathAsync(process.env, process.platform)
-          if (own?.claude) return true
+          if (own?.claude) {
+            keepInstallFolderAnswer('claude', null)
+            return true
+          }
           // The user's own shell gave no answer (null: stopped at its limit, or
           // did not start), as against one that answered with a PATH that has no
           // Claude Code or with no PATH at all: a plain "not found" below is
@@ -113,11 +117,24 @@ export function registerCliHandlers(): void {
           interactive: !kept && Date.now() - interactiveMissAt >= LOGIN_SHELL_MISS_KEPT_MS,
         })
         // An interactive shell's answer is taken only for a file.
-        if (asked.interactive || loginShellNamesProgram(asked)) return true
+        if (asked.interactive || loginShellNamesProgram(asked)) {
+          keepInstallFolderAnswer('claude', null)
+          return true
+        }
         if (asked.askedInteractive) interactiveMissAt = Date.now()
         // No answer: stopped at the limit, killed, or it did not start.
         if (asked.status === 'silent') return null
-        if (kept) return true
+        if (kept) {
+          keepInstallFolderAnswer('claude', null)
+          return true
+        }
+        // Where its installer puts it, after the login shells and never before them; only when each has answered,
+        // since one that did not may name another.
+        if (!ownShellSilent) {
+          const installed = await findInInstallFolder(installFolderOf('claude'), process.platform, process.env)
+          keepInstallFolderAnswer('claude', installed)
+          if (installed) return true
+        }
         // Status 0 with no marked answer is no answer to go by either.
         return ownShellSilent || (asked.status === 'ok' && !asked.said) ? null : false
       }

@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "584be823878524723c7bdde0bdb03047fd1180a1e4d21457b8c0d6670415ddac",
-  "manifestHead": "6e926f00bcfe42a8eedb939eae132d9202654320",
+  "manifestPathDigest": "b2cf2938413a3dc214d767c13b357fd9ed6daa9c73dad1b35baf9bac376061c6",
+  "manifestHead": "b7852a4ec37194cb64a5baf161789426623b1437",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -9364,6 +9364,28 @@
       "note": ""
     },
     {
+      "path": "tests/unit/main/assistant-found-in-its-folder.test.ts",
+      "predicates": [
+        "P07",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.45 SET45 test (tests/unit/main/assistant-found-in-its-folder.test.ts, run on macOS and Linux by CI): each assistant found where its own installer puts it, with a real login shell whose PATH lacks the folder and a real link in it, for Claude Code and Codex (WP1.2)",
+      "note": "created by SET45 PR 2"
+    },
+    {
+      "path": "tests/unit/main/assistant-install-folder.test.ts",
+      "predicates": [
+        "P07",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.45 SET45 test (tests/unit/main/assistant-install-folder.test.ts): the installer's folder a package declares, asked after the login shell and never before it, and what a session and Codex's lookup then run, on stand-ins (WP1.2)",
+      "note": "created by SET45 PR 2"
+    },
+    {
       "path": "tests/unit/main/attention-rule.test.ts",
       "predicates": [
         "P07",
@@ -10321,6 +10343,26 @@
       "disposition": "added",
       "evidence": "new WP2 PR 3 P3.7 (row 36) test (tests/unit/main/conversation-running-time.test.ts): the running-time store keeps each conversation's time by id, refuses what is not an id or a time, keeps the most recent entries, and reads the saved list back schema-checked without undoing a later count (WP1.33, WP1.38); WP2 PR 3 P3.16a main track (WP1.68): merged gaps, the shortest dropped past the cap, gapMs kept, saved and read back; tests/unit/main/conversation-running-time.test.ts",
       "note": "created by WP2 PR 3 P3.7; pure, fake timers only"
+    },
+    {
+      "path": "tests/unit/main/first-run-folder-links.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.45 SET45 test (tests/unit/main/first-run-folder-links.test.ts, run on CI): the move over real links and junctions, the folder Codex makes for one run among them, whose links are taken away as links with their targets untouched (WP1.2)",
+      "note": "created by SET45 PR 2"
+    },
+    {
+      "path": "tests/unit/main/first-run-folder.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.45 SET45 test (tests/unit/main/first-run-folder.test.ts): the move of the first run's data folder with real files, the folders Codex makes in an account home for one run among them, not copied and taken away with the old folder (WP1.2)",
+      "note": "created by SET45 PR 2"
     },
     {
       "path": "tests/unit/main/first-start-routing.test.ts",

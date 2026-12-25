@@ -15,9 +15,18 @@
 import path from 'node:path'
 import { isOpaqueId, realmShapeProblem, MANAGED_PATH_REF_PREFIX, EXTERNAL_DEFAULT_PATH_REF } from '../../../shared/providers'
 import type { AuthRealm } from '../../../shared/providers'
+import type { ProviderHomeThrowaway } from '../core'
 import { stripSpoofableText } from '../../../shared/safe-text'
 
 export const CODEX_REALMS_DIRNAME = 'codex-realms'
+
+/** What the Codex CLI makes in a home at each start and throws away (codex-rs/arg0 at rust-v0.180.0): a folder for the
+ *  run, with a lock and, on macOS and Linux, links to Codex's own program, under `tmp/arg0-<system>`; older versions
+ *  made it under `tmp/arg0`. */
+export const CODEX_THROWAWAY: ProviderHomeThrowaway = Object.freeze({
+  homesDir: CODEX_REALMS_DIRNAME,
+  folders: [['tmp', 'arg0'], ['tmp', 'arg0-linux'], ['tmp', 'arg0-macos'], ['tmp', 'arg0-windows']],
+})
 
 export interface CodexRealmRoots {
   /** The app's resources directory (fully qualified). */

@@ -28,6 +28,8 @@ import { logInfo, logWarn } from '../../debug-logger'
 import { isPlainScriptFile, isRealScriptFolder, deployFailedThisRun } from '../../script-deploy'
 import { checkDeployedScript, scriptFolderRefusal } from '../../script-folders'
 import { defaultLoginShell, findOnPosixPath, findProgramForLoginShell, LOGIN_SHELL_MISS_KEPT_MS } from '../../login-shell'
+import { findInInstallFolder } from '../../assistant-install-folder'
+import type { ProviderInstallFolder } from '../core'
 import { oneFileCannotBeRead, pathWalkDeadline, sharedFileLook, type PathWalkDeadline } from '../../windows-programs'
 
 /** The two forms a Codex install puts on PATH on Windows: `listed`, the ones
@@ -79,6 +81,13 @@ function winEnvValue(env: Readonly<Record<string, string | undefined>>, name: st
   const key = Object.keys(env).find((k) => k.toUpperCase() === name)
   return key ? env[key] : undefined
 }
+
+/** Where Codex's own installer script puts `codex` on macOS and Linux (install-recipes.ts): a link in the home's
+ *  .local/bin, which not every login shell's PATH holds. */
+export const CODEX_INSTALL_FOLDER: ProviderInstallFolder = Object.freeze({
+  program: 'codex',
+  folders: Object.freeze({ darwin: Object.freeze(['.local', 'bin']), linux: Object.freeze(['.local', 'bin']) }),
+})
 
 /** The last answer the login shell gave to "where is codex" (macOS and Linux),
  *  by the shell and PATH it was asked under; `found` null when it named none.
@@ -216,7 +225,10 @@ export async function resolveCodexBinaryAsync(lookup: CodexBinaryLookupAsync = {
   if ((lookup.platform ?? os.platform()) !== 'win32') {
     try {
       const asked = codexLookupShell(lookup)
-      const { file } = await findProgramForLoginShell(asked.file, asked.env, 'codex')
+      const named = await findProgramForLoginShell(asked.file, asked.env, 'codex')
+      // Where its installer puts it, after the login shell and never before it; a shell that gave no answer may
+      // name another, so the folder is asked only when it answered.
+      const file = named.file ?? (named.answered ? await findInInstallFolder(CODEX_INSTALL_FOLDER, lookup.platform ?? os.platform(), asked.env) : null)
       const found = file ? { cmd: file, args: [] } : null
       // Kept for resolveCodexBinary (2.1.3-beta.5), which asks no process.
       keptPosixCodex = { key: posixCodexKey(asked), found }

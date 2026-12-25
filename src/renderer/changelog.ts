@@ -49,6 +49,7 @@ export const changelog: ChangelogEntry[] = [
       { type: 'improvement', description: 'Setup on Windows no longer asks for the data and resources folders. A new install chooses them when the app first opens; an install that has them keeps them.' },
       { type: 'improvement', description: 'Run it for me shows one line, the one it will type.' },
       { type: 'improvement', description: 'Stricter checks on the folder that is added to PATH and on the fixed install address.' },
+      { type: 'improvement', description: 'On a Mac or Linux, Claude Code and Codex are now found where their own installers put them, even when your shell\'s PATH does not include that folder.' },
       { type: 'fix', description: 'A folder that is not a full path is refused, and a save that did not happen leaves no new folder behind.' },
       { type: 'fix', description: 'A saved folder that is not a full path is read where your data is, and saved as a full path.' },
       { type: 'fix', description: 'With csh or tcsh, the line that adds a folder to PATH goes to ~/.tcshrc or ~/.cshrc.' },

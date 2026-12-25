@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-25T22:46:54.986Z",
-  "head": "6e926f00bcfe42a8eedb939eae132d9202654320",
-  "tree": "a50c600537fcd9d32f03b20f2f258544fd9b993f",
+  "generatedAt": "2026-12-25T22:52:21.400Z",
+  "head": "b7852a4ec37194cb64a5baf161789426623b1437",
+  "tree": "e13ccc2d82c18d325c43d3d1d584b1adcab69f4e",
   "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 6656,
-  "excludedFileCount": 1234,
-  "scannedFileCount": 5422,
+  "trackedFileCount": 6672,
+  "excludedFileCount": 1235,
+  "scannedFileCount": 5437,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -140,8 +140,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1475,
-  "pathDigest": "584be823878524723c7bdde0bdb03047fd1180a1e4d21457b8c0d6670415ddac",
+  "matchedPathCount": 1479,
+  "pathDigest": "b2cf2938413a3dc214d767c13b357fd9ed6daa9c73dad1b35baf9bac376061c6",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -2366,7 +2366,7 @@
         "P01",
         "P14"
       ],
-      "lineCount": 56
+      "lineCount": 57
     },
     {
       "path": "src/main/providers/codex/kept-hooks.ts",
@@ -2479,7 +2479,7 @@
         "P05",
         "P14"
       ],
-      "lineCount": 61
+      "lineCount": 65
     },
     {
       "path": "src/main/providers/codex/remote-launch.ts",
@@ -2584,7 +2584,7 @@
         "P07",
         "P14"
       ],
-      "lineCount": 271
+      "lineCount": 275
     },
     {
       "path": "src/main/providers/codex/start-files.ts",
@@ -6155,6 +6155,22 @@
       "lineCount": 36
     },
     {
+      "path": "tests/unit/main/assistant-found-in-its-folder.test.ts",
+      "predicates": [
+        "P07",
+        "P13"
+      ],
+      "lineCount": 12
+    },
+    {
+      "path": "tests/unit/main/assistant-install-folder.test.ts",
+      "predicates": [
+        "P07",
+        "P13"
+      ],
+      "lineCount": 19
+    },
+    {
       "path": "tests/unit/main/attention-rule.test.ts",
       "predicates": [
         "P07",
@@ -6841,6 +6857,20 @@
         "P13"
       ],
       "lineCount": 1
+    },
+    {
+      "path": "tests/unit/main/first-run-folder-links.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 13
+    },
+    {
+      "path": "tests/unit/main/first-run-folder.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 7
     },
     {
       "path": "tests/unit/main/first-start-routing.test.ts",
