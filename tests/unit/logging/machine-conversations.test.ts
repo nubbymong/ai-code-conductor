@@ -26,6 +26,22 @@ vi.mock('fs/promises', async (original) => {
   return { ...real, readdir: (folder: string, ...rest: unknown[]) => (folder === refused ? Promise.reject(Object.assign(new Error('EPERM'), { code: 'EPERM' })) : (real.readdir as (...a: unknown[]) => Promise<unknown>)(folder, ...rest)), readFile: (file: string, ...rest: unknown[]) => { if (String(file).endsWith('.copy.json')) notesRead.push(String(file)); return (real.readFile as (...a: unknown[]) => Promise<unknown>)(file, ...rest) } }
 })
 
+/** How many times a note of the switches was written; `holdWrite` holds the next one back until it is let go. */
+let wordsWrites = 0
+let holdWrite: (() => Promise<void>) | null = null
+vi.mock('../../../src/main/atomic-write', async (original) => {
+  const real = await original<typeof import('../../../src/main/atomic-write')>()
+  return { ...real, atomicWriteFileDurable: async (file: string, data: string) => {
+    if (file.endsWith('.words.json')) {
+      wordsWrites++
+      const hold = holdWrite
+      holdWrite = null
+      await hold?.()
+    }
+    return real.atomicWriteFileDurable(file, data)
+  } }
+})
+
 const DID_A = 'a'.repeat(32)
 const DID_B = 'b'.repeat(32)
 const SENTENCE = 'the heron counts fourteen lanterns'
@@ -1135,6 +1151,54 @@ describe('a conversation with no note is as old as its first record', () => {
     expect(holding(offWords)).toEqual([])
   })
 
+  /** The note of the switches kept for a machine. */
+  const wordsNote = (did: string) => path.join(dir, 'machine-conversations', `${did}.words.json`)
+
+  it('keeps the time of Delete all over a note of the switches that was being written when it was asked', async () => {
+    const mc = createMachineConversations(deps())
+    await save(mc, {})
+    let release = (): void => {}
+    const began = new Promise<void>((resolve) => { holdWrite = () => new Promise<void>((let_) => { release = let_; resolve() }) })
+    settings = { loggingEnabled: false }
+    await mc.settingsSaved()
+    await began
+    await mc.deletedAll()
+    release()
+    await mc.settle()
+    for (const did of [DID_A, DID_B]) expect(JSON.parse(fs.readFileSync(wordsNote(did), 'utf8')).deleted, did).toBe(clock)
+  })
+
+  it('writes the note of the switches only where it would change', async () => {
+    const mc = createMachineConversations(deps())
+    await save(mc, {})
+    const before = wordsWrites
+    await save(mc, {})
+    expect(wordsWrites).toBe(before)
+    await save(mc, { loggingEnabled: false })
+    expect(wordsWrites).toBeGreaterThan(before)
+  })
+
+  it('writes no note of the switches for a machine that was removed, though the left-out list still names it', async () => {
+    const gone = 'c'.repeat(32)
+    const mc = createMachineConversations(deps())
+    await save(mc, { transcriptsMachinesOff: [gone] })
+    expect(fs.existsSync(wordsNote(gone))).toBe(false)
+    expect(fs.existsSync(wordsNote(DID_A))).toBe(true)
+  })
+
+  it('reads a line with no time as said when the one before it was, though that one was taken at an earlier look', async () => {
+    const mc = createMachineConversations(deps())
+    const t = watch(mc, 'tab1')
+    t.machine.put(1, said('taken before'), 'conversation', 1, sid(1))
+    await t.turn()
+    await mc.deletedAll()
+    t.machine.more(1, said('said after', LATER))
+    await t.turn()
+    t.machine.more(1, JSON.stringify({ type: 'user', message: { role: 'user', content: 'a line with no time' } }) + '\n')
+    await t.turn()
+    expect(copyText()).toContain('a line with no time')
+  })
+
   it('takes the lead of the machine\'s clock off the time of a record', async () => {
     const mc = createMachineConversations(deps())
     await save(mc, { loggingEnabled: false })
@@ -1704,6 +1768,12 @@ describe('the bound of one machine, with more than one file', () => {
 })
 
 describe('what a removal that did not finish left behind', () => {
+  it('stops the clearing up where the folder cannot be listed, rather than take it for an empty one', async () => {
+    const mc = createMachineConversations(deps())
+    refused = path.join(dir, 'machine-conversations')
+    await expect(mc.deletedAll()).rejects.toMatchObject({ code: 'EPERM' })
+  })
+
   it('takes no machine to be unknown where the machines\' record could not be read', () => {
     const named = (read: () => unknown) => new RemoteMachines({ runner: undefined as never, store: { read, write: () => {} }, bundled: async () => ({ ok: true, helpers: [] }), inUse: () => 0, log: () => {} }).recordedDids()
     expect(named(() => { throw new Error('held') })).toBeNull()

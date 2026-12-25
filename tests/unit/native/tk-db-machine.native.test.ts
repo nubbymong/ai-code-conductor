@@ -350,6 +350,21 @@ describe('the worker and the copies of machines', () => {
     expect(filedUnder().sort()).toEqual(['', 'claude:acct-a', 'claude:acct-b'])
   })
 
+  it('stores nothing of a copy whose cut begins while it is read, and reads it once the cut\'s note has gone', async () => {
+    const root = copiesRoot(path.join(tmp, 'data'))
+    const files = [await copy(DID_A, 'claude-jsonl', usage(2)), await copy(DID_B, 'codex-rollout', rollout)]
+    let cutting = true
+    const cbs = new Map<string, (event: string, filename: string | null) => void>()
+    await start(cbs, (file) => { if (cutting && files.includes(file)) fs.writeFileSync(`${file}.tocut`, '') })
+    // A pass is one turn of the loop for each copy, so a mark seen here is one its read has ended under.
+    await until('both copies read', () => files.every((file) => fs.existsSync(`${file}.tocut`)))
+    expect(filedUnder()).toEqual([])
+    cutting = false
+    for (const file of files) fs.rmSync(`${file}.tocut`)
+    cbs.get(root)!('change', path.relative(root, files[0]))
+    await until('both read after the cuts', () => filedUnder().length === 2)
+  })
+
   it('reads a rollout no further than the length its note gives', async () => {
     const root = copiesRoot(path.join(tmp, 'data'))
     const file = await copy(DID_A, 'codex-rollout', rollout)
