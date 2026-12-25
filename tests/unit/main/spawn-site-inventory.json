@@ -70,6 +70,16 @@
    "how": "system-folder",
    "reason": "taskkill.exe by its full path in the system folder (systemTool); with no plain system folder to name it from, none is started."
   },
+  "src/main/assistant-run.ts :: execFile(taskkill": {
+   "count": 1,
+   "how": "system-folder",
+   "reason": "Windows only: Stop of an installer run ends its whole tree with taskkill.exe by its full path in the system folder (systemTool); where there is no plain system folder nothing is started and the terminal alone is closed."
+  },
+  "src/main/assistant-run.ts :: pty.spawn(file": {
+   "count": 1,
+   "how": "system-folder",
+   "reason": "An installer run (2.1.3-beta.45): on Windows PowerShell by its full path in the system folder, running the one line main builds from an install recipe of a provider package, never a text from the window, with PATH kept to its fully qualified folders so that what it starts by name (npm.cmd) is not taken from the working folder; on macOS and Linux the user's login shell."
+  },
   "src/main/claude-cli-probe.ts :: execFile(bin": {
    "count": 1,
    "how": "not-windows",

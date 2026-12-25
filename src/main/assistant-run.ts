@@ -4,10 +4,25 @@
 // and answers only the questions the recipe itself names, each once. Whether it worked is told by looking for the
 // program again (the package's discovery), never by the exit code. No line of output is written to the log: an
 // installer may print an address or a code.
+import { execFile } from 'child_process'
+import * as os from 'os'
+import * as pty from 'node-pty'
+import type { IPty } from 'node-pty'
 import type { ProviderId, CapabilityPlatform } from '../shared/providers'
+import { stripSpoofableText } from '../shared/safe-text'
+import { tryGetProviderPackage, recipeRunLine } from './providers/core'
 import type { InstallRecipe, ProviderPackage } from './providers/core'
+import { stripCompleteAnsi } from './ansi-strip'
+import { logInfo, logWarn } from './debug-logger'
 import { shFamilyLoginShell, withLoginShellFolders, WINDOWS_POWERSHELL } from './login-shell'
 import { systemTool, withFullyQualifiedProgramLookup } from './windows-programs'
+import { guardPtyIo } from './pty-input-guard'
+import { watchPtyStart, ptyStartFailure, startFailureWords } from './pty-start-failure'
+import { timedStart } from './main-thread-ops'
+import { noteKilledOutside } from './sessions/process-gone'
+import { quitHold } from './quit-hold'
+import { refreshWindowsPath } from './windows-path-refresh'
+import { addToolFolderToPath } from './install-folder-path'
 
 /** What the window asks for: which assistant, which of its recipes, and that recipe's method. */
 export interface AssistantRunRequest {
@@ -44,8 +59,8 @@ export interface AssistantRunPorts {
   open(command: RunCommand): RunTerminal
   /** Windows: this process's PATH, brought up to date from the registry. */
   refreshPath(): Promise<unknown>
-  /** Windows: the installer's folder added to the user's PATH; true when it is on it now. */
-  addToPath(id: ProviderId): Promise<boolean>
+  /** Windows: the installer's folder added to the user's PATH; nothing where the program is not in it. */
+  addToPath(id: ProviderId): Promise<unknown>
 }
 
 /** How long a stopped run is waited for before it is told as stopped all the same. */
@@ -53,9 +68,15 @@ export const STOPPED_WAIT_MS = 10_000
 /** The longest line handed on, and the most unfinished text kept. */
 const LINE_MAX = 500
 const REST_MAX = 4_000
-/** A terminal that repaints moves the cursor where a program ended a line: each move ends a line here. */
+/** A terminal that repaints moves the cursor where a program ended a line, and may write a space as a move to the
+ *  right: the first ends a line here, the second is the spaces it stands for. */
 // eslint-disable-next-line no-control-regex
 const CURSOR_MOVE = /\x1b\[[0-9;]*[HfE]/g
+// eslint-disable-next-line no-control-regex
+const CURSOR_RIGHT = /\x1b\[([0-9]*)C/g
+const repainted = (text: string): string => text
+  .replace(CURSOR_MOVE, '\n')
+  .replace(CURSOR_RIGHT, (_, n: string) => ' '.repeat(Math.min(Number(n) || 1, 80)))
 
 /** The program and arguments that run `line`: Windows PowerShell by its full path on Windows, the sh-family login
  *  shell elsewhere. The line ends its own shell when its command ends (recipeRunLine). */
@@ -67,11 +88,67 @@ export function installerCommand(line: string, platform: NodeJS.Platform, env: R
   return { file: shFamilyLoginShell(env, platform), args: ['-l', '-c', line], env: withLoginShellFolders(env, platform) }
 }
 
-export const REAL_PORTS = {} as AssistantRunPorts
+function cleaned(text: string): string {
+  // eslint-disable-next-line no-control-regex
+  return stripSpoofableText(stripCompleteAnsi(text).replace(/[\x00-\x08\x0b-\x1f\x7f]/g, ''), LINE_MAX).trimEnd()
+}
+
+/** Ends the terminal's whole tree. Windows: taskkill /T by its full path, then the terminal. Elsewhere the terminal's
+ *  process group, which its shell leads, then SIGKILL for what did not go. */
+function endTree(proc: IPty, platform: NodeJS.Platform): void {
+  noteKilledOutside(proc) // a quit waits for its end too
+  const close = (): void => { try { proc.kill() } catch { /* already gone */ } }
+  const pid = proc.pid
+  if (platform === 'win32') {
+    let taskkill: string | null = null
+    try { taskkill = systemTool('taskkill.exe') } catch { /* no plain system folder */ }
+    if (!taskkill || !pid) { close(); return }
+    execFile(taskkill, ['/PID', String(pid), '/T', '/F'], { windowsHide: true, timeout: 5_000 }, close)
+    return
+  }
+  if (pid) {
+    try { process.kill(-pid, 'SIGTERM') } catch { /* no group, or gone */ }
+    const force = setTimeout(() => { try { process.kill(-pid, 'SIGKILL') } catch { /* gone */ } }, 2_000)
+    ;(force as unknown as { unref?: () => void }).unref?.()
+  }
+  close()
+}
+
+/** The one thing written into an installer's terminal: the answer its recipe names. It is no session's terminal. */
+function answerInstaller(proc: IPty, text: string): void {
+  try { proc.write(text) } catch { /* it ended */ }
+}
+
+/** The real ones. */
+export const REAL_PORTS: AssistantRunPorts = {
+  platform: process.platform,
+  env: () => ({ ...process.env }) as Record<string, string>,
+  packageOf: (id) => tryGetProviderPackage(id) ?? undefined,
+  open: ({ file, args, env, cwd, assistant }) => {
+    const proc = timedStart(file, () => watchPtyStart({ start: 'run', assistant }, () => pty.spawn(file, args, { name: 'xterm-256color', cols: 100, rows: 30, cwd, env })))
+    guardPtyIo(proc, (side, err) => logWarn(`[assistant-run] the installer's terminal ${side} failed: ${err.code ?? err.message}`))
+    let heard: (data: string) => void = () => {}
+    return {
+      onData: (listener) => { heard = listener; proc.onData(listener) },
+      onExit: (listener) => {
+        proc.onExit(() => {
+          const failed = ptyStartFailure(proc)
+          if (failed) heard(`${startFailureWords(failed, 'Try again.')}\n`)
+          listener()
+        })
+      },
+      answer: (text) => answerInstaller(proc, text),
+      end: () => endTree(proc, process.platform),
+    }
+  },
+  refreshPath: () => refreshWindowsPath(),
+  addToPath: (id) => addToolFolderToPath(id),
+}
 
 interface Run { stop(): void }
 let current: Run | null = null
 
+/** The run under way is stopped, its whole tree with it; its listener is told when it has ended. */
 export function stopAssistantRun(): void {
   current?.stop()
 }
@@ -80,9 +157,107 @@ export function assistantRunUnderWay(): boolean {
   return current !== null
 }
 
+/** Whether the program is there now: the package's discovery. On Windows PATH is read again first, and the
+ *  installer's folder added to it the way the app already does, for an installer that left PATH alone. */
+async function foundAgain(id: ProviderId, ports: AssistantRunPorts): Promise<boolean> {
+  if (ports.platform === 'win32') {
+    try { await ports.refreshPath() } catch { /* the look runs on the PATH there is */ }
+    try { await ports.addToPath(id) } catch (err) {
+      logWarn(`[assistant-run] ${id}: its folder was not added to PATH: ${err instanceof Error ? err.message : String(err)}`)
+    }
+  }
+  return (await ports.packageOf(id)?.setup?.discover())?.state === 'found'
+}
+
 /** Starts one install recipe, for `listener` alone. */
-export function startAssistantRun(_request: AssistantRunRequest, _listener: AssistantRunListener, _ports: AssistantRunPorts = REAL_PORTS): AssistantRunStart {
-  return { started: false, reason: 'unknown' }
+export function startAssistantRun(request: AssistantRunRequest, listener: AssistantRunListener, ports: AssistantRunPorts = REAL_PORTS): AssistantRunStart {
+  if (current) return { started: false, reason: 'busy' }
+  const platform = ports.platform as CapabilityPlatform
+  const recipe = ports.packageOf(request.providerId)?.setup?.installRecipes(platform)
+    .find((r) => r.id === request.recipeId && r.method === request.method && r.purpose === 'install')
+  if (!recipe) return { started: false, reason: 'unknown' }
+  const runLine = recipeRunLine(recipe, platform)
+  if (runLine === undefined) return { started: false, reason: 'not-allowed' }
+  if (quitHold<never>('an assistant installer')) return { started: false, reason: 'not-started' }
+
+  const what = `${request.providerId} ${recipe.id}`
+  let terminal: RunTerminal
+  try {
+    terminal = ports.open({ ...installerCommand(runLine, ports.platform, ports.env()), cwd: os.homedir(), assistant: request.providerId })
+  } catch (err) {
+    logWarn(`[assistant-run] ${what}: not started: ${err instanceof Error ? err.message : String(err)}`)
+    return { started: false, reason: 'not-started' }
+  }
+  logInfo(`[assistant-run] ${what}: started`)
+
+  const answers = [...(recipe.answers ?? [])]
+  let rest = ''
+  let seen = ''
+  let last = ''
+  let stopped = false
+  let exited = false
+  let told = false
+  let stopTimer: ReturnType<typeof setTimeout> | undefined
+
+  const say = (part: string): void => {
+    const text = cleaned(part)
+    if (!text || text === last) return
+    last = text
+    seen = `${seen}${text}\n`.slice(-REST_MAX)
+    listener.line(text)
+  }
+  const reply = (): void => {
+    if (!answers.length || exited || stopped) return
+    const shown = seen + cleaned(rest)
+    for (const answer of [...answers]) {
+      if (!shown.includes(answer.when)) continue
+      answers.splice(answers.indexOf(answer), 1)
+      seen = ''
+      terminal.answer(answer.send)
+    }
+  }
+  const tell = (outcome: AssistantRunOutcome): void => {
+    if (told) return
+    told = true
+    if (stopTimer) clearTimeout(stopTimer)
+    if (current === run) current = null
+    logInfo(`[assistant-run] ${what}: ${outcome}`)
+    listener.ended(outcome)
+  }
+  const run: Run = {
+    stop: () => {
+      if (stopped || told) return
+      stopped = true
+      // A terminal that never reports its end does not hold the next run.
+      stopTimer = setTimeout(() => tell('stopped'), STOPPED_WAIT_MS)
+      if (!exited) terminal.end()
+    },
+  }
+  current = run
+
+  terminal.onData((data) => {
+    if (told) return
+    const parts = repainted(rest + data).split(/\r\n|\n|\r/)
+    rest = parts.pop() ?? ''
+    parts.forEach(say)
+    if (rest.length > REST_MAX) { say(rest); rest = '' }
+    reply()
+  })
+  terminal.onExit(() => {
+    if (exited) return
+    exited = true
+    say(rest)
+    rest = ''
+    if (stopped) { tell('stopped'); return }
+    void foundAgain(request.providerId, ports).then(
+      (found) => tell(stopped ? 'stopped' : found ? 'installed' : 'not-found'),
+      (err) => {
+        logWarn(`[assistant-run] ${what}: the program could not be looked for: ${err instanceof Error ? err.message : String(err)}`)
+        tell('not-found')
+      },
+    )
+  })
+  return { started: true }
 }
 
 /** Test seam: forget a run a case left under way. */
