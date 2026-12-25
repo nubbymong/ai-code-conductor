@@ -561,14 +561,14 @@ async function recordRestart(ctx, act, stem, picture) {
 
 /** Write a step's text into the run's files, private text taken out, and fail
  *  the walk where it held any. */
-function keepText(ctx, write, n) {
+function keepText(ctx, writeText, n) {
   const joined = ctx.screen.joined()
   const judged = privateText.judge(`step ${n}`, ctx.screen.text(), ctx.terms, joined)
   const unread = ctx.screen.unread()
   // The joined rows are kept with a clean text, so a name a terminal wrapped is
   // whole for the check the run's files get later, against a list of names.
   const whole = !judged.rules.length && joined.length ? `\nRows a terminal wrapped, joined:\n${joined.join('\n')}\n` : ''
-  write(`${pad(n)}-text.txt`, `${judged.text}\n${whole}${unread.length ? `\nNot read: ${unread.join('; ')}\n` : ''}`)
+  writeText(`${pad(n)}-text.txt`, `${judged.text}\n${whole}${unread.length ? `\nNot read: ${unread.join('; ')}\n` : ''}`)
   if (judged.rules.length) failPrivate(judged.rules)
 }
 function failPrivate(rules) {
@@ -613,7 +613,13 @@ async function lookAt(page, walk, step, views) {
 
 async function recordWalk(ctx, walk, dir) {
   fs.mkdirSync(dir, { recursive: true })
-  const write = (name, data) => { fs.writeFileSync(path.join(dir, name), data); return name }
+  // A step's pictures wait in `ctx.aside`, which no upload takes, until the
+  // step's text has passed: whatever cuts a run short leaves no picture in the
+  // run's folder that was not judged. Text is written there as it is judged.
+  fs.mkdirSync(ctx.aside, { recursive: true })
+  const write = (name, data) => { fs.writeFileSync(path.join(ctx.aside, name), data); return name }
+  const writeText = (name, data) => fs.writeFileSync(path.join(dir, name), data)
+  const release = () => { for (const f of fs.readdirSync(ctx.aside)) fs.renameSync(path.join(ctx.aside, f), path.join(dir, f)) }
   const steps = []
   const views = {}
   let previous = null
@@ -651,15 +657,21 @@ async function recordWalk(ctx, walk, dir) {
       record.shows = shows
       record.lists = listsAt.get(boxes.restPicture(record)) || []
       record.unread = ctx.screen.unread()
-      keepText(ctx, write, n)
+      // Read once more, after the step's last picture.
+      await ctx.read()
+      keepText(ctx, writeText, n)
+      release()
       steps.push(record)
       console.log(`  step ${n} "${step.title}": ${record.acts.reduce((a, x) => a + x.frames.length, 0)} frames, ${record.acts.reduce((a, x) => a + x.tookMs, 0)} ms`)
     } catch (e) {
       if (!e.privateText) {
         try {
+          let shot = null
+          try { shot = await ctx.cam.still() } catch { /* The window is gone. */ }
           await ctx.read()
-          keepText(ctx, write, n)
-          write(`${pad(n)}-FAILED.webp`, await ctx.cam.still())
+          keepText(ctx, writeText, n)
+          if (shot) write(`${pad(n)}-FAILED.webp`, shot)
+          release()
         } catch (inner) {
           // The window is gone, or what stands on it is private: no picture.
           if (inner.privateText) e = inner
@@ -667,9 +679,11 @@ async function recordWalk(ctx, walk, dir) {
       }
       const failed = new Error(`WALK FAILED ${walk.name}: step ${n} "${step.title}": ${String(e.message).split('\n')[0]}`)
       failed.privateText = e.privateText
+      fs.rmSync(ctx.aside, { recursive: true, force: true })
       throw failed
     }
   }
+  fs.rmSync(ctx.aside, { recursive: true, force: true })
   const through = Object.fromEntries(Object.entries(views).map(([name, box]) => {
     const { pad, min, max } = walk.views[name]
     return [name, { b: box, ...(pad === undefined ? {} : { pad }), ...(min === undefined ? {} : { min }), ...(max === undefined ? {} : { max }) }]
@@ -747,10 +761,12 @@ async function main() {
       const walk = JSON.parse(fs.readFileSync(file, 'utf8'))
       const id = path.basename(file, '.json')
       const dir = path.join(OUT, id, theme)
+      // Beside the run's folder and not inside it: what is uploaded is OUT.
+      const aside = path.join(`${OUT}-held`, id, theme)
       const t0 = Date.now()
       console.log(`--- ${id} (${theme}) ---`)
       const since = Date.now()
-      const ctx = { env: null, browser: null, page: null, cam: null, terms }
+      const ctx = { env: null, browser: null, page: null, cam: null, terms, aside }
       ctx.screen = privateText.reader(() => ctx.page)
       ctx.read = ctx.screen.read
       ctx.attach = async () => {
@@ -766,7 +782,9 @@ async function main() {
           try { await runAct(ctx, act) } catch (e) {
             fs.mkdirSync(dir, { recursive: true })
             await ctx.read()
-            if (!privateText.judge('setup', ctx.screen.text(), terms, ctx.screen.joined()).rules.length) fs.writeFileSync(path.join(dir, 'setup-FAILED.webp'), await ctx.cam.still())
+            const shot = await ctx.cam.still()
+            await ctx.read()
+            if (!privateText.judge('setup', ctx.screen.text(), terms, ctx.screen.joined()).rules.length) fs.writeFileSync(path.join(dir, 'setup-FAILED.webp'), shot)
             throw new Error(`WALK FAILED ${walk.name}: setup ${i + 1}: ${String(e.message).split('\n')[0]}`)
           }
         }

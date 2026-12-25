@@ -194,8 +194,10 @@ jobs:
           WALKS: ${{ matrix.walks }}
         run: node scripts/guide-walks/record.cjs --exe "$EXE" --app-version "$VERSION" --out guide-rec --walks "$WALKS" --themes "$THEMES"
 
+      # After a failed walk too. A job that was cancelled or ran out of time
+      # uploads nothing: not all that stands there was judged.
       - name: Upload the recording
-        if: ${{ always() }}
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: guide-rec-${{ matrix.shard }}
@@ -283,8 +285,10 @@ jobs:
           VERSION: ${{ needs.build.outputs.version }}
         run: node scripts/guide-walks/record.cjs --exe "$EXE" --app-version "$VERSION" --out guide-again --walk-file scripts/guide-walks/checks/close-and-start.json --themes "$THEMES"
 
+      # After a failed walk too. A job that was cancelled or ran out of time
+      # uploads nothing: not all that stands there was judged.
       - name: Upload the recording
-        if: ${{ always() }}
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: guide-again
