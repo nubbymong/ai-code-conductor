@@ -241,6 +241,10 @@ describe('the tips', () => {
     // 2.1.3-beta.44: one list, so a tab on a machine has no second list behind it.
     expect(tipText('tip.switch-account-helper-tab')).toContain('One not signed in on that machine has Sign in')
     expect(tipText('tip.switch-account-helper-tab')).not.toContain('Other accounts')
+    // 2.1.3-beta.44: the list holds every account, so the tip on a remote
+    // session's account tools no longer says it lists the signed in ones.
+    expect(tipText('tip.ssh-account-tools')).toContain('Switch account, which lists every account, with Sign in beside one that is not signed in on that machine.')
+    expect(tips).not.toContain('lists the accounts signed in on that machine')
     expect(tipText('tip.sidebar-search')).toContain('press **Search** and type part of a name')
     expect(tipText('tip.sidebar-compact')).toContain('Right-click the sidebar and tick **Compact view**')
   })
