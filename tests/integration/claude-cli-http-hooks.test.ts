@@ -26,6 +26,7 @@ import { HolderConnection } from '../../src/main/session-helper/connection'
 import { HELPER_HOOK_KINDS, helperOs, readRecord, type HolderRecord, type HookEventFrame } from '../../src/main/session-helper/protocol'
 import { claudeHookKinds, helperHooksBlockFor } from '../../src/main/hooks/helper-hook-commands'
 import { endIfImage, endSpawned } from '../helpers/started-processes'
+import { processesUnder, type Proc } from '../helpers/processes-under'
 
 const BIN = process.env.CCC_CLAUDE_CONFORMANCE_BIN ?? ''
 const HELPER = process.env.CCC_HOLDER_BIN ?? ''
@@ -317,10 +318,7 @@ describe.skipIf(!LIVE)('how the real Claude Code sends an http hook', () => {
 })
 
 // -- the holder killed hard ----------------------------------------------------------------------------------------------------
-interface Proc { pid: number; ppid: number; name: string; born: number }
-
-/** Every process under `root`, read once. A parent id outlives its owner on Windows and is handed out again, so a process born
- *  before the one that now holds that id is no child of it (on Unix an orphan is given a new parent, and `born` stays 0). */
+/** Every process under `root`, read once (processesUnder: what counts as under it). */
 function under(root: number): Proc[] {
   let all: Proc[]
   if (WIN) {
@@ -330,14 +328,7 @@ function under(root: number): Proc[] {
     const r = noted('the process list (ps)', () => spawnSync('ps', ['-A', '-o', 'pid=,ppid=,comm='], { encoding: 'utf8', timeout: 60_000, maxBuffer: 16 * 1024 * 1024 }))
     all = r.stdout.split('\n').map((l) => /^\s*(\d+)\s+(\d+)\s+(.+)$/.exec(l)).filter((m) => m !== null).map((m) => ({ pid: Number(m![1]), ppid: Number(m![2]), name: path.basename(m![3].trim()), born: 0 }))
   }
-  const out: Proc[] = []
-  const from = [root]
-  while (from.length > 0) {
-    const at = from.shift() as number
-    const since = all.find((p) => p.pid === at)?.born ?? 0
-    for (const p of all) if (p.ppid === at && p.born >= since && p.pid !== root && !out.some((x) => x.pid === p.pid)) { out.push(p); from.push(p.pid) }
-  }
-  return out
+  return processesUnder(all, root)
 }
 
 /** Whether `pid` still runs (signal 0 only asks; on Unix an ended one not yet collected does not run). */
