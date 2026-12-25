@@ -492,12 +492,15 @@ export default function BottomBar({ currentView, onViewChange, onUpdateRequested
                 )}
                 {!hintReplacesLine && hintNotice}
 
-                <div className="rounded p-3" style={{ background: 'var(--surface-overlay)' }}>
-                  <div className="font-medium mb-1" style={{ color: 'var(--text-primary)' }}>Already installed?</div>
-                  <p style={{ color: 'var(--text-secondary)' }} data-testid="bottombar-cli-looks">
-                    {cliHelpLooksText(window.electronPlatform)}
-                  </p>
-                </div>
+                {/* A notice in the line's place has just said it is installed. */}
+                {!hintReplacesLine && (
+                  <div className="rounded p-3" style={{ background: 'var(--surface-overlay)' }}>
+                    <div className="font-medium mb-1" style={{ color: 'var(--text-primary)' }}>Already installed?</div>
+                    <p style={{ color: 'var(--text-secondary)' }} data-testid="bottombar-cli-looks">
+                      {cliHelpLooksText(window.electronPlatform)}
+                    </p>
+                  </div>
+                )}
               </div>
             </DialogBody>
             <DialogFooter>
