@@ -36,10 +36,10 @@ export function claudeFirstSignIn(ports: ClaudeFirstSignInPorts, ambient: readon
         if (!(await ports.status(env)).authenticated) return ended === 'stopped' ? 'given-up' : 'failed'
       }
       ports.capture()
-      logInfo('[first-sign-in] this computer is signed in to Claude Code')
+      logInfo('[account-auth] first sign-in: this computer is signed in to Claude Code')
       return 'signed-in'
     } catch (err) {
-      logWarn(`[first-sign-in] Claude Code was not signed in: ${err instanceof Error ? err.message : String(err)}`)
+      logWarn(`[account-auth] first sign-in: Claude Code was not signed in: ${err instanceof Error ? err.message : String(err)}`)
       return 'failed'
     }
   }

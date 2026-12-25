@@ -126,7 +126,7 @@ export const REAL_PORTS: AssistantRunPorts = {
   packageOf: (id) => tryGetProviderPackage(id) ?? undefined,
   open: ({ file, args, env, cwd, assistant }) => {
     const proc = timedStart(file, () => watchPtyStart({ start: 'run', assistant }, () => pty.spawn(file, args, { name: 'xterm-256color', cols: 100, rows: 30, cwd, env })))
-    guardPtyIo(proc, (side, err) => logWarn(`[assistant-run] the installer's terminal ${side} failed: ${err.code ?? err.message}`))
+    guardPtyIo(proc, (side, err) => logWarn(`[setup] assistant run: the installer's terminal ${side} failed: ${err.code ?? err.message}`))
     let heard: (data: string) => void = () => {}
     return {
       onData: (listener) => { heard = listener; proc.onData(listener) },
@@ -163,7 +163,7 @@ async function foundAgain(id: ProviderId, ports: AssistantRunPorts): Promise<boo
   if (ports.platform === 'win32') {
     try { await ports.refreshPath() } catch { /* the look runs on the PATH there is */ }
     try { await ports.addToPath(id) } catch (err) {
-      logWarn(`[assistant-run] ${id}: its folder was not added to PATH: ${err instanceof Error ? err.message : String(err)}`)
+      logWarn(`[setup] assistant run: ${id}: its folder was not added to PATH: ${err instanceof Error ? err.message : String(err)}`)
     }
   }
   return (await ports.packageOf(id)?.setup?.discover())?.state === 'found'
@@ -185,10 +185,10 @@ export function startAssistantRun(request: AssistantRunRequest, listener: Assist
   try {
     terminal = ports.open({ ...installerCommand(runLine, ports.platform, ports.env()), cwd: os.homedir(), assistant: request.providerId })
   } catch (err) {
-    logWarn(`[assistant-run] ${what}: not started: ${err instanceof Error ? err.message : String(err)}`)
+    logWarn(`[setup] assistant run: ${what}: not started: ${err instanceof Error ? err.message : String(err)}`)
     return { started: false, reason: 'not-started' }
   }
-  logInfo(`[assistant-run] ${what}: started`)
+  logInfo(`[setup] assistant run: ${what}: started`)
 
   const answers = [...(recipe.answers ?? [])]
   let rest = ''
@@ -221,7 +221,7 @@ export function startAssistantRun(request: AssistantRunRequest, listener: Assist
     told = true
     if (stopTimer) clearTimeout(stopTimer)
     if (current === run) current = null
-    logInfo(`[assistant-run] ${what}: ${outcome}`)
+    logInfo(`[setup] assistant run: ${what}: ${outcome}`)
     listener.ended(outcome)
   }
   const run: Run = {
@@ -252,7 +252,7 @@ export function startAssistantRun(request: AssistantRunRequest, listener: Assist
     void foundAgain(request.providerId, ports).then(
       (found) => tell(stopped ? 'stopped' : found ? 'installed' : 'not-found'),
       (err) => {
-        logWarn(`[assistant-run] ${what}: the program could not be looked for: ${err instanceof Error ? err.message : String(err)}`)
+        logWarn(`[setup] assistant run: ${what}: the program could not be looked for: ${err instanceof Error ? err.message : String(err)}`)
         tell('not-found')
       },
     )

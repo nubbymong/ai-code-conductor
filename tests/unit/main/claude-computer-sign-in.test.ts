@@ -23,6 +23,7 @@ vi.mock('../../../src/main/claude-cli-probe', async (importOriginal) => ({
 vi.mock('../../../src/main/assistant-install-folder', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/main/assistant-install-folder')>()),
   programToRun: () => seen.folder,
+  installedPathOf: () => (seen.folder.startsWith('/') ? seen.folder : null),
 }))
 vi.mock('../../../src/main/first-start-warmup', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/main/first-start-warmup')>()),

@@ -70,10 +70,14 @@ export function keepInstallFolderAnswer(program: string, file: string | null): v
   else kept.set(program, file)
 }
 
-/** What to start for `program` where the app would start it by name off Windows: the full path the last lookup found
- *  in its installer's folder, else the name. Synchronous; reads nothing. */
+/** The full path the last lookup found in `program`'s installer's folder, or null. Synchronous; reads nothing. */
+export function installedPathOf(program: string): string | null {
+  return kept.get(program) ?? null
+}
+
+/** What to start for `program` where the app would start it by name off Windows: that full path, else the name. */
 export function programToRun(program: string): string {
-  return kept.get(program) ?? program
+  return installedPathOf(program) ?? program
 }
 
 /** Test seam: forget every folder and answer. */

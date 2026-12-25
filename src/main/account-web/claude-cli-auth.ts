@@ -38,7 +38,7 @@ import { isProfileInUseByLiveSession, sessionsOnProfile } from '../claude-accoun
 import { DEFAULT_CLI_AUTH_METHOD, PROFILE_ID_RE, isCliAuthMethod, type CliAuthMethod } from '../../shared/account-web-session'
 import { windowsStartCommand } from '../windows-programs'
 import { CLAUDE_NOT_ON_PATH, findClaudeOnWindowsAsync, recentClaudeInLoginShellPath, recentClaudeOnWindows } from '../claude-cli-probe'
-import { programToRun } from '../assistant-install-folder'
+import { installedPathOf, programToRun } from '../assistant-install-folder'
 import { withLoginShellFolders } from '../login-shell'
 import { warmFirstStart, FIRST_START_CALLER_BOUND_MS } from '../first-start-warmup'
 import { quitHold } from '../quit-hold'
@@ -77,8 +77,9 @@ function authStatusStart(env: Record<string, string>, platform: NodeJS.Platform,
   const base = { encoding: 'utf-8' as const, timeout: STATUS_TIMEOUT_MS, windowsHide: true }
   if (platform !== 'win32') {
     // Found only in its installer's folder: that full path is the program, started with no shell (it may hold a space).
-    const file = programToRun('claude')
-    return { file, args: ['auth', 'status'], options: file === 'claude' ? { ...base, shell: true, env } : { ...base, env } }
+    const installed = installedPathOf('claude')
+    if (installed) return { file: installed, args: ['auth', 'status'], options: { ...base, env } }
+    return { file: 'claude', args: ['auth', 'status'], options: { ...base, shell: true, env } }
   }
   if (!bin) throw new Error(CLAUDE_NOT_ON_PATH)
   const how = windowsStartCommand(bin, ['auth', 'status'], env)
