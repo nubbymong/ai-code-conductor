@@ -488,6 +488,66 @@ describe('Sign in from the list for a Codex account, through its own dialog', ()
     expect(useHostAccountsStore.getState().waiting).toEqual([])
   })
 
+  // While the dialog is open nothing takes it away, and nothing stands on top of it with the keys.
+  const aMessage = () => act(async () => { useHostAccountsStore.getState().showMessage({ title: 'Switch account', text: 'That switch did not go ahead.' }) })
+
+  it('a message that comes while the dialog is open waits behind it: the sign-in goes on, the message shows after, no Signing in is left', async () => {
+    await signInAsBefore()
+    await aMessage()
+    await settle()
+    expect(byTest('sign-in-again-dialog')).not.toBeNull()
+    expect(byTest('host-signin-message')).toBeNull()
+    expect(cancelSignIn).not.toHaveBeenCalled()
+    await act(async () => { answer({ ok: true, state: 'signed-in' }) })
+    await settle()
+    expect(byTest('sign-in-again-dialog')).toBeNull()
+    expect(account()).toBe(personal.id)
+    expect(byTest('host-signin-message')).not.toBeNull()
+    expect(useHostAccountsStore.getState().waiting).toEqual([])
+  })
+
+  it('the Adopt question waits behind it too, and shows once the dialog is closed', async () => {
+    await signInAsBefore()
+    await act(async () => { useHostAccountsStore.getState().askAdopt({ did: 'd1', machineName: 'box', profileIds: [] }) })
+    await settle()
+    expect(byTest('sign-in-again-dialog')).not.toBeNull()
+    expect(byTest('host-adopt-confirm')).toBeNull()
+    await press('sign-in-again-cancel')
+    expect(byTest('host-adopt-confirm')).not.toBeNull()
+    expect(useHostAccountsStore.getState().waiting).toEqual([])
+  })
+
+  it('a notice of another tab waits behind it too: its list is not drawn over the dialog', async () => {
+    useSessionStore.setState({ sessions: [codexSession(), { ...codexSession(), id: 'sess-y' }] })
+    await signInAsBefore()
+    await act(async () => { useHostAccountsStore.getState().openNotice({ sessionId: 'sess-y', did: 'd1', machineName: 'box', profileId: personal.id, state: 'not-signed-in', signedInThere: [] }) })
+    await settle()
+    expect(byTest('sign-in-again-dialog')).not.toBeNull()
+    expect(byTest('switch-list')).toBeNull()
+    await press('sign-in-again-cancel')
+    expect(byTest('switch-list')).not.toBeNull()
+  })
+
+  it('the dialog going away any other way (the screen taken from it) gives the wait up at once', async () => {
+    await signInAsBefore()
+    await act(async () => { root.render(React.createElement(HostSignInNotice, { suppressed: true })) })
+    await settle()
+    expect(byTest('sign-in-again-dialog')).toBeNull()
+    expect(useHostAccountsStore.getState().waiting).toEqual([])
+  })
+
+  it('an account that leaves while its dialog is open gives the wait up, and a message that waited shows', async () => {
+    await signInAsBefore()
+    await aMessage()
+    await act(async () => {
+      const snap = useProviderAccountsStore.getState().snapshot!
+      useProviderAccountsStore.setState({ snapshot: { ...snap, accounts: snap.accounts.filter((a) => a.id !== personal.id) } })
+    })
+    await settle()
+    expect(useHostAccountsStore.getState().waiting).toEqual([])
+    expect(byTest('host-signin-message')).not.toBeNull()
+  })
+
   it('"A different account": Add account takes over, and the wait for this one is given up', async () => {
     api().providerAccounts.beginSetup = vi.fn(async () => ({ ok: false, code: 'failed', message: 'No.' }))
     await press('sign-in-again-different')
