@@ -453,6 +453,9 @@ export interface RemoteAccounts {
    *  through a link into `~/.claude` makes it ask the user before it writes.
    *  Absent: the CLI is given the folder itself. */
   readonly configLink?: string
+  /** 2.1.3-beta.44: `<file>:<key>`, the file in an account's folder and the key that is true once the CLI's first-run
+   *  questions are done there. Written only where the file is missing, for a start a setup token signs in. */
+  readonly firstRun?: string
   /** The CLI's own sign-out (section 3.1.8): a program name and its words. */
   readonly signOut: { readonly program: string; readonly args: readonly string[] }
   /** The package's settings part (ADR-068), the same object, where an added account takes the user's own settings on a

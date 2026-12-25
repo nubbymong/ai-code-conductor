@@ -537,7 +537,7 @@ describe.skipIf(!WIN)('the Windows table\'s scripts under the real powershell.ex
       })
     }
     const fieldLines = (r: Ran, n: string): string[] => r.stdout.split(/\r?\n/).filter((l) => l.startsWith(`AICC-FIELD ${n} `) || l.startsWith('{')).map((l) => l.replace(`AICC-FIELD ${n} `, ''))
-    const accountVals = (n: string, id: string, mode: string, settings = 'keep', bytes = '-', held = 'any'): string[] => [n, DID, INSTALL, id, mode, CONF, 'projects,memory', 'CLAUDE.md', 'settings.json', settings, held, bytes]
+    const accountVals = (n: string, id: string, mode: string, settings = 'keep', bytes = '-', held = 'any', firstRun = '-'): string[] => [n, DID, INSTALL, id, mode, CONF, 'projects,memory', 'CLAUDE.md', 'settings.json', settings, held, bytes, firstRun]
     const withCli = (): NodeJS.ProcessEnv => {
       const env: NodeJS.ProcessEnv = { ...process.env }
       for (const k of Object.keys(env)) if (k.toLowerCase() === 'path') delete env[k]
@@ -609,6 +609,14 @@ describe.skipIf(!WIN)('the Windows table\'s scripts under the real powershell.ex
       expect(results(short, s), said(short)).toEqual(['end refused short-upload'])
       expect(fs.readFileSync(path.join(dir, 'settings.json'), 'utf8')).toBe('{"a":1}\n')
       expect(fs.readdirSync(dir).filter((e) => e.includes(s))).toEqual([])
+      // 2.1.3-beta.44: the first run mark, only where no file for it stands, as a setup token's start asks.
+      const mark = path.join(dir, '.claude.json')
+      for (const firstRun of ['.claude.json:hasCompletedOnboarding', '.claude.json:otherKey']) {
+        const m = nonce()
+        expect(results(await sandboxed('account', accountVals(m, P1, 'make', 'keep', '-', 'any', firstRun)), m)).toEqual(['end ok'])
+        expect(fs.readFileSync(mark, 'utf8')).toBe('{"hasCompletedOnboarding":true}\n')
+      }
+      fs.rmSync(mark)
       const g = nonce()
       const gone = await sandboxed('account', accountVals(g, P3, 'refresh'))
       expect(results(gone, g), said(gone)).toEqual(['gone yes', 'end ok'])

@@ -514,6 +514,8 @@ export const ACCOUNT_SETTINGS_HELD_RE = /^(any|-|[0-9a-f]{64})$/
  *  (RemoteAccounts.configLink), a plain name that starts with a dot, or `-`
  *  for none. */
 export const ACCOUNT_CONFIG_LINK_RE = /^(-|\.[a-z][a-z0-9-]{0,31})$/
+/** 2.1.3-beta.44: the `account` script's first run value, `<file>:<key>` (a plain file name and a word), or `-`. */
+export const ACCOUNT_FIRST_RUN_RE = /^(-|\.?[a-z][a-z0-9.-]{0,31}:[A-Za-z]{1,64})$/
 /** The marker line an account folder holds: the profile id and the install
  *  that made it (2.1.3-beta.20 fix round, MAJOR-1: two computers of one user
  *  may sign in on the same host login; each touches only its own folders). */
@@ -1353,9 +1355,9 @@ const SPECS = {
    *  computer's folder from an earlier install whose id was lost): then only
    *  its marker is rewritten (`adopted elsewhere`), and nothing else changes. */
   account: {
-    values: [{ name: 'profile id', re: ACCOUNT_PROFILE_RE }, { name: 'mode', re: /^(make|refresh|adopt)$/ }, { name: 'home config folder', re: PLAIN_NAME_RE }, { name: 'linked folders', re: PLAIN_NAMES_RE }, { name: 'linked files', re: PLAIN_NAMES_RE }, { name: 'settings file name', re: PLAIN_NAME_RE }, { name: 'settings copy', re: ACCOUNT_SETTINGS_RE }, { name: 'settings held', re: ACCOUNT_SETTINGS_HELD_RE }, { name: 'config link name', re: ACCOUNT_CONFIG_LINK_RE }],
+    values: [{ name: 'profile id', re: ACCOUNT_PROFILE_RE }, { name: 'mode', re: /^(make|refresh|adopt)$/ }, { name: 'home config folder', re: PLAIN_NAME_RE }, { name: 'linked folders', re: PLAIN_NAMES_RE }, { name: 'linked files', re: PLAIN_NAMES_RE }, { name: 'settings file name', re: PLAIN_NAME_RE }, { name: 'settings copy', re: ACCOUNT_SETTINGS_RE }, { name: 'settings held', re: ACCOUNT_SETTINGS_HELD_RE }, { name: 'config link name', re: ACCOUNT_CONFIG_LINK_RE }, { name: 'first run', re: ACCOUNT_FIRST_RUN_RE }],
     text: join([
-      'N=$1; D=$2; I=$3; P=$4; M=$5; R=$6; L=$7; E=$8; T=$9; S=${10}; V=${11}; C=${12}',
+      'N=$1; D=$2; I=$3; P=$4; M=$5; R=$6; L=$7; E=$8; T=$9; S=${10}; V=${11}; C=${12}; F=${13}',
       ...CHECKS,
       ...EXISTING,
       ...ACCOUNT_MARK,
@@ -1391,6 +1393,8 @@ const SPECS = {
       'Z=$Q/$T',
       'if [ -d "$Z" ] && [ ! -L "$Z" ]; then no settings-is-a-folder; fi',
       'if [ "$S" = keep ]; then :; elif [ "$S" -gt 0 ]; then W=$Q/.$T.$N; head -c "$S" > "$W" 2>/dev/null; k=$(wc -c < "$W"); k=$((k+0)); [ "$k" -eq "$S" ] || { rm -f -- "$W"; no short-upload; }; if was "$Z"; then mv -f -- "$W" "$Z" || { rm -f -- "$W"; no cannot-place; }; else rm -f -- "$W"; r settings changed; fi; elif was "$Z"; then rm -f -- "$Z"; else r settings changed; fi',
+      // 2.1.3-beta.44: `<file>:<key>`, for a folder a setup token signs in: the file that says its first run is done, only where none stands.
+      'if [ "$F" != - ]; then f=$Q/${F%:*}; if [ ! -e "$f" ] && [ ! -L "$f" ]; then dq=$(awk -v s=%c "BEGIN{printf(s,34)}"); echo "{$dq${F#*:}$dq:true}" > "$f" || no cannot-place; fi; fi',
       'r end ok',
     ]),
   },

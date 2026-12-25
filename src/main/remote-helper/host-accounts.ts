@@ -613,7 +613,7 @@ function sayOwnName(ctx: HostAccountsContext, m: RemoteMachineRecord, profileId:
  * `plainName`, the folder did not take the second name asked for, so a start
  * gives its CLI the folder by its own. Never throws.
  */
-export async function prepareAccountFolder(ctx: HostAccountsContext, m: RemoteMachineRecord, via: RemoteAccounts, profileId: string, mode: 'make' | 'refresh' | 'adopt', settings: string | null | 'keep', held?: string): Promise<{ ok: true; own: string[]; adopted?: 'old' | 'elsewhere'; settingsChanged?: true; plainName?: true } | { ok: false; why: string; gone?: true; refused?: string; reach?: ReachState; missed?: SignInMissed }> {
+export async function prepareAccountFolder(ctx: HostAccountsContext, m: RemoteMachineRecord, via: RemoteAccounts, profileId: string, mode: 'make' | 'refresh' | 'adopt', settings: string | null | 'keep', held?: string, tokenSignsIn = false): Promise<{ ok: true; own: string[]; adopted?: 'old' | 'elsewhere'; settingsChanged?: true; plainName?: true } | { ok: false; why: string; gone?: true; refused?: string; reach?: ReachState; missed?: SignInMissed }> {
   try {
     // The account's settings file is the app's copy where the program's part says so (`whole`, ADR-068): written or
     // removed whatever it holds. Any other is the program's own: written only with text composed from it, over the file
@@ -631,6 +631,8 @@ export async function prepareAccountFolder(ctx: HostAccountsContext, m: RemoteMa
     // #862: the sh table's last value, the folder's second name there (`-`: none).
     const link = windows ? null : accountConfigLink(via, m)
     if (!windows) values.push(link ?? '-')
+    // 2.1.3-beta.44: a folder a setup token signs in has had no first run (the table's last value, sh and Windows alike).
+    values.push(tokenSignsIn ? via.firstRun ?? '-' : '-')
     const r = await runScript(ctx.runner, targetOf(m), 'account', values, windows ? { ...windowsLoaded(m, 'account', values), host: scriptHostOf(m) } : { ...(stdin ? { stdin } : {}), host: scriptHostOf(m) })
     if (r.notStarted) ctx.log(notStartedLogLine(m.host, r.stderr))
     const failed = sshFailure(r)

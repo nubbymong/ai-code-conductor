@@ -410,7 +410,7 @@ describe('a sign-in tab (3.1.4)', () => {
     start(id, { profileId: 'profile-personal', remoteAccountSignIn: true })
     await until(() => launchOf() !== null)
     expect(ssh.scripts()).toEqual(['account', 'hold', 'bridge'])
-    expect((ssh.calls[0]).values.slice(3)).toEqual(['profile-personal', 'make', '.claude', 'projects,memory,agents,skills,commands,plugins', 'CLAUDE.md', 'settings.json', 'keep', 'any', '.claude'])
+    expect((ssh.calls[0]).values.slice(3)).toEqual(['profile-personal', 'make', '.claude', 'projects,memory,agents,skills,commands,plugins', 'CLAUDE.md', 'settings.json', 'keep', 'any', '.claude', '-'])
     expect(launchOf()?.argv?.slice(4)).toEqual(['/usr/local/bin/claude', 'auth', 'login', '--claudeai', '--email', 'personal@example.com'])
     expect(launchOf()?.env?.CLAUDE_CONFIG_DIR).toBe('/home/dev/.aicc/accounts/profile-personal/.claude')
     // As a plain SSH tab: the away clock, not kept.
@@ -1346,6 +1346,8 @@ describe('a setup token on a ticked machine', () => {
     await until(() => launchOf() !== null)
     expect(asked).toEqual([['profile-unsigned', MACHINE.did]])
     expect(ssh.calls.find((c) => c.script === 'account')?.values.slice(3, 5)).toEqual(['profile-unsigned', 'make'])
+    // The folder has had no first run, so the program is told it has (only the start that made it for the token says so).
+    expect(ssh.calls.filter((c) => c.script === 'account').map((c) => c.values.at(-1))).toEqual(['.claude.json:hasCompletedOnboarding', '-'])
     const { argv, env } = launchOf()!
     expect(env?.CLAUDE_CONFIG_DIR).toBe('/home/dev/.aicc/accounts/profile-unsigned/.claude')
     expect(env?.AICC_SETUP_TOKEN).toBe(TOKEN)

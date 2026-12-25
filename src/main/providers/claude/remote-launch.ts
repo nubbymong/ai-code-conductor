@@ -305,6 +305,7 @@ export const CLAUDE_REMOTE_ACCOUNTS: RemoteAccounts = Object.freeze({
   configVar: CLAUDE_CONFIG_VAR,
   // #862: the folder's path has no .claude in it on a machine, and its saved results are reached through a link into ~/.claude.
   configLink: '.claude',
+  firstRun: '.claude.json:hasCompletedOnboarding',
   signOut: { program: 'claude', args: ['auth', 'logout'] },
   settings: CLAUDE_SETTINGS,
 })

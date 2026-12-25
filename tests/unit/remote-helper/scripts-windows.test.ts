@@ -107,7 +107,7 @@ const VALUES: Record<WindowsScriptName, string[]> = {
   // Lane L8 part 2: the field read (G1) and the account scripts (L8.1), these three loaded.
   field: [N, D, I, F, H, '.aicc/accounts/p1/.claude.json', 'oauthAccount.emailAddress'],
   accounts: [N, D, I, F, H, ...ACCOUNTS_OWN],
-  account: [N, D, I, 'p1', 'make', '.claude', 'projects,memory', 'CLAUDE.md', 'settings.json', '8', 'any', 'eyJhIjoxfQo'],
+  account: [N, D, I, 'p1', 'make', '.claude', 'projects,memory', 'CLAUDE.md', 'settings.json', '8', 'any', 'eyJhIjoxfQo', '-'],
   signout: [N, D, I, 'list', 'p1,p2', 'CLAUDE_CONFIG_DIR', 'claude', 'auth,logout'],
   // 2.1.3-beta.33: a switched conversation's journals, loaded.
   journals: [N, D, I, '.claude', 'C--work-proj', '7399b534-0d3c-4b55-9f2a-0123456789ab', '8043ebbf-1e2d-4c3b-8a79-ba9876543210'],
@@ -135,7 +135,7 @@ const LONGEST: Record<WindowsScriptName, string[]> = {
   // The longest field file and key the Windows `field` takes (WINDOWS_FIELD_FILE_MAX, WINDOWS_FIELD_KEY_MAX).
   field: [N, D, I, LONG_F, H, `a${'f'.repeat(89)}/b${'f'.repeat(88)}`, `a${'k'.repeat(47)}.b${'k'.repeat(46)}`],
   accounts: [N, D, I, LONG_F, H, ...ACCOUNTS_OWN],
-  account: [N, D, I, `p${'1'.repeat(127)}`, 'refresh', '.claude', 'projects,memory,agents,skills,commands,plugins', 'CLAUDE.md', 'settings.json', 'keep', 'a'.repeat(64), '-'],
+  account: [N, D, I, `p${'1'.repeat(127)}`, 'refresh', '.claude', 'projects,memory,agents,skills,commands,plugins', 'CLAUDE.md', 'settings.json', 'keep', 'a'.repeat(64), '-', `.${'f'.repeat(32)}:${'k'.repeat(64)}`],
   signout: [N, D, I, 'list', Array.from({ length: 64 }, (_, i) => `p${String(i).padStart(127, '0')}`).join(','), `C${'O'.repeat(63)}`, `c${'l'.repeat(63)}`, Array.from({ length: 8 }, () => `w${'o'.repeat(63)}`).join(',')],
   journals: [N, D, I, `c${'h'.repeat(127)}`, `C${'-'.repeat(254)}`, '7399B534-0D3C-4B55-9F2A-0123456789AB', '8043ebbf-1e2d-4c3b-8a79-ba9876543210'],
   carryservers: [N, D, I, `p${'1'.repeat(127)}`, `q${'2'.repeat(127)}`, `c${'h'.repeat(127)}`, 'a'.repeat(5000)],
@@ -464,7 +464,8 @@ describe('part 2\'s scripts (L5.3, L5.5)', () => {
       accounts: ['a0b7518f43135c98e30caf42157781dbc9610d3eb2bee2047fda03075b105ef6', 'a0b7518f43135c98e30caf42157781dbc9610d3eb2bee2047fda03075b105ef6'],
       // Its fix round (review MAJOR): each shared file a copy, its hash recorded beside it; its NIT round: a copy that fails refuses as `cannot-copy`.
       // 2.1.3-beta.42 (SETC42 PR 4, ADR-068): the settings file is written or removed only while it is still what was read (`YH`, AiccWas).
-      account: ['9c209a3b6d0e021e7841ef428784e9a82732f43a0c790664623a4f3cdef176ea', '9c209a3b6d0e021e7841ef428784e9a82732f43a0c790664623a4f3cdef176ea'],
+      // 2.1.3-beta.44: the first run mark a setup token's start asks for (`FR`), written only where no file for it stands.
+      account: ['6c6b09b9d275ab8a2d9edc2962de73d622ac14e8b0abea4bfc427be02b4e7f21', '6c6b09b9d275ab8a2d9edc2962de73d622ac14e8b0abea4bfc427be02b4e7f21'],
       // Its fix round (review MINOR): a .cmd path refused as the host launch refuses it.
       signout: ['36d1ea9ea69cdd55bbac40ef35d178ec71b2fff058861914b65b7aa0744bf803', '36d1ea9ea69cdd55bbac40ef35d178ec71b2fff058861914b65b7aa0744bf803'],
       // 2.1.3-beta.32 (plan D34): the tools mode, through the launcher as version is.

@@ -3155,7 +3155,7 @@ export class RemoteDriver implements HelperPtyDriver {
       // another account, or kept by the app on another computer, is never used.
       const tokenSignsIn = !!this.token && accounts.ok && bound.refused.state === 'not-signed-in' && !accounts.elsewhere?.includes(a.profileId) && !!profiles?.some((p) => p.id === a.profileId)
       if (!tokenSignsIn) return bound.refused
-      const made = await prepareAccountFolder(ctx, m, a.via, a.profileId, 'make', 'keep')
+      const made = await prepareAccountFolder(ctx, m, a.via, a.profileId, 'make', 'keep', undefined, true)
       if (!made.ok) this.failWith(`the account's folder could not be made on ${m.host}: ${made.why}`, false, made.refused !== undefined, made.reach, made.missed)
       if (made.plainName) this.byOwnName(a)
       this.boundTo = 'folder'
