@@ -742,7 +742,9 @@ export const CODEX_HARNESS: HarnessClaim = {
     signIn: { local: CODEX_SIGN_IN, helperHere: CODEX_SIGN_IN, helperThere: { members: ['session.remoteLaunch.accounts'] } },
     weeklyUsage: { local: CODEX_USAGE, helperHere: CODEX_USAGE, helperThere: { members: ['session.remoteLaunch.accountUsage', 'session.remoteLaunch.accountField'] } },
     tokenomics: { members: ['pricing', 'session.ingestSessionTelemetry'] },
-    switchCarry: { local: CODEX_CARRY, helperHere: CODEX_CARRY, helperThere: { gap: 'journalsCarriedOnMachine' } },
+    // On a machine nothing has to be carried: the accounts there share one sessions folder (CODEX_SHARED_FOLDERS), and a
+    // resumed conversation keeps its id, so its agents' work is where it was (codex-switch-shared-sessions.test.ts).
+    switchCarry: { local: CODEX_CARRY, helperHere: CODEX_CARRY, helperThere: { members: ['session.remoteLaunch.accounts'] } },
     resume: { local: CODEX_RESUME, helperHere: CODEX_RESUME, helperThere: { members: ['session.remoteLaunch.conversationOf', 'session.remoteLaunch.resumeArgs'] } },
     sentinel: { local: CODEX_SENTINEL, helperHere: CODEX_SENTINEL, helperThere: { gap: 'versionOnMachine' } },
   },

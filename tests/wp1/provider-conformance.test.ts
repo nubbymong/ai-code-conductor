@@ -509,7 +509,6 @@ describe('the harness contract: each registered package claims a level, and is h
     ['codex', 'statusLine', 'local', 'runningModelAndReasoning'],
     ['codex', 'statusLine', 'helperHere', 'runningModelAndReasoning'],
     ['codex', 'statusLine', 'helperThere', 'runningModelAndReasoning'],
-    ['codex', 'switchCarry', 'helperThere', 'journalsCarriedOnMachine'],
     ['codex', 'sentinel', 'helperThere', 'versionOnMachine'],
   ]
 

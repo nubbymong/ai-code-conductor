@@ -411,15 +411,8 @@
   {
    "id": "D56",
    "what": "Codex background work carried along on an account switch",
-   "state": "missing",
-   "issues": [
-    829
-   ],
-   "closes": "later",
-   "why": "Here: src/main/providers/codex/index.ts. On a machine: Same line: declared as a gap on a machine. No pull request of beta.42 closes it; it stays listed with its issue. Mend when built: As Claude's is carried.",
-   "gaps": [
-    "codex|switchCarry|helperThere|journalsCarriedOnMachine"
-   ]
+   "state": "same",
+   "why": "Closed in 2.1.3-beta.44: a session on this computer has its conversation copied to the new account; on a machine nothing has to be carried, because the accounts there share one sessions folder (CODEX_SHARED_FOLDERS) and a resumed conversation keeps its id, so its agents' work is where it was. Proved with the real Codex on a hosted machine (codex-switch-shared-sessions.test.ts)."
   },
   {
    "id": "D57",
