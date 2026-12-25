@@ -2,7 +2,6 @@ import React, { useEffect, useRef } from 'react'
 import { useTokenomicsStore } from '../stores/tokenomicsStore'
 import { useGitHubStore } from '../stores/githubStore'
 import { useSettingsStore } from '../stores/settingsStore'
-import { useHostAccountsStore } from '../stores/hostAccountsStore'
 import PageFrame from './PageFrame'
 import { IndexingState } from './tokenomics/IndexingState'
 import { WaitColumn } from './ui/Waiting'
@@ -241,10 +240,8 @@ export default function TokenomicsPage() {
 
   // 2.1.3-beta.34 (TK3): the scope as a state (This computer), then the
   // life-to-date cost once the figures are in. Nothing while off.
-  // 2.1.3-beta.44: with a machine added, its tabs are counted too.
-  const hasMachines = useHostAccountsStore((s) => s.machines.length > 0)
-  useEffect(() => { void useHostAccountsStore.getState().load() }, [])
-  const contextText = off ? undefined : tkHeaderContext(summary?.kpis.lifeToDateCostUsd, hasMachines)
+  // 2.1.3-beta.44: and of the machines, once the figures hold usage of one.
+  const contextText = off ? undefined : tkHeaderContext(summary?.kpis.lifeToDateCostUsd, summary?.machines)
 
   return (
     <PageFrame

@@ -1336,6 +1336,8 @@ function setUpTkDb(sqlite: Database.Database, opts: TkDbOpenOptions): TkDb {
       })).sort((a: any, b: any) => (b.costUsd ?? -1) - (a.costUsd ?? -1))
 
       return {
+        // 2.1.3-beta.44: every turn of a machine has its session's row, so this asks the small table.
+        ...(sqlite.prepare("SELECT 1 FROM tk_sessions WHERE machine <> '' LIMIT 1").get() ? { machines: true } : {}),
         kpis: tkKpisOf(kpiRows, () => true),
         kpisByProvider: { claude: tkKpisOf(kpiRows, (p) => p === 'claude'), codex: tkKpisOf(kpiRows, (p) => p === 'codex') },
         dailySeries: daily,

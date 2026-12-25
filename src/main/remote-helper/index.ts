@@ -1024,8 +1024,9 @@ export function remoteHelperFlowState(sessionId: string): RemoteHelperFlow | nul
   // 2.1.3-beta.32 (lane L15): a tab waiting for its machine's helper update has started nothing yet either.
   if (started instanceof NoticePty || started instanceof HelperUpdateWait) return { state: SSH_THROUGH_HELPER, ...(did ? { kept: { did } } : {}), nothing: true, ...(started instanceof HelperUpdateWait ? { waits: true as const } : {}) }
   // 2.1.3-beta.44: whether the tab's conversation is copied here (the window offers Transcripts): yes while its holder gives the
-  // files, no while its machine is left out, and nothing is said while neither is known. And whether a bound was reached.
-  const copied = deps?.conversations?.reads(sessionId) === false ? false : remoteTabConversationFiles(sessionId) ? true : undefined
+  // files, no while its machine is left out or it is attached to one that gives none, and nothing is said while its machine has
+  // not answered. And whether a bound was reached.
+  const copied = deps?.conversations?.reads(sessionId) === false ? false : remoteTabConversationFiles(sessionId) ? true : part?.open?.linkUp ? false : undefined
   return { state: SSH_THROUGH_HELPER, ...(did ? { kept: { did } } : {}), ...part?.held, ...(copied === undefined ? {} : { conversations: copied }), ...(deps?.conversations?.full(sessionId) ? { copyFull: true as const } : {}) }
 }
 

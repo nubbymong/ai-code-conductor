@@ -124,12 +124,14 @@ describe('the Tokenomics header (2.1.3-beta.34, TK)', () => {
     expect(header()).toMatch(/This computer$/)
   })
 
-  it('says This computer and machines once a machine is added, whose tabs it counts too', async () => {
+  it('says This computer and machines only while the figures hold usage of a machine', async () => {
     useHostAccountsStore.setState({ machines: [{ did: 'a'.repeat(32), label: 'build-box', target: 'dev@build-box.lan:22' }] as never })
     await act(async () => { root.render(createElement(TokenomicsPage)) })
     await settle()
-    expect(header()).toContain(`This computer and machines ${String.fromCharCode(0xb7)} $1234.50 life-to-date`)
+    expect(header()).toContain(`This computer ${String.fromCharCode(0xb7)} $1234.50 life-to-date`)
     useHostAccountsStore.setState({ machines: [] })
+    act(() => { useTokenomicsStore.setState({ summary: { ...useTokenomicsStore.getState().summary!, machines: true } }) })
+    expect(header()).toContain(`This computer and machines ${String.fromCharCode(0xb7)} $1234.50 life-to-date`)
   })
 
   it('says nothing of its scope while Tokenomics is off (TK3)', async () => {

@@ -48,8 +48,8 @@ describe('leaving a machine out of Transcripts and Tokenomics', () => {
     await open()
     await click(switchOf())
     const q = $('machines-transcripts-question') as HTMLElement
-    expect(visible(q.querySelector('[data-testid="machines-transcripts-question-text"]') as HTMLElement)).toBe('Stop reading build-box?')
-    expect(q.textContent).toContain('Transcripts and usage go')
+    expect(visible(q.querySelector('[data-testid="machines-transcripts-question-line"]') as HTMLElement)).toBe('Its transcripts and usage are removed from this computer. build-box keeps its own.')
+    expect([...q.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Stop reading', 'Keep it'])
     expect(saved).toEqual([])
     expect(document.activeElement?.textContent).toBe('Keep it')
     await click(document.activeElement)

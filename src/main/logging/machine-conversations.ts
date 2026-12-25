@@ -91,6 +91,7 @@ export interface MachineConversationsDeps {
   now(): number
   copyMax?: number
   machineMax?: number
+  lineMax?: number
 }
 
 interface Tab extends MachineTab {
@@ -109,6 +110,8 @@ interface Tab extends MachineTab {
   marked: Set<number>
   /** What the machine's copies held when an append no longer fitted: nothing more is asked while they hold that much. */
   capped?: number
+  /** The size each listed file (by its number), or conversation noted with indexing off (by id), had when last seen to. */
+  seen: Map<number | string, number>
 }
 
 export type MachineConversations = ReturnType<typeof createMachineConversations>
@@ -126,6 +129,9 @@ export function createMachineConversations(deps: MachineConversationsDeps) {
   let applied: ReadonlySet<string> = new Set()
   const copyMax = deps.copyMax ?? COPY_MAX_BYTES
   const machineMax = deps.machineMax ?? MACHINE_MAX_BYTES
+  const lineMax = deps.lineMax ?? COPY_LINE_MAX_BYTES
+  /** What each machine's copies hold, read from the drive once and counted on; let go of where a file goes. */
+  const totals = new Map<string, number>()
 
   const root = (): string => copiesRoot(deps.dataDir())
   const leftOut = (did: string): boolean => leftOutMachines(deps.settings()).includes(did)
@@ -158,7 +164,7 @@ export function createMachineConversations(deps: MachineConversationsDeps) {
    *  or, until then, the one it was started on. */
   const accountNow = (t: Tab): string => {
     const said = deps.account(t.appId)
-    return said.at > t.saidAt ? tkAccountKey(t.format === 'codex-rollout' ? 'codex' : 'claude' as TkProvider, said.id) : t.accountKey
+    return said.at > t.saidAt ? tkAccountKey(t.provider as TkProvider, said.id) : t.accountKey
   }
 
   /** While a tab's words are off, each listed conversation is noted as seen so, with its length: no byte of a file is read. Every
@@ -167,6 +173,8 @@ export function createMachineConversations(deps: MachineConversationsDeps) {
     const sizes = new Map<string, number>()
     for (const e of entries) if (holdsWords(e)) sizes.set(`c:${e.id}`, Math.max(sizes.get(`c:${e.id}`) ?? 0, e.size))
     for (const [of, size] of sizes) {
+      if (t.seen.get(of) === size) continue
+      t.seen.set(of, size)
       for (let n = 0; ; n++) {
         const id = copyId(t.did, t.format, of, n)
         const meta = await readCopyMeta(root(), t.did, id)
@@ -207,12 +215,13 @@ export function createMachineConversations(deps: MachineConversationsDeps) {
     const words = holdsWords(entry) && follow(t)
     let out: Buffer | string = lines
     let said = words
-    if (!words || at < wordsFrom) {
+    if (!words || at < wordsFrom || lines.length > lineMax) {
       const numbers = deps.usageOn()
       const kept: string[] = []
       said = false
       for (let start = 0, end = lines.indexOf(10); end >= 0; start = end + 1, end = lines.indexOf(10, start)) {
-        const line = lines.toString('utf8', start, end)
+        // A line past the bound of one line is passed over: neither worker reads it.
+        const line = end - start > lineMax ? '' : lines.toString('utf8', start, end)
         if (!line) continue
         if (words && at + start >= wordsFrom) { kept.push(line); said = true; continue }
         const cut = numbers ? USAGE_LINE_OF[t.format](line) : null
@@ -321,6 +330,7 @@ export function createMachineConversations(deps: MachineConversationsDeps) {
     /** Shorter or replaced there: taken again from its start, under a new name. */
     const again = async (): Promise<void> => {
       await rm(copyPath(base, t.did, meta.file), { force: true })
+      totals.delete(t.did)
       meta = { ...meta, file: copyName(id, meta.rev + 1, t.format), rev: meta.rev + 1, accounts: [], len: 0, taken: 0, skipping: false, tail: '' }
       await writeCopyMeta(base, t.did, id, meta)
     }
@@ -367,7 +377,7 @@ export function createMachineConversations(deps: MachineConversationsDeps) {
       }
       took(chunk.subarray(0, whole))
       pending = chunk.subarray(whole)
-      if (pending.length > COPY_LINE_MAX_BYTES) {
+      if (pending.length > lineMax) {
         took(pending)
         pending = NOTHING
         meta.skipping = true
@@ -381,6 +391,7 @@ export function createMachineConversations(deps: MachineConversationsDeps) {
       await writeCopyMeta(base, t.did, id, meta)
       full(t)
     }
+    t.seen.set(entry.n, entry.size)
   }
 
   async function look(t: Tab): Promise<void> {
@@ -388,7 +399,8 @@ export function createMachineConversations(deps: MachineConversationsDeps) {
     if (t.over || leftOut(t.did)) return
     // A copy a delete left to be cut is cut before anything is appended.
     if (await hasCuts(root(), t.did)) await deps.transcripts()?.query('cut-copies', { did: t.did })
-    const held = { bytes: await machineBytes(root(), t.did), max: Math.min(machineMax, t.capped ?? machineMax) }
+    const held = { bytes: totals.get(t.did) ?? await machineBytes(root(), t.did), max: Math.min(machineMax, t.capped ?? machineMax) }
+    totals.set(t.did, held.bytes)
     if (held.bytes >= held.max) {
       full(t)
       // With words off the lengths are still noted.
@@ -403,12 +415,14 @@ export function createMachineConversations(deps: MachineConversationsDeps) {
     if ((!words && !deps.usageOn()) || held.bytes >= held.max) return
     // Oldest first, so the conversation written last is the one Transcripts is on. A file that is only ever numbers is not
     // asked for without Tokenomics.
-    const entries = listing.entries.filter((e) => holdsWords(e) || deps.usageOn()).sort((a, b) => a.time - b.time || a.n - b.n)
+    const entries = listing.entries.filter((e) => (holdsWords(e) || deps.usageOn()) && t.seen.get(e.n) !== e.size).sort((a, b) => a.time - b.time || a.n - b.n)
     await place(t, files, listing.gen, entries)
     for (const entry of entries) {
       if (t.over || leftOut(t.did)) return
       if (held.bytes >= held.max) return full(t)
       await take(t, files, listing.gen, entry, held)
+      // Counted on as the copies grew; a copy begun again let the count go.
+      if (totals.has(t.did)) totals.set(t.did, held.bytes)
     }
   }
 
@@ -435,7 +449,7 @@ export function createMachineConversations(deps: MachineConversationsDeps) {
       const before = tabs.get(facts.appId)
       if (before) { before.over = true; endRun(before, 'exited') }
       const t: Tab = {
-        ...facts, ids: new Map(), queued: false, over: false, full: false, run: false, bound: null, quiet: false, marked: new Set(),
+        ...facts, ids: new Map(), queued: false, over: false, full: false, run: false, bound: null, quiet: false, marked: new Set(), seen: new Map(),
         saidAt: deps.account(facts.appId).at,
       }
       tabs.set(t.appId, t)
@@ -448,6 +462,7 @@ export function createMachineConversations(deps: MachineConversationsDeps) {
           // Another start of the tab: the holder numbers its files afresh, and Transcripts may have ended the run at its spawn.
           t.ids.clear()
           t.marked.clear()
+          t.seen.clear()
           t.run = false
           t.bound = null
           ask(t)
@@ -479,8 +494,8 @@ export function createMachineConversations(deps: MachineConversationsDeps) {
       applied = new Set(out)
       for (const t of tabs.values()) if (was.has(t.did) !== applied.has(t.did)) deps.changed(t.appId)
       for (const did of fresh) {
-        for (const t of ofMachine(did)) { endRun(t, 'exited'); t.ids.clear(); t.capped = undefined }
-        queueOn(did, 'left out', () => forgetMachineCopies(root(), did, true))
+        for (const t of ofMachine(did)) { endRun(t, 'exited'); t.ids.clear(); t.seen.clear(); t.capped = undefined }
+        queueOn(did, 'left out', () => forgetMachineCopies(root(), did, true).finally(() => totals.delete(did)))
         await chains.get(did)
       }
       if (fresh.length) await deps.transcripts()?.query('delete-machine', {})
@@ -489,13 +504,13 @@ export function createMachineConversations(deps: MachineConversationsDeps) {
     /** A machine removed from the Machines page: its copies go, and what Transcripts and Tokenomics hold stays. */
     async removed(did: string): Promise<void> {
       for (const t of ofMachine(did)) { t.over = true; endRun(t, 'exited'); tabs.delete(t.appId) }
-      queueOn(did, 'removed', () => forgetMachineCopies(root(), did, false))
+      queueOn(did, 'removed', () => forgetMachineCopies(root(), did, false).finally(() => totals.delete(did)))
       await chains.get(did)
     },
 
     /** Conversations were deleted here: the copies the transcripts worker noted are cut, each machine's in its own turn. */
     cut(dids: string[]): void {
-      for (const did of dids) if (DID_RE.test(did)) queueOn(did, 'cut', async () => deps.transcripts()?.query('cut-copies', { did }))
+      for (const did of dids) if (DID_RE.test(did)) queueOn(did, 'cut', async () => { totals.delete(did); await deps.transcripts()?.query('cut-copies', { did }) })
     },
 
     /** The tab's copy, or its machine's copies, reached their bound. */

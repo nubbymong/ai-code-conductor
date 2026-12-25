@@ -197,7 +197,7 @@ export function RemoteBar({ name, address, needsCheck, setup, setupHeadingRef, l
       )}
       {stoppingRead && (
         <RightBarSection testId="machines-bar-stop-reading">
-          <Question action={W.stopReading} name={name} confirm={W.stopReading} more={W.transcriptsGo} onConfirm={onStopReadConfirm} onKeep={onStopReadKeep} testId="machines-transcripts-question" />
+          <Question action={W.stopReading} name={name} confirm={W.stopReading} line={`Its transcripts and usage are removed from this computer. ${name} keeps its own.`} onConfirm={onStopReadConfirm} onKeep={onStopReadKeep} testId="machines-transcripts-question" />
         </RightBarSection>
       )}
       {needsCheck && (
@@ -236,7 +236,7 @@ export function RemoteBar({ name, address, needsCheck, setup, setupHeadingRef, l
           <span className="min-w-0 truncate font-mono text-[11px]" title={address} data-copy="data">{address}</span>
         </FormRow>
         <FormRow label={W.transcripts} testId="machines-bar-transcripts-row">
-          <ToggleSwitch label={W.readTranscripts} state={read ? 'on' : 'off'} onToggle={() => onRead(!read)} testId="machines-bar-transcripts" />
+          <ToggleSwitch label={W.transcripts} state={read ? 'on' : 'off'} onToggle={() => onRead(!read)} testId="machines-bar-transcripts" />
         </FormRow>
       </RightBarSection>
       <RunningSection machine={name} rows={rows} empty={MACHINE_WORDS.noSessions} busy={busy} testId="machines-bar-running" />

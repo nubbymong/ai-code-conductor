@@ -123,6 +123,8 @@ export interface TkDailyPoint {
 }
 
 export interface TkSummary {
+  /** 2.1.3-beta.44: the figures hold usage of another machine. */
+  machines?: boolean
   kpis: TkKpis
   /** Usage track MP11: the same figures for each provider. */
   kpisByProvider: Record<TkProvider, TkKpis>

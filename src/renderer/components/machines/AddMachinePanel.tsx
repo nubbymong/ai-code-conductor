@@ -380,6 +380,8 @@ export function AddMachinePanel({ fill, passwordConfigs, addedAt, nameOf, onConn
           <p className="text-[12px] leading-5 truncate" style={{ color: 'var(--text-primary)' }} data-testid="remote-consent-text">
             <span>{INSTALL_ON} </span><span data-copy="data">{shownName}</span><span>?</span>
           </p>
+          {/* A reason line, one a section: an install asked again has its own. */}
+          {!again && <p className="text-[11px] leading-4 mt-1" style={{ color: 'var(--text-muted)' }} data-reason="code" data-reason-line="" data-testid="remote-consent-transcripts">Its transcripts and usage are read until you turn that off</p>}
           <div className="flex items-center gap-2 mt-2" data-testid="remote-consent-buttons">
             <DialogButton variant="primary" disabled={step === 'installing'} onClick={() => { void install() }} testId="remote-consent-install">{W.install}</DialogButton>
             <DialogButton variant="ghost" disabled={step === 'installing'} onClick={onCancel} className={CANCEL_HOVER} style={CANCEL_STYLE} testId="remote-consent-cancel">{W.cancel}</DialogButton>

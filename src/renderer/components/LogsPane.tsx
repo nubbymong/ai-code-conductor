@@ -18,6 +18,7 @@ import { stripSpoofableText } from '../../shared/safe-text'
 import { acquireLogsFollow } from '../lib/logs-follow'
 import { restartLogging, useLoggingNow, useOnLoggingBack } from '../lib/logging-service'
 import { providerIndexingOff } from '../../shared/logs-retention'
+import { OPEN_MACHINES_EVENT } from './machines/useMachineFocus'
 
 interface Props {
   sessionId: string
@@ -81,9 +82,14 @@ export default function LogsPane({ sessionId }: Props) {
     const m = session?.sshConfig ? sessionMachine(session, s.machines) : undefined
     return m ? machineLabel(m) : undefined
   })
-  const machine = structuralReason === 'ssh'
+  const onMachine = structuralReason === 'ssh'
+  const machine = onMachine
     ? stripSpoofableText(addedName || session?.sshConfig?.host || '', 120).trim() || undefined
     : undefined
+
+  // 2.1.3-beta.44: a tab whose machine is left out on the Machines page says so, with the way there.
+  const leftOut = useSettingsStore((s) => s.settings.transcriptsMachinesOff)
+  const leftOutDid = onMachine && session?.remoteDid && leftOut?.includes(session.remoteDid) ? session.remoteDid : undefined
 
   // ---- no-transcript-yet detection via ingestStatus -------------------------
   // Only relevant when the session COULD index (no structural reason, logging on).
@@ -216,6 +222,7 @@ export default function LogsPane({ sessionId }: Props) {
           watchedCwd={emptyReason === 'no-transcript' ? watchedCwd : null}
           agentName={caps.agentName || undefined}
           machine={machine}
+          onOpenMachines={leftOutDid ? () => window.dispatchEvent(new CustomEvent(OPEN_MACHINES_EVENT, { detail: { did: leftOutDid } })) : undefined}
           onTurnOn={globalLogging === false
             ? () => void updateSettings({ loggingEnabled: true })
             : providerOff
