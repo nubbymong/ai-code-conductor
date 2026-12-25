@@ -365,9 +365,9 @@ export function createMachineConversations(deps: MachineConversationsDeps) {
       }
       const free = made.filter((c) => !used.has(c.id))
       const mine = new Set(t.ids.values())
-      // One file and one copy: whether it is that file is seen as it is read on. With more, each copy goes to the file it matches.
-      if (left.length === 1 && made.length === 1 && free.length === 1) give(left.pop()!, free[0].id)
-      else for (const c of [...free, ...made.filter((c) => c.meta.taken && used.has(c.id) && !mine.has(c.id))]) {
+      // Each copy goes to the file it matches; a file that matches none takes a number of its own, so no copy is begun over
+      // with another file's bytes.
+      for (const c of [...free, ...made.filter((c) => c.meta.taken && used.has(c.id) && !mine.has(c.id))]) {
         for (const entry of left) {
           if (!await isOf(files, gen, entry, c.meta)) continue
           give(entry, c.id)
@@ -394,19 +394,16 @@ export function createMachineConversations(deps: MachineConversationsDeps) {
     const made = await readCopyMeta(base, t.did, id)
     let meta: CopyMeta = made ?? fresh(t, id, conversation)
     if (conversation && made) meta = { ...meta, provider: t.provider, configId: t.configId }
-    /** There is no note of this file. */
-    let unnoted = !made
-    // Kept over a leave-out: of the file it was taken from, what had been taken is words again and what is after it, up to the
-    // length it has now, numbers; of any other file the note says nothing.
+    // Kept over a leave-out, and given to its own file alone (place()): what had been taken is words again, and what is after
+    // it, up to the length the file has now, numbers.
     if (meta.was) {
       const { was, ...rest } = meta
-      unnoted = !await isOf(files, gen, entry, meta)
-      meta = unnoted ? { ...fresh(t, id, conversation), file: rest.file, rev: rest.rev } : { ...rest, never: [Math.min(rest.never?.[0] ?? was.taken, was.taken), entry.size] }
+      meta = { ...rest, never: [Math.min(rest.never?.[0] ?? was.taken, was.taken), entry.size] }
       await writeCopyMeta(base, t.did, id, meta)
     }
     // A file with no note yet may hold words said while they were left out, where another file of the conversation has some
     // left out.
-    if (conversation && unnoted && await partial(t, conversation)) meta.seenOff = true
+    if (conversation && !made && await partial(t, conversation)) meta.seenOff = true
     // The first look with words on after they were left out: what the file holds so far is only ever numbers.
     const fromHere = async (): Promise<void> => {
       if (!conversation || !meta.seenOff || !follow(t)) return
@@ -455,12 +452,14 @@ export function createMachineConversations(deps: MachineConversationsDeps) {
       const whole = chunk.lastIndexOf(10) + 1
       // A file of which nothing is kept yet, begun before words were last switched on (or naming no time), or forked from a
       // conversation with words left out, starts its words where it now ends.
-      if (conversation && whole && (unnoted || !meta.rev) && !meta.len && !meta.wordsFrom) {
+      if (conversation && whole && !meta.rev && !meta.len && !meta.wordsFrom) {
         const text = chunk.toString('utf8', 0, whole)
         const forked = forkedFromOf(text)
         if ((when.since && firstStamp(text) < when.since) || (forked && await partial(t, forked))) meta.wordsFrom = entry.size
       }
-      const added = whole ? await keep(t, entry, copyPath(base, t.did, meta.file), chunk.subarray(0, whole), meta, held.max - held.bytes, when.deleted) : 0
+      // In a file new here or begun over, what was written before words were last switched on is numbers, wherever it lies.
+      const cut = (): number => Math.max(when.deleted(), !made || (meta.rev && !meta.never) ? when.since : 0)
+      const added = whole ? await keep(t, entry, copyPath(base, t.did, meta.file), chunk.subarray(0, whole), meta, held.max - held.bytes, cut) : 0
       // Taken at the next look, after the cut.
       if (added === undefined) return
       if (added === null) {

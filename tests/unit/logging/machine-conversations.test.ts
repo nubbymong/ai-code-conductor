@@ -359,6 +359,35 @@ describe('which file is which', () => {
     expect(copyText()).toContain('after it')
   })
 
+  it('keeps what it has of a conversation when a new tab lists only another file of it', async () => {
+    const mc = createMachineConversations(deps())
+    const one = watch(mc, 'tab1')
+    const start = said('the start of both')
+    one.machine.put(1, start + said('only in the first'), 'conversation', 1, sid(9))
+    await one.turn()
+    one.signals.ended!('tab1')
+    const again = watch(createMachineConversations(deps()), 'tab2')
+    again.machine.put(1, start + said('another way'), 'conversation', 2, sid(9))
+    await again.turn()
+    expect(holding('only in the first')).toHaveLength(1)
+    expect(holding('another way')).toHaveLength(1)
+  })
+
+  it('rewritten with a new head, a file keeps what was said before words were switched on out of its new copy', async () => {
+    const mc = createMachineConversations(deps())
+    settings = { loggingEnabled: false }
+    await mc.settingsSaved(); await mc.settle()
+    const t = watch(mc, 'tab1')
+    settings = {}
+    await mc.settingsSaved(); await mc.settle()
+    // Its first record is new, the records after it are the old ones.
+    t.machine.put(1, said('a new head', LATER) + said('the otter counts pebbles'), 'conversation', 1, sid(9))
+    const u = watch(mc, 'tab2')
+    await u.turn()
+    expect(holding('the otter counts pebbles')).toEqual([])
+    expect(holding('a new head')).toHaveLength(1)
+  })
+
   it('keeps one copy for two tabs that list one file, as when one takes up a conversation the other had', async () => {
     const mc = createMachineConversations(deps())
     const one = watch(mc, 'tab1')
@@ -630,7 +659,7 @@ describe('a conversation whose words were left out stays so in every file of it'
     t.machine.put(1, said('written over '.repeat(40)) + said(offWords) + answered(1), 'conversation', 1, sid(9))
     await t.turn()
     expect(holding(offWords)).toEqual([])
-    t.machine.more(1, said('after the change'))
+    t.machine.more(1, said('after the change', LATER))
     await t.turn()
     expect(holding(offWords)).toEqual([])
     expect(copyText()).toContain('after the change')

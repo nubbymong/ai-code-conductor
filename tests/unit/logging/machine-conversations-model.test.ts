@@ -12,8 +12,8 @@
  *   d. after Delete all, no word said before it is in any copy;
  *   e. after a machine is left out, nothing of its words is on the drive; after Remove and the next start, no folder of it.
  *
- * A machine whose clock is behind may lose the words of a conversation begun within that lag of the switches coming on, and
- * the sequences do not ask for those. Left out of the sequences after a Delete all: any step that writes a file bringing earlier words along (a second file written
+ * A machine whose clock is behind may lose what was said within that lag after the switches came on or everything was deleted,
+ * and the sequences do not ask for that; one whose clock is ahead has had a turn read before the steps begin. Left out of the sequences after a Delete all: any step that writes a file bringing earlier words along (a second file written
  * on going back, a fork, a file rewritten). The assistant writes such a file later, and it is taken as on this computer.
  *
  * MACHINE_MODEL_RUNS=3000 runs more seeds; MACHINE_MODEL_SEED=n runs that one alone.
@@ -171,7 +171,7 @@ function seeded(seed: number): () => number {
   }
 }
 
-interface Word { text: string; status: 'never' | 'may' | 'must'; decided: boolean; fresh: boolean; lastOn: number; holders: Set<number> }
+interface Word { text: string; status: 'never' | 'may' | 'must'; decided: boolean; fresh: boolean; lastOn: number; at: number; holders: Set<number> }
 interface Usage { id: string; status: 'may' | 'must'; decided: boolean; holders: Set<number> }
 interface Line { text: string; words: Word[]; usage?: Usage }
 /** A file on the machine. `begin`: when its conversation's first record was written, by this computer's clock. */
@@ -210,6 +210,7 @@ class World {
   tainted = new Set<string>()
   prevOff = new Set<string>()
   lastOn = 0
+  deletedAt = 0
   removed = false
   deletedOnce = false
   steps: string[] = []
@@ -297,7 +298,8 @@ class World {
         for (const w of line.words) {
           if (w.decided) continue
           w.decided = true
-          if (w.status !== 'never' && on && w.fresh && w.lastOn === this.lastOn && f.begin > this.lastOn + Math.max(0, -this.lead) && !this.tainted.has(f.conv)) w.status = 'must'
+          const lag = Math.max(0, -this.lead)
+          if (w.status !== 'never' && on && w.fresh && w.lastOn === this.lastOn && f.begin > this.lastOn + lag && w.at > this.deletedAt + lag && !this.tainted.has(f.conv)) w.status = 'must'
         }
         const u = line.usage
         if (u && !u.decided) { u.decided = true; if (this.usageOn) u.status = 'must' }
@@ -307,7 +309,7 @@ class World {
 
   private newWord(s: Session, f: MFile): Word {
     const on = this.wordsOn(s.cfg)
-    const w: Word = { text: `zq${this.seed}w${this.made++}qz`, status: on ? 'may' : 'never', decided: false, fresh: !s.quiet && s.startedAt >= this.lastOn, lastOn: this.lastOn, holders: new Set([f.key]) }
+    const w: Word = { text: `zq${this.seed}w${this.made++}qz`, status: on ? 'may' : 'never', decided: false, fresh: !s.quiet && s.startedAt >= this.lastOn, lastOn: this.lastOn, at: this.clock, holders: new Set([f.key]) }
     if (!on) this.tainted.add(f.conv)
     this.words.push(w)
     return w
@@ -402,7 +404,7 @@ class World {
 
   private async deleteAll(crashAt?: number): Promise<void> {
     let dropped = false
-    this.mc.deletedAll?.()
+    await this.mc.deletedAll?.()
     await this.settle()
     if (this.serviceUp) {
       noteCuts(COPIES, () => true)
@@ -416,6 +418,7 @@ class World {
     await this.settle()
     if (dropped) {
       this.deletedOnce = true
+      this.deletedAt = this.clock
       for (const w of this.words) { w.status = 'never'; w.decided = true }
     } else {
       for (const w of this.words) if (w.status === 'must') w.status = 'may'
@@ -476,8 +479,10 @@ class World {
     const f = s.conv!
     const had = sizeOf(f)
     const longer = this.chance(0.5)
-    for (const l of f.lines) for (const w of l.words) { if (w.status === 'must') w.status = 'may'; w.decided = true }
-    for (const l of f.lines) if (l.usage) { l.usage.status = 'may'; l.usage.decided = false }
+    // What it held is now in another file: a copy of the one it replaced may stand until the tab that has it looks again.
+    const version = f.key + 1000 * ++this.made
+    for (const l of f.lines) for (const w of l.words) { if (w.status === 'must') w.status = 'may'; w.decided = true; w.holders.add(version) }
+    for (const l of f.lines) if (l.usage) { l.usage.status = 'may'; l.usage.decided = false; l.usage.holders.add(version) }
     this.tainted.add(f.conv)
     const head = this.newWord(s, f)
     const line = this.record({ type: 'user', timestamp: this.stamp(), sessionId: f.conv, message: { role: 'user', content: head.text } }, [head])
@@ -504,6 +509,17 @@ class World {
     this.settings = { ...this.settings, transcriptsMachinesOff: this.left ? [] : [DID] }
     await this.save()
     return this.left ? 'machine left out' : 'machine ticked'
+  }
+
+  /** A turn read as it ends, which shows how far the machine's clock is ahead. */
+  async firstTurn(): Promise<void> {
+    this.clock += 1000
+    const s = this.launch()
+    await this.settle()
+    this.write(s)
+    this.ask(s)
+    await this.settle()
+    this.decide(s)
   }
 
   /** One step; says what it did. */
@@ -535,11 +551,12 @@ class World {
     if (roll < 51) {
       if (live.connected) { live.connected = false; return `drop ${live.appId}` }
       live.connected = true
+      const asked = !live.attached || live.pending
       if (!live.attached) this.attach(live)
       else if (live.pending) this.ask(live)
       live.pending = false
       await this.settle()
-      this.decide(live)
+      if (asked) this.decide(live)
       return `back ${live.appId}`
     }
     if (roll < 54) { live.conv = null; return `/clear in ${live.appId}` }
@@ -638,6 +655,7 @@ interface Failure { seed: number; at: number; fault: string; steps: string[] }
 async function run(seed: number): Promise<Failure | null> {
   const w = new World(seed)
   await w.boot()
+  if (w.lead > 0) await w.firstTurn()
   const steps: string[] = []
   for (let i = 0; i < 30 && !w.over; i++) {
     steps.push(await w.step())
