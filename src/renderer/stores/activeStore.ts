@@ -84,8 +84,8 @@ export const SCREEN_REST_MS = 1500
 export const HIDDEN_READ_MS = 10_000
 /** Eleven minutes unheard and an agent's end is taken as lost: one more than the ten a command of an agent runs by default at most, silent. */
 export const AGENT_LOST_MS = 660_000
-/** How long a count an agent's end lowered to none waits for the next event: the main agent that end wakes says so a
- *  moment later, and the card must not drop in between. */
+/** How long a count an agent's end lowered to none is still held: the main agent that end wakes says so a moment
+ *  later, and the card must not drop in between. */
 export const AGENT_END_HOLD_MS = 1000
 /** Activation grace (RC8): after a session click/switch or a terminal resize,
  *  the TUI repaints (focus-report response, ConPTY redraw) — output that is a
@@ -152,7 +152,7 @@ const listed = new Map<string, RunningCount>()
 // Sessions whose main turn is on: from a prompt or a tool of the main agent until its end, its silence or the run's end.
 // While it is not on, the screen may lower what the session holds.
 const turnOn = new Set<string>()
-// Per session (epoch ms): when a lowering to none that waits for the next event is taken without one.
+// Per session (epoch ms): when a lowering to none that an agent's end asked for is taken, unless a list replaces it.
 const noneAt = new Map<string, number>()
 // Per session: what its screen said at the last look, where that was less than was held. The next look must agree.
 const saidLess = new Map<string, ScreenRunning>()
@@ -549,10 +549,7 @@ function agentsNow(id: string, now: number): number {
 function noteTurnEvent(e: HookEventSignal): void {
   const id = e?.sessionId
   if (!id || !dataSubs.has(id)) return
-  const waiting = noneAt.get(id)
   takeTurnEvent(id, e)
-  // The next event settles a lowering to none that waits, unless it set it afresh.
-  if (waiting !== undefined && noneAt.get(id) === waiting) forgetRunning(id)
   publishRunning()
 }
 
