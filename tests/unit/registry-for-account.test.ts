@@ -8,7 +8,7 @@ import { join, resolve, relative, sep } from 'node:path'
 import bundledJson from '../../resources/model-registry.json'
 import servedJson from '../../resources/model-registry-where-served.json'
 import {
-  registryForAccount, withServedRows, whereServedModelOf, buildModelPickerRows, resolveModelInfo, type ModelRegistry, type ServedRows,
+  registryForAccount, withServedRows, whereServedModelOf, buildModelPickerRows, resolveModelInfo, type ModelRegistry, type ServedModels, type ServedRows,
 } from '../../src/shared/model-registry'
 import { mergeModelData } from '../../src/main/model-registry-data'
 import { claudeReviewModels, codexReviewModels } from '../../src/main/review-request'
@@ -17,6 +17,7 @@ const bundled = bundledJson as unknown as ModelRegistry
 const served = servedJson as unknown as ServedRows
 const registry = withServedRows(bundled, served)
 const IDS = served.models.map((m) => m.id)
+const listOf = (provider: ServedModels['provider'], ids: readonly string[], whole: boolean): ServedModels => ({ provider, ids, whole })
 const offered = (r: ModelRegistry, p: 'claude' | 'codex' = 'claude') => buildModelPickerRows(r, p).map((x) => x.value)
 const info = (r: ModelRegistry, id: string) => {
   const { label, efforts, fallbackPricing, colors, family } = resolveModelInfo(r, id)
@@ -25,21 +26,21 @@ const info = (r: ModelRegistry, id: string) => {
 
 describe('registryForAccount', () => {
   it('an account with no list sees today\'s menu, and so does one served none of the marked models', () => {
-    for (const list of [null, undefined, { ids: [], whole: false }, { ids: ['claude-opus-5-6'], whole: false }]) {
+    for (const list of [null, undefined, listOf('claude', [], false), listOf('claude', ['claude-opus-5-6'], false)]) {
       expect(offered(registryForAccount(registry, list))).toEqual(offered(bundled))
     }
     expect(claudeReviewModels(registry)).toEqual(claudeReviewModels(bundled))
   })
 
   it('an account served a marked model is offered it, by its short name, and nothing else changes', () => {
-    const r = registryForAccount(registry, { ids: [IDS[0]], whole: false })
+    const r = registryForAccount(registry, listOf('claude', [IDS[0]], false))
     expect(offered(r).filter((v) => !offered(bundled).includes(v))).toEqual([IDS[0]])
     expect(buildModelPickerRows(r).find((x) => x.value === IDS[0])?.label).toBe(served.models[0].label)
     expect(claudeReviewModels(r)).toContain(IDS[0])
   })
 
   it('names, levels, colours and prices are the same for every account, and a session on a marked model reads right without it', () => {
-    const lists = [null, { ids: IDS, whole: false }, { ids: ['gpt-5.5'], whole: true }]
+    const lists = [null, listOf('claude', IDS, false), listOf('codex', ['gpt-5.5'], true)]
     for (const id of [...IDS, 'claude-opus-5-6', `${IDS[0]}[1m]`]) {
       const all = lists.map((l) => info(registryForAccount(registry, l), id))
       expect(all[1]).toEqual(all[0])
@@ -51,12 +52,21 @@ describe('registryForAccount', () => {
   it('a whole list takes away the listed family\'s models it lacks, and no other family\'s', () => {
     const codex = offered(registry, 'codex')
     expect(codex.length).toBeGreaterThan(1)
-    const r = registryForAccount(registry, { ids: [codex[1]], whole: true })
+    const r = registryForAccount(registry, listOf('codex', [codex[1]], true))
     expect(offered(r, 'codex')).toEqual([codex[1]])
     expect(codexReviewModels(r)).toEqual([codex[1]])
     expect(offered(r)).toEqual(offered(bundled))
     // A list of what was only seen to run takes nothing away.
-    expect(offered(registryForAccount(registry, { ids: [codex[1]], whole: false }), 'codex')).toEqual(codex)
+    expect(offered(registryForAccount(registry, listOf('codex', [codex[1]], false)), 'codex')).toEqual(codex)
+  })
+
+  it('a whole list with none of the models the registry knows offers none of that program\'s', () => {
+    const r = registryForAccount(registry, listOf('codex', ['gpt-z'], true))
+    expect(offered(r, 'codex')).toEqual([])
+    expect(codexReviewModels(r)).toEqual([])
+    expect(offered(r)).toEqual(offered(bundled))
+    // Another program's whole list says nothing of this one's.
+    expect(offered(registryForAccount(registry, listOf('claude', ['gpt-z'], true)), 'codex')).toEqual(offered(registry, 'codex'))
   })
 
   it('a model list read between releases does not take the mark or the models away', () => {
@@ -64,7 +74,7 @@ describe('registryForAccount', () => {
     fetched.models = fetched.models.slice(0, 3)
     const r = withServedRows(mergeModelData(bundled, fetched, '2026-12-25'), served)
     expect(offered(r)).not.toContain(IDS[0])
-    expect(offered(registryForAccount(r, { ids: [IDS[0]], whole: false }))).toContain(IDS[0])
+    expect(offered(registryForAccount(r, listOf('claude', [IDS[0]], false)))).toContain(IDS[0])
   })
 
   it('which marked model a name is: its id, also with a suffix; nothing for another model', () => {
