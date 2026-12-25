@@ -20,7 +20,8 @@ import type { SessionProvider } from '../../../src/main/providers/types'
 import { registerProvider } from '../../../src/main/providers'
 import { claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
 import { codexRemoteLaunch } from '../../../src/main/providers/codex/remote-launch'
-import { forgetRemoteHelperTab, remoteHelperFlowState, remoteHelperPty, remoteTabConversationFiles, setRemoteHelperDeps } from '../../../src/main/remote-helper'
+import { forgetRemoteHelperTab, noteRestoredRemoteTabs, pressRemoteTab, remoteHelperFlowState, remoteHelperPty, remoteTabConversationFiles, setRemoteHelperDeps } from '../../../src/main/remote-helper'
+import { IPC } from '../../../src/shared/ipc-channels'
 import { remoteSessionId, type RemoteHelperPty } from '../../../src/main/remote-helper/session'
 import type { RemoteMachineRecord, RemoteMachines } from '../../../src/main/remote-helper/machines'
 import { DEFAULT_PROVIDER_ID } from '../../../src/shared/providers/ids'
@@ -75,10 +76,11 @@ afterEach(() => {
   fs.rmSync(store, { recursive: true, force: true })
 })
 
-function start(id: string, caps: string[], extra: Record<string, unknown> = {}): { holder: FakeHolder; pty: RemoteHelperPty } {
-  forgetRemoteHelperTab(id)
+/** The machine answers, with a holder of these abilities for tab `id`; `kept`, one whose program already runs there. */
+function answering(id: string, caps: string[], kept = false): FakeHolder {
   const holder = new FakeHolder(remoteSessionId(id), id, store)
   holder.caps = caps
+  if (kept) Object.assign(holder, { launch: { t: 'term.launch' }, child: 'running' })
   const record = (): Record<string, unknown> => ({ ...holder.record(), endpoint: `/tmp/aicc-1000/${holder.sid}-0123456789abcdef.sock` })
   ssh.host = {
     answer: (c: ExecCall) => {
@@ -86,11 +88,17 @@ function start(id: string, caps: string[], extra: Record<string, unknown> = {}):
       if (c.script === 'reads' || c.script === 'files' || c.script === 'unsession') return { stdout: result(n, {}) }
       if (c.script === 'field') return { stdout: `AICC-HASH ${n} ok ${SHA}\n` }
       if (c.script === 'hold') return { stdout: `AICC-HASH ${n} ok ${SHA}\n${JSON.stringify(record())}\n` }
-      if (c.script === 'list') return { stdout: `AICC-HASH ${n} ok ${SHA}\n${JSON.stringify({ v: 1, sessions: [], removed: 0, skipped: 0 })}\n` }
+      if (c.script === 'list') return { stdout: `AICC-HASH ${n} ok ${SHA}\n${JSON.stringify({ v: 1, sessions: kept ? [{ ...record(), away: null, lifetime: 'until-ended' }] : [], removed: 0, skipped: 0 })}\n` }
       return { code: 1 }
     },
     bridge: () => (holder.ended ? null : holder.connect()),
   }
+  return holder
+}
+
+function start(id: string, caps: string[], extra: Record<string, unknown> = {}): { holder: FakeHolder; pty: RemoteHelperPty } {
+  forgetRemoteHelperTab(id)
+  const holder = answering(id, caps)
   return { holder, pty: remoteHelperPty(win, id, { ssh: SSH_TAB, ...extra }, 100, 30) as unknown as RemoteHelperPty }
 }
 
@@ -125,5 +133,24 @@ describe('the launch names the session\'s conversation files, to a holder that g
     await until('the word', () => remoteHelperFlowState('convo-older')?.conversations === false)
     pty.kill()
     await pty.ended
+  })
+
+  it('a restored tab that waited for its machine, answered by a holder from before, is told in its window that it is not copied', async () => {
+    const id = 'convo-waited'
+    forgetRemoteHelperTab(id)
+    noteRestoredRemoteTabs([{ id }])
+    const words: Array<Record<string, unknown>> = []
+    const shown = { webContents: { send: (channel: string, word: unknown) => { if (channel === `${IPC.SSH_FLOW_STATE}:${id}`) words.push(word as Record<string, unknown>) } }, isDestroyed: () => false }
+    const timedOut = { code: 255, stderr: 'ssh: connect to host rocky.lan port 22: Connection timed out' }
+    ssh.host = { answer: (c: ExecCall) => (c.script === 'reads' ? { stdout: result(c.values[0], {}) } : timedOut), bridgeCut: () => timedOut }
+    const { detachable: _off, ...kept } = SSH_TAB
+    const pty = remoteHelperPty(shown, id, { ssh: kept, remoteVia: 'helper' }, 100, 30) as unknown as RemoteHelperPty
+    await until('it waits', () => pressRemoteTab(id) === 'started')
+    const holder = answering(id, BASE, true)
+    await until('its machine is asked again and answers', () => { if (!holder.attached) pressRemoteTab(id); return holder.attached !== null })
+    await until('the window is told', () => words.at(-1)?.conversations === false)
+    pty.kill()
+    await pty.ended
+    forgetRemoteHelperTab(id)
   })
 })

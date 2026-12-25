@@ -1899,7 +1899,8 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
     const answered = restoredStart && !pty.waited
     // PARI42 PR 4, D4: `resumed` only for a launch that carried an id: with none, nothing was resumed, and the word below says so instead.
     const resumed = resumes && carriesOn && !opensList && !replacing && pty.untilEnded && !pty.attachedToKept
-    if ((answered || resumed || pty.conversationFiles) && !isPartnerPtyId(sessionId) && !win.isDestroyed()) {
+    // 2.1.3-beta.44: a tab whose conversation is watched is told whether it is copied, one whose holder gives no files too.
+    if ((answered || resumed || d.conversations?.reads(sessionId) !== undefined) && !isPartnerPtyId(sessionId) && !win.isDestroyed()) {
       win.webContents.send(`${IPC.SSH_FLOW_STATE}:${sessionId}`, { ...(remoteHelperFlowState(sessionId) ?? { state: SSH_THROUGH_HELPER, ...(pty.untilEnded ? { kept: { did: m.did } } : {}) }), ...(answered ? { running: true as const } : {}), ...(resumed ? { resumed: true as const } : {}) } satisfies RemoteHelperFlow)
     }
     // 2.1.3-beta.42 (PARI42 PR 4, D4): a start meant to carry on that carries nothing begins a new conversation, never the newest one in
