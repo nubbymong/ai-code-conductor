@@ -13,8 +13,12 @@ id as this computer gave it, and a digest. No name from a machine is a part of a
 path.
 
 **Which file is which.** A conversation is known by its own id, another file by
-its first line. Before a copy is read on, the last bytes taken are read again in
-the same read; where they are not there, it is taken again under a new name.
+its first line. Each copy goes to the file whose bytes it holds, the longest
+copy first, so two tabs on one file share a copy, a file that grew out of
+another takes its own, and a file rewritten into what another tab has copied
+goes on into that copy. Before a copy is read on, the last bytes taken are read
+again in the same read; where they are not there, it is taken again under a new
+name.
 
 **Words.** The one rule (`should-register-run.ts`): indexing off for the app,
 the assistant or the config writes only the lines usage is counted from, and a
@@ -28,15 +32,26 @@ conversation forked from it (by the tab, or named by a record): each counts from
 the length its file has when first seen with words on. Switching indexing off is
 noted on every conversation kept, whether a tab of it is connected or not.
 
+**When words were last switched on** is kept per machine, in
+`<machine id>.words.json` beside its folder: the switches then off, the time one
+last came on, the time of the last Delete all, and how far the machine's clock is
+ahead (the times of its files show it). A conversation with no note whose first
+record is older, or names no time, starts its words at the length then listed; in
+a copy that is new or begun over, a line from before that time or the last Delete
+all is written as numbers. The record's time is the machine's clock, so its lead
+is taken off: a machine that is behind may lose what was said within that lag.
+(`indexing-gaps.ts` keeps periods of this computer's conversations, no switch
+time, so it could not serve.)
+
 **Whose usage.** The note lists from which byte of the copy which account. A
 sign-in made inside a tab is followed where the app notices it for a machine's
 tab (Claude Code); elsewhere the tab keeps the account it was started on.
 
 **A note with no copy** is what stays of a conversation of a machine that is left
-out: its lengths, and nothing of the conversation, beside one mark that the
-machine was left out. Ticked again, words said meanwhile with indexing off are
-not taken; where a note is gone or cannot be read, words start at the size listed
-then.
+out: its lengths and a digest of the last bytes taken, nothing of the
+conversation. Ticked again, it is given only to the file it was taken from: what
+had been taken is words again, what was added meanwhile is numbers. Any other
+file is one with no note.
 
 **Bounds.** One copy takes at most 512 MB of a file (what a carry of a
 conversation on this computer stops at), one machine's copies at most 2 GB, and a
@@ -51,7 +66,10 @@ copies and keeps the rows. Deleting a conversation in Transcripts, by hand or by
 Keep for, notes its copy first and then has it cut to the numbers; Delete all
 does the same for every copy, with indexing on or off. A copy that is noted is
 appended to no further until the cut is made; one in use at that moment is cut at
-the next turn on that machine or at the app's next start.
+the next turn on that machine or at the app's next start. At its start the app
+also removes what an unfinished removal left of a machine (only where the record
+of machines could be read); Delete all does so for one set aside, and stops
+before the index goes where a machine's folder cannot be listed.
 
 **Keys.** The machine is part of the key everywhere a row is found, changed or
 deleted: the stored session id of a machine's turn carries the machine, so it
@@ -60,7 +78,8 @@ store's own keys are unchanged. A message with the same keys as one of this
 computer counts once in the figures, as this computer's.
 
 **Cost at rest.** No timer, no poll, no program started. A machine is asked at a
-turn's end, a sub-agent's end and a tab's start or attach: one list, then one
+turn's end, a sub-agent's end and once a tab's connection is up after a start or
+an attach: one list, then one
 read for each file that grew (it begins up to 1 KB before what was taken), and a
 first-line read for a new file that has no id of its own. With indexing and
 Tokenomics off it is one list and no read. The usage worker is neither started
@@ -83,7 +102,10 @@ out while an answer is on the way, and markdown in a message.
 
 **Left for a later pull request.** Resume and Start from this for a machine's
 conversation; a session started on a machine outside the app; Insights over the
-copies; a conversation Codex writes afresh after going back (public issue 894).
+copies; a conversation Codex writes afresh after going back (public issue 894);
+after a machine is removed, the head of its conversations in Transcripts shows no
+cost or model. A second file Codex writes after a Delete all brings the earlier
+words along and is taken, as on this computer.
 
 ### Lines for the beta.44 entry
 

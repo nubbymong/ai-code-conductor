@@ -118,11 +118,15 @@ each machine you added. On Windows a registry key keeps the app's settings.
   of it: how long the file on the machine was, which account was in use, from
   where in the file words may be kept, and the conversation's id, assistant and
   config. With indexing and Tokenomics both off only the lengths are noted, so
-  that what was said then is never taken later. One file is copied up to 512 MB
+  that what was said then is never taken later. For each machine it also keeps
+  which of these switches are off, when one was last switched on, when
+  everything was last deleted and how far the machine's clock is ahead, so that
+  a conversation it meets later is not taken from before those times. One file is copied up to 512 MB
   and one machine's up to 2 GB. Leaving a machine out on the Machines page
   deletes its copies and what Transcripts and Tokenomics hold of it; a note of
   each conversation stays, with no word of it, so that what was said with
-  indexing off is not taken if you tick the machine again. Remove deletes the
+  indexing off or while it was left out is not taken if you tick the machine
+  again. Remove deletes the
   machine's copies; deleting a conversation in Transcripts, by hand or by Keep
   for, cuts its copy to the numbers, and Delete all does that to every copy,
   with indexing on or off. A copy that is in use at that moment is cut at the

@@ -1627,12 +1627,14 @@ up, so a conversation can trail by up to a minute until then.
 
 **Conversations of your other machines.** A Claude Code or Codex tab on a
 machine you added has its conversation copied to this computer as each turn
-ends, and as the tab starts or attaches, by the same switches as a session
-here: with Indexing off (for the app, that assistant or that config) only the
+ends, and once the tab's connection is up after a start or an attach, by the
+same switches as a session here: with Indexing off (for the app, that assistant or that config) only the
 numbers Tokenomics counts are written, never a word, and with Tokenomics off
 too nothing is copied. As for a session here, switching Indexing off stops the
 words at once and switching it on counts for tabs started after; what was said
-meanwhile is never taken, also in a conversation forked from one. It is listed,
+meanwhile is never taken, also in a conversation forked from one. A
+conversation the app has not met before, begun before Indexing was last
+switched on, is taken from where it then ends. It is listed,
 searched and exported under the machine's name, and counted in Tokenomics. No
 page waits for a machine. A file is copied up to 512 MB and one machine up to
 2 GB; past that the tab's Transcripts pane says **Too large to copy** and
@@ -1645,7 +1647,8 @@ A machine is read until you turn that off. To leave one out, turn off
 transcripts and usage** in the bar's menu) and press **Stop reading**: its
 copies and its rows in Transcripts and Tokenomics are removed from this
 computer, and the machine keeps its own. Ticking it again takes them from the
-files there, without what was said with Indexing off. Removing the machine
+files there, without what was said while it was left out or with Indexing off.
+Removing the machine
 deletes its copies and keeps the rows. Deleting a conversation in Transcripts,
 by hand or by Keep for, cuts its copy to the numbers, and **Delete all** does
 that to every copy, with Indexing on or off; a copy in use at that moment is cut
