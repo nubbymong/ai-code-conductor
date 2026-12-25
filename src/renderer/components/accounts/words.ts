@@ -269,7 +269,7 @@ export const RATE_LIMITED_PAGE_TITLE = 'Background check rate limited'
 // rule: one number, rounded up). No state words, no sentence: a hover holds
 // the one reason line where a row offers nothing.
 
-/** The menu item that opens the list, and the dialog's title. */
+/** The menu item that opens the list, and the list's name. */
 export const SWITCH_ACCOUNT = 'Switch account'
 /** 2.1.3-beta.44: the question before a switch ends running work, and the
  *  card's menu while a switch waits for that work to end. */
@@ -294,7 +294,6 @@ export const THIS_SESSION_SPOKEN = 'this session'
 /** The two groups, the accounts not in use first. */
 export const NOT_IN_USE = 'Not in use'
 export const IN_USE = 'In use'
-/** The menu's last item: the dialog with every account. */
 /** A row's action where the account is not signed in on the tab's machine,
  *  and its state while the sign-in tab runs (SIGNING_IN). D54's one table
  *  holds the word. */

@@ -167,8 +167,8 @@ export default function HostSignInNotice({ suppressed = false }: { suppressed?: 
   return (
     <>
       {runs.map((r) => <HostRunner key={r.id} run={r} />)}
-      {/* The dialog the session menu asked for steps aside while the Adopt
-          question or a message shows; a notice's own always shows. */}
+      {/* A list a door asked for steps aside while the Adopt question or a
+          message shows; a notice's own always shows. */}
       {!suppressed && (notice || (!adoptAsk && !message)) && <SwitchMenuHost notice={notice} />}
       {!suppressed && !notice && adoptAsk && <AdoptDialog ask={adoptAsk} />}
       {!suppressed && !notice && !adoptAsk && message && <MessageDialog title={message.title} text={message.text} />}

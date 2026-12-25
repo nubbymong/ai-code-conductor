@@ -213,8 +213,8 @@ function AiccGroup({ children }: { children: React.ReactNode }) {
 }
 
 /** The account part: its colour as its dot, its name; it opens the Switch
- *  Account dialog where the session can switch (the status line's account
- *  does the same, lane V1). */
+ *  account list where the session can switch (the status line's account does
+ *  the same, lane V1). */
 function AccountPart({ name, colour, title, switchTitle = 'Switch account', sessionId, switchable, testId = 'session-pill-account', s }: {
   name: React.ReactNode
   colour?: string
