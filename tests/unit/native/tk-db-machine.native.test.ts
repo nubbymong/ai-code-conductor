@@ -1,0 +1,210 @@
+/**
+ * The machine a turn came from (2.1.3-beta.44): one new column, added by the
+ * store's own upgrade step on a store of 2.1.2, of beta 42 and of beta 43 (each
+ * made up here), with every total the same before and after; a message met here
+ * and on a machine counted once; a machine left out taking its rows and no
+ * other's; and the worker reading the copies (logging/machine-copies.ts).
+ */
+import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import Database from 'better-sqlite3'
+import * as fs from 'fs'
+import * as os from 'os'
+import * as path from 'path'
+import { openTkDb, type TkDb } from '../../../src/main/tokenomics/tk-db'
+import { openTkDb as openReleasedTkDb } from '../../fixtures/tokenomics/tk-db-v1'
+import { createTokenomicsWorker } from '../../../src/main/tokenomics/tokenomics-worker'
+import { FakeTkWorkerTransport, type FromTkWorker } from '../../../src/main/tokenomics/tk-worker-transport'
+import { copiesRoot, copyId, copyName, copyPath, forgetMachineCopies, writeCopyMeta } from '../../../src/main/logging/machine-copies'
+import type { TranscriptFormat } from '../../../src/main/tokenomics/tk-parse'
+import { describeBothShapes, openShaped } from './tk-store-shapes'
+
+const PRICING = { 'claude-opus-4-8': { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 } }
+const T1 = Date.parse('2026-06-01T10:00:00Z')
+const DID_A = 'a'.repeat(32)
+const DID_B = 'b'.repeat(32)
+const ev = (i: number, extra: Record<string, unknown> = {}): any => ({
+  dedupKey: `c:m${i}:r${i}`, sessionId: 's1', provider: 'claude', model: 'claude-opus-4-8', priceModel: 'claude-opus-4-8',
+  ts: T1 + i * 3_600_000, cwd: 'F:\\proj', inTok: 1000 + i, outTok: 10 + i, cacheReadTok: 0, cacheCreateTok: 0, configId: 'a', ...extra,
+})
+
+let tmp: string
+beforeEach(() => { tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'tkm-'))) })
+afterEach(() => { fs.rmSync(tmp, { recursive: true, force: true }) })
+
+const sums = (raw: Database.Database) => ({
+  turns: raw.prepare('SELECT COUNT(*) AS n, SUM(inTok) AS i, SUM(outTok) AS o FROM tk_events').get(),
+  sessions: raw.prepare('SELECT COUNT(*) AS n, SUM(inTok) AS i, SUM(outTok) AS o, SUM(msgCount) AS m FROM tk_sessions').get(),
+})
+const columns = (raw: Database.Database, table: string) => (raw.pragma(`table_info(${table})`) as Array<{ name: string }>).map((c) => c.name)
+const rebuilt = (db: TkDb) => { if (!db.rollupsDirty()) return; db.beginRollupRebuild(); while (!db.stepRollupRebuild(100).finished) { /* step */ } }
+const cost = (db: TkDb) => { rebuilt(db); return db.querySummary(PRICING, {}, T1 + 86_400_000).kpis.lifeToDateCostUsd }
+
+describe('the machine column on a store of an earlier build', () => {
+  const made: Record<string, (p: string) => void> = {
+    '2.1.2': (p) => {
+      const db = openReleasedTkDb(p)
+      db.insertEvents([ev(1), ev(2)])
+      db.close()
+    },
+    'beta 42 (the text shape)': (p) => {
+      const db = openTkDb(p)
+      db.insertEvents([ev(1), ev(2)])
+      db.close()
+      const raw = new Database(p)
+      raw.exec('ALTER TABLE tk_events DROP COLUMN machine; ALTER TABLE tk_sessions DROP COLUMN machine')
+      raw.close()
+    },
+    'beta 43 (the compact shape)': (p) => {
+      const db = openTkDb(p)
+      db.insertEvents([ev(1), ev(2)])
+      while (!db.compactStep(() => true).finished) { /* a page at a time */ }
+      db.close()
+      const raw = new Database(p)
+      const view = (raw.prepare("SELECT sql FROM sqlite_master WHERE name = 'tk_events'").get() as { sql: string }).sql
+      const triggers = raw.prepare("SELECT sql FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'tk_events'").all() as Array<{ sql: string }>
+      const without = view.replace(/, COALESCE\(\(SELECT s FROM tk_text WHERE id = t\.machine\), ''\) AS machine/, '')
+      expect(without).not.toBe(view)
+      raw.exec('DROP VIEW tk_events; ALTER TABLE tk_turns DROP COLUMN machine; ALTER TABLE tk_sessions DROP COLUMN machine')
+      raw.exec(without)
+      for (const t of triggers) raw.exec(t.sql)
+      raw.close()
+    },
+  }
+
+  for (const [name, make] of Object.entries(made)) {
+    it(`${name}: every total is the same after the upgrade, and every turn is this computer's`, () => {
+      const p = path.join(tmp, 'tk.db')
+      make(p)
+      const before = new Database(p)
+      const then = sums(before)
+      expect(columns(before, 'tk_sessions')).not.toContain('machine')
+      before.close()
+      const db = openTkDb(p)
+      expect(sums(db.raw)).toEqual(then)
+      expect(db.raw.prepare('SELECT DISTINCT machine FROM tk_events').all()).toEqual([{ machine: '' }])
+      expect(columns(db.raw, 'tk_sessions')).toContain('machine')
+      expect(db.insertEvents([ev(3)])).toBe(1)
+      expect(cost(db)).toBeGreaterThan(0)
+      db.close()
+      // Opened again: nothing more to add.
+      const again = openTkDb(p)
+      expect(again.eventCount()).toBe(3)
+      again.close()
+    })
+  }
+
+  it('a 2.1.2 store upgraded still opens in the build before, and a compact store takes a row that names no machine', () => {
+    const p = path.join(tmp, 'tk.db')
+    made['2.1.2'](p)
+    openTkDb(p).close()
+    const older = openReleasedTkDb(p)
+    expect(older.insertEvents([ev(9)])).toBe(1)
+    older.close()
+    const q = path.join(tmp, 'compact.db')
+    made['beta 43 (the compact shape)'](q)
+    openTkDb(q).close()
+    const raw = new Database(q)
+    // Beta 43 writes the columns it knows.
+    const cols = columns(raw, 'tk_turns').filter((c) => c !== 'machine' && c !== 'rid')
+    raw.exec(`INSERT INTO tk_turns (${cols.join(', ')}) SELECT ${cols.join(', ')} FROM tk_turns LIMIT 1`)
+    expect(raw.prepare('SELECT machine FROM tk_events ORDER BY rowid DESC LIMIT 1').get()).toEqual({ machine: '' })
+    raw.close()
+  })
+})
+
+describeBothShapes('turns of machines', () => {
+  it('counts a message met here and on a machine once, as this computer\'s, either way round', () => {
+    const db = openShaped(path.join(tmp, 'tk.db'))
+    db.insertEvents([ev(1), ev(2, { machine: DID_A, sessionId: 's2' })])
+    expect(db.insertEvents([ev(1, { machine: DID_A }), ev(2, { sessionId: 's2' })])).toBe(0)
+    expect(db.eventCount()).toBe(2)
+    expect(db.forgetMachine(DID_A)).toBe(0)
+    expect(db.eventCount()).toBe(2)
+    db.close()
+  })
+
+  it('a machine left out takes its turns and sessions, and moves no other figure', () => {
+    const db = openShaped(path.join(tmp, 'tk.db'))
+    db.insertEvents([ev(1), ev(2, { machine: DID_B, sessionId: 's-b' })])
+    const without = { ...sums(db.raw), cost: cost(db) }
+    db.insertEvents([ev(3, { machine: DID_A, sessionId: 's-a' }), ev(4, { machine: DID_A }), ev(5, { machine: DID_A, sessionId: 's-a' })])
+    db.setFileCursor({ path: path.join(tmp, DID_A, 'x.jsonl'), size: 1, mtime: 1, lastOffset: 1, lastIngestedAt: 1, scannedTo: 1, readMark: '' })
+    expect(db.forgetMachine(DID_A)).toBe(3)
+    expect({ ...sums(db.raw), cost: cost(db) }).toEqual(without)
+    expect(db.listFilePaths()).toEqual([])
+    // Ticked again, its turns come in again.
+    expect(db.insertEvents([ev(3, { machine: DID_A, sessionId: 's-a' })])).toBe(1)
+    db.close()
+  })
+})
+
+describe('the worker and the copies of machines', () => {
+  const usage = (n: number) => JSON.stringify({ type: 'assistant', timestamp: '2026-06-01T10:00:00Z', sessionId: 's1', requestId: `r${n}`, message: { id: `m${n}`, model: 'claude-opus-4-8', usage: { input_tokens: 1_000_000, output_tokens: 0 } } }) + '\n'
+  const rollout = [
+    { type: 'session_meta', timestamp: '2026-06-01T10:00:00Z', payload: { id: 'cx-9', cwd: '/home/pat/garden', model: 'claude-opus-4-8' } },
+    { type: 'event_msg', timestamp: '2026-06-01T10:00:05Z', payload: { type: 'token_count', info: { total_token_usage: { input_tokens: 1_000_000, cached_input_tokens: 0, output_tokens: 0 }, last_token_usage: { input_tokens: 1_000_000, cached_input_tokens: 0, output_tokens: 0 } } } },
+  ].map((l) => JSON.stringify(l) + '\n').join('')
+  const tick = (ms = 80) => new Promise((r) => setTimeout(r, ms))
+  let stop: (() => void) | null = null
+  afterEach(() => { stop?.(); stop = null })
+
+  function copy(did: string, format: TranscriptFormat, text: string): string {
+    const root = copiesRoot(path.join(tmp, 'data'))
+    const id = copyId(did, format, Buffer.from(text.slice(0, 80)))
+    const file = copyName(id, 0, format)
+    writeCopyMeta(root, did, id, { file, format, accountKey: '', taken: text.length, rev: 0, skipping: false })
+    fs.writeFileSync(copyPath(root, did, file), text)
+    return copyPath(root, did, file)
+  }
+
+  async function start(watchCbs = new Map<string, (event: string, filename: string | null) => void>()) {
+    const claudeDir = path.join(tmp, 'claude')
+    fs.mkdirSync(path.join(claudeDir, 'F--proj'), { recursive: true })
+    fs.writeFileSync(path.join(claudeDir, 'F--proj', 's0.jsonl'), usage(1))
+    fs.mkdirSync(path.join(tmp, 'data'), { recursive: true })
+    const watched = new Proxy(fs, {
+      get: (target, prop) => (prop === 'watch'
+        ? (dir: string, _o: unknown, cb: (e: string, f: string | null) => void) => { watchCbs.set(dir, cb); return { close() {}, on() {} } }
+        : (target as unknown as Record<string | symbol, unknown>)[prop]),
+    }) as typeof fs
+    const msgs: FromTkWorker[] = []
+    const fake = new FakeTkWorkerTransport()
+    fake.onMessage((m) => msgs.push(m))
+    const w = createTokenomicsWorker(fake.asWorkerSide(), { fs: watched, watchDebounceMs: 5 })
+    stop = () => w.stop()
+    fake.post({ type: 'open', dbPath: path.join(tmp, 'data', 'tokenomics.db'), pricing: PRICING, configs: [], claudeProjectsDir: claudeDir, codexSessionsDir: path.join(tmp, 'codex') })
+    await tick(150)
+    return async (): Promise<number> => {
+      const id = Math.floor(Math.random() * 1e9)
+      fake.post({ type: 'query', id, kind: 'summary', args: {} })
+      await tick(30)
+      return (msgs.find((m) => m.type === 'query-result' && (m as { id?: number }).id === id) as unknown as { rows: Array<{ kpis: { lifeToDateCostUsd: number } }> }).rows[0].kpis.lifeToDateCostUsd
+    }
+  }
+
+  it('reads them under their machine, a message here and there once', async () => {
+    copy(DID_A, 'claude-jsonl', usage(1) + usage(2))
+    copy(DID_B, 'codex-rollout', rollout)
+    const total = await start()
+    // Message 1 once, message 2 of machine A, and machine B's one turn.
+    expect(await total()).toBeCloseTo(15, 5)
+  })
+
+  it('reads a copy written while it is open, and forgets a machine left out', async () => {
+    const root = copiesRoot(path.join(tmp, 'data'))
+    const file = copy(DID_A, 'claude-jsonl', usage(2))
+    copy(DID_B, 'claude-jsonl', usage(3))
+    const cbs = new Map<string, (event: string, filename: string | null) => void>()
+    const total = await start(cbs)
+    expect(await total()).toBeCloseTo(15, 5)
+    fs.appendFileSync(file, usage(4))
+    cbs.get(root)!('change', path.relative(root, file))
+    await tick(150)
+    expect(await total()).toBeCloseTo(20, 5)
+    forgetMachineCopies(root, DID_A, true)
+    cbs.get(root)!('rename', `usage.forget-${DID_A}`)
+    await tick(200)
+    expect(await total()).toBeCloseTo(10, 5)
+    expect(fs.existsSync(path.join(root, `usage.forget-${DID_A}`))).toBe(false)
+  })
+})
