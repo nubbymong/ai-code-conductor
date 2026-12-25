@@ -651,8 +651,46 @@ describe('a conversation whose words were left out stays so in every file of it'
     await t.turn()
     expect(holding(offWords)).toEqual([])
     expect(copyText()).toContain('said with it on')
-    expect(copyText()).toContain('said while left out')
+    expect(holding('said while left out')).toEqual([])
     expect(copyText()).toContain('"m1"')
+    t.machine.more(1, said('said after the tick'))
+    await t.turn()
+    expect(copyText()).toContain('said after the tick')
+  })
+
+  /** A conversation taken, then its machine left out. */
+  async function takenThenLeft() {
+    const mc = createMachineConversations(deps())
+    const t = watch(mc, 'tab1')
+    t.machine.put(1, said('taken before') + answered(1), 'conversation', 1, sid(9))
+    await t.turn()
+    await leave(mc)
+    return { mc, t }
+  }
+  const newWords = 'the ibis folds seven maps'
+
+  it('a longer file put in the place of one kept over a leave-out is taken as one with no note', async () => {
+    const { mc, t } = await takenThenLeft()
+    t.machine.put(1, said(newWords) + said('x'.repeat(2000)))
+    await tick(mc)
+    await t.turn()
+    expect(holding(newWords)).toEqual([])
+    expect(holding('x'.repeat(100))).toEqual([])
+  })
+
+  it('another file of a conversation kept over a leave-out, listed alone by a new tab, is taken as one with no note', async () => {
+    const { mc } = await takenThenLeft()
+    await tick(mc)
+    const u = watch(mc, 'tab3')
+    const own = machine()
+    machines.set('tab3', own)
+    tabMachine.set('tab3', 'tab3')
+    own.put(1, said('taken before') + said(newWords), 'conversation', 1, sid(9))
+    await u.turn()
+    expect(holding(newWords)).toEqual([])
+    own.more(1, said('said on in it', LATER))
+    await u.turn()
+    expect(copyText()).toContain('said on in it')
   })
 
   it('indexing switched off while its machine was left out: none of it is words once ticked again', async () => {

@@ -61,6 +61,10 @@ export interface CopyMeta {
   wordsFrom: number
   /** Last seen with indexing off for it: the next look with indexing on keeps words from the length the file has then. */
   seenOff: boolean
+  /** Kept over a leave-out: what had been taken of the file it was of, by which the file is known again. */
+  was?: { taken: number; tail: string }
+  /** The bytes of the machine's file from and up to which lines are only ever numbers: said while its machine was left out. */
+  never?: [number, number]
   /** On a conversation's note alone: its own id, and whose Index conversation logs switch its words go by. */
   conversation?: string
   provider?: string
@@ -107,6 +111,8 @@ export function metaOf(text: string): CopyMeta | null {
     if (!m || !COPY_RE.test(m.file) || !(m.format in USAGE_LINE_OF) || !whole(m.len) || !whole(m.taken) || !whole(m.rev) || !whole(m.wordsFrom) || typeof m.tail !== 'string' || typeof m.seenOff !== 'boolean') return null
     if (!Array.isArray(m.accounts) || !m.accounts.every((a) => Array.isArray(a) && whole(a[0]) && typeof a[1] === 'string')) return null
     if (![m.conversation, m.provider, m.configId].every((v) => v === undefined || typeof v === 'string')) return null
+    if (m.was !== undefined && !(whole(m.was?.taken) && typeof m.was.tail === 'string')) return null
+    if (m.never !== undefined && !(Array.isArray(m.never) && m.never.every(whole))) return null
     return m
   } catch { return null }
 }
@@ -258,7 +264,7 @@ export async function forgetMachineCopies(root: string, did: string, rows: boole
       if (meta?.len !== 0) held = true
       if (!meta?.conversation) continue
       const id = name.slice(0, -META_END.length)
-      kept.set(id, meta.taken ? { ...meta, file: copyName(id, meta.rev + 1, meta.format), rev: meta.rev + 1, accounts: [], len: 0, taken: 0, skipping: false, tail: '' } : meta)
+      kept.set(id, meta.taken ? { ...meta, file: copyName(id, meta.rev + 1, meta.format), rev: meta.rev + 1, accounts: [], len: 0, taken: 0, skipping: false, tail: '', was: { taken: meta.taken, tail: meta.tail } } : meta)
     }
   }
   await rename(folder, gone).catch(() => {})

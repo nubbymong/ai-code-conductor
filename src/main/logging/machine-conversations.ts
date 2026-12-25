@@ -209,7 +209,7 @@ export function createMachineConversations(deps: MachineConversationsDeps) {
     for (let n = 0; ; n++) {
       const meta = await readCopyMeta(root(), t.did, copyId(t.did, t.format, `c:${conversation}`, n))
       if (!meta) return false
-      if (meta.seenOff || meta.wordsFrom > 0) return true
+      if (meta.seenOff || meta.wordsFrom > 0 || meta.was || meta.never) return true
     }
   }
 
@@ -270,7 +270,7 @@ export function createMachineConversations(deps: MachineConversationsDeps) {
    *  (null) or the copy was noted to be cut meanwhile (undefined). */
   async function keep(t: Tab, entry: ConversationEntry, path: string, lines: Buffer, meta: CopyMeta, room: number, deleted: () => number): Promise<number | null | undefined> {
     const at = meta.taken
-    const { wordsFrom } = meta
+    const { wordsFrom, never } = meta
     await mkdir(dirname(path), { recursive: true, mode: 0o700 })
     // Longer than its note says: an append whose note was never written (the app stopped), taken again here.
     if (await stat(path).then((s) => s.size, () => 0) > meta.len) await truncate(path, meta.len)
@@ -279,7 +279,7 @@ export function createMachineConversations(deps: MachineConversationsDeps) {
     let out: Buffer | string = lines
     let said = words
     const cut = deleted()
-    if (!words || at < wordsFrom || lines.length > lineMax || cut) {
+    if (!words || at < wordsFrom || lines.length > lineMax || cut || (never && at < never[1])) {
       const numbers = deps.usageOn()
       const kept: string[] = []
       said = false
@@ -290,7 +290,7 @@ export function createMachineConversations(deps: MachineConversationsDeps) {
         if (!line) continue
         // A line that names no time is as old as the one before it.
         if (cut) stamp = stampOf(line) || stamp
-        if (words && at + start >= wordsFrom && stamp >= cut) { kept.push(line); said = true; continue }
+        if (words && at + start >= wordsFrom && stamp >= cut && !(never && at + start >= never[0] && at + start < never[1])) { kept.push(line); said = true; continue }
         const number = (numbers ? USAGE_LINE_OF : SESSION_LINE_OF)[t.format](line)
         if (number !== null) kept.push(number)
       }
@@ -325,11 +325,12 @@ export function createMachineConversations(deps: MachineConversationsDeps) {
 
   /** Whether a listed file is the one the copy with note `meta` is of: what was taken last is there as it was. */
   async function isOf(files: ConversationFiles, gen: number, entry: ConversationEntry, meta: CopyMeta): Promise<boolean> {
-    if (entry.size < meta.taken) return false
-    const want = Math.min(TAIL_BYTES, meta.taken)
+    const { taken, tail } = meta.was ?? meta
+    if (entry.size < taken) return false
+    const want = Math.min(TAIL_BYTES, taken)
     if (!want) return true
-    const { bytes } = await files.read({ gen, n: entry.n, from: meta.taken - want, max: want })
-    return bytes.length === want && digestOf(bytes) === meta.tail
+    const { bytes } = await files.read({ gen, n: entry.n, from: taken - want, max: want })
+    return bytes.length === want && digestOf(bytes) === tail
   }
 
   /** The copy of each listed file that has none named yet: a conversation by its own id, any other file by its first line. */
@@ -393,9 +394,19 @@ export function createMachineConversations(deps: MachineConversationsDeps) {
     const made = await readCopyMeta(base, t.did, id)
     let meta: CopyMeta = made ?? fresh(t, id, conversation)
     if (conversation && made) meta = { ...meta, provider: t.provider, configId: t.configId }
-    // A copy with no note yet may hold words said while they were left out, where another file of the conversation has some
+    /** There is no note of this file. */
+    let unnoted = !made
+    // Kept over a leave-out: of the file it was taken from, what had been taken is words again and what is after it, up to the
+    // length it has now, numbers; of any other file the note says nothing.
+    if (meta.was) {
+      const { was, ...rest } = meta
+      unnoted = !await isOf(files, gen, entry, meta)
+      meta = unnoted ? { ...fresh(t, id, conversation), file: rest.file, rev: rest.rev } : { ...rest, never: [Math.min(rest.never?.[0] ?? was.taken, was.taken), entry.size] }
+      await writeCopyMeta(base, t.did, id, meta)
+    }
+    // A file with no note yet may hold words said while they were left out, where another file of the conversation has some
     // left out.
-    if (conversation && !made && await partial(t, conversation)) meta.seenOff = true
+    if (conversation && unnoted && await partial(t, conversation)) meta.seenOff = true
     // The first look with words on after they were left out: what the file holds so far is only ever numbers.
     const fromHere = async (): Promise<void> => {
       if (!conversation || !meta.seenOff || !follow(t)) return
@@ -408,7 +419,7 @@ export function createMachineConversations(deps: MachineConversationsDeps) {
       await rm(copyPath(base, t.did, meta.file), { force: true })
       totals.delete(t.did)
       const seenOff = meta.seenOff || (!!conversation && await partial(t, conversation))
-      meta = { ...meta, file: copyName(id, meta.rev + 1, t.format), rev: meta.rev + 1, accounts: [], len: 0, taken: 0, skipping: false, tail: '', seenOff }
+      meta = { ...meta, file: copyName(id, meta.rev + 1, t.format), rev: meta.rev + 1, accounts: [], len: 0, taken: 0, skipping: false, tail: '', seenOff, never: undefined }
       await writeCopyMeta(base, t.did, id, meta)
       await fromHere()
     }
@@ -444,7 +455,7 @@ export function createMachineConversations(deps: MachineConversationsDeps) {
       const whole = chunk.lastIndexOf(10) + 1
       // A file of which nothing is kept yet, begun before words were last switched on (or naming no time), or forked from a
       // conversation with words left out, starts its words where it now ends.
-      if (conversation && whole && !meta.len && !meta.rev && !meta.wordsFrom) {
+      if (conversation && whole && (unnoted || !meta.rev) && !meta.len && !meta.wordsFrom) {
         const text = chunk.toString('utf8', 0, whole)
         const forked = forkedFromOf(text)
         if ((when.since && firstStamp(text) < when.since) || (forked && await partial(t, forked))) meta.wordsFrom = entry.size
