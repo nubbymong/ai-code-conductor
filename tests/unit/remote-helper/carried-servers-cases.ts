@@ -32,8 +32,10 @@ export const NOT_JSON: readonly SettingsCase[] = [
 export function settingsOfSize(bytes: number, server: string): string {
   const project = () => ({ history: Array.from({ length: 20 }, (_, k) => ({ display: `a prompt of some length with "quotes" and a\nline end, number ${k} of this project`, pastedContents: {} })), allowedTools: [], mcpServers: {}, lastCost: 0.25, lastDuration: 1234, hasTrustDialogAccepted: true })
   const out: { numStartups: number; mcpServers: Record<string, unknown>; pad: string; projects: Record<string, unknown> } = { numStartups: 3, mcpServers: { [server]: { command: 'm', args: ['a', 'b'], env: { T: 'v' } } }, pad: '', projects: {} }
-  const each = JSON.stringify({ p: project() }, null, 2).length + 40
-  for (let i = 0; i < Math.floor((bytes - 1024) / each); i++) out.projects[`/home/dev/project-${i}`] = project()
+  // What one project adds where it sits, under the longest name one gets.
+  const size = (projects: Record<string, unknown>) => JSON.stringify({ ...out, projects }, null, 2).length
+  const each = size({ '/home/dev/project-000000': project() }) - size({}) + 2
+  for (let i = 0; i < Math.floor((bytes - size({}) - 1024) / each); i++) out.projects[`/home/dev/project-${i}`] = project()
   out.pad = 'x'.repeat(bytes - JSON.stringify(out, null, 2).length)
   return JSON.stringify(out, null, 2)
 }
