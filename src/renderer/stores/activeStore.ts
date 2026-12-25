@@ -295,8 +295,8 @@ function noteRunning(id: string, e: HookEventSignal): void {
   } else if (said) {
     holdRunning(id, said)
     saidLess.delete(id)
-    // The list says which agents run, so what was heard of them one by one is done with.
-    if (TURN_END_EVENTS.has(e.event)) agentsHeard.delete(id)
+    // The list says which agents run, so what was heard of them one by one is done with; a fresh start has none.
+    if (TURN_END_EVENTS.has(e.event) || e.event === 'SessionStart') agentsHeard.delete(id)
   } else if (e.event === 'Stop') {
     forgetRunning(id)
   } else {
