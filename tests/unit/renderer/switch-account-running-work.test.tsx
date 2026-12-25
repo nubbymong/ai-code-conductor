@@ -33,7 +33,7 @@ const { useSessionStore } = await import('../../../src/renderer/stores/sessionSt
 const { useAccountProfilesStore } = await import('../../../src/renderer/stores/accountProfilesStore')
 const { useProviderAccountsStore } = await import('../../../src/renderer/stores/providerAccountsStore')
 const { useTabLinkStore } = await import('../../../src/renderer/stores/tabLinkStore')
-const { useSwitchAccount, useSwitchChoiceStore, answerSwitchChoice, answerSwitchWork, cancelSwitchWait, switchHelperTabAfterWork } = await import('../../../src/renderer/hooks/useSwitchAccount')
+const { useSwitchAccount, useSwitchChoiceStore, answerSwitchChoice, answerSwitchWork, cancelSwitchWait, switchHelperTabAfterWork, switchClaudeTabBack } = await import('../../../src/renderer/hooks/useSwitchAccount')
 const { SwitchAccountTabHost } = await import('../../../src/renderer/components/SwitchAccountChoice')
 const { sessionMenu } = await import('../../../src/renderer/components/sidebar/SessionContextMenu')
 const { registerScreenReader } = await import('../../../src/renderer/components/terminal/screenRegistry')
@@ -374,6 +374,36 @@ describe('a second switch of the same tab', () => {
     await nothingSwitches(restart, 'p2')
   })
 
+  it('a newer switch ends the earlier wait: nothing moves the tab later', async () => {
+    threeAccounts()
+    await open()
+    work(true)
+    await press(k)
+    await click('switch-work-wait')
+    work(false)
+    const restart = restarts()
+    await act(async () => { switchHelperTabAfterWork(live(), 'p3', restart as never, { carry: true }) })
+    expect(accountOf()).toBe('p3')
+    await flush(20_000)
+    expect(restart).toHaveBeenCalledTimes(1)
+    expect(accountOf()).toBe('p3')
+    expect(useSwitchChoiceStore.getState().request).toBeNull()
+    expect(useSwitchChoiceStore.getState().waiting.s1).toBeUndefined()
+    expect(vi.getTimerCount()).toBe(idle)
+  })
+
+  it('a newer switch takes the place of the question about the conversation too', async () => {
+    threeAccounts()
+    await open()
+    await press(k)
+    expect(useSwitchChoiceStore.getState().request?.toId).toBe('p2')
+    const restart = restarts()
+    await act(async () => { switchHelperTabAfterWork(live(), 'p3', restart as never, { carry: true }) })
+    await flush()
+    expect(accountOf()).toBe('p3')
+    expect(useSwitchChoiceStore.getState().request).toBeNull()
+  })
+
   it('an answer ends the tab\'s wait before it acts', async () => {
     await open()
     const restart = restarts()
@@ -574,6 +604,58 @@ describe('a switch asked for while the assistant\'s own question is open', () =>
     expect(dialog.querySelector('h2')!.textContent).toBe('Work is still running')
     expect(dialog.textContent).toContain('2 background tasks')
     expect(dialog.textContent).not.toContain('Question open')
+  })
+})
+
+// Switch back is a switch of the tab too: it takes the place of a wait, and of
+// a read that is still out.
+describe('Switch back, and an earlier switch of the tab', () => {
+  const k = KINDS[0]
+  const live = () => useSessionStore.getState().getSession('s1')!
+  const restarts = () => vi.fn((o?: Partial<Session>) => { useSessionStore.getState().updateSession('s1', { ...(o ?? {}) }); return true })
+  /** The tab, switched from p1 to p2 with its conversation: Switch back is offered. */
+  async function switched(): Promise<void> {
+    useAccountProfilesStore.setState({ profiles: [{ id: 'p1', name: 'One', isPrimary: true }, { id: 'p2', name: 'Two' }, { id: 'p3', name: 'Three' }] } as never)
+    await start(k)
+    await press(k)
+    expect(accountOf()).toBe('p2')
+    kill.mockClear()
+  }
+
+  it('while a wait runs: the wait ends, and nothing moves the tab later', async () => {
+    await switched()
+    work(true)
+    await act(async () => { switchTo('s1', 'p3') })
+    await click('switch-work-wait')
+    expect(useSwitchChoiceStore.getState().waiting.s1).toBe(true)
+    const restart = restarts()
+    await act(async () => { expect(switchClaudeTabBack(live(), restart as never)).toBe(true) })
+    expect(useSwitchChoiceStore.getState().waiting.s1).toBeUndefined()
+    work(false)
+    await flush(20_000)
+    expect(restart).toHaveBeenCalledTimes(1)
+    expect(kill).not.toHaveBeenCalled()
+    expect(accountOf()).toBe('p1')
+    expect(useSwitchChoiceStore.getState().request).toBeNull()
+  })
+
+  it('while main is still asked about the conversation: its answer brings no question', async () => {
+    await switched()
+    const reads: Array<() => void> = []
+    ;(window as any).electronAPI.logsdb = { getResumeTarget: () => new Promise((r) => { reads.push(() => r({ uuid: '0f8fad5b-d9cb-469f-a165-70867728950e', cwd: 'C:/work' })) }) }
+    try {
+      await act(async () => { switchTo('s1', 'p3') })
+      await flush()
+      expect(reads).toHaveLength(1)
+      const restart = restarts()
+      await act(async () => { expect(switchClaudeTabBack(live(), restart as never)).toBe(true) })
+      await act(async () => { reads[0]() })
+      await flush()
+      expect(useSwitchChoiceStore.getState().request).toBeNull()
+      expect(accountOf()).toBe('p1')
+    } finally {
+      delete (window as any).electronAPI.logsdb
+    }
   })
 })
 
