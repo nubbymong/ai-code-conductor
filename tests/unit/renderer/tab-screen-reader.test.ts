@@ -14,7 +14,7 @@ import type { ScreenLine } from '../../../src/shared/codex-screen'
 import type { HookEventSignal } from '../../../src/shared/hook-types'
 
 const { composeRendererProviders } = await import('../../../src/renderer/providers')
-const { useActiveStore, setupActiveListeners, teardownActiveListeners, readShownTab, CHECK_EVERY_MS, HIDDEN_READ_MS, SCREEN_REST_MS } =
+const { useActiveStore, setupActiveListeners, teardownActiveListeners, readShownTab, CHECK_EVERY_MS, HIDDEN_READ_MS, SCREEN_REST_MS, AGENT_LOST_MS } =
   await import('../../../src/renderer/stores/activeStore')
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
 const { useTabLinkStore } = await import('../../../src/renderer/stores/tabLinkStore')
@@ -200,6 +200,33 @@ describe('what runs, read off the screen', () => {
     vi.advanceTimersByTime(HIDDEN_READ_MS)
     useSessionStore.setState({ sessions: [{ ...tab('a'), ptyExited: true }] as never })
     expect(running('a')).toBeUndefined()
+  })
+})
+
+describe('a count read off the screen of a program that is gone', () => {
+  const SHELL = [plain('Killed'), plain('demo@box:~/shop$ ')]
+  function holding(): void {
+    open(['a'])
+    print('a', codex('gpt-5.5', 'medium', 1))
+    vi.advanceTimersByTime(HIDDEN_READ_MS)
+    expect(running('a')).toEqual({ agents: 0, shells: 1, watchers: 0 })
+  }
+
+  it('goes once no composer is on the screen and nothing was heard for the time a lost agent has', () => {
+    holding()
+    print('a', SHELL)
+    vi.advanceTimersByTime(AGENT_LOST_MS - CHECK_EVERY_MS)
+    expect(running('a')).toEqual({ agents: 0, shells: 1, watchers: 0 })
+    vi.advanceTimersByTime(CHECK_EVERY_MS * 3)
+    expect(running('a')).toBeUndefined()
+  })
+
+  it('a silent composer keeps it, and the silent tab is read once for that', () => {
+    holding()
+    const before = readsOf('a')
+    vi.advanceTimersByTime(AGENT_LOST_MS * 5)
+    expect(running('a')).toEqual({ agents: 0, shells: 1, watchers: 0 })
+    expect(readsOf('a') - before).toBe(1)
   })
 })
 

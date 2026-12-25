@@ -34,7 +34,7 @@ vi.mock('../../../src/renderer/stores/settingsStore', () => {
 })
 
 const { composeRendererProviders } = await import('../../../src/renderer/providers')
-const { useActiveStore, setupActiveListeners, teardownActiveListeners, CHECK_EVERY_MS, IDLE_AFTER_MS } =
+const { useActiveStore, setupActiveListeners, teardownActiveListeners, CHECK_EVERY_MS, IDLE_AFTER_MS, AGENT_LOST_MS } =
   await import('../../../src/renderer/stores/activeStore')
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
 const { useTabLinkStore } = await import('../../../src/renderer/stores/tabLinkStore')
@@ -360,6 +360,50 @@ describe('a count of an earlier turn does not hold a session working for ever', 
     emit('cl')
     vi.advanceTimersByTime(IDLE_AFTER_MS + CHECK_EVERY_MS * 4)
     gone()
+  })
+})
+
+describe('a program that was killed inside a shell that stays open', () => {
+  const SHELL = [S.plain('Killed'), S.plain('demo@box:~/shop$ '), S.plain('')]
+  /** A turn that ended with a shell, and the screen then `rows`, printed once. */
+  function left(rows: S.Row[] | null): void {
+    turn('cl')
+    hook('cl', 'Stop', { tasks: [task('shell')] })
+    screens.cl = rows
+    emit('cl')
+  }
+
+  it('its count goes once nothing was heard for the time a lost agent has, and not before', () => {
+    left(SHELL)
+    vi.advanceTimersByTime(AGENT_LOST_MS - CHECK_EVERY_MS)
+    expect(counts('cl')).toEqual(of(0, 1, 0))
+    vi.advanceTimersByTime(CHECK_EVERY_MS * 3)
+    expect(counts('cl')).toBeUndefined()
+    expect(cardOn('cl')).toBe(false)
+  })
+
+  it('a session with its prompt on the screen keeps its count however long it is silent', () => {
+    left(readyWith('  ? for shortcuts   1 shell'))
+    vi.advanceTimersByTime(AGENT_LOST_MS * 4)
+    expect(counts('cl')).toEqual(of(0, 1, 0))
+  })
+
+  it('a screen of the assistant\'s own with no prompt keeps it while it prints', () => {
+    left([S.plain('Background tasks'), S.plain('  1 shell running'), S.plain('Esc to close')])
+    for (let t = 0; t < AGENT_LOST_MS * 2; t += 60_000) { emit('cl'); vi.advanceTimersByTime(60_000) }
+    expect(counts('cl')).toEqual(of(0, 1, 0))
+  })
+
+  it('and while its events are heard', () => {
+    left([S.plain('Background tasks'), S.plain('Esc to close')])
+    for (let t = 0; t < AGENT_LOST_MS * 2; t += 60_000) { hook('cl', 'PreToolUse', { agentId: 'a1' }); vi.advanceTimersByTime(60_000) }
+    expect(counts('cl')).toEqual(of(0, 1, 0))
+  })
+
+  it('a screen that cannot be read at all keeps it', () => {
+    left(null)
+    vi.advanceTimersByTime(AGENT_LOST_MS * 3)
+    expect(counts('cl')).toEqual(of(0, 1, 0))
   })
 })
 
