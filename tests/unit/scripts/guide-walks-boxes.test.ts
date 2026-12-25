@@ -127,6 +127,8 @@ describe('the rules on a step’s boxes', () => {
     const out = [press([10, 10, 30, 10])]
     expect(B.ringsOf(step({ acts: out, shows: [], cut: true, rest: 'after' }))).toEqual([])
     expect(B.faultsOf(step({ acts: out, shows: [], cut: true, rest: 'after' }), views)).toEqual([])
+    // One that rests on the press still rings what is pressed.
+    expect(B.ringsOf(step({ acts: out, shows: [], cut: true }))).toHaveLength(1)
   })
 })
 

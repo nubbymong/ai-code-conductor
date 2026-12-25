@@ -606,6 +606,17 @@
               "testid": "strip-model"
             }
           ]
+        },
+        {
+          "do": "scroll",
+          "target": {
+            "file": "src/renderer/components/Sidebar.tsx",
+            "testid": "running-list"
+          },
+          "by": [
+            0,
+            400
+          ]
         }
       ]
     }
