@@ -338,6 +338,8 @@ const asks = new Map<string, { handOff: number; takenBack: boolean }>()
 let handOffCount = 0
 const askKey = (sessionId: string, question: string): string => `${sessionId}\n${question}`
 
+export const _askRecordsForTest = (): number => asks.size
+
 /** It went: one taken back says so, else its waiting line goes. */
 function went(sessionId: string, question: string, takenBack: boolean): void {
   if (takenBack) useAskNoticeStore.getState().show({ sessionId, kind: 'went' }, question)
@@ -359,7 +361,10 @@ export function cancelAsk(sessionId: string, question: string): void {
   asks.set(key, ask)
   useAskNoticeStore.getState().drop(sessionId, question)
   void window.electronAPI?.askConductor?.cancel?.({ sessionId, question })
-    ?.then((taken) => { if (taken === false && ask.takenBack && asks.get(key) === ask) saidSent(sessionId, question) })
+    ?.then((taken) => {
+      if (taken === false && ask.takenBack && asks.get(key) === ask) saidSent(sessionId, question)
+      if (ask.handOff === 0 && asks.get(key) === ask) asks.delete(key)
+    })
     .catch(() => {})
 }
 
