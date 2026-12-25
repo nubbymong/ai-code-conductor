@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-25T23:17:02.816Z",
-  "head": "83e584bf133a1e4c4a2cca064c503946eddcd2bf",
-  "tree": "c51144ba7bb6088c4a019661ad19230bc30608f3",
+  "generatedAt": "2026-12-25T23:20:17.819Z",
+  "head": "42a0478b062b52782c92131e4e92bb255c3a483a",
+  "tree": "5d359b59bba1e33104cf212fbd989470e42fd359",
   "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -140,8 +140,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1484,
-  "pathDigest": "04cf4d56e69a37fa6facdd1c97650344c745a2089820c90bc0896e506d960c7d",
+  "matchedPathCount": 1485,
+  "pathDigest": "07bb4517868e378032230e3300c341f7b056f7b7bc3d3c6624512d9754fa3182",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -4342,6 +4342,13 @@
         "P14"
       ],
       "lineCount": 4
+    },
+    {
+      "path": "src/shared/guide/walks/switch-account.json",
+      "predicates": [
+        "P14"
+      ],
+      "lineCount": 3
     },
     {
       "path": "src/shared/guide/walks/tokenomics.json",

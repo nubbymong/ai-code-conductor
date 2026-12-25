@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "04cf4d56e69a37fa6facdd1c97650344c745a2089820c90bc0896e506d960c7d",
-  "manifestHead": "83e584bf133a1e4c4a2cca064c503946eddcd2bf",
+  "manifestPathDigest": "07bb4517868e378032230e3300c341f7b056f7b7bc3d3c6624512d9754fa3182",
+  "manifestHead": "42a0478b062b52782c92131e4e92bb255c3a483a",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -6833,6 +6833,16 @@
       "category": "UI-ONLY",
       "disposition": "added",
       "evidence": "new 2.1.3-beta.45 file (src/shared/guide/walks/status-line.json): the Feature Guide walk of the status line: one step shows the strip of a Codex session, and its sentence names Codex; data read by the guide and by scripts/guide-walks, no provider name compared and no Codex code path (WP1.68); tests/unit/scripts/guide-walks-pick.test.ts",
+      "note": "created by the Feature Guide walk files (GUIDE45)"
+    },
+    {
+      "path": "src/shared/guide/walks/switch-account.json",
+      "predicates": [
+        "P14"
+      ],
+      "category": "UI-ONLY",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.45 file (src/shared/guide/walks/switch-account.json): the Feature Guide walk of the Switch account list: one step shows a Codex session with its list, and its words name Codex; data read by the guide and by scripts/guide-walks, no provider name compared and no Codex code path (WP1.68); tests/unit/scripts/guide-walks-pick.test.ts",
       "note": "created by the Feature Guide walk files (GUIDE45)"
     },
     {
