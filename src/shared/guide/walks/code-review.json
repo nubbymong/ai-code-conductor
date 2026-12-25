@@ -356,6 +356,9 @@
     "other": {
       "parts": [
         {
+          "terminal": "Regenerate the API reference"
+        },
+        {
           "terminal": "Ask Claude Code to review"
         },
         {
