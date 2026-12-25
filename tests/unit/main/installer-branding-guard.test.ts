@@ -21,8 +21,8 @@ import { ANIM_STEPS, artManifest, bmpMaxDelta, renderAll } from '../../../script
  *   - a Function or Var that one compile pass declares but never references,
  *     which -WX turns into a failed release build;
  *   - motion or a splash leaking onto the Installing page or an in-app update;
- *   - a live Back button on the elevated inner instance's first page, which
- *     would walk the wizard off its front edge and end Setup;
+ *   - a Back from the first page shown that walks the wizard off its front
+ *     edge and ends Setup;
  *   - a plugin from outside the pinned NSIS bundles;
  *   - a call into electron-builder's own plugins (UAC, StdUtils) compiled at
  *     file scope, directly or through a helper macro a file-scope Function
@@ -309,11 +309,11 @@ function lateCalls(lines: NshLine[]): LateCall[] {
   return out
 }
 
-/** The BRANDING section: from its banner to the folder pages' first Var. */
+/** The BRANDING section: from its banner to the finish page's. */
 function brandingSection(src: string): string {
   const start = src.indexOf('; BRANDING:')
-  const end = src.indexOf('Var DataDir')
-  if (start < 0 || end < 0 || end < start) throw new Error('BRANDING section not found ahead of Var DataDir')
+  const end = src.indexOf('; THE LAST PAGE of an update')
+  if (start < 0 || end < 0 || end < start) throw new Error('BRANDING section not found ahead of the last page')
   return src.slice(start, end)
 }
 
@@ -372,11 +372,10 @@ describe('installer branding: assets', () => {
     expect(readNsh()).not.toMatch(/emblem/i)
   })
 
-  it('the header bitmap and the folder-page emblem are drawn on the light grounds they sit on', () => {
-    // Every page keeps the stock light dialog. The header band is white, and
-    // the emblem's SS_CENTERIMAGE strip takes the bitmap's top-left pixel, so
-    // a dark corner shows as a dark tile on the header, or a dark band across
-    // the folder page. The sidebar keeps the dark brand ground, as a panel.
+  it('the header bitmap is drawn on the light ground it sits on', () => {
+    // Every page keeps the stock light dialog. The header band is white, so a
+    // dark corner shows as a dark tile on it. The sidebar keeps the dark brand
+    // ground, as a panel.
     const corners = (file: string) => {
       const b = readFileSync(join(ROOT, file))
       const w = b.readInt32LE(18)
@@ -389,9 +388,6 @@ describe('installer branding: assets', () => {
       return [px(0, 0), px(w - 1, 0), px(0, h - 1), px(w - 1, h - 1)]
     }
     expect(corners('build/installerHeader.bmp'), 'the header band is white').toEqual(Array(4).fill('FFFFFF'))
-    const emblems = (artManifest() as { file: string }[]).map((a) => a.file).filter((f) => /installer-art\/emblem(-\d+)?\.bmp$/.test(f))
-    expect(emblems).toHaveLength(ANIM_STEPS)
-    for (const f of emblems) expect(corners(f), `${f}: the dialog face colour`).toEqual(Array(4).fill('F0F0F0'))
     expect(corners('build/installerSidebar.bmp')[0], 'the sidebar keeps its dark ground').not.toBe('FFFFFF')
   })
 
@@ -410,7 +406,7 @@ describe('installer branding: assets', () => {
       expect([info.width, info.height], rel).toEqual([a!.width, a!.height])
     }
     // The animation steps agree between the script and the installer, and
-    // every intermediate frame of both sequences is embedded under the name
+    // every intermediate frame of the sequence is embedded under the name
     // CccAnimShowFrame builds ($PLUGINSDIR\<prefix><n>.bmp).
     const steps = src.match(/!define CCC_ANIM_STEPS (\d+)/)
     expect(Number(steps?.[1])).toBe(ANIM_STEPS)
@@ -419,14 +415,10 @@ describe('installer branding: assets', () => {
     const onames = new Set(sources.map((s) => s.oname))
     for (let k = 1; k < ANIM_STEPS; k++) {
       expect(onames.has(`ccc-side-${k}.bmp`), `sidebar frame ${k}`).toBe(true)
-      expect(onames.has(`ccc-emblem-${k}.bmp`), `emblem frame ${k}`).toBe(true)
     }
-    expect(onames.has('ccc-emblem.bmp')).toBe(true)
     expect(onames.has('ccc-splash.bmp')).toBe(true)
     expect(src).toMatch(/StrCpy \$cccAnimPrefix "ccc-side-"/)
-    expect(src).toMatch(/StrCpy \$cccAnimPrefix "ccc-emblem-"/)
     expect(src).toMatch(/StrCpy \$cccAnimFinal "\$PLUGINSDIR\\modern-wizard\.bmp"/)
-    expect(src).toMatch(/StrCpy \$cccAnimFinal "\$PLUGINSDIR\\ccc-emblem\.bmp"/)
   })
 })
 
@@ -440,7 +432,7 @@ describe('installer branding: page order and interface settings', () => {
     const left = functionDefs(lines).map((d) => d.name).filter((n) => !n.startsWith('un.') && /Page(Leave)?$|Browse|FolderArt/.test(n))
     expect(left).toEqual([])
     expect(varDefs(lines).map((v) => v.name).filter((n) => n === 'DataDir' || n === 'ResourcesDir')).toEqual([])
-    // customWelcomePage would land after electron-builder's own pages (assistedInstaller.nsh).
+    // One Welcome page, at file scope with its hooks: a customWelcomePage would add a second.
     expect(readNsh()).not.toMatch(/^!macro customWelcomePage\b/m)
     // Setup writes no data or resources folder of its own; the app's first run does.
     expect(lines.filter((l) => l.macro === null && /^WriteRegStr\b.*"(DataDirectory|ResourcesDirectory)"/.test(l.code))).toEqual([])
@@ -530,74 +522,6 @@ describe('installer branding: page order and interface settings', () => {
     expect(fileScope(lines).filter((l) => /^GetDlgItem \$\w+ \$HWNDPARENT 3$/.test(l.code))).toEqual([])
   })
 
-  it('both folder pages carry a title and subtitle in the header band', () => {
-    const lines = analyse(readNsh())
-    const data = functionBody(lines, 'DataDirPage').map((l) => l.code).join('\n')
-    const res = functionBody(lines, 'ResourcesDirPage').map((l) => l.code).join('\n')
-    expect(data).toMatch(/^!insertmacro MUI_HEADER_TEXT "Data folder" "[^"]+"$/m)
-    expect(res).toMatch(/^!insertmacro MUI_HEADER_TEXT "Resources folder" "[^"]+"$/m)
-    // Stock bodies: the dialog, its label and the path field keep the system
-    // colours (see the stock light dialog test above).
-    for (const body of [data, res]) expect(body).not.toMatch(/SetCtlColors/i)
-  })
-
-  it('the folder-page emblem is a centred bitmap in a strip it fits', () => {
-    // A way the emblem breaks that only a screen capture would show: without
-    // SS_CENTERIMAGE the bitmap is drawn at the strip's top-left. Its STATIC
-    // control keeps the page's own system colour around it.
-    const lines = analyse(readNsh())
-    const body = functionBody(lines, 'CccFolderArt').map((l) => l.code)
-    const at = body.findIndex((c) => /^nsDialogs::CreateControl\s+STATIC\s/.test(c))
-    expect(at, 'CccFolderArt creates a STATIC control').toBeGreaterThanOrEqual(0)
-    // nsDialogs::CreateControl class style exstyle x y width height text
-    const m = body[at].match(/^nsDialogs::CreateControl\s+STATIC\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+""$/)
-    expect(m, body[at]).not.toBeNull()
-    const [, style, , x, y, w, h] = m!
-    expect(style.split('|').sort()).toEqual(['${DEFAULT_STYLES}', '${SS_BITMAP}', '${SS_CENTERIMAGE}'])
-    expect(body[at + 1]).toBe('Pop $cccAnimCtl')
-    expect(body.indexOf('Call CccAnimStart')).toBeGreaterThan(at + 1)
-    expect(body.some((c) => /^SetCtlColors\b/i.test(c)), 'no colours of its own').toBe(false)
-
-    // The strip: full width, from y to the bottom of the page.
-    const pct = (s: string) => {
-      const p = s.match(/^(\d+)%$/)
-      expect(p, `${s} is a percentage`).not.toBeNull()
-      return Number(p![1])
-    }
-    expect([x, w]).toEqual(['0', '100%'])
-    expect(pct(y) + pct(h)).toBe(100)
-
-    // Modern UI's page area is 300 x 140 dialog units. At 96 DPI the wizard's
-    // MS Shell Dlg 8 pt gives 13 px per 8 vertical units, and at least 5 px per
-    // 4 horizontal units. The bitmap is not scaled (SS_CENTERIMAGE), so it must
-    // fit the strip at 100%; at 150% the strip only grows.
-    const PAGE_W_DU = 300
-    const PAGE_H_DU = 140
-    const stripPx = (PAGE_H_DU * (13 / 8) * pct(h)) / 100
-    const pageWPx = PAGE_W_DU * (5 / 4)
-    const emblem = artManifest().find((a) => a.file === 'build/installer-art/emblem.bmp')
-    expect(emblem).toBeDefined()
-    expect(emblem!.height, `emblem ${emblem!.height} px in a ${stripPx.toFixed(1)} px strip`).toBeLessThanOrEqual(Math.floor(stripPx))
-    expect(emblem!.width).toBeLessThanOrEqual(Math.floor(pageWPx))
-
-    // Nothing on either folder page reaches down into the strip.
-    const toDu = (v: string) => {
-      if (v === '0') return 0
-      const u = v.match(/^(\d+)u$/)
-      if (u) return Number(u[1])
-      return (pct(v) * PAGE_H_DU) / 100
-    }
-    for (const page of ['DataDirPage', 'ResourcesDirPage']) {
-      const controls = functionBody(lines, page)
-        .map((l) => l.code.match(/^\$\{NSD_Create\w+\}\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s/))
-        .filter((c): c is RegExpMatchArray => c !== null)
-      expect(controls.length, `${page} controls`).toBeGreaterThan(0)
-      for (const c of controls) {
-        expect(toDu(c[2]) + toDu(c[4]), `${page}: ${c[0]}`).toBeLessThanOrEqual((pct(y) * PAGE_H_DU) / 100)
-      }
-    }
-  })
-
   it('the uninstaller has its own Welcome page, then the Your data page, through electron-builder\'s customUnWelcomePage hook', () => {
     const body = macroBody(readNsh(), 'customUnWelcomePage')
     expect(body).toMatch(/!define MUI_WELCOMEPAGE_TITLE "Uninstall AI Code Conductor"/)
@@ -632,8 +556,8 @@ describe('installer branding: -WX in both compile passes', () => {
     const scope = [...fileScope(lines), ...hookPages]
     const defs = functionDefs(lines)
     expect(defs.map((d) => d.name)).toEqual(expect.arrayContaining([
-      'CccBrandGuiInit', 'CccWelcomePre', 'CccWelcomeShow', 'CccFolderArt',
-      'CccAnimStart', 'CccAnimTick', 'CccAnimShowFrame', 'CccAnimStop', 'DataDirPage', 'ResourcesDirPage',
+      'CccBrandGuiInit', 'CccWelcomePre', 'CccWelcomeShow',
+      'CccAnimStart', 'CccAnimTick', 'CccAnimShowFrame', 'CccAnimStop',
       'un.CccUnWelcomePre', 'un.CccDataPage', 'un.CccDataPageLeave',
     ]))
     const unreferenced: string[] = []
@@ -669,7 +593,7 @@ describe('installer branding: -WX in both compile passes', () => {
     const lines = analyse(readNsh())
     const scope = fileScope(lines)
     const vars = varDefs(lines)
-    expect(vars.map((v) => v.name)).toEqual(expect.arrayContaining(['cccAnimCtl', 'cccAnimFrame', 'cccAnimBitmap', 'DataDir', 'ResourcesDir']))
+    expect(vars.map((v) => v.name)).toEqual(expect.arrayContaining(['cccAnimCtl', 'cccAnimFrame', 'cccAnimBitmap', 'cccWelcomeSkipped']))
     const unused: string[] = []
     for (const v of vars) {
       const re = new RegExp(`\\$${esc(v.name)}(?![\\w.])`)
@@ -851,10 +775,9 @@ describe('installer branding: plugin calls compile only after electron-builder a
       expect(v!.passes, name).toEqual(['inst'])
       for (const r of readers(name)) expect(r.n, `line ${r.n} reads $${name} before it is declared`).toBeGreaterThan(v!.n)
     }
-    // The splash guard, the Welcome page skip and the Data folder page's Back button.
-    expect(readers('cccIsInnerInstance').map((l) => l.fn)).toEqual(['CccBrandGuiInit', 'CccWelcomePre', 'DataDirPage'])
-    // (and, since the app's update skips what it has no need of, the Welcome page and the two folder pages)
-    expect(readers('cccIsUpdated').map((l) => l.fn)).toEqual(['CccBrandGuiInit', 'CccWelcomePre', 'DataDirPage', 'ResourcesDirPage'])
+    // The splash guard and the Welcome page skip.
+    expect(readers('cccIsInnerInstance').map((l) => l.fn)).toEqual(['CccBrandGuiInit', 'CccWelcomePre'])
+    expect(readers('cccIsUpdated').map((l) => l.fn)).toEqual(['CccBrandGuiInit', 'CccWelcomePre'])
 
     // preInit is the only writer, so nothing changes an answer after .onInit.
     const writers = lines.filter((l) => /^[A-Za-z]\w*\s+\$cccIs(?:InnerInstance|Updated)\b/.test(l.code))
@@ -868,8 +791,6 @@ describe('installer branding: plugin calls compile only after electron-builder a
       .map((l) => l.code)
     expect(refs('CccBrandGuiInit')).toEqual(['!define MUI_CUSTOMFUNCTION_GUIINIT CccBrandGuiInit'])
     expect(refs('CccWelcomePre')).toEqual(['!define MUI_PAGE_CUSTOMFUNCTION_PRE CccWelcomePre'])
-    expect(refs('DataDirPage')).toEqual(['Page custom DataDirPage DataDirPageLeave'])
-    expect(refs('ResourcesDirPage')).toEqual(['Page custom ResourcesDirPage ResourcesDirPageLeave'])
   })
 
   it('electron-builder inserts preInit first in .onInit, ahead of anything that can quit or show a page', () => {
@@ -910,20 +831,13 @@ describe('installer branding: plugin calls compile only after electron-builder a
 })
 
 describe('installer branding: motion and splash stay where they belong', () => {
-  it('the timer starts only from the Welcome page and the two folder pages, never the Installing page', () => {
+  it('the timer starts only from the Welcome page, never the Installing page', () => {
     const src = readNsh()
     const lines = analyse(src)
     expect(src.match(/\$\{NSD_CreateTimer\}/g)).toHaveLength(1)
     expect(functionBody(lines, 'CccAnimStart').some((l) => /^\$\{NSD_CreateTimer\} CccAnimTick\b/.test(l.code))).toBe(true)
     const starters = fileScope(lines).filter((l) => /^Call CccAnimStart$/.test(l.code)).map((l) => l.fn).sort()
-    expect(starters).toEqual(['CccFolderArt', 'CccWelcomeShow'])
-    const folder = fileScope(lines).filter((l) => /^Call CccFolderArt$/.test(l.code)).map((l) => l.fn).sort()
-    expect(folder).toEqual(['DataDirPage', 'ResourcesDirPage'])
-    // Every page that starts the timer stops it once nsDialogs::Show returns.
-    for (const page of ['DataDirPage', 'ResourcesDirPage']) {
-      const body = functionBody(lines, page).map((l) => l.code)
-      expect(body.indexOf('Call CccAnimStop'), page).toBeGreaterThan(body.indexOf('nsDialogs::Show'))
-    }
+    expect(starters).toEqual(['CccWelcomeShow'])
     expect(src).toMatch(/!define MUI_PAGE_CUSTOMFUNCTION_DESTROYED CccAnimStop/)
     // No hook into the Installing page or the page after the directory page.
     expect(src).not.toMatch(/^!macro customPageAfterChangeDir\b/m)
@@ -991,11 +905,6 @@ describe('installer branding: motion and splash stay where they belong', () => {
     for (const name of ['preInit', 'customInit']) {
       if (new RegExp(`^!macro ${name}\\b`, 'm').test(src)) expect(macroBody(src, name), name).not.toMatch(/advsplash/i)
     }
-    // The Welcome page is skipped in the elevated inner instance, as the
-    // folder-page wizard there started before this change.
-    // An update the app started (--ccc-update) skips it too: the page
-    // that says what Setup will do is for a person who ran it.
-    expect(functionBody(lines, 'CccWelcomePre').map((l) => l.code)).toEqual(['${If} $cccIsInnerInstance == 1', '${OrIf} $cccIsUpdated == 1', 'Abort', '${EndIf}'])
   })
 
   it('plugins come only from the pinned NSIS bundles, with no plugin directory of our own', () => {
@@ -1024,9 +933,9 @@ describe('installer branding: copy', () => {
       ...[...src.matchAll(/!define MUI_WELCOMEPAGE_(?:TITLE|TEXT) "([^"]*)"/g)].map((m) => m[1]),
       ...[...src.matchAll(/!insertmacro MUI_HEADER_TEXT "([^"]*)" "([^"]*)"/g)].flatMap((m) => [m[1], m[2]]),
     ]
-    // Four Welcome page strings (two pages), four folder page header strings,
-    // and the Your data page's title with no subtitle.
-    expect(strings.length).toBe(10)
+    // Four Welcome page strings (two pages), and the Your data page's title
+    // with no subtitle.
+    expect(strings.length).toBe(6)
     for (const s of strings) {
       expect(s, s).not.toMatch(DASHES)
       expect(s, s).toMatch(/^[\x20-\x7e]*$/)
@@ -3876,7 +3785,7 @@ describe('installer: a real uninstall removes the caches, and the user\'s data o
     expect(prefixes).toEqual([['14', 'tokenomics.db-'], ['18', 'logging-gaps.json.'], ['23', 'codex-user-skills.json.']])
     for (const [n, p] of prefixes) expect(Number(n), p).toBe(p!.length)
 
-    // What the app makes when a folder is chosen, and what the installer's folder pages make.
+    // What the app makes when a folder is chosen; Setup makes none.
     const paths = read('src', 'main', 'data-paths.ts')
     const fnBody = (src: string, name: string) => src.slice(src.indexOf(`export function ${name}(`), src.indexOf('\n}\n', src.indexOf(`export function ${name}(`)))
     const made = (src: string, v: string) => [...(new RegExp(`makeAndSave\\(${v}, \\[([^\\]]*)\\]`).exec(src)?.[1] ?? '').matchAll(/'([^']+)'/g)].map((m) => m[1])
@@ -3886,9 +3795,7 @@ describe('installer: a real uninstall removes the caches, and the user\'s data o
     for (const n of ['sessions', 'logs', 'debug', 'config']) expect(data[n], n).toBeGreaterThan(0)
     for (const n of ['insights', 'screenshots', 'skills', 'scripts', 'status']) expect(res[n], n).toBeGreaterThan(0)
     const nsh = readNsh()
-    for (const n of [...nsh.matchAll(/^\s*CreateDirectory "\$0\\(\w+)"$/gm)].map((m) => m[1])) {
-      expect((data[n] ?? 0) + (res[n] ?? 0), `the installer makes ${n}`).toBeGreaterThan(0)
-    }
+    expect([...nsh.matchAll(/^\s*CreateDirectory "\$0\\(\w+)"$/gm)].map((m) => m[1])).toEqual([])
     // The names the app keeps in constants.
     const constant = (file: string[], name: string) => new RegExp(`(?:export )?const ${name} = '([^']+)'`).exec(read(...file))?.[1]
     expect(res[constant(['src', 'main', 'profile-id.ts'], 'PROFILES_ROOT_DIRNAME')!]).toBe(2)
@@ -5854,42 +5761,14 @@ describe('installer: an update the app started skips the pages it has no need of
     ])
   })
 
-  it('the Welcome page and the two folder pages are skipped by the updated answer and by nothing else', () => {
-    const lines = analyse(readNsh())
-    expect(functionBody(lines, 'CccWelcomePre').map((l) => l.code)).toEqual(['${If} $cccIsInnerInstance == 1', '${OrIf} $cccIsUpdated == 1', 'Abort', '${EndIf}'])
-    for (const [fn, key] of [['DataDirPage', 'DataDirectory'], ['ResourcesDirPage', 'ResourcesDirectory']] as const) {
-      const body = functionBody(lines, fn).map((l) => l.code).filter((c) => c !== '')
-      // The skip is the first thing the page does, in the installer pass, with a recorded value read the way the page itself reads one.
-      expect(body.slice(0, 11), fn).toEqual([
-        '!ifndef BUILD_UNINSTALLER',
-        '${If} $cccIsUpdated == 1',
-        `!insertmacro ReadUserPath "${key}" $1`,
-        '${If} $1 != ""',
-        'Abort',
-        '${EndIf}',
-        '${EndIf}',
-        '!endif',
-        body[8],
-        body[9],
-        body[10],
-      ])
-      // One skip only, and it is that one: no other Abort, nothing that reads the answer elsewhere, and the fresh-install default
-      // (the page's own when no key holds a value) comes after it.
-      expect(body.filter((c) => /^Abort\b/.test(c)), fn).toHaveLength(1)
-      expect(body.filter((c) => /\$cccIsUpdated/.test(c)), fn).toEqual(['${If} $cccIsUpdated == 1'])
-      const fresh = body.findIndex((c) => /^StrCpy \$1 "\$LOCALAPPDATA\\AI Code Conductor/.test(c))
-      expect(fresh, fn).toBeGreaterThan(body.indexOf('Abort'))
-    }
-  })
-
-  it('a first run shows every page: nothing a person starts Setup with, and no empty folder key, reaches a skip', () => {
+  it('a first run shows every page: nothing a person starts Setup with reaches a skip', () => {
     // preInit is the only writer of the answer, and it takes it from the stock updated flag and the app's own, nothing else.
     const lines = analyse(readNsh())
     const writers = lines.filter((l) => /^StrCpy \$cccIsUpdated\b/.test(l.code)).map((l) => `${l.macro}: ${l.code}`)
     expect(writers).toEqual(['preInit: StrCpy $cccIsUpdated 0', 'preInit: StrCpy $cccIsUpdated 1', 'preInit: StrCpy $cccIsUpdated 1'])
     // Every skip in the file's own pages is under that answer: the only Aborts at file scope in the page functions.
-    const aborts = fileScope(lines).filter((l) => /^Abort\b/.test(l.code) && /^(CccWelcomePre|DataDirPage|ResourcesDirPage)$/.test(l.fn ?? '')).map((l) => l.fn)
-    expect(aborts).toEqual(['CccWelcomePre', 'DataDirPage', 'ResourcesDirPage'])
+    const aborts = fileScope(lines).filter((l) => /^Abort\b/.test(l.code) && /^CccWelcome\w*$/.test(l.fn ?? '')).map((l) => l.fn)
+    expect(aborts).toEqual(['CccWelcomePre'])
   })
 
   it('the finish page of an update starts the app and ends with no press; a person who ran Setup gets electron-builder\'s own page', () => {

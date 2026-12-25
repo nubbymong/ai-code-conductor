@@ -1469,7 +1469,7 @@
 ; shipping NSIS's stock bitmap.
 ;
 ; ORDER. This file is compiled ahead of electron-builder's installer.nsi, so
-; the Welcome page below is page 1 and the two folder pages stay pages 2 and 3.
+; the Welcome page below is page 1 and electron-builder's own pages follow it.
 ; Modern UI reads its interface settings (MUI_BGCOLOR and the like) when the
 ; FIRST page macro is inserted, which is now MUI_PAGE_WELCOME. This file sets
 ; none of them now (NO COLOURS OF OUR OWN, below); one added later has to come
@@ -1483,8 +1483,7 @@
 ; and once with BUILD_UNINSTALLER for the uninstaller, both with -WX. A Function
 ; or Var that one pass declares but never references is a warning, and so a
 ; failed build. So every installer-only Function, Var and the defines that
-; reference them sit inside !ifndef BUILD_UNINSTALLER, and the folder pages
-; (compiled in both passes) only call them from inside the same guard.
+; reference them sit inside !ifndef BUILD_UNINSTALLER.
 ;
 ; NO COLOURS OF OUR OWN. Modern UI colours only the
 ; header and the Welcome and Finish pages, and NSIS cannot recolour the
@@ -1512,11 +1511,12 @@
   Var cccAnimPath
   Var cccAnimBitmap
   Var cccAnimNext
+  Var cccWelcomeSkipped
 
   !define MUI_CUSTOMFUNCTION_GUIINIT CccBrandGuiInit
 
   ; ---- Page 1: Welcome (new) ----
-  ; Not customWelcomePage: electron-builder inserts that after the folder pages.
+  ; At file scope, with the hooks it needs, not as a customWelcomePage.
   !define MUI_WELCOMEPAGE_TITLE "Welcome to AI Code Conductor"
   !define MUI_WELCOMEPAGE_TEXT "Setup will install AI Code Conductor ${VERSION}. If an earlier version is installed, Setup updates it and keeps your data and resources folders.$\r$\n$\r$\nClick Next to continue."
   !define MUI_PAGE_CUSTOMFUNCTION_PRE CccWelcomePre
@@ -1535,21 +1535,13 @@
     File "/oname=$PLUGINSDIR\ccc-side-5.bmp" "${CCC_ART_DIR}\sidebar-5.bmp"
     File "/oname=$PLUGINSDIR\ccc-side-6.bmp" "${CCC_ART_DIR}\sidebar-6.bmp"
     File "/oname=$PLUGINSDIR\ccc-side-7.bmp" "${CCC_ART_DIR}\sidebar-7.bmp"
-    File "/oname=$PLUGINSDIR\ccc-emblem-1.bmp" "${CCC_ART_DIR}\emblem-1.bmp"
-    File "/oname=$PLUGINSDIR\ccc-emblem-2.bmp" "${CCC_ART_DIR}\emblem-2.bmp"
-    File "/oname=$PLUGINSDIR\ccc-emblem-3.bmp" "${CCC_ART_DIR}\emblem-3.bmp"
-    File "/oname=$PLUGINSDIR\ccc-emblem-4.bmp" "${CCC_ART_DIR}\emblem-4.bmp"
-    File "/oname=$PLUGINSDIR\ccc-emblem-5.bmp" "${CCC_ART_DIR}\emblem-5.bmp"
-    File "/oname=$PLUGINSDIR\ccc-emblem-6.bmp" "${CCC_ART_DIR}\emblem-6.bmp"
-    File "/oname=$PLUGINSDIR\ccc-emblem-7.bmp" "${CCC_ART_DIR}\emblem-7.bmp"
-    File "/oname=$PLUGINSDIR\ccc-emblem.bmp" "${CCC_ART_DIR}\emblem.bmp"
 
     ; The splash fade, on a FRESH install only. An update the app starts
     ; passes --ccc-update (src/main/ipc/update-handlers.ts, installer-arguments.ts),
     ; which preInit records as $cccIsUpdated: the first test below. An update
     ; started by hand, or by an app older than the one that passes it, is told
     ; apart by what is already on the machine instead: a recorded data folder
-    ; under any brand key (the test DataDirPage uses for its default), or the
+    ; under any brand key (ReadUserPath), or the
     ; app's executable where initMultiUser pointed $INSTDIR from the previous
     ; install's record. Never in the elevated inner instance either: the outer
     ; one has already shown it.
@@ -1580,22 +1572,23 @@
     Pop $R0
   FunctionEnd
 
-  ; The elevated inner instance starts its wizard again from page 1. The user
-  ; has just read the Welcome page in the outer one, so it starts at the Data
-  ; folder page, exactly as it did before this page existed. DataDirPage hides
-  ; and disables its Back button there to match: Back from it would skip this
-  ; page backwards and end Setup.
-  ;
-  ; An update the app started (--ccc-update, $cccIsUpdated) skips it as well: the
-  ; page tells a person what Setup is about to do, and an update has just been
-  ; asked for in the app. A person who runs Setup gets it, whatever else they are
-  ; installing over. The install-location page is not skipped here (only
-  ; electron-builder's own --updated skips it, and the app does not pass that), so
-  ; an update's Setup opens on that page, one press of Next, and then installs.
+  ; The elevated inner instance and an update the app started skip this page on
+  ; the way in: its reader has just read it, or has just asked for the update.
+  ; The page tells a person what Setup is about to do, so a person who runs
+  ; Setup gets it, whatever else they are installing over. Both then open on
+  ; electron-builder's program folder page (only its own --updated skips that
+  ; page, and the app does not pass it: an update is one press of Next there).
+  ; Back from that page runs this again, and then the page is shown: skipped a
+  ; second time, the wizard would go off its front edge and end Setup with
+  ; nothing installed, past .onUserAbort, so a suspended uninstall record would
+  ; never be put back (CccRestoreInstallLocation).
   Function CccWelcomePre
-    ${If} $cccIsInnerInstance == 1
-    ${OrIf} $cccIsUpdated == 1
-      Abort
+    ${If} $cccWelcomeSkipped != 1
+      ${If} $cccIsInnerInstance == 1
+      ${OrIf} $cccIsUpdated == 1
+        StrCpy $cccWelcomeSkipped 1
+        Abort
+      ${EndIf}
     ${EndIf}
   FunctionEnd
 
@@ -1605,17 +1598,6 @@
     ; The settled frame is the sidebar Modern UI itself extracted.
     StrCpy $cccAnimFinal "$PLUGINSDIR\modern-wizard.bmp"
     StrCpy $cccAnimStretch 1
-    Call CccAnimStart
-  FunctionEnd
-
-  ; Folder pages: an emblem under the fields, centred in a full-width strip
-  ; (SS_CENTERIMAGE keeps the bitmap at its own size).
-  Function CccFolderArt
-    nsDialogs::CreateControl STATIC ${DEFAULT_STYLES}|${SS_BITMAP}|${SS_CENTERIMAGE} 0 0 64% 100% 36% ""
-    Pop $cccAnimCtl
-    StrCpy $cccAnimPrefix "ccc-emblem-"
-    StrCpy $cccAnimFinal "$PLUGINSDIR\ccc-emblem.bmp"
-    StrCpy $cccAnimStretch 0
     Call CccAnimStart
   FunctionEnd
 
@@ -1664,159 +1646,6 @@
     StrCpy $cccAnimBitmap 0
   FunctionEnd
 !endif
-
-Var DataDir
-Var ResourcesDir
-
-; Custom pages for directory selection
-Page custom DataDirPage DataDirPageLeave
-Page custom ResourcesDirPage ResourcesDirPageLeave
-
-; --- Data Directory Page ---
-; Skipped by an update the app started (--ccc-update, $cccIsUpdated) when a data
-; folder is recorded under any brand key, read the way the page reads its own
-; default: the page would only show that folder, and Next keeps it. With no
-; recorded folder, or with no update flag, the page is shown as it always was.
-Function DataDirPage
-  !ifndef BUILD_UNINSTALLER
-    ${If} $cccIsUpdated == 1
-      !insertmacro ReadUserPath "DataDirectory" $1
-      ${If} $1 != ""
-        Abort
-      ${EndIf}
-    ${EndIf}
-  !endif
-  !insertmacro MUI_HEADER_TEXT "Data folder" "Where AI Code Conductor keeps sessions, logs and configuration data."
-  nsDialogs::Create 1018
-  Pop $0
-
-  ${NSD_CreateLabel} 0 0 100% 24u "Choose where to store sessions, logs, and configuration data:"
-  Pop $0
-
-  ; Current brand key first, then each legacy key, then the fresh-install default.
-  ReadRegStr $1 HKCU "Software\AI Code Conductor" "DataDirectory"
-  ${If} $1 == ""
-    ReadRegStr $1 HKCU "Software\Claude Command Center" "DataDirectory"
-  ${EndIf}
-  ${If} $1 == ""
-    ReadRegStr $1 HKCU "Software\Claude Conductor" "DataDirectory"
-  ${EndIf}
-  ${If} $1 == ""
-    ; FRESH INSTALL ONLY — reached only when neither registry key exists, so an
-    ; upgrade always keeps the path it already had. New installs get a
-    ; new-brand folder with no legacy name in it.
-    StrCpy $1 "$LOCALAPPDATA\AI Code Conductor"
-  ${EndIf}
-
-  ${NSD_CreateDirRequest} 0 30u 75% 12u "$1"
-  Pop $DataDir
-
-  ${NSD_CreateBrowseButton} 77% 29u 23% 14u "Browse..."
-  Pop $0
-  ${NSD_OnClick} $0 OnBrowseDataDir
-
-  !ifndef BUILD_UNINSTALLER
-    ; The elevated inner instance shows this page first, but it is no longer
-    ; page 1: the Welcome page ahead of it aborts there (CccWelcomePre), so NSIS
-    ; gives this page a live Back button. Back would land on that Welcome page,
-    ; which aborts again and carries the wizard off its front edge. Setup then
-    ; ends with nothing installed and without passing .onUserAbort, so a
-    ; suspended uninstall record is never put back (CccRestoreInstallLocation).
-    ; Before the Welcome page existed this was page 1 and had no Back button,
-    ; so hide it and disable it here (disabled, so no key press reaches it).
-    ${If} $cccIsInnerInstance == 1
-      GetDlgItem $0 $HWNDPARENT 3
-      ShowWindow $0 ${SW_HIDE}
-      EnableWindow $0 0
-    ${EndIf}
-    Call CccFolderArt
-  !endif
-  nsDialogs::Show
-  !ifndef BUILD_UNINSTALLER
-    Call CccAnimStop
-  !endif
-FunctionEnd
-
-Function OnBrowseDataDir
-  nsDialogs::SelectFolderDialog "Select Data Directory" "$LOCALAPPDATA\AI Code Conductor"
-  Pop $0
-  ${If} $0 != "error"
-    ${NSD_SetText} $DataDir $0
-  ${EndIf}
-FunctionEnd
-
-Function DataDirPageLeave
-  ${NSD_GetText} $DataDir $0
-  WriteRegStr HKCU "Software\AI Code Conductor" "DataDirectory" $0
-  CreateDirectory "$0"
-  CreateDirectory "$0\sessions"
-  CreateDirectory "$0\logs"
-FunctionEnd
-
-; --- Resources Directory Page ---
-; Skipped on the same terms as the Data folder page, for the resources folder.
-Function ResourcesDirPage
-  !ifndef BUILD_UNINSTALLER
-    ${If} $cccIsUpdated == 1
-      !insertmacro ReadUserPath "ResourcesDirectory" $1
-      ${If} $1 != ""
-        Abort
-      ${EndIf}
-    ${EndIf}
-  !endif
-  !insertmacro MUI_HEADER_TEXT "Resources folder" "Shared insights, screenshots and scripts."
-  nsDialogs::Create 1018
-  Pop $0
-
-  ${NSD_CreateLabel} 0 0 100% 36u "Choose where to store shared resources (insights, screenshots, scripts).$\nUse a network-mountable path to share across SSH sessions."
-  Pop $0
-
-  ; Current brand key first, then each legacy key, then the fresh-install default.
-  ReadRegStr $1 HKCU "Software\AI Code Conductor" "ResourcesDirectory"
-  ${If} $1 == ""
-    ReadRegStr $1 HKCU "Software\Claude Command Center" "ResourcesDirectory"
-  ${EndIf}
-  ${If} $1 == ""
-    ReadRegStr $1 HKCU "Software\Claude Conductor" "ResourcesDirectory"
-  ${EndIf}
-  ${If} $1 == ""
-    ; FRESH INSTALL ONLY (see DataDirPage) — upgrades keep their existing path.
-    StrCpy $1 "$LOCALAPPDATA\AI Code Conductor\resources"
-  ${EndIf}
-
-  ${NSD_CreateDirRequest} 0 42u 75% 12u "$1"
-  Pop $ResourcesDir
-
-  ${NSD_CreateBrowseButton} 77% 41u 23% 14u "Browse..."
-  Pop $0
-  ${NSD_OnClick} $0 OnBrowseResourcesDir
-
-  !ifndef BUILD_UNINSTALLER
-    Call CccFolderArt
-  !endif
-  nsDialogs::Show
-  !ifndef BUILD_UNINSTALLER
-    Call CccAnimStop
-  !endif
-FunctionEnd
-
-Function OnBrowseResourcesDir
-  nsDialogs::SelectFolderDialog "Select Resources Directory" "$LOCALAPPDATA\AI Code Conductor\resources"
-  Pop $0
-  ${If} $0 != "error"
-    ${NSD_SetText} $ResourcesDir $0
-  ${EndIf}
-FunctionEnd
-
-Function ResourcesDirPageLeave
-  ${NSD_GetText} $ResourcesDir $0
-  WriteRegStr HKCU "Software\AI Code Conductor" "ResourcesDirectory" $0
-  CreateDirectory "$0"
-  CreateDirectory "$0\CONFIG"
-  CreateDirectory "$0\insights"
-  CreateDirectory "$0\screenshots"
-  CreateDirectory "$0\scripts"
-FunctionEnd
 
 ; ============================================================
 ; THE LAST PAGE of an update the app started
@@ -2010,8 +1839,8 @@ FunctionEnd
 ;                           TOLD, 2.1.3-beta.38)
 ;   bindings.json           which tab holds which terminal (manager.ts)
 ;   app-running.json        the app's crash mark (manager.ts)
-; The Data folder page proposes that SAME parent folder for the user's data
-; (DataDirPage), and either folder page takes any path at all.
+; The app's own data folder sits in that SAME parent folder by default, and an
+; older install can have recorded any path at all as either folder.
 ;
 ; The clean-up may run as administrator: an uninstall started elevated has no
 ; user copy behind it (Windows Settings, Apps on an all-users install; an
@@ -3801,7 +3630,7 @@ FunctionEnd
 ; on Windows, and nothing else is overlooked: every name is compared with
 ; CccNameIs. Writes ${OUT} only, which must not be ${NAME}.
 ;   1: sessions, logs, debug, config (src/main/data-paths.ts setDataDirectory
-;      and DataDirPageLeave), updates (src/main/github-update.ts), and
+;      and an older install's folder page), updates (src/main/github-update.ts), and
 ;      transcripts.db and logs.db with their SQLite journals (index.ts; logs.db
 ;      is the old store logging/logs-wipe.ts removes).
 ;   2: account-web (src/main/account-web/sign-in.ts), codex-hooks
@@ -3858,8 +3687,8 @@ FunctionEnd
 ; ${OUT} for a name directly in the resources folder, as CccDataName answers
 ; (0, 1 or 2). Writes ${OUT} only.
 ;   1: CONFIG (config-manager.ts), insights, screenshots, skills, scripts,
-;      status (src/main/data-paths.ts setResourcesDirectory and
-;      ResourcesDirPageLeave), providers (provider-account-registry.ts
+;      status (src/main/data-paths.ts setResourcesDirectory and an older
+;      install's folder page), providers (provider-account-registry.ts
 ;      REGISTRY_DIRNAME), canvas (canvas/canvas-store.ts), tokenomics
 ;      (codex-review-usage.ts), sentinel (sentinel/index.ts), help
 ;      (help-workspace.ts).

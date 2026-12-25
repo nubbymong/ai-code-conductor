@@ -15,10 +15,9 @@ import { logInfo } from './debug-logger'
 // already has data keeps using the directory it has, because relocating it would
 // look to the user like every session, config and log had vanished.
 //
-// This matters most on macOS and Linux: neither has an installer to record a
-// chosen directory, so this fallback IS where their data lives. On Windows the
-// installer normally writes the location to the registry and this is only the
-// last resort.
+// This is where a new install keeps its data on every system until the first
+// run's setup saves a folder. An older Windows install has the folder its
+// installer recorded in the registry, and that one is used.
 function dataDirCandidates(): { brand: string; legacy: string[] } {
   if (process.platform === 'darwin') {
     const appSupport = path.join(homedir(), 'Library', 'Application Support')
@@ -55,8 +54,8 @@ function getDefaultDataDir(): string {
   return brand
 }
 
-// Cache registry values. They are set by the installer wizard, or by the
-// first-run setup screen WHILE THE APP RUNS (it does not restart the app): the
+// Cache registry values. They are set by the first-run setup screen WHILE THE
+// APP RUNS (it does not restart the app), or were set by an older installer: the
 // setters below update the cache, and setResourcesDirectory tells its
 // listeners, so anything that resolved a folder from the old value can follow.
 let cachedDataDir: string | null = null

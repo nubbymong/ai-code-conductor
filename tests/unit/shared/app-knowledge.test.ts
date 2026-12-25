@@ -1419,11 +1419,12 @@ describe('app knowledge after the 2.1.1-beta.3 sweep', () => {
     expect(body('troubleshooting')).toMatch(/Without Node\.js a new session starts Claude Code or Codex directly, with no resume list\./)
   })
 
-  // The installer (O4): where the Data and Resources folders are chosen,
+  // The installer (O4): what it asks, that it asks for no data or resources folder,
   // and that an upgrade preselects every page rather than skipping any.
   it('says what the Windows installer asks, in order, and that an upgrade preselects each page', () => {
     const p = body('providers')
-    expect(p).toMatch(/On Windows the installer opens with a Welcome page, then asks for the Data folder \(sessions, logs and configuration data\) and the Resources folder/)
+    expect(p).toMatch(/On Windows the installer opens with a Welcome page, then asks whether to install for you or for everyone, and where\./)
+    expect(p).toMatch(/It asks for no data or resources folder/)
     expect(p).toMatch(/On an upgrade, every one of those pages comes up with the earlier install's choices already selected\./)
     expect(p).not.toMatch(/unless an earlier install already settled it/)
   })

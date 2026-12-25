@@ -959,7 +959,7 @@ describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe', () => {
 /**
  * The uninstaller's clean-up of the per-user session helper folder
  * (RemoveUserHelperFolder, inserted by customUnInstall). It deletes near the
- * user's data: the Data folder page proposes the same parent folder. So the
+ * user's data: by default the data folder has the same parent. So the
  * real macros run over a real tree, with real junctions and real running
  * stand-ins for a holder and what it starts.
  *
@@ -1912,7 +1912,7 @@ describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe: uninstall removes t
   }, 60_000)
 
   it('never removes the user\'s data or resources folder, or a folder of the helper\'s that holds one', () => {
-    // Either folder page takes any path. Recorded in another spelling (forward
+    // An older install can have recorded any path. Recorded in another spelling (forward
     // slashes, a trailing separator), so only the canonical compare matches.
     const a = helperTree('un-user-folder-inside')
     const data = join(a.own.store, 'My Data')
