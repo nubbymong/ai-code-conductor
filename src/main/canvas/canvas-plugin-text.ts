@@ -8,6 +8,12 @@
 // 'text' (a session on a machine): the app cannot read a file there, so the agent sends the page's text in `html`. Every other word
 // of the three skills is the same for both, and the plugin's manifest and the browser skill are the same bytes.
 
+/** The ownership mark's file name, inside each skill folder the app puts into a CLI's own skills folder (codex-realm-skills.ts here,
+ *  the `homeskills` script on a machine), and its text. Both switches that remove the folder are named, for a user who opens the file
+ *  in their own Codex folder (review B-S7). */
+export const STAGED_SKILL_MARK = '.ai-code-conductor-skill'
+export const STAGED_SKILL_MARK_TEXT = 'AI Code Conductor staged this skill folder. It rewrites the folder before each session while its built-in tools are on, and removes it when they, or the switch for this skill, are turned off or, in your own Codex folder, when Codex is turned off in the app.\n'
+
 /** Bump when the manifest or skill content changes meaningfully. */
 export const PLUGIN_VERSION = '1.5.1'
 
@@ -644,11 +650,11 @@ export const PLUGIN_FILE_RELS: readonly string[] = [
   'skills/conductor-vision/SKILL.md',
 ]
 
-/** The plugin's files as text, each by its path under the plugin's folder, in the order of PLUGIN_FILE_RELS. */
-export function pluginFileTexts(page: PluginPage): ReadonlyArray<readonly [rel: string, text: string]> {
+/** The plugin's files as text, each by its path under the plugin's folder, in the order of PLUGIN_FILE_RELS, without the skills in `off`. */
+export function pluginFileTexts(page: PluginPage, off: readonly string[] = []): ReadonlyArray<readonly [rel: string, text: string]> {
   const w = PAGE_WORDS[page]
   const texts = [JSON.stringify(PLUGIN_MANIFEST, null, 2), skillMd(w), planSkillMd(w), VISION_SKILL_MD]
-  return PLUGIN_FILE_RELS.map((rel, i) => [rel, texts[i]] as const)
+  return PLUGIN_FILE_RELS.map((rel, i) => [rel, texts[i]] as const).filter(([rel]) => !off.some((name) => rel === `skills/${name}/SKILL.md`))
 }
 
 /** The same four files under the four flat names a session's files go by, in the order of PLUGIN_FILE_RELS: a session file's name is
@@ -658,7 +664,13 @@ export const PLUGIN_FLAT_NAMES: readonly string[] = ['plugin.json', 'sk-canvas.m
 /** The closed table the files scripts move by: a flat name and its path under the plugin's folder. */
 export const PLUGIN_TREE: ReadonlyArray<readonly [flat: string, rel: string]> = PLUGIN_FLAT_NAMES.map((flat, i) => [flat, PLUGIN_FILE_RELS[i]] as const)
 
-/** The plugin as a session's files, under the flat names. */
-export function pluginFlatFiles(page: PluginPage): Array<{ name: string; content: string }> {
-  return pluginFileTexts(page).map(([, content], i) => ({ name: PLUGIN_FLAT_NAMES[i], content }))
+/** The skills the plugin holds: each by the flat name it travels under and its folder name. */
+export const PLUGIN_SKILLS: ReadonlyArray<readonly [flat: string, name: string]> = PLUGIN_TREE.filter(([, rel]) => rel.startsWith('skills/')).map(([flat, rel]) => [flat, rel.split('/')[1]] as const)
+
+/** The one skill that follows Vision's switch. The others follow Agent tools alone: the Agent Canvas has no switch of its own. */
+export const VISION_SKILL = 'conductor-vision'
+
+/** The plugin as a session's files, under the flat names, without the skills in `off`. */
+export function pluginFlatFiles(page: PluginPage, off: readonly string[] = []): Array<{ name: string; content: string }> {
+  return pluginFileTexts(page, off).map(([rel, content]) => ({ name: PLUGIN_FLAT_NAMES[PLUGIN_FILE_RELS.indexOf(rel)], content }))
 }

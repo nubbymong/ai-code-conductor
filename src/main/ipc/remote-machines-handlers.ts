@@ -20,7 +20,7 @@ import { logInfo, logWarn } from '../debug-logger'
 import { sshProgram } from '../ssh-program'
 import { instanceRecordPath } from '../session-helper/install'
 import { getConductorMcpPort, recordHeldToolSession, serveToolStream } from '../conductor-mcp-server'
-import { conductorToolsMasterOn } from '../conductor-tools-switch'
+import { conductorToolsMasterOn, skillsSwitchedOff } from '../conductor-tools-switch'
 import { beginHelperHooks, endHelperHooks, helperHookEvent } from '../session-signals/hooks'
 import { dispatchHelperStatus, endHelperAccount, moveHelperAccount, noteHelperLimits, noteHelperNoReading, noteHelperSignInMethod, noteHelperRelinked, noteHelperRunFacts, noteHelperStart, setHelperAccount } from '../session-signals/helper-status'
 import { forgetMachineReach, noteMachineChecked, setRemoteHelperDeps, setRemoteMachinesUnavailable, remoteTabsOn, listRemoteSessions, endRemoteSession, endRemoteTab, restartRemoteProgram, type RemoteSignalDeps } from '../remote-helper'
@@ -87,6 +87,7 @@ import { keptFileIo } from '../kept-file-io'
 /** A tab through the helper: its status line, hook events and tool streams. */
 const remoteSignals: RemoteSignalDeps = {
   toolsServed: () => conductorToolsMasterOn() && getConductorMcpPort() > 0,
+  skillsOff: () => skillsSwitchedOff(),
   status: (appPtyId, line) => dispatchHelperStatus(appPtyId, line),
   runFacts: (appPtyId, facts) => noteHelperRunFacts(appPtyId, facts),
   began: (appPtyId) => beginHelperHooks(appPtyId),

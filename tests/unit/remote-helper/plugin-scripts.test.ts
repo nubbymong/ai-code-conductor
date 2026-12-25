@@ -5,7 +5,8 @@
  *  - the closed four: a value that names another name, none, or one twice too many is refused before it is sent (the value's
  *    pattern), and the script's own `case` refuses a name outside them again (bad-plugin-name), so no path is made from a name;
  *  - private folders and files: umask 077 and the private check on each folder, as the `files` script makes its own;
- *  - nothing is deleted (a move over the file there, never a removal; the session's end takes the whole folder as it takes bin/);
+ *  - one removal only: the SKILL.md of a skill this start was not sent (a switch turned off since an earlier start of the tab,
+ *    LEFT44 (c)), after the private check on its folders; the session's end takes the whole folder as it takes bin/;
  *  - the Windows script is inside its budget in both forms, and the two tables' names agree.
  */
 import { describe, it, expect } from 'vitest'
@@ -40,13 +41,16 @@ describe('the sh table\'s plugin script', () => {
     expect(text.match(/\) d=/g)).toHaveLength(PLUGIN_TREE.length)
   })
 
-  it('makes its folders private and moves, never deletes: umask 077, the private check on each folder, mv, no rm', () => {
+  it('makes its folders private and moves: umask 077, the private check on each folder, mv; the one rm is a skill not sent', () => {
     const text = scriptText('plugin')
     expect(text).toContain('umask 077')
     expect(text).toMatch(/mq\(\) \{[^}]*pv "\$1"/)
     expect(text).toMatch(/mv -f -- "\$Q\/\$m" "\$R\/\$d"/)
     expect(text).toContain('no file-is-a-folder')
-    expect(text).not.toMatch(/\brm\b/)
+    expect(text.match(/\brm\b/g)).toHaveLength(1)
+    expect(text).toContain('case ",$L," in *",$m,"*) continue;; esac')
+    for (const flat of ['sk-canvas.md', 'sk-plan.md', 'sk-vision.md']) expect(text).toContain(flat)
+    expect(text).toContain('rm -f -- "$R/$d"')
     expect(text).toContain('no no-session-folder')
   })
 })
@@ -69,11 +73,52 @@ describe('the Windows table\'s plugin script', () => {
     for (const [flat, rel] of PLUGIN_TREE) expect(text, flat).toContain(`'${flat}'='${rel.replace(/\//g, '\\')}'`)
     expect(text).toContain("AiccNo 'bad-plugin-name'")
     expect(text).toContain('AiccPv')
-    expect(text).not.toMatch(/Delete\(\$/)
+    // LEFT44 (c): the one delete is the file of a skill not sent, behind the private check.
+    expect(text.match(/Delete\(\$/g)).toHaveLength(1)
+    expect(text).toContain('$L.Split(\',\') -cnotcontains $m')
   })
 
   it('the two tables name the same scripts', () => {
     expect(SCRIPT_NAMES.includes('plugin' as never) && WINDOWS_SCRIPT_NAMES.includes('plugin' as never)).toBe(true)
+  })
+})
+
+describe('LEFT44 (c): the homeskills script of each table, for a CLI that takes skills only from its own folder', () => {
+  const HOME = '.codex'
+  const SKILLS = 'sk-canvas.md,sk-plan.md,sk-vision.md'
+  const GOOD_SKILLS = [SKILLS, '-', 'sk-vision.md', 'sk-canvas.md,sk-plan.md']
+  const BAD_SKILLS = ['', 'plugin.json', 'sk-mark', '../sk-plan.md', 'sk-plan.md,', `${SKILLS},sk-plan.md`, '-,sk-plan.md']
+  const BAD_HOMES = ['codex', '.', '..', '.co/dex', '.codex/x', '.Codex', '']
+
+  it('is in both tables, takes the session, the CLI\'s folder name and the closed three, and nothing else', () => {
+    expect(SCRIPT_NAMES).toContain('homeskills')
+    expect(WINDOWS_SCRIPT_NAMES).toContain('homeskills')
+    expect(windowsScriptSpec('homeskills').values.map((v) => v.variable)).toEqual(['X', 'H', 'L'])
+    const [, home, list] = windowsScriptSpec('homeskills').values
+    for (const v of GOOD_SKILLS) { expect(() => scriptCommand('homeskills', [N, D, I, X, HOME, v]), v).not.toThrow(); expect(list.re.test(v), v).toBe(true) }
+    for (const v of BAD_SKILLS) { expect(() => scriptCommand('homeskills', [N, D, I, X, HOME, v]), JSON.stringify(v)).toThrow(); expect(list.re.test(v), JSON.stringify(v)).toBe(false) }
+    for (const v of BAD_HOMES) { expect(() => scriptCommand('homeskills', [N, D, I, X, v, SKILLS]), JSON.stringify(v)).toThrow(); expect(home.re.test(v), JSON.stringify(v)).toBe(false) }
+  })
+
+  it('the sh script writes through no link and touches only a folder carrying the app\'s mark', () => {
+    const text = scriptText('homeskills')
+    expect(scriptTextProblem(text)).toBeNull()
+    expect(text).toContain('[ ! -L "$C" ] && [ ! -L "$S" ] || { r skills linked; r end ok; exit 0; }')
+    expect(text).toContain('k=$d/.ai-code-conductor-skill')
+    expect(text).toContain('[ -d "$d" ] && [ ! -L "$d" ] && [ -f "$k" ] && [ ! -L "$k" ] && o=1')
+    expect(text).toContain('[ ! -e "$d" ] && [ ! -L "$d" ] || continue')
+    // Removal: the app's two files of its own folder, then the folder only if that left it empty.
+    expect(text.match(/\brm\b[^;]*/g)).toEqual(['rm -f -- "$d/SKILL.md" "$k" || no cannot-remove'])
+    expect(text).not.toContain('rm -r')
+  })
+
+  it('the Windows script holds the same rules and fits the budget in both forms', () => {
+    for (const form of [1, 2] as const) expect(windowsScriptText('homeskills', [N, D, I, X, HOME, SKILLS], form).length, `form ${form}`).toBeLessThanOrEqual(WINDOWS_SCRIPT_MAX)
+    const text = windowsScriptText('homeskills', [N, D, I, X, HOME, SKILLS])
+    expect(text).toContain('.ai-code-conductor-skill')
+    expect(text).toContain('AiccLn $C')
+    expect(text).toContain('AiccLn $S')
+    expect(text).not.toMatch(/Delete\([^)]*,\s*\$true\)/)
   })
 })
 
@@ -88,5 +133,9 @@ describe('the exec core makes: the session and the four names, the same on both 
       expect(pluginFilesExec([N, D, I, X]), os).toEqual([N, D, I, X, ALL])
       expect(remoteHelperCommands(m(os), X).folder).toContain(X)
     }
+  })
+
+  it('only the names a launch sends are moved: a skill its switches keep back is not named', () => {
+    expect(pluginFilesExec([N, D, I, X], ['plugin.json', 'sk-canvas.md', 'sk-plan.md'])).toEqual([N, D, I, X, 'plugin.json,sk-canvas.md,sk-plan.md'])
   })
 })

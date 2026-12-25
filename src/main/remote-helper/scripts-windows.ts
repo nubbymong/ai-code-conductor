@@ -113,9 +113,9 @@
  */
 import { createHash } from 'crypto'
 import { HELPER_FOLDER_RE, NONCE_RE, SHA256_RE, SID_RE } from '../session-helper/protocol'
-import { ACCOUNT_IDS_RE, ACCOUNT_PROFILE_RE, ACCOUNT_SETTINGS_HELD_RE, ACCOUNT_SETTINGS_RE, ANCHOR_HELD, CLI_WORD_RE, CLI_WORDS_RE, CONFIG_VAR_RE, CONTAINER_ENGINE_RE, CONTAINER_ID_RE, CONTAINER_OPERATION_RE, CONTAINER_SCRIPT_NAME_RE, DID_RE, FIELD_FILE_RE, FIELD_KEY_RE, FIELD_KEYS_RE, FILES_LAYOUT_RE, HOLDER_KIND_RE, PLUGIN_NAMES_RE, HOST_READ_MAX, INSTALL_ID_RE, LABEL_RE, PLAIN_NAME_RE, PLAIN_NAMES_RE, REMOTE_AWAY_SECS, REVIEW_READ_MAX, RUN_TIMEOUT_RE, SCRIPT_NAMES, SWEEP_SESSIONS_MAX, type ScriptName } from './scripts'
+import { ACCOUNT_IDS_RE, ACCOUNT_PROFILE_RE, ACCOUNT_SETTINGS_HELD_RE, ACCOUNT_SETTINGS_RE, ANCHOR_HELD, CLI_WORD_RE, CLI_WORDS_RE, CONFIG_VAR_RE, CONTAINER_ENGINE_RE, CONTAINER_ID_RE, CONTAINER_OPERATION_RE, CONTAINER_SCRIPT_NAME_RE, DID_RE, FIELD_FILE_RE, FIELD_KEY_RE, FIELD_KEYS_RE, FILES_LAYOUT_RE, HOLDER_KIND_RE, PLUGIN_NAMES_RE, CLI_HOME_RE, SKILL_FILES_RE, HOST_READ_MAX, INSTALL_ID_RE, LABEL_RE, PLAIN_NAME_RE, PLAIN_NAMES_RE, REMOTE_AWAY_SECS, REVIEW_READ_MAX, RUN_TIMEOUT_RE, SCRIPT_NAMES, SWEEP_SESSIONS_MAX, type ScriptName } from './scripts'
 import type { WindowsOuterShell } from './host-flavour'
-import { PLUGIN_TREE } from '../canvas/canvas-plugin-text'
+import { PLUGIN_SKILLS, PLUGIN_TREE, STAGED_SKILL_MARK } from '../canvas/canvas-plugin-text'
 import { CARRY_MAX_BYTES, CARRY_MAX_ENTRIES, CONVERSATION_ID_RE, PROJECT_FOLDER_RE } from '../sessions/carried-journals'
 
 /** The command's fixed start (C1): the base64 of the script follows it. */
@@ -1366,8 +1366,8 @@ const WINDOWS_SPECS = {
    * real folder of the user's with no access given to another), the file moved over the one a Restart of the tab left in one
    * step (Replace) or moved (Move). Every name is judged against the table below before anything is made or moved
    * (`bad-plugin-name`; no other name is made into a path); a file that is not there (`plugin-file-missing`), a folder where a
-   * file goes (`file-is-a-folder`) and a session folder not there or not private are each refused. Nothing is deleted; the whole
-   * folder goes with the session (`unsession`, `sweep`). A script of its own, not a step of `files`: that one has 7 of the
+   * file goes (`file-is-a-folder`) and a session folder not there or not private are each refused. The one delete is the file of
+   * a skill an earlier start was given and this one was not (LEFT44 (c)); the whole folder goes with the session (`unsession`, `sweep`). A script of its own, not a step of `files`: that one has 7 of the
    * WINDOWS_SCRIPT_MAX characters free.
    */
   plugin: {
@@ -1381,7 +1381,24 @@ const WINDOWS_SPECS = {
       "foreach($m in $L.Split(',')){if(!$h.ContainsKey($m)){AiccNo 'bad-plugin-name'}}",
       String.raw`$R=$Q+'\plugin';AiccMk $R`,
       String.raw`foreach($m in $L.Split(',')){$g=$h[$m];$y=$Q+'\'+$m;if(![IO.File]::Exists($y)){AiccNo 'plugin-file-missing'};$e=$g.Split('\');$w=$R;foreach($k in $e[0..($e.Length-2)]){$w+='\'+$k;AiccMk $w};$t=$R+'\'+$g;if([IO.Directory]::Exists($t)){AiccNo 'file-is-a-folder'};try{if([IO.File]::Exists($t)){[IO.File]::Replace($y,$t,[NullString]::Value)}else{[IO.File]::Move($y,$t)}}catch{AiccNo 'cannot-place'}}`,
+      String.raw`foreach($m in $h.Keys){$t=$R+'\'+$h[$m];if($L.Split(',') -cnotcontains $m -and [IO.File]::Exists($t)){AiccMk ($R+'\skills');AiccMk ([IO.Path]::GetDirectoryName($t));[IO.File]::Delete($t)}}`,
       "$o.WriteLine('AICC-RESULT '+$N+' end ok')",
+    ],
+  },
+  /** LEFT44 (c): the sh table's `homeskills`, by the same rules; a junction or link is told by its own attributes. */
+  homeskills: {
+    values: [W_SESSION, { name: 'cli folder', variable: 'H', re: CLI_HOME_RE }, { name: 'skill files', variable: 'L', re: SKILL_FILES_RE }],
+    body: [
+      W_OUT,
+      ...W_BASE,
+      W_EXISTING,
+      String.raw`$Q=$A+'\sessions\'+$X;if(![IO.Directory]::Exists($Q) -or !(AiccPv $Q)){AiccNo 'session-folder-not-private'}`,
+      String.raw`$C=[Environment]::GetFolderPath([Environment+SpecialFolder]::UserProfile).TrimEnd('\')+'\'+$H;$S=$C+'\skills'`,
+      "function AiccLn($p){([IO.File]::Exists($p) -or [IO.Directory]::Exists($p)) -and ([int][IO.File]::GetAttributes($p) -band 1024)}",
+      "if((AiccLn $C) -or (AiccLn $S)){AiccOut skills linked;AiccOut end ok;AiccEnd 0}",
+      `foreach($e in '${PLUGIN_SKILLS.map(([flat, name]) => `${flat}:${name}`).join(' ')}'.Split(' ')){$m,$w=$e.Split(':');$f=$S+'\\'+$w;$k=$f+'\\${STAGED_SKILL_MARK}';$y=[IO.File]::Exists($k) -and !(AiccLn $f) -and !(AiccLn $k)`
+        + String.raw`;if($L.Split(',') -ccontains $m){if(!$y -and ([IO.Directory]::Exists($f) -or [IO.File]::Exists($f))){continue};$z=[IO.Directory]::CreateDirectory($f);[IO.File]::Copy($Q+'\sk-mark',$k,$true);$t=$f+'\SKILL.md';[IO.File]::Delete($t);[IO.File]::Move($Q+'\'+$m,$t)}elseif($y){[IO.File]::Delete($f+'\SKILL.md');[IO.File]::Delete($k);try{[IO.Directory]::Delete($f)}catch{}}}`,
+      "AiccOut end ok",
     ],
   },
   /**

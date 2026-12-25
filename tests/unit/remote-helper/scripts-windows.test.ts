@@ -102,6 +102,8 @@ const VALUES: Record<WindowsScriptName, string[]> = {
   run: [N, D, I, F, H, '330'], cliread: [N, D, I, F, H, 'TOOL_HOME'], files: [N, D, I, X, 'settings.json:120,mcp.json:64'],
   // 2.1.3-beta.42 (PARI42 PR 6, D45): the session's plugin tree, from the four files `files` wrote flat.
   plugin: [N, D, I, X, 'plugin.json,sk-canvas.md,sk-plan.md,sk-vision.md'],
+  // LEFT44 (c): the skills of a CLI that lists them only from its own folder.
+  homeskills: [N, D, I, X, '.codex', 'sk-canvas.md,sk-plan.md,sk-vision.md'],
   // Lane L8 part 1's fix round: a loaded script's one value, its input (C3).
   reads: [N, D, I, READS_Q], reviewread: [N, D, I, REVIEW_Q],
   // Lane L8 part 2: the field read (G1) and the account scripts (L8.1), these three loaded.
@@ -128,6 +130,7 @@ const LONGEST: Record<WindowsScriptName, string[]> = {
   files: [N, D, I, LONG_X, Array.from({ length: 4 }, (_, i) => `${'abcd'[i]}${'n'.repeat(i === 0 ? 29 : 28)}:999999999`).join(',')],
   // The four names the script takes, with the longest session.
   plugin: [N, D, I, LONG_X, 'plugin.json,sk-canvas.md,sk-plan.md,sk-vision.md'],
+  homeskills: [N, D, I, LONG_X, `.${'c'.repeat(32)}`, 'sk-canvas.md,sk-plan.md,sk-vision.md'],
   // A loaded script's command is its loader, the same length for any input.
   reads: [N, D, I, READS_Q], reviewread: [N, D, I, REVIEW_Q],
   // The longest field file and key the Windows `field` takes (WINDOWS_FIELD_FILE_MAX, WINDOWS_FIELD_KEY_MAX).
@@ -450,7 +453,10 @@ describe('part 2\'s scripts (L5.3, L5.5)', () => {
       cliread: ['548938b11ed65515ce43333cdcb227bf16517764461b5c2fa135651fcdc5a8e4', 'f106ffaf4b2d27e5ebf140f780503da9b7534650d59681ad6651dbc9ebeabbd1'],
       files: ['5ab8e906e52149b82a4ee20b1d317cf4e5fefce80fd6ec795e88f14feb3a2634', '5ab8e906e52149b82a4ee20b1d317cf4e5fefce80fd6ec795e88f14feb3a2634'],
       // 2.1.3-beta.42 (PARI42 PR 6, D45): the session's plugin tree, from the files `files` wrote flat; it starts no helper, so both forms are one text.
-      plugin: ['823fc12a95c0561f1bda326daacf7ffddfc63815d004bc49f87f3fe4853291b2', '823fc12a95c0561f1bda326daacf7ffddfc63815d004bc49f87f3fe4853291b2'],
+      // 2.1.3-beta.44 (LEFT44 (c)): the one delete, of a skill file an earlier start was given and this one was not.
+      plugin: ['0bfed0543aec5919f8e58433d5f8ddaa816456eb3d2dece01b445650d68e5677', '0bfed0543aec5919f8e58433d5f8ddaa816456eb3d2dece01b445650d68e5677'],
+      // LEFT44 (c): the skills of a CLI that lists them only from its own folder; it starts no helper, so both forms are one text.
+      homeskills: ['7978d850e8cb414ce4c24bda66d00609b33675f3addb8b09c8208083dc3a9b4a', '7978d850e8cb414ce4c24bda66d00609b33675f3addb8b09c8208083dc3a9b4a'],
       // Its fix round (review MAJOR 1): the loader, whose `J` pins the loaded text too.
       // 2.1.3-beta.42 (SETC42 PR 4): a file that is there and cannot be opened or read is skipped as `mode`, never read as empty.
       reads: ['4fbb1b57e24f9878ed1d7c97692fbb9619d4071efa384c8cb727efb7ad3b0b7f', '4fbb1b57e24f9878ed1d7c97692fbb9619d4071efa384c8cb727efb7ad3b0b7f'],

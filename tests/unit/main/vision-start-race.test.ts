@@ -125,6 +125,7 @@ vi.mock('electron', () => ({
 vi.mock('../../../src/main/conductor-mcp-server', () => ({ getConductorMcpPort: () => 19333, startVisionBrowser: vi.fn(async () => {}) }))
 vi.mock('../../../src/main/conductor-tools-switch', () => ({
   readConductorToolSwitches: () => ({ master: true, switches: {} }),
+  skillsSwitchedOff: () => [],
   visionBrowserWanted: () => sys.wanted,
 }))
 vi.mock('../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => '/res' }))

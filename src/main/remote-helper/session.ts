@@ -408,11 +408,11 @@ export function sessionFilesExec(m: RemoteMachineRecord, head: readonly [string,
 
 /**
  * 2.1.3-beta.42 (PARI42 PR 6, D45): the values of the `plugin` exec a launch asks for (RemoteLaunch.pluginFiles): the session and
- * the four flat names of the plugin's files, which the `files` exec wrote into the session's folder, comma-joined. The same on
- * both flavours: each table's `plugin` script moves them into the folder's own plugin/ tree.
+ * the flat names of the plugin's files the `files` exec wrote into the session's folder, comma-joined (all four, less a skill the
+ * switches keep back). The same on both flavours: each table's `plugin` script moves them into the folder's own plugin/ tree.
  */
-export function pluginFilesExec(head: readonly [string, string, string, string]): string[] {
-  return [...head, PLUGIN_FLAT_NAMES.join(',')]
+export function pluginFilesExec(head: readonly [string, string, string, string], names: readonly string[] = PLUGIN_FLAT_NAMES): string[] {
+  return [...head, names.join(',')]
 }
 
 /** Lane L6's second fix round (review item 6a): above, the gate's refusal
@@ -3174,7 +3174,7 @@ export class RemoteDriver implements HelperPtyDriver {
    *  On any failure its holder is ended first, then the start fails saying why.
    *  (Until 2.1.3-beta.41 the same exec wrote the clipboard stand-in's two
    *  scripts; from 2.1.3-beta.42 the holder makes them, at the launch.) */
-  private async writeFiles(sid: string, record: HolderRecord, launch: Pick<RemoteLaunch, 'files' | 'pluginFiles'>): Promise<void> {
+  private async writeFiles(sid: string, record: HolderRecord, launch: Pick<RemoteLaunch, 'files' | 'pluginFiles' | 'homeSkills'>): Promise<void> {
     const host = this.o.machine.host
     let why: string | null = null
     // The machine's `files` script ANSWERED with a refusal (no route and no answer did not).
@@ -3196,13 +3196,23 @@ export class RemoteDriver implements HelperPtyDriver {
       // 2.1.3-beta.42 (PARI42 PR 6, D45): the plugin's files, written flat above, go into the session folder's own plugin/ tree.
       if (why === null && launch.pluginFiles === true) {
         const pluginNonce = newNonce()
-        const moved = await runScript(this.o.runner, this.target, 'plugin', pluginFilesExec([pluginNonce, this.o.machine.did, this.o.installId, sid]), { host: this.scriptHost })
+        const names = PLUGIN_FLAT_NAMES.filter((n) => launch.files.some((f) => f.name === n))
+        const moved = await runScript(this.o.runner, this.target, 'plugin', pluginFilesExec([pluginNonce, this.o.machine.did, this.o.installId, sid], names), { host: this.scriptHost })
         if (moved.notStarted) this.o.log(notStartedLogLine(host, moved.stderr))
         const movedFailed = sshFailure(moved)
         const movedResult = movedFailed ? null : readScriptResult(moved.stdout, pluginNonce)
         if (movedFailed) { why = `${host} could not be reached: ${movedFailed}`; reach = reachOf(moved) ?? undefined; missed = moved.signInMissed }
         else if (!movedResult) why = `${host} did not answer the session helper's placing of the session's plugin`
         else if (!movedResult.ok) { why = `the session's plugin could not be placed on ${host}: ${refusalText(movedResult.refused)}`; answered = true }
+      }
+      // LEFT44 (c): the skills of a CLI that lists them only from its own folder there. A machine that does not take them is logged:
+      // the session still starts, as one here does.
+      if (why === null && launch.homeSkills) {
+        const skillNonce = newNonce()
+        const { home, names } = launch.homeSkills
+        const placed = await runScript(this.o.runner, this.target, 'homeskills', [skillNonce, this.o.machine.did, this.o.installId, sid, home, names.join(',') || '-'], { host: this.scriptHost })
+        const said = sshFailure(placed) ? null : readScriptResult(placed.stdout, skillNonce)
+        if (!said?.ok) this.o.log(`[remote-helper] ${host}: the app's skills could not be brought in line there${said ? `: ${refusalText(said.refused)}` : ''}`)
       }
     } catch (err) {
       why = (err as Error).message

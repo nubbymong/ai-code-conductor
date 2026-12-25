@@ -19,6 +19,7 @@ import { readConfigChecked, type ConfigReadOutcome } from './config-manager'
 import { logInfo, logWarn } from './debug-logger'
 import { conductorToolGroupSwitches } from './conductor-tools-groups'
 import { TOOLS_OFF_REASON, visionBrowserOffReason } from '../shared/agent-tools'
+import { PLUGIN_SKILLS, VISION_SKILL } from './canvas/canvas-plugin-text'
 
 export interface ConductorToolSwitchState {
   /** The master switch: whether the built-in tools reach a session at all. */
@@ -94,6 +95,14 @@ export function visionBrowserOffReasonOf(state: ConductorToolSwitchState): strin
 }
 
 let visionHeldOff = false
+
+/** The app's skills the switches keep from a start, by folder name: all of them while Agent tools is off, conductor-vision while
+ *  Vision is off (or a dev run holds it off). None while the settings cannot be read: nothing was switched off. */
+export function skillsSwitchedOff(state: ConductorToolSwitchState = readConductorToolSwitches()): readonly string[] {
+  if (state.switches === null) return []
+  if (!state.master) return PLUGIN_SKILLS.map(([, name]) => name)
+  return visionHeldOff || state.switches.vision === false ? [VISION_SKILL] : []
+}
 
 /** `ccc --no-vision` (CCC_DISABLE_VISION=1) holds Vision off for a dev run. A packaged app never reads it, and the
  *  switch the user saved is not changed. main calls this once at its start. */

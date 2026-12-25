@@ -283,6 +283,70 @@ describe.skipIf(!WIN)('the Windows table\'s scripts under the real powershell.ex
     }, 180_000)
   })
 
+  // ── LEFT44 (c): a skill not sent leaves the tree; homeskills ──────────────
+  // `homeskills` writes under the profile folder, which .NET reads from the logon: as the account scripts below, its text runs with
+  // that one call made a throwaway folder. Every other line is the app's.
+  describe('the skills at a later start (LEFT44 (c))', () => {
+    const sessionDir = (): string => path.join(A, 'sessions', SESSION)
+    const FILES: Array<[string, string]> = [['settings.json', '{}\n'], ...pluginFlatFiles('text').map((f): [string, string] => [f.name, f.content]), ['sk-mark', 'mark\n']]
+    const upload = async (files: Array<[string, string]>): Promise<void> => {
+      const n = nonce()
+      const layout = files.map(([name, c]) => `${name}:${Buffer.byteLength(c)}`).join(',')
+      const r = await ps('files', [n, DID, INSTALL, SESSION, layout], windowsUploadLines(Buffer.concat(files.map(([, c]) => Buffer.from(c, 'utf8')))))
+      expect(results(r, n), said(r)).toEqual(['end ok'])
+    }
+    const run = async (name: 'plugin' | 'homeskills', values: string[], profile?: string): Promise<string[]> => {
+      const n = nonce()
+      let text = windowsScriptText(name, [n, DID, INSTALL, SESSION, ...values])
+      if (profile) {
+        const call = '[Environment]::GetFolderPath([Environment+SpecialFolder]::UserProfile)'
+        expect(text).toContain(call)
+        text = text.split(call).join(`'${profile}'`)
+      }
+      const r = await psCommand(windowsCommandOf(text))
+      return results(r, n)
+    }
+
+    it('plugin: the file of a skill this start was not sent is deleted from the tree an earlier start made', async () => {
+      fs.rmSync(sessionDir(), { recursive: true, force: true })
+      await upload(FILES.slice(0, -1))
+      expect(await run('plugin', [PLUGIN_FLAT_NAMES.join(',')])).toEqual(['end ok'])
+      await upload(FILES.slice(0, -1).filter(([name]) => name !== 'sk-vision.md'))
+      expect(await run('plugin', ['plugin.json,sk-canvas.md,sk-plan.md'])).toEqual(['end ok'])
+      const skills = path.join(sessionDir(), 'plugin', 'skills')
+      expect(fs.existsSync(path.join(skills, 'conductor-vision', 'SKILL.md'))).toBe(false)
+      expect(fs.existsSync(path.join(skills, 'canvas-plan', 'SKILL.md'))).toBe(true)
+      fs.rmSync(sessionDir(), { recursive: true, force: true })
+    }, 180_000)
+
+    it('homeskills: each skill into the CLI\'s own folder with the mark; a folder without the mark is left; `-` takes the app\'s away', async () => {
+      const profile = fs.mkdtempSync(path.join(root, 'profile-'))
+      const dir = path.join(profile, '.codex', 'skills')
+      write(path.join(dir, 'agent-canvas', 'SKILL.md'), 'mine\n')
+      fs.rmSync(sessionDir(), { recursive: true, force: true })
+      await upload(FILES)
+      expect(await run('homeskills', ['.codex', 'sk-canvas.md,sk-plan.md,sk-vision.md'], profile)).toEqual(['end ok'])
+      expect(fs.readFileSync(path.join(dir, 'agent-canvas', 'SKILL.md'), 'utf8')).toBe('mine\n')
+      expect(fs.readFileSync(path.join(dir, 'canvas-plan', 'SKILL.md'), 'utf8')).toBe(FILES.find(([name]) => name === 'sk-plan.md')![1])
+      expect(fs.readFileSync(path.join(dir, 'conductor-vision', '.ai-code-conductor-skill'), 'utf8')).toBe('mark\n')
+      expect(await run('homeskills', ['.codex', '-'], profile)).toEqual(['end ok'])
+      expect(fs.readdirSync(dir)).toEqual(['agent-canvas'])
+      fs.rmSync(sessionDir(), { recursive: true, force: true })
+    }, 180_000)
+
+    it('homeskills: a junction at the skills folder is left alone and said so', async () => {
+      const profile = fs.mkdtempSync(path.join(root, 'profile-'))
+      const elsewhere = fs.mkdtempSync(path.join(root, 'elsewhere-'))
+      fs.mkdirSync(path.join(profile, '.codex'))
+      fs.symlinkSync(elsewhere, path.join(profile, '.codex', 'skills'), 'junction')
+      fs.rmSync(sessionDir(), { recursive: true, force: true })
+      await upload(FILES)
+      expect(await run('homeskills', ['.codex', 'sk-plan.md'], profile)).toEqual(['skills linked', 'end ok'])
+      expect(fs.readdirSync(elsewhere)).toEqual([])
+      fs.rmSync(sessionDir(), { recursive: true, force: true })
+    }, 180_000)
+  })
+
   // ── cliread ───────────────────────────────────────────────────────────────
   describe('cliread: a CLI read through the helper', () => {
     let H = ''

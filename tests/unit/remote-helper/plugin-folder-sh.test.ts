@@ -12,7 +12,10 @@ vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_
  *    link to one, where a file goes is refused (`file-is-a-folder`) and a link where a folder goes is refused
  *    (`plugin-folder-not-private`); a link where a file goes, or a dangling one, is replaced by the move, since rename does not follow
  *    it, and the file lands in the private 0700 tree; nothing outside the session folder is written;
- *  - run again, the files there are replaced (a Restart of the tab), and the unsession script removes the tree with the folder.
+ *  - run again, the files there are replaced (a Restart of the tab), and the unsession script removes the tree with the folder;
+ *  - LEFT44 (c): a skill a later start of the tab is not sent is taken out of that tree, and the `homeskills` script puts the
+ *    skills of a CLI that lists them only from its own folder there, touching no folder without the app's mark and writing
+ *    through no link.
  *
  * Each run has only HOME and PATH. The homes are new folders in the CI runner's own temp folder (RUNNER_TEMP), as the stand-in's
  * test makes them (clip-stand-in-sh.test.ts): the scripts refuse a home under a folder others may write. On CI without RUNNER_TEMP
@@ -38,7 +41,8 @@ const SID = 'rm0123456789abcdef0123456789abcd'
 const ALL = PLUGIN_FLAT_NAMES.join(',')
 
 function sh(args: string[], env: Record<string, string>, input = ''): { code: number | null; out: string; err: string } {
-  const r = spawnSync('/bin/sh', args, { env, input, encoding: 'utf8', timeout: 20_000 })
+  // In the made home: a relative name in the arguments (`.codex`) is judged there.
+  const r = spawnSync('/bin/sh', args, { env, cwd: env.HOME, input, encoding: 'utf8', timeout: 20_000 })
   return { code: r.status, out: r.stdout ?? '', err: r.stderr ?? '' }
 }
 const mode = (p: string): number => fs.statSync(p).mode & 0o777
@@ -63,7 +67,8 @@ describe.skipIf(!POSIX || !BASE)('the session\'s plugin tree on a real sh', () =
     const files = (list = FILES) => sh(['-c', scriptText('files'), 'aicc', N, D, I, SID, layout(list), G, 'none'], env, list.map((f) => f.content).join(''))
     const plugin = (names: string, sid = SID) => sh(['-c', scriptText('plugin'), 'aicc', N, D, I, sid, names], env)
     const unsession = () => sh(['-c', scriptText('unsession'), 'aicc', N, D, I, SID], env)
-    return { files, plugin, unsession, session: path.join(device, 'sessions', SID) }
+    const skills = (names: string) => sh(['-c', scriptText('homeskills'), 'aicc', N, D, I, SID, '.codex', names], env)
+    return { files, plugin, skills, unsession, home: h, session: path.join(device, 'sessions', SID) }
   }
   const ok = `AICC-RESULT ${N} end ok\n`
   const refused = (why: string): string => `AICC-RESULT ${N} end refused ${why}\n`
@@ -179,6 +184,75 @@ describe.skipIf(!POSIX || !BASE)('the session\'s plugin tree on a real sh', () =
     const r = h.unsession()
     expect(r.out, r.err).toBe(ok)
     expect(fs.existsSync(h.session)).toBe(false)
+  })
+
+  it('a skill a later start is not sent is taken out of the tree, and nothing else is', () => {
+    const h = home('switched')
+    expect(h.files().out).toBe(ok)
+    expect(h.plugin(ALL).out).toBe(ok)
+    const fewer = FILES.filter((f) => f.name !== 'sk-vision.md')
+    expect(h.files(fewer).out).toBe(ok)
+    const r = h.plugin('plugin.json,sk-canvas.md,sk-plan.md')
+    expect(r.out, r.err).toBe(ok)
+    const plugin = path.join(h.session, 'plugin')
+    expect(fs.existsSync(path.join(plugin, 'skills', 'conductor-vision', 'SKILL.md'))).toBe(false)
+    for (const name of ['agent-canvas', 'canvas-plan']) expect(fs.existsSync(path.join(plugin, 'skills', name, 'SKILL.md')), name).toBe(true)
+  })
+
+  const MARK = '.ai-code-conductor-skill'
+  const SKILL_FILES = [{ name: 'settings.json', content: '{}\n' }, ...pluginFlatFiles('text').slice(1), { name: 'sk-mark', content: 'mark\n' }]
+  const SKILL_NAMES = 'sk-canvas.md,sk-plan.md,sk-vision.md'
+
+  it('homeskills: each skill into the CLI\'s own skills folder with the mark, private; `-` takes the app\'s away again', () => {
+    const h = home('own-skills')
+    expect(h.files(SKILL_FILES).out).toBe(ok)
+    const r = h.skills(SKILL_NAMES)
+    expect(r.out, r.err).toBe(ok)
+    const dir = path.join(h.home, '.codex', 'skills')
+    for (const [flat, rel] of PLUGIN_TREE.slice(1)) {
+      const name = rel.split('/')[1]
+      expect(fs.readFileSync(path.join(dir, name, 'SKILL.md'), 'utf8')).toBe(SKILL_FILES.find((f) => f.name === flat)!.content)
+      expect(fs.readFileSync(path.join(dir, name, MARK), 'utf8')).toBe('mark\n')
+      expect(mode(path.join(dir, name))).toBe(0o700)
+      expect(mode(path.join(dir, name, 'SKILL.md'))).toBe(0o600)
+    }
+    // A file of the user's in one of them: the app's two go, the folder and the file stay.
+    fs.writeFileSync(path.join(dir, 'canvas-plan', 'notes.txt'), 'mine\n')
+    expect(h.skills('-').out).toBe(ok)
+    expect(fs.readdirSync(dir)).toEqual(['canvas-plan'])
+    expect(fs.readdirSync(path.join(dir, 'canvas-plan'))).toEqual(['notes.txt'])
+  })
+
+  it('homeskills: a folder without the mark and a link at a skill\'s name are never written or removed', () => {
+    const h = home('user-skills')
+    const dir = path.join(h.home, '.codex', 'skills')
+    fs.mkdirSync(path.join(dir, 'agent-canvas'), { recursive: true, mode: 0o700 })
+    fs.writeFileSync(path.join(dir, 'agent-canvas', 'SKILL.md'), 'mine\n')
+    const elsewhere = path.join(h.home, 'elsewhere')
+    fs.mkdirSync(elsewhere, { mode: 0o700 })
+    fs.writeFileSync(path.join(elsewhere, MARK), 'mark\n')
+    fs.writeFileSync(path.join(elsewhere, 'SKILL.md'), 'kept\n')
+    fs.symlinkSync(elsewhere, path.join(dir, 'canvas-plan'))
+    expect(h.files(SKILL_FILES).out).toBe(ok)
+    for (const names of [SKILL_NAMES, '-']) {
+      const r = h.skills(names)
+      expect(r.out, r.err).toBe(ok)
+      expect(fs.readFileSync(path.join(dir, 'agent-canvas', 'SKILL.md'), 'utf8')).toBe('mine\n')
+      expect(fs.readFileSync(path.join(elsewhere, 'SKILL.md'), 'utf8')).toBe('kept\n')
+      expect(fs.readdirSync(elsewhere).sort()).toEqual([MARK, 'SKILL.md'].sort())
+    }
+  })
+
+  it('homeskills: a linked skills folder is left alone and said so', () => {
+    const h = home('linked-skills')
+    const elsewhere = path.join(h.home, 'dotfiles')
+    fs.mkdirSync(elsewhere, { mode: 0o700 })
+    fs.mkdirSync(path.join(h.home, '.codex'), { mode: 0o700 })
+    fs.symlinkSync(elsewhere, path.join(h.home, '.codex', 'skills'))
+    expect(h.files(SKILL_FILES).out).toBe(ok)
+    const r = h.skills(SKILL_NAMES)
+    expect(r.out, r.err).toBe(`AICC-RESULT ${N} skills linked\n${ok}`)
+    expect(fs.readdirSync(elsewhere)).toEqual([])
   })
 
   it('a start that asks for no plugin makes none: files alone write no plugin/ folder', () => {

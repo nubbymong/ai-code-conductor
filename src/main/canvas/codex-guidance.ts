@@ -2,8 +2,9 @@
 // Codex session (WP2 PR 4, P4.1, row 51; section 10 question 5, answered C by
 // the owner on 2026-10-04; the PR 4 VM probe PB1).
 //
-// Claude gets the three skills from the app's plugin (--plugin-dir) while the
-// built-in tools are on. A Codex session gets the same three skills in its
+// Claude gets the three skills from the app's plugin (--plugin-dir), each by
+// its switch (agent-canvas and canvas-plan while Agent tools is on,
+// conductor-vision while Vision is on too). A Codex session gets the same in its
 // account's own skills folder, which Codex lists for every session started
 // with that folder, whatever the route (the executable, the npm command, the
 // resume picker):
@@ -37,6 +38,9 @@ export interface CodexLaunchGuidanceInput {
    *  not reach while it is on (the server not listening) leaves them.
    *  Default: the tools not reaching the launch. */
   toolsSwitchedOff?: boolean
+  /** The skills the switches keep from this launch (conductor-tools-switch.ts
+   *  skillsSwitchedOff): not staged, the app's copy of each taken away. */
+  skillsOff?: readonly string[]
   /** An app-managed account (codex-canvas-launch.ts codexManagedSkillsFolder),
    *  and its skills folder by the Codex package's path rule (null: the rule
    *  does not find it, and nothing is staged). */
@@ -55,11 +59,9 @@ export interface CodexLaunchGuidanceDeps extends CodexUserSkillsDeps {
   realmIo?: RealmSkillsIo
 }
 
-const skillNames = (): string[] => canvasSkillFiles().map((s) => s.name)
-
-/** No skill in place: every one named. */
-export function codexGuidanceNotStaged(): CanvasSessionGuidance {
-  return { guidance: 'tools-only', reason: 'skills-not-staged', skills: skillNames() }
+/** No skill in place: every one the launch was to have, named. */
+export function codexGuidanceNotStaged(off: readonly string[] = []): CanvasSessionGuidance {
+  return { guidance: 'tools-only', reason: 'skills-not-staged', skills: canvasSkillFiles().map((s) => s.name).filter((n) => !off.includes(n)) }
 }
 
 /** What a staging gave the session: every skill in place (`full`), or the
@@ -82,16 +84,15 @@ export function codexGuidanceFromStaging(staging: CanvasSkillsStaging): CanvasSe
  * null with the built-in tools off (nothing recorded). Never throws.
  */
 export function codexLaunchGuidance(input: CodexLaunchGuidanceInput, deps: CodexLaunchGuidanceDeps = {}): CanvasSessionGuidance | null {
+  const off = input.skillsOff ?? []
   try {
     if (input.managed) {
       if (!input.toolsOn) {
         removeCodexRealmSkills(input.home, input.managedSkillsDir, deps.realmIo)
         return null
       }
-      // All three while the tools are on, whichever tool groups are on, as
-      // Claude's --plugin-dir (review RA-1): conductor-vision is what tells a
-      // session with Vision off where the switch is.
-      return codexGuidanceFromStaging(stageCodexRealmSkillsDetail(input.home, input.managedSkillsDir, deps.realmIo))
+      // Each skill by its own switch, as Claude's plugin tree.
+      return codexGuidanceFromStaging(stageCodexRealmSkillsDetail(input.home, input.managedSkillsDir, deps.realmIo, off))
     }
     // This computer's own sign-in, by its realm (review A-2), and only at a
     // home the managed path rule does not take: never an account it cannot
@@ -101,11 +102,11 @@ export function codexLaunchGuidance(input: CodexLaunchGuidanceInput, deps: Codex
       if (own && input.toolsSwitchedOff !== false) removeCodexUserSkills(input.home, deps)
       return null
     }
-    if (!own) return codexGuidanceNotStaged()
-    return codexGuidanceFromStaging(stageCodexUserSkills(input.home, deps))
+    if (!own) return codexGuidanceNotStaged(off)
+    return codexGuidanceFromStaging(stageCodexUserSkills(input.home, deps, off))
   } catch (err) {
     logWarn(`[codex-canvas] the canvas skills for a launch could not be prepared: ${(err as Error)?.message ?? err}`)
-    return input.toolsOn ? codexGuidanceNotStaged() : null
+    return input.toolsOn ? codexGuidanceNotStaged(off) : null
   }
 }
 

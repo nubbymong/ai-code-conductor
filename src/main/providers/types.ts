@@ -234,6 +234,8 @@ export interface RemoteLaunchOptions {
    *  section 3.2): the built-in tools are on and their server is started.
    *  False: the launch names no tool server of the app's. */
   readonly tools: boolean
+  /** The app's skills the switches keep from this start, by folder name (conductor-tools-switch.ts skillsSwitchedOff). Absent: none. */
+  readonly skillsOff?: readonly string[]
   /** 2.1.3-beta.20 section 3.1.7: the tab's account is signed in on the host
    *  in a folder of its own, and the CLI runs with this as its config
    *  folder: absolute, `<host home>/.aicc/accounts/<profile id>`. Absent: the
@@ -501,6 +503,10 @@ export interface RemoteLaunch {
    *  core then has the machine's `plugin` script move them there, after the files are written (remote-helper/session.ts
    *  pluginFilesExec). Absent or false: nothing is moved. */
   readonly pluginFiles?: boolean
+  /** Skills for a CLI that lists them only from its own folder on the host: `home` is that folder's name in the host user's home,
+   *  `names` the flat names (among `files`) to place as `skills/<name>/SKILL.md` there; the app's own marked folders not named are
+   *  taken away (the `homeskills` script). Absent: the skills there are left as they are. */
+  readonly homeSkills?: { readonly home: string; readonly names: readonly string[] }
   /** 2.1.3-beta.25 plan phase 3, fix round 1: the
    *  provider's run screen types into the session by reading its holder's
    *  screen there (Codex's composer rule: prompt buttons, broadcast, canvas

@@ -272,7 +272,7 @@ function notCopied(): CanvasSkillsStaging {
  * A user's own skill of the same name is left as it is and reported in
  * `skipped` (`not-ours`). Never throws.
  */
-export function stageCodexUserSkills(home: string, deps: CodexUserSkillsDeps = {}): CanvasSkillsStaging {
+export function stageCodexUserSkills(home: string, deps: CodexUserSkillsDeps = {}, off: readonly string[] = []): CanvasSkillsStaging {
   const platform = deps.platform ?? process.platform
   try {
     if (!fullyQualified(home, platform)) return notCopied()
@@ -288,7 +288,7 @@ export function stageCodexUserSkills(home: string, deps: CodexUserSkillsDeps = {
       }
       if (!writeRecord(rec.file, [...rec.homes, path.resolve(home)])) return notCopied()
     }
-    return stageCanvasSkillsIn(home, path.join(home, 'skills'), { place: 'own' }, deps.io ?? realRealmSkillsIo)
+    return stageCanvasSkillsIn(home, path.join(home, 'skills'), { place: 'own', off }, deps.io ?? realRealmSkillsIo)
   } catch (err) {
     logWarn(`[codex-skills] the canvas skills could not be copied into this computer's Codex folder: ${(err as Error)?.message ?? err}`)
     return notCopied()
