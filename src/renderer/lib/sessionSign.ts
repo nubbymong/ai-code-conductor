@@ -13,9 +13,10 @@
  *   working    the turn on the screen where the screen reads; output moving
  *              where it does not (no view, a batch xterm has not parsed);
  *              the Watchdog's sub-flow flag when the screen reads no count
- *   background the descriptor's count of background tasks (Claude Code's
- *              footer, Codex's background terminals), 0 for a harness with
- *              no rule for them
+ *   background what the session is running (stores/activeStore.ts running:
+ *              agents, shells and watchers, 2.1.3-beta.44), else the
+ *              descriptor's count off the screen (Claude Code's footer, Codex's
+ *              background terminals), 0 for a harness with no rule for them
  * A Terminal only, sign-in, install or not-started tab is nothing: its output
  * is not work and no agent runs in it. An ended process is `ended`.
  *
@@ -28,7 +29,7 @@ import { DEFAULT_PROVIDER_ID } from '../../shared/providers/ids'
 import { tryGetRendererProvider } from '../providers/core'
 import { readSessionScreen, readSessionTitle, type ScreenLine } from '../components/terminal/screenRegistry'
 import { quietScreenRead } from '../components/terminal/hiddenOutputQueue'
-import { useActiveStore } from '../stores/activeStore'
+import { runningTotal, useActiveStore } from '../stores/activeStore'
 import { useTabLinkStore } from '../stores/tabLinkStore'
 import { backgroundTasksOnScreen } from './remoteProgramRestart'
 
@@ -52,6 +53,8 @@ export interface SignReads {
   moving: boolean
   /** The Watchdog flags it as running sub-flows. */
   subflow: boolean
+  /** How many things the activity store holds it to be running; 0 or absent: none is known there. */
+  running?: number
 }
 
 export type SessionSign =
@@ -62,7 +65,7 @@ export type SessionSign =
   | {
     kind: 'live'
     working: boolean
-    /** Background tasks on its screen (0 where none is said, or none can be read). */
+    /** How many things it runs in the background (0 where none is said, or none can be read). */
     background: number
     /** The screen was read (else `working` is output moving, and `background` is not known). */
     screen: boolean
@@ -88,7 +91,8 @@ export function signOf(tab: SignTab, reads: SignReads): SessionSign {
   const provider = tab.provider ?? DEFAULT_PROVIDER_ID
   const lines = reads.lines && reads.lines.length > 0 ? reads.lines : null
   const turn = tryGetRendererProvider(provider)?.turnOnScreen
-  const background = lines ? backgroundTasksOnScreen(provider, lines as readonly ScreenLine[]) : 0
+  const held = reads.running ?? 0
+  const background = held > 0 ? held : lines ? backgroundTasksOnScreen(provider, lines as readonly ScreenLine[]) : 0
   let working = lines && turn ? turn(lines, reads.title) === true : reads.moving
   // A session whose turn ended while its background agents run redraws only rarely; the Watchdog says so, and the
   // footer's count (read above) is the better word where it is drawn.
@@ -116,6 +120,7 @@ export function readSign(tab: SignTab & { id: string }, opts: SignReadOptions = 
   if (tab.ptyExited) return ENDED
   const active = useActiveStore.getState()
   const moving = active.activeIds.has(tab.id)
+  const running = runningTotal(active.running[tab.id])
   if (useTabLinkStore.getState().links[tab.id]) return signOf(tab, { lines: null, title: null, moving, subflow: false })
   const prev = opts.prev
   // The screen and the title are read in ONE quiet scope: the terminal's title reader asks for a screen read too
@@ -123,7 +128,7 @@ export function readSign(tab: SignTab & { id: string }, opts: SignReadOptions = 
   // window, which kept every hidden agent tab from batching while the dialog was open.
   return quietScreenRead(() => {
     const lines = opts.lines !== undefined ? opts.lines : readSessionScreen(tab.id)
-    if ((!lines || lines.length === 0) && prev?.kind === 'live' && prev.screen) return prev
-    return signOf(tab, { lines, title: readSessionTitle(tab.id), moving, subflow: active.subflowIds.has(tab.id) })
+    if ((!lines || lines.length === 0) && prev?.kind === 'live' && prev.screen) return running > 0 && running !== prev.background ? { ...prev, background: running } : prev
+    return signOf(tab, { lines, title: readSessionTitle(tab.id), moving, subflow: active.subflowIds.has(tab.id), running })
   })
 }

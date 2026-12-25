@@ -37,6 +37,8 @@ const { useTabLinkStore } = await import('../../../src/renderer/stores/tabLinkSt
 const { useSleepStore } = await import('../../../src/renderer/stores/sleepStore')
 const { registerScreenReader } = await import('../../../src/renderer/components/terminal/screenRegistry')
 const { sessionsAtWorkOf } = await import('../../../src/renderer/lib/sessionsAtWork')
+const { readSign, atWork } = await import('../../../src/renderer/lib/sessionSign')
+const { stepWatch, NO_WATCH } = await import('../../../src/renderer/lib/closeRows')
 const { default: SessionRow } = await import('../../../src/renderer/components/sidebar/SessionRow')
 import type { Session } from '../../../src/renderer/stores/sessionStore'
 composeRendererProviders()
@@ -256,6 +258,38 @@ describe('what lowers a count that no event lowers', () => {
     expect(cardOn('far')).toBe(false)
     useTabLinkStore.getState().set('far', null)
     expect(counts('far')).toEqual(of(0, 3, 0))
+  })
+})
+
+describe('what is asked before a session is ended, restarted or switched', () => {
+  const tab = { id: 'cl', provider: 'claude' as const }
+
+  it('a session with a shell running is at work: it is asked, and its chip says what runs', () => {
+    turn('cl')
+    hook('cl', 'Stop', { tasks: [task('shell')] })
+    // The screen still shows the ready prompt, with a footer that counts nothing yet.
+    screens.cl = readyWith('  ? for shortcuts')
+    const sign = readSign(tab)
+    expect(sign).toEqual({ kind: 'live', working: false, background: 1, screen: true })
+    expect(atWork(sign)).toBe(true)
+    expect([...stepWatch(NO_WATCH, { cl: sign }, () => true).seen]).toEqual(['cl'])
+  })
+
+  it('and with no screen to read, by the same count', () => {
+    turn('cl')
+    hook('cl', 'Stop', { tasks: [task('shell'), task('monitor')] })
+    vi.advanceTimersByTime(IDLE_AFTER_MS)
+    expect(readSign(tab)).toEqual({ kind: 'live', working: false, background: 2, screen: false })
+    // A read that gets no screen keeps the last sign, and takes the count as it is now.
+    const prev = { kind: 'live' as const, working: false, background: 5, screen: true }
+    expect(readSign(tab, { prev })).toEqual({ ...prev, background: 2 })
+  })
+
+  it('a session with nothing running is not asked', () => {
+    turn('cl')
+    hook('cl', 'Stop', { tasks: [] })
+    screens.cl = readyWith('  ? for shortcuts')
+    expect(atWork(readSign(tab))).toBe(false)
   })
 })
 
