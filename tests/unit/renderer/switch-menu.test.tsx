@@ -681,11 +681,45 @@ describe('Sign in from the list, on this computer', () => {
     off()
   })
 
-  it('a sign-in that is given up (its tab closed) lets the record go and changes nothing', async () => {
+  /** The account's sign-in on disk, as main reads it. */
+  const stamps = (read: () => { ok: boolean; stamp: string | null; signedIn: boolean; identityBehind?: boolean }) => {
+    ;(window as any).electronAPI.accountProfiles.credentialStamp = vi.fn(async () => read())
     ;(window as any).electronAPI.accountProfiles.refreshIdentity = vi.fn(async () => null)
-    await signIn()
+  }
+  /** The sign-in tab closed, and the watch's next look (well inside the grace). */
+  const closeSignInTab = async () => {
     await act(async () => { useSessionStore.getState().removeSession(signInTab().id) })
-    await flush(SIGN_IN_END_GRACE_MS + 1_000)
+    await flush(5000)
+  }
+
+  it('a sign-in tab closed with nothing signed in lets the record go at the last look, and the arrow goes', async () => {
+    stamps(() => ({ ok: true, stamp: null, signedIn: false }))
+    await signIn()
+    await closeSignInTab()
+    expect(waiting()).toEqual([])
+    await act(async () => { openSwitchMenu('sess-1', 'strip', door(), false) })
+    await settle()
+    expect(row('Client C').querySelector('[data-tick]')!.getAttribute('data-tick')).not.toBe('to')
+    await nothingGoesOn()
+  })
+
+  it('a sign-in half written as its tab closed keeps the record for the grace: the next read can still end it well', async () => {
+    let written = false
+    stamps(() => ({ ok: true, stamp: written ? 'after' : null, signedIn: written, identityBehind: written }))
+    await signIn()
+    written = true
+    await closeSignInTab()
+    expect(waiting()).toHaveLength(1)
+    await flush(SIGN_IN_END_GRACE_MS)
+    await nothingGoesOn()
+  })
+
+  it('where the stamp cannot be read, the record stays for the grace, as before', async () => {
+    stamps(() => ({ ok: false, stamp: null, signedIn: false }))
+    await signIn()
+    await closeSignInTab()
+    expect(waiting()).toHaveLength(1)
+    await flush(SIGN_IN_END_GRACE_MS)
     await nothingGoesOn()
   })
 
