@@ -206,15 +206,32 @@ function waitThenGo(sessionId: string, go: () => void, toId = ''): void {
   useSwitchChoiceStore.setState((s) => ({ waiting: { ...s.waiting, [sessionId]: toId } }))
 }
 
-/** While the panel asks about running work, the same reads: `onEnd` once the
- *  work has ended. Returns the stop. */
-export function watchSwitchWork(sessionId: string, onEnd: () => void): () => void {
+/** What a switch would end in the tab now: running work, or else only an open
+ *  question (no turn shows on the screen then); null: nothing. */
+function workToEnd(sessionId: string): Pick<SwitchWorkQuestion, 'questionOnly' | 'background'> | null {
+  const tab = useSessionStore.getState().getSession(sessionId)
+  const sign = tab ? readSign(tab) : undefined
+  const work = atWork(sign) ? sign : null
+  if (!tab || (!work && tab.openQuestion !== true)) return null
+  return { ...(work ? {} : { questionOnly: true as const }), background: work?.background ?? 0 }
+}
+
+/** While the panel asks about running work, the same reads, for as long as the
+ *  question stands: `onEnd` when the work ends, and `onAgain` when work started
+ *  again and its part came back. Returns the stop. */
+export function watchSwitchWork(sessionId: string, onEnd: () => void, onAgain: () => void): () => void {
   const read = quietReader(sessionId)
   const timer = setInterval(() => {
     const ended = read()
-    if (ended === false) return
-    clearInterval(timer)
-    if (ended) onEnd()
+    if (ended === null) { clearInterval(timer); return }
+    const q = useSwitchChoiceStore.getState().work
+    if (q?.sessionId !== sessionId) return
+    if (ended) { if (!q.ended) onEnd(); return }
+    const again = q.ended ? workToEnd(sessionId) : null
+    if (!again) return
+    const { ended: _, questionOnly: __, ...rest } = q
+    useSwitchChoiceStore.setState({ work: { ...rest, ...again } })
+    onAgain()
   }, SIGN_READ_MS)
   return () => clearInterval(timer)
 }
@@ -232,15 +249,12 @@ export function endSwitchWork(sessionId: string): void {
  *  assistant has no question open, else asks first. `talk`: whether the switch
  *  also asks about the conversation, so that one panel asks both. */
 function afterRunningWork(sessionId: string, go: (carry?: boolean) => void, about: { toId?: string; talk?: () => boolean | Promise<boolean>; afterSignIn?: true } = {}): void {
-  const tab = useSessionStore.getState().getSession(sessionId)
-  const sign = tab ? readSign(tab) : undefined
-  const work = atWork(sign) ? sign : null
-  // An open question shows no turn at work on the screen, and a switch ends it too.
-  if (!tab || (!work && tab.openQuestion !== true)) { go(); return }
+  const ends = workToEnd(sessionId)
+  if (!ends) { go(); return }
   // Another tab's switch question is up: this switch waits, ending nothing.
   if (switchQuestionUp()) { waitThenGo(sessionId, () => go(), about.toId); return }
   const talk = about.talk ? about.talk() : false
-  useSwitchChoiceStore.setState({ work: { sessionId, ...(work ? {} : { questionOnly: true as const }), background: work?.background ?? 0, toId: about.toId, ...(about.afterSignIn ? { afterSignIn: true as const } : {}), ...(typeof talk === 'boolean' ? { talk } : {}), go } })
+  useSwitchChoiceStore.setState({ work: { sessionId, ...ends, toId: about.toId, ...(about.afterSignIn ? { afterSignIn: true as const } : {}), ...(typeof talk === 'boolean' ? { talk } : {}), go } })
   if (typeof talk === 'boolean') return
   void talk.then((on) => {
     const q = useSwitchChoiceStore.getState().work

@@ -286,14 +286,16 @@ function SwitchMenu({ opening, notice, onSignInAgain }: {
     if (picked && !questionFor(sessionId) && (onAccount === picked || waits)) close(true)
   }, [picked, onAccount, waits, sessionId, close, asking])
 
-  // The work ended while the panel asked about it.
+  // The work ended, or started again, while the panel asked about it.
+  const watched = work?.talk === undefined ? undefined : work.go
   useEffect(() => {
-    if (!work || work.ended || work.talk === undefined) return
+    if (!watched) return
     return watchSwitchWork(sessionId, () => {
       endSwitchWork(sessionId)
       if (!questionFor(sessionId)) close(true)
-    })
-  }, [work, sessionId, close])
+      // Come back: what was chosen for the work before is not chosen for this.
+    }, () => setWhen('wait'))
+  }, [watched, sessionId, close])
 
   // ---- focus ----
   const took = useRef(false)
