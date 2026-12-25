@@ -73,6 +73,8 @@ const FORCE_AFTER_MS = 2_000
 /** The longest line handed on, and the most unfinished text kept. */
 const LINE_MAX = 500
 const REST_MAX = 4_000
+/** Unfinished text that has stood still this long is shown, so a question or a progress line is not held back. */
+const STILL_MS = 2_000
 /** A terminal that repaints moves the cursor where a program ended a line, and may write a space as a move to the
  *  right: the first ends a line here, the second is the spaces it stands for. */
 // eslint-disable-next-line no-control-regex
@@ -218,6 +220,10 @@ export function startAssistantRun(request: AssistantRunRequest, listener: Assist
   let rest = ''
   let seen = ''
   let last = ''
+  /** The unfinished line as it stands, and what of it has been shown already. */
+  let pending = ''
+  let shown = ''
+  let stillTimer: ReturnType<typeof setTimeout> | undefined
   let stopped = false
   let exited = false
   let told = false
@@ -225,12 +231,32 @@ export function startAssistantRun(request: AssistantRunRequest, listener: Assist
   /** Settles when the tree a Stop ended is gone. */
   let gone: Promise<void> = Promise.resolve()
 
+  /** Hands on what of a line has not been shown yet. */
+  const show = (text: string, sent: string): void => {
+    const more = sent && text.startsWith(sent) ? text.slice(sent.length).trimStart() : text
+    if (more) listener.line(more)
+  }
   const say = (part: string): void => {
     const text = cleaned(part)
+    const sent = shown
+    shown = ''
     if (!text || text === last) return
     last = text
     seen = `${seen}${text}\n`.slice(-REST_MAX)
-    listener.line(text)
+    show(text, sent)
+  }
+  /** The unfinished text is watched: unchanged for STILL_MS, it is shown once. */
+  const watchRest = (): void => {
+    const now = cleaned(rest)
+    if (now === pending) return
+    pending = now
+    clearTimeout(stillTimer)
+    if (!now) return
+    stillTimer = setTimeout(() => {
+      if (told) return
+      show(now, shown)
+      shown = now
+    }, STILL_MS)
   }
   const reply = (): void => {
     if (!answers.length || exited || stopped) return
@@ -246,6 +272,7 @@ export function startAssistantRun(request: AssistantRunRequest, listener: Assist
     if (told) return
     told = true
     if (stopTimer) clearTimeout(stopTimer)
+    clearTimeout(stillTimer)
     if (current === run) current = null
     logInfo(`[setup] assistant run: ${what}: ${outcome}`)
     listener.ended(outcome)
@@ -274,11 +301,13 @@ export function startAssistantRun(request: AssistantRunRequest, listener: Assist
       rest = parts.pop() ?? ''
       parts.forEach(say)
       if (rest.length > REST_MAX) { say(rest); rest = '' }
+      watchRest()
       reply()
     })
     running.onExit(() => {
       if (exited) return
       exited = true
+      clearTimeout(stillTimer)
       say(rest)
       rest = ''
       if (stopped) { void gone.then(() => tell('stopped')); return }
