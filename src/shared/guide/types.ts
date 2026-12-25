@@ -83,9 +83,13 @@ export interface PartRef {
   uncut?: boolean
 }
 
-/** What must be true after an act (waited for, never slept for). */
+/** What must be true after an act (waited for, never slept for). `web`: the web
+ *  page on screen in the session says these words. `snap`: Snap's page over the
+ *  screen shows its picture, or is gone. */
 export type WalkExpect =
   | { gone: PartRef }
+  | { web: string }
+  | { snap: 'shown' | 'gone' }
   | (PartRef & { value?: string; has?: string; attr?: [string, string] })
 
 /** What the recorder does. `rest`: the pointer rests on the part. `wait`:
@@ -114,6 +118,9 @@ export interface WalkAct {
   tells?: string
   /** The pointer leaves the part before the picture after it is taken. */
   leave?: boolean
+  /** The pointer and keys go to Snap's page over the screen; the parts named
+   *  are the app's under it, which stand at the same places. */
+  on?: 'snap'
   /** The picture of the pointer on the part waits until the part is lit. */
   lit?: boolean
 }
@@ -198,6 +205,9 @@ export interface Walk {
      *  main process keeps the runner's clock, so only a walk that shows no day
      *  or time of the main process asks. */
     zone?: boolean
+    /** The app is started at the screen's own scale, not the pictures': Snap
+     *  matches the screen to the app's only there. */
+    ownScale?: boolean
   }
   views?: Record<string, WalkView>
   steps: WalkStep[]

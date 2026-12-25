@@ -76,8 +76,10 @@ function walkFiles() {
 const sampleSession = (label) => CONTENT.SESSIONS.find((x) => x.label === label)
 
 // ── the sample data and the app ──────────────────────────────────────────────
-function stageEnv(root) {
-  return { ...process.env, CCC_STAGE_ROOT: root, CCC_STAGE_APP_EXE: EXE, CCC_STAGE_SCALE: String(WINDOW.scale) }
+/** The app draws at the pictures' scale, except where the walk asks for the
+ *  screen's own (`ownScale`): Snap matches the screen to the app's only there. */
+function stageEnv(root, walk) {
+  return { ...process.env, CCC_STAGE_ROOT: root, CCC_STAGE_APP_EXE: EXE, CCC_STAGE_SCALE: walk && walk.sample && walk.sample.ownScale ? '' : String(WINDOW.scale) }
 }
 function script(env, file, args) {
   execFileSync(process.execPath, [path.join(STAGE_DIR, file), ...args], { env, stdio: 'inherit', timeout: 180000 })
@@ -89,7 +91,7 @@ const rootOf = (id, theme) => `C:\\guide\\${id}-${theme}`
 
 async function startApp(id, walk, theme) {
   const root = rootOf(id, theme)
-  const env = stageEnv(root)
+  const env = stageEnv(root, walk)
   const seed = ['--app-version', VERSION, '--dom-terminals', '--guide', '--theme', theme]
   script(env, 'seed.js', seed)
   const stage = STAGE_ROOTS.resolveStage(env)
@@ -287,6 +289,8 @@ async function met(page, expect) {
   if (!expect) return true
   for (const want of [].concat(expect)) {
     if (want.gone) { if (await visibleCount(page, want.gone)) return false; continue }
+    if (want.web !== undefined) { if (!(await surfaces.webTextOf(page)).toLowerCase().includes(want.web.toLowerCase())) return false; continue }
+    if (want.snap !== undefined) { if (!!(await surfaces.overlayOf(page)) !== (want.snap === 'shown')) return false; continue }
     if (want.value !== undefined) {
       const value = await locate(page, want).first().inputValue({ timeout: 500 }).catch(() => null)
       if (value !== want.value) return false
@@ -306,7 +310,7 @@ async function met(page, expect) {
   }
   return true
 }
-const expectWords = (expect) => [].concat(expect || []).map((w) => (w.gone ? `${nameOfRef(w.gone)} to go` : `${nameOfRef(w)}${w.value !== undefined ? ` to read "${w.value}"` : ''}${w.has ? ` to say "${w.has}"` : ''}${w.attr ? ` to have ${w.attr.join('=')}` : ''}`)).join(' and ')
+const expectWords = (expect) => [].concat(expect || []).map((w) => (w.gone ? `${nameOfRef(w.gone)} to go` : w.web !== undefined ? `the web page to say "${w.web}"` : w.snap !== undefined ? `Snap’s page to be ${w.snap}` : `${nameOfRef(w)}${w.value !== undefined ? ` to read "${w.value}"` : ''}${w.has ? ` to say "${w.has}"` : ''}${w.attr ? ` to have ${w.attr.join('=')}` : ''}`)).join(' and ')
 
 // ── pictures ─────────────────────────────────────────────────────────────────
 /** Two ways to take the screen: `still` for the pictures before and after (WebP
@@ -440,11 +444,25 @@ async function openLists(page) {
 
 // ── one act ──────────────────────────────────────────────────────────────────
 /** The act as two moves: the pointer to the part, then what is done there
- *  (lib/actions.cjs). */
-const prepare = (page, act) => actions.prepare(page, act, async (ref, how) => {
+ *  (lib/actions.cjs). The parts are found in the window; `hand` is the page the
+ *  pointer and keys go to. */
+const prepare = (page, act, hand = page) => actions.prepare(hand, act, async (ref, how) => {
   const one = await present(page, ref, how)
   return { one, box: await boxOf(one) }
 })
+
+/** The page an act's pointer and keys go to: Snap's page over the screen where
+ *  the walk says so. It covers the window, so a part named under it stands at
+ *  the same place on it. */
+async function handOf(page, act) {
+  if (act.on !== 'snap') return page
+  const over = await surfaces.overlayOf(page)
+  if (!over) throw new Error('Snap’s page is not on the screen')
+  return over
+}
+/** Snap's page closes as it takes its answer, under the pointer or the key that
+ *  gave it. */
+const taken = (act, go) => (act.on === 'snap' ? () => go().catch((e) => { if (!/has been closed/i.test(String(e.message))) throw e }) : go)
 
 /** How a part looks, as far as a pointer on it can change it. */
 const lookOf = (one) => one.evaluate((el) => {
@@ -491,8 +509,8 @@ async function runAct(ctx, act) {
     await film(ctx.page, ctx.cam, async () => {}, act.expect)
     return
   }
-  const { move, go } = await prepare(ctx.page, act)
-  await film(ctx.page, ctx.cam, async () => { if (move) await move(); await go() }, act.expect)
+  const { move, go } = await prepare(ctx.page, act, await handOf(ctx.page, act))
+  await film(ctx.page, ctx.cam, async () => { if (move) await move(); await taken(act, go)() }, act.expect)
 }
 
 /** What the part's own title says under a resting pointer (the system draws it,
@@ -520,7 +538,8 @@ async function framesHash(page, varies) {
 async function recordAct(ctx, act, step, dir, stem, picture, write) {
   if (act.do === 'restart') return recordRestart(ctx, act, stem, picture)
   const { page, cam } = ctx
-  const { one, move, go } = await prepare(page, act)
+  const hand = await handOf(page, act)
+  const { one, move, go } = await prepare(page, act, hand)
   const target = act.target ? await describe(page, act.target) : null
   await ctx.read()
   const before = await cam.still()
@@ -530,11 +549,11 @@ async function recordAct(ctx, act, step, dir, stem, picture, write) {
   const record = { do: act.do, ...(act.text ? { text: act.text } : {}), ...(act.key ? { key: act.key } : {}), ...(act.by ? { by: act.by } : {}), ...(act.aim ? { aim: act.aim } : {}), ...(act.expect ? { expected: true } : {}), target, ...(act.to ? { to: await describe(page, act.to) } : {}), before: await picture(`${stem}-before.webp`, before) }
   point(record, act)
   if (move && act.do !== 'rest') await overPart(ctx, act, one, move, record, stem, picture, hashFrame)
-  const action = act.do === 'rest' && move ? move : go
+  const action = act.do === 'rest' && move ? move : taken(act, go)
   const { frames, tookMs } = await film(page, cam, action, act.expect, { base, hashFrame, read: ctx.read })
   const said = await told(page, act)
   if (said) record.tells = said
-  if (act.leave) await film(page, cam, () => page.mouse.move(AWAY[0], AWAY[1], { steps: 4 }), undefined, { read: ctx.read })
+  if (act.leave) await film(page, cam, () => hand.mouse.move(AWAY[0], AWAY[1], { steps: 4 }), undefined, { read: ctx.read })
   await ctx.read()
   const after = await cam.still()
   const last = await cam.quick()
@@ -837,7 +856,7 @@ async function main() {
         const got = await attach()
         ctx.browser = got.browser
         ctx.page = got.page
-        ctx.cam = await camera(got.page, ctx.zone)
+        ctx.cam = await camera(got.page, ctx.zone, { ownScale: !!(walk.sample || {}).ownScale })
       }
       try {
         ctx.env = await startApp(id, walk, theme)
@@ -895,7 +914,7 @@ async function main() {
   process.exit(0)
 }
 
-module.exports = { camera, recordWalk, heldDirOf, locate, nameOfRef }
+module.exports = { camera, recordWalk, heldDirOf, locate, nameOfRef, met, stageEnv }
 
 // Run as a program, it refuses before anything else: the app starts only on a
 // GitHub-hosted Windows runner.
