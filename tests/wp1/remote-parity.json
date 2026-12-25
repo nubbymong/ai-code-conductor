@@ -1322,7 +1322,7 @@
    "asks": "options?.ssh",
    "nth": 3,
    "entry": "K14",
-   "why": "A Mac’s notice before it asks about a guarded folder is about a folder of this computer, so only a start here waits for it; a tab on another machine works in a folder there, which this computer’s system never asks about."
+   "why": "Before macOS asks, a tab on this computer waits for the notice about its folder, and a tab on a machine waits for the one about the local network it is reached over: each side gets the notice for what it asks of macOS."
   },
   {
    "file": "src/main/ipc/pty-handlers.ts",

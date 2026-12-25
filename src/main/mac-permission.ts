@@ -242,11 +242,12 @@ export function beforeFolder(dir: string | undefined, win: BrowserWindow | null)
   }))
 }
 
-/** Before the app reaches `host`. On a Mac, and for a machine on the local
- *  network: says so the first time. macOS's answer for the local network
- *  cannot be read, so nothing is said after it. */
-export function beforeLocalNetwork(host: unknown, win: BrowserWindow | null): Promise<void> {
-  if (process.platform !== 'darwin' || typeof host !== 'string' || !localNetworkHost(host)) return Promise.resolve()
+/** Before the app reaches `host` at the user's own press. On a Mac, and for a
+ *  machine on the local network: says so the first time. macOS's answer for
+ *  the local network cannot be read, so nothing is said after it. Null where
+ *  there is nothing to wait for. */
+export function beforeLocalNetwork(host: unknown, win: BrowserWindow | null): Promise<void> | null {
+  if (process.platform !== 'darwin' || typeof host !== 'string' || !localNetworkHost(host)) return null
   return inTurn('network', () => macAllowed('network', {
     platform: 'darwin',
     status: async () => (await wasSaid('network')) ? 'unknown' : 'not-determined',

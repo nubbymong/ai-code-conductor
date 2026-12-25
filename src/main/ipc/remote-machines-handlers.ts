@@ -61,6 +61,7 @@ import { MACHINES_NOT_APP, answer } from './machines-handlers'
 import { appWindowSender } from './trusted-sender'
 import { keptFileIo } from '../kept-file-io'
 import { beforeLocalNetwork } from '../mac-permission'
+import { findSavedConfig } from '../spawn-credential-binding'
 
 /**
  * The Machines page's doors for remote machines (2.1.3-beta.17, plan section
@@ -484,12 +485,19 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
     }, (): RemoteMachinesState => ({ available: true, bundled: { ok: false, why: REMOTE_STATE_UNREAD }, bundledCode: 'remote-state-unread', machines: [], candidates: [] }))
   })
 
+  // On a Mac, before a user's press reaches a machine on the local network, the notice, once (mac-permission.ts).
+  const toldBeforeReaching = async (host: unknown): Promise<void> => {
+    const notice = beforeLocalNetwork(host, getWindow())
+    if (notice) await notice
+  }
+
   ipcMain.handle(IPC.MACHINES_REMOTE_PREPARE, async (event, configId: unknown): Promise<RemoteConsent> => {
     // 2.1.3-beta.32 (plan D57): every refusal with its code, or bounded as data.
     if (!trusted(event)) { logWarn('[machines] remote add refused: not the app window'); return codedConsent({ ok: false, message: MACHINES_NOT_APP }) }
     const m = machines
     if (!m) return codedConsent({ ok: false, message: REMOTE_NOT_AVAILABLE })
     if (typeof configId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(configId)) return codedConsent({ ok: false, message: NOT_A_CONFIG })
+    await toldBeforeReaching(findSavedConfig(readConfig('configs'), configId)?.sshConfig?.host)
     return codedConsent(await answer('remote prepare', REMOTE_STATE_TIMEOUT_MS, () => m.prepare(readConfig('configs'), configId), (): RemoteConsent => ({ ok: false, message: MACHINES_NO_ANSWER })))
   })
 
@@ -505,8 +513,7 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
     if (!trusted(event)) { logWarn('[machines] remote connect refused: not the app window'); return codedConnect({ ok: false, message: MACHINES_NOT_APP }) }
     const m = machines
     if (!m) return codedConnect({ ok: false, message: REMOTE_NOT_AVAILABLE })
-    // On a Mac, a machine on the local network is told of before macOS asks.
-    if (platform === 'darwin') await beforeLocalNetwork((req as { host?: unknown } | null)?.host, getWindow())
+    await toldBeforeReaching((req as { host?: unknown } | null)?.host)
     return codedConnect(await answer('remote connect', REMOTE_ACTION_TIMEOUT_MS, () => m.connect(req, readConfig('configs')), (): RemoteConnectAnswer => ({ ok: false, message: MACHINES_NO_ANSWER })))
   })
 
@@ -545,6 +552,10 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
     const m = machines
     if (!m) return refuse(REMOTE_NOT_AVAILABLE)
     if (typeof did !== 'string' || !REMOTE_DID_RE.test(did)) return refuse(NOT_LISTED)
+    // A records file that does not read is said by the Check itself.
+    let host: string | undefined
+    try { host = m.get(did)?.host } catch { host = undefined }
+    await toldBeforeReaching(host)
     return codedRemote(await answer('remote check', REMOTE_ACTION_TIMEOUT_MS, async () => {
       const r = await m.check(did)
       // 2.1.3-beta.39 (containers under machines): a Check that passed also sweeps what a session left in a running container of the machine's entries, after its answer (it logs for itself).

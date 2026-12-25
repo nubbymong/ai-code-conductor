@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { spawnPty, writePty, resizePty, killPty, holdsCodexLaunchLease, codexLaunchLeaseTaken, beginSpawnPreparation, isSessionLiveOrStarting, SSHOptions, getKeptCodexConversation, getKeptCodexConversationSource, codexRunEnded, codexConversationHeldElsewhere, endAgentRunsInFolder } from '../pty-manager'
 import type { CodexLaunch } from '../pty-manager'
 import { closeTab } from '../sessions/close-tab'
-import { beforeFolder } from '../mac-permission'
+import { beforeFolder, beforeLocalNetwork } from '../mac-permission'
 import { beginCopy, copyGap, copyHolderSize, copyOf, copySize } from '../session-copy'
 import { partOf } from '../sessions/session-directory'
 import { noteUserKeys } from '../sessions/run-input'
@@ -1386,9 +1386,10 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     const profileReadCouldMatter = startWritesSpawnFolders && restoredStart && profileReadPending() && !keptForItsTab(sessionId)
     const wouldGoDirect = profileReadCouldMatter ? claudeStartWouldGoDirect() : false
     const holdForProfileRead = wouldGoDirect === true || (wouldGoDirect === undefined && holdForClaudeLookup)
-    // On a Mac, a tab on this computer in a folder macOS guards waits, as a
-    // prepared spawn, while the app says so before macOS asks.
-    const macNotice = options?.ssh ? null : beforeFolder(options?.cwd, win)
+    // On a Mac, a start waits, as a prepared spawn, while the app says once
+    // before macOS asks: a tab on this computer in a folder macOS guards, or
+    // a tab on a machine on the local network.
+    const macNotice = options?.ssh ? beforeLocalNetwork(options.ssh.host, win) : beforeFolder(options?.cwd, win)
     const preparation = codexSession || askSpawn || holdForStartSteps || holdForScripts || holdForClaudeLookup || holdForGsudo || holdForSpawnFolders || holdForProfileRead || macNotice ? beginSpawnPreparation(win, sessionId, launchProvider) : null
     // PR-level ADR-009 round 1 (B1): once that preparation is cancelled or
     // superseded, this spawn's ticket stops counting as one under way.
