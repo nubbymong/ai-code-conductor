@@ -165,14 +165,15 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
     }
   }, [])
 
-  const readStatus = useCallback(() => {
+  // Quiet (the repeated reads): main starts no session helper program for it.
+  const readStatus = useCallback((quiet = false) => {
     const api = window.electronAPI
-    return Promise.resolve().then(() => api.machines?.status?.()).then((s) => { if (alive.current && s) setStatus(s) }).catch(() => { /* not read */ })
+    return Promise.resolve().then(() => api.machines?.status?.(quiet)).then((s) => { if (alive.current && s) setStatus(s) }).catch(() => { /* not read */ })
   }, [])
-  const readMachines = useCallback(() => {
+  const readMachines = useCallback((quiet = false) => {
     const api = window.electronAPI
     return Promise.all([
-      readStatus(),
+      readStatus(quiet),
       Promise.resolve().then(() => api.machines?.remote?.state?.()).then((s) => { if (alive.current && s && Array.isArray(s.machines)) { setMachines(s.machines); dropRemoved(s.machines.map((m) => m.did)) } }).catch(() => { /* not read */ }),
     ])
   }, [readStatus])
@@ -216,8 +217,8 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
     const t = window.setInterval(() => {
       ticks++
       ask(true)
-      if (ticks % SERVICES_MACHINES_EVERY_READS === 0) readMachines()
-      else readStatus()
+      if (ticks % SERVICES_MACHINES_EVERY_READS === 0) readMachines(true)
+      else readStatus(true)
     }, HELPER_HEALTH_READ_EVERY_MS)
     return () => window.clearInterval(t)
   }, [open, readMachines, readStatus])
