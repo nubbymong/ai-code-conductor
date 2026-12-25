@@ -114,6 +114,19 @@ export function codexUsageLineOf(line: string): string | null {
   return kept({ type: 'token_count', info: { total_token_usage: tokens(p.info.total_token_usage), last_token_usage: tokens(p.info.last_token_usage) } })
 }
 
+/** The conversation a record among `lines` says its own was forked from, or null. */
+export function forkedFromOf(lines: string): string | null {
+  for (const line of lines.split('\n')) {
+    if (!line.includes('forked')) continue
+    try {
+      const e = JSON.parse(line) as { forkedFrom?: { sessionId?: unknown }; payload?: { forked_from_id?: unknown } }
+      const id = e.forkedFrom?.sessionId ?? e.payload?.forked_from_id
+      if (typeof id === 'string' && id) return id
+    } catch { /* not a record */ }
+  }
+  return null
+}
+
 /** The two transcript formats, by the names the transcripts store keeps them under; a package names which one its files are. */
 export type TranscriptFormat = 'claude-jsonl' | 'codex-rollout'
 export const USAGE_LINE_OF: Readonly<Record<TranscriptFormat, (line: string) => string | null>> = {

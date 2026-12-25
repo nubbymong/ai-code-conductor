@@ -10,6 +10,7 @@ import * as os from 'os'
 import * as path from 'path'
 import { createMachineConversations, type MachineConversationsDeps, type MachineTab } from '../../../src/main/logging/machine-conversations'
 import { codexConversationKey } from '../../../src/shared/codex-conversation-key'
+import { LOGGING_CONSENT_VERSION } from '../../../src/shared/logging-consent-version'
 import { cutNoted, noteCuts } from '../../../src/main/logging/machine-copies-worker'
 import type { ConversationAsk, ConversationKind } from '../../../src/main/session-helper/protocol'
 import type { RemoteSignalDeps } from '../../../src/main/remote-helper/signals'
@@ -92,7 +93,7 @@ function machine() {
 let dir: string
 let machines: Map<string, ReturnType<typeof machine>>
 let tabMachine: Map<string, string>
-let settings: { loggingEnabled?: boolean; loggingSubagents?: boolean; transcriptsMachinesOff?: string[] }
+let settings: { loggingEnabled?: boolean; loggingSubagents?: boolean; transcriptsMachinesOff?: string[]; loggingConsentSeen?: boolean; loggingConsentVersion?: number }
 let configOff: boolean
 let usageOn: boolean
 let runs: Array<Record<string, unknown>>
@@ -650,6 +651,78 @@ describe('a conversation whose words were left out stays so in every file of it'
     t.machine.more(1, said('after it'))
     await t.turn()
     expect(copyText()).toContain('after it')
+  })
+})
+
+describe('a conversation forked on a machine from one with words left out of it', () => {
+  const offWords = 'the walrus keeps the ledger'
+  const rolled = (type: string, payload: unknown): string => JSON.stringify({ type, timestamp: '2026-03-01T10:00:00.000Z', payload }) + '\n'
+  /** A tab of the same machine and folder with a holder of its own, which lists only its own files. */
+  function alone(mc: ReturnType<typeof createMachineConversations>, appId: string, extra: Partial<MachineTab> = {}) {
+    const t = watch(mc, appId, DID_A, extra)
+    const own = machine()
+    machines.set(appId, own)
+    tabMachine.set(appId, appId)
+    return { ...t, machine: own }
+  }
+  /** A Codex tab's words need its notice seen; a Claude tab's do not. */
+  const seen = { loggingConsentSeen: true, loggingConsentVersion: LOGGING_CONSENT_VERSION }
+  /** Conversation 9 said with indexing off and seen so; then the app with indexing on. */
+  async function leftOutSource(extra: Partial<MachineTab> = {}) {
+    settings = { ...seen, loggingEnabled: false }
+    const off = alone(createMachineConversations(deps()), 'tab1', extra)
+    off.machine.put(1, said(offWords) + answered(1), 'conversation', 1, sid(9))
+    await off.turn()
+    settings = { ...seen }
+    return createMachineConversations(deps())
+  }
+
+  it('by the tab, without a new start of it: the new one counts from where it is first seen, and another tab loses nothing', async () => {
+    const mc = await leftOutSource()
+    const t = alone(mc, 'tab1')
+    const other = alone(mc, 'tab2')
+    t.machine.put(1, said(offWords) + answered(1), 'conversation', 1, sid(9))
+    await t.turn()
+    await other.turn()
+    t.machine.put(2, said(offWords) + said('the fork'), 'conversation', 2, sid(10))
+    other.machine.put(1, said('all of the other'), 'conversation', 3, sid(11))
+    await t.turn()
+    await other.turn()
+    expect(holding(offWords)).toEqual([])
+    expect(holding('the fork')).toEqual([])
+    expect(copyText()).toContain('all of the other')
+    t.machine.more(2, said('said in the fork'))
+    await t.turn()
+    expect(holding(offWords)).toEqual([])
+    expect(copyText()).toContain('said in the fork')
+  })
+
+  it.each([
+    ['a record of each line', {}, (from: string) => JSON.stringify({ type: 'user', timestamp: '2026-03-01T10:00:00.000Z', forkedFrom: { sessionId: from }, message: { role: 'user', content: offWords } }) + '\n' + said('the fork')],
+    ['the record that names the session', { provider: 'codex', format: 'codex-rollout' as const }, (from: string) => rolled('session_meta', { id: sid(10), forked_from_id: from }) + rolled('event_msg', { type: 'user_message', message: offWords })],
+  ])('named by %s: the new one counts from where it is first seen', async (_name, extra: Partial<MachineTab>, forked) => {
+    const mc = await leftOutSource(extra)
+    const t = alone(mc, 'tab2', extra)
+    await t.turn()
+    t.machine.put(1, forked(sid(9)), 'conversation', 1, sid(10))
+    await t.turn()
+    expect(holding(offWords)).toEqual([])
+    t.machine.more(1, said('said in the fork'))
+    await t.turn()
+    expect(holding(offWords)).toEqual([])
+    expect(copyText()).toContain('said in the fork')
+  })
+
+  it('a record naming a conversation with nothing left out takes no word away', async () => {
+    const mc = createMachineConversations(deps())
+    const t = alone(mc, 'tab1')
+    t.machine.put(1, said('the first one') + answered(1), 'conversation', 1, sid(9))
+    await t.turn()
+    const u = alone(mc, 'tab2')
+    const forked = JSON.stringify({ type: 'user', forkedFrom: { sessionId: sid(9) }, message: { role: 'user', content: 'carried along' } }) + '\n'
+    u.machine.put(1, forked, 'conversation', 1, sid(10))
+    await u.turn()
+    expect(copyText()).toContain('carried along')
   })
 })
 

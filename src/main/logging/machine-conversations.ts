@@ -25,7 +25,7 @@ import { dirname, join } from 'path'
 import type { ConversationEntry, ConversationFiles } from '../session-helper/protocol'
 import { CONVERSATION_READ_MAX } from '../session-helper/protocol'
 import type { RemoteSignalDeps } from '../remote-helper/signals'
-import { USAGE_LINE_OF, type TranscriptFormat } from '../tokenomics/tk-parse'
+import { USAGE_LINE_OF, forkedFromOf, type TranscriptFormat } from '../tokenomics/tk-parse'
 import { tkAccountKey, type TkProvider } from '../tokenomics/tk-types'
 import { shouldRegisterRun } from './should-register-run'
 import {
@@ -106,6 +106,8 @@ interface Tab extends MachineTab {
   quiet: boolean
   /** When the tab's account was last said as its watch began. */
   saidAt: number
+  /** This start of the tab has a conversation with words left out of it: one it turns to counts from where it is first seen. */
+  short: boolean
   /** A look of this start has taken what was listed. */
   looked: boolean
   /** What the machine's copies held when an append no longer fitted: nothing more is asked while they hold that much. */
@@ -184,6 +186,7 @@ export function createMachineConversations(deps: MachineConversationsDeps) {
     for (const e of entries) if (holdsWords(e)) sizes.set(e.id!, Math.max(sizes.get(e.id!) ?? 0, e.size))
     for (const [conversation, size] of sizes) {
       const of = `c:${conversation}`
+      if (size) t.short = true
       if (t.seen.get(of) === size) continue
       t.seen.set(of, size)
       for (let n = 0; ; n++) {
@@ -310,6 +313,7 @@ export function createMachineConversations(deps: MachineConversationsDeps) {
         if (!meta) break
         made.push({ id, meta })
       }
+      if (of.startsWith('c:') && made.some((c) => c.meta.seenOff || c.meta.wordsFrom > 0)) t.short = true
       const free = made.filter((c) => !used.has(c.id))
       // One file and one copy: whether it is that file is seen as it is read on. With more, each copy goes to the file it matches.
       if (left.length === 1 && made.length === 1 && free.length === 1) give(left.pop()!, free[0].id)
@@ -340,14 +344,15 @@ export function createMachineConversations(deps: MachineConversationsDeps) {
     let meta: CopyMeta = made ?? fresh(t, id, conversation)
     if (conversation && made) meta = { ...meta, provider: t.provider, configId: t.configId }
     // A copy with no note yet may hold words said while they were left out: another file of the conversation has some left
-    // out, or its machine was left out and this start has not looked before.
-    if (conversation && !made && ((!t.looked && await wasLeftOut(base, t.did)) || await partial(t, conversation))) meta.seenOff = true
+    // out, the tab turned to it from one that has, or its machine was left out and this start has not looked before.
+    if (conversation && !made && (t.short || (!t.looked && await wasLeftOut(base, t.did)) || await partial(t, conversation))) meta.seenOff = true
     // A copy still to be cut waits: what is appended beside it would be cut with it.
     if (deps.transcripts() && await stat(`${copyPath(base, t.did, meta.file)}${CUT_END}`).then(() => true, () => false)) return
     // The first look with words on after they were left out: what the file holds so far is only ever numbers.
     const fromHere = async (): Promise<void> => {
       if (!conversation || !meta.seenOff || !follow(t)) return
       meta = { ...meta, seenOff: false, wordsFrom: entry.size }
+      if (entry.size) t.short = true
       await writeCopyMeta(base, t.did, id, meta)
     }
     await fromHere()
@@ -390,6 +395,11 @@ export function createMachineConversations(deps: MachineConversationsDeps) {
         meta.skipping = line < 0
       }
       const whole = chunk.lastIndexOf(10) + 1
+      // A new file whose records say it was forked from a conversation with words left out counts from the length it has now.
+      if (conversation && !meta.taken && !meta.wordsFrom) {
+        const from = forkedFromOf(chunk.toString('utf8', 0, whole))
+        if (from && await partial(t, from)) { meta.wordsFrom = entry.size; t.short = true }
+      }
       const added = whole ? await keep(t, entry, copyPath(base, t.did, meta.file), chunk.subarray(0, whole), meta, held.max - held.bytes) : 0
       if (added === null) {
         t.capped = held.max = held.bytes
@@ -476,7 +486,7 @@ export function createMachineConversations(deps: MachineConversationsDeps) {
       const before = tabs.get(facts.appId)
       if (before) { before.over = true; endRun(before, 'exited') }
       const t: Tab = {
-        ...facts, ids: new Map(), queued: false, over: false, full: false, run: false, bound: null, quiet: false, looked: false, seen: new Map(),
+        ...facts, ids: new Map(), queued: false, over: false, full: false, run: false, bound: null, quiet: false, short: false, looked: false, seen: new Map(),
         saidAt: deps.account(facts.appId).at,
       }
       tabs.set(t.appId, t)
@@ -488,6 +498,7 @@ export function createMachineConversations(deps: MachineConversationsDeps) {
           if (appId !== t.appId) return
           // Another start of the tab: the holder numbers its files afresh, and Transcripts may have ended the run at its spawn.
           t.ids.clear()
+          t.short = false
           t.looked = false
           t.seen.clear()
           t.run = false
