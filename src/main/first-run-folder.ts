@@ -183,9 +183,10 @@ async function look(root: string, ports: FirstRunMovePorts, platform: NodeJS.Pla
   return found
 }
 
-async function digest(file: string): Promise<string> {
+/** The hash of `file`, or of its bytes up to and with `end`. */
+async function digest(file: string, end?: number): Promise<string> {
   const hash = createHash('sha256')
-  for await (const chunk of createReadStream(file)) hash.update(chunk as Buffer)
+  for await (const chunk of createReadStream(file, { end })) hash.update(chunk as Buffer)
   return hash.digest('hex')
 }
 
@@ -200,7 +201,7 @@ async function underPlainFolders(root: string, rel: string): Promise<boolean> {
   }
   return true
 }
-const deepestFirst = (dirs: Found['dirs']): string[] => dirs.map((d) => d.rel).sort((a, b) => b.split(path.sep).length - a.split(path.sep).length)
+const deepestFirst = (dirs: readonly string[]): string[] => [...dirs].sort((a, b) => b.split(path.sep).length - a.split(path.sep).length)
 
 const plainName = (rel: unknown): rel is string => typeof rel === 'string' && rel !== '' && !path.isAbsolute(rel) && rel.split(/[\\/]/).every((s) => s !== '' && s !== '.' && s !== '..')
 
@@ -256,14 +257,15 @@ async function writeMark(to: string, mark: Mark): Promise<void> {
   await flushFolder(to)
 }
 
-/** Takes the app's own unfinished copy out of `to`: the files and folders the note lists, and the note. */
-async function clearCopy(to: string, mark: Mark): Promise<void> {
-  for (const { rel } of mark.files) {
+/** Takes the app's own unfinished copy out of `to`: these files, these folders where nothing is left in them, and the
+ *  note. */
+async function clearCopy(to: string, files: readonly string[], dirs: readonly string[]): Promise<void> {
+  for (const rel of files) {
     if (!(await underPlainFolders(to, rel))) continue
     const full = path.join(to, rel)
     if ((await lstatOrNull(full))?.isFile()) await fs.unlink(full).catch(() => {})
   }
-  for (const rel of deepestFirst(mark.dirs)) {
+  for (const rel of deepestFirst(dirs)) {
     if (await underPlainFolders(to, rel)) await fs.rmdir(path.join(to, rel)).catch(() => {})
   }
   await fs.rm(path.join(to, MARK_TMP), { force: true }).catch(() => {})
@@ -281,7 +283,35 @@ async function folderCanBeMade(p: string): Promise<boolean> {
   }
 }
 
-async function targetState(from: string, to: string, platform: NodeJS.Platform): Promise<Target> {
+/** Whether `to` holds anything that is not a part of the move the note tells of: each folder a listed one, each file a
+ *  listed one that is no larger than noted and is a beginning of the file it copies. */
+async function holdsOthers(from: string, to: string, mark: Mark): Promise<boolean> {
+  const dirs = new Set(mark.dirs.map((d) => d.rel))
+  const files = new Map(mark.files.map((f) => [f.rel, f.size]))
+  const walk = async (rel: string): Promise<boolean> => {
+    for (const name of await fs.readdir(path.join(to, rel))) {
+      if (name === FINDER_NOTE) continue
+      const at = rel ? path.join(rel, name) : name
+      const st = await fs.lstat(path.join(to, at), { bigint: true })
+      if (st.isDirectory() && dirs.has(at)) {
+        if (await walk(at)) return true
+        continue
+      }
+      if (!st.isFile()) return true
+      if (at === FIRST_RUN_MOVE_MARK || at === MARK_TMP) continue
+      const noted = files.get(at)
+      if (noted === undefined || st.size > BigInt(noted)) return true
+      const original = (await underPlainFolders(from, at)) ? await lstatOrNull(path.join(from, at)) : null
+      if (!original?.isFile()) return true
+      if (st.size > 0n && (await digest(path.join(to, at))) !== (await digest(path.join(from, at), Number(st.size) - 1))) return true
+    }
+    return false
+  }
+  return walk('')
+}
+
+/** `recorded`: the app's data folder is `to` already. */
+async function targetState(from: string, to: string, platform: NodeJS.Platform, recorded: boolean): Promise<Target> {
   let names: string[]
   try {
     const st = await lstatOrNull(to)
@@ -294,20 +324,10 @@ async function targetState(from: string, to: string, platform: NodeJS.Platform):
   if (names.length === 0) return { is: 'empty' }
   const mark = await readMark(to)
   if (!mark || spelling(mark.from, platform) !== spelling(from, platform)) return { is: 'used' }
-  if (mark.state === 'recorded') return { is: 'ours', mark }
-  // A copy that was cut off: the app's own only while the folder holds nothing the note does not list.
-  const listed = new Set([FIRST_RUN_MOVE_MARK, MARK_TMP, ...mark.dirs.map((d) => d.rel), ...mark.files.map((f) => f.rel)])
-  const unlisted = async (rel: string): Promise<boolean> => {
-    for (const name of await fs.readdir(path.join(to, rel))) {
-      if (name === FINDER_NOTE) continue
-      const at = rel ? path.join(rel, name) : name
-      const st = await fs.lstat(path.join(to, at))
-      if (!listed.has(at) || st.isSymbolicLink()) return true
-      if (st.isDirectory() && await unlisted(at)) return true
-    }
-    return false
-  }
-  return (await unlisted('')) ? { is: 'used' } : { is: 'ours', mark }
+  // Recorded, or noted as recorded: what becomes of it is the caller's, and it is no half made copy.
+  if (recorded || mark.state === 'recorded') return { is: 'ours', mark }
+  // A copy that was cut off.
+  return (await holdsOthers(from, to, mark)) ? { is: 'used' } : { is: 'ours', mark }
 }
 
 /** The old folder taken away, only once the new one is recorded: each entry the note lists, a link as a link and a folder
@@ -359,7 +379,7 @@ async function takeOldAway(from: string, to: string, mark: Mark, ports: FirstRun
       return true
     })
   }
-  for (const rel of deepestFirst(mark.dirs)) {
+  for (const rel of deepestFirst(mark.dirs.map((d) => d.rel))) {
     await take(rel, async (full, st) => {
       if (!st.isDirectory()) return false
       await fs.rm(path.join(full, FINDER_NOTE), { force: true })
@@ -392,7 +412,7 @@ export async function moveFirstRunFolder(from: string, to: string, ports: FirstR
   const platform = ports.platform ?? process.platform
   if (spelling(from, platform) === spelling(to, platform)) return no('nothing-to-move')
   // A new folder that cannot be read is one that cannot be used.
-  const target = await targetState(from, to, platform).catch((): Target => ({ is: 'unusable' }))
+  const target = await targetState(from, to, platform, ports.isRecorded(to)).catch((): Target => ({ is: 'unusable' }))
   if (target.is === 'ours') {
     // Recorded already: only the taking away is left, whatever has become of the old folder.
     if (ports.isRecorded(to)) return { moved: true, left: await takeOldAway(from, to, target.mark, ports, true) }
@@ -418,14 +438,16 @@ export async function moveFirstRunFolder(from: string, to: string, ports: FirstR
   const unmake = async (): Promise<void> => { if (made) await fs.rmdir(to).catch(() => {}) }
   try {
     if (!(await ports.makePrivate(to)) || !(await lstatOrNull(to))?.isDirectory()) { await unmake(); return no('not-private') }
-    if (target.is === 'ours') await clearCopy(to, target.mark)
+    if (target.is === 'ours') await clearCopy(to, target.mark.files.map((f) => f.rel), target.mark.dirs.map((d) => d.rel))
   } catch (err) {
     await unmake()
     return no('not-private', said(err))
   }
 
   const mark: Mark = { v: 1, from, state: 'copying', ...found }
-  const undo = async (): Promise<void> => { await clearCopy(to, mark).catch(() => {}); await unmake() }
+  // What this run has put in the new folder: all that it takes away again.
+  const wrote = { files: [] as string[], dirs: [] as string[] }
+  const undo = async (): Promise<void> => { await clearCopy(to, wrote.files, wrote.dirs).catch(() => {}); await unmake() }
   try {
     await writeMark(to, mark)
   } catch (err) {
@@ -436,10 +458,20 @@ export async function moveFirstRunFolder(from: string, to: string, ports: FirstR
 
   const copy = ports.copy ?? ((a: string, b: string) => fs.copyFile(a, b, constants.COPYFILE_EXCL))
   try {
-    for (const dir of found.dirs) await fs.mkdir(path.join(to, dir.rel))
+    for (const dir of found.dirs) {
+      await fs.mkdir(path.join(to, dir.rel))
+      wrote.dirs.push(dir.rel)
+    }
     for (const file of found.files) {
       const [source, dest] = [path.join(from, file.rel), path.join(to, file.rel)]
-      await copy(source, dest)
+      wrote.files.push(file.rel)
+      try {
+        await copy(source, dest)
+      } catch (err) {
+        // A name that was taken before the copy came to it is not this run's.
+        if ((err as NodeJS.ErrnoException).code === 'EEXIST') wrote.files.pop()
+        throw err
+      }
       const st = await fs.lstat(source)
       await fs.utimes(dest, st.atime, st.mtime).catch(() => {})
       await flush(dest)
@@ -465,7 +497,7 @@ export async function moveFirstRunFolder(from: string, to: string, ports: FirstR
     const again = await look(from, ports, platform)
     if ('unknown' in again || JSON.stringify(again) !== JSON.stringify(found)) { await undo(); return no('changed') }
     // Each folder's names, and the new folder's own where this run made it, on the disk before the record.
-    for (const dir of [...deepestFirst(found.dirs).map((rel) => path.join(to, rel)), to, ...(made ? [path.dirname(to)] : [])]) await flushFolder(dir)
+    for (const dir of [...deepestFirst(wrote.dirs).map((rel) => path.join(to, rel)), to, ...(made ? [path.dirname(to)] : [])]) await flushFolder(dir)
   } catch (err) {
     await undo()
     return no('changed', said(err))
