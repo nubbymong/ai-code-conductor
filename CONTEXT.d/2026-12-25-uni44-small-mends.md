@@ -1,6 +1,6 @@
 ## 2026-12-25 -- UNI44 PR 5: small mends, and the small points on asking Ask Conductor (branch fix/b44-small-mends)
 
-Six commit groups, each able to go without the others, each red first.
+Commit groups by subject, each red first.
 
 - A user name ssh refuses on its command line (an apostrophe, brackets and the
   like) is named in a small configuration file of the app's own, read with the
@@ -17,11 +17,19 @@ Six commit groups, each able to go without the others, each red first.
   local network: at a tab's start, and at Connect, Add and Check for a machine.
   One flow with the screen recording one; macOS is given a one line text for
   each. A small mark file in userData remembers which were said. A start waits
-  five seconds for its folder.
+  five seconds for its folder, and the start that has just said the notice up to
+  sixty. On a Mac, the notice comes after the connection is checked against the
+  saved config.
 - Ask Conductor: a question that waits says so, with Cancel on Claude Code and
-  Codex; a Cancel that comes too late says it was already sent; the last five
-  questions not sent are kept; the Ask tab's notice names the reason, its
-  Dismiss ends the note everywhere and its buttons give the keyboard back.
+  Codex; a Cancel is refused once the text is written and then says it was
+  already sent; each question's notice is its own; the last five questions not
+  sent are kept; the Ask tab's notice names the reason, its Dismiss ends the note
+  everywhere and its buttons give the keyboard back.
+- A throwaway account works all of its day and goes inactive at the midnight that
+  ends it (Refs #899); on the day its card says Last day, after it Free plan. A
+  day saved by an older version as already applied is applied once more.
+- Codex's /usage and /analytics are recorded signed out by the conformance job
+  (0.180.0 and later), with what the list rule reads of them.
 - On Codex, a panel such as /status is read as an open list, not as text left at
   the prompt.
 
@@ -64,7 +72,10 @@ What is new:
   keeps your last five questions that were not sent.
 - On Codex, an open panel such as /status is no longer read as text at your
   prompt.
+- A throwaway account now works all of its last day and goes inactive at
+  midnight after it.
 
-app-knowledge: changed in this lane (known issues and the Ask Conductor text).
-Tips: none needed. README: nothing. docs/USER_GUIDE.md and
-docs/remote/helper-protocol.md: changed in this lane for the user name.
+app-knowledge: changed in this lane (known issues, the Ask Conductor text and the
+Accounts paragraph). Tips: the throwaway tip changed. README: nothing.
+docs/USER_GUIDE.md: changed for the user name and the throwaway day.
+docs/remote/helper-protocol.md: changed for the user name.
