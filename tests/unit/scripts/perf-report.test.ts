@@ -1569,6 +1569,7 @@ describe('the terminals part in the report', () => {
       expect(md).toContain('old, 2 terminals, no figure from one reading: only 1 of 2 shells ran through the window.')
       expect(md).toContain('new, 2 terminals, no figure from one reading: only 1 of 2 terminals showed their output.')
       expect(md).toContain('Counted: ')
+      expect(md).toContain('after one pass of 12 terminals that is not counted.')
     } finally { rmSync(root, { recursive: true, force: true }) }
   })
 

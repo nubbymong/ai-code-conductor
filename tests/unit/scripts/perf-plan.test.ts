@@ -66,6 +66,7 @@ const Cdp = req('./cdp-sample.cjs') as { printedScript: (want: string, stepMs: n
 const Ci = req('./ci-measure.cjs') as {
   planLegs: (env: Record<string, string>) => { legs: Array<Record<string, unknown>> }
   matrixArgs: (o: Record<string, unknown>) => string[]
+  runProbesLeg: (o: Record<string, unknown>, deps: Record<string, unknown>) => Promise<{ failures: string[] }>
 }
 
 describe("the runner's options", () => {
@@ -803,6 +804,20 @@ describe('the terminals part (--terminals)', () => {
     expect(legs.map((l) => [l.id, l.part, l.builds, l.rounds, l.runs, l.timeoutMinutes])).toEqual([['terminals', 'terminals', '2.1.3-beta.43 candidate', 2, 4, 135]])
     const args = (quick: boolean) => Ci.matrixArgs({ part: 'terminals', quick, version: '1.0.0', exe: 'C:\\a.exe', label: 'x', out: 'o' }).slice(9)
     expect([args(false), args(true)]).toEqual([['--terminals'], ['--terminals', '--settle', '20', '--window', '30']])
+  })
+
+  it('starts its leg with one pass on the first build that opens 12 terminals and keeps nothing', async () => {
+    const turns = async (part: string) => {
+      const seen: unknown[][] = []
+      await Ci.runProbesLeg({ part, order: ['A', 'B'], rounds: 2, temp: 'C:\\t', keep: 'C:\\k', env: {} }, {
+        getInstaller: async () => 'i.exe', installBuild: async () => ({ exe: 'C:\\a.exe', version: '1.0.0' }), uninstallBuild: async () => undefined,
+        measureRun: (o: Record<string, unknown>) => { seen.push([o.build, o.warm === true, o.keep ?? null]) }, removeRoot: () => undefined, log: () => undefined,
+      })
+      return seen
+    }
+    expect(await turns('terminals')).toEqual([['A', true, null], ['A', false, 'C:\\k\\A'], ['B', false, 'C:\\k\\B'], ['A', false, 'C:\\k\\A'], ['B', false, 'C:\\k\\B']])
+    expect(await turns('probes')).toHaveLength(4)
+    expect(Ci.matrixArgs({ part: 'terminals', warm: true, version: '1.0.0', exe: 'C:\\a.exe', label: 'x', out: 'o' }).slice(9)).toEqual(['--terminals', '--n', '12', '--settle', '20', '--window', '30'])
   })
 
   it('counts each terminal that shows what it printed once, and no other', async () => {

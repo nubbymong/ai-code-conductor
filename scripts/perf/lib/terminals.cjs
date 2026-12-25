@@ -22,7 +22,7 @@ const GROUPS = Object.freeze({
 })
 const FIGURES = Object.freeze([['mb', 'private MB', 1], ['processes', 'processes', 0], ['cpu', 'processor %', 2]])
 const NOT_COUNTED = /^(defender|wmi|harness)$/
-const NOTE = "Counted: every process of the app, of the session helper with its holders, and every shell, console host and program in the terminals; not the harness, Defender or WMI. Private MB is private bytes, processor % is of one core from the cycle counts, processes is the fewest in any sample. A reading is one run's samples at rest; each build's two come from one runner, in turn."
+const NOTE = "Counted: every process of the app, of the session helper with its holders, and every shell, console host and program in the terminals; not the harness, Defender or WMI. Private MB is private bytes, processor % is of one core from the cycle counts, processes is the fewest in any sample. A reading is one run's samples at rest; each build's two come from one runner, in turn, after one pass of 12 terminals that is not counted."
 
 /** One run's window: each part's memory, processes and processor, and what keeps the run from being a figure for n terminals.
  *  roleOf: report.cjs roleFunction (null for a process that is not this run's). */

@@ -260,16 +260,18 @@ const QUICK_PROBES = ['--settle', '30', '--mode-settle', '20', '--window', '20',
 const QUICK_DRAWING = ['--settle', '20', '--window', '15', '--draw-switches', 'still-meters,no-sidebar', '--draw-trace', '5']
 const QUICK_DAY = ['--day-minutes', '12', '--day-read-at', '2,6', '--day-rest', '2', '--window', '30']
 const QUICK_TERMINALS = ['--settle', '20', '--window', '30']
+/** The pass a terminals leg starts with and does not count: 12 terminals opened and closed, as the first run on a new runner opens cold shells that keep more memory. */
+const WARM_TERMINALS = ['--n', '12', ...QUICK_TERMINALS]
 
 /** run-matrix.cjs's arguments for one run of a part: the build under test and where its readings go,
  *  then the part's plan. The probes run 1, 10 and 25 tabs (the fill at 25, no focus windows); the day is
  *  ten tabs for two hours. A quick check shortens each so the harness can be seen to run. */
-function matrixArgs({ part, quick = false, version, exe, label, out }) {
+function matrixArgs({ part, quick = false, warm = false, version, exe, label, out }) {
   // The probes end with the restore reading (WAIT42 PR 7): twenty sessions saved and started again, read from outside the app.
   const plan = part === 'probes' ? ['--probes', '--n', '1,10,25', '--focus-at', 'none', '--restore-at', '20', ...(quick ? QUICK_PROBES : [])]
     : part === 'day' ? ['--day', ...(quick ? QUICK_DAY : [])]
       : part === 'drawing' ? ['--drawing', ...(quick ? QUICK_DRAWING : [])]
-        : part === 'terminals' ? ['--terminals', ...(quick ? QUICK_TERMINALS : [])]
+        : part === 'terminals' ? ['--terminals', ...(warm ? WARM_TERMINALS : quick ? QUICK_TERMINALS : [])]
           : null
   if (!plan) throw new Error(`unknown part ${part}: one of ${PARTS.join(', ')}`)
   return ['--prepare', '--app-version', version, '--app-exe', exe, '--label', label, '--out', out, ...plan]
@@ -384,8 +386,8 @@ function removeRoot(root) {
  * One run of run-matrix.cjs for `build` on a staging root of its own (`root`), then the seed's project folders put back, the run's own
  * report beside its readings, and the readings copied into `keep` whatever the run ended with. Throws when the run did not end well.
  */
-function measureRun({ part, build, exe, version, root, out, keep, quick, env }) {
-  const args = matrixArgs({ part, quick, version, exe, label: build, out })
+function measureRun({ part, build, exe, version, root, out, keep, quick, warm, env }) {
+  const args = matrixArgs({ part, quick, warm, version, exe, label: build, out })
   const e = runEnv(root, env)
   console.log(`run-matrix.cjs ${args.join(' ')}`)
   const r = spawnSync(process.execPath, [path.join(HERE, 'run-matrix.cjs'), ...args], { env: e, stdio: 'inherit', windowsHide: true })
@@ -410,8 +412,10 @@ async function runProbesLeg({ part = 'probes', order, rounds, quick = false, tem
   const failures = []
   const installers = new Map()
   let stopped = null
-  for (const { round, build } of probesSchedule(order, rounds)) {
-    const where = `${build}, round ${round}`
+  // A terminals leg starts with the unmeasured pass (round 0), on the first build; nothing of it is kept.
+  const warmUp = part === 'terminals' ? [{ round: 0, build: order[0], warm: true }] : []
+  for (const { round, build, warm } of [...warmUp, ...probesSchedule(order, rounds)]) {
+    const where = warm ? `${build}, the unmeasured pass` : `${build}, round ${round}`
     const root = path.win32.join(temp, `perf-stage-${part}-${round}-${build}`)
     let installed = null
     d.log(`${part}: ${where}`)
@@ -424,7 +428,7 @@ async function runProbesLeg({ part = 'probes', order, rounds, quick = false, tem
     }
     if (installed) {
       try {
-        await d.measureRun({ part, build, exe: installed.exe, version: installed.version, root, out: path.win32.join(root, 'perf-out', `${part}-${round}`), keep: path.win32.join(keep, build), quick, env })
+        await d.measureRun({ part, build, exe: installed.exe, version: installed.version, root, out: path.win32.join(root, 'perf-out', `${part}-${round}`), keep: warm ? undefined : path.win32.join(keep, build), quick, warm, env })
       } catch (e) {
         failures.push(`${where}: ${messageOf(e)}`)
       }

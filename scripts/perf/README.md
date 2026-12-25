@@ -295,7 +295,8 @@ then 25 saved PowerShell terminals are brought back and opened as the grid opens
 table has, for each number of terminals, the whole and by themselves the app's own processes, the session helper with its holders, the shells and the
 console hosts (private MB, processes, processor % of a core), each build's two readings and their middle. A reading in which a terminal did not show
 its output, a shell was missing from any sample, or a helper process could not be told from another gives no figure, and the table says why. Compare
-the builds of one leg only: one runner, turn by turn, the round twice.
+the builds of one leg only: one runner, turn by turn, the round twice. Before the first turn, one pass opens 12 terminals on the first build and closes
+them, in no table: the first run on a new runner opens cold shells that keep more memory.
 
 ```
 gh workflow run ci.yml --ref <branch> -f windows_installer=true -f perf_measure=true -f perf_parts=terminals -f perf_builds=2.1.3-beta.43,candidate
