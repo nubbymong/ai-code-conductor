@@ -23,6 +23,7 @@ import type { TkAccountPresent, TkIndexStatus, TkSummary } from '../../../src/sh
 import type { SentinelStateSnapshot } from '../../../src/shared/sentinel-types'
 
 const part = vi.hoisted(() => (name: string) => () => createElement('div', { 'data-part': name }))
+import { useHostAccountsStore } from '../../../src/renderer/stores/hostAccountsStore'
 vi.mock('../../../src/renderer/components/tokenomics/KpiRow', () => ({ KpiRow: part('kpi') }))
 vi.mock('../../../src/renderer/components/tokenomics/CostOverTimeChart', () => ({ CostOverTimeChart: part('chart') }))
 vi.mock('../../../src/renderer/components/tokenomics/ModelCacheDonut', () => ({ ModelCacheDonut: part('donut') }))
@@ -121,6 +122,16 @@ describe('the Tokenomics header (2.1.3-beta.34, TK)', () => {
     // Before the figures are in: the scope alone.
     act(() => { useTokenomicsStore.setState({ summary: null }) })
     expect(header()).toMatch(/This computer$/)
+  })
+
+  it('says This computer and machines only while the figures hold usage of a machine', async () => {
+    useHostAccountsStore.setState({ machines: [{ did: 'a'.repeat(32), label: 'build-box', target: 'dev@build-box.lan:22' }] as never })
+    await act(async () => { root.render(createElement(TokenomicsPage)) })
+    await settle()
+    expect(header()).toContain(`This computer ${String.fromCharCode(0xb7)} $1234.50 life-to-date`)
+    useHostAccountsStore.setState({ machines: [] })
+    act(() => { useTokenomicsStore.setState({ summary: { ...useTokenomicsStore.getState().summary!, machines: true } }) })
+    expect(header()).toContain(`This computer and machines ${String.fromCharCode(0xb7)} $1234.50 life-to-date`)
   })
 
   it('says nothing of its scope while Tokenomics is off (TK3)', async () => {

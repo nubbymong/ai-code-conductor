@@ -56,6 +56,8 @@ export type ToTranscriptsWorker =
         /** LOGS40: Index subagents is off for this run (Settings, Logs group). Said only when off;
          *  the run keeps it, so it holds across a worker restart. Absent = on, as before. */
         subagents?: boolean
+        /** 2.1.3-beta.44: the machine the conversation is held on (its copy is read here); absent = this computer. */
+        machine?: string
       }
     }
   | { type: 'run-end'; sessionId: string; ts: number; status: string }
@@ -132,6 +134,8 @@ export type FromTranscriptsWorker =
   | { type: 'health'; inFlight: number; tailing: number; messagesTotal: number; dbBytes: number }
   | { type: 'log'; entry: { level: 'info' | 'warn' | 'error'; message: string } }
   | { type: 'query-result'; id: number; rows: unknown[] }
+  /** 2.1.3-beta.44: conversations of these machines were deleted; their copies are noted to be cut, and main cuts them. */
+  | { type: 'cut-copies'; dids: string[] }
   /** `count` is the rows stored by one batch. A count of 0 says a tail started for
    *  the session (its transcript is bound) with nothing stored: no row arrived. */
   | {

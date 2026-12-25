@@ -230,9 +230,19 @@ describe('app knowledge after P3.12', () => {
     expect(issues).toMatch(/listed as a conversation of its own, not joined to the older one/)
     expect(issues).not.toMatch(/the timeline beside an older conversation can be empty/)
   })
-  it('says a conversation on another machine is not in Transcripts yet, as a known limit and not only in the pages entry', () => {
-    expect(body('known-issues')).toMatch(/A conversation on another machine is not in Transcripts yet\./)
+  // 2.1.3-beta.44 (UNI44 PR 4): a conversation of another machine is read now, so it is no known limit, and the guide says how.
+  it('says how a conversation of another machine is read, and no longer lists it as missing', () => {
+    expect(body('known-issues')).not.toMatch(/A conversation on another machine is not in Transcripts yet/)
+    expect(body('machines')).toMatch(/copied to this computer as each turn ends/)
     expect(body('pages')).toMatch(/another machine/)
+  })
+  // 2.1.3-beta.44 (UNI44 PR 4): a machine removed and added again is a new one, so what was deleted here does not hold for it.
+  it('says, beside what removing a machine does, that adding it again reads its conversations from the start', () => {
+    const said = 'Remove a machine and add it again, and it counts as a new machine: its conversations are read from the start.'
+    expect(body('machines')).toContain(said)
+    for (const file of [['docs', 'USER_GUIDE.md'], ['PRIVACY.md']]) {
+      expect(fs.readFileSync(path.resolve(__dirname, '..', '..', '..', ...file), 'utf8').replace(/\s+/g, ' '), file.join('/')).toContain(said)
+    }
   })
   // 2.1.3-beta.40 (issue 806, the release sweep) listed a gap that shipped with a live workaround: Restart to Update on a far
   // tab that had ended attached to the old program. 2.1.3-beta.42 (PARI42 PR 4) fixes it: a Restart on a tab with no link ends
@@ -784,7 +794,8 @@ describe('app knowledge after PR 4 (ADR-009 round 2)', () => {
     const all = APP_KNOWLEDGE_SECTIONS.map((x) => x.body).join('\n')
     expect(all).toMatch(/The app copies its three canvas skills into your own Codex folder for an account 2\.1\.1-beta\.2 registered for the Codex sign-in already on this computer\./)
     expect(all).toMatch(/That account gets them in your own Codex skills folder \(~\/\.codex\/skills, or the skills folder inside the folder CODEX_HOME names\), where Codex lists them for every session that uses that folder, however it is started\./)
-    expect(all).toMatch(/they are removed when you turn Codex or Agent tools off, and kept up to date while both are on\./)
+    expect(all).toMatch(/they are removed when you turn Codex or Agent tools off \(the browser skill also when you turn Vision off\), and kept up to date while both are on\./)
+    expect(all).toMatch(/A Codex session on a machine you added gets the same skills in that machine's own \.codex skills folder, in folders the app marks the same way: a Codex session starting there with a switch off removes them, for sessions already running in that folder too; a Check of the machine while Codex is off in the app removes them, and so does removing the machine\. Another computer of yours that uses that machine puts them back at its next Codex start there\./)
     expect(all).toMatch(/A skill of your own with the same name \(agent-canvas, canvas-plan or conductor-vision\) is never touched/)
     // Option A's words are gone: no developer instructions, no picker clause.
     expect(all).not.toMatch(/developer_instructions|Through the resume picker, the guidance/)
@@ -916,7 +927,7 @@ describe('the PR 4 user-facing sweep (P4.11)', () => {
   it('privacy: the staged skills, the copies in your own Codex folder and the record of it, the Memory page and log folders, and cloud agents', () => {
     expect(privacy).toMatch(/under `skills\/`/)
     const said = privacy.replace(/\s+/g, ' ')
-    expect(said).toMatch(/it writes the same three into your own Codex folder, under `skills\/`/)
+    expect(said).toMatch(/it writes the same ones into your own Codex folder, under `skills\/`/)
     expect(said).toMatch(/removes them when you turn Codex or the built-in tools off/)
     expect(said).toMatch(/notes that folder's path, and nothing else, in a small file in its own data folder/)
     expect(said).not.toMatch(/developer instructions|the app writes nothing there/)
@@ -1001,9 +1012,11 @@ describe('the P4.11 review: images, privacy and the first-launch session', () =>
 
   it('privacy: when the staged skills are written and removed, in a managed account\'s folder and in your own (question 5, answered C)', () => {
     const p = read('PRIVACY.md').replace(/\s+/g, ' ')
-    expect(p).toMatch(/Last updated: 24 December 2026/)
-    expect(p).toMatch(/while the built-in tools are on, whichever of them are on, and removes them at that account's next launch with the built-in tools off/)
-    expect(p).not.toMatch(/while the matching built-in tool is on/)
+    expect(p).toMatch(/Last updated: 25 December 2026/)
+    // LEFT44 (c): each skill follows its own switch, so the browser one is said to need Vision too.
+    expect(p).toMatch(/while the built-in tools are on, the Conductor browser one only while Vision is on too, and removes each at that account's next launch with its switch off/)
+    expect(p).not.toMatch(/whichever of them are on|while the matching built-in tool is on/)
+    expect(p).toMatch(/For a Codex session on a machine you added, it writes the same ones into that machine's own `\.codex` folder, under `skills\/`; a Codex session starting there with a switch off removes them, and so do a Check of the machine while Codex is off in the app and removing the machine\./)
     expect(p).toMatch(/In either folder it rewrites or removes only the skill folders it marked as its own, never through a link, and never a skill of yours with the same name\./)
     // Option A's settings scan is gone, and PRIVACY no longer lists it.
     expect(p).not.toMatch(/cloud-config-bundle-cache\.json|without reading them|ProgramData\\OpenAI\\Codex/)
@@ -1063,17 +1076,19 @@ describe('Insights for Codex, said where Ask Conductor reads it (P4.7)', () => {
 // SSH sessions were listed as Not recorded, but a session on another machine
 // is not in the index at all; and the tip called the page a dashboard for
 // every session. Both now say what is counted, as the header does.
-describe('Tokenomics says what it counts: this computer only (TK3)', () => {
+// 2.1.3-beta.44 (UNI44 PR 4): the app's tabs on the machines added are counted too, and both say so.
+describe('Tokenomics says what it counts: this computer and the tabs on the machines added (TK3)', () => {
   const pages = () => APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'pages')!.body
-  it('the Feature Guide: this computer only, as the header says; another machine is not counted, and is never said to be Not recorded', () => {
-    expect(pages()).toMatch(/Tokenomics counts the sessions on this computer only, as its header says \(This computer\): a session on another machine, over SSH or through the session helper, is not counted\./)
+  it('the Feature Guide: what is counted, as the header says; a session started outside the app on a machine is not, and is never said to be Not recorded', () => {
+    expect(pages()).toMatch(/Tokenomics counts the sessions on this computer and, from 2\.1\.3-beta\.44, the Claude Code and Codex tabs on the machines you added/)
+    expect(pages()).toMatch(/Its header says This computer, or This computer and machines once usage of a machine is counted\. A session started on a machine outside the app is not counted\./)
     expect(pages()).not.toMatch(/SSH sessions[^.]*listed as Not recorded/)
     expect(pages()).toMatch(/Older usage, sessions run outside the app and sessions with no account profile are listed as Not recorded/)
   })
   it('the tip says the same, and no longer claims every session', () => {
     const tip = TIPS_LIBRARY.find((t) => t.id === 'tip.tokenomics')!.variants.primary.body
     expect(tip).toMatch(/what Claude Code and Codex on this computer cost/)
-    expect(tip).toMatch(/Sessions on another machine are not counted\./)
+    expect(tip).toMatch(/Tabs on the machines you added are counted too\./)
     expect(tip).not.toMatch(/every Claude and Codex session/)
   })
   // TK9 (#565): the page and Settings say states only; the explanation they
@@ -2833,8 +2848,8 @@ describe('the 2.1.3-beta.9 sweep', () => {
 // 2.1.3-beta.10 user-facing sweep: a command bar prompt button sends on every
 // session by one rule, with the Type it only setting (#729); a Codex installed
 // with npm off PATH on Windows is offered Add it to PATH for me (#732); a Codex
-// prompt that starts with / is typed but not sent, a known issue with its
-// workaround (#746); a Codex retry is not typed once its limit has cleared
+// prompt that starts with / (#746; from 2.1.3-beta.44 it is sent, so no known
+// issue is left of it); a Codex retry is not typed once its limit has cleared
 // (#746); and the release notes, so a later edit cannot drop them silently.
 describe('the 2.1.3-beta.10 sweep', () => {
   const body = (id: string) => APP_KNOWLEDGE_SECTIONS.find((x) => x.id === id)!.body
@@ -2850,6 +2865,8 @@ describe('the 2.1.3-beta.10 sweep', () => {
     // 2.1.3-beta.42 (#853): a prompt goes into a working Codex too, so the sentence that said it waited for the empty prompt is gone.
     expect(s).toContain("On Codex the prompt goes in at Codex's empty prompt, and from 2.1.3-beta.42 while Codex works too, into the running turn")
     expect(s).toContain('On Windows, where the session was started with a Codex older than 0.174.0 or one the app does not know, a prompt that holds a digit, a tab or a line break waits for the turn to end and is sent then: the toast says Waiting for Codex, then Prompt sent.')
+    // 2.1.3-beta.44: such a prompt is sent, so the section sends nobody to a known issue about it.
+    expect(s).not.toContain('for a prompt that starts with /')
     expect(s).toContain('if Codex shows a question of its own, or text is already in the box, a toast out of the tab\'s status line says so in a few words and nothing is typed')
     expect(s).not.toContain('On Codex the prompt goes in only once Codex waits at its empty prompt')
     // 2.1.3-beta.31 (lane L11): a line break or an emoji
@@ -2891,16 +2908,10 @@ describe('the 2.1.3-beta.10 sweep', () => {
     expect(p).toContain('so on another account the Set up Codex page and the Codex row in Settings, Accounts say Codex is installed but its folder is not on PATH, in place of the not-found message and the install commands, and offer Add it to PATH for me. A row in Settings, Accounts that shows Claude Code or Codex as not found checks once by itself when you first see it, so a message like this one shows there without pressing Check again. The app advises')
   })
 
-  it('known issues: a Codex prompt button that starts with / is typed but not sent, with its workaround (#746)', () => {
-    const k = body('known-issues')
-    const para = k.split('\n\n').find((x) => x.startsWith('On a Codex session, a command bar prompt button whose text starts with / (for example /compact)'))!
-    expect(para).toContain("is typed into Codex's prompt but not sent.")
-    expect(para).toContain("A Watchdog retry message that starts with / is left in Codex's prompt the same way, with no note.")
-    expect(para).not.toContain('The same goes for a Watchdog retry message')
-    expect(para).toContain('Workaround: press Enter in the session to send it.')
-    // The command bar's own words for that case (a state and an action since
-    // 2.1.3-beta.32).
-    expect(src('renderer', 'components', 'CommandBar.tsx')).toContain("'not-drawn': 'Not sent: check the prompt',")
+  // 2.1.3-beta.44: it is sent, as one of Codex's commands, so no such known issue is left.
+  it('known issues: nothing says a Codex prompt button or retry that starts with / is left unsent (#746)', () => {
+    expect(body('known-issues')).not.toContain('a command bar prompt button whose text starts with /')
+    expect(body('known-issues')).not.toContain('A Watchdog retry message that starts with /')
   })
 
   it('the Watchdog section says a Codex retry is not typed once its limit has cleared (#746)', () => {
@@ -3181,14 +3192,17 @@ describe('the 2.1.3-beta.20 final review', () => {
   const flat = (...p: string[]) => fs.readFileSync(path.join(root, ...p), 'utf8').replace(/\s+/g, ' ')
   const body = (id: string) => APP_KNOWLEDGE_SECTIONS.find((x) => x.id === id)!.body
 
-  // F-1: Adopt's result says the next step by where Adopt was chosen
-  // (adoptNextText): a Restart after a Switch Account notice would start the
-  // tab on its old account, so the Feature Guide says the same three steps.
-  it('after Adopt, the next step follows where it was chosen, as its result says (F-1)', () => {
+  // F-1, as it stands from 2.1.3-beta.44: Adopt is offered from the Accounts
+  // page only (useAccountsPageActions asks it; a refused start and Switch
+  // Account open the one list, which offers none), so the Feature Guide gives
+  // that one next step and no other.
+  it('after Adopt, the Feature Guide gives the one next step, for the Accounts page, the one place Adopt is offered (F-1)', () => {
     const machines = body('machines')
     // 2.1.3-beta.32 (lane L10): Adopt sits in an account's Machines row on the Accounts page (lane L7)
-    expect(machines).toContain('After Adopt, the next step depends on where you chose it. From a refused start, Restart the tab. From a Switch Account notice, switch the tab to that account again, because a Restart starts it on its old account. From the Accounts page, restart a tab on that account.')
+    expect(machines).toContain('After Adopt, restart a tab on that account.')
     expect(machines).not.toContain('After Adopt, Restart the tab.')
+    expect(machines).not.toContain('From a refused start, Restart the tab')
+    expect(machines).not.toContain('From a Switch Account notice')
   })
 
   // F-2: a sign-in was renewed by the Usage page, and by a helper tab's status
@@ -5314,5 +5328,38 @@ describe('2.1.3-beta.43: known issues after the fault fixes', () => {
   it('says what to do when a Codex sign-in cannot save its file', () => {
     expect(k()).toContain("If a Codex sign-in ends with credentials could not be saved locally, Codex's sign-in file is read-only or another program has it open.")
     expect(k()).toContain('choose Sign out on that account, then sign in again.')
+  })
+})
+
+// 2.1.3-beta.44: the setup token is a second way a Claude Code account signs in on a machine, so no text may say there is one.
+describe('2.1.3-beta.44: the texts on signing in on a machine name the setup token', () => {
+  const all = () => APP_KNOWLEDGE_SECTIONS.map((s) => s.body).join('\n')
+
+  it('names the token beside the sign-in on the machine, and says who starts with no sign-in there', () => {
+    expect(all()).not.toContain('signs in on a machine one way')
+    expect(all()).toContain('A Claude Code account has a second way, a setup token (a preview): on a machine ticked for it, its sessions start on the token, with no sign-in there (Setup token says which configs take none).')
+    expect(all()).toContain('as a Claude Code config does where no setup token signs its account in there;')
+    expect(all()).toContain('Setup token (from 2.1.3-beta.44, Claude Code accounts, a preview):')
+  })
+
+  it('says which account a new tab on a machine starts on, and when nothing starts', () => {
+    expect(all()).toContain('A new Claude Code tab on a machine asks which account when two or more are signed in there or ticked for it with a setup token; with exactly one, a config that names no account starts on it when its setup token signs it in there, or when it is signed in there in a folder of its own and the machine has no sign-in of its own, and otherwise on the machine\'s own sign-in.')
+    expect(all()).toContain('A Claude Code account whose setup token a start takes (a preview) needs no sign-in there. Otherwise, if the account the tab is to run on is not signed in on the machine, nothing starts')
+  })
+
+  it('says what account isolation does on another machine, the token included', () => {
+    const said = 'uses its account\'s own sign-in there, or, on a machine ticked for it, the account\'s setup token (a preview, see Setup token). A config with no account starts on the one account ticked or signed in there where that account is what would sign it in, asks which when there are two or more, and otherwise uses the machine\'s own sign-in.'
+    expect(all()).toContain(said)
+    expect(all()).not.toContain('or the machine\'s own for a config with no account. The app does not sign an account in for you')
+    // The two other places that say what a tab with no account starts on say the same.
+    expect(all()).toContain('signed in on that machine from the Accounts page (see The Machines page, Accounts on a machine); a config with no account starts on the one account ticked or signed in there where that account is what would sign it in, asks which when there are two or more, and otherwise uses the machine\'s own sign-in.')
+    expect(all()).toContain('A remote Claude Code tab whose config names no account starts on the one account ticked or signed in there where that account is what would sign it in, asks which when there are two or more, and otherwise uses that machine\'s own login. Codex has accounts of its own (see Codex: sessions and accounts).')
+    expect(all()).toContain('A config tied to no account starts on the one account ticked or signed in there where that account is what would sign it in, asks which when there are two or more, and otherwise runs on the machine\'s own sign-in (see The Machines page, Accounts on a machine).')
+    expect(all()).not.toContain('the machine\'s own sign-in, as before')
+    expect(all()).not.toContain('names no account uses that machine\'s own login')
+    const guide = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'docs', 'USER_GUIDE.md'), 'utf8').replace(/\s+/g, ' ')
+    expect(guide).toContain('uses its account\'s own sign-in there, or, on a machine ticked for it, the account\'s setup token (a preview, see Setup token below). A config with no account starts on the one account ticked or signed in there where that account is what would sign it in, asks which when there are two or more, and otherwise uses the machine\'s own sign-in.')
+    expect(guide).toContain('A Claude Code account can also use its setup token there, a preview (see Setup token below).')
+    expect(guide).toContain('without signing in on each one. It is a preview.')
   })
 })

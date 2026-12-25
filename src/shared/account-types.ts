@@ -27,10 +27,10 @@ export interface AccountProfile {
   /** With `throwaway`: that day, as the user entered it (THROWAWAY_DATE_RE).
    *  The app cannot detect it. Missing => no day entered. */
   throwawayUntil?: string
-  /** Owner, 12 Dec 2026: the throwaway day whose expiry made the account
+  /** Owner, 12 Dec 2026: the day the expiry made the account
    *  inactive (throwawayExpiryDue). Kept when the user makes it active again,
    *  so that sticks; a later day re-arms the rule. Missing => no expiry has
-   *  applied. */
+   *  applied, as for a day not later than throwawayUntil. */
   throwawayExpiredOn?: string
   /** 2.1.3-beta.31 (#534): `name` is the default the app gave the account when
    *  it was added (the provider's name and the next number), not one the user
@@ -109,13 +109,13 @@ export function throwawayDaysLeft(until: unknown, today: string): number | null 
 }
 
 /** Whether a throwaway account's expiry is due `today` (owner, 12 Dec 2026):
- *  its day has come (the day itself, or past it) and no expiry has applied
- *  for that day yet (`throwawayExpiredOn`). A day changed to a later one
+ *  its day is past (it works all of its day; 25 Dec) and no expiry has applied
+ *  since (`throwawayExpiredOn`). A day changed to a later one
  *  re-arms it. */
 export function throwawayExpiryDue(a: Pick<AccountProfile, 'throwaway' | 'throwawayUntil' | 'throwawayExpiredOn'>, today: string): boolean {
   if (a.throwaway !== true) return false
   const left = throwawayDaysLeft(a.throwawayUntil, today)
-  return left !== null && left <= 0 && a.throwawayExpiredOn !== a.throwawayUntil
+  return left !== null && left < 0 && (a.throwawayExpiredOn ?? '') <= (a.throwawayUntil as string)
 }
 
 /** The longest name an account may have (account-profiles' rename bound). */

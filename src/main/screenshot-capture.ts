@@ -1,4 +1,4 @@
-import { app, BrowserWindow, desktopCapturer, dialog, ipcMain, nativeImage, shell, systemPreferences } from 'electron'
+import { app, BrowserWindow, desktopCapturer, ipcMain, nativeImage, systemPreferences } from 'electron'
 import { join } from 'path'
 import { mkdirSync, writeFileSync } from 'fs'
 import { randomBytes } from 'crypto'
@@ -9,7 +9,7 @@ import type Screenshots from 'electron-screenshots'
 import { picturesFolder } from './pictures-sweep'
 import { givePreviousSnapItsBuffer } from './previous-snap-buffer'
 import { logInfo, logWarn } from './debug-logger'
-import { screenCaptureAllowed, type ScreenPermissionDeps } from './screenshot-permission'
+import { macDialogs, screenCaptureAllowed, type MacPermissionDeps } from './mac-permission'
 import type { SnapNotCaptured } from '../shared/snap-engine'
 
 /**
@@ -262,25 +262,11 @@ async function getScreenshotsInstance(): Promise<Screenshots> {
 
 /** The real system behind the Screen Recording check: the permission state, the
  *  message dialog (on the app window when there is one) and System Settings. */
-function systemScreenPermission(mainWindow: BrowserWindow | null): ScreenPermissionDeps {
+function systemScreenPermission(mainWindow: BrowserWindow | null): MacPermissionDeps {
   return {
     platform: process.platform,
     status: () => systemPreferences.getMediaAccessStatus('screen'),
-    ask: async (message, canOpen) => {
-      const options = {
-        type: 'info' as const,
-        message: 'Snap needs Screen Recording permission',
-        detail: message,
-        buttons: canOpen ? ['Open System Settings', 'Not now'] : ['OK'],
-        defaultId: 0,
-        cancelId: canOpen ? 1 : 0,
-        noLink: true,
-      }
-      const parent = mainWindow && !mainWindow.isDestroyed() ? mainWindow : null
-      const answer = parent ? await dialog.showMessageBox(parent, options) : await dialog.showMessageBox(options)
-      return canOpen && answer.response === 0
-    },
-    open: (url) => shell.openExternal(url),
+    ...macDialogs(mainWindow),
     prompt: async () => {
       await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 0, height: 0 } })
     },
@@ -307,7 +293,7 @@ export type NewSnapOutcome =
 
 /**
  * Snap's capture of a region. On macOS the Screen Recording permission is
- * checked first (screenshot-permission.ts): when it is not granted the user is
+ * checked first (mac-permission.ts): when it is not granted the user is
  * told and offered System Settings, and nothing is captured. Whatever goes
  * wrong after that (the capture library failing to load or to start, a throw
  * in its start) answers null, so it never reaches the uncaught-exception
@@ -323,7 +309,7 @@ export type NewSnapOutcome =
  * Cancelled: nothing. No desktop to capture (exit 3): nothing captured, and
  * the answer says so (2.1.3-beta.19 fix round), so the press tells the user.
  */
-export async function captureRectangle(mainWindow: BrowserWindow, permission?: ScreenPermissionDeps, newEngine?: () => Promise<NewSnapOutcome>): Promise<string | SnapNotCaptured | null> {
+export async function captureRectangle(mainWindow: BrowserWindow, permission?: MacPermissionDeps, newEngine?: () => Promise<NewSnapOutcome>): Promise<string | SnapNotCaptured | null> {
   if (captureInProgress) return null
   captureInProgress = true
   try {
@@ -458,7 +444,7 @@ export async function captureWindow(sourceId: string): Promise<string | null> {
  * of blank or desktop-only thumbnails. `mainWindow` is the message's parent;
  * `permission` is a parameter for tests, and the app passes none.
  */
-export async function listWindows(mainWindow: BrowserWindow | null = null, permission?: ScreenPermissionDeps): Promise<Array<{ id: string; name: string; thumbnail: string }>> {
+export async function listWindows(mainWindow: BrowserWindow | null = null, permission?: MacPermissionDeps): Promise<Array<{ id: string; name: string; thumbnail: string }>> {
   try {
     if (!(await screenCaptureAllowed(permission ?? systemScreenPermission(mainWindow)))) return []
     const sources = await desktopCapturer.getSources({

@@ -338,6 +338,17 @@ describeBothShapes('putting stored price names right in the database (#843)', ()
     expect(db.querySummary(NEW, {}, NOW).kpis.lifeToDateCostUsd).toBeCloseTo(2 * COST['claude-opus-5-6'], 6)
   })
 
+  // 2.1.3-beta.44: a turn filed under a longer name its model does not start with goes back to the model's own, in the events
+  // and in every total, once, and a second start moves nothing.
+  it('a turn under a longer name that was never its model’s goes back to it in every total', () => {
+    const db = openTkDb()
+    const list = ['claude-fable-5', 'claude-fable-5-2']
+    db.insertEvents([ev(1, 's1', 'claude-fable-5-20260101', 'claude-fable-5-2')])
+    expect(db.rekeyPriceModels(closer(list))).toBe(1)
+    for (const t of LIVE_TABLES) expect(names(db, t), t).toEqual(['claude-fable-5-20260101 under claude-fable-5'])
+    expect(db.rekeyPriceModels(closer(list))).toBe(0)
+  })
+
   it('an empty, shorter or unrelated list moves nothing and writes nothing', () => {
     const db = openTkDb()
     db.insertEvents([

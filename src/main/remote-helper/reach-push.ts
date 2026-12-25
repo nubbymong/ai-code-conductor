@@ -41,17 +41,25 @@ export function createReachPush(deps: ReachPushDeps): ReachPush {
   let timer: unknown
   let stopped = false
 
+  /** Whether machine `did`'s Checking is still held. A hold with more than its own length to run was set before the clock
+   *  was set back: kept, the word would stay for as long as the step was, so it is over. */
+  function held(did: string, now: number): boolean {
+    const left = (checkingUntil.get(did) ?? 0) - now
+    if (left > 0 && left <= REACH_CHECKING_HOLD_MS) return true
+    checkingUntil.delete(did)
+    return false
+  }
+
   function stateOf(m: ReachMachineView, now: number): ReachViewState | null {
     if (m.mode === 'needs-check') return 'needs-check'
     const open = m.busy
     if (open) checkingUntil.set(m.did, now + REACH_CHECKING_HOLD_MS)
-    if (open || (checkingUntil.get(m.did) ?? 0) > now) return 'checking'
+    if (open || held(m.did, now)) return 'checking'
     if (m.mode === 'out') return m.quick ? 'reconnecting' : 'unreachable'
     return null
   }
 
-  function work(): ReachView {
-    const now = deps.clock.now()
+  function work(now: number): ReachView {
     const machines: ReachViewMachine[] = []
     const seen = new Set<string>()
     for (const m of deps.machines()) {
@@ -66,15 +74,13 @@ export function createReachPush(deps: ReachPushDeps): ReachPush {
       machines.push({ did: m.did, state, ...(m.how ? { how: m.how } : {}), since, ...(m.nextAt !== null ? { nextAt: m.nextAt } : {}), ...(changed ? { changed } : {}) })
     }
     // A machine that is no longer in the owner's list but whose Checking is held for a moment more still reads Checking.
-    for (const [did, until] of checkingUntil) {
-      if (seen.has(did)) continue
-      if (until > now) {
-        const before = stood.get(did)
-        const since = before && before.state === 'checking' ? before.since : now
-        stood.set(did, { state: 'checking', since })
-        machines.push({ did, state: 'checking', since })
-        seen.add(did)
-      } else checkingUntil.delete(did)
+    for (const did of checkingUntil.keys()) {
+      if (seen.has(did) || !held(did, now)) continue
+      const before = stood.get(did)
+      const since = before && before.state === 'checking' ? before.since : now
+      stood.set(did, { state: 'checking', since })
+      machines.push({ did, state: 'checking', since })
+      seen.add(did)
     }
     for (const did of [...stood.keys()]) if (!seen.has(did)) stood.delete(did)
     machines.sort((a, b) => (a.did < b.did ? -1 : a.did > b.did ? 1 : 0))
@@ -87,10 +93,10 @@ export function createReachPush(deps: ReachPushDeps): ReachPush {
     return { machines, waiting: [...t.waiting].sort(), taken: [...t.taken].sort(), ended: [...t.ended].sort(), notMade: [...t.notMade].sort(), ...(t.check && t.check.length > 0 ? { check: [...t.check].sort() } : {}), ...(cards ? { cards } : {}) }
   }
 
-  function arm(view: ReachView): void {
+  /** `now` is the reading the view was worked from, so that every Checking it holds is given its timer. */
+  function arm(view: ReachView, now: number): void {
     if (timer !== undefined) { deps.clock.clearTimer(timer); timer = undefined }
     // A held Checking ends by itself: the view is worked out again then.
-    const now = deps.clock.now()
     let soonest = Infinity
     for (const m of view.machines) if (m.state === 'checking') soonest = Math.min(soonest, checkingUntil.get(m.did) ?? now)
     if (soonest === Infinity || soonest <= now) return
@@ -99,8 +105,11 @@ export function createReachPush(deps: ReachPushDeps): ReachPush {
 
   function changed(): void {
     if (stopped) return
-    const view = work()
-    arm(view)
+    // One reading of the clock for the view and for its timer. Read twice, a timer that fired a millisecond early and a clock
+    // that moved on between the two readings left a Checking on the window with nothing armed to end it.
+    const now = deps.clock.now()
+    const view = work(now)
+    arm(view, now)
     if (last !== null && sameReachView(last, view)) return
     last = view
     try { deps.send(view) } catch { /* the window's own */ }
@@ -108,7 +117,7 @@ export function createReachPush(deps: ReachPushDeps): ReachPush {
 
   return {
     changed,
-    current: () => last ?? work(),
+    current: () => last ?? work(deps.clock.now()),
     stop: () => {
       stopped = true
       if (timer !== undefined) { deps.clock.clearTimer(timer); timer = undefined }

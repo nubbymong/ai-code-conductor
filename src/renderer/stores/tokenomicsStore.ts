@@ -427,7 +427,7 @@ export const useTokenomicsStore = create<TokenomicsState>((set, get) => ({
   },
 
   refreshSelected: async () => {
-    const id = get().selected?.sessionId
+    const id = get().selected?.key ?? get().selected?.sessionId
     if (!id) return
     let detail: TkSessionDetail | null = null
     try {
@@ -436,7 +436,7 @@ export const useTokenomicsStore = create<TokenomicsState>((set, get) => ({
       // Not shown again with figures that may hold an account left out.
       console.error('[tokenomicsStore] refreshSelected failed', err)
     }
-    if (get().selected?.sessionId !== id) return
+    if ((get().selected?.key ?? get().selected?.sessionId) !== id) return
     set({ selected: detail })
   },
 

@@ -10,12 +10,12 @@ import { codexEffortSupported, codexNewConfigModel } from '../../codex-models'
 import { codexExtraArgsProblem } from '../../../shared/extra-args'
 import { CODEX_PERMISSION_PRESETS, type CodexPermissionsPreset } from '../../../shared/types'
 import { buildEffortRows, buildModelPickerRows, codexModelShown, resolveModelInfo, type ModelRegistry } from '../../../shared/model-registry'
-import { CODEX_PERSISTENT_LEVEL, codexBackgroundTerminals, codexModelLine, codexTurnOnScreen } from '../../../shared/codex-screen'
+import { CODEX_PERSISTENT_LEVEL, codexModelLine, codexRunningOnScreen, codexTurnOnScreen, type ScreenLine } from '../../../shared/codex-screen'
 import { liveRun, takesLine } from './run'
 import { compareVersions } from '../../../shared/version-order'
 import { DEFAULT_CHOICE, NOT_OFFERED, type LevelChoice, type ModelChoice, type ModelReading, type ModelSent } from '../../../shared/providers/model-control'
 import {
-  codexModelSources, codexNextStartPatch, sendCodexCommand,
+  codexFooterPatch, codexModelSources, codexNextStartPatch, sendCodexCommand,
 } from '../../lib/codexComposer'
 
 // 2.1.3-beta.38 (lane PICKM38; ADR-053): Codex's model and effort control,
@@ -213,9 +213,8 @@ const CODEX_PRESETS: readonly PermissionChoice[] = CODEX_PERMISSION_PRESETS.map(
 type Opts = NonNullable<TerminalConfig['codexOptions']>
 
 const codexConfigForm: ConfigForm<TerminalConfig> = {
-  // 2.1.3-beta.42 (PARI42 PR 7, D19): Index transcripts is this computer's, as Claude Code's is: a session on a machine is never indexed
-  // (main/logging/should-register-run.ts), so a switch for it would set nothing. It comes back with the transcripts of a machine (D25).
-  rows: { 'field-account': 'both', 'account-confirm': 'local', 'session-logs': 'local' },
+  // 2.1.3-beta.44: Index transcripts is on both, as Claude Code's is: the conversation of a tab on a machine is indexed here too.
+  rows: { 'field-account': 'both', 'account-confirm': 'local', 'session-logs': 'both' },
   optionPlaces: {
     model: 'field-model',
     reasoningEffort: 'field-effort',
@@ -352,8 +351,12 @@ export const codexDescriptor: RendererProviderDescriptor = {
   },
   // QWARN40: a turn running on its screen or its title's spinner, which the close dialog lists and the Restart warning says.
   turnOnScreen: (lines, title) => codexTurnOnScreen(lines, title),
-  // #857: and the commands it keeps running in the background, by Codex's own line.
-  backgroundTasksOnScreen: codexBackgroundTerminals,
+  // #857: and the commands it keeps running in the background, by Codex's own line: its events list none, so this is the
+  // count, and its footer is where it says its model, level and Plan mode (2.1.3-beta.44: every open tab is read).
+  backgroundTasksOnScreen: codexRunningOnScreen,
+  runningFromScreenOnly: true,
+  shellCalled: 'background terminal',
+  footerShown: (lines, sessionId, record) => codexFooterPatch(lines as ScreenLine[], sessionId, record as Session),
   // #854: Codex draws its own screen and keeps its own selection. A plain right
   // press on a selection copies it (0.156.0 on); with nothing selected it pastes
   // the clipboard into its prompt (0.158.0 on; on by default on Windows and

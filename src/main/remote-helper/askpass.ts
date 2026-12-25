@@ -138,6 +138,7 @@ import * as net from 'net'
 import * as os from 'os'
 import * as path from 'path'
 import type { SshTarget } from './ssh-exec'
+import { sshUserFileFor, userNeedsFile, type SshUserFile } from './ssh-user-file'
 import { REMOTE_SIGN_IN_WAIT_MS, signInAnswerProblem, type RemoteSignInQuestion, type RemoteSignInReply } from '../../shared/remote-sign-in'
 import type { SignInMissed } from '../../shared/machine-reach'
 
@@ -310,12 +311,12 @@ export interface AskpassDeps {
   /** The saved password for a target, read at each ssh (never kept past it). */
   password: (target: SshTarget) => SavedPassword
   /** `ssh -G`'s host name and host key alias for a target, lower-case; [] when not read. */
-  names?: (target: SshTarget) => Promise<string[]>
+  names?: (target: SshTarget, version?: [number, number] | null) => Promise<string[]>
   /** Whether `ssh -G` gives a target a jump host or a proxy command (true),
    *  neither (false), or did not read (null): read by the same `ssh -G` as
    *  `names` (sshConfigReader). Such a target, and one not read, gets no
    *  askpass: key sign-in as before (protocol section 3). */
-  jump?: (target: SshTarget) => Promise<boolean | null>
+  jump?: (target: SshTarget, version?: [number, number] | null) => Promise<boolean | null>
   /** Ask the user (a dialog): their answer and whether to keep it for the
    *  run, or null (cancelled, closed, no window, or no answer in time). */
   ask?: (q: RemoteSignInQuestion) => Promise<RemoteSignInReply | null>
@@ -702,7 +703,7 @@ export class AskpassBroker implements SshSignIn {
     // note a Permission denied shows.
     if (this.d.jump) {
       let jump: boolean | null
-      try { jump = await this.d.jump(target) } catch { jump = null }
+      try { jump = await this.d.jump(target, version) } catch { jump = null }
       if (jump !== false) return { keyOnly: jump === true ? ASKPASS_TEXT.viaJump : ASKPASS_TEXT.configUnread }
     }
     // 2.1.3-beta.39 (lane LEG39, PR 5): an owner-only copy of the program is checked against its SHA-256 before each use, and made again once
@@ -1093,7 +1094,7 @@ export class AskpassBroker implements SshSignIn {
   private async isTargetHost(l: Lease, host: string): Promise<boolean> {
     if (host === l.target.host.toLowerCase()) return true
     if (!this.d.names) return false
-    if (!l.names) l.names = this.d.names(l.target).catch(() => [])
+    if (!l.names) l.names = this.d.names(l.target, this.version).catch(() => [])
     return (await l.names).includes(host)
   }
 }
@@ -1151,18 +1152,18 @@ type SshGExec = (file: string, args: readonly string[], opts: { env: Record<stri
  *  jump host or a proxy command (AskpassDeps.jump); a reading is kept for
  *  the run, and one that failed is not (null for jump, [] for names), so the
  *  next ssh reads again. */
-export function sshConfigReader(execFileFn: SshGExec, sshPath: () => string, env: () => Record<string, string>): { names: (target: SshTarget) => Promise<string[]>; jump: (target: SshTarget) => Promise<boolean | null> } {
+export function sshConfigReader(execFileFn: SshGExec, sshPath: () => string, env: () => Record<string, string>): { names: (target: SshTarget, version?: [number, number] | null) => Promise<string[]>; jump: (target: SshTarget, version?: [number, number] | null) => Promise<boolean | null> } {
   const kept = new Map<string, { names: string[]; jump: boolean }>()
   const reading = new Map<string, Promise<{ names: string[]; jump: boolean } | null>>()
-  const read = (t: SshTarget): Promise<{ names: string[]; jump: boolean } | null> => {
+  const read = (t: SshTarget, version: [number, number] | null): Promise<{ names: string[]; jump: boolean } | null> => {
     const key = targetKey(t)
     const have = kept.get(key)
     if (have) return Promise.resolve(have)
     const now = reading.get(key)
     if (now) return now
-    const p = new Promise<{ names: string[]; jump: boolean } | null>((resolve) => {
+    const ask = (userFile: SshUserFile | null) => new Promise<{ names: string[]; jump: boolean } | null>((resolve) => {
       try {
-        execFileFn(sshPath(), ['-G', '-p', String(t.port), '-l', t.user, '--', t.host], { env: env(), timeout: NAMES_WAIT_MS, windowsHide: true }, (err, stdout) => {
+        execFileFn(sshPath(), ['-G', ...(userFile ? ['-F', userFile.path] : []), '-p', String(t.port), ...(userFile ? [] : ['-l', t.user]), '--', t.host], { env: env(), timeout: NAMES_WAIT_MS, windowsHide: true }, (err, stdout) => {
           if (err) { resolve(null); return }
           const text = String(stdout ?? '')
           const r = { names: readSshNames(text), jump: readSshJump(text) }
@@ -1172,13 +1173,18 @@ export function sshConfigReader(execFileFn: SshGExec, sshPath: () => string, env
       } catch {
         resolve(null)
       }
-    }).finally(() => { reading.delete(key) })
+    })
+    const withFile = async () => {
+      const userFile = await sshUserFileFor(t, version)
+      try { return await ask(userFile) } finally { await userFile?.remove() }
+    }
+    const p = (userNeedsFile(t.user, version) ? withFile().catch(() => null) : ask(null)).finally(() => { reading.delete(key) })
     reading.set(key, p)
     return p
   }
   return {
-    names: (t) => read(t).then((r) => r?.names ?? []),
-    jump: (t) => read(t).then((r) => (r ? r.jump : null)),
+    names: (t, version = null) => read(t, version).then((r) => r?.names ?? []),
+    jump: (t, version = null) => read(t, version).then((r) => (r ? r.jump : null)),
   }
 }
 

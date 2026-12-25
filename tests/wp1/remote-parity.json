@@ -85,11 +85,7 @@
     829
    ],
    "closes": "later",
-   "why": "Here: src/main/providers/codex/telemetry.ts follows the session file as it grows. On a machine, since PARI42 PR 8 (helper 0.5.0): the holder reads the file every 15 seconds while a turn runs, when it grew, and once more 15 seconds after the turn ends (helper/src/codex_status.rs Watch), and at each hook event as before, so a figure between steps can be up to 15 seconds behind. The same reads carry the mode the record says (`rights`), so on a machine a change of mode shows at the next of them, not as it is written. The two gaps named here are Codex's at every place, this computer included, not a difference between the machines: their entry stays until the Codex package closes them.",
-   "gaps": [
-    "codex|status|helperThere|activeStatusInEveryState",
-    "codex|statusLine|helperThere|runningModelAndReasoning"
-   ]
+   "why": "Here: src/main/providers/codex/telemetry.ts follows the session file as it grows. On a machine, since PARI42 PR 8 (helper 0.5.0): the holder reads the file every 15 seconds while a turn runs, when it grew, and once more 15 seconds after the turn ends (helper/src/codex_status.rs Watch), and at each hook event as before, so a figure between steps can be up to 15 seconds behind. The same reads carry the mode the record says (`rights`), so on a machine a change of mode shows at the next of them, not as it is written."
   },
   {
    "id": "D14",
@@ -125,7 +121,7 @@
    "id": "D19",
    "what": "The Index logs row in a Codex config for a machine",
    "state": "same",
-   "why": "Here: src/renderer/providers/claude/config-form.ts draws the Index transcripts row for this computer only. On a machine, since PARI42 PR 7, Codex's editor part (src/renderer/providers/codex/index.ts) says the same, because src/main/logging/should-register-run.ts never indexes a session on a machine, so a switch for it would set nothing. It comes back with the transcripts of a machine (D25). Tested in tests/unit/renderer/config-editor-index-row-this-computer.test.ts, over every assistant."
+   "why": "Here: src/renderer/providers/claude/config-form.ts draws the Index transcripts row for this computer and for a machine. Codex's editor part (src/renderer/providers/codex/index.ts) says the same: from 2.1.3-beta.44 a conversation on a machine is copied here and indexed by the same switches (src/main/logging/should-register-run.ts, src/main/logging/machine-conversations.ts), so the row is drawn for both. Tested in tests/unit/renderer/config-editor-index-row.test.ts, over every assistant."
   },
   {
    "id": "D20",
@@ -158,7 +154,7 @@
     829
    ],
    "closes": "later",
-   "why": "Here: src/main/insights-runner.ts reads the sessions of this computer. On a machine: the sessions on a machine are not read (their transcripts stay there, D25). Since PARI42 PR 7 the header of src/renderer/components/InsightsPage.tsx says This computer, in the words of the Tokenomics page (src/renderer/components/tokenomics/tk-labels.ts), with and without reports; tested in tests/unit/renderer/insights-header-this-computer.test.tsx. No pull request of beta.42 reads the sessions of a machine; it stays listed with its issue. Mend when built: read a machine's transcripts, with D25."
+   "why": "Here: src/main/insights-runner.ts reads the sessions of this computer. On a machine: the sessions on a machine are not read (the copies of their conversations are not among what it reads, D25). Since PARI42 PR 7 the header of src/renderer/components/InsightsPage.tsx says This computer, in the words of the Tokenomics page (src/renderer/components/tokenomics/tk-labels.ts), with and without reports; tested in tests/unit/renderer/insights-header-this-computer.test.tsx. No pull request of beta.42 reads the sessions of a machine; it stays listed with its issue. Mend when built: read the copies of machines' conversations."
   },
   {
    "id": "D24",
@@ -168,13 +164,13 @@
   },
   {
    "id": "D25",
-   "what": "Transcripts: the conversation, search, outline, export, resume and Start from this",
-   "state": "missing",
+   "what": "Transcripts: resume and Start from this for a conversation of a machine",
+   "state": "different",
    "issues": [
     829
    ],
    "closes": "later",
-   "why": "Here: src/main/logging/should-register-run.ts: indexed. On a machine: src/main/logging/should-register-run.ts, src/renderer/lib/session-capabilities.ts, src/renderer/components/logs/useConversationActions.ts: never. No pull request of beta.42 closes it; it stays listed with its issue. Mend when built: A plan of its own: the helper hands new lines of the conversation over."
+   "why": "Here: a conversation is resumed or started from on the Transcripts page. On a machine: from 2.1.3-beta.44 the app's tabs through the session helper have their conversation copied here (src/main/logging/machine-conversations.ts), so it is listed under the machine's name, followed, searched and exported; resume and Start from this are not offered for it (src/renderer/components/logs/useConversationActions.ts: Other machine). A tab whose helper is older, or whose machine is left out, reads Not read (src/renderer/lib/session-capabilities.ts). Mend when built: a resume that opens a tab on that machine."
   },
   {
    "id": "D26",
@@ -185,12 +181,12 @@
   {
    "id": "D27",
    "what": "Tokenomics counts of remote sessions",
-   "state": "missing",
+   "state": "different",
    "issues": [
     829
    ],
    "closes": "later",
-   "why": "Here: src/main/tokenomics/tokenomics-service.ts: this computer's two folders. On a machine: Not read. The page says This computer (src/renderer/components/tokenomics/tk-labels.ts). No pull request of beta.42 closes it; it stays listed with its issue. Mend when built: With the transcript reader above."
+   "why": "Here: src/main/tokenomics/tokenomics-service.ts reads this computer's two folders, sessions started outside the app among them. On a machine: from 2.1.3-beta.44 the conversations of the app's tabs there are copied here and counted under the machine (src/main/tokenomics/tokenomics-worker.ts), so a session started there outside the app is not counted. The page says This computer, or This computer and machines once usage of a machine is counted (src/renderer/components/tokenomics/tk-labels.ts). No change is planned for what the app did not start."
   },
   {
    "id": "D28",
@@ -309,12 +305,12 @@
   {
    "id": "D45",
    "what": "The canvas and browser skills (the second assistant)",
-   "state": "missing",
+   "state": "different",
    "issues": [
     829
    ],
    "closes": "later",
-   "why": "Here: src/main/providers/claude/local-launch.ts gives the skills as a plugin folder. A Claude Code session on a machine is given the same since PARI42 PR 6: the plugin's four files go with the session's files, a `plugin` script on the machine moves them into the session folder's own plugin/ tree, and the CLI is started with --plugin-dir on it (src/main/providers/claude/remote-launch.ts, src/main/canvas/canvas-plugin-text.ts; the page is given to the canvas as its text, as the machine has no shared disk). The second assistant is not built (src/main/providers/codex/remote-launch.ts sends none), and the user's own plugins on the machine are not read or changed: stays missing."
+   "why": "Here and on a machine the same three skills now follow the same two switches, for both assistants: agent-canvas and canvas-plan while Agent tools are on, conductor-vision while Vision is on too. A Claude Code session on a machine has them as a plugin folder in its session folder since PARI42 PR 6 (src/main/providers/claude/remote-launch.ts); the second assistant there has them in its own skills folder on the machine, in folders the app marks (src/main/providers/codex/remote-launch.ts, the homeskills script), since LEFT44; a start of that assistant there brings them in line with the switches, Remove takes them away, and so does a Check while that assistant is off in the app. What still differs: a switch turned off in the app reaches the copies on a machine only at the next start of a tab of that assistant there (a Check takes them away only while that assistant is off in the app), where here a pass of the app removes them at once."
   },
   {
    "id": "D46",
@@ -355,12 +351,12 @@
   {
    "id": "D50",
    "what": "Which account: the question at a start",
-   "state": "missing",
+   "state": "different",
    "issues": [
     829
    ],
    "closes": "later",
-   "why": "Here: src/renderer/utils/sessionLaunch.ts. On a machine: src/main/remote-helper/index.ts. No pull request of beta.42 closes it; it stays listed with its issue. Mend when built: Ask among the accounts signed in on that machine."
+   "why": "Here: a session is asked which account at its first start of a run, a resumed one too (src/renderer/components/AccountLaunchGate.tsx). On a machine, since 2.1.3-beta.44: a new tab is asked between the accounts signed in there or ticked there for a setup token (src/renderer/utils/machineStart.ts); a restored tab, and one that has started there before, is not, since it may attach to the session it left running on its own account. Mend when built: ask a restored tab too once its session there is known to be over."
   },
   {
    "id": "D51",
@@ -411,29 +407,14 @@
   {
    "id": "D56",
    "what": "Codex background work carried along on an account switch",
-   "state": "missing",
-   "issues": [
-    829
-   ],
-   "closes": "later",
-   "why": "Here: src/main/providers/codex/index.ts. On a machine: Same line: declared as a gap on a machine. No pull request of beta.42 closes it; it stays listed with its issue. Mend when built: As Claude's is carried.",
-   "gaps": [
-    "codex|switchCarry|helperThere|journalsCarriedOnMachine"
-   ]
+   "state": "same",
+   "why": "Closed in 2.1.3-beta.44: a session on this computer has its conversation copied to the new account; on a machine nothing has to be carried, because the accounts there share one sessions folder (CODEX_SHARED_FOLDERS) and a resumed conversation keeps its id, so its agents' work is where it was. Proved with the real Codex on a hosted machine (codex-switch-shared-sessions.test.ts)."
   },
   {
    "id": "D57",
    "what": "Sentinel checks the version of the CLI",
-   "state": "missing",
-   "issues": [
-    829
-   ],
-   "closes": "later",
-   "why": "Here: src/main/sentinel/index.ts. On a machine: src/main/providers/claude/index.ts and src/main/providers/codex/index.ts: declared as a gap on a machine. No pull request of beta.42 closes it; it stays listed with its issue. Mend when built: Run the same check on the version the last machine Check found.",
-   "gaps": [
-    "claude|sentinel|helperThere|versionOnMachine",
-    "codex|sentinel|helperThere|versionOnMachine"
-   ]
+   "state": "same",
+   "why": "Closed in 2.1.3-beta.44: the version a machine's last Check read goes into the comparison the local one goes into (src/main/sentinel/sentinel-machines.ts, each package's setup.versionCheck), with the machine's name in the finding. No read of its own; the finding goes when a later Check reads a version that no longer raises it, or the machine leaves the list."
   },
   {
    "id": "D58",
@@ -1062,7 +1043,7 @@
    "covers": [
     "D25"
    ],
-   "why": "The transcript of a conversation is read from files on this computer, and a machine’s conversation is not carried here yet; this kind holds the transcript, its search, its export and a start from it, all as one gap."
+   "why": "A conversation of a machine is listed, followed, searched and exported from the copy taken over the helper; resume and a start from it are offered for this computer's alone, so this kind holds them as one gap."
   },
   {
    "id": "K12",
@@ -1322,13 +1303,21 @@
    "asks": "options?.ssh",
    "nth": 3,
    "entry": "K14",
-   "why": "A remote start with a saved config gets its credentials from the keychain and the partner terminal is made a plain shell on the machine; both are what a remote start needs and a local start does not."
+   "why": "Before macOS asks, a tab on this computer waits for the notice about its folder, and a tab on a machine waits for the one about the local network it is reached over: each side gets the notice for what it asks of macOS."
   },
   {
    "file": "src/main/ipc/pty-handlers.ts",
    "in": "spawnSession",
    "asks": "options?.ssh",
    "nth": 4,
+   "entry": "K14",
+   "why": "A remote start with a saved config gets its credentials from the keychain and the partner terminal is made a plain shell on the machine; both are what a remote start needs and a local start does not."
+  },
+  {
+   "file": "src/main/ipc/pty-handlers.ts",
+   "in": "spawnSession",
+   "asks": "options?.ssh",
+   "nth": 5,
    "entry": "K14",
    "why": "A remote start with no config id loads nothing from the keychain and so carries no stored credentials; the branch exists so such a start is not given another config’s secrets."
   },
@@ -1344,7 +1333,7 @@
    "file": "src/main/ipc/pty-handlers.ts",
    "in": "spawnSession",
    "asks": "options?.ssh",
-   "nth": 5,
+   "nth": 6,
    "entry": "K14",
    "why": "The canvas stamp of a start (config name and id, account) is the same for both; its folder and its conversation are left out of a remote start's, because a path on another machine is no folder of this computer's and the folder is what finds work an earlier local session of the same project left stranded."
   },
@@ -1412,13 +1401,6 @@
    "asks": "options.ssh",
    "entry": "D77",
    "why": "The local sign-in tab is for this computer’s own account: a start with a connection is refused here because a sign-in on a machine is its own flow (D77)."
-  },
-  {
-   "file": "src/main/logging/should-register-run.ts",
-   "in": "shouldRegisterRun",
-   "asks": "opts.ssh",
-   "entry": "K11",
-   "why": "A session with a connection registers no run in the local log list; its conversation is on the machine. Listed with the transcripts entry, which is the work that reads the machine’s own."
   },
   {
    "file": "src/main/picture-save.ts",
@@ -1591,6 +1573,13 @@
    "asks": "!runsOn",
    "entry": "K2",
    "why": "Not about a session’s place: `runsOn` here is whether a kept session still runs; a tab that is gone forgets its launch. Counted by the scan because of its name, and kept as this line for it."
+  },
+  {
+   "file": "src/main/sessions/launch-bindings.ts",
+   "in": "bindLoggingRun",
+   "asks": "!options?.ssh",
+   "entry": "K11",
+   "why": "A start with a connection registers no run of its own here: its run is told by the copy of its conversation (logging/machine-conversations.ts) once the machine has given words."
   },
   {
    "file": "src/main/spawn-credential-binding.ts",
@@ -2014,7 +2003,14 @@
    "in": "fitAndSpawn",
    "asks": "!!session?.sshConfig",
    "entry": "K14",
-   "why": "The account choice at a start is asked only for a local session with two or more accounts; a remote start’s account is the machine’s (D50)."
+   "why": "A new tab on a machine asks between the accounts it may start on there, so its launch asks here whether the tab is one (D50)."
+  },
+  {
+   "file": "src/renderer/components/TerminalView.tsx",
+   "in": "fitAndSpawn",
+   "asks": "isSsh",
+   "entry": "K14",
+   "why": "A tab of this computer, and one on a machine that is not asked, goes on without the machine's accounts being read."
   },
   {
    "file": "src/renderer/components/WebviewPane.tsx",
@@ -2546,7 +2542,7 @@
   },
   {
    "file": "src/renderer/hooks/useSwitchAccount.ts",
-   "in": "waitThenGo",
+   "in": "quietReader",
    "asks": "tab.sessionType === 'ssh'",
    "entry": "K10",
    "why": "A switch that waits for work to end does not take a remote tab’s ended connection for the end of its work, which may run on there; a local tab’s ended process is the end of it."
@@ -2729,7 +2725,7 @@
    "asks": "!!s.sshConfig",
    "nth": 1,
    "entry": "K14",
-   "why": "The run reads the account choice the way a start asks it (the same rule, shouldGateAccountChoice): never for a tab on a machine, whose account is the machine's (D50)."
+   "why": "The run reads the account choice the way a start asks it (the same rule, shouldGateAccountChoice): never for a restored tab on a machine, which starts on its saved account (D50)."
   },
   {
    "file": "src/renderer/lib/restore-run-app.ts",
@@ -3078,11 +3074,18 @@
    "why": "What a partner shell is told for a local session: its working folder, with no connection."
   },
   {
+   "file": "src/renderer/utils/machineStart.ts",
+   "in": "machineStart",
+   "asks": "!session.sshConfig",
+   "entry": "D50",
+   "why": "The accounts a tab may start on are read for a tab on a machine only; a tab on this computer asks between its profiles."
+  },
+  {
    "file": "src/renderer/utils/sessionLaunch.ts",
    "in": "shouldGateAccountChoice",
-   "asks": "!opts.isSsh",
+   "asks": "opts.isSsh",
    "entry": "D50",
-   "why": "The question which account at a start is asked only for a local Claude session with two or more profiles; a remote start has no such question (D50, missing)."
+   "why": "A tab on a machine asks between the accounts signed in or ticked there, a local one between this computer's profiles."
   },
   {
    "file": "src/renderer/utils/sessionLaunch.ts",

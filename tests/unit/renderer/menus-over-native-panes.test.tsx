@@ -68,7 +68,7 @@ const MOUNTED_WHILE_OPEN: Array<[string, () => React.ReactElement]> = [
     <SessionContextMenu
       x={10} y={10} session={session} hasGroup={false}
       onRename={noop} onRemoveFromGroup={noop} onClose={noop} onDismiss={noop}
-      canSwitchAccount switchItems={[{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }] as any} onSwitchAccount={noop}
+      canSwitchAccount switchItems={[{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }] as any}
       onOpenArtifacts={noop}
     />
   )],

@@ -5,7 +5,7 @@
  * seen here before a dispatched Snap job spends forty minutes on it. The spec's
  * steps, with the test ids it uses: a new Terminal config with a command, an
  * argument carrying {secret} and a secret argument; a config made by picking a
- * machine, with Persistent and After connecting on it and Index transcripts not.
+ * machine, with Persistent, After connecting and Index transcripts on it.
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { mountEditor, stubBridge, resetStores, buildBox, BUILD_BOX, type Mounted } from '../../helpers/config-editor'
@@ -43,13 +43,13 @@ describe('SPEC FLOW: a Terminal config on This computer with a secret argument',
 })
 
 describe('SPEC FLOW: a remote config is made by picking the machine', () => {
-  it('shows Persistent and After connecting, not Index transcripts, and saves the machine\'s target', async () => {
+  it('shows Persistent, Index transcripts and After connecting, and saves the machine\'s target', async () => {
     const n = await mount({ machines: [buildBox()] })
     n.press(`machine-${BUILD_BOX.did}`)
     expect(n.ux(`machine-${BUILD_BOX.did}`)!.getAttribute('aria-checked')).toBe('true')
     expect(n.ux('machine-this')!.getAttribute('aria-checked')).toBe('false')
     expect(n.ux('session-persistent')).not.toBeNull()
-    expect(n.ux('session-logs')).toBeNull()
+    expect(n.ux('session-logs')).not.toBeNull()
     expect(n.ux('startup-after-connecting')).not.toBeNull()
     n.type('config-editor-name', 'Made on Build')
     n.type('config-editor-folder', '~/made')
@@ -60,9 +60,9 @@ describe('SPEC FLOW: a remote config is made by picking the machine', () => {
     expect(config.machineName).toBe('Build box')
   })
 
-  it('an edit of a default config on a machine says Default on its Session line', async () => {
+  it('an edit of a default config on a machine says its transcripts are indexed on its Session line, as one on this computer does', async () => {
     const n = await mount({ machines: [buildBox()] })
     n.press(`machine-${BUILD_BOX.did}`)
-    expect(n.ux('group-session')!.querySelector('.ce-gs')!.textContent).toBe('Default')
+    expect(n.ux('group-session')!.querySelector('.ce-gs')!.textContent).toBe('transcripts indexed')
   })
 })

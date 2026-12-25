@@ -31,7 +31,9 @@ export { MIN_PLAUSIBLE_IDS }
 
 /** Families Anthropic offers only to organisations it has verified (the models
  *  overview page says limited availability): a user cannot just pick one, so
- *  the app does not offer them and says nothing about them. */
+ *  they are not part of the list copy and Sentinel says nothing about them.
+ *  The app offers one only to an account that is served it
+ *  (resources/model-registry-where-served.json). */
 export const NOT_OFFERED_FAMILIES: ReadonlySet<string> = new Set(['mythos'])
 
 /** A table cell that is a model's API id and nothing else: a family, then

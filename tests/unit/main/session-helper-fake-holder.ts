@@ -404,6 +404,8 @@ export class FakeHolder {
   private lastSudo = 0
   /** Each answer the app gave an open sudo ask, in order (`secret` undefined: declined). */
   readonly sudoAnswers: Array<{ ask: number; secret: string | undefined }> = []
+  /** 2.1.3-beta.44: the session's conversation files, for a holder whose `caps` name `conversation` (section 15). */
+  conversationFiles: Array<{ n: number; kind: 'conversation' | 'agent' | 'beside'; time: number; bytes: Buffer; id: string | null }> = []
   /** The caps each connection's hello.ack named, in
    *  order, kept after it closes (an end's own link is gone once it ends). */
   readonly acks: string[][] = []
@@ -615,6 +617,19 @@ export class FakeHolder {
         const pong = () => { conn.log.push({ pong: true }); conn.sendJson({ t: 'pong', re }) }
         if (this.pongDelayMs > 0) setTimeout(pong, this.pongDelayMs)
         else pong()
+        return
+      }
+      case 'conversation.list': {
+        if (!conn.ackedCaps.includes('conversation')) return err('unknown-type', 'conversation.list')
+        conn.sendJson({ t: 'conversation.listing', re, gen: 1, cut: false, entries: this.conversationFiles.map(({ n, kind, time, bytes, id }) => ({ n, kind, size: bytes.length, time, ...(id ? { id } : {}) })) })
+        return
+      }
+      case 'conversation.read': {
+        const file = this.conversationFiles.find((f) => f.n === m.n)
+        if (!conn.ackedCaps.includes('conversation') || !file) return err('unknown-type', 'conversation.read')
+        const piece = file.bytes.subarray(Number(m.from), Number(m.from) + Number(m.max))
+        for (let i = 0; i < piece.length; i += 65536) conn.end.write(encodeRawFrame(piece.subarray(i, i + 65536), 3))
+        conn.sendJson({ t: 'conversation.chunk', re, gen: m.gen, n: m.n, from: m.from, len: piece.length, size: file.bytes.length })
         return
       }
       case 'limits.read': {

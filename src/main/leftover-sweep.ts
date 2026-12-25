@@ -5,12 +5,15 @@
  *   - in each account home the app made (its two roots): the unfinished writes a provider's program left there
  *     (ProviderPackage.homeLeftovers names them), 30 days old;
  *   - in CONFIG and the channels folder: the copies set aside because they could not be read, 30 days old by the time in the name;
- *   - the `skills` folder of the resources folder, which older builds and installers made and nothing reads, only when empty.
+ *   - the `skills` folder of the resources folder, which older builds and installers made and nothing reads, only when empty;
+ *   - in the system's temp folder: a configuration file the app wrote for one ssh and did not remove (remote-helper/
+ *     ssh-user-file.ts), with its folder, a day old.
  *
  * Nothing else. In particular never what an assistant keeps for itself in a home (conversations, file history and the rest): going
  * back in a conversation needs them, and how long they are kept is the program's own setting.
  */
-import { readdir } from 'node:fs/promises'
+import { lstat, readdir } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { getProfilesRoot, getSessionHomesRoot } from './account-profiles'
 import { channelsDir } from './channel-storage'
@@ -19,10 +22,13 @@ import { logInfo, logWarn } from './debug-logger'
 import { getResourcesDirectory } from './ipc/setup-handlers'
 import { isRealFolder, removeEmptyFolder, removeLeftoverFiles, type LeftoverRule } from './leftover-files'
 import { homeLeftoverNames } from './providers'
+import { SSH_USER_DIR_RE } from './remote-helper/ssh-user-file'
 
 /** How long every file this module removes is kept. A copy set aside and an unfinished write can each be the only copy of
  *  something (ProviderPackage.homeLeftovers), so there is one age for both. */
 const KEPT_MS = 30 * 86_400_000
+/** Far longer than any ssh keeps its file: it is removed once the machine has answered. */
+const SSH_FILE_KEPT_MS = 86_400_000
 /** No copy of this app's was set aside before this: a smaller number in a name is not a time. */
 const FIRST_PLAUSIBLE_MS = Date.UTC(2020, 0, 1)
 
@@ -48,7 +54,7 @@ export interface SweepResult {
   failed: number
 }
 
-export async function sweepLeftovers(now: number = Date.now()): Promise<SweepResult> {
+export async function sweepLeftovers(now: number = Date.now(), temp: string | null = null): Promise<SweepResult> {
   const sum: SweepResult = { files: 0, folders: 0, failed: 0 }
   const clean = async (folder: string, rules: readonly LeftoverRule[]): Promise<void> => {
     try {
@@ -69,11 +75,23 @@ export async function sweepLeftovers(now: number = Date.now()): Promise<SweepRes
   }
   await clean(getConfigDir(), [SAVED_SET_ASIDE])
   await clean(channelsDir(), [CHANNEL_SET_ASIDE])
-  const skills = await removeEmptyFolder(join(getResourcesDirectory(), 'skills'))
-  if (skills === 'removed') sum.folders++
-  else if (skills === 'failed') sum.failed++
+  const emptied = async (folder: string): Promise<boolean> => {
+    const gone = await removeEmptyFolder(folder)
+    if (gone === 'removed') sum.folders++
+    else if (gone === 'failed') sum.failed++
+    return gone === 'removed'
+  }
+  const skills = await emptied(join(getResourcesDirectory(), 'skills'))
+  // A folder of this user's only: a temp folder may be shared by every user of the computer.
+  for (const name of temp === null ? [] : (await readdir(temp).catch(() => [])).filter((n) => SSH_USER_DIR_RE.test(n))) {
+    const dir = join(temp!, name)
+    const at = await lstat(dir).catch(() => null)
+    if (!at?.isDirectory() || !(now - at.mtimeMs > SSH_FILE_KEPT_MS) || (process.getuid && at.uid !== process.getuid())) continue
+    await clean(dir, [{ name: /^config$/, olderThanMs: SSH_FILE_KEPT_MS, leftAt: () => at.mtimeMs }])
+    await emptied(dir)
+  }
 
-  const removed = `removed ${sum.files} files${sum.folders ? ' and the empty skills folder' : ''}`
+  const removed = `removed ${sum.files} files${skills ? ' and the empty skills folder' : ''}`
   if (sum.failed) logWarn(`[leftovers] ${removed}; ${sum.failed} could not be removed and are tried again at the next start`)
   else if (sum.files || sum.folders) logInfo(`[leftovers] ${removed}`)
   return sum
@@ -81,5 +99,5 @@ export async function sweepLeftovers(now: number = Date.now()): Promise<SweepRes
 
 /** The window has drawn: remove what is left over. Never holds anything up. */
 export function startLeftoverSweep(): void {
-  void sweepLeftovers().catch((err) => logWarn(`[leftovers] the clean-up failed: ${String(err)}`))
+  void sweepLeftovers(Date.now(), tmpdir()).catch((err) => logWarn(`[leftovers] the clean-up failed: ${String(err)}`))
 }

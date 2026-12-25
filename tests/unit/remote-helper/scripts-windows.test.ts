@@ -102,17 +102,21 @@ const VALUES: Record<WindowsScriptName, string[]> = {
   run: [N, D, I, F, H, '330'], cliread: [N, D, I, F, H, 'TOOL_HOME'], files: [N, D, I, X, 'settings.json:120,mcp.json:64'],
   // 2.1.3-beta.42 (PARI42 PR 6, D45): the session's plugin tree, from the four files `files` wrote flat.
   plugin: [N, D, I, X, 'plugin.json,sk-canvas.md,sk-plan.md,sk-vision.md'],
+  // LEFT44 (c): the skills of a CLI that lists them only from its own folder.
+  homeskills: [N, D, I, X, '.codex', 'sk-canvas.md,sk-plan.md,sk-vision.md'],
   // Lane L8 part 1's fix round: a loaded script's one value, its input (C3).
   reads: [N, D, I, READS_Q], reviewread: [N, D, I, REVIEW_Q],
   // Lane L8 part 2: the field read (G1) and the account scripts (L8.1), these three loaded.
   field: [N, D, I, F, H, '.aicc/accounts/p1/.claude.json', 'oauthAccount.emailAddress'],
   accounts: [N, D, I, F, H, ...ACCOUNTS_OWN],
-  account: [N, D, I, 'p1', 'make', '.claude', 'projects,memory', 'CLAUDE.md', 'settings.json', '8', 'any', 'eyJhIjoxfQo'],
+  account: [N, D, I, 'p1', 'make', '.claude', 'projects,memory', 'CLAUDE.md', 'settings.json', '8', 'any', 'eyJhIjoxfQo', '-'],
   signout: [N, D, I, 'list', 'p1,p2', 'CLAUDE_CONFIG_DIR', 'claude', 'auth,logout'],
   // 2.1.3-beta.33: a switched conversation's journals, loaded.
   journals: [N, D, I, '.claude', 'C--work-proj', '7399b534-0d3c-4b55-9f2a-0123456789ab', '8043ebbf-1e2d-4c3b-8a79-ba9876543210'],
   // 2.1.3-beta.39 (containers under machines, PR 4): the machine-side facts of a container, the Windows machine's engine.
   container: [N, D, I, 'inspect', 'docker', 'plain', 'maps-dev'],
+  // 2.1.3-beta.44: Switch account's MCP servers, loaded (two sign-ins, the settings file, the folder as base64url).
+  carryservers: [N, D, I, '-', 'p1', '.claude.json', 'QzpcV29yaw'],
 }
 const LONGEST: Record<WindowsScriptName, string[]> = {
   probe: [N, D, I, Array.from({ length: 4 }, (_, i) => `${'abcd'[i]}${'x'.repeat(15)}`).join(',')],
@@ -128,14 +132,16 @@ const LONGEST: Record<WindowsScriptName, string[]> = {
   files: [N, D, I, LONG_X, Array.from({ length: 4 }, (_, i) => `${'abcd'[i]}${'n'.repeat(i === 0 ? 29 : 28)}:999999999`).join(',')],
   // The four names the script takes, with the longest session.
   plugin: [N, D, I, LONG_X, 'plugin.json,sk-canvas.md,sk-plan.md,sk-vision.md'],
+  homeskills: [N, D, I, LONG_X, `.${'c'.repeat(32)}`, 'sk-canvas.md,sk-plan.md,sk-vision.md'],
   // A loaded script's command is its loader, the same length for any input.
   reads: [N, D, I, READS_Q], reviewread: [N, D, I, REVIEW_Q],
   // The longest field file and key the Windows `field` takes (WINDOWS_FIELD_FILE_MAX, WINDOWS_FIELD_KEY_MAX).
   field: [N, D, I, LONG_F, H, `a${'f'.repeat(89)}/b${'f'.repeat(88)}`, `a${'k'.repeat(47)}.b${'k'.repeat(46)}`],
   accounts: [N, D, I, LONG_F, H, ...ACCOUNTS_OWN],
-  account: [N, D, I, `p${'1'.repeat(127)}`, 'refresh', '.claude', 'projects,memory,agents,skills,commands,plugins', 'CLAUDE.md', 'settings.json', 'keep', 'a'.repeat(64), '-'],
+  account: [N, D, I, `p${'1'.repeat(127)}`, 'refresh', '.claude', 'projects,memory,agents,skills,commands,plugins', 'CLAUDE.md', 'settings.json', 'keep', 'a'.repeat(64), '-', `.${'f'.repeat(32)}:${'k'.repeat(64)}`],
   signout: [N, D, I, 'list', Array.from({ length: 64 }, (_, i) => `p${String(i).padStart(127, '0')}`).join(','), `C${'O'.repeat(63)}`, `c${'l'.repeat(63)}`, Array.from({ length: 8 }, () => `w${'o'.repeat(63)}`).join(',')],
   journals: [N, D, I, `c${'h'.repeat(127)}`, `C${'-'.repeat(254)}`, '7399B534-0D3C-4B55-9F2A-0123456789AB', '8043ebbf-1e2d-4c3b-8a79-ba9876543210'],
+  carryservers: [N, D, I, `p${'1'.repeat(127)}`, `q${'2'.repeat(127)}`, `c${'h'.repeat(127)}`, 'a'.repeat(5000)],
   // The longest container name (255) and the longer engine word.
   container: [N, D, I, 'inspect', 'podman', 'plain', `a${'-'.repeat(254)}`],
 }
@@ -450,7 +456,11 @@ describe('part 2\'s scripts (L5.3, L5.5)', () => {
       cliread: ['548938b11ed65515ce43333cdcb227bf16517764461b5c2fa135651fcdc5a8e4', 'f106ffaf4b2d27e5ebf140f780503da9b7534650d59681ad6651dbc9ebeabbd1'],
       files: ['5ab8e906e52149b82a4ee20b1d317cf4e5fefce80fd6ec795e88f14feb3a2634', '5ab8e906e52149b82a4ee20b1d317cf4e5fefce80fd6ec795e88f14feb3a2634'],
       // 2.1.3-beta.42 (PARI42 PR 6, D45): the session's plugin tree, from the files `files` wrote flat; it starts no helper, so both forms are one text.
-      plugin: ['823fc12a95c0561f1bda326daacf7ffddfc63815d004bc49f87f3fe4853291b2', '823fc12a95c0561f1bda326daacf7ffddfc63815d004bc49f87f3fe4853291b2'],
+      // 2.1.3-beta.44 (LEFT44 (c)): the one delete, of a skill file an earlier start was given and this one was not.
+      plugin: ['0bfed0543aec5919f8e58433d5f8ddaa816456eb3d2dece01b445650d68e5677', '0bfed0543aec5919f8e58433d5f8ddaa816456eb3d2dece01b445650d68e5677'],
+      // LEFT44 (c): the skills of a CLI that lists them only from its own folder; loaded, so this pins the loader with its text's hash; it
+      // starts no helper, so both forms are one text. It takes away every skill not named before it places one.
+      homeskills: ['30e4388ebaca1f4c0e1fea1acf8c6a51e289776fc98a7578fa16f9608fcdb3ba', '30e4388ebaca1f4c0e1fea1acf8c6a51e289776fc98a7578fa16f9608fcdb3ba'],
       // Its fix round (review MAJOR 1): the loader, whose `J` pins the loaded text too.
       // 2.1.3-beta.42 (SETC42 PR 4): a file that is there and cannot be opened or read is skipped as `mode`, never read as empty.
       reads: ['4fbb1b57e24f9878ed1d7c97692fbb9619d4071efa384c8cb727efb7ad3b0b7f', '4fbb1b57e24f9878ed1d7c97692fbb9619d4071efa384c8cb727efb7ad3b0b7f'],
@@ -461,7 +471,8 @@ describe('part 2\'s scripts (L5.3, L5.5)', () => {
       accounts: ['a0b7518f43135c98e30caf42157781dbc9610d3eb2bee2047fda03075b105ef6', 'a0b7518f43135c98e30caf42157781dbc9610d3eb2bee2047fda03075b105ef6'],
       // Its fix round (review MAJOR): each shared file a copy, its hash recorded beside it; its NIT round: a copy that fails refuses as `cannot-copy`.
       // 2.1.3-beta.42 (SETC42 PR 4, ADR-068): the settings file is written or removed only while it is still what was read (`YH`, AiccWas).
-      account: ['9c209a3b6d0e021e7841ef428784e9a82732f43a0c790664623a4f3cdef176ea', '9c209a3b6d0e021e7841ef428784e9a82732f43a0c790664623a4f3cdef176ea'],
+      // 2.1.3-beta.44: the first run mark a setup token's start asks for (`FR`), written only where no file for it stands.
+      account: ['6c6b09b9d275ab8a2d9edc2962de73d622ac14e8b0abea4bfc427be02b4e7f21', '6c6b09b9d275ab8a2d9edc2962de73d622ac14e8b0abea4bfc427be02b4e7f21'],
       // Its fix round (review MINOR): a .cmd path refused as the host launch refuses it.
       signout: ['36d1ea9ea69cdd55bbac40ef35d178ec71b2fff058861914b65b7aa0744bf803', '36d1ea9ea69cdd55bbac40ef35d178ec71b2fff058861914b65b7aa0744bf803'],
       // 2.1.3-beta.32 (plan D34): the tools mode, through the launcher as version is.
@@ -469,6 +480,8 @@ describe('part 2\'s scripts (L5.3, L5.5)', () => {
       // 2.1.3-beta.33: a switched conversation's journals, loaded.
       // The review round: a file to a temporary name, then moved to its own; a folder not made, refused as unwritable.
       journals: ['b9ef3d6431df84a0ab3eeef01e2e361a51dd685457d59ff5a0cf1df1159c69fb', 'b9ef3d6431df84a0ab3eeef01e2e361a51dd685457d59ff5a0cf1df1159c69fb'],
+      // 2.1.3-beta.44: Switch account's MCP servers, loaded.
+      carryservers: ['f5eb235d5299d421a482fb761d6cf11c3213bc2879e8373d5e096274e55703fa', 'f5eb235d5299d421a482fb761d6cf11c3213bc2879e8373d5e096274e55703fa'],
       // 2.1.3-beta.34 (lane MB): the memory mode, through the launcher as tools is.
       memory: ['75d7a71ee7b74820a5240fc6267802622490901e6e73b90d8dd478a90f466106', '8c274ac74c4cedd0e3a5c3d8c7f2a517645cf9db5a078946c1ddd93d78052b25'],
       // 2.1.3-beta.39 (containers under machines, PR 4): the machine-side facts of a container; it starts no helper, so both forms are one text.

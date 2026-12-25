@@ -65,7 +65,7 @@ export function readWindowsCommand(command: string): { script: ScriptName; value
  * take on standard input: for the host reads, the nonce, the device id and
  * the install id, and their input value (`Q`) decoded; lane L8 part 2's
  * account scripts, those and their own values, `account`'s settings bytes
- * (its last value, `X`: base64url, `-` for none) as its input. Throws for
+ * (the value before its last, `X`: base64url, `-` for none) as its input. Throws for
  * any other.
  */
 export function readLoadedScript(loader: string, values: readonly string[], form: 1 | 2, stdin: Buffer): { script: WindowsScriptName; values: string[]; input: Buffer; text: string } {
@@ -81,7 +81,8 @@ export function readLoadedScript(loader: string, values: readonly string[], form
     if (made !== loader) continue
     const vars = windowsScriptSpec(name).values.map((v) => v.variable)
     if (vars.length === 1 && vars[0] === 'Q') return { script: name, values: head, input: Buffer.from(own[0], 'base64url'), text }
-    if (name === 'account') return { script: name, values: [...head, ...own.slice(0, -1)], input: own[own.length - 1] === '-' ? Buffer.alloc(0) : Buffer.from(own[own.length - 1], 'base64url'), text }
+    // (2.1.3-beta.44: the settings bytes are the one before the last value, the first run.)
+    if (name === 'account') return { script: name, values: [...head, ...own.slice(0, -2), own[own.length - 1]], input: own[own.length - 2] === '-' ? Buffer.alloc(0) : Buffer.from(own[own.length - 2], 'base64url'), text }
     return { script: name, values: [...head, ...own], input: Buffer.alloc(0), text }
   }
   throw new Error('an unknown loaded script')

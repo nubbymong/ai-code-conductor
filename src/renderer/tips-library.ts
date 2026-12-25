@@ -136,7 +136,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Keep notes and secrets beside a session',
         title: 'Encrypted notes',
-        body: "Click the small **lock** on the command bar, then Add note, to keep a key, a query or an address beside a session. Each note is stored encrypted, with your desktop's keyring (libsecret or KWallet) when it finds one. A note's text reaches the app window only while you have that note open.",
+        body: "Click the small **lock** on the command bar, then Add note, to keep a key, a query or an address beside a session. Each note is stored encrypted with your desktop's keyring (libsecret or KWallet), or, where there is none, with a fixed key, which the app says first. A note's text reaches the app window only while you have that note open.",
         bodyMac: "Click the small **lock** on the command bar, then Add note, to keep a key, a query or an address beside a session. Each note is stored encrypted with the macOS Keychain. A note's text reaches the app window only while you have that note open.",
         bodyWin: "Click the small **lock** on the command bar, then Add note, to keep a key, a query or an address beside a session. Each note is stored encrypted for your Windows account. A note's text reaches the app window only while you have that note open.",
         actionLabel: 'Got it',
@@ -356,7 +356,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: "A remote session gets your account's tools",
         title: 'Account tools on a remote session',
-        body: 'When a session on another machine is signed in as an account you also use here, its header has the **claude.ai** and Claude Code pills a local one has. Its right-click menu also has Switch account, which lists the accounts signed in on that machine.',
+        body: 'When a session on another machine is signed in as an account you also use here, its header has the **claude.ai** and Claude Code pills a local one has. Its right-click menu also has Switch account, which lists every account, with Sign in beside one that is not signed in on that machine.',
         focusHint: "A remote session's header, and its right-click menu",
       },
     },
@@ -410,7 +410,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'See what your sessions cost',
         title: 'See where your money goes',
-        body: 'Open **Tokenomics** from the sidebar to see what Claude Code and Codex on this computer cost in the last 7 days, the last 30 days and in all. Sessions on another machine are not counted. A model with no price yet reads no price, not $0.',
+        body: 'Open **Tokenomics** from the sidebar to see what Claude Code and Codex on this computer cost in the last 7 days, the last 30 days and in all. Tabs on the machines you added are counted too. A model with no price yet reads no price, not $0.',
         actionLabel: 'Open Tokenomics',
         actionTarget: 'tokenomics',
       },
@@ -719,7 +719,7 @@ export const TIPS_LIBRARY: Tip[] = [
         shortText: 'How your saved passwords are kept',
         title: 'Your saved passwords',
         // `body` is the Linux text: bodyMac and bodyWin cover the other two.
-        body: "SSH and sudo passwords, the secrets of your terminals and command buttons, and GitHub tokens are encrypted with your desktop's keyring (libsecret or KWallet) when it finds one, and are never handed back to the app window. They are kept under your resources folder, in `~/.ai-code-conductor/data/resources/CONFIG/` on a new install, `~/.claude-conductor/data/...` if you upgraded. That folder holds the passwords and secret arguments in `ssh-credentials.json` and the GitHub tokens in `github-config.json`; on a new computer you type them again.",
+        body: "SSH and sudo passwords, the secrets of your terminals and command buttons, and GitHub tokens are encrypted with your desktop's keyring (libsecret or KWallet), or, where there is none, with a fixed key, which the app says before it saves, and are never handed back to the app window. They are kept under your resources folder, in `~/.ai-code-conductor/data/resources/CONFIG/` on a new install, `~/.claude-conductor/data/...` if you upgraded. That folder holds the passwords and secret arguments in `ssh-credentials.json` and the GitHub tokens in `github-config.json`; on a new computer you type them again.",
         bodyMac: 'SSH and sudo passwords, the secrets of your terminals and command buttons, and GitHub tokens are encrypted with the macOS **Keychain** and are never handed back to the app window. They are kept under your resources folder, in `~/Library/Application Support/AI Code Conductor/resources/CONFIG/` on a new install, `.../Claude Conductor/...` if you upgraded. That folder holds the passwords and secret arguments in `ssh-credentials.json` and the GitHub tokens in `github-config.json`; on a new computer you type them again.',
         bodyWin: 'SSH and sudo passwords, the secrets of your terminals and command buttons, and GitHub tokens are encrypted with **Windows DPAPI**, tied to your Windows account, and are never handed back to the app window. They are kept under your resources folder, in `%LOCALAPPDATA%\\AI Code Conductor\\resources\\CONFIG\\` on a new install, `...\\Claude Command Center\\...` if you upgraded. That folder holds the passwords and secret arguments in `ssh-credentials.json` and the GitHub tokens in `github-config.json`; on a new computer you type them again.',
       },
@@ -1065,6 +1065,43 @@ export const TIPS_LIBRARY: Tip[] = [
         title: 'Keep a session running on its machine',
         body: 'Turn on **Persistent** under More, Session behaviour, in a config on another machine, and the session keeps running if your connection drops. When you close it, choose Leave running or End session. A machine that cannot keep it says so on the Machines page.',
         focusHint: 'Edit config: More, Session behaviour, Persistent',
+      },
+    },
+  },
+
+  {
+    id: 'tip.setup-token',
+    map: 'accounts.setup-token',
+    category: 'sessions',
+    complexity: 'intermediate',
+    priority: 61,
+    provider: 'claude',
+    requires: ['sessions.session-type'],
+    variants: {
+      primary: {
+        shortText: 'Sign your machines in from here',
+        title: 'Setup token',
+        body: 'Open a Claude Code account on Accounts and press **Make** beside Setup token. Approve once in your browser, then tick the machines it signs in. It is a preview.',
+        actionLabel: 'Open Accounts',
+        actionTarget: 'accounts',
+      },
+    },
+  },
+
+  {
+    id: 'tip.machine-transcripts',
+    map: 'machines.transcripts',
+    category: 'sessions',
+    complexity: 'intermediate',
+    priority: 74,
+    requires: ['sessions.session-type'],
+    variants: {
+      primary: {
+        shortText: 'Transcripts of your machines',
+        title: 'Conversations from your machines',
+        body: 'The conversations of your tabs on other machines are in Transcripts and Tokenomics. To leave a machine out, turn off **Transcripts and usage** on the Machines page.',
+        actionLabel: 'Open Machines',
+        actionTarget: 'machines',
       },
     },
   },
@@ -1450,7 +1487,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Move a session to another account',
         title: 'Use more than one account',
-        body: "Click the **account** at the left of a session's status line, or right-click the session and choose Switch account. The accounts not in use come first, the least used of the week at the top. With two or more Claude accounts, Settings, Accounts, Resuming sessions decides whether a reopened app asks which to use; after an update with Keep running it never asks.",
+        body: "Click the **account** at the left of a session's status line or in its header, or right-click the session and choose Switch account. The accounts not in use come first, the least used of the week at the top. With two or more Claude accounts, Settings, Accounts, Resuming sessions decides whether a reopened app asks which to use; after an update with Keep running it never asks.",
         focusHint: 'Right-click a session in the sidebar',
       },
     },
@@ -1697,7 +1734,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Mark an account that drops to the free plan',
         title: 'Mark an account you will not renew',
-        body: 'Right-click an account card, choose **Mark as throwaway** and enter the date it drops to the free plan in its details. The card counts the days left, and on that day the account turns inactive, unless it is your primary or your last active one.',
+        body: 'Right-click an account card, choose **Mark as throwaway** and enter the date it drops to the free plan in its details. The card counts the days left, and at midnight after that day the account turns inactive, unless it is your primary or your last active one.',
         actionLabel: 'Open the Accounts page',
         actionTarget: 'accounts',
       },
@@ -1925,7 +1962,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Switch account works on a machine too',
         title: 'Switch account on a machine',
-        body: 'Right-click a session on another machine and choose **Switch account** to pick an account signed in there. Other accounts lists the rest, each with Sign in there.',
+        body: 'Right-click a session on another machine and choose **Switch account**, or press the account at the left of its status line. One not signed in on that machine has Sign in, and once you have signed in the session goes on to it by itself.',
         actionLabel: 'Got it',
         focusHint: 'Right-click a session on another machine',
       },
@@ -2135,7 +2172,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Switch account: carry on, or start anew',
         title: 'Take a conversation to another account',
-        body: 'Switching the account of a Claude Code tab asks whether to **Carry conversation** or start a New conversation. Carrying copies its history, including files Claude read, to that account. While work runs there or a question is open, the switch asks about that first, and Cancel changes nothing.',
+        body: 'Switching the account of a Claude Code tab asks whether to **Carry conversation** or start a New conversation; your MCP servers come along either way. Carrying copies its history, including files Claude read, to that account. While work runs there or a question is open, the switch asks about that first, and Cancel changes nothing.',
       },
     },
   },

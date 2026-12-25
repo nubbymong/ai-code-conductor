@@ -20,7 +20,7 @@ export const BROWSER_FEATURES = [
       },
       {
         id: 'browser.page.start-again', name: 'Start again', anchor: { testid: 'browser-store-start-again' }, kinds: ['action'],
-        does: 'Empties the one store of a page saved with another key store, and opens the page', calls: ['ACCOUNT_WEB_SIGN_OUT', 'CODEX_WEB_SIGN_OUT', 'WEBVIEW_FORGET', 'BROWSER_STORE_ASK'],
+        does: 'Empties the one store of a page saved with another key store, or of one with no sign-in kept, and opens the page', calls: ['ACCOUNT_WEB_SIGN_OUT', 'CODEX_WEB_SIGN_OUT', 'WEBVIEW_FORGET', 'BROWSER_STORE_ASK'],
       },
     ],
   },

@@ -62,8 +62,10 @@ probe (ADR) must confirm. R5 fixtures fix field types, lengths and refusals.
   `src/main/remote-helper/scripts.ts`; the script's own `case` judges every name
   before anything is made or moved, `bad-plugin-name`). Each folder is made 0700
   and checked private one by one (`plugin-folder-not-private`), each file moved
-  with `mv -f` over the one a Restart of the tab left, and nothing is deleted:
-  the plugin folder goes with the session's folder, by `unsession` or `sweep`.
+  with `mv -f` over the one a Restart of the tab left. A skill file an earlier
+  start of the tab placed there and this one is not given is removed, and
+  nothing else is deleted: the plugin folder goes with the session's folder, by
+  `unsession` or `sweep`.
   A name whose file is not a plain file of the session folder
   (`plugin-file-missing`), a folder where a file goes (`file-is-a-folder`) and a
   session folder that is not there or not private (`no-session-folder`,
@@ -83,6 +85,48 @@ probe (ADR) must confirm. R5 fixtures fix field types, lengths and refusals.
   `oauthAccount.emailAddress`); its one string is the tab's account label
   after the app's display gate, and a read with no answer leaves the tab
   with no label and never fails the start.
+- **Skills in a CLI's own folder** (2.1.3-beta.44, the fixed `homeskills`
+  script). A CLI that lists skills only from its own folder in the home
+  (Codex: `.codex`) is given the app's skills there, at each launch of its tab,
+  after `files`. Its two values besides the session's own are that folder's
+  name (`CLI_HOME_RE`) and the comma list of the skill files to place, among
+  the session's files (`sk-canvas.md`, `sk-plan.md`, `sk-vision.md`), or `-`
+  for none (`SKILL_FILES_RE`). Each named file goes to
+  `skills/<name>/SKILL.md` there, beside the mark file
+  `.ai-code-conductor-skill` (the session's `sk-mark`), and a folder carrying
+  the mark whose skill is not named is taken away. It writes only a folder it
+  makes itself or one that carries the mark: a folder of that name without the
+  mark (`own skill`), a link at one (`linked skill`), and a linked CLI or
+  skills folder (`skills linked`) are left as they are and said, and a folder
+  of the app's that could not be removed says `left skill`. Taking away removes
+  the skill file, then the mark, then the folder only if that left it empty.
+  With `-` the script takes away only and needs neither the app's folder nor a
+  session: it runs that way at a launch with the CLI's skills switched off,
+  after the removal script at a machine's Remove, at a Check while that CLI is
+  off in the app, and in a container before its removal script. A Windows host
+  runs the script's twin by the same rules, a junction told from its own
+  attributes.
+- **MCP servers at an account change** (2.1.3-beta.44, the fixed
+  `carryservers` script). For a CLI that keeps MCP servers in each sign-in's
+  own settings file (Claude Code: `.claude.json`), it runs before a tab's
+  program starts on another sign-in than the one it last ran on there; not for
+  a start that only attaches, a sign-in tab or a tab in a container. Its values
+  besides the device's ids are the sign-in it comes from and the one it goes to
+  (`ACCOUNT_SOURCE_RE`: a profile id, or `-`, the machine's own) and the
+  settings file's name (`PLAIN_NAME_RE`); it is given the folder the next start
+  runs in as well. It reads two files of that name, one for each sign-in: the
+  machine's own is in the home folder, an account's in its folder under
+  `~/.aicc/accounts/`, marked this install's. To the file of the sign-in the
+  tab goes to it adds what that one lacks by name: the servers of the top level
+  and of the start folder's entry, and that folder's approvals of its own
+  server file. Nothing there is replaced, another folder's entry is left alone
+  and the app's own old entries are not carried. It prints words and the
+  servers' names (hex of each name's JSON string), never an entry. The new file
+  is staged beside the target and moved over it only while the target is as it
+  was read (`carried changed` when it is not). A link or a folder at the target,
+  a file over 4 MiB or one that is not JSON is left as it is, and a carry that
+  could not be made stops no start. A Windows host runs the script's twin by
+  the same rules.
 - **Accounts signed in on the machine** (2.1.3-beta.20 section 3, Sign in
   on this machine). Each account of the app signed in there has a folder of
   its own, `~/.aicc/accounts/<profile id>/` (0700; beside the device
@@ -94,9 +138,9 @@ probe (ADR) must confirm. R5 fixtures fix field types, lengths and refusals.
   signed in on the same host login) is that computer's: `accounts` names it
   `AICC-FIELD <nonce> <profile id> elsewhere` and reads nothing of it, and
   `account` and `signout` refuse it (`account-folder-elsewhere`), but for
-  `account adopt`, the user's own choice on the machine's card for a folder
-  of one of this computer's accounts (its own from an earlier install whose
-  id was lost), which rewrites only its marker. A folder with the marker of
+  `account adopt`, the user's own choice in the account's Machines row on the
+  Accounts page for a folder of one of this computer's accounts (its own from
+  an earlier install whose id was lost), which rewrites only its marker. A folder with the marker of
   the 2.1.3-beta.20 builds before the install id was in it (`aicc-account 1
   <profile id>`) is read after `AICC-FIELD <nonce> <profile id> old`; one
   whose profile id the app names (one of its accounts) is this computer's,
@@ -236,12 +280,18 @@ character, white space at either end, a dash first or right after a space,
 more than one backslash or one at either end, `@` first, a name of dots
 alone, or a character Windows forbids in one (`" / [ ] : ; | = , + * ? < >`).
 The ssh on this computer refuses more when the user is named on its command
-line, as the app names it (`ssh-exec.ts` `sshUserProblem`, by its `ssh -V`):
-an apostrophe, a backtick, `&`, `(`, `)`, `{` or `}` under OpenSSH 9.6 and
-later and the earlier builds with the same fix (the 9.5p2 Windows ships among
-them), and a backslash or a `$` under 10.6 and later (a domain account is
-then written `user@domain`). Add and Check say so before connecting, and a
-tab starts nothing and says the reason. The target (name, address or
+line: an apostrophe, a backtick, `&`, `(`, `)`, `{` or `}` under OpenSSH 9.6
+and later and the earlier builds with the same fix (the 9.5p2 Windows ships
+among them), and a backslash or a `$` under 10.6 and later. For such a name
+only, the app writes a configuration file of its own for that one ssh (`Host
+<target>`, `User "<name>"`, then `Host *` with an `Include` of the user's own
+and the system's file) and gives it with `-F`, with no `-l`; the file is in a
+folder of its own that only the user can read, and is removed when the machine
+answers or ssh ends (`ssh-user-file.ts`). What the file may hold is an allowed
+list, so a `%` or a `${` refuses the name, and OpenSSH 10.0, which checks the
+file's name too, refuses it (`ssh-exec.ts` `sshUserProblem`, by `ssh -V`); Add
+and Check say so before connecting. Every other name goes after `-l`. The
+target (name, address or
 config alias) `^[A-Za-z0-9][A-Za-z0-9._:-]{0,252}$`,
 the port 1 to 65535; a value that breaks its pattern stops before ssh starts.
 
@@ -1813,11 +1863,16 @@ is the next-to-last two.
   a new exec attaches to it again. The app counts the tabs it holds in a
   container, so a second tab places nothing.
 - **Removal.** When the last tab in a container ends, the app waits for its
-  holder to be gone (`list` shows none, up to 20 seconds), then runs the
-  removal script, so nothing of the app stays in a container between sessions.
-  A container stopped or silent at that moment is named as left, and swept
-  (the same `list`, then removal) at the next start in it, at a machine's
-  Check, and at its Remove.
+  holder to be gone (`list` shows none, up to 20 seconds), then runs
+  `homeskills` with `-` for each CLI folder the app places skills in (the
+  marked skill folders in the container's home go; what stays is logged and
+  holds nothing up) and then the removal script, so nothing of the app stays in
+  a container between sessions. A container stopped or silent at that moment is
+  named as left. A container that runs has the same done, after its `list` shows
+  no session, at a machine's Check, at its Remove, and at the end of the next
+  session in it. A container that shares the home folder of the machine's user
+  shares these skill folders too, and the next Codex start on the machine puts
+  them back.
 - **sudo.** The saved sudo password is the container engine's alone: read by
   the machine's shell and handed to its sudo from the first line of the exec's
   input, never in a command line, a saved record, a log line, or the container.
@@ -4185,7 +4240,10 @@ holder never sends one), or any with no read open, end the connection. Code: `he
 `tests/unit/main/helper-conversation-files.test.ts`, and on real machines
 `tests/live/conversation-files.ts`. The app's two calls are
 `listConversation` and `readConversation` in
-`src/main/session-helper/connection.ts`; nothing in the app asks yet.
+`src/main/session-helper/connection.ts`. From 2.1.3-beta.44 the app asks them for a
+tab's conversation on a machine (`src/main/logging/machine-conversations.ts`): at a
+turn's end, a sub-agent's end and once its connection is up after a start or an attach, from the byte its copy
+has, one answer at a time for a machine.
 
 **The session's picture (capability `picture`, from helper 0.5.0; lane
 MACP41, issue #813; ADR-032 amended).** One request for every system:

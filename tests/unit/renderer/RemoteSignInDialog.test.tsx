@@ -61,6 +61,11 @@ describe('RemoteSignInDialog', () => {
     expect(q('remote-sign-in')).toBeNull()
   })
 
+  it('a password an Add asks for is saved with the machine, and the line under it says so', () => {
+    act(() => push(ASK('d', { kind: 'password', subject: 'dev@rocky.lan', firstConnection: true })))
+    expect(q('remote-sign-in-held')?.textContent).toBe('If this password signs you in, adding the machine saves it on this computer. It is dropped at once if the machine refuses it.')
+  })
+
   it('one at a time: Cancel sends no answer and no Keep, and the next question shows', () => {
     act(() => { push(ASK('b', { kind: 'password', subject: 'dev@rocky.lan', firstConnection: true })); push(ASK('c')) })
     expect(q('remote-sign-in')?.textContent).toContain('asks for the password of dev@rocky.lan')

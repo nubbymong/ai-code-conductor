@@ -84,15 +84,21 @@
  * CLI's own sign-out in one, then removes that folder only. Besides
  * `~/.aicc`, the only writes are the shared folders `account` makes in
  * `~/.claude` when one is missing (as the CLI would make it), what the
- * CLI's own sign-out changes, and (2.1.3-beta.33) the
+ * CLI's own sign-out changes, (2.1.3-beta.33) the
  * copies `journals` makes in `~/.claude/projects/<project folder>/`: one
  * conversation's `subagents/`, under the id a switched session goes on
- * under, never replacing a file there.
+ * under, never replacing a file there, and, from 2.1.3-beta.44, the app's
+ * marked skill folders that `homeskills` places in, and takes out of, a CLI's
+ * `skills` folder, and what `carryservers` adds to the machine user's own
+ * settings file when a tab switches to the machine's own sign-in: MCP servers
+ * by name, with the start folder's approvals of its own server file, never
+ * replacing an entry there (the new file is staged beside that one and moved
+ * over it).
  */
 import { APP_PTY_ID_RE, HELPER_FOLDER_RE, NONCE_RE, SHA256_RE, SID_RE } from '../session-helper/protocol'
 import { REVIEW_DIFF_MAX_BYTES } from '../review-diff'
 import { CONTAINER_NAME_RE } from '../../shared/container-command'
-import { PLUGIN_TREE } from '../canvas/canvas-plugin-text'
+import { PLUGIN_SKILLS, PLUGIN_TREE, STAGED_SKILL_MARK } from '../canvas/canvas-plugin-text'
 import { CARRY_MAX_BYTES, CARRY_MAX_ENTRIES, CONVERSATION_ID_RE, PROJECT_FOLDER_RE } from '../sessions/carried-journals'
 
 /** A container's id as the engines print it: 64 lower-case hex. */
@@ -475,6 +481,11 @@ export const FILES_LAYOUT_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}:(0|[1-9][0-9]{0
  *  `files` script wrote them: any of the closed four (canvas/canvas-plugin-text.ts PLUGIN_TREE), comma-joined, at most four. No other
  *  name is taken, here or in the script (its `case` has an arm for each of the four and refuses the rest). */
 const PLUGIN_NAME_ALTERNATIVES = PLUGIN_TREE.map(([flat]) => flat.split('.').join('\\.')).join('|')
+/** The `homeskills` script's two values: the CLI's folder name in the host user's home, and the skill files it places there
+ *  (the closed three, comma-joined, or `-` for none). */
+export const CLI_HOME_RE = /^\.[a-z][a-z0-9-]{0,31}$/
+const SKILL_NAME_ALTERNATIVES = PLUGIN_SKILLS.map(([flat]) => flat.split('.').join('\\.')).join('|')
+export const SKILL_FILES_RE = new RegExp(`^(?:-|(?:${SKILL_NAME_ALTERNATIVES})(?:,(?:${SKILL_NAME_ALTERNATIVES})){0,2})$`)
 export const PLUGIN_NAMES_RE = new RegExp(`^(?:${PLUGIN_NAME_ALTERNATIVES})(?:,(?:${PLUGIN_NAME_ALTERNATIVES})){0,3}$`)
 
 // ── 2.1.3-beta.20 section 3: accounts signed in on the machine ────────────
@@ -482,6 +493,10 @@ export const PLUGIN_NAMES_RE = new RegExp(`^(?:${PLUGIN_NAME_ALTERNATIVES})(?:,(
 /** An account's folder name there: its profile id (Q4: never its email), the
  *  app's own shape (shared/profile-id.ts), at most 128 characters. */
 export const ACCOUNT_PROFILE_RE = /^[a-z0-9][a-z0-9-]{0,127}$/
+/** A sign-in the `carryservers` script reads or writes: an account's profile id, or `-`, the machine's own. */
+export const ACCOUNT_SOURCE_RE = /^(-|[a-z0-9][a-z0-9-]{0,127})$/
+/** The largest settings file `carryservers` merges: a larger one is left as it is, so a start does not wait on it. */
+export const CARRY_SERVERS_MAX_BYTES = 4 * 1048576
 /** One plain name in a folder: no `/`, not `.` or `..`, not starting with a
  *  dot unless the provider's own file is (`.claude.json`). */
 export const PLAIN_NAME_RE = /^(?!\.\.?$)[A-Za-z0-9._-]{1,128}$/
@@ -510,6 +525,8 @@ export const ACCOUNT_SETTINGS_HELD_RE = /^(any|-|[0-9a-f]{64})$/
  *  (RemoteAccounts.configLink), a plain name that starts with a dot, or `-`
  *  for none. */
 export const ACCOUNT_CONFIG_LINK_RE = /^(-|\.[a-z][a-z0-9-]{0,31})$/
+/** 2.1.3-beta.44: the `account` script's first run value, `<file>:<key>` (a plain file name and a word), or `-`. */
+export const ACCOUNT_FIRST_RUN_RE = /^(-|\.?[a-z][a-z0-9.-]{0,31}:[A-Za-z]{1,64})$/
 /** The marker line an account folder holds: the profile id and the install
  *  that made it (2.1.3-beta.20 fix round, MAJOR-1: two computers of one user
  *  may sign in on the same host login; each touches only its own folders). */
@@ -1243,6 +1260,35 @@ const SPECS = {
       'for m in "$@"; do pd "$m"; done',
       'mq "$R"',
       'for m in "$@"; do pd "$m"; [ -f "$Q/$m" ] && [ ! -L "$Q/$m" ] || no plugin-file-missing; y=${d%/*}; case "$y" in */*) mq "$R/${y%%/*}";; esac; mq "$R/$y"; [ -d "$R/$d" ] && no file-is-a-folder; mv -f -- "$Q/$m" "$R/$d" || no cannot-place; done',
+      // LEFT44 (c): a skill an earlier start of the tab was given, and this one was not, is taken out of its tree.
+      `for m in ${PLUGIN_SKILLS.map(([flat]) => flat).join(' ')}; do case ",$L," in *",$m,"*) continue;; esac; pd "$m"; [ -f "$R/$d" ] || continue; for f in "$R" "$R/skills" "$R/\${d%/*}"; do pv "$f" || no plugin-folder-not-private; done; rm -f -- "$R/$d" || no cannot-place; done`,
+      'r end ok',
+    ]),
+  },
+  /**
+   * LEFT44 (c): the app's skills for a CLI that lists them only from its own folder on this machine (RemoteLaunch.homeSkills): `H`
+   * that folder's name in the home, `L` the flat names, among the session's files (with their mark, `sk-mark`), to place as
+   * `skills/<name>/SKILL.md` there, or `-` for none. The app's own marked folders that are not named are taken away, all of them
+   * before any named one is placed. A folder of that name without the mark, a link at it, and a linked `H` or `skills` are never
+   * written through; each is said by its kind (`own`, `linked`, `skills linked`, and `left` for one of the app's that could not
+   * be removed). With `-` it takes away only, and asks for neither the app's folder nor a session: Remove, and a Check while the
+   * CLI's assistant is off in the app.
+   */
+  homeskills: {
+    values: [SESSION, { name: 'cli folder', re: CLI_HOME_RE }, { name: 'skill files', re: SKILL_FILES_RE }],
+    text: join([
+      'N=$1; D=$2; I=$3; X=$4; H=$5; L=$6',
+      ...CHECKS,
+      `[ "$L" = - ] || { ${EXISTING.join('; ')}; }`,
+      'umask 077',
+      `case "$X" in *${NOT_SID}*|"") no bad-session;; esac`,
+      'Q=$A/sessions/$X; C=$HOME/$H; S=$C/skills',
+      '[ "$L" = - ] || { [ -d "$Q" ] && [ ! -L "$Q" ] && pv "$Q"; } || no session-folder-not-private',
+      '[ ! -L "$C" ] && [ ! -L "$S" ] || { r skills linked; r end ok; exit 0; }',
+      // Two passes: every skill not named is taken away first, so one that cannot be placed (refused there) leaves none behind.
+      `for p in take place; do for e in ${PLUGIN_SKILLS.map(([flat, name]) => `${flat}:${name}`).join(' ')}; do m=\${e%:*}; d=$S/\${e#*:}; k=$d/${STAGED_SKILL_MARK}; o=; [ -d "$d" ] && [ ! -L "$d" ] && [ -f "$k" ] && [ ! -L "$k" ] && o=1`,
+      'case ",$L," in *",$m,"*) [ $p = place ] || continue; [ -n "$o" ] || { [ ! -L "$d" ] || { r linked skill; continue; }; [ ! -e "$d" ] || { r own skill; continue; }; }; [ ! -d "$d/SKILL.md" ] && mkdir -p -- "$d" && cp -f -- "$Q/sk-mark" "$k" && mv -f -- "$Q/$m" "$d/SKILL.md" || no cannot-place;;'
+        + ' *) [ $p = take ] && [ -n "$o" ] || continue; { rm -f -- "$d/SKILL.md" && rm -f -- "$k"; } || r left skill; rmdir -- "$d" 2>/dev/null || :;; esac; done; done',
       'r end ok',
     ]),
   },
@@ -1345,13 +1391,13 @@ const SPECS = {
    *  the marker of the builds before the install id was in it is this
    *  computer's: its marker is rewritten (`adopted old`). One with another
    *  install's marker is refused (`account-folder-elsewhere`), but for
-   *  `adopt`, the user's own choice on the machine's card (round 2, R1: this
-   *  computer's folder from an earlier install whose id was lost): then only
-   *  its marker is rewritten (`adopted elsewhere`), and nothing else changes. */
+   *  `adopt`, the user's own choice in the account's Machines row on the Accounts
+   *  page (round 2, R1: this computer's folder from an earlier install whose id
+   *  was lost): then only its marker is rewritten (`adopted elsewhere`), and nothing else changes. */
   account: {
-    values: [{ name: 'profile id', re: ACCOUNT_PROFILE_RE }, { name: 'mode', re: /^(make|refresh|adopt)$/ }, { name: 'home config folder', re: PLAIN_NAME_RE }, { name: 'linked folders', re: PLAIN_NAMES_RE }, { name: 'linked files', re: PLAIN_NAMES_RE }, { name: 'settings file name', re: PLAIN_NAME_RE }, { name: 'settings copy', re: ACCOUNT_SETTINGS_RE }, { name: 'settings held', re: ACCOUNT_SETTINGS_HELD_RE }, { name: 'config link name', re: ACCOUNT_CONFIG_LINK_RE }],
+    values: [{ name: 'profile id', re: ACCOUNT_PROFILE_RE }, { name: 'mode', re: /^(make|refresh|adopt)$/ }, { name: 'home config folder', re: PLAIN_NAME_RE }, { name: 'linked folders', re: PLAIN_NAMES_RE }, { name: 'linked files', re: PLAIN_NAMES_RE }, { name: 'settings file name', re: PLAIN_NAME_RE }, { name: 'settings copy', re: ACCOUNT_SETTINGS_RE }, { name: 'settings held', re: ACCOUNT_SETTINGS_HELD_RE }, { name: 'config link name', re: ACCOUNT_CONFIG_LINK_RE }, { name: 'first run', re: ACCOUNT_FIRST_RUN_RE }],
     text: join([
-      'N=$1; D=$2; I=$3; P=$4; M=$5; R=$6; L=$7; E=$8; T=$9; S=${10}; V=${11}; C=${12}',
+      'N=$1; D=$2; I=$3; P=$4; M=$5; R=$6; L=$7; E=$8; T=$9; S=${10}; V=${11}; C=${12}; F=${13}',
       ...CHECKS,
       ...EXISTING,
       ...ACCOUNT_MARK,
@@ -1387,7 +1433,65 @@ const SPECS = {
       'Z=$Q/$T',
       'if [ -d "$Z" ] && [ ! -L "$Z" ]; then no settings-is-a-folder; fi',
       'if [ "$S" = keep ]; then :; elif [ "$S" -gt 0 ]; then W=$Q/.$T.$N; head -c "$S" > "$W" 2>/dev/null; k=$(wc -c < "$W"); k=$((k+0)); [ "$k" -eq "$S" ] || { rm -f -- "$W"; no short-upload; }; if was "$Z"; then mv -f -- "$W" "$Z" || { rm -f -- "$W"; no cannot-place; }; else rm -f -- "$W"; r settings changed; fi; elif was "$Z"; then rm -f -- "$Z"; else r settings changed; fi',
+      // 2.1.3-beta.44: `<file>:<key>`, for a folder a setup token signs in: the file that says its first run is done, only where none stands.
+      'if [ "$F" != - ]; then f=$Q/${F%:*}; if [ ! -e "$f" ] && [ ! -L "$f" ]; then dq=$(awk -v s=%c "BEGIN{printf(s,34)}"); echo "{$dq${F#*:}$dq:true}" > "$f" || no cannot-place; fi; fi',
       'r end ok',
+    ]),
+  },
+  /** 2.1.3-beta.44, Switch account on a machine keeps the MCP servers: what the sign-in the tab ran on (`P`) keeps in its
+   *  settings file `Z` under `mcpServers`, and under the folder the next start runs in (the first line of standard input),
+   *  is added by name to the new sign-in's (`Q`) where it has none, by the awk program that follows on standard input
+   *  (carried-servers-awk.ts, which holds the rule). `-` is the machine's own sign-in (`~/<Z>`), else the account folder,
+   *  marked this install's. Both files stay on the machine: it prints names (hex of their JSON) and words, never an entry.
+   *  The new file is staged beside the target (0600) and moved over it only while the target is as it was read
+   *  (`carried changed` when it is not); a link, a folder, a file over CARRY_SERVERS_MAX_BYTES or one that is not JSON is left as it is. */
+  carryservers: {
+    values: [{ name: 'from sign-in', re: ACCOUNT_SOURCE_RE }, { name: 'to sign-in', re: ACCOUNT_SOURCE_RE }, { name: 'settings file name', re: PLAIN_NAME_RE }],
+    text: join([
+      'N=$1; D=$2; I=$3; P=$4; Q=$5; Z=$6',
+      ...CHECKS,
+      ...EXISTING,
+      ...ACCOUNT_MARK,
+      HEX,
+      'umask 077',
+      'case "$Z" in */*|.|..|"") no bad-settings-name;; esac',
+      'vp() { case "$1" in -) return 0;; ""|-*|*[!abcdefghijklmnopqrstuvwxyz0123456789-]*) return 1;; esac; [ ${#1} -le 128 ]; }; vp "$P" && vp "$Q" || no bad-account',
+      'IFS= read -r W || no bad-folder',
+      'case "$W" in /*) ;; *) no bad-folder;; esac',
+      'fin() { r carried "$1"; [ -z "$2" ] || r why "$2"; r end ok; exit 0; }',
+      'B=$HOME/.aicc/accounts',
+      'if [ "$P" = - ]; then S=$HOME/$Z; else am "$B/$P" "$P" || fin nothing no-account-folder; S=$B/$P/$Z; fi',
+      'if [ "$Q" = - ]; then G=$HOME/$Z; else am "$B/$Q" "$Q" || fin nothing no-account-folder; G=$B/$Q/$Z; fi',
+      '[ -f "$S" ] || fin nothing no-file',
+      '[ ! -L "$G" ] || fin nothing link',
+      '[ ! -e "$G" ] || [ -f "$G" ] || fin nothing not-a-file',
+      `for x in "$S" "$G"; do [ ! -f "$x" ] || { k=$(wc -c < "$x"); [ $((k+0)) -le ${CARRY_SERVERS_MAX_BYTES} ] || fin nothing too-large; }; done`,
+      't=$(mktemp -d "${G%/*}/.aicc-carry.XXXXXXXX") || fin nothing cannot-stage',
+      'cl() { rm -rf -- "$t"; }; trap cl EXIT; trap "exit 1" HUP INT TERM',
+      'cat > "$t/p.awk" || fin nothing cannot-stage',
+      'if [ -f "$G" ]; then had=1; cat "$G" > "$t/was" || fin nothing unreadable; else had=0; echo "{}" > "$t/was"; fi',
+      // The awk program holds the files to the grammar of JSON; that their bytes are UTF-8 is asked here, where iconv is.
+      'u8() { ! command -v iconv >/dev/null 2>&1 || iconv -f UTF-8 -t UTF-8 < "$1" >/dev/null 2>&1; }',
+      'u8 "$S" && u8 "$t/was" || fin nothing unreadable',
+      // A zero byte is no JSON, and an awk may drop one while it reads: each file is counted again without its zero bytes,
+      // and one that is then shorter is unreadable. (The text holds no backslash, so awk makes the set tr is given.)
+      'z=$(awk -v f=%c000 "BEGIN{printf f,92}")',
+      'nz() { a=$(wc -c < "$1") && b=$(LC_ALL=C tr -d "$z" < "$1" | wc -c) && [ $((a+0)) -eq $((b+0)) ]; }',
+      'nz "$S" && nz "$t/was" || fin nothing unreadable',
+      // The folders the session's entry may be filed under: as given, by its real path, and the checkout's canonical root.
+      'rp=$(cd -P -- "$W" 2>/dev/null && pwd -P) || rp=$W',
+      'R=; d=$rp; while :; do if [ -e "$d/.git" ]; then R=$d; if [ -f "$d/.git" ]; then l=; IFS= read -r l < "$d/.git"; case "$l" in "gitdir: "*) g=${l#gitdir: }; case "$g" in /*) ;; *) g=$d/$g;; esac; case "$g" in */.git/worktrees/*) R=$(cd -P -- "${g%/.git/worktrees/*}" 2>/dev/null && pwd -P) || R=$d;; esac;; esac; fi; break; fi; [ "$d" = / ] && break; d=${d%/*}; [ -n "$d" ] || d=/; done',
+      'c=0; [ "$(uname -s)" != Darwin ] || c=1',
+      'LC_ALL=C AICC_OUT=$t/out AICC_REPORT=$t/report AICC_F1=$W AICC_F2=$rp AICC_F3=$R AICC_CASE=$c awk -f "$t/p.awk" "$S" "$t/was" 2>/dev/null || fin nothing cannot-merge',
+      'st=; while IFS= read -r l; do case "$l" in "state "*) st=${l#state };; esac; done < "$t/report"',
+      '[ "$st" != unreadable ] || fin nothing unreadable',
+      'rn() { while IFS= read -r l; do case "$l" in "$1 "*) r "$1" "$(printf %s "${l#"$1 "}" | hx)";; esac; done < "$t/report"; }',
+      '[ "$st" = ok ] || { rn kept; fin nothing; }',
+      // Only over the file as it was read: there or not as then, and the same bytes.
+      'now=0; [ ! -e "$G" ] || now=1; [ "$now" = "$had" ] || fin changed',
+      'if [ "$had" = 1 ]; then cmp -s "$t/was" "$G" || fin changed; fi',
+      'mv -f -- "$t/out" "$G" || fin nothing cannot-place',
+      'rn added; rn kept; fin yes',
     ]),
   },
   /** 2.1.3-beta.20 section 3.1.8: Sign out. `folder`: the CLI's own sign-out

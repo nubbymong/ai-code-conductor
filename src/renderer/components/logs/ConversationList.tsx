@@ -25,6 +25,8 @@ import { useAccountProfilesStore } from '../../stores/accountProfilesStore'
 import { useHostAccountsStore } from '../../stores/hostAccountsStore'
 import { useSettingsStore } from '../../stores/settingsStore'
 import { resolveIdentityColor } from '../../../shared/identity-colors'
+import { stripSpoofableText } from '../../../shared/safe-text'
+import { machineLabel } from '../../utils/hostAccounts'
 import { thisComputerKind } from '../../../shared/machine-kinds'
 import { CONVERSATION_BY, CONVERSATIONS_PAGE_MAX } from '../../../shared/logs-conversations'
 import type { ConversationBy, ConversationGroup, ConversationRow, PlacedHit } from '../../../shared/logs-conversations'
@@ -60,6 +62,7 @@ const CHEVRON = (
  */
 function Row({ row, by, inDay, now, current, onOpen }: { row: ConversationRow; by: ConversationBy; inDay: boolean; now: number; current: boolean; onOpen: (r: ConversationRow) => void }) {
   const project = projectWords(row.projectCwd, row.projectIsHome)
+  const nameOf = useMachineName()
   return (
     <button type="button" className="lg-row" aria-current={current} data-testid="log-conversation" data-conversation={row.conversationId} onClick={() => onOpen(row)}>
       <HarnessPill harness={row.provider} mark label={harnessName(row.provider)} />
@@ -71,7 +74,7 @@ function Row({ row, by, inDay, now, current, onOpen }: { row: ConversationRow; b
       </span>
       <span className="lg-m">
         {by !== 'projects' && project && <span className="lg-proj">{project}</span>}
-        {by !== 'machines' && row.machineId && <span className="lg-mach">{row.machineId}</span>}
+        {by !== 'machines' && row.machineId && <span className="lg-mach">{nameOf(row.machineId)}</span>}
         <span className="lg-n">{countOf(row.nPrompt, 'prompt')}</span>
       </span>
     </button>
@@ -80,6 +83,7 @@ function Row({ row, by, inDay, now, current, onOpen }: { row: ConversationRow; b
 
 function Hit({ hit, current, onOpen }: { hit: PlacedHit; current: boolean; onOpen: (h: PlacedHit) => void }) {
   const project = projectWords(hit.projectCwd, hit.projectIsHome)
+  const nameOf = useMachineName()
   return (
     <button type="button" className="lg-row lg-hit" aria-current={current} data-testid="log-hit" onClick={() => onOpen(hit)}>
       <HarnessPill harness={hit.provider} mark label={harnessName(hit.provider)} />
@@ -87,7 +91,7 @@ function Hit({ hit, current, onOpen }: { hit: PlacedHit; current: boolean; onOpe
       <span className="lg-m">
         <span className="lg-n">{shortDate(hit.ts)} {timeOf(hit.ts)}</span>
         {project && <span className="lg-proj">{project}</span>}
-        {hit.machineId && <span className="lg-mach">{hit.machineId}</span>}
+        {hit.machineId && <span className="lg-mach">{nameOf(hit.machineId)}</span>}
       </span>
     </button>
   )
@@ -100,6 +104,17 @@ export function AccountDot({ email }: { email: string }) {
   const key = useEmailChipColourKey(email, { profiles, overrides }, undefined)
   const theme = useResolvedTheme()
   return <ColourChip colour={resolveIdentityColor(key, theme)} className="shrink-0 lg-mk" aria-hidden />
+}
+
+/** A conversation's machine as these pages name it: its name; Another machine for one the app no longer holds. */
+export function useMachineName(): (id: string) => string {
+  const machines = useHostAccountsStore((s) => s.machines)
+  useEffect(() => { void useHostAccountsStore.getState().load() }, [])
+  return (id) => {
+    const m = machines.find((x) => x.did === id)
+    if (m) return stripSpoofableText(machineLabel(m), 120).trim() || 'Another machine'
+    return /^[0-9a-f]{32}$/.test(id) ? 'Another machine' : id
+  }
 }
 
 /** The system of a machine, drawn small before its name: this computer's own, or a machine the app holds. */
@@ -259,6 +274,7 @@ export function ConversationList({ by, onBy, list, logging = 'unread', search, n
   accountName: (email: string) => string | null
   listRef?: Ref<HTMLElement>
 }) {
+  const machineName = useMachineName()
   // Up and Down move through the rows (and the matches); Enter presses the focused one, as a button does.
   const onKeyDown = (e: KeyboardEvent<HTMLElement>) => {
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
@@ -306,7 +322,7 @@ export function ConversationList({ by, onBy, list, logging = 'unread', search, n
             key={`${list.by}:${g.key}`}
             by={list.by}
             group={g}
-            label={groupLabel(list.by, g, now, accountName)}
+            label={groupLabel(list.by, g, now, accountName, machineName)}
             now={now}
             version={version}
             openId={openId}
@@ -327,7 +343,7 @@ export function ConversationList({ by, onBy, list, logging = 'unread', search, n
         key={`${list.by}:${g.key}`}
         by={list.by}
         group={g}
-        label={groupLabel(list.by, g, now, accountName)}
+        label={groupLabel(list.by, g, now, accountName, machineName)}
         now={now}
         version={version}
         openId={openId}

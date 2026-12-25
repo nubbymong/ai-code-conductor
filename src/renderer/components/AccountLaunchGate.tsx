@@ -85,8 +85,10 @@ export default function AccountLaunchGate({ suppressed = false }: { suppressed?:
   // If nothing is selectable (a no-primary install where every remaining account
   // was parked, e.g. after deleting the last active one) fall back to all
   // profiles rather than a dead, empty picker -- a choice beats no choice.
-  const activeSelectable = profiles.filter(isSelectable)
-  const selectableProfiles = activeSelectable.length > 0 ? activeSelectable : profiles
+  // A tab on a machine lists only the accounts it may start on there.
+  const listed = pending?.only ? profiles.filter((p) => pending.only!.includes(p.id)) : profiles
+  const activeSelectable = listed.filter(isSelectable)
+  const selectableProfiles = activeSelectable.length > 0 ? activeSelectable : listed
   // Pre-select: the session's pinned profile, else primary, else the first
   // selectable (never an inactive account). The pinned id is honoured only if
   // it still EXISTS (#446): the 'ask' resume path routes an already-pinned
@@ -96,7 +98,7 @@ export default function AccountLaunchGate({ suppressed = false }: { suppressed?:
   // so does a pin to an account that is switched off (it is not in the list).
   const pinnedStillExists = !!pending?.currentProfileId && selectableProfiles.some((p) => p.id === pending.currentProfileId)
   const defaultSelectedId = () =>
-    (pinnedStillExists ? pending!.currentProfileId : undefined) ?? profiles.find((p) => p.isPrimary)?.id ?? selectableProfiles[0]?.id ?? ''
+    (pinnedStillExists ? pending!.currentProfileId : undefined) ?? selectableProfiles.find((p) => p.isPrimary)?.id ?? selectableProfiles[0]?.id ?? ''
   const [selected, setSelected] = useState<string>(defaultSelectedId())
 
   // Re-seed the selection each time a new session reaches the head of the queue.
@@ -165,7 +167,7 @@ function StartSession({ pending, isRestore, selectable, selected, onSelect, onLa
     id: p.id,
     label: resolveAccountName(p.accountEmail, p.name, accountAliases),
     colourKey: chipColourKeyForProfile(p, { snapshot: accountsSnapshot, overrides: accountColourOverrides }),
-  })), list?.rows ?? null)
+  })), (pending.only ? list?.rows.map((r) => (r.action === 'sign-in' || r.action === 'signing-in' ? { ...r, action: 'switch' as const } : r)) : list?.rows) ?? null)
   const rowOf = (id: string | undefined) => (id ? groups.flatMap((g) => g.rows).find((r) => r.id === id) : undefined)
 
   // The shortcut row, shown while its account is not the selection, so its

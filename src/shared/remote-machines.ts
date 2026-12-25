@@ -409,6 +409,8 @@ export interface RemoteMachineView {
    *  time the Check kept beside a missing sleep, in seconds. Absent for a record from before this build or a system with no readings.
    *  Nothing the machine printed is in it. */
   setup?: MachineSetupView
+  /** 2.1.3-beta.44: a picture has shown in a session there. */
+  pictureShown?: true
 }
 
 /** 2.1.3-beta.30 (plan C4): the card's line for a Linux distribution of WSL

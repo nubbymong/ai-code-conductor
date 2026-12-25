@@ -294,7 +294,7 @@ describe('a press in the terminal (the user is writing)', () => {
 describe('#868: a screen Codex has half drawn when the wait for the picture ends', () => {
   it.each([['with a sentence', SENTENCE, 'sentence-not-sent'], ['a press in the terminal', null, 'placeholder']] as const)('%s: it is no prompt to tell by, so the picture is not said to be missing', async (_name, sentence, outcome) => {
     const s = sim({ halfAfterKey: true })
-    expect(await pasteClipboardIntoCodexComposer(ESC_V, sentence, s.deps, { readyWaitMs: 5_000, placeholderWaitMs: 1_000 })).toEqual({ outcome })
+    expect(await pasteClipboardIntoCodexComposer(ESC_V, sentence, s.deps, { readyWaitMs: 5_000, placeholderWaitMs: 1_000 })).toEqual({ outcome, unsure: true })
     expect(s.writes.map((w) => w.data)).toEqual([ESC_V])
   })
 })
@@ -404,14 +404,14 @@ describe('the key was pressed and no placeholder was seen: what the answer says 
   it('the prompt cannot be read after the key (every read fails), with a sentence owed: said as not sent', async () => {
     const s = sim({ clipboard: null })
     const deps = readAfterKey(s, () => { throw new Error('the connection closed') })
-    expect(await pasteClipboardIntoCodexComposer(ESC_V, SENTENCE, deps, OPTS)).toEqual({ outcome: 'sentence-not-sent' })
+    expect(await pasteClipboardIntoCodexComposer(ESC_V, SENTENCE, deps, OPTS)).toEqual({ outcome: 'sentence-not-sent', unsure: true })
     expect(datas(s.writes)).toEqual([ESC_V])
   })
 
   it('the same for a press in the terminal, which has no sentence', async () => {
     const s = sim({ clipboard: null })
     const deps = readAfterKey(s, () => { throw new Error('the connection closed') })
-    expect(await pasteClipboardIntoCodexComposer(ESC_V, null, deps, OPTS)).toEqual({ outcome: 'placeholder' })
+    expect(await pasteClipboardIntoCodexComposer(ESC_V, null, deps, OPTS)).toEqual({ outcome: 'placeholder', unsure: true })
     expect(datas(s.writes)).toEqual([ESC_V])
   })
 
@@ -427,14 +427,14 @@ describe('the key was pressed and no placeholder was seen: what the answer says 
   it('a press in the terminal, rows read at the end of the wait but no prompt on them (the transcript view is open): nothing is said', async () => {
     const s = sim({ clipboard: null })
     const deps = readAfterKey(s, () => [plain('  Transcript (ctrl + t to close)'), plain('  user: look at this'), plain('  assistant: I will')])
-    expect(await pasteClipboardIntoCodexComposer(ESC_V, null, deps, OPTS)).toEqual({ outcome: 'placeholder' })
+    expect(await pasteClipboardIntoCodexComposer(ESC_V, null, deps, OPTS)).toEqual({ outcome: 'placeholder', unsure: true })
     expect(datas(s.writes)).toEqual([ESC_V])
   })
 
   it('the same screen with a sentence owed is said as not sent', async () => {
     const s = sim({ clipboard: null })
     const deps = readAfterKey(s, () => [plain('  Transcript (ctrl + t to close)'), plain('  user: look at this'), plain('  assistant: I will')])
-    expect(await pasteClipboardIntoCodexComposer(ESC_V, SENTENCE, deps, OPTS)).toEqual({ outcome: 'sentence-not-sent' })
+    expect(await pasteClipboardIntoCodexComposer(ESC_V, SENTENCE, deps, OPTS)).toEqual({ outcome: 'sentence-not-sent', unsure: true })
     expect(datas(s.writes)).toEqual([ESC_V])
   })
 

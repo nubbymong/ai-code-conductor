@@ -79,7 +79,7 @@ import {
   type ExecResult, type ScriptResult, type SshRunner, type SshTarget,
 } from './ssh-exec'
 import { HOST_HELPER_ROWS, hostHelperRow, hostHelperRowById, readBundledHostHelpers, type BundledHostHelper, type HostPair, type HostRowId, type HostSystem } from './manifest'
-import { hostHelperOs, hostPathIsAbsolute, isHostFlavour, isWindowsJobReading, isWindowsOuterShell, type HostFlavour, type WindowsJobReading, type WindowsOuterShell } from './host-flavour'
+import { hostFlavour, hostHelperOs, hostPathIsAbsolute, isHostFlavour, isWindowsJobReading, isWindowsOuterShell, type HostFlavour, type WindowsJobReading, type WindowsOuterShell } from './host-flavour'
 import { hexText, readProbeRelease, readRecordRelease } from './os-release'
 import { isIpAddressText, readCheckReach, sameAddress, type CheckReach } from '../../shared/machine-reach'
 import { REMOTE_TOOLS_TIMEOUT_MS, readStoredTools, readToolsLine, toolsSystemOf } from '../machine-tools'
@@ -97,7 +97,7 @@ import type { RemoteActionResult, RemoteAddCandidate, RemoteAddMachine, RemoteCo
 import { REMOTE_ADDRESS_MAX, REMOTE_MACHINE_NAME_MAX, REMOTE_NO_CLAUDE_NOTE, REMOTE_PORT_MAX, REMOTE_NO_CLAUDE_NOTE_WINDOWS, REMOTE_NO_CLI_NOTE, REMOTE_OTHER_HELPER, REMOTE_TOKEN_RE, REMOTE_WSL_NOTE, WINDOWS_CONSENT_LEAD, WINDOWS_REMOTE_OS_SET, remoteAiccFolder, windowsShellName } from '../../shared/remote-machines'
 import type { ScriptContainer, ScriptHost } from './host-scripts'
 import type { ContainerDeps } from './container'
-import { WINDOWS_HELPER_FILES, windowsLaunchHash, windowsUploadLines } from './scripts-windows'
+import { WINDOWS_HELPER_FILES, windowsLaunchHash, windowsScriptInput, windowsUploadLines } from './scripts-windows'
 import { firstProbe, readPosixProbe, readWindowsAnswer, readWindowsProbe, windowsLanguageOf, windowsShellOf, type WindowsLanguageMode } from './windows-probe'
 // review.ts imports this file too; both use the other's only inside functions.
 import { hostRunRequest, parseRunResult } from './review'
@@ -209,6 +209,8 @@ export interface RemoteMachineRecord {
    *  not read, for the readings its system has. Absent on a record no Check of
    *  this build wrote: every reading reads as not read. Shown nowhere yet. */
   setup?: MachineSetup
+  /** 2.1.3-beta.44: a picture has shown in a session there (notePictureShown). */
+  pictureShown?: true
   /** 2.1.3-beta.21: where `codex` is there, from the
    *  same `-il` lookup as Claude Code's (else the exec's PATH), its version
    *  (`codex --version`; null when it did not read), and the models its own
@@ -750,6 +752,7 @@ function readRecord(v: unknown, log?: (line: string) => void): RemoteMachineReco
     ...readSystemFields(r, check.at, check.ok),
     ...(r.logind && typeof r.logind === 'object' ? { logind: readLogind((r.logind as Record<string, unknown>).kill, (r.logind as Record<string, unknown>).exclude, (r.logind as Record<string, unknown>).linger) } : {}),
     ...((): Pick<RemoteMachineRecord, 'setup'> => { const t = readSetup(r.setup, os); return t ? { setup: t } : {} })(),
+    ...(r.pictureShown === true ? { pictureShown: true as const } : {}),
     ...readReviewFields(r, flavour),
     ...readContainersField(r, log),
     ...own,
@@ -1305,6 +1308,33 @@ export function refusalText(word: string | null): string {
   return (word && REFUSED[word]) || `it refused (${word ?? 'no reason given'})`
 }
 
+/** What a `homeskills` run that ended well left as it was there, by kind, for one log line with no path; '' when nothing. */
+export function homeSkillsLeft(said: ReadonlyMap<string, string>): string {
+  return [
+    said.get('skills') === 'linked' ? 'the skills folder there is a link, so nothing was changed' : '',
+    said.has('linked') ? 'a linked skill folder was left as it is' : '',
+    said.has('own') ? 'a skill of your own with the same name was left as it is' : '',
+    said.has('left') ? 'a skill folder of the app could not be removed' : '',
+  ].filter(Boolean).join('; ')
+}
+
+/** `homeskills` with no names, in each of `homes`, where `run` runs it (a machine, or a container of one): never through a
+ *  link, never a folder without the app's mark. Best effort: what stays is logged in one line with no path, and nothing
+ *  is thrown. */
+export async function takeSkills(homes: readonly string[], host: string, log: (line: string) => void, run: (home: string) => Promise<{ nonce: string; r: ExecResult; failed: string | null }>): Promise<void> {
+  for (const home of homes) {
+    const left = (why: string): void => log(`[remote-helper] ${host}: the app's skills in its ${home} folder there were not all taken away (${why})`)
+    try {
+      const { nonce, r, failed } = await run(home)
+      const said = failed ? null : readScriptResult(r.stdout, nonce)
+      const why = failed ?? (!said ? 'no answer' : said.ok ? homeSkillsLeft(said.values) : refusalText(said.refused))
+      if (why) left(why)
+    } catch (err) {
+      left((err as Error).message)
+    }
+  }
+}
+
 /** How one reader of a launcher's answer says that it started no helper
  *  (launchFailure): a hash line that is not `ok` (`hash`, given its state),
  *  the script's refusal (`refused`, given refusalText's sentence for it), or
@@ -1398,6 +1428,10 @@ export interface MachinesDeps {
     save: (did: string, password: string) => boolean
     remove: (did: string) => boolean
   }
+  /** The folders in a home from which an assistant lists the app's skills (ProviderRemoteLaunch.skillsHome), each with
+   *  whether that assistant is on in the app. Remove takes the app's copies out of every one; a Check, of those off; a
+   *  container's go with the helper's folder there (container.ts). */
+  skillHomes?: () => ReadonlyArray<{ home: string; on: boolean }>
   log: (message: string) => void
   now?: () => number
   random?: () => string
@@ -1708,6 +1742,14 @@ export class RemoteMachines {
 
   get(did: string): RemoteMachineRecord | undefined { return this.list().find((m) => m.did === did) }
 
+  /** Every machine the records name, whether or not its own record reads; null where there are no records that read. */
+  recordedDids(): string[] | null {
+    try {
+      const raw = this.deps.store.read() as RecordsFile | null
+      return raw && this.load() ? raw.machines.map((m) => String((m as { did?: unknown } | null)?.did)).filter((did) => DID_RE.test(did)) : null
+    } catch { return null }
+  }
+
   /**
    * 2.1.3-beta.30 (plan step L6.6; lane L6's second fix round, review MAJOR
    * F5(a)): a Windows hold's own job reading that disagrees with machine
@@ -1759,6 +1801,17 @@ export class RemoteMachines {
     f.machines = f.machines.map((x) => (x.did === did ? { ...x, seenFrom: address } : x))
     this.saveSoon(f, `${did.slice(0, 8)}'s address`)
     this.deps.log(`[remote-helper] ${m.user}@${m.host}:${m.port} (${did.slice(0, 8)}): the record keeps the address this computer reached it from, ${m.seenFrom === undefined ? 'the first' : 'a new one'}`)
+  }
+
+  /** 2.1.3-beta.44: a picture has shown in a session on this machine (its page then says no more of what a Mac may ask).
+   *  Written once. */
+  notePictureShown(did: string): void {
+    const f = this.load(true)
+    const m = f.machines.find((x) => x.did === did)
+    if (!m || m.pictureShown) return
+    f.machines = f.machines.map((x) => (x.did === did ? { ...x, pictureShown: true as const } : x))
+    this.saveSoon(f, `${did.slice(0, 8)}'s first picture`)
+    this.deps.log(`[remote-helper] ${did.slice(0, 8)}: a picture showed in a session there`)
   }
 
   /** The machine added for this host, port and user. */
@@ -1831,7 +1884,7 @@ export class RemoteMachines {
       // 2.1.3-beta.23: its mark, its system by name and
       // version, its board, and when it last answered, as its record keeps them.
       const board = m.release?.board ? boardName(m.release.board) : ''
-      const setupView = setupViewOf(m.os, m.setup)
+      const setupView = setupViewOf(m.os, m.setup, m.release?.version)
       return {
         did: m.did, label: m.label, name: machineName(m), target: `${m.user}@${m.host}:${m.port}`, checked: lastCheck.ok, lastCheck, ...checkReason,
         // 2.1.3-beta.32 (plan D39, D43): its own name, and whether the user named it.
@@ -1871,6 +1924,7 @@ export class RemoteMachines {
         // 2.1.3-beta.42 (lane MACP41, stage 8): what its last Check read of what the machine needs (its own system's readings and a
         // sleep's time), for the Setup section of its bar and the count on its card. Never anything the machine printed.
         ...(setupView ? { setup: setupView } : {}),
+        ...(m.pictureShown ? { pictureShown: true as const } : {}),
       }
     })
   }
@@ -1947,9 +2001,9 @@ export class RemoteMachines {
 
   /** 2.1.3-beta.39 (containers under machines): what a container's open and its leftover sweep need of this
    *  store (container.ts): the runner, this install's id, this build's helper files (read at each call, as the Add
-   *  and the Check read them) and the log. */
+   *  and the Check read them), the log and the CLI folders whose app skills go with the helper's folder. */
   containerDeps(): ContainerDeps {
-    return { runner: this.deps.runner, installId: () => this.installId(), bundled: () => this.deps.bundled(), log: (line) => this.deps.log(line), ...(this.deps.readFile ? { readFile: this.deps.readFile } : {}) }
+    return { runner: this.deps.runner, installId: () => this.installId(), bundled: () => this.deps.bundled(), log: (line) => this.deps.log(line), ...(this.deps.readFile ? { readFile: this.deps.readFile } : {}), ...(this.deps.skillHomes ? { skillHomes: this.deps.skillHomes } : {}) }
   }
 
   /**
@@ -1979,9 +2033,9 @@ export class RemoteMachines {
     const s = (configs as SavedConfigLike[]).find((c) => c && c.id === configId)!.sshConfig!
     const target: SshTarget = { host: s.host as string, port: s.port as number, user: s.username as string }
     // 2.1.3-beta.30 (C14; lane L7 parts 2f and 2g): the ssh on this computer
-    // may refuse its user name on its command line (ssh-exec.ts
-    // sshUserProblem: an apostrophe, a backtick, & ( ) { } on every ssh; a
-    // backslash and $ from OpenSSH 10.6); the question is not asked then.
+    // may not take its user name (ssh-exec.ts sshUserProblem: OpenSSH 10.0 and
+    // a name it refuses, or one the app cannot write in a configuration file);
+    // the question is not asked then.
     const userProblem = sshUserProblem(target.user, await this.deps.runner.version())
     if (userProblem) return { ok: false, message: MACHINE_TEXT.connectRefused(userProblem), messageCode: 'target-refused', messageData: reasonDataText(userProblem) }
     // 2.1.3-beta.30 (plan C12): the question is for the system the config
@@ -2113,6 +2167,8 @@ export class RemoteMachines {
       const b = await this.deps.bundled()
       if (!b.ok) return { result: { ok: false, message: b.why } }
       const made = await this.provision({ did: m.did, target: { host: m.host, port: m.port, user: m.user }, label: m.label, helpers: b.helpers, first: false, addedAt: m.addedAt, known: m })
+      // LEFT44 (c): the app's skills go from the folders of the assistants that are off in the app.
+      if (made.ok) await this.takeSkillsAway(made.record, 'off')
       const f = this.load(true)
       // 2.1.3-beta.32 (plan D39, D43): its name as it is now (a rename made
       // while the Check ran counts), then what the Check read (namedRecord).
@@ -2354,6 +2410,7 @@ export class RemoteMachines {
     }
     const removed = await this.runRemove(target, m.did, install, scriptHostOf(m))
     if (!removed.ok) return signedOut ? { ok: false, message: `${removed.message}${signedOut}` } : removed
+    await this.takeSkillsAway(m, 'every')
     await this.forget(m)
     this.deps.log(`[remote-helper] removed ${m.user}@${m.host}:${m.port} (${m.did.slice(0, 8)})`)
     return { ok: true, message: `Removed the session helper from ${machineName(m)}.${signedOut}` }
@@ -2541,6 +2598,20 @@ export class RemoteMachines {
     }
   }
 
+  /** The app's own skills out of the folders in the machine's home from which a CLI lists them (takeSkills): `every` such
+   *  folder, or those whose assistant is `off` in the app. Nothing waits on what stays or fails for it. */
+  private async takeSkillsAway(m: RemoteMachineRecord, which: 'every' | 'off'): Promise<void> {
+    const homes = (this.deps.skillHomes?.() ?? []).filter((s) => which === 'every' || !s.on).map((s) => s.home)
+    await takeSkills(homes, m.host, this.deps.log, async (home) => {
+      const nonce = newNonce()
+      // (The session id a start places for; taking away asks for no session.)
+      const values = [nonce, m.did, this.installId(), nonce, home, '-']
+      const text = hostFlavour(m) === 'windows' ? { stdin: windowsScriptInput('homeskills', values) } : {}
+      const r = await runScript(this.deps.runner, { host: m.host, port: m.port, user: m.user }, 'homeskills', values, { ...text, host: scriptHostOf(m) })
+      return { nonce, r, failed: this.sshFailed(m.host, r) }
+    })
+  }
+
   private async runRemove(target: SshTarget, did: string, install: string, host?: ScriptHost): Promise<RemoteActionResult> {
     const nonce = newNonce()
     const r = await runScript(this.deps.runner, target, 'remove', [nonce, did, install], host ? { host } : {})
@@ -2581,9 +2652,8 @@ export class RemoteMachines {
       return no(message)
     }
     // 2.1.3-beta.30 (C14; lane L7 parts 2f and 2g): a Check whose ssh on this
-    // computer refuses its user name on its command line (sshUserProblem:
-    // an apostrophe, a backtick, & ( ) { } on every ssh; a backslash and $
-    // from OpenSSH 10.6, as after an update) says so, in the app's words.
+    // computer does not take its user name (sshUserProblem; as after an update
+    // to OpenSSH 10.0) says so, in the app's words.
     const userProblem = sshUserProblem(target.user, await this.deps.runner.version())
     if (userProblem) return { ok: false, message: `${target.host} could not be reached: ${userProblem}.` }
     // 2. probe, in the C4 order (2.1.3-beta.30, plan step L5.4;
@@ -2957,6 +3027,8 @@ export class RemoteMachines {
       ...(hostKeys.length > 0 ? { hostKeys } : {}),
       ...(tools ? { tools } : {}),
       ...(setup ? { setup } : !checked.ok && a.known?.setup ? { setup: a.known.setup } : {}),
+      // That a picture has shown there once is kept across a Check.
+      ...(a.known?.pictureShown ? { pictureShown: true as const } : {}),
       os, arch, home, shell, shellIsSh, claudePath,
       ...(claudeVersion ? { claudeVersion } : {}),
       ...(seen.release ? { release: seen.release } : {}), seenAt: seen.at,

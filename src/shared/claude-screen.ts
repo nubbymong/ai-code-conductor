@@ -45,6 +45,7 @@
  *    that row, which leaves the dim pointer to tell).
  * A screen this does not recognise reads as no prompt: nothing is typed.
  */
+import type { ScreenRunning } from './hook-types'
 
 /** One row of a terminal's live screen, as the app's screen reader reports
  *  it: the text, the same text with every dim cell as a space, and (when the
@@ -537,6 +538,52 @@ export function claudeBackgroundTasks(lines: readonly ScreenRow[] | null | undef
   const counted = BACKGROUND_COUNT_RE.exec(footer)
   const waited = BACKGROUND_WAIT_RE.exec(near) ?? BACKGROUND_WAIT_RE.exec(footer)
   return Math.max(counted ? Number(counted[1]) : 0, waited ? Number(waited[1]) : 0)
+}
+
+/** The monitors the footer counts, apart from its background tasks ("2 monitors"). */
+const MONITOR_COUNT_RE = /\b(\d{1,3}) monitors?\b/i
+/** The footer's count of shells by name ("1 shell", "2 bashes"). */
+const SHELL_COUNT_RE = /\b(\d{1,3}) (?:background )?(?:shells?|bash(?:es)?)\b/i
+/** A count of another kind, or of none: Claude Code names one kind only where all it counts are of it, else it says
+ *  "background tasks". */
+const OTHER_COUNT_RE = /\b\d{1,3} (?:(?:background|local) )?(?:tasks?|agents?|workflows?|teams?|cloud sessions?|MCP tasks?)\b/i
+/** A task row under the footer, led by its mark: its words are the session's own, and count nothing. */
+const TASK_ROW_RE = /^[\u25c9\u25cb\u25cf\u25ef] /
+/** The footer row that carries the counts, by how it starts (no row of a list in the footer's place starts so): the
+ *  mode's name behind its glyph, the shortcuts hint, vim's mode mark, or a count. */
+const COUNT_ROW_RE = /^(?:(?:[^ -~]{1,2}|>>|\|\|) )?(?:(?:(?:auto-)?accept edits|(?:auto|plan|manual|delegate) mode|bypass permissions|don.t ask) on\b|\? for shortcuts\b|-- [A-Z][A-Z ]* --|\d{1,3} (?:background )?(?:shells?|bash(?:es)?|monitors?)\b)/
+/** A row cut short by a narrow pane: an ellipsis ends its left part, or a count drawn further right. */
+const countCut = (row: string): boolean => row.split(/ {2,}/).some((part, i) => part.endsWith('\u2026') && (i === 0 || /^\d/.test(part)))
+
+/**
+ * 2.1.3-beta.44: what Claude Code's screen says runs under the session: the
+ * shells and monitors its footer counts, and nothing of agents or workflows,
+ * which its footer never counts and whose task rows stay drawn after they
+ * end. A kind the footer does not name is none only where the row that carries
+ * the count is drawn whole and counts no other kind, else null (a menu, the
+ * help or a file list in its place, a cut row, "background tasks"); all 0
+ * after its own words as it exits to a shell. null where no prompt box is
+ * drawn (a question, a picker, another view).
+ */
+export function claudeRunningOnScreen(lines: readonly ScreenRow[] | null | undefined): ScreenRunning | null {
+  if (!lines || lines.length === 0) return null
+  const box = promptBox(lines)
+  if (lines.slice(box ? box.bottom + 1 : 0).some((l) => EXITED_RE.test(l.text))) return { agents: 0, shells: 0, watchers: 0, total: 0 }
+  if (!box) return null
+  const under = lines.slice(box.bottom + 1, box.bottom + 1 + MAX_FOOTER_ROWS).filter((l) => FOOTER_ROW_RE.test(l.text)).map((l) => l.text.trim())
+    .filter((text) => !TASK_ROW_RE.test(text))
+  const footer = under.join(' ').replace(/\s+/g, ' ')
+  const shells = SHELL_COUNT_RE.exec(footer)?.[1]
+  const watchers = MONITOR_COUNT_RE.exec(footer)?.[1]
+  const at = under.findIndex((row) => COUNT_ROW_RE.test(row))
+  // The rows from that one on: a count the pane wrapped onto the next row may be the cut one.
+  const unnamed = at >= 0 && !under.slice(at).some(countCut) && !OTHER_COUNT_RE.test(footer) ? 0 : null
+  return {
+    agents: null,
+    shells: shells === undefined ? unnamed : Number(shells),
+    watchers: watchers === undefined ? unnamed : Number(watchers),
+    total: claudeBackgroundTasks(lines) + Number(watchers ?? 0),
+  }
 }
 
 /**

@@ -163,6 +163,8 @@ const SAMPLES: Record<string, string[]> = {
   files: [N, D, I, 'session-0001', 'shot.png:1234,note.txt:0'],
   // 2.1.3-beta.42 (PARI42 PR 6, D45): the plugin's tree, moved in the container after its files are written.
   plugin: [N, D, I, 'session-0001', 'plugin.json,sk-canvas.md,sk-plan.md,sk-vision.md'],
+  // LEFT44 (c): a Codex tab's skills, placed in the container's own Codex folder after its files are written.
+  homeskills: [N, D, I, 'session-0001', '.codex', 'sk-canvas.md,sk-plan.md,sk-vision.md'],
   unsession: [N, D, I, 'session-0001'],
   reads: [N, D, I],
   field: [N, D, I, FOLDER, SHA, '.claude.json', 'oauthAccount.emailAddress'],
@@ -173,7 +175,7 @@ const SAMPLES: Record<string, string[]> = {
 /** The scripts that are the machine's own, never run through a container's exec: the container's facts (run on the machine), and the
  *  account, sign-out, journal, review and run scripts, which read or change the machine's own folders, and (MACP41 stage 7) the setup script, which asks
  *  the machine's own system what it needs. A new script is named in SAMPLES or here. */
-const MACHINE_ONLY = ['container', 'accounts', 'account', 'signout', 'journals', 'reviewread', 'run', 'setup']
+const MACHINE_ONLY = ['container', 'accounts', 'account', 'signout', 'journals', 'carryservers', 'reviewread', 'run', 'setup']
 const container = (outerShell?: WindowsOuterShell): ScriptContainer => ({ engine: 'docker', id: ID, sudo: 'plain', via: { ...(outerShell ? { outerShell } : {}) } })
 
 describe('a container exec run from a Windows machine', () => {
@@ -287,9 +289,10 @@ describe('a container exec run from a Windows machine', () => {
     const own: Record<string, string[]> = {
       container: [N, D, I, 'inspect', 'docker', 'plain', 'maps-dev'],
       accounts: [N, D, I, FOLDER, SHA, '.claude.json', '.claude/.credentials.json', '.claude.json', '.credentials.json', 'oauthAccount.emailAddress', 'a.b,c.d'],
-      account: [N, D, I, 'work-1', 'make', '.claude', 'projects,todos', 'history.jsonl', 'settings.json', 'keep', 'any', '-'],
+      account: [N, D, I, 'work-1', 'make', '.claude', 'projects,todos', 'history.jsonl', 'settings.json', 'keep', 'any', '-', '-'],
       signout: [N, D, I, 'folder', 'work-1', 'CLAUDE_CONFIG_DIR', 'claude', 'auth,logout'],
       journals: [N, D, I, '.claude', '-home-dev-work', '7399b534-0d3c-4b55-9f2a-0123456789ab', '8043ebbf-1e2d-4c3b-8a79-ba9876543210'],
+      carryservers: [N, D, I, '-', 'work-1', '.claude.json'],
       reviewread: [N, D, I],
       run: [N, D, I, FOLDER, SHA, '60'],
       setup: [N, D, I],

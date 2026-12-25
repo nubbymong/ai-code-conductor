@@ -91,7 +91,7 @@ export function projectWords(cwd: string | null, isHome?: boolean): string | nul
 }
 
 /** What a group is called in the list. */
-export function groupLabel(by: ConversationBy, g: ConversationGroup, now: number, accountName?: (email: string) => string | null): string {
+export function groupLabel(by: ConversationBy, g: ConversationGroup, now: number, accountName?: (email: string) => string | null, machineName?: (id: string) => string): string {
   switch (by) {
     case 'recent':
       return g.key === 'live' ? 'Live' : g.key === 'earlier' ? 'Earlier' : dayName(g.key, now)
@@ -101,7 +101,7 @@ export function groupLabel(by: ConversationBy, g: ConversationGroup, now: number
       if (g.isHome) return 'Home folder'
       return projectName(g.name) ?? 'No project'
     case 'machines':
-      return g.key === '' ? 'This computer' : g.name ?? g.key
+      return g.key === '' ? 'This computer' : machineName?.(g.key) ?? g.name ?? g.key
     case 'accounts':
       if (g.key === '') return 'No account'
       return accountName?.(g.key) ?? g.name ?? g.key

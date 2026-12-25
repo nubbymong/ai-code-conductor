@@ -43,7 +43,7 @@ vi.mock('../../../src/main/conductor-mcp-server', () => ({
   serveToolStream: (id: string) => { h.calls.push(`serve ${id}`); return true },
   issueMcpSessionToken: (id: string) => { h.calls.push(`issue ${id}`); return 'a-token' },
 }))
-vi.mock('../../../src/main/conductor-tools-switch', () => ({ conductorToolsMasterOn: () => h.master }))
+vi.mock('../../../src/main/conductor-tools-switch', () => ({ conductorToolsMasterOn: () => h.master, skillsSwitchedOff: () => ['conductor-vision'] }))
 vi.mock('../../../src/main/session-signals/hooks', () => ({
   helperHookEvent: (id: string, _e: unknown, opts?: { remote?: boolean }) => { h.calls.push(`event ${id} ${JSON.stringify(opts ?? {})}`) },
   beginHelperHooks: (id: string) => { h.calls.push(`begin hooks ${id}`) },
@@ -129,6 +129,10 @@ describe('the app\'s side of a helper tab', () => {
       answers.push(s.toolsServed())
     }
     expect(answers).toEqual([false, false, false, true])
+  })
+
+  it('a start there is told which skills the switches keep back, by the switches\' own rule', () => {
+    expect((signals() as unknown as { skillsOff(): readonly string[] }).skillsOff()).toEqual(['conductor-vision'])
   })
 
   // 2.1.3-beta.30 (plan step L2.2): until then off Windows

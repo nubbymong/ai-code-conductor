@@ -5,7 +5,8 @@ import { useTipsStore, countUnseenTips } from '../../stores/tipsStore'
 import { usePasteHintStore } from '../../stores/pasteHintStore'
 import { TOAST_WORDS } from '../../lib/tab-toast-words'
 import { TIP_PROVIDER_NAMES } from '../../tips-library'
-import { launchAskConductor, useAskErrorStore, ASK_LABEL, askSessionIsLive, findAskSession, useAskNoticeStore, askNoticeText, listenForAskNotices } from '../../lib/askConductor'
+import { launchAskConductor, useAskErrorStore, ASK_LABEL, askSessionIsLive, findAskSession, useAskNoticeStore, shownAsk, cancelAsk, askNoticeText, askNoticeShort, listenForAskNotices } from '../../lib/askConductor'
+import { waitingName } from '../../lib/commandBroadcast'
 import { ASK_CLAUDE_OFF, useAskConductorBlocked, useAskConductorChoiceShown, useAskConductorProvider } from '../../lib/askConductorGate'
 import { LightbulbMark } from '../ui/LightbulbMark'
 import askMarkUrl from '../../assets/aicc-code-conductor.svg'
@@ -77,13 +78,16 @@ export default function AskConductorDock({ collapsed, onOpened, isActive, onShow
   const nextProvider = useAskConductorProvider()
   const badgeProvider = !choiceShown ? null : running ? (askSession?.provider === 'codex' ? 'codex' : 'claude') : nextProvider
   // The carrier's one-line notices (main raises them; P4.3), and the question
-  // a not-delivered one is about, kept so it is not lost.
-  const notice = useAskNoticeStore((s) => s.notice)
-  const kept = useAskNoticeStore((s) => s.kept)
+  // the one on show is about, kept so it is not lost (shownAsk).
+  const notice = useAskNoticeStore((s) => shownAsk(s).notice)
+  const kept = useAskNoticeStore((s) => shownAsk(s).kept)
   const dismissNotice = useAskNoticeStore((s) => s.dismiss)
   React.useEffect(() => { listenForAskNotices() }, [])
   const keptForNotice = notice?.kind === 'not-delivered' && kept && kept.sessionId === notice.sessionId ? kept.question : null
-  const noticeLine = notice ? askNoticeText(notice) : null
+  const waiting = notice?.kind === 'waiting'
+  const canCancel = notice?.kind === 'waiting' && notice.cancel === true
+  const noticeLine = notice ? askNoticeText(notice, waiting && askSession?.id === notice.sessionId ? waitingName([askSession], [askSession.id]) : undefined) : null
+  const cancelWaiting = () => { if (waiting && kept) cancelAsk(kept.sessionId, kept.question) }
   // #853: a question that may already be at the session is not sent again.
   const mayBeSent = notice?.kind === 'not-delivered' && notice.typed === true
 
@@ -142,17 +146,20 @@ export default function AskConductorDock({ collapsed, onOpened, isActive, onShow
   const copyKept = () => {
     if (keptForNotice) void navigator.clipboard?.writeText(keptForNotice).catch(() => {})
   }
-  // With the card out of sight (Show Ask Conductor off, or the rail), a question not sent is told in the Ask tab's own
-  // notice, never in both places: it is taken back when the card shows again or the notice here is over.
-  const untold = (!showAsk || collapsed) && notice?.kind === 'not-delivered' ? notice : null
+  // With the card out of sight (Show Ask Conductor off, or the rail), a question waiting or not sent is told in the Ask
+  // tab's own notice, never in both places: it is taken back when the card shows again or the notice here is over.
+  const untold = (!showAsk || collapsed) && notice && notice.kind !== 'removed' ? notice : null
   React.useEffect(() => {
     if (!untold) return
-    usePasteHintStore.getState().notify(untold.sessionId, {
-      text: untold.typed ? TOAST_WORDS.mayBeSent : TOAST_WORDS.questionNotSent,
-      title: askNoticeText(untold), tone: 'needs', ms: null, origin: 'ask',
-      ...(keptForNotice ? { copy: keptForNotice } : {}),
-      ...(keptForNotice && !untold.typed && !askBlocked ? { action: { label: TOAST_WORDS.sendAgain, run: sendAgain } } : {}),
-    })
+    // The keyboard goes back to the Ask tab's terminal after a press here, as after a prompt button.
+    const andBack = (run: () => void) => () => { run(); window.dispatchEvent(new CustomEvent('ccc:focus-terminal', { detail: { sessionId: untold.sessionId } })) }
+    usePasteHintStore.getState().notify(untold.sessionId, untold.kind === 'waiting'
+      ? { text: noticeLine!, tone: 'info', ms: null, origin: 'ask', ...(canCancel ? { action: { label: TOAST_WORDS.cancel, run: andBack(cancelWaiting) } } : {}) }
+      : {
+          text: askNoticeShort(untold), title: askNoticeText(untold), tone: untold.kind === 'went' ? 'info' : 'needs', ms: null, origin: 'ask', onDismiss: dismissNotice,
+          ...(keptForNotice ? { copy: keptForNotice } : {}),
+          ...(keptForNotice && !mayBeSent && !askBlocked ? { action: { label: TOAST_WORDS.sendAgain, run: andBack(sendAgain) } } : {}),
+        })
     return () => usePasteHintStore.getState().resolve(untold.sessionId, 'ask')
   }, [untold, askBlocked])
   // The harness pill every page draws (Badges.tsx HarnessPill): the logo
@@ -327,7 +334,7 @@ export default function AskConductorDock({ collapsed, onOpened, isActive, onShow
             </p>
           )}
           {noticeLine && (
-            <div data-ux-id="sidebar-ask-notice" className="px-1 text-[10px] leading-snug" style={{ color: 'var(--status-warning)' }}>
+            <div data-ux-id="sidebar-ask-notice" className="px-1 text-[10px] leading-snug" style={{ color: waiting || notice?.kind === 'went' ? 'var(--text-secondary)' : 'var(--status-warning)' }}>
               <p data-ux-id="sidebar-ask-notice-line">{noticeLine}</p>
               {keptForNotice && (
                 <p
@@ -350,9 +357,11 @@ export default function AskConductorDock({ collapsed, onOpened, isActive, onShow
                     Copy
                   </button>
                 )}
-                <button type="button" data-ux-id="sidebar-ask-notice-dismiss" onClick={dismissNotice} className="underline focus-ring" style={{ color: 'var(--text-secondary)' }}>
-                  Dismiss
-                </button>
+                {(!waiting || canCancel) && (
+                  <button type="button" data-ux-id={waiting ? 'sidebar-ask-notice-cancel' : 'sidebar-ask-notice-dismiss'} onClick={waiting ? cancelWaiting : dismissNotice} className="underline focus-ring" style={{ color: 'var(--text-secondary)' }}>
+                    {waiting ? TOAST_WORDS.cancel : 'Dismiss'}
+                  </button>
+                )}
               </span>
             </div>
           )}

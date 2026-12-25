@@ -39,6 +39,7 @@ import {
   MANAGED_PATH_REF_PREFIX, CLAUDE_PROFILE_PATH_REF_PREFIX, EXTERNAL_DEFAULT_PATH_REF, SIGN_IN_METHODS, SIGN_IN_CAPABILITY, providerOffMessage, providerStateUnknownMessage,
   providerNotSetUpMessage, unknownUsageKind,
 } from '../../../shared/providers'
+import type { ServedModels } from '../../../shared/model-registry'
 import type {
   ProviderId, ProviderRegistryDoc, RegistryResult, AuthMethod, KnownAuthState, AccountLifecycle, SessionBinding,
   CapabilityKey, CapabilityPlatform, ScopedCapabilityKey, ProviderPreference, SignInMethod, AccountsSnapshot, AccountsFailure,
@@ -507,6 +508,9 @@ export class AccountsService {
   /** CXF38 (ADR-052): when each account's own model list was last asked for,
    *  in memory only (nothing about an account is kept with a list). */
   private readonly modelListAskedAt = new Map<string, number>()
+  /** 2.1.3-beta.44: what each account is served, as far as the app knows (registryForAccount). Memory only: an
+   *  account's own list is read again, and a sign-in, a sign-out or a lifecycle change drops what was held. */
+  private readonly served = new Map<string, ServedModels>()
   /** Who keeps each provider's account model lists (onAccountModelList). A
    *  provider with none has no list read at all. */
   private readonly modelListSinks = new Map<ProviderId, (list: ModelCatalogueResult & { ok: true }) => void>()
@@ -696,6 +700,8 @@ export class AccountsService {
       if (legacyId !== undefined) view.legacyId = legacyId
       const refusal = doc ? this.reviewRefusalOf(doc, a, memo) : undefined
       if (refusal) view.reviewRefusal = refusal
+      const served = this.served.get(a.id)
+      if (served) view.servedModels = served
       const offered = this.settingsChoicesOf(a, external)
       if (offered.length > 0) view.settingsChoices = offered.map((c) => ({ id: c.id, label: c.label, help: c.help, on: !(a.settingsLeftOut ?? []).includes(c.id) }))
       return view
@@ -1412,6 +1418,7 @@ export class AccountsService {
     }
     const run: SignInRun = { controller: new AbortController(), senderId, ...(handle !== undefined ? { handle } : {}) }
     this.signIns.set(a.id, run)
+    this.dropServed(a.id)
     this.changed()
     let lease: AccountLease | null = null
     let refusal: AccountsFailure | null = null
@@ -1580,6 +1587,7 @@ export class AccountsService {
     // The run holds the replacement too: a Discard of it, or its
     // completion as a setup, waits for this run to end.
     this.signIns.set(stagedId, run)
+    this.dropServed(accountId)
     let keep = false
     // Only a folder this run made is signed out and removed; one it found
     // there is never touched (only the reservation goes).
@@ -2155,6 +2163,7 @@ export class AccountsService {
     let release: (() => void) | AccountsFailure
     try { release = await this.exclusiveHold(ctx.store, a.id, a.providerId) } finally { unbar() }
     if (typeof release !== 'function') return release
+    this.dropServed(a.id)
     try {
       if (ctx.external) {
         // The sign-out itself needs the CLI, so a check that cannot run blocks it.
@@ -2202,6 +2211,7 @@ export class AccountsService {
     const known = this.accountContext(input?.accountId)
     if ('ok' in known) return known
     const unbar = await this.settleUsageRead(input.accountId)
+    this.dropServed(input.accountId)
     try {
       return await this.changeLifecycle(input)
     } finally {
@@ -3560,6 +3570,7 @@ export class AccountsService {
         if (o && o.ok === true) {
           if (!signal.aborted && (this.usageEpoch.get(accountId) ?? 0) === epoch) {
             try { keep(o) } catch { /* a keeper's failure never fails the read */ }
+            this.keepServed(accountId, { provider: providerId, ids: o.models.map((m) => m.id), whole: true })
           }
         } else if (o && o.code === 'not-started') {
           // Nothing ran: the spacing is not spent.
@@ -3574,6 +3585,40 @@ export class AccountsService {
     } catch {
       /* never fails the read it rides */
     }
+  }
+
+  /** An account's served models, kept, and said to the window when they changed. */
+  private keepServed(accountId: string, next: ServedModels): void {
+    if (next.ids.length === 0 || JSON.stringify(this.served.get(accountId)) === JSON.stringify(next)) return
+    this.served.set(accountId, next)
+    this.changed()
+  }
+
+  private dropServed(accountId: string): void {
+    if (this.served.delete(accountId)) this.changed()
+  }
+
+  /** A session on the account of the program's own profile `legacyId` runs `modelId`, a model marked "only where
+   *  served": so that account is served it. */
+  noteModelRan(legacyId: string, modelId: string): void {
+    const doc = this.currentStore()?.current()
+    const accountId = doc?.legacyLinks.find((l) => l.legacyId === legacyId)?.accountId
+    const account = doc?.accounts.find((a) => a.id === accountId)
+    if (!account || !modelId) return
+    const held = this.served.get(account.id)
+    if (held?.ids.includes(modelId)) return
+    this.keepServed(account.id, { provider: account.providerId, ids: [...(held?.ids ?? []), modelId], whole: held?.whole ?? false })
+  }
+
+  /** What the app knows `accountId` is served; null: nothing. */
+  servedModelsOf(accountId: string): ServedModels | null { return this.served.get(accountId) ?? null }
+
+  /** What any account of `providerId` that can run is served: for a choice made before the account is known. A whole
+   *  list only when every such account has its own. */
+  servedModelsOfAny(providerId: ProviderId): ServedModels {
+    const accounts = (this.currentStore()?.current()?.accounts ?? []).filter((a) => a.providerId === providerId && a.lifecycle === 'active')
+    const lists = accounts.map((a) => this.served.get(a.id))
+    return { provider: providerId, ids: [...new Set(lists.flatMap((l) => l?.ids ?? []))], whole: lists.every((l) => l?.whole === true) }
   }
 
   /** CXF38 (ADR-052): `keep` takes each model list a closed account of

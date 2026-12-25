@@ -53,6 +53,7 @@
 
 use super::{check_argv, check_cwd, check_env, check_windows_fields, is_batch_file, is_renamed_by_windows, merge_env, Conpty, PtySize, SpawnOptions};
 use crate::cmdline::build_command_line;
+use crate::usage::JobPids;
 use crate::winproc::{self, close, os_error, wide, AttrList, EXTENDED_STARTUPINFO_PRESENT, STARTF_USESTDHANDLES, WAIT_OBJECT_0};
 use std::ffi::c_void;
 use std::fs::File;
@@ -63,7 +64,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 #[cfg(test)]
 use std::sync::{atomic::AtomicUsize, Arc};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use windows_sys::Win32::Foundation::{CloseHandle, DuplicateHandle, FreeLibrary, GENERIC_READ, HANDLE, HMODULE};
 use windows_sys::Win32::Storage::FileSystem::{
     CreateFileW, GetFileInformationByHandle, GetFullPathNameW, BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT,
@@ -73,12 +74,13 @@ use windows_sys::Win32::System::Console::{ClosePseudoConsole, CreatePseudoConsol
 use windows_sys::Win32::System::Diagnostics::Debug::{SetThreadErrorMode, SEM_FAILCRITICALERRORS};
 use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryExW, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR, LOAD_LIBRARY_SEARCH_SYSTEM32};
 use windows_sys::Win32::System::JobObjects::{
-    AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation, SetInformationJobObject, TerminateJobObject,
-    JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_BREAKAWAY_OK, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+    AssignProcessToJobObject, CreateJobObjectW, JobObjectBasicProcessIdList, JobObjectExtendedLimitInformation, QueryInformationJobObject,
+    SetInformationJobObject, TerminateJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_BREAKAWAY_OK,
+    JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
 };
 use windows_sys::Win32::System::Pipes::CreatePipe;
 use windows_sys::Win32::System::Threading::{
-    CreateProcessW, GetCurrentProcess, ResumeThread, TerminateProcess, WaitForSingleObject, INFINITE, PROCESS_INFORMATION, PROCESS_SYNCHRONIZE, STARTUPINFOEXW,
+    CreateProcessW, GetCurrentProcess, OpenProcess, ResumeThread, TerminateProcess, WaitForSingleObject, INFINITE, PROCESS_INFORMATION, PROCESS_SYNCHRONIZE, STARTUPINFOEXW,
 };
 
 /// `CREATE_SUSPENDED`: the child runs only once it is in the job.
@@ -87,7 +89,7 @@ const CREATE_SUSPENDED: u32 = 0x0000_0004;
 const CREATE_UNICODE_ENVIRONMENT: u32 = 0x0000_0400;
 /// `INVALID_HANDLE_VALUE` (-1) as an integer, converted with `as` at the use.
 const INVALID_HANDLE: usize = usize::MAX;
-/// How long `end_tree` waits for the first process to be gone.
+/// How long `end_tree` waits for what it ended to be gone.
 const END_WAIT_MS: u32 = 5000;
 
 /// The bundled ConPTY's folder name, beside the helper's own program file.
@@ -774,6 +776,10 @@ impl Pty {
     /// the pseudoconsole is closed, which ends what is attached to this
     /// console, and what has a window or a console of its own runs on.
     pub fn end_tree(&mut self, _grace: Duration) {
+        let until = Instant::now() + Duration::from_millis(END_WAIT_MS.into());
+        // Each program of the job, open from before the kill: the job counts one out as its end starts, and what it
+        // had open is let go only when it has exited. A plain terminal waits for its first program alone.
+        let programs = if self.usual_end { Vec::new() } else { programs_of(self.job) };
         if self.usual_end {
             self.close_output();
         } else {
@@ -783,6 +789,14 @@ impl Pty {
         }
         unsafe {
             WaitForSingleObject(self.process as HANDLE, END_WAIT_MS);
+        }
+        // What the first program started can still be going when it is gone.
+        for program in programs {
+            // SAFETY: `program` was opened above with the right to wait, and is closed once, here.
+            unsafe {
+                WaitForSingleObject(program, until.saturating_duration_since(Instant::now()).as_millis() as u32);
+                CloseHandle(program);
+            }
         }
     }
 
@@ -799,6 +813,20 @@ impl Pty {
             }
             self.pseudo_console = 0;
         }
+    }
+}
+
+/// The programs job `job` holds now, each opened to be waited for; none where the list cannot be read.
+fn programs_of(job: usize) -> Vec<HANDLE> {
+    // SAFETY: the list holds only integers, for which all zeros is a valid
+    // value; `job` is an open job handle, and the call writes at most the size
+    // of `list` into it and keeps nothing. A list longer than its room is cut.
+    unsafe {
+        let mut list: JobPids = std::mem::zeroed();
+        let size = std::mem::size_of_val(&list) as u32;
+        QueryInformationJobObject(job as HANDLE, JobObjectBasicProcessIdList, (&mut list as *mut JobPids).cast(), size, std::ptr::null_mut());
+        let listed = (list.listed as usize).min(list.ids.len());
+        list.ids[..listed].iter().map(|&pid| OpenProcess(PROCESS_SYNCHRONIZE, 0, pid as u32)).filter(|program| !program.is_null()).collect()
     }
 }
 
@@ -821,7 +849,12 @@ impl Drop for Pty {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use windows_sys::Win32::System::Threading::GetExitCodeProcess;
+    use std::sync::mpsc;
+    use std::time::Instant;
+    use windows_sys::Win32::Foundation::DBG_CONTINUE;
+    use windows_sys::Win32::System::Diagnostics::Debug::{ContinueDebugEvent, DebugActiveProcess, WaitForDebugEvent, DEBUG_EVENT, EXIT_PROCESS_DEBUG_EVENT};
+    use windows_sys::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS};
+    use windows_sys::Win32::System::Threading::{GetExitCodeProcess, OpenProcess};
 
     fn text(block: &[u16]) -> String {
         String::from_utf16_lossy(block)
@@ -935,6 +968,107 @@ mod tests {
         assert_eq!(why.raw_os_error(), Some(5), "ending the child through the watch failed, but not as access denied: {why}");
         watch.wait().expect("the wait");
         assert_eq!(pty.try_wait().expect("try_wait"), Some(7));
+        pty.close_output();
+        drain.join().expect("the reader thread");
+    }
+
+    /// The id of the program named `exe` that `parent` started, once it is there.
+    fn child_of(parent: u32, exe: &str) -> u32 {
+        let began = Instant::now();
+        loop {
+            // SAFETY: the snapshot is closed below; `entry` is zeroed, sized and only read after a call that filled it.
+            unsafe {
+                let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+                let mut entry: PROCESSENTRY32W = std::mem::zeroed();
+                entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
+                let mut more = Process32FirstW(snapshot, &mut entry);
+                let mut found = None;
+                while more != 0 {
+                    let end = entry.szExeFile.iter().position(|c| *c == 0).unwrap_or(entry.szExeFile.len());
+                    if entry.th32ParentProcessID == parent && String::from_utf16_lossy(&entry.szExeFile[..end]).eq_ignore_ascii_case(exe) {
+                        found = Some(entry.th32ProcessID);
+                    }
+                    more = Process32NextW(snapshot, &mut entry);
+                }
+                CloseHandle(snapshot);
+                if let Some(pid) = found {
+                    return pid;
+                }
+            }
+            assert!(began.elapsed() < Duration::from_secs(20), "{exe} was not started");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    /// Debug the program `pid`, on this thread, and hold its exit: it says so on `ending` and lets the exit through only
+    /// when `release` says so.
+    fn hold_its_exit(pid: u32, attached: mpsc::Sender<bool>, ending: mpsc::Sender<()>, release: mpsc::Receiver<()>) {
+        // SAFETY: debug calls on a process of this test's own; `event` is zeroed and only read after a call that filled
+        // it, and each event is continued once.
+        unsafe {
+            let ok = DebugActiveProcess(pid) != 0;
+            let _ = attached.send(ok);
+            if !ok {
+                return;
+            }
+            loop {
+                let mut event: DEBUG_EVENT = std::mem::zeroed();
+                if WaitForDebugEvent(&mut event, 30_000) == 0 {
+                    return;
+                }
+                let gone = event.dwDebugEventCode == EXIT_PROCESS_DEBUG_EVENT;
+                if gone {
+                    let _ = ending.send(());
+                    let _ = release.recv_timeout(Duration::from_secs(30));
+                }
+                ContinueDebugEvent(event.dwProcessId, event.dwThreadId, DBG_CONTINUE);
+                if gone {
+                    return;
+                }
+            }
+        }
+    }
+
+    /// 2.1.3-beta.44: a terminal's end waits for every program of its job, not for the first alone. What the first
+    /// started can still hold what it had open. Here the first ends at once and the second is held at its own end, as a
+    /// program with much to close is: this test is its debugger, and lets the exit through only when it chooses.
+    #[test]
+    fn a_terminals_end_waits_until_no_program_of_its_job_is_left() {
+        let root = std::env::var("SystemRoot").expect("SystemRoot is set");
+        let argv = vec![format!("{root}\\System32\\cmd.exe"), "/d".to_string(), "/c".to_string(), "start /b ping -n 120 127.0.0.1 >nul".to_string()];
+        let (mut pty, mut reader) = Pty::spawn(&argv, PtySize::default()).expect("cmd.exe starts on a terminal");
+        let drain = std::thread::spawn(move || {
+            let mut sink = Vec::new();
+            let _ = reader.read_to_end(&mut sink);
+        });
+        let second = child_of(pty.pid(), "PING.EXE");
+        pty.exit_watch().expect("an exit watch").wait().expect("the first program's end");
+        let (attached_tx, attached) = mpsc::channel();
+        let (ending_tx, ending) = mpsc::channel();
+        let (release, release_rx) = mpsc::channel();
+        let debugger = std::thread::spawn(move || hold_its_exit(second, attached_tx, ending_tx, release_rx));
+        assert!(attached.recv_timeout(Duration::from_secs(20)).expect("the debugger started"), "the second program could not be held");
+        // SAFETY: a handle with only the right to wait, closed below.
+        let watched = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, 0, second) };
+        assert!(!watched.is_null(), "the second program could not be watched: {}", io::Error::last_os_error());
+        let (ended_tx, ended) = mpsc::channel();
+        let ender = std::thread::spawn(move || {
+            pty.end_tree(Duration::ZERO);
+            let _ = ended_tx.send(());
+            pty
+        });
+        ending.recv_timeout(Duration::from_secs(20)).expect("the second program was ended");
+        // Its exit is held, so it is still a program of the job: the terminal's end is not over.
+        assert!(ended.recv_timeout(Duration::from_secs(1)).is_err(), "the terminal's end returned while a program of its job was still there");
+        release.send(()).expect("the debugger lets the exit through");
+        ended.recv_timeout(Duration::from_secs(20)).expect("the terminal's end returns once the job is empty");
+        // SAFETY: `watched` is open here and closed once.
+        unsafe {
+            assert_eq!(WaitForSingleObject(watched, 20_000), WAIT_OBJECT_0, "the second program is gone");
+            CloseHandle(watched);
+        }
+        let mut pty = ender.join().expect("the thread that ended the terminal");
+        debugger.join().expect("the debugger");
         pty.close_output();
         drain.join().expect("the reader thread");
     }

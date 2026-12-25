@@ -196,7 +196,7 @@ const RESTARTS: Readonly<Record<string, WhyRestarts>> = {
   'src/renderer/components/SessionHeader.tsx': 'press',
   'src/renderer/components/SwitchAccountChoice.tsx': 'press',
   'src/renderer/components/TerminalView.tsx': 'press',
-  'src/renderer/components/switch-account/SwitchAccountDialog.tsx': 'press',
+  'src/renderer/components/switch-account/SwitchMenu.tsx': 'press',
   'src/renderer/hooks/useSandboxNotice.ts': 'press',
   'src/renderer/hooks/useSwitchAccount.ts': 'press',
   'src/renderer/lib/conversationNotFoundToast.ts': 'press',

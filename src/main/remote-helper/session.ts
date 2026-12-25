@@ -119,7 +119,7 @@ import type { IDisposable, IEvent, IPty } from 'node-pty'
 import { HolderConnection, HolderError } from '../session-helper/connection'
 import type { PictureKey } from '../session-helper/picture-press'
 import { HelperPty, LOST_EXIT_CODE, NO_EXIT_CODE, NothingStartedError, sayRetryGaveUp, type ConnectHooks, type HelperPtyDriver } from '../session-helper/helper-pty'
-import { CLIPBOARD_CAP, HOOK_KINDS_OFFERED_WITH, SUDO_TOKEN_RE, WAYLAND_CAP, checkLaunch, holdReasonLine, readListing, readRecord, type HolderRecord, type LaunchSpec, type ScreenRows, type SudoAskFrame } from '../session-helper/protocol'
+import { CLIPBOARD_CAP, HOOK_KINDS_OFFERED_WITH, SUDO_TOKEN_RE, WAYLAND_CAP, checkLaunch, holdReasonLine, readListing, readRecord, type ConversationFiles, type HolderRecord, type LaunchSpec, type ScreenRows, type SudoAskFrame } from '../session-helper/protocol'
 import { stripSpoofableText } from '../../shared/safe-text'
 import { noteLinkGivenUp } from '../helper-health'
 import { isFinalReach, startedNothingAs, type ReachState, type SignInMissed } from '../../shared/machine-reach'
@@ -136,6 +136,8 @@ import type { ProviderId } from '../../shared/providers/ids'
 import type { PasteKey, ProviderRemoteLaunch, RemoteAccounts, RemoteHelperCommands, RemoteHostFile, RemoteHostRead, RemoteLaunch, RemoteLaunchOptions, RemoteLimitsReading } from '../providers/types'
 import type { HostAccountNotice, HostLaunchRefusal } from '../../shared/host-accounts'
 import { accountBinding, accountSettingsMergeOf, accountSettingsText, machineAccounts, prepareAccountFolder, readMachineAccountsReach, stoppedAccountText, type HostProfile, type NotePress } from './host-accounts'
+import { carryServersOnMachine, describeServerCarry } from './carried-servers'
+import { noteSignInRan, ranSignInOf } from '../sessions/session-directory'
 import { accountSettingsFindings, accountSettingsLine, accountSettingsRefusalNews, type SettingsMerge } from '../account-settings'
 import { recordAccountSettingsFindings } from '../managed-launch-state'
 import { ANCHOR_HELD, holderLabel, type HolderKind, type ScriptName } from './scripts'
@@ -147,9 +149,9 @@ import { readHostForStart, readLimitsCopyOnHost } from './host-reads'
 import { RemoteSignals, type RemoteSignalDeps } from './signals'
 import { limitsTabOf } from './machine-limits'
 import type { HelperLimitsReport } from '../../shared/helper-limits'
-import { launchFailure, launchHash, machineName, refusalText, type LaunchWords, type RemoteMachineRecord } from './machines'
+import { homeSkillsLeft, launchFailure, launchHash, machineName, refusalText, type LaunchWords, type RemoteMachineRecord } from './machines'
 import type { ScriptHost } from './host-scripts'
-import { hasWindowsScript, windowsUploadLines } from './scripts-windows'
+import { hasWindowsScript, windowsScriptInput, windowsUploadLines } from './scripts-windows'
 import { hostFlavour, hostHelperOs, hostPathIsAbsolute, type WindowsJobReading } from './host-flavour'
 import { postConnectShell, type PostConnectShell } from './route'
 import { cmdCommandTakesTheLine, postCommandOpensOn } from '../../shared/post-connect-shape'
@@ -408,11 +410,11 @@ export function sessionFilesExec(m: RemoteMachineRecord, head: readonly [string,
 
 /**
  * 2.1.3-beta.42 (PARI42 PR 6, D45): the values of the `plugin` exec a launch asks for (RemoteLaunch.pluginFiles): the session and
- * the four flat names of the plugin's files, which the `files` exec wrote into the session's folder, comma-joined. The same on
- * both flavours: each table's `plugin` script moves them into the folder's own plugin/ tree.
+ * the flat names of the plugin's files the `files` exec wrote into the session's folder, comma-joined (all four, less a skill the
+ * switches keep back). The same on both flavours: each table's `plugin` script moves them into the folder's own plugin/ tree.
  */
-export function pluginFilesExec(head: readonly [string, string, string, string]): string[] {
-  return [...head, PLUGIN_FLAT_NAMES.join(',')]
+export function pluginFilesExec(head: readonly [string, string, string, string], names: readonly string[] = PLUGIN_FLAT_NAMES): string[] {
+  return [...head, names.join(',')]
 }
 
 /** Lane L6's second fix round (review item 6a): above, the gate's refusal
@@ -469,7 +471,7 @@ export class WindowsStartRefused extends Error {
  * and the app starts the tab again with no step (index.ts). Throws for a name
  * outside the gate and for a Windows machine (no tmux there).
  */
-export function remoteLaunchSpec(m: RemoteMachineRecord, cli: Pick<RemoteLaunch, 'program' | 'args' | 'env' | 'pictures'>, terminalEnv: Readonly<Record<string, string>>, remotePath: string | undefined, cols: number, rows: number, sessionFolder?: string, preLaunch?: PreLaunch, sudo?: SudoLaunch, tmuxName?: string): LaunchSpec {
+export function remoteLaunchSpec(m: RemoteMachineRecord, cli: Pick<RemoteLaunch, 'program' | 'args' | 'env' | 'pictures' | 'conversationFiles'>, terminalEnv: Readonly<Record<string, string>>, remotePath: string | undefined, cols: number, rows: number, sessionFolder?: string, preLaunch?: PreLaunch, sudo?: SudoLaunch, tmuxName?: string): LaunchSpec {
   if (tmuxName !== undefined) {
     if (!TMUX_SID_RE.test(tmuxName)) throw new Error('the tmux session name is outside the gate (letters, digits, _ and -, at most 128)')
     if (hostFlavour(m) === 'windows') throw new Error(`${m.host} is a Windows machine: there is no tmux to attach to`)
@@ -561,7 +563,10 @@ export function remoteLaunchSpec(m: RemoteMachineRecord, cli: Pick<RemoteLaunch,
   const pictures = bin !== null && !m.shellIsSh && !wrapped ? 'programs-path' : namesHolderVariable(cli.pictures, env) ? undefined : cli.pictures
   // The login shell starts in the home folder, where the command runs; the
   // wrapper goes to the session's folder after it.
-  return { argv, cwd: command !== undefined ? m.home : folder, env, cols, rows, ...(windows?.line !== undefined ? { line: windows.line } : {}), ...(pictures !== undefined ? { pictures } : {}), ...windowsLaunchFields(m) }
+  // 2.1.3-beta.44: which files are the session's conversation (the holder's part of the provider's word).
+  const files = cli.conversationFiles
+  const conversation = files && { named: files.named, ...(files.beside ? { beside: files.beside } : {}), ...(files.firstLine ? { firstLine: files.firstLine } : {}) }
+  return { argv, cwd: command !== undefined ? m.home : folder, env, cols, rows, ...(windows?.line !== undefined ? { line: windows.line } : {}), ...(pictures !== undefined ? { pictures } : {}), ...(conversation ? { conversation } : {}), ...windowsLaunchFields(m) }
 }
 
 /** 2.1.3-beta.30 (plan C11, step L6.2): cmd.exe on a Windows machine, from
@@ -1993,6 +1998,48 @@ function refusedState(r: AccountRefusal): string {
   return 'stopped' in r ? 'needs attention on this computer' : `reads ${r.state} there`
 }
 
+/** 2.1.3-beta.44: a setup token for one start: the variable the CLI reads it from, its value, the variables the CLI would take
+ *  before it, and the address this computer chose it for. In main only, and only ever into the launch's environment. */
+export interface TokenStart {
+  name: string
+  value: string
+  clears: readonly string[]
+  email: string
+}
+
+/** The variable the token comes in under where a login shell runs first, so what its start-up files export never wins. */
+export const TOKEN_CARRIER = 'AICC_SETUP_TOKEN'
+const SHELL_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/
+/** What a login shell's text does first: where the value did not come in (a start-up file that clears its environment), nothing
+ *  is started, and the tab says so. */
+const NO_TOKEN_CAME = `[ -n "\${${TOKEN_CARRIER}-}" ] || { echo 'The setup token did not reach this session, so nothing was started.' >&2; exit 127; }; `
+
+/**
+ * 2.1.3-beta.44: `spec` for a start on a setup token. The value is in the launch's environment only, never an argument or a
+ * file there. Through a login shell of the sh family (`-il -c`), the text first unsets what the CLI would take before the
+ * token and then names it, after the start-up files; where it did not come in, nothing is started. A program that starts
+ * itself has the launch's environment alone on a POSIX machine, and over its holder's own on a Windows one, where each of
+ * those variables is set empty. The launch's own limits run is left out: it is a request of the app's, which never carries
+ * the token.
+ */
+export function tokenStartSpec(m: Pick<RemoteMachineRecord, 'flavour'>, spec: LaunchSpec, token: TokenStart): LaunchSpec {
+  if (![token.name, ...token.clears].every((n) => SHELL_NAME.test(n))) throw new Error('a variable name outside the gate')
+  const { reading: _reading, ...rest } = spec
+  const windows = hostFlavour(m) === 'windows'
+  const env = { ...spec.env }
+  if (!windows && spec.argv[1] === '-il' && spec.argv[2] === '-c') {
+    const step = `unset ${[...new Set([...token.clears, token.name])].join(' ')}; ${token.name}="$${TOKEN_CARRIER}"; export ${token.name}; unset ${TOKEN_CARRIER}; `
+    env[TOKEN_CARRIER] = token.value
+    return { ...rest, argv: spec.argv.map((a, i) => (i === 3 ? NO_TOKEN_CAME + step + a : a)), env }
+  }
+  for (const n of token.clears) {
+    if (windows) env[n] = ''
+    else delete env[n]
+  }
+  env[token.name] = token.value
+  return { ...rest, env }
+}
+
 /**
  * 2.1.3-beta.20 section 3: a tab's account on its machine. `plan` (the
  * session options') is the launch on the account's own folder there; `own`
@@ -2003,12 +2050,17 @@ function refusedState(r: AccountRefusal): string {
  */
 export interface RemoteTabAccount {
   profileId: string
+  /** 2.1.3-beta.44: the account's setup token for this machine, read at each start; null where the machine is not ticked for it.
+   *  Absent: this start takes none (its program makes none, or its launch runs a command first or attaches under tmux). */
+  setupToken?: () => Promise<TokenStart | null>
   via: RemoteAccounts
   signIn: boolean
   own?: { plan: RemoteLaunchPlan; spec: LaunchSpec }
   /** #862: the same launch with the account's folder under its own name, present where `plan` gives the CLI a second
    *  name of it (a link the `account` script makes there): taken when the script did not give the folder that name. */
   plain?: { plan: RemoteLaunchPlan; spec: LaunchSpec }
+  /** 2.1.3-beta.44: the address of the account a session kept for this tab was started on with a setup token, or null. */
+  tokenSession?: () => string | null
   /** The tab started nothing for its account: where the renderer is told. */
   notice?: (n: HostAccountNotice) => void
   /** Final review round 2 (F2-1): the app's account aliases (host-accounts.ts
@@ -2107,6 +2159,10 @@ export interface RemoteSessionOptions {
   /** 2.1.3-beta.20 section 3: the tab's account on the machine. Absent: the
    *  machine's own sign-in, read nowhere (a config with no account). */
   account?: RemoteTabAccount
+  /** 2.1.3-beta.44: the file in a sign-in's folder there that keeps its MCP servers (ProviderRemoteLaunch.mcpServersFile),
+   *  for a tab on the machine itself: a start on another sign-in than the tab's start before (the machine's own included)
+   *  adds to it what it does not have. Absent: nothing is carried. */
+  servers?: string
   /** 2.1.3-beta.26: the sudo password the tab's config saves
    *  for its post-connect command, and the token its launch carries
    *  (SUDO_ENV.token): the tab's connections ack `sudo`, and one ask carrying
@@ -2366,6 +2422,8 @@ export class RemoteDriver implements HelperPtyDriver {
    *  the read, and for an account that is stopped on this computer (the machine is not read at all): a refusal built from a
    *  read that never reached the machine says nothing of the link (refuseForAccount). */
   private accountsAnswered = false
+  /** 2.1.3-beta.44: the setup token this start runs on (bindAccount reads it); null for a start on a sign-in there. */
+  private token: TokenStart | null = null
   /** How far ssh got when the accounts read did not reach the machine (bindAccount); undefined when it reached it or was not made. */
   private accountsUnreached: ReachState | undefined
   private accountsMissed: SignInMissed | undefined
@@ -2692,6 +2750,9 @@ export class RemoteDriver implements HelperPtyDriver {
     await afterEnding(sid)
     if (this.o.account) {
       const refused = await this.bindAccount(this.o.account)
+      // 2.1.3-beta.44: a session on a setup token is told the account this computer chose for it, at its start and at an attach.
+      const kept = this.token ? null : this.o.account.tokenSession?.() ?? null
+      this.signals?.chose(this.token?.email ?? kept, kept !== null)
       if (refused) {
         // 2.1.3-beta.20 fix round (NIT-8): an attach starts no CLI. A session
         // kept for this tab runs on with the sign-in it started with, so its
@@ -2718,8 +2779,12 @@ export class RemoteDriver implements HelperPtyDriver {
         this.untilEnded = true
         // An attach: the tab's usage is filed under the account its launch
         // was on (no host read was made at this start).
+        const ofKept = this.o.account.tokenSession?.()
+        if (ofKept) this.signals?.account({ account: ofKept, token: true }, this.current.plan?.options)
         this.signals?.started('attach')
         this.signals?.runFacts(this.current.plan?.via.runFacts?.(this.o.machine, 'attach'))
+        // The session runs on: the sign-in the tab's account names, which a later start on another one carries from.
+        noteSignInRan(this.o.appPtyId, { did: this.o.machine.did, folder: this.o.account.profileId })
         return { record: kept, attach: true }
       }
     }
@@ -2735,7 +2800,17 @@ export class RemoteDriver implements HelperPtyDriver {
       const byOwn = plainName ? this.byOwnName(this.o.account) : undefined
       if (byOwn) launch = this.launchFromReads(byOwn, read.files)
     }
+    // The sign-in the program runs on from this start: an account's id, or '' for the machine's own (which a tab with no
+    // account runs on). None for a sign-in tab, which runs no program of the tab's.
+    const account = this.o.account
+    const signIn = account?.signIn ? undefined : account && this.boundTo === 'folder' ? account.profileId : ''
+    // Switch account keeps the MCP servers: before the program starts on the new sign-in, what it does not have goes to it.
+    if (read && signIn !== undefined && !this.attachOnly) await this.carryServersAlong(signIn)
+    // 2.1.3-beta.44: a launch on a setup token carries it in the program's environment alone, and runs no limits read.
+    if (this.token && this.current.plan) this.current = { plan: { ...this.current.plan, limitsReading: undefined }, spec: tokenStartSpec(this.o.machine, this.current.spec, this.token) }
     const held = await this.startHolder(sid, label, abandoned)
+    // (A session kept for the tab: the sign-in its account names.)
+    if (signIn !== undefined) noteSignInRan(this.o.appPtyId, { did: this.o.machine.did, folder: signIn })
     if (held.attach) {
       this.adopted = true
       this.untilEnded = true
@@ -2788,6 +2863,41 @@ export class RemoteDriver implements HelperPtyDriver {
   private takesInbox(): boolean {
     const plan = this.current.plan
     return !!plan && readsHookReply(tryGetProvider(plan.provider)) && this.signals?.asks.hooks === true
+  }
+
+  /** 2.1.3-beta.44: a token start asks for its token once more, right before the launch: an untick, a Delete or another account
+   *  here since the start began means nothing is started. A token replaced for the same account is the one it starts on. */
+  launchLast(): Promise<{ refused: string } | undefined> | undefined {
+    const held = this.token
+    const ask = this.o.account?.setupToken
+    if (!held || !ask) return undefined
+    return ask().catch(() => null).then((now) => {
+      if (now && now.email === held.email) {
+        if (now.value !== held.value) {
+          // Changed in place: the launch frame reads this same object.
+          const env = this.current.spec.env
+          for (const n of [TOKEN_CARRIER, held.name]) if (env[n] === held.value) env[n] = now.value
+          this.token = now
+        }
+        return undefined
+      }
+      const text = 'The setup token no longer signs this machine in, so nothing was started: press Restart.'
+      this.accountRefused = { stopped: true, text }
+      this.why = text
+      return { refused: text }
+    })
+  }
+
+  /** 2.1.3-beta.44: the frame has gone, so the app's own records of this start let the token's value go (a Restart asks for it
+   *  anew). The spec takes a copy of the environment without it, and the frame keeps the one it was made with: a start tried
+   *  again on that frame (wrapRequests) has the token too, and it goes with the frame once the holder has answered. */
+  launchSent(): void {
+    if (!this.token) return
+    const env = { ...this.current.spec.env }
+    for (const n of [TOKEN_CARRIER, this.token.name]) delete env[n]
+    // HelperPty holds this same spec object, so its environment is replaced here, never the spec.
+    this.current.spec.env = env
+    this.token = { ...this.token, value: '' }
   }
 
   /** 2.1.3-beta.31: the launch on `conn` asks its holder to keep the
@@ -3025,6 +3135,7 @@ export class RemoteDriver implements HelperPtyDriver {
     this.accountsAnswered = false
     this.accountsUnreached = undefined
     this.accountsMissed = undefined
+    this.token = null
     if (a.signIn) {
       // Final review round 4 (F4-1): a sign-in tab for an account this
       // computer no longer holds makes no folder and signs nothing in there:
@@ -3047,10 +3158,10 @@ export class RemoteDriver implements HelperPtyDriver {
         // steps only, so none gets the generic "Press Check ... Sign in on
         // this machine again" after it. After Adopt the next step is Sign in
         // again, with no Check: the Adopt dialog reads the machine again.
-        if (named && last?.mayBeEarlierInstall === true) this.failWith(`the account's folder on ${m.host} carries another install's mark, and nothing of it was changed. It may be this computer's own from an earlier install of the app: if so, choose Adopt on the machine's card on the Machines page, then choose Sign in on this machine again`, true, true)
+        if (named && last?.mayBeEarlierInstall === true) this.failWith(`the account's folder on ${m.host} carries another install's mark, and nothing of it was changed. It may be this computer's own from an earlier install of the app: if so, choose Adopt on the machine in the account's Machines row on the Accounts page, then choose Sign in on this machine again`, true, true)
         // A sign-in from here cannot help, so this one names no Sign in on this machine.
         if (named) this.failWith(`the account's folder on ${m.host} is used by the app on another computer, and nothing of it was changed. Sign it in there from that computer, or start a tab on an account signed in there`, true, true)
-        this.failWith(`the account's folder on ${m.host} carries another install's mark, and nothing of it was changed. Press Check on the Machines page: if the machine's card then says it may be this computer's own from an earlier install, choose Adopt on the machine's card, then Sign in on this machine again; if it is the app's on another computer, sign it in there from that computer`, true, true)
+        this.failWith(`the account's folder on ${m.host} carries another install's mark, and nothing of it was changed. Press Check on the Machines page: if it may be this computer's own from an earlier install, choose Adopt on the machine in the account's Machines row on the Accounts page, then Sign in on this machine again; if it is the app's on another computer, sign it in there from that computer`, true, true)
       }
       if (!made.ok) this.failWith(`the account's folder could not be made on ${m.host}: ${made.why}`, false, made.refused !== undefined, made.reach, made.missed)
       // #862: the sign-in runs under the folder's own name where the folder did not take the second.
@@ -3069,6 +3180,7 @@ export class RemoteDriver implements HelperPtyDriver {
     // `accountsAnswered` is false until the read below: an account stopped here is refused with the machine not asked.
     const stopped = stoppedAccountText(profiles, a.profileId, a.aliases, this.press(this.accountsAnswered)) ?? (await this.archivedAccountText(a, profiles))
     if (stopped !== null) return { stopped: true, text: stopped }
+    this.token = this.attachOnly ? null : await a.setupToken?.() ?? null
     const read = await readMachineAccountsReach(ctx, m, a.via)
     const accounts = read.accounts
     // This computer's own accounts not reading is the refusal's reason then (accountBinding), not the machine's silence: that ends as it did.
@@ -3077,7 +3189,17 @@ export class RemoteDriver implements HelperPtyDriver {
     this.accountsAnswered = accounts.ok
     // MACP41 stage 9: a read that never reached the machine names the setting to check there, as a start's note does.
     const bound = accountBinding(accounts, a.profileId, m, machineName(m), profiles, a.aliases, this.press(this.accountsAnswered), refusalPlaceOf(m, this.accountsUnreached, this.accountsMissed), this.accountsUnreached !== undefined && this.waitsOnOwner)
-    if ('refused' in bound) return bound.refused
+    if ('refused' in bound) {
+      // 2.1.3-beta.44: a setup token signs in a folder that is not signed in. Every other refusal stands: a folder signed in as
+      // another account, or kept by the app on another computer, is never used.
+      const tokenSignsIn = !!this.token && accounts.ok && bound.refused.state === 'not-signed-in' && !accounts.elsewhere?.includes(a.profileId) && !!profiles?.some((p) => p.id === a.profileId)
+      if (!tokenSignsIn) return bound.refused
+      const made = await prepareAccountFolder(ctx, m, a.via, a.profileId, 'make', 'keep', undefined, true)
+      if (!made.ok) this.failWith(`the account's folder could not be made on ${m.host}: ${made.why}`, false, made.refused !== undefined, made.reach, made.missed)
+      if (made.plainName) this.byOwnName(a)
+      this.boundTo = 'folder'
+      return null
+    }
     if (bound.via === 'own') {
       // After the accounts read answered: the machine is there, this is the app's own decision.
       if (!a.own) this.failWith('its account is the machine\'s own sign-in there, and no launch on that was made', false, true)
@@ -3153,6 +3275,18 @@ export class RemoteDriver implements HelperPtyDriver {
     return { plainName: done.ok && done.plainName === true }
   }
 
+  /** A start on another sign-in (`to`) than the one the tab's program last ran on, on the same machine: the MCP servers the
+   *  new one does not have are added to it there (remote-helper/carried-servers.ts). One log line, by counts and names; a
+   *  carry that could not be made stops no start. */
+  private async carryServersAlong(to: string): Promise<void> {
+    const m = this.o.machine
+    const file = this.o.servers
+    const ran = ranSignInOf(this.o.appPtyId)
+    if (!file || !ran || ran.did !== m.did || ran.folder === to) return
+    const said = describeServerCarry(await carryServersOnMachine({ runner: this.o.runner, installId: this.o.installId }, m, file, ran.folder, to, this.current.spec.cwd))
+    if (said) this.o.log(`[remote-helper] ${this.o.appPtyId}: ${said}`)
+  }
+
   /** What a start did with the account's own settings file on the machine: one log line by names, and the account's line
    *  on the Accounts page for what could not be brought, as a start on this computer says it (account-settings.ts). */
   private noteOwnSettings(a: RemoteTabAccount, file: string, merge: SettingsMerge, changed: boolean): void {
@@ -3174,7 +3308,7 @@ export class RemoteDriver implements HelperPtyDriver {
    *  On any failure its holder is ended first, then the start fails saying why.
    *  (Until 2.1.3-beta.41 the same exec wrote the clipboard stand-in's two
    *  scripts; from 2.1.3-beta.42 the holder makes them, at the launch.) */
-  private async writeFiles(sid: string, record: HolderRecord, launch: Pick<RemoteLaunch, 'files' | 'pluginFiles'>): Promise<void> {
+  private async writeFiles(sid: string, record: HolderRecord, launch: Pick<RemoteLaunch, 'files' | 'pluginFiles' | 'homeSkills'>): Promise<void> {
     const host = this.o.machine.host
     let why: string | null = null
     // The machine's `files` script ANSWERED with a refusal (no route and no answer did not).
@@ -3196,13 +3330,33 @@ export class RemoteDriver implements HelperPtyDriver {
       // 2.1.3-beta.42 (PARI42 PR 6, D45): the plugin's files, written flat above, go into the session folder's own plugin/ tree.
       if (why === null && launch.pluginFiles === true) {
         const pluginNonce = newNonce()
-        const moved = await runScript(this.o.runner, this.target, 'plugin', pluginFilesExec([pluginNonce, this.o.machine.did, this.o.installId, sid]), { host: this.scriptHost })
+        const names = PLUGIN_FLAT_NAMES.filter((n) => launch.files.some((f) => f.name === n))
+        const moved = await runScript(this.o.runner, this.target, 'plugin', pluginFilesExec([pluginNonce, this.o.machine.did, this.o.installId, sid], names), { host: this.scriptHost })
         if (moved.notStarted) this.o.log(notStartedLogLine(host, moved.stderr))
         const movedFailed = sshFailure(moved)
         const movedResult = movedFailed ? null : readScriptResult(moved.stdout, pluginNonce)
         if (movedFailed) { why = `${host} could not be reached: ${movedFailed}`; reach = reachOf(moved) ?? undefined; missed = moved.signInMissed }
         else if (!movedResult) why = `${host} did not answer the session helper's placing of the session's plugin`
         else if (!movedResult.ok) { why = `the session's plugin could not be placed on ${host}: ${refusalText(movedResult.refused)}`; answered = true }
+      }
+      // LEFT44 (c): the skills of a CLI that lists them only from its own folder there. A machine that does not take them, or a
+      // step that fails here, is logged: the session still starts, as one here does.
+      if (why === null && launch.homeSkills) {
+        const not = (because: string): void => this.o.log(`[remote-helper] ${host}: the app's skills could not be brought in line there${because ? `: ${because}` : ''}`)
+        try {
+          const skillNonce = newNonce()
+          const { home, names } = launch.homeSkills
+          const values = [skillNonce, this.o.machine.did, this.o.installId, sid, home, names.join(',') || '-']
+          // (On Windows the script is loaded: its own text is the exec's input.)
+          const text = hostFlavour(this.o.machine) === 'windows' ? { stdin: windowsScriptInput('homeskills', values) } : {}
+          const placed = await runScript(this.o.runner, this.target, 'homeskills', values, { ...text, host: this.scriptHost })
+          const said = sshFailure(placed) ? null : readScriptResult(placed.stdout, skillNonce)
+          const left = said?.ok ? homeSkillsLeft(said.values) : ''
+          if (!said?.ok) not(said ? refusalText(said.refused) : '')
+          else if (left) this.o.log(`[remote-helper] ${host}: the app's skills there: ${left}`)
+        } catch (err) {
+          not((err as Error).message)
+        }
       }
     } catch (err) {
       why = (err as Error).message
@@ -4170,6 +4324,9 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
    *  through a connection that acked `screen` and `title` (a CLI that reads
    *  pictures through the stand-in), else undefined (HelperPty screenRead). */
   get screenRead(): (() => Promise<ScreenRows>) | undefined { return this.inner?.screenRead }
+
+  /** 2.1.3-beta.44: the reads of the session's conversation files, on the tab's connection now (HelperPty conversationFiles). */
+  get conversationFiles(): ConversationFiles | undefined { return this.inner?.conversationFiles }
 
   /** The next picture's number (its name's `<n>`): from the clock in seconds,
    *  so a new run of the app on a session kept there does not take the name

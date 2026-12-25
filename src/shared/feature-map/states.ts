@@ -26,6 +26,12 @@ export const STATES = {
   'started-unchecked': { word: 'started unchecked', means: 'the newest session of the account started with something not checked' },
   'ticked': { word: 'ticked', means: 'chosen: the press brings it back' },
   'unticked': { word: 'not ticked', means: 'left out of the press' },
+  'approving': { word: 'approve in your browser', means: 'a sign-in waits for your approval in the browser' },
+  'chosen': { word: 'chosen', means: 'the one of a few that the answer takes' },
+  'not-chosen': { word: 'not chosen', means: 'one of a few that the answer does not take' },
+  'switch-waiting': { word: 'switch waiting', means: 'a switch to another account waits for the work to end' },
+  'on-account': { word: 'on this account', means: 'the account the session runs on' },
+  'signing-in': { word: 'signing in', means: 'a sign-in of the account is open in a tab' },
 } as const satisfies Readonly<Record<string, { word: string; means: string }>>
 
 export type StateId = keyof typeof STATES

@@ -30,6 +30,7 @@
 // two parts are its segmented chip (`.segc`), each with its border; Cancel
 // its raised button (`.gb`) with a border; the panel is the mockup's three
 // sections, the connection, the name (a divider before it) and the actions.
+import { savingASecret } from '../NoKeyStoreAsk'
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import type { RemoteConnectAnswer, RemoteConnectRequest, RemoteConsentAsk, RemoteConnectSeen, RemoteSignInKind } from '../../../shared/remote-machines'
 import { REMOTE_ADDRESS_MAX, REMOTE_KEY_FILE_MAX, REMOTE_MACHINE_NAME_MAX, REMOTE_PORT_MAX } from '../../../shared/remote-machines'
@@ -255,8 +256,14 @@ export function AddMachinePanel({ fill, passwordConfigs, addedAt, nameOf, onConn
     if (mounted.current && picked) touch(setKeyFile)(picked)
   }
 
-  const add = async () => {
+  // A typed password is kept with the machine.
+  const add = (): void => {
     if (!ready) return
+    if (signIn === 'password' && password !== '') savingASecret(() => void connect())
+    else void connect()
+  }
+
+  const connect = async () => {
     setReason(null)
     setStep('connecting')
     const r = await onConnect(connectRequest({ host, user, port: portN, signIn, keyFile, password, fromConfig }))
@@ -361,7 +368,7 @@ export function AddMachinePanel({ fill, passwordConfigs, addedAt, nameOf, onConn
           <div className="flex items-center gap-2 min-h-7 mt-2" data-testid="machines-add-reason">
             <ReasonLine code={shownReason.code} data={shownReason.data} fallback={shownReason.text} tone="danger" />
             {shownReason.code === 'question-expired' && (
-              <span className="ml-auto"><DialogButton onClick={() => { setReason(null); void add() }} testId="machines-add-again">{MACHINE_REASON_WORDS['question-expired'].action}</DialogButton></span>
+              <span className="ml-auto"><DialogButton onClick={() => { setReason(null); add() }} testId="machines-add-again">{MACHINE_REASON_WORDS['question-expired'].action}</DialogButton></span>
             )}
           </div>
         )}
@@ -369,7 +376,7 @@ export function AddMachinePanel({ fill, passwordConfigs, addedAt, nameOf, onConn
       {(step === 'form' || step === 'connecting') && (
         <RightBarSection testId="machines-add-actions">
           <div className="flex items-center gap-2">
-            <DialogButton variant="primary" disabled={!ready} onClick={() => { void add() }} testId="machines-add-submit">{step === 'connecting' ? W.checking : W.add}</DialogButton>
+            <DialogButton variant="primary" disabled={!ready} onClick={add} testId="machines-add-submit">{step === 'connecting' ? W.checking : W.add}</DialogButton>
             <DialogButton variant="ghost" onClick={onCancel} className={CANCEL_HOVER} style={CANCEL_STYLE} testId="machines-add-cancel">{W.cancel}</DialogButton>
           </div>
         </RightBarSection>
@@ -380,6 +387,8 @@ export function AddMachinePanel({ fill, passwordConfigs, addedAt, nameOf, onConn
           <p className="text-[12px] leading-5 truncate" style={{ color: 'var(--text-primary)' }} data-testid="remote-consent-text">
             <span>{INSTALL_ON} </span><span data-copy="data">{shownName}</span><span>?</span>
           </p>
+          {/* A reason line, one a section: an install asked again has its own. */}
+          {!again && <p className="text-[11px] leading-4 mt-1" style={{ color: 'var(--text-muted)' }} data-reason="code" data-reason-line="" data-testid="remote-consent-transcripts">Its transcripts and usage are read until you turn that off</p>}
           <div className="flex items-center gap-2 mt-2" data-testid="remote-consent-buttons">
             <DialogButton variant="primary" disabled={step === 'installing'} onClick={() => { void install() }} testId="remote-consent-install">{W.install}</DialogButton>
             <DialogButton variant="ghost" disabled={step === 'installing'} onClick={onCancel} className={CANCEL_HOVER} style={CANCEL_STYLE} testId="remote-consent-cancel">{W.cancel}</DialogButton>

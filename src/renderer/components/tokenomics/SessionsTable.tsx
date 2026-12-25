@@ -62,7 +62,7 @@ const SessionRow = memo(function SessionRow({
     <tr
       className="border-b cursor-pointer hover:bg-surface1/30 transition-colors"
       style={{ borderColor: 'var(--border-subtle)' }}
-      onClick={() => onSelect(row.sessionId)}
+      onClick={() => onSelect(row.key ?? row.sessionId)}
     >
       {/* Config */}
       <td
@@ -214,7 +214,7 @@ export const SessionsTable = memo(function SessionsTable() {
               </tr>
             ) : (
               sessions.map((row) => (
-                <SessionRow key={row.sessionId} row={row} onSelect={selectSession} snapshot={snapshot} theme={theme} />
+                <SessionRow key={row.key ?? row.sessionId} row={row} onSelect={selectSession} snapshot={snapshot} theme={theme} />
               ))
             )}
           </tbody>

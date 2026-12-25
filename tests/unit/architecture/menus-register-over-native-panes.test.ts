@@ -164,6 +164,8 @@ const KEYS_OUTSIDE_TABS: Record<string, { listeners: number; why: string }> = {
     'the guided tour: a window-level overlay App draws outside every tab' },
   'src/renderer/components/SshEndNoticeDialog.tsx#SshEndNoticeDialog': { listeners: 1, why:
     'the End notice: a window-level dialog App draws outside every tab, above every other dialog' },
+  'src/renderer/components/NoKeyStoreAsk.tsx#NoKeyStoreAsk': { listeners: 1, why:
+    'the question before a secret is saved: a window-level dialog App draws outside every tab, whose Escape stops only the question' },
   'src/renderer/components/HideDockFeatureDialog.tsx#HideDockFeatureDialog': { listeners: 1, why:
     "the dock's hide confirm, opened from the sidebar dock: a window-level modal outside every tab" },
   'src/renderer/components/MultiAccountStatusline.tsx#IdentityOverflow': { listeners: 1, why:
@@ -207,6 +209,7 @@ const DRAWN_FROM: Record<string, string[]> = {
   'src/renderer/components/TipCard.tsx#TipCard': ['src/renderer/App.tsx'],
   'src/renderer/components/GuidedTour.tsx#GuidedTour': ['src/renderer/App.tsx'],
   'src/renderer/components/SshEndNoticeDialog.tsx#SshEndNoticeDialog': ['src/renderer/App.tsx'],
+  'src/renderer/components/NoKeyStoreAsk.tsx#NoKeyStoreAsk': ['src/renderer/App.tsx'],
   // the dock is the sidebar's: App draws the Sidebar, the Sidebar the dock, the dock this
   'src/renderer/components/HideDockFeatureDialog.tsx#HideDockFeatureDialog': ['src/renderer/App.tsx', 'src/renderer/components/Sidebar.tsx', 'src/renderer/components/sidebar/AskConductorDock.tsx'],
   // the footer's: App draws the BottomBar, which draws the account statusline

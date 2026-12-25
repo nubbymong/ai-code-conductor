@@ -724,6 +724,14 @@ describe('since tags: pinned, parseable, and curated for the newest release', ()
     'Sessions / Resume sessions window.': '2.1.3-beta.43',
     'Sessions / Earlier lines, on scroll.': '2.1.3-beta.43',
     'Sessions / Persistent in Codex.': '2.1.3-beta.43',
+    'Across the app / No more scrollbar.': '2.1.3-beta.44',
+    'Across the app / Transcripts from your machines.': '2.1.3-beta.44',
+    'Accounts & usage / Switch account, one list.': '2.1.3-beta.44',
+    'Accounts & usage / Your MCP servers come along.': '2.1.3-beta.44',
+    'Accounts & usage / A setup token for machines.': '2.1.3-beta.44',
+    'Sessions / A new conversation each time.': '2.1.3-beta.44',
+    'Sessions / What a session is running.': '2.1.3-beta.44',
+    'Sessions / Plain terminals, kept too.': '2.1.3-beta.44',
     'Accounts & usage / Codex credits.': '2.1.3-beta.38',
     'Sessions / Sessions through the helper.': '2.1.3-beta.38',
     'Sessions / Model and Effort menus.': '2.1.3-beta.38',
@@ -1006,6 +1014,20 @@ describe('since tags: pinned, parseable, and curated for the newest release', ()
     for (const x of [...B42, ...B43]) expect(titlesAt({ ...view, fresh: true }, '2.1.3-beta.43'), x).not.toContain(x)
   })
 
+  it('beta.44 tells what it brought, from its own build on; the two lines of Claude Code alone only while it is on', () => {
+    const view = { anchor: '2.1.3-beta.43', fresh: false, withClaude: true, withCodex: true }
+    const titlesAt = (v: typeof view, version: string): string[] =>
+      W.summaryContent(v, changelog, version).sections.flatMap((s) => s.items.map((i) => i.title))
+    const B44 = ['No more scrollbar.', 'Transcripts from your machines.', 'Switch account, one list.', 'Your MCP servers come along.', 'A setup token for machines.', 'A new conversation each time.', 'What a session is running.', 'Plain terminals, kept too.']
+    const CLAUDE_ONLY = ['Your MCP servers come along.', 'A setup token for machines.']
+    expect(titlesAt(view, '2.1.3-beta.44')).toEqual(B44)
+    expect(titlesAt({ ...view, withClaude: false }, '2.1.3-beta.44')).toEqual(B44.filter((t) => !CLAUDE_ONLY.includes(t)))
+    for (const x of B44) {
+      expect(titlesAt({ ...view, anchor: '2.1.2' }, '2.1.3-beta.43'), x).not.toContain(x)
+      expect(titlesAt({ ...view, fresh: true }, '2.1.3-beta.44'), x).not.toContain(x)
+    }
+  })
+
   it('the line on browser sign-ins holds on a computer with no key store too', () => {
     const items = W.WHATS_NEW_SECTIONS.flatMap((s) => s.items)
     expect(items.find((i) => i.title === 'Browser sign-ins.')!.desc).toBe("The built-in browser keeps its sign-ins encrypted with this computer's own key store, where it has one.")
@@ -1035,7 +1057,7 @@ describe('since tags: pinned, parseable, and curated for the newest release', ()
   // The release still being put together: the release sweep before its cut
   // writes its lines. It passes without them only while package.json is older
   // than it, so the version bump of the cut asks for them.
-  const STILL_BEING_PUT_TOGETHER = '2.1.3-beta.44'
+  const STILL_BEING_PUT_TOGETHER = '2.1.3-beta.45'
   const APP_VERSION: string = JSON.parse(readFileSync(resolve(__dirname, '../../../package.json'), 'utf8')).version
 
   type Release = { version: string; changes: ReadonlyArray<{ type: string }> }

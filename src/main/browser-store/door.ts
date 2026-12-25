@@ -26,6 +26,7 @@
  * Only in the packaged app: the development program does not encrypt its
  * stores. No default export.
  */
+import { engineKeyCipher } from '../key-store'
 import { app, safeStorage, session, type Session } from 'electron'
 import { readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -72,6 +73,11 @@ const answered = (): boolean => opened || !enforced()
 function keptBack(name: string): 'refused' | 'other-kind' | null {
   if (!Object.hasOwn(kinds, name) || kinds[name] === kind) return null
   return kind === null ? 'refused' : 'other-kind'
+}
+
+/** Whether this run has a key and the store of `partition` is kept back by its own record alone, saved with a key store that gave this run none (Linux). Asks nothing. */
+export function keptBackByItsRecord(partition: string): boolean {
+  return answered() && keptBack(folderOf(partition)) === 'refused'
 }
 
 /** Whether the store of `partition` may be opened now. Asks nothing. */
@@ -131,7 +137,7 @@ function inTime<T>(call: Promise<T>): Promise<T> {
  * rest. v10 is the engine's own key: none.
  */
 function kindOf(cipher: Buffer): string | null {
-  if (cipher.subarray(0, 3).toString('latin1') === 'v10') return null
+  if (engineKeyCipher(cipher)) return null
   const backend: string = safeStorage.getSelectedStorageBackend()
   return backend.startsWith('kwallet') ? backend : 'secret_service'
 }

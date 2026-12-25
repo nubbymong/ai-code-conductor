@@ -92,6 +92,9 @@ import {
   CLAUDE_SIGN_IN_BROWSER_PROVEN,
 } from './claude-conformance-lib.mjs'
 import { recorderSource, recorderBrowserValue, browserLaunchVerdict, browserExpectation, printedHttpsLink } from './browser-recorder-lib'
+import http from 'node:http'
+import { CLAUDE_SETUP_TOKEN } from '../../src/main/providers/claude/setup-token'
+import { CLAUDE_REMOTE_ACCOUNTS } from '../../src/main/providers/claude/remote-launch'
 import { endSpawned } from '../helpers/started-processes'
 import { HOOK_ARGS_MIN_CLAUDE, claudeStartsHookWithArgs, helperHooksBlockFor } from '../../src/main/hooks/helper-hook-commands'
 import { HELPER_HOOK_KINDS } from '../../src/main/session-helper/protocol'
@@ -245,6 +248,36 @@ async function signInWithRecorder(dir: string, env: Record<string, string>, reco
   const record = fs.existsSync(recordFile) ? read(recordFile) : null
   return { record, printedLink: printedHttpsLink(read(outFile) + read(errFile)), exit }
 }
+
+/** A made-up setup token: nothing of it is a real one, and it goes to no server but this case's own. */
+const MADE_UP_TOKEN = `sk-ant-oat01-${'ccc-conformance-made-up-'.repeat(4)}0000`
+const SETUP_PREFIX = 'ccc-claude-conformance-setup-'
+/** How long a screen is given to show the words the case looks for. */
+const SCREEN_BOUND_MS = 45_000
+
+/** The CLI in a terminal of its own, for what it only draws there. `text`: what it drew, escape sequences taken out. */
+function inTerminal(args: string[], env: Record<string, string>, cwd: string): { text: () => string; kill: () => void } {
+  const nodePty = createRequire(path.join(__dirname, '../../package.json'))('node-pty') as { spawn(f: string, a: string[], o: Record<string, unknown>): { onData(cb: (d: string) => void): void; kill(): void } }
+  const pty = nodePty.spawn(BIN, args, { name: 'xterm-256color', cols: 120, rows: 40, cwd, useConpty: true, env: { ...env, TERM: 'xterm-256color' } })
+  let raw = ''
+  pty.onData((d) => { raw += d })
+  return {
+    text: () => raw.replace(/\u001b\[\d*C/g, ' ').replace(/\u001b\[[0-9;?]*[ -/]*[@-~]|\u001b\][^\u0007]*\u0007|\u001b[=>()][0-9A-Za-z]?/g, '').replace(/[ \t]+/g, ' '),
+    kill: () => { try { pty.kill() } catch { /* already ended */ } },
+  }
+}
+
+/** Wait until the screen says one of `words`, or the bound passes. */
+async function screenSays(t: { text: () => string }, words: RegExp): Promise<boolean> {
+  const started = Date.now()
+  while (!words.test(t.text())) {
+    if (Date.now() - started > SCREEN_BOUND_MS) return false
+    await new Promise((r) => setTimeout(r, 250))
+  }
+  return true
+}
+const FIRST_RUN_WORDS = /text\s*style|select\s*login\s*method|let.s\s*get\s*started/i
+const PAST_FIRST_RUN_WORDS = /trust\s*(this|the)\s*(folder|files)|\?\s*for\s*shortcuts/i
 
 const maybe = LIVE ? describe : describe.skip
 
@@ -434,6 +467,91 @@ maybe('integration: the real Claude Code CLI, with no sign-in', () => {
       if (path.dirname(root) === tmp && path.basename(root).startsWith(HOOK_PREFIX)) { try { fs.rmSync(root, { recursive: true, force: true }) } catch { /* a leftover temp folder is harmless */ } }
     }
   }, CASE_MS + 60_000)
+
+  // 2.1.3-beta.44, the setup token a start on another machine carries. A start clears every variable that outranks a sign-in and
+  // then sets the token: the CLI must send that token and no other credential.
+  it('a setup token: with what outranks it cleared, as a start on a machine clears it, the CLI sends the token and nothing else', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), SETUP_PREFIX))
+    const sent: string[] = []
+    const server = http.createServer((req, res) => {
+      req.resume()
+      if (req.url?.startsWith('/v1/messages')) sent.push(`${String(req.headers.authorization ?? '')}|${String(req.headers['x-api-key'] ?? '')}`)
+      // An answer the CLI does not try again.
+      res.writeHead(400, { 'content-type': 'application/json' })
+      res.end(JSON.stringify({ type: 'error', error: { type: 'invalid_request_error', message: 'ccc conformance' } }))
+    })
+    try {
+      await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
+      const env: Record<string, string> = { ...probeEnv(), CLAUDE_CONFIG_DIR: root, ANTHROPIC_API_KEY: STAND_IN_API_KEY, ANTHROPIC_AUTH_TOKEN: 'ccc-made-up-auth-token' }
+      for (const name of CLAUDE_SETUP_TOKEN.clears()) delete env[name]
+      env.ANTHROPIC_BASE_URL = `http://127.0.0.1:${(server.address() as { port: number }).port}`
+      env[CLAUDE_SETUP_TOKEN.envVar] = MADE_UP_TOKEN
+      const child = spawn(BIN, ['-p', 'hi'], { cwd: root, stdio: ['ignore', 'ignore', 'ignore'], env, windowsHide: true, shell: false })
+      const ended = new Promise<void>((resolve) => { child.once('exit', () => resolve()); child.once('error', () => resolve()) })
+      const finished = await Promise.race([ended.then(() => true), new Promise<boolean>((r) => setTimeout(() => r(false), RUN_MS))])
+      if (!finished && !(await endSpawned(child, 5_000))) { try { child.kill('SIGKILL') } catch { /* already ended */ } }
+      console.log(`[claude-conformance] setup token order (${process.platform}): ${sent.length} request(s) for a turn; each with the made-up token as its bearer: ${sent.every((h) => h === `Bearer ${MADE_UP_TOKEN}|`)}`)
+      expect(sent.length, 'the CLI asked for no turn').toBeGreaterThan(0)
+      expect(sent.every((h) => h === (PROVE_RED ? 'prove red' : `Bearer ${MADE_UP_TOKEN}|`))).toBe(true)
+    } finally {
+      server.close()
+      if (path.dirname(root) === os.tmpdir() && path.basename(root).startsWith(SETUP_PREFIX)) { try { fs.rmSync(root, { recursive: true, force: true }) } catch { /* a leftover temp folder is harmless */ } }
+    }
+  }, CASE_MS)
+
+  // Its account's folder on a machine may have had no first run. With the mark the app writes there (the package's own
+  // `firstRun`), the CLI goes past its first-run questions. In a terminal: on the Windows legs, whose node-pty the job has.
+  it.skipIf(process.platform !== 'win32')('a setup token in a folder with no first run: with the mark the app writes there, the CLI asks no first-run question', async () => {
+    const root = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), SETUP_PREFIX))
+    try {
+      const [file, key] = String(CLAUDE_REMOTE_ACCOUNTS.firstRun).split(':')
+      const seen: Record<string, { past: boolean; asked: boolean }> = {}
+      for (const marked of [false, true]) {
+        const home = path.join(root, marked ? 'marked' : 'bare')
+        fs.mkdirSync(home)
+        if (marked && !PROVE_RED) fs.writeFileSync(path.join(home, file), `{"${key}":true}\n`)
+        const env = { ...probeEnv(), CLAUDE_CONFIG_DIR: home, ANTHROPIC_BASE_URL: 'http://127.0.0.1:9', [CLAUDE_SETUP_TOKEN.envVar]: MADE_UP_TOKEN }
+        const t = inTerminal([], env, home)
+        try {
+          await screenSays(t, new RegExp(`${FIRST_RUN_WORDS.source}|${PAST_FIRST_RUN_WORDS.source}`, 'i'))
+          seen[marked ? 'marked' : 'bare'] = { past: PAST_FIRST_RUN_WORDS.test(t.text()), asked: FIRST_RUN_WORDS.test(t.text()) }
+          if (marked && !seen.marked.past) console.log(`[claude-conformance] setup token first run, what the CLI drew: ${JSON.stringify(t.text().slice(-800))}`)
+        } finally {
+          t.kill()
+        }
+      }
+      console.log(`[claude-conformance] setup token first run (${process.platform}): ${JSON.stringify(seen)}`)
+      expect(seen.marked).toEqual({ past: true, asked: false })
+    } finally {
+      if (path.basename(root).startsWith(SETUP_PREFIX)) { try { fs.rmSync(root, { recursive: true, force: true }) } catch { /* a leftover temp folder is harmless */ } }
+    }
+  }, CASE_MS * 2)
+
+  // Read, not judged: whether `claude setup-token` runs the app's BROWSER form when it opens its sign-in page. The app gives
+  // that run no BROWSER of its own today, so the row names the account to approve as.
+  it.skipIf(process.platform !== 'win32')('a setup token\'s own browser launch: what it runs is read', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), BROWSER_PREFIX))
+    try {
+      const recordFile = path.join(dir, 'record.json')
+      const script = path.join(dir, 'rec.cjs')
+      fs.writeFileSync(script, recorderSource(recordFile))
+      const browser = recorderBrowserValue(process.execPath, script, process.platform)
+      const home = path.join(dir, 'claude-home')
+      fs.mkdirSync(home)
+      const t = inTerminal([...CLAUDE_SETUP_TOKEN.args], { ...probeEnv(), CLAUDE_CONFIG_DIR: home, BROWSER: browser as string }, home)
+      try {
+        await screenSays({ text: () => (fs.existsSync(recordFile) ? 'recorded' : t.text()) }, /recorded|paste\s*code/i)
+        const v = browserLaunchVerdict(fs.existsSync(recordFile) ? fs.readFileSync(recordFile, 'utf8') : null)
+        console.log(`[claude-conformance] setup-token browser (${process.platform}): recorder called ${v.called}, ${v.args} argument(s), an https link ${v.https}; the CLI printed an https link ${printedHttpsLink(t.text())}`)
+        expect(t.text().length).toBeGreaterThan(0)
+        expect(PROVE_RED ? 'prove red' : '', 'the setup token browser reading (prove red)').toBe('')
+      } finally {
+        t.kill()
+      }
+    } finally {
+      if (path.dirname(dir) === os.tmpdir() && path.basename(dir).startsWith(BROWSER_PREFIX)) { try { fs.rmSync(dir, { recursive: true, force: true }) } catch { /* a leftover temp folder is harmless */ } }
+    }
+  }, CASE_MS)
 
   it("the sign-in guard: Claude Code's own browser launch runs the app's BROWSER form (a program, one switch, the link last) where the table says", async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), BROWSER_PREFIX))

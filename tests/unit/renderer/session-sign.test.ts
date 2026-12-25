@@ -45,7 +45,7 @@ const SPIN_TITLE = `${String.fromCharCode(0x280b)} work`
 
 const claude = { provider: 'claude' as const }
 const codex = { provider: 'codex' as const }
-const NONE = { lines: null, title: null, moving: false, subflow: false }
+const NONE = { lines: null, title: null, moving: false }
 
 function live(sign: ReturnType<typeof signOf>) {
   if (sign.kind !== 'live') throw new Error(`not a live sign: ${JSON.stringify(sign)}`)
@@ -124,17 +124,17 @@ describe('signOf: the Codex rule is called as typed, with no cast', () => {
   })
 })
 
-describe('signOf: where the screen does not read, and the Watchdog\'s flag', () => {
+describe('signOf: where the screen does not read, and what the store holds as running', () => {
   it('no screen: output moving says working, none says idle, and nothing is read of background tasks', () => {
     expect(live(signOf(claude, { ...NONE, moving: true }))).toMatchObject({ working: true, background: 0, screen: false })
     expect(live(signOf(claude, { ...NONE, moving: false }))).toMatchObject({ working: false, background: 0, screen: false })
     expect(live(signOf(codex, { ...NONE, moving: true })).working).toBe(true)
   })
 
-  it('the sub-flow flag with no count read says working; with a count read it says the count', () => {
-    expect(live(signOf(claude, { ...NONE, lines: S.READY, subflow: true })).working).toBe(true)
-    expect(live(signOf(claude, { ...NONE, subflow: true })).working).toBe(true)
-    expect(live(signOf(claude, { ...NONE, lines: readyWith('  ? for shortcuts   2 background tasks'), subflow: true }))).toMatchObject({ working: false, background: 2 })
+  it('what the store holds as running is the background count, with the screen read or not; it is not a turn', () => {
+    expect(live(signOf(claude, { ...NONE, lines: S.READY, running: 3 }))).toMatchObject({ working: false, background: 3 })
+    expect(live(signOf(claude, { ...NONE, running: 1 }))).toMatchObject({ working: false, background: 1 })
+    expect(live(signOf(claude, { ...NONE, lines: readyWith('  ? for shortcuts   2 background tasks'), running: 0 }))).toMatchObject({ working: false, background: 2 })
   })
 
   it('a session with no provider is read as the default one', () => {
@@ -145,7 +145,7 @@ describe('signOf: where the screen does not read, and the Watchdog\'s flag', () 
 describe('signOf: tabs that are nothing, or ended', () => {
   it('a Terminal only, transient (sign-in, install) or not-started tab is nothing, whatever its screen says', () => {
     for (const tab of [{ ...claude, shellOnly: true }, { ...claude, transient: true }, { ...claude, neverStarted: true }]) {
-      expect(signOf(tab, { ...NONE, lines: S.BUSY, moving: true, subflow: true }), JSON.stringify(tab)).toEqual({ kind: 'none' })
+      expect(signOf(tab, { ...NONE, lines: S.BUSY, moving: true, running: 2 }), JSON.stringify(tab)).toEqual({ kind: 'none' })
     }
   })
 
@@ -154,10 +154,10 @@ describe('signOf: tabs that are nothing, or ended', () => {
   })
 })
 
-describe('readSign: the screen, the activity and the flag as the app has them', () => {
+describe('readSign: the screen, the activity and what runs as the app has them', () => {
   const unregister: Array<() => void> = []
   beforeEach(() => {
-    useActiveStore.setState({ activeIds: new Set(), subflowIds: new Set() })
+    useActiveStore.setState({ activeIds: new Set(), running: {} })
     useSessionStore.setState({ sessions: [] } as never)
     useTabLinkStore.setState({ links: {} })
   })
@@ -170,9 +170,9 @@ describe('readSign: the screen, the activity and the flag as the app has them', 
     unregister.push(registerScreenReader('lk', () => [...S.BUSY.slice(0, -1), S.plain('  ? for shortcuts   3 background tasks')]))
     expect(live(readSign({ id: 'lk', ...claude })), 'the control: the link up reads the screen').toMatchObject({ working: true, background: 3, screen: true })
     useTabLinkStore.getState().set('lk', state)
-    useActiveStore.setState({ activeIds: new Set(), subflowIds: new Set(['lk']) })
-    expect(readSign({ id: 'lk', ...claude }), 'nor is the Watchdog\'s flag, read off the same session').toEqual({ kind: 'live', working: false, background: 0, screen: false })
-    useActiveStore.setState({ activeIds: new Set(['lk']), subflowIds: new Set() })
+    useActiveStore.setState({ activeIds: new Set(), running: {} })
+    expect(readSign({ id: 'lk', ...claude }), 'nothing of the screen is read').toEqual({ kind: 'live', working: false, background: 0, screen: false })
+    useActiveStore.setState({ activeIds: new Set(['lk']) })
     expect(readSign({ id: 'lk', ...claude })).toEqual({ kind: 'live', working: true, background: 0, screen: false })
     useTabLinkStore.getState().set('lk', null)
     expect(live(readSign({ id: 'lk', ...claude }))).toMatchObject({ working: true, background: 3, screen: true })
@@ -187,7 +187,7 @@ describe('readSign: the screen, the activity and the flag as the app has them', 
     const first = readSign({ id: 'pv', ...claude })
     expect(first).toEqual({ kind: 'live', working: false, background: 2, screen: true })
     rows = null
-    useActiveStore.setState({ activeIds: new Set(['pv']), subflowIds: new Set() })
+    useActiveStore.setState({ activeIds: new Set(['pv']) })
     expect(readSign({ id: 'pv', ...claude }, { prev: first }), 'kept: the same sign').toBe(first)
     rows = []
     expect(readSign({ id: 'pv', ...claude }, { prev: first }), 'an empty screen is no screen too').toBe(first)
@@ -195,7 +195,7 @@ describe('readSign: the screen, the activity and the flag as the app has them', 
     // With no last sign, or one that read no screen itself, output moving says it, as before.
     const moving = readSign({ id: 'pv', ...claude })
     expect(moving).toEqual({ kind: 'live', working: true, background: 0, screen: false })
-    useActiveStore.setState({ activeIds: new Set(), subflowIds: new Set() })
+    useActiveStore.setState({ activeIds: new Set() })
     expect(readSign({ id: 'pv', ...claude }, { prev: moving })).toEqual({ kind: 'live', working: false, background: 0, screen: false })
     // A link that is not up is never covered by the last sign (MINOR 4).
     useTabLinkStore.getState().set('pv', 'attaching')
@@ -237,12 +237,12 @@ describe('readSign: the screen, the activity and the flag as the app has them', 
     expect(live(readSign({ id: 't3', ...claude }))).toMatchObject({ working: false, background: 2 })
   })
 
-  it('a tab with no screen reads from the activity store: output moving, and the Watchdog\'s flag', () => {
+  it('a tab with no screen reads from the activity store: output moving, and what runs', () => {
     expect(live(readSign({ id: 'nv', ...claude })).working).toBe(false)
     useActiveStore.setState({ activeIds: new Set(['nv']) })
     expect(live(readSign({ id: 'nv', ...claude })).working).toBe(true)
-    useActiveStore.setState({ activeIds: new Set(), subflowIds: new Set(['nv']) })
-    expect(live(readSign({ id: 'nv', ...claude })).working).toBe(true)
+    useActiveStore.setState({ activeIds: new Set(), running: { nv: { agents: 1, shells: 0, watchers: 0 } } })
+    expect(live(readSign({ id: 'nv', ...claude }))).toMatchObject({ working: false, background: 1 })
   })
 
   it('session.status "working" alone is NOT working (nothing in the app writes it)', () => {

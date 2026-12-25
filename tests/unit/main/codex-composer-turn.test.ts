@@ -8,10 +8,15 @@
 // behaviour is proven by the codex-conformance job's held-turn cases; this
 // holds the app's side of the rule: what it writes, in which order, and when
 // it writes nothing more.
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, beforeAll, vi } from 'vitest'
 import { submitToCodexComposer, submitIngestionWindowMs, PASTE_START, PASTE_END, TAKE_BACK_KEY, TAKE_BACK_JOIN_KEY, SUBMIT_CLEAR_VERIFY_MS, type ComposerSubmitDeps } from '../../../src/main/providers/codex/composer-submit'
 import { codexDoorMembers } from '../../../src/main/providers/codex/run-screen-doors'
 import type { ScreenLine } from '../../../src/shared/codex-screen'
+
+// The Ask question cases below go through the session input, which finds a session's run screen through the providers.
+const ask = vi.hoisted(() => ({ screen: undefined as unknown }))
+vi.mock('../../../src/main/providers', () => ({ getProvider: () => ({ runScreen: ask.screen }) }))
+vi.mock('../../../src/main/debug-logger', () => ({ logInfo: () => {}, logWarn: () => {}, logError: () => {} }))
 
 const P = String.fromCharCode(0x203a)
 const DOT = String.fromCharCode(0xb7)
@@ -67,6 +72,11 @@ interface Options {
   longDrawMs?: number
   /** How long Codex takes to act on the app's Backspace sent on its own. */
   backspaceTakes?: number
+  /** TYPE44: a write whose first key, into an empty composer, is a "/" with
+   *  another "/" after it meets the gap a real Codex has where it takes that
+   *  first key alone: its command list opens and the later "/" takes the
+   *  list's first command (this name), that "/" gone. */
+  firstKeyAlone?: string
   /** #885: how Codex draws a long text it took in parts. */
   drawsLong?: (composer: string) => string
   /** Codex on Windows drops every character outside the BMP from a paste. */
@@ -155,7 +165,10 @@ function codex(o: Options = {}) {
       sent.push({ text: composer, inTurn: running() })
       if (composer.startsWith('/') && o.asksOnEnter) question = { kind: o.asksOnEnter === 'full access' ? 'full access' : 'command', heldUntil: t + 1_000 }
       composer = ''
-    } else if (k !== DELETE) composer += k
+    } else if (k !== DELETE) {
+      const next = o.firstKeyAlone && composer === '' && k.startsWith('/') ? k.indexOf('/', 1) : -1
+      composer += next > 0 ? `${o.firstKeyAlone} ${k.slice(1, next)}${k.slice(next + 1)}` : k
+    }
   }
   /** The keys of one write: a paste is one event (its text), Delete one key. */
   const keys = (data: string): string[] => {
@@ -392,6 +405,50 @@ describe('when the screen is slow, or the user types', () => {
   })
 })
 
+// TYPE44 (2.1.3-beta.44): a text whose first word is no command's name is a
+// plain message, whatever its first sign: a running turn never holds it back.
+// It goes the turn's way ("/" first, Backspace, then the text as one paste),
+// its space still in front, so Codex opens no command list for it.
+describe('a text that starts with a folder path goes like any other text', () => {
+  const PATHS = ['/demo/notes is a folder, carry on', '//demo/share is a folder', '/ demo/notes is a folder', '/demo.d/notes holds them', '/demo/my notes are here']
+  const doorOver = (s: ReturnType<typeof codex>) => codexDoorMembers({ has: () => true, submit: (_id, text, opts) => submitToCodexComposer(text, s.deps, opts) })
+  const press = (s: ReturnType<typeof codex>, text: string) => doorOver(s).prompt('t', text, { readyWaitMs: 10_000, maxCodePoints: 4_000, enterDelayMs: 0 }, {} as never)
+
+  it.each([['while a turn runs', undefined, true], ['while none runs', 0, false]] as const)('a prompt button (Announce and a broadcast are the same door) sends it %s: its exact writes, once', async (_when, turnEndsAt, inTurn) => {
+    for (const text of PATHS) {
+      const s = codex({ turnEndsAt, firstKeyAlone: '/model' })
+      expect(await press(s, text), text).toEqual({ outcome: 'sent' })
+      expect(s.writes, text).toEqual(['/', `${TAKE_BACK_JOIN_KEY}${paste(` ${text}`)}`, SEND])
+      expect(s.sent, text).toEqual([{ text: ` ${text}`, inTurn }])
+    }
+  })
+
+  it('so does Ask Conductor\'s question', async () => {
+    for (const text of PATHS) {
+      const s = codex({ firstKeyAlone: '/model' })
+      expect(await doorOver(s).ask('t', text, { readyWaitMs: 10_000, removed: () => {} }), text).toMatchObject({ delivered: true })
+      expect(s.writes, text).toEqual(['/', `${TAKE_BACK_JOIN_KEY}${paste(` ${text}`)}`, SEND])
+      expect(s.sent, text).toEqual([{ text: ` ${text}`, inTurn: true }])
+    }
+  })
+
+  it('the Watchdog\'s retry types it as it types every text, at the ready prompt, with its space', async () => {
+    for (const text of PATHS) {
+      const s = codex({ turnEndsAt: 0, firstKeyAlone: '/model' })
+      expect(await doorOver(s).retry('t', text, { readyWaitMs: 10_000, readyBy: 10_000 }), text).toMatchObject({ delivered: true })
+      expect(s.writes, text).toEqual([` ${text}`, ENTER])
+    }
+  })
+
+  it('a text whose first word is a command\'s name still waits for the ready prompt during a turn: nothing typed', async () => {
+    for (const text of ['/status page is wrong', '/tmp is full', '/compact']) {
+      const s = codex()
+      expect(await press(s, text), text).toMatchObject({ outcome: 'not-sent', reason: 'busy-timeout' })
+      expect(s.writes, text).toEqual([])
+    }
+  })
+})
+
 describe('a text that waits for the turn to end', () => {
   it('\'after\' waits, telling once, and the turn\'s time is not counted', async () => {
     const s = codex({ turnEndsAt: 60_000 })
@@ -426,6 +483,26 @@ describe('a text that waits for the turn to end', () => {
     const result = await submitToCodexComposer(TEXT, s.deps, { readyWaitMs: 5_000, whileWorking: 'after', stillWanted: () => s.now < 10_000 })
     expect(result).toEqual({ delivered: false, reason: 'session-gone' })
     expect(s.writes).toEqual([])
+  })
+
+  it('a caller that takes it back between the Backspace and the paste of a long text: no paste', async () => {
+    const long = `carry on ${'abcdefghij '.repeat(110).trimEnd()}`
+    const s = codex({ turnEndsAt: 30_000 })
+    const result = await take(s, long, { paste: true, stillWanted: () => !s.writes.includes(TAKE_BACK_JOIN_KEY) })
+    expect(result).toEqual({ delivered: false, reason: 'session-gone' })
+    expect(s.writes).toEqual(['/', TAKE_BACK_JOIN_KEY])
+  })
+
+  // What a caller can still take back ends where the text is written, so it is told just then.
+  it.each([
+    ['a short text', TEXT, {}],
+    ['a long text', `carry on ${'abcdefghij '.repeat(110).trimEnd()}`, { paste: true }],
+  ])('%s: the caller is told once, as the text itself is about to be written', async (_name, text, opts) => {
+    const s = codex({ turnEndsAt: 30_000 })
+    const told: number[] = []
+    const result = await take(s, text, { ...opts, stillWanted: (writing?: boolean) => { if (writing) told.push(s.writes.length); return true } })
+    expect(result).toEqual({ delivered: true })
+    expect(told).toEqual([s.writes.findIndex((w) => w.includes(text))])
   })
 
   const KEYED = [['take 2 of them', {}], ['one line\nand two', { paste: true }], ['a tab\there', { paste: true }]] as const
@@ -1137,5 +1214,97 @@ describe('a text written into a reply the screen does not show (macOS)', () => {
     expect(s.writes).toEqual([HELD, TAKE_BACK_KEY])
     expect(interrupted).toBe(1)
     expect(s.now).toBeLessThan(12_000)
+  })
+})
+
+// 2.1.3-beta.44: Ask's question that was pasted into a turn and taken back waits for the turn to end; until it is
+// typed again it can still be taken back (the session input's Cancel, by way of Codex's ask member).
+describe('an Ask question taken back in a turn, then its Cancel', () => {
+  type Press = (cancel: () => boolean, s: ReturnType<typeof codex>) => void
+  // The session input takes its ports once, for a run that is the same process all along.
+  const run = {} as never
+  beforeAll(async () => {
+    const input = await import('../../../src/main/session-input')
+    input.setSessionInputPorts({ write: () => {}, run: () => run, providerOf: () => 'codex', isAskSession: () => true } as never)
+  })
+
+  /** TEXT handed to Ask while a turn runs: its first paste is read too late and is taken back. `waits` runs once the
+   *  composer is empty and only the turn holds the question (the turn ends 20 s later); `again` as it is pasted a
+   *  second time. */
+  async function handedOff(on: { waits?: Press; again?: Press } = {}) {
+    const input = await import('../../../src/main/session-input')
+    const s = codex({ stall: { after: 1, ms: 900 } })
+    const cancel = (): boolean => input.cancelAskQuestion('sid', TEXT)
+    const pasted = (): number => s.writes.filter((w) => w.includes(paste(TEXT))).length
+    const sleep = s.deps.sleep
+    const seen = { polls: 0, waited: false, again: false }
+    s.deps.sleep = async (ms) => {
+      await sleep(ms)
+      if (!seen.waited && s.writes.includes(TAKE_BACK_KEY) && s.composer === '' && ++seen.polls > 5) {
+        seen.waited = true
+        on.waits?.(cancel, s)
+        s.endTurnAt(s.now + 20_000)
+      }
+      if (!seen.again && pasted() === 2) { seen.again = true; on.again?.(cancel, s) }
+    }
+    ask.screen = codexDoorMembers({ has: () => true, submit: (_sid: string, text: string, opts: object) => submitToCodexComposer(text, s.deps, opts as never) } as never)
+    const notices: Array<{ kind: string }> = []
+    const win = { isDestroyed: () => false, webContents: { send: (_channel: string, n: { kind: string }) => { notices.push(n) } } } as never
+    const result = await input.handOffAskQuestion(win, 'sid', TEXT)
+    return { s, result, seen, notSent: notices.filter((n) => n.kind === 'not-delivered') }
+  }
+
+  it('while it waits for the turn: accepted, and nothing is typed or sent after it', async () => {
+    let accepted: boolean | undefined
+    let writes = 0
+    const { s, result, notSent } = await handedOff({ waits: (cancel, sim) => { writes = sim.writes.length; accepted = cancel() } })
+    expect(accepted).toBe(true)
+    expect(s.writes.slice(writes)).toEqual([])
+    expect(s.sent).toEqual([])
+    expect(result).toEqual({ delivered: false, reason: 'session-gone' })
+    expect(notSent).toEqual([])
+  })
+
+  it('with no Cancel it is typed once, when the turn ends', async () => {
+    const { s, result, seen } = await handedOff()
+    expect(seen.waited).toBe(true)
+    expect(result).toEqual({ delivered: true })
+    expect(s.sent).toEqual([{ text: TEXT, inTurn: false }])
+  })
+
+  it('once it is typed again: refused, as it has gone', async () => {
+    let accepted: boolean | undefined
+    const { s, result } = await handedOff({ again: (cancel) => { accepted = cancel() } })
+    expect(accepted).toBe(false)
+    expect(result).toEqual({ delivered: true })
+    expect(s.sent).toEqual([{ text: TEXT, inTurn: false }])
+  })
+
+  // The other take-back: a question held at the prompt under a turn is taken out because something else wants the keys.
+  // Only a question whose first word has the shape of a command's name is held so (every other, a folder path too,
+  // goes into the turn by the turn rule).
+  it('taken out because something else wants the keys: accepted while it waits, and nothing of it is sent', async () => {
+    const input = await import('../../../src/main/session-input')
+    const SLASH = '/tmp is full, say why'
+    const s = codex({ unseen: true, turnEndsAt: 30_000 })
+    let accepted: boolean | undefined
+    let writes = 0
+    s.deps.keysWanted = () => accepted === undefined && s.now >= 3_000
+    s.deps.whileWaiting = async (over) => {
+      if (accepted === undefined) {
+        expect(s.composer).toBe('')
+        writes = s.writes.length
+        accepted = input.cancelAskQuestion('sid', SLASH)
+      }
+      await over()
+    }
+    ask.screen = codexDoorMembers({ has: () => true, submit: (_sid: string, text: string, opts: object) => submitToCodexComposer(text, s.deps, opts as never) } as never)
+    const win = { isDestroyed: () => false, webContents: { send: () => {} } } as never
+    const result = await input.handOffAskQuestion(win, 'sid', SLASH)
+    expect(writes, 'it was written and taken back out').toBe(2)
+    expect(accepted).toBe(true)
+    expect(s.writes.slice(writes)).toEqual([])
+    expect(s.sent).toEqual([])
+    expect(result).toEqual({ delivered: false, reason: 'session-gone' })
   })
 })

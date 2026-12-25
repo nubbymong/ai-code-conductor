@@ -13,7 +13,8 @@
  * event loop's own turns (a MessageChannel stands for the pipe).
  */
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest'
-import { readFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { MessageChannel } from 'node:worker_threads'
 
@@ -93,6 +94,8 @@ vi.mock('../../../src/main/logging/transcripts-db', () => ({
       checkpoint: () => long('checkpoint', () => undefined),
       clearAll: () => long('clearAll', () => ({ deletedRuns: 1, deletedMessages: 2 })),
       deleteConversation: () => long('deleteConversation', () => ({ deleted: fake.deleted })),
+      conversationKeys: () => [],
+      deleteMachine: () => long('deleteMachine', () => 1),
       // every call is recorded with the job that is open when it is made: the one that ends the build is the prompt index
       buildStep: (n: number) => { fake.buildCalls++; fake.longCalls.push({ name: 'buildStep', openJob: openJobNow() }); return fake.build(n) },
       conversationsBuilt: () => fake.built,
@@ -290,6 +293,22 @@ describe('busy and done: one long call is told before it starts and after it end
     expect(jobsOf(out).filter((x) => x.job === 'delete' && x.type === 'done')).toHaveLength(2)
   })
 
+  it('a machine left out is busy while its rows go, at the open too, and never one job inside another', () => {
+    const data = mkdtempSync(join(tmpdir(), 'tw-forget-'))
+    const note = (did: string): string => join(data, 'machine-conversations', `transcripts.forget-${did}`)
+    mkdirSync(join(data, 'machine-conversations'))
+    writeFileSync(note('a'.repeat(32)), '')
+    const { out, send } = boot({ open: false })
+    send({ type: 'open', dbPath: join(data, 'transcripts.db') })
+    writeFileSync(note('b'.repeat(32)), '')
+    send({ type: 'query', id: 9, kind: 'delete-machine', args: {} })
+    expect(fake.longCalls.filter((c) => c.name === 'deleteMachine').map((c) => c.openJob)).toEqual(['delete', 'delete'])
+    let depth = 0
+    for (const m of jobsOf(out)) { depth += m.type === 'busy' ? 1 : -1; expect(depth).toBeGreaterThanOrEqual(0); expect(depth).toBeLessThanOrEqual(1) }
+    expect(existsSync(note('a'.repeat(32))) || existsSync(note('b'.repeat(32)))).toBe(false)
+    rmSync(data, { recursive: true, force: true })
+  })
+
   it('the checkpoint that ends Keep for is a job of its own', () => {
     vi.useFakeTimers()
     fake.prune = () => ({ deleted: 2, deletedMessages: 9, more: false })
@@ -382,14 +401,14 @@ describe('busy and done: one long call is told before it starts and after it end
 describe('a new long call cannot go unsaid', () => {
   // Every method of the index is one of the two lists. A method that is added must be put in one of them, and a long one
   // is told by busy and done in the worker (the tests above name each), so a new long call cannot slip in unsaid.
-  const LONG = ['reclaimSpace', 'checkpoint', 'clearAll', 'deleteConversation', 'buildStep']
+  const LONG = ['reclaimSpace', 'checkpoint', 'clearAll', 'deleteConversation', 'deleteMachine', 'buildStep']
   const SHORT = [
     'insertRun', 'closeRun', 'getOpenRunId', 'closeAllOpenRuns', 'setRunAccount', 'renameRun', 'closeDanglingRuns', 'reopenRun', 'getRunScope',
     'lastMessageTs', 'bindTranscript', 'findTranscript', 'priorBindings', 'setTranscriptStatus', 'advanceCursor', 'listResumableTranscripts',
     'appendMessages', 'appendBatch', 'closeRunSpans', 'closeEndedSpans', 'nameLiveConversation', 'nextIdx', 'readMessagesPage', 'conversationGroups',
     'conversations', 'outline', 'conversationForSession', 'conversationDetail', 'conversationPlace', 'renameConversation', 'exportList', 'storage',
     'pruneOlderThan', 'indexClock', 'conversationsBuilt', 'searchMessages', 'ingestStats', 'cleanupStep', 'sessionActivity',
-    'upsertSessionConversation', 'getSessionConversation', 'close',
+    'upsertSessionConversation', 'getSessionConversation', 'conversationKeys', 'close',
   ]
   const methodsOfTheIndex = (): string[] => {
     const src = readFileSync(join(process.cwd(), 'src/main/logging/transcripts-db.ts'), 'utf8').replace(/\r\n/g, '\n')
@@ -413,7 +432,7 @@ describe('a new long call cannot go unsaid', () => {
   // The long calls of the worker's own source: each index method that is one long call, and the final read of a transcript
   // (its definition is not a call).
   const LONG_CALLS: Array<{ name: string; re: RegExp }> = [
-    ...['reclaimSpace', 'checkpoint', 'clearAll', 'deleteConversation'].map((name) => ({ name, re: new RegExp(`db!?\\.${name}\\(`, 'g') })),
+    ...['reclaimSpace', 'checkpoint', 'clearAll', 'deleteConversation', 'deleteMachine'].map((name) => ({ name, re: new RegExp(`db!?\\.${name}\\(`, 'g') })),
     { name: 'drainTailToEnd', re: /(?<!function )\bdrainTailToEnd\(/g },
   ]
 

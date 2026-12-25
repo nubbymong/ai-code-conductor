@@ -39,7 +39,7 @@ vi.mock('../../../src/renderer/stores/accountProfilesStore', () => ({
   useAccountProfilesStore: (sel: any) => sel({ profiles: [] }),
 }))
 vi.mock('../../../src/renderer/hooks/useRestartSession', () => ({ useRestartSession: () => ({ restart: vi.fn() }) }))
-vi.mock('../../../src/renderer/hooks/useSwitchAccount', () => ({ useSwitchAccount: () => () => {} }))
+vi.mock('../../../src/renderer/hooks/useSwitchAccount', () => ({ useSwitchAccount: () => () => {}, useSwitchChoiceStore: (pick: (s: object) => unknown) => pick({ waiting: {} }) }))
 vi.mock('../../../src/renderer/hooks/useThemeController', () => ({ useResolvedTheme: () => 'dark' }))
 vi.mock('../../../src/renderer/lib/claudePrompt', async (orig) => ({
   ...(await orig<typeof import('../../../src/renderer/lib/claudePrompt')>()),
@@ -520,5 +520,52 @@ describe('how long a picked value may be', () => {
     expect(`${command}${value(longest)}\r`.length).toBe(63)
     expect(claudeModelControl[pick](registry, live, value(longest))).toMatchObject({ kind: 'line', line: `${command}${value(longest)}` })
     expect(claudeModelControl[pick](registry, live, value(longest + 1))).toEqual({ kind: 'refused', why: NOT_OFFERED })
+  })
+})
+
+// 2.1.3-beta.44: a model offered only where an account is served it is in the menu of a session on that account alone.
+describe('a model offered only where the account is served it', () => {
+  const served = 'Mythos 5.2'
+  /** The pill's words while the menu was read. */
+  let pill = ''
+  const menuFor = async (profileId: string, over: Record<string, unknown> = {}): Promise<string[]> => {
+    const { useRegistryStore } = await import('../../../src/renderer/stores/registryStore')
+    const { useProviderAccountsStore } = await import('../../../src/renderer/stores/providerAccountsStore')
+    const { withServedRows } = await import('../../../src/shared/model-registry')
+    const { default: servedJson } = await import('../../../resources/model-registry-where-served.json')
+    const before = [useRegistryStore.getState().registry, useProviderAccountsStore.getState().snapshot] as const
+    useRegistryStore.setState({ registry: withServedRows(registryJson as never, servedJson as never) })
+    const account = (id: string, legacyId: string, ids: string[]) => ({ id, providerId: 'claude', legacyId, lifecycle: 'active', identityId: id, servedModels: { provider: 'claude', ids, whole: false } })
+    useProviderAccountsStore.setState({ snapshot: { providers: [], accounts: [account('a1', 'p1', [servedJson.models[0].id]), account('a2', 'p2', [])], identities: [] } as never })
+    try {
+      sessionState.sessions = [claude({ profileId, ...over })]
+      render()
+      act(() => { button('Model')!.click() })
+      if (!rows().some((r) => r.startsWith('> '))) act(() => { document.querySelector<HTMLButtonElement>('[data-testid="model-menu-more"]')!.click() })
+      pill = button('Model')!.textContent ?? ''
+      return rows()
+    } finally {
+      act(() => { useRegistryStore.setState({ registry: before[0] }); useProviderAccountsStore.setState({ snapshot: before[1] }) })
+    }
+  }
+
+  it('is offered on the account that is served it', async () => {
+    expect((await menuFor('p1')).filter((r) => r.includes('Mythos'))).toEqual([`> ${served}`])
+  })
+
+  it('has no row on another account', async () => {
+    const list = await menuFor('p2')
+    expect(list).toContain('> Opus 5.6')
+    expect(list.filter((r) => r.includes('Mythos'))).toEqual([])
+  })
+
+  it('is offered to a session on a machine that runs in that account\'s folder there', async () => {
+    expect((await menuFor('p1', { sessionType: 'ssh' })).filter((r) => r.includes('Mythos'))).toEqual([`> ${served}`])
+  })
+
+  it('running on an account that is not offered it, the session still reads its name and no row offers it', async () => {
+    const list = await menuFor('p2', { model: 'claude-mythos-5-2', modelName: undefined })
+    expect(pill).toBe(served)
+    expect(list.filter((r) => r.includes('Mythos'))).toEqual([])
   })
 })

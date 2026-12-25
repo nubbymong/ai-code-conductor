@@ -11,6 +11,7 @@ import { isIpcStreamEnd, IPC_STREAM_END_WAIT_MS } from '../shared/ipc-stream'
 import type { HookEventSignal, HooksGatewayStatus } from '../shared/hook-types'
 import { PLAN_MODE_WHYS, type PlanModeWhy } from '../shared/types'
 import type { StatuslineData, SubmitTextResult, PromptButtonResult, CliBarCommand, AskConductorNotice, CanvasMarkerUndelivered, ClaudeMarkerAsk, ClaudeMarkerAnswer, CanvasSessionGuidance, AccountLogFolders, AccountLogFolderKind, AccountLogFolderOpenResult } from '../shared/types'
+import type { KeyStoreKind } from '../shared/setup-token'
 import type { WebviewNavState } from '../shared/browser-url'
 import type { WindowMarkKind } from '../shared/log-marks'
 import type { PasteKeyPress, PasteKeyResult, SnapPasteAnswer } from '../shared/clipboard-paste'
@@ -245,6 +246,8 @@ export interface ElectronAPI {
     /** Refresh: one account's usage read now, only while it says No reading
      *  since reset. Ids and figures only. */
     refreshUsage: (req: import('../shared/usage-types').UsageRefreshRequest) => Promise<import('../shared/usage-types').UsageRefreshResult>
+    /** 2.1.3-beta.44: the setup token for other machines. No answer carries a token. */
+    setupToken: import('../shared/setup-token').SetupTokenBridge
   }
   window: {
     minimize: () => void
@@ -281,6 +284,10 @@ export interface ElectronAPI {
   credentials: {
     save: (configId: string, password: string) => Promise<boolean>
     delete: (configId: string) => Promise<boolean>
+  }
+  /** 2.1.3-beta.44: whether this computer has a key store of its own (main's key-store.ts). */
+  keyStore: {
+    kind: () => Promise<KeyStoreKind>
   }
   pty: {
     spawn: (sessionId: string, options?: {
@@ -454,12 +461,12 @@ export interface ElectronAPI {
     /** One-shot query of the current flow state, used to recover from
      * a missed initial push (renderer subscribes after main has already
      * emitted). */
-    getState: (sessionId: string) => Promise<{ state: string; info?: string; kept?: { did: string }; nothing?: true; unreached?: true; clear?: true; anchored?: true; noReattach?: true }>
+    getState: (sessionId: string) => Promise<{ state: string; info?: string; kept?: { did: string }; nothing?: true; unreached?: true; clear?: true; anchored?: true; noReattach?: true; conversations?: boolean; copyFull?: true }>
     /** Subscribe to flow-state changes for a session. A tab through the
      *  session helper: `anchored`, its session is
      *  held by a connection kept open for it and ends with it; `noReattach`,
      *  an SSH Persistent tab its machine does not keep. */
-    onFlowState: (sessionId: string, callback: (msg: { state: string; info?: string; kept?: { did: string }; nothing?: true; waits?: true; unreached?: true; clear?: true; resumed?: true; running?: true; anchored?: true; noReattach?: true }) => void) => () => void
+    onFlowState: (sessionId: string, callback: (msg: { state: string; info?: string; kept?: { did: string }; nothing?: true; waits?: true; unreached?: true; clear?: true; resumed?: true; running?: true; anchored?: true; noReattach?: true; conversations?: boolean; copyFull?: true }) => void) => () => void
     /** SSH tmux enhancement (items 8/9/10): subscribe to per-session
      *  persistence + remote-account descriptors pushed by main. */
     onSessionInfo: (sessionId: string, callback: (msg: { tmuxPersistent?: boolean; remoteAccount?: string }) => void) => () => void
@@ -1160,6 +1167,7 @@ export interface ElectronAPI {
     /** Give a live Ask tab its next question through main's submit primitive
      *  (never raw keystrokes and a carriage return). */
     handOff: (args: { sessionId: string; question: string }) => Promise<SubmitTextResult>
+    cancel: (args: { sessionId: string; question: string }) => Promise<boolean>
     /** Main's one-line notices for the dock: characters removed, or a question not delivered. */
     onNotice: (cb: (notice: AskConductorNotice) => void) => () => void
     /** 2.1.3-beta.34: the window's newest app state for Ask Conductor's
@@ -1388,11 +1396,20 @@ const electronAPI: ElectronAPI = {
   accounts: {
     usageHistory: () => ipcRenderer.invoke(IPC.ACCOUNTS_USAGE_HISTORY),
     setThrowaway: (req) => ipcRenderer.invoke(IPC.ACCOUNTS_SET_THROWAWAY, req),
-    sessions: () => ipcRenderer.invoke(IPC.ACCOUNTS_SESSIONS),
+    sessions: (quiet?: boolean) => ipcRenderer.invoke(IPC.ACCOUNTS_SESSIONS, quiet),
     configAccounts: () => ipcRenderer.invoke(IPC.ACCOUNTS_CONFIG_ACCOUNTS),
     forgetConfigAccount: (req) => ipcRenderer.invoke(IPC.ACCOUNTS_CONFIG_ACCOUNT_FORGET, req),
     onConfigAccountsChanged: (cb) => onChannel(IPC.ACCOUNTS_CONFIG_ACCOUNTS_CHANGED, cb),
     refreshUsage: (req) => ipcRenderer.invoke(IPC.ACCOUNTS_USAGE_REFRESH, req),
+    setupToken: {
+      state: () => ipcRenderer.invoke(IPC.ACCOUNTS_SETUP_TOKEN_STATE),
+      make: (accountId) => ipcRenderer.invoke(IPC.ACCOUNTS_SETUP_TOKEN_MAKE, { accountId }),
+      cancel: (accountId) => ipcRenderer.invoke(IPC.ACCOUNTS_SETUP_TOKEN_CANCEL, { accountId }),
+      remove: (accountId) => ipcRenderer.invoke(IPC.ACCOUNTS_SETUP_TOKEN_DELETE, { accountId }),
+      tick: (accountId, machineId, on) => ipcRenderer.invoke(IPC.ACCOUNTS_SETUP_TOKEN_TICK, { accountId, machineId, on }),
+      copy: (accountId) => ipcRenderer.invoke(IPC.ACCOUNTS_SETUP_TOKEN_COPY, { accountId }),
+      copyClose: (accountId) => ipcRenderer.invoke(IPC.ACCOUNTS_SETUP_TOKEN_COPY_CLOSE, { accountId }),
+    },
   },
   window: {
     minimize: () => ipcRenderer.send(IPC.WINDOW_MINIMIZE),
@@ -1426,6 +1443,9 @@ const electronAPI: ElectronAPI = {
   credentials: {
     save: (configId, password) => ipcRenderer.invoke(IPC.CREDENTIALS_SAVE, configId, password),
     delete: (configId) => ipcRenderer.invoke(IPC.CREDENTIALS_DELETE, configId)
+  },
+  keyStore: {
+    kind: () => ipcRenderer.invoke(IPC.KEY_STORE_KIND)
   },
   pty: {
     spawn: (sessionId, options) =>
@@ -1488,7 +1508,7 @@ const electronAPI: ElectronAPI = {
       ipcRenderer.invoke(IPC.SSH_FLOW_SKIP, sessionId),
     getState: (sessionId: string) =>
       ipcRenderer.invoke(IPC.SSH_FLOW_GET_STATE, sessionId),
-    onFlowState: (sessionId: string, callback: (msg: { state: string; info?: string; kept?: { did: string }; nothing?: true; waits?: true; unreached?: true; clear?: true; resumed?: true; running?: true; anchored?: true; noReattach?: true }) => void) =>
+    onFlowState: (sessionId: string, callback: (msg: { state: string; info?: string; kept?: { did: string }; nothing?: true; waits?: true; unreached?: true; clear?: true; resumed?: true; running?: true; anchored?: true; noReattach?: true; conversations?: boolean; copyFull?: true }) => void) =>
       onChannel(`${IPC.SSH_FLOW_STATE}:${sessionId}`, callback),
     onSessionInfo: (sessionId: string, callback: (msg: { tmuxPersistent?: boolean; remoteAccount?: string }) => void) =>
       onChannel(`${IPC.SSH_SESSION_INFO}:${sessionId}`, callback),
@@ -1848,8 +1868,8 @@ const electronAPI: ElectronAPI = {
       ipcRenderer.invoke(IPC.MACHINE_USAGE_GET, typeof machine === 'string' ? machine.slice(0, USAGE_MACHINE_KEY_MAX) : ''),
   },
   machines: {
-    status: (): Promise<import('../shared/machines').MachineStatus> =>
-      ipcRenderer.invoke(IPC.MACHINES_STATUS),
+    status: (quiet?: boolean): Promise<import('../shared/machines').MachineStatus> =>
+      ipcRenderer.invoke(IPC.MACHINES_STATUS, quiet),
     runSelfTest: (): Promise<import('../shared/machines').SelfTestResult> =>
       ipcRenderer.invoke(IPC.MACHINES_SELF_TEST),
     endSession: (id: string): Promise<import('../shared/machines').MachineActionResult> =>
@@ -1929,6 +1949,7 @@ const electronAPI: ElectronAPI = {
   },
   askConductor: {
     handOff: (args: { sessionId: string; question: string }) => ipcRenderer.invoke(IPC.ASK_CONDUCTOR_HAND_OFF, args),
+    cancel: (args: { sessionId: string; question: string }) => ipcRenderer.invoke(IPC.ASK_CONDUCTOR_CANCEL, args),
     onNotice: (cb: (notice: AskConductorNotice) => void) => onChannel(IPC.ASK_CONDUCTOR_NOTICE, cb),
     publishState: (state: import('../shared/ask-app-state').AskAppState) => ipcRenderer.invoke(IPC.ASK_CONDUCTOR_STATE, state),
   },

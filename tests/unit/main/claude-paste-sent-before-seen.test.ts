@@ -230,7 +230,7 @@ describe('the owner\'s case: the user sent the picture before the app read it (l
     h.counts.set(id, [-1, 1, 1, 0])
     const { paste } = await started(run, input.pasteFromClipboard(id, CTRL_V, null))
     const result = await settle(paste)
-    expect(result).toEqual({ outcome: 'placeholder' })
+    expect(result).toEqual({ outcome: 'placeholder', unsure: true })
     expect(run.writes).toEqual([CTRL_V])
     const hint = fromDoor(result as never)
     expect(hint).toEqual({ outcome: 'pasted' })
@@ -240,14 +240,14 @@ describe('the owner\'s case: the user sent the picture before the app read it (l
   it('on a tab the session helper holds, the same: the holder\'s first read fails, then the new placeholder, then the prompt sent', async () => {
     const { id, run } = tab(new FakeHeldRun([new Error('read failed'), holder(1), holder(1), holder(0)]))
     const result = await settle((await started(run, input.pasteFromClipboard(id, CTRL_V, null))).paste)
-    expect(result).toEqual({ outcome: 'placeholder' })
+    expect(result).toEqual({ outcome: 'placeholder', unsure: true })
     expect(h.infos).toContain(`[clipboard-paste] ${id}: no new placeholder seen on its holder's screen, and it cannot be told whether the picture arrived: its pictures went from 1 to 0`)
   })
 
   it('an earlier picture at the prompt, read before the key, and the prompt sent: the fall says the same', async () => {
     const { id, run } = tab(new FakeRun())
     h.counts.set(id, [1, 1, 1, 0])
-    expect(await settle((await started(run, input.pasteFromClipboard(id, CTRL_V, null))).paste)).toEqual({ outcome: 'placeholder' })
+    expect(await settle((await started(run, input.pasteFromClipboard(id, CTRL_V, null))).paste)).toEqual({ outcome: 'placeholder', unsure: true })
   })
 
   // Review round 1, finding 3: the real UserPromptSubmit `prompt` is not
@@ -264,7 +264,7 @@ describe('the owner\'s case: the user sent the picture before the app read it (l
     await vi.advanceTimersByTimeAsync(300)
     promptSent(id, 'what does this screen say?')
     const result = await settle(paste)
-    expect(result).toEqual({ outcome: 'placeholder' })
+    expect(result).toEqual({ outcome: 'placeholder', unsure: true })
     expect(run.writes).toEqual([CTRL_V])
     expect(fromDoor(result as never)).toEqual({ outcome: 'pasted' })
     expect(h.infos).toContain(`[clipboard-paste] ${id}: no new placeholder seen on its terminal view, and it cannot be told whether the picture arrived: the session sent a prompt after the key`)
@@ -283,7 +283,7 @@ describe('the owner\'s case: the user sent the picture before the app read it (l
       const { paste } = await started(t.run, input.pasteFromClipboard(t.id, CTRL_V, null))
       await vi.advanceTimersByTimeAsync(300)
       promptSent(t.id, prompt, extra)
-      expect(await settle(paste), String(extra.cut)).toEqual({ outcome: 'placeholder' })
+      expect(await settle(paste), String(extra.cut)).toEqual({ outcome: 'placeholder', unsure: true })
     }
   })
 
@@ -292,7 +292,7 @@ describe('the owner\'s case: the user sent the picture before the app read it (l
     const { paste } = await started(run, input.pasteFromClipboard(id, CTRL_V, null))
     await vi.advanceTimersByTimeAsync(300)
     promptSent(id, 'a question about the screen')
-    expect(await settle(paste)).toEqual({ outcome: 'placeholder' })
+    expect(await settle(paste)).toEqual({ outcome: 'placeholder', unsure: true })
     expect(h.infos).toContain(`[clipboard-paste] ${id}: no new placeholder seen on its holder's screen, and it cannot be told whether the picture arrived: the session sent a prompt after the key`)
   })
 })
@@ -307,7 +307,7 @@ describe('an earlier picture at the prompt is not taken for the new one (lane L7
     await vi.advanceTimersByTimeAsync(250)
     promptSent(id, '[Image #1] and my words')
     const result = await settle(paste)
-    expect(result).toEqual({ outcome: 'placeholder' })
+    expect(result).toEqual({ outcome: 'placeholder', unsure: true })
     expect(run.writes).toEqual([CTRL_V])
     expect(fromDoor(result as never)).toEqual({ outcome: 'pasted' })
     expect(h.infos).toContain(`[clipboard-paste] ${id}: no new placeholder seen on its terminal view, and it cannot be told whether the picture arrived: its pictures went from 1 to 0; the session sent a prompt after the key`)
@@ -318,7 +318,7 @@ describe('an earlier picture at the prompt is not taken for the new one (lane L7
     const { paste } = await started(run, input.pasteFromClipboard(id, CTRL_V, null))
     await vi.advanceTimersByTimeAsync(250)
     promptSent(id, '[Image #1] and my words')
-    expect(await settle(paste)).toEqual({ outcome: 'placeholder' })
+    expect(await settle(paste)).toEqual({ outcome: 'placeholder', unsure: true })
   })
 
   it('a press from outside the terminal (a sentence) with the same: no sentence typed, and nothing said', async () => {
@@ -327,7 +327,7 @@ describe('an earlier picture at the prompt is not taken for the new one (lane L7
     const { paste } = await started(run, input.pasteFromClipboard(id, CTRL_V, SENTENCE))
     await vi.advanceTimersByTimeAsync(250)
     promptSent(id, '[Image #1] and my words')
-    expect(await settle(paste)).toEqual({ outcome: 'placeholder' })
+    expect(await settle(paste)).toEqual({ outcome: 'placeholder', unsure: true })
     expect(run.writes).toEqual([CTRL_V])
   })
 
@@ -368,7 +368,7 @@ describe('the start read late (lane L7f, review round 1)', () => {
     const { id, run } = tab(new FakeRun())
     h.counts.set(id, [-1, 1, 1, 1])
     const result = await settle((await started(run, input.pasteFromClipboard(id, CTRL_V, null))).paste)
-    expect(result).toEqual({ outcome: 'placeholder' })
+    expect(result).toEqual({ outcome: 'placeholder', unsure: true })
     expect(fromDoor(result as never)).toEqual({ outcome: 'pasted' })
     expect(h.infos).toContain(`[clipboard-paste] ${id}: no new placeholder seen on its terminal view, and it cannot be told whether the picture arrived: the first reading after the key already showed 1 picture`)
   })
@@ -376,7 +376,7 @@ describe('the start read late (lane L7f, review round 1)', () => {
   it('on a tab the session helper holds: the same, read on its holder\'s screen', async () => {
     const { id, run } = tab(new FakeHeldRun([new Error('read failed'), holder(2), holder(2), holder(2)]))
     const result = await settle((await started(run, input.pasteFromClipboard(id, CTRL_V, null))).paste)
-    expect(result).toEqual({ outcome: 'placeholder' })
+    expect(result).toEqual({ outcome: 'placeholder', unsure: true })
     expect(h.infos).toContain(`[clipboard-paste] ${id}: no new placeholder seen on its holder's screen, and it cannot be told whether the picture arrived: the first reading after the key already showed 2 pictures`)
   })
 
@@ -407,7 +407,7 @@ describe('the prompt could not be read for part of the wait (lane L7f, review ro
     const { id, run } = tab(new FakeRun())
     h.counts.set(id, [0, -1, -1, -1, 0])
     const result = await settle((await started(run, input.pasteFromClipboard(id, CTRL_V, null))).paste)
-    expect(result).toEqual({ outcome: 'placeholder' })
+    expect(result).toEqual({ outcome: 'placeholder', unsure: true })
     expect(run.writes).toEqual([CTRL_V])
     expect(fromDoor(result as never)).toEqual({ outcome: 'pasted' })
     expect(h.infos).toContain(`[clipboard-paste] ${id}: no new placeholder seen on its terminal view, ${BLIND_LOG}`)
@@ -416,7 +416,7 @@ describe('the prompt could not be read for part of the wait (lane L7f, review ro
   it('on a tab the session helper holds: failed reads after the key, then the prompt at the start count: the same, read on its holder\'s screen', async () => {
     const { id, run } = tab(new FakeHeldRun([holder(0), new Error('read failed'), new Error('read failed'), new Error('read failed'), holder(0)]))
     const result = await settle((await started(run, input.pasteFromClipboard(id, CTRL_V, null))).paste)
-    expect(result).toEqual({ outcome: 'placeholder' })
+    expect(result).toEqual({ outcome: 'placeholder', unsure: true })
     expect(run.writes).toEqual([CTRL_V])
     expect(fromDoor(result as never)).toEqual({ outcome: 'pasted' })
     expect(h.infos).toContain(`[clipboard-paste] ${id}: no new placeholder seen on its holder's screen, ${BLIND_LOG}`)
@@ -426,14 +426,14 @@ describe('the prompt could not be read for part of the wait (lane L7f, review ro
     expect(readClaudeScreenWhy(shellUnder(0).lines)).toMatchObject({ screen: 'no-prompt', why: 'not-footer-row' })
     const { id, run } = tab(new FakeHeldRun([holder(0), shellUnder(0), shellUnder(0), shellUnder(0), holder(0)]))
     const result = await settle((await started(run, input.pasteFromClipboard(id, CTRL_V, null))).paste)
-    expect(result).toEqual({ outcome: 'placeholder' })
+    expect(result).toEqual({ outcome: 'placeholder', unsure: true })
     expect(h.infos).toContain(`[clipboard-paste] ${id}: no new placeholder seen on its holder's screen, ${BLIND_LOG}`)
   })
 
   it('a press from outside the terminal (a sentence) with the same: no sentence typed, and the stop is said', async () => {
     const { id, run } = tab(new FakeRun())
     h.counts.set(id, [0, -1, -1, -1, 0])
-    expect(await settle((await started(run, input.pasteFromClipboard(id, CTRL_V, SENTENCE))).paste)).toEqual({ outcome: 'sentence-not-sent' })
+    expect(await settle((await started(run, input.pasteFromClipboard(id, CTRL_V, SENTENCE))).paste)).toEqual({ outcome: 'sentence-not-sent', unsure: true })
     expect(run.writes).toEqual([CTRL_V])
     expect(h.infos.some((m) => m.endsWith('; the sentence was not sent'))).toBe(true)
   })
@@ -441,7 +441,7 @@ describe('the prompt could not be read for part of the wait (lane L7f, review ro
   it('the reading before the key fails too, then failed readings after it, then an empty prompt: the start is that empty prompt, and nothing is said', async () => {
     const { id, run } = tab(new FakeRun())
     h.counts.set(id, [-1, -1, -1, 0])
-    expect(await settle((await started(run, input.pasteFromClipboard(id, CTRL_V, null))).paste)).toEqual({ outcome: 'placeholder' })
+    expect(await settle((await started(run, input.pasteFromClipboard(id, CTRL_V, null))).paste)).toEqual({ outcome: 'placeholder', unsure: true })
   })
 
   it('a question that comes and goes keeps the plain line: the question took the key, the picture was not shown there (this computer)', async () => {
@@ -469,7 +469,7 @@ describe('the prompt could not be read for part of the wait (lane L7f, review ro
 
   it('a wait that ends on a reading that finds no prompt says nothing, and logs what it saw', async () => {
     const { id, run } = tab(new FakeHeldRun([holder(0), holder(0), shellUnder(0)]))
-    expect(await settle((await started(run, input.pasteFromClipboard(id, CTRL_V, null))).paste)).toEqual({ outcome: 'placeholder' })
+    expect(await settle((await started(run, input.pasteFromClipboard(id, CTRL_V, null))).paste)).toEqual({ outcome: 'placeholder', unsure: true })
     expect(h.infos.some((m) => m.startsWith(`[clipboard-paste] ${id}: no new placeholder seen on its holder's screen, and it cannot be told whether the picture arrived: `) && m.includes('not-footer-row'))).toBe(true)
   })
 })

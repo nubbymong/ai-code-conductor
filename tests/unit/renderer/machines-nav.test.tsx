@@ -344,7 +344,8 @@ describe('the surface sweep for the Machines page', () => {
     expect(tour).not.toMatch(/\*\*Attached\*\* or \*\*Detached\*\*|Being ended|\*\*Manage\*\*/)
     // 2.1.3-beta.32 (lane L10): an account signs in on a machine from its Machines row on the Accounts page (lane L7)
     expect(tour).toContain('its menu has **Sign in on** a machine, which runs that assistant\'s own sign-in there')
-    expect(tour).toContain('How accounts sign in on a machine: on that machine itself.')
+    // 2.1.3-beta.44: a Claude Code account ticked for a machine starts there on its setup token, with no sign-in there
+    expect(tour).toContain('How accounts sign in on a machine: on that machine itself, or, for a Claude Code account ticked for it, with its setup token (a preview) and no sign-in there.')
     expect(tour).not.toContain('Codex accounts do not sign in on machines yet')
     expect(tour).not.toContain('**Sign in on that machine** runs')
   })

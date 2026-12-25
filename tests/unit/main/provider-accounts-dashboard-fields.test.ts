@@ -161,16 +161,16 @@ describe('the throwaway write for a registry account (accounts:set-throwaway)', 
     expect(setRegistryThrowaway(A1, { throwaway: true })).toMatchObject({ ok: false })
   })
 
-  // Owner, 12 Dec 2026: the expiry keeps its day beside the other fields;
-  // a new day the user enters keeps it (a later day re-arms the rule).
-  it('the day an expiry applied for is kept, on the snapshot, and stays when the day is changed', () => {
+  // Owner, 12 Dec 2026: the expiry keeps the day it was applied beside the other
+  // fields; a new day the user enters keeps it (a later day re-arms the rule).
+  it('the day an expiry was applied is kept, on the snapshot, and stays when the day is changed', () => {
     const svc = service()
     _setAccountsServiceForTest(svc)
     expect(setRegistryThrowaway(A1, { throwaway: true, throwawayUntil: '2026-12-09' })).toEqual({ ok: true })
-    expect(markRegistryThrowawayExpired(A1, '2026-12-09')).toBe(true)
-    expect(svc.snapshot().accounts.find((a) => a.id === A1)).toMatchObject({ throwawayUntil: '2026-12-09', throwawayExpiredOn: '2026-12-09' })
+    expect(markRegistryThrowawayExpired(A1, '2026-12-10')).toBe(true)
+    expect(svc.snapshot().accounts.find((a) => a.id === A1)).toMatchObject({ throwawayUntil: '2026-12-09', throwawayExpiredOn: '2026-12-10' })
     expect(setRegistryThrowaway(A1, { throwaway: true, throwawayUntil: '2026-12-20' })).toEqual({ ok: true })
-    expect(fields.get(A1)).toEqual({ throwaway: true, throwawayUntil: '2026-12-20', throwawayExpiredOn: '2026-12-09' })
+    expect(fields.get(A1)).toEqual({ throwaway: true, throwawayUntil: '2026-12-20', throwawayExpiredOn: '2026-12-10' })
     expect(markRegistryThrowawayExpired(A1, 'not-a-day')).toBe(false)
   })
 })

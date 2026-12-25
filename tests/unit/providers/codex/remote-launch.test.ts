@@ -360,7 +360,8 @@ describe('the session\'s one file on the host: the helper commands its CLI runs'
   // names the helper on its command line alone, so its folder says so too.
   it('names the hook command and the relay by the helper copy\'s path, and nothing of this computer', () => {
     const l = codexRemoteLaunch.launch(opts({ permissionsPreset: 'standard' }), MACHINE, HELPER, [])
-    expect(l.files.map((f) => f.name)).toEqual([CODEX_REMOTE_LAUNCH_FILE])
+    // LEFT44 (c): the app's skills go with it while its tools are served, with the mark of the folders they are placed in.
+    expect(l.files.map((f) => f.name)).toEqual([CODEX_REMOTE_LAUNCH_FILE, 'sk-canvas.md', 'sk-plan.md', 'sk-vision.md', 'sk-mark'])
     expect(JSON.parse(l.files[0].content)).toEqual({ hook: `'${HELPER.helperPath}' hook`, mcp: [HELPER.helperPath, 'mcp', '--store', HELPER.store, '--session', SID] })
     expect(l.files[0].content).toContain('/helper/0.1.0-0123456789ab/')
     expect(l.files[0].content).not.toMatch(/localhost|127\.0\.0\.1|token|CODEX_HOME/i)

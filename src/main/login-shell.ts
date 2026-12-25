@@ -166,6 +166,17 @@ export function readLoginShellFind(out: string): { found: string; path: string |
   return { found: body.slice(0, mid), path: printedPath(body.slice(mid + LOGIN_PATH_NEXT.length)) }
 }
 
+/** The program a shell named, when the app may run it: the first line of its
+ *  answer, as a full path (`/...`) with no control character; else null.
+ *  `command -v` and `which` may answer with an alias's line, a function's name
+ *  or a path under the folder they ran in, and none of those is run. One check
+ *  for every answer the app takes from a shell. */
+export function programAShellNamed(answer: string | null | undefined): string | null {
+  const line = (answer ?? '').split('\n')[0].trim()
+  // eslint-disable-next-line no-control-regex
+  return line.startsWith('/') && !/[\x00-\x1f\x7f]/.test(line) ? line : null
+}
+
 /** The last PATH a login shell gave, absolute folders only, kept for the
  *  programs the app starts (keepLoginShellPath). `own`: from the user's own
  *  login shell, not from the launcher's. `interactive`: what that shell last
@@ -554,9 +565,9 @@ export async function findInLoginShell(
     // A shell that did not end by itself gave no answer, whatever it printed.
     const said = status === 'silent' ? null : readLoginShellFind(out)
     if (said) keepLoginShellPath(said.path, o.own, interactive)
-    const named = said?.found.split('\n')[0].trim()
+    const named = programAShellNamed(said?.found)
     const files = await Promise.all(programs.map(async (program, i) => {
-      if (i === 0 && named?.startsWith('/')) return named
+      if (i === 0 && named) return named
       return said?.path ? findOnPosixPathAsync(program, said.path) : null
     }))
     return { status, said, files, interactive, askedInteractive: interactive }
@@ -593,7 +604,7 @@ export async function findProgramForLoginShell(shell: string, env: NodeJS.Proces
     if (read.outcome === 'path') file = await findOnPosixPathAsync(program, read.path)
     if (!file && answered) {
       const { status, out } = await runLoginShell(shell, `which ${commandWord(program)}`, env, false, LOGIN_SHELL_PATH_TIMEOUT_MS)
-      if (status === 'ok') file = out.split(/\r?\n/).map((line) => line.trim()).filter((line) => line.startsWith('/')).pop() ?? null
+      if (status === 'ok') file = out.split('\n').map(programAShellNamed).filter((line) => line !== null).pop() ?? null
     }
   }
   return { file: file ?? await findOnPosixPathAsync(program, keptLoginShellPath() ?? ''), answered }

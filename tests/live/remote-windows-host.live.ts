@@ -112,7 +112,7 @@
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { spawn, spawnSync, type SpawnSyncReturns } from 'child_process'
-import { createHash } from 'crypto'
+import { createHash, randomBytes } from 'crypto'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
@@ -121,21 +121,22 @@ import { drawnFromLimits } from './drawn-limits'
 import { askHookListen } from './hook-port'
 import { readHostForStart, readLimitsCopyOnHost } from '../../src/main/remote-helper/host-reads'
 import { accountFolder, accountSettingsMergeOf, accountSettingsReadOf, prepareAccountFolder, signOutOnMachine, userSettingsReadOf } from '../../src/main/remote-helper/host-accounts'
-import { CODEX_REMOTE_ACCOUNTS } from '../../src/main/providers/codex/remote-launch'
+import { CODEX_REMOTE_ACCOUNTS, codexRemoteLaunch } from '../../src/main/providers/codex/remote-launch'
 import type { RemoteLaunchPlan } from '../../src/main/remote-helper/session'
 import type { HelperLimitsReport } from '../../src/shared/helper-limits'
 import { _resetMachineLimitsForTest } from '../../src/main/remote-helper/machine-limits'
 import { checkTarget } from './never-hosts'
-import { RemoteMachines, launchHash, scriptHostOf, type MachineStore, type RemoteMachineRecord } from '../../src/main/remote-helper/machines'
-import { reasonDataText } from '../../src/shared/machine-reason-words'
-import { afterHashLine, newNonce, nodeSshRunner, openScriptStream, runScript, sshEndUnexplained, sshFailure, sshUserProblem, USER_SSH_REFUSED, type ExecResult } from '../../src/main/remote-helper/ssh-exec'
+import { RemoteMachines, WINDOWS_PROBE_CLIS, launchHash, scriptHostOf, type MachineStore, type RemoteMachineRecord } from '../../src/main/remote-helper/machines'
+import { afterHashLine, newNonce, nodeSshRunner, openScriptStream, readScriptResult, runScript, sshEndUnexplained, sshFailure, type ExecResult } from '../../src/main/remote-helper/ssh-exec'
+import { userNeedsFile } from '../../src/main/remote-helper/ssh-user-file'
+import { readWindowsProbe } from '../../src/main/remote-helper/windows-probe'
 import { holderLabel, scriptCommand, scriptText } from '../../src/main/remote-helper/scripts'
-import { RemoteHelperPty, machineStepLaunchSpec, remoteHelperCommands, remoteSessionId, stepPtyId } from '../../src/main/remote-helper/session'
+import { RemoteHelperPty, machineStepLaunchSpec, remoteHelperCommands, remoteSessionId, stepPtyId, tokenStartSpec, type TokenStart } from '../../src/main/remote-helper/session'
 import { machineSystems, plainTerminalLaunchOf, remoteLaunchOf, setRemoteHelperDeps, type RemoteHelperDeps } from '../../src/main/remote-helper'
 import { configFolderRefusal, machineSystemsOfCards, withResolvedRemoteOs } from '../../src/shared/remote-os'
 import { remoteFolderRefusal, usualPathUserNameProblem } from '../../src/shared/remote-names'
 import { claudeRemoteLaunch } from '../../src/main/providers/claude/remote-launch'
-import { PLUGIN_TREE, pluginFlatFiles } from '../../src/main/canvas/canvas-plugin-text'
+import { PLUGIN_SKILLS, PLUGIN_TREE, STAGED_SKILL_MARK, pluginFlatFiles } from '../../src/main/canvas/canvas-plugin-text'
 import { accountSidOf, notPrivateFolders, pluginProofReads } from './plugin-proof'
 import { HOST_HELPER_ROWS, type BundledHostHelper } from '../../src/main/remote-helper/manifest'
 import { makeWindowsBundle } from './windows-bundle'
@@ -221,8 +222,8 @@ function onHostArgs(a: Account, command: string): string[] {
 }
 
 /** Lane L7 part 2f: whether the ssh here refuses this account's name on its
- *  command line, by the app's own rule (ssh-exec.ts sshUserProblem). */
-const nameRefusedOnCommandLine = (a: Account): boolean => sshUserProblem(a.user, null) !== null
+ *  command line, by the app's own rule (ssh-user-file.ts userNeedsFile). */
+const nameRefusedOnCommandLine = (a: Account): boolean => userNeedsFile(a.user, null)
 
 /** Lane L7 part 2f: onHost for an account whose name the ssh here refuses on
  *  its command line (an apostrophe: valid_ruser): its name and key named by an
@@ -883,12 +884,13 @@ function keepsItsVariable(spec: LaunchSpec): LaunchSpec {
 }
 
 /** A Terminal only tab (or a partner) through the route and the helper. */
-function plainTab(r: Round, id: string, postCommand?: string, partnerFolder?: string): { t: Tab; sid: string } {
+function plainTab(r: Round, id: string, postCommand?: string, partnerFolder?: string, token?: TokenStart): { t: Tab; sid: string } {
   const route = helperRoute(routeOf(r.m, r.a, { shellOnly: true, persistent: false, postCommand, partner: partnerFolder !== undefined }))
   // 2.1.3-beta.39 (lane LEG39, PR 3): the app's own composition (index.ts plainTerminalLaunchOf), which gives a cmd.exe command's file too.
   const launch = plainTerminalLaunchOf(id, { ...(postCommand ? { postCommand } : {}), remotePath: mutant('partner-in-home', r.name) ? undefined : partnerFolder }, r.m, {}, 200, 30)
   const made = launch.spec
-  const spec = mutant('wrapper-keeps-variable', r.name) && postCommand ? keepsItsVariable(made) : made
+  const built = mutant('wrapper-keeps-variable', r.name) && postCommand ? keepsItsVariable(made) : made
+  const spec = token ? tokenStartSpec(r.m, built, token) : built
   note(`${id}-argv`, { argv: spec.argv, line: spec.line ?? null, cwd: spec.cwd })
   inUse = 1
   const pty = new RemoteHelperPty({ appPtyId: id, machine: r.m, installId: r.machines.installId(), runner, spec, kind: route.kind, log, ...(launch.files.length > 0 ? { ownFiles: launch.files } : {}) })
@@ -907,6 +909,42 @@ async function askUntil(t: Tab, line: string, want: string, what: string, ms = 3
     t.pty.write(`${line}\r`)
     await new Promise((res) => setTimeout(res, 1000))
   }
+}
+
+/** 2.1.3-beta.44: a setup token under the round's shell. The program started there has it in its environment; no argument of
+ *  any process on the machine, and no file of the account's helper folders or its temporary folder, holds it. The value is made up,
+ *  and only its last eight characters are printed. */
+async function tokenOn(r: Round, shell: ShellId): Promise<void> {
+  const tail = randomBytes(48).toString('base64url')
+  const id = `e2e-${r.name}-token`
+  const { t, sid } = plainTab(r, id, undefined, undefined, { name: 'CLAUDE_CODE_OAUTH_TOKEN', value: `sk-ant-oat01-${tail}`, clears: ['ANTHROPIC_API_KEY'], email: 'someone@example.com' })
+  const ends: Readonly<Record<ShellId, string>> = {
+    cmd: 'echo T9:%CLAUDE_CODE_OAUTH_TOKEN:~-8%',
+    powershell: "Write-Output ('T9:' + $env:CLAUDE_CODE_OAUTH_TOKEN.Substring($env:CLAUDE_CODE_OAUTH_TOKEN.Length - 8))",
+    pwsh: "Write-Output ('T9:' + $env:CLAUDE_CODE_OAUTH_TOKEN.Substring($env:CLAUDE_CODE_OAUTH_TOKEN.Length - 8))",
+    'git-bash': 'echo "T9:${CLAUDE_CODE_OAUTH_TOKEN: -8}"',
+  }
+  try {
+    await askUntil(t, ends[shell], `T9:${tail.slice(-8)}`, 'the value in the program\'s environment')
+    // The read finds the holder by its session, so it would find a command line with the value.
+    expect(processesWith(sid).length).toBeGreaterThan(0)
+    expect(processesWith(tail.slice(0, 32))).toEqual([])
+    // Three folders of the account there: the helper's own, %LOCALAPPDATA%\aicc (the device folder's parent: the owner file, the
+    // helper's copy, the holders' store and session files); ~\.aicc\accounts, the sign-in folders of the accounts; and the
+    // temporary folder.
+    const folders = [path.win32.dirname(deviceOf(r.m).dev), `${r.m.home}\\.aicc\\accounts`, `${r.m.home}\\AppData\\Local\\Temp`]
+    const look = onHost(account('administrator'), [
+      `foreach($w in @('aicc-owner','${tail}')){$n=0;foreach($d in @(${folders.map((f) => psLiteral(f)).join(',')})){if(Test-Path -LiteralPath $d){$n+=@(Get-ChildItem -LiteralPath $d -Recurse -File -Force -ErrorAction SilentlyContinue | Select-String -SimpleMatch -List -Pattern $w -ErrorAction SilentlyContinue).Count}};Write-Output ('FOUND:'+$n)}`,
+    ])
+    expect(look.status, look.err).toBe(0)
+    const found = [...String(look.out).matchAll(/FOUND:(\d+)/g)].map((m) => Number(m[1]))
+    // The first word is one the helper's own folder holds (the owner file), which proves the files are read.
+    expect(found[0]).toBeGreaterThan(0)
+    expect(found[1]).toBe(0)
+  } finally {
+    await closeTab(t, id)
+  }
+  await untilHost('its holder to end', () => processesWith(sid), (v) => v.length === 0)
 }
 
 /** E5 under the round's shell: the wrapper run in that shell, as step L6.5 builds it. */
@@ -2030,6 +2068,40 @@ async function codexSettingsOn(r: Round): Promise<void> {
   }
 }
 
+/** LEFT44 (c): a Codex tab's start puts the app's skills, with their mark, in the skills folder its CLI lists them from, and a
+ *  start with the switches off takes them away. A folder of the run's own stands for the CLI's (never the account's ~/.codex). */
+async function codexSkillsOn(r: Round): Promise<void> {
+  const home = `.aicc-e2e-skills-${newNonce().slice(0, 8)}`
+  const standIn = `${r.m.home}\\${home}`
+  const m: RemoteMachineRecord = { ...r.m, codex: { path: fakeCli, version: '0.157.1' }, check: { at: Date.now(), ok: true } }
+  const via: typeof codexRemoteLaunch = { ...codexRemoteLaunch, launch: (...a) => { const l = codexRemoteLaunch.launch(...a); return l.homeSkills ? { ...l, homeSkills: { ...l.homeSkills, home } } : l } }
+  const names = PLUGIN_SKILLS.map(([, name]) => name)
+  const skill = (name: string): string => `${standIn}\\skills\\${name}`
+  const start = async (id: string, tools: boolean, read: () => void): Promise<void> => {
+    const plan = remoteLaunchOf(via, m, { provider: 'codex', codexOptions: { model: 'e2e-model', permissionsPreset: 'standard' } }, null, () => true, remoteSessionId(id), 200, 30, tools, false, tools ? {} : { skillsOff: names })
+    const route = helperRoute(routeOf(m, r.a, { shellOnly: false, persistent: false }))
+    inUse = 1
+    const t = watch(new RemoteHelperPty({ appPtyId: id, machine: m, installId: r.machines.installId(), runner, spec: plan.spec, plan, signals, log, kind: route.kind, ...(route.anchored ? { anchored: true } : {}) }))
+    try {
+      await until(`${id}'s banner`, () => t.text().includes('FAKE-CLI READY'))
+      read()
+    } finally {
+      await closeTab(t, id)
+    }
+    await untilHost(`${id}'s holder to end`, () => processesWith(plan.helper.sid), (v) => v.length === 0)
+  }
+  try {
+    await start(`e2e-${r.name}-skills`, true, () => {
+      for (const name of names) expect([existsThere(r.a, `${skill(name)}\\SKILL.md`), existsThere(r.a, `${skill(name)}\\${STAGED_SKILL_MARK}`)], name).toEqual(['file', 'file'])
+    })
+    await start(`e2e-${r.name}-skills-off`, false, () => {
+      for (const name of names) expect(existsThere(r.a, skill(name)), name).toBe('none')
+    })
+  } finally {
+    onHost(r.a, [`if ([IO.Directory]::Exists(${psLiteral(standIn)})) { [IO.Directory]::Delete(${psLiteral(standIn)}, $true) }`])
+  }
+}
+
 describe('a Windows machine as a host (plan 2.1.3-beta.30, section 5)', () => {
   it('1. is the leg\'s Windows system: each account with a key signs in by it, and the host answers the leg\'s architecture', () => {
     const seen: Record<string, unknown> = {}
@@ -2056,10 +2128,10 @@ describe('a Windows machine as a host (plan 2.1.3-beta.30, section 5)', () => {
   // Lane L7 part 2f (the owner's rule of 6 Dec 2026: Sean O'Brien's name), on
   // windows-x64: the apostrophe-name account. The ssh here refuses its name
   // on its command line (valid_ruser; the 9.5p2 Windows ships carries the
-  // check), so the app says why before any ssh starts (Add's question is not
-  // asked); the machine itself takes the name, by an ssh config file's User.
+  // check), so the app names it in a configuration file of its own
+  // (ssh-user-file.ts), which includes the run's ssh config and so its key.
   if (LEG.id === 'windows-x64' && !X64_NODE_ROUND) {
-    it('1b. an account named with a space and an apostrophe (lane L7 part 2f): the ssh here refuses its name on its command line, the app says why before ssh starts, and it signs in by an ssh config file\'s User', async () => {
+    it('1b. an account named with a space and an apostrophe (lane L7 part 2f; 2.1.3-beta.44): the ssh here refuses its name on its command line, and the app reaches it by a configuration file of its own', async () => {
       const a = account('apostrophe-name')
       expect(a.user).toBe("aicc O'Brien")
       const reading: Record<string, unknown> = { user: a.user }
@@ -2069,18 +2141,22 @@ describe('a Windows machine as a host (plan 2.1.3-beta.30, section 5)', () => {
         reading.commandLine = { status: g.status, err: String(g.stderr ?? '').trim().slice(0, 300) }
         expect(g.status, JSON.stringify(reading.commandLine)).not.toBe(0)
         expect(String(g.stderr ?? '')).toContain('remote username contains invalid characters')
-        // The app's Add: why, in its own words, before any ssh starts.
+        // The app's Add asks its question.
         const q = await machinesWith(memoryStore()).prepare([{ id: 'e2e', label: 'e2e host', sessionType: 'ssh', sshConfig: { host: hosts.host, port: hosts.port, username: a.user, remoteOs: 'windows' } }], 'e2e')
         reading.prepare = q
-        // 2.1.3-beta.32 (plan D57): with its code, and the ssh's refusal as its data, bounded.
-        expect(q).toEqual({ ok: false, message: `It cannot be added: ${USER_SSH_REFUSED}.`, messageCode: 'target-refused', messageData: reasonDataText(USER_SSH_REFUSED) })
-        // The machine takes the name: by an ssh config file's User.
-        const r = onHostByConfig(a, TOOLS.hostFacts)
-        const facts = TOOLS.readHostFacts(r.out)
-        reading.byConfig = { status: r.status, ...facts, err: r.status === 0 ? undefined : r.err }
-        expect(r.status, r.err).toBe(0)
-        expect(facts.who.split('\\').pop()).toBe(a.user)
-        expect(facts.profile).toMatch(/\\aicc O'Brien(\.[^\\]+)?$/)
+        expect(q.ok, JSON.stringify(q)).toBe(true)
+        // The app's own ssh signs in: the user in its file, the run's key in the included config.
+        useKey(a)
+        const n = newNonce()
+        const r = await runScript(runner, { host: hosts.host, port: hosts.port, user: a.user }, 'probe', [n, newNonce(), newNonce(), WINDOWS_PROBE_CLIS], { firstConnection: true, host: { flavour: 'windows' } })
+        const res = readScriptResult(r.stdout, n)
+        reading.probe = { code: r.code, ok: res?.ok ?? null, err: r.stderr.slice(0, 600) }
+        expect(res?.ok, JSON.stringify(reading.probe)).toBe(true)
+        const read = readWindowsProbe(res!.values, WINDOWS_PROBE_CLIS)
+        if (!read.ok) throw new Error(`the probe's answer did not read: ${read.key} ${read.why}`)
+        reading.account = read.probe.account
+        expect(read.probe.account.split('\\').pop()).toBe(a.user)
+        expect(read.probe.home).toMatch(/\\aicc O'Brien(\.[^\\]+)?$/)
       } finally {
         note('apostrophe-name', reading)
       }
@@ -2169,6 +2245,9 @@ describe('a Windows machine as a host (plan 2.1.3-beta.30, section 5)', () => {
         it(`E14 a container config's post-connect command under ${SHELLS[shell].name} runs on the machine as a step of its own, and its exit status is what the tab is told`, async () => {
           await machineStepOn(round(), shell)
         }, 420_000)
+        it(`a setup token under ${SHELLS[shell].name} is in its program's environment, on no command line and in no file of the helper's`, async () => {
+          await tokenOn(round(), shell)
+        }, 300_000)
         it(`E6 a partner terminal under ${SHELLS[shell].name} opens in its folder`, async () => {
           await partnerOn(round(), shell)
         }, 180_000)
@@ -2192,6 +2271,9 @@ describe('a Windows machine as a host (plan 2.1.3-beta.30, section 5)', () => {
           }, 600_000)
           it(`a stand-in Codex home's own settings reach an account folder there under ${SHELLS[shell].name}, written only over the file that was read (2.1.3-beta.42, #846)`, async () => {
             await codexSettingsOn(round())
+          }, 300_000)
+          it(`a Codex tab's start puts the app's skills where its CLI lists them there under ${SHELLS[shell].name}, and a start with the switches off takes them away (LEFT44)`, async () => {
+            await codexSkillsOn(round())
           }, 300_000)
           it(`a held session's own conversation file there under ${SHELLS[shell].name}: listed and read over the app's own connection (2.1.3-beta.44)`, async () => {
             await conversationOn(round())

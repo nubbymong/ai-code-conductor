@@ -203,6 +203,8 @@ export const DEFAULT_TERMINAL_SETTINGS: TerminalSettings = {
 }
 
 export interface AppSettings {
+  /** 2.1.3-beta.44: the person went on after being told this computer has no key store (NoKeyStoreAsk). */
+  noKeyStoreAccepted?: boolean
   defaultWorkingDirectory: string
   terminalFontSize: number
   terminal: TerminalSettings
@@ -432,6 +434,9 @@ export interface AppSettings {
    *  Settings Logs group. Absent or empty = every assistant is indexed. Main reads this key from the saved settings
    *  (readConfig('settings').loggingOffProviders); an id it does not know is kept and does nothing. */
   loggingOffProviders?: string[]
+  /** 2.1.3-beta.44: the machines (their device ids) left out of Transcripts and Tokenomics, set by the Machines page. Main reads it
+   *  from the saved settings (logging/machine-conversations.ts leftOutMachines): nothing is copied from one, and what was goes. */
+  transcriptsMachinesOff?: string[]
   /** LOGS40 PR 4: index a conversation's subagents (the sidechain messages). Absent = on; false applies to
    *  sessions started after the change (a run already going keeps what it started with, even if a new tab resumes
    *  its conversation). */

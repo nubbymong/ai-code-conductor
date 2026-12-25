@@ -499,9 +499,10 @@ test('web sign-ins made in 2.1.3-beta.42 are still there after the update, and a
     }
     record('result', 'passed')
   } finally {
-    // A run that did not pass says what the app's log said of the save, and when.
-    if (readings.result !== 'passed') record('save-lines-at-failure', saveLines())
     server.close()
     putKeychainsBack?.()
+    // A run that did not pass says what the app's log said of the save, and when. Written after the clean-up, so a
+    // failure to write it cannot skip that.
+    if (readings.result !== 'passed') record('save-lines-at-failure', saveLines())
   }
 })

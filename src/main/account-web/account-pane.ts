@@ -65,13 +65,14 @@ import { blockPartitionDownloads, diagHost, subFrameNavAllowed, toChromeUserAgen
 import { allowPartitionPermissions, claudeAiPageMayUse, denyPartitionPermissions, type PermissionAllowance } from './partition-permissions'
 import { clearCodexWebSession } from './codex-web-session'
 import { readAccountEmail, readServiceAccountEmail } from './account-email-read'
-import { claudeWebStoreIsNewer, getWebSession, NEWER_WEB_STORE_REASON, saveWebSession, removeWebSession } from './session-store'
+import { claudeWebStoreIsNewer, getWebSession, NEWER_WEB_STORE_REASON, saveWebSession, removeWebSession, readClaudeWebRecordsForSweep } from './session-store'
 import { clearWebSession, isClaudeWebClearing, WEB_SESSION_CLEARING_REASON } from './sign-in'
 import { refreshClaudeWebExpiry } from './web-session-expiry'
-import { getCodexWebSession, saveCodexWebSession, removeCodexWebSession } from './codex-web-store'
+import { getCodexWebSession, saveCodexWebSession, removeCodexWebSession, readCodexWebRecordsForSweep } from './codex-web-store'
 import { attachPaneView, detachPaneView } from '../pane-slot'
 import { flushPartitionCookies } from './flush-cookies'
 import { keptPartition, keptSession } from '../browser-store/door'
+import { CLICK_TAKE, CLICK_WATCH } from './click-watch'
 
 /** Where the account surface starts: the account's artifacts. claude.ai
  *  redirects an unauthenticated visit to its login page by itself. */
@@ -317,6 +318,9 @@ interface PaneEntry {
    *  that press is unused and still the latest input (noteMouseRelease), on
    *  the steady clock (inputClock); null for never. */
   inputAt: number | null
+  /** When the view last had any key, mouse button or tap, one that lets
+   *  nothing out included; null for never. */
+  osInputAt: number | null
   /** That input has already let one popup or link through. */
   inputUsed: boolean
   /** Counts the inputs noted in the view, so the answer for an older key
@@ -380,6 +384,11 @@ function noteMouseRelease(entry: PaneEntry, button: string | null): void {
   entry.inputAt = inputClock()
 }
 
+/** A key, a mouse button or a tap within the window: what the view lets out is then that input's to decide. */
+function hadInput(entry: PaneEntry): boolean {
+  return entry.osInputAt !== null && inputClock() - entry.osInputAt <= USER_INPUT_WINDOW_MS
+}
+
 /** The world the view's focused element is read in: one of the app's own,
  *  never the page's (a page script cannot change what is read there). */
 const FOCUS_READ_WORLD_ID = 2
@@ -418,23 +427,29 @@ export const FOCUSED_CONTROL_PROBE = `(() => {
   }
 })()`
 
-/** Whether the key just pressed in the view landed on a link or a button,
- *  read in the app's own world and bounded by the input window. False on any
- *  failure, a late answer, or anything but a plain yes. */
-async function keyLandedOnControl(wc: WebContentsView['webContents']): Promise<boolean> {
+/** `code` run in the app's own world of the view: undefined on a failure or an answer past the input window. */
+async function readInOwnWorld(wc: WebContentsView['webContents'], code: string): Promise<unknown> {
   let timer: ReturnType<typeof setTimeout> | undefined
   try {
-    if (typeof wc.executeJavaScriptInIsolatedWorld !== 'function') return false
-    const answer = await Promise.race([
-      Promise.resolve(wc.executeJavaScriptInIsolatedWorld(FOCUS_READ_WORLD_ID, [{ code: FOCUSED_CONTROL_PROBE }])),
-      new Promise<false>((resolve) => { timer = setTimeout(() => resolve(false), USER_INPUT_WINDOW_MS) }),
+    if (typeof wc.executeJavaScriptInIsolatedWorld !== 'function') return undefined
+    return await Promise.race([
+      Promise.resolve(wc.executeJavaScriptInIsolatedWorld(FOCUS_READ_WORLD_ID, [{ code }])),
+      new Promise<undefined>((resolve) => { timer = setTimeout(() => resolve(undefined), USER_INPUT_WINDOW_MS) }),
     ])
-    return answer === true
   } catch {
-    return false
+    return undefined
   } finally {
     if (timer !== undefined) clearTimeout(timer)
   }
+}
+
+const keyLandedOnControl = async (wc: WebContentsView['webContents']): Promise<boolean> =>
+  (await readInOwnWorld(wc, FOCUSED_CONTROL_PROBE)) === true
+
+/** A fresh trusted click that no key and no mouse came with (click-watch.ts) lets one hand-off through. */
+async function pressedWithoutInput(entry: PaneEntry): Promise<boolean> {
+  const age = await readInOwnWorld(entry.view.webContents, CLICK_TAKE)
+  return typeof age === 'number' && age >= 0 && age <= USER_INPUT_WINDOW_MS && !hadInput(entry)
 }
 
 /** Note an Enter or Space in the view: it counts as the user's click only
@@ -463,7 +478,12 @@ function withUserInput(entry: PaneEntry, go: () => void, refused: () => void): v
   const decide = (): void => {
     if (entry.closed) return
     if (takeUserInput(entry, askedAfter)) go()
-    else refused()
+    else if (hadInput(entry)) refused()
+    else void pressedWithoutInput(entry).then((pressed) => {
+      if (entry.closed) return
+      if (pressed) go()
+      else refused()
+    })
   }
   const pending = entry.keyCheck
   if (pending) void pending.then(decide)
@@ -910,6 +930,7 @@ function openPane(
       refreshTimer: null,
       closed: false,
       inputAt: null,
+      osInputAt: null,
       inputUsed: false,
       inputSeq: 0,
       inputAtSeq: 0,
@@ -1007,18 +1028,25 @@ function openPane(
     })
     // The user's own input in the view: a mouse press, a tap on a touch
     // screen, or Enter / Space that landed on a link or a button (read just
-    // after the key, noteKeyInput). Only these let a popup or a link out
-    // through (above). A press's release renews that press's own unused arm
+    // after the key, noteKeyInput). These let a popup or a link out through
+    // (above), and so does a trusted click that came with no key and no mouse
+    // (click-watch.ts). A press's release renews that press's own unused arm
     // (noteMouseRelease), so a slow click still opens what it clicks.
     view.webContents.on('before-mouse-event', (_event, mouse) => {
       const button = typeof mouse?.button === 'string' ? mouse.button : null
+      if (mouse?.type === 'mouseDown' || mouse?.type === 'mouseUp') entry.osInputAt = inputClock()
       if (mouse?.type === 'mouseDown') noteMousePress(entry, button)
       else if (mouse?.type === 'mouseUp') noteMouseRelease(entry, button)
     })
     view.webContents.on('input-event', (_event, input) => {
-      if (isTap(input)) noteUserInput(entry)
+      if (!isTap(input)) return
+      entry.osInputAt = inputClock()
+      noteUserInput(entry)
     })
+    // Each document is watched for a press that comes with no key and no mouse.
+    view.webContents.on('dom-ready', () => { void readInOwnWorld(view.webContents, CLICK_WATCH) })
     view.webContents.on('before-input-event', (_event, input) => {
+      if (input.type === 'keyDown' || input.type === 'keyUp') entry.osInputAt = inputClock()
       if (isActivationKey(input)) noteKeyInput(entry)
       // Esc closes the pane exactly like the ordinary view.
       if (input.type === 'keyDown' && input.key === 'Escape') {
@@ -1204,6 +1232,18 @@ export function closeCodexAccountPanesWhere(shouldClose: (sessionId: string, acc
     if (close && closeAccountPane(sessionId, reason)) n++
   }
   return n
+}
+
+/** Whether a web sign-in is on record for the account whose page this is. A
+ *  record that cannot be read through counts as one: nothing is offered to be
+ *  emptied on a reading that cannot tell. */
+export function webSignInOnRecord(page: { profileId: string } | { accountId: string }): boolean {
+  if ('profileId' in page) {
+    const read = readClaudeWebRecordsForSweep()
+    return !read.ok || read.profiles.has(page.profileId)
+  }
+  const read = readCodexWebRecordsForSweep()
+  return !read.ok || read.accounts.has(page.accountId)
 }
 
 /** Tear down all account panes — app quit. */

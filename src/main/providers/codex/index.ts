@@ -27,6 +27,7 @@ import { rewriteKeptCodexHookFile } from './kept-hooks'
 import { CODEX_PINNED_CLI_VERSION, CODEX_MIN_SUPPORTED_VERSION, CODEX_MAX_TESTED_VERSION } from './cli-contract'
 import { codexInstallRecipes, codexUpdateArgv, codexUpdateEndsFirst } from './install-recipes'
 import { fetchCodexLatestVersion } from '../../sentinel/sentinel-codex-changelog'
+import { CODEX_VERSION_CHECK } from './version-check'
 import { codexOperationBaseEnv } from './process-env'
 import { runCodexCli, defaultCodexRunDeps } from './cli-runner'
 import { codexCliEnv } from './cli-env'
@@ -676,19 +677,27 @@ function inheritedCodexHome(env: NodeJS.ProcessEnv): Readonly<Record<string, str
  *  app's own code does an item added to the checklist later and the package has
  *  no member yet (its config options), or a known gap by name where Codex does
  *  not do an item the way Claude Code does (parity = the same as Claude Code;
- *  the gaps are where S2.11 starts). A gap may sit on a cell where the members
- *  exist: the status line on a machine has its remote status line, which reads
- *  the model and the reasoning level from the last turn only. Held to it by
+ *  the gaps are where S2.11 starts). Its state (working, Needs you, done) comes
+ *  from its events and its screen, and the model and level it runs from its
+ *  footer, read for every open tab (2.1.3-beta.44). Held to it by
  *  tests/wp1/provider-conformance.test.ts. */
 const CODEX_QUIT: HarnessCell = { members: ['session.exitKeys', 'session.detectUiRunning'] }
-const CODEX_ACTIVE_STATUS: HarnessCell = { gap: 'activeStatusInEveryState' }
-const CODEX_RUNNING_MODEL: HarnessCell = { gap: 'runningModelAndReasoning' }
+/** Working, Needs you and done (2.1.3-beta.44). Needs you comes from its hook events (attentionHooks says which), the turn
+ *  and what it keeps running from its screen's words, its events listing nothing of that. */
+const CODEX_STATE_SCREEN = ['descriptor.turnOnScreen', 'descriptor.backgroundTasksOnScreen', 'descriptor.runningFromScreenOnly'] as const
+const codexStatus = (...events: string[]): HarnessCell => ({ members: ['session.attentionHooks', ...events, ...CODEX_STATE_SCREEN] })
+/** The model, level and mode it runs: its footer, read for every open tab, and what a turn's record says. On a machine,
+ *  the remote status line says the last turn's. */
+const CODEX_RUNNING_MODEL: HarnessCell = { members: ['descriptor.footerShown', 'session.ingestSessionTelemetry'] }
+const CODEX_RUNNING_MODEL_THERE: HarnessCell = { members: ['descriptor.footerShown', 'session.remoteLaunch.statusLine'] }
 const CODEX_REALM: HarnessCell = { members: ['realmFolders.prepare', 'launch.prepare'] }
 const CODEX_USAGE: HarnessCell = { members: ['usage.live', 'usage.lastSeen'] }
 const CODEX_SETTINGS_HERE: HarnessCell = { members: ['settings.compose'] }
 const CODEX_CARRY: HarnessCell = { members: ['realmFolders.copyConversation', 'session.lifecycle.keptConversationSource'] }
 const CODEX_RESUME: HarnessCell = { members: ['session.lifecycle.keptConversation', 'session.warmResumeLookup'] }
 const CODEX_SENTINEL: HarnessCell = { members: ['setup.supportedVersions', 'review'] }
+/** A machine's version, as its last Check read it, goes into the same comparison (sentinel/sentinel-machines.ts). */
+const CODEX_SENTINEL_THERE: HarnessCell = { members: ['setup.versionCheck'] }
 /** The seam gap: the app's own code does it, and this package has no member that does (the config editor's rows
  *  and the launch's fields are the app's). */
 const CODEX_IN_APP_CODE: HarnessCell = { gap: HARNESS_SEAM_GAP }
@@ -721,13 +730,13 @@ export const CODEX_HARNESS: HarnessClaim = {
       helperThere: { members: ['session.remoteLaunch.launch', 'session.remoteLaunch.hostReads'] },
     },
     restartClose: { local: CODEX_QUIT, helperHere: CODEX_QUIT, helperThere: { members: ['session.remoteLaunch.launch', 'session.remoteLaunch.updateArgv'] } },
-    status: { local: CODEX_ACTIVE_STATUS, helperHere: CODEX_ACTIVE_STATUS, helperThere: CODEX_ACTIVE_STATUS },
+    status: { local: codexStatus('session.lifecycle.hookEvent'), helperHere: codexStatus('session.heldHookKinds'), helperThere: codexStatus('session.remoteLaunch.hookFields') },
     events: {
       local: { members: ['session.prepareSessionHooks', 'session.lifecycle.hookEvent'] },
       helperHere: { members: ['session.heldHookKinds', 'session.rewriteSessionHooks'] },
       helperThere: { members: ['session.remoteLaunch.hookFields', 'session.remoteLaunch.launch'] },
     },
-    statusLine: { local: CODEX_RUNNING_MODEL, helperHere: CODEX_RUNNING_MODEL, helperThere: CODEX_RUNNING_MODEL },
+    statusLine: { local: CODEX_RUNNING_MODEL, helperHere: CODEX_RUNNING_MODEL, helperThere: CODEX_RUNNING_MODEL_THERE },
     modelEffort: { local: CODEX_MODEL_EFFORT, helperHere: CODEX_MODEL_EFFORT, helperThere: CODEX_MODEL_EFFORT },
     imagePaste: { local: CODEX_IMAGE_PASTE, helperHere: CODEX_IMAGE_PASTE, helperThere: CODEX_IMAGE_PASTE_ON_MACHINE },
     agentTools: {
@@ -742,9 +751,11 @@ export const CODEX_HARNESS: HarnessClaim = {
     signIn: { local: CODEX_SIGN_IN, helperHere: CODEX_SIGN_IN, helperThere: { members: ['session.remoteLaunch.accounts'] } },
     weeklyUsage: { local: CODEX_USAGE, helperHere: CODEX_USAGE, helperThere: { members: ['session.remoteLaunch.accountUsage', 'session.remoteLaunch.accountField'] } },
     tokenomics: { members: ['pricing', 'session.ingestSessionTelemetry'] },
-    switchCarry: { local: CODEX_CARRY, helperHere: CODEX_CARRY, helperThere: { gap: 'journalsCarriedOnMachine' } },
+    // On a machine nothing has to be carried: the accounts there share one sessions folder (CODEX_SHARED_FOLDERS), and a
+    // resumed conversation keeps its id, so its agents' work is where it was (codex-switch-shared-sessions.test.ts).
+    switchCarry: { local: CODEX_CARRY, helperHere: CODEX_CARRY, helperThere: { members: ['session.remoteLaunch.accounts'] } },
     resume: { local: CODEX_RESUME, helperHere: CODEX_RESUME, helperThere: { members: ['session.remoteLaunch.conversationOf', 'session.remoteLaunch.resumeArgs'] } },
-    sentinel: { local: CODEX_SENTINEL, helperHere: CODEX_SENTINEL, helperThere: { gap: 'versionOnMachine' } },
+    sentinel: { local: CODEX_SENTINEL, helperHere: CODEX_SENTINEL, helperThere: CODEX_SENTINEL_THERE },
   },
 }
 
@@ -821,6 +832,7 @@ export function createCodexPackage(deps: CodexPackageDeps = {}): ProviderPackage
       discover,
       installRecipes: codexInstallRecipes,
       supportedVersions: Object.freeze({ minimum: CODEX_MIN_SUPPORTED_VERSION, maximumTested: CODEX_MAX_TESTED_VERSION }),
+      versionCheck: CODEX_VERSION_CHECK,
       // 2.1.3-beta.34 (Restart session v2, D4 and D7): the newest stable
       // release, and the install step a restart runs while one is waiting.
       update: {

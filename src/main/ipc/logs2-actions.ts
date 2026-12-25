@@ -387,7 +387,8 @@ export function registerLogs2Actions(handle: HandleFn, query: QueryFn, getWindow
     const place = await placeOf(conversationId)
     if (!place) return null
     const newest = place.files[0]
-    const uuid = newest && UUID_RE.test(newest.key) ? newest.key : null
+    // A conversation of another machine is named by the id Tokenomics stored it by (Open in Tokenomics).
+    const uuid = newest && (place.machineId !== null || UUID_RE.test(newest.key)) ? newest.key : null
     const base = { uuid, cwd: place.projectCwd, configId: place.configId, provider: place.provider, machineId: place.machineId }
     // a conversation of another machine is resumed there (the page turns it off): nothing of this computer is looked at
     if (place.machineId !== null) return { ...base, fileThere: false }

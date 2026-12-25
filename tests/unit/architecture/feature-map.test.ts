@@ -45,20 +45,24 @@ import type { Site } from './renderer-scan'
 // without its node raises the rest above the ceiling and fails. None is raised.
 
 const CEILINGS = {
-  menus: 41,
+  menus: 38,
   settings: 81,
   pages: 11,
   shortcuts: 5,
   harnessItems: 19,
   usageIds: 29,
-  guideCards: 25,
+  guideCards: 23,
   tourSteps: 7,
-  knowledgeSections: 19,
+  knowledgeSections: 17,
   tips: 129,
 } satisfies Record<ListName, number>
 
 /** Action names longer than three words that exist today, each with its element: a counted list that only shrinks. */
 const LONG_NAMES: readonly string[] = []
+
+/** Test ids of sites whose hover the app draws itself: the title is empty on purpose, so the browser shows no
+ *  ancestor's title beside the app's own. A counted list, each with its element on the map. */
+const OWN_HOVER: readonly string[] = ['card-run-count']
 
 // --- rule 1: shape ------------------------------------------------------------------------
 
@@ -360,7 +364,9 @@ function consistency(w: World): string[] {
     }
   }
   // No literal title is empty (a hover that is there and says nothing): the scan marks it on its site.
-  for (const [file, s] of w.scan) for (const site of s.sites) if (site.emptyTitle) out.push(`${file}: an empty title at line ${site.line}`)
+  for (const [file, s] of w.scan) {
+    for (const site of s.sites) if (site.emptyTitle && !site.anchors.some((a) => OWN_HOVER.includes(a.value))) out.push(`${file}: an empty title at line ${site.line}`)
+  }
   return out
 }
 
@@ -485,7 +491,7 @@ const pasted = (w: World, kinds: Site['kinds']): void => {
 const MUTANTS: Mutant[] = [
   { name: 'a feature naming a setting that does not exist', rule: 'links', says: 'is not an AppSettings key', mutate: (w) => { find(w, 'tab-strip.session-tab.extra-args-mark').when = { setting: ['noSuchSetting'] } } },
   { name: 'a tip naming a map node that does not exist', rule: 'links', says: 'its map node tab-strip.nothing does not exist', mutate: (w) => { w.all.tips.push({ id: 'tip.mutant', map: 'tab-strip.nothing' }) } },
-  { name: 'a mapped part taken off the map (a menu one more than its ceiling)', rule: 'coverage', says: 'menus: 42 not on the map, the ceiling is 41', mutate: (w) => { find(w, 'tab-strip.session-tab.menu').anchor = { testid: 'tab-menu' } } },
+  { name: 'a mapped part taken off the map (a menu one more than its ceiling)', rule: 'coverage', says: 'menus: 39 not on the map, the ceiling is 38', mutate: (w) => { find(w, 'tab-strip.session-tab.menu').anchor = { testid: 'tab-menu' } } },
   { name: 'a feature linked to a paragraph that never says what it draws (More tabs on the pages paragraph)', rule: 'links', says: 'tab-strip.more-tabs: the paragraph of pages that begins "A page from the left rail opens in the page tab" does not say "counts the tabs out of sight"', mutate: (w) => { feature(w, 'tab-strip.more-tabs').knowledge = [{ section: 'pages', starts: 'A page from the left rail opens in the page tab', covers: 'counts the tabs out of sight' }] } },
   { name: 'a paragraph whose words no longer say what its link covers', rule: 'links', says: 'tab-strip.session-tab: the paragraph of sessions that begins "The sidebar. Saved and Running are one switch" does not say "a tab that needs you lights', mutate: (w) => { w.all.knowledge.sessions = w.all.knowledge.sessions.replace('a tab that needs you lights in its own colour', 'a tab that needs you is marked') } },
   { name: 'a paragraph link that covers no words (an empty phrase is in every paragraph)', rule: 'links', says: 'tab-strip.more-tabs: the paragraph of sessions that begins "The sidebar. Saved and Running are one switch" does not say ""', mutate: (w) => { feature(w, 'tab-strip.more-tabs').knowledge[0].covers = '' } },

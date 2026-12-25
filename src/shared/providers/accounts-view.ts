@@ -18,6 +18,7 @@ import type {
   AccountLifecycle, AuthMethod, KnownAuthState, OperationalState, IdentityAssurance, RealmLifecycle, DiscoveryState, Compatibility,
 } from './model'
 import type { CapabilityKey } from './capabilities'
+import type { ServedModels } from '../model-registry'
 import type { ProviderMigrationMarker, ProviderMigrationSkipReason, RegistryErrorCode, SetupJournalState, IdentityConflict } from './registry'
 
 /** The user's durable yes or no for a provider, or nothing durable yet. */
@@ -116,6 +117,8 @@ export interface AccountView {
    *  the profile id), so a surface that lists the provider's own accounts
    *  can show each one's registry state. */
   legacyId?: string
+  /** 2.1.3-beta.44: the models it is served, as far as the app knows (registryForAccount). Absent: not known. */
+  servedModels?: ServedModels
   /** When it was archived; present only on an archived account. */
   archivedAt?: number
   /** A sign in again moved it to a new sign-in and the old one is still

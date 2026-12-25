@@ -16,7 +16,7 @@ export function logPageOpened(view: string): void {
   if ((APP_PAGES as readonly string[]).includes(view)) send('page', view)
 }
 
-/** The canvas was opened from its button. */
-export function logCanvasOpened(): void {
-  send('canvas', 1)
+/** A session's canvas pane was opened or closed. */
+export function logCanvasPane(open: boolean): void {
+  send(open ? 'canvas' : 'canvas closed', 1)
 }

@@ -41,6 +41,9 @@ const h = vi.hoisted(() => {
   }
 })
 
+// The notice before macOS asks about the local network: who it was told of; while `hold` is set, the answer waits for it.
+const notice = vi.hoisted(() => ({ hosts: [] as unknown[], hold: null as Promise<void> | null }))
+vi.mock('../../../src/main/mac-permission', () => ({ beforeLocalNetwork: (host: unknown) => { notice.hosts.push(host); return notice.hold } }))
 vi.mock('../../../src/main/config-manager', () => ({
   readConfig: (name: string) => (name === 'settings' ? h.settings : name === 'configs' ? h.configs : null),
 }))
@@ -159,6 +162,35 @@ describe('the machines the app log names (#849)', () => {
     register()
     expect(fields()).toBe('machine=Rocky')
     forgetLogFacts()
+  })
+})
+
+describe('the notice before macOS asks about the local network', () => {
+  beforeEach(() => { notice.hosts.length = 0; notice.hold = null })
+
+  it('at Connect, Add\'s prepare and a Check the user pressed, told of the machine reached; never for a reading', async () => {
+    register()
+    await call(IPC.MACHINES_REMOTE_STATE)
+    expect(notice.hosts).toEqual([])
+    await call(IPC.MACHINES_REMOTE_PREPARE, 'cfg-key')
+    await call(IPC.MACHINES_REMOTE_CONNECT, { host: 'build.lan', user: 'dev', port: 22, signIn: 'key' })
+    await call(IPC.MACHINES_REMOTE_CHECK, DID)
+    expect(notice.hosts).toEqual(['pi.lan', 'build.lan', 'rocky.lan'])
+  })
+
+  it('each waits for it before it reaches the machine', async () => {
+    register()
+    const w = watch()
+    let release: () => void = () => {}
+    notice.hold = new Promise<void>((r) => { release = r })
+    const all = [call(IPC.MACHINES_REMOTE_PREPARE, 'cfg-key'), call(IPC.MACHINES_REMOTE_CHECK, DID)]
+    for (let i = 0; i < 5; i++) await Promise.resolve()
+    expect(w.prepare).not.toHaveBeenCalled()
+    expect(w.check).not.toHaveBeenCalled()
+    release()
+    await Promise.all(all)
+    expect(w.prepare).toHaveBeenCalledTimes(1)
+    expect(w.check).toHaveBeenCalledTimes(1)
   })
 })
 

@@ -15,5 +15,8 @@ export const CONFIG_ACCOUNTS_FILE = 'config-accounts.json'
 /** The account each tab through the session helper was launched on (remote-helper/tab-launch-account.ts). */
 export const TAB_LAUNCH_ACCOUNTS_FILE = 'tab-launch-accounts.json'
 
+/** The setup tokens' dates and ticked machines, never a token (setup-token.ts). */
+export const SETUP_TOKENS_FILE = 'setup-tokens.json'
+
 /** Those of them that hold secrets: a copy is made owner-only, as the two secret config keys' files are. */
 export const SECRET_CONFIG_DIR_FILES: readonly string[] = [GITHUB_CONFIG_FILE]

@@ -57,6 +57,7 @@ import {
   THIS_COMPUTER,
 } from '../words'
 import { MachinesRow } from './MachinesRow'
+import { SetupTokenRow, useSetupToken } from './SetupTokenRow'
 
 /** What the bar changed, for the line to show before main answers. */
 export interface LineEdit {
@@ -87,10 +88,9 @@ export interface LineMessage {
   checked?: { answer: KnownAuthState; authState: KnownAuthState; operationalState: OperationalState; lifecycle: AccountLifecycle }
 }
 
-/** Slots, so the setup token (#500) and Lend (#443) only add: a row in the
- *  Sign-in section, and a control beside its Machines count. */
+/** A slot, so Lend (#443) only adds: a control beside the Sign-in section's
+ *  Machines count. */
 export interface AccountDetailsSlots {
-  tokenRow?: (item: LedgerItem) => React.ReactNode
   otherMachinesControl?: (item: LedgerItem) => React.ReactNode
 }
 
@@ -352,12 +352,16 @@ export function AccountDetails({ item, data, now, theme, actions, nameOf, onMenu
   // #540, D37, D54: the machines it is signed in on or used on, and the
   // machines it may be signed in on from here. This computer counts while
   // the account is signed in here as itself (ledger.ts signedInHere).
+  // 2.1.3-beta.44: the account's setup token, where its program makes one.
+  const token = useSetupToken(item.profile?.id)
+  const ticked = token?.entry ? new Set(token.entry.machines) : undefined
   const machines = accountMachines({
     providerId: item.providerId,
     accountId: item.account.id,
     sessions: item.sessions,
     here: { signedIn: signedInHere(item, now), words: signIn.text },
     data: data.machines,
+    ...(token?.entry ? { token: token.entry } : {}),
   })
   const [machineNotice, setMachineNotice] = useState<MachineRefusal | null>(null)
   useOnChange(() => { setMachineNotice(null) }, [item.key])
@@ -497,8 +501,9 @@ export function AccountDetails({ item, data, now, theme, actions, nameOf, onMenu
         <div className="flex flex-col min-w-0" data-testid="accounts-layers">
           <CliLayer {...layerProps} />
           <WebLayer {...layerProps} />
-          {slots?.tokenRow?.(item)}
+          {token && <SetupTokenRow token={token} name={item.name} email={email} machines={machines.rows.filter((r) => r.did !== null && ticked?.has(r.did)).map((r) => r.name)} />}
           <MachinesRow
+            {...(token && ticked ? { ticks: { on: ticked, toggle: token.tick, opened: token.opened } } : {})}
             accountKey={item.key}
             machines={machines}
             onSignIn={(did) => { setMachineNotice(actions.signInOnMachine(key, did)) }}

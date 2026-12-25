@@ -16,9 +16,10 @@
 // what happens to a settings file that does not parse is the settings load's
 // call, not a tools reader's.
 import { readConfigChecked, type ConfigReadOutcome } from './config-manager'
-import { logWarn } from './debug-logger'
+import { logInfo, logWarn } from './debug-logger'
 import { conductorToolGroupSwitches } from './conductor-tools-groups'
 import { TOOLS_OFF_REASON, visionBrowserOffReason } from '../shared/agent-tools'
+import { PLUGIN_SKILLS, VISION_SKILL } from './canvas/canvas-plugin-text'
 
 export interface ConductorToolSwitchState {
   /** The master switch: whether the built-in tools reach a session at all. */
@@ -87,9 +88,27 @@ export function visionBrowserWanted(state: ConductorToolSwitchState): boolean {
 
 /** Why it is not wanted, in the words of the switch that is off (Vision, or
  *  Agent tools: the master); null while it is wanted. Settings that cannot be
- *  read read as the master off. */
+ *  read read as the master off. A dev run held off reads as Vision off. */
 export function visionBrowserOffReasonOf(state: ConductorToolSwitchState): string | null {
+  if (visionHeldOff) return visionBrowserOffReason(true, false)
   return state.switches === null ? TOOLS_OFF_REASON : visionBrowserOffReason(state.master, state.switches.vision)
+}
+
+let visionHeldOff = false
+
+/** The app's skills the switches keep from a start, by folder name: all of them while Agent tools is off, conductor-vision while
+ *  Vision is off (or a dev run holds it off). None while the settings cannot be read: nothing was switched off. */
+export function skillsSwitchedOff(state: ConductorToolSwitchState = readConductorToolSwitches()): readonly string[] {
+  if (state.switches === null) return []
+  if (!state.master) return PLUGIN_SKILLS.map(([, name]) => name)
+  return visionHeldOff || state.switches.vision === false ? [VISION_SKILL] : []
+}
+
+/** `ccc --no-vision` (CCC_DISABLE_VISION=1) holds Vision off for a dev run. A packaged app never reads it, and the
+ *  switch the user saved is not changed. main calls this once at its start. */
+export function holdVisionOffForDevRun(env: Readonly<Record<string, string | undefined>>, isPackaged: boolean): void {
+  visionHeldOff = !isPackaged && env.CCC_DISABLE_VISION === '1'
+  if (visionHeldOff) logInfo('[vision] This dev run holds Vision off (CCC_DISABLE_VISION): the switch you saved is not changed')
 }
 
 /** Whether the built-in tools are on now: off while the settings cannot be read. */

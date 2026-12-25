@@ -12,14 +12,15 @@ import { settleHostSignInTab } from '../utils/hostSignIn'
  * accounts as its last read found them (phase 3's MACHINES_REMOTE_ACCOUNTS,
  * no exec; then each push as a read lands), the machines' names, the
  * not-signed-in notices waiting to be answered (frame 2), and the tabs that
- * go on once a sign-in there ends signed in.
+ * go on once a sign-in ends signed in (there, or since 2.1.3-beta.44 one the
+ * Switch account list started on this computer).
  *
  * Read by the account cards (frame 1), the Machines card (frame 4) and the
  * Switch Account list (frame 3). Nothing here is saved: the machines are read
  * again in each run, at Check, the start-up list, a sign-in tab's end and
  * each helper tab's launch (main's section 3.1.6), never polled.
  *
- * Round 1 (MAJOR-1): a tab waits for one sign-in tab, not for any sign-in of
+ * Round 1 (MAJOR-1): a tab waits for one sign-in, not for any sign-in of
  * that account there: see HostWaiting and pruneHostWaits.
  */
 
@@ -64,7 +65,9 @@ export interface HostNotice {
 /** What a tab does once a sign-in on its machine ends signed in: start again
  *  on that account (`restart`, a launch that started nothing) or switch to it
  *  (`switch`). */
-export type HostRunMode = 'restart' | 'switch'
+/** `pick` (2.1.3-beta.44): after a sign-in the list started, the tab goes on
+ *  as if the account had been picked then, asking what a pick asks. */
+export type HostRunMode = 'restart' | 'switch' | 'pick'
 
 /** How long a tab waits for its sign-in tab at most (round 1, MAJOR-1). */
 export const SIGN_IN_WAIT_MS = 20 * 60_000
@@ -74,17 +77,20 @@ export const SIGN_IN_WAIT_MS = 20 * 60_000
 export const SIGN_IN_END_GRACE_MS = 90_000
 
 /**
- * A tab waiting for ONE sign-in tab (round 1, MAJOR-1): it goes on only when
- * that sign-in tab ends signed in as that account on that machine, and only
- * while the tab is still the run it was when it began to wait (`createdAt`:
- * a Restart or a Switch starts another). Any other way out drops it.
+ * A tab waiting for ONE sign-in (round 1, MAJOR-1): it goes on only when that
+ * sign-in tab (or, on this computer, that provider's dialog) ends signed in as
+ * that account there, and only while the tab is still the run it was when it
+ * began to wait (`createdAt`: a Restart or a Switch starts another). The
+ * tab's one record of a sign-in: a newer pick takes it (dropWaits), and any
+ * other way out drops it.
  */
 export interface HostWaiting {
   /** The waiting tab, and its run when it began to wait. */
   sessionId: string
   createdAt: number
-  /** The sign-in tab it waits for. */
-  signInTabId: string
+  /** The sign-in tab it waits for; none for a sign-in in a dialog. */
+  signInTabId?: string
+  /** The machine's device id; '' for a sign-in on this computer. */
   did: string
   profileId: string
   mode: HostRunMode
@@ -107,6 +113,9 @@ export interface HostRun {
   carry: boolean
   /** The switch starts a new conversation (HostNotice.newConversation). */
   newConversation?: boolean
+  /** `pick`: the sign-in tab was still in front as the sign-in ended, so the
+   *  tab that goes on comes to the front again. */
+  back?: true
 }
 
 interface HostAccountsStore {
@@ -127,8 +136,8 @@ interface HostAccountsStore {
   /** A plain answer the notice host shows (a Switch Account that could not
    *  go ahead), or null. */
   message: { title: string; text: string } | null
-  /** Round 2 (R2-1): Adopt asked for (a machine card, an account card, the
-   *  notice): the notice host asks first, naming the accounts. */
+  /** Round 2 (R2-1): Adopt asked for (an account's Machines row on the
+   *  Accounts page): the notice host asks first, naming the accounts. */
   adoptAsk: HostAdoptAsk | null
 
   /** The machines (once per run unless `force`) and their last reads. */
@@ -143,10 +152,11 @@ interface HostAccountsStore {
   waitForSignIn: (w: Omit<HostWaiting, 'until' | 'endBy'>) => void
   /** The tab waits no more (Cancel, another account, a switch). */
   dropWaits: (sessionId: string) => void
-  /** Sign-in tab `signInTabId` ended (`sign-in-ended`): the tab waiting on
-   *  it, for that account and machine, goes on when it ended signed in, else
-   *  stops waiting. Any other sign-in's end changes nothing. */
-  signInEnded: (signInTabId: string, did: string, profileId: string, launchable: boolean) => void
+  /** Sign-in tab `signInTabId` ended (`sign-in-ended`; none: the dialog's
+   *  sign-in ended): the tab waiting on it, for that account and machine, goes
+   *  on when it ended signed in, else stops waiting. Any other sign-in's end
+   *  changes nothing. */
+  signInEnded: (signInTabId: string | undefined, did: string, profileId: string, launchable: boolean) => void
   takeRun: (id: number) => void
   showMessage: (m: { title: string; text: string } | null) => void
   askAdopt: (a: HostAdoptAsk | null) => void
@@ -272,7 +282,9 @@ export const useHostAccountsStore = create<HostAccountsStore>((set, get) => ({
     if (done.length === 0) return {}
     const waiting = s.waiting.filter((w) => !mine(w))
     if (!launchable) return { waiting }
-    return { waiting, runs: [...s.runs, ...done.map((w) => ({ id: ++runSeq, sessionId: w.sessionId, createdAt: w.createdAt, profileId: w.profileId, mode: w.mode, carry: w.carry, ...(w.newConversation === true ? { newConversation: true } : {}) }))] }
+    // Read now: the sign-in tab closes by itself right after this.
+    const back = !!signInTabId && useSessionStore.getState().activeSessionId === signInTabId
+    return { waiting, runs: [...s.runs, ...done.map((w) => ({ id: ++runSeq, sessionId: w.sessionId, createdAt: w.createdAt, profileId: w.profileId, mode: w.mode, carry: w.carry, ...(w.newConversation === true ? { newConversation: true } : {}), ...(back && w.mode === 'pick' ? { back: true as const } : {}) }))] }
   }),
 
   takeRun: (id) => set((s) => ({ runs: s.runs.filter((r) => r.id !== id) })),
@@ -298,11 +310,14 @@ export function pruneHostWaits(now = Date.now()): void {
   for (const w of store.waiting) {
     const tab = sessions.find((s) => s.id === w.sessionId)
     const signIn = sessions.find((s) => s.id === w.signInTabId)
-    const endBy = w.endBy ?? (signIn?.ptyExited ? now + SIGN_IN_END_GRACE_MS : undefined)
+    // On this computer a closed sign-in tab starts the grace too: a sign-in
+    // just made there is seen by one last look (useReauthAccount).
+    const ended = !!w.signInTabId && (signIn ? signIn.ptyExited === true : w.did === '')
+    const endBy = w.endBy ?? (ended ? now + SIGN_IN_END_GRACE_MS : undefined)
     // Round 2 (R1-N1): a finished sign-in tab closed before main's read after
-    // it answers keeps the wait until the grace ends; one closed before it
-    // finished (no end seen) drops it.
-    const holds = !!tab && tab.createdAt === w.createdAt && (!!signIn || endBy !== undefined) && now < w.until && !(endBy !== undefined && now > endBy)
+    // it answers keeps the wait until the grace ends; one on a machine closed
+    // before it finished (no end seen) drops it. A dialog's has no tab.
+    const holds = !!tab && tab.createdAt === w.createdAt && (!w.signInTabId || !!signIn || endBy !== undefined) && now < w.until && !(endBy !== undefined && now > endBy)
     if (!holds) { changed = true; continue }
     if (endBy !== w.endBy) changed = true
     waiting.push(endBy !== w.endBy ? { ...w, endBy } : w)

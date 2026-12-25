@@ -83,7 +83,7 @@ import type { IDisposable, IEvent, IPty } from 'node-pty'
 import { StringDecoder } from 'string_decoder'
 import { HolderError, type HolderConnection } from './connection'
 import type { PictureKey } from './picture-press'
-import { LAUNCH_LIMITS, type HolderRecord, type LaunchSpec, type PictureReader, type ScreenRows } from './protocol'
+import { LAUNCH_LIMITS, type ConversationFiles, type HolderRecord, type LaunchSpec, type PictureReader, type ScreenRows } from './protocol'
 import { stripSpoofableText } from '../../shared/safe-text'
 import { EARLIER_NOT_HELD } from '../../shared/earlier-output'
 import { NOT_HELD_LEAD } from '../../shared/not-held-note'
@@ -171,6 +171,11 @@ export interface HelperPtyDriver {
    *  session's files go with it, and what beforeLaunch switched is left as it
    *  is. */
   launchRefused?(conn: HolderConnection): void
+  /** 2.1.3-beta.44: asked right before the launch frame, of what it must still be true when it goes (a setup token). Undefined:
+   *  nothing to ask. An answer of `refused`: nothing is started, and the tab says that sentence. */
+  launchLast?(): Promise<{ refused: string } | undefined> | undefined
+  /** 2.1.3-beta.44: the launch frame is on its way (whatever its answer): what was only for it is let go. */
+  launchSent?(): void
   /** The holder launched the program, on `conn`, and nothing typed has
    *  reached it yet (the tab's input waits for the attach that follows): what
    *  beforeLaunch switched now counts as the program's. */
@@ -755,6 +760,13 @@ export class HelperPty implements IPty {
     }
   }
 
+  /** 2.1.3-beta.44: the reads of the session's conversation files, while attached through a connection that acked `conversation`. */
+  get conversationFiles(): ConversationFiles | undefined {
+    const conn = this.conn
+    if (this.inner || this.exited || !this.attached || !conn || conn.isClosed || !conn.conversation) return undefined
+    return { list: () => conn.listConversation(), read: (ask) => conn.readConversation(ask) }
+  }
+
   /**
    * 2.1.3-beta.21 (ADR-032; section 15, capability `paste`): one picture into
    * the session's own `paste/` folder on its holder's machine
@@ -963,6 +975,13 @@ export class HelperPty implements IPty {
     } catch (err) {
       this.driver.log(`[session-helper] ${this.sid}: before the launch: ${(err as Error).message}`)
     }
+    const asked = this.driver.launchLast?.()
+    if (asked) {
+      const last = await asked
+      if (this.exited) return
+      if (this.ending) { void this.endHolder(null); return }
+      if (last) { this.fallBack(last.refused, { record, conn, nothing: true, answered: true }); return }
+    }
     // 2.1.3-beta.34: what the program reads at its start is switched now,
     // with no wait between it and the launch: a direct start's CLI (#556)
     // reads its files as soon as the holder starts it.
@@ -972,7 +991,7 @@ export class HelperPty implements IPty {
       this.driver.log(`[session-helper] ${this.sid}: before the launch: ${(err as Error).message}`)
     }
     try {
-      const launched = await conn.request({
+      const asking = conn.request({
         t: 'term.launch',
         argv: start.argv,
         cwd: this.spec.cwd,
@@ -1002,7 +1021,11 @@ export class HelperPty implements IPty {
         ...(conn.reading && this.spec.reading ? { reading: this.spec.reading } : {}),
         // 2.1.3-beta.44: a plain terminal ends as it does without the helper.
         ...(this.spec.usualEnd ? { usualEnd: true } : {}),
+        // 2.1.3-beta.44: which files are its conversation, to a holder that gives them.
+        ...(conn.conversation && this.spec.conversation ? { conversation: this.spec.conversation } : {}),
       })
+      this.driver.launchSent?.()
+      const launched = await asking
       if (typeof launched.pid === 'number') this.childPid = launched.pid
     } catch (err) {
       // The usual start that follows reads the files as the spawn wrote them.

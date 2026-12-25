@@ -1,6 +1,6 @@
-// The Switch Account list of one tab (2.1.3-beta.33):
-// the session menu's list and the dialog behind "Other accounts..."
-// read it, so the two never disagree.
+// The Switch account list of one tab (2.1.3-beta.33): the one list
+// (SwitchMenu.tsx) reads it, and so do the Start session dialog and the Ask
+// Conductor publisher, so they never disagree.
 //
 // Its source is the Accounts page's, never a reading of its own:
 //  - the page's lines (accounts/ledger.ts ledgerItems) over the stores the app
@@ -48,6 +48,8 @@ import { accountsKeptSessions, readHeld, readRecord, tabsWithRecord, type Held }
 import { THIS_COMPUTER } from '../accounts/words'
 import { switchAccountItems } from '../../utils/switchAccountItems'
 import { machineLabel, sessionMachine, sshTarget } from '../../utils/hostAccounts'
+import { readSetupTokens, tokenSignsInThere } from '../../utils/machineStart'
+import type { SetupTokensState } from '../../../shared/setup-token'
 import { sessionHostAccountId, signsInByRegistry } from '../../utils/hostProviderAccounts'
 import { mergeUsage, switchRows, type SwitchPlace, type SwitchRow } from './model'
 
@@ -57,12 +59,13 @@ interface Reads {
   known: Record<string, AccountUsage>
   record: readonly SessionAccountEntry[]
   held: readonly Held[]
+  tokens: SetupTokensState | null
 }
-const last: Reads = { auth: null, known: {}, record: [], held: [] }
+const last: Reads = { auth: null, known: {}, record: [], held: [], tokens: null }
 
 /** Forget what the list read last (tests). */
 export function forgetSwitchListReads(): void {
-  Object.assign(last, { auth: null, known: {}, record: [], held: [] })
+  Object.assign(last, { auth: null, known: {}, record: [], held: [], tokens: null })
 }
 
 async function readAuth(): Promise<Record<string, ProfileAuthInfo> | null> {
@@ -112,7 +115,7 @@ export interface SwitchList {
   source: 'profile' | 'registry'
   rows: SwitchRow[]
   /** This opening's reads have all answered (or failed): the rows hold
-   *  still from here (the dialog then puts the focus on its first row). */
+   *  still from here (the list then puts the focus on its first row). */
   settled: boolean
   /** A sign-in of `profileId` here has landed: its sign-in and its figure
    *  are read again, so its row leaves "Signing in" for what it now is (the
@@ -126,9 +129,9 @@ export interface SwitchList {
 
 /**
  * The list of `session` (null: none, and nothing is read). The reads run
- * once per opening (the menu, the dialog); the stores keep it current after,
+ * once per opening of the list; the stores keep it current after,
  * and a list kept open can read main's figures again (reloadKnown).
- * `did`: the machine a notice names, when the dialog answers one (it is the
+ * `did`: the machine a notice names, when the list answers one (it is the
  * tab's machine; the notice says which on the list). `starting`: the tab is
  * being started (the Start session dialog's, 2.1.3-beta.38): it runs on no
  * account yet, so it puts no account In use.
@@ -179,6 +182,7 @@ export function useSwitchList(session: Session | null | undefined, did?: string,
       readKnown().then((known) => { if (known) take({ known }) }),
       readRecord().then((record) => { if (record) take({ record }) }),
       readHeld().then((held) => { if (held) take({ held }) }),
+      readSetupTokens().then((tokens) => { take({ tokens }) }),
     ]).then(() => { if (alive) setSettled(true) })
     return () => { alive = false }
   }, [enabled])
@@ -225,6 +229,7 @@ export function useSwitchList(session: Session | null | undefined, did?: string,
       ? {
           kind: 'machine',
           read,
+          token: new Set(machine ? profiles.filter((p) => tokenSignsInThere(reads.tokens, p.id, machine.did, session.sshConfig, read)).map((p) => p.id) : []),
           signingIn: new Set(live
             .filter((s) => s.remoteAccountSignIn && machine && sessionMachine(s, machines)?.did === machine.did && (s.provider ?? PROFILES_PROVIDER) === providerId)
             .map((s) => sessionHostAccountId(s) ?? '')),
@@ -241,6 +246,7 @@ export function useSwitchList(session: Session | null | undefined, did?: string,
     const allowed = offered.map((o) => ({
       id: o.value,
       label: o.label,
+      address: o.detail ? o.title : '',
       current: o.active || o.value === primaryId,
       disabled: o.disabled,
       ...(o.state && o.state !== 'confirm at launch' ? { state: o.state } : {}),

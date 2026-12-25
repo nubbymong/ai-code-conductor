@@ -17,14 +17,17 @@ import { persistSessionState } from '../session-persistence'
  * and one that says neither (or a start on the usual SSH path) clears it.
  * A tab that is not SSH is left as it is; nothing changes when nothing would.
  */
-export function noteHelperHold(sessionId: string, hold: { anchored?: boolean; notKept?: boolean }): void {
+export function noteHelperHold(sessionId: string, hold: { anchored?: boolean; notKept?: boolean; conversations?: boolean; copyFull?: boolean }): void {
   const store = useSessionStore.getState()
   const s = store.sessions.find((x) => x.id === sessionId)
   if (!s || s.sessionType !== 'ssh') return
   const anchored = hold.anchored === true
   const notKept = hold.notKept === true
-  if ((s.remoteAnchored === true) === anchored && (s.remoteNotKept === true) === notKept) return
-  store.updateSession(sessionId, { remoteAnchored: anchored ? true : undefined, remoteNotKept: notKept ? true : undefined })
+  // The conversation's copy (2.1.3-beta.44): a word that says neither yes nor no (the machine is away) keeps what was known.
+  const copied = hold.conversations ?? (s.remoteConversations === true)
+  const full = hold.conversations === undefined ? s.remoteCopyFull === true : hold.copyFull === true
+  if ((s.remoteAnchored === true) === anchored && (s.remoteNotKept === true) === notKept && (s.remoteConversations === true) === copied && (s.remoteCopyFull === true) === full) return
+  store.updateSession(sessionId, { remoteAnchored: anchored ? true : undefined, remoteNotKept: notKept ? true : undefined, remoteConversations: copied ? true : undefined, remoteCopyFull: full ? true : undefined })
 }
 
 export function markKeptByHelper(sessionId: string, did: string): void {

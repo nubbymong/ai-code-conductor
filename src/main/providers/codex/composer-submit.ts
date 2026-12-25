@@ -74,8 +74,8 @@
 // the rest, shown whole, is sent without them and the answer counts them
 // (`leftOut`), as plan D24 has it.
 import {
-  readCodexScreen, codexTextTyped, codexCommandTyped, codexComposerRows, codexSentCount, codexComposerDraft, isWideLetter,
-  codexPromptBoxText, codexPromptKeeps, codexPickerShown, codexTitleBusy, codexTurnRowShown, codexListShown, codexComposerWithoutFooter, codexFootedReads,
+  readCodexScreen, codexTextTyped, codexCommandTyped, codexComposerRows, codexSentCount, codexComposerDraft, isWideLetter, CODEX_COMMAND_NAME,
+  codexPromptBoxText, codexPromptKeeps, codexPickerShown, codexTitleBusy, codexTurnRowShown, codexListShown, codexComposerWithoutFooter, codexFootedReads, codexCommandListed,
   type CodexConfirmOptions, type CodexFooterModels, type ScreenLine,
 } from '../../../shared/codex-screen'
 import type { SubmitNotDeliveredReason, SubmitNotSentWhy, SubmitTextResult } from '../../../shared/types'
@@ -231,6 +231,17 @@ export function pasteBody(text: string): string {
   return text.replace(/\r\n?/g, '\n')
 }
 
+/** 2.1.3-beta.44: a text as it is given to Codex's prompt, on every road
+ *  that types one. Codex can take more than its paste burst's 8 ms between
+ *  the first key of a write and the next (paste_burst.rs): a "/" then stands
+ *  in the box alone, the command list opens, and the next "/" takes the list's
+ *  first command, that "/" gone, so a folder path is never sent. A text that
+ *  starts with "/" and whose first word is no command's name therefore goes
+ *  after one space: no list opens, and Codex trims the space as it sends. */
+export function codexTypedText(text: string): string {
+  return text.startsWith('/') && !CODEX_COMMAND_NAME.test(text) ? ` ${text}` : text
+}
+
 /** The display width of one code point: 2 for the wide East Asian ranges and
  *  for a character outside the BMP (most are emoji), else 1 (an upper bound
  *  is what the fit check needs). */
@@ -329,8 +340,8 @@ export interface ComposerSubmitOptions {
    *  were cleared answers (canvas/claude-marker-typing.ts); the caller holds
    *  the check, so it knows why. Never asked once the text is typed: what was
    *  typed is always confirmed or taken back. The Watchdog's retry sets it to
-   *  "its incident is still the one it was sent for". */
-  stillWanted?: () => boolean
+   *  "its incident is still the one it was sent for"; `writing` true: the text goes now, false: it was taken back. */
+  stillWanted?: (writing?: boolean) => boolean
   /** ADR-032 decision 6 (2.1.3-beta.21 review round 2, R2-1): whether a
    *  text that was typed but not confirmed is taken back with Ctrl+U (step
    *  6). Absent or true: it is, as for every caller before 2.1.3-beta.21.
@@ -343,7 +354,8 @@ export interface ComposerSubmitOptions {
    *  Codex's own commands (`/plan`), whose popup replaces the footer once it
    *  is typed: it is confirmed as the app's Codex commands are
    *  (codexCommandTyped: the composer holding exactly it, and under it only
-   *  its popup or the footer). Absent or false: a text, confirmed as one. */
+   *  its popup or the footer), and as a text where Codex draws no popup for
+   *  it. Absent or false: a text, confirmed as one. */
   command?: boolean
   /** 2.1.3-beta.25 plan phase 3, fix round 1: the text is for the CLI's
    *  FIRST ready prompt only (a Plan mode launch's /plan, here and on another
@@ -566,7 +578,8 @@ function stillHolds(draft: string, own: readonly string[], folded: boolean): boo
  *    code points, #864, and with `paste` for a shorter one that needs it),
  *    then re-reads the screen once before any further
  *    key: a prompt there (the race window between the second ready
- *    read and the write) stops it with no further key.
+ *    read and the write) stops it with no further key. A command with a "/"
+ *    in its words is written in two: its name, then the rest (codexCommandListed).
  * 5. Enter, as its own write, only once the screen confirms the text: the
  *    exact mode (up to 1,000 code points) when codexTextTyped reads the whole
  *    text at the composer, polled within SUBMIT_EXACT_CONFIRM_MS; the folded
@@ -666,7 +679,7 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
   // what is written between its marks, and what every step below reads.
   const paste = opts.paste === true && submitTextRefusal(text, { paste: true }) === null && needsBracketedPaste(text)
   if (!paste && submitTextRefusal(text)) return notDelivered('refused-text')
-  const body = paste ? pasteBody(text) : text
+  const body = codexTypedText(paste ? pasteBody(text) : text)
   const codePoints = [...body].length
   const folded = codePoints > SUBMIT_EXACT_MAX_CODE_POINTS
   // #864: past that length the text goes as one paste too: a plain write of it
@@ -706,9 +719,9 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
 
   // The caller's own say: still wanted (asked before each poll of the ready
   // wait and before the write).
-  const wanted = (): boolean => {
+  const wanted = (writing?: boolean): boolean => {
     if (!opts.stillWanted) return true
-    try { return opts.stillWanted() === true } catch { return false }
+    try { return opts.stillWanted(writing) === true } catch { return false }
   }
   const withdrawn = (): SubmitTextResult => {
     log('its caller no longer wants it; nothing typed')
@@ -731,11 +744,11 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
     // A folded text is shown whole when the placeholders and what is drawn beside them are all of it: Codex draws
     // one placeholder for it, or takes it in parts (#885). Codex folds from 1,001 code points on.
     const inParts = (t: string): boolean => folded && pastedParts(codexComposerDraft(screen.lines, models, screen.title, turn ?? {}) ?? '', t) === 'whole'
-    const confirmed = opts.command === true
-      ? codexCommandTyped(screen.lines, text, models, screen.title, turn)
-      : folded ? inParts(body) : codexTextTyped(screen.lines, body, models, screen.title, turn)
+    const asText = folded ? inParts(body) : codexTextTyped(screen.lines, body, models, screen.title, turn)
+    // A command is confirmed under its popup too; with no popup (words after the name, or none for it) it is read as a text.
+    const confirmed = (opts.command === true && codexCommandTyped(screen.lines, text, models, screen.title, turn)) || asText
     if (confirmed) return { delivered: true }
-    return kept.removed > 0 && opts.command !== true && (codexTextTyped(screen.lines, kept.text, models, screen.title, turn) || inParts(kept.text))
+    return kept.removed > 0 && (codexTextTyped(screen.lines, kept.text, models, screen.title, turn) || inParts(kept.text))
       ? { delivered: true, leftOut: kept.removed } : null
   }
 
@@ -757,7 +770,7 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
   // no prompt up; then the clear is read on screen. `cleared`: the composer
   // was read empty again, and the text may be typed again. `turn`: the text
   // went by the turn rule; `keys`: the user's keys as it was written.
-  const takeBackText = async (t: { wroteAt: number; own: readonly string[]; entered: boolean; tallest: number; turn: boolean; keys: number }): Promise<{ answer: ComposerSubmitResult; cleared: boolean }> => {
+  const takeBackText = async (t: { wroteAt: number; own: readonly string[]; entered: boolean; tallest: number; turn: boolean; keys: number; name?: string }): Promise<{ answer: ComposerSubmitResult; cleared: boolean }> => {
     const { wroteAt, own, entered, tallest, turn, keys } = t
     const answer = (a: ComposerSubmitResult): { answer: ComposerSubmitResult; cleared: boolean } => ({ answer: a, cleared: false })
     const { rows } = deps.size()
@@ -791,8 +804,9 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
     // be read: nothing taken back, and their text stays as they left it. A
     // command's popup takes the footer's place, so it is read as the command,
     // a turn or a status row over it or not.
-    const draft = opts.command === true && codexCommandTyped(before.lines, text, models, before.title, { working: true })
-      ? text.replace(/\s+/g, '')
+    const inBox = t.name ?? (opts.command === true ? text : null)
+    const draft = inBox !== null && codexCommandTyped(before.lines, inBox, models, before.title, { working: true })
+      ? inBox.replace(/\s+/g, '')
       : codexComposerDraft(before.lines, models)
     // In a turn, a text is typed again only where the composer is read still
     // holding it just before the take-back. Read empty, on either of the two
@@ -1025,6 +1039,8 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
       wroteAt = deps.now()
       keys = userKeys()
       textAfter = wroteAt - unseenAt
+      // Nothing waits between the last asking and this write: its caller is told the text goes.
+      wanted(true)
       deps.write(written)
     } else {
       // The paste goes only after a read that shows the composer itself with
@@ -1054,6 +1070,7 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
         log('the screen was read too long ago; no text typed')
         return (await removeSlash(atSlash)) ? 'later' : notDelivered('not-drawn')
       }
+      if (!wanted(true)) return withdrawn()
       wroteAt = deps.now()
       keys = userKeys()
       textAfter = wroteAt - stillAt
@@ -1206,6 +1223,7 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
         if (!wanted()) return withdrawn()
         const typed = await typeIntoTurn()
         if (typed !== 'later') return typed
+        wanted(false) // taken back: not written while it waits, so its caller may still take it off
         if (++turnTries >= TURN_TRIES) return timedOut(state, shot)
         rule = 'after'
         tellWaiting()
@@ -1228,13 +1246,40 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
   }
 
   // 4. One write, then one read before any further key.
-  if (!wanted()) return withdrawn()
-  const written = marked ? `${PASTE_START}${body}${PASTE_END}` : body
+  if (!wanted(true)) return withdrawn()
+  // 2.1.3-beta.44: a command with a "/" in its words meets codexTypedText's
+  // gap too, the later "/" taking the list's first command. Its name and space
+  // go first, the rest once the name stands with no command list up.
+  const name = CODEX_COMMAND_NAME.exec(body)?.[0] ?? ''
+  const head = !folded && name && body[name.length] === ' ' && body.includes('/', name.length) ? `${name} ` : ''
+  const rest = body.slice(head.length)
+  const written = marked ? `${PASTE_START}${rest}${PASTE_END}` : rest
   // 2.1.3-beta.31 (#538): every form this paste can take in the composer,
   // the paste less the characters a composer drops among them.
-  const own = marked ? [body, kept.text, written.split(String.fromCharCode(27)).join('')] : [body]
+  const own = marked ? [body, kept.text, `${head}${written}`.split(String.fromCharCode(27)).join('')] : [body]
   let keys = userKeys()
   if (opts.firstReady) watched = own
+  if (head) {
+    deps.write(head)
+    const headAt = deps.now()
+    for (;;) {
+      await deps.sleep(SUBMIT_CONFIRM_POLL_MS)
+      if (!deps.live()) return notDelivered('session-gone')
+      const shot = await read()
+      if (stateOf(shot) === 'blocked') return promptAfterWrite()
+      if (userKeys() === keys && codexTextTyped(shot.lines, head, models, shot.title, { working: true }) && !codexCommandListed(shot.lines, name, atWrite)) break
+      if (userKeys() !== keys || deps.now() >= headAt + SUBMIT_EXACT_CONFIRM_MS) {
+        // #880 here too: a box that cannot be read holds nothing back (a command list still over the name does), and the Enter then goes by its own rule.
+        if (unread(shot, keys) && !codexCommandListed(shot.lines, name, atWrite)) {
+          if (asking()) return promptAfterWrite()
+          log('no prompt to read after the command\'s name, and no question or list came up; the rest goes all the same')
+          break
+        }
+        log('the command\'s name was not shown alone with no list over it; the rest is not typed')
+        return (await takeBackText({ wroteAt: headAt, own, entered: false, tallest: 0, turn: false, keys, name })).answer
+      }
+    }
+  }
   deps.write(written)
   if (marked) log(`a text of ${codePoints} code points written as one bracketed paste`)
   const wroteAt = deps.now()
@@ -1316,6 +1361,7 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
         log('something else waits for the keys; the held text is taken back and typed again after it')
         const back = await takeBackText({ wroteAt, own, entered: false, tallest, turn: true, keys })
         if (!back.cleared) return back.answer
+        wanted(false) // taken back: not written while it waits, so its caller may still take it off
       } else log('something else waits for the keys; the held text stays where it is meanwhile')
       await deps.whileWaiting(async () => true)
       if (!deps.live()) return notDelivered('session-gone')

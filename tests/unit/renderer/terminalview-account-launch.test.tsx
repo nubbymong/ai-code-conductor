@@ -223,6 +223,7 @@ const { noteSwitchOrigin, switchOrigin, forgetSwitchOrigin } = await import('../
 const { markFreshConversation, takeFreshConversation } = await import('../../../src/renderer/utils/freshConversation')
 const { noteStartCarried, startedFresh } = await import('../../../src/renderer/stores/hostAccountsStore')
 const { useConfigStore } = await import('../../../src/renderer/stores/configStore')
+const { resetHostAccountsStore, useHostAccountsStore } = await import('../../../src/renderer/stores/hostAccountsStore')
 const { useTabLinkStore, EARLY_OUTPUT_GRACE_MS } = await import('../../../src/renderer/stores/tabLinkStore')
 const { composeRendererProviders } = await import('../../../src/renderer/providers')
 const { _resetRendererProviderRegistryForTest } = await import('../../../src/renderer/providers/core')
@@ -2218,5 +2219,87 @@ describe('the full access a Codex tab was given', () => {
     await start(codexSession({ codexOptions: { permissionsPreset: 'standard' }, fullAccessGiven: true }), 'b')
     expect(asked(1)).toBeUndefined()
     expect(written()).toEqual({ fullAccessGiven: true })
+  })
+})
+
+// 2.1.3-beta.44: a new tab on a machine that names no account, where exactly one account may start there, starts on it without
+// asking; it is no choice of the person's, so it is never the Most recent account. Made-up names only.
+describe('a new Claude tab on a machine where one account may start', () => {
+  const DID = 'd'.repeat(32)
+  const SSH = { host: 'build-box', port: 22, username: 'dev', remotePath: '~' }
+  const facts = { identity: 'jane@work.example', plan: null, tier: null, expiresAt: 1, credentials: true }
+  let machines: string[] = []
+  const read = (state: string, own: typeof facts | null) => useHostAccountsStore.getState().setAccounts({ machines: [{ did: DID, readAt: 1, ok: true, own, others: [], accounts: [{ profileId: 'w', state: state as never, facts: null, folder: false }] }] })
+  const mountOnMachine = (over: Record<string, unknown> = {}) => {
+    H.sessionState.sessions = [{ id: 's-1', label: 'api', workingDirectory: '~', color: '#89b4fa', sessionType: 'ssh', provider: 'claude', model: '', sshConfig: SSH, ...over }]
+    act(() => {
+      root.render(React.createElement(TerminalView as any, { key: 'cl-machine', sessionId: 's-1', cwd: '~', isActive: true, provider: 'claude', ssh: SSH }))
+    })
+  }
+  /** This computer's accounts, as the gate and a machine's start read them. */
+  let held: { profiles: unknown[] }
+  beforeEach(async () => {
+    held = ((await import('../../../src/renderer/stores/accountProfilesStore')).useAccountProfilesStore as any).getState()
+    composeRendererProviders()
+    resetHostAccountsStore()
+    useHostAccountsStore.setState({ machines: [{ did: DID, target: 'dev@build-box:22', label: 'build', kind: 'linux' } as never] })
+    held.profiles = [{ id: 'w', name: 'work', active: true }]
+    machines = []
+    ;(window as any).electronAPI.accounts = { setupToken: { state: async () => ({ making: null, keyStore: 'own', supported: ['w'], accounts: machines.length ? { w: { made: 1, until: Date.now() + 86_400_000, check: 'ok', machines, stands: 'ok' } } : {} }) } }
+  })
+  afterEach(() => {
+    held.profiles = []
+    delete (window as any).electronAPI.accounts
+    _resetRendererProviderRegistryForTest()
+  })
+
+  it.each([
+    ['ticked, with the machine\'s own sign-in in use', true, 'not-signed-in', facts],
+    ['ticked, with no sign-in there at all', true, 'not-signed-in', null],
+    ['signed in there, with no sign-in of the machine\'s own', false, 'signed-in-here', null],
+  ])('starts on the account %s, without asking, and leaves the Most recent account alone', async (_why, tick, state, own) => {
+    if (tick) machines = [DID]
+    read(state, own)
+    mountOnMachine()
+    await settle()
+    expect(spawn).toHaveBeenCalledTimes(1)
+    expect(spawn.mock.calls[0][1]).toMatchObject({ profileId: 'w' })
+    expect(H.lastUsed).toEqual([['s-1', 'w', { recordMostRecent: false }]])
+    expect(useAccountGateStore.getState().queue).toEqual([])
+  })
+
+  it('a tab that has started there before keeps the machine\'s own sign-in, with one ticked account there', async () => {
+    machines = [DID]
+    read('not-signed-in', facts)
+    mountOnMachine({ remoteVia: 'helper', remoteDid: DID })
+    await settle()
+    expect(spawn).toHaveBeenCalledTimes(1)
+    expect(spawn.mock.calls[0][1].profileId).toBeUndefined()
+    expect(H.lastUsed).toEqual([])
+  })
+
+  it('a tab that names another account starts on that one, with only the other ticked there', async () => {
+    held.profiles = [{ id: 'a', name: 'personal' }, { id: 'w', name: 'work', active: true }]
+    machines = [DID]
+    read('not-signed-in', facts)
+    mountOnMachine({ profileId: 'a' })
+    await settle()
+    expect(spawn).toHaveBeenCalledTimes(1)
+    expect(spawn.mock.calls[0][1]).toMatchObject({ profileId: 'a' })
+    expect(H.lastUsed).toEqual([])
+    expect(useAccountGateStore.getState().queue).toEqual([])
+  })
+
+  it.each([
+    ['signed in there beside the machine\'s own sign-in', {}],
+    ['on a tab that was restored', { restored: true }],
+  ])('starts on the machine\'s own sign-in, as before, for an account %s', async (_why, how) => {
+    if ((how as { restored?: boolean }).restored) { machines = [DID]; useAccountGateStore.setState({ restored: ['s-1'] }) }
+    read('signed-in-here', facts)
+    mountOnMachine()
+    await settle()
+    expect(spawn).toHaveBeenCalledTimes(1)
+    expect(spawn.mock.calls[0][1].profileId).toBeUndefined()
+    expect(H.lastUsed).toEqual([])
   })
 })

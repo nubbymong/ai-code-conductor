@@ -58,6 +58,8 @@ const CONFIG_WRITES: Readonly<Record<string, Answer>> = {
   'session-accounts.json': 'copied',
   'config-accounts.json': 'copied',
   'tab-launch-accounts.json': 'copied',
+  // Dates and ticked machines; no token (setup-token.ts).
+  'setup-tokens.json': 'copied',
   // Fetched or read again.
   'github-cache.json': { leftOut: 'fetched from GitHub again' },
   'model-data.json': { leftOut: 'the published model list, fetched again' },
@@ -146,6 +148,7 @@ const TAKES_CONFIG: Readonly<Record<string, { uses: number; elsewhere?: readonly
   'src/main/providers/compose.ts': { uses: 2 },
   'src/main/pty-manager.ts': { uses: 2 },
   'src/main/session-state.ts': { uses: 4 },
+  'src/main/setup-token-app.ts': { uses: 2 },
   'src/main/tokenomics/tk-pricing.ts': { uses: 4 },
   'src/main/usage/usage-history.ts': { uses: 2 },
 }

@@ -31,7 +31,7 @@ import * as os from 'os'
 import * as path from 'path'
 import {
   WINDOWS_COMMAND_PREFIX, WINDOWS_HELPER_FILES, WINDOWS_PRIVATE_DROP, WINDOWS_PRIVATE_LEFT, WINDOWS_STATUS_MARKER,
-  buildWindowsScript, windowsCommandOf, windowsLaunchHash, windowsLoadedExec, windowsLoadedHash, windowsLoadedText, windowsScriptCommand, windowsScriptSpec, windowsScriptText,
+  buildWindowsScript, windowsCommandOf, windowsLaunchHash, windowsLoadedExec, windowsLoadedHash, windowsScriptLoaded, windowsLoadedText, windowsScriptCommand, windowsScriptSpec, windowsScriptText,
   windowsUploadLines, type WindowsScriptName,
 } from '../../../src/main/remote-helper/scripts-windows'
 import { PLUGIN_FLAT_NAMES, PLUGIN_TREE, pluginFlatFiles } from '../../../src/main/canvas/canvas-plugin-text'
@@ -279,6 +279,90 @@ describe.skipIf(!WIN)('the Windows table\'s scripts under the real powershell.ex
         expect(fs.existsSync(path.join(sessionDir(), 'plugin')), names).toBe(false)
       }
       for (const flat of PLUGIN_FLAT_NAMES) expect(fs.existsSync(path.join(sessionDir(), flat)), `${flat} is not moved`).toBe(true)
+      fs.rmSync(sessionDir(), { recursive: true, force: true })
+    }, 180_000)
+  })
+
+  // ── LEFT44 (c): a skill not sent leaves the tree; homeskills ──────────────
+  // `homeskills` writes under the profile folder, which .NET reads from the logon: as the account scripts below, its text runs with
+  // that one call made a throwaway folder. Every other line is the app's.
+  describe('the skills at a later start (LEFT44 (c))', () => {
+    const sessionDir = (): string => path.join(A, 'sessions', SESSION)
+    const FILES: Array<[string, string]> = [['settings.json', '{}\n'], ...pluginFlatFiles('text').map((f): [string, string] => [f.name, f.content]), ['sk-mark', 'mark\n']]
+    const upload = async (files: Array<[string, string]>): Promise<void> => {
+      const n = nonce()
+      const layout = files.map(([name, c]) => `${name}:${Buffer.byteLength(c)}`).join(',')
+      const r = await ps('files', [n, DID, INSTALL, SESSION, layout], windowsUploadLines(Buffer.concat(files.map(([, c]) => Buffer.from(c, 'utf8')))))
+      expect(results(r, n), said(r)).toEqual(['end ok'])
+    }
+    const run = async (name: 'plugin' | 'homeskills', values: string[], profile?: string): Promise<string[]> => {
+      const n = nonce()
+      const all = [n, DID, INSTALL, SESSION, ...values]
+      const sandboxed = (text: string): string => {
+        if (!profile) return text
+        const call = '[Environment]::GetFolderPath([Environment+SpecialFolder]::UserProfile)'
+        expect(text).toContain(call)
+        return text.split(call).join(`'${profile}'`)
+      }
+      if (!windowsScriptLoaded(name)) return results(await psCommand(windowsCommandOf(sandboxed(windowsScriptText(name, all)))), n)
+      // A loaded script: its text on standard input, that text's hash in the loader.
+      const text = sandboxed(windowsLoadedText(name, windowsScriptSpec(name), all))
+      const loader = windowsScriptText(name, all).replace(/\$J = '[0-9a-f]{64}'/, `$J = '${windowsLoadedHash(text)}'`)
+      return results(await psCommand(windowsCommandOf(loader), windowsUploadLines(Buffer.from(text, 'ascii'))), n)
+    }
+
+    it('plugin: the file of a skill this start was not sent is deleted from the tree an earlier start made', async () => {
+      fs.rmSync(sessionDir(), { recursive: true, force: true })
+      await upload(FILES.slice(0, -1))
+      expect(await run('plugin', [PLUGIN_FLAT_NAMES.join(',')])).toEqual(['end ok'])
+      await upload(FILES.slice(0, -1).filter(([name]) => name !== 'sk-vision.md'))
+      expect(await run('plugin', ['plugin.json,sk-canvas.md,sk-plan.md'])).toEqual(['end ok'])
+      const skills = path.join(sessionDir(), 'plugin', 'skills')
+      expect(fs.existsSync(path.join(skills, 'conductor-vision', 'SKILL.md'))).toBe(false)
+      expect(fs.existsSync(path.join(skills, 'canvas-plan', 'SKILL.md'))).toBe(true)
+      fs.rmSync(sessionDir(), { recursive: true, force: true })
+    }, 180_000)
+
+    it('homeskills: each skill into the CLI\'s own folder with the mark; a folder without the mark is left; `-` takes the app\'s away', async () => {
+      const profile = fs.mkdtempSync(path.join(root, 'profile-'))
+      const dir = path.join(profile, '.codex', 'skills')
+      write(path.join(dir, 'agent-canvas', 'SKILL.md'), 'mine\n')
+      fs.rmSync(sessionDir(), { recursive: true, force: true })
+      await upload(FILES)
+      expect(await run('homeskills', ['.codex', 'sk-canvas.md,sk-plan.md,sk-vision.md'], profile)).toEqual(['own skill', 'end ok'])
+      expect(fs.readFileSync(path.join(dir, 'agent-canvas', 'SKILL.md'), 'utf8')).toBe('mine\n')
+      expect(fs.readFileSync(path.join(dir, 'canvas-plan', 'SKILL.md'), 'utf8')).toBe(FILES.find(([name]) => name === 'sk-plan.md')![1])
+      expect(fs.readFileSync(path.join(dir, 'conductor-vision', '.ai-code-conductor-skill'), 'utf8')).toBe('mark\n')
+      expect(await run('homeskills', ['.codex', '-'], profile)).toEqual(['end ok'])
+      expect(fs.readdirSync(dir)).toEqual(['agent-canvas'])
+      fs.rmSync(sessionDir(), { recursive: true, force: true })
+    }, 180_000)
+
+    it('homeskills: a skill that cannot be placed keeps no skill that is not named from being taken away', async () => {
+      const profile = fs.mkdtempSync(path.join(root, 'profile-'))
+      const dir = path.join(profile, '.codex', 'skills')
+      fs.rmSync(sessionDir(), { recursive: true, force: true })
+      await upload(FILES)
+      expect(await run('homeskills', ['.codex', 'sk-canvas.md,sk-plan.md,sk-vision.md'], profile)).toEqual(['end ok'])
+      // The first of the three cannot be written: a folder is where its file goes.
+      const blocked = path.join(dir, 'agent-canvas', 'SKILL.md')
+      fs.rmSync(blocked)
+      fs.mkdirSync(blocked)
+      await upload(FILES)
+      expect(await run('homeskills', ['.codex', 'sk-canvas.md'], profile)).toEqual(['end refused cannot-place'])
+      expect(fs.readdirSync(dir)).toEqual(['agent-canvas'])
+      fs.rmSync(sessionDir(), { recursive: true, force: true })
+    }, 180_000)
+
+    it('homeskills: a junction at the skills folder is left alone and said so', async () => {
+      const profile = fs.mkdtempSync(path.join(root, 'profile-'))
+      const elsewhere = fs.mkdtempSync(path.join(root, 'elsewhere-'))
+      fs.mkdirSync(path.join(profile, '.codex'))
+      fs.symlinkSync(elsewhere, path.join(profile, '.codex', 'skills'), 'junction')
+      fs.rmSync(sessionDir(), { recursive: true, force: true })
+      await upload(FILES)
+      expect(await run('homeskills', ['.codex', 'sk-plan.md'], profile)).toEqual(['skills linked', 'end ok'])
+      expect(fs.readdirSync(elsewhere)).toEqual([])
       fs.rmSync(sessionDir(), { recursive: true, force: true })
     }, 180_000)
   })
@@ -537,7 +621,7 @@ describe.skipIf(!WIN)('the Windows table\'s scripts under the real powershell.ex
       })
     }
     const fieldLines = (r: Ran, n: string): string[] => r.stdout.split(/\r?\n/).filter((l) => l.startsWith(`AICC-FIELD ${n} `) || l.startsWith('{')).map((l) => l.replace(`AICC-FIELD ${n} `, ''))
-    const accountVals = (n: string, id: string, mode: string, settings = 'keep', bytes = '-', held = 'any'): string[] => [n, DID, INSTALL, id, mode, CONF, 'projects,memory', 'CLAUDE.md', 'settings.json', settings, held, bytes]
+    const accountVals = (n: string, id: string, mode: string, settings = 'keep', bytes = '-', held = 'any', firstRun = '-'): string[] => [n, DID, INSTALL, id, mode, CONF, 'projects,memory', 'CLAUDE.md', 'settings.json', settings, held, bytes, firstRun]
     const withCli = (): NodeJS.ProcessEnv => {
       const env: NodeJS.ProcessEnv = { ...process.env }
       for (const k of Object.keys(env)) if (k.toLowerCase() === 'path') delete env[k]
@@ -609,6 +693,14 @@ describe.skipIf(!WIN)('the Windows table\'s scripts under the real powershell.ex
       expect(results(short, s), said(short)).toEqual(['end refused short-upload'])
       expect(fs.readFileSync(path.join(dir, 'settings.json'), 'utf8')).toBe('{"a":1}\n')
       expect(fs.readdirSync(dir).filter((e) => e.includes(s))).toEqual([])
+      // 2.1.3-beta.44: the first run mark, only where no file for it stands, as a setup token's start asks.
+      const mark = path.join(dir, '.claude.json')
+      for (const firstRun of ['.claude.json:hasCompletedOnboarding', '.claude.json:otherKey']) {
+        const m = nonce()
+        expect(results(await sandboxed('account', accountVals(m, P1, 'make', 'keep', '-', 'any', firstRun)), m)).toEqual(['end ok'])
+        expect(fs.readFileSync(mark, 'utf8')).toBe('{"hasCompletedOnboarding":true}\n')
+      }
+      fs.rmSync(mark)
       const g = nonce()
       const gone = await sandboxed('account', accountVals(g, P3, 'refresh'))
       expect(results(gone, g), said(gone)).toEqual(['gone yes', 'end ok'])

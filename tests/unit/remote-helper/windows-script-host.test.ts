@@ -235,7 +235,7 @@ describe('host-accounts.ts on a Windows machine', () => {
     expect(ssh.calls.map((c) => c.script)).toEqual(['accounts', 'account', 'signout', 'signout', 'signout'])
     // The sh table's values, read back from each loaded text; the settings copy's bytes as its input.
     expect(ssh.calls[0].values.slice(3)).toEqual(accountsValues(WINDOWS, VIA))
-    expect(ssh.calls[1].values.slice(3)).toEqual(['p1', 'make', '.claude', VIA.links.folders.join(','), VIA.links.files.join(','), 'settings.json', '8', 'any'])
+    expect(ssh.calls[1].values.slice(3)).toEqual(['p1', 'make', '.claude', VIA.links.folders.join(','), VIA.links.files.join(','), 'settings.json', '8', 'any', '-'])
     expect(ssh.calls[1].stdin.toString('utf8')).toBe('{"a":1}\n')
     expect(ssh.calls[2].values.slice(3)).toEqual(['own', '-', VIA.configVar, VIA.signOut.program, VIA.signOut.args.join(',')])
   })
@@ -245,11 +245,11 @@ describe('host-accounts.ts on a Windows machine', () => {
     const ctx = { runner: ssh, installId: INSTALL, log: () => {} }
     expect(await prepareAccountFolder(ctx, WINDOWS, VIA, 'p1', 'refresh', 'keep')).toMatchObject({ ok: true })
     expect(await prepareAccountFolder(ctx, WINDOWS, VIA, 'p1', 'refresh', null)).toMatchObject({ ok: true })
-    expect(ssh.calls.map((c) => [...c.values.slice(-2), c.stdin.length])).toEqual([['keep', 'any', 0], ['0', 'any', 0]])
+    expect(ssh.calls.map((c) => [...c.values.slice(-3, -1), c.stdin.length])).toEqual([['keep', 'any', 0], ['0', 'any', 0]])
   })
 
   it('a Windows account folder\'s settings file is written or removed only when it is still what was read: compared after the staging, right before the move (ADR-068)', () => {
-    const text = windowsLoadedText('account', windowsScriptSpec('account'), ['a'.repeat(32), WINDOWS.did, INSTALL, 'p1', 'refresh', '.codex', 'sessions', 'AGENTS.md', 'config.toml', '8', '-', '-'])
+    const text = windowsLoadedText('account', windowsScriptSpec('account'), ['a'.repeat(32), WINDOWS.did, INSTALL, 'p1', 'refresh', '.codex', 'sessions', 'AGENTS.md', 'config.toml', '8', '-', '-', '-'])
     const line = text.split('\n').find((l) => l.startsWith("if($Z -cne 'keep')"))!
     const staged = line.indexOf('[IO.File]::WriteAllBytes($sw,$bt)')
     const compared = line.indexOf('if(AiccWas $sf){')
@@ -267,7 +267,7 @@ describe('host-accounts.ts on a Windows machine', () => {
     const ssh = new FakeWindowsSsh({ answer: (c) => ({ stdout: `AICC-RESULT ${c.values[0]} settings changed\nAICC-RESULT ${c.values[0]} end ok\n` }) })
     const held = 'c'.repeat(64)
     expect(await prepareAccountFolder({ runner: ssh, installId: INSTALL, log: () => {} }, WINDOWS, via, 'p1', 'refresh', 'a = 1\n', held)).toMatchObject({ ok: true, settingsChanged: true })
-    expect(ssh.calls[0].values.slice(9)).toEqual(['6', held])
+    expect(ssh.calls[0].values.slice(9)).toEqual(['6', held, '-'])
     expect(ssh.calls[0].stdin.toString('utf8')).toBe('a = 1\n')
   })
 
@@ -276,7 +276,7 @@ describe('host-accounts.ts on a Windows machine', () => {
   // copy's sentence; only a junction that cannot be made reads as the link's. The words are read out of the
   // script's own text, so a change of a word there reaches this row.
   it('a Windows account folder\'s copy that fails (its shared file read, the copy, its record) reaches the user as the copy sentence, a link that cannot be made as the link sentence', async () => {
-    const text = windowsLoadedText('account', windowsScriptSpec('account'), ['a'.repeat(32), WINDOWS.did, INSTALL, 'p1', 'make', '.claude', VIA.links.folders.join(','), VIA.links.files.join(','), 'settings.json', 'keep', 'any', '-'])
+    const text = windowsLoadedText('account', windowsScriptSpec('account'), ['a'.repeat(32), WINDOWS.did, INSTALL, 'p1', 'make', '.claude', VIA.links.folders.join(','), VIA.links.files.join(','), 'settings.json', 'keep', 'any', '-', '-'])
     const lines = text.split('\n')
     const copyLoop = lines.filter((l) => l.startsWith("foreach($nm in $E.Split(','))"))
     const linkLoop = lines.filter((l) => l.startsWith("foreach($nm in $L.Split(','))"))

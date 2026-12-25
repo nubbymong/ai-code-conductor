@@ -41,8 +41,10 @@ describe('main wires the service registry', () => {
       'tokenomics: () => getTokenomicsSupervisor(),',
       'watchdog: () => getWatchdogManager(),',
     ]) expect(sourcesBlock, source).toContain(source)
-    // The terminal watch is no source: its findings are lines of the app log (#849).
-    expect(sourcesBlock).not.toContain('getPtyIntegrityMonitor')
+    // The terminal watch is a source of one thing alone, the terminals out of step (their tabs say it); its findings
+    // are lines of the app log (#849).
+    expect(sourcesBlock).toContain('outOfStep: () => getPtyIntegrityMonitor()?.outOfStep() ?? [],')
+    expect(sourcesBlock.split('getPtyIntegrityMonitor').length - 1).toBe(1)
   })
 
   it('the MCP server row is read from its keeper, and its Relaunch goes there', () => {
@@ -79,7 +81,7 @@ describe('main wires the service registry', () => {
       'new ServiceSupervisor({ forkChild: forkHooksChild, defaultPort: hooksPort, emit: emitWithMerge,',
       'initLogging({ emit: emitWithMerge,',
       'initTokenomics({ emit: emitWithMerge',
-      'new PtyIntegrityMonitor({ say: logAt })',
+      'new PtyIntegrityMonitor({ say: logAt, resend: resizePty, changed: () => pushDiagnostics() })',
       'onHealthChange: () => pushDiagnostics(),',
     ]) expect(flat(indexSource), owner).toContain(owner)
   })

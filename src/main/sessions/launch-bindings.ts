@@ -344,7 +344,9 @@ export function bindLoggingRun(binding: LoggingRunBinding): LoggingRun {
   // loggingEnabled !== false, global loggingEnabled !== false. The matching
   // runEnd/endRun on exit are gated on this same `logSup` being non-null, so a
   // run is only ended if it was registered.
-  const registersRun = shouldRegisterRun(registerOptions, settings)
+  // 2.1.3-beta.44: a tab on another machine records no run here at its spawn: its run begins with the first words of its copy
+  // (logging/machine-conversations.ts), by the same rule.
+  const registersRun = !options?.ssh && shouldRegisterRun(registerOptions, settings)
   const logSup = registersRun ? getLogSupervisor() : null
   // P3.12 round 1 (V1): a spawn that is not indexed (logging off, a shell, SSH)
   // ends whatever run this session id still had open (a Restart's old process
@@ -366,7 +368,7 @@ export function bindLoggingRun(binding: LoggingRunBinding): LoggingRun {
   }
   if (logSup) {
     // A run is registered only for a local launch that starts a provider
-    // (shouldRegisterRun leaves out SSH sessions and terminal tabs), so it is
+    // (an SSH session records none here, shouldRegisterRun leaves out terminal tabs), so it is
     // indexed under the provider this launch looked up in the registry.
     // S2.7, second part: a fact of the tab's record in the session directory.
     setIndexed(sessionId, { ...(options?.configId ? { configId: options.configId } : {}), provider: localLaunch?.id ?? runProvider })

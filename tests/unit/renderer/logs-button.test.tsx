@@ -55,6 +55,15 @@ describe('LogsButton', () => {
     b.cleanup()
   })
 
+  it('a session on another machine whose conversation is copied here has a live button', async () => {
+    const ssh = sessionCapabilities({ provider: 'claude', sessionType: 'ssh', sshConfig: { host: 'box' }, remoteConversations: true } as never)
+    const b = await render(<LogsButton sessionId="s3" structuralReason={ssh.logsEmptyReason} remoteHost={ssh.remoteHost} />)
+    const btn = b.container.querySelector('button')!
+    expect(btn.getAttribute('data-dimmed')).toBeNull()
+    expect(btn.getAttribute('title')).toBe('Open transcripts')
+    b.cleanup()
+  })
+
   // LG1 (2.1.3-beta.39): a session on another machine says whose, and that it is not
   // read: the machine's own name, then Not read in the tooltip's lower case. The host
   // is only the fallback for a machine that has no name.

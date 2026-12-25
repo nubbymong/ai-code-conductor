@@ -59,6 +59,12 @@ export function setupReadingsOf(system: string | undefined): readonly SetupReadi
   return []
 }
 
+/** macOS 26 and later ask, on the Mac's own screen, before a program may use what was copied. A version that did not read is none of them. */
+export function macAsksFirst(version: string | undefined): boolean {
+  const m = /^(\d{1,3})(?:\.|$)/.exec(version ?? '')
+  return !!m && Number(m[1]) >= 26
+}
+
 const isState = (v: unknown): v is SetupState => typeof v === 'string' && (SETUP_STATES as readonly string[]).includes(v)
 
 /**

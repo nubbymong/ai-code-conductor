@@ -25,6 +25,8 @@ export interface PendingAccountGate {
   currentProfileId: string | undefined
   /** Resolves the awaiting spawn with the chosen profile id (undefined = Default). */
   resolve: (profileId: GateChoice) => void
+  /** 2.1.3-beta.44: for a tab on a machine, the accounts it may start on there; absent, every account. */
+  only?: readonly string[]
 }
 
 interface AccountGateState {
@@ -62,6 +64,7 @@ interface AccountGateState {
     sessionId: string,
     sessionLabel: string,
     currentProfileId: string | undefined,
+    only?: readonly string[],
   ) => Promise<GateChoice>
   /** Answer the head request with the chosen profile id (undefined = Default). */
   resolveChoice: (profileId: string | undefined) => void
@@ -100,10 +103,10 @@ export const useAccountGateStore = create<AccountGateState>((set, get) => ({
   notNowIds: [],
   askAgainIds: [],
 
-  requestChoice: (sessionId, sessionLabel, currentProfileId) =>
+  requestChoice: (sessionId, sessionLabel, currentProfileId, only) =>
     new Promise<GateChoice>((resolve) => {
       set((s) => ({
-        queue: [...s.queue, { sessionId, sessionLabel, currentProfileId, resolve }],
+        queue: [...s.queue, { sessionId, sessionLabel, currentProfileId, ...(only ? { only } : {}), resolve }],
       }))
     }),
 

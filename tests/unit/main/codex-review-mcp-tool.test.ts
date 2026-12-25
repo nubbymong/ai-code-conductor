@@ -35,7 +35,8 @@ import { runCodexReview, runClaudeReview, registerCodexReviewTool, registerClaud
 import type { ReviewToolDeps } from '../../../src/main/codex-review-mcp-tool'
 import { REVIEW_DIFF_MAX_BYTES, REVIEW_FILE_LINE_BYTES, produceReviewFiles } from '../../../src/main/review-diff'
 import type { ReviewFile, ReviewFilesDeps } from '../../../src/main/review-diff'
-import { mergeRegistry, withInstalledCodexModels } from '../../../src/shared/model-registry'
+import { mergeRegistry, withInstalledCodexModels, withServedRows } from '../../../src/shared/model-registry'
+import servedJson from '../../../resources/model-registry-where-served.json'
 import type { ModelRegistry } from '../../../src/shared/model-registry'
 import { logInfo } from '../../../src/main/debug-logger'
 import { CODEX_REVIEW_DEFAULT_EFFORT, CODEX_REVIEW_EFFORTS, CODEX_AGENT_EFFORTS, codexCommandLine, createCodexReviewOperations } from '../../../src/main/providers/codex'
@@ -1057,6 +1058,69 @@ describe('the caller chooses the review model and effort, and the result names w
       expect((await runCodexReview({ cccSessionId: 'sess-allowed', mode: 'working', model: 'gpt-6.1-sol', effort: 'high' }, sets, gitCwd, deps())).text)
         .toBe('Codex review failed: Codex could not be started: the model is not one this app passes to Codex.\n\n---\nCodex review -- 1 message used. Usage data unavailable.')
       expect(logs()[1]).toBe('[codex-review] session sess-allowed: ended (not-started), nothing started')
+    })
+  })
+
+  describe('a model offered only where an account is served it', () => {
+    const ROWS = withServedRows(BUNDLED, servedJson as never)
+    const MARKED = servedJson.models[0].id
+    const ONLY = { provider: 'claude' as const, ids: [MARKED], whole: false }
+    /** Two accounts of the reviewer, `acct-1` (the one handed out) and `acct-2`; `servedTo` is the one served the model. */
+    const served = (servedTo: string): ReviewToolDeps => deps(ROWS, {
+      accounts: () => ({
+        prepareLaunch: h.prepareLaunch as never,
+        servedModelsOf: (id: string) => (id === servedTo ? ONLY : null),
+        servedModelsOfAny: () => ONLY,
+      }),
+    })
+    const ask = (over: ReviewToolDeps) => runClaudeReview({ cccSessionId: 'sess-allowed', mode: 'working', model: MARKED }, sets, gitCwd, over)
+
+    it('is refused when the account given is not served it: the account is given back and nothing was started', async () => {
+      const r = await ask(served('acct-2'))
+      expect(r.isError).toBe(true)
+      expect(r.text).not.toBe('')
+      expect(r.text).toContain('Choose one of')
+      expect(r.text.split('Choose one of')[1]).not.toContain(MARKED)
+      expect(h.prepareLaunch).toHaveBeenCalledTimes(1)
+      expect(h.release).toHaveBeenCalledTimes(1)
+      expect(h.run).not.toHaveBeenCalled()
+    })
+
+    it('runs on the account that is served it', async () => {
+      expect(await ask(served('acct-1'))).toMatchObject({ isError: false })
+      expect(runInput().model).toBe(MARKED)
+      expect(h.release).toHaveBeenCalledTimes(1)
+    })
+
+    it('is refused before anything is read when no account of the reviewer is served it', async () => {
+      expect((await ask(deps(ROWS))).isError).toBe(true)
+      nothingRan()
+    })
+
+    it('is named by the tool\'s description only when an account of the reviewer is served it', () => {
+      const described = (over: ReviewToolDeps): string => {
+        const seen: string[] = []
+        const chain: any = new Proxy(function () { return chain }, { get: (_t, k) => (k === 'describe' ? (d: string) => { seen.push(d); return chain } : chain), apply: () => chain })
+        registerClaudeReviewTool({ tool: () => {} }, chain, () => sets, () => gitCwd, () => 'sess-allowed', over)
+        return seen.find((d) => d.startsWith('Optional: the ') && d.includes(' model the review runs on'))!
+      }
+      expect(described(served('acct-1'))).toContain(MARKED)
+      expect(described(deps(ROWS))).not.toContain(MARKED)
+    })
+
+    it('codex_review refused by the list of the account given gives it back, and nothing is started', async () => {
+      const [model, other] = codexReviewModels(BUNDLED)
+      const list = (...ids: string[]) => ({ provider: 'codex' as const, ids, whole: true })
+      const over = deps(BUNDLED, {
+        accounts: () => ({ prepareLaunch: h.prepareLaunch as never, servedModelsOf: () => list(other), servedModelsOfAny: () => list(model, other) }),
+      })
+      const r = await runCodexReview({ cccSessionId: 'sess-allowed', mode: 'working', model }, sets, gitCwd, over)
+      expect(r.isError).toBe(true)
+      expect(r.text.split('Choose one of')[1]).toContain(other)
+      expect(r.text.split('Choose one of')[1]).not.toContain(model)
+      expect(h.prepareLaunch).toHaveBeenCalledTimes(1)
+      expect(h.release).toHaveBeenCalledTimes(1)
+      expect(h.run).not.toHaveBeenCalled()
     })
   })
 

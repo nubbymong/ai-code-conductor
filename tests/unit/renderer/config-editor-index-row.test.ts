@@ -1,17 +1,14 @@
 /**
- * 2.1.3-beta.42 (lane PARI42, PR 7, D19): the Index transcripts row of a config is a row of THIS COMPUTER for every assistant.
+ * 2.1.3-beta.44: the Index transcripts row of a config is drawn for this computer and for a machine, for every assistant.
  *
- * The row sets whether a session's transcript is indexed for the Transcripts page. A session on another machine is never indexed
- * (src/main/logging/should-register-run.ts: no run is registered for a session started over ssh or through the helper, whose
- * transcript is on the machine), so a switch for it sets nothing. Claude Code's editor part drew the row for this computer only
- * (providers/claude/config-form.ts); Codex's drew it for both, so a Codex config for a machine had a switch that did nothing.
+ * The row sets whether a session's transcript is indexed for the Transcripts page. From beta.44 the conversation of a tab on another
+ * machine is copied here and indexed by the same rule as a local one (src/main/logging/should-register-run.ts), and a config's own
+ * switch turns it off there too (src/main/logging/machine-conversations.ts). Until then the row was this computer's (PARI42 PR 7).
  *
- * What this holds: for each registered assistant the row is drawn on this computer and not on a machine, and the row agrees with the
- * rule that decides whether a run is indexed (a session on a machine: none; a local one: yes), so a third assistant whose editor part
- * says `both` fails here until a machine's transcripts exist. Until then (the list of what differs, tests/wp1/remote-parity.json, D19
- * and D25), the row stays out of a machine config.
+ * What this holds: for each registered assistant the row is drawn on both, and it agrees with the rule that decides whether a run is
+ * indexed, so a third assistant whose editor part says `local` fails here.
  *
- * Red before the change: Codex's editor part said `'session-logs': 'both'`.
+ * Red before the change: both editor parts said `'session-logs': 'local'`.
  */
 import { describe, it, expect } from 'vitest'
 import { PROVIDER_IDS } from '../../../src/shared/providers'
@@ -25,14 +22,11 @@ composeRendererProviders()
 
 const SETTINGS = { loggingConsentSeen: true, loggingConsentVersion: LOGGING_CONSENT_VERSION }
 
-describe('D19: the Index transcripts row is this computer\'s, for every assistant', () => {
-  it.each([...PROVIDER_IDS])('%s: drawn on this computer, not on a machine', (id) => {
+describe('the Index transcripts row is drawn wherever a transcript is indexed', () => {
+  it.each([...PROVIDER_IDS])('%s: drawn on this computer and on a machine', (id) => {
+    expect(tryGetRendererProvider(id)?.configForm?.rows['session-logs']).toBe('both')
     expect(rowsFor(id, 'local').has('session-logs'), `${id} on this computer`).toBe(true)
-    expect(rowsFor(id, 'machine').has('session-logs'), `${id} on a machine`).toBe(false)
-  })
-
-  it.each([...PROVIDER_IDS])('%s: the editor part says local, never both, while no transcript of a machine is indexed', (id) => {
-    expect(tryGetRendererProvider(id)?.configForm?.rows['session-logs']).toBe('local')
+    expect(rowsFor(id, 'machine').has('session-logs'), `${id} on a machine`).toBe(true)
   })
 
   it.each([...PROVIDER_IDS])('%s: the row is drawn where a run is indexed, and only there', (id) => {

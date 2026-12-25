@@ -64,6 +64,17 @@ function mirroredAccount(snapshot: AccountsSnapshot | null, providerId: Provider
   return snapshot?.accounts.find((a) => a.providerId === providerId && a.legacyId === legacyId && a.lifecycle !== 'archived')
 }
 
+/** 2.1.3-beta.44: what the account a session's model menu is for is served (registryForAccount): the account its
+ *  profile names (here, or in that account's folder on a machine), else the one it is counted under. */
+export function sessionServedModels(
+  providerId: ProviderId,
+  session: { profileId?: string; providerAccountId?: string; sessionType?: 'local' | 'ssh' },
+  snapshot: AccountsSnapshot | null,
+): AccountView['servedModels'] {
+  const profile = session.profileId ? mirroredAccount(snapshot, providerId, session.profileId) : undefined
+  return (profile ?? sessionCountedAccount({ ...session, provider: providerId }, snapshot))?.servedModels
+}
+
 /** The identity colour of the Claude account mirroring this profile, or
  *  none (no list, or the profile is not mirrored). */
 export function claudeProfileIdentityColour(profileId: string, snapshot: AccountsSnapshot | null): IdentityColorKey | undefined {
@@ -244,6 +255,8 @@ export interface CliSignInSession {
   /** Main's word of where an account tab runs there: its account's own folder, or the machine's own sign-in (PARI42 PR 8). Absent
    *  (nothing told yet): inferred from the read (machineKind). */
   accountBinding?: 'own' | 'folder'
+  /** 2.1.3-beta.44: main's word that the start runs on the account's setup token. */
+  tokenSignIn?: boolean
 }
 
 /** One machine's last read, for the account a tab is on (`accountId`, as its provider names it: sessionHostAccountId) or, with none
@@ -293,6 +306,8 @@ function machineKind(read: HostMachineAccounts | undefined, accountId: string | 
 export function cliSignInOf(session: CliSignInSession, here: CliSignInKind, machines: CliSignInMachines): CliSignIn {
   if (session.sessionType !== 'ssh') return { kind: here, place: 'here' }
   const machine = sessionMachine(session, machines.machines)
+  // A session on a setup token is signed in by it, whatever the machine's folder holds (what its read would say).
+  if (session.tokenSignIn) return { kind: 'signed-in', place: 'machine', ...(machine ? { machine: machineLabel(machine) } : {}) }
   if (!machine) return { kind: 'not-read', place: 'machine' }
   const read = hostAccountsIn(machines.byProvider, session.provider, machine.did)
   const kind = machineKind(read, sessionHostAccountId(session), session.accountEmail, !signsInByRegistry(session.provider), session.accountBinding)

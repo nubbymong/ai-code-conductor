@@ -64,15 +64,15 @@ export function forgetAccountsKeptSessions(): void { keptMemory = [] }
 /** The app's own record of the sessions it started (accounts.sessions).
  *  2.1.3-beta.33 (#550): exported, read by the Switch Account list as the
  *  page reads it. */
-export async function readRecord(): Promise<SessionAccountEntry[] | null> {
-  try { return (await accountsBridge()?.sessions()) ?? null } catch { return null }
+export async function readRecord(quiet = false): Promise<SessionAccountEntry[] | null> {
+  try { return (await accountsBridge()?.sessions(quiet)) ?? null } catch { return null }
 }
 
 /** The sessions the session helper holds on This computer (machines.status).
  *  2.1.3-beta.33 (#550): exported, as readRecord. */
-export async function readHeld(): Promise<Held[] | null> {
+export async function readHeld(quiet = false): Promise<Held[] | null> {
   try {
-    const st = await window.electronAPI?.machines?.status?.()
+    const st = await window.electronAPI?.machines?.status?.(quiet)
     return st && Array.isArray(st.sessions) ? st.sessions : null
   } catch { return null }
 }
@@ -122,12 +122,13 @@ export function useAccountSessions(tabs: readonly AccountTab[]): AccountSessions
   // The record and the held sessions: on open, on being shown again, and on the quiet re-read.
   useEffect(() => {
     if (!onScreen) return
-    const read = () => {
-      void readRecord().then((r) => { if (alive.current && r) setRecord(r) })
-      void readHeld().then((h) => { if (alive.current && h) setHeld(h) })
+    // The repeated read is quiet: it starts no program (the first one does, and so does a return to the page).
+    const read = (quiet: boolean) => {
+      void readRecord(quiet).then((r) => { if (alive.current && r) setRecord(r) })
+      void readHeld(quiet).then((h) => { if (alive.current && h) setHeld(h) })
     }
-    read()
-    const t = setInterval(read, SESSIONS_REREAD_MS)
+    read(false)
+    const t = setInterval(() => read(true), SESSIONS_REREAD_MS)
     return () => clearInterval(t)
   }, [onScreen])
 

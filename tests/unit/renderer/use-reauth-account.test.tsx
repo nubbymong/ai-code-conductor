@@ -295,17 +295,52 @@ describe('the two writes of a /login (the sign-in guard)', () => {
     expect(refreshIdentityMock).toHaveBeenCalledTimes(asked)
   })
 
-  it('a tab closed with no sign-in in it asks nothing more', async () => {
+  it('a tab closed with no sign-in in it asks nothing more, and says nothing was signed in', async () => {
     const { result, unmount: u } = renderHook(() => useReauthAccount())
     unmount = u
     const onDone = vi.fn()
-    await act(async () => { result.current({ id: 'profile-aaa111', name: 'Work' }, onDone); for (let i = 0; i < 4; i++) await Promise.resolve() })
+    const onNothing = vi.fn()
+    await act(async () => { result.current({ id: 'profile-aaa111', name: 'Work' }, onDone, undefined, onNothing); for (let i = 0; i < 4; i++) await Promise.resolve() })
     await tick()
     const asked = refreshIdentityMock.mock.calls.length
     useSessionStore.setState({ sessions: [] } as never)
     await tick(); await tick()
     expect(onDone).not.toHaveBeenCalled()
+    expect(onNothing).toHaveBeenCalledTimes(1)
     expect(refreshIdentityMock).toHaveBeenCalledTimes(asked)
+  })
+
+  it.each([
+    ['the write is still under way (the identity behind)', [{ ok: true, stamp: '100:50', signedIn: true }, { ok: true, stamp: '200:61', signedIn: true, identityBehind: true }]],
+    ['the stamp cannot be read at the close', [{ ok: true, stamp: '100:50', signedIn: true }, { ok: false, stamp: null, signedIn: false }]],
+    ['the stamp could not be read as the tab opened', [{ ok: false, stamp: null, signedIn: false }, { ok: true, stamp: null, signedIn: false }]],
+  ])('does not say nothing was signed in where %s', async (_why, [opened, closed]) => {
+    const { result, unmount: u } = renderHook(() => useReauthAccount())
+    unmount = u
+    const onNothing = vi.fn()
+    credentialStampMock.mockResolvedValue(closed)
+    credentialStampMock.mockResolvedValueOnce(opened)
+    await act(async () => { result.current({ id: 'profile-aaa111', name: 'Work' }, undefined, undefined, onNothing); for (let i = 0; i < 4; i++) await Promise.resolve() })
+    useSessionStore.setState({ sessions: [] } as never)
+    await tick(); await tick()
+    expect(onNothing).not.toHaveBeenCalled()
+  })
+
+  it('after Other account, a tab closed with nothing more signed in says so', async () => {
+    const { result, unmount: u } = renderHook(() => useReauthAccount())
+    unmount = u
+    const onDone = vi.fn()
+    const onNothing = vi.fn()
+    await act(async () => { result.current({ id: 'profile-aaa111', name: 'Work' }, onDone, undefined, onNothing); for (let i = 0; i < 4; i++) await Promise.resolve() })
+    await tick()
+    refreshIdentityMock.mockResolvedValue({ ok: true, email: 'other@corp.example', configDir: '/p/work', otherAccount: true })
+    credentialStampMock.mockResolvedValue({ ok: true, stamp: '200:61', signedIn: true })
+    await tick(); await tick()
+    expect(onDone).toHaveBeenCalledTimes(1)
+    useSessionStore.setState({ sessions: [] } as never)
+    await tick()
+    expect(onNothing).toHaveBeenCalledTimes(1)
+    expect(onDone).toHaveBeenCalledTimes(1)
   })
 
   it('a tab closed while the identity write is still awaited leaves the account to its next read', async () => {

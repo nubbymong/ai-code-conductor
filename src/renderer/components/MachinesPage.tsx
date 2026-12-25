@@ -47,6 +47,7 @@ import type { MachineFocus } from './machines/useMachineFocus'
 import { ENDED, MACHINES_PAGE_WORDS as W, machinesScopeText } from './machines/words'
 import { useOnChange } from '../stores/paneOcclusionStore'
 import { useSessionStore, type Session } from '../stores/sessionStore'
+import { useSettingsStore } from '../stores/settingsStore'
 import { useSessionsBesidesFigures } from '../lib/sessionsOn'
 import { machineIn, useReachStore } from '../stores/reachStore'
 import { endRemoteAndClose, requestCloseSession } from '../stores/sshCloseStore'
@@ -130,6 +131,9 @@ export default function MachinesPage({ active = true, focusMachine, onClose }: {
   const [context, setContext] = useState<MachineContext>('all')
   const [toast, setToast] = useState<Toast | null>(null)
   const [removing, setRemoving] = useState<'ask' | 'not-answering' | null>(null)
+  // 2.1.3-beta.44: the machines left out of Transcripts and Tokenomics (Settings), and the question before leaving one out.
+  const leftOut = useSettingsStore((s) => s.settings.transcriptsMachinesOff)
+  const [stoppingRead, setStoppingRead] = useState(false)
   // The bar head's menu, open for the machine it opened on (the one menu part).
   const [barMenu, setBarMenu] = useState<{ did: string; at: HTMLElement } | null>(null)
   const [justPassed, setJustPassed] = useState(false)
@@ -152,9 +156,10 @@ export default function MachinesPage({ active = true, focusMachine, onClose }: {
     if (active) return
     setToast(null)
     setRemoving(null)
+    setStoppingRead(false)
     setArrival(null)
   }, [active])
-  useEffect(() => { setRemoving(null); setJustPassed(false) }, [bar])
+  useEffect(() => { setRemoving(null); setStoppingRead(false); setJustPassed(false) }, [bar])
 
   const say = useCallback((r: LocalResult | RemoteResult, done: string, name?: string) => {
     toastSeq.current += 1
@@ -458,6 +463,14 @@ export default function MachinesPage({ active = true, focusMachine, onClose }: {
     return 'done'
   }
 
+  // Leaving a machine out asks first; ticking it again is taken at once. Main applies it as the settings are saved.
+  function onRead(did: string, read: boolean, confirmed = false) {
+    if (!read && !confirmed) { setStoppingRead(true); return }
+    setStoppingRead(false)
+    const others = (leftOut ?? []).filter((d) => d !== did)
+    void useSettingsStore.getState().updateSettings({ transcriptsMachinesOff: read ? others : [...others, did] })
+  }
+
   const working = local.busy !== null || remote.busy
   const refreshButton = (
     <span className={`${STRIP_CONTROL_HEIGHT} flex items-center`} data-testid="page-strip-controls">
@@ -535,7 +548,7 @@ export default function MachinesPage({ active = true, focusMachine, onClose }: {
             {barMenu?.did === m.did && barMenu.at.isConnected && (
               <ItemMenu
                 label={`${name}: ${W.actions}`}
-                items={machineBarMenu({ inUse: m.inUse, busy: working }, { remove: () => setRemoving('ask') }, 'machines-bar-menu')}
+                items={machineBarMenu({ inUse: m.inUse, busy: working, read: !(leftOut ?? []).includes(m.did) }, { remove: () => setRemoving('ask'), setRead: (read) => onRead(m.did, read) }, 'machines-bar-menu')}
                 at={barMenu.at}
                 onClose={() => setBarMenu(null)}
                 testId="machines-bar-menu-menu"
@@ -580,6 +593,11 @@ export default function MachinesPage({ active = true, focusMachine, onClose }: {
           signedIn={accountRows.filter((a) => a.signOut).length}
           onRemoveConfirm={() => { void onRemove(m.did) }}
           onRemoveKeep={() => setRemoving(null)}
+          read={!(leftOut ?? []).includes(m.did)}
+          onRead={(read) => onRead(m.did, read)}
+          stoppingRead={stoppingRead}
+          onStopReadConfirm={() => onRead(m.did, false, true)}
+          onStopReadKeep={() => setStoppingRead(false)}
         />
       </RightBar>
     )

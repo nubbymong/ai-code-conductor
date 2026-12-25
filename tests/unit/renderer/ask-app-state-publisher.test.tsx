@@ -64,7 +64,7 @@ const view = (over: Partial<RemoteMachineView>): RemoteMachineView => ({
 const row = (over: Partial<SwitchRow>): SwitchRow => ({
   key: 'claude:p1', id: 'p1', providerId: 'claude', source: 'profile', name: 'work', role: null, colourKey: null,
   used: 20, approx: false, band: 'green', usedTitle: '', hours: 100, hoursTitle: '', signInProblem: null,
-  current: false, inUse: true, ready: true, action: 'switch', order: 0, ...over,
+  current: false, inUse: true, action: 'switch', order: 0, ...over,
 } as SwitchRow)
 
 const tab = (over: Partial<Session>): Session => ({

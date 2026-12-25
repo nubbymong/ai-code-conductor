@@ -72,6 +72,7 @@ export const IPC = {
   // Credentials
   CREDENTIALS_SAVE: 'credentials:save',
   CREDENTIALS_DELETE: 'credentials:delete',
+  KEY_STORE_KIND: 'keyStore:kind',
 
   // PTY
   PTY_SPAWN: 'pty:spawn',
@@ -391,6 +392,7 @@ export const IPC = {
   // A), or a question not delivered and why.
   ASK_CONDUCTOR_HAND_OFF: 'askConductor:handOff', // renderer -> main: { sessionId, question } -> SubmitTextResult
   ASK_CONDUCTOR_NOTICE: 'askConductor:notice',    // push: main -> renderer: AskConductorNotice
+  ASK_CONDUCTOR_CANCEL: 'askConductor:cancel',    // renderer -> main: { sessionId, question } -> boolean (a waiting question taken back)
   // 2.1.3-beta.34 (the approved "Ask Conductor with mods" v2): the window's
   // newest app state for Ask Conductor (shared/ask-app-state.ts), kept by
   // main for the Conductor MCP server's read-only app_state tool; main keeps
@@ -701,6 +703,18 @@ export const IPC = {
    *  (usage/account-usage.ts readUsageOnAsk). Ids and figures only;
    *  never a sign-in renewal. */
   ACCOUNTS_USAGE_REFRESH: 'accounts:usage-refresh',
+  // 2.1.3-beta.44: the setup token (setup-token.ts). No request carries a token and no answer does: Copy puts it on the
+  // clipboard in main, while the window that shows it once is open.
+  /** renderer -> main: () -> SetupTokensState. */
+  ACCOUNTS_SETUP_TOKEN_STATE: 'accounts:setup-token-state',
+  /** renderer -> main: ({ accountId }) -> SetupTokenMade, with the shown start when it is made. */
+  ACCOUNTS_SETUP_TOKEN_MAKE: 'accounts:setup-token-make',
+  ACCOUNTS_SETUP_TOKEN_CANCEL: 'accounts:setup-token-cancel',
+  ACCOUNTS_SETUP_TOKEN_DELETE: 'accounts:setup-token-delete',
+  /** renderer -> main: ({ accountId, machineId, on }) -> boolean. */
+  ACCOUNTS_SETUP_TOKEN_TICK: 'accounts:setup-token-tick',
+  ACCOUNTS_SETUP_TOKEN_COPY: 'accounts:setup-token-copy',
+  ACCOUNTS_SETUP_TOKEN_COPY_CLOSE: 'accounts:setup-token-copy-close',
 
   // Reliable per-session account identity (main -> renderer push at spawn; renderer pull on mount)
   ACCOUNT_IDENTITY_UPDATE: 'identity:accountUpdate',

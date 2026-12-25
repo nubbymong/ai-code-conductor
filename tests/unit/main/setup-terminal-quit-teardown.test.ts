@@ -185,6 +185,18 @@ describe('an earlier setup terminal\'s late exit does not drop the one running n
   // must not drop B from the slot, or the quit teardown cannot reach B.
   const exitOf = (p: FakePty) => p.onExit.mock.calls[0][0] as (e: { exitCode: number }) => void
 
+  it('a second start ends the terminal it replaces, and only the new one is typed into', async () => {
+    const first = await started()
+    expect(await spawnCliSetup({ sender: {} }, 100, 20)).toBe('__cli_setup__')
+    expect(h.ptys).toHaveLength(2)
+    expect(first.kill).toHaveBeenCalledTimes(1)
+    expect(real.countCliSetupInUse()).toBe(1)
+    const second = h.ptys[1]
+    real.writeCliSetupPty('y')
+    expect(second.write).toHaveBeenCalledWith('y')
+    expect(first.write).not.toHaveBeenCalledWith('y')
+  })
+
   it('the quit teardown still kills the newer terminal', async () => {
     const first = await started()
     real.killCliSetupPty()

@@ -41,8 +41,9 @@ import type { RemoteLaunchPlan } from './session'
 
 /** The account field as one start read it: the host's one string, or why
  *  there is none (its CLI names none on the host, `no-account`; the read did
- *  not answer, `not-read`). */
-export type HostAccountRead = { account: string } | { notShown: RemoteAccountNotShown }
+ *  not answer, `not-read`). `token` (2.1.3-beta.44): the session runs on a setup
+ *  token, so the string is the address this computer chose for it. */
+export type HostAccountRead = { account: string; token?: true } | { notShown: RemoteAccountNotShown }
 
 /** What one start read on the host. `account`: absent when the tab's
  *  provider names no account field. */

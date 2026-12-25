@@ -192,6 +192,8 @@ export interface Session {
   /** 2.1.3-beta.42 (PARI42 PR 8): such a tab's binding on its machine, its account's own folder or the machine's own sign-in
    *  (utils/accountChip.ts cliSignInOf reads it). Main's own; never persisted. */
   accountBinding?: 'own' | 'folder'
+  /** 2.1.3-beta.44: main's word that the start runs on the account's setup token. Main's own; never persisted. */
+  tokenSignIn?: boolean
   /** 2.1.3-beta.42 (PARI42 PR 8, D15): how the CLI on the tab's machine is signed in, as main read it. */
   signInMethod?: 'apiKey' | 'account'
   /** 2.1.3-beta.35 (CXSB): the sandbox screen the session's program shows
@@ -346,6 +348,10 @@ export interface Session {
    *  never saved; cleared by a start that says neither. */
   remoteAnchored?: true
   remoteNotKept?: true
+  /** 2.1.3-beta.44: this tab's conversation on its machine is copied here (main's flow state), so Transcripts reads it; saved with the
+   *  tab, so a restored tab shows what is here while its machine is away. `remoteCopyFull`: the copy reached its bound. */
+  remoteConversations?: true
+  remoteCopyFull?: true
   /** 2.1.3-beta.20 section 5: a sign-in tab (utils/hostSignIn.ts): the CLI's
    *  own sign-in for `profileId` on the machine its SSH config reaches,
    *  through the session helper (the spawn's remoteAccountSignIn). Always
@@ -679,6 +685,7 @@ export const NEW_RUN_CLEARED = {
   remoteUsageNotShown: undefined,
   // PARI42 PR 8: and its binding.
   accountBinding: undefined,
+  tokenSignIn: undefined,
   signInMethod: undefined,
   // 2.1.3-beta.35 (CXSB): the sandbox screen was the previous run's.
   sandboxState: undefined,
@@ -735,6 +742,7 @@ export const STRUCTURAL_SESSION_FIELDS = [
   'remoteAccountNotShown',
   // PARI42 PR 8: the header's sign-in part reads the tab's binding beside its account.
   'accountBinding',
+  'tokenSignIn',
   'signInMethod',
   // sshTmuxPersistent is the same masking class: the header's SshConnectionPill
   // reads it to caption SSH-Persistent vs plain SSH, and it lands on the same
@@ -749,6 +757,8 @@ export const STRUCTURAL_SESSION_FIELDS = [
   // The header pill's title for a tab held by a
   // connection kept open for it, or not kept, lands on the same late tick.
   'remoteAnchored', 'remoteNotKept',
+  // 2.1.3-beta.44: the Transcripts button and pane read these, and they land on a late tick too.
+  'remoteConversations', 'remoteCopyFull',
   // 2.1.3-beta.24: the partner terminal's own key
   // (PartnerTerminalPane): a partner whose held terminal was lost is mounted
   // again by it alone, and only a re-render of the shell does that.

@@ -3,12 +3,13 @@ import { z } from 'zod'
 import { spawnPty, writePty, resizePty, killPty, holdsCodexLaunchLease, codexLaunchLeaseTaken, beginSpawnPreparation, isSessionLiveOrStarting, SSHOptions, getKeptCodexConversation, getKeptCodexConversationSource, codexRunEnded, codexConversationHeldElsewhere, endAgentRunsInFolder } from '../pty-manager'
 import type { CodexLaunch } from '../pty-manager'
 import { closeTab } from '../sessions/close-tab'
+import { beforeFolder, beforeLocalNetwork } from '../mac-permission'
 import { beginCopy, copyGap, copyHolderSize, copyOf, copySize } from '../session-copy'
 import { currentRun, partOf } from '../sessions/session-directory'
 import { noteUserKeys } from '../sessions/run-input'
 import type { LaunchedRunPart } from '../providers/types'
 import { endLeftTmuxSession, endRemoteTmuxTab, forgetRemoteHelperTab, isRemoteHelperTab, machineSystems, noteRestoredRemoteTabs, pressRemoteTab, remoteHelperFlowState, remoteReachView, setRemoteReachSink } from '../remote-helper'
-import { handOffAskQuestion, submitCliCommand, submitPrompt, type PromptButtonMode } from '../session-input'
+import { handOffAskQuestion, cancelAskQuestion, submitCliCommand, submitPrompt, type PromptButtonMode } from '../session-input'
 import { ensureHelpWorkspace, helpWorkspaceDir, prepareHelpWorkspaceAhead } from '../help-workspace'
 import { startWorkOffThreadOnly } from '../start-off-thread'
 import { askModAhead, askModForLaunch } from '../ask-conductor/ask-mod'
@@ -46,7 +47,7 @@ import { getPtyIntegrityMonitor } from '../services/pty-integrity-monitor'
 import type { PtyIntegrityReport } from '../../shared/service-health'
 import type { SshRuntime, SshEndRemoteResult, SubmitTextResult, PromptButtonResult } from '../../shared/types'
 import { detachedDestinationAgrees, normalizeSshPort } from '../../shared/detached-destination'
-import { remoteFolderRefusal, usualPathUserNameProblem } from '../../shared/remote-names'
+import { remoteFolderRefusal, usualPathUserNameProblem, SSH_HOST_RE } from '../../shared/remote-names'
 import { withResolvedRemoteOs, type MachineSystem } from '../../shared/remote-os'
 import { readDetachedRemotesRegistry } from '../session-state'
 import { noteSessionSpawnForCanvas } from '../canvas/canvas-session-link'
@@ -110,7 +111,7 @@ interface RendererSSHOptions {
 // host/username are fused into `${username}@${host}` and handed to ssh as
 // argv[0]. ssh parses any argv entry beginning with `-` as an OPTION, so a
 // leading dash (e.g. `-oProxyCommand=...`) is an argument-injection primitive.
-// The host is charset-gated here -- no leading `-`, no whitespace -- and the
+// The host is charset-gated here (SSH_HOST_RE) -- no leading `-`, no whitespace -- and the
 // session helper's ssh (remote-helper/ssh-exec.ts) re-asserts the same as a
 // sink-side backstop (#265).
 // `[^-\s]` first char excludes a leading dash and whitespace; `\S*` keeps
@@ -128,9 +129,8 @@ interface RendererSSHOptions {
 // Windows (remoteOs, below); for any other, what this door took before the
 // lane, widened by white space inside the name (usualPathUserNameProblem), so
 // a Linux account such as winbind's `CORP+jdoe` still starts here.
-const sshFieldRe = /^[^-\s]\S*$/
 const sshSchema = z.object({
-  host: z.string().min(1).regex(sshFieldRe, 'host has invalid characters'),
+  host: z.string().min(1).regex(SSH_HOST_RE, 'host has invalid characters'),
   port: z.number().int().min(1).max(65535),
   username: z.string().min(1),
   // Gated at the IPC boundary. 2.1.3-beta.30 (lane L7 part 2g, the
@@ -186,6 +186,14 @@ const sshSchema = z.object({
   const folder = remoteFolderRefusal(s.remotePath, s.remoteOs === 'windows')
   if (folder) ctx.addIssue({ code: 'custom', path: ['remotePath'], message: folder })
 }).optional()
+
+/** The checker's refusal of a start as one line, each field by its path. */
+function startRefusalLine(err: z.ZodError): string {
+  return err.issues.map((i) => {
+    const why = i.message.replace(/\s*[\r\n]+\s*/g, ' ')
+    return i.path.length ? `${i.path.join('.')}: ${why}` : why
+  }).join('; ')
+}
 
 /** Spawn-option fields that only MAIN may set -- the deferred re-entry of a
  *  managed spawn (`refreshAwaited`) and the project-settings verdict it carries
@@ -1018,6 +1026,13 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     return handOffAskQuestion(win, parsed.data.sessionId, parsed.data.question)
   })
 
+  // 2.1.3-beta.44: a question still waiting for its prompt is taken back; the app's window only.
+  ipcMain.handle(IPC.ASK_CONDUCTOR_CANCEL, (e, args: unknown): boolean => {
+    if (!fromApp(e)) return false
+    const parsed = askHandOffSchema.safeParse(args)
+    return parsed.success ? cancelAskQuestion(parsed.data.sessionId, parsed.data.question) : false
+  })
+
   // 2.1.3-beta.34 (the approved "Ask Conductor with mods" v2): the window's
   // newest app state, for the Conductor MCP server's read-only app_state
   // tool. The app's window only; kept as the allowlist rebuilds it
@@ -1194,7 +1209,8 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
       if (partProblems.length) throw new Error(partProblems.join('; '))
     } catch (err) {
       claim.why = 'invalid parameters'
-      throw new Error(`Invalid parameters: ${err instanceof Error ? err.message : String(err)}`)
+      const why = err instanceof z.ZodError ? startRefusalLine(err) : err instanceof Error ? err.message : String(err)
+      throw new Error(`Invalid parameters: ${why}`)
     }
     // L5.2; plan D32: a start that asks for a new conversation
     // lets go of the conversation the tab was on HERE, before the provider rule,
@@ -1391,7 +1407,18 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     const profileReadCouldMatter = startWritesSpawnFolders && restoredStart && profileReadPending() && !keptForItsTab(sessionId)
     const wouldGoDirect = profileReadCouldMatter ? claudeStartWouldGoDirect() : false
     const holdForProfileRead = wouldGoDirect === true || (wouldGoDirect === undefined && holdForClaudeLookup)
-    const preparation = codexSession || askSpawn || holdForStartSteps || holdForScripts || holdForClaudeLookup || holdForGsudo || holdForSpawnFolders || holdForProfileRead ? beginSpawnPreparation(win, sessionId, launchProvider) : null
+    // On a Mac, the notice comes after the connection is checked against the saved config.
+    const plainShell = options?.shellOnly === true && isPartnerPtyId(sessionId)
+    const bound = options?.ssh && options.configId ? bindSshToSavedConfig(options.ssh, options.configId, readConfig('configs'), { plainShell }) : null
+    if (bound && !bound.ok) {
+      logWarn(`[pty] SSH spawn refused: ${bound.reason}`)
+      claim.why = 'its connection does not match a saved config'
+      throw new Error(`SSH spawn refused: does not match a saved config (${bound.reason})`)
+    }
+    // On a Mac, a start waits, as a prepared spawn, for the notice said once before macOS asks
+    // about its guarded folder, or about the local network its machine is on.
+    const macNotice = options?.ssh ? beforeLocalNetwork(options.ssh.host, win) : beforeFolder(options?.cwd, win)
+    const preparation = codexSession || askSpawn || holdForStartSteps || holdForScripts || holdForClaudeLookup || holdForGsudo || holdForSpawnFolders || holdForProfileRead || macNotice ? beginSpawnPreparation(win, sessionId, launchProvider) : null
     // PR-level ADR-009 round 1 (B1): once that preparation is cancelled or
     // superseded, this spawn's ticket stops counting as one under way.
     if (preparation) noteConfigLaunchPreparation(configClaim.ticket, () => preparation.current)
@@ -1436,20 +1463,13 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
       // config's password at an attacker host (private advisory, 2026-08-22). The
       // resolved block is built FROM the saved config, so nothing the renderer
       // added rides along; credentials are injected only for a bound spawn.
-      if (options?.ssh && options.configId) {
+      if (bound?.ok && options?.configId) {
         // #86: the partner terminal of an SSH session is a PLAIN shell on the
         // config's own host: bound to the same saved host, port and user, with
         // no post-connect command, no container runtime and no persistence
         // (bindSshToSavedConfig's plainShell). The sudo secret exists only for
         // a post-connect command, which a plain shell never runs, so it is not
         // read for one.
-        const plainShell = options.shellOnly === true && isPartnerPtyId(sessionId)
-        const bound = bindSshToSavedConfig(options.ssh, options.configId, readConfig('configs'), { plainShell })
-        if (!bound.ok) {
-          logWarn(`[pty] SSH spawn refused: ${bound.reason}`)
-          claim.why = 'its connection does not match a saved config'
-          throw new Error(`SSH spawn refused: does not match a saved config (${bound.reason})`)
-        }
         // bindSshToSavedConfig pins the spawn to the SAVED config's host/user/port;
         // the credential invalidation in config-handlers (config:save) is what keeps
         // that saved identity honest, dropping `<id>` / `<id>_sudo` the moment a
@@ -1586,6 +1606,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
       // bounded by its own deadline; past it the launch is refused by
       // buildClaudeLocalSpawn, never by a walk in place.
       if (holdForGsudo) holds.push(heldFor(sessionId, 'the look for gsudo.exe', gsudoLookAnswered(), () => !gsudoAnswerKept()))
+      if (macNotice) holds.push(heldFor(sessionId, 'the notice before macOS asks', macNotice, () => false))
       // Only when something holds: a launch held for nothing goes on in the
       // same tick, as before, so a copy asked for in the same tick finds it
       // started (the one-at-a-time rule, launch-one-at-a-time.ts).

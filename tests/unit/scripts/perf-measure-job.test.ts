@@ -65,7 +65,9 @@ describe('ci.yml: the perf measure runs only on a dispatch that names it', () =>
     // The descriptions say what the dispatch does now: three parts, the drawing one only when named, and a quick check shortens each.
     expect(inputs.perf_measure.description).toMatch(/what draws the window/)
     expect(inputs.perf_parts.description).toMatch(/drawing \(what draws the window/)
+    expect(inputs.perf_parts.description).toMatch(/terminals \(12 and then 25 plain terminals/)
     expect(inputs.perf_quick.description).toMatch(/shorten each part/)
+    expect(inputs.perf_quick.description).toMatch(/for the terminals leg of two/)
     expect(inputs.perf_quick.description).not.toMatch(/both parts/)
     // GitHub allows 25 dispatch inputs.
     expect(Object.keys(inputs).length).toBeLessThanOrEqual(25)
@@ -183,7 +185,7 @@ describe('ci.yml: the perf measure legs', () => {
   it('measures the probes, or what draws the window, of every build in turn in ONE step, from the plan, and the day once, each on a staging root of its own', () => {
     exists()
     const probes = step(measure, 'Measure every build in turn')
-    expect(probes.if).toBe("${{ matrix.part == 'probes' || matrix.part == 'drawing' }}")
+    expect(probes.if).toBe("${{ matrix.part == 'probes' || matrix.part == 'drawing' || matrix.part == 'terminals' }}")
     expect(probes.run).toBe('node scripts/perf/ci-measure.cjs probes --part "$PART" --order "$ORDER" --rounds "$ROUNDS" --temp "$RUNNER_TEMP" --keep "$KEEP" --artifact-dir installer $QUICK')
     expect(probes.env).toEqual({ PART: '${{ matrix.part }}', ORDER: '${{ matrix.builds }}', ROUNDS: '${{ matrix.rounds }}', KEEP: 'perf-results', QUICK: "${{ matrix.quick && '--quick' || '' }}" })
     // The old two steps, one for each run of one build, are gone: nothing runs a build's probes outside the loop.

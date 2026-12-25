@@ -3,6 +3,7 @@ import { useGitHubStore } from '../stores/githubStore'
 import OAuthDeviceFlow from '../components/github/config/OAuthDeviceFlow'
 import { WaitEdge } from '../components/ui/Waiting'
 import type { GitHubSettingsPatch } from '../../shared/github-types'
+import { savingASecret } from '../components/NoKeyStoreAsk'
 
 declare const __APP_VERSION__: string
 
@@ -390,7 +391,7 @@ export function GitHubStep({ onNext, onBack }: { onNext: () => void; onBack: () 
                         <code key={s}>{s}</code>
                       ))}
                     </div>
-                    <button className="run relative overflow-hidden" onClick={() => void startOAuth()} disabled={busy} type="button">
+                    <button className="run relative overflow-hidden" onClick={() => savingASecret(() => void startOAuth())} disabled={busy} type="button">
                       {busy ? 'Starting…' : 'Sign in with GitHub →'}
                       {busy && <WaitEdge word="Starting" lineOnly appearAfterMs={0} testId="gh-step-start-wait" />}
                     </button>
@@ -421,7 +422,7 @@ export function GitHubStep({ onNext, onBack }: { onNext: () => void; onBack: () 
                       value={patToken}
                       onChange={(e) => setPatToken(e.target.value)}
                     />
-                    <button className="run relative overflow-hidden" onClick={() => void submitPat()} disabled={busy || !patToken} type="button">
+                    <button className="run relative overflow-hidden" onClick={() => savingASecret(() => void submitPat())} disabled={busy || !patToken} type="button">
                       {busy ? 'Verifying…' : 'Verify & save →'}
                       {busy && <WaitEdge word="Verifying" lineOnly appearAfterMs={0} testId="gh-step-verify-wait" />}
                     </button>

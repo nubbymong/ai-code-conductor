@@ -113,6 +113,26 @@ describe('a pick that was given the resume words', () => {
   })
 })
 
+// 2.1.3-beta.44: main says a session is on a setup token beside its binding; the tab keeps it, and its Restart lets go of it.
+describe('main\'s word that a session is on a setup token', () => {
+  it('is kept by the tab until its next start', () => {
+    let toWindow: ((p: unknown) => void) | null = null
+    ;(window as unknown as { electronAPI: unknown }).electronAPI = { statusline: { onUpdate: (fn: (p: unknown) => void) => { toWindow = fn; return () => { toWindow = null } } } }
+    useSessionStore.setState({ sessions: [{ id: 'cl-1', provider: 'claude', sessionType: 'ssh' } as unknown as Session] })
+    const Host = () => { useStatuslineSubscription('cl-1'); return null }
+    const root = createRoot(document.createElement('div'))
+    act(() => { root.render(React.createElement(Host)) })
+    act(() => { toWindow!({ sessionId: 'cl-1', remoteTokenSignIn: true }) })
+    expect(useSessionStore.getState().sessions[0].tokenSignIn).toBe(true)
+    act(() => { toWindow!({ sessionId: 'cl-1', model: 'x' }) })
+    expect(useSessionStore.getState().sessions[0].tokenSignIn).toBe(true)
+    expect(NEW_RUN_CLEARED).toHaveProperty('tokenSignIn', undefined)
+    act(() => { toWindow!({ sessionId: 'cl-1', remoteTokenSignIn: false }) })
+    expect(useSessionStore.getState().sessions[0].tokenSignIn).toBe(false)
+    act(() => { root.unmount() })
+  })
+})
+
 describe('the record is saved with the tab', () => {
   const tab = (over: Partial<Session>): Session => ({
     id: 'codex-1', label: 'Codex', workingDirectory: 'C:/work', color: '#89B4FA', status: 'idle', createdAt: 1, sessionType: 'local',

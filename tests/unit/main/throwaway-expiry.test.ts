@@ -1,35 +1,44 @@
-// A throwaway account's day (owner, 12 Dec 2026): on its day it becomes
-// inactive, through the existing inactive state, and stays so until the user
-// makes it active; that sticks (the day its expiry applied for is kept), and
-// a later day re-arms the rule. Never the primary, never the last active
-// account; a running session is left alone; an account already past its day
-// becomes inactive once. A registry account follows the same rule through
+// A throwaway account's day (owner, 12 Dec 2026): it works all of its day and
+// becomes inactive at the midnight that ends it (owner, 25 Dec 2026), through
+// the existing inactive state, and stays so until the user makes it active;
+// that sticks (the day the expiry was applied is kept), and a later day re-arms
+// the rule. Never the primary, never the last active account; a running session
+// is left alone; an account already past its day becomes inactive once. A registry account follows the same rule through
 // the accounts service, and a refusal is tried again at the next turn.
 // Host-safe: every store is the test's own, in memory.
 import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { isAccountActive, throwawayExpiryDue, type AccountProfile } from '../../../src/shared/account-types'
+import { isAccountActive, localDay, throwawayExpiryDue, type AccountProfile } from '../../../src/shared/account-types'
 import {
   applyThrowawayExpiry, expireProfiles, throwawayExpiryTurn, _resetThrowawayExpiryForTest,
   type ThrowawayExpiryDeps, type ThrowawayRegistryAccount,
 } from '../../../src/main/throwaway-expiry'
 
 const DAY = '2026-12-10'
+/** The day after DAY: the first on which DAY's expiry is due. */
+const NEXT = '2026-12-11'
 const prof = (id: string, over: Partial<AccountProfile> = {}): AccountProfile => ({ id, name: id, accountEmail: '', createdAt: 0, ...over })
 const throwaway = (id: string, until: string, over: Partial<AccountProfile> = {}) => prof(id, { throwaway: true, throwawayUntil: until, ...over })
 
 describe('the rule (shared/account-types.ts throwawayExpiryDue)', () => {
-  it('due on its day and after it, never before; only a throwaway with a day', () => {
+  it('due only once its day is past, never on it or before; only a throwaway with a day', () => {
     expect(throwawayExpiryDue(throwaway('a', DAY), '2026-12-09')).toBe(false)
-    expect(throwawayExpiryDue(throwaway('a', DAY), DAY)).toBe(true)
+    expect(throwawayExpiryDue(throwaway('a', DAY), DAY)).toBe(false)
+    expect(throwawayExpiryDue(throwaway('a', DAY), NEXT)).toBe(true)
     expect(throwawayExpiryDue(throwaway('a', DAY), '2027-01-03')).toBe(true)
-    expect(throwawayExpiryDue(prof('a', { throwawayUntil: DAY }), DAY)).toBe(false)
-    expect(throwawayExpiryDue(prof('a', { throwaway: true }), DAY)).toBe(false)
+    expect(throwawayExpiryDue(prof('a', { throwawayUntil: DAY }), NEXT)).toBe(false)
+    expect(throwawayExpiryDue(prof('a', { throwaway: true }), NEXT)).toBe(false)
   })
 
-  it('applied for its day: not due again; a later day re-arms it', () => {
-    expect(throwawayExpiryDue(throwaway('a', DAY, { throwawayExpiredOn: DAY }), '2026-12-11')).toBe(false)
-    expect(throwawayExpiryDue(throwaway('a', '2026-12-20', { throwawayExpiredOn: DAY }), '2026-12-11')).toBe(false)
-    expect(throwawayExpiryDue(throwaway('a', '2026-12-20', { throwawayExpiredOn: DAY }), '2026-12-20')).toBe(true)
+  it('applied since its day: not due again; a later day re-arms it once past', () => {
+    expect(throwawayExpiryDue(throwaway('a', DAY, { throwawayExpiredOn: NEXT }), '2026-12-12')).toBe(false)
+    expect(throwawayExpiryDue(throwaway('a', '2026-12-20', { throwawayExpiredOn: NEXT }), '2026-12-20')).toBe(false)
+    expect(throwawayExpiryDue(throwaway('a', '2026-12-20', { throwawayExpiredOn: NEXT }), '2026-12-21')).toBe(true)
+  })
+
+  // An older version applied the expiry as the day began, and kept the day itself: it does not count as applied.
+  it('a mark that equals the day itself was applied too early and counts as not applied', () => {
+    expect(throwawayExpiryDue(throwaway('a', DAY, { throwawayExpiredOn: DAY }), DAY)).toBe(false)
+    expect(throwawayExpiryDue(throwaway('a', DAY, { throwawayExpiredOn: DAY }), NEXT)).toBe(true)
   })
 })
 
@@ -47,12 +56,14 @@ function profileStore(list: AccountProfile[] | null) {
 }
 
 describe('an app profile', () => {
-  it('on its day: inactive with its day, in one write; nothing else of it changes', async () => {
+  it('on its day nothing happens; after it, inactive with the day it was applied, in one write; nothing else of it changes', async () => {
     const { s, editProfiles } = profileStore([prof('main', { isPrimary: true }), throwaway('spare', DAY)])
-    const pass = await applyThrowawayExpiry({ today: () => DAY, editProfiles })
+    expect(await applyThrowawayExpiry({ today: () => DAY, editProfiles })).toEqual({ expired: [], refused: [], waiting: false })
+    expect(s.writes).toBe(0)
+    const pass = await applyThrowawayExpiry({ today: () => NEXT, editProfiles })
     expect(pass).toEqual({ expired: ['spare'], refused: [], waiting: false })
     expect(s.writes).toBe(1)
-    expect(s.list![1]).toEqual({ ...throwaway('spare', DAY), active: false, throwawayExpiredOn: DAY })
+    expect(s.list![1]).toEqual({ ...throwaway('spare', DAY), active: false, throwawayExpiredOn: NEXT })
   })
 
   it('made inactive, it is inactive by the one rule every pick and start reads: a start on it gets the existing refusal', async () => {
@@ -60,18 +71,18 @@ describe('an app profile', () => {
     const { inactiveAccountRefusal } = await import('../../../src/main/account-profiles')
     const { s, editProfiles } = profileStore([prof('main', { isPrimary: true }), throwaway('spare', DAY, { name: 'Spare' })])
     expect(inactiveAccountRefusal('spare', () => s.list!)).toBeNull()
-    await applyThrowawayExpiry({ today: () => DAY, editProfiles })
+    await applyThrowawayExpiry({ today: () => NEXT, editProfiles })
     expect(isAccountActive(s.list![1])).toBe(false)
     expect(inactiveAccountRefusal('spare', () => s.list!)).toContain('"Spare"')
   })
 
   it('never the primary, never the last active account', () => {
-    expect(expireProfiles([throwaway('main', DAY, { isPrimary: true }), prof('other')], DAY)).toEqual([])
+    expect(expireProfiles([throwaway('main', DAY, { isPrimary: true }), prof('other')], NEXT)).toEqual([])
     const lone = [throwaway('a', DAY), prof('b', { active: false })]
-    expect(expireProfiles(lone, DAY)).toEqual([])
+    expect(expireProfiles(lone, NEXT)).toEqual([])
     expect(lone[0].active).toBeUndefined()
     // Two due, no primary: the second stays, the last active.
-    expect(expireProfiles([throwaway('a', DAY), throwaway('b', DAY)], DAY)).toEqual(['a'])
+    expect(expireProfiles([throwaway('a', DAY), throwaway('b', DAY)], NEXT)).toEqual(['a'])
   })
 
   it('an account already past its day becomes inactive once, at the first start; made active again, it stays active', async () => {
@@ -88,10 +99,36 @@ describe('an app profile', () => {
     expect(s.writes).toBe(1)
   })
 
-  it('already inactive: its day kept, nothing more', () => {
-    const list = [prof('main', { isPrimary: true }), throwaway('spare', DAY, { active: false })]
-    expect(expireProfiles(list, DAY)).toEqual(['spare'])
-    expect(list[1]).toMatchObject({ active: false, throwawayExpiredOn: DAY })
+  it('already inactive: its day applied is kept, and no line says it was made inactive', async () => {
+    const lines: string[] = []
+    const { s, editProfiles } = profileStore([prof('main', { isPrimary: true }), throwaway('spare', DAY, { active: false })])
+    expect((await applyThrowawayExpiry({ today: () => NEXT, editProfiles, log: (m) => lines.push(m) })).expired).toEqual(['spare'])
+    expect(s.list![1]).toMatchObject({ active: false, throwawayExpiredOn: NEXT })
+    expect(lines.join('\n')).not.toContain('made inactive')
+  })
+
+  it('made inactive as its day began by an older version and made active again: inactive once more after it', async () => {
+    const { s, editProfiles } = profileStore([prof('main', { isPrimary: true }), throwaway('spare', DAY, { active: true, throwawayExpiredOn: DAY })])
+    expect((await applyThrowawayExpiry({ today: () => NEXT, editProfiles })).expired).toEqual(['spare'])
+    s.list![1] = { ...s.list![1], active: true }
+    expect((await applyThrowawayExpiry({ today: () => '2026-12-12', editProfiles })).expired).toEqual([])
+    expect(s.list![1].active).toBe(true)
+  })
+
+  it.each([
+    ['a month end', new Date(2026, 10, 30, 23, 59), new Date(2026, 11, 1, 0, 1)],
+    ['a year end', new Date(2026, 11, 31, 23, 59), new Date(2027, 0, 1, 0, 1)],
+  ])('by this computer\'s own clock over %s: nothing on its day, inactive at the first turn after midnight', async (_name, last, first) => {
+    _resetThrowawayExpiryForTest()
+    const { s, editProfiles } = profileStore([prof('main', { isPrimary: true }), throwaway('spare', localDay(last.getTime()))])
+    let now = last.getTime()
+    const deps: ThrowawayExpiryDeps = { today: () => localDay(now), editProfiles }
+    await throwawayExpiryTurn(deps)
+    expect(isAccountActive(s.list![1])).toBe(true)
+    now = first.getTime()
+    await throwawayExpiryTurn(deps)
+    expect(isAccountActive(s.list![1])).toBe(false)
+    expect(s.list![1].throwawayExpiredOn).toBe(localDay(now))
   })
 
   it('a list that cannot be read changes nothing, and the next turn looks again', async () => {
@@ -106,7 +143,7 @@ describe('a registry account', () => {
     const calls: string[] = []
     const marks: Array<[string, string]> = []
     const deps: ThrowawayExpiryDeps = {
-      today: () => DAY,
+      today: () => NEXT,
       editProfiles: () => true,
       registryAccounts: () => accounts,
       setRegistryInactive: async (id) => { calls.push(id); if (refuse.has(id)) return false; const a = accounts.find((x) => x.id === id)!; a.lifecycle = 'inactive'; return true },
@@ -127,7 +164,7 @@ describe('a registry account', () => {
     const { deps, calls, marks } = registry(accounts)
     expect(await applyThrowawayExpiry(deps)).toEqual({ expired: ['acct-a'], refused: [], waiting: false })
     expect(calls).toEqual(['acct-a'])
-    expect(marks).toEqual([['acct-a', DAY]])
+    expect(marks).toEqual([['acct-a', NEXT]])
   })
 
   it('a refusal (in use) is tried again at the next turn, the same day; once done, no more turns that day', async () => {

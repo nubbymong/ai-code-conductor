@@ -44,6 +44,8 @@ import { configAccountEntries, forgetConfigAccounts, onConfigAccountsChanged } f
 import { ProfilesUnreadableError, PROFILES_UNREADABLE, setProfileThrowaway, type ThrowawayMark } from '../account-profiles'
 import { setRegistryThrowaway } from '../provider-accounts'
 import { logWarn } from '../debug-logger'
+import { appSetupTokens, type SetupTokens } from '../setup-token'
+import type { SetupTokensState } from '../../shared/setup-token'
 
 const UNTRUSTED = { ok: false, code: 'untrusted-sender', error: 'That request was not accepted.' } as const
 /** A request that is not one this channel takes. */
@@ -114,6 +116,18 @@ export function listThisComputerForRecord(): Promise<void> {
   return listing
 }
 
+/** The account a setup token request names, when it is an id of an account's shape. */
+function accountIdOf(raw: unknown): string | null {
+  const id = raw && typeof raw === 'object' ? (raw as { accountId?: unknown }).accountId : null
+  return isValidProfileId(id) ? id : null
+}
+
+async function withAccount(raw: unknown, act: (tokens: SetupTokens, accountId: string) => boolean | Promise<boolean>): Promise<boolean> {
+  const tokens = appSetupTokens()
+  const id = accountIdOf(raw)
+  return !!tokens && !!id && await act(tokens, id)
+}
+
 export function registerAccountsHandlers(getWindow: () => BrowserWindow | null): void {
   const trusted = appWindowSender(getWindow)
   const handle = (channel: string, fn: (e: IpcMainInvokeEvent, ...args: unknown[]) => unknown): void => {
@@ -124,9 +138,10 @@ export function registerAccountsHandlers(getWindow: () => BrowserWindow | null):
 
   handle(IPC.ACCOUNTS_SET_THROWAWAY, (_e, req): SetThrowawayResult => setThrowaway(req))
 
-  handle(IPC.ACCOUNTS_SESSIONS, (): SessionAccountEntry[] => {
+  handle(IPC.ACCOUNTS_SESSIONS, (_e, quiet): SessionAccountEntry[] => {
     const entries = sessionAccountEntries()
-    void listThisComputerForRecord()
+    // A quiet read (the Accounts page's repeated one) lists nothing: the listing starts the helper's program.
+    if (quiet !== true) void listThisComputerForRecord()
     return entries
   })
 
@@ -149,4 +164,22 @@ export function registerAccountsHandlers(getWindow: () => BrowserWindow | null):
   })
 
   handle(IPC.ACCOUNTS_USAGE_REFRESH, (_e, req): Promise<UsageRefreshResult> => readUsageOnAsk(req))
+
+  // 2.1.3-beta.44: the setup token. Only ids come in; no answer carries a token (setup-token.ts).
+  handle(IPC.ACCOUNTS_SETUP_TOKEN_STATE, async (): Promise<SetupTokensState> => await appSetupTokens()?.state() ?? { making: null, keyStore: 'closed', accounts: {}, supported: [] })
+  handle(IPC.ACCOUNTS_SETUP_TOKEN_MAKE, async (_e, raw) => {
+    const tokens = appSetupTokens()
+    const id = accountIdOf(raw)
+    if (!tokens || !id) return { ok: false, reason: 'refused' }
+    const made = await tokens.make(id)
+    return made.ok ? { ...made, start: tokens.shownStart(id) ?? '' } : made
+  })
+  handle(IPC.ACCOUNTS_SETUP_TOKEN_CANCEL, (_e, raw): Promise<boolean> => withAccount(raw, (tokens, id) => { tokens.cancel(id); return true }))
+  handle(IPC.ACCOUNTS_SETUP_TOKEN_DELETE, (_e, raw): Promise<boolean> => withAccount(raw, (tokens, id) => tokens.remove(id)))
+  handle(IPC.ACCOUNTS_SETUP_TOKEN_TICK, (_e, raw): Promise<boolean> => withAccount(raw, (tokens, id) => {
+    const { machineId, on } = raw as { machineId?: unknown; on?: unknown }
+    return typeof machineId === 'string' && typeof on === 'boolean' && tokens.tick(id, machineId, on)
+  }))
+  handle(IPC.ACCOUNTS_SETUP_TOKEN_COPY, (_e, raw): Promise<boolean> => withAccount(raw, (tokens, id) => tokens.copy(id)))
+  handle(IPC.ACCOUNTS_SETUP_TOKEN_COPY_CLOSE, (_e, raw): Promise<boolean> => withAccount(raw, (tokens, id) => { tokens.closeCopy(id); return true }))
 }

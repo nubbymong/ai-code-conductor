@@ -32,7 +32,7 @@ import { pushAttention } from './ipc/channel-handlers'
 import { emitInternal } from './internal-events'
 import { idleMarks, pendingQuestions, openCalls, clearAttentionState, _clearAllAttentionStateForTest, PENDING_MAX } from './attention-state'
 import type { PendingQuestion, OpenCall } from './attention-state'
-import type { HookEvent } from '../shared/hook-types'
+import { TASKS_MAY_BE_CUT, runningReadingOf, type HookEvent } from '../shared/hook-types'
 import type { SessionProvider, ScreenQuestionReading } from './providers/types'
 import { hold } from './sessions/release-table'
 import { isOpenTab } from './sessions/session-directory'
@@ -137,21 +137,14 @@ function of(e: HookEvent): Of {
 /** An event of a newer turn than the question's (both known): it is over. */
 const newerTurn = (q: PendingQuestion, by: Of): boolean => !!q.turn && !!by.turn && q.turn !== by.turn
 
-/** The kinds of background work at a turn's end that ask nobody anything. */
-const ASKS_NOTHING: ReadonlySet<string> = new Set(['shell', 'monitor', 'cloud session', 'MCP task'])
-
-/** A list this long may be a cut one (what is kept of another machine's event,
- *  remote-helper/session-files.ts KEEP_LIST_MAX): it can show an agent at work,
- *  never that there is none. */
-export const TASKS_MAY_BE_CUT = 16
+export { TASKS_MAY_BE_CUT }
 
 /** Whether a turn's end says an agent is still at work: true or false by its
- *  background_tasks, undefined where the list does not say. */
+ *  background_tasks, undefined where the list does not say. The one reading
+ *  (shared/hook-types.ts runningReadingOf), made from the whole payload where
+ *  the event was taken in. */
 function agentsAtWork(e: HookEvent): boolean | undefined {
-  const tasks = (e.payload as { background_tasks?: unknown } | undefined)?.background_tasks
-  if (!Array.isArray(tasks)) return undefined
-  if (tasks.some((t) => !ASKS_NOTHING.has((t as { type?: string } | null)?.type ?? ''))) return true
-  return tasks.length < TASKS_MAY_BE_CUT ? false : undefined
+  return (e.running ?? runningReadingOf(e.event, e.payload, e.agentId))?.asks
 }
 
 const questionsOf = (sid: string): PendingQuestion[] => pendingQuestions.get(sid) ?? []

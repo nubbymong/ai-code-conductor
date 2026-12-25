@@ -234,6 +234,8 @@ export interface RemoteLaunchOptions {
    *  section 3.2): the built-in tools are on and their server is started.
    *  False: the launch names no tool server of the app's. */
   readonly tools: boolean
+  /** The app's skills the switches keep from this start, by folder name (conductor-tools-switch.ts skillsSwitchedOff). Absent: none. */
+  readonly skillsOff?: readonly string[]
   /** 2.1.3-beta.20 section 3.1.7: the tab's account is signed in on the host
    *  in a folder of its own, and the CLI runs with this as its config
    *  folder: absolute, `<host home>/.aicc/accounts/<profile id>`. Absent: the
@@ -453,6 +455,9 @@ export interface RemoteAccounts {
    *  through a link into `~/.claude` makes it ask the user before it writes.
    *  Absent: the CLI is given the folder itself. */
   readonly configLink?: string
+  /** 2.1.3-beta.44: `<file>:<key>`, the file in an account's folder and the key that is true once the CLI's first-run
+   *  questions are done there. Written only where the file is missing, for a start a setup token signs in. */
+  readonly firstRun?: string
   /** The CLI's own sign-out (section 3.1.8): a program name and its words. */
   readonly signOut: { readonly program: string; readonly args: readonly string[] }
   /** The package's settings part (ADR-068), the same object, where an added account takes the user's own settings on a
@@ -501,6 +506,10 @@ export interface RemoteLaunch {
    *  core then has the machine's `plugin` script move them there, after the files are written (remote-helper/session.ts
    *  pluginFilesExec). Absent or false: nothing is moved. */
   readonly pluginFiles?: boolean
+  /** Skills for a CLI that lists them only from its own folder on the host: `home` is that folder's name in the host user's home,
+   *  `names` the flat names (among `files`) to place as `skills/<name>/SKILL.md` there; the app's own marked folders not named are
+   *  taken away (the `homeskills` script). Absent: the skills there are left as they are. */
+  readonly homeSkills?: { readonly home: string; readonly names: readonly string[] }
   /** 2.1.3-beta.25 plan phase 3, fix round 1: the
    *  provider's run screen types into the session by reading its holder's
    *  screen there (Codex's composer rule: prompt buttons, broadcast, canvas
@@ -521,6 +530,15 @@ export interface RemoteLaunch {
    *  refuses the field), and a launch that names it asks for `screen` and `title` too, as `readsScreen` does:
    *  the paste reads the CLI's placeholder on the holder's screen. Absent: the CLI reads no picture this way. */
   readonly pictures?: 'programs' | 'clipboard'
+  /** 2.1.3-beta.44 (docs/remote/helper-protocol.md section 15, "The conversation files"): which members of the CLI's hook events name
+   *  the session's own conversation files, what else is one, and the format they are written in. Core sends the first three to a holder
+   *  that offers `conversation`, and copies what it gives (logging/machine-conversations.ts). Absent (a sign-in): no files. */
+  readonly conversationFiles?: {
+    readonly named: readonly string[]
+    readonly beside?: true
+    readonly firstLine?: { readonly type: string; readonly id: string }
+    readonly format: 'claude-jsonl' | 'codex-rollout'
+  }
   /** 2.1.3-beta.21 (ADR-032, row 14; plan block 5.1): the key the app sends
    *  for the CLI's own image paste in this session, from the provider's
    *  table and what its host reads found (Claude Code: `chat:imagePaste` in
@@ -578,6 +596,34 @@ export interface RemoteLimitsReading {
   paused?(): Promise<boolean>
 }
 
+/** A command of the CLI ready to run here for one account (ProviderSetupToken.prepare), or why it cannot be, in a sentence.
+ *  `release` lets the account's hold go once the run has ended. */
+export type ProviderSetupCommand =
+  | { file: string; args: string[]; env: Record<string, string>; cwd: string; release(): void }
+  | { refused: string }
+
+/** A long-lived sign-in the CLI makes by a command of its own, for the user's other machines (2.1.3-beta.44): the program's own
+ *  words, and how its output reads. Core keeps the token (setup-token.ts) and never uses it for a request of its own. */
+export interface ProviderSetupToken {
+  /** The arguments that make one. */
+  readonly args: readonly string[]
+  /** `args` in the account's own folder here, with the environment of a managed launch of that account, for a terminal that is
+   *  not shown. */
+  prepare(profileId: string): Promise<ProviderSetupCommand>
+  /** The variable a start on a machine hands it to the CLI in. */
+  readonly envVar: string
+  /** The variables the CLI takes before it: such a start carries none of them, nor its shell's. */
+  clears(): readonly string[]
+  /** How long one lasts, in days. */
+  readonly days: number
+  /** The part every token begins with: all of one the window is ever given to show. */
+  readonly start: string
+  /** The token on the screen of that command: whole on a line of its own, 'broken' where it is not, null where there is none. */
+  read(screen: readonly string[]): { token: string } | 'broken' | null
+  /** The address the command said it signed in, or null where it said none. */
+  account(screen: readonly string[]): string | null
+}
+
 /** A provider's launch of a session on another machine through the session
  *  helper there, in two steps. Core (src/main/remote-helper) asks it by the
  *  tab's provider id through the registry and keeps ssh, the upload, routing,
@@ -590,6 +636,9 @@ export interface RemoteLimitsReading {
  *  read (a launch whose program, arguments or variables differ is refused),
  *  only the files and keep-lists may. */
 export interface ProviderRemoteLaunch {
+  /** The folder in the home on the machine from whose `skills/` this CLI lists the app's skills (RemoteLaunch.homeSkills),
+   *  so a Remove and a Check can take them out of it. Absent: the CLI takes them another way. */
+  readonly skillsHome?: string
   /** The host files the launch needs read first, in order; none: nothing is read. */
   hostReads(options: RemoteLaunchOptions, machine: RemoteLaunchMachine): readonly RemoteHostRead[]
   /** 2.1.3-beta.34 (the approved "Restart session" mockup v2, D4): the CLI's
@@ -670,6 +719,12 @@ export interface ProviderRemoteLaunch {
    *  id the CLI goes on under, once a hook event names it with its
    *  transcript (remote-helper/journals.ts). Absent: nothing is carried. */
   companionHome?: string
+  /** 2.1.3-beta.44: the JSON file in a sign-in's folder there that keeps the MCP servers of the account, at the top level
+   *  (`mcpServers`) and of each folder (`projects`), with the folder's approvals of its own server file (Claude Code:
+   *  `.claude.json`, in the home folder for the machine's own sign-in). A start on another sign-in than the tab's start
+   *  before adds what the new one does not have before its program starts (remote-helper/carried-servers.ts). Absent: the
+   *  accounts there share them, or nothing is carried. */
+  mcpServersFile?: string
   /** 2.1.3-beta.25 plan phase 3: one hook event's
    *  payload, already cut to the launch's `hookKeep`, as the provider keeps
    *  it: each field only in its own shape, a field too long, of another type
@@ -709,6 +764,8 @@ export interface ProviderRemoteLaunch {
    *  (RemoteAccounts). Absent: its accounts are not signed in on hosts, and
    *  its tabs run on the host's own sign-in. */
   accounts?(): RemoteAccounts
+  /** 2.1.3-beta.44: the CLI's long-lived sign-in for other machines, where it has one. Absent: its accounts have none. */
+  setupToken?: ProviderSetupToken
   /** 2.1.3-beta.21: true when a tab of this provider
    *  may ask for a review on its machine, in its folder there, by its
    *  reviewing provider (the tool host's rule, offeredReviewTool: a Claude
@@ -1630,6 +1687,10 @@ export interface SessionRunScreen {
    *  'idle' only at the ready prompt; null for any other text, which is not
    *  typed. Absent: the package has none of its own to type this way. */
   controlLine?(command: string): 'take' | 'idle' | null
+  /** 2.1.3-beta.44: `text` as this CLI's prompt is to be given it, for a
+   *  door that types a text and submits nothing ("Type it only"). Absent: as
+   *  written. */
+  typedText?(text: string): string
   /** ADR-032 (plan 2.1.3-beta.21 phase 2): the CLI's own clipboard image
    *  paste on the package's own screen reading, after anything already in
    *  flight for the run (the door member `clipboard` says what it does).
@@ -1667,8 +1728,9 @@ export interface SessionRunScreen {
    *  session that launched as Ask, waiting up to `readyWaitMs` for the
    *  ready, empty composer; `removed` is told how many characters were taken
    *  out first, when any were, because the prompt would drop them. Logs the
-   *  question by its length only. Never rejects. */
-  ask?(sessionId: string, question: string, opts: { readyWaitMs: number; removed: (count: number) => void }): Promise<SubmitTextResult>
+   *  question by its length only. `stillWanted` saying no before the text is
+   *  written (`writing` true: it goes now): nothing is typed (`session-gone`). Never rejects. */
+  ask?(sessionId: string, question: string, opts: { readyWaitMs: number; removed: (count: number) => void; stillWanted?: (writing?: boolean) => boolean }): Promise<SubmitTextResult>
   /** ADR-032 (plan 2.1.3-beta.21 phase 2, 2.1.3): the CLI's own clipboard
    *  image paste (pasteFromClipboard). `key` goes as ONE write through
    *  `typing`, never inside a bracketed paste; then the rule reads the CLI's
@@ -1759,7 +1821,8 @@ export type PressKey = (key: string) => Promise<'sent' | 'expired' | 'link-chang
  *  the prompt, so the hint asks for neither; review rounds 2 and 3, R2-1 and
  *  R3-1); main reads no screen for the session (`no-screen`). */
 export type RunScreenClipboardResult =
-  | { outcome: 'placeholder' | 'sent' }
+  // `unsure` (here and on `sentence-not-sent`): the placeholder was not seen, and nothing says the picture did not arrive.
+  | { outcome: 'placeholder' | 'sent'; unsure?: true }
   /** 2.1.3-beta.31 (plan S28): `why`, when the last reading
    *  found no prompt, says why in the provider's own word (Claude Code's
    *  run screen: shared/claude-screen.ts ClaudeNotReadyWhy), for the paste
@@ -1769,7 +1832,8 @@ export type RunScreenClipboardResult =
   | { outcome: 'no-placeholder'; why?: string }
   /** Lane MACP41: a tab on another machine's key could not be pressed because the link it was
    *  bound to is no longer the tab's (`not-connected`): nothing was typed. */
-  | { outcome: 'session-gone' | 'busy' | 'sentence-not-sent' | 'prompt-on-screen' | 'no-screen' | 'not-connected' }
+  | { outcome: 'session-gone' | 'busy' | 'prompt-on-screen' | 'no-screen' | 'not-connected' }
+  | { outcome: 'sentence-not-sent'; unsure?: true }
 
 /** ADR-032 (row 14): a CLI's image paste key, as the bytes of one write, or
  *  none: `unbound`, the account's keybindings took the default away and

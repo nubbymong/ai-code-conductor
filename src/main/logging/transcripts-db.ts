@@ -208,6 +208,8 @@ export interface TranscriptsDb {
     /** LOGS40: false = Index subagents was off when the run started (stored on the run: it
      *  keeps the choice). Absent or true = on, as every run before the choice was. */
     subagents?: boolean
+    /** 2.1.3-beta.44: the machine the conversation is held on; absent = this computer. */
+    machine?: string
   }): number
 
   /** Close the LATEST OPEN run (status='running') for sessionId; no-op if none. */
@@ -410,8 +412,16 @@ export interface TranscriptsDb {
    * leaves empty, its search entries), so a conversation that is live is never taken. Index rows only: a
    * harness's own transcript file is not touched. `more` says another call may find some left. Never called
    * by a timer: the worker steps it after the age is set, and checkpoints the file when it ends.
+   * `gone` is told each one's file keys before its rows go.
    */
-  pruneOlderThan(cutoff: number, maxConversations: number): { deleted: number; deletedMessages: number; more: boolean }
+  pruneOlderThan(cutoff: number, maxConversations: number, gone?: (fileKeys: string[]) => void): { deleted: number; deletedMessages: number; more: boolean }
+
+  /** 2.1.3-beta.44: the keys of a conversation's files, or of every conversation's: what a delete names, so the copies of
+   *  another machine are cut to their numbers with it (logging/machine-copies.ts). */
+  conversationKeys(conversationId?: number): string[]
+
+  /** 2.1.3-beta.44: a machine left out: its runs are ended and every conversation and run of it is deleted; nothing else is. */
+  deleteMachine(machineId: string): number
 
   /**
    * Keep for: the clock at `now`, kept in the index's own meta row ('clock') as the last time it was open, with the wait
@@ -889,6 +899,8 @@ export function openTranscriptsDb(dbPath: string): TranscriptsDb {
   // LOGS40: a runs table made before Index subagents: NULL = on (every run before the choice), 0 = off.
   const runCols = new Set((sqlite.prepare('PRAGMA table_info(runs)').all() as Array<{ name: string }>).map((c) => c.name))
   if (!runCols.has('subagents')) sqlite.exec('ALTER TABLE runs ADD COLUMN subagents INTEGER')
+  // 2.1.3-beta.44: the machine a run's conversation is held on; NULL = this computer (every run before).
+  if (!runCols.has('machineId')) sqlite.exec('ALTER TABLE runs ADD COLUMN machineId TEXT')
   // WAIT42 PR 4: what a delete made while the list builds keeps for the build had no mark in the first build that kept it. A
   // record with none is taken whole (the delete wins): its mark is the largest number, which every message id is at or below.
   for (const table of ['build_deleted_files', 'build_deleted_rows']) {
@@ -902,8 +914,8 @@ export function openTranscriptsDb(dbPath: string): TranscriptsDb {
 
   // ---- runs ----
   const stmtInsertRun: Statement = sqlite.prepare(`
-    INSERT INTO runs (sessionId, configId, configLabel, projectCwd, accountEmail, profileId, provider, startedAt, subagents)
-    VALUES (@sessionId, @configId, @configLabel, @projectCwd, @accountEmail, @profileId, @provider, @startedAt, @subagents)
+    INSERT INTO runs (sessionId, configId, configLabel, projectCwd, accountEmail, profileId, provider, startedAt, subagents, machineId)
+    VALUES (@sessionId, @configId, @configLabel, @projectCwd, @accountEmail, @profileId, @provider, @startedAt, @subagents, @machineId)
   `)
 
   // "Latest open run" = max(startedAt) tie-broken by runId among status='running'.
@@ -1333,7 +1345,7 @@ export function openTranscriptsDb(dbPath: string): TranscriptsDb {
 
   const stmtConvGet: Statement = sqlite.prepare('SELECT * FROM conversations WHERE convId = ?')
   const stmtConvInsert: Statement = sqlite.prepare(
-    'INSERT INTO conversations (provider, projectCwd, projectKey, lastRunId) VALUES (@provider, @projectCwd, @projectKey, @lastRunId)',
+    'INSERT INTO conversations (provider, projectCwd, projectKey, lastRunId, machineId) VALUES (@provider, @projectCwd, @projectKey, @lastRunId, @machineId)',
   )
   const stmtConvByFile: Statement = sqlite.prepare('SELECT convId FROM conversation_files WHERE fileKey = ?')
   const stmtFileInsert: Statement = sqlite.prepare('INSERT OR IGNORE INTO conversation_files (fileKey, convId) VALUES (?, ?)')
@@ -1627,13 +1639,16 @@ export function openTranscriptsDb(dbPath: string): TranscriptsDb {
     if (typeof facts.harnessSummary === 'string' && facts.harnessSummary !== '') stmtSummarySet.run({ convId, summary: facts.harnessSummary })
   }
 
-  const stmtRunInfo: Statement = sqlite.prepare('SELECT provider, projectCwd FROM runs WHERE runId = ?')
+  const stmtRunInfo: Statement = sqlite.prepare('SELECT provider, projectCwd, machineId FROM runs WHERE runId = ?')
   /** The conversation of a file, made when it has none. */
   const convForFile = (runId: number, fileKey: string): { convId: number; created: boolean } => {
     const known = stmtConvByFile.get(fileKey) as { convId: number } | undefined
     if (known) return { convId: known.convId, created: false }
-    const run = stmtRunInfo.get(runId) as { provider: string; projectCwd: string | null }
-    const convId = Number(stmtConvInsert.run({ provider: run.provider, projectCwd: run.projectCwd, projectKey: configSafeKey(run.projectCwd), lastRunId: runId }).lastInsertRowid)
+    const run = stmtRunInfo.get(runId) as { provider: string; projectCwd: string | null; machineId: string | null }
+    // The machine is part of the project's key, so a folder of one machine is never a folder of another or of this computer.
+    const folderKey = configSafeKey(run.projectCwd)
+    const projectKey = folderKey && run.machineId ? `${run.machineId}-${folderKey}` : folderKey
+    const convId = Number(stmtConvInsert.run({ provider: run.provider, projectCwd: run.projectCwd, projectKey, lastRunId: runId, machineId: run.machineId }).lastInsertRowid)
     stmtFileInsert.run(fileKey, convId)
     return { convId, created: true }
   }
@@ -2232,6 +2247,7 @@ export function openTranscriptsDb(dbPath: string): TranscriptsDb {
         provider: meta.provider,
         startedAt: meta.startedAt,
         subagents: meta.subagents === false ? 0 : null,
+        machineId: meta.machine ?? null,
       })
       return Number(info.lastInsertRowid)
     },
@@ -2470,13 +2486,15 @@ export function openTranscriptsDb(dbPath: string): TranscriptsDb {
       return next
     },
 
-    pruneOlderThan(cutoff, maxConversations) {
+    pruneOlderThan(cutoff, maxConversations, gone) {
       let deleted = 0
       let deletedMessages = 0
       if (metaValue('conversations') !== 'done') return { deleted, deletedMessages, more: false }
       const limit = Math.max(1, Math.floor(maxConversations))
       const ids = stmtOlderIds.all({ cutoff, limit }) as Array<{ convId: number }>
       for (const { convId } of ids) {
+        // Told before the rows go: what is noted then stands whatever stops the delete half way.
+        gone?.(this.conversationKeys(convId))
         const res = runDeleteConversation(convId)
         // a conversation that turned live between the read and the delete is refused by deleteConversation itself
         if (res.deleted) { deleted++; deletedMessages += res.deletedMessages }
@@ -2529,6 +2547,25 @@ export function openTranscriptsDb(dbPath: string): TranscriptsDb {
 
     deleteConversation(conversationId) {
       return runDeleteConversation(conversationId)
+    },
+
+    conversationKeys(conversationId) {
+      const rows = conversationId === undefined
+        ? sqlite.prepare('SELECT fileKey FROM conversation_files').all()
+        : sqlite.prepare('SELECT fileKey FROM conversation_files WHERE convId = ?').all(conversationId)
+      return (rows as Array<{ fileKey: string }>).map((r) => r.fileKey)
+    },
+
+    deleteMachine(machineId) {
+      if (!machineId) return 0
+      return sqlite.transaction(() => {
+        sqlite.prepare("UPDATE runs SET status = 'stopped', endedAt = COALESCE(endedAt, startedAt) WHERE machineId = ? AND status = 'running'").run(machineId)
+        const convs = sqlite.prepare('SELECT convId FROM conversations WHERE machineId = ?').all(machineId) as Array<{ convId: number }>
+        let deleted = 0
+        for (const { convId } of convs) if (runDeleteConversation(convId).deleted) deleted++
+        sqlite.prepare('DELETE FROM runs WHERE machineId = ?').run(machineId)
+        return deleted
+      })()
     },
 
     clearAll() {

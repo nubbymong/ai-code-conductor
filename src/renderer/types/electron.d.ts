@@ -265,6 +265,10 @@ export interface ElectronAPI {
     save: (configId: string, password: string) => Promise<boolean>
     delete: (configId: string) => Promise<boolean>
   }
+  /** 2.1.3-beta.44: whether this computer has a key store of its own (main's key-store.ts). */
+  keyStore: {
+    kind: () => Promise<import('../../shared/setup-token').KeyStoreKind>
+  }
   pty: {
     spawn: (sessionId: string, options?: {
       cwd?: string
@@ -457,8 +461,8 @@ export interface ElectronAPI {
     runPostCommand: (sessionId: string) => Promise<void>
     launchClaude: (sessionId: string) => Promise<void | import('../../shared/providers').ProviderLaunchRefused>
     skip: (sessionId: string) => Promise<void>
-    getState: (sessionId: string) => Promise<{ state: string; info?: string; kept?: { did: string }; nothing?: true; unreached?: true; clear?: true; anchored?: true; noReattach?: true }>
-    onFlowState: (sessionId: string, callback: (msg: { state: string; info?: string; kept?: { did: string }; nothing?: true; waits?: true; unreached?: true; clear?: true; resumed?: true; running?: true; anchored?: true; noReattach?: true }) => void) => () => void
+    getState: (sessionId: string) => Promise<{ state: string; info?: string; kept?: { did: string }; nothing?: true; unreached?: true; clear?: true; anchored?: true; noReattach?: true; conversations?: boolean; copyFull?: true }>
+    onFlowState: (sessionId: string, callback: (msg: { state: string; info?: string; kept?: { did: string }; nothing?: true; waits?: true; unreached?: true; clear?: true; resumed?: true; running?: true; anchored?: true; noReattach?: true; conversations?: boolean; copyFull?: true }) => void) => () => void
     onSessionInfo: (sessionId: string, callback: (msg: { tmuxPersistent?: boolean; remoteAccount?: string }) => void) => () => void
     /** END a remote session. A bare id for a LIVE one (main holds its spawn
      *  target); `{ sessionId, configId }` for a DETACHED one, which main
@@ -997,7 +1001,7 @@ export interface ElectronAPI {
   }
   /** The Machines page: This computer's session helper and the terminals it holds. */
   machines: {
-    status: () => Promise<import('../../shared/machines').MachineStatus>
+    status: (quiet?: boolean) => Promise<import('../../shared/machines').MachineStatus>
     runSelfTest: () => Promise<import('../../shared/machines').SelfTestResult>
     endSession: (id: string) => Promise<import('../../shared/machines').MachineActionResult>
     reattach: (id: string) => Promise<import('../../shared/machines').MachineActionResult>
@@ -1072,6 +1076,8 @@ export interface ElectronAPI {
     /** Give a live Ask tab its next question through main's submit primitive
      *  (never raw keystrokes and a carriage return). */
     handOff: (args: { sessionId: string; question: string }) => Promise<SubmitTextResult>
+    /** Take back a question that waits for its prompt: nothing is typed for it later. */
+    cancel: (args: { sessionId: string; question: string }) => Promise<boolean>
     /** Main's one-line notices for the dock: characters removed, or a question not delivered. */
     onNotice: (cb: (notice: AskConductorNotice) => void) => () => void
     /** 2.1.3-beta.34: the window's newest app state for Ask Conductor's

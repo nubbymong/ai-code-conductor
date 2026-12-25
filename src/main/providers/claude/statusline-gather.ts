@@ -1,3 +1,5 @@
+import { REQUEST_NAME } from '../../../shared/app-name'
+
 /**
  * Shared statusline data-gathering (harmonise-remote slice: local unification).
  *
@@ -91,7 +93,7 @@ var pauseFile=path.join(cacheDir,'ccc-usage-pause.json');var pausedU=false;
 try{var pst=fs.lstatSync(pauseFile);var mineP=typeof process.getuid!=='function'||pst.uid===process.getuid();if(pst.isFile()&&mineP&&pst.size<4096){var pj=JSON.parse(fs.readFileSync(pauseFile,'utf-8'));pausedU=!!pj&&typeof pj.pausedUntil==='number'&&pj.pausedUntil>Date.now();}}catch(eP){}
 try{var cst=fs.lstatSync(cacheFile);var mineU=typeof process.getuid!=='function'||cst.uid===process.getuid();if(cst.isFile()&&mineU&&(Date.now()-cst.mtimeMs)/1000<300)return finU(JSON.parse(fs.readFileSync(cacheFile,'utf-8')));}catch(eC){}
 if(pausedU)return finU(null);
-var rqU=require('https').request({hostname:'api.anthropic.com',path:'/api/oauth/usage',method:'GET',headers:{Accept:'application/json',Authorization:'Bearer '+tokenU,'anthropic-beta':'oauth-2025-04-20','User-Agent':'claude-code/2.1.34'},timeout:5000},function(resU){var bU='';resU.on('data',function(cU){bU+=cU;});resU.on('end',function(){try{var jU=JSON.parse(bU);try{fs.rmSync(cacheFile,{force:true});fs.writeFileSync(cacheFile,bU,{mode:0o600,flag:'wx'})}catch(eD){}finU(jU);}catch(eE){finU(null);}});});
+var rqU=require('https').request({hostname:'api.anthropic.com',path:'/api/oauth/usage',method:'GET',headers:{Accept:'application/json',Authorization:'Bearer '+tokenU,'anthropic-beta':'oauth-2025-04-20','User-Agent':'${REQUEST_NAME}'},timeout:5000},function(resU){var bU='';resU.on('data',function(cU){bU+=cU;});resU.on('end',function(){try{var jU=JSON.parse(bU);try{fs.rmSync(cacheFile,{force:true});fs.writeFileSync(cacheFile,bU,{mode:0o600,flag:'wx'})}catch(eD){}finU(jU);}catch(eE){finU(null);}});});
 rqU.on('timeout',function(){try{rqU.destroy()}catch(eF){}finU(null);});
 rqU.on('error',function(){finU(null);});
 rqU.end();

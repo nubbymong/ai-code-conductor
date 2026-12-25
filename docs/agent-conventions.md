@@ -82,7 +82,7 @@ npm run test:e2e     # Playwright
   `onContextMenu` and every mount of the part, and holds that every menu of
   the inventory (1 to 43) is on the part: nothing is owed. The pins of what
   each menu says are in `tests/unit/renderer/menu-pins.test.tsx`.
-  An item can carry one layer to the side (`sub`: Switch account's accounts):
+  An item can carry one layer to the side (`sub`: a command bar section's Colour):
   a press or Right opens it beside the menu, inside the window
   (`placeMenuSide`), Left or Escape closes it; the part has that one level
   and no more, so a menu that wants a second level is a design question, not

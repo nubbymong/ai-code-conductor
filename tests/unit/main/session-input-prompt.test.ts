@@ -289,6 +289,26 @@ describe('submitPrompt: a command bar prompt button, by one rule', () => {
       expect(await answer).toEqual({ outcome: 'typed' })
     })
 
+    // TYPE44 (2.1.3-beta.44): nothing is submitted, but the text is a write all
+    // the same, so it goes as the session's CLI says a text is given to its
+    // prompt: in a Codex session a text that starts with a folder path goes
+    // after one space, so no command list opens over it.
+    it.each([
+      ['a Codex session, a text that starts with a folder path: after one space', true, false, '/demo/notes is a folder', ' /demo/notes is a folder'],
+      ['an SSH Persistent Codex session: the leave key, then the same', true, true, '/demo/notes is a folder', ` /demo/notes is a folder`],
+      ['a Codex session, one of its commands: as written', true, false, '/status', '/status'],
+      ['a Claude Code session: as written', false, false, '/demo/notes is a folder', '/demo/notes is a folder'],
+    ] as const)('%s', async (_name, isCodex, wrapped, text, written) => {
+      const id = fresh('typed')
+      const run = startRun(id)
+      if (wrapped) tmux.add(id)
+      if (isCodex) codex.add(id)
+      const answer = input.submitPrompt(id, text, 'type')
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect(datas(run)).toEqual([`${wrapped ? TMUX_WHEEL_EXIT_KEY : ''}${written}`])
+      expect(await answer).toEqual({ outcome: 'typed' })
+    })
+
     it('a 600-byte text is answered only once it has settled, so the next press cannot land between its slices', async () => {
       const id = fresh('typelong')
       const run = startRun(id)

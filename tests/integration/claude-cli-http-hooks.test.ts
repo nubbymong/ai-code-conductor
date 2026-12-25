@@ -26,6 +26,7 @@ import { HolderConnection } from '../../src/main/session-helper/connection'
 import { HELPER_HOOK_KINDS, helperOs, readRecord, type HolderRecord, type HookEventFrame } from '../../src/main/session-helper/protocol'
 import { claudeHookKinds, helperHooksBlockFor } from '../../src/main/hooks/helper-hook-commands'
 import { endIfImage, endSpawned } from '../helpers/started-processes'
+import { parseProcessList, processListCommand, processesUnder, type Proc } from '../helpers/processes-under'
 
 const BIN = process.env.CCC_CLAUDE_CONFORMANCE_BIN ?? ''
 const HELPER = process.env.CCC_HOLDER_BIN ?? ''
@@ -42,6 +43,16 @@ const RUN_MS = 60_000
 const GONE_MS = 30_000
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
 const say = (line: string): void => { console.log(`[claude-http-hooks] ${line}`) }
+/** A synchronous call stops this process's own clock and its console: a line
+ *  written straight to the output before and after each says which one was
+ *  under way when a run hangs. */
+function noted<T>(what: string, call: () => T): T {
+  const line = (word: string): void => { try { fs.writeSync(1, `[claude-http-hooks] ${word} ${what}\n`) } catch { /* a full pipe: the line is lost, the call is not */ } }
+  line('before')
+  const out = call()
+  line('after')
+  return out
+}
 
 const standIn = createRequire(path.join(__dirname, 'x.cjs'))('../../helper/probes/p20-model-stand-in.cjs') as {
   createModelStandIn(o: { onEvent: (e: Record<string, unknown>) => void }): { listen(): Promise<number>; close(): Promise<void> }
@@ -226,7 +237,7 @@ async function printRun(o: { hooks: Record<string, unknown>; env?: Record<string
 
 describe.skipIf(!LIVE)('how the real Claude Code sends an http hook', () => {
   beforeAll(() => {
-    version = /\d+\.\d+\.\d+/.exec(spawnSync(BIN, ['--version'], { encoding: 'utf8', timeout: RUN_MS, windowsHide: true }).stdout ?? '')?.[0] ?? ''
+    version = /\d+\.\d+\.\d+/.exec(noted('claude --version', () => spawnSync(BIN, ['--version'], { encoding: 'utf8', timeout: RUN_MS, windowsHide: true })).stdout ?? '')?.[0] ?? ''
     expect(version, 'claude --version').not.toBe('')
   }, RUN_MS)
 
@@ -307,31 +318,17 @@ describe.skipIf(!LIVE)('how the real Claude Code sends an http hook', () => {
 })
 
 // -- the holder killed hard ----------------------------------------------------------------------------------------------------
-interface Proc { pid: number; ppid: number; name: string }
-
-/** Every process under `root`, read once. */
+/** Every process under `root`, read once (processesUnder: what counts as under it). */
 function under(root: number): Proc[] {
-  let all: Proc[]
-  if (WIN) {
-    const r = spawnSync(path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoProfile', '-NonInteractive', '-Command', 'Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name | ConvertTo-Json -Compress'], { encoding: 'utf8', timeout: 60_000, windowsHide: true, maxBuffer: 16 * 1024 * 1024 })
-    all = (JSON.parse(r.stdout) as Array<{ ProcessId: number; ParentProcessId: number; Name: string }>).map((p) => ({ pid: p.ProcessId, ppid: p.ParentProcessId, name: p.Name }))
-  } else {
-    const r = spawnSync('ps', ['-A', '-o', 'pid=,ppid=,comm='], { encoding: 'utf8', timeout: 60_000, maxBuffer: 16 * 1024 * 1024 })
-    all = r.stdout.split('\n').map((l) => /^\s*(\d+)\s+(\d+)\s+(.+)$/.exec(l)).filter((m) => m !== null).map((m) => ({ pid: Number(m![1]), ppid: Number(m![2]), name: path.basename(m![3].trim()) }))
-  }
-  const out: Proc[] = []
-  const from = [root]
-  while (from.length > 0) {
-    const at = from.shift() as number
-    for (const p of all) if (p.ppid === at && p.pid !== root && !out.some((x) => x.pid === p.pid)) { out.push(p); from.push(p.pid) }
-  }
-  return out
+  const list = processListCommand(process.platform, process.env.SystemRoot)
+  const r = noted(WIN ? 'the process list (PowerShell)' : 'the process list (ps)', () => spawnSync(list.file, list.args, { encoding: 'utf8', timeout: 60_000, windowsHide: true, maxBuffer: 16 * 1024 * 1024 }))
+  return processesUnder(parseProcessList(process.platform, r.stdout), root)
 }
 
 /** Whether `pid` still runs (signal 0 only asks; on Unix an ended one not yet collected does not run). */
 function alive(pid: number): boolean {
   try { process.kill(pid, 0) } catch { return false }
-  return WIN || !spawnSync('ps', ['-o', 'stat=', '-p', String(pid)], { encoding: 'utf8', timeout: 30_000 }).stdout.trim().startsWith('Z')
+  return WIN || !noted(`the state of process ${pid} (ps)`, () => spawnSync('ps', ['-o', 'stat=', '-p', String(pid)], { encoding: 'utf8', timeout: 30_000 })).stdout.trim().startsWith('Z')
 }
 
 /** Screen output as words, for a failure's message. */
@@ -412,7 +409,7 @@ const CASES: Case[] = [
 
 describe.skipIf(!HOLD)('a session\'s program ends when its holder is killed hard', () => {
   beforeAll(() => {
-    version = /\d+\.\d+\.\d+/.exec(spawnSync(BIN, ['--version'], { encoding: 'utf8', timeout: RUN_MS, windowsHide: true }).stdout ?? '')?.[0] ?? ''
+    version = /\d+\.\d+\.\d+/.exec(noted('claude --version', () => spawnSync(BIN, ['--version'], { encoding: 'utf8', timeout: RUN_MS, windowsHide: true })).stdout ?? '')?.[0] ?? ''
   }, RUN_MS)
 
   it.each(CASES)('$name', async (c) => {
@@ -532,7 +529,7 @@ function toolAndAgentModel(file: string): http.Server {
 
 describe.skipIf(!HOLD)('a held session\'s tool events by http, through a real holder', () => {
   beforeAll(() => {
-    version = /\d+\.\d+\.\d+/.exec(spawnSync(BIN, ['--version'], { encoding: 'utf8', timeout: RUN_MS, windowsHide: true }).stdout ?? '')?.[0] ?? ''
+    version = /\d+\.\d+\.\d+/.exec(noted('claude --version', () => spawnSync(BIN, ['--version'], { encoding: 'utf8', timeout: RUN_MS, windowsHide: true })).stdout ?? '')?.[0] ?? ''
   }, RUN_MS)
 
   // An update or a crash of the app: the port is the holder\'s, so a tool call goes on being told while no app is there.
@@ -651,7 +648,7 @@ describe.skipIf(!HOLD)('a held session\'s tool events by http, through a real ho
       const v = stat.slice(stat.lastIndexOf(')') + 2).split(' ').map(Number)
       return { own: v[11] + v[12], children: v[13] + v[14] }
     }
-    const hz = Number(spawnSync('getconf', ['CLK_TCK'], { encoding: 'utf8' }).stdout) || 100
+    const hz = Number(noted('getconf CLK_TCK', () => spawnSync('getconf', ['CLK_TCK'], { encoding: 'utf8' })).stdout) || 100
     const body = JSON.stringify({ hook_event_name: 'PreToolUse', session_id: 'hk', tool_name: 'Read', tool_use_id: 'toolu_hk_cost', tool_input: { file_path: 'x'.repeat(6000) } })
     try {
       let command: { command: string; args: string[] } | null = null
@@ -663,7 +660,7 @@ describe.skipIf(!HOLD)('a held session\'s tool events by http, through a real ho
       const run = command as unknown as { command: string; args: string[] }
       const before = { self: ticks(process.pid), holder: ticks(holder) }
       let t0 = Date.now()
-      for (let i = 0; i < N; i++) expect(spawnSync(run.command, run.args, { input: body, timeout: 10_000 }).status).toBe(0)
+      for (let i = 0; i < N; i++) expect(noted(`hook command ${i + 1} of ${N}`, () => spawnSync(run.command, run.args, { input: body, timeout: 10_000 })).status).toBe(0)
       const commandWall = (Date.now() - t0) / N
       const between = { self: ticks(process.pid), holder: ticks(holder) }
       const to = at as unknown as { port: number; token: string }

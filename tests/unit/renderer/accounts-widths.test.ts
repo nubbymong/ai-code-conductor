@@ -172,9 +172,9 @@ describe('a card\'s head row, with its harness pill naming its assistant', () =>
   const CHIP = 8
   const GAP = 8
   /** Every word a throwaway's mark can say (the head row's own, from the
-   *  function the card draws it with): "Free plan", then each day left. */
-  const markWords = Array.from({ length: THROWAWAY_SHOWN_DAYS + 1 }, (_, d) => {
-    const until = new Date(Date.UTC(2026, 11, 17 + d)).toISOString().slice(0, 10)
+   *  function the card draws it with): "Free plan", "Last day", then each day left. */
+  const markWords = Array.from({ length: THROWAWAY_SHOWN_DAYS + 2 }, (_, d) => {
+    const until = new Date(Date.UTC(2026, 11, 16 + d)).toISOString().slice(0, 10)
     return throwawayMark({ throwaway: true, throwawayUntil: until }, '2026-12-17')!.text
   })
   /** The room the name keeps: the card's content, less the pill, the chip, the
@@ -195,11 +195,13 @@ describe('a card\'s head row, with its harness pill naming its assistant', () =>
     for (const w of markWords) expect(font.missing(w), w).toEqual([])
   })
 
-  it('the throwaway\'s mark words are the ones the card can draw: "Free plan", then each day left to the shown limit', () => {
-    expect(markWords).toHaveLength(THROWAWAY_SHOWN_DAYS + 1)
-    expect(markWords[0]).toBe('Free plan')
+  it('the throwaway\'s mark words are the ones the card can draw: "Free plan", "Last day", then each day left to the shown limit', () => {
+    expect(markWords).toHaveLength(THROWAWAY_SHOWN_DAYS + 2)
+    expect(markWords.slice(0, 2)).toEqual(['Free plan', 'Last day'])
     expect(new Set(markWords).size).toBe(markWords.length)
-    expect(markWords[THROWAWAY_SHOWN_DAYS]).toBe(`${THROWAWAY_SHOWN_DAYS}d left`)
+    expect(markWords[THROWAWAY_SHOWN_DAYS + 1]).toBe(`${THROWAWAY_SHOWN_DAYS}d left`)
+    // "Last day" takes no more than the room of the widest day count beside the name.
+    expect(font.width('Last day', 11, true, 400)).toBeLessThanOrEqual(Math.max(...markWords.filter((w) => w !== 'Last day').map((w) => font.width(w, 11, true, 400))))
   })
 
   it('the named pill is wider than the mark, and, on a card with no throwaway mark, the name keeps at least 88 px beside the widest of everything else', () => {

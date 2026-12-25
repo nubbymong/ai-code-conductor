@@ -408,7 +408,7 @@ export const CLAUDE_HARNESS: HarnessClaim = {
     tokenomics: { members: ['pricing', 'session.ingestSessionTelemetry'] },
     switchCarry: { local: CLAUDE_JOURNAL_CARRY, helperHere: CLAUDE_JOURNAL_CARRY, helperThere: { members: ['session.remoteLaunch.companionHome'] } },
     resume: { local: CLAUDE_RESUME, helperHere: CLAUDE_RESUME, helperThere: { members: ['session.remoteLaunch.conversationOf', 'session.remoteLaunch.conversationOfStatus', 'session.remoteLaunch.emptyConversationOf', 'session.remoteLaunch.resumeArgs', 'session.remoteLaunch.resumesInItsFolder'] } },
-    sentinel: { local: CLAUDE_SENTINEL, helperHere: CLAUDE_SENTINEL, helperThere: { gap: 'versionOnMachine' } },
+    sentinel: { local: CLAUDE_SENTINEL, helperHere: CLAUDE_SENTINEL, helperThere: { members: ['setup.versionCheck'] } },
   },
 }
 
