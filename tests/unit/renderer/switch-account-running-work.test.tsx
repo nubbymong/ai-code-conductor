@@ -249,6 +249,41 @@ describe('other ways a switch comes to run', () => {
     })
   }
 
+  // A tab's switch that goes on after its wait asks main about its
+  // conversation before it asks the user: that is a question on its way.
+  it('two tabs whose work ends at the same moment: each is asked about, one after the other', async () => {
+    const reads: Array<() => void> = []
+    ;(window as any).electronAPI.logsdb = { getResumeTarget: () => new Promise((r) => { reads.push(() => r({ uuid: '0f8fad5b-d9cb-469f-a165-70867728950e', cwd: 'C:/work' })) }) }
+    try {
+      const here = KINDS[0]
+      let second: (id: string, next: string) => void = () => {}
+      function Second() { second = useSwitchAccount(useSessionStore((s) => s.sessions.find((x) => x.id === 's2'))); return null }
+      useSessionStore.setState({ sessions: [tab(here), { ...tab(here), id: 's2' }], activeSessionId: 's1' } as never)
+      await act(async () => { root.render(React.createElement(React.Fragment, null, React.createElement(Driver, { k: here }), React.createElement(Second))) })
+      work(true)
+      await press(here)
+      await click('switch-work-wait')
+      await act(async () => { second('s2', 'p2') })
+      await act(async () => { answerSwitchWork('wait') })
+      work(false)
+      const account = (id: string) => useSessionStore.getState().getSession(id)?.profileId
+      const asked = () => useSwitchChoiceStore.getState().request?.sessionId
+      for (const [n, id] of [[0, 's1'], [1, 's2']] as const) {
+        await flush(6000)
+        expect(reads).toHaveLength(n + 1)
+        await act(async () => { reads[n]() })
+        await flush(6000)
+        expect(asked()).toBe(id)
+        await act(async () => { answerSwitchChoice('carry') })
+        await flush()
+      }
+      expect([account('s1'), account('s2')]).toEqual(['p2', 'p2'])
+    } finally {
+      cancelSwitchWait('s2')
+      delete (window as any).electronAPI.logsdb
+    }
+  })
+
   it('the switch a not-signed-in notice goes on to asks too, while work runs', async () => {
     await start(k)
     work(true)

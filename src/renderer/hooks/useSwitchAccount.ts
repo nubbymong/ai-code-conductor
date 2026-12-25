@@ -138,11 +138,12 @@ function endTabSwitch(sessionId: string): void {
   }))
 }
 
-/** Whether a switch question of an open tab is up: another asked now would take
- *  its place under the mouse. */
+/** Whether a switch question of an open tab is up, or on its way (main is still
+ *  asked about that tab's conversation): another asked now would take its place
+ *  under the mouse. */
 function switchQuestionUp(): boolean {
   const { request, work } = useSwitchChoiceStore.getState()
-  return [request, work].some((q) => !!q && !!useSessionStore.getState().getSession(q.sessionId))
+  return [request?.sessionId, work?.sessionId, ...reading.keys()].some((id) => !!id && !!useSessionStore.getState().getSession(id))
 }
 
 /** Holds `go` until the tab's work has ended: read quiet twice running, so a
