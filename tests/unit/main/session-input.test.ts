@@ -682,6 +682,21 @@ describe('Ask Conductor on Claude Code: handOffAskQuestion types a live tab\'s q
     expect(term.writes).toEqual([])
   })
 
+  // A Cancel accepted means nothing was typed, so from the moment the text is written there is nothing to take back.
+  it('a Cancel after the text was written is refused, and the question asked again joins it: the text is there once', async () => {
+    const term = await claudeAskSession()
+    vi.useFakeTimers()
+    const first = handOffAskQuestion(fakeWin, SID, 'what now')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(term.writes).toEqual(['what now'])
+    expect(cancelAskQuestion(SID, 'what now')).toBe(false)
+    const again = handOffAskQuestion(fakeWin, SID, 'what now')
+    await vi.advanceTimersByTimeAsync(PROMPT_ENTER_DELAY_MS)
+    expect([await first, await again]).toEqual([{ delivered: true }, { delivered: true }])
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(term.writes).toEqual(['what now', '\r'])
+  })
+
   // 2.1.3-beta.43: while Claude Code is still starting there is no prompt box yet, so the same question is pressed again.
   it('a question asked while Claude Code is still starting is sent once its prompt is up, and typed once', async () => {
     const term = await claudeAskSession()

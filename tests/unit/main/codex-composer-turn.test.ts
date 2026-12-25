@@ -428,6 +428,26 @@ describe('a text that waits for the turn to end', () => {
     expect(s.writes).toEqual([])
   })
 
+  it('a caller that takes it back between the Backspace and the paste of a long text: no paste', async () => {
+    const long = `carry on ${'abcdefghij '.repeat(110).trimEnd()}`
+    const s = codex({ turnEndsAt: 30_000 })
+    const result = await take(s, long, { paste: true, stillWanted: () => !s.writes.includes(TAKE_BACK_JOIN_KEY) })
+    expect(result).toEqual({ delivered: false, reason: 'session-gone' })
+    expect(s.writes).toEqual(['/', TAKE_BACK_JOIN_KEY])
+  })
+
+  // What a caller can still take back ends where the text is written, so it is told just then.
+  it.each([
+    ['a short text', TEXT, {}],
+    ['a long text', `carry on ${'abcdefghij '.repeat(110).trimEnd()}`, { paste: true }],
+  ])('%s: the caller is told once, as the text itself is about to be written', async (_name, text, opts) => {
+    const s = codex({ turnEndsAt: 30_000 })
+    const told: number[] = []
+    const result = await take(s, text, { ...opts, stillWanted: (writing?: boolean) => { if (writing) told.push(s.writes.length); return true } })
+    expect(result).toEqual({ delivered: true })
+    expect(told).toEqual([s.writes.findIndex((w) => w.includes(text))])
+  })
+
   const KEYED = [['take 2 of them', {}], ['one line\nand two', { paste: true }], ['a tab\there', { paste: true }]] as const
 
   // Codex holds back both an approval and a question from 0.174.0; before it, or where the version is not known, such a text waits.

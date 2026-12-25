@@ -860,6 +860,14 @@ describe('a caller\'s bound from its call, and its say before typing (PR #746 re
     expect(s.writes).toEqual([])
   })
 
+  it('at a ready prompt the caller is told once, as the text is about to be written', async () => {
+    const s = sim()
+    const told: number[] = []
+    const r = await submitToCodexComposer(MARKER, s.deps, { readyWaitMs: 5_000, stillWanted: (writing?: boolean) => { if (writing) told.push(s.writes.length); return true } })
+    expect(r).toEqual({ delivered: true })
+    expect(told).toEqual([0])
+  })
+
   it('green on 8bbd33ad too: never asked once the text is typed, so what was typed is confirmed and submitted', async () => {
     const s = sim()
     let typed = false
