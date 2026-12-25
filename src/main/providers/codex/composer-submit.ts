@@ -965,12 +965,12 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
     if (!shot?.lines || stateOf(shot) === 'blocked') return false
     const held = codexPromptBoxText(shot.lines, models)
     // No composer on screen is not a clear one.
-    if (held === '' && behind) { const now = stateOf(shot, true); return now === 'ready' || now === 'turn' }
     if (held !== '' && held !== '/') return false
     if (userKeys() !== atSlash) {
       log('the user pressed a key since the "/" was written; no Backspace')
       return false
     }
+    if (held === '' && behind) { const now = stateOf(shot, true); return now === 'ready' || now === 'turn' }
     deps.write(TAKE_BACK_JOIN_KEY)
     const until = deps.now() + SUBMIT_CLEAR_VERIFY_MS
     while (deps.now() < until) {
