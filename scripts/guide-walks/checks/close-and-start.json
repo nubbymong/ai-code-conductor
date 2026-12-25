@@ -91,6 +91,7 @@
     {
       "title": "The session is found again",
       "says": "The session is on the list again, with its conversation.",
+      "rest": "after",
       "view": ["all"],
       "acts": [
         {
