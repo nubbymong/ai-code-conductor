@@ -1440,4 +1440,15 @@ describe('SLSH44: a "/" that Codex draws late is not gone because the box reads 
     expect(s.sent).toEqual([])
   })
 
+  // One rule for a key of the user's, whether or not a Backspace already stands behind the / (the long text's own).
+  it('a key of the user\'s once a Backspace stands behind the "/": the composer reads empty, and nothing is typed again', async () => {
+    const s = codex({ turnEndsAt: 20_000, stall: { after: 1, ms: 1_000 } })
+    const write = s.deps.write
+    // Main counts the key just after the Backspace went; Codex draws it long after the turn has ended.
+    s.deps.write = (d) => { write(d); if (d === TAKE_BACK_JOIN_KEY && s.writes.length === 2) s.userPressesDrawnLate('a', s.now + 50, s.now + 25_000) }
+    expect(await press(s, LONG)).toEqual({ outcome: 'not-sent', reason: 'not-drawn' })
+    expect(s.writes).toEqual(['/', TAKE_BACK_JOIN_KEY])
+    expect(s.sent).toEqual([])
+  })
+
 })
