@@ -646,6 +646,86 @@ describe('a conversation whose words were left out stays so in every file of it'
     return { mc: again, t: u }
   }
 
+  /** A tab whose holder lists its own files only. */
+  function own(mc: ReturnType<typeof createMachineConversations>) {
+    const t = watch(mc, 'tab1')
+    const held = machine()
+    machines.set('tab1', held)
+    tabMachine.set('tab1', 'tab1')
+    return { ...t, machine: held }
+  }
+  const save = async (mc: ReturnType<typeof createMachineConversations>, next: typeof settings) => { settings = next; await mc.settingsSaved(); await mc.settle() }
+
+  it('words added to a second file while off, listed with the first, stay out when a later start lists one file that has them', async () => {
+    let mc = createMachineConversations(deps())
+    const t = own(mc)
+    t.machine.put(1, said('one one one'), 'conversation', 1, sid(9))
+    t.machine.put(2, said('two'), 'conversation', 2, sid(9))
+    await t.turn()
+    await save(mc, { loggingEnabled: false })
+    t.machine.more(2, said(offWords))
+    await t.turn()
+    t.signals.ended!('tab1')
+    await save(mc, {})
+    mc = createMachineConversations(deps())
+    const u = own(mc)
+    u.machine.put(1, said('two') + said(offWords), 'conversation', 2, sid(9))
+    await u.turn()
+    expect(holding(offWords)).toEqual([])
+  })
+
+  it('partly left out in an earlier start, listed unchanged, then a second file of it: the words stay out', async () => {
+    settings = { loggingEnabled: false }
+    let t = own(createMachineConversations(deps()))
+    t.machine.put(1, said(offWords), 'conversation', 1, sid(9))
+    await t.turn()
+    settings = {}
+    for (let start = 0; start < 2; start++) {
+      t = own(createMachineConversations(deps()))
+      t.machine.put(1, said(offWords), 'conversation', 1, sid(9))
+      await t.turn()
+    }
+    t.machine.put(2, said(offWords) + said('back'), 'conversation', 2, sid(9))
+    await t.turn()
+    expect(holding(offWords)).toEqual([])
+  })
+
+  /** Indexing is off for the config of `tab2` alone, and stays off. */
+  const oneConfigOff = () => createMachineConversations(deps({ configOff: (configId) => configId === 'cfg-tab2' }))
+
+  it('left out by a tab of an off config, a second file of it in another tab keeps those words out', async () => {
+    const mc = oneConfigOff()
+    const off = watch(mc, 'tab2')
+    off.machine.put(1, said(offWords), 'conversation', 1, sid(9))
+    await off.turn()
+    off.signals.ended!('tab2')
+    // The first of its files listed gets the copy noted then; the second has no note of its own.
+    const on = own(mc)
+    on.machine.put(1, said(offWords), 'conversation', 1, sid(9))
+    on.machine.put(2, said(offWords) + said('another way'), 'conversation', 2, sid(9))
+    await on.turn()
+    expect(holding(offWords)).toEqual([])
+  })
+
+  it('left out by a tab of an off config, every copy of it is noted so, not only its first', async () => {
+    const mc = oneConfigOff()
+    let t = own(mc)
+    t.machine.put(1, said('one one one'), 'conversation', 1, sid(9))
+    t.machine.put(2, said('two'), 'conversation', 2, sid(9))
+    await t.turn()
+    t.signals.ended!('tab1')
+    // With Tokenomics off, the note is all a look with words off leaves: no byte is read.
+    usageOn = false
+    const off = watch(mc, 'tab2')
+    off.machine.put(1, said('two') + said(offWords), 'conversation', 2, sid(9))
+    await off.turn()
+    off.signals.ended!('tab2')
+    t = own(mc)
+    t.machine.put(1, said('two') + said(offWords), 'conversation', 2, sid(9))
+    await t.turn()
+    expect(holding(offWords)).toEqual([])
+  })
+
   it('a second file of it that turns up later starts its words where it then ends', async () => {
     const { t } = await leftOutOnce()
     t.machine.put(2, first + said('another way'), 'conversation', 2, sid(9))

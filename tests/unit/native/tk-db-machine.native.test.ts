@@ -350,6 +350,21 @@ describe('the worker and the copies of machines', () => {
     expect(filedUnder().sort()).toEqual(['', 'claude:acct-a', 'claude:acct-b'])
   })
 
+  it('reads a rollout no further than the length its note gives', async () => {
+    const root = copiesRoot(path.join(tmp, 'data'))
+    const file = await copy(DID_A, 'codex-rollout', rollout)
+    const next = JSON.stringify({ type: 'event_msg', timestamp: '2026-06-01T10:00:09Z', payload: { type: 'token_count', info: { total_token_usage: { input_tokens: 2_000_000, cached_input_tokens: 0, output_tokens: 0 }, last_token_usage: { input_tokens: 1_000_000, cached_input_tokens: 0, output_tokens: 0 } } } }) + '\n'
+    // Added, and the note beside not written yet.
+    fs.appendFileSync(file, next)
+    const cbs = new Map<string, (event: string, filename: string | null) => void>()
+    const total = await start(cbs)
+    await costs(total, 10)
+    const note = noteBeside(DID_A)
+    note.write({ ...note.meta, len: Buffer.byteLength(rollout + next) })
+    cbs.get(root)!('change', path.relative(root, file))
+    await costs(total, 15)
+  })
+
   it('reads a copy by its note as it is when that copy is read', async () => {
     const first = await copy(DID_A, 'claude-jsonl', usage(2))
     await copy(DID_B, 'claude-jsonl', usage(3), [[0, 'claude:acct-old']])
