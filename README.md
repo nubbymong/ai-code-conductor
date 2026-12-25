@@ -140,7 +140,7 @@ Report vulnerabilities privately via [GitHub Security Advisories](../../security
 
 ## Keyboard shortcuts
 
-`Ctrl+T` new config · `Ctrl+W` close session · `Ctrl+Tab` / `Ctrl+Shift+Tab` next / previous · `Ctrl+1…9` jump to session, in the sidebar's order · `Ctrl+B` sidebar · `Ctrl+/` GitHub panel · `Alt+V` paste image · `F2` rename. Most are rebindable in **Settings → Shortcuts**; `Ctrl+1…9` and `Ctrl+/` are fixed. Every right-click and **...** menu takes the same keys: the arrow keys walk it, `Enter` picks, `Escape` or `Tab` closes it, `Right` opens a layer such as Switch account's accounts, and an item that cannot be used now says why under it. Keys you press *inside* a session — `Escape` to interrupt, `Shift+Enter` for a newline — belong to Claude Code, not to the Conductor.
+`Ctrl+T` new config · `Ctrl+W` close session · `Ctrl+Tab` / `Ctrl+Shift+Tab` next / previous · `Ctrl+1…9` jump to session, in the sidebar's order · `Ctrl+B` sidebar · `Ctrl+/` GitHub panel · `Alt+V` paste image · `F2` rename. Most are rebindable in **Settings → Shortcuts**; `Ctrl+1…9` and `Ctrl+/` are fixed. Every right-click and **...** menu takes the same keys: the arrow keys walk it, `Enter` picks, `Escape` or `Tab` closes it, `Right` opens a layer such as a section's Colour, and an item that cannot be used now says why under it. Keys you press *inside* a session — `Escape` to interrupt, `Shift+Enter` for a newline — belong to Claude Code, not to the Conductor.
 
 ## Contributing & history
 
