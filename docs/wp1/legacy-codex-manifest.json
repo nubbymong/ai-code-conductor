@@ -1,9 +1,9 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-25T16:12:37.791Z",
-  "head": "b8a49828f566f37c85ab41ebbbeb352cf594e3df",
-  "tree": "ef6433d9329dbb69e8112514aafd87de71807a9f",
-  "scannedWorkingTree": true,
+  "generatedAt": "2026-12-25T16:42:24.105Z",
+  "head": "b3b63ca1bdf7224a8b3793ca7176b3c623f9e19c",
+  "tree": "3ba8fedb63f723be531d76a122cd3092d69db4b0",
+  "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
     {
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 6628,
-  "excludedFileCount": 1226,
-  "scannedFileCount": 5402,
+  "trackedFileCount": 6624,
+  "excludedFileCount": 1224,
+  "scannedFileCount": 5400,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -2281,7 +2281,7 @@
         "P01",
         "P14"
       ],
-      "lineCount": 178
+      "lineCount": 189
     },
     {
       "path": "src/main/providers/codex/conversation-carry.ts",
@@ -2535,7 +2535,7 @@
         "P01",
         "P14"
       ],
-      "lineCount": 35
+      "lineCount": 39
     },
     {
       "path": "src/main/providers/codex/session-flags.ts",
@@ -4232,7 +4232,7 @@
         "P01",
         "P14"
       ],
-      "lineCount": 264
+      "lineCount": 268
     },
     {
       "path": "src/shared/container-command.ts",
@@ -5528,7 +5528,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 492,
+      "lineCount": 499,
       "truncated": true
     },
     {
@@ -6385,7 +6385,7 @@
         "P01",
         "P13"
       ],
-      "lineCount": 236
+      "lineCount": 264
     },
     {
       "path": "tests/unit/main/codex-composer-turn.test.ts",
@@ -6393,7 +6393,7 @@
         "P01",
         "P13"
       ],
-      "lineCount": 168
+      "lineCount": 176
     },
     {
       "path": "tests/unit/main/codex-effort-allowlist.test.ts",
@@ -7689,7 +7689,7 @@
         "P05",
         "P13"
       ],
-      "lineCount": 32
+      "lineCount": 40
     },
     {
       "path": "tests/unit/main/session-input-third-provider.test.ts",
@@ -8843,7 +8843,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 19
+      "lineCount": 22
     },
     {
       "path": "tests/unit/pty-manager-watchdog-teardown.test.ts",
