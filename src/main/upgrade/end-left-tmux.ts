@@ -179,6 +179,7 @@ async function execEnd(deps: Pick<EndDeps, 'runner' | 'timeoutMs'>, target: SshT
     args = execArgv(target, { version, password: signIn !== null, acceptNew: signIn?.acceptNew === true, userOnly: signIn?.userOnly === true, noPassword: signIn?.noPassword === true, ...(keyFile !== undefined ? { keyFile } : {}), ...(userFile ? { userFile: userFile.path } : {}) }, command)
   } catch (err) {
     await userFile?.remove()
+    if (lease && !('keyOnly' in lease)) lease.end({ code: null, stderr: '' })
     return { ran: false, why: (err as Error).message }
   }
   const signIn = lease && !('keyOnly' in lease) ? lease : null
@@ -200,6 +201,7 @@ async function execEnd(deps: Pick<EndDeps, 'runner' | 'timeoutMs'>, target: SshT
       child = runner.spawn(runner.sshPath(), args, signInSpawnOptions(runner.env(), signIn))
     } catch (e) {
       settled = true
+      signIn?.end({ code: null, stderr: '' })
       resolve({ ran: false, why: (e as Error).message })
       return
     }
