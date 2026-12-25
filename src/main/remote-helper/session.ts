@@ -149,7 +149,7 @@ import { limitsTabOf } from './machine-limits'
 import type { HelperLimitsReport } from '../../shared/helper-limits'
 import { launchFailure, launchHash, machineName, refusalText, type LaunchWords, type RemoteMachineRecord } from './machines'
 import type { ScriptHost } from './host-scripts'
-import { hasWindowsScript, windowsUploadLines } from './scripts-windows'
+import { hasWindowsScript, windowsScriptInput, windowsUploadLines } from './scripts-windows'
 import { hostFlavour, hostHelperOs, hostPathIsAbsolute, type WindowsJobReading } from './host-flavour'
 import { postConnectShell, type PostConnectShell } from './route'
 import { cmdCommandTakesTheLine, postCommandOpensOn } from '../../shared/post-connect-shape'
@@ -3212,7 +3212,10 @@ export class RemoteDriver implements HelperPtyDriver {
         try {
           const skillNonce = newNonce()
           const { home, names } = launch.homeSkills
-          const placed = await runScript(this.o.runner, this.target, 'homeskills', [skillNonce, this.o.machine.did, this.o.installId, sid, home, names.join(',') || '-'], { host: this.scriptHost })
+          const values = [skillNonce, this.o.machine.did, this.o.installId, sid, home, names.join(',') || '-']
+          // (On Windows the script is loaded: its own text is the exec's input.)
+          const text = hostFlavour(this.o.machine) === 'windows' ? { stdin: windowsScriptInput('homeskills', values) } : {}
+          const placed = await runScript(this.o.runner, this.target, 'homeskills', values, { ...text, host: this.scriptHost })
           const said = sshFailure(placed) ? null : readScriptResult(placed.stdout, skillNonce)
           if (!said?.ok) not(said ? refusalText(said.refused) : '')
         } catch (err) {

@@ -12,7 +12,7 @@
 import { describe, it, expect } from 'vitest'
 import { PLUGIN_FLAT_NAMES, PLUGIN_TREE } from '../../../src/main/canvas/canvas-plugin-text'
 import { SCRIPT_NAMES, scriptCommand, scriptText, scriptTextProblem } from '../../../src/main/remote-helper/scripts'
-import { WINDOWS_SCRIPT_MAX, WINDOWS_SCRIPT_NAMES, windowsScriptSpec, windowsScriptText } from '../../../src/main/remote-helper/scripts-windows'
+import { WINDOWS_SCRIPT_MAX, WINDOWS_SCRIPT_NAMES, windowsScriptSpec, windowsScriptText, windowsLoadedText, windowsScriptLoaded } from '../../../src/main/remote-helper/scripts-windows'
 import { pluginFilesExec, remoteHelperCommands } from '../../../src/main/remote-helper/session'
 import type { RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
 
@@ -112,13 +112,22 @@ describe('LEFT44 (c): the homeskills script of each table, for a CLI that takes 
     expect(text).not.toContain('rm -r')
   })
 
-  it('the Windows script holds the same rules and fits the budget in both forms', () => {
+  const loadedText = (): string => windowsLoadedText('homeskills', windowsScriptSpec('homeskills'), [N, D, I, X, HOME, SKILLS])
+
+  it('the Windows script holds the same rules; it is loaded, so its command fits the budget in both forms', () => {
     for (const form of [1, 2] as const) expect(windowsScriptText('homeskills', [N, D, I, X, HOME, SKILLS], form).length, `form ${form}`).toBeLessThanOrEqual(WINDOWS_SCRIPT_MAX)
-    const text = windowsScriptText('homeskills', [N, D, I, X, HOME, SKILLS])
+    expect(windowsScriptLoaded('homeskills')).toBe(true)
+    const text = loadedText()
     expect(text).toContain('.ai-code-conductor-skill')
     expect(text).toContain('AiccLn $C')
     expect(text).toContain('AiccLn $S')
     expect(text).not.toMatch(/Delete\([^)]*,\s*\$true\)/)
+  })
+
+  it('the Windows script replaces a skill file in one step, as the plugin script does', () => {
+    const text = loadedText()
+    expect(text).toContain("try{if([IO.File]::Exists($t)){[IO.File]::Replace($Q+'\\'+$m,$t,[NullString]::Value)}else{[IO.File]::Move($Q+'\\'+$m,$t)}}catch{AiccNo 'cannot-place'}")
+    expect(text).not.toContain('[IO.File]::Delete($t)')
   })
 })
 

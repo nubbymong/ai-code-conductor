@@ -29,6 +29,7 @@ import type { HolderRecord } from '../../../src/main/session-helper/protocol'
 import type { SSHOptions } from '../../../src/main/ssh-options'
 import { FakeHolder } from '../main/session-helper-fake-holder'
 import { FakeSsh, result } from './fake-ssh'
+import { FakeWindowsSsh } from './fake-ssh-windows'
 
 const SHA = 'a'.repeat(64)
 const MACHINE = {
@@ -36,6 +37,12 @@ const MACHINE = {
   os: 'Linux', arch: 'x86_64', home: '/home/dev', shell: '/bin/bash', shellIsSh: true, claudePath: '/home/dev/.local/bin/claude',
   codex: { path: '/home/dev/.local/bin/codex', version: '0.180.0' },
   path: '/home/dev/.local/bin:/usr/bin:/bin', lang: null, helper: { path: 'linux-x64/aicc-helper', version: '0.1.0', sha256: SHA, folder: `0.1.0-${SHA.slice(0, 12)}` }, check: { at: 1, ok: true },
+} as RemoteMachineRecord
+const WINDOWS_MACHINE = {
+  ...MACHINE, os: 'Windows', arch: 'AMD64', home: 'C:\\Users\\dev', shell: 'C:\\Windows\\System32\\cmd.exe', shellIsSh: false, path: '',
+  claudePath: 'C:\\Users\\dev\\.local\\bin\\claude.exe', codex: { path: 'C:\\Users\\dev\\.local\\bin\\codex.exe', version: '0.180.0' },
+  helper: { path: 'windows-x64/aicc-helper.exe', version: '0.1.0', sha256: SHA, folder: `0.1.0-${SHA.slice(0, 12)}`, hashes: [SHA, 'c'.repeat(64), 'd'.repeat(64)] },
+  flavour: 'windows', outerShell: 'cmd', systemRoot: 'C:\\Windows', jobReading: 'left', local: 'C:\\Users\\dev\\AppData\\Local',
 } as RemoteMachineRecord
 const SSH_TAB: SSHOptions = { host: 'rocky.lan', port: 22, username: 'dev', remotePath: '~/work', detachable: false }
 const win = { webContents: { send: () => {} }, isDestroyed: () => false }
@@ -53,20 +60,21 @@ function providerOf(id: string, via: ProviderRemoteLaunch): SessionProvider {
 let n = 0
 const stores: string[] = []
 /** One start of a tab, to the holder's launch; the machine refuses `homeskills` with `refuse`. */
-async function start(provider: SessionProvider, off: readonly string[], refuse?: string): Promise<{ ssh: FakeSsh; holder: FakeHolder; stop: () => void }> {
+async function start(provider: SessionProvider, off: readonly string[], refuse?: string, machine: RemoteMachineRecord = MACHINE): Promise<{ ssh: FakeSsh; holder: FakeHolder; stop: () => void }> {
   registerProvider(provider)
   const id = `tab-skills-${++n}`
   const store = fs.mkdtempSync(path.join(os.tmpdir(), 'rh-skills-'))
   stores.push(store)
   const holder = new FakeHolder(remoteSessionId(id), id, store)
-  const ssh = new FakeSsh({ answer: () => ({ code: 255, stderr: 'Connection refused' }) })
+  const Ssh = machine.flavour === 'windows' ? FakeWindowsSsh : FakeSsh
+  const ssh = new Ssh({ answer: () => ({ code: 255, stderr: 'Connection refused' }) })
   ssh.host = {
     answer: (c) => {
       const nonce = c.values[0]
       if (c.script === 'homeskills' && refuse) return { stdout: `AICC-RESULT ${nonce} end refused ${refuse}\n` }
       if (['reads', 'files', 'plugin', 'homeskills', 'unsession'].includes(c.script)) return { stdout: result(nonce, {}) }
       if (c.script === 'field') return { stdout: `AICC-HASH ${nonce} ok ${SHA}\n` }
-      if (c.script === 'hold') return { stdout: `AICC-HASH ${nonce} ok ${SHA}\n${JSON.stringify({ ...holder.record(), endpoint: `/tmp/aicc-1000/${holder.sid}-0123456789abcdef.sock` } satisfies HolderRecord)}\n` }
+      if (c.script === 'hold') return { stdout: `AICC-HASH ${nonce} ok ${SHA}\n${JSON.stringify({ ...holder.record(), endpoint: machine.flavour === 'windows' ? `\\\\.\\pipe\\aicc-helper-${holder.sid}-${'0123456789abcdef'.repeat(2)}` : `/tmp/aicc-1000/${holder.sid}-0123456789abcdef.sock` } satisfies HolderRecord)}\n` }
       return { code: 1 }
     },
     bridge: () => holder.connect(),
@@ -75,7 +83,7 @@ async function start(provider: SessionProvider, off: readonly string[], refuse?:
   setRemoteHelperDeps({
     platform: 'win32',
     settings: () => ({}),
-    machines: { findByTarget: () => MACHINE, installId: () => 'f'.repeat(32) } as unknown as RemoteMachines,
+    machines: { findByTarget: () => machine, installId: () => 'f'.repeat(32) } as unknown as RemoteMachines,
     runner: ssh,
     bundledSha256: () => SHA,
     systemPrefersDark: () => true,
@@ -136,6 +144,15 @@ describe('Codex on another machine', () => {
     expect(t.holder.launch).toBeTruthy()
     expect(t.ssh.scripts()).not.toContain('homeskills')
     expect(H.logs.some((l) => l.includes('the app\'s skills could not be brought in line there'))).toBe(true)
+    t.stop()
+  })
+})
+
+describe('Codex on a Windows machine', () => {
+  it('places the skills the switches allow by its own script', async () => {
+    const t = await start(providerOf('codex', codexRemoteLaunch), [], undefined, WINDOWS_MACHINE)
+    expect(valuesOf(t.ssh, 'homeskills')).toEqual(['.codex', 'sk-canvas.md,sk-plan.md,sk-vision.md'])
+    expect(H.logs.filter((l) => l.includes('the app\'s skills'))).toEqual([])
     t.stop()
   })
 })

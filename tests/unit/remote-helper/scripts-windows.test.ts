@@ -455,8 +455,9 @@ describe('part 2\'s scripts (L5.3, L5.5)', () => {
       // 2.1.3-beta.42 (PARI42 PR 6, D45): the session's plugin tree, from the files `files` wrote flat; it starts no helper, so both forms are one text.
       // 2.1.3-beta.44 (LEFT44 (c)): the one delete, of a skill file an earlier start was given and this one was not.
       plugin: ['0bfed0543aec5919f8e58433d5f8ddaa816456eb3d2dece01b445650d68e5677', '0bfed0543aec5919f8e58433d5f8ddaa816456eb3d2dece01b445650d68e5677'],
-      // LEFT44 (c): the skills of a CLI that lists them only from its own folder; it starts no helper, so both forms are one text.
-      homeskills: ['7978d850e8cb414ce4c24bda66d00609b33675f3addb8b09c8208083dc3a9b4a', '7978d850e8cb414ce4c24bda66d00609b33675f3addb8b09c8208083dc3a9b4a'],
+      // LEFT44 (c): the skills of a CLI that lists them only from its own folder; loaded, so this pins the loader with its text's hash; it
+      // starts no helper, so both forms are one text.
+      homeskills: ['be60de69dd28f89e43fbb6c0e50e34a300a78038d790a0448905894441d83117', 'be60de69dd28f89e43fbb6c0e50e34a300a78038d790a0448905894441d83117'],
       // Its fix round (review MAJOR 1): the loader, whose `J` pins the loaded text too.
       // 2.1.3-beta.42 (SETC42 PR 4): a file that is there and cannot be opened or read is skipped as `mode`, never read as empty.
       reads: ['4fbb1b57e24f9878ed1d7c97692fbb9619d4071efa384c8cb727efb7ad3b0b7f', '4fbb1b57e24f9878ed1d7c97692fbb9619d4071efa384c8cb727efb7ad3b0b7f'],

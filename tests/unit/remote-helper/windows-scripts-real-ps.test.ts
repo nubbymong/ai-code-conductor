@@ -31,7 +31,7 @@ import * as os from 'os'
 import * as path from 'path'
 import {
   WINDOWS_COMMAND_PREFIX, WINDOWS_HELPER_FILES, WINDOWS_PRIVATE_DROP, WINDOWS_PRIVATE_LEFT, WINDOWS_STATUS_MARKER,
-  buildWindowsScript, windowsCommandOf, windowsLaunchHash, windowsLoadedExec, windowsLoadedHash, windowsLoadedText, windowsScriptCommand, windowsScriptSpec, windowsScriptText,
+  buildWindowsScript, windowsCommandOf, windowsLaunchHash, windowsLoadedExec, windowsLoadedHash, windowsScriptLoaded, windowsLoadedText, windowsScriptCommand, windowsScriptSpec, windowsScriptText,
   windowsUploadLines, type WindowsScriptName,
 } from '../../../src/main/remote-helper/scripts-windows'
 import { PLUGIN_FLAT_NAMES, PLUGIN_TREE, pluginFlatFiles } from '../../../src/main/canvas/canvas-plugin-text'
@@ -297,14 +297,18 @@ describe.skipIf(!WIN)('the Windows table\'s scripts under the real powershell.ex
     }
     const run = async (name: 'plugin' | 'homeskills', values: string[], profile?: string): Promise<string[]> => {
       const n = nonce()
-      let text = windowsScriptText(name, [n, DID, INSTALL, SESSION, ...values])
-      if (profile) {
+      const all = [n, DID, INSTALL, SESSION, ...values]
+      const sandboxed = (text: string): string => {
+        if (!profile) return text
         const call = '[Environment]::GetFolderPath([Environment+SpecialFolder]::UserProfile)'
         expect(text).toContain(call)
-        text = text.split(call).join(`'${profile}'`)
+        return text.split(call).join(`'${profile}'`)
       }
-      const r = await psCommand(windowsCommandOf(text))
-      return results(r, n)
+      if (!windowsScriptLoaded(name)) return results(await psCommand(windowsCommandOf(sandboxed(windowsScriptText(name, all)))), n)
+      // A loaded script: its text on standard input, that text's hash in the loader.
+      const text = sandboxed(windowsLoadedText(name, windowsScriptSpec(name), all))
+      const loader = windowsScriptText(name, all).replace(/\$J = '[0-9a-f]{64}'/, `$J = '${windowsLoadedHash(text)}'`)
+      return results(await psCommand(windowsCommandOf(loader), windowsUploadLines(Buffer.from(text, 'ascii'))), n)
     }
 
     it('plugin: the file of a skill this start was not sent is deleted from the tree an earlier start made', async () => {
