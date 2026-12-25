@@ -122,7 +122,9 @@ export function savedFoldersNotUsed(): readonly SavedFolderNotUsed[] {
 function readSaved(setting: FolderSetting, saved: string | null, maySave: boolean): { use: string | null; settle: (using: string) => void } {
   if (!saved || !folderUnusable(saved)) return { use: saved || null, settle: () => {} }
   const rules = process.platform === 'win32' ? path.win32 : path.posix
-  const leadsTo = rules.resolve(saved)
+  // Where the app's names are read when joined to it, as every version has
+  // read them (so a drive with no folder leads to the drive's root).
+  const leadsTo = rules.dirname(rules.resolve(rules.join(saved, 'x')))
   if (OWN_NAMES[setting].some((name) => fs.existsSync(rules.join(leadsTo, name)))) {
     return {
       use: leadsTo,
