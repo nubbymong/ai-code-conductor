@@ -13,12 +13,10 @@ import { acquireProfileConsumer, pendingProfileRefresh } from '../../profile-con
 import { gateManagedLaunch } from '../../managed-launch-diagnostics'
 import { withLoginShellFolders } from '../../login-shell'
 import { providerLaunchRefusal } from '../../provider-launch-gate'
-import { warmFirstStart } from '../../first-start-warmup'
 import { claudeLaunchWalkPending, awaitClaudeLaunchWalk } from '../../claude-launch-walk'
 import { quitHold } from '../../quit-hold'
 import { logWarn } from '../../debug-logger'
 import { PROFILE_ID_RE } from '../../../shared/account-web-session'
-import { claudeVersionRunEnv } from '../review-support'
 import { resolveClaudeBinary } from './spawn'
 import type { ProviderSetupCommand } from '../types'
 
@@ -43,7 +41,6 @@ export async function prepareSetupToken(profileId: string, args: readonly string
     const env = withLoginShellFolders(Object.assign(withProfileHome({ ...process.env } as Record<string, string>, home, { launchId: 'setup-token', cwd: home, probe: true, projectGate }), process.platform === 'darwin' ? {} : { HOME: home }))
     if (claudeLaunchWalkPending(false)) await awaitClaudeLaunchWalk(false)
     const { cmd } = resolveClaudeBinary(undefined, env)
-    if (process.platform === 'win32' && /\\claude\.exe$/i.test(cmd)) await warmFirstStart(cmd, () => ({ env: claudeVersionRunEnv(process.env, 'win32') }))
     // Once the before-quit teardown has run, nothing starts (quit-hold.ts): the call is never answered.
     const held = quitHold<ProviderSetupCommand>('claude setup-token')
     if (held) return held
