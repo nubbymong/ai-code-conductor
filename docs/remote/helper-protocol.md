@@ -4088,7 +4088,7 @@ in a request and never answered, in an error text either.
   512 names: past that the oldest that is not a conversation's own goes, and a
   conversation's own only when nothing else is left. The event's `session_id`,
   when a UUID, is the file's conversation id; an `agent_id` on the event makes
-  the file an agent's.
+  the file an agent's, unless it was already named as the conversation's own.
 - **What is listed.** A regular file of the user's own that is no link, pipe or
   device (on Windows no reparse point, and the owner is not read): each named
   file; with `beside`, each `.jsonl` file of the folder of the same name
@@ -4121,7 +4121,7 @@ in a request and never answered, in an error text either.
   meanwhile is `busy`. It runs on a thread of its own that ends with it, a read
   holds one 64 KiB buffer, and terminal output being written to the same
   connection goes first (a frame of a read waits for it up to 50 ms). Nothing
-  runs or is kept at rest but the names.
+  runs or is kept at rest but the names, the numbers and what first lines said.
 
 The app takes a read's bytes only up to what it asked: more, an empty piece (the
 holder never sends one), or any with no read open, end the connection. Code: `helper/src/conversation.rs`,
