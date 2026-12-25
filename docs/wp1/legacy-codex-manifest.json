@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-25T10:30:36.334Z",
-  "head": "945e1583e428707b789aefdffdf8712e04fb44db",
-  "tree": "e154fa1351222f2fa4dae6a4298b0537dd8025ab",
+  "generatedAt": "2026-12-25T18:15:03.644Z",
+  "head": "868f661c6000dc9a13f2f993dec6033bbbc392c0",
+  "tree": "0928270390caa94121ed900ad4cf71faebc8b125",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 6581,
+  "trackedFileCount": 6582,
   "excludedFileCount": 1216,
-  "scannedFileCount": 5365,
+  "scannedFileCount": 5366,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -177,7 +177,7 @@
       "predicates": [
         "P12"
       ],
-      "lineCount": 87
+      "lineCount": 88
     },
     {
       "path": "README.md",
@@ -2098,7 +2098,7 @@
         "P05",
         "P14"
       ],
-      "lineCount": 64
+      "lineCount": 65
     },
     {
       "path": "src/main/model-registry-data.ts",
@@ -2931,7 +2931,7 @@
       "predicates": [
         "P14"
       ],
-      "lineCount": 10
+      "lineCount": 11
     },
     {
       "path": "src/main/tokenomics/tk-pricing.ts",
@@ -6012,7 +6012,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 2
+      "lineCount": 5
     },
     {
       "path": "tests/unit/logging/should-register-run.test.ts",
@@ -7974,7 +7974,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 5
+      "lineCount": 8
     },
     {
       "path": "tests/unit/native/tk-db-price-names.native.test.ts",
