@@ -175,7 +175,7 @@ for (const k of KINDS) {
       work(true)
       await press(k)
       await answerWork('wait')
-      expect(useSwitchChoiceStore.getState().waiting.s1).toBe(true)
+      expect(useSwitchChoiceStore.getState().waiting.s1).toBe(nextAccount(k))
       await flush(10_000)
       expect(kill).not.toHaveBeenCalled()
       work(false)
@@ -238,6 +238,15 @@ describe('other ways a switch comes to run', () => {
     expect(accountOf()).toBe('a2')
   })
 
+  it('a switch to the default account that waits counts as waiting, as any other does', async () => {
+    await start(KINDS[0])
+    work(true)
+    await act(async () => { switchTo('s1', undefined) })
+    await flush()
+    await answerWork('wait')
+    expect(useSwitchChoiceStore.getState().waiting.s1).toBe('')
+  })
+
   it('a switch that comes while another tab\'s question is up waits, and leaves that question as it is', async () => {
     await start(KINDS[1])
     await askOfAnother()
@@ -245,7 +254,7 @@ describe('other ways a switch comes to run', () => {
     await press(KINDS[1])
     expect(useSwitchChoiceStore.getState().work).toBeNull()
     expect(useSwitchChoiceStore.getState().request?.sessionId).toBe('another')
-    expect(useSwitchChoiceStore.getState().waiting.s1).toBe(true)
+    expect(useSwitchChoiceStore.getState().waiting.s1).toBe(nextAccount(KINDS[1]))
     expect(kill).not.toHaveBeenCalled()
   })
 
@@ -261,7 +270,7 @@ describe('other ways a switch comes to run', () => {
       const stillWaits = async () => {
         await flush(20_000)
         expect(kill).not.toHaveBeenCalled()
-        expect(useSwitchChoiceStore.getState().waiting.s1).toBe(true)
+        expect(useSwitchChoiceStore.getState().waiting.s1).toBe(nextAccount(far))
       }
       await act(async () => { useTabLinkStore.setState({ links: { s1: 'off' } } as never) })
       await stillWaits()
@@ -429,7 +438,7 @@ describe('a second switch of the same tab', () => {
       work(true)
       await act(async () => { switchHelperTabAfterWork(live(), 'p2', restart as never, { carry: true }) })
       await answerWork('wait')
-      expect(useSwitchChoiceStore.getState().waiting.s1).toBe(true)
+      expect(useSwitchChoiceStore.getState().waiting.s1).toBe('p2')
       await act(async () => {
         if (answer === 'work') useSwitchChoiceStore.setState({ work: { sessionId: 's1', chips: [], go: () => {} } })
         else useSwitchChoiceStore.getState().ask({ sessionId: 's1', fromName: 'a', toName: 'b', proceed: () => {} })
@@ -481,7 +490,7 @@ describe('a waiting switch, and the assistant asks', () => {
         const stillWaits = async () => {
           await flush(30_000)
           expect(kill).not.toHaveBeenCalled()
-          expect(useSwitchChoiceStore.getState().waiting.s1).toBe(true)
+          expect(useSwitchChoiceStore.getState().waiting.s1).toBe(nextAccount(k))
         }
         await press(k)
         await answerWork('wait')
@@ -645,7 +654,7 @@ describe('Switch back, and an earlier switch of the tab', () => {
     work(true)
     await act(async () => { switchTo('s1', 'p3') })
     await answerWork('wait')
-    expect(useSwitchChoiceStore.getState().waiting.s1).toBe(true)
+    expect(useSwitchChoiceStore.getState().waiting.s1).toBe('p3')
     const restart = restarts()
     await act(async () => { expect(switchClaudeTabBack(live(), restart as never)).toBe(true) })
     expect(useSwitchChoiceStore.getState().waiting.s1).toBeUndefined()

@@ -39,7 +39,7 @@ vi.mock('../../../src/renderer/stores/accountProfilesStore', () => ({
   useAccountProfilesStore: (sel: any) => sel({ profiles: [] }),
 }))
 vi.mock('../../../src/renderer/hooks/useRestartSession', () => ({ useRestartSession: () => ({ restart: vi.fn() }) }))
-vi.mock('../../../src/renderer/hooks/useSwitchAccount', () => ({ useSwitchAccount: () => () => {}, useSwitchChoiceStore: (pick: (s: object) => unknown) => pick({ waiting: {}, waitingTo: {} }) }))
+vi.mock('../../../src/renderer/hooks/useSwitchAccount', () => ({ useSwitchAccount: () => () => {}, useSwitchChoiceStore: (pick: (s: object) => unknown) => pick({ waiting: {} }) }))
 vi.mock('../../../src/renderer/hooks/useThemeController', () => ({ useResolvedTheme: () => 'dark' }))
 vi.mock('../../../src/renderer/lib/claudePrompt', async (orig) => ({
   ...(await orig<typeof import('../../../src/renderer/lib/claudePrompt')>()),

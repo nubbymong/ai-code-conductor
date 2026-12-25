@@ -10,6 +10,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
 import type { Session } from '../../../src/renderer/stores/sessionStore'
+import { useHostAccountsStore, resetHostAccountsStore } from '../../../src/renderer/stores/hostAccountsStore'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 ;(window as any).electronAPI = { ...((window as any).electronAPI ?? {}) }
@@ -43,8 +44,9 @@ const show = async (session: Session, items = ITEMS) => {
 beforeEach(() => {
   seen = null
   useSwitchChoiceStore.getState().clear()
-  useSwitchChoiceStore.setState({ waiting: {}, waitingTo: {} })
-  useSwitchMenuStore.setState({ open: null, signIns: {} })
+  useSwitchChoiceStore.setState({ waiting: {} })
+  useSwitchMenuStore.getState().close()
+  resetHostAccountsStore()
   useSessionStore.setState({ sessions: [tab()], activeSessionId: 'sess-1' })
   useAccountProfilesStore.setState({ profiles: [{ id: 'p1', name: 'Work', accountEmail: 'one@example.com' }, { id: 'p3', name: 'Home', accountEmail: 'three@example.com' }] as never })
   container = document.createElement('div')
@@ -65,10 +67,10 @@ describe('what the account of the status line says of a switch', () => {
 
   it('a switch that waits: the account it goes to, told by its address where two are named alike', async () => {
     await show(tab())
-    await act(async () => { useSwitchChoiceStore.setState({ waiting: { 'sess-1': true }, waitingTo: { 'sess-1': 'p3' } }) })
+    await act(async () => { useSwitchChoiceStore.setState({ waiting: { 'sess-1': 'p3' } }) })
     expect(seen!.to).toMatchObject({ name: 'Home', address: 'three@example.com' })
     expect(seen!.to!.colour).toBeTruthy()
-    await act(async () => { useSwitchChoiceStore.setState({ waiting: {}, waitingTo: {} }) })
+    await act(async () => { useSwitchChoiceStore.setState({ waiting: {} }) })
     expect(seen!.to).toBeNull()
   })
 
@@ -76,7 +78,7 @@ describe('what the account of the status line says of a switch', () => {
     await show(tab())
     await act(async () => {
       useSessionStore.setState({ sessions: [tab(), tab({ id: 'sign-1' })] })
-      useSwitchMenuStore.getState().noteSignIn('sess-1', { accountId: 'p2', tabId: 'sign-1' })
+      useHostAccountsStore.getState().waitForSignIn({ sessionId: 'sess-1', createdAt: tab().createdAt, signInTabId: 'sign-1', did: '', profileId: 'p2', mode: 'pick', carry: false })
     })
     expect(seen!.signingIn).toBe(true)
     await act(async () => { useSessionStore.getState().updateSession('sign-1', { ptyExited: true }) })

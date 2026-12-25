@@ -9,6 +9,7 @@ import { useSessionStore, type Session } from '../../stores/sessionStore'
 import { useSettingsStore } from '../../stores/settingsStore'
 import { useAccountProfilesStore } from '../../stores/accountProfilesStore'
 import { useProviderAccountsStore } from '../../stores/providerAccountsStore'
+import { useHostAccountsStore } from '../../stores/hostAccountsStore'
 import { useSwitchChoiceStore } from '../../hooks/useSwitchAccount'
 import { useProviderAccountChip } from '../../hooks/useAccountChip'
 import { useResolvedTheme } from '../../hooks/useThemeController'
@@ -60,8 +61,8 @@ export function useSwitchNext(session: Session | null | undefined, items: Readon
   const theme = useResolvedTheme()
   const profiles = useAccountProfilesStore((s) => s.profiles)
   const overrides = useSettingsStore((s) => s.settings.accountColourOverrides)
-  const toId = useSwitchChoiceStore((s) => (s.waiting[sessionId] ? s.waitingTo[sessionId] : undefined))
-  const signInTab = useSwitchMenuStore((s) => s.signIns[sessionId]?.tabId ?? null)
+  const toId = useSwitchChoiceStore((s) => s.waiting[sessionId])
+  const signInTab = useHostAccountsStore((s) => s.waiting.find((w) => w.sessionId === sessionId)?.signInTabId)
   const signingIn = useSessionStore((s) => !!signInTab && s.sessions.some((x) => x.id === signInTab && !x.ptyExited))
   const open = useSwitchMenuStore((s) => s.open?.sessionId === sessionId && s.open.from === 'strip')
   const changed = useJustChanged(sessionId, session?.providerAccountId ?? session?.profileId ?? '')

@@ -120,10 +120,9 @@ interface SwitchChoiceState {
   ask: (request: SwitchChoiceRequest) => void
   clear: () => void
   work: SwitchWorkQuestion | null
-  /** The tabs whose switch waits for their work to end. */
-  waiting: Readonly<Record<string, true>>
-  /** The account each waiting switch goes to. */
-  waitingTo: Readonly<Record<string, string | undefined>>
+  /** The tabs whose switch waits for their work to end, each with the account
+   *  it goes to ('': the default account). */
+  waiting: Readonly<Record<string, string>>
 }
 
 export const useSwitchChoiceStore = create<SwitchChoiceState>((set) => ({
@@ -132,7 +131,6 @@ export const useSwitchChoiceStore = create<SwitchChoiceState>((set) => ({
   clear: () => set({ request: null }),
   work: null,
   waiting: {},
-  waitingTo: {},
 }))
 
 // 2.1.3-beta.44: while a tab's turn runs, or its assistant keeps background
@@ -154,9 +152,7 @@ export function cancelSwitchWait(sessionId: string): void {
   useSwitchChoiceStore.setState((s) => {
     const waiting = { ...s.waiting }
     delete waiting[sessionId]
-    const waitingTo = { ...s.waitingTo }
-    delete waitingTo[sessionId]
-    return { waiting, waitingTo }
+    return { waiting }
   })
 }
 
@@ -201,7 +197,7 @@ function quietReader(sessionId: string): () => boolean | null {
 
 /** Holds `go` until the tab's work has ended (quietReader), and while another
  *  switch question is up. */
-function waitThenGo(sessionId: string, go: () => void, toId?: string): void {
+function waitThenGo(sessionId: string, go: () => void, toId = ''): void {
   const read = quietReader(sessionId)
   waits.set(sessionId, setInterval(() => {
     const ended = read()
@@ -210,7 +206,7 @@ function waitThenGo(sessionId: string, go: () => void, toId?: string): void {
     cancelSwitchWait(sessionId)
     go()
   }, SIGN_READ_MS))
-  useSwitchChoiceStore.setState((s) => ({ waiting: { ...s.waiting, [sessionId]: true }, waitingTo: { ...s.waitingTo, [sessionId]: toId } }))
+  useSwitchChoiceStore.setState((s) => ({ waiting: { ...s.waiting, [sessionId]: toId } }))
 }
 
 /** While the panel asks about running work, the same reads: `onEnd` once the

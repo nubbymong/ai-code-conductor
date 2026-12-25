@@ -84,7 +84,7 @@ beforeEach(() => {
   settingsState.settings = { statusLine: { font: 'sans', fontSize: 11 }, theme: 'dark', accountAliases: {}, accountColourOverrides: {} }
   switched = vi.fn()
   switchAccount.fn = switched
-  useSwitchMenuStore.setState({ open: null, signIns: {} })
+  useSwitchMenuStore.getState().close()
   container = document.createElement('div')
   document.body.appendChild(container)
   root = createRoot(container)
@@ -95,7 +95,7 @@ afterEach(() => {
   ;(window as any).electronPlatform = platform
   delete (window as any).electronAPI
   switchAccount.fn = null
-  useSwitchMenuStore.setState({ open: null, signIns: {} })
+  useSwitchMenuStore.getState().close()
 })
 
 /** App's layout: the session area (the strip) and a page tab, both mounted, one shown. */

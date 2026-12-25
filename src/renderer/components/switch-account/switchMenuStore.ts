@@ -17,30 +17,14 @@ export interface SwitchOpening {
   seq: number
 }
 
-/** A sign-in the list started for a session: the account, and the tab it runs
- *  in (null: it runs in a dialog of its own). */
-export interface ListSignIn { accountId: string; tabId: string | null }
-
 interface SwitchMenuStore {
   open: SwitchOpening | null
-  signIns: Readonly<Record<string, ListSignIn>>
   close: () => void
-  noteSignIn: (sessionId: string, signIn: ListSignIn) => void
-  /** A new choice, or the sign-in's end: what it would have gone on to is let go. */
-  forgetSignIn: (sessionId: string) => void
 }
 
 export const useSwitchMenuStore = create<SwitchMenuStore>((set) => ({
   open: null,
-  signIns: {},
   close: () => set({ open: null }),
-  noteSignIn: (sessionId, signIn) => set((s) => ({ signIns: { ...s.signIns, [sessionId]: signIn } })),
-  forgetSignIn: (sessionId) => set((s) => {
-    if (!s.signIns[sessionId]) return s
-    const signIns = { ...s.signIns }
-    delete signIns[sessionId]
-    return { signIns }
-  }),
 }))
 
 let seq = 0

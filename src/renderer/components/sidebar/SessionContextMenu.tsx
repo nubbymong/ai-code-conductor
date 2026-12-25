@@ -175,7 +175,7 @@ export default function SessionContextMenu({
 }: SessionContextMenuProps) {
   const showSwitch = !!canSwitchAccount && !!switchItems && switchItems.length > 1
   const held = useRestartHeld(session.id)
-  const waits = useSwitchChoiceStore((s) => !!s.waiting[session.id])
+  const waits = useSwitchChoiceStore((s) => s.waiting[session.id] !== undefined)
   const restartWhy = held ? MENU_WHY.busy : nothingRuns(session) ? RESTART_WORDS.nothingRunning : null
   return (
     <ItemMenu

@@ -313,14 +313,14 @@ describe('the per-launch confirm: Use another account opens the Switch account l
   let mono = 5_000
   beforeEach(() => {
     useLaunchAckStore.setState({ queue: [] })
-    useSwitchMenuStore.setState({ open: null, signIns: {} })
+    useSwitchMenuStore.getState().close()
     useSessionStore.setState({ sessions: [{ id: 's-1', sessionType: 'local', provider: 'codex', providerAccountId: 'acc-local', label: 's-1' }] as never })
     mono = 5_000
     vi.spyOn(performance, 'now').mockImplementation(() => mono)
   })
   afterEach(() => {
     vi.restoreAllMocks()
-    useSwitchMenuStore.setState({ open: null, signIns: {} })
+    useSwitchMenuStore.getState().close()
     useSessionStore.setState({ sessions: [] as never })
   })
   const wait = () => { mono += LAUNCH_ACK_ARM_MS + 1 }

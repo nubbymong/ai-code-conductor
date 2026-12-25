@@ -15,7 +15,6 @@
 // Opened for a not-signed-in notice, a press answers the notice as its own
 // buttons did, and closing it is the notice's Cancel.
 import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
-import { useSessionStore } from '../../stores/sessionStore'
 import { useSessionBesidesFigures } from '../../lib/sessionsOn'
 import { useHostAccountsStore, type HostNotice } from '../../stores/hostAccountsStore'
 import { useProviderAccountsStore } from '../../stores/providerAccountsStore'
@@ -67,29 +66,12 @@ function questionFor(sessionId: string): boolean {
   return work?.sessionId === sessionId || request?.sessionId === sessionId
 }
 
-/** A sign-in the list started on this computer ended. Signed in as that
- *  account, and nothing newer chosen: the tab goes on to it (HostSignInNotice
- *  runs it, as a sign-in on another machine's). Another account: the sign-in
- *  tab still waits for the right one. */
-function goOnAfterSignIn(sessionId: string, createdAt: number, accountId: string, ok: boolean): void {
-  const menu = useSwitchMenuStore.getState()
-  const mine = menu.signIns[sessionId]
-  if (!ok || !mine || mine.accountId !== accountId) return
-  menu.forgetSignIn(sessionId)
-  if (useSessionStore.getState().getSession(sessionId)?.createdAt !== createdAt) return
-  const back = !!mine.tabId && useSessionStore.getState().activeSessionId === mine.tabId
-  useHostAccountsStore.getState().queueRun({ sessionId, createdAt, profileId: accountId, mode: 'pick', carry: false, ...(back ? { back: true as const } : {}) })
-}
-
-/** A provider's own sign-in dialog the list opened, and the tab that goes on
- *  once it ends signed in. */
-interface SignInAgain { sessionId: string; createdAt: number; accountId: string; dialog: AccountsDialog }
-
 /** The window's one place for the list (HostSignInNotice's host): open where
  *  a door asked for it, and for the head notice's tab. */
 export function SwitchMenuHost({ notice }: { notice: HostNotice | null }) {
   const open = useSwitchMenuStore((s) => s.open)
-  const [again, setAgain] = useState<SignInAgain | null>(null)
+  // A provider's own "Sign in again" dialog, which the list opened.
+  const [again, setAgain] = useState<AccountsDialog | null>(null)
   const noticeKey = notice ? `${notice.sessionId}:${notice.kind}:${notice.profileId}` : null
   // A notice is a new question: the list opens for its tab by itself, and
   // goes with a notice answered elsewhere.
@@ -99,12 +81,10 @@ export function SwitchMenuHost({ notice }: { notice: HostNotice | null }) {
     // The notice is compared by what it asks, not by its object.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [noticeKey])
-  const closeAgain = (which?: AccountsDialog) => {
-    if (!again || (which !== undefined && which !== again.dialog)) return
-    setAgain(null)
-    const account = useProviderAccountsStore.getState().snapshot?.accounts.find((a) => a.id === again.accountId)
-    goOnAfterSignIn(again.sessionId, again.createdAt, again.accountId, account?.lastKnownAuthState === 'signed-in')
-    useSwitchMenuStore.getState().forgetSignIn(again.sessionId)
+  // The dialog says how its sign-in ended, and only that decides what the
+  // waiting tab does (HostSignInNotice runs it).
+  const ended = (dialog: AccountsDialog | null | undefined, signedIn: boolean) => {
+    if (dialog?.kind === 'sign-in-again') useHostAccountsStore.getState().signInEnded(undefined, '', dialog.accountId, signedIn)
   }
   return (
     <>
@@ -114,14 +94,23 @@ export function SwitchMenuHost({ notice }: { notice: HostNotice | null }) {
             key={open.seq}
             opening={open}
             notice={notice && notice.sessionId === open.sessionId ? notice : null}
-            onSignInAgain={(sessionId, createdAt, accountId) => {
-              useSwitchMenuStore.getState().noteSignIn(sessionId, { accountId, tabId: null })
-              setAgain({ sessionId, createdAt, accountId, dialog: { kind: 'sign-in-again', accountId } })
-            }}
+            onSignInAgain={(accountId) => setAgain({ kind: 'sign-in-again', accountId })}
           />
         </PagePortal>
       )}
-      {again && <AccountsDialogs dialog={again.dialog} closeDialog={closeAgain} openDialog={(dialog) => setAgain({ ...again, dialog })} />}
+      {again && (
+        <AccountsDialogs
+          dialog={again}
+          closeDialog={(which) => {
+            if (which !== undefined && which !== again) return
+            setAgain(null)
+            const account = useProviderAccountsStore.getState().snapshot?.accounts.find((a) => again.kind === 'sign-in-again' && a.id === again.accountId)
+            ended(again, account?.lastKnownAuthState === 'signed-in')
+          }}
+          // Handed over to Add account: the sign-in it was opened for is given up.
+          openDialog={(next) => { ended(again, false); setAgain(next) }}
+        />
+      )}
     </>
   )
 }
@@ -190,7 +179,7 @@ const reasonOfRow = (row: SwitchRow): string => row.reason || (row.used === null
 function SwitchMenu({ opening, notice, onSignInAgain }: {
   opening: SwitchOpening
   notice: HostNotice | null
-  onSignInAgain: (sessionId: string, createdAt: number, accountId: string) => void
+  onSignInAgain: (accountId: string) => void
 }) {
   const { sessionId, from } = opening
   const session = useSessionBesidesFigures((sessions) => sessions.find((x) => x.id === sessionId)) ?? null
@@ -201,8 +190,9 @@ function SwitchMenu({ opening, notice, onSignInAgain }: {
   const colourOf = useRowColour()
   const work = useSwitchChoiceStore((s) => (s.work?.sessionId === sessionId ? s.work : null))
   const request = useSwitchChoiceStore((s) => (s.request?.sessionId === sessionId ? s.request : null))
-  const waits = useSwitchChoiceStore((s) => !!s.waiting[sessionId])
-  const waitingTo = useSwitchChoiceStore((s) => (s.waiting[sessionId] ? s.waitingTo[sessionId] : undefined))
+  // The account a switch that waits goes to.
+  const waitingTo = useSwitchChoiceStore((s) => s.waiting[sessionId])
+  const waits = waitingTo !== undefined
   const onScreen = useSurfaceOnScreen()
   useMenuOccludesNativePanes(true)
 
@@ -353,18 +343,25 @@ function SwitchMenu({ opening, notice, onSignInAgain }: {
   // ---- a choice ----
   const signIn = (row: SwitchRow) => {
     if (!session || !list) return
-    const createdAt = session.createdAt
+    // The tab's one waiting record: it goes on to this account once the sign-in ends signed in.
+    const wait = { sessionId, createdAt: session.createdAt, profileId: row.id, mode: 'pick' as const, carry: false }
+    const host = useHostAccountsStore.getState()
     if (!list.remote) {
       if (row.source === 'registry') {
-        onSignInAgain(sessionId, createdAt, row.id)
+        host.waitForSignIn({ ...wait, did: '' })
+        onSignInAgain(row.id)
         close(false)
         return
       }
       // As the Accounts page's card does: the line's reason travels with the
       // sign-in tab, so its banner names the account to choose (#444); once
-      // it lands, the list reads the account again and the tab goes on.
-      const tabId = reauth({ id: row.id, name: row.name }, (other) => { list.signedIn(row.id); goOnAfterSignIn(sessionId, createdAt, row.id, other !== true) }, row.signInProblem ?? undefined)
-      useSwitchMenuStore.getState().noteSignIn(sessionId, { accountId: row.id, tabId })
+      // it lands, the list reads the account again and the tab goes on. A
+      // sign-in as another account leaves the tab open for the right one.
+      const tabId: string = reauth({ id: row.id, name: row.name }, (other) => {
+        list.signedIn(row.id)
+        if (other !== true) useHostAccountsStore.getState().signInEnded(tabId, '', row.id, true)
+      }, row.signInProblem ?? undefined)
+      host.waitForSignIn({ ...wait, did: '', signInTabId: tabId })
       close(false)
       return
     }
@@ -377,19 +374,14 @@ function SwitchMenu({ opening, notice, onSignInAgain }: {
     // short line; the whole reason is its hover).
     if (!r.ok) { setProblem({ text: noSshConfigFor(list.machineName), title: r.why }); return }
     const own = notice && row.id === notice.profileId ? notice : null
-    const host = useHostAccountsStore.getState()
     host.waitForSignIn({
-      sessionId,
-      createdAt,
+      ...wait,
       signInTabId: r.sessionId,
       did: machine.did,
-      profileId: row.id,
       // The notice's own account: the tab goes on as the notice was asked.
-      mode: own ? (own.kind === 'launch' ? 'restart' : 'switch') : 'pick',
-      carry: own?.carry === true,
+      ...(own ? { mode: own.kind === 'launch' ? 'restart' as const : 'switch' as const, carry: own.carry === true } : {}),
       ...(own?.newConversation === true ? { newConversation: true } : {}),
     })
-    useSwitchMenuStore.getState().noteSignIn(sessionId, { accountId: row.id, tabId: r.sessionId })
     if (notice) host.closeNotice(sessionId)
     close(false)
   }
@@ -401,7 +393,6 @@ function SwitchMenu({ opening, notice, onSignInAgain }: {
     if (state === 'waiting') { cancelSwitchWait(sessionId); return }
     setProblem(null)
     // A new choice takes the place of the one before it, waiting or signing in.
-    useSwitchMenuStore.getState().forgetSignIn(sessionId)
     useHostAccountsStore.getState().dropWaits(sessionId)
     if (state === 'sign-in') { cancelSwitchWait(sessionId); signIn(row); return }
     // The tips know the user has switched from here.

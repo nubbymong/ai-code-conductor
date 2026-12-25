@@ -140,7 +140,7 @@ beforeEach(() => {
   clock = vi.spyOn(Date, 'now').mockImplementation(() => realNow() + later)
   restartSpy.mockClear()
   resetHostAccountsStore()
-  useSwitchMenuStore.setState({ open: null, signIns: {} })
+  useSwitchMenuStore.getState().close()
   forgetSwitchListReads()
   useSwitchChoiceStore.getState().clear()
   // L5.4: where a tab was switched from is noted per tab id; none carries over between cases.
@@ -1061,5 +1061,26 @@ describe('the Switch account list a door asked for', () => {
     expect(dialog()).toBeNull()
     await click(byTest('host-adopt-cancel'))
     expect(dialog()).not.toBeNull()
+  })
+})
+
+describe('a Sign in the list started on a machine, for a tab of its own', () => {
+  it('once it ends signed in, the tab goes on to that account as a pick of it would', async () => {
+    useSessionStore.setState({ sessions: [tab({ id: 'tab-2', profileId: 'p1', remoteVia: 'helper', remoteDid: DID })], activeSessionId: 'tab-2' })
+    await mount(<HostSignInNotice />)
+    await act(async () => { openSwitchMenu('tab-2', 'strip', null, false) })
+    await settle()
+    await click(byTest('switch-row-p2-action'))
+    const signIn = useSessionStore.getState().sessions.find((s) => s.remoteAccountSignIn)!
+    expect(useHostAccountsStore.getState().waiting).toMatchObject([{ sessionId: 'tab-2', signInTabId: signIn.id, did: DID, profileId: 'p2', mode: 'pick' }])
+    // Main reads the machine before it says the sign-in ended.
+    there(read('signed-in-here', 'signed-in-here'))
+    await push({ kind: 'sign-in-ended', sessionId: signIn.id, did: DID, profileId: 'p2', state: 'signed-in-here' })
+    expect(useHostAccountsStore.getState().waiting).toEqual([])
+    // A tab that started is asked what a pick asks.
+    expect(useSwitchChoiceStore.getState().request).toMatchObject({ sessionId: 'tab-2', toId: 'p2' })
+    await act(async () => { answerSwitchChoice('carry') })
+    await settle()
+    expect(restartSpy).toHaveBeenCalledWith({ profileId: 'p2', carryConversation: true })
   })
 })

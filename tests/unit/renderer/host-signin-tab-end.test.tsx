@@ -120,7 +120,7 @@ beforeEach(() => {
   restartSpy.mockClear()
   resetHostAccountsStore()
   // No case inherits the Switch account list of another.
-  useSwitchMenuStore.setState({ open: null, signIns: {} })
+  useSwitchMenuStore.getState().close()
   notify = null
   kill = vi.fn()
   openExternal = vi.fn(async () => {})

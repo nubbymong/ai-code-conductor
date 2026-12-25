@@ -34,7 +34,6 @@ import {
 } from './ui/Dialog'
 import { SwitchMenuHost } from './switch-account/SwitchMenu'
 import { WaitEdge } from './ui/Waiting'
-import { useSwitchMenuStore } from './switch-account/switchMenuStore'
 import { goToSession } from '../lib/goToSession'
 
 /** Round 4 (R4-5): the one naming the cards' Adopt hover text uses too.
@@ -74,8 +73,7 @@ function HostRunner({ run }: { run: HostRun }) {
     if (!session || session.createdAt !== run.createdAt) return
     if (run.mode === 'pick') {
       // 2.1.3-beta.44: a sign-in the list started ended signed in. The tab goes
-      // on to that account as a pick of it would, unless a newer choice stands.
-      useSwitchMenuStore.getState().forgetSignIn(session.id)
+      // on to that account as a pick of it would (a newer pick took the wait).
       if (run.back) goToSession(session.id)
       switchAccount(session.id, run.profileId)
     } else if (run.mode === 'restart') {

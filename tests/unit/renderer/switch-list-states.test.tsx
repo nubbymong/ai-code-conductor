@@ -141,7 +141,7 @@ beforeEach(() => {
   keptOnRocky = []
   resetHostAccountsStore()
   useSwitchChoiceStore.getState().clear()
-  useSwitchMenuStore.setState({ open: null, signIns: {} })
+  useSwitchMenuStore.getState().close()
   lastKnown = Object.values(SEED.profiles.usage)
   authInfo = Object.values(SEED.profiles.auth)
   ;(window as any).electronAPI = {
@@ -385,7 +385,7 @@ describe('no sentence', () => {
     await click(byTest('switch-ask-cancel'))
     act(() => root.unmount())
     root = createRoot(container)
-    useSwitchMenuStore.setState({ open: null, signIns: {} })
+    useSwitchMenuStore.getState().close()
     useSwitchChoiceStore.getState().clear()
     await openList(helperTab())
     expect(sentencesIn(byTest('switch-list')!, data())).toEqual([])

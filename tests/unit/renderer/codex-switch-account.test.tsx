@@ -364,7 +364,7 @@ describe('the sidebar\'s right-click Switch Account lists them too', () => {
   it('opens the list for a Codex session, which switches on a press; the current one and the greyed ones take none', async () => {
     const onDismiss = vi.fn()
     const items = switchAccountItems(codexSession(), { profiles: [], aliases: {}, snapshot: snapshot() })
-    useSwitchMenuStore.setState({ open: null, signIns: {} })
+    useSwitchMenuStore.getState().close()
     useSessionStore.setState({ sessions: [codexSession()], activeSessionId: 'sess-x' })
     await act(async () => {
       root.render(React.createElement(SessionContextMenu, {
@@ -405,7 +405,7 @@ describe('the sidebar\'s right-click Switch Account lists them too', () => {
     const settle = async () => { for (let k = 0; k < 8; k++) await act(async () => { await Promise.resolve() }) }
     resetHostAccountsStore()
     useProviderAccountsStore.setState({ snapshot: signedOut('signed-out'), loaded: true })
-    useSwitchMenuStore.setState({ open: null, signIns: {} })
+    useSwitchMenuStore.getState().close()
     useSessionStore.setState({ sessions: [codexSession()], activeSessionId: 'sess-x' })
     await act(async () => { root.render(React.createElement(SwitchMenuHost, { notice: null })) })
     const pickSignIn = async () => {
@@ -422,7 +422,7 @@ describe('the sidebar\'s right-click Switch Account lists them too', () => {
     await pickSignIn()
     await act(async () => { byTest('sign-in-again-stub')!.click() })
     expect(useHostAccountsStore.getState().runs).toEqual([])
-    expect(useSwitchMenuStore.getState().signIns).toEqual({})
+    expect(useHostAccountsStore.getState().waiting).toEqual([])
     // Closed once it is signed in: the tab is to go on to that account.
     await pickSignIn()
     useProviderAccountsStore.setState({ snapshot: signedOut('signed-in'), loaded: true })

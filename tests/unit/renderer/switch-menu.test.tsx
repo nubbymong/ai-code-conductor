@@ -32,7 +32,8 @@ const { forgetAccountsKeptSessions } = await import('../../../src/renderer/compo
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
 const { useAccountProfilesStore } = await import('../../../src/renderer/stores/accountProfilesStore')
 const { useProviderAccountsStore } = await import('../../../src/renderer/stores/providerAccountsStore')
-const { resetHostAccountsStore, useHostAccountsStore } = await import('../../../src/renderer/stores/hostAccountsStore')
+const { resetHostAccountsStore, useHostAccountsStore, SIGN_IN_END_GRACE_MS } = await import('../../../src/renderer/stores/hostAccountsStore')
+const { listenGoToSession } = await import('../../../src/renderer/lib/goToSession')
 const { useSwitchChoiceStore, cancelSwitchWait } = await import('../../../src/renderer/hooks/useSwitchAccount')
 const { useTabLinkStore } = await import('../../../src/renderer/stores/tabLinkStore')
 const { SwitchAccountTabHost } = await import('../../../src/renderer/components/SwitchAccountChoice')
@@ -113,7 +114,7 @@ beforeEach(() => {
 afterEach(() => {
   cancelSwitchWait('sess-1')
   useSwitchChoiceStore.setState({ request: null, work: null })
-  useSwitchMenuStore.setState({ open: null, signIns: {} })
+  useSwitchMenuStore.getState().close()
   act(() => { root.unmount() })
   container.remove()
   document.body.innerHTML = ''
@@ -388,37 +389,81 @@ describe('Sign in from the list, on this computer', () => {
     await press(row('Client C'))
   }
 
+  // The tab's one waiting record (hostAccountsStore), the same a sign-in on a machine has.
+  const waiting = () => useHostAccountsStore.getState().waiting
+  const signInTab = () => useSessionStore.getState().sessions.find((x) => x.signInAgain === true)!
+  const nothingGoesOn = async () => {
+    await flush(20_000)
+    expect(account()).not.toBe(C)
+    expect(waiting()).toEqual([])
+    expect(useHostAccountsStore.getState().runs).toEqual([])
+  }
+
   it('opens the sign-in the app has for it, and once signed in the session goes on to that account by itself', async () => {
     await signIn()
-    const signInTab = useSessionStore.getState().sessions.find((x) => x.signInAgain === true)!
-    expect(signInTab.profileId).toBe(C)
+    expect(signInTab().profileId).toBe(C)
     expect(list()).toBeNull()
-    expect(useSwitchMenuStore.getState().signIns['sess-1']).toEqual({ accountId: C, tabId: signInTab.id })
+    expect(waiting()).toMatchObject([{ sessionId: 'sess-1', signInTabId: signInTab().id, did: '', profileId: C, mode: 'pick' }])
     expect(account()).toBe(W)
     await flush(5000)
     expect(account()).toBe(C)
-    // The sign-in tab was still in front: the session's own comes back.
-    expect(useSessionStore.getState().activeSessionId).toBe('sess-1')
-    expect(useSwitchMenuStore.getState().signIns['sess-1']).toBeUndefined()
+    expect(waiting()).toEqual([])
   })
 
-  it('a sign-in that is cancelled changes nothing', async () => {
+  it('the sign-in tab still in front as it ends: the session comes forward again, to ask what a pick asks', async () => {
+    const off = listenGoToSession(() => {})
+    onConversation()
+    await signIn()
+    expect(useSessionStore.getState().activeSessionId).toBe(signInTab().id)
+    await flush(5000)
+    expect(useSwitchChoiceStore.getState().request).toMatchObject({ sessionId: 'sess-1', toId: C })
+    expect(useSessionStore.getState().activeSessionId).toBe('sess-1')
+    off()
+  })
+
+  it('a sign-in that is given up (its tab closed) lets the record go and changes nothing', async () => {
     ;(window as any).electronAPI.accountProfiles.refreshIdentity = vi.fn(async () => null)
     await signIn()
-    const signInTab = useSessionStore.getState().sessions.find((x) => x.signInAgain === true)!
-    await act(async () => { useSessionStore.getState().removeSession(signInTab.id) })
-    await flush(20_000)
-    expect(account()).toBe(W)
-    expect(useHostAccountsStore.getState().runs).toEqual([])
+    await act(async () => { useSessionStore.getState().removeSession(signInTab().id) })
+    await flush(SIGN_IN_END_GRACE_MS + 1_000)
+    await nothingGoesOn()
   })
 
-  it('a newer pick takes its place: the sign-in then moves nothing', async () => {
+  it('a sign-in tab closed as soon as it signed in still goes on, after the last look', async () => {
+    let stamp = 'before'
+    ;(window as any).electronAPI.accountProfiles.credentialStamp = vi.fn(async () => ({ stamp, signedIn: true }))
     await signIn()
+    stamp = 'after'
+    await act(async () => { useSessionStore.getState().removeSession(signInTab().id) })
+    expect(waiting()).toHaveLength(1)
+    await flush(5000)
+    expect(account()).toBe(C)
+    expect(waiting()).toEqual([])
+  })
+
+  it('the waiting tab closed lets the record go', async () => {
+    await signIn()
+    await act(async () => { useSessionStore.getState().removeSession('sess-1') })
+    await settle()
+    expect(waiting()).toEqual([])
+    await flush(20_000)
+    expect(useHostAccountsStore.getState().runs).toEqual([])
+    expect(useSessionStore.getState().getSession('sess-1')).toBeUndefined()
+  })
+
+  it('a newer pick takes its place, also one that waits: the record goes, and the sign-in then moves nothing', async () => {
+    await signIn()
+    work(true)
     await act(async () => { openSwitchMenu('sess-1', 'strip', door(), false) })
     await settle()
     later()
     await press(row('Lab'))
-    expect(account()).toBe(pid('l4b'))
+    expect(waiting()).toEqual([])
+    later()
+    await press(byTest('switch-ask-wait')!)
+    await flush(5000)
+    expect(account()).toBe(W)
+    work(false)
     await flush(20_000)
     expect(account()).toBe(pid('l4b'))
   })

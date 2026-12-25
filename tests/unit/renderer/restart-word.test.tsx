@@ -45,7 +45,7 @@ vi.mock('../../../src/renderer/lib/remoteProgramRestart', async (original) => ({
   ...(await original<typeof import('../../../src/renderer/lib/remoteProgramRestart')>()),
   restartProgramOnMachine: async () => { programRestart.calls++; return { ok: true as const } },
 }))
-vi.mock('../../../src/renderer/hooks/useSwitchAccount', () => ({ useSwitchAccount: () => () => {}, useSwitchChoiceStore: (pick: (s: object) => unknown) => pick({ waiting: {}, waitingTo: {} }) }))
+vi.mock('../../../src/renderer/hooks/useSwitchAccount', () => ({ useSwitchAccount: () => () => {}, useSwitchChoiceStore: (pick: (s: object) => unknown) => pick({ waiting: {} }) }))
 vi.mock('../../../src/renderer/hooks/useThemeController', () => ({ useResolvedTheme: () => 'dark' }))
 
 const { default: SessionStatusStrip } = await import('../../../src/renderer/components/SessionStatusStrip')
@@ -353,7 +353,7 @@ describe('the strip is held back while its tab is not live (lane V3, b3)', () =>
 
   it('the Switch account pill opens nothing while the tab is not live (a switch respawns the CLI), and opens the list at itself once it is', () => {
     profilesState.profiles = [{ id: 'p1', name: 'Main', isPrimary: true, accountEmail: 'main@work.example' }, { id: 'p2', name: 'Second', accountEmail: 'second@work.example' }]
-    useSwitchMenuStore.setState({ open: null, signIns: {} })
+    useSwitchMenuStore.getState().close()
     strip()
     const pill = container.querySelector('[data-testid="strip-account-pill"]') as HTMLButtonElement
     expect(pill.parentElement!.hasAttribute('data-strip-acct')).toBe(true)
