@@ -373,7 +373,8 @@ function SwitchMenu({ opening, notice, onSignInAgain }: {
       const tabId: string = reauth({ id: row.id, name: addressOf(row) || row.name }, (other) => {
         list.signedIn(row.id)
         if (other !== true) useHostAccountsStore.getState().signInEnded(tabId, '', row.id, true)
-      }, row.signInProblem ?? undefined)
+        // Closed with nothing signed in: the session waits for it no more.
+      }, row.signInProblem ?? undefined, () => useHostAccountsStore.getState().signInEnded(tabId, '', row.id, false))
       host.waitForSignIn({ ...wait, did: '', signInTabId: tabId })
       close(false)
       return

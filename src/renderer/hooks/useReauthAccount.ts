@@ -27,7 +27,7 @@ const IDENTITY_WAIT_POLLS = 3
 /** `other`: the sign-in ended as another account than the profile's. */
 type ReauthDone = (other?: boolean) => void
 
-function pollForReauth(profileId: string, sessionId: string, onDone: ReauthDone): void {
+function pollForReauth(profileId: string, sessionId: string, onDone: ReauthDone, onNothing?: () => void): void {
   let attempts = 0
   // rc.14 review F7: an EXPIRED account still has its email
   // on disk, so "refreshIdentity returned an email" is true on the very first
@@ -38,8 +38,9 @@ function pollForReauth(profileId: string, sessionId: string, onDone: ReauthDone)
   // the bridge). An older preload without the stamp API keeps the old rule.
   const stampApi = window.electronAPI.accountProfiles.credentialStamp
   let baseline: string | null | undefined // undefined until the first read returns
+  let baselineRead = false // that read told what was on disk
   if (stampApi) {
-    stampApi(profileId).then((r) => { baseline = r ? r.stamp : null }).catch(() => { baseline = null })
+    stampApi(profileId).then((r) => { baseline = r ? r.stamp : null; baselineRead = r?.ok === true }).catch(() => { baseline = null })
   }
   // The sign-in guard (owner, 12 Dec 2026): Claude Code's /login writes the
   // credentials and the account's identity as two writes, a moment apart. A
@@ -118,6 +119,8 @@ function pollForReauth(profileId: string, sessionId: string, onDone: ReauthDone)
     if (!stampApi || baseline === undefined) return
     try {
       const now = await stampApi(profileId)
+      // Nothing was written since the tab opened (or since the last Other account): no sign-in was made.
+      if (baselineRead && now?.ok === true && now.stamp === baseline) { onNothing?.(); return }
       if (!now || !now.signedIn || now.stamp === null || now.stamp === baseline || now.identityBehind === true) return
       const res = await window.electronAPI.accountProfiles.refreshIdentity(profileId)
       if (!res || !res.email) return
@@ -158,10 +161,11 @@ export function reauthTabLabel(
  *  it, then run `onDone` (e.g. re-fetch usage) once the login lands. Returns the
  *  new login session id; the caller should switch to the sessions view.
  *  `problem`: why the Account usage card asked (a duplicate or wrong-account
- *  profile), for the tab's banner (signInBanner.ts). */
-export function useReauthAccount(): (profile: Pick<AccountProfile, 'id' | 'name'>, onDone?: ReauthDone, problem?: UsageSignInProblem) => string {
+ *  profile), for the tab's banner (signInBanner.ts). `onNothing`: the tab
+ *  closed with nothing signed in there. */
+export function useReauthAccount(): (profile: Pick<AccountProfile, 'id' | 'name'>, onDone?: ReauthDone, problem?: UsageSignInProblem, onNothing?: () => void) => string {
   const addSession = useSessionStore((s) => s.addSession)
-  return useCallback((profile, onDone, problem) => {
+  return useCallback((profile, onDone, problem, onNothing) => {
     const sessionId = generateId()
     // Resolved here rather than trusted from the caller: the label has to be
     // right no matter which entry point opened the login (the Insights banner,
@@ -185,7 +189,7 @@ export function useReauthAccount(): (profile: Pick<AccountProfile, 'id' | 'name'
       signInAgain: true,
       ...(problem ? { signInProblem: problem } : {}),
     })
-    pollForReauth(profile.id, sessionId, onDone ?? (() => {}))
+    pollForReauth(profile.id, sessionId, onDone ?? (() => {}), onNothing)
     return sessionId
   }, [addSession])
 }
