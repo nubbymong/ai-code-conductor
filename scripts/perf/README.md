@@ -287,6 +287,20 @@ ran gives no holds, a sampler with no tick a minute after gives no level. The ha
 The run stops the app and waits for a clean machine as every other run does; a run that fails is recorded and costs the others nothing.
 The CI runs it on the probes leg only (`perf_parts` probes); it adds about 7 minutes to each of a leg's runs, inside the 40 it is given.
 
+## Plain terminals (MEAS44: `run-matrix.cjs --terminals`, `perf_parts` `terminals`)
+
+What plain local terminals cost in memory, held by the session helper or run by the app itself: for whoever releases a build. For each build, 12 and
+then 25 saved PowerShell terminals are brought back and opened as the grid opens its tabs, and the app types into each a command that prints
+`CCCPERF-43`; a run goes on only when every terminal's screen shows it. Then two minutes at rest and three of samples (`perf_quick`: 20 and 30 s). The
+table has, for each number of terminals, the whole and by themselves the app's own processes, the session helper with its holders, the shells and the
+console hosts (private MB, processes, processor % of a core), each build's two readings and their middle. A reading in which a terminal did not show
+its output, a shell was missing from any sample, or a helper process could not be told from another gives no figure, and the table says why. Compare
+the builds of one leg only: one runner, turn by turn, the round twice.
+
+```
+gh workflow run ci.yml --ref <branch> -f windows_installer=true -f perf_measure=true -f perf_parts=terminals -f perf_builds=2.1.3-beta.43,candidate
+```
+
 ## The proof in CI (2.1.3-beta.40, OPT40 PR 1)
 
 The same harness on a GitHub-hosted Windows runner, side by side for the published 2.1.2, the
@@ -304,9 +318,9 @@ gh workflow run ci.yml --ref <branch> -f perf_measure=true -f perf_quick=true   
 | Input | Does |
 | --- | --- |
 | `perf_measure` | Starts `perf-plan`, `perf-measure` and `perf-report`. |
-| `perf_builds` | The builds, in the order of the table: any build `builds.json` pins (`2.1.2`, `2.1.3-beta.39`, `2.1.3-beta.41`, the build the restore reading is judged against, and `2.1.3-beta.42`) and `candidate` (this run's own installer: `windows_installer` in the same dispatch, or it refuses). Default `2.1.2,2.1.3-beta.39`. |
-| `perf_parts` | `probes` (1, 10 and 25 tabs, every build twice on one runner, about 29 minutes a run, so about 3 hours for three builds) and `day` (once for each build, about 2 h 15 on the runner). Default both. |
-| `perf_quick` | Both parts shortened to see the harness run. The table says it is not to be quoted. |
+| `perf_builds` | The builds, in the order of the table: any build `builds.json` pins (`2.1.2`, `2.1.3-beta.39`, `2.1.3-beta.41`, the build the restore reading is judged against, `2.1.3-beta.42` and `2.1.3-beta.43`) and `candidate` (this run's own installer: `windows_installer` in the same dispatch, or it refuses). Default `2.1.2,2.1.3-beta.39`. |
+| `perf_parts` | `probes` (1, 10 and 25 tabs, every build twice on one runner, about 29 minutes a run, so about 3 hours for three builds), `day` (once for each build, about 2 h 15 on the runner), `drawing` and `terminals` (above). Default probes and day. |
+| `perf_quick` | Each part shortened to see the harness run. The table says it is not to be quoted. |
 
 `perf-measure` runs **one probes leg for every build** and one day leg for each build, each leg on its own
 `windows-2025` runner (`scripts/perf/ci-measure.cjs`). The probes leg installs, measures and uninstalls each
