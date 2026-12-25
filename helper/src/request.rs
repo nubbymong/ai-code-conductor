@@ -24,7 +24,10 @@
 //! holder's own Path. From 2.1.3-beta.31 (plan step L13.2) a
 //! `term.launch` may carry `inbox`, `true` alone, on every system: the
 //! session keeps the canvas decisions the app gives it (`inbox.rs`), and a
-//! put for a session whose launch did not ask is `bad-field`.
+//! put for a session whose launch did not ask is `bad-field`. From helper
+//! 0.7.0 a `term.launch` may carry `conversation`, on every system: which
+//! members of the session's hook events name its conversation's files
+//! (`conversation.rs`).
 //!
 //! `hook.event` is allowed only once `hooks` is acked: one hook event of the
 //! session, of a kind the session takes, its payload a JSON object of at most
@@ -186,6 +189,10 @@ pub struct Launch {
     /// The line of the limits reading (`reading`, from helper 0.6.0); None:
     /// not given.
     pub reading: Option<ReadingLine>,
+    /// Which members of the session's hook events name its conversation's
+    /// files (`conversation`, from helper 0.7.0; `conversation.rs`), on every
+    /// system; None: not given, and nothing of them is kept.
+    pub conversation: Option<crate::conversation::Word>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -239,7 +246,7 @@ type Fields = (&'static [&'static str], &'static [&'static str]);
 
 /// The types an app may send once `local` is acked, and their fields.
 const LOCAL_TYPES: [(&str, Fields); 5] = [
-    ("term.launch", (&["t", "id", "argv", "cwd", "env", "cols", "rows"], &["line", "conpty", "hookKinds", "appPid", "wayland", "envBase", "pathFirst", "inbox", "pictures", "reading"])),
+    ("term.launch", (&["t", "id", "argv", "cwd", "env", "cols", "rows"], &["line", "conpty", "hookKinds", "appPid", "wayland", "envBase", "pathFirst", "inbox", "pictures", "reading", "conversation"])),
     ("term.attach", (&["t", "id", "from"], &["appPid"])),
     ("term.resize", (&["t", "id", "cols", "rows"], &[])),
     ("term.detach", (&["t", "id"], &[])),
@@ -473,7 +480,15 @@ pub fn parse_launch(v: &Value, id: u64) -> Result<Launch, Refusal> {
         Some(value) => Some(parse_reading(value, re)?),
         None => None,
     };
-    Ok(Launch { id, argv, cwd: cwd.to_string(), env, size, line, conpty, hook_kinds, app_pid, wayland, own_env, inbox, pictures, reading })
+    // `conversation` (from helper 0.7.0): an object of its own rules.
+    let conversation = match v.get("conversation") {
+        None => None,
+        Some(value) => match crate::conversation::parse_word(value) {
+            Some(word) => Some(word),
+            None => return refuse(CODE_BAD_FIELD, re, "conversation must name the members that name its files, or be left out"),
+        },
+    };
+    Ok(Launch { id, argv, cwd: cwd.to_string(), env, size, line, conpty, hook_kinds, app_pid, wayland, own_env, inbox, pictures, reading, conversation })
 }
 
 /// `envBase` and `pathFirst` (from 2.1.3-beta.30, plan step L4.7, ADR-030

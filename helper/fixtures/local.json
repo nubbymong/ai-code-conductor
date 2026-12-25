@@ -4483,7 +4483,8 @@
         "usage",
         "limits",
         "hook-http",
-        "reading"
+        "reading",
+        "conversation"
       ],
       "windows": [
         "core",
@@ -4503,7 +4504,8 @@
         "usage",
         "limits",
         "hook-http",
-        "reading"
+        "reading",
+        "conversation"
       ],
       "macos": [
         "core",
@@ -4523,7 +4525,8 @@
         "usage",
         "limits",
         "hook-http",
-        "reading"
+        "reading",
+        "conversation"
       ]
     },
     "offered_picture": [

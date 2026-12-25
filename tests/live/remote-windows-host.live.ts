@@ -128,8 +128,8 @@ import { _resetMachineLimitsForTest } from '../../src/main/remote-helper/machine
 import { checkTarget } from './never-hosts'
 import { RemoteMachines, launchHash, scriptHostOf, type MachineStore, type RemoteMachineRecord } from '../../src/main/remote-helper/machines'
 import { reasonDataText } from '../../src/shared/machine-reason-words'
-import { newNonce, nodeSshRunner, openScriptStream, runScript, sshEndUnexplained, sshFailure, sshUserProblem, USER_SSH_REFUSED, type ExecResult } from '../../src/main/remote-helper/ssh-exec'
-import { scriptCommand, scriptText } from '../../src/main/remote-helper/scripts'
+import { afterHashLine, newNonce, nodeSshRunner, openScriptStream, runScript, sshEndUnexplained, sshFailure, sshUserProblem, USER_SSH_REFUSED, type ExecResult } from '../../src/main/remote-helper/ssh-exec'
+import { holderLabel, scriptCommand, scriptText } from '../../src/main/remote-helper/scripts'
 import { RemoteHelperPty, machineStepLaunchSpec, remoteHelperCommands, remoteSessionId, stepPtyId } from '../../src/main/remote-helper/session'
 import { machineSystems, plainTerminalLaunchOf, remoteLaunchOf, setRemoteHelperDeps, type RemoteHelperDeps } from '../../src/main/remote-helper'
 import { configFolderRefusal, machineSystemsOfCards, withResolvedRemoteOs } from '../../src/shared/remote-os'
@@ -145,7 +145,7 @@ import { windowsCommandOpensShell } from '../../src/shared/post-connect-shape'
 import type { SSHOptions } from '../../src/main/ssh-options'
 import type { RemoteSignalDeps } from '../../src/main/remote-helper'
 import { HolderConnection } from '../../src/main/session-helper/connection'
-import type { LaunchSpec } from '../../src/main/session-helper/protocol'
+import { readRecord, type LaunchSpec } from '../../src/main/session-helper/protocol'
 import { Terminal } from '@xterm/headless'
 
 const need = (name: string): string => {
@@ -1788,6 +1788,46 @@ async function noHookPortOn(r: Round, m: RemoteMachineRecord, sid: string): Prom
   return { code: answer.code, listening: Number(counts![2]) }
 }
 
+/** 2.1.3-beta.44 (capability `conversation`): the app's own list and read of a held session's conversation file on this
+ *  machine. The holder is this check's own (no session files), its program the fake CLI, the naming event sent by the helper's
+ *  hook mode there. A file that changes, is a link or is another user's is the Rust tests' (helper/tests/conversation.rs). */
+async function conversationOn(r: Round): Promise<void> {
+  const sid = remoteSessionId(`e2e-${r.name}-conversation`)
+  const own = remoteHelperCommands(r.m, sid)
+  const target = { host: hosts.host, port: hosts.port, user: r.a.user }
+  const values = (n: string, ...rest: string[]): string[] => [n, r.m.did, r.machines.installId(), r.m.helper.folder, launchHash(r.m), sid, ...rest]
+  const folder = `${r.m.home}\\aicc-e2e-conversation`
+  const id = '00000000-0000-4000-8000-000000000044'
+  const made = onHost(r.a, [`$null = [IO.Directory]::CreateDirectory(${psLiteral(folder)}); [IO.File]::WriteAllText(${psLiteral(`${folder}\\main.jsonl`)}, 'first')`])
+  expect(made.status, made.err).toBe(0)
+  const holdNonce = newNonce()
+  const held = await runScript(runner, target, 'hold', values(holdNonce, holderLabel('e2e-conversation'), 'away'), { host: scriptHostOf(r.m) })
+  const record = readRecord(JSON.parse(afterHashLine(held.stdout, holdNonce).split(/\r?\n/).find((l) => l.startsWith('{')) ?? 'null'), 'windows')
+  expect(record, held.stderr).not.toBeNull()
+  const nonce = newNonce()
+  const opened = await openScriptStream(runner, target, 'bridge', values(nonce), nonce, 30_000, scriptHostOf(r.m))
+  let conn: HolderConnection | undefined
+  try {
+    conn = await HolderConnection.open({ record: record!, os: 'windows', checkEndpointFolder: () => null, openStream: async () => opened.stream, helloTimeoutMs: 20_000, replyTimeoutMs: 60_000 })
+    await conn.request({ t: 'term.launch', argv: [fakeCli], cwd: folder, env: { SystemRoot: SYSTEM_ROOT }, cols: 80, rows: 24, conversation: { named: ['transcript_path'] } })
+    const event = JSON.stringify({ hook_event_name: 'SessionStart', session_id: id, cwd: folder, transcript_path: `${folder}\\main.jsonl` })
+    const sent = onHost(r.a, TOOLS.runWith(own.helperPath, ['hook', '--store', own.store, '--session', sid], event, 30_000))
+    expect([sent.status, TOOLS.readRunWith(sent.out).code], sent.err).toEqual([0, 0])
+    let listing = await conn.listConversation()
+    for (const until = Date.now() + 20_000; listing.entries.length === 0 && Date.now() < until; listing = await conn.listConversation()) await new Promise((res) => setTimeout(res, 200))
+    note(`${r.name}-conversation`, listing)
+    expect(listing.entries.map((e) => [e.kind, e.size, e.id])).toEqual([['conversation', 5, id]])
+    const got = await conn.readConversation({ gen: listing.gen, n: listing.entries[0].n, from: 0, max: 1024 })
+    expect([got.bytes.toString('utf8'), got.size]).toEqual(['first', 5])
+    await conn.request({ t: 'term.end' })
+  } finally {
+    conn?.close()
+    opened.stream.destroy()
+    onHost(r.a, [`$d = ${psLiteral(folder)}; if ([IO.Directory]::Exists($d)) { [IO.Directory]::Delete($d, $true) }`])
+  }
+  await untilHost(`${sid}'s holder to end`, () => processesWith(sid), (v) => v.length === 0)
+}
+
 /** E11: the scrollback reading (plan C6): the fake CLI's flood of 200 lines
  *  in one write, under the bundled console (the launch as the app makes it,
  *  OpenConsole there) and under the system console (the same launch without
@@ -2152,6 +2192,9 @@ describe('a Windows machine as a host (plan 2.1.3-beta.30, section 5)', () => {
           }, 600_000)
           it(`a stand-in Codex home's own settings reach an account folder there under ${SHELLS[shell].name}, written only over the file that was read (2.1.3-beta.42, #846)`, async () => {
             await codexSettingsOn(round())
+          }, 300_000)
+          it(`a held session's own conversation file there under ${SHELLS[shell].name}: listed and read over the app's own connection (2.1.3-beta.44)`, async () => {
+            await conversationOn(round())
           }, 300_000)
         }
         it(`E11 the scrollback reading under ${SHELLS[shell].name}: the bundled console keeps every scrolled line, the system console as the control`, async () => {

@@ -1007,7 +1007,9 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   session's gateway token from its settings file and post to the hooks
   gateway. The holder only numbers an event and passes it on: it runs, opens
   and writes nothing for it, and keeps at most 256 events and 2 MiB while no
-  connection takes them. The app treats every hook payload as untrusted text,
+  connection takes them (with a launch's `conversation` word it also keeps the
+  names of files its events give, and opens them only for a list or a read,
+  3.14). The app treats every hook payload as untrusted text,
   and a transcript path from one passes `sanitiseTranscriptPath` before it is
   used, in the app-side change that sends hooks through the helper (ADR-030
   slice S12). The hook mode reads untrusted input on its standard input, keeps
@@ -1424,6 +1426,29 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   a process named so that a holder outlives the app on purpose, a look
   that reads as running when it should not, and a look that blocks the
   holder's clock.
+
+### 3.14 The conversation files (capability `conversation`, from helper 0.7.0; protocol 15)
+
+- **What it gives, and to whom.** The bytes of the session's own conversation
+  files, to a connection to the session's holder that acks `conversation`
+  beside `local`: whoever can do that already holds the record's nonce and can
+  read and type into the session's terminal. Nothing else is opened: no new
+  listener, no new process, and nothing at rest.
+- **What a request can reach.** A request is a number and a list's generation;
+  no path is sent or answered. A file is listed only when an event of this
+  session named it (or, where the launch says so, it lies in the folder of the
+  same name beside one, or in the named file's own folder with a first line that
+  names that conversation), ends in `.jsonl`, and is a regular file of the
+  user's own that is no link, pipe or device. A read opens that very file (its
+  volume and file id) or answers `not-found`, so a link or a folder exchanged
+  between the list and the read is refused.
+- **What is not defended.** A process of the same user can post a hook event
+  (the boundary of the hook events above) and so name a `.jsonl` file of that
+  user's for this session's list; it can already read that file. Folders above
+  a named file may be links, and on Windows the file's owner is not read.
+  A list is at most 512 entries and 8192 directory entries looked at, a read at
+  most 1 MiB, one at a time, on a thread of its own, with terminal output first.
+  An app given bytes it did not ask for closes the connection.
 
 ## 4 Review
 

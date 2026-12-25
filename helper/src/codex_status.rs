@@ -74,6 +74,8 @@
 //! While a turn runs, and once after it, the holder reads the same file
 //! itself (`Watch`).
 
+pub use crate::conversation::conversation_id;
+use crate::conversation::{plain_unix_path, plain_windows_path, verbatim_off};
 use crate::json::{self, Value};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -732,19 +734,10 @@ impl Watch {
     }
 }
 
-/// A `\\?\` prefix dropped (Codex resolves a home it is given).
-fn verbatim_off(path: &str) -> &str {
-    path.strip_prefix("\\\\?\\").unwrap_or(path)
-}
-
 /// On Windows: a home folder as a drive path of plain names (`C:\Users\u`),
 /// `/` read as `\` and no separator at its end; None for anything else.
 pub fn windows_home(home: &str) -> Option<String> {
-    let home = verbatim_off(home).replace('/', "\\");
-    let home = home.trim_end_matches('\\');
-    let b = home.as_bytes();
-    let drive = b.len() >= 4 && b.len() <= 4096 && b[0].is_ascii_alphabetic() && b[1] == b':' && b[2] == b'\\';
-    (drive && home[3..].split('\\').all(crate::field::plain_windows_name)).then(|| home.to_string())
+    plain_windows_path(home.trim_end_matches(['/', '\\'])).filter(|home| home.len() <= 4096)
 }
 
 /// On Windows: Codex's home folder, `CODEX_HOME` when it is set, else
@@ -774,12 +767,7 @@ pub fn windows_session_file(home: &str, named: &str, conversation: &str) -> Opti
 /// The Windows walk (see the top of this file).
 #[cfg(not(unix))]
 fn open_session_windows(named: &Named) -> Option<(std::fs::File, u64)> {
-    use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
-    /// The attribute of a link, a junction and every other reparse point.
-    const REPARSE_POINT: u32 = 0x400;
-    /// Open the reparse point itself, never what it leads to.
-    const OPEN_REPARSE_POINT: u32 = 0x0020_0000;
-    let linked = |md: &std::fs::Metadata| md.file_attributes() & REPARSE_POINT != 0;
+    use crate::conversation::{linked, open_own};
     let given = named.home.join("sessions");
     let parts: Vec<_> = named.path.strip_prefix(&given).ok()?.components().collect();
     if parts.len() != 4 {
@@ -803,30 +791,13 @@ fn open_session_windows(named: &Named) -> Option<(std::fs::File, u64)> {
             folder = folder.join(part);
         }
     }
-    let path = folder.join(parts[3]);
-    let seen = std::fs::symlink_metadata(&path).ok()?;
-    if !seen.is_file() || linked(&seen) || seen.len() > MAX_FILE_BYTES {
-        return None;
-    }
-    let file = std::fs::OpenOptions::new().read(true).custom_flags(OPEN_REPARSE_POINT).open(&path).ok()?;
-    let md = file.metadata().ok()?;
-    (md.is_file() && !linked(&md) && md.len() <= MAX_FILE_BYTES).then(|| (file, md.len()))
-}
-
-/// A UUID as Codex names a conversation: 8-4-4-4-12 hex digits.
-pub fn conversation_id(s: &str) -> bool {
-    let parts: Vec<&str> = s.split('-').collect();
-    parts.len() == 5
-        && parts.iter().zip([8, 4, 4, 4, 12]).all(|(p, n)| p.len() == n && p.bytes().all(|b| b.is_ascii_hexdigit()))
+    let (file, md) = open_own(&folder.join(parts[3]))?;
+    (md.len() <= MAX_FILE_BYTES).then(|| (file, md.len()))
 }
 
 /// An absolute path of plain parts (no empty part, no `.` or `..`), not `/`.
 fn plain_absolute(s: &str) -> bool {
-    s.len() > 1
-        && s.len() <= 4096
-        && s.starts_with('/')
-        && !s.chars().any(char::is_control)
-        && s[1..].trim_end_matches('/').split('/').all(|p| !p.is_empty() && p != "." && p != "..")
+    s.len() <= 4096 && !s.chars().any(char::is_control) && plain_unix_path(s.trim_end_matches('/'))
 }
 
 /// Codex's home folder: `CODEX_HOME` when it is set, which must then be an
@@ -886,7 +857,7 @@ fn rollout_names(parts: &[&str], conversation: &str) -> bool {
 /// the one folder `<home>/sessions` may be a link to. `me`: this user's id.
 #[cfg(unix)]
 fn open_session(home: &Path, path: &Path, shared: Option<&Path>, me: u32) -> Option<(std::fs::File, u64)> {
-    use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+    use std::os::unix::fs::MetadataExt;
     let given = home.join("sessions");
     let parts: Vec<_> = path.strip_prefix(&given).ok()?.components().collect();
     if parts.len() != 4 {
@@ -904,24 +875,11 @@ fn open_session(home: &Path, path: &Path, shared: Option<&Path>, me: u32) -> Opt
             folder = folder.join(part);
         }
     }
-    // The file by its name in the folder walked: a regular file of this
-    // user's own, not a link.
+    // The file by its name in the folder walked, opened as every file a
+    // session names is, and within the bound.
     let path = folder.join(parts[3]);
-    let named = std::fs::symlink_metadata(&path).ok()?;
-    if !named.file_type().is_file() || named.uid() != me || named.len() > MAX_FILE_BYTES {
-        return None;
-    }
-    let file = std::fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_NOCTTY | libc::O_CLOEXEC)
-        .open(&path)
-        .ok()?;
-    // Then the file opened, which must be the one looked at.
-    let md = file.metadata().ok()?;
-    if !md.is_file() || (md.dev(), md.ino()) != (named.dev(), named.ino()) || md.uid() != me || md.len() > MAX_FILE_BYTES {
-        return None;
-    }
-    Some((file, md.len()))
+    let (file, md) = crate::conversation::open_own(&path, me)?;
+    (md.len() <= MAX_FILE_BYTES).then(|| (file, md.len()))
 }
 
 /// The folder to walk for `given`, a home folder's `sessions`: itself when

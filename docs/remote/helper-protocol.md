@@ -2333,7 +2333,9 @@ after `health`, last (the usage read, below), and from helper 0.5.0
 (2.1.3-beta.42) the same with `limits` after `usage`, last (the limits read,
 below), and from helper 0.6.0 (2.1.3-beta.43) the same with `hook-http` after
 `limits` (the tool events port, below), and from helper 0.6.0 too the same
-with `reading` after `hook-http`, last (the limits reading, below),
+with `reading` after `hook-http` (the limits reading, below), and from helper
+0.7.0 (2.1.3-beta.44) the same with `conversation` after `reading`, last (the
+conversation files, below),
 `session.state` is `new` before a launch and `live`
 after. `app` is only offered: it says the holder takes `appPid` in a
 launch and in an attach (below), and an ack of it allows nothing more.
@@ -2355,7 +2357,8 @@ asker's own, and `inbox`, beside `local`, the session's inbox, and `health`,
 with or without `local`, the holder's report, and `usage`, with or without
 `local`, the usage read, and `limits`, with or without `local`, the limits
 read, and `hook-http`, beside `local`, the tool events port, and `reading`,
-beside `local`, the limits reading (all below). A
+beside `local`, the limits reading, and `conversation`, beside `local`, the
+session's conversation files (all below). A
 first frame that is raw, or JSON off channel 0, gets `bad-frame`; another type
 `unknown-type`, another version `proto-mismatch`, anything else `bad-field`;
 then the holder closes the connection. With no `hello.ack` in 10 s it sends
@@ -2387,12 +2390,12 @@ the last column of section 8's table):
 | `timeout` | yes: no `hello.ack` in 10 s, or no frame in 60 s |
 | `bad-field` | yes for the first frame; otherwise no, within the budget of 20 in 60 s |
 | `too-large` | no, within that budget |
-| `busy` | yes when 16 connections are served already, the connection fell 256 chunks behind, or no thread could be started to carry its live output; no for typed input not taken, a second launch, a limits reading while one runs (from helper 0.6.0), a ninth tool stream, a second picture while one is being sent, a sudo ask past the four open (from 2.1.3-beta.26), or a put of a new key into a full inbox (from 2.1.3-beta.31) |
+| `busy` | yes when 16 connections are served already, the connection fell 256 chunks behind, or no thread could be started to carry its live output; no for typed input not taken, a second launch, a limits reading while one runs (from helper 0.6.0), a ninth tool stream, a second picture while one is being sent, a sudo ask past the four open (from 2.1.3-beta.26), a put of a new key into a full inbox (from 2.1.3-beta.31), or a second conversation list or read while one runs (from helper 0.7.0) |
 | `not-found`, `not-connected`, `io`, `declined` (from 2.1.3-beta.26, to an asker) | no |
 
 | Type | Reply | Fields and rules |
 | --- | --- | --- |
-| `term.launch` | `term.launched` `{re, pid}`, and `wayland` for a launch that asked for it (from 2.1.3-beta.25) | `{id, argv, cwd, env, cols, rows}`, `hookKinds` if wanted (from 2.1.3-beta.18), `appPid` if wanted (from 2.1.3-beta.24), on Windows `line` and `conpty` if wanted, on Linux `wayland` if wanted (from 2.1.3-beta.25), and `inbox` if wanted (from 2.1.3-beta.31), and `reading` if wanted (from helper 0.6.0; the limits reading) (below); once per holder, then `busy`; a program that does not start gets `io`, and a later launch may try again; while the session is ending, `not-found` |
+| `term.launch` | `term.launched` `{re, pid}`, and `wayland` for a launch that asked for it (from 2.1.3-beta.25) | `{id, argv, cwd, env, cols, rows}`, `hookKinds` if wanted (from 2.1.3-beta.18), `appPid` if wanted (from 2.1.3-beta.24), on Windows `line` and `conpty` if wanted, on Linux `wayland` if wanted (from 2.1.3-beta.25), `inbox` if wanted (from 2.1.3-beta.31), `reading` if wanted (from helper 0.6.0; the limits reading), and `conversation` if wanted (from helper 0.7.0) (below); once per holder, then `busy`; a program that does not start gets `io`, and a later launch may try again; while the session is ending, `not-found` |
 | `term.attach` | `term.attached` `{re, from, ring_start, ring_end, truncated, running, code?}` | `{id, from}`, `appPid` if wanted (from 2.1.3-beta.24, below); then the output from `from` on channel 1, then live output; before a launch, or while the session is ending, `not-found` |
 | `term.resize` | `term.resized` `{re}` | `{id, cols, rows}`; only the attached connection, else `not-connected` |
 | `term.detach` | `term.detached` `{re}` | `{id}`; only the attached connection, else `not-connected`; the holder then closes the connection and the session keeps running |
@@ -2422,6 +2425,8 @@ the last column of section 8's table):
 | `limits.read` | `limits.report` `{re, now, copy, account}` | from helper 0.5.0, `limits` (the limits read, below): `{id, file}`; on any connection that acked `limits`, with or without `local`, attached or not, before a launch and after; read-only |
 | `hook.listen` | `hook.listening` `{re, port, token}` | from helper 0.6.0, `hook-http` (the tool events port, below): `{id}`; only on a connection that acked `hook-http` beside `local`, in a holder started with `--hook-port`, once, before the launch |
 | `reading.run` | `reading.done` `{re, code}` | from helper 0.6.0, `reading` (the limits reading, below): `{id}`; only on a connection that acked `reading` beside `local`; one at a time, else `busy`; with none declared, before a launch, while launching or ending, or once the program has exited, `not-found`; a program that does not start, `io` |
+| `conversation.list` | `conversation.listing` `{re, gen, cut, entries}` | from helper 0.7.0, `conversation` (the conversation files, below): `{id}`; only on a connection that acked `conversation` beside `local`, attached or not; one list or read at a time per session, else `busy` |
+| `conversation.read` | raw frames on channel 3, then `conversation.chunk` `{re, gen, n, from, len, size}` | from helper 0.7.0, `conversation`: `{id, gen, n, from, max}`; as `conversation.list`; an entry that is not the newest list's, or no longer that file, `not-found` |
 
 Ids are even, as in section 9, and at most 2^53 - 1. Every message has exactly
 its fields; `code` is present only once the program has exited. The tool
@@ -3723,7 +3728,12 @@ last until `usage` (helper 0.4.0). The `usage` capability (helper 0.4.0,
 2.1.3-beta.36) is new and only offered, last: a connection from before it acks
 none and never asks. `usage.read` and `usage.report` are frozen with it,
 field for field and in order (the usage read's table, below); a new field
-needs a new capability.
+needs a new capability. `limits` and `hook-http` came after it, each new and
+only offered. The `conversation` capability (helper 0.7.0, 2.1.3-beta.44) is
+new and only offered, last: a connection from before it acks none and never
+asks. `conversation.list`, `conversation.listing`, `conversation.read`,
+`conversation.chunk`, channel 3 and the launch's `conversation` field are
+frozen with it (the conversation files, below).
 
 **Sudo asks (capability `sudo`, from 2.1.3-beta.26).** A
 holder offers `sudo` last (from 2.1.3-beta.31, before `inbox`). A
@@ -4094,6 +4104,76 @@ of its output.
 Code: `helper/src/reading.rs`, `helper/src/serve.rs`, `helper/src/request.rs`;
 tests: `helper/tests/reading.rs`. The app's side: the provider package's
 `limitsReading` and `src/main/remote-helper/machine-limits.ts`.
+
+**The conversation files (capability `conversation`, from helper 0.7.0,
+2.1.3-beta.44).** A holder offers `conversation` last, on every system. A
+connection that acks it beside `local` may list and read the conversation
+files of its own session; no helper mode acks it, and a connection that did not
+gets `unknown-type` and a close. A holder from before 0.7.0 does not offer it
+and refuses a launch that has a `conversation` field (`bad-field`), so the app
+sends the field and asks only where the hello offers it. A path is never sent
+in a request and never answered, in an error text either.
+
+- **The launch's word.** `term.launch` may carry `conversation`, on every
+  system: `{named, beside, firstLine}`. `named` is 1 to 4 names of hook event
+  members, none twice, each 1 to 64 of `a` to `z` and `_`; the first names the
+  conversation's own file. `beside`, `true` or left out: the folder of the same
+  name beside each named file counts. `firstLine`, `{type, id}` or left out:
+  `type` a name by the same rule and `id` 1 to 4 such names joined by dots.
+  Anything else is `bad-field`. The word says what the session's assistant
+  does: the holder knows no assistant by name. With no word nothing of an event
+  is read or kept.
+- **What can be named.** Only what this session's own events say, whichever way
+  an event came (the hook mode or the tool events port), noted where the holder
+  keeps an event: the string at each `named` member that is an absolute path of
+  plain parts ending in `.jsonl` (on Windows a drive path: no share, device or
+  reserved name), at most 4096 bytes and no control character. The holder keeps
+  512 names: past that the oldest that is not a conversation's own goes, and a
+  conversation's own only when nothing else is left. The event's `session_id`,
+  when a UUID, is the file's conversation id; an `agent_id` on the event makes
+  the file an agent's, unless it was already named as the conversation's own.
+- **What is listed.** A regular file of the user's own that is no link, pipe or
+  device (on Windows no reparse point, and the owner is not read): each named
+  file; with `beside`, each `.jsonl` file of the folder of the same name
+  (the file's path without `.jsonl`), 4 levels down, no linked folder entered;
+  with `firstLine`, each `.jsonl` file of a named file's own folder whose first
+  line is a JSON object of that `type` whose `id` member is a conversation id
+  that the events of that folder's files gave (a first line not yet whole, or
+  over 256 KiB, names none). A list looks at 8192 directory entries at most.
+  The folders above a named file may be links.
+- **`conversation.list`** `{t, id}` is answered `conversation.listing`
+  `{t, re, gen, cut, entries}`: `gen` is one more for each list; `cut` is true
+  when more than 512 files were found or the walk stopped at its bound; each
+  entry is `{n, kind, size, time, id}`: `n` the file's number; `kind`
+  `conversation`, `agent` or `beside`; `size` in bytes; `time` its last change
+  in milliseconds since 1970; `id`, only where an event gave one. The named
+  files come first, the others newest first. A file keeps its number while it
+  stays the same file under the same name and the holder remembers it: it
+  remembers the numbers of the 2048 files it listed last, those of the newest
+  list always among them.
+- **`conversation.read`** `{t, id, gen, n, from, max}`: entry `n` of list
+  `gen`, which must be the newest list; `gen` and `n` from 1, `from` from 0,
+  `max` 1 to 1048576, anything else `bad-field`. An entry of no such list, or a
+  file that is no longer the one listed (replaced, removed, a link, another
+  user's), is `not-found`. The bytes from `from` come as raw frames on channel 3
+  (from the holder only), at most 64 KiB each, then `conversation.chunk`
+  `{t, re, gen, n, from, len, size}`: `len` the bytes sent, 0 past the end;
+  `size` the file's length after them. A file that could not be read ends with
+  `error` `io`.
+- **One at a time.** One list or read runs for a session; another asked
+  meanwhile is `busy`. It runs on a thread of its own that ends with it, a read
+  holds one 64 KiB buffer, and terminal output being written to the same
+  connection goes first (a frame of a read waits for it up to 50 ms). Nothing
+  runs or is kept at rest but the names, the numbers and what first lines said.
+
+The app takes a read's bytes only up to what it asked: more, an empty piece (the
+holder never sends one), or any with no read open, end the connection. Code: `helper/src/conversation.rs`,
+`helper/src/serve.rs`; tests: `helper/tests/conversation.rs`,
+`helper/tests/hook_http.rs`, the cases in `helper/src/conversation.rs`,
+`tests/unit/main/helper-conversation-files.test.ts`, and on real machines
+`tests/live/conversation-files.ts`. The app's two calls are
+`listConversation` and `readConversation` in
+`src/main/session-helper/connection.ts`; nothing in the app asks yet.
 
 **The session's picture (capability `picture`, from helper 0.5.0; lane
 MACP41, issue #813; ADR-032 amended).** One request for every system:

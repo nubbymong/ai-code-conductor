@@ -308,7 +308,7 @@ fn only_the_declared_line_runs_when_asked_and_nothing_of_it_comes_back() {
     let work = Folder::new("work-line");
     let held = Held(hold(&store, "reading-line-01", None));
     let mut app = App::connect(&held.0, &APP_CAPS);
-    assert_eq!(app.client.hello.caps.last().map(String::as_str), Some("reading"), "offered, and last");
+    assert_eq!(app.client.hello.caps.iter().rev().nth(1).map(String::as_str), Some("reading"), "offered, before `conversation`");
     app.refused("not-found");
 
     let record = work.file("run.txt");
