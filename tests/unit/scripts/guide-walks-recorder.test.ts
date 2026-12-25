@@ -202,3 +202,25 @@ describe('the lists open in a step’s picture at rest', () => {
     expect(out.wrong).toEqual([])
   }, 20000)
 })
+
+// A panel's section has no test id: a walk rings the whole of one by the id the
+// section carries (data-section-id).
+describe('a part that is a section of a panel', () => {
+  const { locate, nameOfRef } = req('./record.cjs') as {
+    locate: (page: unknown, ref: object) => unknown
+    nameOfRef: (ref: object) => string
+  }
+  const ref = { file: 'src/renderer/components/github/sections/CISection.tsx', section: 'ci' }
+
+  it('is found by its id, inside what the walk says', () => {
+    const asked: string[] = []
+    const page = { locator: (css: string) => { asked.push(css); return { locator: (inner: string) => { asked.push(inner); return {} } } } }
+    locate(page, ref)
+    locate(page, { ...ref, within: '[aria-label="GitHub panel"]' })
+    expect(asked).toEqual(['[data-section-id="ci"]', '[aria-label="GitHub panel"]', '[data-section-id="ci"]'])
+  })
+
+  it('is called by it in a failure line', () => {
+    expect(nameOfRef(ref)).toBe('src/renderer/components/github/sections/CISection.tsx: section ci')
+  })
+})

@@ -255,3 +255,11 @@ describe('a part named by its file and test id', () => {
     expect(mapIdOf(MAP, { file: element.files[0] })).toBeNull()
   })
 })
+
+describe('a section of a panel as a part', () => {
+  const file = 'src/renderer/components/github/sections/CISection.tsx'
+  it('is one its file draws', () => {
+    expect(faults({ file, section: 'ci' })).toEqual([])
+    expect(faults({ file, section: 'nope' })).toEqual([`${file} draws no section nope`])
+  })
+})
