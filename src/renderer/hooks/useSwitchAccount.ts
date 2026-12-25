@@ -320,8 +320,9 @@ export function claudeSwitchBackTarget(session: Pick<Session, 'id' | 'profileId'
  *  end note can offer Switch back. Every route that switches such a tab with
  *  its conversation goes through here: the direct switch, and the
  *  not-signed-in notice's two ways on (the switch after a sign-in there, and
- *  "Use this account"), so the offer does not depend on the route. Noted only
- *  once the switch is under way (`switching`: not the notice, not nothing). */
+ *  a press on another account in its list), so the offer does not depend on
+ *  the route. Noted only once the switch is under way (`switching`: not the
+ *  notice, not nothing). */
 export function switchHelperTabNoted(
   session: Session,
   to: string | undefined,

@@ -36,7 +36,7 @@
 //    it: the menu closes and does not open again;
 //  - its tab: it closes when its tab leaves the screen, and holds the native
 //    panes aside while it is mounted;
-//  - one layer to the side (an item's `sub`: Switch account's accounts): a
+//  - one layer to the side (an item's `sub`: a command bar section's Colour): a
 //    press on its item, or Right, opens it beside the menu, inside the
 //    window, with the focus on its first item; Left or Escape close it, back
 //    on its item, as do the arrows that move the focus off its item in the
@@ -89,10 +89,10 @@ export interface MenuItem {
    *  press flips it. */
   check?: boolean
   /** Its tick's own colour, where it is not the accent (an account's: the
-   *  Start session dialog's Account menu and Switch account's layer, as Switch
-   *  account v3 draws it); the accent when absent. */
+   *  Start session dialog's Account menu, as Switch account v3 draws it); the
+   *  accent when absent. */
   tickColour?: string
-  /** Its own layer, to the side (Switch account's accounts): a press or
+  /** Its own layer, to the side (a command bar section's Colour): a press or
    *  Right opens it; Left or Escape close it. */
   sub?: readonly MenuEntry[]
   /** Its layer is open when the menu opens, the focus on its first item (the
