@@ -3079,7 +3079,7 @@
   },
   {
    "file": "src/renderer/utils/machineStart.ts",
-   "in": "machineStartAccounts",
+   "in": "machineStart",
    "asks": "!session.sshConfig",
    "entry": "D50",
    "why": "The accounts a tab may start on are read for a tab on a machine only; a tab on this computer asks between its profiles."

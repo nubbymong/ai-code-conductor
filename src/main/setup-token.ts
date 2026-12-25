@@ -19,7 +19,7 @@ import { atomicWriteFileDurable } from './atomic-write'
 import { canonicaliseEmail } from '../shared/account-chip-color'
 import { isValidProfileId } from '../shared/profile-id'
 import { REMOTE_DID_RE } from '../shared/remote-machines'
-import type { KeyStoreKind, SetupTokenEntry, SetupTokenMade, SetupTokensState } from '../shared/setup-token'
+import type { KeyStoreKind, SetupTokenEntry, SetupTokenHeld, SetupTokenMade, SetupTokenStanding, SetupTokensState } from '../shared/setup-token'
 import type { ProviderSetupCommand, ProviderSetupToken } from './providers/types'
 import type { CredentialRead } from './credential-store'
 
@@ -129,6 +129,16 @@ export function createSetupTokens(deps: SetupTokenDeps) {
       deps.log(`[setup-token] setup-tokens.json was not written (${(err as NodeJS.ErrnoException)?.code ?? 'error'})`)
       return false
     }
+  }
+
+  /** Whether a start would take `entry` now: the one rule, for the start and for what the window says. The token goes to the
+   *  start alone. */
+  function standing(profileId: string, entry: Kept): { stands: Exclude<SetupTokenStanding, 'ok'> } | { stands: 'ok'; token: string; email: string } {
+    const email = deps.email(profileId)
+    if (entry.until <= deps.now()) return { stands: 'ended' }
+    if (!email || entry.address !== digestOf(email)) return { stands: 'other-account' }
+    const kept = deps.keys.read(keyOf(profileId))
+    return 'password' in kept ? { stands: 'ok', token: kept.password, email } : { stands: 'unreadable' }
   }
 
   function run(profileId: string, token: ProviderSetupToken, command: Exclude<ProviderSetupCommand, { refused: string }>): Promise<Run> {
@@ -295,14 +305,16 @@ export function createSetupTokens(deps: SetupTokenDeps) {
      *  machine's own sign-in: an unticked machine, a token past its date, or an account here that became another one. */
     async forStart(profileId: string, did: string): Promise<{ token: string; email: string } | null> {
       const entry = (await inTurn(record))?.get(profileId)
-      const email = deps.email(profileId)
-      if (!entry || !email || !entry.machines.includes(did) || entry.until <= deps.now() || entry.address !== digestOf(email)) return null
-      const kept = deps.keys.read(keyOf(profileId))
-      return 'password' in kept ? { token: kept.password, email } : null
+      if (!entry || !entry.machines.includes(did)) return null
+      const now = standing(profileId, entry)
+      return now.stands === 'ok' ? { token: now.token, email: now.email } : null
     },
     async state(): Promise<SetupTokensState> {
-      const accounts: Record<string, SetupTokenEntry> = {}
-      for (const [id, { address: _address, ...entry }] of (await inTurn(record)) ?? []) accounts[id] = entry
+      const accounts: Record<string, SetupTokenHeld> = {}
+      for (const [id, kept] of (await inTurn(record)) ?? []) {
+        const { address: _address, ...entry } = kept
+        accounts[id] = { ...entry, stands: standing(id, kept).stands }
+      }
       return { making: making?.profileId ?? null, keyStore: deps.keyStore(), accounts, supported: deps.supported?.() ?? [] }
     },
     /** The start of a token the window that shows it once may show: the part every token begins with. */

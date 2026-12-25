@@ -48,6 +48,8 @@ import { accountsKeptSessions, readHeld, readRecord, tabsWithRecord, type Held }
 import { THIS_COMPUTER } from '../accounts/words'
 import { switchAccountItems } from '../../utils/switchAccountItems'
 import { machineLabel, sessionMachine, sshTarget } from '../../utils/hostAccounts'
+import { readSetupTokens, tokenSignsInThere } from '../../utils/machineStart'
+import type { SetupTokensState } from '../../../shared/setup-token'
 import { sessionHostAccountId, signsInByRegistry } from '../../utils/hostProviderAccounts'
 import { mergeUsage, switchRows, type SwitchPlace, type SwitchRow } from './model'
 
@@ -57,12 +59,13 @@ interface Reads {
   known: Record<string, AccountUsage>
   record: readonly SessionAccountEntry[]
   held: readonly Held[]
+  tokens: SetupTokensState | null
 }
-const last: Reads = { auth: null, known: {}, record: [], held: [] }
+const last: Reads = { auth: null, known: {}, record: [], held: [], tokens: null }
 
 /** Forget what the list read last (tests). */
 export function forgetSwitchListReads(): void {
-  Object.assign(last, { auth: null, known: {}, record: [], held: [] })
+  Object.assign(last, { auth: null, known: {}, record: [], held: [], tokens: null })
 }
 
 async function readAuth(): Promise<Record<string, ProfileAuthInfo> | null> {
@@ -179,6 +182,7 @@ export function useSwitchList(session: Session | null | undefined, did?: string,
       readKnown().then((known) => { if (known) take({ known }) }),
       readRecord().then((record) => { if (record) take({ record }) }),
       readHeld().then((held) => { if (held) take({ held }) }),
+      readSetupTokens().then((tokens) => { take({ tokens }) }),
     ]).then(() => { if (alive) setSettled(true) })
     return () => { alive = false }
   }, [enabled])
@@ -225,6 +229,7 @@ export function useSwitchList(session: Session | null | undefined, did?: string,
       ? {
           kind: 'machine',
           read,
+          token: new Set(machine ? profiles.filter((p) => tokenSignsInThere(reads.tokens, p.id, machine.did, session.sshConfig, read)).map((p) => p.id) : []),
           signingIn: new Set(live
             .filter((s) => s.remoteAccountSignIn && machine && sessionMachine(s, machines)?.did === machine.did && (s.provider ?? PROFILES_PROVIDER) === providerId)
             .map((s) => sessionHostAccountId(s) ?? '')),

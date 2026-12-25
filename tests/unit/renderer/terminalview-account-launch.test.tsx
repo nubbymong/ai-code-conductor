@@ -70,9 +70,7 @@ const H = vi.hoisted(() => {
   const lastUsed: unknown[][] = []
   /** Whether the launch asks for the list of conversations. */
   const usePicker = { on: false }
-  /** This computer's accounts, as the gate and a machine's start read them. */
-  const profiles: any[] = []
-  return { MockTerminal, sessionState, updates, spawned, tokens, counter, cleared, takenOver, persisted, lastUsed, usePicker, profiles }
+  return { MockTerminal, sessionState, updates, spawned, tokens, counter, cleared, takenOver, persisted, lastUsed, usePicker }
 })
 
 vi.mock('@xterm/xterm/css/xterm.css', () => ({ default: {} }))
@@ -114,7 +112,7 @@ vi.mock('../../../src/renderer/session-persistence', () => ({
   persistSessionProviderAccount: (...a: unknown[]) => { H.persisted.push(a); return Promise.resolve() },
 }))
 vi.mock('../../../src/renderer/stores/accountProfilesStore', () => {
-  const st = { profiles: H.profiles }
+  const st = { profiles: [] }
   return { useAccountProfilesStore: Object.assign((sel: any) => sel(st), { getState: () => st }) }
 })
 vi.mock('../../../src/renderer/stores/sshCloseStore', () => ({ forgetSessionBrowserProfile: () => {} }))
@@ -2238,16 +2236,19 @@ describe('a new Claude tab on a machine where one account may start', () => {
       root.render(React.createElement(TerminalView as any, { key: 'cl-machine', sessionId: 's-1', cwd: '~', isActive: true, provider: 'claude', ssh: SSH }))
     })
   }
-  beforeEach(() => {
+  /** This computer's accounts, as the gate and a machine's start read them. */
+  let held: { profiles: unknown[] }
+  beforeEach(async () => {
+    held = ((await import('../../../src/renderer/stores/accountProfilesStore')).useAccountProfilesStore as any).getState()
     composeRendererProviders()
     resetHostAccountsStore()
     useHostAccountsStore.setState({ machines: [{ did: DID, target: 'dev@build-box:22', label: 'build', kind: 'linux' } as never] })
-    H.profiles.push({ id: 'w', name: 'work', active: true })
+    held.profiles = [{ id: 'w', name: 'work', active: true }]
     machines = []
     ;(window as any).electronAPI.accounts = { setupToken: { state: async () => ({ making: null, keyStore: 'own', supported: ['w'], accounts: machines.length ? { w: { made: 1, until: Date.now() + 86_400_000, check: 'ok', machines, stands: 'ok' } } : {} }) } }
   })
   afterEach(() => {
-    H.profiles.length = 0
+    held.profiles = []
     delete (window as any).electronAPI.accounts
     _resetRendererProviderRegistryForTest()
   })

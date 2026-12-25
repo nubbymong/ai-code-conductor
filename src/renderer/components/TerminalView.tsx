@@ -69,7 +69,7 @@ import { shouldUseResumePicker } from '../utils/resumePicker'
 import { takeFreshConversation } from '../utils/freshConversation'
 import { attachOnlyOption, takeAttachOnly } from '../utils/attachOnly'
 import { shouldGateAccountChoice, resumedSessionOwnAccount } from '../utils/sessionLaunch'
-import { machineStartAccounts } from '../utils/machineStart'
+import { machineStart, type MachineStart } from '../utils/machineStart'
 import { resolveLaunchAccount, launchStep, accountsSnapshotWhenLoaded, describeLaunchFailure, providerOffForLaunch, machineAccountLaunchRefusal, machineTabMayAttach, launchStepRunsHere, type LaunchAccountFields, type LaunchAccountPlan, type LaunchFailureContext, type LaunchStep } from '../utils/launchAccount'
 import { createSpawnExitHold, processExitLine, type SpawnExitHold, type SpawnOutcome } from '../utils/spawnExitHold'
 import { useProviderAccountsStore, providerView, accountDisplayName } from '../stores/providerAccountsStore'
@@ -1972,8 +1972,16 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
           const isSsh = !!session?.sshConfig
           const onMachine = isSsh && !shellOnly && !session.remoteAccountSignIn && session.remoteVia === undefined && !gate.wasRestored(sessionId)
           if (!onMachine) ask(shouldGateAccountChoice({ shellOnly, hasSession: !!session, profileCount: profilesCount, provider, isSsh }))
-          else void machineStartAccounts(session).catch(() => [] as string[]).then((ids) => {
-            if (!disposed) ask(shouldGateAccountChoice({ shellOnly, hasSession: true, profileCount: profilesCount, provider, isSsh: true, machineAccounts: ids.length }), ids)
+          else void machineStart(session).catch((): MachineStart => ({ accounts: [] })).then(({ accounts, by }) => {
+            if (disposed) return
+            // One account may start there and nothing was chosen: the tab starts on it. It stays on the tab as a chosen one does,
+            // but it is no choice of the person's, so it is not the Most recent account.
+            if (by && !session.profileId && !providerOffForLaunch('claude', useProviderAccountsStore.getState().snapshot) && !gate.consumePredetermined(sessionId)) {
+              void persistLastUsedAccount(sessionId, by, { recordMostRecent: false })
+              doSpawn(by)
+              return
+            }
+            ask(shouldGateAccountChoice({ shellOnly, hasSession: true, profileCount: profilesCount, provider, isSsh: true, machineAccounts: accounts.length }), accounts)
           })
         } else if (exitHold.state === 'pending') {
           // Something else started this session's PTY between the mount and

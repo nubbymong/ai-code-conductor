@@ -66,6 +66,7 @@ import { IPC, ptyUsualPathNoteChannel } from '../../shared/ipc-channels'
 import { typeLaunchFirstCommand } from '../session-input/first-command'
 import { REMOTE_ROUTE_REASONS, SSH_THROUGH_HELPER, isUnderTmuxReason, routeNoteOf, routeStateLine, type RemoteActionResult, type RemoteMachineSessions } from '../../shared/remote-machines'
 import type { HelperUpdateNotice } from '../../shared/helper-update'
+import { setupTokenReaches } from '../../shared/setup-token'
 import type { HostAccountNotice, HostAccountsState, HostAdoptRequest, HostAdoptResult, HostMachineAccounts, HostSignOutRequest, HostSignOutResult } from '../../shared/host-accounts'
 import type { CodexOptions, DetachedRemote, DetachedRemoteLiveness, SessionSandboxState, SshEndRemoteResult, SubmitTextResult } from '../../shared/types'
 import { DEFAULT_PROVIDER_ID, PROVIDER_IDS, unknownAssistantOf, type ProviderId } from '../../shared/providers/ids'
@@ -1664,7 +1665,7 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
     const plan = folder ? launchOn(folder) : launchOn()
     // 2.1.3-beta.44: a ticked machine's start takes the account's setup token. Not where a command of the config's runs first
     // (it would be in that command's environment, and on some shells in a file of its own), nor a start that attaches under tmux.
-    const setup = tmuxName === undefined && !options.ssh?.postCommand?.trim() ? remote.setupToken : undefined
+    const setup = tmuxName === undefined && setupTokenReaches(options.ssh) ? remote.setupToken : undefined
     const setupTokenFor = d.setupTokenFor
     const tokenOf = {
       ...(setup && setupTokenFor && profileId

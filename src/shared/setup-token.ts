@@ -11,6 +11,21 @@ export interface SetupTokenEntry {
   machines: string[]
 }
 
+/** Whether a start on a ticked machine would take a token now, as the start itself reads it: past its date, made for an address the
+ *  account here no longer has, or a key that does not read on this computer. */
+export type SetupTokenStanding = 'ok' | 'ended' | 'other-account' | 'unreadable'
+
+/** One account's token as the window sees it. */
+export interface SetupTokenHeld extends SetupTokenEntry {
+  stands: SetupTokenStanding
+}
+
+/** Whether a start from this config can take a token: not one that runs a command of the config's first, nor one in a container
+ *  (the token would be in that command's environment). One rule for the start and for what the window says. */
+export function setupTokenReaches(ssh: { postCommand?: string; containerRef?: string; runtime?: { type?: string } } | undefined): boolean {
+  return !ssh?.postCommand?.trim() && ssh?.containerRef === undefined && ssh?.runtime?.type !== 'container'
+}
+
 export type SetupTokenRefusal =
   | 'no-key-store' | 'busy' | 'not-saved' | 'refused' | 'no-token' | 'broken' | 'other-account' | 'cancelled' | 'timeout'
 
@@ -21,7 +36,7 @@ export interface SetupTokensState {
   making: string | null
   keyStore: KeyStoreKind
   /** The tokens there are, by account id. */
-  accounts: Record<string, SetupTokenEntry>
+  accounts: Record<string, SetupTokenHeld>
   /** The accounts whose program makes one. */
   supported: string[]
 }
