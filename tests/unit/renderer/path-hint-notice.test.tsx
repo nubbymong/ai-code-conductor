@@ -93,6 +93,6 @@ describe('PathHintNotice: a restart, and why', () => {
   })
 
   it('the tool seen in a folder the registry PATH names: one short sentence that says what to do', () => {
-    expect(pathHintText({ kind: 'restart' }, 'Claude Code')).toBe('Quit the app and open it again to use it.')
+    expect(pathHintText({ kind: 'restart' }, 'Claude Code')).toBe('Claude Code is installed. Quit the app and open it again to use it.')
   })
 })

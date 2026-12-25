@@ -554,7 +554,7 @@ describe('Codex CLI not found', () => {
     expect(byTest('codex-setup-checked-again')).toBeNull()
     hint = { kind: 'restart' }
     await click('codex-setup-check-again')
-    expect(byTest('codex-path-restart')!.textContent).toBe('Quit the app and open it again to use it.')
+    expect(byTest('codex-path-restart')!.textContent).toBe('Codex is installed. Quit the app and open it again to use it.')
     expect(byTest('codex-setup-after-install')).toBeNull()
     expect(byTest('codex-setup-check')).toBeNull()
     expect(byTest('codex-recipes-install')).toBeNull()

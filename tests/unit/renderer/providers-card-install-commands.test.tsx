@@ -359,7 +359,7 @@ describe('Providers card: a CLI in its publisher\'s folder, off PATH', () => {
     await click('provider-check-again-codex')
     expect(byTest('provider-checked-again-codex')).not.toBeNull()
     await click('provider-codex-path-add')
-    expect(byTest('provider-codex-path-restart')!.textContent).toBe('Quit the app and open it again to use it.')
+    expect(byTest('provider-codex-path-restart')!.textContent).toBe('Codex is installed. Quit the app and open it again to use it.')
     // The line of the check made before the add is out of date: it goes.
     expect(byTest('provider-checked-again-codex')).toBeNull()
   })
@@ -368,7 +368,7 @@ describe('Providers card: a CLI in its publisher\'s folder, off PATH', () => {
     pa.discover.mockResolvedValue({ ok: true, installation: {}, pathHint: { kind: 'restart' } })
     await render(codex({ discoveryState: 'missing', version: undefined }))
     await click('provider-check-again-codex')
-    expect(byTest('provider-codex-path-restart')!.textContent).toBe('Quit the app and open it again to use it.')
+    expect(byTest('provider-codex-path-restart')!.textContent).toBe('Codex is installed. Quit the app and open it again to use it.')
   })
 
   // A restart that only MAY help (the CLI was not seen; pathHintIsNote) is a

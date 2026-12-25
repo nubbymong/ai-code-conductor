@@ -450,7 +450,7 @@ describe('BottomBar: Claude Code installed in Anthropic\'s folder, off PATH', ()
       await flush()
       await act(async () => { byTest('bottombar-path-add')!.click() })
       await flush()
-      expect(byTest('bottombar-path-restart')!.textContent).toBe('Quit the app and open it again to use it.')
+      expect(byTest('bottombar-path-restart')!.textContent).toBe('Claude Code is installed. Quit the app and open it again to use it.')
       expect(byTest('bottombar-path-add')).toBeNull()
     } finally {
       api.cli = before.cli
@@ -488,7 +488,7 @@ describe('BottomBar: Claude Code installed in Anthropic\'s folder, off PATH', ()
       hint = { kind: 'restart' }
       await act(async () => { byTest('bottombar-cli-recheck')!.click() })
       await flush()
-      expect(byTest('bottombar-path-restart')!.textContent).toBe('Quit the app and open it again to use it.')
+      expect(byTest('bottombar-path-restart')!.textContent).toBe('Claude Code is installed. Quit the app and open it again to use it.')
       expect(byTest('bottombar-cli-after-install')).toBeNull()
     } finally {
       api.cli = before.cli

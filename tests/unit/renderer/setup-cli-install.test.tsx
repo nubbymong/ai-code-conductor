@@ -531,7 +531,7 @@ describe("first-run setup: Claude Code installed in Anthropic's folder, off PATH
     setup.probeCli.mockResolvedValue({ installed: false, probe: 'PATH walk', pathHint: { kind: 'restart' } })
     await renderMissing()
     expect(byTest('setup-path-restart')!.textContent).toBe(
-      'Quit the app and open it again to use it.',
+      'Claude Code is installed. Quit the app and open it again to use it.',
     )
     expect(byTest('setup-path-add')).toBeNull()
   })
