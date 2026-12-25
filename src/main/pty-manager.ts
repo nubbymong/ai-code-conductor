@@ -1971,7 +1971,7 @@ function spawnPtyResolved(
   const launchAgent = options?.provider ?? 'claude'
   run = adoptRun(sessionId, { ptyProcess, window: win, agent: options?.shellOnly ? null : launchAgent, appStartedCli: localLaunch !== null, ...(signInPtyProvider !== null ? { signInProvider: signInPtyProvider } : {}) }, launchWriteScheduled)
   // A new process runs here for a new conversation: what main kept of the old one goes now, not while the start was still held (a session taken over keeps its own).
-  if (!takenOver && !options?.ssh) dropResumeAtFreshStart(sessionId, options)
+  if (!takenOver) dropResumeAtFreshStart(sessionId, options)
   const exiting = run // S2.6 H3: its exit point armed first; a throw before the live mark ends it as `failed`, then the session
   try {
     armSessionExit(exiting, (exitCode) => runExited(exiting, exitCode))

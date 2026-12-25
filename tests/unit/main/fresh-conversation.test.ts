@@ -187,10 +187,11 @@ describe('wiring: every resume pick goes through resumeUnlessFresh, wrapping the
       expect(i, s).toBeGreaterThan(-1)
       return i
     }
-    // Twice: at the door for a new conversation asked outright, and behind a start of this computer's that is real, for one asked
-    // once it starts ('when-started', a config's New conversation each time).
-    expect(handlers.match(/dropResumeAtFreshStart\(/g)).toHaveLength(2)
-    expect(at('if (startsNewHere && claim.keptAtStart !== true) dropResumeAtFreshStart(sessionId, resolvedOptions)')).toBeGreaterThan(at('else spawnPty(win, sessionId, resolvedOptions)'))
+    // Once at the door, for a new conversation asked outright. One asked once it starts ('when-started', a config's New
+    // conversation each time) is let go of by the start itself, where its process runs, and never for a session taken over.
+    expect(handlers.match(/dropResumeAtFreshStart\(/g)).toHaveLength(1)
+    expect(mgr).toContain('if (!takenOver) dropResumeAtFreshStart(sessionId, options)')
+    expect(mgr.indexOf('if (!takenOver) dropResumeAtFreshStart(sessionId, options)')).toBeGreaterThan(mgr.indexOf('run = adoptRun('))
     const drop = at('dropResumeAtFreshStart(sessionId, options)')
     expect(at('spawnOptionsSchema.parse(')).toBeLessThan(drop)
     expect(drop).toBeLessThan(at('providerLaunchRefusal(launchProvider)'))
