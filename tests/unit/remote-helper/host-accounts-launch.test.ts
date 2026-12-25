@@ -1419,6 +1419,21 @@ describe('a setup token on a ticked machine', () => {
     forgetRemoteHelperTab(id)
   })
 
+  it('a token replaced for the same account while the start ran: the start goes on the new one', async () => {
+    extraProfiles = [UNSIGNED]
+    const replaced = `${TOKEN}-replaced`
+    let asks = 0
+    plugIn(undefined, { setupTokenFor: async (profileId) => ({ token: ++asks === 1 ? TOKEN : replaced, email: `${profileId}@example.com` }) })
+    const id = 'token-replaced'
+    const pty = start(id, { profileId: 'profile-unsigned' })
+    await until(() => launchOf() !== null)
+    expect(asks).toBe(2)
+    expect(launchOf()?.env?.AICC_SETUP_TOKEN).toBe(replaced)
+    expect(shown(id)).not.toContain('press Restart')
+    pty.kill()
+    forgetRemoteHelperTab(id)
+  })
+
   it('once the launch frame has gone, this computer lets the value go, and keeps only whose it was', async () => {
     extraProfiles = [UNSIGNED]
     plugIn(undefined, { setupTokenFor: async (profileId) => ({ token: TOKEN, email: `${profileId}@example.com` }) })
