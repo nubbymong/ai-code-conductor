@@ -75,8 +75,8 @@ waits for the output's end the same way. With the look every 2 ms, a program
 that ends at once read (median, usual / helper) 28 / 37 ms on Linux, 44 / 71
 on macOS and 1098 / 176 on Windows.
 
-With every mend in, the last comparison in CI read, usual / helper, 29 / 37 ms
-on Linux, 42 / 45 on macOS and 1098 / 126 on Windows (helper: 112 to 350). The
+With every mend in, a comparison in CI read, usual / helper, 29 / 37 ms on
+Linux, 42 / 45 on macOS and 1098 / 126 on Windows (helper: 112 to 350). The
 measure runs from the start to the exit, so the end counts in it, and the live
 test now reads the start to the first bytes, the start to the output and the
 output to the exit apart. Held on Windows, the end takes at most 13 ms: the

@@ -41,6 +41,9 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import { launchIsolatedApp, endAppHard, IsolatedApp } from './helpers/electron-app'
+import { alive, endTree } from './helpers/running-app'
+import { APP_HELPER } from './helpers/app-helper'
+import { jsonIn } from './helpers/kept-sessions'
 import { isolatedHomeDir, isolatedLaunchEnv } from './helpers/isolated-env'
 import { claudeProjectDirName } from '../../src/main/logging/transcript-discovery'
 import { createLocalTerminalConfig } from './helpers/config-editor'
@@ -314,8 +317,33 @@ function startsOf(dir: string, id: string): Start[] {
 
 const resumed = (s: Start): string | undefined => (s.argv.includes('--resume') ? s.argv[s.argv.indexOf('--resume') + 1] : undefined)
 
-function alive(pid: number): boolean {
-  try { process.kill(pid, 0); return true } catch { return false }
+/** The running holder of each held terminal of this run, by tab id, as the session helper's store in its data folder names
+ *  them (helpers/kept-sessions.ts). Each holder has an endpoint of its own, so one started again reads as another. */
+function holdersOf(dir: string): Record<string, { pid: number; endpoint: string }> {
+  return Object.fromEntries(jsonIn(path.join(dir, 'helper', 'store')).flatMap((r): Array<[string, { pid: number; endpoint: string }]> =>
+    typeof r.label === 'string' && typeof r.pid === 'number' && typeof r.endpoint === 'string' && alive(r.pid) ? [[r.label, { pid: r.pid, endpoint: r.endpoint }]] : []))
+}
+
+/** All three tabs held, each by a running holder: waited for, and answered as they then stand. */
+async function heldTabs(dir: string, when: string): Promise<ReturnType<typeof holdersOf>> {
+  await expect
+    .poll(() => Object.keys(holdersOf(dir)).sort(), { timeout: 30000, message: `the session helper does not hold every tab ${when}` })
+    .toEqual(Object.keys(TAB_FOLDER).sort())
+  return holdersOf(dir)
+}
+
+/** The conversation main holds for the tab now, which is the one its Restart resumes; null while it holds none. */
+const conversationOf = (page: Page, id: string): Promise<string | null> => page.evaluate(async (sid) => {
+  const api = (window as unknown as { electronAPI: { logsdb: { getResumeTarget: (s: string) => Promise<{ uuid: string } | null> } } }).electronAPI
+  return (await api.logsdb.getResumeTarget(sid))?.uuid ?? null
+}, id)
+
+/** The app closed as a user who ends the sessions closes it: a quit, the app asks, Close all, and it goes by itself. */
+async function quitWithCloseAll(app: ElectronApplication, page: Page): Promise<void> {
+  const child = app.process()
+  await app.evaluate(({ app: a }) => { setTimeout(() => a.quit(), 0) })
+  await page.getByTestId('close-dialog-discard').click({ timeout: 20000 })
+  await expect.poll(() => child.exitCode, { timeout: 30000, message: 'the app did not end by its own quit' }).not.toBeNull()
 }
 
 /** The saved set as a closed app leaves it: three Claude Code tabs, each with its conversation kept by Claude Code. */
@@ -343,10 +371,13 @@ function seedThreeTabs(dir: string): void {
 }
 
 // One test with an app of its own (the job's time budget counts each bound). Windows only: the stand-in is a cmd shim.
+// The session helper is beside the app, as the job puts it: from 2.1.3-beta.44 it holds every terminal, so the Restart is
+// read on held tabs, and so is the opening after a close that ends them.
 test('a card that is not on show is restarted from its menu, and a config with New conversation each time names none, also closed and opened again', async () => {
   test.skip(process.platform !== 'win32', 'the stand-in is a cmd shim; the job that runs this spec is Windows')
   test.setTimeout(150000)
 
+  expect(fs.existsSync(APP_HELPER), `the job puts the built session helper beside the app (${APP_HELPER})`).toBe(true)
   const first = await launchIsolatedApp({ seedExtra: seedThreeTabs, env: standInEnv })
   const dir = first.dataDir
   let again: ElectronApplication | undefined
@@ -361,6 +392,7 @@ test('a card that is not on show is restarted from its menu, and a config with N
     expect(resumed(startsOf(dir, HIDDEN)[0])).toBe(CONVERSATION[HIDDEN])
     expect(resumed(startsOf(dir, EACH_TIME)[0])).toBeUndefined()
     expect(startsOf(dir, EACH_TIME)[0].argv.join(' ')).not.toContain(CONVERSATION[EACH_TIME])
+    const held = await heldTabs(dir, 'at the first start')
 
     // The card that is not on show, restarted from its menu: the tab on show stays, and the restarted one is back on its own.
     await expect(page.getByTestId('restoring-overlay')).toHaveCount(0, { timeout: 30000 })
@@ -368,8 +400,8 @@ test('a card that is not on show is restarted from its menu, and a config with N
     const onShow = page.locator('[data-terminal-active]')
     await expect(onShow).toHaveAttribute('data-terminal-session', SHOWN)
     const shownPid = startsOf(dir, SHOWN)[0].pid
-    // The app notes which conversation a start resumed a moment after it (the transcript bind's debounce).
-    await page.waitForTimeout(3000)
+    // A start's conversation is bound to its tab a moment after it: waited for, as the Restart reads it.
+    await expect.poll(() => conversationOf(page, HIDDEN), { timeout: 30000, message: 'the hidden tab has no conversation yet' }).toBe(CONVERSATION[HIDDEN])
     await page.locator(`.session-card[data-session-id="${HIDDEN}"]`).click({ button: 'right' })
     await page.locator('[data-testid="session-ctx-restart"]').click()
     await expect(page.locator('[data-testid="restart-warning"]')).toBeVisible({ timeout: 10000 })
@@ -379,13 +411,22 @@ test('a card that is not on show is restarted from its menu, and a config with N
     await expect(onShow).toHaveAttribute('data-terminal-session', SHOWN)
     expect(startsOf(dir, SHOWN)).toHaveLength(1)
     expect(alive(shownPid), 'the tab on show kept its session').toBe(true)
+    // The restarted tab is held again, by a holder of its own; the other two keep theirs.
+    const restarted = await heldTabs(dir, 'after the restart')
+    expect(restarted[HIDDEN].endpoint).not.toBe(held[HIDDEN].endpoint)
+    expect([restarted[SHOWN], restarted[EACH_TIME]]).toEqual([held[SHOWN], held[EACH_TIME]])
 
     // Closed and opened again, from the app's own saved set, naming each tab's conversation as a run that was on it saves it.
-    await endAppHard(first)
-    firstUp = false
+    // The set is read while the app runs: Close all takes its cards out of it.
     const stateOf = path.join(dir, 'resources', 'CONFIG', 'session-state.json')
     const state = JSON.parse(fs.readFileSync(stateOf, 'utf-8')) as { sessions: Array<Record<string, unknown>> }
     expect(state.sessions.map((s) => s.id).sort()).toEqual(Object.keys(TAB_FOLDER).sort())
+    // The held programs and their holders end with that close, so the next opening can only start new ones.
+    const running = [...Object.values(restarted).map((h) => h.pid), shownPid, startsOf(dir, HIDDEN)[1].pid, startsOf(dir, EACH_TIME)[0].pid]
+    expect(running.filter(alive), 'each held program and its holder runs before the close').toEqual(running)
+    await quitWithCloseAll(first.app, first.page)
+    firstUp = false
+    await expect.poll(() => running.filter(alive), { timeout: 30000, message: 'a held program or its holder outlived Close all' }).toEqual([])
     const sessions = state.sessions.map((s) => ({ ...s, resumeUuid: CONVERSATION[String(s.id)], resumeCwd: s.workingDirectory }))
     fs.writeFileSync(stateOf, JSON.stringify({ ...state, sessions, savedAt: Date.now(), savedForUpdate: { fromVersion: '2.0.0' } }))
     try { fs.unlinkSync(`${stateOf}.bak`) } catch { /* none */ }
@@ -401,9 +442,14 @@ test('a card that is not on show is restarted from its menu, and a config with N
     // The same opening does carry an ordinary tab's conversation.
     await expect.poll(() => startsOf(dir, SHOWN).length, { timeout: 45000, message: 'the tab on show did not start again' }).toBe(2)
     expect(resumed(startsOf(dir, SHOWN)[1])).toBe(CONVERSATION[SHOWN])
+    // Each of them is held again, by a holder of its own.
+    const reopened = await heldTabs(dir, 'at the opening after the close')
+    for (const id of Object.keys(TAB_FOLDER)) expect(reopened[id].endpoint, TAB_FOLDER[id]).not.toBe(restarted[id].endpoint)
   } finally {
     if (again) await endAppHard({ app: again, dataDir: dir })
     if (firstUp) await endAppHard(first)
+    // A held program outlives a hard end: the holders still running are ended, with their programs.
+    for (const h of Object.values(holdersOf(dir))) endTree(h.pid)
     try { fs.rmSync(dir, { recursive: true, force: true }) } catch { /* a spawned shell may still hold a handle on Windows */ }
   }
 })

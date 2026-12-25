@@ -4736,8 +4736,8 @@ mod tests {
         }
     }
 
-    /// `conversation` (helper 0.7.0) is offered last, on every system, and
-    /// asked for only beside `local`; no helper mode acks it.
+    /// `conversation` (helper 0.7.0) is offered before `usual-end`, on every
+    /// system, and asked for only beside `local`; no helper mode acks it.
     #[test]
     fn conversation_is_offered_before_usual_end_and_is_asked_for_only_beside_local() {
         assert_eq!(HOLDER_CAPS[HOLDER_CAPS.len() - 2], CONVERSATION_CAP);

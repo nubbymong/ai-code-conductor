@@ -62,7 +62,7 @@ export async function checkConversationFiles(c: ConversationCheck): Promise<Reco
   try {
     conn = await HolderConnection.open({ record, os: 'unix', checkEndpointFolder: () => null, openStream: async () => opened.stream, helloTimeoutMs: 20_000, replyTimeoutMs: 60_000 })
     const link = conn
-    expect([link.hello.caps.at(-1), link.conversation]).toEqual(['conversation', true])
+    expect([link.hello.caps.slice(-2), link.conversation]).toEqual([['conversation', 'usual-end'], true])
     await link.request({ t: 'term.launch', argv: ['/bin/cat'], cwd: at, env: { PATH: '/usr/bin:/bin' }, cols: 80, rows: 24, conversation: { named: ['transcript_path'] } })
     const event = { hook_event_name: 'SessionStart', session_id: ID, cwd: at, transcript_path: main }
     const sent = c.sh(`'${own.helperPath}' hook --store '${own.store}' --session ${own.sid}`, Buffer.from(JSON.stringify(event)))
