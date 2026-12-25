@@ -25,6 +25,8 @@ import type { ClaudeReviewPorts } from './review-launch'
 import { claudeRemoteReview } from './remote-review'
 import { createClaudeAuthOperations } from './auth-operations'
 import type { ClaudeAuthPorts } from './auth-operations'
+import { claudeFirstSignIn } from './first-sign-in'
+import type { ClaudeFirstSignInPorts } from './first-sign-in'
 import { CLAUDE_ENABLEMENT } from './enablement'
 import { claudeRemoteLaunch } from './remote-launch'
 import { CLAUDE_HELD_TOOL_POST } from './tool-post'
@@ -69,6 +71,7 @@ export type { ClaudeDiscovery, ClaudeDiscoveryDeps, ClaudeExecutableIdentity, Cl
 // WP2 PR 4: sign-in status and sign-out, and the ports the root hands them.
 export { createClaudeAuthOperations, CLAUDE_COMPUTER_SIGN_IN_ACK } from './auth-operations'
 export type { ClaudeAuthPorts, ClaudeAuthCli, ClaudeProfileAuthStatus, ClaudeProfileLogout } from './auth-operations'
+export type { ClaudeFirstSignInPorts } from './first-sign-in'
 
 /** What the composition root injects: the main-process stores the package
  *  reads and writes without importing them (a shared main module imported
@@ -83,6 +86,9 @@ export interface ClaudePackageDeps {
    *  `claude auth status` probe and the sign-out beside it. Absent: the
    *  package offers no auth operations. */
   auth?: ClaudeAuthPorts
+  /** The first sign-in on this computer (2.1.3-beta.45, first-sign-in.ts): the CLI's own status and sign-in for this
+   *  computer's login, and the capture of it. Absent, or with no CLI ports: the package offers no first sign-in. */
+  firstSignIn?: ClaudeFirstSignInPorts
   /** The usage figures (HDEF39 PR 2): the registry's realm lookup and the
    *  neutral usage module's open-session and last-seen figures. Absent: the
    *  package offers no usage operations, and `account.usage` stays unknown. */
@@ -217,7 +223,7 @@ export class ClaudeProvider implements SessionProvider {
 export const claudeCapabilities: ProviderCapabilities = {
   'cli.discovery': { state: 'unknown', note: 'claude --version through setup.discover, which exists once the composition root hands the package its CLI ports; this package has none' },
   'install.recipes': { state: 'unknown', note: 'the install commands from Anthropic\'s setup page, through setup.installRecipes, which exists once the composition root hands the package its CLI ports; this package has none' },
-  'auth.browser': { state: 'unknown', note: 'the genuine CLI login in a Conductor terminal (the Accounts panel); not wired through this package yet' },
+  'auth.browser': { state: 'unknown', note: 'the CLI\'s own browser sign-in: this computer\'s first one through setup.firstSignIn (claude auth login in a terminal of the app\'s own, where the composition root hands the package its ports), an account\'s in a Conductor terminal (the Accounts panel). auth.login is not offered, so this key stays unknown' },
   'auth.device': { state: 'unsupported', note: 'Claude Code has no device-code sign-in' },
   'auth.apiKey': { state: 'unsupported', note: 'managed accounts use the CLI sign-in; an API key is never collected' },
   'auth.status': { state: 'unknown', note: 'the profile\'s claude auth status, which exists once the composition root hands the package its sign-in ports; this package has none' },
@@ -462,7 +468,11 @@ export function createClaudePackage(deps: ClaudePackageDeps = {}): ProviderPacka
     // 2.1.3-beta.25 plan phase 4: and a review on the
     // machine a remote Codex session runs on, through the session helper
     // there (remote-review.ts).
-    ...(reviewLaunch ? { setup: reviewLaunch.setup, launch: reviewLaunch.launch, review: { ...reviewLaunch.review, remote: claudeRemoteReview } } : {}),
+    ...(reviewLaunch ? {
+      setup: deps.firstSignIn ? { ...reviewLaunch.setup, firstSignIn: claudeFirstSignIn(deps.firstSignIn, ambientAuthVariables) } : reviewLaunch.setup,
+      launch: reviewLaunch.launch,
+      review: { ...reviewLaunch.review, remote: claudeRemoteReview },
+    } : {}),
     // Sign-in status and sign-out in the account's own profile home, by the
     // app's existing probe and the sign-out beside it (WP2 PR 4), run from
     // the executable this package's discovery proved (none without it).

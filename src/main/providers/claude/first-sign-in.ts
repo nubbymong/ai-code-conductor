@@ -2,6 +2,7 @@
 // this computer's own login, which the app then takes as its first account, so that a session, a review and Ask
 // Conductor have one to run on.
 import type { FirstSignInCommand, FirstSignInOutcome, FirstSignInRun } from '../core'
+import { logInfo, logWarn } from '../../debug-logger'
 
 export interface ClaudeFirstSignInPorts {
   /** The environment the app runs with. */
@@ -14,6 +15,32 @@ export interface ClaudeFirstSignInPorts {
   capture(): void
 }
 
-export function claudeFirstSignIn(_ports: ClaudeFirstSignInPorts, _ambient: readonly string[]): (run: FirstSignInRun) => Promise<FirstSignInOutcome> {
-  return async () => 'failed'
+/** `env` without the variables named, in whatever spelling. */
+function without(env: Record<string, string>, names: readonly string[]): Record<string, string> {
+  const gone = new Set(names.map((n) => n.toUpperCase()))
+  return Object.fromEntries(Object.entries(env).filter(([k]) => !gone.has(k.toUpperCase())))
+}
+
+/** Claude Code's own first sign-in on this computer. `ambient`: the variables that would decide who signs in (the
+ *  package's ambientAuthVariables), left out as they are of every session and sign-in tab of the app's. */
+export function claudeFirstSignIn(ports: ClaudeFirstSignInPorts, ambient: readonly string[]): (run: FirstSignInRun) => Promise<FirstSignInOutcome> {
+  return async (run) => {
+    try {
+      const env = without(ports.env(), ambient)
+      if (!(await ports.status(env)).authenticated) {
+        const command = await ports.loginCommand(env)
+        if (!command) return 'failed'
+        const ended = await run.terminal(command)
+        if (ended === 'not-started') return 'failed'
+        // The CLI's own answer decides, however its terminal ended.
+        if (!(await ports.status(env)).authenticated) return ended === 'stopped' ? 'given-up' : 'failed'
+      }
+      ports.capture()
+      logInfo('[first-sign-in] this computer is signed in to Claude Code')
+      return 'signed-in'
+    } catch (err) {
+      logWarn(`[first-sign-in] Claude Code was not signed in: ${err instanceof Error ? err.message : String(err)}`)
+      return 'failed'
+    }
+  }
 }

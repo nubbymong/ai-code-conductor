@@ -37,7 +37,8 @@ import { acquireProfileConsumer, holdProfileForRun, pendingProfileRefresh } from
 import { isProfileInUseByLiveSession, sessionsOnProfile } from '../claude-account-identity'
 import { DEFAULT_CLI_AUTH_METHOD, PROFILE_ID_RE, isCliAuthMethod, type CliAuthMethod } from '../../shared/account-web-session'
 import { windowsStartCommand } from '../windows-programs'
-import { CLAUDE_NOT_ON_PATH, findClaudeOnWindowsAsync, recentClaudeOnWindows } from '../claude-cli-probe'
+import { CLAUDE_NOT_ON_PATH, findClaudeOnWindowsAsync, recentClaudeInLoginShellPath, recentClaudeOnWindows } from '../claude-cli-probe'
+import { programToRun } from '../assistant-install-folder'
 import { withLoginShellFolders } from '../login-shell'
 import { warmFirstStart, FIRST_START_CALLER_BOUND_MS } from '../first-start-warmup'
 import { quitHold } from '../quit-hold'
@@ -600,15 +601,54 @@ export function claudeAuthCommand(method: CliAuthMethod = DEFAULT_CLI_AUTH_METHO
   return /^[^\s"'`;&|<>$()]+@[^\s"'`;&|<>$()]+$/.test(email) ? `${base} --email ${email}` : base
 }
 
-/** This computer's own Claude Code sign-in, as the CLI reports it: for the first sign-in, before there is any account
- *  of the app's. */
-export async function readComputerClaudeAuth(_env: Record<string, string>, _platform: NodeJS.Platform = process.platform): Promise<ClaudeCliAuthStatus> {
-  return { authenticated: false, error: 'could not determine CLI auth state' }
+/** Claude Code with `args` on this computer's own sign-in (no account's home): the program the app's sessions start,
+ *  found the same way, with no shell. On Windows an npm claude.cmd goes through the system cmd.exe. Null where there is
+ *  none that can be started. */
+async function computerClaude(args: readonly string[], env: Record<string, string>, platform: NodeJS.Platform): Promise<{ file: string; args: string[]; env: Record<string, string>; verbatim: boolean } | null> {
+  if (platform !== 'win32') {
+    const file = recentClaudeInLoginShellPath(env, platform)?.claude ?? programToRun('claude')
+    return { file, args: [...args], env: withLoginShellFolders(env, platform), verbatim: false }
+  }
+  const bin = recentClaudeOnWindows(env) ?? await findClaudeOnWindowsAsync(env)
+  if (!bin) return null
+  const how = windowsStartCommand(bin, [...args], env)
+  if ('refused' in how) {
+    logWarn(`[account-web] Claude Code could not be started: ${how.refused}`)
+    return null
+  }
+  // ADR-025: a new claude.exe's first start is made off the main thread first.
+  if (/\\claude\.exe$/i.test(how.file)) await warmFirstStart(how.file, () => ({ env: claudeVersionRunEnv(process.env, 'win32') }))
+  return { file: how.file, args: how.args, env: how.env as Record<string, string>, verbatim: how.windowsVerbatimArguments }
 }
 
-/** `claude auth login` for this computer's own sign-in, ready for a terminal of the app's own. */
-export async function computerClaudeLoginCommand(_env: Record<string, string>, _platform: NodeJS.Platform = process.platform): Promise<{ file: string; args: string[] | string; env: Record<string, string> } | null> {
-  return null
+/** This computer's own Claude Code sign-in, as the CLI reports it: for the first sign-in, before there is any account
+ *  of the app's. */
+export async function readComputerClaudeAuth(env: Record<string, string>, platform: NodeJS.Platform = process.platform): Promise<ClaudeCliAuthStatus> {
+  const off = providerProbeRefusal('claude')
+  if (off) return { authenticated: false, notChecked: off.message }
+  const held = quitHold<ClaudeCliAuthStatus>('claude auth status')
+  if (held) return held
+  const unknown: ClaudeCliAuthStatus = { authenticated: false, error: 'could not determine CLI auth state' }
+  try {
+    const run = await computerClaude(['auth', 'status'], env, platform)
+    if (!run) return unknown
+    const { stdout } = await execFileAsync(run.file, run.args, {
+      encoding: 'utf-8', timeout: STATUS_TIMEOUT_MS, windowsHide: true, env: run.env,
+      ...(run.verbatim ? { windowsVerbatimArguments: true } : {}),
+    })
+    return parseAuthStatus(stdout) ?? unknown
+  } catch (e) {
+    // `claude auth status` exits 1 when signed out, its answer on stdout.
+    const out = (e as { stdout?: unknown }).stdout
+    return (typeof out === 'string' ? parseAuthStatus(out) : null) ?? unknown
+  }
+}
+
+/** `claude auth login` for this computer's own sign-in, ready for a terminal of the app's own. A Windows command line
+ *  cmd.exe is to read verbatim is one string. */
+export async function computerClaudeLoginCommand(env: Record<string, string>, platform: NodeJS.Platform = process.platform): Promise<{ file: string; args: string[] | string; env: Record<string, string> } | null> {
+  const run = await computerClaude(['auth', 'login', `--${DEFAULT_CLI_AUTH_METHOD}`], env, platform)
+  return run && { file: run.file, args: run.verbatim ? run.args.join(' ') : run.args, env: run.env }
 }
 
 export function logAuthHandoff(profileId: string): void {

@@ -9,14 +9,15 @@ import type { ProviderPackageFactory } from './core'
 import { registerProviderPackage, listProviderPackages, tryGetProviderPackage } from './core'
 import { declareInstallFolder } from '../assistant-install-folder'
 import { createClaudePackage, claudeUsageRead } from './claude'
-import type { ClaudeLegacyAccountsIo, ClaudeReviewPorts, ClaudeAuthPorts } from './claude'
+import type { ClaudeLegacyAccountsIo, ClaudeReviewPorts, ClaudeAuthPorts, ClaudeFirstSignInPorts } from './claude'
 import { createCodexPackage, cliCommandLine, codexShellEnv, runCodexCli, defaultCodexRunDeps, flushPendingCodexKills, codexMxcFileStore } from './codex'
 import type { CodexRealmSource, CodexCommand, CodexRunOptions, CodexRunResult } from './codex'
 import { findRealm, realmOperable } from '../../shared/providers'
 import { readProfilesStrict, updateProfilesStrict, mkdirSecure, profileRealmLaunch, profileReviewRefusal, recordProfileReviewPreflight } from '../account-profiles'
 import { holdProfileForRun } from '../profile-consumers'
 import { setClaudeUsageRead, liveUsageFigure, lastSeenUsageFigure } from '../usage/account-usage'
-import { readClaudeCliAuth, logoutClaudeCli } from '../account-web/claude-cli-auth'
+import { readClaudeCliAuth, logoutClaudeCli, readComputerClaudeAuth, computerClaudeLoginCommand } from '../account-web/claude-cli-auth'
+import { runFirstRunCapture } from '../first-run-accounts'
 import type { ClaudeCliAuthRunner } from '../account-web/claude-cli-auth'
 import { resolveClaudeExecutable } from '../claude-cli-version'
 import { readConfigChecked, getConfigDir } from '../config-manager'
@@ -140,6 +141,15 @@ export const claudeAuthPorts: ClaudeAuthPorts = {
   logout: (profileId, input) => logoutClaudeCli(profileId, { runner: claudeCliAuthRunner(input.executable), acknowledgeComputerSignIn: input.acknowledged === true }),
 }
 
+/** The Claude package's first sign-in on this computer (2.1.3-beta.45): the CLI's own status and sign-in for this
+ *  computer's login, and the start-up capture that makes that login the app's first account. */
+export const claudeFirstSignInPorts: ClaudeFirstSignInPorts = {
+  env: () => ({ ...process.env }) as Record<string, string>,
+  status: (env) => readComputerClaudeAuth(env),
+  loginCommand: (env) => computerClaudeLoginCommand(env),
+  capture: () => runFirstRunCapture(),
+}
+
 /** Keyed by `ProviderId`, so a provider added to the union but not composed
  *  here is a compile error rather than one that silently never registers.
  *  Exactly one package per provider: the Codex realm locks live in it. */
@@ -148,7 +158,7 @@ const PACKAGE_FACTORIES: Readonly<Record<ProviderId, ProviderPackageFactory>> = 
     // The neutral usage module reads Anthropic's usage through the package's own reader (HDEF39 PR 2).
     setClaudeUsageRead(claudeUsageRead)
     return createClaudePackage({
-      legacyAccountsIo: claudeLegacyAccountsIo, review: claudeReviewPorts, auth: claudeAuthPorts,
+      legacyAccountsIo: claudeLegacyAccountsIo, review: claudeReviewPorts, auth: claudeAuthPorts, firstSignIn: claudeFirstSignInPorts,
       usage: { lookupRealm: (ref) => claudeReviewPorts.lookupRealm(ref), liveFigure: liveUsageFigure, lastSeenFigure: lastSeenUsageFigure },
     })
   },
