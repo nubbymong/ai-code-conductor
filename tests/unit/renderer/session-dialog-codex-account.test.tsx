@@ -21,7 +21,8 @@ import { snapshot, provider, work, personal, old, local, parked, gone } from './
 import LaunchAckConfirm, { LAUNCH_ACK_ARM_MS } from '../../../src/renderer/components/LaunchAckConfirm'
 import { useLaunchAckStore } from '../../../src/renderer/stores/launchAckStore'
 import { useSessionStore } from '../../../src/renderer/stores/sessionStore'
-import { useSwitchDialogStore } from '../../../src/renderer/components/switch-account/SwitchAccountDialog'
+import { useSwitchMenuStore } from '../../../src/renderer/components/switch-account/switchMenuStore'
+import { listenGoToSession } from '../../../src/renderer/lib/goToSession'
 import { useSettingsStore, DEFAULT_SETTINGS } from '../../../src/renderer/stores/settingsStore'
 
 let container: HTMLDivElement
@@ -300,11 +301,11 @@ describe('the per-launch confirm asked before a later launch', () => {
 })
 
 // 2.1.3-beta.34 lane ND (the approved "Notices and dialogs" mockup v1,
-// dlg-start): "Use another account" in the More menu opens the Switch Account
-// dialog (v3) for the tab, whose press starts it on the account picked
-// through the switch's own path. It replaces the O5 picker that sat in the
-// confirm: no new flow.
-describe('the per-launch confirm: Use another account opens the Switch Account dialog', () => {
+// dlg-start): "Use another account" in the More menu; 2.1.3-beta.44: it shows
+// the tab and opens the one Switch account list at its status line, whose
+// press starts it on the account picked through the switch's own path. It
+// replaces the O5 picker that sat in the confirm: no new flow.
+describe('the per-launch confirm: Use another account opens the Switch account list', () => {
   const ask = (sessionId: string, over: Record<string, unknown> = {}) =>
     useLaunchAckStore.getState().request({ sessionId, sessionLabel: sessionId, accountName: "This computer's Codex (~/.codex)", email: 'alex@example.com', external: true, unknown: false, accountId: 'acc-local', ...over } as never)
   const click = (testId: string) => act(() => { (document.querySelector(`[data-testid="${testId}"]`) as HTMLButtonElement).click() })
@@ -312,14 +313,14 @@ describe('the per-launch confirm: Use another account opens the Switch Account d
   let mono = 5_000
   beforeEach(() => {
     useLaunchAckStore.setState({ queue: [] })
-    useSwitchDialogStore.setState({ sessionId: null })
+    useSwitchMenuStore.setState({ open: null, signIns: {} })
     useSessionStore.setState({ sessions: [{ id: 's-1', sessionType: 'local', provider: 'codex', providerAccountId: 'acc-local', label: 's-1' }] as never })
     mono = 5_000
     vi.spyOn(performance, 'now').mockImplementation(() => mono)
   })
   afterEach(() => {
     vi.restoreAllMocks()
-    useSwitchDialogStore.setState({ sessionId: null })
+    useSwitchMenuStore.setState({ open: null, signIns: {} })
     useSessionStore.setState({ sessions: [] as never })
   })
   const wait = () => { mono += LAUNCH_ACK_ARM_MS + 1 }
@@ -336,17 +337,21 @@ describe('the per-launch confirm: Use another account opens the Switch Account d
     useLaunchAckStore.getState().withdraw('s-1')
   })
 
-  it('answers No once armed, then opens the Switch Account dialog for the tab; too early does neither', async () => {
+  it('answers No once armed, then shows the tab and opens the list for it; too early does neither', async () => {
     act(() => { root.render(React.createElement(LaunchAckConfirm)) })
     let answer!: Promise<unknown>
     act(() => { answer = ask('s-1') })
     click('launch-ack-more'); click('launch-ack-use-other')
     expect(useLaunchAckStore.getState().isPending('s-1')).toBe(true)
-    expect(useSwitchDialogStore.getState().sessionId).toBeNull()
+    expect(useSwitchMenuStore.getState().open).toBeNull()
+    const shown: string[] = []
+    const stop = listenGoToSession((id) => shown.push(id))
     wait()
     click('launch-ack-more'); click('launch-ack-use-other')
     await expect(answer).resolves.toBe(false)
-    expect(useSwitchDialogStore.getState().sessionId).toBe('s-1')
+    expect(useSwitchMenuStore.getState().open).toMatchObject({ sessionId: 's-1', from: 'strip' })
+    expect(shown).toEqual(['s-1'])
+    stop()
     expect(document.querySelector('[data-testid="launch-ack-confirm"]')).toBeNull()
   })
 

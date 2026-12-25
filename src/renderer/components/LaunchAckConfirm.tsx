@@ -23,10 +23,10 @@
 // 2.1.1-beta.2 registered (O5); not checked while the account list cannot be
 // read), a More menu, Cancel and Start. No sentence (#565). The More menu:
 //  - Use another account: answers this question No (once armed, like
-//    Cancel), then opens the Switch Account dialog for the tab (Switch
-//    Account v3, switch-account/SwitchAccountDialog.tsx), whose press starts
-//    the tab on the account picked, through the switch's own path. Offered
-//    for a session's launch, not for a Cloud Agent's Retry (no tab);
+//    Cancel), then shows the tab and opens the one Switch account list at its
+//    status line (switch-account/SwitchMenu.tsx), whose press starts the tab
+//    on the account picked, through the switch's own path. Offered for a
+//    session's launch, not for a Cloud Agent's Retry (no tab);
 //  - Open Accounts: answers this question No (once armed), then opens the
 //    Accounts page, as the New session dialog's Open Accounts link does.
 // Any other launch waiting in the queue is still asked, one at a time.
@@ -38,7 +38,8 @@ import { resolveLaunchAccount } from '../utils/launchAccount'
 import { identityColourOf } from '../utils/accountChip'
 import { useResolvedTheme } from '../hooks/useThemeController'
 import { resolveIdentityColor } from '../../shared/identity-colors'
-import { useSwitchDialogStore } from './switch-account/SwitchAccountDialog'
+import { openSwitchMenu } from './switch-account/switchMenuStore'
+import { goToSession } from '../lib/goToSession'
 import { DotsButton, ItemMenu, type MenuEntry } from './ui/ItemMenu'
 import { MENU_WORDS } from './ui/menuWords'
 import { DialogOverlay, DialogPanel, useDialogEscape } from './ui/Dialog'
@@ -135,7 +136,8 @@ export default function LaunchAckConfirm({ suppressed = false }: { suppressed?: 
    *  then where it leads. Nothing else is answered. */
   const noThen = (then: () => void) => () => { if (reply(id, false)) then() }
   const menu = launchAckMenu({ useAnother: !agent && !!session }, {
-    useAnother: noThen(() => { if (session) useSwitchDialogStore.getState().open(session.id) }),
+    // The list stands at the tab it is for, so that tab is shown first.
+    useAnother: noThen(() => { if (session) { goToSession(session.id); openSwitchMenu(session.id, 'strip', null, false) } }),
     openAccounts: noThen(() => window.dispatchEvent(new CustomEvent('app:openAccounts'))),
   })
   return (
