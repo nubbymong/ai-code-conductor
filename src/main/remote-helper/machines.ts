@@ -2594,7 +2594,7 @@ export class RemoteMachines {
    *  folder, or those whose assistant is `off` in the app. Nothing waits on what stays or fails for it. */
   private async takeSkillsAway(m: RemoteMachineRecord, which: 'every' | 'off'): Promise<void> {
     const homes = (this.deps.skillHomes?.() ?? []).filter((s) => which === 'every' || !s.on).map((s) => s.home)
-    await takeSkills(homes, m.host, (line) => this.deps.log(line), async (home) => {
+    await takeSkills(homes, m.host, this.deps.log, async (home) => {
       const nonce = newNonce()
       // (The session id a start places for; taking away asks for no session.)
       const values = [nonce, m.did, this.installId(), nonce, home, '-']
