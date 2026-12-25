@@ -15,6 +15,7 @@ import { noteCuts } from '../../../src/main/logging/machine-copies-worker'
 import { cutNoted } from '../../../src/main/logging/machine-copies'
 import type { ConversationAsk, ConversationKind } from '../../../src/main/session-helper/protocol'
 import type { RemoteSignalDeps } from '../../../src/main/remote-helper/signals'
+import { RemoteMachines } from '../../../src/main/remote-helper/machines'
 
 /** The notes beside copies read, by path. */
 let notesRead: string[] = []
@@ -109,7 +110,7 @@ function machine() {
 let dir: string
 let machines: Map<string, ReturnType<typeof machine>>
 let tabMachine: Map<string, string>
-let settings: { loggingEnabled?: boolean; loggingSubagents?: boolean; transcriptsMachinesOff?: string[]; loggingConsentSeen?: boolean; loggingConsentVersion?: number }
+let settings: { loggingEnabled?: boolean; loggingSubagents?: boolean; loggingOffProviders?: string[]; transcriptsMachinesOff?: string[]; loggingConsentSeen?: boolean; loggingConsentVersion?: number }
 let configOff: boolean
 let usageOn: boolean
 let runs: Array<Record<string, unknown>>
@@ -844,6 +845,18 @@ describe('a conversation whose words were left out stays so in every file of it'
   }
   const newWords = 'the ibis folds seven maps'
 
+  it('left out a second time: what was left out the first time still stays out', async () => {
+    const { mc, t } = await takenThenLeft()
+    t.machine.more(1, said('said while left out'))
+    await tick(mc)
+    await t.turn()
+    await leave(mc)
+    await tick(mc)
+    await t.turn()
+    expect(holding('said while left out')).toEqual([])
+    expect(copyText()).toContain('taken before')
+  })
+
   it('a longer file put in the place of one kept over a leave-out is taken as one with no note', async () => {
     const { mc, t } = await takenThenLeft()
     t.machine.put(1, said(newWords) + said('x'.repeat(2000)))
@@ -1019,6 +1032,72 @@ describe('a conversation with no note is as old as its first record', () => {
     t.machine.put(1, text, 'conversation', 1, sid(1))
     await t.turn()
     expect(holding(offWords).length).toBe(kept ? 1 : 0)
+  })
+
+  it('written afresh after a switch-on, keeps what was said before it as numbers, though none of it was ever left out', async () => {
+    const mc = createMachineConversations(deps())
+    const t = watch(mc, 'tab1')
+    t.machine.put(1, said('said first', '2026-03-01T10:00:00.000Z') + said('said second'))
+    await t.turn()
+    // Another assistant's switch, off and on again: no word of this conversation was left out, and words count from then.
+    const both = { loggingConsentSeen: true, loggingConsentVersion: LOGGING_CONSENT_VERSION }
+    for (const next of [both, { ...both, loggingOffProviders: ['codex'] }, both]) await save(mc, next)
+    t.machine.put(1, said('said first') + said('said since', LATER))
+    await t.turn()
+    expect(holding('said first')).toEqual([])
+    expect(copyText()).toContain('said since')
+  })
+
+  it('counts a saved config\'s own switch turned on again as a switch-on', async () => {
+    let off = true
+    const mc = createMachineConversations(deps({ configOff: (id) => off && id === 'cfg-tab1' }))
+    await save(mc, {})
+    off = false
+    await save(mc, {})
+    const t = watch(mc, 'tab1')
+    t.machine.put(1, said(offWords), 'conversation', 1, sid(1))
+    await t.turn()
+    expect(holding(offWords)).toEqual([])
+  })
+
+  it('counts an app started with no log service, and then one with it, as a switch-on', async () => {
+    service = false
+    const none = createMachineConversations(deps())
+    await none.appStarted()
+    await none.settle()
+    clock += 1000
+    service = true
+    const mc = createMachineConversations(deps())
+    await save(mc, {})
+    const t = watch(mc, 'tab1')
+    t.machine.put(1, said(offWords), 'conversation', 1, sid(1))
+    await t.turn()
+    expect(holding(offWords)).toEqual([])
+  })
+
+  it('counts everything until now as said before, where the note of the switches does not read', async () => {
+    fs.mkdirSync(path.join(dir, 'machine-conversations'), { recursive: true })
+    fs.writeFileSync(path.join(dir, 'machine-conversations', `${DID_A}.words.json`), '{"off":')
+    const mc = createMachineConversations(deps())
+    const t = watch(mc, 'tab1')
+    t.machine.put(1, said(offWords), 'conversation', 1, sid(1))
+    await t.turn()
+    expect(holding(offWords)).toEqual([])
+  })
+
+  it('keeps out of a copy what a look already under way is given after everything was deleted', async () => {
+    const mc = createMachineConversations(deps())
+    const t = watch(mc, 'tab1')
+    t.machine.put(1, said('taken before'), 'conversation', 1, sid(1))
+    await t.turn()
+    t.machine.more(1, said(offWords))
+    const release = t.machine.holdReads()
+    t.event('Stop')
+    await release.asked
+    await mc.deletedAll()
+    release()
+    await mc.settle()
+    expect(holding(offWords)).toEqual([])
   })
 
   it('takes the lead of the machine\'s clock off the time of a record', async () => {
@@ -1590,6 +1669,14 @@ describe('the bound of one machine, with more than one file', () => {
 })
 
 describe('what a removal that did not finish left behind', () => {
+  it('takes no machine to be unknown where the machines\' record could not be read', () => {
+    const named = (read: () => unknown) => new RemoteMachines({ runner: undefined as never, store: { read, write: () => {} }, bundled: async () => ({ ok: true, helpers: [] }), inUse: () => 0, log: () => {} }).recordedDids()
+    expect(named(() => { throw new Error('held') })).toBeNull()
+    expect(named(() => ({ v: 1 }))).toBeNull()
+    expect(named(() => null)).toBeNull()
+    expect(named(() => ({ v: 1, installId: 'f'.repeat(32), machines: [{ did: DID_A }, { did: 'x' }] }))).toEqual([DID_A])
+  })
+
   const DID_C = 'c'.repeat(32)
   const under = (name: string): string => path.join(dir, 'machine-conversations', name)
   /** A folder set aside, a folder of a machine gone since, and one of a machine that is still there. */
