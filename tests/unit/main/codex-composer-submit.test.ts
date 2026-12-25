@@ -1993,6 +1993,28 @@ describe('a text that starts with a folder path, when Codex takes its first key 
     expect(s.writes.map((w) => w.data)).toEqual(['/goal '])
   })
 
+  it('a question that comes up as the name is written, even one soon gone: no further key', async () => {
+    const s = sim({ popup: NAMES, promptOnWrite: 'approval', promptOnWriteMs: 150 })
+    expect(await submitToCodexComposer('/goal fix src/main', s.deps, { readyWaitMs: 10_000, command: true })).toEqual({ delivered: false, reason: 'prompt-on-screen', typed: true })
+    expect(s.writes.map((w) => w.data)).toEqual(['/goal '])
+  })
+
+  it('a key of the user\'s pressed once the name is drawn: the words are not written, and it is said at once', async () => {
+    const s = sim({ popup: NAMES })
+    let theirs = 0
+    const deps: ComposerSubmitDeps = { ...s.deps, userKeys: () => theirs, readScreen: () => { if (s.composer === '/goal ') theirs = 1; return s.deps.readScreen() } }
+    expect(await submitToCodexComposer('/goal fix src/main', deps, { readyWaitMs: 10_000, command: true })).toEqual({ delivered: false, reason: 'not-drawn', typed: true })
+    expect(s.writes.map((w) => w.data)).toEqual(['/goal '])
+    expect(s.now).toBeLessThan(SUBMIT_EXACT_CONFIRM_MS)
+  })
+
+  it('the run ending once the name is written: nothing more is typed', async () => {
+    const s = sim({ popup: NAMES })
+    const deps: ComposerSubmitDeps = { ...s.deps, write: (data) => { s.deps.write(data); s.end() } }
+    expect(await submitToCodexComposer('/goal fix src/main', deps, { readyWaitMs: 10_000, command: true })).toEqual({ delivered: false, reason: 'session-gone' })
+    expect(s.writes.map((w) => w.data)).toEqual(['/goal '])
+  })
+
   it('a command, a slash and a name alone, and a Windows path are typed as written', async () => {
     // Through the retry door: a button's text that may go into a turn is typed
     // "/" first (#880), which this composer does not model (the turn file does).

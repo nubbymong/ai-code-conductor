@@ -1575,8 +1575,9 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
       log: (msg) => note(`F6 door: ${msg}`),
     }
   }
-  /** A prompt button's Send, through the package's own member, which hands a command line to the composer as one. */
-  const button = (text: string) => watched('a prompt button', (r: PromptButtonResult) => r.outcome === 'sent', (deps) => codexDoorMembers({ has: () => true, submit: (_id, t, o) => submitToCodexComposer(t, deps, o) })
+  /** A prompt button's Send, through the package's own member, which hands a command line to the composer as one.
+   *  `typed`: told each of its writes. */
+  const button = (text: string, typed: string[] = []) => watched('a prompt button', (r: PromptButtonResult) => r.outcome === 'sent', (deps) => codexDoorMembers({ has: () => true, submit: (_id, t, o) => submitToCodexComposer(t, { ...deps, write: (d) => { typed.push(d); deps.write(d) } }, o) })
     .prompt('f6', text, { readyWaitMs: 20_000, maxCodePoints: 4_000, enterDelayMs: 0 }, {} as never))
 
   it('the start was on a file the app merged (ADR-068): the user\'s key binding left out whole, its other setting brought', () => {
@@ -1820,6 +1821,27 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
     expect(line).toBe(`/model ${target!.id} --reasoning=low`)
     const models = codexFooterModels(['gpt-5.5', 'GPT-5.5', ...cat.models.flatMap((m) => [m.id, m.label])], { unlisted: true })
     await modelLine('model line: a model pick', line, { model: target!.id, level: 'low' }, models)
+  }, F6_CASE_MS)
+
+  // TYPE44 (2.1.3-beta.44): a command with a "/" in the words after it is typed name first, the words once the name
+  // stands with no command list over it. /rename changes nothing but the session's own name, which Codex adds to
+  // session_index.jsonl in its home. After check 10, whose footers carry the name the run already had.
+  it('a prompt button sends a command with a "/" in its words: the name first, then the words, kept as written', async () => {
+    expect(started, notReady()).toBe(true)
+    await clean()
+    const turns = () => events.filter((e) => e.ev === 'request' && e.kind === 'turn').length
+    const before = turns()
+    const name = 'p11 src/main'
+    const typed: string[] = []
+    const result = await button(`/rename ${name}`, typed)
+    const kept = (): boolean => { try { return fs.readFileSync(path.join(base, 'codex', 'session_index.jsonl'), 'utf8').includes(`"thread_name":"${name}"`) } catch { return false } }
+    const named = await until(kept, 15_000)
+    record({ case: 'door: a command with a "/" in its words from a prompt button', result, typed, named: named === true, turnsMade: turns() - before, rows: rowsShown() })
+    expect(result).toEqual({ outcome: PROVE_RED ? WRONG : 'sent' })
+    expect(typed, 'the name and its space, the words, Enter').toEqual(['/rename ', name, '\r'])
+    expect(named, PROVE_RED ? WRONG : 'Codex keeps the name as it was written').toBe(PROVE_RED ? WRONG : true)
+    expect(turns() - before, '/rename is Codex\'s own: no request to the model').toBe(0)
+    await clean()
   }, F6_CASE_MS)
 
   // 0.180.0's notes change /usage and /analytics without saying how they draw: recorded once, signed out, with what the
