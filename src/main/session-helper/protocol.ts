@@ -35,10 +35,10 @@ export const READING_DONE = 'reading.done'
 export const READING_WAIT_MS = 75_000
 /** The one path the port takes, and the header its token goes in (helper/src/hook_http.rs). */
 export const HOOK_HTTP_PATH = '/event'
-/** The kinds a holder takes from that port (helper/src/hook_http.rs). */
 /** Section 15, from 2.1.3-beta.44: a holder that offers it takes `usualEnd` in a launch, so a plain terminal ends as it does
  *  without the helper. The app reads it from the hello and need not ack it. */
 export const USUAL_END_CAP = 'usual-end'
+/** The kinds a holder takes from that port (helper/src/hook_http.rs). */
 export const HOOK_HTTP_KINDS: readonly string[] = Object.freeze(['PreToolUse', 'PostToolUse'])
 export const HOOK_HTTP_TOKEN_HEADER = 'X-CCC-Hook-Token'
 const HOOK_HTTP_TOKEN_RE = /^[0-9a-f]{64}$/
