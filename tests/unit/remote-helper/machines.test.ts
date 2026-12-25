@@ -17,6 +17,7 @@ import { RemoteMachines, MACHINE_TEXT, NO_CLI_FOUND, RECORDS_UNREAD, fileStore, 
 import { hostHelperRow, hostHelperRowById, type BundledHostHelper, type HostHelperRow, type HostRowId } from '../../../src/main/remote-helper/manifest'
 import { HELPER_ONLY_STEP, routeSshTab, ROUTE_WHY } from '../../../src/main/remote-helper/route'
 import { SWEEP_SESSIONS_MAX } from '../../../src/main/remote-helper/scripts'
+import { SID_RE } from '../../../src/main/session-helper/protocol'
 import { remoteHelperCommands } from '../../../src/main/remote-helper/session'
 import { claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
 import { REMOTE_NO_CLAUDE_NOTE, REMOTE_NO_CLI_NOTE, REMOTE_OTHER_HELPER } from '../../../src/shared/remote-machines'
@@ -1677,5 +1678,64 @@ describe('remote machines: a backslash user name and an ssh of 10.6 or later (2.
     expect(r.message.endsWith(` did not pass its check: corp.lan could not be reached: ${USER_BACKSLASH_REFUSED}.`), r.message).toBe(true)
     expect(m.list()[0].check).toMatchObject({ ok: false, detail: `corp.lan could not be reached: ${USER_BACKSLASH_REFUSED}.` })
     expect(ssh.calls).toHaveLength(calls)
+  })
+})
+
+// LEFT44 (c): the skills an assistant takes from its own folder on a machine (`homeskills` with no names takes the app's own
+// marked ones away): Remove does it in every such folder, a Check in those of the assistants that are off in the app.
+describe('remote machines: the app\'s skills on a machine', () => {
+  const HOMES = [{ home: '.codex', on: true }, { home: '.other', on: false }]
+  const taken = (ssh: FakeSsh): string[][] => ssh.calls.filter((c) => c.script === 'homeskills').map((c) => c.values.slice(4))
+  async function added(homeskills: (c: ExecCall) => FakeAnswer = (c) => ({ stdout: result(c.values[0], {}) })) {
+    const host = linuxHost({ homeskills })
+    const ssh = new FakeSsh(host)
+    const m = new RemoteMachines({ runner: ssh, store: memoryStore(), bundled: async () => ({ ok: true, helpers: [HELPER] }), readFile: async () => BYTES, inUse: () => inUse, log: (line) => { logs.push(line) }, skillHomes: () => HOMES })
+    const q = await m.prepare(CONFIGS, 'cfg-key')
+    if (!q.ok) throw new Error(q.message)
+    await m.add(q.token)
+    expect(taken(ssh), 'an Add takes nothing away').toEqual([])
+    ssh.calls.length = 0
+    logs = []
+    return { ssh, m, did: m.list()[0].did }
+  }
+
+  it('Remove takes them out of every such folder, after the removal, and then forgets the machine', async () => {
+    const { ssh, m, did } = await added()
+    expect((await m.remove(did)).ok).toBe(true)
+    expect(ssh.scripts()).toEqual(['list', 'remove', 'homeskills', 'homeskills'])
+    expect(taken(ssh)).toEqual([['.codex', '-'], ['.other', '-']])
+    expect(m.list()).toEqual([])
+    expect(logs.filter((l) => l.includes('the app\'s skills'))).toEqual([])
+  })
+
+  it.each([
+    ['the machine refuses', (c: ExecCall): FakeAnswer => ({ stdout: result(c.values[0], {}, 'refused home-open-to-others') }), 'not all taken away'],
+    ['one could not be removed', (c: ExecCall): FakeAnswer => ({ stdout: result(c.values[0], { left: 'skill' }) }), 'a skill folder of the app could not be removed'],
+    ['a skills folder is a link', (c: ExecCall): FakeAnswer => ({ stdout: result(c.values[0], { skills: 'linked' }) }), 'the skills folder there is a link'],
+    ['there is no answer', (): FakeAnswer => ({ code: 1 }), 'not all taken away'],
+  ])('a Remove where %s is logged, and the machine is still removed', async (_what, answer, words) => {
+    const { m, did } = await added(answer)
+    expect((await m.remove(did)).ok).toBe(true)
+    expect(m.list()).toEqual([])
+    expect(logs.some((l) => l.includes('the app\'s skills') && l.includes(words)), logs.join('\n')).toBe(true)
+  })
+
+  it('a removal the machine refuses takes nothing away', async () => {
+    const { ssh, m, did } = await added()
+    ssh.host = linuxHost({ remove: (c) => ({ stdout: result(c.values[0], {}, 'refused not-this-install') }) })
+    expect((await m.remove(did)).ok).toBe(false)
+    expect(taken(ssh)).toEqual([])
+  })
+
+  it('a Check takes them out of the folders of the assistants that are off in the app, and of no other', async () => {
+    const { ssh, m, did } = await added()
+    expect((await m.check(did)).ok).toBe(true)
+    expect(taken(ssh)).toEqual([['.other', '-']])
+  })
+
+  it('a session id the script takes goes with it', async () => {
+    const { ssh, m, did } = await added()
+    await m.remove(did)
+    for (const c of ssh.calls.filter((x) => x.script === 'homeskills')) expect(c.values[3]).toMatch(SID_RE)
   })
 })

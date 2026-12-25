@@ -284,9 +284,9 @@ The Tokenomics cost index is separate and is not affected by that switch.
   while both are on it keeps the copies already there up to date. For a Codex
   session on a machine you added, it writes the same ones into that machine's own
   `.codex` folder, under `skills/`; a Codex session starting there with a switch
-  off removes them, and turning Codex off or removing the machine leaves them
-  there. Codex lists them for every session that uses that folder, including ones
-  you start outside the app. Before it writes into your own Codex folder the app notes that folder's
+  off removes them, and so do a Check of the machine while Codex is off in the
+  app and removing the machine. Codex lists them for every session that uses that
+  folder, including ones you start outside the app. Before it writes into your own Codex folder the app notes that folder's
   path, and nothing else, in a small file in its own data folder, so that it
   can find its copies again to remove them. In either folder it rewrites or
   removes only the skill folders it marked as its own, never through a link,

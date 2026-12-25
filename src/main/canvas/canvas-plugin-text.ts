@@ -12,7 +12,7 @@
  *  the `homeskills` script on a machine), and its text. Both switches that remove the folder are named, for a user who opens the file
  *  in their own Codex folder (review B-S7). */
 export const STAGED_SKILL_MARK = '.ai-code-conductor-skill'
-export const STAGED_SKILL_MARK_TEXT = 'AI Code Conductor staged this skill folder. It rewrites the folder before each session while its built-in tools are on, and removes it when they, or the switch for this skill, are turned off or, in your own Codex folder, when Codex is turned off in the app.\n'
+export const STAGED_SKILL_MARK_TEXT = 'AI Code Conductor staged this skill folder. It rewrites the folder before each session while its built-in tools are on, and removes it when they, or the switch for this skill, are turned off. With Codex turned off in the app it removes it from your own Codex folder, and from a machine\'s at a Check there; removing a machine from the app removes it there too.\n'
 
 /** Bump when the manifest or skill content changes meaningfully. */
 export const PLUGIN_VERSION = '1.5.1'

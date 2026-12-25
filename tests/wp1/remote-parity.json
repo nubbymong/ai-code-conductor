@@ -314,7 +314,7 @@
     829
    ],
    "closes": "later",
-   "why": "Here and on a machine the same three skills now follow the same two switches, for both assistants: agent-canvas and canvas-plan while Agent tools are on, conductor-vision while Vision is on too. A Claude Code session on a machine has them as a plugin folder in its session folder since PARI42 PR 6 (src/main/providers/claude/remote-launch.ts); the second assistant there has them in its own skills folder on the machine, in folders the app marks (src/main/providers/codex/remote-launch.ts, the homeskills script), since LEFT44. What still differs: those copies are brought in line only by a start of that assistant there, so turning it off in the app or removing the machine leaves them, where here a pass of the app removes them."
+   "why": "Here and on a machine the same three skills now follow the same two switches, for both assistants: agent-canvas and canvas-plan while Agent tools are on, conductor-vision while Vision is on too. A Claude Code session on a machine has them as a plugin folder in its session folder since PARI42 PR 6 (src/main/providers/claude/remote-launch.ts); the second assistant there has them in its own skills folder on the machine, in folders the app marks (src/main/providers/codex/remote-launch.ts, the homeskills script), since LEFT44; a start of that assistant there brings them in line with the switches, Remove takes them away, and so does a Check while that assistant is off in the app. What still differs: a switch turned off in the app reaches the copies on a machine only at its next start or Check there, where here a pass of the app removes them at once."
   },
   {
    "id": "D46",

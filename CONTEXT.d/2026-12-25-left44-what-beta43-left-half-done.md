@@ -22,15 +22,16 @@ Choices worth knowing:
 
 - The Agent Canvas has no switch of its own, so "Canvas on" means Agent tools on.
 - Codex lists skills only from its own folder, so the machine copies go there.
-  A Codex start there with a switch off removes them. Turning Codex off in the
-  app, or removing the machine, leaves them. The remote parity list keeps that
-  as a difference (D45).
+  A Codex start there with a switch off removes them. Remove, and a Check while
+  Codex is off in the app, run the same script with no names, which takes away
+  the app's marked folders and nothing else; a failure is logged and holds
+  nothing up. The remote parity list keeps one difference (D45): the copies on
+  a machine follow a switch at the next start or Check there, not at once.
 - A machine that refuses the skills is logged, and the session starts.
 - The legacy Codex ledger has seven new rows and was rebound.
 
 Left for a later pull request: the message on Linux without a key store, a quoted
-limit notice in screen reader mode, measuring 25 tabs, and taking the machine
-copies away when Codex is turned off or the machine is removed.
+limit notice in screen reader mode, and measuring 25 tabs.
 
 ### Lines for the beta.44 entry
 

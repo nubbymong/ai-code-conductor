@@ -79,7 +79,7 @@ import {
   type ExecResult, type ScriptResult, type SshRunner, type SshTarget,
 } from './ssh-exec'
 import { HOST_HELPER_ROWS, hostHelperRow, hostHelperRowById, readBundledHostHelpers, type BundledHostHelper, type HostPair, type HostRowId, type HostSystem } from './manifest'
-import { hostHelperOs, hostPathIsAbsolute, isHostFlavour, isWindowsJobReading, isWindowsOuterShell, type HostFlavour, type WindowsJobReading, type WindowsOuterShell } from './host-flavour'
+import { hostFlavour, hostHelperOs, hostPathIsAbsolute, isHostFlavour, isWindowsJobReading, isWindowsOuterShell, type HostFlavour, type WindowsJobReading, type WindowsOuterShell } from './host-flavour'
 import { hexText, readProbeRelease, readRecordRelease } from './os-release'
 import { isIpAddressText, readCheckReach, sameAddress, type CheckReach } from '../../shared/machine-reach'
 import { REMOTE_TOOLS_TIMEOUT_MS, readStoredTools, readToolsLine, toolsSystemOf } from '../machine-tools'
@@ -97,7 +97,7 @@ import type { RemoteActionResult, RemoteAddCandidate, RemoteAddMachine, RemoteCo
 import { REMOTE_ADDRESS_MAX, REMOTE_MACHINE_NAME_MAX, REMOTE_NO_CLAUDE_NOTE, REMOTE_PORT_MAX, REMOTE_NO_CLAUDE_NOTE_WINDOWS, REMOTE_NO_CLI_NOTE, REMOTE_OTHER_HELPER, REMOTE_TOKEN_RE, REMOTE_WSL_NOTE, WINDOWS_CONSENT_LEAD, WINDOWS_REMOTE_OS_SET, remoteAiccFolder, windowsShellName } from '../../shared/remote-machines'
 import type { ScriptContainer, ScriptHost } from './host-scripts'
 import type { ContainerDeps } from './container'
-import { WINDOWS_HELPER_FILES, windowsLaunchHash, windowsUploadLines } from './scripts-windows'
+import { WINDOWS_HELPER_FILES, windowsLaunchHash, windowsScriptInput, windowsUploadLines } from './scripts-windows'
 import { firstProbe, readPosixProbe, readWindowsAnswer, readWindowsProbe, windowsLanguageOf, windowsShellOf, type WindowsLanguageMode } from './windows-probe'
 // review.ts imports this file too; both use the other's only inside functions.
 import { hostRunRequest, parseRunResult } from './review'
@@ -1314,6 +1314,7 @@ export function homeSkillsLeft(said: ReadonlyMap<string, string>): string {
     said.get('skills') === 'linked' ? 'the skills folder there is a link, so nothing was changed' : '',
     said.has('linked') ? 'a linked skill folder was left as it is' : '',
     said.has('own') ? 'a skill of your own with the same name was left as it is' : '',
+    said.has('left') ? 'a skill folder of the app could not be removed' : '',
   ].filter(Boolean).join('; ')
 }
 
@@ -1410,6 +1411,9 @@ export interface MachinesDeps {
     save: (did: string, password: string) => boolean
     remove: (did: string) => boolean
   }
+  /** The folders in a home from which an assistant lists the app's skills (ProviderRemoteLaunch.skillsHome), each with
+   *  whether that assistant is on in the app. Remove takes the app's copies out of every one; a Check, of those off. */
+  skillHomes?: () => ReadonlyArray<{ home: string; on: boolean }>
   log: (message: string) => void
   now?: () => number
   random?: () => string
@@ -2137,6 +2141,8 @@ export class RemoteMachines {
       const b = await this.deps.bundled()
       if (!b.ok) return { result: { ok: false, message: b.why } }
       const made = await this.provision({ did: m.did, target: { host: m.host, port: m.port, user: m.user }, label: m.label, helpers: b.helpers, first: false, addedAt: m.addedAt, known: m })
+      // LEFT44 (c): the app's skills go from the folders of the assistants that are off in the app.
+      if (made.ok) await this.takeSkillsAway(made.record, 'off')
       const f = this.load(true)
       // 2.1.3-beta.32 (plan D39, D43): its name as it is now (a rename made
       // while the Check ran counts), then what the Check read (namedRecord).
@@ -2378,6 +2384,7 @@ export class RemoteMachines {
     }
     const removed = await this.runRemove(target, m.did, install, scriptHostOf(m))
     if (!removed.ok) return signedOut ? { ok: false, message: `${removed.message}${signedOut}` } : removed
+    await this.takeSkillsAway(m, 'every')
     await this.forget(m)
     this.deps.log(`[remote-helper] removed ${m.user}@${m.host}:${m.port} (${m.did.slice(0, 8)})`)
     return { ok: true, message: `Removed the session helper from ${machineName(m)}.${signedOut}` }
@@ -2562,6 +2569,29 @@ export class RemoteMachines {
     } finally {
       this.busy.delete(key)
       this.keyFiles.delete(key)
+    }
+  }
+
+  /** The app's own skills out of the folders in the machine's home from which a CLI lists them (`homeskills` with no names:
+   *  never through a link, never a folder without the app's mark): `every` such folder, or those whose assistant is `off` in
+   *  the app. Best effort: what stays is logged, and nothing waits on it or fails for it. */
+  private async takeSkillsAway(m: RemoteMachineRecord, which: 'every' | 'off'): Promise<void> {
+    for (const { home, on } of this.deps.skillHomes?.() ?? []) {
+      if (which === 'off' && on) continue
+      const left = (why: string): void => this.deps.log(`[remote-helper] ${m.host}: the app's skills in its ${home} folder there were not all taken away (${why})`)
+      try {
+        const nonce = newNonce()
+        // (The session id a start places for; taking away asks for no session.)
+        const values = [nonce, m.did, this.installId(), nonce, home, '-']
+        const text = hostFlavour(m) === 'windows' ? { stdin: windowsScriptInput('homeskills', values) } : {}
+        const r = await runScript(this.deps.runner, { host: m.host, port: m.port, user: m.user }, 'homeskills', values, { ...text, host: scriptHostOf(m) })
+        const failed = this.sshFailed(m.host, r)
+        const said = failed ? null : readScriptResult(r.stdout, nonce)
+        const why = failed ?? (!said ? 'no answer' : said.ok ? homeSkillsLeft(said.values) : refusalText(said.refused))
+        if (why) left(why)
+      } catch (err) {
+        left((err as Error).message)
+      }
     }
   }
 

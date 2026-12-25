@@ -1258,22 +1258,23 @@ const SPECS = {
    * that folder's name in the home, `L` the flat names, among the session's files (with their mark, `sk-mark`), to place as
    * `skills/<name>/SKILL.md` there, or `-` for none. The app's own marked folders that are not named are taken away. A folder of
    * that name without the mark, a link at it, and a linked `H` or `skills` are never written through; each is said by its kind
-   * (`own`, `linked`, `skills linked`).
+   * (`own`, `linked`, `skills linked`, and `left` for one of the app's that could not be removed). With `-` it takes away only,
+   * and asks for neither the app's folder nor a session: Remove, and a Check while the CLI's assistant is off in the app.
    */
   homeskills: {
     values: [SESSION, { name: 'cli folder', re: CLI_HOME_RE }, { name: 'skill files', re: SKILL_FILES_RE }],
     text: join([
       'N=$1; D=$2; I=$3; X=$4; H=$5; L=$6',
       ...CHECKS,
-      ...EXISTING,
+      `[ "$L" = - ] || { ${EXISTING.join('; ')}; }`,
       'umask 077',
       `case "$X" in *${NOT_SID}*|"") no bad-session;; esac`,
       'Q=$A/sessions/$X; C=$HOME/$H; S=$C/skills',
-      '[ -d "$Q" ] && [ ! -L "$Q" ] && pv "$Q" || no session-folder-not-private',
+      '[ "$L" = - ] || { [ -d "$Q" ] && [ ! -L "$Q" ] && pv "$Q"; } || no session-folder-not-private',
       '[ ! -L "$C" ] && [ ! -L "$S" ] || { r skills linked; r end ok; exit 0; }',
       `for e in ${PLUGIN_SKILLS.map(([flat, name]) => `${flat}:${name}`).join(' ')}; do m=\${e%:*}; d=$S/\${e#*:}; k=$d/${STAGED_SKILL_MARK}; o=; [ -d "$d" ] && [ ! -L "$d" ] && [ -f "$k" ] && [ ! -L "$k" ] && o=1`,
       'case ",$L," in *",$m,"*) [ -n "$o" ] || { [ ! -L "$d" ] || { r linked skill; continue; }; [ ! -e "$d" ] || { r own skill; continue; }; }; [ ! -d "$d/SKILL.md" ] && mkdir -p -- "$d" && cp -f -- "$Q/sk-mark" "$k" && mv -f -- "$Q/$m" "$d/SKILL.md" || no cannot-place;;'
-        + ' *) [ -z "$o" ] || { rm -f -- "$d/SKILL.md" "$k" || no cannot-remove; rmdir -- "$d" 2>/dev/null || :; };; esac; done',
+        + ' *) [ -z "$o" ] || { rm -f -- "$d/SKILL.md" "$k" || r left skill; rmdir -- "$d" 2>/dev/null || :; };; esac; done',
       'r end ok',
     ]),
   },

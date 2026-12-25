@@ -108,11 +108,21 @@ describe('LEFT44 (c): the homeskills script of each table, for a CLI that takes 
     expect(text).toContain('[ -d "$d" ] && [ ! -L "$d" ] && [ -f "$k" ] && [ ! -L "$k" ] && o=1')
     expect(text).toContain('[ -n "$o" ] || { [ ! -L "$d" ] || { r linked skill; continue; }; [ ! -e "$d" ] || { r own skill; continue; }; }')
     // Removal: the app's two files of its own folder, then the folder only if that left it empty.
-    expect(text.match(/\brm\b[^;]*/g)).toEqual(['rm -f -- "$d/SKILL.md" "$k" || no cannot-remove'])
+    expect(text.match(/\brm\b[^;]*/g)).toEqual(['rm -f -- "$d/SKILL.md" "$k" || r left skill'])
     expect(text).not.toContain('rm -r')
   })
 
   const loadedText = (): string => windowsLoadedText('homeskills', windowsScriptSpec('homeskills'), [N, D, I, X, HOME, SKILLS])
+
+  it('taking away (`-`) needs neither the app\'s folder nor a session there, and goes on past a folder it cannot remove', () => {
+    const text = scriptText('homeskills')
+    expect(text).toContain('[ "$L" = - ] || { pv "$HOME/.aicc" || no aicc-folder-not-private; pv "$A" || no device-folder-not-private; mk || no not-this-install; }')
+    expect(text).toContain('[ "$L" = - ] || { [ -d "$Q" ] && [ ! -L "$Q" ] && pv "$Q"; } || no session-folder-not-private')
+    const windows = loadedText()
+    expect(windows).toContain("if($L -cne '-'){foreach($v in $B,$A){")
+    expect(windows).toContain("if($L -cne '-' -and (![IO.Directory]::Exists($Q) -or !(AiccPv $Q))){AiccNo 'session-folder-not-private'}")
+    expect(windows).toContain('catch{AiccOut left skill}')
+  })
 
   it('the Windows script holds the same rules; it is loaded, so its command fits the budget in both forms', () => {
     for (const form of [1, 2] as const) expect(windowsScriptText('homeskills', [N, D, I, X, HOME, SKILLS], form).length, `form ${form}`).toBeLessThanOrEqual(WINDOWS_SCRIPT_MAX)

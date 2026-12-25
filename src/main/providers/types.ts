@@ -596,6 +596,9 @@ export interface RemoteLimitsReading {
  *  read (a launch whose program, arguments or variables differ is refused),
  *  only the files and keep-lists may. */
 export interface ProviderRemoteLaunch {
+  /** The folder in the home on the machine from whose `skills/` this CLI lists the app's skills (RemoteLaunch.homeSkills),
+   *  so a Remove and a Check can take them out of it. Absent: the CLI takes them another way. */
+  readonly skillsHome?: string
   /** The host files the launch needs read first, in order; none: nothing is read. */
   hostReads(options: RemoteLaunchOptions, machine: RemoteLaunchMachine): readonly RemoteHostRead[]
   /** 2.1.3-beta.34 (the approved "Restart session" mockup v2, D4): the CLI's

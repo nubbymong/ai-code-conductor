@@ -1542,9 +1542,11 @@ Linux), then `npm install -g @anthropic-ai/claude-code`.
 - **Skills follow their switches.** A session is given the canvas review and
   canvas plan skills while Agent tools are on, and the browser skill while Vision
   is on too, here and on a machine you added. A Codex session on a machine gets
-  them in that machine's own `.codex` skills folder; a Codex session starting
-  there with a switch off removes them, and turning Codex off or removing the
-  machine leaves them there for you to delete.
+  them in that machine's own `.codex` skills folder. A Codex session starting
+  there with a switch off removes them, for sessions already running in that
+  folder too; a Check of the machine while Codex is off in the app removes them,
+  and so does removing the machine. Another computer of yours that uses that
+  machine puts them back at its next Codex start there.
 - **Ask Conductor on Codex cannot pass on emoji typed into Codex's prompt.**
   When the question has to be typed into Codex's prompt, CCC removes the
   characters it cannot take first, and the Ask Conductor row says how many. Say

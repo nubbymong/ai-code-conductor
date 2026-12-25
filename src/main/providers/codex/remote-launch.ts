@@ -539,6 +539,7 @@ function codexRemoteSkills(o: Pick<RemoteLaunchOptions, 'tools' | 'skillsOff'>):
 export const codexRemoteLaunch: ProviderRemoteLaunch = {
   // Decided Q1: a Codex session has no usual SSH path, and none is built.
   helperOnly: true,
+  skillsHome: CODEX_REMOTE_ACCOUNTS.links.home,
   // Codex reads its own config on the host; the app reads nothing there first.
   hostReads: () => [],
   // 2.1.3-beta.34 (Restart session v2, D4): its package manager's update on

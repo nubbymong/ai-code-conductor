@@ -244,6 +244,16 @@ describe.skipIf(!POSIX || !BASE)('the session\'s plugin tree on a real sh', () =
     }
   })
 
+  it('homeskills: `-` takes the app\'s away with the app\'s own folder there gone', () => {
+    const h = home('take-away')
+    expect(h.files(SKILL_FILES).out).toBe(ok)
+    expect(h.skills(SKILL_NAMES).out).toBe(ok)
+    fs.rmSync(path.join(h.home, '.aicc'), { recursive: true, force: true })
+    const r = h.skills('-')
+    expect(r.out, r.err).toBe(ok)
+    expect(fs.readdirSync(path.join(h.home, '.codex', 'skills'))).toEqual([])
+  })
+
   it('homeskills: a linked skills folder is left alone and said so', () => {
     const h = home('linked-skills')
     const elsewhere = path.join(h.home, 'dotfiles')
