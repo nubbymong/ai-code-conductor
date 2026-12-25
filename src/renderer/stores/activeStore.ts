@@ -63,7 +63,8 @@ import type { HookEventSignal, RunningCount, ScreenRunning } from '../../shared/
  *    own rule and only for the kinds it speaks of, while no turn is on (its
  *    end heard, or its silence).
  *    The session's end and a restart clear it, and a tab that is not live
- *    shows none.
+ *    shows none. A count whose assistant's prompt is gone from the screen,
+ *    with nothing heard for AGENT_LOST_MS, is dropped (a killed program).
  *  - A SCREEN THAT SAYS MORE is read for every open tab (2.1.3-beta.44): where
  *    a harness says its model, or what it keeps running, only on its screen
  *    (descriptor footerShown, runningFromScreenOnly). A tab that printed is
@@ -150,6 +151,10 @@ const listed = new Map<string, RunningCount>()
 const turnOn = new Set<string>()
 // Per session: what its screen said at the last look, where that was less than was held. The next look must agree.
 const saidLess = new Map<string, ScreenRunning>()
+// Per session (epoch ms): its last hook event, and when it was last heard as of the look that found its prompt on its
+// screen: it is not looked at for a lost program again until it is heard.
+const toldAt = new Map<string, number>()
+const promptAt = new Map<string, number>()
 // Per session: what its screen says runs, where the harness says it only there, with the run it was read of.
 const onScreen = new Map<string, { count: RunningCount; run: number }>()
 // Tabs that printed since their screen was last read, and per tab: whether its harness has anything to read there, when
@@ -211,7 +216,7 @@ function setsEqual(a: Set<string>, b: Set<string>): boolean {
 function publishWorking(): void {
   const next = new Set(lastOutputAt.keys())
   if (!setsEqual(useActiveStore.getState().activeIds, next)) useActiveStore.setState({ activeIds: next })
-  if (next.size === 0 && checkTimer !== null && !mayLower() && readDue.size === 0) { clearTimeout(checkTimer); checkTimer = null }
+  if (next.size === 0 && checkTimer !== null && !mayLower() && readDue.size === 0 && lostDue() === Infinity) { clearTimeout(checkTimer); checkTimer = null }
 }
 
 const sessionOf = (id: string): Session | undefined => useSessionStore.getState().sessions?.find((s) => s.id === id)
@@ -245,6 +250,8 @@ function forgetRunning(id: string): void {
 function forgetRun(id: string): void {
   forgetRunning(id)
   turnOn.delete(id)
+  toldAt.delete(id)
+  promptAt.delete(id)
   onScreen.delete(id)
   unread.delete(id)
   readDue.delete(id)
@@ -281,14 +288,39 @@ function noteRunning(id: string, e: HookEventSignal): void {
   armCheck()
 }
 
-/** What a tab's screen says runs, by its assistant's own rule; null where it cannot say. */
-function runningOnScreen(id: string): ScreenRunning | null {
+/** What a tab's screen says runs, by its assistant's own rule; null where its prompt is not on the screen, undefined
+ *  where there is no screen to read. */
+function runningOnScreen(id: string): ScreenRunning | null | undefined {
   const rule = tryGetRendererProvider(sessionOf(id)?.provider ?? DEFAULT_PROVIDER_ID)?.backgroundTasksOnScreen
-  if (!rule) return null
+  if (!rule) return undefined
   return quietScreenRead(() => {
     const lines = readSessionScreen(id)
-    return lines && lines.length > 0 ? rule(lines) : null
+    return lines && lines.length > 0 ? rule(lines) : undefined
   })
+}
+
+/** The sessions that hold a count. */
+const counted = (): Set<string> => new Set([...listed.keys(), ...onScreen.keys()])
+/** When a session last printed or told of an event. */
+const heardAt = (id: string): number => Math.max(printedAt.get(id) ?? 0, toldAt.get(id) ?? 0)
+
+/** A count held of an assistant that is gone is dropped: its prompt is not on its screen and nothing was heard of it for
+ *  AGENT_LOST_MS (a program killed hard inside a shell that stays open sends no end). */
+function dropLost(now: number): void {
+  for (const id of counted()) {
+    const heard = heardAt(id)
+    if (now - heard < AGENT_LOST_MS || promptAt.get(id) === heard || !isLive(id)) continue
+    const said = runningOnScreen(id)
+    if (said) promptAt.set(id, heard)
+    else if (said === null) { forgetRunning(id); onScreen.delete(id); agentsHeard.delete(id) }
+  }
+}
+
+/** When the next count is old enough to be looked at for a lost program. */
+function lostDue(): number {
+  let due = Infinity
+  for (const id of counted()) if (promptAt.get(id) !== heardAt(id) && isLive(id)) due = Math.min(due, heardAt(id) + AGENT_LOST_MS)
+  return due
 }
 
 /** `held` with each kind a screen says fewer of lowered to what it says, or null where it says fewer of none. */
@@ -396,15 +428,15 @@ function lowerByScreen(): void {
   publishRunning()
 }
 
-/** Set the one check: for when the next working session is due, or CHECK_EVERY_MS
- *  on while a turn's end is kept or a count may be lowered, or when a screen is due to be read if that is sooner. A check
- *  already set stays unless this is sooner. */
+/** Set the one check: for when the next working session is due, or a count is old enough to be looked at, or
+ *  CHECK_EVERY_MS on while a turn's end is kept or a count may be lowered, or when a screen is due to be read if that is
+ *  sooner. A check already set stays unless this is sooner. */
 function armCheck(): void {
   const lowering = mayLower()
   let screen = Infinity
   for (const { at } of readDue.values()) screen = Math.min(screen, at)
-  if (lastOutputAt.size === 0 && !lowering && screen === Infinity) return
-  let due = Infinity
+  let due = lostDue()
+  if (lastOutputAt.size === 0 && !lowering && screen === Infinity && due === Infinity) return
   for (const at of lastOutputAt.values()) due = Math.min(due, at + IDLE_AFTER_MS)
   const now = Date.now()
   const at = Math.min(now + Math.max(CHECK_EVERY_MS, endedUnderAgents.size > 0 || lowering ? 0 : due - now), Math.max(screen, now))
@@ -421,6 +453,7 @@ function checkIdle(): void {
   // A kept end is taken here once no agent holds it (never at the agent's own end: the main agent that end wakes
   // says so a moment later), and goes with a mark that silence ended.
   for (const id of endedUnderAgents) if (!lastOutputAt.has(id) || !agentRunning(id, now)) endTurn(id)
+  dropLost(now)
   lowerByScreen()
   readScreens(now)
   publishWorking()
@@ -487,6 +520,7 @@ function noteTurnEvent(e: HookEventSignal): void {
   const id = e?.sessionId
   if (!id || !dataSubs.has(id)) return
   const now = Date.now()
+  toldAt.set(id, now)
   noteAgent(id, e, now)
   if (TURN_ON_EVENTS.has(e.event)) {
     // A subagent's tool is work, and says nothing of the main agent's turn.
@@ -634,6 +668,8 @@ export function teardownActiveListeners(): void {
   turnOn.clear()
   saidLess.clear()
   onScreen.clear()
+  toldAt.clear()
+  promptAt.clear()
   unread.clear()
   hasScreen.clear()
   readAt.clear()
