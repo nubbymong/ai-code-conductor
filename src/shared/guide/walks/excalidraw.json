@@ -89,11 +89,10 @@
       "view": [
         "whole"
       ],
-      "rest": "after",
       "shows": [
         {
           "file": "src/renderer/components/ExcalidrawModal.tsx",
-          "button": "Copied"
+          "button": "Copy to clipboard"
         }
       ],
       "acts": [

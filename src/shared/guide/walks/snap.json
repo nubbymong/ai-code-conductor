@@ -105,7 +105,7 @@
       "cut": true,
       "shows": [
         {
-          "terminal": "[Image #1]"
+          "terminal": "just snapped"
         }
       ],
       "acts": [
@@ -118,7 +118,7 @@
               "snap": "gone"
             },
             {
-              "terminal": "[Image #1]"
+              "terminal": "just snapped"
             }
           ]
         }
