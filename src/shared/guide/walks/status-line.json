@@ -541,6 +541,17 @@
         {
           "do": "press",
           "target": {
+            "file": "src/renderer/components/TitleBar.tsx",
+            "button": "Show sidebar"
+          },
+          "expect": {
+            "file": "src/renderer/components/Sidebar.tsx",
+            "testid": "running-list"
+          }
+        },
+        {
+          "do": "press",
+          "target": {
             "map": "tab-strip.session-tab.tab",
             "text": "docs-site"
           },
