@@ -4,12 +4,8 @@
 // the picture at all.
 'use strict'
 
-const fs = require('fs')
-const path = require('path')
+const stripSettings = require('../lib/strip-settings.cjs')
 
 module.exports = function states({ stage }) {
-  const file = path.join(stage.RES, 'CONFIG', 'settings.json')
-  const settings = JSON.parse(fs.readFileSync(file, 'utf8'))
-  settings.statusLine = { ...(settings.statusLine || {}), showResetTime: false, showCost: false, showTokens: false, showLinesChanged: false, showDuration: false }
-  fs.writeFileSync(file, JSON.stringify(settings, null, 2))
+  stripSettings(stage, { showResetTime: false })
 }

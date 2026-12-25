@@ -8,7 +8,7 @@
  * system's choosing, and is closed by the test. Nothing sets a screen: the
  * command is a stand-in that only keeps what it was asked.
  */
-import { readFileSync, mkdtempSync, rmSync, copyFileSync } from 'node:fs'
+import { readFileSync, mkdtempSync, rmSync, copyFileSync, mkdirSync, writeFileSync } from 'node:fs'
 import { get } from 'node:http'
 import type { AddressInfo, Server } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -99,5 +99,23 @@ describe('Snap’s screen', () => {
     const ran: [string, string[]][] = []
     snap().setScreen({ facts: runner, run: (program: string, args: string[]) => { ran.push([program, args]) } })
     expect(ran).toEqual([['pwsh', ['-NoProfile', '-NonInteractive', '-Command', 'Set-DisplayResolution -Width 1920 -Height 1080 -Force']]])
+  })
+})
+
+// The status line's walk and the credits walk leave the same figures off the
+// strip and differ only in its reset times.
+describe('the figures a walk leaves off the status line', () => {
+  it.each([['status-line', true], ['credits', false]])('%s: reset times %s, the other figures off, the rest of the settings kept', (walk, reset) => {
+    const res = mkdtempSync(join(tmpdir(), 'strip-settings-'))
+    folders.push(res)
+    mkdirSync(join(res, 'CONFIG'))
+    const file = join(res, 'CONFIG', 'settings.json')
+    writeFileSync(file, JSON.stringify({ theme: 'dark', statusLine: { showModel: true, showCost: true } }))
+    require(join(WALKS, `states/${walk}.cjs`))({ stage: { RES: res } })
+    expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({
+      theme: 'dark',
+      statusLine: { showModel: true, showResetTime: reset, showCost: false, showTokens: false, showLinesChanged: false, showDuration: false },
+    })
+    expect(readFileSync(join(WALKS, `states/${walk}.cjs`), 'utf8')).toContain("require('../lib/strip-settings.cjs')")
   })
 })
