@@ -434,6 +434,30 @@ describe('BottomBar: Claude Code installed in Anthropic\'s folder, off PATH', ()
     }
   })
 
+  it('a change Windows did not announce keeps the help open with the sentence that says to open the app again', async () => {
+    const api = (globalThis as any).window.electronAPI
+    const before = { cli: api.cli, pa: api.providerAccounts }
+    try {
+      api.cli = { check: vi.fn(() => Promise.resolve(false)) }
+      const addToPath = vi.fn(async () => ({ ok: true, added: 'added', installation: {}, pathHint: { kind: 'restart' } }))
+      api.providerAccounts = { installRecipes: vi.fn(async () => RECIPES), discover: vi.fn(async () => ({ ok: true, installation: {}, pathHint: HINT })), addToPath }
+      useSessionStore.setState({ sessions: [], activeSessionId: null })
+      await render()
+      await settleRed()
+      await act(async () => { (container.querySelector('[data-testid="bottom-bar-cli"]') as HTMLElement).click() })
+      await flush()
+      await act(async () => { byTest('bottombar-cli-recheck')!.click() })
+      await flush()
+      await act(async () => { byTest('bottombar-path-add')!.click() })
+      await flush()
+      expect(byTest('bottombar-path-restart')!.textContent).toBe('Quit the app and open it again to use it.')
+      expect(byTest('bottombar-path-add')).toBeNull()
+    } finally {
+      api.cli = before.cli
+      api.providerAccounts = before.pa
+    }
+  })
+
   // A restart that only MAY help (Claude Code was not seen; pathHintIsNote)
   // is a note: the help keeps its own still-not-found line and shows the note
   // after it, as the setup screen does. A hint that
@@ -464,7 +488,7 @@ describe('BottomBar: Claude Code installed in Anthropic\'s folder, off PATH', ()
       hint = { kind: 'restart' }
       await act(async () => { byTest('bottombar-cli-recheck')!.click() })
       await flush()
-      expect(byTest('bottombar-path-restart')!.textContent).toContain('Quit AI Code Conductor and start it again')
+      expect(byTest('bottombar-path-restart')!.textContent).toBe('Quit the app and open it again to use it.')
       expect(byTest('bottombar-cli-after-install')).toBeNull()
     } finally {
       api.cli = before.cli

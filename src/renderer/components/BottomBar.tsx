@@ -179,7 +179,11 @@ export default function BottomBar({ currentView, onViewChange, onUpdateRequested
       toolName="Claude Code"
       providerId="claude"
       testIdPrefix="bottombar"
-      onAdded={() => { void recheck('checked') }}
+      onAdded={(r) => {
+        // Windows did not announce the change: the help stays, with the sentence that says to open the app again.
+        if (r.pathHint?.kind === 'restart') setPathHint(r.pathHint)
+        else void recheck('checked')
+      }}
     />
   )
 

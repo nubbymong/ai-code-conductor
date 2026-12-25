@@ -531,7 +531,7 @@ describe("first-run setup: Claude Code installed in Anthropic's folder, off PATH
     setup.probeCli.mockResolvedValue({ installed: false, probe: 'PATH walk', pathHint: { kind: 'restart' } })
     await renderMissing()
     expect(byTest('setup-path-restart')!.textContent).toBe(
-      'Claude Code is in a folder that your PATH in Windows names, but this app could not pick that folder up while it runs. Quit AI Code Conductor and start it again so it starts with that PATH.',
+      'Quit the app and open it again to use it.',
     )
     expect(byTest('setup-path-add')).toBeNull()
   })

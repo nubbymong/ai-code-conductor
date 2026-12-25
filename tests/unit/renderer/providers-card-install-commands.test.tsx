@@ -352,11 +352,20 @@ describe('Providers card: a CLI in its publisher\'s folder, off PATH', () => {
     expect(byTest('provider-claude-path-add')).not.toBeNull()
   })
 
+  it('after Add it to PATH for me, a change Windows did not announce keeps the row and says to open the app again', async () => {
+    pa.discover.mockResolvedValue({ ok: true, installation: {}, pathHint: { kind: 'add-to-path', folder: '%APPDATA%' + String.fromCharCode(92) + 'npm' } })
+    pa.addToPath.mockResolvedValueOnce({ ok: true, added: 'added', installation: {}, pathHint: { kind: 'restart' } })
+    await render(codex({ discoveryState: 'missing', version: undefined }))
+    await click('provider-check-again-codex')
+    await click('provider-codex-path-add')
+    expect(byTest('provider-codex-path-restart')!.textContent).toBe('Quit the app and open it again to use it.')
+  })
+
   it('a restart is advised only when main says it would help', async () => {
     pa.discover.mockResolvedValue({ ok: true, installation: {}, pathHint: { kind: 'restart' } })
     await render(codex({ discoveryState: 'missing', version: undefined }))
     await click('provider-check-again-codex')
-    expect(byTest('provider-codex-path-restart')!.textContent).toContain('Quit AI Code Conductor and start it again')
+    expect(byTest('provider-codex-path-restart')!.textContent).toBe('Quit the app and open it again to use it.')
   })
 
   // A restart that only MAY help (the CLI was not seen; pathHintIsNote) is a

@@ -22,6 +22,9 @@ const DS = '$'
 /** The run-once append the copied text is, into `target` (as the user's shell writes it). */
 const appendTo = (target: string) => "printf '" + BS + 'n' + 'export PATH="$HOME/.local/bin:$PATH"' + BS + "n' >> \"" + target + '"'
 const ZSH_COMMAND = appendTo(DS + '{ZDOTDIR:-$HOME}/.zprofile')
+/** The same for csh and tcsh, with their own way to add a folder. */
+const CSH_LINE = 'set path = ($HOME/.local/bin $path)'
+const appendCsh = (target: string) => "printf '" + BS + 'n' + CSH_LINE + BS + "n' >> \"" + target + '"'
 const w = (s: string) => s.replace(/\//g, BS)
 const HOME = w('C:/Users/u')
 const LOCAL_BIN = w('C:/Users/u/.local/bin')
@@ -392,10 +395,25 @@ describe('the copied PATH text (macOS and Linux): a run-once append into the fil
   })
 
   it('each command is one of a fixed set of constants, and every one adds the export line on a line of its own', () => {
-    expect(Object.values(POSIX_PATH_COMMANDS).sort()).toEqual([ZSH_COMMAND, appendTo('$HOME/.bash_login'), appendTo('$HOME/.bash_profile'), appendTo('$HOME/.profile')].sort())
-    for (const c of Object.values(POSIX_PATH_COMMANDS)) {
-      expect(c.startsWith("printf '" + BS + 'n' + POSIX_PATH_LINE + BS + "n' >> \"")).toBe(true)
+    expect(Object.values(POSIX_PATH_COMMANDS).sort()).toEqual([ZSH_COMMAND, appendTo('$HOME/.bash_login'), appendTo('$HOME/.bash_profile'), appendTo('$HOME/.profile'), appendCsh('$HOME/.cshrc'), appendCsh('$HOME/.tcshrc')].sort())
+    for (const [file, c] of Object.entries(POSIX_PATH_COMMANDS)) {
+      const line = file.endsWith('cshrc') ? CSH_LINE : POSIX_PATH_LINE
+      expect(c.startsWith("printf '" + BS + 'n' + line + BS + "n' >> \""), file).toBe(true)
       expect(c).not.toContain('~')
+    }
+  })
+
+  it('tcsh and csh: .tcshrc when it is there, else .cshrc, with their own way to add a folder', () => {
+    const has = (...names: string[]) => (p: string) => names.some((n) => p === path.posix.join('/home/u', n))
+    const cases: Array<[string, NodeJS.Platform, (p: string) => boolean, string]> = [
+      ['/bin/tcsh', 'darwin', has('.tcshrc', '.cshrc'), '.tcshrc'],
+      ['/bin/tcsh', 'linux', has('.cshrc'), '.cshrc'],
+      ['/bin/tcsh', 'linux', has(), '.cshrc'],
+      ['/bin/csh', 'darwin', has('.tcshrc'), '.tcshrc'],
+      ['/bin/csh', 'linux', has(), '.cshrc'],
+    ]
+    for (const [shell, platform, exists, name] of cases) {
+      expect(shellProfileFor(shell, platform, '/home/u', { HOME: '/home/u' }, exists), shell + ' ' + name).toEqual({ file: '~/' + name, line: appendCsh('$HOME/' + name) })
     }
   })
 
@@ -426,6 +444,13 @@ describe('Add it to PATH for me: only ever the one folder main computes, appende
     d.env.LOCALAPPDATA = w('D:/evil')
     await addToolFolderToPath('claude', d)
     expect(appendUserPath).toHaveBeenCalledWith(path.win32.join(HOME, '.local', 'bin'))
+  })
+
+  it('written, but Windows did not announce the change: added, and marked so', async () => {
+    const { d, appendUserPath } = deps({ entries: INSTALLED })
+    appendUserPath.mockResolvedValueOnce({ outcome: 'added', broadcast: false })
+    expect(await addToolFolderToPath('claude', d)).toEqual({ outcome: 'added', unannounced: true })
+    expect(d.env.Path!.endsWith(`;${LOCAL_BIN}`)).toBe(true)
   })
 
   it('already on the registry PATH: nothing written, and this process takes the folder in', async () => {
