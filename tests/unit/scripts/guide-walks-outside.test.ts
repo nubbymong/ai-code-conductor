@@ -67,6 +67,8 @@ describe('the sample CLI and a pasted picture', () => {
   it('answers Snap’s sentence where the walk asks, and no other prompt', () => {
     const copy = made({ answer: true })
     expect(copy).toContain(paste().ANSWER)
+    // The copy runs on its own: nothing of this file's names is left in it.
+    expect(copy).not.toContain('ANSWER_MS')
     expect(() => new Script(copy.replace(/^#!.*/, ''))).not.toThrow()
     expect(paste().ASKS.test('[Image #1]  I just snapped a region of my screen, please view it.')).toBe(true)
     expect(paste().ASKS.test('Snap the screen')).toBe(false)

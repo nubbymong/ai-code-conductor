@@ -12,6 +12,8 @@ const path = require('path')
 const FILE = 'fake-guide.js'
 /** Snap's sentence (src/shared/clipboard-paste.ts), where a walk asks for the answer. */
 const ASKS = /snapped a region of my screen/
+// Long enough for the picture of the prompt sent to be taken first.
+const ANSWER_MS = 8000
 // Made up: an assistant's own words about the region the Snap walk takes.
 const ANSWER = 'I see the test run in your picture: 25 passed, none failed. What should I do with it?'
 
@@ -31,7 +33,7 @@ function copy(text, { answer = false } = {}) {
     `if (${ASKS}.test(text)) {`,
     `      hook('UserPromptSubmit', { prompt: text })`,
     `      state = 'working'; workStarted = Date.now(); drawBlock()`,
-    `      setTimeout(() => { push({ type: 'text', text: ${JSON.stringify(ANSWER)} }); state = 'idle'; drawBlock(); hook('Stop', { stop_hook_active: false }) }, 1500)`,
+    `      setTimeout(() => { push({ type: 'text', text: ${JSON.stringify(ANSWER)} }); state = 'idle'; drawBlock(); hook('Stop', { stop_hook_active: false }) }, ${ANSWER_MS})`,
     `      return`,
     `    }`,
   ].join('\n')
