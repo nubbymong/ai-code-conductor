@@ -152,7 +152,7 @@ describe('the worker and the copies of machines', () => {
     const root = copiesRoot(path.join(tmp, 'data'))
     const id = copyId(did, format, `h:${digestOf(Buffer.from(text.slice(0, 80)))}`, 0)
     const file = copyName(id, 0, format)
-    await writeCopyMeta(root, did, id, { file, format, accountKey: '', taken: Buffer.byteLength(text), rev: 0, skipping: false, tail: digestOf(Buffer.from(text).subarray(-1024)) })
+    await writeCopyMeta(root, did, id, { file, format, accountKey: '', taken: Buffer.byteLength(text), rev: 0, skipping: false, tail: digestOf(Buffer.from(text).subarray(-1024)), wordsFrom: 0, seenOff: false })
     fs.writeFileSync(copyPath(root, did, file), text)
     return copyPath(root, did, file)
   }

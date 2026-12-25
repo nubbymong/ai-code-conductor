@@ -53,7 +53,7 @@ async function copy(did: string, text: string): Promise<string> {
   const root = copiesRoot(dir)
   const id = copyId(did, 'claude-jsonl', `h:${digestOf(Buffer.from(text))}`, 0)
   const file = copyName(id, 0, 'claude-jsonl')
-  await writeCopyMeta(root, did, id, { file, format: 'claude-jsonl', accountKey: '', taken: Buffer.byteLength(text), rev: 0, skipping: false, tail: digestOf(Buffer.from(text).subarray(-1024)) })
+  await writeCopyMeta(root, did, id, { file, format: 'claude-jsonl', accountKey: '', taken: Buffer.byteLength(text), rev: 0, skipping: false, tail: digestOf(Buffer.from(text).subarray(-1024)), wordsFrom: 0, seenOff: false })
   writeFileSync(copyPath(root, did, file), text)
   return copyPath(root, did, file)
 }

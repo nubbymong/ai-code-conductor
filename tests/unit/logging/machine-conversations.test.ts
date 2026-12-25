@@ -85,11 +85,9 @@ let bound: Array<{ appId: string; path: string; format: string }>
 let queries: string[]
 let changed: string[]
 let service: boolean
-let windows: Map<string, Array<[number, number | null]>>
 let clock: number
 
 function deps(extra: Partial<MachineConversationsDeps> = {}): MachineConversationsDeps {
-  const holders = new Map<string, Set<string>>()
   return {
     dataDir: () => dir,
     files: (appId) => machines.get(tabMachine.get(appId) ?? '')?.calls,
@@ -102,23 +100,9 @@ function deps(extra: Partial<MachineConversationsDeps> = {}): MachineConversatio
       bindTranscript: (appId, p, _c, _v, format) => { bound.push({ appId, path: p, format: String(format) }) },
       query: async (kind) => { queries.push(kind); return [] },
     }),
-    gaps: {
-      keep: (holder, key, since) => {
-        const list = windows.get(key) ?? []
-        list.push([since, null])
-        windows.set(key, list)
-        holders.set(holder, (holders.get(holder) ?? new Set()).add(key))
-      },
-      close: (holder, now) => {
-        for (const key of holders.get(holder) ?? []) for (const w of windows.get(key) ?? []) if (w[1] === null) w[1] = now
-        holders.delete(holder)
-      },
-      covered: (key, ts) => (windows.get(key) ?? []).some(([a, b]) => ts === null || (ts >= a && (b === null || ts < b))),
-    },
     changed: (appId) => { changed.push(appId) },
     log: () => {},
     now: () => clock,
-    startedAt: 0,
     ...extra,
   }
 }
@@ -163,7 +147,6 @@ beforeEach(() => {
   queries = []
   changed = []
   service = true
-  windows = new Map()
   clock = Date.parse('2026-03-01T11:00:00.000Z')
 })
 afterEach(() => { fs.rmSync(dir, { recursive: true, force: true }) })
@@ -363,15 +346,16 @@ describe('words and numbers', () => {
     expect(copies()).toHaveLength(1)
   })
 
-  it('asks nothing and keeps nothing with indexing and Tokenomics both off', async () => {
+  it('reads no byte and copies nothing with indexing and Tokenomics both off', async () => {
     settings = { loggingEnabled: false }
     usageOn = false
     const mc = createMachineConversations(deps())
     const t = watch(mc, 'tab1')
     t.machine.put(1, said(SENTENCE))
     await t.turn()
-    expect(t.machine.asked).toEqual([])
-    expect(allFiles(dir)).toEqual([])
+    expect(t.machine.asked).toEqual(['list'])
+    expect(copies()).toEqual([])
+    expect(holding('heron')).toEqual([])
   })
 
   it('takes an agent\'s file for its numbers only, and not at all without Tokenomics', async () => {

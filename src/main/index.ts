@@ -32,7 +32,7 @@ import { registerAgentToolsHandlers } from './ipc/agent-tools-handlers'
 import { sayStep, setStepWindow } from './app-steps'
 import { buildAndSetAppMenu } from './app-menu'
 import { registerLogs2Handlers, registerLogsWipeHandlers } from './ipc/logs2-handlers'
-import { initIndexingGaps, flushIndexingGaps, keepNotIndexedWindow, closeNotIndexedWindow, writtenNotIndexed } from './logging/indexing-gaps'
+import { initIndexingGaps, flushIndexingGaps } from './logging/indexing-gaps'
 import { registerCanvasHandlers } from './ipc/canvas-handlers'
 import {
   registerCccUxSchemePrivileges,
@@ -1385,15 +1385,9 @@ if (!gotTheLock) {
       configOff: (configId, provider) => savedConfigLoggingOff(readConfig('configs'), configId, provider as 'claude' | 'codex') === true,
       usageOn: () => tokenomicsEnabledIn(readConfig('settings')),
       transcripts: getLogSupervisor,
-      gaps: {
-        keep: (holder, key, since, now) => { keepNotIndexedWindow(holder, key, since, now, { writeNow: true }) },
-        close: closeNotIndexedWindow,
-        covered: writtenNotIndexed,
-      },
       changed: (sessionId) => { const w = getWindow(); if (w) sendRemoteFlowState(w, sessionId) },
       log: logInfo,
       now: Date.now,
-      startedAt: Date.now(),
     })
     setAppMachineConversations(conversations)
     void conversations.settingsSaved().catch((err) => logError('[main] machine conversations settings failed:', err))

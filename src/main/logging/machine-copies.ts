@@ -52,6 +52,10 @@ export interface CopyMeta {
   skipping: boolean
   /** The digest of the last TAIL_BYTES taken (of all, if fewer); '' while nothing was taken. */
   tail: string
+  /** The byte of the machine's file from which words may be kept: what lies before it is only ever numbers. */
+  wordsFrom: number
+  /** Last seen with indexing off for it: the next look with indexing on keeps words from the length the file has then. */
+  seenOff: boolean
 }
 
 export const digestOf = (bytes: Buffer): string => createHash('sha256').update(bytes).digest('hex')
@@ -81,7 +85,7 @@ export function metaOf(text: string): CopyMeta | null {
   try {
     const m = JSON.parse(text) as CopyMeta
     const whole = (n: unknown): boolean => Number.isSafeInteger(n) && (n as number) >= 0
-    if (!m || !COPY_RE.test(m.file) || !(m.format in USAGE_LINE_OF) || typeof m.accountKey !== 'string' || !whole(m.taken) || !whole(m.rev) || typeof m.tail !== 'string') return null
+    if (!m || !COPY_RE.test(m.file) || !(m.format in USAGE_LINE_OF) || typeof m.accountKey !== 'string' || !whole(m.taken) || !whole(m.rev) || !whole(m.wordsFrom) || typeof m.tail !== 'string' || typeof m.seenOff !== 'boolean') return null
     return m
   } catch { return null }
 }
