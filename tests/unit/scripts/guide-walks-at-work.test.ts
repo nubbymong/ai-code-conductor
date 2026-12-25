@@ -34,3 +34,20 @@ describe('one ring goes round all a sentence is about', () => {
     for (const name of s.view) expect(GUIDE_WALKS.assistants.views![name].parts.map((p) => (p === 'window' ? p : named(p)))).toContain('strip-context-figure')
   })
 })
+
+describe('the GitHub panel: a ring goes round the whole section a step is about', () => {
+  it.each([
+    ['Your branch and its changes', 'localGit'],
+    ['The pull request', 'activePR'],
+    ['Its checks', 'ci'],
+    ['Its reviews', 'reviews'],
+  ])('%s: the section %s, from its heading to its last row', (title, section) => {
+    expect(rings(step('github', title))).toEqual([[section]])
+  })
+
+  it('the pull request step names Open in GitHub, the pointer on it', () => {
+    const s = step('github', 'The pull request')
+    expect(s.says).toContain('Open in GitHub')
+    expect(s.acts.map((a) => [a.do, a.target && named(a.target)])).toEqual([['rest', 'Open in GitHub']])
+  })
+})

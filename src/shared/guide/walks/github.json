@@ -94,6 +94,12 @@
             "within": "[data-section-id=\"localGit\"]"
           }
         }
+      ],
+      "shows": [
+        {
+          "file": "src/renderer/components/github/sections/LocalGitSection.tsx",
+          "section": "localGit"
+        }
       ]
     },
     {
@@ -111,6 +117,12 @@
             "button": "Open in GitHub",
             "within": "[data-section-id=\"activePR\"]"
           }
+        }
+      ],
+      "shows": [
+        {
+          "file": "src/renderer/components/github/sections/ActivePRSection.tsx",
+          "section": "activePR"
         }
       ]
     },
@@ -130,6 +142,12 @@
             "within": "[data-section-id=\"ci\"]"
           }
         }
+      ],
+      "shows": [
+        {
+          "file": "src/renderer/components/github/sections/CISection.tsx",
+          "section": "ci"
+        }
       ]
     },
     {
@@ -142,8 +160,7 @@
       "shows": [
         {
           "file": "src/renderer/components/github/sections/ReviewsSection.tsx",
-          "button": "Reviews & Comments 0 open",
-          "within": "[data-section-id=\"reviews\"]"
+          "section": "reviews"
         }
       ],
       "acts": [
