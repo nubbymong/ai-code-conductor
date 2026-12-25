@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-25T08:34:17.448Z",
-  "head": "ea1ae7b657c333df868fa346c40ef6676c748734",
-  "tree": "a6fa7930fba1203484d5beaf66102c72ad14d5f0",
+  "generatedAt": "2026-12-25T10:30:36.334Z",
+  "head": "945e1583e428707b789aefdffdf8712e04fb44db",
+  "tree": "e154fa1351222f2fa4dae6a4298b0537dd8025ab",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -206,7 +206,7 @@
       "predicates": [
         "P12"
       ],
-      "lineCount": 261
+      "lineCount": 262
     },
     {
       "path": "docs/ci-notes.md",
@@ -7974,7 +7974,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 2
+      "lineCount": 5
     },
     {
       "path": "tests/unit/native/tk-db-price-names.native.test.ts",
