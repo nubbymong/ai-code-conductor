@@ -690,11 +690,14 @@ async function run(seed: number): Promise<Failure | null> {
 
 const one = Number(process.env.MACHINE_MODEL_SEED) || 0
 const runs = one ? 1 : Number(process.env.MACHINE_MODEL_RUNS) || 1500
+/** Seeds that once broke a rule and lie past the ones run by default. */
+const KEPT = [4392, 139489]
+const SEEDS = one ? [one] : [...new Set([...Array.from({ length: runs }, (_, i) => i + 1), ...KEPT])]
 
 describe('conversations of other machines: the rules over sequences of steps', () => {
   it(`holds rules a to e over ${runs} sequences of fixed seeds`, async () => {
     const failed: Failure[] = []
-    for (let seed = one || 1; seed < (one || 1) + runs; seed++) {
+    for (const seed of SEEDS) {
       const f = await run(seed)
       if (f) failed.push(f)
     }
@@ -706,7 +709,7 @@ describe('conversations of other machines: the rules over sequences of steps', (
         const least = [...list].sort((a, b) => a.at - b.at)[0]
         return `rule ${rule}: ${list.length} seed(s): ${list.slice(0, 40).map((f) => f.seed).join(' ')}\n  seed ${least.seed}, after step ${least.at}: ${least.fault}\n${least.steps.map((s, i) => `    ${i + 1}. ${s}`).join('\n')}`
       })
-      expect.fail(`${failed.length} of ${runs} sequences broke a rule\n${said.join('\n')}`)
+      expect.fail(`${failed.length} of ${SEEDS.length} sequences broke a rule\n${said.join('\n')}`)
     }
-  }, one ? 30_000 : Math.max(60_000, runs * 100))
+  }, one ? 30_000 : Math.max(60_000, SEEDS.length * 100))
 })
