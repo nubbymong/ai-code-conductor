@@ -692,7 +692,8 @@ fn one_read_at_a_time_and_the_terminal_still_answers() {
 
 /// Terminal output goes before the rest of a read: with a read blocked on a
 /// connection nobody takes from, a typed line's echo is written after the
-/// frame under way, not after the read.
+/// frame under way, not after the read. With the holder's wait for terminal
+/// output removed, this was seen red on macOS only.
 #[test]
 fn terminal_output_goes_before_the_rest_of_a_read() {
     let _serial = one_at_a_time();
