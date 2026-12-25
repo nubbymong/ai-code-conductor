@@ -90,7 +90,7 @@ export interface MachineConversationsDeps {
   settings(): Settings
   /** The saved config's own Index conversation logs switch is off. */
   configOff(configId: string | undefined, provider: string): boolean
-  /** The saved configs whose tabs run on other machines. */
+  /** Every saved config: a conversation on a machine goes by the switches of the config its tab was started from. */
   configIds(): string[]
   /** Every machine the Machines page's record names; null where it could not be read. */
   machines(): string[] | null

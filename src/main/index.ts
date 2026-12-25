@@ -1383,7 +1383,7 @@ if (!gotTheLock) {
       files: remoteTabConversationFiles,
       settings: () => readConfig('settings') ?? {},
       configOff: (configId, provider) => savedConfigLoggingOff(readConfig('configs'), configId, provider as 'claude' | 'codex') === true,
-      configIds: () => (readConfig<Array<{ id: string; sessionType: string }>>('configs') ?? []).filter((c) => c.sessionType === 'ssh').map((c) => c.id),
+      configIds: () => (readConfig<Array<{ id: string }>>('configs') ?? []).map((c) => c.id),
       machines: recordedMachineDids,
       usageOn: () => tokenomicsEnabledIn(readConfig('settings')),
       transcripts: getLogSupervisor,
