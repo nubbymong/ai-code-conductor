@@ -98,6 +98,14 @@ const inside = (d, args) => d.run('wsl.exe', ['-d', DISTRO, '-u', 'root', '--', 
   env: { ...d.env, WSLENV: 'GITHUB_ACTIONS/u:RUNNER_ENVIRONMENT/u', WSL_UTF8: '1' },
 })
 
+/** A hosted Windows runner has its own ssh server on the usual port: it is stopped, so the app meets the machine there as it would any other. */
+async function freeSshPort(d) {
+  if (!(await answers(22))) return
+  try { d.run('sc.exe', ['stop', 'sshd']) } catch { /* what answers after this says so */ }
+  for (let tries = 0; tries < 30 && (await answers(22)); tries++) await new Promise((r) => setTimeout(r, 500))
+  if (await answers(22)) throw new Error('something answers on port 22 of this runner still: no machine is made')
+}
+
 /** Once a runner: the files laid out for the Linux side, the image imported, the server and the stand-ins put on it, the key and the name. */
 async function install(d, fetched) {
   const from = path.join(d.work, 'in')
@@ -117,7 +125,8 @@ async function install(d, fetched) {
   d.run('ssh-keygen.exe', ['-q', '-t', 'ed25519', '-N', '', '-C', 'guide-walk', '-f', key])
   fs.copyFileSync(`${key}.pub`, path.join(from, 'key.pub'))
 
-  const port = (await answers(22)) ? 2223 : 22
+  await freeSshPort(d)
+  const port = 22
   d.run('wsl.exe', ['--set-default-version', '1'])
   d.run('wsl.exe', ['--import', DISTRO, path.join(d.work, 'distro'), fetched[PACKAGES.files.findIndex((f) => f.use === 'image')], '--version', '1'])
   process.stdout.write(inside(d, ['install', toLinuxPath(from), String(port)]))
