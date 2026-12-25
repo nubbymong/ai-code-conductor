@@ -17,6 +17,7 @@ vi.mock('electron', () => ({ BrowserWindow: { getAllWindows: () => [] } }))
 import { _setRootsForTest, getProfileConfigDir } from '../../../../src/main/account-profiles'
 import { carryServers, carryServersAtStart } from '../../../../src/main/providers/claude/carried-servers'
 import { openSession, setAccount } from '../../../../src/main/sessions/session-directory'
+import { IS_JSON, NOT_JSON } from '../../remote-helper/carried-servers-cases'
 
 const FROM = 'profile-carry0001-aaaaaa'
 const TO = 'profile-carry0002-bbbbbb'
@@ -49,6 +50,35 @@ beforeEach(() => {
 afterEach(() => {
   _setRootsForTest(null)
   fs.rmSync(sandbox, { recursive: true, force: true })
+})
+
+describe('a settings file that is not JSON is left as it is, the one read and the one written', () => {
+  it.each(NOT_JSON.map((c) => [c.what, c.bytes] as const))('%s', (_what, bytes) => {
+    const good = { mcpServers: { here: server('here-cmd') } }
+    const failed = { done: 'failed', why: 'unreadable' }
+    write(FROM, good)
+    fs.mkdirSync(getProfileConfigDir(TO), { recursive: true })
+    fs.writeFileSync(fileOf(TO), bytes)
+    expect(carryServers(FROM, TO, folder, log)).toEqual(failed)
+    expect(fs.readFileSync(fileOf(TO)).equals(bytes)).toBe(true)
+    fs.writeFileSync(fileOf(FROM), bytes)
+    write(TO, good)
+    const before = fs.readFileSync(fileOf(TO))
+    expect(carryServers(FROM, TO, folder, log)).toEqual(failed)
+    expect(fs.readFileSync(fileOf(TO)).equals(before)).toBe(true)
+  })
+
+  it.each(IS_JSON.map((c) => [c.what, c.bytes] as const))('carries from a file with %s', (_what, bytes) => {
+    fs.mkdirSync(getProfileConfigDir(FROM), { recursive: true })
+    fs.writeFileSync(fileOf(FROM), bytes)
+    write(TO, { mcpServers: {} })
+    expect(carryServers(FROM, TO, folder, log)).toEqual({ done: 'carried', added: ['odd'], kept: [] })
+    // And into it, when it is the file written.
+    write(FROM, { mcpServers: { here: server('here-cmd') } })
+    fs.writeFileSync(fileOf(TO), bytes)
+    expect(carryServers(FROM, TO, folder, log)).toEqual({ done: 'carried', added: ['here'], kept: [] })
+    expect(Object.keys(read(TO).mcpServers).sort()).toEqual(['here', 'odd'])
+  })
 })
 
 describe('the servers that go with an account change', () => {

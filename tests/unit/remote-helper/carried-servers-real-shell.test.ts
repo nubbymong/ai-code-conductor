@@ -25,6 +25,7 @@ import * as path from 'path'
 import { accountMarker, scriptText } from '../../../src/main/remote-helper/scripts'
 import { CARRY_SERVERS_AWK } from '../../../src/main/remote-helper/carried-servers-awk'
 import { windowsCommandOf, windowsInputValue, windowsLoadedHash, windowsLoadedText, windowsScriptSpec, windowsScriptText, windowsUploadLines } from '../../../src/main/remote-helper/scripts-windows'
+import { IS_JSON, NOT_JSON } from './carried-servers-cases'
 
 const WIN = process.platform === 'win32'
 const POSIX = !WIN && fs.existsSync('/bin/sh')
@@ -79,6 +80,16 @@ const mergedOf = (folder: string): Record<string, unknown> => ({
   last: 1.5,
 })
 const read = (file: string): unknown => JSON.parse(fs.readFileSync(file, 'utf8'))
+/** Each case's two places: the file that is read (the machine's own) and the one written (the account's). */
+const bothWays = (bad: Buffer, repo: string): ReadonlyArray<readonly [Buffer, Buffer]> =>
+  [[Buffer.from(JSON.stringify(sourceOf(repo))), bad], [bad, Buffer.from(JSON.stringify(targetOf(repo)))]]
+/** The answer for a file that is not JSON: no name, and unreadable. */
+function unreadable(r: Answer): void {
+  expect(r.lines.filter((l) => /^(added|kept) /.test(l)), r.said).toEqual([])
+  expect(r.lines.slice(-3), r.said).toEqual(['carried nothing', 'why unreadable', 'end ok'])
+}
+/** A file that is JSON, read and then written: the servers go as they do from any file. */
+const ONE_SERVER = Buffer.from('{"mcpServers":{"here":{"command":"h"}}}')
 
 if (POSIX) describe('the carryservers script on a real sh and awk', () => {
   let root = ''
@@ -144,6 +155,30 @@ if (POSIX) describe('the carryservers script on a real sh and awk', () => {
     const back = run(h, folder, TARGET, '-')
     expect(namesOf(back.lines, 'added'), back.said).toEqual(['added'])
     expect((read(path.join(h, FILE)) as { mcpServers: Record<string, unknown> }).mcpServers.added).toEqual({ command: 'z' })
+  })
+
+  it.each(NOT_JSON.map((c) => [c.what, c.bytes] as const))('names nothing and changes nothing for %s, read or written', (_what, bytes) => {
+    const { h, account, repo, folder } = home()
+    for (const [source, target] of bothWays(bytes, repo)) {
+      fs.writeFileSync(path.join(h, FILE), source)
+      fs.writeFileSync(path.join(account, FILE), target)
+      unreadable(run(h, folder))
+      expect(fs.readFileSync(path.join(account, FILE)).equals(target)).toBe(true)
+      expect(fs.readdirSync(account).sort()).toEqual(['.aicc-account', FILE])
+    }
+  })
+
+  it.each(IS_JSON.map((c) => [c.what, c.bytes] as const))('carries from and into a file with %s', (_what, bytes) => {
+    const { h, account, folder } = home()
+    fs.writeFileSync(path.join(h, FILE), bytes)
+    fs.writeFileSync(path.join(account, FILE), '{"mcpServers":{}}')
+    const from = run(h, folder)
+    expect(namesOf(from.lines, 'added'), from.said).toEqual(['odd'])
+    fs.writeFileSync(path.join(h, FILE), ONE_SERVER)
+    fs.writeFileSync(path.join(account, FILE), bytes)
+    const into = run(h, folder)
+    expect(namesOf(into.lines, 'added'), into.said).toEqual(['here'])
+    expect(Object.keys((read(path.join(account, FILE)) as { mcpServers: object }).mcpServers).sort()).toEqual(['here', 'odd'])
   })
 
   it('leaves alone a file that is not JSON, a link, an account folder that is not marked, and refuses values of another shape', () => {
@@ -249,6 +284,30 @@ if (WIN) describe('the carryservers script under the real powershell.exe', () =>
     const again = await run(h, folder)
     expect(again.lines.slice(-2), again.said).toEqual(['carried nothing', 'end ok'])
     expect(fs.readFileSync(path.join(account, FILE)).equals(after)).toBe(true)
+  }, 120_000)
+
+  it.each(NOT_JSON.map((c) => [c.what, c.bytes] as const))('names nothing and changes nothing for %s, read or written', async (_what, bytes) => {
+    const { h, account, key, folder } = home()
+    for (const [source, target] of bothWays(bytes, key)) {
+      fs.writeFileSync(path.join(h, FILE), source)
+      fs.writeFileSync(path.join(account, FILE), target)
+      unreadable(await run(h, folder))
+      expect(fs.readFileSync(path.join(account, FILE)).equals(target)).toBe(true)
+      expect(fs.readdirSync(account).sort()).toEqual(['.aicc-account', FILE])
+    }
+  }, 120_000)
+
+  it.each(IS_JSON.map((c) => [c.what, c.bytes] as const))('carries from and into a file with %s', async (_what, bytes) => {
+    const { h, account, folder } = home()
+    fs.writeFileSync(path.join(h, FILE), bytes)
+    fs.writeFileSync(path.join(account, FILE), '{"mcpServers":{}}')
+    const from = await run(h, folder)
+    expect(namesOf(from.lines, 'added'), from.said).toEqual(['odd'])
+    fs.writeFileSync(path.join(h, FILE), ONE_SERVER)
+    fs.writeFileSync(path.join(account, FILE), bytes)
+    const into = await run(h, folder)
+    expect(namesOf(into.lines, 'added'), into.said).toEqual(['here'])
+    expect(Object.keys((read(path.join(account, FILE)) as { mcpServers: object }).mcpServers).sort()).toEqual(['here', 'odd'])
   }, 120_000)
 
   it('makes a missing file, carries back to the machine\'s own sign-in, and leaves alone a file that is not JSON', async () => {
