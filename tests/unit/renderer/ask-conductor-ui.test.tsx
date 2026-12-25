@@ -452,6 +452,19 @@ describe('the Ask Conductor dock row (P4.3)', () => {
       expect(q('sidebar-ask-notice-question')!.textContent).toBe(`"${Q}"`)
     })
 
+    it('the same question asked again while it waits keeps its line and Cancel, also behind another', async () => {
+      handOff.mockImplementation(() => new Promise(() => {}))
+      await asked()
+      push({ kind: 'waiting', cancel: true })
+      await act(async () => { await askConductor.launchAskConductor(Q); await flush() })
+      expect(q('sidebar-ask-notice-line')!.textContent).toBe('Waiting for Claude Code')
+      expect(q('sidebar-ask-notice-cancel')).not.toBeNull()
+      await act(async () => { await askConductor.launchAskConductor('another?'); await flush() })
+      await act(async () => { await askConductor.launchAskConductor(Q); await flush() })
+      expect(q('sidebar-ask-notice-line')!.textContent).toBe('Waiting for Claude Code')
+      expect(q('sidebar-ask-notice-cancel')).not.toBeNull()
+    })
+
     it('collapsed: the rail tooltip and the tab\'s notice say the same, and the tab\'s Cancel takes it back and returns the keyboard', async () => {
       await asked()
       renderDock(true)
