@@ -1429,6 +1429,11 @@ const SPECS = {
       // The awk program holds the files to the grammar of JSON; that their bytes are UTF-8 is asked here, where iconv is.
       'u8() { ! command -v iconv >/dev/null 2>&1 || iconv -f UTF-8 -t UTF-8 < "$1" >/dev/null 2>&1; }',
       'u8 "$S" && u8 "$t/was" || fin nothing unreadable',
+      // A zero byte is no JSON, and an awk may drop one while it reads: each file is counted again without its zero bytes,
+      // and one that is then shorter is unreadable. (The text holds no backslash, so awk makes the set tr is given.)
+      'z=$(awk -v f=%c000 "BEGIN{printf f,92}")',
+      'nz() { a=$(wc -c < "$1") && b=$(LC_ALL=C tr -d "$z" < "$1" | wc -c) && [ $((a+0)) -eq $((b+0)) ]; }',
+      'nz "$S" && nz "$t/was" || fin nothing unreadable',
       // The folders the session's entry may be filed under: as given, by its real path, and the checkout's canonical root.
       'rp=$(cd -P -- "$W" 2>/dev/null && pwd -P) || rp=$W',
       'R=; d=$rp; while :; do if [ -e "$d/.git" ]; then R=$d; if [ -f "$d/.git" ]; then l=; IFS= read -r l < "$d/.git"; case "$l" in "gitdir: "*) g=${l#gitdir: }; case "$g" in /*) ;; *) g=$d/$g;; esac; case "$g" in */.git/worktrees/*) R=$(cd -P -- "${g%/.git/worktrees/*}" 2>/dev/null && pwd -P) || R=$d;; esac;; esac; fi; break; fi; [ "$d" = / ] && break; d=${d%/*}; [ -n "$d" ] || d=/; done',
