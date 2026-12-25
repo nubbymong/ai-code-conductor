@@ -16,9 +16,10 @@
   line it will type is the one line of that command on screen. The restart
   sentence names the tool ("Codex is installed. Quit the app and open it again to
   use it."), and it also shows when Windows does not announce a PATH change.
-- The footer's CLI help offers no install command while a notice there says
-  Claude Code is installed, and the Settings row drops the line of an earlier
-  Check again once the folder has been added.
+- The footer's CLI help offers no install command and no "Already installed?"
+  box while a notice there says Claude Code is installed, and that notice stays
+  while a check runs (a note does not). The Settings row drops the line of an
+  earlier Check again once the folder has been added.
 - Stricter checks on the folder that is added to PATH and on the fixed install
   address.
 - The CI install check: a fresh install saves no folder, every update keeps both
@@ -75,7 +76,8 @@ What is new:
 - When Windows does not announce a PATH change, the app says to quit it and open
   it again.
 - While the app says Claude Code is installed but not yet usable, the footer's
-  CLI help no longer offers to install it again.
+  CLI help no longer offers to install it again or asks whether it is already
+  installed, also while it is checking.
 - Stricter checks on the folder that is added to PATH and on the fixed install
   address.
 
