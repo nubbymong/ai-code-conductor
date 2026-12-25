@@ -1731,7 +1731,10 @@ describe('ci.yml: the Remote helper e2e macOS job, its second part (plan section
     expect(live).not.toContain('&& echo killed`).out.trim()).toBe(\'killed\')')
     // Every Ctrl-C the file sends (the two plain-tab tests and the Claude Code tab's D8 test) waits for the command's program on the host first: zsh runs its INT trap only after a program it started ends (run 47359658149).
     // 2.1.3-beta.37: so does the Ctrl-C reading's (ctrlCThenShell, its two calls), each after the wait for its sleep.
-    expect(live.match(/pty\.write\('\\x03'\)/g)).toHaveLength(3)
+    // 2.1.3-beta.44: the token start's case sends one, to the sh that took the login shell's place, once that program has said it waits.
+    expect(live.match(/pty\.write\('\\x03'\)/g)).toHaveLength(4)
+    expect(live).toContain("await until(`the program under ${shell}`, () => run.out.includes('ready-to-read'))")
+    expect(live.match(/const run = await begin\(shell\)\n(?:(?![^\n]*pty\.write)[^\n]*\n)*\s+run\.pty\.write\('\\x03'\)/g)).toHaveLength(1)
     expect(live.match(/await untilHost\('the command\\'s sleep to run on the host', 'pgrep -u "\$\(id -u\)" -f -- "\^sleep 120\$" \| wc -l', '1'\)\n\s+pty\.write\('\\x03'\)/g)).toHaveLength(2)
     expect(live.match(/const ctrlCThenShell = async \(line: string, marker: string\): Promise<number> => \{\n\s+const from = out\.length\n\s+const at = Date\.now\(\)\n\s+pty\.write\('\\x03'\)/g)).toHaveLength(1)
     expect(live.match(/await ctrlCThenShell\(/g)).toHaveLength(2)
