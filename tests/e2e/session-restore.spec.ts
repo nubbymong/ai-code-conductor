@@ -42,6 +42,7 @@ import os from 'os'
 import path from 'path'
 import { launchIsolatedApp, endAppHard, IsolatedApp } from './helpers/electron-app'
 import { alive } from './helpers/running-app'
+import { moveAsideAppHelper } from './helpers/app-helper'
 import { isolatedHomeDir, isolatedLaunchEnv } from './helpers/isolated-env'
 import { claudeProjectDirName } from '../../src/main/logging/transcript-discovery'
 import { createLocalTerminalConfig } from './helpers/config-editor'
@@ -344,7 +345,10 @@ test('a card that is not on show is restarted from its menu, and a config with N
   test.skip(process.platform !== 'win32', 'the stand-in is a cmd shim; the job that runs this spec is Windows')
   test.setTimeout(150000)
 
-  const first = await launchIsolatedApp({ seedExtra: seedThreeTabs, env: standInEnv })
+  // No session helper for this case. From 2.1.3-beta.44 every terminal is held, and a held program outlives the
+  // app's hard end, so the next start would take it back where this case needs it started again.
+  const putBack = moveAsideAppHelper({ mayBeAbsent: true })
+  const first = await launchIsolatedApp({ seedExtra: seedThreeTabs, env: standInEnv }).catch((e: unknown) => { putBack(); throw e })
   const dir = first.dataDir
   let again: ElectronApplication | undefined
   let firstUp = true
@@ -401,6 +405,7 @@ test('a card that is not on show is restarted from its menu, and a config with N
   } finally {
     if (again) await endAppHard({ app: again, dataDir: dir })
     if (firstUp) await endAppHard(first)
+    putBack()
     try { fs.rmSync(dir, { recursive: true, force: true }) } catch { /* a spawned shell may still hold a handle on Windows */ }
   }
 })
