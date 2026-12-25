@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "5437ae9cc748c223d178b1d9c04843df7a0062ddcf5ae76d5f7ea7747fcfd0db",
-  "manifestHead": "4dcb726ad85e49d2ce6349d2b996536462b7f71d",
+  "manifestPathDigest": "306dbc3eee695695ee05089eea6cd0b657090029b08f2368c254b512ed3edf17",
+  "manifestHead": "ea1ae7b657c333df868fa346c40ef6676c748734",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -13890,6 +13890,16 @@
       "disposition": "added",
       "evidence": "2.1.3-beta.43 lane TIPS43: the Mac tip is three sentences now, so this test reads the Feature Guide for the PATH line, which names Claude Code's and Codex's own installers; test words only, no provider name is compared and no Codex code path is added (WP1.68); tests/unit/renderer/beta29-release-copy.test.ts",
       "note": ""
+    },
+    {
+      "path": "tests/unit/renderer/beta34-release-copy.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.44 lane UNI44 PR 4: the test's pins of what Tokenomics counts first name Codex here (the tabs on the machines added are counted); no provider name is compared (WP1.56, WP1.66); tests/unit/renderer/beta34-release-copy.test.ts",
+      "note": "P13: pinned words of the guide, the README and the user guide"
     },
     {
       "path": "tests/unit/renderer/boot-gate-app-ready.test.ts",
