@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "221c9a0b2cb1e6593379dd5a4e9f59824317f06397c8b4e43d66e39f8ac428b0",
-  "manifestHead": "871b075bf95704c2e658cc4171cb2b1f94009190",
+  "manifestPathDigest": "b58592eecce7bf52bc2ba733f2ad2f6d20b250979758f68319cf43a11a6219f6",
+  "manifestHead": "85ed4d5db0a17ac3d6549eddee18494b5970af4e",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -15920,6 +15920,16 @@
       "disposition": "added",
       "evidence": "2.1.3-beta.25: a layer left open in a hidden tab holds no pane flag and takes no key; the test names Codex only for the Insights run confirm of a Codex account, with no legacy Codex code path (WP1.68); tests/unit/renderer/tab-on-screen.test.tsx",
       "note": "menus over the browser and artifacts panes; key listeners in hidden tabs"
+    },
+    {
+      "path": "tests/unit/renderer/tab-screen-reader.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "UI-ONLY",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.44 UNI44 PR 3 (3.5): one reader reads every open tab's footer and background terminals, a hidden one too, only after its output came to rest and at most once in ten seconds for a tab (WP1.68); tests/unit/renderer/tab-screen-reader.test.ts",
+      "note": "the rules come from each package's descriptor (footerShown, runningFromScreenOnly), never a provider name"
     },
     {
       "path": "tests/unit/renderer/terminal-input.test.ts",
