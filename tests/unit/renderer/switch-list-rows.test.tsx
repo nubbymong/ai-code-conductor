@@ -93,8 +93,8 @@ async function open(session: Session): Promise<SwitchList> {
 
 /** A row as the list draws it: who, its figures, and what a press does. */
 const line = (r: SwitchList['rows'][number]) =>
-  [r.name, r.role ?? '-', r.used === null ? '-' : `${r.approx ? '~' : ''}${r.used}%`, r.hours === null ? '-' : `${r.hours}h`, r.band, r.ready ? 'ready' : 'not-ready', r.action, ...(r.reason ? [r.reason] : []), ...(r.current ? ['current'] : [])].join(' | ')
-const drawn = (list: SwitchList) => switchGroups(list.rows, false).map((g) => ({ group: g.id, rows: g.rows.map(line) }))
+  [r.name, r.role ?? '-', r.used === null ? '-' : `${r.approx ? '~' : ''}${r.used}%`, r.hours === null ? '-' : `${r.hours}h`, r.band, r.action, ...(r.reason ? [r.reason] : []), ...(r.current ? ['current'] : [])].join(' | ')
+const drawn = (list: SwitchList) => switchGroups(list.rows).map((g) => ({ group: g.id, rows: g.rows.map(line) }))
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] })
@@ -137,18 +137,18 @@ describe('what a tab\'s list offers, pinned: the accounts, their order and their
       {
         group: 'free',
         rows: [
-          'Research | - | 3% | 132h | green | ready | switch',
-          'Family | - | ~18% | 78h | green | ready | switch',
-          'Personal | - | 20% | 46h | green | ready | switch',
-          'Hobby | - | 27% | 32h | green | ready | switch',
-          'Studio | - | 29% | 117h | green | ready | switch',
-          'Lab | - | 59% | 43h | amber | ready | switch',
-          'Client A | - | 100% | 5h | red | ready | switch',
-          'Client C | - | - | - | none | not-ready | sign-in',
-          'Teaching | - | - | - | none | not-ready | none | Inactive',
+          'Research | - | 3% | 132h | green | switch',
+          'Family | - | ~18% | 78h | green | switch',
+          'Personal | - | 20% | 46h | green | switch',
+          'Hobby | - | 27% | 32h | green | switch',
+          'Studio | - | 29% | 117h | green | switch',
+          'Lab | - | 59% | 43h | amber | switch',
+          'Client A | - | 100% | 5h | red | switch',
+          'Client C | - | - | - | none | sign-in',
+          'Teaching | - | - | - | none | none | Inactive',
         ],
       },
-      { group: 'used', rows: ['Work | Primary | 36% | 89h | green | ready | switch | current'] },
+      { group: 'used', rows: ['Work | Primary | 36% | 89h | green | switch | current'] },
     ])
   })
 
@@ -159,16 +159,16 @@ describe('what a tab\'s list offers, pinned: the accounts, their order and their
       {
         group: 'free',
         rows: [
-          'Research | - | 3% | 132h | green | not-ready | sign-in',
-          'Family | - | ~18% | 78h | green | not-ready | open | Not read',
-          'Personal | - | 20% | 46h | green | not-ready | open | Not read',
-          'Hobby | - | 27% | 32h | green | not-ready | sign-in | Other account',
-          'Studio | - | 29% | 117h | green | ready | switch | current',
-          'Work | Primary | 36% | 89h | green | not-ready | open | Not read',
-          'Lab | - | 59% | 43h | amber | ready | switch',
-          'Client A | - | 100% | 5h | red | not-ready | open | Not read',
-          'Client C | - | - | - | none | not-ready | open | Not read',
-          'Teaching | - | - | - | none | not-ready | none | Inactive',
+          'Research | - | 3% | 132h | green | sign-in',
+          'Family | - | ~18% | 78h | green | open | Not read',
+          'Personal | - | 20% | 46h | green | open | Not read',
+          'Hobby | - | 27% | 32h | green | sign-in | Other account',
+          'Studio | - | 29% | 117h | green | switch | current',
+          'Work | Primary | 36% | 89h | green | open | Not read',
+          'Lab | - | 59% | 43h | amber | switch',
+          'Client A | - | 100% | 5h | red | open | Not read',
+          'Client C | - | - | - | none | open | Not read',
+          'Teaching | - | - | - | none | none | Inactive',
         ],
       },
     ])
@@ -177,8 +177,8 @@ describe('what a tab\'s list offers, pinned: the accounts, their order and their
   it('a tab of the registry\'s provider: that provider\'s accounts, the archived left out', async () => {
     const list = await open(local({ provider: REGISTRY, profileId: undefined, providerAccountId: rid(1) }))
     expect(drawn(list)).toEqual([
-      { group: 'free', rows: ['Docs | - | - | - | none | ready | switch'] },
-      { group: 'used', rows: ['Build | Default | 30% | 108h | green | ready | switch | current'] },
+      { group: 'free', rows: ['Docs | - | - | - | none | switch'] },
+      { group: 'used', rows: ['Build | Default | 30% | 108h | green | switch | current'] },
     ])
   })
 })

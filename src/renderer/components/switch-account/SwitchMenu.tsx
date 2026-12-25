@@ -221,7 +221,7 @@ function SwitchMenu({ opening, notice, onSignInAgain }: {
   // the rows in the order and states they are drawn in, or the panel's account
   // and parts.
   const quiet = useRef(0)
-  const groups = switchGroups(rows, false)
+  const groups = switchGroups(rows)
   // Two accounts of one name are told apart by their address (the sign-in tab's name too).
   const addressOf = (r: SwitchRow): string => (rows.filter((x) => x.name === r.name).length > 1 ? r.address : '')
   const shape = asking

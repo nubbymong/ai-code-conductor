@@ -299,8 +299,6 @@ export const IN_USE = 'In use'
  *  and its state while the sign-in tab runs (SIGNING_IN). D54's one table
  *  holds the word. */
 export const SIGN_IN = ACCOUNT_ACTION_WORDS['sign-in']
-/** The dialog's one way out. */
-export const CLOSE = 'Close'
 /** In place of a share or of the hours, where there is none. */
 export const NO_FIGURE = '-'
 /** The pill's figure: "20%", "~20%" for an estimate. */
