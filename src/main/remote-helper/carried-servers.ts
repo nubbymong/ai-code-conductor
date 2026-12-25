@@ -6,7 +6,7 @@
 // servers' names, cleaned as every shown name is, and never an entry.
 import path from 'node:path'
 import { CARRY_SERVERS_AWK } from './carried-servers-awk'
-import { PLAIN_NAME_RE, ACCOUNT_SOURCE_RE } from './scripts'
+import { PLAIN_NAME_RE, ACCOUNT_SOURCE_RE, CARRY_SERVERS_MAX_BYTES } from './scripts'
 import { windowsInputValue, windowsScriptInput } from './scripts-windows'
 import { markedLines, newNonce, readScriptResult, runScript, sshFailure, type SshRunner, type SshTarget } from './ssh-exec'
 import { scriptHostOf, type RemoteMachineRecord } from './machines'
@@ -90,6 +90,9 @@ export function describeServerCarry(o: RemoteServerCarry): string | null {
     const added = o.added.length > 0 ? `${o.added.length} MCP server(s) went with the account change there: ${named(o.added)}` : "the folder's approvals of its own MCP servers went with the account change there"
     return kept ? `${added}; ${kept}` : added
   }
-  if (o.done === 'nothing') return kept || (o.why && o.why !== 'no-file' ? `no MCP server went with the account change there (${o.why})` : null)
+  if (o.done === 'nothing') {
+    const why = o.why === 'too-large' ? `a settings file there is larger than ${CARRY_SERVERS_MAX_BYTES / 1048576} MiB` : o.why
+    return kept || (why && why !== 'no-file' ? `no MCP server went with the account change there (${why})` : null)
+  }
   return `the MCP servers did not go along with the account change there (${o.done === 'changed' ? 'the file changed meanwhile' : o.why})`
 }

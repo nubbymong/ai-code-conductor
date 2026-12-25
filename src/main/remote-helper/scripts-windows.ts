@@ -113,7 +113,7 @@
  */
 import { createHash } from 'crypto'
 import { HELPER_FOLDER_RE, NONCE_RE, SHA256_RE, SID_RE } from '../session-helper/protocol'
-import { ACCOUNT_IDS_RE, ACCOUNT_PROFILE_RE, ACCOUNT_SOURCE_RE, ACCOUNT_SETTINGS_HELD_RE, ACCOUNT_SETTINGS_RE, ANCHOR_HELD, CLI_WORD_RE, CLI_WORDS_RE, CONFIG_VAR_RE, CONTAINER_ENGINE_RE, CONTAINER_ID_RE, CONTAINER_OPERATION_RE, CONTAINER_SCRIPT_NAME_RE, DID_RE, FIELD_FILE_RE, FIELD_KEY_RE, FIELD_KEYS_RE, FILES_LAYOUT_RE, HOLDER_KIND_RE, PLUGIN_NAMES_RE, HOST_READ_MAX, INSTALL_ID_RE, LABEL_RE, PLAIN_NAME_RE, PLAIN_NAMES_RE, REMOTE_AWAY_SECS, REVIEW_READ_MAX, RUN_TIMEOUT_RE, SCRIPT_NAMES, SWEEP_SESSIONS_MAX, type ScriptName } from './scripts'
+import { ACCOUNT_IDS_RE, ACCOUNT_PROFILE_RE, ACCOUNT_SOURCE_RE, ACCOUNT_SETTINGS_HELD_RE, ACCOUNT_SETTINGS_RE, ANCHOR_HELD, CLI_WORD_RE, CLI_WORDS_RE, CARRY_SERVERS_MAX_BYTES, CONFIG_VAR_RE, CONTAINER_ENGINE_RE, CONTAINER_ID_RE, CONTAINER_OPERATION_RE, CONTAINER_SCRIPT_NAME_RE, DID_RE, FIELD_FILE_RE, FIELD_KEY_RE, FIELD_KEYS_RE, FILES_LAYOUT_RE, HOLDER_KIND_RE, PLUGIN_NAMES_RE, HOST_READ_MAX, INSTALL_ID_RE, LABEL_RE, PLAIN_NAME_RE, PLAIN_NAMES_RE, REMOTE_AWAY_SECS, REVIEW_READ_MAX, RUN_TIMEOUT_RE, SCRIPT_NAMES, SWEEP_SESSIONS_MAX, type ScriptName } from './scripts'
 import type { WindowsOuterShell } from './host-flavour'
 import { PLUGIN_TREE } from '../canvas/canvas-plugin-text'
 import { CARRY_MAX_BYTES, CARRY_MAX_ENTRIES, CONVERSATION_ID_RE, PROJECT_FOLDER_RE } from '../sessions/carried-journals'
@@ -1629,7 +1629,7 @@ const WINDOWS_SPECS = {
       "function AiccAt($p){if($p -ceq '-'){$h+'\\'+$RF}else{$dn=$ac+'\\'+$p;if((AiccMr $dn) -cne 'aicc-account 1 '+$p+' '+$I){AiccFin nothing 'no-account-folder'};$dn+'\\'+$RF}}",
       "$sp=AiccAt $KF;$tp=AiccAt $KT",
       "if(![IO.File]::Exists($sp)){AiccFin nothing 'no-file'};$ga=[int]([IO.FileInfo]$tp).Attributes;if($ga -ne -1 -and ($ga -band 1040)){AiccFin nothing 'not-a-file'}",
-      "foreach($fl in $sp,$tp){if([IO.File]::Exists($fl) -and ([IO.FileInfo]$fl).Length -gt 33554432){AiccFin nothing 'too-large'}}",
+      `foreach($fl in $sp,$tp){if([IO.File]::Exists($fl) -and ([IO.FileInfo]$fl).Length -gt ${CARRY_SERVERS_MAX_BYTES}){AiccFin nothing 'too-large'}}`,
       "$had=[IO.File]::Exists($tp);$gb=[byte[]]@(123,125);try{$sb=[IO.File]::ReadAllBytes($sp);if($had){$gb=[IO.File]::ReadAllBytes($tp)};$dc=[Text.UTF8Encoding]::new($false,$true);$stx=[regex]::Replace($dc.GetString($sb),'^\\uFEFF','');$ttx=[regex]::Replace($dc.GetString($gb),'^\\uFEFF','')}catch{AiccFin nothing unreadable}",
       "$rx=[regex]'\"[^\"\\\\\\x00-\\x1f]*(?:\\\\.[^\"\\\\\\x00-\\x1f]*)*\"|[{}\\[\\]:,]|[^\\s{}\\[\\]:,\"]+|\"'",
       "function AiccTk($s){$ms=$rx.Matches($s);$ct=$ms.Count;$v=[string[]]::new($ct);$at=[int[]]::new($ct);$px=0;while($px -lt $ct){$m=$ms[$px];$v[$px]=$m.Value;$at[$px]=$m.Index;$px++};@{'v'=$v;'at'=$at;'n'=$ct}}",

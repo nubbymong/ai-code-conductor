@@ -473,7 +473,7 @@ describe('part 2\'s scripts (L5.3, L5.5)', () => {
       // The review round: a file to a temporary name, then moved to its own; a folder not made, refused as unwritable.
       journals: ['b9ef3d6431df84a0ab3eeef01e2e361a51dd685457d59ff5a0cf1df1159c69fb', 'b9ef3d6431df84a0ab3eeef01e2e361a51dd685457d59ff5a0cf1df1159c69fb'],
       // 2.1.3-beta.44: Switch account's MCP servers, loaded.
-      carryservers: ['c8de63dbab41a56a67493e88c2a1ff1484329f259132b578e2e93b1734a57e40', 'c8de63dbab41a56a67493e88c2a1ff1484329f259132b578e2e93b1734a57e40'],
+      carryservers: ['f5eb235d5299d421a482fb761d6cf11c3213bc2879e8373d5e096274e55703fa', 'f5eb235d5299d421a482fb761d6cf11c3213bc2879e8373d5e096274e55703fa'],
       // 2.1.3-beta.34 (lane MB): the memory mode, through the launcher as tools is.
       memory: ['75d7a71ee7b74820a5240fc6267802622490901e6e73b90d8dd478a90f466106', '8c274ac74c4cedd0e3a5c3d8c7f2a517645cf9db5a078946c1ddd93d78052b25'],
       // 2.1.3-beta.39 (containers under machines, PR 4): the machine-side facts of a container; it starts no helper, so both forms are one text.

@@ -484,6 +484,8 @@ export const PLUGIN_NAMES_RE = new RegExp(`^(?:${PLUGIN_NAME_ALTERNATIVES})(?:,(
 export const ACCOUNT_PROFILE_RE = /^[a-z0-9][a-z0-9-]{0,127}$/
 /** A sign-in the `carryservers` script reads or writes: an account's profile id, or `-`, the machine's own. */
 export const ACCOUNT_SOURCE_RE = /^(-|[a-z0-9][a-z0-9-]{0,127})$/
+/** The largest settings file `carryservers` merges: a larger one is left as it is, so a start does not wait on it. */
+export const CARRY_SERVERS_MAX_BYTES = 4 * 1048576
 /** One plain name in a folder: no `/`, not `.` or `..`, not starting with a
  *  dot unless the provider's own file is (`.claude.json`). */
 export const PLAIN_NAME_RE = /^(?!\.\.?$)[A-Za-z0-9._-]{1,128}$/
@@ -1398,7 +1400,7 @@ const SPECS = {
    *  (carried-servers-awk.ts, which holds the rule). `-` is the machine's own sign-in (`~/<Z>`), else the account folder,
    *  marked this install's. Both files stay on the machine: it prints names (hex of their JSON) and words, never an entry.
    *  The new file is staged beside the target (0600) and moved over it only while the target is as it was read
-   *  (`carried changed` when it is not); a link, a folder, a file over 32 MiB or one that is not JSON is left as it is. */
+   *  (`carried changed` when it is not); a link, a folder, a file over CARRY_SERVERS_MAX_BYTES or one that is not JSON is left as it is. */
   carryservers: {
     values: [{ name: 'from sign-in', re: ACCOUNT_SOURCE_RE }, { name: 'to sign-in', re: ACCOUNT_SOURCE_RE }, { name: 'settings file name', re: PLAIN_NAME_RE }],
     text: join([
@@ -1419,7 +1421,7 @@ const SPECS = {
       '[ -f "$S" ] || fin nothing no-file',
       '[ ! -L "$G" ] || fin nothing link',
       '[ ! -e "$G" ] || [ -f "$G" ] || fin nothing not-a-file',
-      'for x in "$S" "$G"; do [ ! -f "$x" ] || { k=$(wc -c < "$x"); [ $((k+0)) -le 33554432 ] || fin nothing too-large; }; done',
+      `for x in "$S" "$G"; do [ ! -f "$x" ] || { k=$(wc -c < "$x"); [ $((k+0)) -le ${CARRY_SERVERS_MAX_BYTES} ] || fin nothing too-large; }; done`,
       't=$(mktemp -d "${G%/*}/.aicc-carry.XXXXXXXX") || fin nothing cannot-stage',
       'cl() { rm -rf -- "$t"; }; trap cl EXIT; trap "exit 1" HUP INT TERM',
       'cat > "$t/p.awk" || fin nothing cannot-stage',
