@@ -22,7 +22,8 @@ Commit groups by subject, each red first.
   saved config.
 - Ask Conductor: a question that waits says so, with Cancel on Claude Code and
   Codex; a Cancel is refused once the text is written and then says it was
-  already sent; each question's notice is its own; the last five questions not
+  already sent, and is taken again where Codex's text was taken back to wait for
+  the turn to end; each question's notice is its own; the last five questions not
   sent are kept; the Ask tab's notice names the reason, its Dismiss ends the note
   everywhere and its buttons give the keyboard back.
 - A throwaway account works all of its day and goes inactive at the midnight that
@@ -38,7 +39,8 @@ Decisions
 - The question's state has one home (the renderer's ask store, read through
   shownAsk by the card, the rail and the tab notice).
 - One Cancel for both assistants: the ask member in providers/types.ts takes a
-  stillWanted option, and the Codex door honours it until the text is written.
+  stillWanted option, and the Codex door honours it while the text is not written
+  (one taken back to wait for the turn to end is not).
 - macOS keeps its answers for each Mac and each user, so the mark file stays
   beside this installation and not in the data folder, which can move.
 - The folder picker is not hooked for the Mac notice: a folder picked in the open
