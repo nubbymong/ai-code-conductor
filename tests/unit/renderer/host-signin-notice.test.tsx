@@ -54,7 +54,7 @@ const { forgetSwitchListReads } = await import('../../../src/renderer/components
 const { ACCOUNT_STATE_WORDS } = await import('../../../src/shared/account-state-words')
 const { USED_BY_ANOTHER_INSTALL } = await import('../../../src/renderer/components/accounts/words')
 const { sentencesIn } = await import('./no-sentence-harness')
-const { useSwitchAccount, useSwitchChoiceStore, answerSwitchChoice, claudeSwitchBackTarget, forgetClaudeSwitchBack, switchHelperTabNoted } = await import('../../../src/renderer/hooks/useSwitchAccount')
+const { useSwitchAccount, useSwitchChoiceStore, answerSwitchChoice, claudeSwitchBackTarget, forgetClosedTabSwitch, switchHelperTabNoted } = await import('../../../src/renderer/hooks/useSwitchAccount')
 const { SwitchAccountTabHost } = await import('../../../src/renderer/components/SwitchAccountChoice')
 const { registerScreenReader } = await import('../../../src/renderer/components/terminal/screenRegistry')
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
@@ -125,7 +125,7 @@ beforeEach(() => {
   forgetSwitchListReads()
   useSwitchChoiceStore.getState().clear()
   // L5.4: where a tab was switched from is noted per tab id; none carries over between cases.
-  for (const id of ['tab-1', 'tab-2', 'tab-3', 'tab-4']) forgetClaudeSwitchBack(id)
+  for (const id of ['tab-1', 'tab-2', 'tab-3', 'tab-4']) forgetClosedTabSwitch(id)
   notify = null
   endTab = vi.fn(async () => ({ ok: true, message: 'Ended.' }))
   ;(window as any).electronAPI = {

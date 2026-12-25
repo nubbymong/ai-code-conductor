@@ -28,7 +28,7 @@ import {
   answerSwitchWork,
   claudeAccountName,
   claudeSwitchBackTarget,
-  forgetClaudeSwitchBack,
+  forgetClosedTabSwitch,
   isClaudeCodeTab,
   startClaudeTabAfresh,
   switchClaudeTabBack,
@@ -280,8 +280,9 @@ export function SwitchAccountTabHost({ sessionId, shown }: { sessionId: string; 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [exited])
 
-  // NIT (review): a closed tab's record of where a switch took it from goes with it.
-  useEffect(() => () => { if (!useSessionStore.getState().getSession(sessionId)) forgetClaudeSwitchBack(sessionId) }, [sessionId])
+  // A closed tab's switch ends as the tab goes: its wait, its question, and its
+  // record of where a switch took it from.
+  useEffect(() => () => { if (!useSessionStore.getState().getSession(sessionId)) forgetClosedTabSwitch(sessionId) }, [sessionId])
 
   const running = session && work ? <RunningWorkDialog question={work} /> : null
   if (!session || !claude) return running

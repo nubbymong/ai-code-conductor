@@ -260,8 +260,11 @@ export function switchHelperTabNoted(
   return went
 }
 
-/** A closed tab's record goes with it (SwitchAccountTabHost, as it unmounts). */
-export function forgetClaudeSwitchBack(sessionId: string): void {
+/** A closed tab's switch goes with it (SwitchAccountTabHost, as it unmounts):
+ *  its wait, its question and its Switch back record, so none of them meets a
+ *  tab that comes back with the same id. */
+export function forgetClosedTabSwitch(sessionId: string): void {
+  endTabSwitch(sessionId)
   switchedFrom.delete(sessionId)
 }
 
