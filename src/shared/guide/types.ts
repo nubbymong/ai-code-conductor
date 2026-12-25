@@ -187,6 +187,11 @@ export interface Walk {
   sample?: {
     states?: Record<string, 'working' | 'needs-you' | 'idle'>
     setup?: WalkAct[]
+    /** The recorded page gets a time zone of its own, in which the sample's
+     *  reset times are short (scripts/guide-walks/lib/clock.cjs). The app's
+     *  main process keeps the runner's clock, so only a walk that shows no day
+     *  or time of the main process asks. */
+    zone?: boolean
   }
   views?: Record<string, WalkView>
   steps: WalkStep[]

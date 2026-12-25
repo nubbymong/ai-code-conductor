@@ -16,6 +16,7 @@
     "states": {
       "storefront": "idle"
     },
+    "zone": true,
     "setup": [
       {
         "do": "press",

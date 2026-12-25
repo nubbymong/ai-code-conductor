@@ -312,8 +312,9 @@ const expectWords = (expect) => [].concat(expect || []).map((w) => (w.gone ? `${
  *  WebP when the step is done, so that about twelve a second can be taken). */
 async function camera(page, zone) {
   const cdp = await page.context().newCDPSession(page)
-  // The hours the app shows are those of this zone (lib/clock.cjs).
-  await cdp.send('Emulation.setTimezoneOverride', { timezoneId: zone.id })
+  // For a walk that asks: the hours the page shows are those of this zone
+  // (lib/clock.cjs).
+  if (zone) await cdp.send('Emulation.setTimezoneOverride', { timezoneId: zone.id })
   // The app already draws at WINDOW.scale (CCC_STAGE_SCALE); only the size is
   // held here, whatever the runner's screen allows the window itself.
   await cdp.send('Emulation.setDeviceMetricsOverride', { width: WINDOW.width, height: WINDOW.height, deviceScaleFactor: 0, mobile: false })
@@ -786,8 +787,8 @@ async function main() {
       const t0 = Date.now()
       console.log(`--- ${id} (${theme}) ---`)
       const since = Date.now()
-      // One zone for the walk: a start in between keeps the same hours.
-      const ctx = { env: null, browser: null, page: null, cam: null, terms, aside, zone: clock.zoneFor(new Date().getUTCHours()) }
+      // One zone for the walk, where it asks: a start in between keeps the same hours.
+      const ctx = { env: null, browser: null, page: null, cam: null, terms, aside, zone: clock.zoneOf(walk, new Date().getUTCHours()) }
       ctx.screen = privateText.reader(() => ctx.page)
       ctx.read = ctx.screen.read
       ctx.attach = async () => {
