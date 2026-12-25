@@ -7,14 +7,31 @@
  * it may hold is an allowed list. Every other name goes to ssh exactly as
  * before.
  */
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi, afterEach } from 'vitest'
 import * as fs from 'fs'
 import type { ChildProcess } from 'child_process'
+import { PassThrough } from 'stream'
 import { execArgv, openScriptStream, runScript, sshUserProblem, type SshRunner } from '../../../src/main/remote-helper/ssh-exec'
 import { sshConfigReader } from '../../../src/main/remote-helper/askpass'
 import { endLeftTmux } from '../../../src/main/upgrade/end-left-tmux'
 import { readOldData } from '../../../src/shared/upgrade/old-data'
 import { FakeChild, FakeSsh, type ExecCall } from './fake-ssh'
+
+/** While `gate` is set, the file's removal waits for it; every removal asked for is kept. */
+const held = vi.hoisted(() => ({ gate: null as Promise<void> | null, removals: [] as Array<Promise<void>> }))
+vi.mock('../../../src/main/remote-helper/ssh-user-file', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../../src/main/remote-helper/ssh-user-file')>()
+  return {
+    ...real,
+    sshUserFileFor: async (...args: Parameters<typeof real.sshUserFileFor>) => {
+      const file = await real.sshUserFileFor(...args)
+      const gate = held.gate
+      if (!file || !gate) return file
+      let gone: Promise<void> | null = null
+      return { path: file.path, remove: () => { const p = (gone ??= gate.then(() => file.remove())); held.removals.push(p); return p } }
+    },
+  }
+})
 
 const T = { host: 'rocky.lan', port: 2222, user: 'dev' }
 const N = '0'.repeat(32)
@@ -143,6 +160,50 @@ describe('ssh exec: a user name the command line refuses goes in a file of the a
     await openScriptStream(ssh as SshRunner, { ...T, user: "o'brien" }, 'bridge', values, N, 10_000).catch(() => undefined)
     expect(text).toContain('  User "o\'brien"')
     expect(fs.existsSync(at!)).toBe(false)
+  })
+
+  describe('and the answer of a bridge stream', () => {
+    const values = [N, D, I, `0.1.0-${'a'.repeat(12)}`, 'f'.repeat(64), `rm${'3'.repeat(30)}`]
+    let release: () => void = () => {}
+    const hold = () => { held.removals.length = 0; held.gate = new Promise<void>((r) => { release = r }) }
+    afterEach(async () => { release(); held.gate = null; await Promise.all(held.removals) })
+    const ticks = async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r)) }
+
+    it('a refusal goes out once the file is gone, not before', async () => {
+      hold()
+      let at: string | null = null
+      let closed = false
+      const ssh = new FakeSsh({ answer: () => ({}), bridgeRefused: (call) => { at = fileArg(call.args); closed = true; return 'not-this-install' } })
+      let answered: unknown = null
+      const open = openScriptStream(ssh as SshRunner, { ...T, user: "o'brien" }, 'bridge', values, N, 10_000).then(() => { answered = 'opened' }, (e) => { answered = e })
+      await vi.waitFor(() => expect(closed).toBe(true))
+      await ticks()
+      expect(answered, 'held while the file is there').toBeNull()
+      release()
+      await open
+      expect(String(answered)).toContain('refused to start (not-this-install)')
+      expect(fs.existsSync(at!)).toBe(false)
+    })
+
+    // Delayed, the caller would get the stream after the error it needed to hear.
+    it('a yes is not held for it: an error of the stream right after reaches the caller', async () => {
+      hold()
+      let at: string | null = null
+      let kid: FakeChild | null = null
+      const ssh = new FakeSsh({ answer: () => ({}), bridge: (call, child) => { at = fileArg(call.args); kid = child; return new PassThrough() } })
+      let heard = ''
+      const open = openScriptStream(ssh as SshRunner, { ...T, user: "o'brien" }, 'bridge', values, N, 10_000).then(({ stream }) => { stream.on('error', (e) => { heard = e.message }) })
+      await vi.waitFor(() => expect(kid).not.toBeNull())
+      await ticks()
+      kid!.emit('error', new Error('the link fell'))
+      await ticks()
+      release()
+      await open
+      await ticks()
+      expect(heard).toBe('the link fell')
+      await Promise.all(held.removals)
+      expect(fs.existsSync(at!)).toBe(false)
+    })
   })
 
   it('a file whose exec never started is removed', async () => {
