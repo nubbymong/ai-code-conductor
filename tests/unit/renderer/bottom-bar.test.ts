@@ -474,6 +474,127 @@ describe('BottomBar: Claude Code installed in Anthropic\'s folder, off PATH', ()
     })
   }
 
+  // A check that is running says nothing new yet: a notice that took the line's
+  // place stays while it runs, so no install command shows for a moment. It is
+  // held at both things it waits for, main's look and then the read of the CLI.
+  const FIRST_LOOK = (hint: Record<string, unknown>) => ({ ok: true, installation: {}, pathHint: hint })
+  function held<T>(value: T) {
+    let release!: () => void
+    const promise = new Promise<T>((resolve) => { release = () => resolve(value) })
+    return { promise, release }
+  }
+  const checking = () => byTest('bottombar-cli-recheck')!.textContent === 'Checking...'
+  async function openOnNotice(hint: Record<string, unknown>) {
+    const api = (globalThis as any).window.electronAPI
+    const cliCheck = vi.fn(() => Promise.resolve(false))
+    const discover = vi.fn(async () => FIRST_LOOK(hint))
+    const addToPath = vi.fn(async () => ({ ok: true, added: 'added', installation: {} }))
+    api.cli = { check: cliCheck }
+    api.providerAccounts = { installRecipes: vi.fn(async () => RECIPES), discover, addToPath }
+    useSessionStore.setState({ sessions: [], activeSessionId: null })
+    await render()
+    await settleRed()
+    await act(async () => { (container.querySelector('[data-testid="bottom-bar-cli"]') as HTMLElement).click() })
+    await flush()
+    await act(async () => { byTest('bottombar-cli-recheck')!.click() })
+    await flush()
+    return { cliCheck, discover, addToPath }
+  }
+
+  for (const [what, hint, notice] of [
+    ['the folder is off PATH', HINT, 'bottombar-path-hint'],
+    ['a restart is needed', { kind: 'restart' }, 'bottombar-path-restart'],
+    ['a shell file is to be changed', { kind: 'shell-profile', folder: '~/.local/bin', file: '~/.zprofile', line: 'x' }, 'bottombar-path-hint'],
+  ] as const) {
+    it(`${what}: the notice stands while Check again runs, with no install command at any moment`, async () => {
+      const api = (globalThis as any).window.electronAPI
+      const kept = { cli: api.cli, pa: api.providerAccounts }
+      try {
+        const { cliCheck, discover } = await openOnNotice(hint)
+        const look = held(FIRST_LOOK(hint))
+        const read = held(false)
+        discover.mockImplementationOnce(() => look.promise)
+        cliCheck.mockImplementationOnce(() => read.promise)
+        const standsAlone = (when: string) => {
+          expect(byTest(notice), `the notice, ${when}`).not.toBeNull()
+          expect(commandsShown(), `an install command, ${when}`).toBe(false)
+          expect(byTest('bottombar-cli-after-install'), `the not-found line, ${when}`).toBeNull()
+        }
+        await act(async () => { byTest('bottombar-cli-recheck')!.click() })
+        await flush()
+        expect(checking()).toBe(true)
+        standsAlone('while main looks')
+        await act(async () => { look.release() })
+        await flush()
+        expect(checking()).toBe(true)
+        standsAlone('while the CLI is read')
+        await act(async () => { read.release() })
+        await flush()
+        expect(checking()).toBe(false)
+        standsAlone('after the answer')
+      } finally {
+        api.cli = kept.cli
+        api.providerAccounts = kept.pa
+      }
+    })
+  }
+
+  it('after Add it to PATH for me the notice stands while the app checks again, with no install command at any moment', async () => {
+    const api = (globalThis as any).window.electronAPI
+    const kept = { cli: api.cli, pa: api.providerAccounts }
+    try {
+      const { cliCheck, discover, addToPath } = await openOnNotice(HINT)
+      const look = held({ ok: true, installation: {} })
+      const read = held(true)
+      discover.mockImplementationOnce(() => look.promise as never)
+      cliCheck.mockImplementationOnce(() => read.promise)
+      const standsAlone = (when: string) => {
+        expect(byTest('bottombar-path-hint'), `the notice, ${when}`).not.toBeNull()
+        expect(commandsShown(), `an install command, ${when}`).toBe(false)
+        expect(byTest('bottombar-cli-after-install'), `the not-found line, ${when}`).toBeNull()
+      }
+      await act(async () => { byTest('bottombar-path-add')!.click() })
+      await flush()
+      expect(addToPath).toHaveBeenCalledTimes(1)
+      expect(checking()).toBe(true)
+      standsAlone('while main looks')
+      await act(async () => { look.release() })
+      await flush()
+      expect(checking()).toBe(true)
+      standsAlone('while the CLI is read')
+      await act(async () => { read.release() })
+      await flush()
+      expect(byTest('bottombar-cli-help')).toBeNull()
+    } finally {
+      api.cli = kept.cli
+      api.providerAccounts = kept.pa
+    }
+  })
+
+  // Only a note goes while a check runs: it is about the check before.
+  it('a note goes while a check runs, and the install commands stay', async () => {
+    const api = (globalThis as any).window.electronAPI
+    const kept = { cli: api.cli, pa: api.providerAccounts }
+    try {
+      const note = { kind: 'restart', unresolved: true }
+      const { discover } = await openOnNotice(note)
+      const look = held(FIRST_LOOK(note))
+      discover.mockImplementationOnce(() => look.promise)
+      await act(async () => { byTest('bottombar-cli-recheck')!.click() })
+      await flush()
+      expect(checking()).toBe(true)
+      expect(byTest('bottombar-path-restart')).toBeNull()
+      expect(commandsShown()).toBe(true)
+      await act(async () => { look.release() })
+      await flush()
+      expect(byTest('bottombar-path-restart')).not.toBeNull()
+      expect(commandsShown()).toBe(true)
+    } finally {
+      api.cli = kept.cli
+      api.providerAccounts = kept.pa
+    }
+  })
+
   it('a note beside the not-found line keeps the install commands', async () => {
     const api = (globalThis as any).window.electronAPI
     const kept = { cli: api.cli, pa: api.providerAccounts }
