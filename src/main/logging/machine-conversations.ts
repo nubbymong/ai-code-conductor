@@ -25,7 +25,7 @@ import { dirname, join } from 'path'
 import type { ConversationEntry, ConversationFiles } from '../session-helper/protocol'
 import { CONVERSATION_READ_MAX } from '../session-helper/protocol'
 import type { RemoteSignalDeps } from '../remote-helper/signals'
-import { USAGE_LINE_OF, forkedFromOf, type TranscriptFormat } from '../tokenomics/tk-parse'
+import { SESSION_LINE_OF, USAGE_LINE_OF, forkedFromOf, type TranscriptFormat } from '../tokenomics/tk-parse'
 import { tkAccountKey, type TkProvider } from '../tokenomics/tk-types'
 import { shouldRegisterRun } from './should-register-run'
 import {
@@ -247,7 +247,7 @@ export function createMachineConversations(deps: MachineConversationsDeps) {
         const line = end - start > lineMax ? '' : lines.toString('utf8', start, end)
         if (!line) continue
         if (words && at + start >= wordsFrom) { kept.push(line); said = true; continue }
-        const cut = numbers ? USAGE_LINE_OF[t.format](line) : null
+        const cut = (numbers ? USAGE_LINE_OF : SESSION_LINE_OF)[t.format](line)
         if (cut !== null) kept.push(cut)
       }
       out = kept.length ? `${kept.join('\n')}\n` : ''

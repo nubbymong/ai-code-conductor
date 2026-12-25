@@ -15,6 +15,9 @@ import { openTkDb as openReleasedTkDb } from '../../fixtures/tokenomics/tk-db-v1
 import { createTokenomicsWorker } from '../../../src/main/tokenomics/tokenomics-worker'
 import { FakeTkWorkerTransport, type FromTkWorker } from '../../../src/main/tokenomics/tk-worker-transport'
 import { copiesRoot, copyId, copyName, copyPath, digestOf, forgetMachineCopies, writeCopyMeta } from '../../../src/main/logging/machine-copies'
+import { createMachineConversations } from '../../../src/main/logging/machine-conversations'
+import type { RemoteSignalDeps } from '../../../src/main/remote-helper/signals'
+import { LOGGING_CONSENT_VERSION } from '../../../src/shared/logging-consent-version'
 import type { TranscriptFormat } from '../../../src/main/tokenomics/tk-parse'
 import { describeBothShapes, openShaped } from './tk-store-shapes'
 
@@ -336,6 +339,38 @@ describe('the worker and the copies of machines', () => {
     await start(new Map(), (file) => { if (file === first) note.write({ ...note.meta, accounts: [[0, 'claude:acct-new']] }) })
     await until('both turns', () => filedUnder().length === 2)
     expect(filedUnder()).toEqual(['', 'claude:acct-new'])
+  })
+
+  it('counts a rollout whose words begin at a later byte, copied while Tokenomics was off, once it is on', async () => {
+    const line = (type: string, payload: unknown) => JSON.stringify({ type, timestamp: '2026-06-01T10:00:00Z', payload }) + '\n'
+    const count = (n: number) => line('event_msg', { type: 'token_count', info: { total_token_usage: { input_tokens: n * 1000, cached_input_tokens: 0, output_tokens: 0 }, last_token_usage: { input_tokens: 1000, cached_input_tokens: 0, output_tokens: 0 } } })
+    let held = line('session_meta', { id: 'cx-5', model: 'claude-opus-4-8' }) + count(1)
+    let settings: Record<string, unknown> = { loggingConsentSeen: true, loggingConsentVersion: LOGGING_CONSENT_VERSION, loggingEnabled: false }
+    /** The app's own copying, started again each time, with Tokenomics off. */
+    const turn = async () => {
+      const mc = createMachineConversations({
+        dataDir: () => path.join(tmp, 'data'), settings: () => settings, configOff: () => false, usageOn: () => false,
+        files: () => ({
+          list: async () => ({ gen: 1, cut: false, entries: [{ n: 1, kind: 'conversation', size: held.length, time: 1, id: '00000000-0000-4000-8000-000000000005' }] }),
+          read: async (ask) => ({ bytes: Buffer.from(held).subarray(ask.from, ask.from + ask.max), size: held.length }),
+        }),
+        transcripts: () => ({ runStart() {}, runEnd() {}, bindTranscript() {}, query: async () => [] }),
+        account: () => ({ at: 0, id: null }), changed() {}, log() {}, now: () => 1,
+      })
+      const signals = mc.watch({ event: () => {} } as unknown as RemoteSignalDeps, { appId: 'tab', did: DID_A, provider: 'codex', format: 'codex-rollout', cwd: '/home/pat/garden', configLabel: 'Garden', accountKey: '' })
+      signals.event('tab', { kind: 'Stop' } as never)
+      await mc.settle()
+    }
+    await turn()
+    settings = { ...settings, loggingEnabled: true }
+    await turn()
+    held += count(2)
+    await turn()
+    await start()
+    const raw = new Database(path.join(tmp, 'data', 'tokenomics.db'))
+    try {
+      await until('the turn counted', () => (raw.prepare("SELECT COUNT(*) AS n FROM tk_events WHERE machine <> ''").get() as { n: number }).n === 1)
+    } finally { raw.close() }
   })
 
   it('files each line of a copy under the account noted from its byte, for both formats', async () => {

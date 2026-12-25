@@ -134,6 +134,13 @@ export const USAGE_LINE_OF: Readonly<Record<TranscriptFormat, (line: string) => 
   'codex-rollout': codexUsageLineOf,
 }
 
+/** The line that names a file's session, cut to its fields, or null: kept in a copy whatever the switches say, since no usage of
+ *  the file is counted without it. A rollout's is its head; every line of a transcript names its own. */
+export const SESSION_LINE_OF: Readonly<Record<TranscriptFormat, (line: string) => string | null>> = {
+  'claude-jsonl': () => null,
+  'codex-rollout': (line) => { const cut = codexUsageLineOf(line); return cut?.startsWith('{"type":"session_meta"') ? cut : null },
+}
+
 /** What a rollout's own header lines would have told us, for a caller that is
  *  reading the file from the middle and cannot see them. A rollout announces
  *  its session id and cwd once (`session_meta`, first line) and its model in
