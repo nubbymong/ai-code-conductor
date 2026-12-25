@@ -59,6 +59,9 @@ export interface PartRef {
   label?: string
   /** A button by the words on it. */
   button?: string
+  /** A whole section of a panel, by the id it carries (data-section-id), its
+   *  heading through its last row. */
+  section?: string
   /** A sample session's label: its card, or (with testid) a part of its card. */
   session?: string
   /** A line of a terminal that holds this text. */

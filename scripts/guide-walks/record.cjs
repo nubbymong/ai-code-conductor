@@ -136,7 +136,7 @@ async function attach() {
 }
 
 // ── targets ──────────────────────────────────────────────────────────────────
-const KEYS = ['testid', 'uxid', 'tour', 'label', 'button']
+const KEYS = ['testid', 'uxid', 'tour', 'label', 'button', 'section']
 /** What a part is called in a failure line and in steps.json. */
 function nameOfRef(t) {
   if (t.map) return `${t.map}${t.text ? ` "${t.text}"` : ''}`
@@ -159,6 +159,7 @@ function locate(page, t) {
   else if (t.uxid) css = `[data-ux-id="${t.uxid}"]`
   else if (t.tour) css = `[data-tour="${t.tour}"]`
   else if (t.label) css = `[aria-label="${t.label}"]`
+  else if (t.section) css = `[data-section-id="${t.section}"]`
   if (t.dataValue) css += `[data-value="${t.dataValue}"]`
   let found
   if (t.session) {
@@ -872,7 +873,7 @@ async function main() {
   process.exit(0)
 }
 
-module.exports = { camera, recordWalk, heldDirOf }
+module.exports = { camera, recordWalk, heldDirOf, locate, nameOfRef }
 
 // Run as a program, it refuses before anything else: the app starts only on a
 // GitHub-hosted Windows runner.
