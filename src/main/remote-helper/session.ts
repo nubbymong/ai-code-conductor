@@ -136,6 +136,8 @@ import type { ProviderId } from '../../shared/providers/ids'
 import type { PasteKey, ProviderRemoteLaunch, RemoteAccounts, RemoteHelperCommands, RemoteHostFile, RemoteHostRead, RemoteLaunch, RemoteLaunchOptions, RemoteLimitsReading } from '../providers/types'
 import type { HostAccountNotice, HostLaunchRefusal } from '../../shared/host-accounts'
 import { accountBinding, accountSettingsMergeOf, accountSettingsText, machineAccounts, prepareAccountFolder, readMachineAccountsReach, stoppedAccountText, type HostProfile, type NotePress } from './host-accounts'
+import { carryServersOnMachine, describeServerCarry } from './carried-servers'
+import { noteSignInRan, ranSignInOf } from '../sessions/session-directory'
 import { accountSettingsFindings, accountSettingsLine, accountSettingsRefusalNews, type SettingsMerge } from '../account-settings'
 import { recordAccountSettingsFindings } from '../managed-launch-state'
 import { ANCHOR_HELD, holderLabel, type HolderKind, type ScriptName } from './scripts'
@@ -2107,6 +2109,10 @@ export interface RemoteSessionOptions {
   /** 2.1.3-beta.20 section 3: the tab's account on the machine. Absent: the
    *  machine's own sign-in, read nowhere (a config with no account). */
   account?: RemoteTabAccount
+  /** 2.1.3-beta.44: the file in a sign-in's folder there that keeps its MCP servers (ProviderRemoteLaunch.mcpServersFile),
+   *  for a tab on the machine itself: a start on another sign-in than the tab's start before (the machine's own included)
+   *  adds to it what it does not have. Absent: nothing is carried. */
+  servers?: string
   /** 2.1.3-beta.26: the sudo password the tab's config saves
    *  for its post-connect command, and the token its launch carries
    *  (SUDO_ENV.token): the tab's connections ack `sudo`, and one ask carrying
@@ -2720,6 +2726,8 @@ export class RemoteDriver implements HelperPtyDriver {
         // was on (no host read was made at this start).
         this.signals?.started('attach')
         this.signals?.runFacts(this.current.plan?.via.runFacts?.(this.o.machine, 'attach'))
+        // The session runs on: the sign-in the tab's account names, which a later start on another one carries from.
+        noteSignInRan(this.o.appPtyId, { did: this.o.machine.did, folder: this.o.account.profileId })
         return { record: kept, attach: true }
       }
     }
@@ -2735,7 +2743,15 @@ export class RemoteDriver implements HelperPtyDriver {
       const byOwn = plainName ? this.byOwnName(this.o.account) : undefined
       if (byOwn) launch = this.launchFromReads(byOwn, read.files)
     }
+    // The sign-in the program runs on from this start: an account's id, or '' for the machine's own (which a tab with no
+    // account runs on). None for a sign-in tab, which runs no program of the tab's.
+    const account = this.o.account
+    const signIn = account?.signIn ? undefined : account && this.boundTo === 'folder' ? account.profileId : ''
+    // Switch account keeps the MCP servers: before the program starts on the new sign-in, what it does not have goes to it.
+    if (read && signIn !== undefined && !this.attachOnly) await this.carryServersAlong(signIn)
     const held = await this.startHolder(sid, label, abandoned)
+    // (A session kept for the tab: the sign-in its account names.)
+    if (signIn !== undefined) noteSignInRan(this.o.appPtyId, { did: this.o.machine.did, folder: signIn })
     if (held.attach) {
       this.adopted = true
       this.untilEnded = true
@@ -3151,6 +3167,18 @@ export class RemoteDriver implements HelperPtyDriver {
     if (!done.ok) this.failWith(done.gone ? `its account's folder on ${m.host} is not there any more; sign it in there again from the Machines page` : done.why, false, done.gone === true || done.refused !== undefined, done.reach, done.missed)
     else if (part && own) this.noteOwnSettings(a, part.file, own.merge, done.settingsChanged === true)
     return { plainName: done.ok && done.plainName === true }
+  }
+
+  /** A start on another sign-in (`to`) than the one the tab's program last ran on, on the same machine: the MCP servers the
+   *  new one does not have are added to it there (remote-helper/carried-servers.ts). One log line, by counts and names; a
+   *  carry that could not be made stops no start. */
+  private async carryServersAlong(to: string): Promise<void> {
+    const m = this.o.machine
+    const file = this.o.servers
+    const ran = ranSignInOf(this.o.appPtyId)
+    if (!file || !ran || ran.did !== m.did || ran.folder === to) return
+    const said = describeServerCarry(await carryServersOnMachine({ runner: this.o.runner, installId: this.o.installId }, m, file, ran.folder, to, this.current.spec.cwd))
+    if (said) this.o.log(`[remote-helper] ${this.o.appPtyId}: ${said}`)
   }
 
   /** What a start did with the account's own settings file on the machine: one log line by names, and the account's line

@@ -467,6 +467,8 @@ type Slots = { -readonly [K in Exclude<keyof SessionRecord, 'ending'>]: SessionR
   /** #848: the copy of what the window was sent for this tab (session-copy.ts), opaque here; it keeps the record
    *  (settle), so it outlives the program's exit and goes at the tab's close (release table row earlierOutput). */
   earlier: object | null
+  /** The sign-in the program of the tab's last start on a machine ran on (ranSignInOf): it keeps the record (settle) and goes at the tab's close. */
+  signIn: MachineSignIn | null
 }
 type RunSlots = { -readonly [K in keyof Run]: Run[K] }
 
@@ -480,7 +482,7 @@ let underWay: { readonly id: string; readonly own: LaunchOwnFacts; readonly said
 function slots(id: string): Slots {
   let r = records.get(id)
   if (!r) {
-    r = { id, live: false, starting: null, run: null, restartMark: 0, launchProvider: null, ending: new Set(), awaitedEnd: null, keysOpen: false, runOrder: 0, startOrder: 0, seqs: 0, spawnSeq: null, keys: new Map(), spawnPart: null, tab: null, indexed: null, indexedOrder: 0, notIndexed: null, account: null, accountAt: 0, closed: false, transport: null, earlier: null }
+    r = { id, live: false, starting: null, run: null, restartMark: 0, launchProvider: null, ending: new Set(), awaitedEnd: null, keysOpen: false, runOrder: 0, startOrder: 0, seqs: 0, spawnSeq: null, keys: new Map(), spawnPart: null, tab: null, indexed: null, indexedOrder: 0, notIndexed: null, account: null, accountAt: 0, closed: false, transport: null, earlier: null, signIn: null }
     records.set(id, r)
   }
   return r
@@ -493,7 +495,7 @@ function slots(id: string): Slots {
 function settle(r: Slots): void {
   if (r.live || r.starting || r.run || r.restartMark !== 0 || r.launchProvider || r.ending.size > 0 || r.awaitedEnd) return
   if (r.spawnPart || r.transport || r.earlier || (r.tab?.size ?? 0) > 0) return
-  if (r.indexed || r.notIndexed || r.account) return
+  if (r.indexed || r.notIndexed || r.account || r.signIn) return
   if (records.get(r.id) === r) records.delete(r.id)
 }
 
@@ -827,8 +829,22 @@ export function markTabClosed(id: string): void {
   const r = records.get(id)
   if (!r) return
   r.account = null
+  r.signIn = null
   r.closed = true
   settle(r)
+}
+
+/** A sign-in on a machine: that machine, and the account folder there a program ran under ('': the machine's own sign-in). */
+export interface MachineSignIn { readonly did: string; readonly folder: string }
+/** A start of tab `id` on a machine ran its program on `signIn`: what the next start on another one there carries from. Written
+ *  on the record of an open tab only, kept across a Restart, let go of by the tab's close. */
+export function noteSignInRan(id: string, signIn: MachineSignIn): void {
+  const r = records.get(id)
+  if (r && !r.closed) r.signIn = signIn
+}
+/** The sign-in the tab's last start on a machine ran on, or null. */
+export function ranSignInOf(id: string): MachineSignIn | null {
+  return records.get(id)?.signIn ?? null
 }
 
 // ---------------------------------------------------------------------------

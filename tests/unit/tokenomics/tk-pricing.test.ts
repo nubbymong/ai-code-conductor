@@ -170,7 +170,7 @@ describe('a Claude model written with a dot is priced as itself', () => {
 
   it('every priced Claude model with a two-part version, written with a dot, takes its own key', () => {
     const twoPart = Object.keys(registryFallbackPricing()).filter((id) => /\d-\d/.test(id))
-    expect(twoPart.length).toBe(15)
+    expect(twoPart.length).toBe(17)
     for (const id of twoPart) {
       const dotted = id.replace(/(\d)-(\d)/, '$1.$2')
       for (const written of [dotted, `${dotted}-20260101`]) {

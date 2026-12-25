@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "332ce0d945fc282e0ac6f50c71262bb49774795b2515b91e91c63fbded61e9c0",
-  "manifestHead": "639ac0983a7e572cfa9a842ac01b44ef33842a6c",
+  "manifestPathDigest": "caa0341a41e25307f99ca16d6b100d80b7c3fe2ad6de17d73a6dd163b5f54b4f",
+  "manifestHead": "993f430e375ca74d8a72ec236f426f2d948d2191",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -3186,11 +3186,12 @@
     {
       "path": "src/main/ipc/remote-machines-handlers.ts",
       "predicates": [
+        "P04",
         "P14"
       ],
       "category": "REVIEW-MCP",
       "disposition": "added",
-      "evidence": "2.1.3-beta.21 phase 6: the remote machines' wiring hands the review tool the host side of a review on a machine (its record, the host read and the run) and hands the machines' Check the Codex package's ProviderRemoteReview through the review tool module, which reaches it through the registry; it compares no provider name (WP1.68); tests/unit/main/remote-machines-handlers.test.ts, tests/unit/main/conductor-mcp-remote-review.test.ts",
+      "evidence": "2.1.3-beta.21 phase 6: the remote machines' wiring hands the review tool the host side of a review on a machine (its record, the host read and the run) and hands the machines' Check the Codex package's ProviderRemoteReview through the review tool module, which reaches it through the registry; it compares no provider name (WP1.68); tests/unit/main/remote-machines-handlers.test.ts, tests/unit/main/conductor-mcp-remote-review.test.ts; 2.1.3-beta.44 (UNI44): hands Sentinel the versions each machine's last Check read, the second provider's from its own field of the record (WP1.68); tests/unit/sentinel-machine-versions.test.ts",
       "note": "the P14 hit is the import of codex-review-mcp-tool and one comment"
     },
     {
@@ -4074,6 +4075,17 @@
       "disposition": "added",
       "evidence": "WP2 P3 usage track MP3 (owner decision 2026-09-27, docs/wp1/owner-decisions-2026-09-27.md): the Codex usage port; live figure from memory keyed by the realm sessions folder a launch names, last-seen reader that opens only rollout-*.jsonl under sessions/YYYY/MM/DD, newest first, a 256 KiB then 2 MiB tail, at most 8 files, no link followed below the realm home (whose own path the launch canonical-home check proves), never the sign-in file; no process (WP1.68); tests/unit/providers/codex/usage-last-seen.test.ts; WP2 P3 usage track MP3 round-1 review fixes: an asynchronous filesystem port; one walk budget over folder visits and entries plus the 64-day cap; folders re-checked by device and inode after listing, rollouts opened O_NOFOLLOW and O_NONBLOCK where the platform has them and re-checked after opening (regular file, one link, same identity); the rollout reported last wins across the files examined; a result kept while the rollouts are unchanged and one read per realm at a time; the live figure forgotten when the realm's last session stops (WP1.68); tests/unit/providers/codex/usage-last-seen.test.ts; WP2 P3 usage track MP3 round-2 review fixes: a crowded day folder is listed to its end holding only its newest names; a rollout that could not be read keeps nothing and, with nothing found, is unavailable; any failure inside the read is unavailable; an identity of inode 0 refuses the read; no caller waits past a timeout and a hung read is never started twice; the module comment states the limits of the checks without openat (WP1.68); tests/unit/providers/codex/usage-last-seen.test.ts; WP2 P3 usage track MP8 (owner decision 2026-09-27, docs/wp1/owner-decisions-2026-09-27.md, the scoped WP1.41 exception; ADR-022): the port's read, supported versions only, the unsupported verdict kept per executable (WP1.41, WP1.68); tests/unit/main/codex-usage-read.test.ts; WP2 P3 usage track MP7 round-1 review fixes (the scoped WP1.41 exception; ADR-022): the module comment names only version or protocol answers as sticky (WP1.41); tests/unit/main/codex-usage-read.test.ts",
       "note": "new module; reads only, the accounts service decides when"
+    },
+    {
+      "path": "src/main/providers/codex/version-check.ts",
+      "predicates": [
+        "P01",
+        "P14"
+      ],
+      "category": "SENTINEL",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.44 (UNI44): the Codex package's own check of a version read on this computer or on a machine, over the rule Sentinel already had (WP1.68); tests/unit/sentinel-machine-versions.test.ts",
+      "note": "the package's member; no condition names a provider"
     },
     {
       "path": "src/main/providers/compose.ts",
@@ -8511,6 +8523,18 @@
       "note": ""
     },
     {
+      "path": "tests/integration/codex-switch-shared-sessions.test.ts",
+      "predicates": [
+        "P01",
+        "P04",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.44 (UNI44): the real Codex in CI, one folder of conversations across a switch of account on a machine (WP1.71); tests/integration/codex-switch-shared-sessions.test.ts",
+      "note": "CI only"
+    },
+    {
       "path": "tests/integration/codex-tool-stand-in.test.ts",
       "predicates": [
         "P01",
@@ -9220,6 +9244,16 @@
       "disposition": "added",
       "evidence": "new WP2 PR 4 P4.4 (row 55) test: the account memory path guard (form, containment, .git, links, hard links), the checked read and the delete (WP1.68); tests/unit/main/account-memory-guard.test.ts; WP2 PR 4 P4.4 re-review (RDB-1, d7b38752): containment compares the root's exact spelling on every platform, with the same-spelling cases still read (WP1.68); tests/unit/main/account-memory-guard.test.ts",
       "note": "host-safe: in-memory file system"
+    },
+    {
+      "path": "tests/unit/main/account-model-list.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.44 (UNI44): the list an account is served, two accounts of the second provider (WP1.68); tests/unit/main/account-model-list.test.ts",
+      "note": "P13: the accounts are Codex test accounts"
     },
     {
       "path": "tests/unit/main/account-registry-load-settled.test.ts",
@@ -12052,6 +12086,16 @@
       "note": "created by WP2 PR 4 (owner answers): the Claude adapter completion"
     },
     {
+      "path": "tests/unit/providers/claude/carried-servers.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.44 (UNI44): the MCP servers that go along with an account change (WP1.68); tests/unit/providers/claude/carried-servers.test.ts",
+      "note": "P13: a mention only; no Codex behaviour is exercised"
+    },
+    {
       "path": "tests/unit/providers/claude/claude-accounts-service.test.ts",
       "predicates": [
         "P05"
@@ -13076,6 +13120,16 @@
       "disposition": "replace",
       "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.40 deleted the old SSH start path, and the one case on that branch's guard went with it; the three cases on a local PTY are kept; that nothing a closed remote tab's holder sends reaches a tab is held by tests/unit/remote-helper/pty-manager-route.test.ts (\"a close (or a Restart): output its holder sends after it never reaches the tab\"); tests/unit/pty-stale-data-generation-r9.test.ts",
       "note": ""
+    },
+    {
+      "path": "tests/unit/registry-for-account.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.44 (UNI44): what a menu offers an account (WP1.68); tests/unit/registry-for-account.test.ts",
+      "note": "P13: the registry it reads holds Codex rows"
     },
     {
       "path": "tests/unit/remote-helper/account-config-link.test.ts",
@@ -14349,6 +14403,16 @@
       "note": "",
       "resolved": true,
       "resolvedEvidence": "2.1.3-beta.38, the approved Agent tools page (WP1.58, WP1.33): the work landed; this file is deleted with the Conductor MCP page; its cases moved to tests/unit/renderer/agent-tools-page.test.tsx: the five cards are rows (\"four rows in order: Vision, Agent Canvas, the two review tools; each name is visible text\" since 2.1.3-beta.40, and \"has no Bundled label and no count\"), the no Sentinel badge case (\"names no Sentinel finding tagged for this page\"), and the page is the same with the tool server down (\"with the tool server down it is the same page\"); the port line and the list of tools a stopped server takes down went with the page; host screenshots was a row of its own in 2.1.3-beta.39 and is deleted with its tool in 2.1.3-beta.40 (\"no Host screenshots row, and a saved hostTransfer stays in the file, shown by no row, through another switch's press\"), pinned in tests/unit/renderer/agent-tools-page.test.tsx"
+    },
+    {
+      "path": "tests/unit/renderer/config-editor-account.test.tsx",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.44 (UNI44): the config editor's Model menu offers what the chosen account is served, each list saying which program's account it is (WP1.68); tests/unit/renderer/config-editor-account.test.tsx",
+      "note": "P13: a served list's program name only; no Codex behaviour is exercised"
     },
     {
       "path": "tests/unit/renderer/config-editor-index-row-this-computer.test.ts",
@@ -16593,6 +16657,16 @@
       "disposition": "added",
       "evidence": "new WP2 PR 3 P3.9 (rows 39, 42) test (tests/unit/sentinel-codex.test.ts): the Codex version drift finding (too old high, newer than tested a notice, nothing inside the range or for a CLI not found) and the provider Sentinel's analysis runs on, read strictly from the Ask Conductor choice (WP1.19, WP1.60)",
       "note": "created by WP2 PR 3 P3.9; pure"
+    },
+    {
+      "path": "tests/unit/sentinel-machine-versions.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.44 (UNI44): the versions a machine's last Check read, for both providers (WP1.68); tests/unit/sentinel-machine-versions.test.ts",
+      "note": "P13"
     },
     {
       "path": "tests/unit/sentinel-models.test.ts",

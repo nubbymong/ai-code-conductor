@@ -1835,6 +1835,17 @@ jobs:
         if: ${{ !cancelled() && steps.fast_failures.outcome != 'skipped' }}
         run: node tests/integration/codex-conformance-ci.mjs own-home check "${{ runner.temp }}/own-codex-home.txt"
 
+      # 2.1.3-beta.44: a Switch Account of a Codex tab on a machine carries nothing,
+      # as the accounts there share one sessions folder: an agent started in one
+      # account's folder is still there when the conversation is resumed in another's
+      # (tests/integration/codex-switch-shared-sessions.test.ts). A loopback model
+      # stand-in; no account.
+      - name: An agent's work is still there after a switch of account
+        if: ${{ !cancelled() && steps.bin.outcome == 'success' && matrix.cli != 'minimum' }}
+        env:
+          CCC_CODEX_CONFORMANCE_BIN: ${{ steps.bin.outputs.bin }}
+        run: npx vitest run tests/integration/codex-switch-shared-sessions.test.ts
+
       # 2.1.3-beta.42 (#854): the app leaves a right click to a Codex that acts
       # on the press itself (src/renderer/utils/terminalInput.ts). What it says
       # Codex does is proven here: select a word, press the right button, and
@@ -3885,6 +3896,15 @@ jobs:
           CCC_CLAUDE_CONFORMANCE_VERSION: ${{ steps.ver.outputs.version }}
           CCC_CLAUDE_CONFORMANCE_CONFIG_DIR: ${{ steps.home.outputs.config }}
         run: npx vitest run tests/integration/claude-cli-conformance.test.ts
+
+      # 2.1.3-beta.44: Switch account keeps the MCP servers. The real CLI adds them
+      # to one account's home, the app's own carry takes them to another's, and the
+      # CLI's own `mcp list` names them there. No sign-in.
+      - name: A server that went with an account change is listed by the real CLI
+        if: ${{ !cancelled() && steps.bin.outcome == 'success' }}
+        env:
+          CCC_CLAUDE_CONFORMANCE_BIN: ${{ steps.bin.outputs.bin }}
+        run: npx vitest run tests/integration/claude-carried-servers.test.ts
 
       # #861: Needs you from the real CLI's own hooks, through the app's gateway
       # and its rule: a permission question of the main agent, Esc at one, and

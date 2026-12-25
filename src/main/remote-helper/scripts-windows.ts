@@ -113,7 +113,7 @@
  */
 import { createHash } from 'crypto'
 import { HELPER_FOLDER_RE, NONCE_RE, SHA256_RE, SID_RE } from '../session-helper/protocol'
-import { ACCOUNT_IDS_RE, ACCOUNT_PROFILE_RE, ACCOUNT_SETTINGS_HELD_RE, ACCOUNT_SETTINGS_RE, ANCHOR_HELD, CLI_WORD_RE, CLI_WORDS_RE, CONFIG_VAR_RE, CONTAINER_ENGINE_RE, CONTAINER_ID_RE, CONTAINER_OPERATION_RE, CONTAINER_SCRIPT_NAME_RE, DID_RE, FIELD_FILE_RE, FIELD_KEY_RE, FIELD_KEYS_RE, FILES_LAYOUT_RE, HOLDER_KIND_RE, PLUGIN_NAMES_RE, HOST_READ_MAX, INSTALL_ID_RE, LABEL_RE, PLAIN_NAME_RE, PLAIN_NAMES_RE, REMOTE_AWAY_SECS, REVIEW_READ_MAX, RUN_TIMEOUT_RE, SCRIPT_NAMES, SWEEP_SESSIONS_MAX, type ScriptName } from './scripts'
+import { ACCOUNT_IDS_RE, ACCOUNT_PROFILE_RE, ACCOUNT_SOURCE_RE, ACCOUNT_SETTINGS_HELD_RE, ACCOUNT_SETTINGS_RE, ANCHOR_HELD, CLI_WORD_RE, CLI_WORDS_RE, CARRY_SERVERS_MAX_BYTES, CONFIG_VAR_RE, CONTAINER_ENGINE_RE, CONTAINER_ID_RE, CONTAINER_OPERATION_RE, CONTAINER_SCRIPT_NAME_RE, DID_RE, FIELD_FILE_RE, FIELD_KEY_RE, FIELD_KEYS_RE, FILES_LAYOUT_RE, HOLDER_KIND_RE, PLUGIN_NAMES_RE, HOST_READ_MAX, INSTALL_ID_RE, LABEL_RE, PLAIN_NAME_RE, PLAIN_NAMES_RE, REMOTE_AWAY_SECS, REVIEW_READ_MAX, RUN_TIMEOUT_RE, SCRIPT_NAMES, SWEEP_SESSIONS_MAX, type ScriptName } from './scripts'
 import type { WindowsOuterShell } from './host-flavour'
 import { PLUGIN_TREE } from '../canvas/canvas-plugin-text'
 import { CARRY_MAX_BYTES, CARRY_MAX_ENTRIES, CONVERSATION_ID_RE, PROJECT_FOLDER_RE } from '../sessions/carried-journals'
@@ -1599,6 +1599,66 @@ const WINDOWS_SPECS = {
       String.raw`$sf=$qa+'\'+$FN;if([IO.Directory]::Exists($sf)){AiccNo 'settings-is-a-folder'}`,
       String.raw`if($Z -cne 'keep'){if([long]$Z -gt 0){$bt=[byte[]]@();if($X -cne '-'){try{$tx=$X.Replace('-','+').Replace('_','/');$tx+='='*((4-$tx.Length%4)%4);$bt=[Convert]::FromBase64String($tx)}catch{}};if($bt.Length -ne [long]$Z){AiccNo 'short-upload'};$sw=$qa+'\.'+$FN+'.'+$N;try{[IO.File]::WriteAllBytes($sw,$bt);if(AiccWas $sf){$at=[int]([IO.FileInfo]$sf).Attributes;if($at -ne -1 -and ($at -band 1024)){[IO.File]::Delete($sf)};if([IO.File]::Exists($sf)){[IO.File]::Replace($sw,$sf,[NullString]::Value)}else{[IO.File]::Move($sw,$sf)}}else{[IO.File]::Delete($sw);AiccOut settings changed}}catch{try{[IO.File]::Delete($sw)}catch{};AiccNo 'cannot-place'}}elseif(AiccWas $sf){try{[IO.File]::Delete($sf)}catch{AiccNo 'cannot-remove-settings'}}else{AiccOut settings changed}}`,
       'AiccOut end ok',
+    ],
+  },
+  /**
+   * Switch account on a machine keeps the MCP servers, the sh table's
+   * `carryservers`, by the same rule. LOADED (C3). `KF` and `KT` are the
+   * sign-in the tab ran on and the one it goes to (a profile id, or `-`, the
+   * machine's own), `RF` the settings file, `X` the folder the next start runs
+   * in (base64url). Both files stay on the machine: it prints words and names
+   * (hex of their JSON), never an entry. The new file is staged beside the
+   * target and replaces it only while it is as it was read.
+   */
+  carryservers: {
+    loaded: true,
+    values: [
+      { name: 'from sign-in', variable: 'KF', re: ACCOUNT_SOURCE_RE }, { name: 'to sign-in', variable: 'KT', re: ACCOUNT_SOURCE_RE },
+      { name: 'settings file name', variable: 'RF', re: PLAIN_NAME_RE }, { name: 'folder', variable: 'X', re: WINDOWS_INPUT_RE },
+    ],
+    body: [
+      W_OUT,
+      ...W_BASE,
+      W_EXISTING,
+      W_HOME,
+      W_ACCOUNTS,
+      W_MARKER,
+      "$t=$X.Replace('-','+').Replace('_','/');$t+='='*((4-$t.Length%4)%4);$cwd=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($t))",
+      "function AiccFin($c,$y){AiccOut carried $c;if($y){AiccOut why $y};AiccOut end ok;AiccEnd 0}",
+      "function AiccHx($v){[BitConverter]::ToString([Text.Encoding]::UTF8.GetBytes([string]$v)).Replace('-','').ToLower()}",
+      "function AiccAt($p){if($p -ceq '-'){$h+'\\'+$RF}else{$dn=$ac+'\\'+$p;if((AiccMr $dn) -cne 'aicc-account 1 '+$p+' '+$I){AiccFin nothing 'no-account-folder'};$dn+'\\'+$RF}}",
+      "$sp=AiccAt $KF;$tp=AiccAt $KT",
+      "if(![IO.File]::Exists($sp)){AiccFin nothing 'no-file'};$ga=[int]([IO.FileInfo]$tp).Attributes;if($ga -ne -1 -and ($ga -band 1040)){AiccFin nothing 'not-a-file'}",
+      `foreach($fl in $sp,$tp){if([IO.File]::Exists($fl) -and ([IO.FileInfo]$fl).Length -gt ${CARRY_SERVERS_MAX_BYTES}){AiccFin nothing 'too-large'}}`,
+      "$had=[IO.File]::Exists($tp);$gb=[byte[]]@(123,125);try{$sb=[IO.File]::ReadAllBytes($sp);if($had){$gb=[IO.File]::ReadAllBytes($tp)};$dc=[Text.UTF8Encoding]::new($false,$true);$stx=[regex]::Replace($dc.GetString($sb),'^\\uFEFF','');$ttx=[regex]::Replace($dc.GetString($gb),'^\\uFEFF','')}catch{AiccFin nothing unreadable}",
+      "$rx=[regex]'\"[^\"\\\\\\x00-\\x1f]*(?:\\\\.[^\"\\\\\\x00-\\x1f]*)*\"|[{}\\[\\]:,]|[^\\s{}\\[\\]:,\"]+|\"'",
+      "function AiccTk($s){$ms=$rx.Matches($s);$ct=$ms.Count;$v=[string[]]::new($ct);$at=[int[]]::new($ct);$px=0;while($px -lt $ct){$m=$ms[$px];$v[$px]=$m.Value;$at[$px]=$m.Index;$px++};@{'v'=$v;'at'=$at;'n'=$ct}}",
+      // Whether a text is JSON, by the whole grammar: each string becomes the mark 1 and each number or word the mark 2,
+      // then every object and list of marks becomes a mark, until nothing changes; one object leaves one mark 2.
+      String.raw`$qs=[regex]'"(?>[^"\\\x00-\x1f]+|\\["\\/bfnrt]|\\u[0-9a-fA-F]{4})*"';$ql=[regex]'(?<![^ \t\r\n{}\[\]:,])(?:true|false|null|-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)(?![^ \t\r\n{}\[\]:,])';$qc=[regex]'\{(?:\x01:[\x01\x02](?:,\x01:[\x01\x02])*)?\}|\[(?:[\x01\x02](?:,[\x01\x02])*)?\]'`,
+      String.raw`function AiccWh($s){$r=$false;$m=[string][char]2;if($s.IndexOf([char]1) -lt 0 -and $s.IndexOf([char]2) -lt 0){$s=[regex]::Replace($ql.Replace($qs.Replace($s,[string][char]1),$m),'[ \t\r\n]+','');if($s.Length -gt 0 -and $s[0] -eq [char]'{'){$wl=-1;while($s.Length -ne $wl){$wl=$s.Length;$s=$qc.Replace($s,$m)};$r=[string]::Equals($s,$m,4)}};$r}`,
+      "function AiccSk($k,$px){$v=$k['v'];$dp=0;if($v[$px] -ceq '{' -or $v[$px] -ceq '['){$dp=1};$px++;while($dp -gt 0 -and $px -lt $k['n']){$c=$v[$px];if($c -ceq '{' -or $c -ceq '['){$dp++}elseif($c -ceq '}' -or $c -ceq ']'){$dp--};$px++};$px}",
+      "function AiccEq($p,$q){[string]::Equals($p,$q,4)}",
+      "function AiccMb($k,$px,$key){$v=$k['v'];$r=-1;if($px -ge 0 -and $v[$px] -ceq '{'){$jx=$px+1;while($r -lt 0 -and $jx -lt $k['n'] -and $v[$jx] -cne '}'){if(AiccEq $v[$jx] $key){$r=$jx+2}else{$jx=AiccSk $k ($jx+2);if($v[$jx] -ceq ','){$jx++}}}};$r}",
+      "function AiccRw($k,$px){$e=AiccSk $k $px;[string]::Join('',$k['v'],$px,$e-$px)}",
+      "if(!(AiccWh $stx) -or !(AiccWh $ttx)){AiccFin nothing unreadable};$sk=AiccTk $stx;$tk=AiccTk $ttx",
+      "$ins=@{};$added=[Collections.Generic.List[string]]::new();$kept=[Collections.Generic.List[string]]::new()",
+      "function AiccIn($px,$tx){if($tx){if($ins.ContainsKey($px)){$ins[$px]=$ins[$px]+','+$tx}else{$ins[$px]=$tx}}}",
+      "function AiccMi($so,$to){$out=[Collections.Generic.List[string]]::new();$v=$sk['v'];$jx=$so+1;while($jx -lt $sk['n'] -and $v[$jx] -cne '}'){$key=$v[$jx];$val=$jx+2;if($key -cne '\"conductor\"' -and $key -cne '\"conductor-vision\"'){$at=-1;if($to -ge 0){$at=AiccMb $tk $to $key};if($at -lt 0){$out.Add($key+':'+(AiccRw $sk $val));$added.Add($key)}elseif(!(AiccEq (AiccRw $tk $at) (AiccRw $sk $val))){$kept.Add($key)}};$jx=AiccSk $sk $val;if($v[$jx] -ceq ','){$jx++}};[string]::Join(',',$out)}",
+      "function AiccSv($se,$te){$rs='';$sm=AiccMb $sk $se '\"mcpServers\"';if($sm -ge 0 -and $sk['v'][$sm] -ceq '{'){$tm=-1;if($te -ge 0){$tm=AiccMb $tk $te '\"mcpServers\"'};if($tm -lt 0){$sx=AiccMi $sm -1;if($sx){$rs='\"mcpServers\":{'+$sx+'}'}}elseif($tk['v'][$tm] -ceq '{'){AiccIn $tm (AiccMi $sm $tm)}};$rs}",
+      "function AiccAp($se,$te){$lists='\"enabledMcpjsonServers\"','\"disabledMcpjsonServers\"';$said=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal);$fine=$true;if($te -ge 0){foreach($ln in $lists){$tl=AiccMb $tk $te $ln;if($tl -ge 0){if($tk['v'][$tl] -cne '['){$fine=$false}else{$e=AiccSk $tk $tl;$jx=$tl+1;while($jx -lt $e-1){$z=$said.Add($tk['v'][$jx]);$jx++}}}}};$out=[Collections.Generic.List[string]]::new();if($fine){foreach($ln in $lists){$sl=AiccMb $sk $se $ln;if($sl -lt 0 -or $sk['v'][$sl] -cne '['){continue};$more=[Collections.Generic.List[string]]::new();$e=AiccSk $sk $sl;$jx=$sl+1;while($jx -lt $e-1){$wd=$sk['v'][$jx];if($wd.StartsWith('\"') -and $said.Add($wd)){$more.Add($wd)};$jx++};if($more.Count -eq 0){continue};$tl=-1;if($te -ge 0){$tl=AiccMb $tk $te $ln};if($tl -ge 0){AiccIn $tl ([string]::Join(',',$more))}else{$out.Add($ln+':['+[string]::Join(',',$more)+']')}};$sa=AiccMb $sk $se '\"enableAllProjectMcpServers\"';if($sa -ge 0 -and ($sk['v'][$sa] -ceq 'true' -or $sk['v'][$sa] -ceq 'false')){$ta=-1;if($te -ge 0){$ta=AiccMb $tk $te '\"enableAllProjectMcpServers\"'};if($ta -lt 0){$out.Add('\"enableAllProjectMcpServers\":'+$sk['v'][$sa])}}};[string]::Join(',',$out)}",
+      "function AiccNm($p){$p.Replace('\\','/').TrimEnd('/').ToLowerInvariant()}",
+      "function AiccKn($key){AiccNm ([regex]::Replace($key.Substring(1,$key.Length-2),'\\\\(.)','$1'))}",
+      "$want=[Collections.Generic.HashSet[string]]::new();$z=$want.Add((AiccNm $cwd));try{$fp=[IO.Path]::GetFullPath($cwd);$z=$want.Add((AiccNm $fp));$dir=$fp;while($dir){$gp=$dir+'\\.git';if([IO.Directory]::Exists($gp)){$z=$want.Add((AiccNm $dir));$dir=$null}elseif([IO.File]::Exists($gp)){$rt=$dir;$ln=([IO.File]::ReadAllText($gp)).Trim();if($ln.StartsWith('gitdir: ')){$gd=$ln.Substring(8).Replace('/','\\');if(![IO.Path]::IsPathRooted($gd)){$gd=$dir+'\\'+$gd};$gd=[IO.Path]::GetFullPath($gd);$ix=$gd.IndexOf('\\.git\\worktrees\\',[StringComparison]::OrdinalIgnoreCase);if($ix -gt 0){$rt=$gd.Substring(0,$ix)}};$z=$want.Add((AiccNm $rt));$dir=$null}else{$dir=[IO.Path]::GetDirectoryName($dir)}}}catch{}",
+      "AiccIn 0 (AiccSv 0 0);$spj=AiccMb $sk 0 '\"projects\"';$tpj=AiccMb $tk 0 '\"projects\"'",
+      "if($spj -ge 0 -and $sk['v'][$spj] -ceq '{' -and ($tpj -lt 0 -or $tk['v'][$tpj] -ceq '{')){$done=[Collections.Generic.HashSet[string]]::new();$fresh=[Collections.Generic.List[string]]::new();$jx=$spj+1;while($jx -lt $sk['n'] -and $sk['v'][$jx] -cne '}'){$key=$sk['v'][$jx];$se=$jx+2;$nm=AiccKn $key;if($want.Contains($nm) -and $sk['v'][$se] -ceq '{' -and $done.Add($nm)){$te=-1;$taken=$false;if($tpj -ge 0){$q=$tpj+1;while(!$taken -and $q -lt $tk['n'] -and $tk['v'][$q] -cne '}'){if((AiccKn $tk['v'][$q]) -ceq $nm){$taken=$true;if($tk['v'][$q+2] -ceq '{'){$te=$q+2}}else{$q=AiccSk $tk ($q+2);if($tk['v'][$q] -ceq ','){$q++}}}};if($te -ge 0 -or !$taken){$parts=AiccSv $se $te;$more=AiccAp $se $te;if($more){if($parts){$parts+=','+$more}else{$parts=$more}};if($parts){if($te -ge 0){AiccIn $te $parts}else{$fresh.Add($key+':{'+$parts+'}')}}}};$jx=AiccSk $sk $se;if($sk['v'][$jx] -ceq ','){$jx++}};if($fresh.Count){$fr=[string]::Join(',',$fresh);if($tpj -ge 0){AiccIn $tpj $fr}else{AiccIn 0 ('\"projects\":{'+$fr+'}')}}}",
+      "if($ins.Count -eq 0){foreach($nk in $kept){AiccOut kept (AiccHx $nk)};AiccFin nothing}",
+      "$bd=[Text.StringBuilder]::new($ttx);$ks=[int[]]@($ins.Keys);[Array]::Sort($ks);[Array]::Reverse($ks);foreach($po in $ks){$tx=$ins[$po];$nx=$tk['v'][$po+1];if($nx -cne '}' -and $nx -cne ']'){$tx+=','};$z=$bd.Insert($tk['at'][$po]+1,$tx)}",
+      "$sw=$tp+'.aicc-carry.'+$N;$same=$false;try{[IO.File]::WriteAllText($sw,$bd.ToString(),[Text.UTF8Encoding]::new($false));$same=[IO.File]::Exists($tp) -eq $had;if($same -and $had){$same=[Convert]::ToBase64String([IO.File]::ReadAllBytes($tp)) -ceq [Convert]::ToBase64String($gb)};if($same){if($had){[IO.File]::Replace($sw,$tp,[NullString]::Value)}else{[IO.File]::Move($sw,$tp)}}else{[IO.File]::Delete($sw)}}catch{try{[IO.File]::Delete($sw)}catch{};AiccFin nothing 'cannot-place'}",
+      "if(!$same){AiccFin changed}",
+      "foreach($na in $added){AiccOut added (AiccHx $na)};foreach($nk in $kept){AiccOut kept (AiccHx $nk)}",
+      "AiccOut carried yes",
+      "AiccOut end ok",
     ],
   },
   /**

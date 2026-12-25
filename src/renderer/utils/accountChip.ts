@@ -64,6 +64,17 @@ function mirroredAccount(snapshot: AccountsSnapshot | null, providerId: Provider
   return snapshot?.accounts.find((a) => a.providerId === providerId && a.legacyId === legacyId && a.lifecycle !== 'archived')
 }
 
+/** 2.1.3-beta.44: what the account a session's model menu is for is served (registryForAccount): the account its
+ *  profile names (here, or in that account's folder on a machine), else the one it is counted under. */
+export function sessionServedModels(
+  providerId: ProviderId,
+  session: { profileId?: string; providerAccountId?: string; sessionType?: 'local' | 'ssh' },
+  snapshot: AccountsSnapshot | null,
+): AccountView['servedModels'] {
+  const profile = session.profileId ? mirroredAccount(snapshot, providerId, session.profileId) : undefined
+  return (profile ?? sessionCountedAccount({ ...session, provider: providerId }, snapshot))?.servedModels
+}
+
 /** The identity colour of the Claude account mirroring this profile, or
  *  none (no list, or the profile is not mirrored). */
 export function claudeProfileIdentityColour(profileId: string, snapshot: AccountsSnapshot | null): IdentityColorKey | undefined {

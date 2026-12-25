@@ -17,6 +17,9 @@ import { MENU_WORDS } from '../ui/menuWords'
 import { tryGetRendererProvider } from '../../providers/core'
 import { DEFAULT_PROVIDER_ID } from '../../../shared/providers'
 import { useRegistryStore } from '../../stores/registryStore'
+import { useProviderAccountsStore } from '../../stores/providerAccountsStore'
+import { sessionServedModels } from '../../utils/accountChip'
+import { registryForAccount } from '../../../shared/model-registry'
 import { useSessionStore, type Session, type SessionModelControl } from '../../stores/sessionStore'
 import { useSettingsStore, DEFAULT_STATUS_LINE } from '../../stores/settingsStore'
 import { DEFAULT_CHOICE, type LevelChoice, type ModelApply, type ModelChoice, type ModelReading, type ModelSend, type ModelSent } from '../../../shared/providers/model-control'
@@ -89,7 +92,9 @@ export function ModelEffortControls({ session, onNote }: { session: Session; onN
   // Written over the session's record (SessionModelControl); the provider
   // core holds it with its record left open, and this hands it that record.
   const control = tryGetRendererProvider(session.provider ?? DEFAULT_PROVIDER_ID)?.modelControl as SessionModelControl | undefined
-  const registry = useRegistryStore((s) => s.registry)
+  // 2.1.3-beta.44: the menu offers what this session's account is served.
+  const served = useProviderAccountsStore((s) => sessionServedModels(session.provider ?? DEFAULT_PROVIDER_ID, session, s.snapshot))
+  const registry = registryForAccount(useRegistryStore((s) => s.registry), served)
   const updateSession = useSessionStore((s) => s.updateSession)
   const showEffort = useSettingsStore((s) => (s.settings.statusLine ?? DEFAULT_STATUS_LINE).showEffort !== false)
   const [open, setOpen] = useState<'model' | 'effort' | null>(null)

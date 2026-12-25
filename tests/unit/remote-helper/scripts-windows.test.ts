@@ -113,6 +113,8 @@ const VALUES: Record<WindowsScriptName, string[]> = {
   journals: [N, D, I, '.claude', 'C--work-proj', '7399b534-0d3c-4b55-9f2a-0123456789ab', '8043ebbf-1e2d-4c3b-8a79-ba9876543210'],
   // 2.1.3-beta.39 (containers under machines, PR 4): the machine-side facts of a container, the Windows machine's engine.
   container: [N, D, I, 'inspect', 'docker', 'plain', 'maps-dev'],
+  // 2.1.3-beta.44: Switch account's MCP servers, loaded (two sign-ins, the settings file, the folder as base64url).
+  carryservers: [N, D, I, '-', 'p1', '.claude.json', 'QzpcV29yaw'],
 }
 const LONGEST: Record<WindowsScriptName, string[]> = {
   probe: [N, D, I, Array.from({ length: 4 }, (_, i) => `${'abcd'[i]}${'x'.repeat(15)}`).join(',')],
@@ -136,6 +138,7 @@ const LONGEST: Record<WindowsScriptName, string[]> = {
   account: [N, D, I, `p${'1'.repeat(127)}`, 'refresh', '.claude', 'projects,memory,agents,skills,commands,plugins', 'CLAUDE.md', 'settings.json', 'keep', 'a'.repeat(64), '-'],
   signout: [N, D, I, 'list', Array.from({ length: 64 }, (_, i) => `p${String(i).padStart(127, '0')}`).join(','), `C${'O'.repeat(63)}`, `c${'l'.repeat(63)}`, Array.from({ length: 8 }, () => `w${'o'.repeat(63)}`).join(',')],
   journals: [N, D, I, `c${'h'.repeat(127)}`, `C${'-'.repeat(254)}`, '7399B534-0D3C-4B55-9F2A-0123456789AB', '8043ebbf-1e2d-4c3b-8a79-ba9876543210'],
+  carryservers: [N, D, I, `p${'1'.repeat(127)}`, `q${'2'.repeat(127)}`, `c${'h'.repeat(127)}`, 'a'.repeat(5000)],
   // The longest container name (255) and the longer engine word.
   container: [N, D, I, 'inspect', 'podman', 'plain', `a${'-'.repeat(254)}`],
 }
@@ -469,6 +472,8 @@ describe('part 2\'s scripts (L5.3, L5.5)', () => {
       // 2.1.3-beta.33: a switched conversation's journals, loaded.
       // The review round: a file to a temporary name, then moved to its own; a folder not made, refused as unwritable.
       journals: ['b9ef3d6431df84a0ab3eeef01e2e361a51dd685457d59ff5a0cf1df1159c69fb', 'b9ef3d6431df84a0ab3eeef01e2e361a51dd685457d59ff5a0cf1df1159c69fb'],
+      // 2.1.3-beta.44: Switch account's MCP servers, loaded.
+      carryservers: ['f5eb235d5299d421a482fb761d6cf11c3213bc2879e8373d5e096274e55703fa', 'f5eb235d5299d421a482fb761d6cf11c3213bc2879e8373d5e096274e55703fa'],
       // 2.1.3-beta.34 (lane MB): the memory mode, through the launcher as tools is.
       memory: ['75d7a71ee7b74820a5240fc6267802622490901e6e73b90d8dd478a90f466106', '8c274ac74c4cedd0e3a5c3d8c7f2a517645cf9db5a078946c1ddd93d78052b25'],
       // 2.1.3-beta.39 (containers under machines, PR 4): the machine-side facts of a container; it starts no helper, so both forms are one text.

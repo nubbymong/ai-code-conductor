@@ -1668,6 +1668,8 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
       // provider that names no notice or has no accounts on hosts.
       ...(d.signals ? { signals: notingTyping(watchingSignIn(remote.conversationOf ? keepingConversation(d.signals, remote, remoteCwd(sshHere.remotePath, mm.home), mm.did) : d.signals, remote, signInTabOf({ apart, machine: m, accounts, profileId, usage: () => remote.accountUsage?.(pty.launchOptions ?? plan.options), ...(run && remote.limitsCopyFile ? { readAccount: async () => (await pty.askLimitsNow())?.account?.email ?? null } : {}) }), { read: (rec, via) => readMachineAccounts(accountsCtx(d), rec, via), log: d.log })) } : {}),
       ...(account ? { account } : {}),
+      // Switch account keeps the MCP servers of a tab on the machine itself (a container tab has no sign-in there).
+      ...(remote.mcpServersFile && !apart ? { servers: remote.mcpServersFile } : {}),
       ...(sudo ? { sudo } : {}),
       // Never attached to the session its CLI's Restart ended.
       ...(replacing ? { replaceKept: true } : {}),

@@ -36,6 +36,7 @@ import {
 } from './sentinel-models'
 import { codexVersionFindings, retiredCodexVersionFindingIds, staleCodexVersionFindingIds } from './sentinel-codex'
 import { supportedVersionsOf, testedVersionOf, versionCheckOf } from './supported-range'
+import { machineVersionFindings, machineFindingsToGo, type MachineVersions } from './sentinel-machines'
 import { fetchArticleModelIds } from './sentinel-model-article'
 import { getRegistry, getBundledRegistry, applyOverlayEntry, removeOverlayEntry, loadOverlay, setOverlay } from '../model-registry-service'
 import { readInstalledCodexModels, codexPickerListOf } from '../installed-codex-models'
@@ -77,7 +78,32 @@ export function initSentinel(resourcesDir: string): SentinelState {
   }
   observer = makeObserver(state, getRegistry)
   sentinelDir = path.join(resourcesDir, 'sentinel')
+  sentinelMachinesChanged()
   return state
+}
+
+/** The machines as their records hold them; given by the machine list's owner (main). */
+let readMachines: (() => readonly MachineVersions[]) | null = null
+export function setSentinelMachines(read: () => readonly MachineVersions[]): void {
+  readMachines = read
+  sentinelMachinesChanged()
+}
+
+/** 2.1.3-beta.44: the machine list changed (a Check, an add, a removal, a rename): each machine's versions, read from
+ *  its record, go into the same comparison the local ones go into (sentinel-machines.ts). No read of a machine, no
+ *  timer. Safe before initSentinel, and never throws. */
+export function sentinelMachinesChanged(): void {
+  if (!state || !readMachines) return
+  try {
+    const machines = readMachines()
+    const current = machineVersionFindings(machines, versionCheckOf)
+    const { gone, stale } = machineFindingsToGo(state.snapshot().findings, machines, current)
+    state.forget(gone)
+    state.retireOpen(stale)
+    for (const f of current) state.upsertFinding(f)
+  } catch (err) {
+    logInfo(`[sentinel] the machines' versions were not compared: ${(err as Error)?.message ?? err}`)
+  }
 }
 export function getSentinelState(): SentinelState | null { return state }
 export function sentinelObserve(obs: Observation): void { observer?.(obs) }

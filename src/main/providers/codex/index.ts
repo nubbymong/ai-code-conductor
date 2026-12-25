@@ -27,6 +27,7 @@ import { rewriteKeptCodexHookFile } from './kept-hooks'
 import { CODEX_PINNED_CLI_VERSION, CODEX_MIN_SUPPORTED_VERSION, CODEX_MAX_TESTED_VERSION } from './cli-contract'
 import { codexInstallRecipes, codexUpdateArgv, codexUpdateEndsFirst } from './install-recipes'
 import { fetchCodexLatestVersion } from '../../sentinel/sentinel-codex-changelog'
+import { CODEX_VERSION_CHECK } from './version-check'
 import { codexOperationBaseEnv } from './process-env'
 import { runCodexCli, defaultCodexRunDeps } from './cli-runner'
 import { codexCliEnv } from './cli-env'
@@ -689,6 +690,8 @@ const CODEX_SETTINGS_HERE: HarnessCell = { members: ['settings.compose'] }
 const CODEX_CARRY: HarnessCell = { members: ['realmFolders.copyConversation', 'session.lifecycle.keptConversationSource'] }
 const CODEX_RESUME: HarnessCell = { members: ['session.lifecycle.keptConversation', 'session.warmResumeLookup'] }
 const CODEX_SENTINEL: HarnessCell = { members: ['setup.supportedVersions', 'review'] }
+/** A machine's version, as its last Check read it, goes into the same comparison (sentinel/sentinel-machines.ts). */
+const CODEX_SENTINEL_THERE: HarnessCell = { members: ['setup.versionCheck'] }
 /** The seam gap: the app's own code does it, and this package has no member that does (the config editor's rows
  *  and the launch's fields are the app's). */
 const CODEX_IN_APP_CODE: HarnessCell = { gap: HARNESS_SEAM_GAP }
@@ -742,9 +745,11 @@ export const CODEX_HARNESS: HarnessClaim = {
     signIn: { local: CODEX_SIGN_IN, helperHere: CODEX_SIGN_IN, helperThere: { members: ['session.remoteLaunch.accounts'] } },
     weeklyUsage: { local: CODEX_USAGE, helperHere: CODEX_USAGE, helperThere: { members: ['session.remoteLaunch.accountUsage', 'session.remoteLaunch.accountField'] } },
     tokenomics: { members: ['pricing', 'session.ingestSessionTelemetry'] },
-    switchCarry: { local: CODEX_CARRY, helperHere: CODEX_CARRY, helperThere: { gap: 'journalsCarriedOnMachine' } },
+    // On a machine nothing has to be carried: the accounts there share one sessions folder (CODEX_SHARED_FOLDERS), and a
+    // resumed conversation keeps its id, so its agents' work is where it was (codex-switch-shared-sessions.test.ts).
+    switchCarry: { local: CODEX_CARRY, helperHere: CODEX_CARRY, helperThere: { members: ['session.remoteLaunch.accounts'] } },
     resume: { local: CODEX_RESUME, helperHere: CODEX_RESUME, helperThere: { members: ['session.remoteLaunch.conversationOf', 'session.remoteLaunch.resumeArgs'] } },
-    sentinel: { local: CODEX_SENTINEL, helperHere: CODEX_SENTINEL, helperThere: { gap: 'versionOnMachine' } },
+    sentinel: { local: CODEX_SENTINEL, helperHere: CODEX_SENTINEL, helperThere: CODEX_SENTINEL_THERE },
   },
 }
 
@@ -821,6 +826,7 @@ export function createCodexPackage(deps: CodexPackageDeps = {}): ProviderPackage
       discover,
       installRecipes: codexInstallRecipes,
       supportedVersions: Object.freeze({ minimum: CODEX_MIN_SUPPORTED_VERSION, maximumTested: CODEX_MAX_TESTED_VERSION }),
+      versionCheck: CODEX_VERSION_CHECK,
       // 2.1.3-beta.34 (Restart session v2, D4 and D7): the newest stable
       // release, and the install step a restart runs while one is waiting.
       update: {

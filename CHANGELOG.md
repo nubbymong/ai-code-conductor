@@ -26,6 +26,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The Canvas buttons on your tabs now share one read.
 - Switch account asks first when work is still running or a question is open.
 - Every terminal is kept by the session helper, plain ones too. The two switches for it are gone.
+- Switch account keeps your MCP servers, here and on your machines.
+- Sentinel now checks the versions on your machines too.
+- Each account offers the models it is served.
 
 ### Fixed
 - The canvas list no longer says a canvas could not be read when it was only never annotated.

@@ -670,6 +670,12 @@ export interface ProviderRemoteLaunch {
    *  id the CLI goes on under, once a hook event names it with its
    *  transcript (remote-helper/journals.ts). Absent: nothing is carried. */
   companionHome?: string
+  /** 2.1.3-beta.44: the JSON file in a sign-in's folder there that keeps the MCP servers of the account, at the top level
+   *  (`mcpServers`) and of each folder (`projects`), with the folder's approvals of its own server file (Claude Code:
+   *  `.claude.json`, in the home folder for the machine's own sign-in). A start on another sign-in than the tab's start
+   *  before adds what the new one does not have before its program starts (remote-helper/carried-servers.ts). Absent: the
+   *  accounts there share them, or nothing is carried. */
+  mcpServersFile?: string
   /** 2.1.3-beta.25 plan phase 3: one hook event's
    *  payload, already cut to the launch's `hookKeep`, as the provider keeps
    *  it: each field only in its own shape, a field too long, of another type

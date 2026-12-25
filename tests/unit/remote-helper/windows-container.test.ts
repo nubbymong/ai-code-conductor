@@ -173,7 +173,7 @@ const SAMPLES: Record<string, string[]> = {
 /** The scripts that are the machine's own, never run through a container's exec: the container's facts (run on the machine), and the
  *  account, sign-out, journal, review and run scripts, which read or change the machine's own folders, and (MACP41 stage 7) the setup script, which asks
  *  the machine's own system what it needs. A new script is named in SAMPLES or here. */
-const MACHINE_ONLY = ['container', 'accounts', 'account', 'signout', 'journals', 'reviewread', 'run', 'setup']
+const MACHINE_ONLY = ['container', 'accounts', 'account', 'signout', 'journals', 'carryservers', 'reviewread', 'run', 'setup']
 const container = (outerShell?: WindowsOuterShell): ScriptContainer => ({ engine: 'docker', id: ID, sudo: 'plain', via: { ...(outerShell ? { outerShell } : {}) } })
 
 describe('a container exec run from a Windows machine', () => {
@@ -290,6 +290,7 @@ describe('a container exec run from a Windows machine', () => {
       account: [N, D, I, 'work-1', 'make', '.claude', 'projects,todos', 'history.jsonl', 'settings.json', 'keep', 'any', '-'],
       signout: [N, D, I, 'folder', 'work-1', 'CLAUDE_CONFIG_DIR', 'claude', 'auth,logout'],
       journals: [N, D, I, '.claude', '-home-dev-work', '7399b534-0d3c-4b55-9f2a-0123456789ab', '8043ebbf-1e2d-4c3b-8a79-ba9876543210'],
+      carryservers: [N, D, I, '-', 'work-1', '.claude.json'],
       reviewread: [N, D, I],
       run: [N, D, I, FOLDER, SHA, '60'],
       setup: [N, D, I],

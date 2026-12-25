@@ -7,6 +7,7 @@ import {
   onRegistryReload,
 } from '../../src/main/model-registry-service'
 import baselineJson from '../../resources/model-registry.json'
+import servedJson from '../../resources/model-registry-where-served.json'
 
 let dir: string
 beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ccc-reg-')); _initRegistryForTest(dir) })
@@ -31,7 +32,7 @@ describe('model-registry-service', () => {
     reloadRegistry()
     // Compared against the shipped baseline rather than a literal, so adding a
     // model to the registry never breaks this "corrupt overlay is ignored" test.
-    expect(getRegistry().models).toHaveLength(baselineJson.models.length)
+    expect(getRegistry().models).toHaveLength(baselineJson.models.length + servedJson.models.length)
   })
   it('removeOverlayEntry reverts an applied entry', () => {
     applyOverlayEntry({ id: 'x-1', patterns: ['x-1'], family: 'opus', label: 'X', provenance: { addedBy: 'user', date: '2026-06-11' } })

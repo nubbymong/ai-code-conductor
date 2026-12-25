@@ -101,6 +101,8 @@ export interface Draft {
 /** What opening a draft reads from outside. */
 export interface OpenInput {
   registry: ModelRegistry
+  /** 2.1.3-beta.44: the registry as the account a harness's new config starts on reads it; absent: `registry`. */
+  registryOf?: (harness: ProviderId) => ModelRegistry
   /** The harness a new config starts on: the one asked for up front (the guided first config) while it can be chosen, else the first that can. */
   firstChoosable: Harness
   /** Settings' Default Working Directory: where a new config's Folder starts. */
@@ -120,7 +122,7 @@ export function openDraft(initial: Partial<TerminalConfig> | undefined, o: OpenI
   const values: Record<string, FormValues> = {}
   for (const id of PROVIDER_IDS) {
     const form = tryGetRendererProvider(id)?.configForm
-    if (form) values[id] = form.read(initial, o.registry)
+    if (form) values[id] = form.read(initial, o.registryOf?.(id) ?? o.registry)
   }
   return {
     harness: initial ? harnessOfConfig(initial) : o.firstChoosable,
