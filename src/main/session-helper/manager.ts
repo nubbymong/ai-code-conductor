@@ -4046,9 +4046,10 @@ export class SessionHelperManager implements MachinesSource {
     return this.heldRecords()
   }
 
-  /** The holders' records on disk whose process still runs, oldest first: what the listing gives, by no program. */
-  private storedHeld(): HolderRecord[] {
-    return this.readStoreRecords().filter((r) => !this.deps.processGone(r.pid)).sort((a, b) => a.started - b.started || (a.session < b.session ? -1 : 1))
+  /** The holders' records on disk whose process still runs, oldest first: what the listing gives, by no program.
+   *  Asked again and again while the app is open, so the main process never waits for the disk here. */
+  private async storedHeld(): Promise<HolderRecord[]> {
+    return (await readStoreAside(this.store, this.os)).filter((r) => !this.deps.processGone(r.pid)).sort((a, b) => a.started - b.started || (a.session < b.session ? -1 : 1))
   }
 
   private knownRecord(id: string): HolderRecord | undefined {
@@ -4058,7 +4059,7 @@ export class SessionHelperManager implements MachinesSource {
   /** `quiet` (2.1.3-beta.44, the Accounts page's repeated read): the held terminals with no program started. */
   async status(quiet = false): Promise<MachineStatus> {
     const base = { id: 'this-computer' as const, name: 'This computer' }
-    const records = !quiet ? await this.heldListing() : this.info ? this.storedHeld() : this.heldRecords()
+    const records = !quiet ? await this.heldListing() : this.info ? await this.storedHeld() : this.heldRecords()
     const sessions = records.map((r) => this.toHeld(r)).filter((s): s is HeldSession => s !== null)
     // 2.1.3-beta.32 (plan D57, section 3.4): the joined sentence stays for
     // older readers; beside it, each part on its own: the reason's code and
@@ -4338,14 +4339,34 @@ function readStore(store: string, os: HelperOs): HolderRecord[] {
   }
   const out: HolderRecord[] = []
   for (const name of names) {
-    const m = /^(.+)\.json$/.exec(name)
-    if (!m || !SID_RE.test(m[1])) continue
+    const session = sessionOfRecordFile(name)
+    if (session === null) continue
     try {
       const r = readRecord(JSON.parse(fs.readFileSync(path.join(store, name), 'utf8')), os)
-      if (r && r.session === m[1]) out.push(r)
+      if (r && r.session === session) out.push(r)
     } catch { /* being written, or not a record */ }
   }
   return out
+}
+
+/** The same records without holding the main process, one file at a time. */
+async function readStoreAside(store: string, os: HelperOs): Promise<HolderRecord[]> {
+  const out: HolderRecord[] = []
+  for (const name of await fs.promises.readdir(store).catch(() => [])) {
+    const session = sessionOfRecordFile(name)
+    if (session === null) continue
+    try {
+      const r = readRecord(JSON.parse(await fs.promises.readFile(path.join(store, name), 'utf8')), os)
+      if (r && r.session === session) out.push(r)
+    } catch { /* being written, or not a record */ }
+  }
+  return out
+}
+
+/** The session a file of the store is the record of, or null for any other file. */
+function sessionOfRecordFile(name: string): string | null {
+  const m = /^(.+)\.json$/.exec(name)
+  return m && SID_RE.test(m[1]) ? m[1] : null
 }
 
 /**
