@@ -8,15 +8,44 @@ HLPR44 (2.1.3-beta.44).
   earlier version finds its own choice. The one-time step that moved the
   sessions switch to on is gone, and so is "Off" on Machines and Services.
 - A terminal the helper cannot hold opens the usual way, with the same
-  program, arguments, folder and environment, and its tab says so in the
-  start's note, with the reason. It is not written into the terminal, where a
-  new terminal's first screen or a shell's first command would erase it. The
-  note rides on the terminal it started (no list of tabs), and waits behind a
-  notice already on show.
+  program, arguments, folder and environment, and its tab says so with the
+  reason: in the start's note, or in the tab's toast when the hold fails after
+  the terminal was taken. The note rides on the terminal it started (no list
+  of tabs), and waits behind a notice that needs an answer.
 - Nothing of the usual way is removed: it is what a tab falls back to.
 
-Known limits, read on the hosted runners before the switches went. A plain
-terminal, usual way then helper, median (min to max) in ms:
+### How a plain terminal ends
+
+A plain terminal or partner terminal the helper holds ends what the usual way
+ends and leaves running what the usual way leaves. A Claude Code or Codex
+session keeps the whole-tree end it had. Read in the code of node-pty and the
+app, and compared both ways on three systems by
+`tests/live/plain-terminal-limits.live.ts`.
+
+| | tab closed | shell exits | app quits | app killed |
+| --- | --- | --- | --- | --- |
+| Windows, usual | what is on its console ends; what has a window or console of its own runs on | all runs on, what is on its console until the app closes | as a tab closed | as a tab closed |
+| Windows, held | as usual | what is still on its console ends (the one difference); the rest runs on | as usual | the terminal is kept for the next start; after 2 minutes, as a tab closed |
+| macOS, Linux, usual | hangup to the shell, which passes it to its jobs; `nohup` and `setsid` run on | jobs run on | the system hangs the terminal up | as when the app quits |
+| macOS, Linux, held | as usual | as usual | as usual | the terminal is kept for the next start; after 2 minutes, as a tab closed |
+
+- The difference on Windows: a console lives only while something holds it
+  open, and a finished held terminal leaves no console host and no process of
+  the helper's behind, so the console closes with the shell.
+- When the holder itself is ended: on Windows what is on its console ends and
+  the rest runs on; on macOS and Linux the system hangs the terminal up, as
+  when the app ends.
+- The holder says it can do this with the capability `usual-end`, last in its
+  list, and takes `usualEnd` in a launch. A holder that does not offer it (one
+  of an earlier version still running) is given no plain terminal: it starts
+  the usual way, with one line in the app log and no note in the tab.
+- A finished terminal whose programs run on leaves no holder, no console host
+  and no record, and neither the tray nor Services counts it.
+
+### What was read
+
+On the hosted runners, before the mends above. A plain terminal, usual way
+then helper, median (min to max) in ms:
 
 | item | Windows | Linux | macOS |
 | --- | --- | --- | --- |
@@ -28,45 +57,53 @@ terminal, usual way then helper, median (min to max) in ms:
 | Ctrl+C until a build is silent | 17.7 (15.6-56) / 19.4 (15.4-21) | 2.6 (2.5-3.3) / 2.6 (2.5-3.0) | 1.1 (1.0-1.3) / 1.1 (1.0-1.2) |
 | program that ends at once | 1074 (1069-1081) / 106 (103-186) | 27 (25-29) / 60 (57-66) | 42 (39-109) / 181 (81-219) |
 
-All 20,000 lines arrived through the helper on each system (one usual-way run
-on Windows saw 19,999), and no output of a program that ends at once was lost
-either way.
+Samples each way: typing 100, paste 2 (its median is the higher of the two),
+20,000 lines 3, editor 5, Ctrl+C 5, a program that ends at once 20.
 
-Left as it is, because only a change in the helper's own code mends it:
+Linux and macOS saw all 20,000 lines each way; on Windows one run of each way
+has seen 19,999 (recorded, not asserted). No output of a program that ends at
+once was lost either way.
 
-- A held terminal ends every program it started when its tab closes, at
-  `exit` and at a quit. The usual way can leave one running that has a window
-  of its own or is kept from a hangup. `tests/live/plain-terminal-limits.live.ts`
-  reads it on each system; Known issues says it.
-- A held terminal takes longer to start where the table says so.
-- An environment with two names that differ only in capitals is refused, so on
-  macOS and Linux every tab then starts the usual way, and says so.
+### Why a held terminal started slower
 
-Also open:
+Read with time stamps inside the holder on Linux and macOS. The start waited
+for `hold --detach` to see the holder's record, which it looked for every
+25 ms; on the macOS runner even a 2 ms sleep took 10 to 15 ms. The holder now
+says when its record is written and the start waits for that word; the exit
+waits for the output's end the same way. With the look every 2 ms, a program
+that ends at once read (median, usual / helper) 28 / 37 ms on Linux, 44 / 71
+on macOS and 1098 / 176 on Windows. What is left is the system's time for a
+second process and its connections.
 
-- A helper that did not say its version is not tried again until the app
-  starts again. A copy that failed is retried, and a failed self-test can be
-  run again from Machines.
-- Where a holder is taken and the hold then fails, the line is still written
-  into the terminal.
+### Left as it is
+
+- A held terminal still takes longer to start than the usual way, as above,
+  under a fifth of a second.
+- On Windows, a program left on a held terminal's console ends when its shell
+  does, as in the table.
 
 ADR-009 note: which program holds a terminal changes for every tab. A tab that
 asks for administrator rights, and a start given as one line of arguments,
 never go through the helper. The environment goes to the holder over its own
 endpoint; the app writes it to no file and no log (a plain terminal has no
-kept record, and a refusal's reason names no variable and no value). No new
-channel; the answer of `pty:spawn` gains one optional text field (`notHeld`).
-For the pass before stable: can another program of the same user put itself
-where the helper is looked for; does a plain terminal's environment reach a
-file or a log; does an elevated tab ever go through the helper.
+kept record, and a refusal names no variable and no value). A plain terminal's
+programs can now outlive its holder where they outlive the app without the
+helper. No new channel; the answer of `pty:spawn` gains one optional text
+field (`notHeld`). For the pass before stable: can another program of the same
+user put itself where the helper is looked for; does a plain terminal's
+environment reach a file or a log; does an elevated tab ever go through the
+helper; can anything but a plain terminal's launch ask for the usual end.
+
+A helper that did not say its version, or failed its self-test, is set up
+again by Start on Services or Self-test on Machines.
 
 ### Lines for the beta.44 entry
 
 - What is new: Every terminal is kept by the session helper, plain ones too.
   The two switches for it are gone.
-- What is new, if a second line is wanted: Closing a terminal, or quitting,
-  now ends everything a plain terminal started, programs in their own windows
-  included.
+- What is new, if a second line is wanted: A plain terminal still ends what it
+  ended before: what you started from it in a window of its own, or kept from
+  a hangup, runs on.
 - App knowledge, Feature Guide, tips, README, user guide and helper/README are
   changed in this pull request. The pictures' seed no longer switches the
   helper on.
