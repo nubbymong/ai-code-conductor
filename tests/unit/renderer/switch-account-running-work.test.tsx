@@ -11,11 +11,12 @@ import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
-const h = vi.hoisted(() => ({ sign: { kind: 'live', working: false, background: 0, screen: true } as Record<string, unknown> }))
-vi.mock('../../../src/renderer/lib/sessionSign', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../../src/renderer/lib/sessionSign')>()),
-  readSign: () => h.sign,
-}))
+const h = vi.hoisted(() => ({ sign: { kind: 'live', working: false, background: 0, screen: true } as Record<string, unknown>, real: false }))
+vi.mock('../../../src/renderer/lib/sessionSign', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../../src/renderer/lib/sessionSign')>()
+  // What runs in the tab is `h.sign`, or the app's own read of the tab's screen (`h.real`).
+  return { ...actual, readSign: (...a: Parameters<typeof actual.readSign>) => (h.real ? actual.readSign(...a) : h.sign) }
+})
 vi.mock('../../../src/renderer/hooks/useThroughHelper', () => ({ useThroughHelper: () => true }))
 
 const kill = vi.fn()
@@ -34,6 +35,9 @@ const { useProviderAccountsStore } = await import('../../../src/renderer/stores/
 const { useSwitchAccount, useSwitchChoiceStore, answerSwitchChoice, answerSwitchWork, cancelSwitchWait, switchHelperTabAfterWork } = await import('../../../src/renderer/hooks/useSwitchAccount')
 const { SwitchAccountTabHost } = await import('../../../src/renderer/components/SwitchAccountChoice')
 const { sessionMenu } = await import('../../../src/renderer/components/sidebar/SessionContextMenu')
+const { registerScreenReader } = await import('../../../src/renderer/components/terminal/screenRegistry')
+const claudeScreens = await import('../shared/claude-screens')
+const codexScreens = await import('./codex-composer-screens')
 import type { Session } from '../../../src/renderer/stores/sessionStore'
 
 const KINDS = [
@@ -82,6 +86,7 @@ beforeEach(() => {
   vi.useFakeTimers()
   kill.mockClear()
   work(false)
+  h.real = false
   useAccountProfilesStore.setState({ profiles: [{ id: 'p1', name: 'One', isPrimary: true }, { id: 'p2', name: 'Two' }] } as never)
   useProviderAccountsStore.setState({ snapshot: { providers: [], identities: [], accounts: ['a1', 'a2'].map((id) => ({ id, providerId: 'codex', lifecycle: 'active', operationalState: 'ready', label: id })) } } as never)
   el = document.createElement('div')
@@ -332,6 +337,60 @@ describe('a second switch of the same tab', () => {
       delete (window as any).electronAPI.logsdb
     }
   })
+})
+
+// A question the assistant asks in the middle of its turn: its screen reads no
+// turn at work, and a waiting switch must not take that for the turn's end. The
+// app's own reader over the assistant's own screens.
+describe('a waiting switch, and the assistant asks', () => {
+  const G = String.fromCharCode(0x203a)
+  const rows = (...text: string[]) => text.map((t) => ({ text: t, typed: t }))
+  const CODEX_APPROVAL = rows(`${G} remove the stale file`, '', '  Would you like to run the following command?', '', '  $ rm stale.txt', '',
+    `${G} 1. Yes, proceed (y)`, '  2. No, and tell Codex what to do differently (esc)', '', '  Press enter to confirm or esc to cancel')
+  const SCREENS = {
+    claude: { busy: claudeScreens.BUSY, asks: claudeScreens.TOOL_QUESTION, atRest: claudeScreens.READY },
+    codex: { busy: codexScreens.WORKING_NOW, asks: CODEX_APPROVAL, atRest: codexScreens.READY },
+  }
+
+  for (const k of [KINDS[0], KINDS[1]]) {
+    it(`${k.name}: the wait goes on while the question is open, and after a yes; after a no that ends the turn the switch comes`, async () => {
+      h.real = true
+      const s = SCREENS[k.provider]
+      let screen = s.busy
+      const off = registerScreenReader('s1', () => screen, () => null)
+      try {
+        await start(k)
+        const shows = async (next: typeof screen, asking: boolean) => {
+          screen = next
+          await act(async () => { useSessionStore.getState().updateSession('s1', { needsAttention: asking, openQuestion: asking }) })
+        }
+        const stillWaits = async () => {
+          await flush(30_000)
+          expect(kill).not.toHaveBeenCalled()
+          expect(useSwitchChoiceStore.getState().waiting.s1).toBe(true)
+        }
+        await press(k)
+        await click('switch-work-wait')
+        await shows(s.asks, true)
+        await stillWaits()
+        // Answered yes: the turn goes on, and then it asks again.
+        await shows(s.busy, false)
+        await stillWaits()
+        await shows(s.asks, true)
+        await stillWaits()
+        // Answered no: the turn ends, and two reads later the switch comes.
+        await shows(s.atRest, false)
+        await flush(3000)
+        expect(kill).not.toHaveBeenCalled()
+        await flush(3000)
+        await answerCarry()
+        expect(accountOf()).toBe(nextAccount(k))
+        expect(useSwitchChoiceStore.getState().waiting.s1).toBeUndefined()
+      } finally {
+        off()
+      }
+    })
+  }
 })
 
 describe('a card whose switch waits', () => {

@@ -152,8 +152,9 @@ function switchQuestionUp(): boolean {
 /** Holds `go` until the tab's work has ended: read quiet twice running, so a
  *  pause between two steps of a turn is not taken for its end. A tab with no
  *  link, or whose connection to another machine ended, cannot say that its
- *  work ended, and goes on waiting; so does one while another switch question
- *  is up. */
+ *  work ended, and goes on waiting; so does a tab with a question open (its
+ *  turn is not over, though its screen shows none at work), and any while
+ *  another switch question is up. */
 function waitThenGo(sessionId: string, go: () => void): void {
   let last: SessionSign | undefined
   let quiet = 0
@@ -162,7 +163,7 @@ function waitThenGo(sessionId: string, go: () => void): void {
     if (!tab) { cancelSwitchWait(sessionId); return }
     const unread = !!useTabLinkStore.getState().links[sessionId] || (tab.sessionType === 'ssh' && tab.ptyExited === true)
     last = readSign(tab, { prev: last })
-    quiet = unread || atWork(last) ? 0 : quiet + 1
+    quiet = unread || tab.openQuestion === true || atWork(last) ? 0 : quiet + 1
     if (quiet < 2 || switchQuestionUp()) return
     cancelSwitchWait(sessionId)
     go()
