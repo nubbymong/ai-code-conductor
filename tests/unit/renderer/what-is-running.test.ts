@@ -407,6 +407,44 @@ describe('a program that was killed inside a shell that stays open', () => {
   })
 })
 
+describe('the agents of the turn that runs', () => {
+  const starts = (...ids: string[]): void => { for (const agentId of ids) hook('cl', 'SubagentStart', { agentId }) }
+
+  it('are counted as they are heard, and the warning reads the same number', () => {
+    turn('cl')
+    starts('a1', 'a2')
+    expect(counts('cl')).toEqual(of(2, 0, 0))
+    expect(readSign({ id: 'cl', provider: 'claude' })).toMatchObject({ background: 2 })
+    hook('cl', 'SubagentStop', { agentId: 'a1' })
+    expect(counts('cl')).toEqual(of(1, 0, 0))
+  })
+
+  it('over what the last end listed, the greater of the two, and no sum', () => {
+    turn('cl')
+    hook('cl', 'Stop', { tasks: [task('subagent', 'a1'), task('shell', 's1')] })
+    turn('cl')
+    starts('b1')
+    expect(counts('cl')).toEqual(of(1, 1, 0))
+    starts('b2', 'b3')
+    expect(counts('cl')).toEqual(of(3, 1, 0))
+  })
+
+  it('one whose end was lost is let go after the time a lost agent has', () => {
+    turn('cl')
+    starts('a1')
+    for (let t = 0; t < AGENT_LOST_MS; t += 30_000) { hook('cl', 'PreToolUse'); emit('cl'); vi.advanceTimersByTime(30_000) }
+    expect(counts('cl')).toBeUndefined()
+    expect(cardOn('cl')).toBe(true)
+  })
+
+  it('a turn that was interrupted counts them no longer', () => {
+    turn('cl')
+    starts('a1')
+    hook('cl', 'Interrupt')
+    expect(counts('cl')).toBeUndefined()
+  })
+})
+
 describe('what is asked before a session is ended, restarted or switched', () => {
   const tab = { id: 'cl', provider: 'claude' as const }
 
