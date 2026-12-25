@@ -18,6 +18,7 @@ import { useHostAccountsStore } from '../stores/hostAccountsStore'
 import { atWork, readSign, SIGN_READ_MS, type SessionSign } from '../lib/sessionSign'
 import { warningChips, type WarningChip } from '../lib/restartControl'
 import { machineLabel, sessionMachine } from '../utils/hostAccounts'
+import { QUESTION_OPEN_CHIP } from '../components/accounts/words'
 
 /**
  * Guard for the mid-session account switch. A switch is only meaningful when
@@ -78,11 +79,14 @@ export interface SwitchChoiceRequest {
   proceed: (carry: boolean) => void
 }
 
-/** 2.1.3-beta.44: the question before a switch ends running work: the state's
- *  chips, and the switch it asked about. */
+/** 2.1.3-beta.44: the question before a switch ends running work, or the
+ *  assistant's own open question: the state's chips, and the switch it asked
+ *  about. */
 export interface SwitchWorkQuestion {
   sessionId: string
   chips: readonly WarningChip[]
+  /** The assistant's open question is the only sign: the title says so. */
+  questionOnly?: true
   go: () => void
 }
 
@@ -168,18 +172,23 @@ function waitThenGo(sessionId: string, go: () => void): void {
   useSwitchChoiceStore.setState((s) => ({ waiting: { ...s.waiting, [sessionId]: true } }))
 }
 
-/** Runs the switch `go` at once where nothing is at work in the tab, else asks
- *  first. */
+/** Runs the switch `go` at once where nothing is at work in the tab and its
+ *  assistant has no question open, else asks first. */
 function afterRunningWork(sessionId: string, go: () => void): void {
   const tab = useSessionStore.getState().getSession(sessionId)
   const sign = tab ? readSign(tab) : undefined
-  if (!tab || !sign || !atWork(sign)) { go(); return }
-  // Work runs and another tab's question is up: this switch waits, ending nothing.
+  const work = atWork(sign) ? sign : null
+  // An open question shows no turn at work on the screen, and a switch ends it too.
+  if (!tab || (!work && tab.openQuestion !== true)) { go(); return }
+  // Another tab's switch question is up: this switch waits, ending nothing.
   if (switchQuestionUp()) { waitThenGo(sessionId, go); return }
   // The machine's chip: none for a tab on this computer.
   const m = sessionMachine(tab, useHostAccountsStore.getState().machines)
   const machine = m ? machineLabel(m) : tab.sshConfig?.host ?? null
-  useSwitchChoiceStore.setState({ work: { sessionId, chips: warningChips(sign.working, sign.background, null, machine), go } })
+  const chips = work
+    ? warningChips(work.working, work.background, null, machine)
+    : warningChips(false, 0, null, machine).map((c) => (c.kind === 'state' ? { ...c, text: QUESTION_OPEN_CHIP } : c))
+  useSwitchChoiceStore.setState({ work: { sessionId, chips, ...(work ? {} : { questionOnly: true as const }), go } })
 }
 
 /** That question's answer. Every answer ends the tab's wait before it acts;
@@ -309,7 +318,8 @@ export function switchHelperTabAfterWork(...args: Parameters<typeof switchHelper
 }
 
 /** Whether the pick would restart the tab on another account (the
- *  not-signed-in notice's ways on too): only then is running work asked about. */
+ *  not-signed-in notice's ways on too): only then is running work, or an open
+ *  question, asked about. */
 function switchWouldGo(session: Session, next: string | undefined, throughHelper: boolean): boolean {
   if (session.shellOnly) return false
   if (session.sshConfig) return isHelperTab(session, throughHelper) && helperSwitchAsks(session, next)
@@ -443,7 +453,7 @@ export function useSwitchAccount(
     [session, restart, throughHelper],
   )
 
-  // A switch that would end running work asks first, then goes on as above.
+  // A switch that would end running work, or an open question, asks first.
   return useCallback(
     (sessionId, newProfileId) => {
       if (session?.id !== sessionId) return

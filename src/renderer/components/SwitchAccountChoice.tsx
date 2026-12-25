@@ -50,7 +50,7 @@ import {
 import { DialogButton, DialogFooter, DialogOverlay, DialogPanel } from './ui/Dialog'
 import { useRowAccounts } from './MachineRows'
 import { DEFAULT_PROVIDER_ID } from '../../shared/providers/ids'
-import { CANCEL, CARRY_CONVERSATION, NEW_CONVERSATION, SWITCH_NOW, SWITCH_TO, WAIT_FOR_IT, WORK_RUNNING } from './accounts/words'
+import { CANCEL, CARRY_CONVERSATION, NEW_CONVERSATION, QUESTION_OPEN, SWITCH_NOW, SWITCH_TO, WAIT_FOR_IT, WORK_RUNNING } from './accounts/words'
 
 /** How often a tab's screen is read for Claude Code's account prompt: the
  *  tab in front, and the others. L5r: a read is quiet (readTabScreen), so a
@@ -109,9 +109,9 @@ function stepButtons(panel: React.RefObject<HTMLDivElement | null>, e: React.Key
   stops[e.key === 'ArrowRight' ? (i + 1) % stops.length : i <= 0 ? stops.length - 1 : i - 1].focus()
 }
 
-/** 2.1.3-beta.44: before a switch ends running work, in the same frame: the
- *  chips of Restart's warning, then Cancel, Switch now and Wait for it, which
- *  has the focus (it ends nothing). */
+/** 2.1.3-beta.44: before a switch ends running work, or the assistant's own
+ *  open question, in the same frame: the chips of Restart's warning, then
+ *  Cancel, Switch now and Wait for it, which has the focus (it ends nothing). */
 function RunningWorkDialog({ question }: { question: SwitchWorkQuestion }) {
   const titleId = useId()
   const panelRef = useRef<HTMLDivElement>(null)
@@ -124,7 +124,7 @@ function RunningWorkDialog({ question }: { question: SwitchWorkQuestion }) {
       <DialogOverlay z="z-[70]" testId="switch-work-overlay" className="pane-fade-in">
         <DialogPanel labelledBy={titleId} panelRef={panelRef} width="w-[400px]" role="alertdialog" testId="switch-work-dialog" onKeyDown={(e) => stepButtons(panelRef, e)}>
           <div className="px-[18px] pt-4">
-            <h2 id={titleId} className="text-sm font-semibold leading-5" style={{ color: 'var(--text-primary)' }}>{WORK_RUNNING}</h2>
+            <h2 id={titleId} className="text-sm font-semibold leading-5" style={{ color: 'var(--text-primary)' }}>{question.questionOnly ? QUESTION_OPEN : WORK_RUNNING}</h2>
             <div className="restart-dlg-chips">
               {question.chips.map((c) => <span key={c.kind} className="restart-chip" data-kind={c.kind} data-tone={c.tone}>{c.text}</span>)}
             </div>
@@ -202,7 +202,7 @@ const cardStyle = (accent: string): React.CSSProperties => ({
 
 /**
  * One tab's Switch Account surfaces: the question before a switch ends running
- * work (any assistant's tab); and, on a Claude Code tab only, the question
+ * work or an open question (any assistant's tab); and, on a Claude Code tab only, the question
  * while it asks, the note while Claude Code's account prompt is on its
  * screen, and the end note when Claude Code ended there.
  */
