@@ -15,7 +15,7 @@ import { isHelperTab } from '../utils/sessionLaunch'
 import { helperSwitchAsks, switchHelperTabAccount } from '../utils/helperSwitch'
 import { useTabLinkStore } from '../stores/tabLinkStore'
 import { useHostAccountsStore } from '../stores/hostAccountsStore'
-import { readSign, SIGN_READ_MS, type SessionSign } from '../lib/sessionSign'
+import { atWork, readSign, SIGN_READ_MS, type SessionSign } from '../lib/sessionSign'
 import { warningChips, type WarningChip } from '../lib/restartControl'
 import { machineLabel, sessionMachine } from '../utils/hostAccounts'
 
@@ -114,10 +114,6 @@ const waits = new Map<string, ReturnType<typeof setInterval>>()
 /** Sessions whose "is it on a conversation?" read is out, each with the pick
  *  that asked. */
 const reading = new Map<string, symbol>()
-
-/** Whether a sign says a turn runs, or background work does. */
-const atWork = (sign: SessionSign): sign is Extract<SessionSign, { kind: 'live' }> =>
-  sign.kind === 'live' && (sign.working || sign.background > 0)
 
 /** The tab's wait ends and nothing switches. */
 export function cancelSwitchWait(sessionId: string): void {

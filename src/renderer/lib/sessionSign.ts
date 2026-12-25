@@ -74,6 +74,13 @@ export const SIGN_READ_MS = 3000
 const NONE: SessionSign = { kind: 'none' }
 const ENDED: SessionSign = { kind: 'ended' }
 
+/** Whether a sign says a turn runs, or background work does: what an end, a
+ *  Restart or a switch of account would cut off. The one rule the close dialog
+ *  (lib/closeRows.ts) and a switch (hooks/useSwitchAccount.ts) ask. */
+export function atWork(sign: SessionSign | undefined): sign is Extract<SessionSign, { kind: 'live' }> {
+  return sign?.kind === 'live' && (sign.working || sign.background > 0)
+}
+
 /** The sign of one tab from what was read of it. */
 export function signOf(tab: SignTab, reads: SignReads): SessionSign {
   if (tab.shellOnly || tab.transient || tab.neverStarted) return NONE
