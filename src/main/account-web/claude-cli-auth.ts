@@ -75,7 +75,11 @@ export async function claudeAuthStatusCommand(
  *  walk's answer is recent, so the lookup adds no wait of its own. */
 function authStatusStart(env: Record<string, string>, platform: NodeJS.Platform, bin: string | null): AuthStatusStart {
   const base = { encoding: 'utf-8' as const, timeout: STATUS_TIMEOUT_MS, windowsHide: true }
-  if (platform !== 'win32') return { file: 'claude', args: ['auth', 'status'], options: { ...base, shell: true, env } }
+  if (platform !== 'win32') {
+    // Found only in its installer's folder: that full path is the program, started with no shell (it may hold a space).
+    const file = programToRun('claude')
+    return { file, args: ['auth', 'status'], options: file === 'claude' ? { ...base, shell: true, env } : { ...base, env } }
+  }
   if (!bin) throw new Error(CLAUDE_NOT_ON_PATH)
   const how = windowsStartCommand(bin, ['auth', 'status'], env)
   if ('refused' in how) throw new Error(`Claude Code could not be started: ${how.refused}`)
@@ -630,11 +634,11 @@ export async function readComputerClaudeAuth(env: Record<string, string>, platfo
   if (held) return held
   const unknown: ClaudeCliAuthStatus = { authenticated: false, error: 'could not determine CLI auth state' }
   try {
-    const run = await computerClaude(['auth', 'status'], env, platform)
-    if (!run) return unknown
-    const { stdout } = await execFileAsync(run.file, run.args, {
-      encoding: 'utf-8', timeout: STATUS_TIMEOUT_MS, windowsHide: true, env: run.env,
-      ...(run.verbatim ? { windowsVerbatimArguments: true } : {}),
+    const own = await computerClaude(['auth', 'status'], env, platform)
+    if (!own) return unknown
+    const { stdout } = await execFileAsync(own.file, own.args, {
+      encoding: 'utf-8', timeout: STATUS_TIMEOUT_MS, windowsHide: true, env: own.env,
+      ...(own.verbatim ? { windowsVerbatimArguments: true } : {}),
     })
     return parseAuthStatus(stdout) ?? unknown
   } catch (e) {

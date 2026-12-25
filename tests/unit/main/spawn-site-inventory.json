@@ -55,6 +55,11 @@
    "how": "full-path",
    "reason": "claude auth status: on Windows Claude Code by the full path found in PATH's fully qualified folders (claudeAuthStatusCommand, authStatusStart; a .cmd through the system cmd.exe); elsewhere claude through the user's shell."
   },
+  "src/main/account-web/claude-cli-auth.ts :: execFileAsync(own.file": {
+    "count": 1,
+    "how": "full-path",
+    "reason": "claude auth status on this computer's own sign-in (readComputerClaudeAuth, computerClaude): on Windows Claude Code by the full path found in PATH's fully qualified folders, a .cmd through the system cmd.exe; elsewhere the path the login shell or the installer's folder named, else the name on the login shell's PATH; no shell."
+  },
   "src/main/account-web/private-window.ts :: start(cmd.program": {
    "count": 1,
    "how": "full-path",
