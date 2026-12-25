@@ -44,8 +44,10 @@ export const KEEP_MODE = { file: 0o600, dir: 0o700 }
 export interface CopyMeta {
   file: string
   format: TranscriptFormat
-  /** Whose usage (tk-types TkAccountKey); '' not recorded. */
-  accountKey: string
+  /** Whose usage, from which byte of the copy on (tk-types TkAccountKey; '' not recorded), in order. */
+  accounts: Array<[number, string]>
+  /** The copy's own length. */
+  len: number
   taken: number
   rev: number
   /** Passing over a line longer than COPY_LINE_MAX_BYTES. */
@@ -80,12 +82,23 @@ export function copyPath(root: string, did: string, file: string): string {
   return join(root, did, file)
 }
 
+/** The account the line that begins at byte `at` of a copy is filed under: the last noted from there or before. */
+export function accountAt(accounts: ReadonlyArray<readonly [number, string]>, at: number): string {
+  let key = ''
+  for (const [from, account] of accounts) {
+    if (from > at) break
+    key = account
+  }
+  return key
+}
+
 /** What is beside a copy, from its text; null for anything else. */
 export function metaOf(text: string): CopyMeta | null {
   try {
     const m = JSON.parse(text) as CopyMeta
     const whole = (n: unknown): boolean => Number.isSafeInteger(n) && (n as number) >= 0
-    if (!m || !COPY_RE.test(m.file) || !(m.format in USAGE_LINE_OF) || typeof m.accountKey !== 'string' || !whole(m.taken) || !whole(m.rev) || !whole(m.wordsFrom) || typeof m.tail !== 'string' || typeof m.seenOff !== 'boolean') return null
+    if (!m || !COPY_RE.test(m.file) || !(m.format in USAGE_LINE_OF) || !whole(m.len) || !whole(m.taken) || !whole(m.rev) || !whole(m.wordsFrom) || typeof m.tail !== 'string' || typeof m.seenOff !== 'boolean') return null
+    if (!Array.isArray(m.accounts) || !m.accounts.every((a) => Array.isArray(a) && whole(a[0]) && typeof a[1] === 'string')) return null
     return m
   } catch { return null }
 }

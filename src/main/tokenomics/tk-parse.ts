@@ -131,7 +131,7 @@ export interface CodexRolloutSeed { sessionId?: string; cwd?: string; model?: st
 
 /** `_priceKeys` is kept for callers: a Codex turn is priced by its model's
  *  own id (P3.8 round 1), so no key list decides it. */
-export function codexEventsFromRollout(text: string, _priceKeys: string[], startOrdinal: number, seed?: CodexRolloutSeed): TkEvent[] {
+export function codexEventsFromRollout(text: string, _priceKeys: string[], startOrdinal: number, seed?: CodexRolloutSeed, turnLines?: number[]): TkEvent[] {
   const lines = text.split('\n').filter(Boolean)
   // Anything the file itself states overrides the seed: the seed is only a
   // stand-in for header lines this slice of the file cannot see.
@@ -152,9 +152,9 @@ export function codexEventsFromRollout(text: string, _priceKeys: string[], start
   // slice at whichever model it happened to end on: a session that switched
   // from a premium model to a cheap one billed entirely at the cheap one, and
   // the price of identical bytes then depended on where the reader split them.
-  const turns: Array<{ ts: number; inNonCached: number; cached: number; out: number; model: string }> = []
+  const turns: Array<{ ts: number; inNonCached: number; cached: number; out: number; model: string; line: number }> = []
 
-  for (const line of lines) {
+  for (const [at, line] of lines.entries()) {
     let evt: any
     try { evt = JSON.parse(line) } catch { continue }
     if (evt.type === 'session_meta') {
@@ -195,6 +195,7 @@ export function codexEventsFromRollout(text: string, _priceKeys: string[], start
       cached,
       out,
       model,
+      line: at,
     })
   }
 
@@ -220,6 +221,8 @@ export function codexEventsFromRollout(text: string, _priceKeys: string[], start
       cacheReadTok: t.cached,
       cacheCreateTok: 0,
     })
+    // Which line of `text` (empty lines apart) each turn returned was read from.
+    turnLines?.push(t.line)
   }
   return events
 }

@@ -6,7 +6,7 @@ import { openTkDb, TK_REBUILD_PAGE, type TkDb, type TkFileCursor } from './tk-db
 import { hasDiskRoom } from '../disk-room'
 import { parseClaudeUsageLine, extractCwdFromLine, codexEventsFromRollout, closerPriceModel, type CodexRolloutSeed } from './tk-parse'
 import { findConfigForCwd, isJunkCwd } from './tk-config-match'
-import { copiesRoot } from '../logging/machine-copies'
+import { accountAt, copiesRoot, type CopyMeta } from '../logging/machine-copies'
 import { listCopies, takeForgotten } from '../logging/machine-copies-worker'
 import type { TkConfigDim, TkEvent, TkPricing, TkSessionsRoot, TkAccountReread, TkWalkCount, TkWalkStats } from './tk-types'
 import { tkAccountKeyOk, tkSessionUuidOk, tkClaudeAccountKeyOk, TK_CODEX_EXTERNAL } from './tk-types'
@@ -618,7 +618,7 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
   }
 
   /** `copy` (2.1.3-beta.44): a machine's copy; its turns are the machine's, filed to no config of this computer. */
-  function ingestClaudeFile(file: string, copy?: { machine: string; accountKey: string }): number {
+  function ingestClaudeFile(file: string, copy?: { machine: string; accounts: CopyMeta['accounts'] }): number {
     let st: nodeFs.Stats
     try { st = fs.statSync(file) } catch (err) {
       // A transcript that is gone is done with (its folder changed too, so it
@@ -679,6 +679,7 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
         // capped rather than carried: without that the cursor parks in front of
         // it and the same bytes are re-read on every sweep, forever.
         res = streamLines(fs, fd, offset, end, maxTickBytes, (lb, byteLen) => {
+          const at = consumed
           consumed += byteLen
           if (!lb || !lb.length) return
           const trimmed = lb[lb.length - 1] === 0x0d ? lb.subarray(0, lb.length - 1) : lb
@@ -689,7 +690,7 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
           const ev = parseClaudeUsageLine(line, priceKeys)
           if (!ev) return
           const cwd = ev.cwd || fileCwd || db!.getSessionCwd(ev.sessionId) || ''
-          batch.push({ ...ev, cwd, ...(copy ?? {}), configId: copy ? null : resolveConfigId(cwd) })
+          batch.push({ ...ev, cwd, ...(copy ? { machine: copy.machine, accountKey: accountAt(copy.accounts, at) } : {}), configId: copy ? null : resolveConfigId(cwd) })
           if (batch.length >= 500) flush()
         })
       } catch (err) {
@@ -751,7 +752,7 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
    * losing every turn in that range - and to price whatever it did produce as
    * 'unknown', which matches no pricing row and therefore costs nothing.
    */
-  function ingestCodexFile(file: string, accountKey: string, machine?: string): number {
+  function ingestCodexFile(file: string, accountKey: string, copy?: { machine: string; accounts: CopyMeta['accounts'] }): number {
     let st: nodeFs.Stats
     try { st = fs.statSync(file) } catch { return 0 }
     const cursor = db!.getFileCursor(file)
@@ -806,9 +807,12 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
       // identity is no longer silently fatal to the whole tick.
       const head = offset > 0 && !seed.sessionId ? codexHeadLines(fd) : null
       const kept: string[] = []
+      // Where each of them begins: a copy's turns are filed by it.
+      const keptAt: number[] = []
       let res: StreamResult
       try {
         res = streamLines(fs, fd, offset, end, CODEX_MAX_LINE, (lb, byteLen) => {
+          const at = consumed
           consumed += byteLen
           // Cheap pre-filter: only lines that can carry what the parser wants
           // are decoded at all. A tool-output line of a few MB is skipped by a
@@ -816,6 +820,7 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
           // line already rejected for length by the reader.
           if (!lb || !lb.length || !codexLineOfInterest(lb)) return
           kept.push(lb.toString('utf8'))
+          keptAt.push(at)
         })
       } catch (err) {
         // Per-FILE containment, as the pre-streaming code had. Letting this
@@ -857,7 +862,11 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
         // before the slice's first `turn_context` — which on a resumed tick is
         // the leading turns, and silently reprices them. The cursor's own seed
         // is the model actually in effect where this slice begins.
-        const probe = codexEventsFromRollout(text, priceKeys, 0, seed)
+        const turnLines: number[] = []
+        const probe = codexEventsFromRollout(text, priceKeys, 0, seed, turnLines)
+        const headCount = headLines.filter(Boolean).length
+        /** Whose turn `i` of this slice is: the account of the folder the rollout is in (MP9), or a copy's by where its line begins. */
+        const accountOfTurn = (i: number): string => (copy ? accountAt(copy.accounts, keptAt[turnLines[i] - headCount] ?? 0) : accountKey)
         if (probe.length) {
           const sessionId = probe[0].sessionId
           const last = probe[probe.length - 1]
@@ -874,8 +883,7 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
           const keyed = (offset === 0
             ? probe.map((ev, i) => ({ ...ev, dedupKey: `x:${sessionId}:${i}` }))
             : probe.map((ev, i) => ({ ...ev, dedupKey: `x:${sessionId}:${turnBase + i}` })))
-            // MP9: whose turns: the account of the folder the rollout is in.
-            .map((ev) => ({ ...ev, ...(machine ? { machine } : {}), configId: machine ? null : resolveConfigId(ev.cwd), accountKey }))
+            .map((ev, i) => ({ ...ev, ...(copy ? { machine: copy.machine } : {}), configId: copy ? null : resolveConfigId(ev.cwd), accountKey: accountOfTurn(i) }))
           // A turn with no usable timestamp cannot be stored: the column is NOT
           // NULL, and `INSERT OR IGNORE` reports the rejection as changes === 0
           // — identical to a dedup hit. That is the mechanism that makes a LOST
@@ -1055,7 +1063,8 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
     try {
       forgetLeftOut()
       for (const c of listCopies(copiesDir)) {
-        events += c.meta.format === 'codex-rollout' ? ingestCodexFile(c.path, c.meta.accountKey, c.did) : ingestClaudeFile(c.path, { machine: c.did, accountKey: c.meta.accountKey })
+        const copy = { machine: c.did, accounts: c.meta.accounts }
+        events += c.meta.format === 'codex-rollout' ? ingestCodexFile(c.path, accountAt(copy.accounts, Number.MAX_SAFE_INTEGER), copy) : ingestClaudeFile(c.path, copy)
       }
     } catch (err) { logw('warn', `the copies of other machines were not read: ${String(err)}`) }
     return events

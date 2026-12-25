@@ -154,7 +154,7 @@ import { startFreezeWeek, freezeWeekNow, noteFreezeForWeek, noteHourlyProcs } fr
 import { minuteCounts, startLogMinute, workerNamesByPid } from './log-minute'
 import { noteDisplayEvent, noteWindowState, watchDisplays, watchHookMarks, watchLock, watchSignIns, windowStateOf } from './log-marks'
 import { workAtWork } from './background-context'
-import { runningIds } from './sessions/session-directory'
+import { runningIds, accountOf, accountWrittenAt } from './sessions/session-directory'
 import { readPoolWatch } from './poolwatch-read'
 import { HooksGateway } from './hooks/hooks-gateway'
 import { setGateway, getGateway, onGateway } from './hooks'
@@ -1385,6 +1385,7 @@ if (!gotTheLock) {
       configOff: (configId, provider) => savedConfigLoggingOff(readConfig('configs'), configId, provider as 'claude' | 'codex') === true,
       usageOn: () => tokenomicsEnabledIn(readConfig('settings')),
       transcripts: getLogSupervisor,
+      account: (sessionId) => ({ at: accountWrittenAt(sessionId), id: accountOf(sessionId)?.id ?? null }),
       changed: (sessionId) => { const w = getWindow(); if (w) sendRemoteFlowState(w, sessionId) },
       log: logInfo,
       now: Date.now,

@@ -26,6 +26,7 @@ import type { ConversationEntry, ConversationFiles } from '../session-helper/pro
 import { CONVERSATION_READ_MAX } from '../session-helper/protocol'
 import type { RemoteSignalDeps } from '../remote-helper/signals'
 import { USAGE_LINE_OF, type TranscriptFormat } from '../tokenomics/tk-parse'
+import { tkAccountKey, type TkProvider } from '../tokenomics/tk-types'
 import { shouldRegisterRun } from './should-register-run'
 import {
   COPY_LINE_MAX_BYTES, COPY_MAX_BYTES, MACHINE_MAX_BYTES, TAIL_BYTES, copiesRoot, copyId, copyName, copyPath, digestOf, forgetMachineCopies,
@@ -82,6 +83,8 @@ export interface MachineConversationsDeps {
     bindTranscript(sessionId: string, path: string, confidence: 'exact', sourceVersion: string | undefined, format: TranscriptFormat, identity: string): void
     query(kind: string, args: Record<string, unknown>): Promise<unknown[]>
   } | null
+  /** The account a tab runs on, and when it was last said (sessions/session-directory.ts accountOf, accountWrittenAt). */
+  account(appId: string): { at: number; id: string | null }
   /** A tab's `full` changed: the window is told. */
   changed(appId: string): void
   log(line: string): void
@@ -100,6 +103,8 @@ interface Tab extends MachineTab {
   bound: string | null
   /** Indexing was off for this tab at its start, or has been since: it keeps no word until it is started again. */
   quiet: boolean
+  /** When the tab's account was last said as its watch began. */
+  saidAt: number
   /** Entry numbers with no note yet of a conversation last seen with indexing off. */
   marked: Set<number>
 }
@@ -144,8 +149,15 @@ export function createMachineConversations(deps: MachineConversationsDeps) {
 
   /** The note of a copy of which nothing was taken yet. */
   const fresh = (t: Tab, id: string): CopyMeta => ({
-    file: copyName(id, 0, t.format), format: t.format, accountKey: t.accountKey, taken: 0, rev: 0, skipping: false, tail: '', wordsFrom: 0, seenOff: false,
+    file: copyName(id, 0, t.format), format: t.format, accounts: [], len: 0, taken: 0, rev: 0, skipping: false, tail: '', wordsFrom: 0, seenOff: false,
   })
+
+  /** Whose usage what the tab says now is: its account as the app last said it since the tab began (a sign-in inside it moves it),
+   *  or, until then, the one it was started on. */
+  const accountNow = (t: Tab): string => {
+    const said = deps.account(t.appId)
+    return said.at > t.saidAt ? tkAccountKey(t.format === 'codex-rollout' ? 'codex' : 'claude' as TkProvider, said.id) : t.accountKey
+  }
 
   /** While a tab's words are off, each listed conversation is noted as seen so, with its length: no byte of a file is read. Every
    *  copy of it is noted, and a first one is made for a conversation with none. */
@@ -298,7 +310,7 @@ export function createMachineConversations(deps: MachineConversationsDeps) {
     /** Shorter or replaced there: taken again from its start, under a new name. */
     const again = async (): Promise<void> => {
       await rm(copyPath(base, t.did, meta.file), { force: true })
-      meta = { ...meta, file: copyName(id, meta.rev + 1, t.format), rev: meta.rev + 1, taken: 0, skipping: false, tail: '' }
+      meta = { ...meta, file: copyName(id, meta.rev + 1, t.format), rev: meta.rev + 1, accounts: [], len: 0, taken: 0, skipping: false, tail: '' }
       await writeCopyMeta(base, t.did, id, meta)
     }
     if (entry.size < meta.taken) await again()
@@ -331,7 +343,13 @@ export function createMachineConversations(deps: MachineConversationsDeps) {
         meta.skipping = line < 0
       }
       const whole = chunk.lastIndexOf(10) + 1
-      if (whole) held.bytes += await keep(t, entry, copyPath(base, t.did, meta.file), chunk.subarray(0, whole), meta.taken, meta.wordsFrom)
+      const added = whole ? await keep(t, entry, copyPath(base, t.did, meta.file), chunk.subarray(0, whole), meta.taken, meta.wordsFrom) : 0
+      if (added) {
+        const account = accountNow(t)
+        if (meta.accounts[meta.accounts.length - 1]?.[1] !== account) meta.accounts = [...meta.accounts, [meta.len, account]]
+        meta.len += added
+        held.bytes += added
+      }
       took(chunk.subarray(0, whole))
       pending = chunk.subarray(whole)
       if (pending.length > COPY_LINE_MAX_BYTES) {
@@ -398,7 +416,10 @@ export function createMachineConversations(deps: MachineConversationsDeps) {
     watch(signals: RemoteSignalDeps, facts: MachineTab): RemoteSignalDeps {
       const before = tabs.get(facts.appId)
       if (before) { before.over = true; endRun(before, 'exited') }
-      const t: Tab = { ...facts, ids: new Map(), queued: false, over: false, full: false, run: false, bound: null, quiet: false, marked: new Set() }
+      const t: Tab = {
+        ...facts, ids: new Map(), queued: false, over: false, full: false, run: false, bound: null, quiet: false, marked: new Set(),
+        saidAt: deps.account(facts.appId).at,
+      }
       tabs.set(t.appId, t)
       follow(t)
       return {
