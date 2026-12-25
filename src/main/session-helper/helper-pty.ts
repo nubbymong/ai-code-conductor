@@ -174,6 +174,8 @@ export interface HelperPtyDriver {
   /** 2.1.3-beta.44: asked right before the launch frame, of what it must still be true when it goes (a setup token). Undefined:
    *  nothing to ask. An answer of `refused`: nothing is started, and the tab says that sentence. */
   launchLast?(): Promise<{ refused: string } | undefined> | undefined
+  /** 2.1.3-beta.44: the launch frame is on its way (whatever its answer): what was only for it is let go. */
+  launchSent?(): void
   /** The holder launched the program, on `conn`, and nothing typed has
    *  reached it yet (the tab's input waits for the attach that follows): what
    *  beforeLaunch switched now counts as the program's. */
@@ -989,7 +991,7 @@ export class HelperPty implements IPty {
       this.driver.log(`[session-helper] ${this.sid}: before the launch: ${(err as Error).message}`)
     }
     try {
-      const launched = await conn.request({
+      const asking = conn.request({
         t: 'term.launch',
         argv: start.argv,
         cwd: this.spec.cwd,
@@ -1022,6 +1024,8 @@ export class HelperPty implements IPty {
         // 2.1.3-beta.44: which files are its conversation, to a holder that gives them.
         ...(conn.conversation && this.spec.conversation ? { conversation: this.spec.conversation } : {}),
       })
+      this.driver.launchSent?.()
+      const launched = await asking
       if (typeof launched.pid === 'number') this.childPid = launched.pid
     } catch (err) {
       // The usual start that follows reads the files as the spawn wrote them.

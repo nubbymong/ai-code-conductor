@@ -2888,6 +2888,13 @@ export class RemoteDriver implements HelperPtyDriver {
     })
   }
 
+  /** 2.1.3-beta.44: the frame has gone, so the app holds the token's value no longer (a Restart asks for it anew). */
+  launchSent(): void {
+    if (!this.token) return
+    for (const n of [TOKEN_CARRIER, this.token.name]) delete this.current.spec.env[n]
+    this.token = { ...this.token, value: '' }
+  }
+
   /** 2.1.3-beta.31: the launch on `conn` asks its holder to keep the
    *  session's canvas decisions, on a connection that acked `inbox`. */
   launchInbox(conn: HolderConnection): boolean {
