@@ -29,7 +29,8 @@ Choices worth knowing:
   Codex is off in the app, run the same script with no names, which takes away
   the app's marked folders and nothing else; a failure is logged and holds
   nothing up. The remote parity list keeps one difference (D45): the copies on
-  a machine follow a switch at the next start or Check there, not at once.
+  a machine follow a switch at the next start of a Codex tab there, not at once;
+  a Check takes them away when Codex itself is off.
 - A machine that refuses the skills is logged, and the session starts.
 - In a container the skills go with the helper's folder: when the last session
   there ends, at a Check and at the machine's Remove, for a container that runs.
