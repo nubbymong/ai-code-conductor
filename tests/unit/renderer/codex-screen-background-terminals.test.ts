@@ -224,7 +224,7 @@ describe('a pane too narrow for the line', () => {
   })
 
   it('and while a turn runs, where the status row is cut before the number is whole', () => {
-    for (const text of [`${BULLET} Working (12s ${BULLET} esc to inte${ELLIPSIS}`, `${BULLET} Working (12s) ${DOT} 2 backgr${ELLIPSIS}`]) {
+    for (const text of [`${BULLET} Working (12s ${BULLET} esc to inte${ELLIPSIS}`, `${BULLET} Working (12s) ${DOT} 2 backgr${ELLIPSIS}`, `${BULLET} Working (12s) ${DOT}${ELLIPSIS}`]) {
       const row: ScreenLine = { text, typed: `${BULLET} Working`, width: text.length, end: text.length }
       expect(codexRunningOnScreen(narrow(40, row))?.shells, text).toBeNull()
     }

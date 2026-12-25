@@ -1331,18 +1331,49 @@ function backgroundRowCount(row: ScreenLine): number {
 /** 2.1.3-beta.44: what Codex's screen says it keeps running: its background
  *  terminals, the app's shells, and nothing of agents or watchers. null where it
  *  cannot say: with no composer on it (a question or a list covers it) a count
- *  the app holds stands. */
+ *  the app holds stands, and so do its shells where their line is cut too short
+ *  to read. */
 export function codexRunningOnScreen(lines: readonly ScreenLine[] | null | undefined): ScreenRunning | null {
   const screen = lines ? readCodexScreen([...lines]).screen : null
   if (screen !== 'ready' && screen !== 'busy' && screen !== 'starting') return null
-  const n = codexBackgroundTerminals(lines)
-  return { agents: null, shells: n, watchers: null, total: n }
+  const n = backgroundLine(lines)
+  return { agents: null, shells: n, watchers: null, total: n ?? 0 }
 }
 
 /** #857: how many commands Codex keeps running in the background, as its own
  *  line above its composer says it; 0 when it says none, when the composer is
  *  not on the screen, or when a narrow pane leaves no number to trust. */
 export function codexBackgroundTerminals(lines: readonly ScreenLine[] | null | undefined): number {
+  return backgroundLine(lines) ?? 0
+}
+
+/** The status row's header up to the elapsed time, where the row is cut. */
+const BACKGROUND_STATUS_HEAD_RE = /^\S.*?\((?:\d{1,4}h \d\dm \d\ds|\d{1,4}m \d\ds|\d{1,2}s)/
+
+/** The separator between the status row's header and what says the number. */
+const BACKGROUND_AFTER_HEAD_RE = new RegExp(`^ ?${MIDDLE_DOT}? ?`)
+
+/** Whether a row is the line that names the terminals, cut before its words are
+ *  whole: a line of its own at the pane's edge, dim, or the status row cut with
+ *  an ellipsis before or inside what says the number. */
+function backgroundRowCut(row: ScreenLine): boolean {
+  const own = /^ {2}(([1-9]\d{0,3}) .*)$/.exec(row.text)
+  if (own) {
+    return row.width !== undefined && row.text.length >= row.width - 1
+      && `${own[2]} ${BACKGROUND_WORDS}`.startsWith(own[1]) && row.typed.slice(row.text.length - own[1].length).trim() === ''
+  }
+  const head = BACKGROUND_STATUS_HEAD_RE.exec(row.text)
+  if (!head || !row.text.endsWith(ELLIPSIS)) return false
+  const close = row.text.indexOf(')', head[0].length)
+  if (close < 0) return true
+  const rest = row.text.slice(close + 1, -1).replace(BACKGROUND_AFTER_HEAD_RE, '')
+  const n = /^[1-9]\d{0,3}/.exec(rest)?.[0]
+  return rest === '' || (n !== undefined && `${n} ${BACKGROUND_WORDS}`.startsWith(rest))
+}
+
+/** What the line above the composer says: its number, 0 where there is none,
+ *  null where it is there but cut too short to read. */
+function backgroundLine(lines: readonly ScreenLine[] | null | undefined): number | null {
   if (!lines) return 0
   const rows = shownRows([...lines])
   const composer = composerIndex(rows)
@@ -1350,6 +1381,7 @@ export function codexBackgroundTerminals(lines: readonly ScreenLine[] | null | u
     const row = codexRowLessStaleCells(rows[k])
     const n = backgroundRowCount(row)
     if (n > 0) return n
+    if (backgroundRowCut(row)) return null
     if (!BACKGROUND_BETWEEN_RE.test(row.text)) break
   }
   return 0
