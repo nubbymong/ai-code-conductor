@@ -153,12 +153,15 @@ export type GuidePageName = (typeof GUIDE_PAGE_NAMES)[number]
 /** The tabs of Settings (SETTINGS_TAB_IDS, SettingsPage.tsx). */
 export const GUIDE_SETTINGS_TABS = ['general', 'accounts', 'statusline', 'uifont', 'shortcuts', 'github', 'commands', 'hooks', 'about'] as const
 export type GuideSettingsTabName = (typeof GUIDE_SETTINGS_TABS)[number]
+/** The small windows a button of the guide may open. */
+export const GUIDE_POPOVERS = ['sentinel', 'services'] as const
+export type GuidePopoverName = (typeof GUIDE_POPOVERS)[number]
 
 /** Where a feature's button goes: the thing itself. */
 export type GuideOpens =
   | { page: GuidePageName }
   | { settings: GuideSettingsTabName }
-  | { popover: 'sentinel' | 'services' }
+  | { popover: GuidePopoverName }
   /** A part of the sidebar. */
   | { sidebar: PartRef }
   /** A part of the session in front ('terminal': its terminal). With no session, New. */

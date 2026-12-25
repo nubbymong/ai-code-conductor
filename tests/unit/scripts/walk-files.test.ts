@@ -12,7 +12,7 @@ import { describe, it, expect } from 'vitest'
 import { existsSync, readFileSync } from 'fs'
 import { join, resolve } from 'path'
 import { createRequire } from 'module'
-import { GUIDE_NAMES, GUIDE_WALKS, STILL_TO_COME, STEP_RULES, type GuideOpens, type PartRef, type Walk, type WalkAct } from '../../../src/shared/guide'
+import { GUIDE_NAMES, GUIDE_PAGE_NAMES, GUIDE_POPOVERS, GUIDE_SETTINGS_TABS, GUIDE_WALKS, STILL_TO_COME, STEP_RULES, type GuideOpens, type PartRef, type Walk, type WalkAct } from '../../../src/shared/guide'
 
 const REPO = resolve(__dirname, '..', '..', '..')
 const req = createRequire(join(REPO, 'scripts', 'guide-walks', 'lib', 'map.cjs'))
@@ -77,8 +77,13 @@ function faults(t: PartRef): string[] {
 }
 
 /** What is wrong with the name of where a button goes, or nothing. */
-function opensFaults(_opens: GuideOpens): string[] {
-  return []
+function opensFaults(opens: GuideOpens): string[] {
+  const held: [name: string | undefined, of: readonly string[], what: string][] = [
+    ['page' in opens ? opens.page : undefined, GUIDE_PAGE_NAMES, 'page'],
+    ['settings' in opens ? opens.settings : undefined, GUIDE_SETTINGS_TABS, 'tab of Settings'],
+    ['popover' in opens ? opens.popover : undefined, GUIDE_POPOVERS, 'small window'],
+  ]
+  return held.filter(([name, of]) => name !== undefined && !of.includes(name)).map(([name, , what]) => `no ${what} is called ${name}`)
 }
 
 /** Every part a walk names, with where it names it. */
