@@ -4,8 +4,10 @@
 // a home folder, an address, a private host, an e-mail outside the invented
 // ones, and the runner's own user and computer name. It is judged as it
 // stands, with every run of white space as one space, and, for a terminal,
-// with the rows it wrapped joined again. A hit fails the walk, and says only
-// the rule: the log of a public repository is public.
+// with the rows it wrapped joined again, by the width the page gives it; a
+// string given beside the text is judged with its line ends taken out too. A
+// hit fails the walk, and says only the rule: the log of a public repository
+// is public.
 //
 // The list of real names is not in the repository. The caller names a file of
 // it, outside the tree (CCC_SHOTS_DENYLIST), and checks a run's text files:
@@ -80,13 +82,23 @@ function redact(text, hits) {
   return out
 }
 
+/** Every private thing in one string beside the text: as it stands, and with
+ *  its line ends taken out, so what a line end broke is whole again. The text
+ *  itself is not read that way: the lines of a screen are separate things, and
+ *  run together they read as one (an account's e-mail and the next control's
+ *  word), which most steps of a recording would fail by. */
+function findInString(one, terms) {
+  const whole = String(one).replace(/[\r\n]+/g, '')
+  return [...findPrivate(one, terms), ...(whole === String(one) ? [] : findPrivate(whole, terms))]
+}
+
 /** The text to keep in the run's files and the rules it breaks. `more` is
  *  what else holds the same screen (a terminal's rows joined, the strings of a
  *  file): where only that shows a private thing, its words cannot be taken out
  *  of the text by name, and nothing of the text is kept. */
 function judge(where, text, terms, more = []) {
   const inText = findPrivate(text, terms)
-  const beyond = more.flatMap((other) => findPrivate(other, terms))
+  const beyond = more.flatMap((other) => findInString(other, terms))
   const rules = [...new Set([...inText, ...beyond].map((h) => h.rule))]
   const out = redact(text, inText)
   const apart = beyond.some((h) => !inText.some((t) => t.rule === h.rule && t.match === h.match))
@@ -100,25 +112,52 @@ function stringsOf(value) {
   return Object.entries(value).flatMap(([key, one]) => [key, ...stringsOf(one)])
 }
 
-/** A terminal's rows as one line, white space as one space. A row that runs to
- *  the terminal's edge goes on in the next with nothing between (a path or a
- *  name it wrapped is whole again); any other row is followed by a space. The
- *  edge is the longest row, a few cells given for wide characters. */
-function joinRows(rows) {
-  const edge = Math.max(0, ...rows.map((r) => r.length)) - 4
-  return oneSpaced(rows.map((r) => (r.length >= edge ? r : `${r} `)).join('')).trim()
+/** A terminal's rows as one line, white space as one space. A row that takes
+ *  the terminal's whole width (`cols` cells; `ends`: the cells each row takes,
+ *  its count of characters where not given) goes on in the next with nothing
+ *  between, so a path or a name the terminal wrapped is whole again. Every
+ *  other row is followed by a space, and with no width given every row is. */
+function joinRows(rows, cols, ends = []) {
+  const full = (r, i) => cols > 0 && (ends[i] ?? r.length) >= cols
+  return oneSpaced(rows.map((r, i) => (full(r, i) ? r : `${r} `)).join('')).trim()
 }
 
-/** Everything a frame draws as text, and what it draws that cannot be read. */
+/** Everything a frame draws as text, and what it draws that cannot be read.
+ *  It runs in the page, so it stands on its own. */
 function readFrame() {
   const seen = (el) => { const r = el.getBoundingClientRect(); return r.width > 48 && r.height > 48 && el.checkVisibility() }
   const fields = [...document.querySelectorAll('input, textarea, select')].filter((el) => el.type !== 'password' && el.getClientRects().length)
   // The rows of each terminal in view, as it shows them.
-  const terminals = [...document.querySelectorAll('.xterm-rows')].filter(seen).map((el) => [...el.children].map((row) => row.textContent))
+  const shown = [...document.querySelectorAll('.xterm-rows')].filter(seen)
+  const terminals = shown.map((el) => [...el.children].map((row) => row.textContent))
+  // Each terminal's width in cells and the cells each row's drawing takes (a
+  // wide character takes two). A cell's width is that of the longest piece of
+  // plain characters, shared among them.
+  const sizes = shown.map((el) => {
+    const rows = [...el.children]
+    let plain = null
+    for (const row of rows) {
+      const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT)
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        if (/^[ -~]+$/.test(node.data) && (!plain || node.data.length > plain.data.length)) plain = node
+      }
+    }
+    if (!plain) return { cols: 0, ends: [] }
+    const range = document.createRange()
+    range.selectNodeContents(plain)
+    const cell = range.getBoundingClientRect().width / plain.data.length
+    const ends = rows.map((row) => {
+      range.selectNodeContents(row)
+      const drawn = range.getBoundingClientRect()
+      return drawn.width ? Math.round((drawn.right - row.getBoundingClientRect().left) / cell) : 0
+    })
+    return { cols: Math.round(el.getBoundingClientRect().width / cell), ends }
+  })
   return {
     title: document.title,
     text: document.body ? document.body.innerText : '',
     terminals,
+    sizes,
     values: fields.map((el) => el.value || el.getAttribute('placeholder') || ''),
     drawn: [...document.querySelectorAll('canvas, img, video, webview, object, embed')].filter(seen).map((el) => el.tagName.toLowerCase()),
   }
@@ -136,9 +175,12 @@ function reader(page) {
       let got
       try { got = await frame.evaluate(readFrame) } catch { unread.add('a frame could not be read'); continue }
       for (const part of [got.title, got.text, ...got.values]) for (const line of String(part || '').split('\n')) if (line.trim()) lines.add(line)
-      for (const rows of got.terminals || []) {
-        const line = joinRows(rows)
-        if (line) joined.add(line)
+      for (const [i, rows] of (got.terminals || []).entries()) {
+        const size = (got.sizes || [])[i] || {}
+        // Joined by the width, and judged with a space at every row's end as
+        // well: a program that breaks a line between two words can end a row at
+        // the very edge. A line seen before is kept once.
+        for (const line of [joinRows(rows, size.cols, size.ends), joinRows(rows)]) if (line) joined.add(line)
       }
       for (const tag of got.drawn) unread.add(`a ${tag} in ${frame === now.mainFrame() ? 'the window' : 'a frame'}`)
     }
@@ -191,6 +233,6 @@ function command(args, env = process.env, print = console.log) {
   return found.length ? 1 : 0
 }
 
-module.exports = { INVENTED, runnerNames, listTerms, findPrivate, redact, judge, stringsOf, reader, checkRun, command }
+module.exports = { INVENTED, runnerNames, listTerms, findPrivate, redact, judge, stringsOf, readFrame, reader, checkRun, command }
 
 if (require.main === module) process.exit(command(process.argv.slice(2)))
