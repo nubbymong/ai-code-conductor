@@ -116,7 +116,8 @@
       "rest": "after",
       "shows": [
         {
-          "terminal": "Codex found"
+          "terminal": "Codex found",
+          "through": "again."
         }
       ],
       "acts": [
@@ -138,7 +139,8 @@
       "rest": "after",
       "shows": [
         {
-          "terminal": "Claude Code found"
+          "terminal": "Claude Code found",
+          "through": "reply."
         }
       ],
       "acts": [
@@ -292,7 +294,8 @@
           "terminal": "I am asking Codex"
         },
         {
-          "terminal": "Codex found"
+          "terminal": "Codex found",
+          "through": "again."
         },
         {
           "terminal": "accept edits on"
@@ -310,7 +313,8 @@
           "terminal": "I am asking Claude Code"
         },
         {
-          "terminal": "Claude Code found"
+          "terminal": "Claude Code found",
+          "through": "reply."
         }
       ],
       "min": 0.6,
