@@ -264,6 +264,15 @@ describe('anything that fails leaves everything where it was', () => {
     expect(readFileSync(join(appearing.from, 'late.txt'), 'utf8')).toBe('late')
   })
 
+  it('a file another program puts at a name of the move stays, and the rest of the copy goes', async () => {
+    const w = world()
+    w.ports.checkpoint = (step) => { if (step === 'marked') writeFileSync(join(w.to, 'transcripts.db'), 'theirs') }
+    const before = holdsOf(w.from)
+    expect(await w.move()).toMatchObject({ moved: false, why: 'copy-failed' })
+    expect(holdsOf(w.from)).toEqual(before)
+    expect(holdsOf(w.to)).toEqual({ 'transcripts.db': 'theirs' })
+  })
+
   it.each([['says no', () => false], ['throws', () => { throw new Error('no') }]])('a record that %s', async (_how, record) => {
     await failed(world({ record }), 'record-failed')
   })
@@ -304,6 +313,32 @@ describe('a start after a crash', () => {
     delete w.ports.checkpoint
     expect(await w.move()).toEqual({ moved: true, left: [] })
     expect(readFileSync(join(w.to, 'transcripts.db'), 'utf8')).toBe('database')
+  })
+
+  it.each([['of the same size, other bytes', 'DATABASE'], ['longer than the file it copies', 'database, and more']])(
+    'a listed file replaced by one %s is not the move\'s: nothing is touched', async (_how, text) => {
+      const w = world({ checkpoint: crashAt('copied') })
+      await expect(w.move()).rejects.toThrow(Crash)
+      writeFileSync(join(w.to, 'transcripts.db'), text)
+      const [from, to] = [holdsOf(w.from), holdsOf(w.to)]
+      delete w.ports.checkpoint
+      expect(await w.move()).toMatchObject({ moved: false, why: 'not-empty' })
+      expect([holdsOf(w.from), holdsOf(w.to)]).toEqual([from, to])
+    })
+
+  it('a folder where the copy has a file, and a file whose original is gone, are not the move\'s', async () => {
+    for (const change of [
+      (w: ReturnType<typeof world>) => { rmSync(join(w.to, 'transcripts.db')); mkdirSync(join(w.to, 'transcripts.db')) },
+      (w: ReturnType<typeof world>) => { rmSync(join(w.from, 'transcripts.db')) },
+    ]) {
+      const w = world({ checkpoint: crashAt('copied') })
+      await expect(w.move()).rejects.toThrow(Crash)
+      change(w)
+      const [from, to] = [holdsOf(w.from), holdsOf(w.to)]
+      delete w.ports.checkpoint
+      expect(await w.move()).toMatchObject({ moved: false, why: 'not-empty' })
+      expect([holdsOf(w.from), holdsOf(w.to)]).toEqual([from, to])
+    }
   })
 
   it('a half made copy with something else beside it is left alone, whole', async () => {
