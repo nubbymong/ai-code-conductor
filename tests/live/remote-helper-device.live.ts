@@ -138,7 +138,7 @@ import { askHookListen } from './hook-port'
 import { checkConversationFiles } from './conversation-files'
 import { plainTerminalOf, remoteLaunchOf, type RemoteSignalDeps } from '../../src/main/remote-helper'
 import { CLAUDE_REMOTE_ACCOUNTS, claudeRemoteLaunch } from '../../src/main/providers/claude/remote-launch'
-import { PLUGIN_FLAT_NAMES, PLUGIN_TREE } from '../../src/main/canvas/canvas-plugin-text'
+import { PLUGIN_FLAT_NAMES, PLUGIN_SKILLS, PLUGIN_TREE, STAGED_SKILL_MARK } from '../../src/main/canvas/canvas-plugin-text'
 import { codexRemoteLaunch, CODEX_REMOTE_ACCOUNTS } from '../../src/main/providers/codex/remote-launch'
 import { submitToCodexComposer } from '../../src/main/providers/codex/composer-submit'
 import { readBundledHostHelper, type BundledHostHelper } from '../../src/main/remote-helper/manifest'
@@ -1857,15 +1857,23 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
     const id = 'e2e-codex-1'
     const conversation = '019dd000-0001-7000-8000-0000000000e2'
     inUse = 1
-    const plan = remoteLaunchOf(codexRemoteLaunch, m, { provider: 'codex', codexOptions: { model: 'e2e-model', permissionsPreset: 'standard' } }, null, () => true, remoteSessionId(id), 100, 30, true)
+    // LEFT44 (c): Codex lists skills only from its own folder, so a start puts the app's there. Here into a folder of the run's
+    // own in the home (never the account's ~/.codex), by the launch's own values.
+    const skillsHome = `.aicc-e2e-skills-${newNonce().slice(0, 8)}`
+    const via: typeof codexRemoteLaunch = { ...codexRemoteLaunch, launch: (...a) => { const l = codexRemoteLaunch.launch(...a); return l.homeSkills ? { ...l, homeSkills: { ...l.homeSkills, home: skillsHome } } : l } }
+    const skillNames = PLUGIN_SKILLS.map(([, name]) => name)
+    const skillsThere = (): string[] => sshRun(`for n in ${skillNames.join(' ')}; do k="$HOME/${skillsHome}/skills/$n"; [ -f "$k/SKILL.md" ] && [ -f "$k/${STAGED_SKILL_MARK}" ] && echo "$n"; done; true`).out.split('\n').filter(Boolean)
+    const options = { provider: 'codex', codexOptions: { model: 'e2e-model', permissionsPreset: 'standard' } } as const
+    const plan = remoteLaunchOf(via, m, options, null, () => true, remoteSessionId(id), 100, 30, true)
     note('codex-argv', plan.spec.argv)
     expect(plan.spec.argv).toContain(`${d}/aicc-fake-cli`)
-    expect(plan.first.files.map((f) => f.name)).toEqual(['codex-launch.json'])
+    expect(plan.first.files.map((f) => f.name)).toEqual(['codex-launch.json', ...PLUGIN_SKILLS.map(([flat]) => flat), 'sk-mark'])
     const pty = new RemoteHelperPty({ appPtyId: id, machine: m, installId: machines.installId(), runner, spec: plan.spec, plan, signals, log: sessionLog, kind: 'until-ended' })
     let out = ''
     pty.onData((x) => { out += x })
     try {
       await until('the stand-in Codex\'s banner', () => out.includes('FAKE-CLI READY'))
+      expect(skillsThere()).toEqual(skillNames)
       // The hook mode's store and session reach the CLI on the host.
       pty.write('env AICC_HELPER_SESSION\r')
       await until('the hook mode\'s session variable', () => out.includes(`env AICC_HELPER_SESSION=${plan.helper.sid}`))
@@ -1947,6 +1955,25 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
     }
     await untilHost('the Codex tab\'s holder to end', `pgrep -f -- "--session [r]${plan.helper.sid.slice(1)}" | wc -l`, '0')
     await untilHost('its folder to go', `test -e "${plan.helper.folder}" && echo there || echo gone`, 'gone')
+    // A start with the switches off takes the skills away (they stayed after the first tab ended).
+    expect(skillsThere()).toEqual(skillNames)
+    const offId = 'e2e-codex-2'
+    const off = remoteLaunchOf(via, m, options, null, () => true, remoteSessionId(offId), 100, 30, false, false, { skillsOff: skillNames })
+    expect(off.first.files.map((f) => f.name)).toEqual(['codex-launch.json'])
+    inUse = 1
+    const offPty = new RemoteHelperPty({ appPtyId: offId, machine: m, installId: machines.installId(), runner, spec: off.spec, plan: off, signals, log: sessionLog, kind: 'until-ended' })
+    let offOut = ''
+    offPty.onData((x) => { offOut += x })
+    try {
+      await until('the banner with the switches off', () => offOut.includes('FAKE-CLI READY'))
+      expect(sshRun(`for n in ${skillNames.join(' ')}; do [ -e "$HOME/${skillsHome}/skills/$n" ] && echo "$n"; done; true`).out.trim()).toBe('')
+      expect(await offPty.end()).toEqual({ ok: true })
+    } finally {
+      offPty.kill()
+      inUse = 0
+      sshRun(`rm -rf -- "\${HOME:?}/${skillsHome}"`)
+    }
+    await untilHost('its holder to end', `pgrep -f -- "--session [r]${off.helper.sid.slice(1)}" | wc -l`, '0')
   })
 
   it('the saved copy of the limits on the machine: read by the field mode, and sent to a tab\'s own connection by the holder\'s limits read (PARI42 PR 8)', async () => {
