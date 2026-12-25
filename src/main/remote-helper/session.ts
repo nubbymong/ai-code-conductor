@@ -2888,10 +2888,15 @@ export class RemoteDriver implements HelperPtyDriver {
     })
   }
 
-  /** 2.1.3-beta.44: the frame has gone, so the app holds the token's value no longer (a Restart asks for it anew). */
+  /** 2.1.3-beta.44: the frame has gone, so the app's own records of this start let the token's value go (a Restart asks for it
+   *  anew). The spec takes a copy of the environment without it, and the frame keeps the one it was made with: a start tried
+   *  again on that frame (wrapRequests) has the token too, and it goes with the frame once the holder has answered. */
   launchSent(): void {
     if (!this.token) return
-    for (const n of [TOKEN_CARRIER, this.token.name]) delete this.current.spec.env[n]
+    const env = { ...this.current.spec.env }
+    for (const n of [TOKEN_CARRIER, this.token.name]) delete env[n]
+    // HelperPty holds this same spec object, so its environment is replaced here, never the spec.
+    this.current.spec.env = env
     this.token = { ...this.token, value: '' }
   }
 
