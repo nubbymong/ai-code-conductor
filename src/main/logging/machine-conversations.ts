@@ -204,14 +204,14 @@ export function createMachineConversations(deps: MachineConversationsDeps) {
     ...(conversation ? { conversation, provider: t.provider, ...(t.configId ? { configId: t.configId } : {}) } : {}),
   })
 
-  /** Whether words of a conversation were left out of any file of it. */
-  async function partial(t: Tab, conversation: string): Promise<boolean> {
-    for (let n = 0; ; n++) {
-      const meta = await readCopyMeta(root(), t.did, copyId(t.did, t.format, `c:${conversation}`, n))
-      if (!meta) return false
-      if (meta.seenOff || meta.wordsFrom > 0 || meta.was || meta.never) return true
-    }
+  /** The notes of a conversation's copies. */
+  async function notesOf(t: Tab, conversation: string): Promise<CopyMeta[]> {
+    const notes: CopyMeta[] = []
+    for (let meta; (meta = await readCopyMeta(root(), t.did, copyId(t.did, t.format, `c:${conversation}`, notes.length))); ) notes.push(meta)
+    return notes
   }
+  /** Whether words of a conversation were left out of any file of it. */
+  const partial = async (t: Tab, conversation: string): Promise<boolean> => (await notesOf(t, conversation)).some((m) => m.seenOff || m.wordsFrom > 0 || !!m.was || !!m.never)
 
   /** Whose usage what the tab says now is: its account as the app last said it since the tab began (a sign-in inside it moves it),
    *  or, until then, the one it was started on. */
@@ -385,8 +385,9 @@ export function createMachineConversations(deps: MachineConversationsDeps) {
   }
 
   /** Take what one listed file has that its copy has not; `held` is what the machine's copies hold, counted on as they grow;
-   *  `when` words were last switched on for the machine and everything here deleted, by the machine's clock. */
-  async function take(t: Tab, files: ConversationFiles, gen: number, entry: ConversationEntry, held: { bytes: number; max: number }, when: { since: number; deleted: () => number }): Promise<void> {
+   *  `when` words were last switched on for the machine, and words last deleted here (everything, or `own`: this conversation's),
+   *  by the machine's clock. */
+  async function take(t: Tab, files: ConversationFiles, gen: number, entry: ConversationEntry, held: { bytes: number; max: number }, when: { since: number; deleted: (own: number) => number }): Promise<void> {
     const base = root()
     const id = t.ids.get(entry.n)
     if (!id) return
@@ -405,6 +406,8 @@ export function createMachineConversations(deps: MachineConversationsDeps) {
     // A file with no note yet may hold words said while they were left out, where another file of the conversation has some
     // left out.
     if (conversation && !made && await partial(t, conversation)) meta.seenOff = true
+    // A copy that holds nothing takes on the time the conversation's words were deleted, from any copy of it.
+    if (conversation && !meta.len) meta.deleted = Math.max(0, ...(await notesOf(t, conversation)).map((m) => m.deleted ?? 0)) || undefined
     // The first look with words on after they were left out: what the file holds so far is only ever numbers.
     const fromHere = async (): Promise<void> => {
       if (!conversation || !meta.seenOff || !follow(t)) return
@@ -464,7 +467,7 @@ export function createMachineConversations(deps: MachineConversationsDeps) {
         if ((when.since && firstStamp(text) < when.since) || (forked && await partial(t, forked))) meta.wordsFrom = entry.size
       }
       // In a file new here or begun over, what was written before words were last switched on is numbers, wherever it lies.
-      const cut = (): number => Math.max(when.deleted(), !made || (meta.rev && !meta.never) ? when.since : 0)
+      const cut = (): number => Math.max(when.deleted(meta.deleted ?? 0), !made || (meta.rev && !meta.never) ? when.since : 0)
       const added = whole ? await keep(t, entry, copyPath(base, t.did, meta.file), chunk.subarray(0, whole), meta, held.max - held.bytes, cut) : 0
       // Taken at the next look, after the cut.
       if (added === undefined) return
@@ -527,7 +530,7 @@ export function createMachineConversations(deps: MachineConversationsDeps) {
     const note = await readWords(root(), t.did)
     const lead = Math.min(LEAD_MAX_MS, Math.max(note.lead, ...listing.entries.map((e) => e.time - deps.now())))
     if (lead > note.lead) await saveWords(t.did, { ...note, lead })
-    const when = { since: note.since && note.since + lead, deleted: () => { const at = Math.max(note.deleted, deletedAt); return at && at + lead } }
+    const when = { since: note.since && note.since + lead, deleted: (own: number) => { const at = Math.max(note.deleted, deletedAt, own); return at && at + lead } }
     for (const entry of entries) {
       if (t.over || leftOut(t.did)) return
       if (held.bytes >= held.max) return full(t)

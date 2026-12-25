@@ -459,9 +459,7 @@ class World {
     const listed = this.words.some((w) => w.conv === conv && all.some(([name, data]) => files.has(name.slice(name.lastIndexOf('/') + 1)) && data.includes(w.text)))
     if (!listed || this.forks.some((pair) => pair.includes(conv))) return 'nothing'
     this.clock += 500
-    const now = vi.spyOn(Date, 'now').mockReturnValue(this.clock)
     const dids = noteCuts(COPIES, (file) => files.has(file))
-    now.mockRestore()
     if (crashAt !== undefined) mem.armCrash(crashAt)
     this.mc.cut(dids)
     await this.settle()
@@ -707,6 +705,8 @@ interface Failure { seed: number; at: number; fault: string; steps: string[] }
 /** The sequence of `seed`, up to the first step after which a rule does not hold. */
 async function run(seed: number): Promise<Failure | null> {
   const w = new World(seed, !KEPT.includes(seed))
+  // The workers' clock, where a delete is noted, is this computer's: the sequence's own.
+  vi.spyOn(Date, 'now').mockImplementation(() => w.clock)
   await w.boot()
   if (w.lead > 0) await w.firstTurn()
   const steps: string[] = []
@@ -731,6 +731,7 @@ describe('conversations of other machines: the rules over sequences of steps', (
       const f = await run(seed)
       if (f) failed.push(f)
     }
+    vi.restoreAllMocks()
     if (failed.length) {
       // The shortest failing prefix of each rule, and every seed that failed it.
       const byRule = new Map<string, Failure[]>()

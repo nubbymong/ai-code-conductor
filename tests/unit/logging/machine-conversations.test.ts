@@ -153,6 +153,12 @@ const quiet = (): RemoteSignalDeps => ({ toolsServed: () => false, status: () =>
 const tab = (appId: string, did: string, extra: Partial<MachineTab> = {}): MachineTab =>
   ({ appId, did, provider: 'claude', format: 'claude-jsonl', cwd: '/home/pat/garden', configId: `cfg-${appId}`, configLabel: 'Garden', accountKey: '', ...extra })
 
+/** Every copy noted as the transcripts worker notes those of conversations deleted here, at the tests' time. */
+function noteDeleted(): string[] {
+  const now = vi.spyOn(Date, 'now').mockReturnValue(clock)
+  try { return noteCuts(path.join(dir, 'machine-conversations'), () => true) } finally { now.mockRestore() }
+}
+
 /** A tab of machine `did` as the app watches it: its signals, and a turn's end. */
 function watch(mc: ReturnType<typeof createMachineConversations>, appId: string, did = DID_A, extra: Partial<MachineTab> = {}) {
   tabMachine.set(appId, did)
@@ -1433,13 +1439,16 @@ describe('a cut noted while a read is out', () => {
 
   it('stops what is being taken before its next append, and takes those lines after the cut', async () => {
     const { mc, t, release } = await reading()
-    expect(noteCuts(path.join(dir, 'machine-conversations'), () => true)).toEqual([DID_A])
+    expect(noteDeleted()).toEqual([DID_A])
     release()
     await mc.settle()
     expect(copyText()).toBe(said('the heron before'))
+    t.machine.more(1, said('said since the delete', LATER))
     await t.turn()
+    // What was said before the delete is taken after the cut as numbers only, what was said since with its words.
     expect(holding('the heron before')).toEqual([])
-    expect(copyText()).toContain('said after it')
+    expect(holding('said after it')).toEqual([])
+    expect(copyText()).toContain('said since the delete')
   })
 
   it('so a copy being written while Delete all is pressed does not come out whole', async () => {
@@ -1453,11 +1462,6 @@ describe('a cut noted while a read is out', () => {
 })
 
 describe('words of one deleted conversation do not come back', () => {
-  /** Every copy noted as the transcripts worker does for a conversation deleted here, at the tests' time; main cuts them. */
-  function noteDeleted(): string[] {
-    const now = vi.spyOn(Date, 'now').mockReturnValue(clock)
-    try { return noteCuts(path.join(dir, 'machine-conversations'), () => true) } finally { now.mockRestore() }
-  }
   async function takenThenDeleted() {
     const mc = createMachineConversations(deps())
     const t = watch(mc, 'tab1')
@@ -1549,10 +1553,10 @@ describe('the bound of one machine, with more than one file', () => {
     const t = watch(mc, 'tab1')
     t.machine.put(1, said('x'.repeat(1000)) + answered(1))
     await t.turn()
-    t.machine.more(1, said('y'.repeat(1500)))
+    t.machine.more(1, said('y'.repeat(1500), LATER))
     await t.turn()
     expect(mc.full('tab1')).toBe(true)
-    expect(noteCuts(path.join(dir, 'machine-conversations'), () => true)).toEqual([DID_A])
+    expect(noteDeleted()).toEqual([DID_A])
     mc.cut([DID_A])
     await mc.settle()
     changed = []

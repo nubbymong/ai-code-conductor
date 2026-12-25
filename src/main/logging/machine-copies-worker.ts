@@ -28,16 +28,16 @@ export function listCopies(root: string): Array<{ did: string; path: string; bes
   return out
 }
 
-/** Note each copy `chosen` takes (by its file name) as one to be cut to its numbers, or with `note` false take that note back;
- *  the machines of those. By the files in each machine's folder, as noteAllCuts goes, so a copy with no note beside it is taken
- *  too. Written before the rows go, so a stop in between loses nothing. */
+/** Note each copy `chosen` takes (by its file name) as one to be cut to its numbers, with the time of this delete, or with
+ *  `note` false take that note back; the machines of those. By the files in each machine's folder, as noteAllCuts goes, so a
+ *  copy with no note beside it is taken too. Written before the rows go, so a stop in between loses nothing. */
 export function noteCuts(root: string, chosen: (file: string) => boolean, note = true): string[] {
   const listed = (dir: string): string[] => { try { return readdirSync(dir) } catch (err) { return noneIfGone(err) } }
   const dids = new Set<string>()
   for (const did of listed(root).filter((n) => DID_RE.test(n))) {
     for (const file of listed(join(root, did)).filter((n) => COPY_RE.test(n) && chosen(n))) {
       const mark = join(root, did, `${file}${CUT_END}`)
-      if (note) writeFileSync(mark, '', { mode: KEEP_MODE.file })
+      if (note) writeFileSync(mark, JSON.stringify({ at: Date.now() }), { mode: KEEP_MODE.file })
       else try { unlinkSync(mark) } catch { continue }
       dids.add(did)
     }

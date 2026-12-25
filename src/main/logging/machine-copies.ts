@@ -65,6 +65,8 @@ export interface CopyMeta {
   was?: { taken: number; tail: string }
   /** The bytes of the machine's file from and up to which lines are only ever numbers: said while its machine was left out. */
   never?: [number, number]
+  /** When words of its conversation were last deleted here, by hand or by Keep for (this computer's clock). */
+  deleted?: number
   /** On a conversation's note alone: its own id, and whose Index conversation logs switch its words go by. */
   conversation?: string
   provider?: string
@@ -108,7 +110,7 @@ export function metaOf(text: string): CopyMeta | null {
   try {
     const m = JSON.parse(text) as CopyMeta
     const whole = (n: unknown): boolean => Number.isSafeInteger(n) && (n as number) >= 0
-    if (!m || !COPY_RE.test(m.file) || !(m.format in USAGE_LINE_OF) || !whole(m.len) || !whole(m.taken) || !whole(m.rev) || !whole(m.wordsFrom) || typeof m.tail !== 'string' || typeof m.seenOff !== 'boolean') return null
+    if (!m || !COPY_RE.test(m.file) || !(m.format in USAGE_LINE_OF) || !whole(m.len) || !whole(m.taken) || !whole(m.rev) || !whole(m.wordsFrom) || !whole(m.deleted ?? 0) || typeof m.tail !== 'string' || typeof m.seenOff !== 'boolean') return null
     if (!Array.isArray(m.accounts) || !m.accounts.every((a) => Array.isArray(a) && whole(a[0]) && typeof a[1] === 'string')) return null
     if (![m.conversation, m.provider, m.configId].every((v) => v === undefined || typeof v === 'string')) return null
     if (m.was !== undefined && !(whole(m.was?.taken) && typeof m.was.tail === 'string')) return null
@@ -214,16 +216,17 @@ export async function cutNoted(root: string, did: string): Promise<number> {
         await rm(note, { force: true })
         continue
       }
-      let next: Pick<CopyMeta, 'len' | 'accounts'> | null = null
-      try { next = JSON.parse(await readFile(note, 'utf8')) as Pick<CopyMeta, 'len' | 'accounts'> } catch { /* not begun */ }
+      let next: (Pick<CopyMeta, 'len' | 'accounts'> & { at?: number }) | null = null
+      try { next = JSON.parse(await readFile(note, 'utf8')) } catch { /* noted with no time, and not begun */ }
       if (!next || size !== next.len) {
         const { text, len, accounts } = await numbersAlone((await readFile(path)).subarray(0, of.meta.len), of.meta)
-        next = { len, accounts }
+        next = { at: next?.at, len, accounts }
         await writeFile(`${path}.cut`, text, { mode: KEEP_MODE.file })
         await writeFile(note, JSON.stringify(next), { mode: KEEP_MODE.file })
         await rename(`${path}.cut`, path)
       }
-      await writeCopyMeta(root, did, of.id, { ...of.meta, ...next })
+      const { at = 0, ...shorter } = next
+      await writeCopyMeta(root, did, of.id, { ...of.meta, ...shorter, ...(at ? { deleted: Math.max(at, of.meta.deleted ?? 0) } : {}) })
       await rm(note, { force: true })
       cut++
     } catch { /* held by another program: the note stands, and is taken up again */ }
