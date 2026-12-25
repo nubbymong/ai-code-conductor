@@ -505,6 +505,20 @@ describe('the Ask Conductor dock row (P4.3)', () => {
       expect(q('sidebar-ask-notice-cancel')).not.toBeNull()
     })
 
+    // Nothing is kept of a question once it is over, or once its tab is closed (main answers for a closed tab).
+    it('nothing is kept of a question after its hand-off, a closed tab\'s too, or after the Cancel of one with no hand-off', async () => {
+      let answer: (v: unknown) => void = () => {}
+      handOff.mockImplementationOnce(() => new Promise((resolve) => { answer = resolve }))
+      await asked()
+      expect(askConductor._askRecordsForTest()).toBe(1)
+      act(() => { useSessionStore.setState({ sessions: [] }) })
+      await act(async () => { answer({ delivered: false, reason: 'session-gone' }); await flush() })
+      expect(askConductor._askRecordsForTest()).toBe(0)
+      // The launch's own question has no hand-off here: its Cancel's reply ends it.
+      await act(async () => { askConductor.cancelAsk('ask', 'the launch question'); await flush() })
+      expect(askConductor._askRecordsForTest()).toBe(0)
+    })
+
     it('a Cancel that came too late says it was already sent', async () => {
       handOff.mockImplementationOnce(() => new Promise(() => {}))
       cancel.mockResolvedValueOnce(false)
