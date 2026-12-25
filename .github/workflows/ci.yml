@@ -3897,6 +3897,7 @@ jobs:
 
       - name: An http hook as the CLI sends it, and a program ending with its holder
         if: ${{ !cancelled() && steps.bin.outcome == 'success' }}
+        timeout-minutes: 8
         env:
           CCC_CLAUDE_CONFORMANCE_BIN: ${{ steps.bin.outputs.bin }}
           CCC_HOLDER_BIN: ${{ github.workspace }}/helper/target/release/aicc-helper${{ matrix.os == 'windows-2025' && '.exe' || '' }}
