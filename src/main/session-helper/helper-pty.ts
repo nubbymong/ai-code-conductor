@@ -794,7 +794,8 @@ export class HelperPty implements IPty {
   pause(): void { this.inner?.pause() }
   resume(): void { this.inner?.resume() }
 
-  /** Ends the terminal: the holder ends the program's whole tree and exits.
+  /** Ends the terminal: the holder ends it (a plain terminal as it ends without the helper, any other with its whole
+   *  tree) and exits.
    *  Once released, nothing goes to the holder: the exit is this object's
    *  alone, so the PTY manager drops it as it drops any ended terminal. */
   kill(signal?: string): void {
