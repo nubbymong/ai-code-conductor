@@ -19,11 +19,9 @@ import {
   sweepLeftoverWebviewProfiles,
 } from '../webview-manager'
 import { readSavedTabIds } from '../session-state'
-import { closeAccountPane, closeAllAccountPanes } from '../account-web/account-pane'
+import { closeAccountPane, closeAllAccountPanes, webSignInOnRecord } from '../account-web/account-pane'
 import { ownAddressOfAnotherMachine } from './terminal-link-handlers'
 import { openKeyStore, keptBackByItsRecord } from '../browser-store/door'
-import { readClaudeWebRecordsForSweep } from '../account-web/session-store'
-import { readCodexWebRecordsForSweep } from '../account-web/codex-web-store'
 import { webviewPartition } from '../../shared/browser-store'
 import { webPartitionForCodexAccount, webPartitionForProfile } from '../../shared/account-web-session'
 import { appWindowSender } from './trusted-sender'
@@ -55,16 +53,6 @@ const keptPageSchema = z.union([
   z.object({ profileId: z.string() }).strict(),
   z.object({ accountId: z.string() }).strict(),
 ])
-/** Whether an account's page has no web sign-in on record. A record that cannot be read through counts as one. */
-function nothingSignedIn(page: z.infer<typeof keptPageSchema>): boolean {
-  if ('sessionId' in page) return false
-  if ('profileId' in page) {
-    const claude = readClaudeWebRecordsForSweep()
-    return claude.ok && !claude.profiles.has(page.profileId)
-  }
-  const codex = readCodexWebRecordsForSweep()
-  return codex.ok && !codex.accounts.has(page.accountId)
-}
 /** Its partition; throws for a page it cannot name (each builder refuses an id of the other's class). */
 function partitionOfPage(page: unknown): string {
   const asked = keptPageSchema.parse(page)
@@ -88,8 +76,11 @@ export function registerWebviewHandlers(getWindow: () => BrowserWindow | null): 
     let partition: string
     try { partition = partitionOfPage(page) } catch { return 'refused' }
     const stands = await openKeyStore(partition)
+    if (stands !== 'refused' || !keptBackByItsRecord(partition)) return stands
     // Closed for its key store with nothing signed in on it: the page offers Start again, as there is nothing to lose.
-    return stands === 'refused' && keptBackByItsRecord(partition) && nothingSignedIn(keptPageSchema.parse(page)) ? 'nothing-kept' : stands
+    // A tab's own browser may hold a sign-in no record knows of.
+    const asked = keptPageSchema.parse(page)
+    return 'sessionId' in asked || webSignInOnRecord(asked) ? stands : 'nothing-kept'
   })
   ipcMain.handle(IPC.WEBVIEW_CHECK, async (_event, url: string) => {
     try {

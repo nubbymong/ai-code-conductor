@@ -15,14 +15,12 @@ vi.mock('electron', () => ({
 }))
 vi.mock('../../src/main/webview-manager', () => ({ sweepLeftoverWebviewProfiles: async () => 0 }))
 vi.mock('../../src/main/session-state', () => ({ readSavedTabIds: async () => [] }))
-vi.mock('../../src/main/account-web/account-pane', () => ({ closeAccountPane: vi.fn(), closeAllAccountPanes: vi.fn() }))
+// Which accounts have a web sign-in on record (the question itself is account-web-pane.test.ts's).
+const records = vi.hoisted(() => ({ ids: new Set<string>() }))
+vi.mock('../../src/main/account-web/account-pane', () => ({ closeAccountPane: vi.fn(), closeAllAccountPanes: vi.fn(), webSignInOnRecord: (page: { profileId?: string; accountId?: string }) => records.ids.has(page.profileId ?? page.accountId ?? '') }))
 vi.mock('../../src/main/ipc/terminal-link-handlers', () => ({ ownAddressOfAnotherMachine: () => false }))
 const door = vi.hoisted(() => ({ stands: 'open', asked: [] as unknown[], byRecord: false }))
 vi.mock('../../src/main/browser-store/door', () => ({ openKeyStore: async (partition?: string) => { door.asked.push(partition); return door.stands }, keyDoorOpen: () => false, keptBackByItsRecord: () => door.byRecord }))
-// Which accounts have a web sign-in on record, and whether the record file read through.
-const records = vi.hoisted(() => ({ ok: true, ids: new Set<string>() }))
-vi.mock('../../src/main/account-web/session-store', () => ({ readClaudeWebRecordsForSweep: () => (records.ok ? { ok: true, profiles: records.ids } : { ok: false, why: 'malformed' }) }))
-vi.mock('../../src/main/account-web/codex-web-store', () => ({ readCodexWebRecordsForSweep: () => (records.ok ? { ok: true, accounts: records.ids } : { ok: false, why: 'malformed' }) }))
 
 const { registerWebviewHandlers } = await import('../../src/main/ipc/webview-handlers')
 const { IPC } = await import('../../src/shared/ipc-channels')
@@ -37,7 +35,7 @@ const CODEX = `acct-${'a'.repeat(32)}`
 beforeEach(() => {
   handlers.clear()
   Object.assign(door, { stands: 'open', asked: [], byRecord: false })
-  Object.assign(records, { ok: true, ids: new Set<string>() })
+  records.ids = new Set<string>()
   registerWebviewHandlers(() => win as never)
 })
 
@@ -72,15 +70,12 @@ describe('browserStore:ask', () => {
     expect(await ask(app, { sessionId: 's1' })).toBe('refused')
   })
 
-  it('keeps the refusal where a sign-in is on record, where the records do not read, and where the refusal is not the record of the store', async () => {
+  it('keeps the refusal where a sign-in is on record, and where the refusal is not the record of the store', async () => {
     Object.assign(door, { stands: 'refused', byRecord: true })
     records.ids = new Set(['profile-abc', CODEX])
     expect(await ask(app, { profileId: 'profile-abc' })).toBe('refused')
     expect(await ask(app, { accountId: CODEX })).toBe('refused')
-    Object.assign(records, { ok: false, ids: new Set<string>() })
-    expect(await ask(app, { profileId: 'profile-abc' })).toBe('refused')
-    expect(await ask(app, { accountId: CODEX })).toBe('refused')
-    records.ok = true
+    records.ids = new Set<string>()
     door.byRecord = false
     expect(await ask(app, { profileId: 'profile-abc' })).toBe('refused')
     // Another standing is answered as it is.
