@@ -23,10 +23,10 @@
 // refused untyped), the refusal cases of the block above green there too.
 // Its F6 cases (the CI run of the real CLI on three systems): Ctrl+U clears
 // the line the cursor is on, to its start (on Windows a two-line draft kept
-// its first line after one), so a take-back of several lines goes a line at
-// a time (fix round 1: a line of nothing but white space, which the
-// reading cannot see cleared, is passed after one read; red on 2da16e413,
-// which stopped there); Codex on Windows drops an emoji from a bracketed
+// its first line after one), and at a line's start the line break before it
+// (Codex's textarea.rs, rust-v0.153.4 and 0.180.0), so since SLSH44 a
+// take-back of several lines is a counted number of Ctrl+U in one write,
+// two for each line less one, the spare ones doing nothing; Codex on Windows drops an emoji from a bracketed
 // paste, and (plan D24) the rest, shown whole, is sent without it and the
 // answer counts it (`leftOut`; red on 2da16e413, which left it unsent); and
 // 0.157.1's trust prompt ("Trust this folder?") reads as a prompt on screen.
@@ -89,9 +89,6 @@ interface SimOptions {
   /** A bracketed paste is not taken as one: its marks arrive as keys, and
    *  Codex types the printable part of them ("[200~" and "[201~"). */
   pasteNotTaken?: boolean
-  /** Ctrl+U at the start of a line also takes the line break before it (as
-   *  an Emacs-style kill may); by default it does nothing there. */
-  ctrlUJoins?: boolean
   /** A turn shows from the first text written on: the text is drawn, but
    *  never confirmed while it runs (fix round 1, a take-back of a drawn
    *  text). */
@@ -169,6 +166,9 @@ const PICKER_ROWS: ScreenLine[] = [
   plain(String.fromCharCode(0x2193)),
   plain(`  enter select ${DOT} esc back`),
 ]
+
+/** A write of nothing but the take-back key, once or more. */
+const onlyTakeBackKeys = (data: string): boolean => [...data].every((c) => c === TAKE_BACK_KEY)
 
 /** A simulated Codex composer, with the rule's deps over it. */
 function sim(opts: SimOptions = {}) {
@@ -278,21 +278,24 @@ function sim(opts: SimOptions = {}) {
         if (opts.pickerOnEnter) picker = true
         return
       }
-      if ((opts.pasteBurst || opts.enterBreaksLine) && (data === TAKE_BACK_KEY || data === TAKE_BACK_JOIN_KEY)) {
+      // One write may hold the take-back key more than once: each is a key of its own.
+      const takingBack = data !== '' && onlyTakeBackKeys(data)
+      if ((opts.pasteBurst || opts.enterBreaksLine) && (takingBack || data === TAKE_BACK_JOIN_KEY)) {
         // A key that is no character ends the burst: its keys are drawn first.
         if (pending) { composer += pending.text; pending = null }
         burstUntil = null
       }
-      if (data === TAKE_BACK_KEY && opts.ctrlUIgnored) return
-      if (data === TAKE_BACK_KEY) {
-        // F6: the line the cursor (at the end) is on, to its start; a folded
+      if (takingBack && opts.ctrlUIgnored) return
+      if (takingBack) {
+        // F6: the line the cursor (at the end) is on, to its start, or at its start the line break before it; a folded
         // paste is one placeholder, cleared whole.
         ctrlUSeen = true
         pending = null
-        if ([...composer].length > 1000) { composer = ''; return }
-        const bol = composer.lastIndexOf('\n') + 1
-        if (bol < composer.length) composer = composer.slice(0, bol)
-        else if (bol > 0 && opts.ctrlUJoins) composer = composer.slice(0, bol - 1)
+        for (let i = 0; i < data.length; i++) {
+          if ([...composer].length > 1000) { composer = ''; continue }
+          const bol = composer.lastIndexOf('\n') + 1
+          composer = composer.slice(0, bol < composer.length ? bol : Math.max(0, bol - 1))
+        }
         return
       }
       if (data === TAKE_BACK_JOIN_KEY) { composer = [...composer].slice(0, -1).join(''); return }
@@ -700,9 +703,10 @@ describe('the take-back key needs a reading of the screen (ADR-009 round 2)', ()
       ...s.deps,
       write: (data) => {
         keys.push(data)
-        if (data === TAKE_BACK_KEY) started = true
-        // Not emptyFirst: the prompt takes the key, and the text stays.
-        if (data !== TAKE_BACK_KEY || emptyFirst) s.deps.write(data)
+        const takingBack = onlyTakeBackKeys(data)
+        if (takingBack) started = true
+        // Not emptyFirst: the prompt takes the keys, and the text stays.
+        if (!takingBack || emptyFirst) s.deps.write(data)
       },
       readScreen: () => {
         if (!started) return s.deps.readScreen()
@@ -723,7 +727,7 @@ describe('the take-back key needs a reading of the screen (ADR-009 round 2)', ()
     const logs: string[] = []
     const r = await submitToCodexComposer(MARKER, { ...deps, log: (m) => logs.push(m) }, { readyWaitMs: 10_000 })
     expect(r).toEqual({ delivered: false, reason: 'not-drawn', typed: true })
-    expect(keys).toEqual([MARKER, ENTER, TAKE_BACK_KEY])
+    expect(keys).toEqual([MARKER, ENTER, TAKE_BACK_KEY.repeat(3)])
     expect(s.submitted).toEqual([])
     expect(logs).toContain('a prompt came up as the text was taken back; no further key sent')
   })
@@ -733,7 +737,7 @@ describe('the take-back key needs a reading of the screen (ADR-009 round 2)', ()
     const logs: string[] = []
     const r = await submitToCodexComposer(MARKER, { ...deps, log: (m) => logs.push(m) }, { readyWaitMs: 10_000 })
     expect(r).toEqual({ delivered: false, reason: 'not-drawn' })
-    expect(keys).toEqual([MARKER, ENTER, TAKE_BACK_KEY, TAKE_BACK_JOIN_KEY, TAKE_BACK_KEY])
+    expect(keys).toEqual([MARKER, ENTER, TAKE_BACK_KEY.repeat(3)])
     expect(logs).toContain('a prompt came up as the text was taken back; no further key sent')
   })
 
@@ -985,23 +989,17 @@ describe('2.1.3-beta.31 (#538 change 4): a text with line breaks, a tab or an em
     expect(s.composer).toBe(`Ship it ${LF}Thanks all mine`)
   })
 
-  it.each([
-    ['Ctrl+U does nothing at the start of a line', false],
-    ['Ctrl+U at the start of a line takes the line break too', true],
-  ])('a paste of several lines not confirmed is taken back a line at a time (F6: one Ctrl+U left the first line), %s', async (_name, ctrlUJoins) => {
-    const s = sim({ pasteNotTaken: true, ctrlUJoins })
+  it('a paste of several lines not confirmed is taken back by two Ctrl+U for each line less one, in one write (F6: one left the first line)', async () => {
+    const s = sim({ pasteNotTaken: true })
     const text = `one${LF}two${LF}three`
     expect(await submitToCodexComposer(text, s.deps, { readyWaitMs: 10_000, paste: true })).toEqual({ delivered: false, reason: 'not-drawn' })
-    expect(s.writes.map((w) => w.data)).toEqual([paste(text), TAKE_BACK_KEY, TAKE_BACK_JOIN_KEY, TAKE_BACK_KEY, TAKE_BACK_JOIN_KEY, TAKE_BACK_KEY])
+    expect(s.writes.map((w) => w.data)).toEqual([paste(text), TAKE_BACK_KEY.repeat(5)])
     expect(s.composer).toBe('')
     expect(s.submitted).toEqual([])
   })
 
-  it.each([
-    ['Ctrl+U does nothing at the start of a line', false],
-    ['Ctrl+U at the start of a line takes the line break too', true],
-  ])('fix round 1: a paste with an empty line between two, not confirmed, is taken back whole (clearing the empty line shows no change), %s', async (_name, ctrlUJoins) => {
-    const s = sim({ pasteNotTaken: true, ctrlUJoins })
+  it('fix round 1: a paste with an empty line between two, not confirmed, is taken back whole', async () => {
+    const s = sim({ pasteNotTaken: true })
     const text = `one${LF}${LF}three`
     expect(await submitToCodexComposer(text, s.deps, { readyWaitMs: 10_000, paste: true })).toEqual({ delivered: false, reason: 'not-drawn' })
     expect(s.composer).toBe('')
@@ -1009,14 +1007,11 @@ describe('2.1.3-beta.31 (#538 change 4): a text with line breaks, a tab or an em
     noCtrlC(s.writes)
   })
 
-  it.each([
-    ['Ctrl+U does nothing at the start of a line', false],
-    ['Ctrl+U at the start of a line takes the line break too', true],
-  ])('fix round 1: a paste that ends in a line break, drawn but never confirmed (a turn shows), is taken back whole, %s', async (_name, ctrlUJoins) => {
-    const s = sim({ busyFromWrite: true, ctrlUJoins })
+  it('fix round 1: a paste that ends in a line break, drawn but never confirmed (a turn shows), is taken back whole', async () => {
+    const s = sim({ busyFromWrite: true })
     const text = `one${LF}two${LF}`
     expect(await submitToCodexComposer(text, s.deps, { readyWaitMs: 10_000, paste: true })).toEqual({ delivered: false, reason: 'not-drawn' })
-    expect(s.writes.map((w) => w.data).filter((d) => d === TAKE_BACK_KEY)).toHaveLength(3)
+    expect(s.writes.map((w) => w.data)).toEqual([paste(text), TAKE_BACK_KEY.repeat(5)])
     expect(s.composer).toBe('')
     expect(s.submitted).toEqual([])
   })
@@ -1031,33 +1026,30 @@ describe('2.1.3-beta.31 (#538 change 4): a text with line breaks, a tab or an em
       ['a turn that ends as the take-back starts (the composer reads ready once it is empty)', { busyFromWrite: true, busyEndsAtCtrlU: true }],
       ['the paste not taken (its marks typed first)', { pasteNotTaken: true }],
     ])('a paste that begins with blank lines, not confirmed, is taken back whole, the blank lines too: %s', async (_name, opts) => {
-      for (const ctrlUJoins of [false, true]) {
-        for (const text of [EMPTY_LINES, SPACE_LINES]) {
-          const s = sim({ ...opts, ctrlUJoins })
-          expect(await submitToCodexComposer(text, s.deps, { readyWaitMs: 10_000, paste: true })).toEqual({ delivered: false, reason: 'not-drawn' })
-          expect(s.writes.map((w) => w.data), JSON.stringify({ text, ctrlUJoins })).toEqual(sequence(text, [TAKE_BACK_KEY, TAKE_BACK_JOIN_KEY, TAKE_BACK_KEY, TAKE_BACK_JOIN_KEY, TAKE_BACK_KEY]))
-          expect(s.composer, JSON.stringify({ text, ctrlUJoins })).toBe('')
-          expect(s.submitted).toEqual([])
-          noCtrlC(s.writes)
-        }
+      for (const text of [EMPTY_LINES, SPACE_LINES]) {
+        const s = sim(opts)
+        expect(await submitToCodexComposer(text, s.deps, { readyWaitMs: 10_000, paste: true })).toEqual({ delivered: false, reason: 'not-drawn' })
+        expect(s.writes.map((w) => w.data), JSON.stringify(text)).toEqual(sequence(text, [TAKE_BACK_KEY.repeat(5)]))
+        expect(s.composer, JSON.stringify(text)).toBe('')
+        expect(s.submitted).toEqual([])
+        noCtrlC(s.writes)
       }
     })
 
-    it('a composer read empty while a line above still shows something is not keyed past: nothing more is sent', async () => {
-      // From the first Ctrl+U on, the screen shows the composer empty, as a
-      // composer that had hidden the first line would.
+    it('a composer read empty right after the take-back gets no further key: the keys went in one write', async () => {
+      // From the take-back on, the screen shows the composer empty.
       const s = sim({ busyFromWrite: true })
       const empty = [plain('  Tip: New Build faster with Codex.'), { text: `${P} Ask Codex to do anything`, typed: P }, plain(`  gpt-5.5 medium ${DOT} C:\\dev\\demo`)]
-      const deps: ComposerSubmitDeps = { ...s.deps, readScreen: () => (s.writes.some((w) => w.data === TAKE_BACK_KEY) ? empty : s.deps.readScreen()) }
+      const deps: ComposerSubmitDeps = { ...s.deps, readScreen: () => (s.writes.some((w) => onlyTakeBackKeys(w.data)) ? empty : s.deps.readScreen()) }
       const text = `one${LF}two`
       await submitToCodexComposer(text, deps, { readyWaitMs: 10_000, paste: true })
-      expect(s.writes.map((w) => w.data)).toEqual(sequence(text, [TAKE_BACK_KEY]))
+      expect(s.writes.map((w) => w.data)).toEqual(sequence(text, [TAKE_BACK_KEY.repeat(3)]))
     })
 
     it.each([
-      ['its last line', `Hi${LF}${PARTY}`, [TAKE_BACK_KEY, TAKE_BACK_JOIN_KEY, TAKE_BACK_KEY]],
-      ['a line between two', `Hi${LF}${PARTY}${LF}there`, [TAKE_BACK_KEY, TAKE_BACK_JOIN_KEY, TAKE_BACK_KEY, TAKE_BACK_JOIN_KEY, TAKE_BACK_KEY]],
-    ])('a line of nothing but emoji, dropped by the composer (Windows), is passed after one read: %s', async (_name, text, keys) => {
+      ['its last line', `Hi${LF}${PARTY}`, [TAKE_BACK_KEY.repeat(3)]],
+      ['a line between two', `Hi${LF}${PARTY}${LF}there`, [TAKE_BACK_KEY.repeat(5)]],
+    ])('a line of nothing but emoji, dropped by the composer (Windows), is counted like any other: %s', async (_name, text, keys) => {
       const s = sim({ pasteDropsAstral: true, busyFromWrite: true })
       expect(await submitToCodexComposer(text, s.deps, { readyWaitMs: 10_000, paste: true })).toEqual({ delivered: false, reason: 'not-drawn' })
       expect(s.writes.map((w) => w.data)).toEqual(sequence(text, keys))
@@ -1065,11 +1057,11 @@ describe('2.1.3-beta.31 (#538 change 4): a text with line breaks, a tab or an em
       expect(s.submitted).toEqual([])
     })
 
-    it('the same text on a composer that keeps its emoji (Linux, macOS) is taken back whole too: keys are taken in order, so passing the emoji line after one read is safe either way', async () => {
+    it('the same text on a composer that keeps its emoji (Linux, macOS) is taken back whole too, by the same keys', async () => {
       const text = `Hi${LF}${PARTY}`
       const s = sim({ busyFromWrite: true })
       expect(await submitToCodexComposer(text, s.deps, { readyWaitMs: 10_000, paste: true })).toEqual({ delivered: false, reason: 'not-drawn' })
-      expect(s.writes.map((w) => w.data)).toEqual(sequence(text, [TAKE_BACK_KEY, TAKE_BACK_JOIN_KEY, TAKE_BACK_KEY]))
+      expect(s.writes.map((w) => w.data)).toEqual(sequence(text, [TAKE_BACK_KEY.repeat(3)]))
       expect(s.composer).toBe('')
     })
   })
@@ -1077,51 +1069,43 @@ describe('2.1.3-beta.31 (#538 change 4): a text with line breaks, a tab or an em
   it('a paste the session does not take as one (its marks typed) is never confirmed, never sent, and taken back whole', async () => {
     const s = sim({ pasteNotTaken: true })
     expect(await submitToCodexComposer(TWO_SHORT, s.deps, { readyWaitMs: 10_000, paste: true })).toEqual({ delivered: false, reason: 'not-drawn' })
-    expect(s.writes.map((w) => w.data)).toEqual([paste(TWO_SHORT), TAKE_BACK_KEY, TAKE_BACK_JOIN_KEY, TAKE_BACK_KEY])
+    expect(s.writes.map((w) => w.data)).toEqual([paste(TWO_SHORT), TAKE_BACK_KEY.repeat(3)])
     expect(s.composer).toBe('')
     expect(s.submitted).toEqual([])
   })
 
-  it('a take-back stops at a line the user typed into meanwhile: no further key, their text kept', async () => {
+  it('what the user types as the take-back goes is kept: its keys are one write, so none of them comes after theirs', async () => {
     const s = sim({ pasteNotTaken: true })
+    let typed = false
     const deps: ComposerSubmitDeps = {
       ...s.deps,
       write: (data) => {
         s.deps.write(data)
-        // The user types on the first line once the app's first Ctrl+U is in.
-        if (data === TAKE_BACK_KEY && !typedBeside) {
-          typedBeside = true
-          s.deps.write(TAKE_BACK_JOIN_KEY)
-          s.deps.write(' mine')
-          s.advanceTo(s.now + 1_000)
-        }
+        if (!typed && data.startsWith(TAKE_BACK_KEY)) { typed = true; s.deps.write(' mine'); s.advanceTo(s.now + 1_000) }
       },
     }
-    let typedBeside = false
     await submitToCodexComposer(TWO_SHORT, deps, { readyWaitMs: 10_000, paste: true })
-    expect(s.writes.map((w) => w.data).filter((d) => d === TAKE_BACK_KEY)).toHaveLength(1)
-    expect(s.composer).toBe('[200~Stand-up in five minutes. mine')
+    expect(s.writes.map((w) => w.data).filter((d) => d.startsWith(TAKE_BACK_KEY))).toEqual([TAKE_BACK_KEY.repeat(3)])
+    expect(s.composer).toBe(' mine')
   })
 
-  // #853: the count is asked before every key of a take-back, a further round's and a blank line's too.
+  // #853: a key of the user's since the take-back's keys may have sent the text ahead of them, and it is said so.
   it.each([
-    ['two lines, as the first Ctrl+U goes', TWO_SHORT, { pasteNotTaken: true }, TAKE_BACK_KEY, [TAKE_BACK_KEY]],
-    ['two lines, as the Backspace goes', TWO_SHORT, { pasteNotTaken: true }, TAKE_BACK_JOIN_KEY, [TAKE_BACK_KEY, TAKE_BACK_JOIN_KEY]],
-    ['blank lines first, as the first Ctrl+U goes', `${LF}${LF}Hello`, { busyFromWrite: true }, TAKE_BACK_KEY, [TAKE_BACK_KEY]],
-    ['blank lines first, as the Backspace goes', `${LF}${LF}Hello`, { busyFromWrite: true }, TAKE_BACK_JOIN_KEY, [TAKE_BACK_KEY, TAKE_BACK_JOIN_KEY]],
-  ])('a key of the user\'s during a take-back of several lines: no further key (%s)', async (_name, text, opts, at, keys) => {
+    ['two lines', TWO_SHORT, { pasteNotTaken: true }, 3],
+    ['blank lines first', `${LF}${LF}Hello`, { busyFromWrite: true }, 5],
+  ])('a key of the user\'s as the take-back of several lines goes: not said cleared (%s)', async (_name, text, opts, count) => {
     const s = sim(opts)
     let theirs = 0
-    const deps: ComposerSubmitDeps = { ...s.deps, userKeys: () => theirs, write: (data) => { s.deps.write(data); if (data === at) theirs = 1 } }
+    const deps: ComposerSubmitDeps = { ...s.deps, userKeys: () => theirs, write: (data) => { s.deps.write(data); if (data.startsWith(TAKE_BACK_KEY)) theirs = 1 } }
     expect(await submitToCodexComposer(text, deps, { readyWaitMs: 10_000, paste: true })).toEqual({ delivered: false, reason: 'not-drawn', typed: true })
-    expect(s.writes.map((w) => w.data)).toEqual([paste(text), ...keys])
+    expect(s.writes.map((w) => w.data)).toEqual([paste(text), TAKE_BACK_KEY.repeat(count)])
   })
 
-  it('a folded paste not confirmed is one placeholder, cleared by one Ctrl+U', async () => {
+  it('a folded paste not confirmed is one placeholder: the first key clears it, the spare ones do nothing', async () => {
     const text = `${ascii(600)}${LF}${ascii(600)}`
     const s = sim({ foldShortBy: 1 })
     expect(await submitToCodexComposer(text, s.deps, { readyWaitMs: 10_000, paste: true })).toEqual({ delivered: false, reason: 'not-drawn' })
-    expect(s.writes.map((w) => w.data)).toEqual([paste(text), TAKE_BACK_KEY])
+    expect(s.writes.map((w) => w.data)).toEqual([paste(text), TAKE_BACK_KEY.repeat(3)])
     expect(s.composer).toBe('')
   })
 
@@ -1293,7 +1277,7 @@ describe('CODEX177 round 3: Enter past the paste burst\'s window, and delivered 
     expect(s.composer).toBe('')
     expect(s.writes[0].data).toBe(paste(text))
     expect(s.writes[1].data).toBe(ENTER)
-    expect(s.writes.slice(2).every((w) => w.data === TAKE_BACK_KEY || w.data === TAKE_BACK_JOIN_KEY)).toBe(true)
+    expect(s.writes.slice(2).every((w) => onlyTakeBackKeys(w.data))).toBe(true)
     noCtrlC(s.writes)
   })
 
@@ -1358,7 +1342,7 @@ describe('CODEX177 round 4: the check after Enter decides on the last readable r
     expect(s.writes[0].data).toBe(MARKER)
     expect(s.writes[1].data).toBe(ENTER)
     expect(s.writes.slice(2).length).toBeGreaterThan(0)
-    expect(s.writes.slice(2).every((w) => w.data === TAKE_BACK_KEY || w.data === TAKE_BACK_JOIN_KEY)).toBe(true)
+    expect(s.writes.slice(2).every((w) => onlyTakeBackKeys(w.data))).toBe(true)
     expect(logs.some((m) => /could not be read after Enter/.test(m))).toBe(false)
     noCtrlC(s.writes)
   })
