@@ -2381,9 +2381,14 @@ describe('the 2.1.3-beta.7 sweep', () => {
     expect(k).toContain('the session the helper held is ended and its tab resumes the conversation')
     expect(k).toContain('The tab then says why in one line and starts nothing')
     expect(k).toContain('end that session on the Machines page first and then restart the tab')
-    // 2.1.3-beta.44: the same for a plain terminal the helper holds.
-    expect(k).toContain('Ending a terminal or session the session helper holds ends every program it started, even one in a window of its own or one kept from a hangup')
-    expect(k).toContain('Workaround: start a program that must keep running from outside the app.')
+    // 2.1.3-beta.44: said of a Claude Code or Codex session only; a plain
+    // terminal the helper holds ends as it does without it.
+    expect(k).toContain('Ending a Claude Code or Codex session the session helper holds ends every program it started, even one in a window of its own or one kept from a hangup')
+    expect(k).toContain('Workaround: start a program that must keep running in a terminal outside that session.')
+    expect(k).not.toContain('Ending a terminal or session the session helper holds ends every program')
+    const all = APP_KNOWLEDGE_SECTIONS.map((x) => x.body).join('\n')
+    expect(all).toContain('Closing the tab of such a terminal, or quitting, ends what it ended without the helper')
+    expect(all).toContain('On Windows, when the shell of such a terminal ends, a program still running on it ends too')
     expect(k).toContain('Removing the app on a Mac or Linux leaves the session helper\'s own folder')
     expect(k).toContain('Uninstalling on Windows now ends the terminals and sessions the helper still holds for you and removes that folder')
     // 2.1.3-beta.38 (RECP3 PR 2): on Windows a held session outlives a
