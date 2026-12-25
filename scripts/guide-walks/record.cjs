@@ -404,8 +404,9 @@ async function develop(page, base, frame) {
 async function openLists(page) {
   const found = []
   for (const one of await page.locator('[role="menu"], [role="listbox"]').filter({ visible: true }).all()) {
-    const box = await one.boundingBox()
-    if (box) found.push({ name: (await one.getAttribute('aria-label')) || 'a list', box: rounded(box) })
+    // One that closed since it was found is not waited for.
+    const box = await one.boundingBox({ timeout: 1000 }).catch(() => null)
+    if (box) found.push({ name: (await one.getAttribute('aria-label', { timeout: 1000 }).catch(() => null)) || 'a list', box: rounded(box) })
   }
   return found
 }
