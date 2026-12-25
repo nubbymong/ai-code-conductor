@@ -994,6 +994,14 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   own test, and a test of each way of closing.
 - The holder also runs in the store folder, never the app's, so it keeps no
   folder of the app's open (protocol 15).
+- **A plain terminal's end (capability `usual-end`, from 2.1.3-beta.44).** Its
+  holder ends only what a terminal without the helper ends: a program with a
+  window or a console of its own (Windows), or one kept from a hangup (macOS,
+  Linux), runs on after the tab closes, after `exit` and after a quit, outside
+  any holder and listed by nothing in the app. The holder then removes its
+  record and its endpoint and exits. A Claude Code or Codex session keeps the
+  whole-tree end. The ask is a field of the app's own launch, behind the
+  capability, and the holder takes only `true`.
 - **Hook events through a holder (capability `hooks`, from 2.1.3-beta.8).**
   Any process of the same user can post a hook event to a holder
   (`aicc-helper hook`, or a `hook.event` of its own on the endpoint). That is

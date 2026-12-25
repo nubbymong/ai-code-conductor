@@ -2324,7 +2324,9 @@ after `health`, last (the usage read, below), and from helper 0.5.0
 (2.1.3-beta.42) the same with `limits` after `usage`, last (the limits read,
 below), and from helper 0.6.0 (2.1.3-beta.43) the same with `hook-http` after
 `limits` (the tool events port, below), and from helper 0.6.0 too the same
-with `reading` after `hook-http`, last (the limits reading, below),
+with `reading` after `hook-http` (the limits reading, below), and from
+2.1.3-beta.44 the same with `usual-end` after `reading`, last (the usual
+end, below),
 `session.state` is `new` before a launch and `live`
 after. `app` is only offered: it says the holder takes `appPid` in a
 launch and in an attach (below), and an ack of it allows nothing more.
@@ -2346,7 +2348,8 @@ asker's own, and `inbox`, beside `local`, the session's inbox, and `health`,
 with or without `local`, the holder's report, and `usage`, with or without
 `local`, the usage read, and `limits`, with or without `local`, the limits
 read, and `hook-http`, beside `local`, the tool events port, and `reading`,
-beside `local`, the limits reading (all below). A
+beside `local`, the limits reading (all below). `usual-end` is only offered:
+it says the holder takes `usualEnd` in a launch, and the app need not ack it. A
 first frame that is raw, or JSON off channel 0, gets `bad-frame`; another type
 `unknown-type`, another version `proto-mismatch`, anything else `bad-field`;
 then the holder closes the connection. With no `hello.ack` in 10 s it sends
@@ -2383,11 +2386,11 @@ the last column of section 8's table):
 
 | Type | Reply | Fields and rules |
 | --- | --- | --- |
-| `term.launch` | `term.launched` `{re, pid}`, and `wayland` for a launch that asked for it (from 2.1.3-beta.25) | `{id, argv, cwd, env, cols, rows}`, `hookKinds` if wanted (from 2.1.3-beta.18), `appPid` if wanted (from 2.1.3-beta.24), on Windows `line` and `conpty` if wanted, on Linux `wayland` if wanted (from 2.1.3-beta.25), and `inbox` if wanted (from 2.1.3-beta.31), and `reading` if wanted (from helper 0.6.0; the limits reading) (below); once per holder, then `busy`; a program that does not start gets `io`, and a later launch may try again; while the session is ending, `not-found` |
+| `term.launch` | `term.launched` `{re, pid}`, and `wayland` for a launch that asked for it (from 2.1.3-beta.25) | `{id, argv, cwd, env, cols, rows}`, `hookKinds` if wanted (from 2.1.3-beta.18), `appPid` if wanted (from 2.1.3-beta.24), on Windows `line` and `conpty` if wanted, on Linux `wayland` if wanted (from 2.1.3-beta.25), and `inbox` if wanted (from 2.1.3-beta.31), and `reading` if wanted (from helper 0.6.0; the limits reading), and `usualEnd` if wanted (from 2.1.3-beta.44; the usual end) (below); once per holder, then `busy`; a program that does not start gets `io`, and a later launch may try again; while the session is ending, `not-found` |
 | `term.attach` | `term.attached` `{re, from, ring_start, ring_end, truncated, running, code?}` | `{id, from}`, `appPid` if wanted (from 2.1.3-beta.24, below); then the output from `from` on channel 1, then live output; before a launch, or while the session is ending, `not-found` |
 | `term.resize` | `term.resized` `{re}` | `{id, cols, rows}`; only the attached connection, else `not-connected` |
 | `term.detach` | `term.detached` `{re}` | `{id}`; only the attached connection, else `not-connected`; the holder then closes the connection and the session keeps running |
-| `term.end` | `term.ended` `{re, code?}` | `{id}`; ends the session's whole process tree, removes the record and the endpoint, and the holder exits; a `term.end` from another connection while the session is ending gets its own `term.ended`; from 2.1.3-beta.42 the record is removed before any `term.ended` or `term.exit` is sent, waiting for the store's lock up to 5 s and then removing it without the lock |
+| `term.end` | `term.ended` `{re, code?}` | `{id}`; ends the session's whole process tree (a launch with `usualEnd`: the usual end, below; `code` is then left out if the program still runs), removes the record and the endpoint, and the holder exits; a `term.end` from another connection while the session is ending gets its own `term.ended`; from 2.1.3-beta.42 the record is removed before any `term.ended` or `term.exit` is sent, waiting for the store's lock up to 5 s and then removing it without the lock |
 | `term.exit` | none | `{code}`, from the holder to the attached connection, once: after the program's last output, and also when another connection ended the session, which then closes this one |
 | `hook.event` | `hook.taken` `{re, seq, offer?}` | `{id, kind, payload, spent?}`; only on a connection that acked `hooks`, attached or not; while the session is ending, `not-found` (hook events, below); `spent` and `offer` from 2.1.3-beta.31 (hook events and the session's inbox, below) |
 | `event` | none | `{seq, kind, payload, lost?, spent?, held?, refused?}`, from the holder to the attached connection, only if that connection acked `hooks`; the last three from 2.1.3-beta.31, only if it acked `inbox` too (hook events, below) |
@@ -2607,6 +2610,19 @@ stream messages carry no id: a refusal of one has no `re`.
   to reach it. The holder stays, so the app can read the last output and the
   exit code: it waits up to 2 s for the output that is still coming before it
   reports the exit.
+- **The usual end (capability `usual-end`, from 2.1.3-beta.44).** A launch with
+  `usualEnd: true` (the only value; otherwise the field is left out) is a plain
+  terminal's. It ends as the app's own terminal would without the helper, not
+  by the tree rule above. On Windows the job ends nothing when it closes and
+  lets a process leave it; ending closes the pseudoconsole, which ends what is
+  attached to that console, and a process with a window or a console of its
+  own runs on. The console is closed when the program exits on its own too, so
+  a process still attached to it ends then. On macOS and Linux ending sends
+  hangup to the first process only, as a closed terminal does, and no kill: a
+  process kept from a hangup (`nohup`), or in another session, runs on. A
+  holder that is itself ended takes what a closed terminal would: on Windows
+  what is attached to its console, on macOS and Linux what the system's
+  hangup reaches.
 - **The away clock.** With no connection attached, the holder ends its session
   after `away` seconds, counted from its start, from each detach and from each
   attached connection that drops. An attach stops the clock. The clock and an
