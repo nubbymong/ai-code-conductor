@@ -1,6 +1,6 @@
 ## 2026-12-25 -- beta.44 lane LEFT44 PR 1: what the check of beta.43 found half done
 
-Seven points, one commit group each.
+One commit group for each point.
 
 - The app log marks a canvas opened, closed, a review sent and a version
   approved or rejected, with the kind and no text of a note.
@@ -44,7 +44,9 @@ What is new:
   not do it, the tab says so, and Restart puts it right.
 - Each skill now follows its switch: the canvas skills with Agent tools, the
   browser skill with Vision too. A Codex session on another machine gets them.
-- A Mac now says beforehand what macOS may ask before a paste.
+- A Mac on macOS 26 or later now says beforehand what macOS may ask before a
+  paste, and where the setting is.
+- Removing a machine takes the app's skills off it.
 
 App knowledge, user guide and privacy page: changed in this lane.
 Tips and README: no line of them is made untrue, so neither changed.
