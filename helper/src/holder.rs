@@ -397,7 +397,7 @@ impl Holder {
             };
             let deadline = Instant::now() + drain;
             while !lock(&watch_shared.state).output_ended && Instant::now() < deadline {
-                thread::sleep(Duration::from_millis(10));
+                thread::sleep(Duration::from_millis(1));
             }
             let mut st = lock(&watch_shared.state);
             st.exit_code = Some(code);

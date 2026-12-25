@@ -107,6 +107,13 @@ const MIN_RING_BYTES: usize = 1024;
 const MAX_RING_BYTES: usize = 64 * 1024 * 1024;
 /// How long `hold --detach` waits for the holder's record.
 const DETACH_WAIT: Duration = Duration::from_secs(15);
+/// How often `hold --detach` looks for the holder's record: every terminal's
+/// start waits for it, so often at first; a slow start is looked at less.
+const DETACH_POLL: Duration = Duration::from_millis(2);
+const DETACH_POLL_SLOW: Duration = Duration::from_millis(25);
+const DETACH_POLL_SLOW_AFTER: Duration = Duration::from_secs(1);
+
+const _: () = assert!(DETACH_POLL.as_millis() < 10);
 /// `hold`'s exit status when a holder for the session is already running.
 const EXIT_ALREADY_RUNNING: u8 = 3;
 /// The most of a failed holder's message `hold --detach` passes on.
@@ -549,7 +556,7 @@ fn detached(store_dir: &Path, sid: &str, label: &str, lifetime: Lifetime, ring_b
                 return if status.code() == Some(i32::from(EXIT_ALREADY_RUNNING)) { ExitCode::from(EXIT_ALREADY_RUNNING) } else { ExitCode::from(1) };
             }
         }
-        std::thread::sleep(Duration::from_millis(25));
+        std::thread::sleep(if wait_began.elapsed() < DETACH_POLL_SLOW_AFTER { DETACH_POLL } else { DETACH_POLL_SLOW });
     }
     // The wait is over, and what the line below says is read now: the last
     // gap (from the start of the last check to here) counts like the others
