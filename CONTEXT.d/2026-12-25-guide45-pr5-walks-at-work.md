@@ -11,15 +11,18 @@ figure, recorded from the built app on the hosted runners.
   refuses to run anywhere but on a hosted runner, and a test holds that.
 - The assistants and review walks use the recorder's sample command line
   programs. One made-up turn, an assistant asked to have the other review its
-  changes, is written into the stage's own copies of them.
+  changes, is written into the stage's own copies of them, and the review
+  walk's second session takes up a conversation from the sample data, so it
+  has something on screen.
 - Everything on screen is made up: the person, the repository, the pull
   request, the checks, the reviews, the usage figures and the findings.
 
-**Not finished.** The web page and Snap walks stay without steps: the recorder
-photographs the app's main window only, and a session's web page and Snap's
-overlay are windows of their own. The Excalidraw walk waits for the web page
-one. The dynamic workflows walk stays without steps until a session card counts
-the agents.
+**Not finished.** The web page walk stays without steps: the recorder
+photographs the app's main window only, and a session's web page is a page of
+its own. The Snap walk stays without steps: on the runner no overlay showed in
+the half minute after Rectangle was chosen, so there was nothing to photograph.
+The Excalidraw walk waits for the web page one. The dynamic workflows walk stays
+without steps until a session card counts the agents.
 
 **ADR-009 note.** Touches scripts that only run on a hosted runner: a stand-in
 for `api.github.com` that writes the machine's hosts file and trusts a
