@@ -262,6 +262,50 @@
             }
           }
         ]
+      },
+      {
+        "do": "press",
+        "target": {
+          "map": "tab-strip.session-tab.tab",
+          "text": "docs-site"
+        },
+        "expect": {
+          "map": "tab-strip.session-tab.tab",
+          "text": "docs-site",
+          "attr": [
+            "aria-current",
+            "true"
+          ]
+        }
+      },
+      {
+        "do": "type",
+        "target": {
+          "terminal": "New conversation"
+        },
+        "text": "n"
+      },
+      {
+        "do": "key",
+        "key": "Enter",
+        "expect": {
+          "terminal": "Ask Codex to do anything"
+        }
+      },
+      {
+        "do": "press",
+        "target": {
+          "map": "tab-strip.session-tab.tab",
+          "text": "promo codes"
+        },
+        "expect": {
+          "map": "tab-strip.session-tab.tab",
+          "text": "promo codes",
+          "attr": [
+            "aria-current",
+            "true"
+          ]
+        }
       }
     ]
   },
