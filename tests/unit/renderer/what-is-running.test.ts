@@ -442,6 +442,16 @@ describe('the agents of the turn that runs', () => {
     expect(counts('cl')).toBeUndefined()
   })
 
+  it('a fresh start of the program counts none of the agents heard before it', () => {
+    turn('cl')
+    starts('a1', 'a2')
+    hook('cl', 'SessionStart', { source: 'compact' })
+    expect(counts('cl')).toEqual(of(2, 0, 0))
+    hook('cl', 'SessionStart', { source: 'startup' })
+    turn('cl')
+    expect(counts('cl')).toBeUndefined()
+  })
+
   it('one whose end was lost is let go after the time a lost agent has', () => {
     turn('cl')
     starts('a1')
