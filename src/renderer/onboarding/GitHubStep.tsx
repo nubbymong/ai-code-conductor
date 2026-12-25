@@ -1,9 +1,9 @@
-import { savingASecret } from '../components/NoKeyStoreAsk'
 import { useEffect, useRef, useState } from 'react'
 import { useGitHubStore } from '../stores/githubStore'
 import OAuthDeviceFlow from '../components/github/config/OAuthDeviceFlow'
 import { WaitEdge } from '../components/ui/Waiting'
 import type { GitHubSettingsPatch } from '../../shared/github-types'
+import { savingASecret } from '../components/NoKeyStoreAsk'
 
 declare const __APP_VERSION__: string
 

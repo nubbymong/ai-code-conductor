@@ -1,4 +1,3 @@
-import { savingASecret } from '../../NoKeyStoreAsk'
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useGitHubStore } from '../../../stores/githubStore'
@@ -16,6 +15,7 @@ import {
   DIALOG_INPUT_STYLE,
 } from '../../ui/Dialog'
 import OAuthDeviceFlow from './OAuthDeviceFlow'
+import { savingASecret } from '../../NoKeyStoreAsk'
 
 interface OAuthFlowStart {
   flowId: string

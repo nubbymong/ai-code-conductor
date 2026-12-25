@@ -1,4 +1,3 @@
-import { savingASecret } from './NoKeyStoreAsk'
 import React, { useId, useState } from 'react'
 import { useOccludesNativePanes, useSurfaceOnScreen } from '../stores/paneOcclusionStore'
 import { useCommandBarStore } from '../stores/commandBarStore'
@@ -21,6 +20,7 @@ import { SHOWS_IN_WORDS } from '../lib/shows-in-words'
 import { secretsRideWords, widenedSecretReach, type SecretReach } from '../lib/command-secret-save'
 import { configListOf } from '../../shared/command-shows-in'
 import type { CardConn } from './sidebar/Badges'
+import { savingASecret } from './NoKeyStoreAsk'
 
 /**
  * The command button dialog, as Command buttons v1 draws it (approved

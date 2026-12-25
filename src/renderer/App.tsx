@@ -1,4 +1,3 @@
-import { NoKeyStoreAsk } from './components/NoKeyStoreAsk'
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useState, useRef } from 'react'
 import TitleBar from './components/TitleBar'
 import Sidebar from './components/Sidebar'
@@ -133,6 +132,7 @@ import { saveConfigSecrets, tellSecretsNotSaved } from './utils/configSecrets'
 
 import type { ViewType } from './types/views'
 import { usePageTabs } from './hooks/usePageTabs'
+import { NoKeyStoreAsk } from './components/NoKeyStoreAsk'
 
 declare const __APP_VERSION__: string
 

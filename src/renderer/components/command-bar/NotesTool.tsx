@@ -1,4 +1,3 @@
-import { savingASecret } from '../NoKeyStoreAsk'
 import React, { useState, useEffect, useCallback, useRef, useImperativeHandle, forwardRef } from 'react'
 import NoteDialog, { type NoteEntry } from '../NoteDialog'
 import { ConfirmCard } from './menus'
@@ -7,6 +6,7 @@ import { trackUsage } from '../../stores/tipsStore'
 import { isContextMenuGesture } from '../../lib/pointer'
 import { useMenuOccludesNativePanes } from '../../stores/paneOcclusionStore'
 import { SHOWS_IN_WORDS } from '../../lib/shows-in-words'
+import { savingASecret } from '../NoKeyStoreAsk'
 
 export interface NotesToolHandle {
   /** Open the note dialog for a NEW note (the Add ▾ menu, the Core menu). */

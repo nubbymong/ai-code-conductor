@@ -1905,67 +1905,67 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
           // ~/.codex, not profile-scoped), so the picker must never fire for a
           // Codex launch even when >=2 Claude account profiles exist.
           const ask = (eligible: boolean, only?: readonly string[]) => {
-          // Consume the predetermined flag only for eligible sessions so a
-          // restart/switch re-spawn skips the gate and uses its chosen account.
-          const predetermined = eligible && gate.consumePredetermined(sessionId)
-          // WP2: not while Claude Code is off either: no account question for
-          // a launch main refuses anyway; its refusal says why in the tab.
-          const needGate = eligible && !predetermined && !providerOffForLaunch('claude', useProviderAccountsStore.getState().snapshot)
-          if (!needGate) {
-            doSpawn(session?.profileId)
-          } else {
-            // O9: the picker names the session by its work name when it has
-            // one (the same rule as configLabel above), so the sessions of one
-            // config can be told apart when several resume together.
-            gate
-              .requestChoice(sessionId, session?.customName?.trim() || session?.label || '', session?.profileId, only)
-              .then((chosen) => {
-                // Not now (#820), a resumed session's third answer: nothing
-                // starts. No spawn, so nothing of the session is spent: the
-                // restore target (resumeUuid, resumeCwd) stays on its record
-                // for the next start, which asks again, and so does the
-                // account it was saved with. The tab reads Not started through
-                // the one function that says it (settleOwnStart). A view torn
-                // down while the dialog was open ends the start for the view
-                // that took the tab over (endStartElsewhere), and the mark the
-                // store set with the answer stops a later mount asking again.
-                if (chosen === GATE_NOT_NOW) {
-                  if (!disposed) settleOwnStart('nothing-started', NOT_NOW_LINE)
-                  else endStartElsewhere(`\r\n\x1b[90m${NOT_NOW_LINE}\x1b[0m`)
-                  return
-                }
-                if (chosen === GATE_CANCELLED) {
-                  // Cancelled is a NEW tab's Cancel and nothing else: the
-                  // store answers a cancel of a RESTORED session as Not now
-                  // (above; #446, a session the user chose to restore is never
-                  // thrown away, nor started on an answer nobody gave), so
-                  // this branch is only ever a brand-new tab, discarded (its
-                  // browser profile goes with it — a no-op for a pane that
-                  // never opened, #371).
-                  forgetSessionBrowserProfile(sessionId)
-                  useSessionStore.getState().removeSession(sessionId)
-                  return
-                }
-                // Persist the chosen account eagerly so a crash can't lose it
-                // (the gate pre-selects session.profileId on the next launch).
-                // O9: a RESUMED session confirmed on its own account (its pin,
-                // or the primary it ran on with no pin) is not a new choice:
-                // pin the session only and leave the global "Most recent"
-                // account alone, or after a multi-session resume it would
-                // just name the last session answered.
-                const confirmedOwn = gate.wasRestored(sessionId) && !!chosen
-                  && chosen === resumedSessionOwnAccount(session?.profileId, useAccountProfilesStore.getState().profiles).id
-                void persistLastUsedAccount(sessionId, chosen, { recordMostRecent: !confirmedOwn })
-                if (!disposed) {
-                  doSpawn(chosen)
-                } else {
-                  // View unmounted while the gate was open: the choice is saved,
-                  // so the remount spawns it without re-prompting.
-                  gate.markPredetermined(sessionId)
-                }
-              })
-              .catch(() => doSpawn(session?.profileId))
-          }
+            // Consume the predetermined flag only for eligible sessions so a
+            // restart/switch re-spawn skips the gate and uses its chosen account.
+            const predetermined = eligible && gate.consumePredetermined(sessionId)
+            // WP2: not while Claude Code is off either: no account question for
+            // a launch main refuses anyway; its refusal says why in the tab.
+            const needGate = eligible && !predetermined && !providerOffForLaunch('claude', useProviderAccountsStore.getState().snapshot)
+            if (!needGate) {
+              doSpawn(session?.profileId)
+            } else {
+              // O9: the picker names the session by its work name when it has
+              // one (the same rule as configLabel above), so the sessions of one
+              // config can be told apart when several resume together.
+              gate
+                .requestChoice(sessionId, session?.customName?.trim() || session?.label || '', session?.profileId, only)
+                .then((chosen) => {
+                  // Not now (#820), a resumed session's third answer: nothing
+                  // starts. No spawn, so nothing of the session is spent: the
+                  // restore target (resumeUuid, resumeCwd) stays on its record
+                  // for the next start, which asks again, and so does the
+                  // account it was saved with. The tab reads Not started through
+                  // the one function that says it (settleOwnStart). A view torn
+                  // down while the dialog was open ends the start for the view
+                  // that took the tab over (endStartElsewhere), and the mark the
+                  // store set with the answer stops a later mount asking again.
+                  if (chosen === GATE_NOT_NOW) {
+                    if (!disposed) settleOwnStart('nothing-started', NOT_NOW_LINE)
+                    else endStartElsewhere(`\r\n\x1b[90m${NOT_NOW_LINE}\x1b[0m`)
+                    return
+                  }
+                  if (chosen === GATE_CANCELLED) {
+                    // Cancelled is a NEW tab's Cancel and nothing else: the
+                    // store answers a cancel of a RESTORED session as Not now
+                    // (above; #446, a session the user chose to restore is never
+                    // thrown away, nor started on an answer nobody gave), so
+                    // this branch is only ever a brand-new tab, discarded (its
+                    // browser profile goes with it — a no-op for a pane that
+                    // never opened, #371).
+                    forgetSessionBrowserProfile(sessionId)
+                    useSessionStore.getState().removeSession(sessionId)
+                    return
+                  }
+                  // Persist the chosen account eagerly so a crash can't lose it
+                  // (the gate pre-selects session.profileId on the next launch).
+                  // O9: a RESUMED session confirmed on its own account (its pin,
+                  // or the primary it ran on with no pin) is not a new choice:
+                  // pin the session only and leave the global "Most recent"
+                  // account alone, or after a multi-session resume it would
+                  // just name the last session answered.
+                  const confirmedOwn = gate.wasRestored(sessionId) && !!chosen
+                    && chosen === resumedSessionOwnAccount(session?.profileId, useAccountProfilesStore.getState().profiles).id
+                  void persistLastUsedAccount(sessionId, chosen, { recordMostRecent: !confirmedOwn })
+                  if (!disposed) {
+                    doSpawn(chosen)
+                  } else {
+                    // View unmounted while the gate was open: the choice is saved,
+                    // so the remount spawns it without re-prompting.
+                    gate.markPredetermined(sessionId)
+                  }
+                })
+                .catch(() => doSpawn(session?.profileId))
+            }
           }
           // 2.1.3-beta.44: a new tab on a machine asks between the accounts signed in or ticked there. Not a restored one, or one
           // that has started there before (it attaches to what it runs), nor a sign-in tab.
