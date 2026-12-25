@@ -58,13 +58,13 @@ function aim([x, y, w, h], how) {
 }
 
 const PRESSES = ['press', 'right-press', 'restart']
-/** Which picture a step rests on: a press on the press (`over`), a press the
- *  pointer leaves again on the part before it (`before`), and everything else
- *  on the screen as it stands (`after`). */
+/** Which picture a step rests on: a press on the press (`over`; the part before
+ *  it where there is no picture of the pointer on it), and everything else on
+ *  the screen as it stands (`after`). */
 function restsOn(step) {
   const last = step.acts[step.acts.length - 1]
   if (step.rest === 'after' || !last || !PRESSES.includes(last.do)) return 'after'
-  return last.leave || !last.over ? 'before' : 'over'
+  return last.over ? 'over' : 'before'
 }
 /** The file of that picture. */
 function restPicture(step) {
