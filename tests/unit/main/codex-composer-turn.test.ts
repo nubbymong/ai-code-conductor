@@ -9,7 +9,7 @@
 // holds the app's side of the rule: what it writes, in which order, and when
 // it writes nothing more.
 import { describe, it, expect, beforeAll, vi } from 'vitest'
-import { submitToCodexComposer, submitIngestionWindowMs, PASTE_START, PASTE_END, TAKE_BACK_KEY, TAKE_BACK_JOIN_KEY, SUBMIT_CLEAR_VERIFY_MS, type ComposerSubmitDeps } from '../../../src/main/providers/codex/composer-submit'
+import { submitToCodexComposer, submitIngestionWindowMs, PASTE_START, PASTE_END, TAKE_BACK_KEY, TAKE_BACK_JOIN_KEY, SUBMIT_CLEAR_VERIFY_MS, SUBMIT_EXACT_CONFIRM_MS, type ComposerSubmitDeps } from '../../../src/main/providers/codex/composer-submit'
 import { codexDoorMembers } from '../../../src/main/providers/codex/run-screen-doors'
 import type { ScreenLine } from '../../../src/shared/codex-screen'
 
@@ -1408,4 +1408,36 @@ describe('SLSH44: a "/" that Codex draws late is not gone because the box reads 
     expect(s.composer).toBe('/a')
     expect(s.sent).toEqual([])
   })
+  it('a Backspace sent and the composer not read clear after it: not said taken back, and nothing typed again', async () => {
+    const s = slow({ slashTakes: [5_050], backspaceTakes: 5_000 })
+    const lines = logged(s)
+    expect(await press(s, PATH)).toEqual({ outcome: 'not-sent', reason: 'not-drawn' })
+    expect(s.writes).toEqual(['/', TAKE_BACK_JOIN_KEY])
+    expect(lines).toContain('the "/" was not shown in time; not seen taken back')
+    expect(lines).not.toContain('the "/" was not shown in time; taken back')
+    await s.deps.sleep(20_000)
+    expect(s.composer).toBe('')
+    expect(s.sent).toEqual([])
+  })
+
+  // The last read of the wait for the "/" showed no question; one is up by the take-back's own read. On screen it is read
+  // as a question; known only from Codex's own report (`asking`), it is a composer with no footer under it.
+  it.each(['on the screen', 'only through its report that it is asking'] as const)('a question that came up after the last read of the wait, %s: no Backspace', async (how) => {
+    const s = slow({ slashTakes: [60_000] })
+    const write = s.deps.write
+    const read = s.deps.readScreen
+    let until = Number.POSITIVE_INFINITY
+    let asked = false
+    s.deps.write = (d) => { if (d === '/' && until === Number.POSITIVE_INFINITY) until = s.now + SUBMIT_EXACT_CONFIRM_MS; write(d) }
+    if (how === 'on the screen') s.deps.readScreen = () => { const lines = read(); if (!asked && s.now >= until) { asked = true; s.asksAt(s.now) } return lines }
+    else {
+      // A blank row stands above the composer, as on a real screen: without it a box with no footer is not read at all.
+      s.deps.readScreen = () => { const lines = read(); const footerless = asked; if (s.now >= until) asked = true; return footerless && lines ? lines.filter((l) => !l.text.includes('/tmp/work')).flatMap((l) => l.text.startsWith(P) ? [plain(''), l] : [l]) : lines }
+      s.deps.asking = () => asked
+    }
+    expect(await press(s, PATH)).toEqual({ outcome: 'not-sent', reason: 'not-drawn' })
+    expect(s.writes).toEqual(['/'])
+    expect(s.sent).toEqual([])
+  })
+
 })
