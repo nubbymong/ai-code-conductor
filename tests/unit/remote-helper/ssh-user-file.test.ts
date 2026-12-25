@@ -159,7 +159,8 @@ describe('ssh exec: a user name the command line refuses goes in a file of the a
     const values = [N, D, I, `0.1.0-${'a'.repeat(12)}`, 'f'.repeat(64), `rm${'3'.repeat(30)}`]
     await openScriptStream(ssh as SshRunner, { ...T, user: "o'brien" }, 'bridge', values, N, 10_000).catch(() => undefined)
     expect(text).toContain('  User "o\'brien"')
-    expect(fs.existsSync(at!)).toBe(false)
+    // A yes does not wait for the removal it starts (below), so the file is waited for here.
+    await vi.waitFor(() => expect(fs.existsSync(at!)).toBe(false))
   })
 
   describe('and the answer of a bridge stream', () => {
