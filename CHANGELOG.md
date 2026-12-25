@@ -11,55 +11,52 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [2.1.3-beta.44] - 2026-12-25
 
-> The left panel has groups only and no scrollbar.
+### Warnings
+- If you go back to 2.1.3-beta.43, it lists the usage and conversations copied from your other machines as this computer's, and draws your sections again; a section's own configs may then be in a group of its name.
+- The warnings of 2.1.3-beta.43 still apply, except that the session helper can no longer be turned off: its switches are gone.
+
+> Switch account is one list, and after a sign-in the session goes on to that account by itself. The left panel has groups only and no scrollbar, a card shows what its session is running, and the conversations of your tabs on other machines are in Transcripts and Tokenomics.
 
 ### Added
-- Restart is in a session's right-click menu.
-- A config can start a new conversation each time. Thanks to ssbn for the contribution.
 - A card shows what its session is running.
-- Conversations on your other machines are in Transcripts and Tokenomics.
-- A machine can be left out of Transcripts and Tokenomics, on the Machines page.
-- An account can have a setup token, and a machine can use it.
+- The conversations of your tabs on other machines are in Transcripts and Tokenomics. A machine can be left out of both, on the Machines page.
+- A Claude Code account can have a setup token, and Claude Code signs in with it on the machines you tick. This is a preview.
+- A config can start a new conversation each time. Thanks to ssbn for the contribution.
+- Restart is in a session's right-click menu.
 
 ### Changed
-- The session list has no scrollbar. When there is more above or below, a chevron shows at that edge.
-- The left panel has groups only. Your sections show as groups, in the same order.
-- A group stays in Saved until you delete it, also when it is empty.
-- The small arrow beside a group's name now points down while its list is open, and right when it is folded.
-- Right-click a group's name for its menu; double-click it to rename.
-- The Canvas buttons on your tabs now share one read.
-- Switch account asks first when work is still running or a question is open.
-- Every terminal is kept by the session helper, plain ones too. The two switches for it are gone.
-- Switch account keeps your MCP servers, here and on your machines.
-- Sentinel now checks the versions on your machines too.
-- Each account offers the models it is served.
 - Switch account is one list. It opens at what you pressed, asks what it needs in one panel, and after a sign-in the session goes on to that account by itself, the status line saying where it is going.
-- The config editor checks the host and user name when you save.
-- On a Mac, the app tells you once what it needs before macOS asks.
+- Switch account asks first when work is still running or a question is open. A Claude Code session keeps your MCP servers through it, here and on your machines.
+- The lists in the left panel have no scrollbar. When there is more above or below, a chevron shows at that edge.
+- The left panel has groups only, and your sections show as groups in the same order. Right-click a group's name for its menu, double-click it to rename; its small arrow points down while the list is open. In Saved, a group stays until you delete it, also when it is empty.
+- The session helper keeps your terminals on this computer, plain ones too (one run as administrator opens as before), and its two switches are gone. On Windows, a plain terminal that 2.1.3-beta.43 opened without the helper still ends once, with this update; from the next update on, Keep running keeps your plain terminals too. A session running on the earlier session helper is not stopped or restarted by the new one.
 - Ask Conductor shows when your question is waiting and lets you cancel it, and keeps your last five questions that were not sent.
-- The app asks for your Claude usage under its own name, AI Dev Conductor.
-- Each skill now follows its switch: the canvas skills with Agent tools, the browser skill with Vision too. A Codex session on another machine gets them.
-- A Mac on macOS 26 or later now says beforehand what macOS may ask before a paste, and where the setting is.
-- Removing a machine takes the app's skills off it.
+- Each account offers the models it is served.
 - A Codex session you are not looking at shows its own model and level on its card.
-- A conversation that is not copied says why in its Transcripts pane.
+- Sentinel now checks the versions on your machines too.
+- On a Mac, the app tells you once what it needs before macOS asks. For a Mac you added that runs macOS 26 or later, the Machines page says beforehand what macOS may ask before a paste, and where the setting is.
 - On a Linux computer with no key store, the app says how a password, a GitHub sign-in or a protected note is kept there before it saves one.
+- Each skill now follows its switch: the canvas skills with Agent tools, the browser skill with Vision too. A Codex session on another machine gets them, and removing a machine takes the app's skills off it.
+- A conversation that is not copied says why in its Transcripts pane.
+- The config editor checks the host and user name when you save.
+- The app asks for your Claude usage under its own name, AI Dev Conductor.
+- The Canvas buttons on your tabs now share one read.
 
 ### Fixed
-- The canvas list no longer says a canvas could not be read when it was only never annotated.
-- On Linux, an account page closed because the key store does not answer offers Start again when no sign-in is kept on it.
-- A user name with an apostrophe or brackets now works on a machine you added.
-- On Codex, a prompt button that starts with / is now sent.
-- Links in an account's claude.ai or ChatGPT page open for screen readers and Voice Access.
-- On Codex, an open panel such as /status is no longer read as text at your prompt.
-- A throwaway account now works all of its last day and goes inactive at midnight after it.
-- A terminal whose width gets out of step is put right by the app. If that does not do it, the tab says so, and Restart puts it right.
-- A machine no longer stays shown as Checking after the check is over, which could leave a session under Left running with nothing to press.
-- A quoted notice in your own message is not taken for a real one, in screen reader mode too.
 - A prompt that starts with a folder path such as /home/me/notes is no longer lost on its way into Codex.
-- A message that sends you to Adopt now says where it is: the account's Machines row on the Accounts page.
-- Costs that stood under a wrong model name are put right.
+- On Codex, a prompt button that starts with / is now sent.
+- On Codex, an open panel such as /status is no longer read as text at your prompt.
+- A terminal whose width gets out of step is put right by the app. If that does not do it, the tab says so, and Restart puts it right.
 - The app no longer starts the session helper's program again and again while it is open.
+- A quoted notice in your own message is not taken for a real one, in screen reader mode too.
+- A throwaway account now works all of its last day and goes inactive at midnight after it.
+- A machine no longer stays shown as Checking after the check is over, which could leave a session under Left running with nothing to press.
+- A user name with an apostrophe or brackets now works on a machine you added.
+- A message that sends you to Adopt now says where it is: the account's Machines row on the Accounts page.
+- Links in an account's claude.ai or ChatGPT page open for screen readers and Voice Access.
+- On Linux, an account page closed because the key store does not answer offers Start again when no sign-in is kept on it.
+- Costs that stood under a wrong model name are put right.
+- The canvas list no longer says a canvas could not be read when it was only never annotated.
 - An empty tick box is dark in the dark theme.
 
 ## [2.1.3-beta.43] - 2026-12-24
