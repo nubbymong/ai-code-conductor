@@ -8,13 +8,20 @@
  *
  * No browser and no app: every page is a few functions that answer as told.
  */
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, afterEach } from 'vitest'
+import { mkdtempSync, mkdirSync, rmSync } from 'fs'
+import { tmpdir } from 'os'
 import { join, resolve } from 'path'
 import { createRequire } from 'module'
 
 const WALKS = resolve(__dirname, '..', '..', '..', 'scripts', 'guide-walks')
 const req = createRequire(join(WALKS, 'record.cjs'))
-const { camera } = req('./record.cjs') as { camera: (page: unknown, zone: unknown, how?: object) => Promise<{ still: () => Promise<Buffer>; quick: () => Promise<Buffer> }> }
+const { camera, recordWalk, met, stageEnv } = req('./record.cjs') as {
+  camera: (page: unknown, zone: unknown, how?: object) => Promise<{ still: () => Promise<Buffer>; quick: () => Promise<Buffer> }>
+  recordWalk: (ctx: unknown, walk: unknown, dir: string) => Promise<{ wrong: string[] }>
+  met: (page: unknown, expect: unknown) => Promise<boolean>
+  stageEnv: (root: string, walk?: unknown) => Record<string, string | undefined>
+}
 const privateText = req('./lib/private-text.cjs') as { reader: (page: () => unknown) => { read: () => Promise<void>; text: () => string; unread: () => string[] } }
 
 type Shot = { format: string; clip?: { x: number; y: number; width: number; height: number; scale: number } }
@@ -109,4 +116,56 @@ describe('Snap’s page over the screen', () => {
     const cam = await camera(w.page, null)
     expect(String(await cam.still())).toBe('window as webp')
   })
+})
+
+describe('what a walk says of these pages', () => {
+  it('waits for words on the web page', async () => {
+    const w = window_([other(WEB, { text: 'Larkspur shop' })], BOX)
+    expect(await met(w.page, { web: 'larkspur shop' })).toBe(true)
+    expect(await met(w.page, { web: 'Checkout done' })).toBe(false)
+    expect(await met(window_([], BOX).page, { web: 'Larkspur shop' })).toBe(false)
+  })
+
+  it('waits for Snap’s page to show, and to go', async () => {
+    const up = window_([other(OVERLAY)])
+    const gone = window_([other(OVERLAY, { visible: false })])
+    expect([await met(up.page, { snap: 'shown' }), await met(up.page, { snap: 'gone' })]).toEqual([true, false])
+    expect([await met(gone.page, { snap: 'shown' }), await met(gone.page, { snap: 'gone' })]).toEqual([false, true])
+  })
+
+  it('starts the app at the screen’s own scale where the walk asks, and at the pictures’ scale else', () => {
+    expect(stageEnv('C:\\guide\\made-up', { sample: { ownScale: true } }).CCC_STAGE_SCALE).toBe('')
+    expect(stageEnv('C:\\guide\\made-up', { sample: {} }).CCC_STAGE_SCALE).toBe('2')
+  })
+})
+
+const made: string[] = []
+afterEach(() => { for (const d of made.splice(0)) rmSync(d, { recursive: true, force: true }) })
+
+describe('an act on Snap’s page', () => {
+  it('goes to that page’s keys, and its closing under the key is no failure', async () => {
+    let up = true
+    const pressed: string[] = []
+    const over = {
+      url: () => OVERLAY,
+      evaluate: async () => up,
+      frames: () => [],
+      keyboard: { press: async (k: string) => { pressed.push(`snap ${k}`); up = false; throw new Error('keyboard.press: Target page, context or browser has been closed') } },
+    }
+    const page = {
+      context: () => ({ pages: () => [page, over] }),
+      locator: () => ({ filter: () => ({ all: async () => [], count: async () => 0 }) }),
+      keyboard: { press: async (k: string) => { pressed.push(`window ${k}`) } },
+      evaluate: async (_fn: unknown, args: unknown[]) => (args.length === 3 ? Buffer.alloc(237 * 155 * 4, 7).map((_v, i) => (i * 7) % 256).toString('base64') : { full: '', part: null }),
+    }
+    const picture = async () => Buffer.from(up ? 'snap' : 'window')
+    const root = mkdtempSync(join(tmpdir(), 'guide-surfaces-'))
+    made.push(root)
+    const dir = join(root, 'rec', 'made-up', 'dark')
+    mkdirSync(dir, { recursive: true })
+    const ctx = { page, cam: { still: picture, quick: picture }, screen: { reset: () => {}, read: async () => {}, text: () => 'Sessions', joined: () => [], unread: () => [] }, read: async () => {}, terms: [], aside: join(root, 'aside') }
+    const walk = { name: 'Made up', views: { all: { parts: ['window'] } }, steps: [{ title: 'One', says: 'It is taken.', view: ['all'], acts: [{ do: 'key', key: 'Enter', on: 'snap', expect: { snap: 'gone' } }] }] }
+    await recordWalk(ctx, walk, dir)
+    expect(pressed).toEqual(['snap Enter'])
+  }, 20000)
 })
