@@ -1096,6 +1096,32 @@ describe('the caller chooses the review model and effort, and the result names w
       expect((await ask(deps(ROWS))).isError).toBe(true)
       nothingRan()
     })
+
+    it('is named by the tool\'s description only when an account of the reviewer is served it', () => {
+      const described = (over: ReviewToolDeps): string => {
+        const seen: string[] = []
+        const chain: any = new Proxy(function () { return chain }, { get: (_t, k) => (k === 'describe' ? (d: string) => { seen.push(d); return chain } : chain), apply: () => chain })
+        registerClaudeReviewTool({ tool: () => {} }, chain, () => sets, () => gitCwd, () => 'sess-allowed', over)
+        return seen.find((d) => d.startsWith('Optional: the ') && d.includes(' model the review runs on'))!
+      }
+      expect(described(served('acct-1'))).toContain(MARKED)
+      expect(described(deps(ROWS))).not.toContain(MARKED)
+    })
+
+    it('codex_review refused by the list of the account given gives it back, and nothing is started', async () => {
+      const [model, other] = codexReviewModels(BUNDLED)
+      const list = (...ids: string[]) => ({ provider: 'codex' as const, ids, whole: true })
+      const over = deps(BUNDLED, {
+        accounts: () => ({ prepareLaunch: h.prepareLaunch as never, servedModelsOf: () => list(other), servedModelsOfAny: () => list(model, other) }),
+      })
+      const r = await runCodexReview({ cccSessionId: 'sess-allowed', mode: 'working', model }, sets, gitCwd, over)
+      expect(r.isError).toBe(true)
+      expect(r.text.split('Choose one of')[1]).toContain(other)
+      expect(r.text.split('Choose one of')[1]).not.toContain(model)
+      expect(h.prepareLaunch).toHaveBeenCalledTimes(1)
+      expect(h.release).toHaveBeenCalledTimes(1)
+      expect(h.run).not.toHaveBeenCalled()
+    })
   })
 
   describe('claude_review', () => {

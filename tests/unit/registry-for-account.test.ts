@@ -77,6 +77,13 @@ describe('registryForAccount', () => {
     expect(offered(registryForAccount(r, listOf('claude', [IDS[0]], false)))).toContain(IDS[0])
   })
 
+  it('a registry that already holds a marked id keeps one row of it, its own', () => {
+    const { onlyWhereServed: _mark, ...row } = served.models[0]
+    void _mark
+    const r = withServedRows({ ...bundled, models: [...bundled.models, { ...row, label: 'Held' }] }, served)
+    expect(r.models.filter((m) => m.id === IDS[0]).map((m) => [m.label, m.onlyWhereServed])).toEqual([['Held', undefined]])
+  })
+
   it('which marked model a name is: its id, also with a suffix; nothing for another model', () => {
     expect(whereServedModelOf(registry, `${IDS[1]}[1m]`)).toBe(IDS[1])
     expect(whereServedModelOf(registry, `${IDS[2]}-20261001`)).toBe(IDS[2])
