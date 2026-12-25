@@ -28,7 +28,6 @@ export const NOT_JSON: readonly SettingsCase[] = [
   { what: 'bytes that are not UTF-8', bytes: Buffer.concat([Buffer.from('{"mcpServers":{"odd":{"command":"'), Buffer.from([0xff, 0xfe]), Buffer.from('"}}}')]) },
 ]
 
-/** Files that are JSON, each keeping one server named `odd`: carried. */
 /** A settings file of exactly `bytes` bytes, in the shape the program writes: one server, and projects with a history. */
 export function settingsOfSize(bytes: number, server: string): string {
   const project = () => ({ history: Array.from({ length: 20 }, (_, k) => ({ display: `a prompt of some length with "quotes" and a\nline end, number ${k} of this project`, pastedContents: {} })), allowedTools: [], mcpServers: {}, lastCost: 0.25, lastDuration: 1234, hasTrustDialogAccepted: true })
@@ -41,6 +40,7 @@ export function settingsOfSize(bytes: number, server: string): string {
   return JSON.stringify(out, null, 2)
 }
 
+/** Files that are JSON, each keeping one server named `odd`: carried. */
 export const IS_JSON: readonly SettingsCase[] = [
   text('every escape, number and word', '{\r\n\t"mcpServers": {"odd": {"command": "x", "args": ["\\" \\\\ \\/ \\b \\f \\n \\r \\t \\u00e9 \\ud83d\\ude00"], "n": [0, -1, 1.5, -0.5e+10, 2E-3, 10, true, false, null], "empty": {}, "none": []}}}\r\n'),
   text('a byte order mark', '\uFEFF{"mcpServers":{"odd":{"command":"x"}}}'),
