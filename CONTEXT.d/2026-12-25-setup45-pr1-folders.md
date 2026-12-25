@@ -14,8 +14,11 @@
   changed beyond that and the rule below; no name in it changed.
 - csh and tcsh get their own shell file and line. While Run it for me asks, the
   line it will type is the one line of that command on screen. The restart
-  sentence is "Quit the app and open it again to use it.", and it also shows when
-  Windows does not announce a PATH change.
+  sentence names the tool ("Codex is installed. Quit the app and open it again to
+  use it."), and it also shows when Windows does not announce a PATH change.
+- The footer's CLI help offers no install command while a notice there says
+  Claude Code is installed, and the Settings row drops the line of an earlier
+  Check again once the folder has been added.
 - Stricter checks on the folder that is added to PATH and on the fixed install
   address.
 - The CI install check: a fresh install saves no folder, every update keeps both
@@ -30,8 +33,10 @@
 - The second, elevated installer and an app-started update open on the program
   folder page. Its Back cannot be hidden from this script, so the Welcome page is
   skipped once only: Back shows it instead of leaving nowhere.
-- After a PATH change Windows did not announce, no new check runs, so the
-  sentence is not replaced at once.
+- After a PATH change Windows did not announce, Settings and the footer keep the
+  sentence and run no new check. The first-run setup window and the Set up Codex
+  page still check at once and carry on; the later pull requests of beta.45
+  replace both.
 - Until the later pull requests of beta.45, a new Windows install chooses its
   folders in the app's existing first-run step, as macOS and Linux do.
 
@@ -69,6 +74,8 @@ What is new:
 - Run it for me shows one line, the one it will type.
 - When Windows does not announce a PATH change, the app says to quit it and open
   it again.
+- While the app says Claude Code is installed but not yet usable, the footer's
+  CLI help no longer offers to install it again.
 - Stricter checks on the folder that is added to PATH and on the fixed install
   address.
 
