@@ -163,6 +163,8 @@ const provider = {
 const TAB: SSHOptions = { host: 'rocky.lan', port: 22, username: 'dev', remotePath: '~/work', detachable: false }
 
 let store = ''
+/** The machine the tab's address leads to (a case moves it to another one). */
+let machine: RemoteMachineRecord = MACHINE
 let ssh: FakeSsh
 let holder: FakeHolder
 const logs: string[] = []
@@ -228,13 +230,14 @@ const carries = (): ExecCall[] => ssh.calls.filter((c) => c.script === 'carryser
 beforeEach(() => {
   store = fs.mkdtempSync(path.join(os.tmpdir(), 'rh-servers-'))
   logs.length = 0
+  machine = MACHINE
   registerProvider(provider)
   _resetHostAccountsForTest()
   ssh = new FakeSsh({ answer, bridge: () => holder.connect() })
   setRemoteHelperDeps({
     platform: 'win32',
     settings: () => ({}),
-    machines: { findByTarget: () => MACHINE, get: () => MACHINE, list: () => [MACHINE], installId: () => INSTALL } as unknown as RemoteMachines,
+    machines: { findByTarget: () => machine, get: () => machine, list: () => [machine], installId: () => INSTALL } as unknown as RemoteMachines,
     runner: ssh,
     bundledSha256: () => SHA,
     systemPrefersDark: () => true,
@@ -264,6 +267,51 @@ describe('a Switch Account of a tab on a machine keeps the MCP servers', () => {
     expect(logs.some((l) => l.includes(`[remote-helper] ${id}: 1 MCP server(s) went with the account change there: github`)), logs.join('\n')).toBe(true)
     const third = await restarted(id, second, { profileId: 'profile-b' })
     expect(carries()).toHaveLength(1)
+    closed(id, third)
+  })
+
+  /** Each carry's sign-ins, from and to (`-` for the machine's own). */
+  const signIns = (): string[][] => carries().map((c) => c.values.slice(3, 5))
+
+  it('from the machine\'s own sign-in to an account', async () => {
+    const id = 'cs-own-to-account'
+    forgetRemoteHelperTab(id)
+    const first = await started(id, TAB, {})
+    const second = await restarted(id, first, { profileId: 'profile-b' })
+    expect(signIns()).toEqual([['-', 'profile-b']])
+    closed(id, second)
+  })
+
+  it('from an account to the machine\'s own sign-in', async () => {
+    const id = 'cs-account-to-own'
+    forgetRemoteHelperTab(id)
+    const first = await started(id, TAB, { profileId: 'profile-a' })
+    const second = await restarted(id, first, {})
+    expect(signIns()).toEqual([['profile-a', '-']])
+    closed(id, second)
+  })
+
+  it('from an account to the machine\'s own sign-in to another account: each from the one before, and none for the same again', async () => {
+    const id = 'cs-account-own-account'
+    forgetRemoteHelperTab(id)
+    const first = await started(id, TAB, { profileId: 'profile-a' })
+    const second = await restarted(id, first, {})
+    const third = await restarted(id, second, {})
+    expect(signIns()).toEqual([['profile-a', '-']])
+    const fourth = await restarted(id, third, { profileId: 'profile-b' })
+    expect(signIns()).toEqual([['profile-a', '-'], ['-', 'profile-b']])
+    closed(id, fourth)
+  })
+
+  it('a tab whose last start was on another machine runs none; the next switch there does', async () => {
+    const id = 'cs-other-machine'
+    forgetRemoteHelperTab(id)
+    const first = await started(id, TAB, { profileId: 'profile-a' })
+    machine = { ...MACHINE, did: 'fedcba9876543210fedcba9876543210', label: 'Other' }
+    const second = await restarted(id, first, { profileId: 'profile-b' })
+    expect(signIns()).toEqual([])
+    const third = await restarted(id, second, { profileId: 'profile-a' })
+    expect(signIns()).toEqual([['profile-b', 'profile-a']])
     closed(id, third)
   })
 
