@@ -3611,10 +3611,12 @@ export class AccountsService {
   /** What the app knows `accountId` is served; null: nothing. */
   servedModelsOf(accountId: string): ServedModels | null { return this.served.get(accountId) ?? null }
 
-  /** What any account of `providerId` is served: for a choice made before the account is known. */
+  /** What any account of `providerId` that can run is served: for a choice made before the account is known. A whole
+   *  list only when every such account has its own. */
   servedModelsOfAny(providerId: ProviderId): ServedModels {
-    const accounts = this.currentStore()?.current()?.accounts ?? []
-    return { ids: [...new Set(accounts.filter((a) => a.providerId === providerId).flatMap((a) => this.served.get(a.id)?.ids ?? []))], whole: false }
+    const accounts = (this.currentStore()?.current()?.accounts ?? []).filter((a) => a.providerId === providerId && a.lifecycle === 'active')
+    const lists = accounts.map((a) => this.served.get(a.id))
+    return { ids: [...new Set(lists.flatMap((l) => l?.ids ?? []))], whole: lists.every((l) => l?.whole === true) }
   }
 
   /** CXF38 (ADR-052): `keep` takes each model list a closed account of
