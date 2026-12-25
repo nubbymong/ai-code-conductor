@@ -493,6 +493,16 @@ function SwitchMenu({ opening, notice, onSignInAgain }: {
     const right = f.right + 8
     setTip({ text, top: el.getBoundingClientRect().top + 4, left: right + 280 > window.innerWidth ? Math.max(8, f.left - 288) : right })
   }
+  // The list scrolled, or the pointer gone: the reason of the row the keys are
+  // on, while it is in view, else none.
+  const tipOfFocus = () => {
+    const at = document.activeElement as HTMLElement | null
+    const row = at && box.current?.contains(at) ? rows.find((r) => r.id === at.dataset.row) : undefined
+    const view = box.current?.getBoundingClientRect()
+    const r = row ? at!.getBoundingClientRect() : undefined
+    if (!row || !view || !r || r.bottom <= view.top + 4 || r.top >= view.bottom - 4) setTip(null)
+    else showTip(row, at!)
+  }
 
   return (
     <>
@@ -510,7 +520,7 @@ function SwitchMenu({ opening, notice, onSignInAgain }: {
         onClickCapture={(e) => { if (hushed()) { e.preventDefault(); e.stopPropagation() } }}
         onMouseDownCapture={(e) => { if (hushed()) e.preventDefault() }}
         onContextMenu={(e) => e.preventDefault()}
-        onMouseLeave={() => setTip(null)}
+        onMouseLeave={tipOfFocus}
       >
         {list.remote && (
           <div className="sw-top" data-testid="switch-list-machine" title={list.machineName}>
@@ -538,7 +548,7 @@ function SwitchMenu({ opening, notice, onSignInAgain }: {
           />
         ) : (
           <div className="sw-body ledges">
-            <div ref={box} className="sw-scroll" role="group" aria-label={SWITCH_ACCOUNT} data-testid="switch-list-rows" onScroll={() => setTip(null)}>
+            <div ref={box} className="sw-scroll" role="group" aria-label={SWITCH_ACCOUNT} data-testid="switch-list-rows" onScroll={tipOfFocus}>
               <Rows groups={groups} next={next} stateOf={stateOf} addressOf={addressOf} colourOf={colourOf} onPick={pick} onTip={showTip} />
             </div>
             <ListEdges listRef={box} card=".sw-row" names={{ above: SHOW_ACCOUNTS_ABOVE, below: SHOW_ACCOUNTS_BELOW }} />

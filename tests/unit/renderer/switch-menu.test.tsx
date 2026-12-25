@@ -208,6 +208,30 @@ describe('the one list', () => {
     expect(byTest('switch-row-reason')!.textContent).toBe('Inactive')
   })
 
+  it('the reason of the row the keys are on stays through a scroll and the pointer leaving, while the row is in view', async () => {
+    await open(true)
+    const stands = (el: Element, top: number, bottom: number) => {
+      el.getBoundingClientRect = () => ({ top, bottom, left: 0, right: 200, width: 200, height: bottom - top, x: 0, y: top, toJSON: () => ({}) }) as DOMRect
+    }
+    const reason = () => byTest('switch-row-reason')?.textContent ?? null
+    const scrolled = async () => { await act(async () => { byTest('switch-list-rows')!.dispatchEvent(new Event('scroll')) }) }
+    const left = async () => { await act(async () => { list()!.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, relatedTarget: document.body })) }) }
+    stands(byTest('switch-list-rows')!, 0, 300)
+    stands(row('Teaching'), 40, 70)
+    await act(async () => { row('Teaching').focus() })
+    expect(reason()).toBe('Inactive')
+    await scrolled()
+    expect(reason()).toBe('Inactive')
+    // The pointer passes over another row and leaves the list.
+    await act(async () => { row('Lab').dispatchEvent(new MouseEvent('mouseover', { bubbles: true })) })
+    expect(reason()).toBeNull()
+    await left()
+    expect(reason()).toBe('Inactive')
+    stands(row('Teaching'), 400, 430)
+    await scrolled()
+    expect(reason()).toBeNull()
+  })
+
   it('a press outside closes it and switches nothing; a press on its own door closes it too', async () => {
     await open()
     await act(async () => { byTest('elsewhere')!.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true })) })
