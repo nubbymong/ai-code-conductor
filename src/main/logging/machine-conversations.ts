@@ -32,7 +32,7 @@ import { PROVIDER_IDS } from '../../shared/providers/ids'
 import { shouldRegisterRun } from './should-register-run'
 import {
   COPY_LINE_MAX_BYTES, COPY_MAX_BYTES, CUT_END, DID_RE, MACHINE_MAX_BYTES, TAIL_BYTES, copiesRoot, copyId, copyName, copyPath, digestOf,
-  copyNotes, cutNoted, forgetMachineCopies, machineBytes, machineFolders, noteAllCuts, notedMachines, readCopyMeta, readWords, writeCopyMeta, writeWords, type CopyMeta, type WordsNote,
+  copyNotes, cutNoted, forgetMachineCopies, leftBehind, machineBytes, machineFolders, noteAllCuts, notedMachines, readCopyMeta, readWords, writeCopyMeta, writeWords, type CopyMeta, type WordsNote,
 } from './machine-copies'
 import type { RunStartMeta } from './log-supervisor'
 
@@ -628,6 +628,12 @@ export function createMachineConversations(deps: MachineConversationsDeps) {
       if (fresh.length) await deps.transcripts()?.query('delete-machine', {})
     },
 
+    /** At the app's start: the save's work, then what a removal that did not finish left behind goes. */
+    async appStarted(): Promise<void> {
+      await this.settingsSaved()
+      for (const [did, path] of await leftBehind(root(), deps.machines())) queueOn(did, 'left behind', () => rm(path, { recursive: true, force: true, maxRetries: 3 }))
+    },
+
     /** A machine removed from the Machines page: its copies go, and what Transcripts and Tokenomics hold stays. */
     async removed(did: string): Promise<void> {
       for (const t of ofMachine(did)) { t.over = true; endRun(t, 'exited'); tabs.delete(t.appId) }
@@ -641,6 +647,8 @@ export function createMachineConversations(deps: MachineConversationsDeps) {
     /** Everything here is deleted: what a machine's files hold from before now is never words. */
     async deletedAll(): Promise<void> {
       deletedAt = deps.now()
+      // What a removal set aside and did not finish goes with the delete, and a failure here stops it.
+      for (const [, path] of await leftBehind(root(), null)) await rm(path, { recursive: true, force: true, maxRetries: 3 })
       for (const did of await notedMachines(root())) await saveWords(did, await readWords(root(), did))
     },
 

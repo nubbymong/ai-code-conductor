@@ -137,6 +137,12 @@ export async function machineBytes(root: string, did: string): Promise<number> {
   return total
 }
 
+/** What a removal that did not finish left behind, each with its machine: every folder set aside, and, where `known` is the
+ *  machines the record names, all that is kept of one it does not name. */
+export const leftBehind = async (root: string, known: string[] | null): Promise<Array<[string, string]>> => (await readdir(root).catch((): string[] => []))
+  .map((name): [string, string] => [name.replace(/\.(gone|words\.json)$/, ''), join(root, name)])
+  .filter(([did, path]) => DID_RE.test(did) && (path.endsWith('.gone') || (!!known && !known.includes(did))))
+
 /** The machines something is kept of here: a folder of copies, or a note of the switches. */
 export const notedMachines = async (root: string): Promise<string[]> =>
   [...new Set((await readdir(root).catch((): string[] => [])).map((name) => name.replace(/\.words\.json$/, '')).filter((did) => DID_RE.test(did)))]
@@ -147,8 +153,10 @@ export const machineFolders = async (root: string): Promise<string[]> => (await 
 /** Note every copy there is as one to be cut to its numbers (a note already there is kept); the machines of those. */
 export async function noteAllCuts(root: string): Promise<string[]> {
   const dids = new Set<string>()
-  for (const did of await machineFolders(root)) {
-    for (const name of await readdir(join(root, did)).catch((): string[] => [])) {
+  // A folder that cannot be listed is not an empty one: any failure but "not there" stops the delete.
+  const listed = (folder: string): Promise<string[]> => readdir(folder).catch((err: NodeJS.ErrnoException) => { if (err.code === 'ENOENT' || err.code === 'ENOTDIR') return []; throw err })
+  for (const did of (await listed(root)).filter((name) => DID_RE.test(name))) {
+    for (const name of await listed(join(root, did))) {
       if (!COPY_RE.test(name)) continue
       await writeFile(join(root, did, `${name}${CUT_END}`), '', { mode: KEEP_MODE.file, flag: 'wx' }).catch((err: NodeJS.ErrnoException) => { if (err.code !== 'EEXIST') throw err })
       dids.add(did)

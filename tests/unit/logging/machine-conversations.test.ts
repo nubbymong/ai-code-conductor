@@ -18,9 +18,11 @@ import type { RemoteSignalDeps } from '../../../src/main/remote-helper/signals'
 
 /** The notes beside copies read, by path. */
 let notesRead: string[] = []
+/** A folder that may not be listed. */
+let refused = ''
 vi.mock('fs/promises', async (original) => {
   const real = await original<typeof import('fs/promises')>()
-  return { ...real, readFile: (file: string, ...rest: unknown[]) => { if (String(file).endsWith('.copy.json')) notesRead.push(String(file)); return (real.readFile as (...a: unknown[]) => Promise<unknown>)(file, ...rest) } }
+  return { ...real, readdir: (folder: string, ...rest: unknown[]) => (folder === refused ? Promise.reject(Object.assign(new Error('EPERM'), { code: 'EPERM' })) : (real.readdir as (...a: unknown[]) => Promise<unknown>)(folder, ...rest)), readFile: (file: string, ...rest: unknown[]) => { if (String(file).endsWith('.copy.json')) notesRead.push(String(file)); return (real.readFile as (...a: unknown[]) => Promise<unknown>)(file, ...rest) } }
 })
 
 const DID_A = 'a'.repeat(32)
@@ -177,6 +179,7 @@ const copies = (did = DID_A): string[] => allFiles(path.join(dir, 'machine-conve
 const copyText = (did = DID_A): string => copies(did).map((f) => fs.readFileSync(f, 'utf8')).join('')
 
 beforeEach(() => {
+  refused = ''
   connecting = new Set()
   dir = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), 'mc-'))
   machines = new Map()
@@ -1370,6 +1373,52 @@ describe('the bound of one machine, with more than one file', () => {
     expect(t.machine.asked.filter((a) => a.startsWith('read 2'))).toEqual([])
     expect(copies()).toEqual([])
     expect(mc.full('tab1')).toBe(true)
+  })
+})
+
+describe('what a removal that did not finish left behind', () => {
+  const DID_C = 'c'.repeat(32)
+  const under = (name: string): string => path.join(dir, 'machine-conversations', name)
+  /** A folder set aside, a folder of a machine gone since, and one of a machine that is still there. */
+  function left(): void {
+    for (const name of [`${DID_A}.gone`, DID_C, DID_B]) {
+      fs.mkdirSync(under(name), { recursive: true })
+      fs.writeFileSync(path.join(under(name), 'left.jsonl'), said(`held by ${name.slice(0, 1)}${name.slice(32)}`))
+    }
+    fs.writeFileSync(under(`${DID_C}.words.json`), '{"off":[],"since":0}')
+  }
+
+  it('goes at the app\'s start: a folder set aside, and all of a machine the record no longer names', async () => {
+    left()
+    const mc = createMachineConversations(deps())
+    await mc.appStarted(); await mc.settle()
+    expect(fs.readdirSync(under('')).filter((n) => !n.startsWith(DID_A))).toEqual([DID_B, `${DID_B}.words.json`])
+    expect(fs.existsSync(under(`${DID_A}.gone`))).toBe(false)
+  })
+
+  it('keeps every machine\'s folder where the machines\' record could not be read', async () => {
+    left()
+    const mc = createMachineConversations(deps({ machines: () => null }))
+    await mc.appStarted(); await mc.settle()
+    expect(holding('held by c')).toHaveLength(1)
+    expect(holding('held by b')).toHaveLength(1)
+    expect(fs.existsSync(under(`${DID_A}.gone`))).toBe(false)
+  })
+
+  it('goes with Delete all where a removal set it aside in this run', async () => {
+    left()
+    const mc = createMachineConversations(deps())
+    await mc.deletedAll(); await mc.settle()
+    expect(holding('held by a')).toEqual([])
+  })
+
+  it('stops Delete all before the index goes where a machine\'s folder cannot be listed', async () => {
+    const mc = createMachineConversations(deps())
+    fs.mkdirSync(under(DID_B), { recursive: true })
+    refused = under(DID_B)
+    let dropped = false
+    await expect(mc.deleteAll(async () => { dropped = true })).rejects.toThrow('EPERM')
+    expect(dropped).toBe(false)
   })
 })
 

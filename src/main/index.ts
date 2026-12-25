@@ -1720,7 +1720,7 @@ if (!gotTheLock) {
     // through the session helper, and their routing for the PTY manager.
     registerRemoteMachinesHandlers(getWindow)
     // What is kept of other machines is brought in line with the switches as they are now, once the machines' record can be read.
-    void appMachineConversations()?.settingsSaved().catch((err) => logError('[main] machine conversations settings failed:', err))
+    void appMachineConversations()?.appStarted().catch((err) => logError('[main] machine conversations settings failed:', err))
     // 2.1.3-beta.14 (S16 step 4): both sweeps leave the
     // files of the agent sessions the session helper keeps for this run.
     if (hooksEnabled) {
