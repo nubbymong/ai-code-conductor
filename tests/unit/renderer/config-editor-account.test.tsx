@@ -213,6 +213,14 @@ describe('ACCOUNT: the models of the account', () => {
     expect(lacked()).toBe(true)
   })
 
+  it('a new config starts on a model its default account is served', async () => {
+    open([as({ ...work, servedModels: { ids: ['gpt-5.5'], whole: true } }), as(personal)])
+    const n = await mount()
+    n.type('field-name', 'api-server'); n.type('field-folder', 'C:\\proj')
+    await n.save()
+    expect(n.onConfirm.mock.calls[0][0].codexOptions.model).toBe('gpt-5.5')
+  })
+
   it('with no account field, offers a model offered only where served when the account the config last ran on is served it', async () => {
     const holder = (servedModels: typeof only | undefined) => ({ ...work, providerId: HERE, legacyId: 'profile-1', servedModels })
     for (const [served, seen] of [[only, true], [undefined, false]] as const) {
