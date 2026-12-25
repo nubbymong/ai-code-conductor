@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-25T01:49:35.994Z",
-  "head": "a63966f526a69c396b85e26eeab2ee09d535abe6",
-  "tree": "81fad7f832bcde3a420d5e582cb8fedb53ad5316",
+  "generatedAt": "2026-12-25T08:05:35.715Z",
+  "head": "48568c8877d11dfbad752d0c46a48565ef217dce",
+  "tree": "0883b36aa7bdb8cc5e391150158357ba31c3e127",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 6519,
-  "excludedFileCount": 1202,
-  "scannedFileCount": 5317,
+  "trackedFileCount": 6528,
+  "excludedFileCount": 1203,
+  "scannedFileCount": 5325,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -1540,7 +1540,7 @@
       "predicates": [
         "P14"
       ],
-      "lineCount": 44
+      "lineCount": 45
     },
     {
       "path": "src/main/account-web/claude-cli-auth.ts",
@@ -3474,7 +3474,7 @@
         "P05",
         "P11"
       ],
-      "lineCount": 20
+      "lineCount": 18
     },
     {
       "path": "src/renderer/components/sidebar/SessionRow.tsx",
@@ -5720,7 +5720,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 3
+      "lineCount": 6
     },
     {
       "path": "tests/unit/browser-store-closed-run.test.ts",
@@ -9589,7 +9589,7 @@
         "P01",
         "P13"
       ],
-      "lineCount": 33
+      "lineCount": 36
     },
     {
       "path": "tests/unit/renderer/codex-title-busy.test.ts",
@@ -9826,7 +9826,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 76
+      "lineCount": 80
     },
     {
       "path": "tests/unit/renderer/insights-codex-empty.test.ts",
@@ -10626,7 +10626,7 @@
         "P05",
         "P13"
       ],
-      "lineCount": 20
+      "lineCount": 21
     },
     {
       "path": "tests/unit/renderer/tab-on-screen.test.tsx",
