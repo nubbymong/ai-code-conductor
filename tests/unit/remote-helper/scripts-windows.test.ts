@@ -456,8 +456,8 @@ describe('part 2\'s scripts (L5.3, L5.5)', () => {
       // 2.1.3-beta.44 (LEFT44 (c)): the one delete, of a skill file an earlier start was given and this one was not.
       plugin: ['0bfed0543aec5919f8e58433d5f8ddaa816456eb3d2dece01b445650d68e5677', '0bfed0543aec5919f8e58433d5f8ddaa816456eb3d2dece01b445650d68e5677'],
       // LEFT44 (c): the skills of a CLI that lists them only from its own folder; loaded, so this pins the loader with its text's hash; it
-      // starts no helper, so both forms are one text.
-      homeskills: ['f69d5f017837412cec49d7f5695d0cbfb5be1ed816d0fca263808865e455853d', 'f69d5f017837412cec49d7f5695d0cbfb5be1ed816d0fca263808865e455853d'],
+      // starts no helper, so both forms are one text. It takes away every skill not named before it places one.
+      homeskills: ['30e4388ebaca1f4c0e1fea1acf8c6a51e289776fc98a7578fa16f9608fcdb3ba', '30e4388ebaca1f4c0e1fea1acf8c6a51e289776fc98a7578fa16f9608fcdb3ba'],
       // Its fix round (review MAJOR 1): the loader, whose `J` pins the loaded text too.
       // 2.1.3-beta.42 (SETC42 PR 4): a file that is there and cannot be opened or read is skipped as `mode`, never read as empty.
       reads: ['4fbb1b57e24f9878ed1d7c97692fbb9619d4071efa384c8cb727efb7ad3b0b7f', '4fbb1b57e24f9878ed1d7c97692fbb9619d4071efa384c8cb727efb7ad3b0b7f'],
