@@ -524,6 +524,33 @@ describe('the Ask Conductor dock row (P4.3)', () => {
       expect(shown()).toBe('"first?"')
     })
 
+    it('a new question that is then sent drops none of the five not sent', async () => {
+      openTab()
+      handOff.mockResolvedValue({ delivered: false, reason: 'prompt-on-screen' })
+      renderDock()
+      for (let i = 1; i <= 5; i++) await act(async () => { await askConductor.launchAskConductor('q' + i); await flush() })
+      handOff.mockResolvedValue({ delivered: true })
+      await act(async () => { await askConductor.launchAskConductor('q6'); await flush() })
+      const seen: string[] = []
+      while (q('sidebar-ask-notice')) {
+        seen.push(shown()!)
+        act(() => { (q('sidebar-ask-notice-dismiss') as HTMLButtonElement).click() })
+      }
+      expect(seen).toEqual(['"q1"', '"q2"', '"q3"', '"q4"', '"q5"'])
+    })
+
+    it('one that waits is never dropped by the five', async () => {
+      openTab()
+      handOff.mockImplementationOnce(() => new Promise(() => {}))
+      renderDock()
+      await act(async () => { await askConductor.launchAskConductor('w?'); await flush() })
+      act(() => { noticeCb!({ sessionId: 'ask', question: 'w?', kind: 'waiting', cancel: true }) })
+      handOff.mockResolvedValue({ delivered: false, reason: 'prompt-on-screen' })
+      for (let i = 1; i <= 6; i++) await act(async () => { await askConductor.launchAskConductor('q' + i); await flush() })
+      expect(q('sidebar-ask-notice-line')!.textContent).toBe('Waiting for Claude Code')
+      expect(q('sidebar-ask-notice-cancel')).not.toBeNull()
+    })
+
     it('the list is short: the oldest one goes past five', async () => {
       openTab()
       handOff.mockResolvedValue({ delivered: false, reason: 'prompt-on-screen' })
