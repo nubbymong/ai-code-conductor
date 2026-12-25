@@ -1019,7 +1019,8 @@ export function codexCommandTyped(lines: ScreenLine[] | null | undefined, comman
 
 /** A command's name as a text's first word: "/", a letter, then letters,
  *  digits, "_" or "-", ended by white space or the end of the text. Every
- *  command of Codex's own has such a name; a folder path does not. */
+ *  command of Codex's own has such a name; a path with a second slash does
+ *  not. */
 export const CODEX_COMMAND_NAME = /^\/[A-Za-z][A-Za-z0-9_-]*(?=\s|$)/
 
 /** Whether Codex's command list is up with a row for `name`: the name, two or more spaces and its words. The list

@@ -145,8 +145,8 @@ interface SimOptions {
    *  start so, or "no matches". */
   popup?: readonly string[]
   /** TYPE44: Codex takes more than its paste burst's 8 ms between the first
-   *  key of a plain write and the next, as the F6 check recorded it on Windows
-   *  with 0.180.0. A "/" first then stands in the box alone, the command list
+   *  key of a plain write and the next, as recorded on Windows with 0.180.0
+   *  with the write split by a probe. A "/" first then stands in the box alone, the command list
    *  opens, and the next "/" takes the list's first command (this name) as a
    *  completion, that "/" gone: "/p11/notes" reads "/model p11notes". */
   firstKeyAlone?: string
@@ -1876,9 +1876,9 @@ describe('a panel of Codex\'s own over the composer', () => {
 })
 
 // TYPE44 (2.1.3-beta.44): a text that starts with a folder path reaches Codex
-// however its keys arrive. The simulated composer does what the F6 check
-// recorded on Windows with Codex 0.180.0 when the first "/" landed alone
-// (firstKeyAlone). Codex takes the space off again as it sends.
+// however its keys arrive. The simulated composer does what was recorded on
+// Windows with Codex 0.180.0, the write split by a probe, when the first "/"
+// landed alone (firstKeyAlone). Codex takes the space off again as it sends.
 describe('a text that starts with a folder path, when Codex takes its first key alone', () => {
   const LIST = ['/model', '/status', '/review']
   const PATHS = ['/p11/notes the folder, not a command', '//demo/share is a folder', '/ demo/notes is a folder', '/demo.d/notes holds them', '/p11/my notes are here']
@@ -1950,12 +1950,34 @@ describe('a text that starts with a folder path, when Codex takes its first key 
   })
 
   it('a command, a slash and a name alone, and a Windows path are typed as written', async () => {
-    for (const text of ['/status', '/review the last commit', '/status page is wrong', '/nosuchthing', '/tmp', 'C:/demo/notes is a folder', 'read /p11/notes']) {
-      // Through the retry door: a button's text that may go into a turn is typed
-      // "/" first (#880), which this composer does not model (the turn file does).
+    // Through the retry door: a button's text that may go into a turn is typed
+    // "/" first (#880), which this composer does not model (the turn file does).
+    const typed = async (text: string) => {
       const s = sim({ popup: LIST })
-      expect(await doorOver(s).retry('t', text, { readyWaitMs: 10_000, readyBy: 10_000 }), text).toMatchObject({ delivered: true })
-      expect(s.writes.map((w) => w.data), text).toEqual([text, ENTER])
+      const result = await doorOver(s).retry('t', text, { readyWaitMs: 10_000, readyBy: 10_000 })
+      return { result, writes: s.writes.map((w) => w.data) }
     }
+    for (const text of ['/status', '/review the last commit', '/status page is wrong', 'C:/demo/notes is a folder', 'read /p11/notes']) {
+      const { result, writes } = await typed(text)
+      expect(result, text).toMatchObject({ delivered: true })
+      expect(writes, text).toEqual([text, ENTER])
+    }
+    // Names Codex has no command for: what is typed is what is read here, Codex itself refuses them.
+    for (const text of ['/nosuchthing', '/tmp']) expect((await typed(text)).writes, text).toEqual([text, ENTER])
+  })
+
+  it('a path text of exactly 1,000 characters: with its space it is over what is typed whole, so it goes as one paste', async () => {
+    const text = `/demo/notes ${ascii(988)}`
+    expect([...text]).toHaveLength(1_000)
+    const s = sim({ popup: LIST, firstKeyAlone: '/model' })
+    expect(await doorOver(s).retry('t', text, { readyWaitMs: 10_000, readyBy: 10_000 })).toMatchObject({ delivered: true })
+    expect(s.writes.map((w) => w.data)).toEqual([`${PASTE_START} ${text}${PASTE_END}`, ENTER])
+  })
+
+  it('a command\'s name ended by a line break is a command: no space goes in front of it', async () => {
+    const s = sim({ popup: LIST })
+    const text = '/status\nand what is left'
+    expect(await submitToCodexComposer(text, s.deps, { readyWaitMs: 10_000, paste: true })).toEqual({ delivered: true })
+    expect(s.writes.map((w) => w.data)).toEqual([`${PASTE_START}${pasteBody(text)}${PASTE_END}`, ENTER])
   })
 })
