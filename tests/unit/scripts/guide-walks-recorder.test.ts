@@ -105,6 +105,40 @@ describe('a step’s text', () => {
   }, 20000)
 })
 
+describe('a block of a terminal', () => {
+  const ROWS = ['> /model sonnet', '  Set model to Sonnet', '', '> /effort high', '  Set effort level to high', 'later words']
+  const rowBox = (i: number) => ({ x: 100, y: 200 + 20 * i, width: 10 * ROWS[i].trim().length, height: 20 })
+  /** One row of the stand-in terminal, answering what the recorder asks a row. */
+  const row = (i: number): Record<string, unknown> => ({
+    waitFor: async () => {},
+    evaluate: async (fn: { name: string }) => (fn.name === 'wordsOfRow' ? (ROWS[i].trim() ? rowBox(i) : null) : fn.name === 'rowIndex' ? i : { name: ROWS[i], title: '' }),
+    boundingBox: async () => rowBox(i),
+    locator: (step: string) => row(Number(/\[(\d+)\]/.exec(step)![1]) - 1),
+  })
+  const holding = (text: string) => {
+    const found = ROWS.flatMap((r, i) => (r.includes(text) ? [i] : []))
+    const rows = { count: async () => found.length, all: async () => found.map(row), first: () => row(found[0]), last: () => row(found[found.length - 1]), filter: () => rows }
+    return rows
+  }
+  const shown = async (part: Record<string, string>) => {
+    const ctx = window_()
+    const locator = ctx.page.locator
+    ctx.page.locator = ((css: string) => (css === '.xterm-rows > div' ? { filter: (o: { hasText: string }) => holding(o.hasText) } : locator(css))) as typeof locator
+    const run = setUp()
+    const walk = { ...WALK, steps: [{ ...WALK.steps[0], shows: [part] }] }
+    return recordWalk({ ...ctx, aside: run.aside }, walk, run.dir)
+  }
+
+  it('is one box round the words of its rows, from the first row through the last', async () => {
+    const out = await shown({ terminal: '/model sonnet', through: 'Set effort level to high' })
+    expect((out.steps[0] as unknown as { shows: { box: Box }[] }).shows[0].box).toEqual([100, 200, 240, 100])
+  }, 20000)
+
+  it('whose last row stands above its first fails the walk', async () => {
+    await expect(shown({ terminal: 'Set effort level to high', through: '/model sonnet' })).rejects.toThrow(/stands above/)
+  }, 20000)
+})
+
 describe('the lists open in a step’s picture at rest', () => {
   it('are written with the step, by their names and boxes', async () => {
     const out = await record(window_({ lists: [{ name: 'Model', box: { x: 400, y: 300, width: 150, height: 180 } }] }))
