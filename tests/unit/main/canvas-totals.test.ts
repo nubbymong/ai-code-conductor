@@ -215,7 +215,16 @@ describe('what a button shows', () => {
   it('is what the listing and the resumables said, for every kind of canvas', async () => {
     const lib = library()
     const tabs = [ME, PEER]
-    for (const sessionId of tabs) expect(await totalsOf(sessionId), sessionId).toEqual(asListed(sessionId, tabs))
+    // Canvases made in one millisecond get stamps a millisecond apart, so the last can lie ahead of the clock, and a read brings
+    // such a stamp down to now: two reads on a moving clock can differ. The clock stands past every stamp for both (the date alone
+    // is faked, the timers are real).
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      vi.setSystemTime(Date.now() + 1000)
+      for (const sessionId of tabs) expect(await totalsOf(sessionId), sessionId).toEqual(asListed(sessionId, tabs))
+    } finally {
+      vi.useRealTimers()
+    }
     const mine = useCanvasTotalsStore.getState().bySessionId[ME]
     // Signed off is not counted; "could not tell" (one of them) is apart from "nothing owed".
     expect(mine).toMatchObject({ canvases: 4, unknown: 1, openReviews: 1, withOpenReviews: 1, onActive: 0, queue: 3, queueOnActive: 1 })
