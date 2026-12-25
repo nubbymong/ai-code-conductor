@@ -2267,7 +2267,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Switch a session\'s account from its status line',
         title: 'Switch Account, Least Used First',
-        body: 'Click the **account** at the far left of a session\'s status line, or right-click the session and choose **Switch account**, whose accounts open beside the menu. The accounts not in use come first, the least used of the week at the top, each with its share of the week and the hours until it resets.\n\n**Other accounts** shows every account, with **Sign in** where one is not signed in on that session\'s machine. The dialog that asks which account a session starts on lists the accounts the same way.',
+        body: 'Click the **account** at the far left of a session\'s status line, or right-click the session and choose **Switch account**, whose accounts open beside the menu. The accounts not in use come first, the least used of the week at the top, each with its share of the week and the hours until it resets. While work runs there, or a question is open, the switch asks first.\n\n**Other accounts** shows every account, with **Sign in** where one is not signed in on that session\'s machine. The dialog that asks which account a session starts on lists the accounts the same way.',
         focusHint: 'A session\'s status line -- the account at the far left',
       },
     },

@@ -21,7 +21,9 @@ Three things built for the beta.44 line, on top of the left panel change.
 - A Switch account asks first while the tab's turn runs or its assistant keeps
   background work running (Claude Code and Codex, from each package's own
   reading): Work is still running, then Wait for it, Switch now or Cancel, then
-  the question it asked before. A wait is held in memory only; the card's menu
+  the question it asked before. It asks too, headed A question is open, while
+  the assistant's own question is open in the tab, though nothing else runs.
+  A wait is held in memory only; the card's menu
   says Switch waiting, with Cancel; closing the tab ends it. The work has
   ended when two reads in a row, three seconds apart, show none. A tab with no
   link, or whose connection ended, goes on waiting, and so does one with a
@@ -64,9 +66,6 @@ is every first start, which their jobs already prove.
 - The one list for Switch account (a later change of this lane).
 - A tab whose connection to its machine has ended is switched as before, with
   no question: the app cannot read what runs there.
-- A switch asked for while the assistant's own question is open in the tab, with
-  nothing else running, has no Work is still running question: the screen shows
-  no turn at work then. The close dialog reads such a tab the same way.
 - The new dialog, menu line and config switch are drawn by parts the feature
   map does not read or map yet; no figure of the map moved.
 
@@ -76,6 +75,6 @@ is every first start, which their jobs already prove.
 - What is new (feature): A config can start a new conversation each time.
   Credit the contributor named in the co-author line of the config commit.
 - What is new (improvement): Switch account asks first when work is still
-  running.
+  running or a question is open.
 - App guide, tips (one new: New conversation each time), README and user guide
   are changed in this pull request.
