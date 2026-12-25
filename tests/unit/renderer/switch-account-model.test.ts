@@ -216,6 +216,17 @@ describe('each account\'s action on the tab\'s machine', () => {
     expect(rowOf(profileRows(data()), 'cl1entc')).toMatchObject({ ready: false, action: 'sign-in' })
   })
 
+  it('a registry account signed out or expired here has Sign in where it can sign in again; else it switches as before', () => {
+    const item = ledgerItems(data()).find((it) => it.providerId === REGISTRY && it.account.id === rid(1))!
+    const as = (over: Partial<NonNullable<LedgerItem['registry']>>): LedgerItem => ({ ...item, registry: { ...item.registry!, ...over } })
+    for (const state of ['signed-out', 'expired'] as const) {
+      expect(switchAction(as({ lastKnownAuthState: state }), allowed(rid(1)), here(), NOW)).toEqual({ ready: false, action: 'sign-in' })
+      // A sign-in that is not the app's to make: the list's way as it was, and the launch asks.
+      expect(switchAction(as({ lastKnownAuthState: state, external: true }), allowed(rid(1)), here(), NOW)).toEqual({ ready: false, action: 'open' })
+      expect(switchAction(as({ lastKnownAuthState: state, operationalState: 'blocked' }), allowed(rid(1)), here(), NOW)).toEqual({ ready: false, action: 'open' })
+    }
+  })
+
   it('the current account carries the tick, whatever its state', () => {
     const rows = profileRows(data(), here(), pid('cl1entc'))
     expect(rows.filter((r) => r.current).map((r) => r.id)).toEqual([pid('cl1entc')])
