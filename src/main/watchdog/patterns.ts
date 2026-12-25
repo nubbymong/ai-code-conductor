@@ -277,11 +277,31 @@ const TOOL_ECHO_RESULT = /^\s*[⎿└]/ // "  ⎿  3"
 // Code's own under a blank one; on a subscription it has the result marker, directly under the message; no indented
 // form without a marker was seen directly under a sent message. The indented two-row warning-sign notice of a limit
 // stands under the input box, below its bottom rule, which is flush left: it is no part of your draft, and is read.
-// A row with the pointer and a numbered answer is a menu, never a message. A screen reader's screen has no such rows
-// (see canSendNow).
+// A row with the pointer and a numbered answer is a menu, never a message.
+//
+// A screen reader's screen (2.1.3-beta.44; recorded by the same probe) is flat text: your message is "you: " and its
+// text at column 0, with wrapped rows and further paragraphs at column 0 too, and your draft is the input row "$" and
+// the rows under it. Both are yours up to a row Claude Code itself starts: a speaker's, a result marker, a warning
+// sign, its mode footer, a prompt or a rule. The same rule leaves them out, on the same mask.
 const startsOwnText = (lines: readonly string[], i: number): boolean =>
   !MENU_NUMBER_ROW.test(lines[i]) &&
   (USER_MESSAGE_ROW.test(lines[i]) || (i > 0 && isTopRuleRow(lines[i - 1]) && PROMPT_AT_MARGIN.test(lines[i])))
+/** A screen reader's input row: "$" and a no-break space, the draft after it. */
+const READER_PROMPT_ROW = /^\$(?:\u00a0|$)/
+/** A screen reader's sent message. */
+const READER_MESSAGE_ROW = /^you: /
+/** A screen reader's row that Claude Code starts: your text ends above it. */
+const READER_OWN_END = new RegExp(
+  `^(?:claude|error|you|tool|system|warning): |^effort: |^\\s*(?:[⎿└●⏺⚠❯]|⏵⏵)|\\(shift\\+tab to cycle\\)|${MODE_FOOTER_PAUSED.source}`,
+)
+/** The screen reader's input row, if this is such a screen: the last "$" row, with no rule under it. */
+function readerDraftRow(lines: readonly string[]): number {
+  for (let i = lines.length - 1; i >= 0; i--) {
+    if (isTopRuleRow(lines[i])) return -1
+    if (READER_PROMPT_ROW.test(lines[i])) return i
+  }
+  return -1
+}
 /** A further row of your own text: indented, with no result marker. */
 const isOwnTextRow = (l: string | undefined): boolean => l !== undefined && /^\s+\S/.test(l) && !TOOL_ECHO_RESULT.test(l)
 
@@ -289,11 +309,23 @@ export function toolEchoMask(lines: string[]): boolean[] {
   const mask = new Array<boolean>(lines.length).fill(false)
   let inBlock = false
   let inOwnText = false
+  let inReaderText = false
+  const draft = readerDraftRow(lines)
   for (let i = 0; i < lines.length; i++) {
     const l = lines[i]
+    if (inReaderText) {
+      if (i !== draft && !READER_OWN_END.test(l) && !isTopRuleRow(l)) { mask[i] = true; continue }
+      inReaderText = false
+    }
     if (inOwnText) {
       if (isOwnTextRow(l) || (l.trim() === '' && isOwnTextRow(lines[i + 1]))) { mask[i] = true; continue }
       inOwnText = false
+    }
+    if (i === draft || READER_MESSAGE_ROW.test(l)) {
+      inReaderText = true
+      inBlock = false // a flush-left row ends a tool call's render
+      mask[i] = true
+      continue
     }
     if (startsOwnText(lines, i)) {
       inOwnText = true
@@ -925,7 +957,6 @@ export function canSendNow(text: string, nonDimText?: string): SendGateResult {
 // row "$" and a no-break space with the draft after it (recorded by probe P19), and a question answered by letter
 // ("y. Yes", "n. No", "Enter y/n:"). Both are read only where no input row or rule follows: a question takes the
 // input's place, and on an ordinary screen the input box and its rules are below anything that looks like either.
-const READER_PROMPT_ROW = /^\$(?:\u00a0|$)/
 const LETTER_ANSWER_ROW = /^[a-z]\. \S/
 const YES_NO_ROW = /^(?:[yn]\. \S|Enter y\/n\b)/
 
