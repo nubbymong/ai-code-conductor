@@ -1117,6 +1117,23 @@ export const TIPS_LIBRARY: Tip[] = [
   },
 
   {
+    id: 'tip.new-conversation-each-time',
+    map: 'sidebar.lists',
+    category: 'sessions',
+    complexity: 'intermediate',
+    priority: 24,
+    requires: ['sessions.create-config'],
+    variants: {
+      primary: {
+        shortText: 'Start a config on a new conversation each time',
+        title: 'New conversation each time',
+        body: 'Turn on **New conversation each time** in a config\'s Session behaviour group, and every start of its sessions begins a new conversation, for Claude Code and Codex alike. Earlier conversations are not deleted: Pick a conversation in the Restart warning still lists them where it is offered, and you can resume one from the Transcripts page. A Switch account keeps the conversation you are on, and a session the app only attaches to again goes on as it was.',
+        focusHint: 'Edit config: Session behaviour, New conversation each time',
+      },
+    },
+  },
+
+  {
     id: 'tip.select-launch',
     category: 'sessions',
     complexity: 'simple',
@@ -1285,7 +1302,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Pick an earlier Codex conversation',
         title: 'Restart into an earlier conversation',
-        body: "**Restart** on a Codex session's status line warns first, and its warning offers Pick a conversation: with it on, Restart lists the session's recent conversations in the terminal. On another machine, Codex's own list opens instead, and Claude Code there offers the same choice.",
+        body: "**Restart** on a Codex session's status line, or in its card's right-click menu, warns first, and its warning offers Pick a conversation: with it on, Restart lists the session's recent conversations in the terminal. On another machine, Codex's own list opens instead, and Claude Code there offers the same choice. A config with New conversation each time starts a new one on Restart.",
         focusHint: "A Codex session's status line: Restart",
       },
     },
@@ -1876,7 +1893,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Restart applies a waiting update',
         title: 'Restart to update',
-        body: "Press **Restart** on a session's status line to start Claude Code or Codex again on the same conversation, installing a waiting update first. It warns you before anything stops. Reconnect only attaches to a session the machine kept.",
+        body: "Press **Restart** on a session's status line, or in its card's right-click menu, to start Claude Code or Codex again on the same conversation (a new one if its config has New conversation each time), installing a waiting update first. It warns you before anything stops. Reconnect only attaches to a session the machine kept.",
         focusHint: 'A session: Restart, at the right of its status line',
       },
     },
@@ -2122,7 +2139,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Switch account: carry on, or start anew',
         title: 'Take a conversation to another account',
-        body: 'Switching the account of a Claude Code tab asks whether to **Carry conversation** or start a New conversation. Carrying copies its history, including files Claude read, to that account. Cancel changes nothing.',
+        body: 'Switching the account of a Claude Code tab asks whether to **Carry conversation** or start a New conversation. Carrying copies its history, including files Claude read, to that account. While work runs there or a question is open, the switch asks about that first, and Cancel changes nothing.',
       },
     },
   },

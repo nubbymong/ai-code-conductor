@@ -316,14 +316,10 @@ export interface ElectronAPI {
       configLabel?: string
       loggingEnabled?: boolean
       useResumePicker?: boolean
-      /** 2.1.3-beta.31 (plan D32; the main side of PR #651):
-       *  start a new conversation, resuming none. It can only remove a resume,
-       *  never add one. Nothing sends it, and main reads nothing of it until
-       *  lane L5. The door's schema only validates the request (the parsed
-       *  copy is discarded, so a key it does not name still travels on to the
-       *  spawn): L5 names it in the schema AND in the spawn's options type,
-       *  and reads it. */
-      freshConversation?: boolean
+      /** Start a new conversation, resuming none. It can only remove a resume,
+       *  never add one (main's fresh-conversation.ts). 'when-started' (a config's
+       *  New conversation each time): the same, once the start is real. */
+      freshConversation?: boolean | 'when-started'
       agentsConfig?: Array<{
         name: string; description: string; prompt: string
         model?: string; tools?: string[]

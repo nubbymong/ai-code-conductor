@@ -10,7 +10,7 @@
  * chip says what it is now (working, idle with its tasks, idle, ended).
  */
 import { stateChipWords } from './restartControl'
-import type { SessionSign } from './sessionSign'
+import { atWork, type SessionSign } from './sessionSign'
 
 /** The sidebar card's own word for a session whose process ended (CARD_STATE_SAY.ended). */
 export const ENDED_WORD = 'ended'
@@ -25,11 +25,6 @@ export interface RowWatch {
 
 export const NO_WATCH: RowWatch = { signs: {}, seen: new Set() }
 
-/** A sign that says the session works or holds background tasks. */
-export function needsYou(sign: SessionSign | undefined): boolean {
-  return sign?.kind === 'live' && (sign.working || sign.background > 0)
-}
-
 /** A sign that says the session works now. */
 export function isWorking(sign: SessionSign | undefined): boolean {
   return sign?.kind === 'live' && sign.working
@@ -41,12 +36,12 @@ function sameSign(a: SessionSign | undefined, b: SessionSign | undefined): boole
   return a.kind !== 'live' || (b.kind === 'live' && a.working === b.working && a.background === b.background)
 }
 
-/** The watch after one read: the new signs, and every tab `eligible` says a close would end that the read says needs
- *  you, added to those seen. The same object when nothing changed (no render). */
+/** The watch after one read: the new signs, and every tab `eligible` says a close would end that the read says is at
+ *  work, added to those seen. The same object when nothing changed (no render). */
 export function stepWatch(prev: RowWatch, next: Signs, eligible: (id: string) => boolean): RowWatch {
   let seen: Set<string> | null = null
   for (const [id, sign] of Object.entries(next)) {
-    if (!prev.seen.has(id) && eligible(id) && needsYou(sign)) (seen ??= new Set(prev.seen)).add(id)
+    if (!prev.seen.has(id) && eligible(id) && atWork(sign)) (seen ??= new Set(prev.seen)).add(id)
   }
   const ids = new Set([...Object.keys(prev.signs), ...Object.keys(next)])
   let same = true

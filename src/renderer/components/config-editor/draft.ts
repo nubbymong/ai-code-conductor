@@ -83,6 +83,8 @@ export interface Draft {
   machineAccountPick: string | null
   /** The account the per-launch confirmation was ticked for. */
   ackFor: string | null
+  /** New conversation each time (utils/freshConversation.ts); a plain terminal has none. */
+  alwaysNew: boolean
   multi: boolean
   /** The remembered copy count; undefined = never set. */
   copies: number | undefined
@@ -159,6 +161,7 @@ export function openDraft(initial: Partial<TerminalConfig> | undefined, o: OpenI
     accountPick: null,
     machineAccountPick: null,
     ackFor: null,
+    alwaysNew: initial?.alwaysNewConversation === true,
     multi: initial?.allowMultiSpawn === true,
     copies: initial?.multiSpawnCount,
     pinned: initial?.pinned === true,
@@ -529,6 +532,8 @@ export function toConfig(d: Draft, c: SaveCtx): SaveOut {
     // The account a start last ran on is the start's to set; carried.
     profileId: initial?.profileId,
     pinned: d.pinned ? true : undefined,
+    // Only true is stored; a plain terminal has no conversation.
+    alwaysNewConversation: d.alwaysNew && d.harness !== 'terminal' ? true : undefined,
   }
 
   return {

@@ -24,7 +24,7 @@ import * as S from '../shared/claude-screens'
 import { stateChipWords } from '../../../src/renderer/lib/restartControl'
 
 const { composeRendererProviders } = await import('../../../src/renderer/providers')
-const { signOf, readSign } = await import('../../../src/renderer/lib/sessionSign')
+const { signOf, readSign, atWork } = await import('../../../src/renderer/lib/sessionSign')
 const { registerScreenReader } = await import('../../../src/renderer/components/terminal/screenRegistry')
 const { useActiveStore } = await import('../../../src/renderer/stores/activeStore')
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
@@ -51,6 +51,14 @@ function live(sign: ReturnType<typeof signOf>) {
   if (sign.kind !== 'live') throw new Error(`not a live sign: ${JSON.stringify(sign)}`)
   return sign
 }
+
+describe('atWork: the one rule for work a restart or a switch would end', () => {
+  it('a turn at work or a background task; an idle, ended, unlisted or unread tab is not at work', () => {
+    const sign = (working: boolean, background: number) => ({ kind: 'live' as const, working, background, screen: true })
+    expect([sign(true, 0), sign(false, 2), sign(true, 2)].map(atWork)).toEqual([true, true, true])
+    expect([sign(false, 0), { kind: 'ended' as const }, { kind: 'none' as const }, undefined].map(atWork)).toEqual([false, false, false, false])
+  })
+})
 
 describe('signOf: Claude Code', () => {
   it('a turn on its screen is working, with no background task', () => {

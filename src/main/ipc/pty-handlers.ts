@@ -76,7 +76,7 @@ import {
   type StartTokenFiles,
 } from '../spawn-folders-ahead'
 import { startSshProgramLookup } from '../ssh-program'
-import { dropResumeAtFreshStart } from '../fresh-conversation'
+import { dropResumeAtFreshStart, startsWhenStarted } from '../fresh-conversation'
 import { carryForgotten } from '../sessions/carry-doors'
 import { noteConfigLaunch } from '../config-accounts'
 
@@ -492,8 +492,9 @@ export const spawnOptionsSchema = z.object({
   useResumePicker: z.boolean().optional(),
   // Plan D32: start a new conversation, resuming none. main
   // reads it only through resumeUnlessFresh (fresh-conversation.ts), so it
-  // can only remove a resume, never add one.
-  freshConversation: z.boolean().optional(),
+  // can only remove a resume, never add one. 'when-started' (a config's New
+  // conversation each time) is the same, once the start is real.
+  freshConversation: z.union([z.boolean(), z.literal('when-started')]).optional(),
   // PERMISSIVE by design (spec 2026-06-11 §4): a registry-validated enum here
   // re-creates the restore crash — capping at low/medium/high made a restored
   // xhigh/max/ultracode session throw. Unknown levels flow through to the
@@ -1091,8 +1092,8 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     startFrom?: boolean
     loggingEnabled?: boolean
     useResumePicker?: boolean
-    /** Plan D32: start a new conversation; resume none. */
-    freshConversation?: boolean
+    /** Plan D32: start a new conversation; resume none. 'when-started': the same, once the start is real. */
+    freshConversation?: boolean | 'when-started'
     legacyVersion?: { enabled: boolean; version: string }
     agentsConfig?: Array<{ name: string; description: string; prompt: string; model?: string; tools?: string[] }>
     // Widened to string — the Zod schema's charset guard is the real contract.
@@ -1614,7 +1615,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
         // to carry. Plan D32: nor does one that starts a new
         // conversation (freshConversation): nothing is copied into the
         // other account.
-        if (!options?.resume && !options?.useResumePicker && options?.freshConversation !== true) carry = await carryForRespawn(sessionId, prepared.lease.accountId, service, () => !preparation || preparation.current)
+        if (!options?.resume && !options?.useResumePicker && !options?.freshConversation) carry = await carryForRespawn(sessionId, prepared.lease.accountId, service, () => !preparation || preparation.current)
         if (carry?.fresh) resolvedOptions = { ...resolvedOptions, codexLaunch: { ...resolvedOptions!.codexLaunch!, freshConversation: true } }
         // P3.10 round 4 (P1): a local launch waits, bounded, for the hook
         // folders (prepared asynchronously; a no-op while ready), so a tab
@@ -1731,6 +1732,16 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
       // `target.cwd`, i.e. transcript content, so registering it would have
       // laundered the same model-chosen path through a different file (second
       // pass, 2026-08-15). Only the configured directory may become a served root.
+
+      // A config's New conversation each time, on this computer: the door's own
+      // checks are behind, so from here the start begins one as any such start
+      // does, for what is told of it too. A start refused after this lets go of
+      // nothing: the drop is at the adoption. A session the helper kept for the tab is
+      // taken over by its own record, with its conversation, whatever this
+      // says, so its saved conversation stays on the start and on the labels.
+      const startsNewHere = !options?.ssh && startsWhenStarted(resolvedOptions)
+      if (startsNewHere) resolvedOptions = { ...resolvedOptions!, freshConversation: true, ...(keptForItsTab(sessionId) ? {} : { resume: undefined }) }
+
       // Canvas continuity: stamp this session's work identity so it can find
       // (and resume) work stranded by a previous session of the same
       // conversation / project (the VM "repush" bug, 2026-08-14). The folder
@@ -1742,7 +1753,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
       // canvas (ordering, the resume list, the audit line); they never
       // authorize a read.
       noteSessionSpawnForCanvas(sessionId, {
-        ...(options?.ssh ? {} : { cwd: options?.resume?.cwd ?? options?.cwd, resumeUuid: options?.resume?.uuid }),
+        ...(options?.ssh ? {} : { cwd: resolvedOptions?.resume?.cwd ?? options?.cwd, resumeUuid: resolvedOptions?.resume?.uuid }),
         // The config's display name, for the Testing pack's generated title
         // (M3). A label like the two above it: it names a run for the user and
         // authorizes nothing.

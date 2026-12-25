@@ -45,6 +45,8 @@ export interface SSHConfig {
 export interface Session {
   id: string
   configId?: string
+  /** Its config's New conversation each time, as launched; true or absent. */
+  alwaysNewConversation?: boolean
   /** What this session IS, when that is not "a launched saved config".
    *  'ask' = the Ask Conductor help session: a real interactive Claude session
    *  in the staged help workspace, deliberately WITHOUT a saved config (it is

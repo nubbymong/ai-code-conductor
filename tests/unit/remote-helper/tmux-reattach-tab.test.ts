@@ -37,7 +37,7 @@ import type { ChildProcess } from 'child_process'
 import type { SessionProvider } from '../../../src/main/providers/types'
 import { registerProvider } from '../../../src/main/providers'
 import { claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
-import { endRemoteTmuxTab, forgetRemoteHelperTab, noteRestoredRemoteTabs, remoteHelperPty, restoredTabStanding, setRemoteHelperDeps } from '../../../src/main/remote-helper'
+import { endRemoteTmuxTab, forgetRemoteHelperTab, noteRestoredRemoteTabs, remoteHelperPty, remoteTabConversation, restoredTabStanding, setRemoteHelperDeps } from '../../../src/main/remote-helper'
 import { CLIP_STAND_IN_WRAPPER, POST_CONNECT_ENV, RemoteHelperPty, SUDO_ENV, remoteSessionId } from '../../../src/main/remote-helper/session'
 import { ROUTE_WHY } from '../../../src/main/remote-helper/route'
 import { TMUX_ATTACHED_OSC, TMUX_NONE_OSC, TMUX_REATTACH_STEP } from '../../../src/main/remote-helper/tmux-reattach'
@@ -187,6 +187,21 @@ describe('the launch of a tab whose session may run under tmux', () => {
       expect(logs.some((l) => l.startsWith(`[remote-helper] ${id}: through the session helper on dev@rocky.lan:22`) && l.includes('attaches to its session under tmux'))).toBe(true)
       // Not kept by the helper: tmux keeps its session; the away clock is the helper's.
       expect(tab.pty.untilEnded).toBe(false)
+    } finally {
+      tab.pty.kill()
+      forgetRemoteHelperTab(id)
+    }
+  })
+
+  it('a config\'s New conversation each time, on a start that attaches under tmux: the conversation stays the tab\'s', async () => {
+    const id = 'tab-restored-new-each-time'
+    const saved = '0f8fad5b-d9cb-469f-a165-70867728950e'
+    noteRestoredRemoteTabs([{ id }])
+    const tab = await started(id, PERSISTENT, { resume: { uuid: saved, cwd: '/home/dev/work' }, freshConversation: 'when-started' })
+    try {
+      expect(argv(tab.holder)[3]).toContain(TMUX_REATTACH_STEP)
+      await new Promise((r) => setTimeout(r, 150))
+      expect(remoteTabConversation(id)).toBe(saved)
     } finally {
       tab.pty.kill()
       forgetRemoteHelperTab(id)

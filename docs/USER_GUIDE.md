@@ -385,8 +385,10 @@ instance of it. You can run many sessions from the same config.
 - **Restart, on this computer or on its machine.** **Restart**, at the right
   of every session's status line, ends Claude Code or Codex where it runs and
   starts it again on the same conversation (by its id; a tab with none of its
-  own yet starts a new one), with the tab's account, folder, model
-  and partner terminal kept. Every press opens a short warning first, *Restart
+  own yet starts a new one, and so does a config with **New conversation each
+  time** on, under Session behaviour), with the tab's account, folder, model
+  and partner terminal kept. A session card's right-click menu has the same
+  **Restart**. Every press opens a short warning first, *Restart
   session*, with the session's state; **Tell session** asks a busy session to
   stop its background agents and commands, then write a resume prompt, and nothing restarts
   until you press **Restart**. When an update is waiting, Restart says so,
@@ -1179,7 +1181,7 @@ confirm it (see *Sign-in recovery* below).
   *plan* only while Codex shows its Plan mode.
 - **Restart.** **Restart**, at the right of a Codex session's status line,
   carries on with the same conversation (a new one if the session had none
-  yet). Its warning offers **Pick a conversation**: with it on, Restart lists
+  yet, or if its config has **New conversation each time**). Its warning offers **Pick a conversation**: with it on, Restart lists
   the session's recent conversations in the terminal (type a number to pick one, or `n` for a new one). The list
   includes the project's other git worktrees, tagged with the worktree's name,
   and leads with a session's name where you gave it one. A Codex session that
@@ -1206,6 +1208,9 @@ confirm it (see *Sign-in recovery* below).
   restarts there and carries on in the same conversation, which CCC copies
   into that account's folder. When the conversation cannot come along whole,
   the tab's toast says **Conversation not carried**; point at it for why.
+  While a session works, or keeps background work running, a switch asks
+  first (Claude Code and Codex alike): **Wait for it**, **Switch now** or
+  **Cancel**.
 - **Status line.** A Codex session's status line shows its account, model and
   effort, tokens, lines changed (counted from Codex's edits), duration (the
   conversation's running time, carried on across restarts) and its 5-hour and

@@ -56,7 +56,8 @@ const { useRowColour } = await import('../../../src/renderer/components/switch-a
 const { forgetSwitchListReads } = await import('../../../src/renderer/components/switch-account/useSwitchList')
 const { useAccountSessions, forgetAccountsKeptSessions } = await import('../../../src/renderer/components/accounts/useAccountSessions')
 const { SwitchAccountTabHost } = await import('../../../src/renderer/components/SwitchAccountChoice')
-const { useSwitchChoiceStore } = await import('../../../src/renderer/hooks/useSwitchAccount')
+const { useSwitchChoiceStore, cancelSwitchWait } = await import('../../../src/renderer/hooks/useSwitchAccount')
+const { useActiveStore } = await import('../../../src/renderer/stores/activeStore')
 const { takeFreshConversation } = await import('../../../src/renderer/hooks/useRestartSession')
 const { switchAccountItems } = await import('../../../src/renderer/utils/switchAccountItems')
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
@@ -357,6 +358,22 @@ describe('the dialog', () => {
     expect(takeFreshConversation('sess-1')).toBe(true)
   })
 
+  it('a tab at work: asks about the work first, and Wait for it shuts the dialog with nothing switched', async () => {
+    await openDialog(local())
+    // Output moving: the tab counts as working where its screen cannot be read.
+    useActiveStore.setState({ activeIds: new Set(['sess-1']) })
+    await click(byTest(`switch-row-${pid('res3arch')}`))
+    expect(byTest('switch-work-dialog')).not.toBeNull()
+    expect(byTest('switch-account-dialog')).not.toBeNull()
+    await click(byTest('switch-work-wait'))
+    expect(byTest('switch-work-dialog')).toBeNull()
+    expect(byTest('switch-account-dialog')).toBeNull()
+    expect(useSwitchChoiceStore.getState().waiting['sess-1']).toBe(true)
+    expect(killSessionPtyMock).not.toHaveBeenCalled()
+    cancelSwitchWait('sess-1')
+    useActiveStore.setState({ activeIds: new Set() })
+  })
+
   it('a tab on no conversation: a press switches at once, with no question, and the dialog goes', async () => {
     getResumeTarget.mockResolvedValueOnce(null)
     await openDialog(local())
@@ -464,6 +481,8 @@ describe('the menu has the keyboard (the approved mockup v3)', () => {
     await openMenu(local(), vi.fn(), vi.fn(), false)
     await key('ArrowDown')
     expect(document.activeElement).toBe(byTest('session-ctx-switch'))
+    await key('ArrowDown')
+    expect(document.activeElement).toBe(byTest('session-ctx-restart'))
     // Sentence case, as its neighbours (VM review of 2.1.3-beta.33, finding 11).
     await key('ArrowDown')
     expect(document.activeElement?.textContent).toBe('Close session')
@@ -497,6 +516,7 @@ describe('the menu has the keyboard (the approved mockup v3)', () => {
     expect(document.activeElement).toBe(byTest('session-ctx-switch'))
     expect(onDismiss).not.toHaveBeenCalled()
     // Right on an item with no layer does nothing.
+    await key('ArrowDown')
     await key('ArrowDown')
     await key('ArrowRight')
     expect(document.activeElement?.textContent).toBe('Close session')

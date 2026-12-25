@@ -1354,6 +1354,14 @@
    "asks": "!options?.ssh",
    "nth": 4,
    "entry": "K14",
+   "why": "A config’s New conversation each time (the option’s value when-started) is one rule on both sides: here the door turns it into a new conversation behind its last refusal; a start on another machine carries it on to the session helper’s path, which lets go of the conversation once the machine runs a new session."
+  },
+  {
+   "file": "src/main/ipc/pty-handlers.ts",
+   "in": "spawnSession",
+   "asks": "!options?.ssh",
+   "nth": 5,
+   "entry": "K14",
    "why": "The config’s last account is recorded for a local agent start with a config; a remote start records its account from the machine, as the account kind says."
   },
   {
@@ -1844,30 +1852,30 @@
    "why": "The partner terminal’s home folder is asked for when the shell starts at home on a local session; for a far one it reads the machine’s own home (the first press of D49)."
   },
   {
-   "file": "src/renderer/components/RestartControl.tsx",
-   "in": "RestartControl",
+   "file": "src/renderer/hooks/useRestartInput.ts",
+   "in": "useRestartInput",
    "asks": "restartTabKind(session, viaHelper)",
    "entry": "K9",
    "why": "The restart kind of a tab (local, remote, ssh-tmux) is read once and then drives which restart buttons show; the kind is the one rule for both sides, restartTabKind."
   },
   {
-   "file": "src/renderer/components/RestartControl.tsx",
-   "in": "RestartControl",
+   "file": "src/renderer/hooks/useRestartInput.ts",
+   "in": "useRestartInput",
    "asks": "isFarKind(kind)",
    "entry": "K9",
    "why": "`far` is whether the restart kind is not local: it chooses the wording that says the program runs on a machine."
   },
   {
-   "file": "src/renderer/components/RestartControl.tsx",
-   "in": "RestartControl",
+   "file": "src/renderer/hooks/useRestartInput.ts",
+   "in": "useRestartInput",
    "asks": "kind === 'remote'",
    "nth": 1,
    "entry": "K9",
    "why": "The machine’s own install of the program counts for a remote kind (or a checked machine), the local install for a local one."
   },
   {
-   "file": "src/renderer/components/RestartControl.tsx",
-   "in": "RestartControl",
+   "file": "src/renderer/hooks/useRestartInput.ts",
+   "in": "useRestartInput",
    "asks": "kind === 'remote'",
    "nth": 2,
    "entry": "D28",
@@ -2299,6 +2307,13 @@
    "why": "The sentence that says where a config’s session would start (a machine or a local session) reads the config’s connection record."
   },
   {
+   "file": "src/renderer/components/sidebar/RestartFromMenu.tsx",
+   "in": "CardWarning",
+   "asks": "useHelperTabHost(session)",
+   "entry": "K10",
+   "why": "A card's Restart reads whether its tab is a helper tab, as the status line does, so it is the same kind of restart (restartTabKind)."
+  },
+  {
    "file": "src/renderer/components/sidebar/SessionRow.tsx",
    "in": "SessionRow",
    "asks": "conn !== 'local'",
@@ -2500,7 +2515,7 @@
   },
   {
    "file": "src/renderer/hooks/useSwitchAccount.ts",
-   "in": "useSwitchAccount",
+   "in": "switchNow",
    "asks": "session.sshConfig",
    "nth": 1,
    "entry": "D85",
@@ -2508,7 +2523,7 @@
   },
   {
    "file": "src/renderer/hooks/useSwitchAccount.ts",
-   "in": "useSwitchAccount",
+   "in": "switchNow",
    "asks": "session.sshConfig",
    "nth": 2,
    "entry": "K10",
@@ -2516,11 +2531,25 @@
   },
   {
    "file": "src/renderer/hooks/useSwitchAccount.ts",
-   "in": "useSwitchAccount",
+   "in": "switchNow",
    "asks": "session.sshConfig",
    "nth": 3,
    "entry": "K10",
    "why": "The carry of the conversation on a switch is offered for a remote tab through the helper, where it is a carry of the machine’s own journals, and for a local one by the local carry."
+  },
+  {
+   "file": "src/renderer/hooks/useSwitchAccount.ts",
+   "in": "switchWouldGo",
+   "asks": "session.sshConfig",
+   "entry": "K10",
+   "why": "Running work is asked about before a switch that would go ahead: the machine’s route says so for a remote tab, the account lists for a local one; the question is the same."
+  },
+  {
+   "file": "src/renderer/hooks/useSwitchAccount.ts",
+   "in": "waitThenGo",
+   "asks": "tab.sessionType === 'ssh'",
+   "entry": "K10",
+   "why": "A switch that waits for work to end does not take a remote tab’s ended connection for the end of its work, which may run on there; a local tab’s ended process is the end of it."
   },
   {
    "file": "src/renderer/lib/askAppState.ts",

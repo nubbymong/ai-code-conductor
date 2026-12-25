@@ -1,13 +1,16 @@
 import React from 'react'
 import { Session } from '../../stores/sessionStore'
 import { ItemMenu, menuBlock, menuLabel, menuRule, type MenuEntry, type MenuItem } from '../ui/ItemMenu'
-import { asks, MENU_WORDS } from '../ui/menuWords'
+import { asks, MENU_WHY, MENU_WORDS } from '../ui/menuWords'
+import { nothingRuns, openRestartWarning, useRestartHeld } from '../../hooks/useRestartInput'
+import { RESTART_WORDS } from '../../lib/restartControl'
 import type { SwitchAccountItem } from '../../utils/switchAccountItems'
 import { useSwitchList } from '../switch-account/useSwitchList'
 import { switchGroups, type SwitchGroupId, type SwitchRow } from '../switch-account/model'
 import { GroupHead, ResetHours, RowDot, RowName, rowTickColour, SharePill, useRowColour } from '../switch-account/SwitchRows'
 import { useSwitchDialogStore } from '../switch-account/SwitchAccountDialog'
-import { OTHER_ACCOUNTS, SWITCH_ACCOUNT } from '../accounts/words'
+import { cancelSwitchWait, useSwitchChoiceStore } from '../../hooks/useSwitchAccount'
+import { CANCEL, OTHER_ACCOUNTS, SWITCH_ACCOUNT, SWITCH_WAITING } from '../accounts/words'
 import { pinMenuLabel, WATCHDOG_CHECK_ITEMS, WATCHDOG_UNAVAILABLE_HINT } from './sessionsPanelState'
 
 export type WatchdogCheckKey = 'rateLimit' | 'overload' | 'safeguard'
@@ -84,6 +87,10 @@ export interface SessionMenuSwitch {
 export type SessionMenuView = Omit<SessionContextMenuProps, 'x' | 'y' | 'from' | 'session' | 'onDismiss' | 'canSwitchAccount' | 'switchItems' | 'onSwitchAccount'> & {
   provider: Session['provider']
   switchAccount?: SessionMenuSwitch | null
+  /** 2.1.3-beta.44: a switch of this session waits for its work to end. */
+  switchWaiting?: { cancel: () => void } | null
+  /** The tab's Restart: its warning at the card, refused with `why`. */
+  restart?: { why: string | null; run: () => void }
 }
 
 /** An account of Switch account's layer: its tick (the one the tab runs on,
@@ -111,7 +118,8 @@ const accountItem = ({ row, colour }: { row: SwitchRow; colour: string }, onSwit
  * 1 A session row's (2.1.3-beta.38 lane MENU38: the one menu part): Rename…,
  * its config's pin, the live watchdog checks (switches), Remove from group,
  * the account's sign-ins, Switch account (its accounts in a layer to the
- * side: the owner's note of 14 Dec 2026, "simple, layered"), Close session.
+ * side: the owner's note of 14 Dec 2026, "simple, layered"), Restart (its
+ * warning at the card, sidebar/RestartFromMenu), Close session.
  */
 export function sessionMenu(v: SessionMenuView): MenuEntry[] {
   // WP2 PR 4, P4.6 (row 58): Claude's account items act on a Claude account's
@@ -180,7 +188,10 @@ export function sessionMenu(v: SessionMenuView): MenuEntry[] {
   }
 
   const sw = v.switchAccount
-  if (sw) {
+  if (v.switchWaiting) {
+    // 2.1.3-beta.44: in Switch account's place, with its one way out.
+    out.push(menuRule('switch'), { id: 'switch', label: SWITCH_WAITING, sub: [{ id: 'switch-cancel', label: CANCEL, run: v.switchWaiting.cancel, testId: 'session-ctx-switch-cancel' }], testId: 'session-ctx-switch' })
+  } else if (sw) {
     // 2.1.3-beta.33 (#550, the approved mockup v3): the accounts signed in on
     // the tab's machine, Not in use then In use, the least used first, each
     // with its share and the hours to its reset; then "Other accounts..."
@@ -199,7 +210,9 @@ export function sessionMenu(v: SessionMenuView): MenuEntry[] {
     out.push(menuRule('switch'), { id: 'switch', label: SWITCH_ACCOUNT, sub, testId: 'session-ctx-switch' })
   }
 
-  out.push(menuRule('close'), { id: 'close', label: MENU_WORDS.closeSession, red: true, run: v.onClose, testId: 'session-ctx-close' })
+  out.push(menuRule('close'))
+  if (v.restart) out.push({ id: 'restart', label: asks(RESTART_WORDS.restart), run: v.restart.run, why: v.restart.why, testId: 'session-ctx-restart' })
+  out.push({ id: 'close', label: MENU_WORDS.closeSession, red: true, run: v.onClose, testId: 'session-ctx-close' })
   return out
 }
 
@@ -213,12 +226,17 @@ export default function SessionContextMenu({
   const switchList = useSwitchList(showSwitch ? session : null)
   const colourOf = useRowColour()
   const groups = switchList ? switchGroups(switchList.rows, true).map((g) => ({ id: g.id, rows: g.rows.map((row) => ({ row, colour: colourOf(row) })) })) : []
+  const held = useRestartHeld(session.id)
+  const waits = useSwitchChoiceStore((s) => !!s.waiting[session.id])
+  const restartWhy = held ? MENU_WHY.busy : nothingRuns(session) ? RESTART_WORDS.nothingRunning : null
   return (
     <ItemMenu
       label="Session"
       items={sessionMenu({
         ...rest,
         provider: session.provider,
+        switchWaiting: waits ? { cancel: () => cancelSwitchWait(session.id) } : null,
+        restart: { why: restartWhy, run: () => openRestartWarning(session.id, 'card') },
         switchAccount: showSwitch && onSwitchAccount
           ? { groups, onSwitch: (id) => onSwitchAccount(id), onOtherAccounts: () => useSwitchDialogStore.getState().open(session.id) }
           : null,

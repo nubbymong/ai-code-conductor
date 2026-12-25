@@ -230,6 +230,8 @@ export interface CodexOptions {
 export interface SavedSession {
   id: string
   configId?: string
+  /** Its config's New conversation each time, as launched; true or absent. */
+  alwaysNewConversation?: boolean
   /** Mirrors Session.kind so a restored Ask Conductor session comes back AS one
    *  (docked pill, tab monogram, banded header) instead of a plain config-less
    *  session. The opening question is NOT part of this record -- see the

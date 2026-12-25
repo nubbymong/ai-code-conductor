@@ -27,6 +27,7 @@ import SidebarNav from './sidebar/SidebarNav'
 import ConfigRow from './sidebar/ConfigRow'
 import SessionRow from './sidebar/SessionRow'
 import SessionContextMenu from './sidebar/SessionContextMenu'
+import { RestartFromMenu } from './sidebar/RestartFromMenu'
 import ConfigEditGuardDialog from './sidebar/ConfigEditGuardDialog'
 import { configEditGuardState } from './sidebar/configEditGuard'
 import { openArtifactsPerSetting, showClosedSignIn, claudeWebActionProfileId, codexWebActionAccountId } from '../lib/claude-web-targets'
@@ -1888,6 +1889,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
           : savedHeadMenu({ empty: !configs.some((c) => c.groupId === groupId), onStartAll: () => { void launchGroup(groupId) }, onRename, onDelete: () => removeGroup(groupId) })
         return <ItemMenu label="Group" items={items} at={at} onClose={() => setGroupHeadMenu(null)} testId="head-menu" />
       })()}
+      <RestartFromMenu />
       {sessionContextMenu && (() => {
         const s = sessions.find((s) => s.id === sessionContextMenu.sessionId)
         if (!s) return null

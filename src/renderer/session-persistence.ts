@@ -6,6 +6,7 @@ import { useCommandBarStore } from './stores/commandBarStore'
 import type { SessionState, SavedSession } from './types/electron'
 import { migrateColorRecords } from './utils/migrateIdentityColors'
 import { markSessionForResumePicker } from './utils/resumePicker'
+import { markFreshConversation, startsNewConversation } from './utils/freshConversation'
 import { shouldPredetermineRestoredAccount } from './utils/sessionLaunch'
 import { buildDetachedRemote } from './utils/detachedRemotes'
 import { isConfigLaunchBlocked } from './hooks/useLaunchConfig'
@@ -98,6 +99,7 @@ export function buildSessionState(): SessionState {
     // of its own: one would be stale after /clear or /resume inside the tab.
     resumeUuid: s.resumeUuid,
     resumeCwd: s.resumeCwd,
+    ...(s.alwaysNewConversation ? { alwaysNewConversation: true } : {}),
     claudeOptions: (s.provider ?? 'claude') === 'claude' ? {
       model: s.model || undefined,
       legacyVersion: s.legacyVersion,
@@ -820,6 +822,7 @@ export async function restoreSavedSessions(
         // TerminalView passes `resume:{uuid,cwd}` through pty.spawn on relaunch.
         resumeUuid: saved.resumeUuid,
         resumeCwd: saved.resumeCwd,
+        ...(saved.alwaysNewConversation === true ? { alwaysNewConversation: true } : {}),
         codexOptions: saved.codexOptions,
         // #877: the status this tab's card showed when the app let go of it for an update.
         ...(saved.hadStatus === true ? { hadStatus: true } : {}),
@@ -847,6 +850,14 @@ export async function restoreSavedSessions(
       // spawn resumes THAT conversation directly (cwd-overridden) -- so the
       // resume PICKER is only the fallback for sessions WITHOUT a persisted uuid.
       const hasExactResume = !!(session.resumeUuid && session.resumeCwd)
+      // A config that starts a new conversation each time: the tab that comes
+      // back opens no list, and once it really starts it begins one, whatever
+      // it was saved on. A session found still running is attached to and keeps
+      // its conversation.
+      if (unavailableAssistantOf(session) === undefined && startsNewConversation(session)) {
+        markFreshConversation(session.id, 'when-started')
+        continue
+      }
       if (!session.shellOnly && session.sessionType === 'local' && !hasExactResume && unavailableAssistantOf(session) === undefined) {
         markSessionForResumePicker(session.id)
       }

@@ -341,10 +341,11 @@ describe('ci.yml: the Snap e2e job only reads, runs Playwright once per test, an
     expect(splash.ms / MIN).toBe(1.5)
     // 2.1.3-beta.42, WAIT42 PR 7: the session restore check, which no job ran before: its start hook (120 s) and close hook (60 s), and four tests of 90 s
     // (the hard crash's restore, a corrupt file recovered from its mirror, one with no mirror, and the update's way); 2.1.3-beta.43 (WAIT42 PR 8) adds a
-    // fifth of 90 s, a choice of some in the Resume sessions window.
+    // fifth of 90 s, a choice of some in the Resume sessions window; 2.1.3-beta.44 a sixth of 150 s, with two starts of an app of its own (a card's
+    // Restart, and a config with New conversation each time).
     const sessionRestore = slots('tests/e2e/session-restore.spec.ts')
-    expect({ hooks: sessionRestore.hooks, tests: sessionRestore.tests, own: sessionRestore.own }, 'the session restore spec: its start hook, its close hook and five tests, each with a bound of its own').toEqual({ hooks: 2, tests: 5, own: [120_000, 60_000, 90_000, 90_000, 90_000, 90_000, 90_000] })
-    expect(sessionRestore.ms / MIN).toBe(10.5)
+    expect({ hooks: sessionRestore.hooks, tests: sessionRestore.tests, own: sessionRestore.own }, 'the session restore spec: its start hook, its close hook and six tests, each with a bound of its own').toEqual({ hooks: 2, tests: 6, own: [120_000, 60_000, 90_000, 90_000, 90_000, 90_000, 90_000, 150_000] })
+    expect(sessionRestore.ms / MIN).toBe(13)
     // 2.1.3-beta.42, WAIT42 PR 7: the first launch after an update, which no job ran either: its start hook, its close hook and five tests, none with a
     // bound of its own.
     const firstLaunch = slots('tests/e2e/first-launch-whats-new.spec.ts')
@@ -405,11 +406,11 @@ describe('ci.yml: the Snap e2e job only reads, runs Playwright once per test, an
     expect(startMeasure.ms / MIN).toBe(10)
 
     const checks = accounts.ms + motion.ms + toast.ms + sidebar.ms + services.ms + sentinel.ms + logs.ms + commandButtons.ms + cloudAgents.ms + groupDrag.ms + hangRecord.ms + crashKeepers.ms + configEditor.ms + statuses.ms + agentTools.ms + strip.ms + splash.ms + sessionRestore.ms + firstLaunch.ms + upgradeQuestion.ms + stampedAhead.ms + rightPress.ms + startMeasure.ms
-    expect(checks / MIN).toBe(224.5)
+    expect(checks / MIN).toBe(227)
     expect(minutes('')).toBe(Math.ceil((build + checks) / MIN))
     expect(minutes('probe')).toBe(Math.ceil((build + pw2 + 2 * pw1 + checks) / MIN))
     expect(minutes('gate')).toBe(Math.ceil((build + gate + checks) / MIN))
-    expect([minutes(''), minutes('probe'), minutes('gate')]).toEqual([270, 302, 317])
+    expect([minutes(''), minutes('probe'), minutes('gate')]).toEqual([272, 305, 319])
     for (const s of job.steps) expect((s as { 'timeout-minutes'?: unknown })['timeout-minutes'], String(s.name)).toBeUndefined()
   })
 })

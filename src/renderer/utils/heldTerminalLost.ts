@@ -58,6 +58,7 @@ import type { Session } from '../stores/sessionStore'
 import { useSessionStore } from '../stores/sessionStore'
 import { restartPartnerNow, restartSessionNow } from '../hooks/useRestartSession'
 import { restartPicksConversation } from './launchAccount'
+import { startsNewConversation } from './freshConversation'
 import { clearSpawned } from '../ptyTracker'
 import { parentOfPartnerPtyId, partnerPlaceOfPtyId, partnerPtyIdOf, type PartnerPlace } from '../../shared/multi-spawn-rule'
 
@@ -220,7 +221,8 @@ async function startSessionAgain(ptyId: string, pending: PendingTab, deps: LostT
     return
   }
   // None known: as its own Restart starts it (the picker, or main's own).
-  const pickConversation = !plain && target === null && restartPicksConversation(live.provider)
+  // A config that starts a new conversation each time starts one here too, with no list.
+  const pickConversation = !plain && target === null && !startsNewConversation(live) && restartPicksConversation(live.provider)
   const overrides: Partial<Session> | undefined = target ? { resumeUuid: target.uuid, resumeCwd: target.cwd } : undefined
   // A partner lost meanwhile is started by the same Restart (its process is
   // ended with the session's, and both views mount again); one that runs is

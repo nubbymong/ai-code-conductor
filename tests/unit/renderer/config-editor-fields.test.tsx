@@ -175,6 +175,39 @@ describe('FIELDS (d): the one line of each group', () => {
   })
 })
 
+describe('New conversation each time', () => {
+  it('has a row for every harness with a conversation, on both places, and none for a plain terminal', () => {
+    for (const w of PLACES) {
+      for (const id of PROVIDER_IDS) expect(rowsFor(id, w).has('session-new-conversation'), `${id} ${w}`).toBe(true)
+      expect(rowsFor('terminal', w).has('session-new-conversation')).toBe(false)
+    }
+    expect(placeTable().has('alwaysNewConversation')).toBe(true)
+  })
+
+  it('is read from a config, and named on the Session line while it is on', () => {
+    const on = openDraft(savedConfig({ alwaysNewConversation: true } as never), { registry: REGISTRY, firstChoosable: HARNESSES[0] })
+    expect(on.alwaysNew).toBe(true)
+    expect(openDraft(savedConfig({} as never), { registry: REGISTRY, firstChoosable: HARNESSES[0] }).alwaysNew).toBe(false)
+    expect(summaries(draftOf({ alwaysNew: true }), names).session).toBe('New conversation each time · transcripts indexed')
+    expect(summaries(draftOf({ alwaysNew: true }, 'terminal'), names).session).toBe('Default')
+  })
+})
+
+describe('New conversation each time: what a save stores', () => {
+  beforeEach(() => { stubBridge(); resetStores() })
+
+  it('true once switched on, nothing once switched off', async () => {
+    for (const [stored, saved] of [[undefined, true], [true, undefined]] as const) {
+      const m = await mountEditor({ initial: savedConfig(stored ? { alwaysNewConversation: stored } as never : {}) })
+      m.press('session-new-conversation-switch')
+      await m.save()
+      expect(m.onConfirm, String(stored)).toHaveBeenCalledTimes(1)
+      expect((m.onConfirm.mock.calls[0][0] as Record<string, unknown>).alwaysNewConversation).toBe(saved)
+      m.unmount()
+    }
+  })
+})
+
 describe('FIELDS (b): every row the editor says applies is drawn, and none else', () => {
   beforeEach(() => { stubBridge(); resetStores() })
 

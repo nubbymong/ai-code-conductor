@@ -46,6 +46,8 @@ export const RESTART_WORDS = Object.freeze({
   untested: 'newer than tested',
   notRestarted: 'Not restarted',
   notTold: 'Not told',
+  /** A session card's menu: its Restart is refused where nothing runs in the tab. */
+  nothingRunning: 'Nothing is running',
 })
 
 /** The control's update state: "<Name> update". */

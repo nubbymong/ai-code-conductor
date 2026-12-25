@@ -271,6 +271,16 @@ export const RATE_LIMITED_PAGE_TITLE = 'Background check rate limited'
 
 /** The menu item that opens the list, and the dialog's title. */
 export const SWITCH_ACCOUNT = 'Switch account'
+/** 2.1.3-beta.44: the question before a switch ends running work, and the
+ *  card's menu while a switch waits for that work to end. */
+export const WORK_RUNNING = 'Work is still running'
+/** That question where the assistant's open question is the only sign: its
+ *  title, and its state chip. */
+export const QUESTION_OPEN = 'A question is open'
+export const QUESTION_OPEN_CHIP = 'Question open'
+export const WAIT_FOR_IT = 'Wait for it'
+export const SWITCH_NOW = 'Switch now'
+export const SWITCH_WAITING = 'Switch waiting'
 /** The two groups, the accounts not in use first. */
 export const NOT_IN_USE = 'Not in use'
 export const IN_USE = 'In use'

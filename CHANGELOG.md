@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 > The left panel has groups only and no scrollbar.
 
+### Added
+- Restart is in a session's right-click menu.
+- A config can start a new conversation each time. Thanks to ssbn for the contribution.
+
 ### Changed
 - The session list has no scrollbar. When there is more above or below, a chevron shows at that edge.
 - The left panel has groups only. Your sections show as groups, in the same order.
@@ -20,6 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The small arrow beside a group's name now points down while its list is open, and right when it is folded.
 - Right-click a group's name for its menu; double-click it to rename.
 - The Canvas buttons on your tabs now share one read.
+- Switch account asks first when work is still running or a question is open.
 
 ### Fixed
 - The canvas list no longer says a canvas could not be read when it was only never annotated.

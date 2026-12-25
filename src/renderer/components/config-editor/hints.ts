@@ -21,6 +21,7 @@ export const HINTS = Object.freeze({
   secretArgWindows: ' A value longer than about 8,000 characters will not reach a tool launched through a .cmd wrapper, a limit of the Windows command line itself.',
   secretToken: 'Type {secret} in Command or Arguments where the value goes.',
   persistent: 'Keeps the session running when you disconnect',
+  newConversation: 'Each start begins a new conversation; a switch of account keeps it',
   multiSpawn: 'Launch several copies of this config at once',
   logs: 'Turning it off stops indexing at once; turning it on applies to sessions started after it',
   autoMemory: 'Lets the assistant keep its own memory notes',
