@@ -244,10 +244,8 @@
     "lines": {
       "parts": [
         {
-          "terminal": "Set model to"
-        },
-        {
-          "terminal": "Set effort level to"
+          "terminal": "/model sonnet",
+          "through": "Set effort level to high"
         },
         {
           "map": "status-strip.effort.pill"
@@ -479,7 +477,8 @@
           "map": "status-strip.effort.pill"
         },
         {
-          "terminal": "Set model to",
+          "terminal": "/model sonnet",
+          "through": "Set effort level to high",
           "view": "lines"
         }
       ],

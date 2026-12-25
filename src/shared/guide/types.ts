@@ -63,6 +63,9 @@ export interface PartRef {
   session?: string
   /** A line of a terminal that holds this text. */
   terminal?: string
+  /** With `terminal`: the block from that line through the line that holds this
+   *  text, as one part. */
+  through?: string
   /** The test id of the frame the page is in; `uxid` names the part in it. */
   frame?: string
   /** A selector the search stays inside. */

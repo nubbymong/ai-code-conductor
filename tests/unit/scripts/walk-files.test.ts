@@ -59,6 +59,7 @@ function drawn(source: string, id: string): boolean {
 function faults(t: PartRef): string[] {
   const out: string[] = []
   // A terminal's line and a part of the page in the canvas are not the app's own code.
+  if (t.through !== undefined && t.terminal === undefined) return ['a block is a terminal line through another']
   if (t.terminal !== undefined) return out
   if (t.frame !== undefined) return t.uxid ? out : ['a part of a page needs its own id']
   if (t.session !== undefined && !CONTENT.SESSIONS.some((s) => s.label === t.session) && !t.file) out.push(`no sample session is called ${t.session}`)
@@ -221,6 +222,7 @@ describe('the rules of a step', () => {
     expect(faults({ map: 'no.such.part' })).not.toEqual([])
     expect(faults({ file: 'src/renderer/components/no-such-file.tsx', testid: 'x' })).not.toEqual([])
     expect(faults({ testid: 'x' })).not.toEqual([])
+    expect(faults({ file: 'src/renderer/components/TitleBar.tsx', through: 'x' })).not.toEqual([])
     expect(drawn('testid={`${prefix}-menu-item`}', 'model-menu-item')).toBe(true)
     expect(drawn('key={`${a}-${b}`}', 'model-menu-item')).toBe(false)
   })

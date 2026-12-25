@@ -73,6 +73,14 @@ function restPicture(step) {
   return step.acts[step.acts.length - 1][picture]
 }
 
+/** The one box round several, or none for none. */
+function unionOf(list) {
+  if (!list.length) return null
+  const x = Math.min(...list.map((b) => b.x))
+  const y = Math.min(...list.map((b) => b.y))
+  return { x, y, width: Math.max(...list.map((b) => b.x + b.width)) - x, height: Math.max(...list.map((b) => b.y + b.height)) - y }
+}
+
 /** What is ringed at rest, each with the view it is seen through. */
 function ringsOf(step) {
   if (step.shows && step.shows.length) return step.shows
@@ -157,4 +165,4 @@ function themesAgree(dark, light, views) {
   return dark.flatMap((step, i) => (moment(step, views.dark) === moment(light[i], views.light) ? [] : [`step ${i + 1}: dark rests on ${moment(step, views.dark)}, light on ${moment(light[i], views.light)}`]))
 }
 
-module.exports = { WINDOW, STAGE, SCALE, FLAT_MOST, pickView, inside, aim, restsOn, restPicture, ringsOf, faultsOf, oneColourShare, stageShare, shown, themesAgree }
+module.exports = { WINDOW, STAGE, SCALE, FLAT_MOST, pickView, inside, aim, restsOn, restPicture, ringsOf, unionOf, faultsOf, oneColourShare, stageShare, shown, themesAgree }

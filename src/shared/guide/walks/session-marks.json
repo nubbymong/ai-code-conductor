@@ -143,6 +143,10 @@
         {
           "file": "src/renderer/components/sidebar/SessionRow.tsx",
           "session": "pipeline"
+        },
+        {
+          "terminal": "Do you want to proceed?",
+          "through": "3. No"
         }
       ]
     },
@@ -303,7 +307,8 @@
           "session": "api-gateway"
         },
         {
-          "terminal": "Do you want to proceed?"
+          "terminal": "Do you want to proceed?",
+          "through": "3. No"
         }
       ],
       "acts": [

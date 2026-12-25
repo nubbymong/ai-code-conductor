@@ -201,8 +201,6 @@ async function present(page, t, { press = false, timeout = WAIT_MS } = {}) {
   return one
 }
 
-/** Where an element is. One laid out as its children alone has no box of its
- *  own: theirs, taken together. */
 /** A terminal's row is as wide as the terminal: what a walk names is the words
  *  in it, so their extent is the part's box. Null for anything else. */
 function wordsOfRow(el) {
@@ -225,6 +223,8 @@ function wordsOfRow(el) {
   return words.width ? { x: words.left, y: row.top, width: words.width, height: row.height } : null
 }
 
+/** Where an element is. One laid out as its children alone has no box of its
+ *  own: theirs, taken together. */
 async function boxOf(one) {
   return (await one.evaluate(wordsOfRow)) || (await one.boundingBox()) || (await one.evaluate((el) => {
     const all = [...el.querySelectorAll('*')].map((c) => c.getBoundingClientRect()).filter((r) => r.width && r.height)
@@ -236,9 +236,25 @@ async function boxOf(one) {
 }
 const rounded = (box) => (box ? [box.x, box.y, box.width, box.height].map((v) => Math.round(v * 10) / 10) : null)
 
+/** Which row of its terminal a row is. */
+function rowIndex(el) { return [...el.parentElement.children].indexOf(el) }
+
+/** A block of a terminal: the words of the rows from `first`, the one found by
+ *  `terminal`, through the one found by `through`, as one box. */
+async function boxOfBlock(page, t, first) {
+  const last = await present(page, { terminal: t.through }, { timeout: 2000 })
+  const from = await first.evaluate(rowIndex)
+  const to = await last.evaluate(rowIndex)
+  if (to < from) throw new Error(`${nameOfRef(t)}: "${t.through}" stands above it`)
+  const rows = []
+  for (let i = from; i <= to; i++) rows.push(await first.locator(`xpath=../*[${i + 1}]`).evaluate(wordsOfRow))
+  return boxes.unionOf(rows.filter(Boolean))
+}
+const boxOfPart = async (page, t, one) => (t.through ? boxOfBlock(page, t, one) : boxOf(one))
+
 async function describe(page, t) {
   const one = await present(page, t, { timeout: 2000 })
-  const box = await boxOf(one)
+  const box = await boxOfPart(page, t, one)
   if (t.uncut && await one.evaluate((el) => [el, ...el.querySelectorAll('*')].some((n) => getComputedStyle(n).textOverflow === 'ellipsis' && n.scrollWidth > n.clientWidth + 1))) {
     throw new Error(`${nameOfRef(t)} is cut short: its words do not all show`)
   }
@@ -600,7 +616,7 @@ async function lookAt(page, walk, step, views) {
     for (const part of view.parts) {
       let box = null
       if (part === 'window') box = [0, 0, WINDOW.width, WINDOW.height]
-      else if (await visibleCount(page, part)) box = rounded(await boxOf(locate(page, part).filter({ visible: true }).first()))
+      else if (await visibleCount(page, part)) box = rounded(await boxOfPart(page, part, locate(page, part).filter({ visible: true }).first()))
       if (!box) continue
       const was = views[name]
       if (!was) { views[name] = box; continue }
