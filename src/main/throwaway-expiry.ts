@@ -1,12 +1,12 @@
 // src/main/throwaway-expiry.ts
 //
 // A throwaway account's day (owner, 12 Dec 2026). A throwaway account has a
-// day on which it drops to the free plan. On that day it becomes inactive,
-// through the existing inactive state, and stays so until the user makes it
-// active in Accounts. That sticks: the account keeps the day its expiry
-// applied for (`throwawayExpiredOn`), and only a later day re-arms the rule
-// (shared/account-types.ts throwawayExpiryDue). An account already past its
-// day when a build that has this starts becomes inactive once, the same way.
+// day on which it drops to the free plan. It works all of that day and becomes
+// inactive after it, through the existing inactive state, and stays so until
+// the user makes it active in Accounts. That sticks: the account keeps the day
+// the expiry was applied (`throwawayExpiredOn`), and only a later day re-arms
+// the rule (shared/account-types.ts throwawayExpiryDue). An account already past
+// its day when a build that has this starts becomes inactive once, the same way.
 //
 //  - never the primary, and never the last active account of its store (the
 //    app's profiles; a provider's registry accounts);
@@ -48,7 +48,7 @@ export interface ThrowawayExpiryDeps {
   registryAccounts?(): readonly ThrowawayRegistryAccount[] | null
   /** Make a registry account inactive; false when the service refused. */
   setRegistryInactive?(accountId: string): Promise<boolean>
-  /** Keep the day a registry account's expiry applied for. */
+  /** Keep the day a registry account's expiry was applied. */
   markRegistry?(accountId: string, day: string): boolean
   log?(m: string): void
 }
@@ -73,7 +73,7 @@ export function expireProfiles(profiles: AccountProfile[], today: string): strin
     const wasActive = isAccountActive(p)
     if (wasActive && !profiles.some((x) => x !== p && isAccountActive(x))) continue
     p.active = false
-    p.throwawayExpiredOn = p.throwawayUntil
+    p.throwawayExpiredOn = today
     out.push(p.id)
   }
   return out
@@ -100,21 +100,20 @@ export async function applyThrowawayExpiry(deps: ThrowawayExpiryDeps, today: str
   if (deps.registryAccounts && accounts === null) pass.waiting = true
   for (const a of accounts ?? []) {
     if (a.legacyLinked || a.lifecycle === 'archived' || !a.throwawayUntil || !throwawayExpiryDue(a, today)) continue
-    const day = a.throwawayUntil
     try {
       if (a.lifecycle === 'active') {
         const others = (accounts ?? []).some((x) => x.id !== a.id && x.providerId === a.providerId && x.lifecycle === 'active')
         if (!others) continue
         if (!(await deps.setRegistryInactive?.(a.id))) { pass.refused.push(a.id); continue }
       }
-      if (deps.markRegistry?.(a.id, day)) pass.expired.push(a.id)
+      if (deps.markRegistry?.(a.id, today)) pass.expired.push(a.id)
       else pass.refused.push(a.id)
     } catch (err) {
       pass.refused.push(a.id)
       log(`[throwaway] ${a.id} was not made inactive: ${err instanceof Error ? err.message : String(err)}`)
     }
   }
-  if (pass.expired.length) log(`[throwaway] made inactive on their day: ${pass.expired.join(', ')}`)
+  if (pass.expired.length) log(`[throwaway] past their day, now inactive: ${pass.expired.join(', ')}`)
   if (pass.refused.length) log(`[throwaway] refused, tried again at the next turn: ${pass.refused.join(', ')}`)
   return pass
 }

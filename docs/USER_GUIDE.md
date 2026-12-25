@@ -899,8 +899,8 @@ machines it is signed in on; right-click it (or press **Shift+F10**) for
 A state that needs a sentence shows as a word or two, such as **Needs
 attention**; point at it for the sentence. A **throwaway** account drops to
 the free plan on a day you enter in its details (the app cannot detect it):
-from 7 days out its card counts the days left, and on the day it says **Free
-plan**.
+from 7 days out its card counts the days left, on the day itself it says **Last
+day**, and after midnight it says **Free plan** and becomes inactive.
 An account added with no name takes its assistant's name and the next number,
 and its details ask for a better one.
 

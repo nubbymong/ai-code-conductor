@@ -48,7 +48,8 @@ export function throwawayMark(item: Pick<LedgerItem, 'throwaway' | 'throwawayUnt
   if (!item.throwaway || !item.throwawayUntil) return null
   const left = throwawayDaysLeft(item.throwawayUntil, today)
   if (left === null || left > THROWAWAY_SHOWN_DAYS) return null
-  if (left <= 0) return { text: 'Free plan', title: 'The day it drops to the free plan has come', red: true }
+  if (left === 0) return { text: 'Last day', title: 'It drops to the free plan at midnight', red: true }
+  if (left < 0) return { text: 'Free plan', title: 'The day it drops to the free plan has come', red: true }
   return { text: `${left}d left`, title: `${left} ${left === 1 ? 'day' : 'days'} until it drops to the free plan`, red: left <= THROWAWAY_RED_DAYS }
 }
 

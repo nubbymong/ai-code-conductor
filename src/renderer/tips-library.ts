@@ -1680,7 +1680,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Mark an account that drops to the free plan',
         title: 'Mark an account you will not renew',
-        body: 'Right-click an account card, choose **Mark as throwaway** and enter the date it drops to the free plan in its details. The card counts the days left, and on that day the account turns inactive, unless it is your primary or your last active one.',
+        body: 'Right-click an account card, choose **Mark as throwaway** and enter the date it drops to the free plan in its details. The card counts the days left, and at midnight after that day the account turns inactive, unless it is your primary or your last active one.',
         actionLabel: 'Open the Accounts page',
         actionTarget: 'accounts',
       },
