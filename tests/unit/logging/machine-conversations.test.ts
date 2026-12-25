@@ -1,0 +1,447 @@
+/**
+ * machine-conversations.ts (2.1.3-beta.44): the conversations of tabs on other
+ * machines, copied to this computer as they run. A stand-in answers the two
+ * calls a connection has (`conversation.list`, `conversation.read`) from files
+ * held in memory; the copies are real files in a data folder of the test's own.
+ */
+import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import * as fs from 'fs'
+import * as os from 'os'
+import * as path from 'path'
+import { createMachineConversations, type MachineConversationsDeps, type MachineTab } from '../../../src/main/logging/machine-conversations'
+import { codexConversationKey } from '../../../src/shared/codex-conversation-key'
+import type { ConversationAsk, ConversationKind } from '../../../src/main/session-helper/protocol'
+import type { RemoteSignalDeps } from '../../../src/main/remote-helper/signals'
+
+const DID_A = 'a'.repeat(32)
+const DID_B = 'b'.repeat(32)
+const SENTENCE = 'the heron counts fourteen lanterns'
+
+const said = (text: string, ts = '2026-03-01T10:00:00.000Z'): string =>
+  JSON.stringify({ type: 'user', timestamp: ts, message: { role: 'user', content: text } }) + '\n'
+const answered = (n: number, ts = '2026-03-01T10:00:01.000Z', text = SENTENCE): string =>
+  JSON.stringify({ type: 'assistant', timestamp: ts, sessionId: 's1', requestId: `r${n}`, cwd: '/home/pat/garden', message: { id: `m${n}`, model: 'claude-sonnet-4-5', content: [{ type: 'text', text }], usage: { input_tokens: 10, output_tokens: 5 } } }) + '\n'
+
+interface Held { n: number; kind: ConversationKind; time: number; bytes: Buffer }
+
+/** One machine's holder: the files of one session, and what was asked of it. */
+function machine() {
+  const files: Held[] = []
+  const asked: string[] = []
+  let gate: Promise<void> | null = null
+  let open = 0
+  let most = 0
+  const answer = async <T>(what: string, make: () => T): Promise<T> => {
+    asked.push(what)
+    open++
+    most = Math.max(most, open)
+    try {
+      if (gate) await gate
+      await Promise.resolve()
+      return make()
+    } finally { open-- }
+  }
+  return {
+    asked,
+    mostAtOnce: () => most,
+    put(n: number, text: string | Buffer, kind: ConversationKind = 'conversation', time = n) {
+      const bytes = Buffer.from(text)
+      const had = files.find((f) => f.n === n)
+      if (had) had.bytes = bytes
+      else files.push({ n, kind, time, bytes })
+    },
+    more(n: number, text: string) {
+      const f = files.find((x) => x.n === n)!
+      f.bytes = Buffer.concat([f.bytes, Buffer.from(text)])
+    },
+    hold(): () => void {
+      let go!: () => void
+      gate = new Promise<void>((r) => { go = r })
+      return () => { gate = null; go() }
+    },
+    calls: {
+      list: () => answer('list', () => ({ gen: 1, cut: false, entries: files.map((f) => ({ n: f.n, kind: f.kind, size: f.bytes.length, time: f.time, id: null })) })),
+      read: (ask: ConversationAsk) => answer(`read ${ask.n} ${ask.from}`, () => {
+        const f = files.find((x) => x.n === ask.n)!
+        return { bytes: f.bytes.subarray(ask.from, ask.from + ask.max), size: f.bytes.length }
+      }),
+    },
+  }
+}
+
+let dir: string
+let machines: Map<string, ReturnType<typeof machine>>
+let tabMachine: Map<string, string>
+let settings: { loggingEnabled?: boolean; loggingSubagents?: boolean }
+let configOff: boolean
+let usageOn: boolean
+let leftOut: Set<string>
+let runs: Array<Record<string, unknown>>
+let ended: string[]
+let bound: Array<{ appId: string; path: string; format: string }>
+let queries: string[]
+let changed: string[]
+let windows: Map<string, Array<[number, number | null]>>
+let clock: number
+
+function deps(extra: Partial<MachineConversationsDeps> = {}): MachineConversationsDeps {
+  const holders = new Map<string, Set<string>>()
+  return {
+    dataDir: () => dir,
+    files: (appId) => machines.get(tabMachine.get(appId) ?? '')?.calls,
+    settings: () => settings,
+    configOff: () => configOff,
+    usageOn: () => usageOn,
+    leftOut: (did) => leftOut.has(did),
+    transcripts: () => ({
+      runStart: (meta) => { runs.push(meta as unknown as Record<string, unknown>) },
+      runEnd: (sessionId) => { ended.push(sessionId) },
+      bindTranscript: (appId, p, _c, _v, format) => { bound.push({ appId, path: p, format: String(format) }) },
+      query: async (kind) => { queries.push(kind); return [] },
+    }),
+    gaps: {
+      keep: (holder, key, since) => {
+        const list = windows.get(key) ?? []
+        list.push([since, null])
+        windows.set(key, list)
+        holders.set(holder, (holders.get(holder) ?? new Set()).add(key))
+      },
+      close: (holder, now) => {
+        for (const key of holders.get(holder) ?? []) for (const w of windows.get(key) ?? []) if (w[1] === null) w[1] = now
+        holders.delete(holder)
+      },
+      covered: (key, ts) => (windows.get(key) ?? []).some(([a, b]) => ts === null || (ts >= a && (b === null || ts < b))),
+    },
+    changed: (appId) => { changed.push(appId) },
+    log: () => {},
+    now: () => clock,
+    startedAt: 0,
+    ...extra,
+  }
+}
+
+const quiet = (): RemoteSignalDeps => ({ toolsServed: () => false, status: () => {}, event: () => {}, serve: () => false })
+
+const tab = (appId: string, did: string, extra: Partial<MachineTab> = {}): MachineTab =>
+  ({ appId, did, provider: 'claude', format: 'claude-jsonl', cwd: '/home/pat/garden', configId: `cfg-${appId}`, configLabel: 'Garden', accountKey: '', ...extra })
+
+/** A tab of machine `did` as the app watches it: its signals, and a turn's end. */
+function watch(mc: ReturnType<typeof createMachineConversations>, appId: string, did = DID_A, extra: Partial<MachineTab> = {}) {
+  tabMachine.set(appId, did)
+  if (!machines.has(did)) machines.set(did, machine())
+  const signals = mc.watch(quiet(), tab(appId, did, extra))
+  let seq = 0
+  return {
+    machine: machines.get(did)!,
+    signals,
+    event: (kind: string) => signals.event(appId, { seq: ++seq, kind, payload: {}, lost: 0 } as never),
+    turn: async () => { signals.event(appId, { seq: ++seq, kind: 'Stop', payload: {}, lost: 0 } as never); await mc.settle() },
+  }
+}
+
+const allFiles = (root: string): string[] => fs.existsSync(root)
+  ? fs.readdirSync(root, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => path.join(e.parentPath, e.name))
+  : []
+/** The files of the whole data folder that hold `text`. */
+const holding = (text: string): string[] => allFiles(dir).filter((f) => fs.readFileSync(f, 'utf8').includes(text))
+const copies = (did = DID_A): string[] => allFiles(path.join(dir, 'machine-conversations', did)).filter((f) => f.endsWith('.jsonl')).sort()
+const copyText = (did = DID_A): string => copies(did).map((f) => fs.readFileSync(f, 'utf8')).join('')
+
+beforeEach(() => {
+  dir = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), 'mc-'))
+  machines = new Map()
+  tabMachine = new Map()
+  settings = {}
+  configOff = false
+  usageOn = true
+  leftOut = new Set()
+  runs = []
+  ended = []
+  bound = []
+  queries = []
+  changed = []
+  windows = new Map()
+  clock = Date.parse('2026-03-01T11:00:00.000Z')
+})
+afterEach(() => { fs.rmSync(dir, { recursive: true, force: true }) })
+
+describe('when a machine is asked', () => {
+  it('asks at a turn ending, a sub-agent ending, a start and an attach, and at no other time', async () => {
+    const mc = createMachineConversations(deps())
+    const t = watch(mc, 'tab1')
+    t.machine.put(1, said('hello') + answered(1))
+    for (const kind of ['UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'SessionStart', 'Notification']) t.event(kind)
+    t.signals.status('tab1', {} as never)
+    await mc.settle()
+    expect(t.machine.asked).toEqual([])
+    for (const ask of [() => t.event('Stop'), () => t.event('StopFailure'), () => t.event('SubagentStop'),
+      () => t.signals.started!('tab1', 'launch', DID_A), () => t.signals.started!('tab1', 'attach', DID_A)]) {
+      const before = t.machine.asked.filter((a) => a === 'list').length
+      ask()
+      await mc.settle()
+      expect(t.machine.asked.filter((a) => a === 'list').length).toBe(before + 1)
+    }
+  })
+
+  it('asks from the byte it has: one list and one read for a turn', async () => {
+    const mc = createMachineConversations(deps())
+    const t = watch(mc, 'tab1')
+    const first = said('one') + answered(1)
+    t.machine.put(1, first)
+    await t.turn()
+    t.machine.asked.length = 0
+    t.machine.more(1, said('two') + answered(2))
+    await t.turn()
+    expect(t.machine.asked).toEqual(['list', `read 1 ${Buffer.byteLength(first)}`])
+    expect(copyText()).toBe(t.machine.calls && first + said('two') + answered(2))
+    t.machine.asked.length = 0
+    await t.turn()
+    expect(t.machine.asked).toEqual(['list'])
+  })
+
+  it('takes a line only when it is whole', async () => {
+    const mc = createMachineConversations(deps())
+    const t = watch(mc, 'tab1')
+    const whole = said('one')
+    t.machine.put(1, whole + '{"type":"user","mess')
+    await t.turn()
+    expect(copyText()).toBe(whole)
+    t.machine.put(1, whole + said('two'))
+    await t.turn()
+    expect(copyText()).toBe(whole + said('two'))
+  })
+
+  it('takes a file that became shorter again, from its start', async () => {
+    const mc = createMachineConversations(deps())
+    const t = watch(mc, 'tab1')
+    const head = said('one')
+    t.machine.put(1, head + said('two') + said('three'))
+    await t.turn()
+    const before = copies()
+    t.machine.put(1, head + said('again'))
+    await t.turn()
+    expect(copyText()).toBe(head + said('again'))
+    expect(copies()).not.toEqual(before)
+  })
+
+  it('has one answer at a time from a machine, and other machines do not wait', async () => {
+    const mc = createMachineConversations(deps())
+    const one = watch(mc, 'tab1')
+    const two = watch(mc, 'tab2')
+    const other = watch(mc, 'tab3', DID_B)
+    one.machine.put(1, said('one'))
+    other.machine.put(1, said('other'))
+    const go = one.machine.hold()
+    one.event('Stop')
+    one.event('Stop')
+    two.event('Stop')
+    await other.turn().catch(() => {})
+    expect(copyText(DID_B)).toBe(said('other'))
+    go()
+    await mc.settle()
+    expect(one.machine.mostAtOnce()).toBe(1)
+  })
+
+  it('stops when the tab is closed in the middle, and asks nothing for it after', async () => {
+    const mc = createMachineConversations(deps())
+    const t = watch(mc, 'tab1')
+    t.machine.put(1, said('one'))
+    const go = t.machine.hold()
+    t.event('Stop')
+    await Promise.resolve()
+    t.signals.ended!('tab1')
+    go()
+    await mc.settle()
+    expect(t.machine.asked).toEqual(['list'])
+    t.event('Stop')
+    await mc.settle()
+    expect(t.machine.asked).toEqual(['list'])
+    expect(copies()).toEqual([])
+  })
+})
+
+describe('words and numbers', () => {
+  it('keeps the file byte for byte and tells Transcripts, once, under the machine', async () => {
+    const mc = createMachineConversations(deps())
+    const t = watch(mc, 'tab1')
+    t.machine.put(1, said(SENTENCE) + answered(1))
+    await t.turn()
+    t.machine.more(1, said('more'))
+    await t.turn()
+    expect(copyText()).toBe(said(SENTENCE) + answered(1) + said('more'))
+    expect(runs).toHaveLength(1)
+    expect(runs[0]).toMatchObject({ sessionId: 'tab1', machine: DID_A, provider: 'claude', projectCwd: '/home/pat/garden', configId: 'cfg-tab1' })
+    expect(bound).toEqual([{ appId: 'tab1', path: copies()[0], format: 'claude-jsonl' }])
+  })
+
+  it('keeps numbers only with indexing off: no word in any file of the data folder', async () => {
+    settings = { loggingEnabled: false }
+    const mc = createMachineConversations(deps())
+    const t = watch(mc, 'tab1')
+    t.machine.put(1, said(SENTENCE) + answered(1))
+    await t.turn()
+    expect(holding('heron')).toEqual([])
+    const lines = copyText().trim().split('\n').map((l) => JSON.parse(l))
+    expect(lines).toHaveLength(1)
+    expect(lines[0]).toEqual({ type: 'assistant', timestamp: '2026-03-01T10:00:01.000Z', sessionId: 's1', requestId: 'r1', cwd: '/home/pat/garden', message: { id: 'm1', model: 'claude-sonnet-4-5', usage: { input_tokens: 10, output_tokens: 5 } } })
+    expect(runs).toEqual([])
+    expect(bound).toEqual([])
+  })
+
+  it.each([
+    ['the config\'s own switch', () => { configOff = true }],
+    ['the switch for Claude', () => { settings = { loggingOffProviders: ['claude'] } as never }],
+  ])('keeps no word with %s off', async (_name, off) => {
+    off()
+    const mc = createMachineConversations(deps())
+    const t = watch(mc, 'tab1')
+    t.machine.put(1, said(SENTENCE) + answered(1))
+    await t.turn()
+    expect(holding('heron')).toEqual([])
+    expect(copies()).toHaveLength(1)
+  })
+
+  it('asks nothing and keeps nothing with indexing and Tokenomics both off', async () => {
+    settings = { loggingEnabled: false }
+    usageOn = false
+    const mc = createMachineConversations(deps())
+    const t = watch(mc, 'tab1')
+    t.machine.put(1, said(SENTENCE))
+    await t.turn()
+    expect(t.machine.asked).toEqual([])
+    expect(allFiles(dir)).toEqual([])
+  })
+
+  it('takes an agent\'s file for its numbers only, and not at all without Tokenomics', async () => {
+    const mc = createMachineConversations(deps())
+    const t = watch(mc, 'tab1')
+    t.machine.put(1, said('main'))
+    t.machine.put(2, said(SENTENCE) + answered(7), 'agent')
+    await t.turn()
+    expect(holding('heron')).toEqual([])
+    expect(copyText()).toContain('"m7"')
+    usageOn = false
+    t.machine.asked.length = 0
+    t.machine.more(2, answered(8))
+    await t.turn()
+    expect(t.machine.asked).toEqual(['list'])
+  })
+
+  it('stops keeping words as soon as indexing is switched off, and keeps none said meanwhile', async () => {
+    const mc = createMachineConversations(deps())
+    const t = watch(mc, 'tab1')
+    t.machine.put(1, said('before', '2026-03-01T10:00:00.000Z'))
+    await t.turn()
+    clock = Date.parse('2026-03-01T12:00:00.000Z')
+    settings = { loggingEnabled: false }
+    mc.switchesChanged()
+    expect(ended).toEqual(['tab1'])
+    t.machine.more(1, said(SENTENCE, '2026-03-01T12:30:00.000Z') + answered(1, '2026-03-01T12:30:01.000Z'))
+    clock = Date.parse('2026-03-01T13:00:00.000Z')
+    settings = {}
+    mc.switchesChanged()
+    t.machine.more(1, said('after', '2026-03-01T13:30:00.000Z'))
+    await t.turn()
+    expect(holding('heron')).toEqual([])
+    expect(copyText()).toContain('before')
+    expect(copyText()).toContain('after')
+    expect(copyText()).toContain('"m1"')
+    expect(runs).toHaveLength(2)
+  })
+})
+
+describe('one machine never touches another', () => {
+  it('keeps the same file of two machines as two conversations', async () => {
+    const mc = createMachineConversations(deps())
+    const one = watch(mc, 'tab1')
+    const two = watch(mc, 'tab2', DID_B)
+    one.machine.put(1, said('same start'))
+    two.machine.put(1, said('same start'))
+    await one.turn()
+    await two.turn()
+    const keys = [...copies(DID_A), ...copies(DID_B)].map(codexConversationKey)
+    expect(new Set(keys).size).toBe(2)
+  })
+
+  it('names no path after anything a machine said', async () => {
+    const mc = createMachineConversations(deps())
+    const t = watch(mc, 'tab1')
+    t.machine.put(1, JSON.stringify({ type: 'user', sessionId: '../../../escape', uuid: '..\\..\\escape' }) + '\n')
+    await t.turn()
+    for (const f of allFiles(dir)) expect(path.relative(dir, f).split(path.sep)).toEqual(['machine-conversations', DID_A, expect.stringMatching(/^[0-9a-f-]{36}(\.jsonl|\.copy\.json)$/)])
+  })
+})
+
+describe('bounds', () => {
+  it('takes no more of a file than one copy may hold, says so, and asks no more of it', async () => {
+    const mc = createMachineConversations(deps({ copyMax: 200 }))
+    const t = watch(mc, 'tab1')
+    t.machine.put(1, said('x'.repeat(40)).repeat(10))
+    await t.turn()
+    expect(Buffer.byteLength(copyText())).toBeLessThanOrEqual(200)
+    expect(mc.full('tab1')).toBe(true)
+    expect(changed).toEqual(['tab1'])
+    t.machine.asked.length = 0
+    await t.turn()
+    expect(t.machine.asked).toEqual(['list'])
+  })
+
+  it('asks a machine nothing once its copies are full', async () => {
+    const mc = createMachineConversations(deps({ machineMax: 100 }))
+    const t = watch(mc, 'tab1')
+    t.machine.put(1, said('x'.repeat(120)))
+    await t.turn()
+    t.machine.asked.length = 0
+    t.machine.more(1, said('y'))
+    await t.turn()
+    expect(t.machine.asked).toEqual([])
+    expect(mc.full('tab1')).toBe(true)
+  })
+})
+
+describe('a machine left out, ticked again, removed', () => {
+  it('stops asking and leaves no file and no window of it, and touches no other machine', async () => {
+    const mc = createMachineConversations(deps())
+    const one = watch(mc, 'tab1')
+    const two = watch(mc, 'tab2', DID_B)
+    one.machine.put(1, said(SENTENCE))
+    two.machine.put(1, said('the other one'))
+    await one.turn()
+    await two.turn()
+    const otherBefore = copyText(DID_B)
+    leftOut.add(DID_A)
+    await mc.setLeftOut(DID_A, true)
+    expect(copies(DID_A)).toEqual([])
+    expect(holding('heron')).toEqual([])
+    expect(copyText(DID_B)).toBe(otherBefore)
+    expect(queries).toEqual(['delete-machine'])
+    expect(ended).toEqual(['tab1'])
+    expect(fs.readdirSync(path.join(dir, 'machine-conversations')).sort()).toEqual([DID_B, `transcripts.forget-${DID_A}`, `usage.forget-${DID_A}`])
+    one.machine.asked.length = 0
+    await one.turn()
+    expect(one.machine.asked).toEqual([])
+  })
+
+  it('takes it again from the files there once ticked again', async () => {
+    const mc = createMachineConversations(deps())
+    const t = watch(mc, 'tab1')
+    t.machine.put(1, said('kept there'))
+    await t.turn()
+    leftOut.add(DID_A)
+    await mc.setLeftOut(DID_A, true)
+    leftOut.delete(DID_A)
+    await mc.setLeftOut(DID_A, false)
+    await t.turn()
+    expect(copyText()).toBe(said('kept there'))
+  })
+
+  it('removing a machine removes its copies and tells neither store to delete rows', async () => {
+    const mc = createMachineConversations(deps())
+    const t = watch(mc, 'tab1')
+    t.machine.put(1, said('one'))
+    await t.turn()
+    await mc.removed(DID_A)
+    expect(allFiles(dir)).toEqual([])
+    expect(queries).toEqual([])
+  })
+})
