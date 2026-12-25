@@ -1269,8 +1269,8 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
       if (stateOf(shot) === 'blocked') return promptAfterWrite()
       if (userKeys() === keys && codexTextTyped(shot.lines, head, models, shot.title, { working: true }) && !codexCommandListed(shot.lines, name, atWrite)) break
       if (userKeys() !== keys || deps.now() >= headAt + SUBMIT_EXACT_CONFIRM_MS) {
-        // #880 here too: a box that cannot be read holds nothing back, and the Enter then goes by its own rule.
-        if (unread(shot, keys)) {
+        // #880 here too: a box that cannot be read holds nothing back (a command list still over the name does), and the Enter then goes by its own rule.
+        if (unread(shot, keys) && !codexCommandListed(shot.lines, name, atWrite)) {
           if (asking()) return promptAfterWrite()
           log('no prompt to read after the command\'s name, and no question or list came up; the rest goes all the same')
           break
