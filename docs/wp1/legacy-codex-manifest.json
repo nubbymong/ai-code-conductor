@@ -1,9 +1,9 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-25T11:02:41.467Z",
-  "head": "6f0fc01536d6fd5acdf1a9ba53b22a4aefd57f3e",
-  "tree": "8503cbbb1ff887e3bfa4d560b17f053beed5bee3",
-  "scannedWorkingTree": true,
+  "generatedAt": "2026-12-25T12:10:19.334Z",
+  "head": "57dfb91ed30820fd46f5d55d26c8beca723c4807",
+  "tree": "5906e5ea21cb8da77a6feb398eb432dda2cfe55b",
+  "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
     {
@@ -227,7 +227,7 @@
       "predicates": [
         "P12"
       ],
-      "lineCount": 60
+      "lineCount": 61
     },
     {
       "path": "docs/remote/helper-threat-model.md",
@@ -8956,7 +8956,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 16
+      "lineCount": 18
     },
     {
       "path": "tests/unit/remote-helper/plugin-scripts.test.ts",
@@ -9166,7 +9166,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 12
+      "lineCount": 18
     },
     {
       "path": "tests/unit/renderer/SessionRow.effort.test.tsx",
