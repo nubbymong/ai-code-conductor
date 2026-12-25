@@ -713,6 +713,8 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
       // must survive until the writer finishes it.
       if (res.pendingDropped) consumed += res.pendingLen
       else if (res.pendingLen > 0 && consumed === offset && res.pos - offset >= maxTickBytes) consumed = res.pos
+      // A cut of the copy that began while it was read: nothing more of this read is stored.
+      if (copy && fs.existsSync(`${file}${CUT_END}`)) return inserted
       flush()
       noteScanned(res.pos, st.size, consumed > offset)
       db!.setFileCursor({ path: file, size: st.size, mtime: st.mtimeMs, lastOffset: consumed, lastIngestedAt: Date.now(), scannedTo: res.pos, readMark: markOf(fd, consumed) })
@@ -850,6 +852,7 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
       // on every sweep is `scannedTo`, not skipping it.
       if (res.pendingDropped) consumed += res.pendingLen
       else if (res.pendingLen > 0 && consumed === offset && res.pos - offset >= tickBytes) consumed = res.pos
+      if (copy && fs.existsSync(`${file}${CUT_END}`)) return 0
       noteScanned(res.pos, st.size, consumed > offset)
 
       let nextSeed = seed
