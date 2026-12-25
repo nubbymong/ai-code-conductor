@@ -329,7 +329,7 @@ describe.skipIf(!WIN)('the Windows table\'s scripts under the real powershell.ex
       write(path.join(dir, 'agent-canvas', 'SKILL.md'), 'mine\n')
       fs.rmSync(sessionDir(), { recursive: true, force: true })
       await upload(FILES)
-      expect(await run('homeskills', ['.codex', 'sk-canvas.md,sk-plan.md,sk-vision.md'], profile)).toEqual(['end ok'])
+      expect(await run('homeskills', ['.codex', 'sk-canvas.md,sk-plan.md,sk-vision.md'], profile)).toEqual(['own skill', 'end ok'])
       expect(fs.readFileSync(path.join(dir, 'agent-canvas', 'SKILL.md'), 'utf8')).toBe('mine\n')
       expect(fs.readFileSync(path.join(dir, 'canvas-plan', 'SKILL.md'), 'utf8')).toBe(FILES.find(([name]) => name === 'sk-plan.md')![1])
       expect(fs.readFileSync(path.join(dir, 'conductor-vision', '.ai-code-conductor-skill'), 'utf8')).toBe('mark\n')

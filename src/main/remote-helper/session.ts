@@ -147,7 +147,7 @@ import { readHostForStart, readLimitsCopyOnHost } from './host-reads'
 import { RemoteSignals, type RemoteSignalDeps } from './signals'
 import { limitsTabOf } from './machine-limits'
 import type { HelperLimitsReport } from '../../shared/helper-limits'
-import { launchFailure, launchHash, machineName, refusalText, type LaunchWords, type RemoteMachineRecord } from './machines'
+import { homeSkillsLeft, launchFailure, launchHash, machineName, refusalText, type LaunchWords, type RemoteMachineRecord } from './machines'
 import type { ScriptHost } from './host-scripts'
 import { hasWindowsScript, windowsScriptInput, windowsUploadLines } from './scripts-windows'
 import { hostFlavour, hostHelperOs, hostPathIsAbsolute, type WindowsJobReading } from './host-flavour'
@@ -3217,7 +3217,9 @@ export class RemoteDriver implements HelperPtyDriver {
           const text = hostFlavour(this.o.machine) === 'windows' ? { stdin: windowsScriptInput('homeskills', values) } : {}
           const placed = await runScript(this.o.runner, this.target, 'homeskills', values, { ...text, host: this.scriptHost })
           const said = sshFailure(placed) ? null : readScriptResult(placed.stdout, skillNonce)
+          const left = said?.ok ? homeSkillsLeft(said.values) : ''
           if (!said?.ok) not(said ? refusalText(said.refused) : '')
+          else if (left) this.o.log(`[remote-helper] ${host}: the app's skills there: ${left}`)
         } catch (err) {
           not((err as Error).message)
         }

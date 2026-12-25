@@ -60,7 +60,7 @@ function providerOf(id: string, via: ProviderRemoteLaunch): SessionProvider {
 let n = 0
 const stores: string[] = []
 /** One start of a tab, to the holder's launch; the machine refuses `homeskills` with `refuse`. */
-async function start(provider: SessionProvider, off: readonly string[], refuse?: string, machine: RemoteMachineRecord = MACHINE): Promise<{ ssh: FakeSsh; holder: FakeHolder; stop: () => void }> {
+async function start(provider: SessionProvider, off: readonly string[], refuse?: string, machine: RemoteMachineRecord = MACHINE, said: Record<string, string> = {}): Promise<{ ssh: FakeSsh; holder: FakeHolder; stop: () => void }> {
   registerProvider(provider)
   const id = `tab-skills-${++n}`
   const store = fs.mkdtempSync(path.join(os.tmpdir(), 'rh-skills-'))
@@ -72,7 +72,7 @@ async function start(provider: SessionProvider, off: readonly string[], refuse?:
     answer: (c) => {
       const nonce = c.values[0]
       if (c.script === 'homeskills' && refuse) return { stdout: `AICC-RESULT ${nonce} end refused ${refuse}\n` }
-      if (['reads', 'files', 'plugin', 'homeskills', 'unsession'].includes(c.script)) return { stdout: result(nonce, {}) }
+      if (['reads', 'files', 'plugin', 'homeskills', 'unsession'].includes(c.script)) return { stdout: result(nonce, c.script === 'homeskills' ? said : {}) }
       if (c.script === 'field') return { stdout: `AICC-HASH ${nonce} ok ${SHA}\n` }
       if (c.script === 'hold') return { stdout: `AICC-HASH ${nonce} ok ${SHA}\n${JSON.stringify({ ...holder.record(), endpoint: machine.flavour === 'windows' ? `\\\\.\\pipe\\aicc-helper-${holder.sid}-${'0123456789abcdef'.repeat(2)}` : `/tmp/aicc-1000/${holder.sid}-0123456789abcdef.sock` } satisfies HolderRecord)}\n` }
       return { code: 1 }
@@ -144,6 +144,21 @@ describe('Codex on another machine', () => {
     expect(t.holder.launch).toBeTruthy()
     expect(t.ssh.scripts()).not.toContain('homeskills')
     expect(H.logs.some((l) => l.includes('the app\'s skills could not be brought in line there'))).toBe(true)
+    t.stop()
+  })
+})
+
+describe('what a machine leaves as it was is said in one line, by kind', () => {
+  const lines = (): string[] => H.logs.filter((l) => l.includes('the app\'s skills'))
+  it.each([
+    [{ own: 'skill' }, ['a skill of your own with the same name was left as it is']],
+    [{ linked: 'skill' }, ['a linked skill folder was left as it is']],
+    [{ skills: 'linked' }, ['the skills folder there is a link, so nothing was changed']],
+    [{ own: 'skill', linked: 'skill' }, ['a linked skill folder was left as it is', 'a skill of your own with the same name was left as it is']],
+  ])('%o', async (said, words) => {
+    const t = await start(providerOf('codex', codexRemoteLaunch), [], undefined, MACHINE, said as unknown as Record<string, string>)
+    expect(t.holder.launch).toBeTruthy()
+    expect(lines()).toEqual([`[remote-helper] rocky.lan: the app's skills there: ${words.join('; ')}`])
     t.stop()
   })
 })

@@ -1257,7 +1257,8 @@ const SPECS = {
    * LEFT44 (c): the app's skills for a CLI that lists them only from its own folder on this machine (RemoteLaunch.homeSkills): `H`
    * that folder's name in the home, `L` the flat names, among the session's files (with their mark, `sk-mark`), to place as
    * `skills/<name>/SKILL.md` there, or `-` for none. The app's own marked folders that are not named are taken away. A folder of
-   * that name without the mark, a link at it, and a linked `H` or `skills` are never written through.
+   * that name without the mark, a link at it, and a linked `H` or `skills` are never written through; each is said by its kind
+   * (`own`, `linked`, `skills linked`).
    */
   homeskills: {
     values: [SESSION, { name: 'cli folder', re: CLI_HOME_RE }, { name: 'skill files', re: SKILL_FILES_RE }],
@@ -1271,7 +1272,7 @@ const SPECS = {
       '[ -d "$Q" ] && [ ! -L "$Q" ] && pv "$Q" || no session-folder-not-private',
       '[ ! -L "$C" ] && [ ! -L "$S" ] || { r skills linked; r end ok; exit 0; }',
       `for e in ${PLUGIN_SKILLS.map(([flat, name]) => `${flat}:${name}`).join(' ')}; do m=\${e%:*}; d=$S/\${e#*:}; k=$d/${STAGED_SKILL_MARK}; o=; [ -d "$d" ] && [ ! -L "$d" ] && [ -f "$k" ] && [ ! -L "$k" ] && o=1`,
-      'case ",$L," in *",$m,"*) [ -n "$o" ] || { [ ! -e "$d" ] && [ ! -L "$d" ] || continue; }; [ ! -d "$d/SKILL.md" ] && mkdir -p -- "$d" && cp -f -- "$Q/sk-mark" "$k" && mv -f -- "$Q/$m" "$d/SKILL.md" || no cannot-place;;'
+      'case ",$L," in *",$m,"*) [ -n "$o" ] || { [ ! -L "$d" ] || { r linked skill; continue; }; [ ! -e "$d" ] || { r own skill; continue; }; }; [ ! -d "$d/SKILL.md" ] && mkdir -p -- "$d" && cp -f -- "$Q/sk-mark" "$k" && mv -f -- "$Q/$m" "$d/SKILL.md" || no cannot-place;;'
         + ' *) [ -z "$o" ] || { rm -f -- "$d/SKILL.md" "$k" || no cannot-remove; rmdir -- "$d" 2>/dev/null || :; };; esac; done',
       'r end ok',
     ]),

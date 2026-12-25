@@ -1398,7 +1398,7 @@ const WINDOWS_SPECS = {
       "function AiccLn($p){$a=[int]([IO.FileInfo]$p).Attributes;$a -ne -1 -and ($a -band 1024)}",
       "if((AiccLn $C) -or (AiccLn $S)){AiccOut skills linked;AiccOut end ok;AiccEnd 0}",
       `foreach($e in '${PLUGIN_SKILLS.map(([flat, name]) => `${flat}:${name}`).join(' ')}'.Split(' ')){$m,$w=$e.Split(':');$f=$S+'\\'+$w;$k=$f+'\\${STAGED_SKILL_MARK}';$y=[IO.File]::Exists($k) -and !(AiccLn $f) -and !(AiccLn $k)`
-        + String.raw`;if($L.Split(',') -ccontains $m){if(!$y -and ([IO.Directory]::Exists($f) -or [IO.File]::Exists($f))){continue};$z=[IO.Directory]::CreateDirectory($f);[IO.File]::Copy($Q+'\sk-mark',$k,$true);$t=$f+'\SKILL.md';try{if([IO.File]::Exists($t)){[IO.File]::Replace($Q+'\'+$m,$t,[NullString]::Value)}else{[IO.File]::Move($Q+'\'+$m,$t)}}catch{AiccNo 'cannot-place'}}elseif($y){[IO.File]::Delete($f+'\SKILL.md');[IO.File]::Delete($k);try{[IO.Directory]::Delete($f)}catch{}}}`,
+        + String.raw`;if($L.Split(',') -ccontains $m){if(!$y){if(AiccLn $f){AiccOut linked skill;continue};if([IO.Directory]::Exists($f) -or [IO.File]::Exists($f)){AiccOut own skill;continue}};$z=[IO.Directory]::CreateDirectory($f);[IO.File]::Copy($Q+'\sk-mark',$k,$true);$t=$f+'\SKILL.md';try{if([IO.File]::Exists($t)){[IO.File]::Replace($Q+'\'+$m,$t,[NullString]::Value)}else{[IO.File]::Move($Q+'\'+$m,$t)}}catch{AiccNo 'cannot-place'}}elseif($y){[IO.File]::Delete($f+'\SKILL.md');[IO.File]::Delete($k);try{[IO.Directory]::Delete($f)}catch{}}}`,
       "AiccOut end ok",
     ],
   },

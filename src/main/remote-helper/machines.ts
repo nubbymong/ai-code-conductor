@@ -1308,6 +1308,15 @@ export function refusalText(word: string | null): string {
   return (word && REFUSED[word]) || `it refused (${word ?? 'no reason given'})`
 }
 
+/** What a `homeskills` run that ended well left as it was there, by kind, for one log line with no path; '' when nothing. */
+export function homeSkillsLeft(said: ReadonlyMap<string, string>): string {
+  return [
+    said.get('skills') === 'linked' ? 'the skills folder there is a link, so nothing was changed' : '',
+    said.has('linked') ? 'a linked skill folder was left as it is' : '',
+    said.has('own') ? 'a skill of your own with the same name was left as it is' : '',
+  ].filter(Boolean).join('; ')
+}
+
 /** How one reader of a launcher's answer says that it started no helper
  *  (launchFailure): a hash line that is not `ok` (`hash`, given its state),
  *  the script's refusal (`refused`, given refusalText's sentence for it), or

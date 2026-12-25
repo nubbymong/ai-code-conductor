@@ -236,7 +236,8 @@ describe.skipIf(!POSIX || !BASE)('the session\'s plugin tree on a real sh', () =
     expect(h.files(SKILL_FILES).out).toBe(ok)
     for (const names of [SKILL_NAMES, '-']) {
       const r = h.skills(names)
-      expect(r.out, r.err).toBe(ok)
+      // What a start would have placed is said by its kind; taking away touches neither and says nothing.
+      expect(r.out, r.err).toBe(names === '-' ? ok : `AICC-RESULT ${N} own skill\nAICC-RESULT ${N} linked skill\n${ok}`)
       expect(fs.readFileSync(path.join(dir, 'agent-canvas', 'SKILL.md'), 'utf8')).toBe('mine\n')
       expect(fs.readFileSync(path.join(elsewhere, 'SKILL.md'), 'utf8')).toBe('kept\n')
       expect(fs.readdirSync(elsewhere).sort()).toEqual([MARK, 'SKILL.md'].sort())
