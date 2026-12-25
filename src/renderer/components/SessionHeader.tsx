@@ -31,7 +31,8 @@ import { machineLabel, sessionMachine } from '../utils/hostAccounts'
 import { useGitHubStore } from '../stores/githubStore'
 import { trackUsage } from '../stores/tipsStore'
 import GitHubSetupDialog from './github/GitHubSetupDialog'
-import { useSwitchDialogStore } from './switch-account/SwitchAccountDialog'
+import { openSwitchMenu, useSwitchMenuStore } from './switch-account/switchMenuStore'
+import { addressWhereNamedAlike } from './switch-account/useSwitchNext'
 import { useHelperTabHost } from '../hooks/useHelperTabHost'
 import { useProviderAccountChip, useSwitchAccountItems } from '../hooks/useAccountChip'
 import { canSwitchAccountForSession } from '../utils/sessionLaunch'
@@ -214,24 +215,41 @@ function AiccGroup({ children }: { children: React.ReactNode }) {
 /** The account part: its colour as its dot, its name; it opens the Switch
  *  Account dialog where the session can switch (the status line's account
  *  does the same, lane V1). */
-function AccountPart({ name, colour, title, sessionId, switchable, testId = 'session-pill-account', s }: {
+function AccountPart({ name, colour, title, switchTitle = 'Switch account', sessionId, switchable, testId = 'session-pill-account', s }: {
   name: React.ReactNode
   colour?: string
+  /** Its hover where it opens nothing. */
   title: string
+  /** Its hover where it opens the list: the address, where two accounts have
+   *  one name. */
+  switchTitle?: string
   sessionId: string
   switchable: boolean
   testId?: string
   s?: CapState
 }) {
+  // 2.1.3-beta.44: the one Switch account list, under this account.
+  const open = useSwitchMenuStore((m) => m.open?.sessionId === sessionId && m.open.from === 'head')
+  // While the tab is not live the account takes no press, as the status line's.
+  const press = (el: HTMLElement, keys: boolean) => {
+    if (!useTabLinkStore.getState().links[sessionId]) openSwitchMenu(sessionId, 'head', el, keys)
+  }
   return (
     <CapPart
       name={name}
       s={s}
       dot={colour ? <span className="cap-dot cap-acct" style={{ '--acct': colour } as React.CSSProperties} aria-hidden /> : undefined}
-      title={title}
+      title={switchable ? switchTitle : title}
       testId={testId}
-      onPress={switchable ? () => useSwitchDialogStore.getState().open(sessionId) : undefined}
-      hasPopup={switchable ? 'dialog' : undefined}
+      onPress={switchable ? (e) => press(e.currentTarget, e.detail === 0) : undefined}
+      onKeyDown={switchable ? (e) => {
+        if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return
+        e.preventDefault()
+        press(e.currentTarget, true)
+      } : undefined}
+      hasPopup={switchable ? 'menu' : undefined}
+      expanded={switchable ? open : undefined}
+      door={switchable ? `head-${sessionId}` : undefined}
     />
   )
 }
@@ -763,13 +781,14 @@ function AccountGroups({ session }: { session: Session }) {
   // machine (2.1.3-beta.19 section 3), or main says why
   // there is none.
   const throughHelper = useThroughHelper(session.id, isSshClaude)
-  // The account part opens the Switch Account dialog where the session can
+  // The account part opens the Switch account list where the session can
   // switch, by the status line's own rule (lane V1, L8's open point 2).
   const helperTab = useHelperTabHost(session)
-  // The list is read only where the rule counts it (a session of a provider
-  // other than Claude Code: utils/sessionLaunch).
-  const switchItems = useSwitchAccountItems(codexTab ? session : null, { profiles, aliases: accountAliases }, helperTab.host)
+  // The accounts the switch offers: the rule counts them where they are the
+  // registry's, and the account's hover reads them for two of one name.
+  const switchItems = useSwitchAccountItems(codexTab || profiles.length > 1 ? session : null, { profiles, aliases: accountAliases }, helperTab.host)
   const switchable = !isAsk && canSwitchAccountForSession({ provider: session.provider, isSsh: !!session.sshConfig, viaHelper: helperTab.viaHelper, shellOnly: !!session.shellOnly, profileCount: profiles.length, providerAccountCount: switchItems.length })
+  const switchTitle = addressWhereNamedAlike(switchItems, switchItems.find((i) => i.active)) || undefined
   // A session that runs under a registry account (Codex) names it by the
   // footer's label rule, as its status line does (P3.6, row 20).
   const providerChip = useProviderAccountChip(codexTab ? session : null)
@@ -834,7 +853,7 @@ function AccountGroups({ session }: { session: Session }) {
       : `Launch account: ${idEmail || remoteName} (the remote host has not reported its signed-in account yet)`
     const aicc = (
       <AiccGroup>
-        <AccountPart name={remoteName} colour={remoteTone} title={accountTitle} sessionId={session.id} switchable={switchable} />
+        <AccountPart name={remoteName} colour={remoteTone} title={accountTitle} sessionId={session.id} switchable={switchable} switchTitle={switchTitle} />
         {watchdog}
       </AiccGroup>
     )
@@ -850,9 +869,9 @@ function AccountGroups({ session }: { session: Session }) {
     // named by the email its start read there, as the strip names it (machineOwnAccountName).
     const ownName = machineOwnAccountName(session, providerChip, (email) => nameByEmail(email, profiles, accountAliases))
     const account = providerChip
-      ? <AccountPart name={providerChip.name} colour={resolveIdentityColor(providerChip.colourKey, theme)} title={providerChip.title} sessionId={session.id} switchable={switchable} />
+      ? <AccountPart name={providerChip.name} colour={resolveIdentityColor(providerChip.colourKey, theme)} title={providerChip.title} sessionId={session.id} switchable={switchable} switchTitle={switchTitle} />
       : ownName
-        ? <AccountPart name={ownName} colour={resolveIdentityColor(chipColourKeyForEmail(session.accountEmail, { profiles, snapshot: accountsSnapshot, overrides: accountColourOverrides }, session.accountColour), theme)} title={`Account: ${session.accountEmail}`} sessionId={session.id} switchable={switchable} />
+        ? <AccountPart name={ownName} colour={resolveIdentityColor(chipColourKeyForEmail(session.accountEmail, { profiles, snapshot: accountsSnapshot, overrides: accountColourOverrides }, session.accountColour), theme)} title={`Account: ${session.accountEmail}`} sessionId={session.id} switchable={switchable} switchTitle={switchTitle} />
         : null
     return (
       <>
@@ -891,7 +910,7 @@ function AccountGroups({ session }: { session: Session }) {
     theme,
   )
   const accountTitle = email ? `Account: ${email}` : 'This session’s Claude account'
-  const account = <AccountPart name={accountName} colour={accountTone} title={accountTitle} sessionId={session.id} switchable={switchable} />
+  const account = <AccountPart name={accountName} colour={accountTone} title={accountTitle} sessionId={session.id} switchable={switchable} switchTitle={switchTitle} />
 
   // Slim Ask header (#465): the account part alone.
   if (isAsk) return <AiccGroup>{account}</AiccGroup>

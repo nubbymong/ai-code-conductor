@@ -34,6 +34,12 @@ export interface SwitchNext {
   changed: boolean
 }
 
+/** The address of `item`, only where another account has its name: what then
+ *  says which one it is. */
+export function addressWhereNamedAlike(items: ReadonlyArray<SwitchAccountItem>, item: SwitchAccountItem | undefined): string {
+  return item?.detail && items.filter((i) => i.label === item.label).length > 1 ? item.title : ''
+}
+
 /** True for a moment after `value` changes for the same `scope`. */
 function useJustChanged(scope: string, value: string): boolean {
   const [changed, setChanged] = useState(false)
@@ -67,8 +73,7 @@ export function useSwitchNext(session: Session | null | undefined, items: Readon
     return profile ? chipColourKeyForProfile(profile, { overrides, snapshot: s.snapshot }) : null
   })
 
-  const addressOf = (item: SwitchAccountItem | undefined): string =>
-    item?.detail && items.filter((i) => i.label === item.label).length > 1 ? item.title : ''
+  const addressOf = (item: SwitchAccountItem | undefined): string => addressWhereNamedAlike(items, item)
   const target = toId ? items.find((i) => i.value === toId) : undefined
   const colourKey = chip?.colourKey ?? profileColour
   return {

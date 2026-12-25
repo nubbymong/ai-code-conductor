@@ -1017,17 +1017,28 @@ describe('the joined groups (lane V3, mockup v8)', () => {
     }
   })
 
-  it('the account part opens the one Switch Account dialog where the session can switch', async () => {
-    const { useSwitchDialogStore } = await import('../../../src/renderer/components/switch-account/SwitchAccountDialog')
+  it('the account part opens the one Switch account list at itself where the session can switch', async () => {
+    const { useSwitchMenuStore } = await import('../../../src/renderer/components/switch-account/switchMenuStore')
     ;(window as any).electronPlatform = 'win32'
     useAccountProfilesStore.setState({ profiles: [{ id: 'p1', name: 'Work', accountEmail: 'me@work.co' } as any, { id: 'p2', name: 'Home', accountEmail: 'home@work.example' } as any] })
     render(makeSession({ profileId: 'p1', provider: 'claude' }))
     const acct = part('session-pill-account')
     expect(acct.tagName).toBe('BUTTON')
-    expect(acct.getAttribute('aria-haspopup')).toBe('dialog')
+    expect(acct.getAttribute('aria-haspopup')).toBe('menu')
+    expect(acct.getAttribute('data-switch-door')).toBe('head-s1')
+    expect(acct.getAttribute('title')).toBe('Switch account')
     act(() => { acct.click() })
-    expect(useSwitchDialogStore.getState().sessionId).toBe('s1')
-    act(() => { useSwitchDialogStore.getState().close() })
+    expect(useSwitchMenuStore.getState().open).toMatchObject({ sessionId: 's1', from: 'head' })
+    expect(part('session-pill-account').getAttribute('aria-expanded')).toBe('true')
+    act(() => { useSwitchMenuStore.getState().close() })
+    // By the keys: an arrow opens it, its first account to take the focus.
+    act(() => { part('session-pill-account').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true })) })
+    expect(useSwitchMenuStore.getState().open).toMatchObject({ sessionId: 's1', from: 'head', keys: true })
+    act(() => { useSwitchMenuStore.getState().close() })
+    // Two accounts of one name: the hover says which by the address.
+    useAccountProfilesStore.setState({ profiles: [{ id: 'p1', name: 'Work', accountEmail: 'me@work.co' } as any, { id: 'p2', name: 'Work', accountEmail: 'home@work.example' } as any] })
+    render(makeSession({ profileId: 'p1', provider: 'claude' }))
+    expect(part('session-pill-account').getAttribute('title')).toBe('me@work.co')
     // One account: nothing to switch to, so the part takes no press.
     useAccountProfilesStore.setState({ profiles: [{ id: 'p1', name: 'Work', accountEmail: 'me@work.co' } as any] })
     render(makeSession({ profileId: 'p1', provider: 'claude' }))
