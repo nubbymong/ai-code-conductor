@@ -23,6 +23,10 @@ import {
   UPDATER_ARGUMENTS,
   installerArguments,
   updaterLegProblems,
+  freshInstallProblems,
+  keptFolderProblems,
+  savedFolderProblems,
+  SAVED_FOLDER_CASES,
   appFileLists,
   bootLine,
   cleanEnv,
@@ -519,6 +523,60 @@ describe('windows-install-check: an update started as the app starts it (2.1.3-b
     expect(updaterLegProblems({ ...same, valuesAfter: { ...same.valuesAfter, ResourcesDirectory: null } }).join('\n')).toMatch(/ResourcesDirectory registry value was changed/)
     expect(updaterLegProblems({ ...same, foldersAfter: { DataDirectory: false, ResourcesDirectory: true } }).join('\n')).toMatch(/DataDirectory folder .* is gone/)
     expect(updaterLegProblems({ ...same, shortcutsAfter: { 'C:\\Users\\Public\\Desktop\\AI Code Conductor.lnk': false, 'C:\\ProgramData\\Start\\AI Code Conductor.lnk': true } }).join('\n')).toMatch(/Desktop\\AI Code Conductor.lnk was there before the update and is gone/)
+  })
+
+  it('every update keeps both folder values and their folders, however Setup was started', () => {
+    const values = { DataDirectory: 'D:\\data', ResourcesDirectory: 'D:\\res' }
+    const there = { DataDirectory: true, ResourcesDirectory: true }
+    expect(keptFolderProblems(values, values, there)).toEqual([])
+    expect(keptFolderProblems(values, { ...values, DataDirectory: null }, there).join('\n')).toMatch(/DataDirectory registry value was changed/)
+    expect(keptFolderProblems(values, values, { ...there, ResourcesDirectory: false }).join('\n')).toMatch(/ResourcesDirectory folder .* is gone/)
+    const source = readFileSync(join(ROOT, 'scripts/ci/windows-install-check.mjs'), 'utf8')
+    const body = source.slice(source.indexOf('async function update(args, log)'), source.indexOf('async function main('))
+    // Planted before the leg's own branch, so the seeded updates from a published installer hold it too.
+    expect(body.indexOf('plantFolderValues(log)')).toBeGreaterThan(-1)
+    expect(body.indexOf('plantFolderValues(log)')).toBeLessThan(body.indexOf('if (updater)'))
+    expect(source.slice(source.indexOf('async function updateOnto('), source.indexOf('async function update(args, log)'))).toContain('keptFolderProblems(')
+  })
+
+  it('a fresh install saves no data or resources folder; each value it did save is named', () => {
+    expect(freshInstallProblems({ DataDirectory: null, ResourcesDirectory: null })).toEqual([])
+    expect(freshInstallProblems({ DataDirectory: 'C:\\d', ResourcesDirectory: null }).join('\n')).toMatch(/^a fresh install saved DataDirectory = "C:\\\\d"/)
+    expect(freshInstallProblems({ DataDirectory: null, ResourcesDirectory: '' })).toHaveLength(1)
+  })
+
+  it('the two planted folders are not full paths: one leads to the app\'s data, one to nothing', () => {
+    expect(SAVED_FOLDER_CASES.map((c) => c.data)).toEqual([true, false])
+    for (const c of SAVED_FOLDER_CASES) expect(win32.isAbsolute(c.value), c.value).toBe(false)
+  })
+
+  it('passes a saved folder read where the app\'s data is and saved so, and one left as saved with the app on its default folder', () => {
+    const leadsTo = 'C:\\t\\aicc-saved-data'
+    expect(savedFolderProblems({ value: 'aicc-saved-data', data: true, leadsTo, valueAfter: 'c:\\T\\aicc-saved-data', ranOn: 'leadsTo', made: true })).toEqual([])
+    expect(savedFolderProblems({ value: 'aicc-saved-nothing', data: false, leadsTo: 'C:\\t\\x', valueAfter: 'aicc-saved-nothing', ranOn: 'default', made: false })).toEqual([])
+  })
+
+  it('names a saved folder not saved as its full path, one written over, a start on the wrong folder and a folder made', () => {
+    const held = { value: 'v', data: true, leadsTo: 'C:\\t\\v', valueAfter: 'v', ranOn: null, made: true }
+    expect(savedFolderProblems(held).join('\n')).toMatch(/full path C:\\t\\v is saved in its place/)
+    expect(savedFolderProblems(held).join('\n')).toMatch(/did not run on C:\\t\\v/)
+    const gone = { value: 'v', data: false, leadsTo: 'C:\\t\\v', valueAfter: 'C:\\t\\v', ranOn: 'leadsTo', made: true }
+    const said = savedFolderProblems(gone).join('\n')
+    expect(said).toMatch(/stays as saved/)
+    expect(said).toMatch(/did not run on its default data folder/)
+    expect(said).toMatch(/was made/)
+  })
+
+  it('the install reads the folder values before the app starts, and starts the app on the two planted folders', () => {
+    const source = readFileSync(join(ROOT, 'scripts/ci/windows-install-check.mjs'), 'utf8')
+    const body = source.slice(source.indexOf('async function install('), source.indexOf('export const MACHINES_PAGE_NOT_SHOWN'))
+    expect(body.indexOf('freshInstallProblems(')).toBeGreaterThan(-1)
+    expect(body.indexOf('freshInstallProblems(')).toBeLessThan(body.indexOf('checkAppStarts('))
+    expect(body.indexOf('checkSavedFolders(')).toBeGreaterThan(body.indexOf('checkAppStarts('))
+    // The start on a planted folder passes no data folder of the job's own.
+    const start = source.slice(source.indexOf('async function startsOn('), source.indexOf('async function checkSavedFolders('))
+    expect(start).toContain('env: cleanEnv(process.env) })')
+    expect(start).not.toContain('CCC_E2E_DATA_DIR')
   })
 
   it('the update reads the facts BEFORE the app is started and says what it did and did not show: the wizard is not drawn', () => {

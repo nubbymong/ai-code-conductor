@@ -49,8 +49,9 @@
 // The PATH change (addToolFolderToPath) appends exactly that one folder,
 // computed here, to HKCU\Environment Path through windows-registry-path.ts:
 // never a folder the renderer names (the IPC carries only a provider id),
-// never a change to an entry already there. It then adds the folder to this
-// process's PATH too, so the check that follows, later sessions, the version
+// never a change to an entry already there. Nothing is added when the tool is
+// already in another folder of the registry's PATH. It then adds the folder
+// to this process's PATH too, so the check that follows, later sessions, the version
 // check and terminals find the tool. One log line per change: the folder and
 // what happened.
 //
@@ -119,8 +120,9 @@ const WINDOWS_NAMES: Partial<Record<ProviderId, () => readonly string[]>> = Obje
   codex: () => CODEX_WINDOWS_NAMES,
 })
 
-/** The line every sh-family shell file gets, and fish's own. */
+/** The line every sh-family shell file gets, csh and tcsh's own, and fish's own. */
 export const POSIX_PATH_LINE = 'export PATH="$HOME/.local/bin:$PATH"'
+export const CSH_PATH_LINE = 'set path = ($HOME/.local/bin $path)'
 export const FISH_PATH_LINE = 'fish_add_path $HOME/.local/bin'
 
 /** The command the surface gives to copy and run once:
@@ -128,11 +130,11 @@ export const FISH_PATH_LINE = 'fish_add_path $HOME/.local/bin'
  *  so the login shell the app asks would still lack the folder. printf puts the
  *  line on a line of its own, also after a file whose last line has no
  *  newline. */
-function appendOnce(target: string): string {
-  return `printf '\\n${POSIX_PATH_LINE}\\n' >> "${target}"`
+function appendOnce(target: string, line = POSIX_PATH_LINE): string {
+  return `printf '\\n${line}\\n' >> "${target}"`
 }
 
-/** One command per sh-family shell file, constants: the target is written for
+/** One command per sh-family or csh shell file, constants: the target is written for
  *  the user's shell to expand ($HOME; for zsh "${ZDOTDIR:-$HOME}", so it lands
  *  where zsh reads .zprofile whether or not ZDOTDIR is set there), never a
  *  value read from this process's environment. fish runs FISH_PATH_LINE
@@ -142,6 +144,8 @@ export const POSIX_PATH_COMMANDS = Object.freeze({
   '.bash_profile': appendOnce('$HOME/.bash_profile'),
   '.bash_login': appendOnce('$HOME/.bash_login'),
   '.profile': appendOnce('$HOME/.profile'),
+  '.tcshrc': appendOnce('$HOME/.tcshrc', CSH_PATH_LINE),
+  '.cshrc': appendOnce('$HOME/.cshrc', CSH_PATH_LINE),
 })
 
 export type EntryKind = 'file' | 'dir' | 'link' | 'other' | 'none'
@@ -152,7 +156,8 @@ export interface InstallFolderDeps {
   /** This process's environment: %VARIABLES% are read from it, and an added
    *  folder is appended to its PATH. */
   env: Record<string, string | undefined>
-  /** What `p` itself is (lstat: a link is a link, never followed). */
+  /** What `p` itself is (lstat: a link is a link, never followed; so is an
+   *  entry the listing of its folder marks as one). */
   entryKind: (p: string) => Promise<EntryKind>
   /** The deadline of one check's looks in an install folder, which may be on
    *  a share that does not answer (a redirected %APPDATA%). Default: the
@@ -171,10 +176,18 @@ export interface InstallFolderDeps {
   log: (line: string) => void
 }
 
+/** Whether the listing of its folder marks `p` (a Windows path) as a link. */
+async function listedAsLink(p: string): Promise<boolean> {
+  const name = path.win32.basename(p).toLowerCase()
+  const entries = await fs.promises.readdir(path.win32.dirname(p), { withFileTypes: true })
+  return entries.some((e) => e.name.toLowerCase() === name && e.isSymbolicLink())
+}
+
 async function lstatKind(p: string): Promise<EntryKind> {
   try {
     const s = await fs.promises.lstat(p)
-    return s.isSymbolicLink() ? 'link' : s.isDirectory() ? 'dir' : s.isFile() ? 'file' : 'other'
+    if (s.isSymbolicLink() || await listedAsLink(p)) return 'link'
+    return s.isDirectory() ? 'dir' : s.isFile() ? 'file' : 'other'
   } catch {
     return 'none'
   }
@@ -322,13 +335,18 @@ function namesVariableSetSinceStart(reg: RegistryPaths, env: NodeJS.ProcessEnv):
  *  .bash_login, .profile that exists (else .bash_profile on macOS, .profile
  *  on Linux), so a file bash would stop reading is never named. fish: the
  *  file fish keeps fish_add_path's folders in (in $XDG_CONFIG_HOME when that
- *  is set). Any other: .profile. */
+ *  is set). tcsh and csh: .tcshrc when it is there, else .cshrc. Any other:
+ *  .profile. */
 export function shellProfileFor(
   shell: string, platform: NodeJS.Platform, home: string, env: Record<string, string | undefined>, exists: (p: string) => boolean,
 ): { file: string; line: string } {
   const name = path.posix.basename(String(shell ?? ''))
   if (name === 'zsh') return { file: env.ZDOTDIR ? '$ZDOTDIR/.zprofile' : '~/.zprofile', line: POSIX_PATH_COMMANDS['.zprofile'] }
   if (name === 'fish') return { file: env.XDG_CONFIG_HOME ? '$XDG_CONFIG_HOME/fish/fish_variables' : '~/.config/fish/fish_variables', line: FISH_PATH_LINE }
+  if (name === 'tcsh' || name === 'csh') {
+    const file = exists(path.posix.join(home, '.tcshrc')) ? '.tcshrc' : '.cshrc'
+    return { file: `~/${file}`, line: POSIX_PATH_COMMANDS[file] }
+  }
   if (name === 'bash') {
     const first = (['.bash_profile', '.bash_login', '.profile'] as const).find((f) => exists(path.posix.join(home, f)))
     const file = first ?? (platform === 'darwin' ? '.bash_profile' : '.profile')
@@ -365,7 +383,8 @@ export async function pathHintFor(providerId: ProviderId, deps: InstallFolderDep
 }
 
 export type AddToPathOutcome =
-  | { outcome: 'added' | 'already' }
+  /** `unannounced`: written, but Windows did not announce the change. */
+  | { outcome: 'added' | 'already'; unannounced?: true }
   | { outcome: 'refused' | 'failed'; message: string }
 
 /** "Add it to PATH for me" (Windows only): the tool's install folder for
@@ -379,6 +398,17 @@ export async function addToolFolderToPath(providerId: ProviderId, deps: InstallF
   if (!at) return { outcome: 'refused', message: 'There is no install folder the app adds to PATH for this tool.' }
   if (!(await installedThere(deps, at.dir, at.known))) {
     return { outcome: 'refused', message: `${at.known.file} is not in ${at.known.display}, so the folder was not added.` }
+  }
+  // Found already in another folder of the registry's PATH: nothing to add.
+  const names = WINDOWS_NAMES[providerId]?.()
+  const reg = names ? await registryOrNull(deps) : null
+  if (names && reg) {
+    const own = windowsFolderKey(at.dir)
+    const others = registryFolders(reg, deps.env as NodeJS.ProcessEnv).filter((f) => windowsFolderKey(f) !== own)
+    if (await findOnWindowsPathAsync(names, { PATH: others.join(';') }, deps.isFile, 'name')) {
+      deps.log(`[path] Adding ${at.dir} to the user PATH: the tool is already in another folder on the PATH, nothing written`)
+      return { outcome: 'already' }
+    }
   }
   let r: UserPathAppendResult
   try {
@@ -401,5 +431,5 @@ export async function addToolFolderToPath(providerId: ProviderId, deps: InstallF
   const key = windowsPathKey(deps.env)
   const merged = mergeWindowsPath(deps.env[key], [at.dir])
   if (merged.added.length > 0) deps.env[key] = merged.value
-  return { outcome: r.outcome }
+  return r.outcome === 'added' && !r.broadcast ? { outcome: 'added', unannounced: true } : { outcome: r.outcome }
 }

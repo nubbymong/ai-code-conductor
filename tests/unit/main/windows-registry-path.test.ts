@@ -107,6 +107,25 @@ describe('planning the append: exactly one folder, at the end, nothing else chan
     expect(planUserPathAppend({ machine: null, user: { kind: 'MultiString', data: 'x' } }, FOLDER, env)).toMatchObject({ kind: 'unsupported' })
   })
 
+  it('a user Path with a quote that has no partner is not changed; one with paired quotes is added to', () => {
+    for (const data of [w('"C:/a;C:/b'), w('C:/a;"C:/b'), w('C:/a";C:/b;"C:/c"')]) {
+      expect(planUserPathAppend({ machine: null, user: { kind: 'String', data } }, FOLDER, env), data).toMatchObject({ kind: 'unsupported' })
+    }
+    expect(planUserPathAppend({ machine: null, user: { kind: 'String', data: w('"C:/a b";C:/c') } }, FOLDER, env)).toMatchObject({ kind: 'append' })
+  })
+
+  it('a folder written with a dot segment is the same folder, and is not added again', () => {
+    for (const data of [w('C:/Users/u/.local/./bin'), w('C:/Users/u/x/../.local/bin'), w('C:/Users/u/.local/bin/.'), w('%USERPROFILE%/.local/./bin')]) {
+      expect(planUserPathAppend({ machine: null, user: { kind: 'ExpandString', data } }, FOLDER, env), data).toEqual({ kind: 'already' })
+    }
+    expect(planUserPathAppend({ machine: null, user: { kind: 'String', data: w('C:/Users/u/.local/bin/..') } }, FOLDER, env)).toMatchObject({ kind: 'append' })
+  })
+
+  it('a user Path that holds a NUL is not changed', () => {
+    const data = w('C:/a') + String.fromCharCode(0) + w(';C:/b')
+    expect(planUserPathAppend({ machine: null, user: { kind: 'String', data } }, FOLDER, env)).toMatchObject({ kind: 'unsupported' })
+  })
+
   it('only a fully qualified folder that reads as one entry may be appended', () => {
     for (const bad of ['bin', w('./x'), w('C:/a;C:/b'), w('%X%/bin'), w('C:/a"b'), w(' C:/a'), '', w('C:/a') + String.fromCharCode(10), w('C:/a') + String.fromCodePoint(0xfffd)]) {
       expect(appendableFolder(bad), JSON.stringify(bad)).toBe(false)

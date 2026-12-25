@@ -43,6 +43,20 @@ export interface ChangelogEntry {
 // a backtick in a comment opens a phantom string and the parse fails.
 export const changelog: ChangelogEntry[] = [
   {
+    version: '2.1.3-beta.45',
+    date: '2026-12-25',
+    changes: [
+      { type: 'improvement', description: 'Setup on Windows no longer asks for the data and resources folders. A new install chooses them when the app first opens; an install that has them keeps them.' },
+      { type: 'improvement', description: 'Run it for me shows one line, the one it will type.' },
+      { type: 'improvement', description: 'Stricter checks on the folder that is added to PATH and on the fixed install address.' },
+      { type: 'fix', description: 'A folder that is not a full path is refused, and a save that did not happen leaves no new folder behind.' },
+      { type: 'fix', description: 'A saved folder that is not a full path is read where your data is, and saved as a full path.' },
+      { type: 'fix', description: 'With csh or tcsh, the line that adds a folder to PATH goes to ~/.tcshrc or ~/.cshrc.' },
+      { type: 'fix', description: 'When Windows does not announce a PATH change, the app says to quit it and open it again.' },
+      { type: 'fix', description: 'While the app says Claude Code is installed but not yet usable, the footer\'s CLI help no longer offers to install it again or asks whether it is already installed, also while it is checking.' },
+    ],
+  },
+  {
     version: '2.1.3-beta.44',
     date: '2026-12-25',
     highlights: 'Switch account is one list, and after a sign-in the session goes on to that account by itself. The left panel has groups only and no scrollbar, a card shows what its session is running, and the conversations of your tabs on other machines are in Transcripts and Tokenomics.',

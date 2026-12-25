@@ -3,7 +3,8 @@
 // footer's CLI help (ADR-024; owner decisions D1 to D3, 2026-10-10).
 //
 // Each command has both buttons. Copy copies the command exactly as shown.
-// Run it for me asks first: the confirmation shows the exact line main built
+// Run it for me asks first: the confirmation shows the exact line main built,
+// in the command's own place, so one line of it is on screen at a time,
 // and says where it runs, and, for a vendor's installer script, names the
 // host it downloads the script from and says it downloads and runs it. Only
 // "Run it" there hands the line to the surface, which runs it in a visible
@@ -104,31 +105,33 @@ export function InstallRecipeRow({ recipe, testIdPrefix: P, confirmWhere, onRun,
   }
   return (
     <div className="cx-recipe" data-testid={`${P}-recipe-${id}`}>
-      <div className="cx-cmd">
-        <code className="select-all" data-testid={`${P}-recipe-command-${id}`}>{recipe.displayCommand}</code>
-        {/* A page focuses its first enabled data-autofocus control: Run it
-            for me while it can run, Copy when it cannot. */}
-        <DialogButton
-          variant="secondary"
-          className="shrink-0"
-          onClick={copy}
-          data-autofocus={off ? '' : undefined}
-          testId={`${P}-recipe-copy-${id}`}
-        >
-          {copied ? 'Copied' : 'Copy'}
-        </DialogButton>
-        <DialogButton
-          variant="secondary"
-          className="shrink-0"
-          onClick={() => setConfirming(true)}
-          disabled={confirming || !!off}
-          title={off}
-          data-autofocus=""
-          testId={`${P}-recipe-run-${id}`}
-        >
-          Run it for me
-        </DialogButton>
-      </div>
+      {!(confirming && runLine) && (
+        <div className="cx-cmd">
+          <code className="select-all" data-testid={`${P}-recipe-command-${id}`}>{recipe.displayCommand}</code>
+          {/* A page focuses its first enabled data-autofocus control: Run it
+              for me while it can run, Copy when it cannot. */}
+          <DialogButton
+            variant="secondary"
+            className="shrink-0"
+            onClick={copy}
+            data-autofocus={off ? '' : undefined}
+            testId={`${P}-recipe-copy-${id}`}
+          >
+            {copied ? 'Copied' : 'Copy'}
+          </DialogButton>
+          <DialogButton
+            variant="secondary"
+            className="shrink-0"
+            onClick={() => setConfirming(true)}
+            disabled={!!off}
+            title={off}
+            data-autofocus=""
+            testId={`${P}-recipe-run-${id}`}
+          >
+            Run it for me
+          </DialogButton>
+        </div>
+      )}
       {recipe.note && <div className="cx-note" data-testid={`${P}-recipe-note-${id}`}>{recipe.note}</div>}
       {recipe.needsNode && <div className="cx-note" data-testid={`${P}-recipe-needs-node-${id}`}>{NEEDS_NODE_TEXT}</div>}
       {!recipe.needsNode && off === NOT_RUN_NOTE && <div className="cx-note" data-testid={`${P}-recipe-not-run-${id}`}>{NOT_RUN_NOTE}</div>}
@@ -142,7 +145,7 @@ export function InstallRecipeRow({ recipe, testIdPrefix: P, confirmWhere, onRun,
             <code className="cx-run-line" data-testid={`${P}-recipe-run-line-${id}`}>{runLine}</code>
           </span>
           <span className="cx-confirm-btns">
-            <DialogButton variant="secondary" onClick={() => setConfirming(false)} testId={`${P}-recipe-cancel-${id}`}>Cancel</DialogButton>
+            <DialogButton variant="secondary" autoFocus onClick={() => setConfirming(false)} testId={`${P}-recipe-cancel-${id}`}>Cancel</DialogButton>
             <DialogButton
               variant="primary"
               disabled={!!off}

@@ -126,7 +126,7 @@ export interface AccountsServiceDeps {
   /** "Add it to PATH for me": appends the publisher's install folder for the
    *  provider, which main computes itself, to the user PATH and to this
    *  process's PATH (Windows). Absent: the provider offers no such change. */
-  addToPath?: (providerId: ProviderId) => Promise<{ outcome: 'added' | 'already' } | { outcome: 'refused' | 'failed'; message: string }>
+  addToPath?: (providerId: ProviderId) => Promise<{ outcome: 'added' | 'already'; unannounced?: true } | { outcome: 'refused' | 'failed'; message: string }>
   /** TEST SEAM ONLY. Since 2.1.1-beta.3 (owner decision 2026-10-11) the app
    *  never takes in a provider's own default sign-in (Codex's own folder):
    *  adoptExternalDefault and probeExternalDefault refuse ('unsupported')
@@ -968,6 +968,9 @@ export class AccountsService {
     const done = await this.deps.addToPath(p.id)
     if (done.outcome === 'refused') return failure('unsupported', done.message)
     if (done.outcome === 'failed') return failure('internal', done.message)
+    // Windows did not announce the change: the surface says to open the app
+    // again, and no check takes that sentence's place.
+    if ('unannounced' in done) return { ok: true, added: done.outcome, installation: this.installationView(p), pathHint: { kind: 'restart' } }
     const checked = await this.checkAgain(p.id)
     if (!checked.ok) return checked
     return { ...checked, added: done.outcome }

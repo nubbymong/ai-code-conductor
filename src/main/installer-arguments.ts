@@ -2,7 +2,7 @@
 //
 // One word, fixed in this file and taken from nothing a user, a page or a file can write: --ccc-update, the app's own flag. It says
 // this is an update the app started, so Setup skips what an update has no need of (build/installer.nsh skips its Welcome page, the question
-// of who the install is for when one kind is recorded, and a data or resources folder page whose folder is recorded). It still shows the
+// of who the install is for when one kind is recorded). It still shows the
 // install-location page once (one press of Next): only electron-builder's own --updated skips that page, and the app does not pass it. Then it
 // installs, and its last page starts the app by itself. A person who runs Setup gets every page, as before.
 //

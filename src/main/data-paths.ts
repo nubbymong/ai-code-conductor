@@ -3,6 +3,7 @@ import * as fs from 'fs'
 import { homedir } from 'os'
 import { devDataRoot, fullLocalAppData, runsFromAppArchive } from './dev-data-root'
 import { readRegistry, writeRegistry, RegistryUnreadableError } from './registry'
+import { windowsPathFolderIsFullyQualified } from './providers/windows-path-names'
 import { logInfo } from './debug-logger'
 
 // Default data dir. Uses os.homedir() (not Electron's app.getPath('home')) so
@@ -14,10 +15,9 @@ import { logInfo } from './debug-logger'
 // already has data keeps using the directory it has, because relocating it would
 // look to the user like every session, config and log had vanished.
 //
-// This matters most on macOS and Linux: neither has an installer to record a
-// chosen directory, so this fallback IS where their data lives. On Windows the
-// installer normally writes the location to the registry and this is only the
-// last resort.
+// This is where a new install keeps its data on every system until the first
+// run's setup saves a folder. An older Windows install has the folder its
+// installer recorded in the registry, and that one is used.
 function dataDirCandidates(): { brand: string; legacy: string[] } {
   if (process.platform === 'darwin') {
     const appSupport = path.join(homedir(), 'Library', 'Application Support')
@@ -54,8 +54,8 @@ function getDefaultDataDir(): string {
   return brand
 }
 
-// Cache registry values. They are set by the installer wizard, or by the
-// first-run setup screen WHILE THE APP RUNS (it does not restart the app): the
+// Cache registry values. They are set by the first-run setup screen WHILE THE
+// APP RUNS (it does not restart the app), or were set by an older installer: the
 // setters below update the cache, and setResourcesDirectory tells its
 // listeners, so anything that resolved a folder from the old value can follow.
 let cachedDataDir: string | null = null
@@ -89,6 +89,57 @@ function readFolderSetting(valueName: 'DataDirectory' | 'ResourcesDirectory'): s
     throw err
   } finally {
     folderReadBusy = false
+  }
+}
+
+type FolderSetting = 'DataDirectory' | 'ResourcesDirectory'
+
+/** What the app itself makes in each of its folders: a saved folder that holds
+ *  one of them is the app's. Not `resources` for the data folder, which a
+ *  program's own folder holds too. */
+const OWN_NAMES: Record<FolderSetting, readonly string[]> = {
+  DataDirectory: ['sessions', 'config', 'debug', 'logs', 'transcripts.db', 'logs.db', 'tokenomics.db'],
+  ResourcesDirectory: ['CONFIG', 'insights', 'screenshots', 'scripts', 'status'],
+}
+
+/** A saved folder this start did not use, and the folder used in its place. */
+export interface SavedFolderNotUsed { setting: FolderSetting; using: string }
+const notUsed: SavedFolderNotUsed[] = []
+
+/** The saved folders this start did not use, for what the start says. */
+export function savedFoldersNotUsed(): readonly SavedFolderNotUsed[] {
+  return notUsed
+}
+
+/**
+ * A saved folder as this start reads it. A full path is used as saved. One that
+ * is not (an earlier installer saved what was typed) is read where it leads
+ * today when the app's own data is there, and that full path is saved in its
+ * place; otherwise it is not used (`use` null) and left as it was saved.
+ * `settle` runs once the folder is cached, with the folder used: saving and
+ * logging both ask for it.
+ */
+function readSaved(setting: FolderSetting, saved: string | null, maySave: boolean): { use: string | null; settle: (using: string) => void } {
+  if (!saved || !folderUnusable(saved)) return { use: saved || null, settle: () => {} }
+  const rules = process.platform === 'win32' ? path.win32 : path.posix
+  // Where the app's names are read when joined to it, as every version has
+  // read them (so a drive with no folder leads to the drive's root).
+  const leadsTo = rules.dirname(rules.resolve(rules.join(saved, 'x')))
+  if (OWN_NAMES[setting].some((name) => fs.existsSync(rules.join(leadsTo, name)))) {
+    return {
+      use: leadsTo,
+      settle: () => {
+        const kept = maySave && writeRegistry(setting, leadsTo)
+        logInfo(`[setup] ${setting} was not saved as a full path; read where it leads, ${kept ? 'and saved as that' : 'not saved'}: ${leadsTo}`)
+      },
+    }
+  }
+  return {
+    use: null,
+    settle: (using) => {
+      notUsed.push({ setting, using })
+      logInfo(`[setup] ${setting} was not saved as a full path and nothing of the app's is there; using: ${using}`)
+    },
   }
 }
 
@@ -167,13 +218,16 @@ export function getDataDirectory(): string {
   // registry that did not answer throws (readFolderSetting): no folder is
   // cached, and isSetupComplete throws rather than answer "not set".
   const regVal = readFolderSetting('DataDirectory')
-  const folder = regVal || getDefaultDataDir()
+  // A run that uses a dev folder changes nothing that is saved (maySave).
+  const saved = readSaved('DataDirectory', regVal, !devFolder)
+  const folder = saved.use ?? getDefaultDataDir()
   cachedDataDir = devFolder ? path.join(folder, 'dev') : folder
   if (regVal || devFolder) dataDirFromRegistry = true
   // Logged only once the folder is cached: the logger asks for this folder on
   // its first line, and would otherwise ask again from inside this call.
+  saved.settle(folder)
   if (root === null) logInfo(`[setup] CCC_${source}_DATA_DIR ignored: it is not a full path`)
-  logInfo(`[setup] Data directory ${devFolder ? 'for this run, a dev folder' : regVal ? 'from registry' : 'default'}: ${cachedDataDir}`)
+  logInfo(`[setup] Data directory ${devFolder ? 'for this run, a dev folder' : saved.use ? 'from registry' : 'default'}: ${cachedDataDir}`)
   return cachedDataDir
 }
 
@@ -247,15 +301,10 @@ export function getResourcesDirectory(): string {
 
   // As DataDirectory: a registry that did not answer throws, never the
   // fallback below.
-  const regVal = readFolderSetting('ResourcesDirectory')
-  if (regVal) {
-    cachedResourcesDir = regVal
-    logInfo(`[setup] Resources directory from registry: ${cachedResourcesDir}`)
-    return cachedResourcesDir
-  }
-
-  cachedResourcesDir = path.join(getDataDirectory(), 'resources')
-  logInfo(`[setup] Resources directory fallback: ${cachedResourcesDir}`)
+  const saved = readSaved('ResourcesDirectory', readFolderSetting('ResourcesDirectory'), true)
+  cachedResourcesDir = saved.use ?? path.join(getDataDirectory(), 'resources')
+  saved.settle(cachedResourcesDir)
+  logInfo(`[setup] Resources directory ${saved.use ? 'from registry' : 'fallback'}: ${cachedResourcesDir}`)
   return cachedResourcesDir
 }
 
@@ -276,18 +325,44 @@ export function firstRunResourcesDirectory(): string | null {
   return path.join(getDefaultDataDir(), 'resources')
 }
 
-/** Why a folder chosen in first-run setup cannot be used, or null when it
- *  can: it must be text that is not empty or blank, and a full (absolute)
- *  path. An empty one would be saved as a value that reads back as absent,
- *  and a relative one would be created and saved relative to the app's
- *  working folder. A full path is judged by the running platform's rules
- *  (path.win32 on Windows, path.posix elsewhere), which is what path itself
- *  uses on each. */
+/** Why a folder cannot be used, or null when it can: text that is not empty
+ *  or blank, and a full path by the running system's rules. On Windows that is
+ *  a drive (C:\data, D:\) or a share (\\server\share\x), never \data, /data or
+ *  C:data, which lead to different folders from one start to the next;
+ *  elsewhere a path from /. One rule for a typed folder and a saved one. */
 function folderUnusable(dir: unknown): string | null {
   if (typeof dir !== 'string' || dir.trim() === '') return 'the path is empty'
-  const rules = process.platform === 'win32' ? path.win32 : path.posix
-  if (!rules.isAbsolute(dir)) return 'the path is not a full path'
-  return null
+  const full = process.platform === 'win32' ? windowsPathFolderIsFullyQualified(dir) : path.posix.isAbsolute(dir)
+  return full ? null : 'the path is not a full path'
+}
+
+/** Whether something is at `p`. Only "not there" reads as not there, so
+ *  nothing that may be there is ever taken away below. */
+function isThere(p: string): boolean {
+  try { fs.lstatSync(p); return true } catch (err) { return (err as NodeJS.ErrnoException).code !== 'ENOENT' }
+}
+
+/** Makes `names` under `dir`, then saves. When either did not happen, what this
+ *  call made is taken away again, only while it is empty: what was there stays
+ *  with its files. */
+function makeAndSave(dir: string, names: readonly string[], save: () => boolean): boolean {
+  const missing = new Set<string>()
+  for (const name of names) {
+    for (let at = path.join(dir, name); !isThere(at) && !missing.has(at); at = path.dirname(at)) missing.add(at)
+  }
+  let saved = false
+  try {
+    for (const name of names) fs.mkdirSync(path.join(dir, name), { recursive: true })
+    saved = save()
+    return saved
+  } finally {
+    if (!saved) {
+      // The deepest first: a folder is empty once what was made in it is gone.
+      for (const at of [...missing].sort((x, y) => y.length - x.length)) {
+        try { fs.rmdirSync(at) } catch { /* it holds something, or was never made */ }
+      }
+    }
+  }
 }
 
 // Set data directory in registry and create folders
@@ -300,18 +375,12 @@ export function setDataDirectory(dataDir: string): boolean {
     return false
   }
   try {
-    // Create directory structure
-    fs.mkdirSync(path.join(dataDir, 'sessions'), { recursive: true })
-    fs.mkdirSync(path.join(dataDir, 'logs'), { recursive: true })
-    fs.mkdirSync(path.join(dataDir, 'debug'), { recursive: true })
-    fs.mkdirSync(path.join(dataDir, 'config'), { recursive: true })
-
     // The folder counts as set only once writeRegistry says it saved it. On
     // Windows it answers false for a value it refused before reg.exe starts
     // and for a reg.exe that failed; on macOS and Linux for a config file
     // that could not be written. Nothing was saved, so the next start would
     // not find this folder: the cache is left as it was and the caller told.
-    if (!writeRegistry('DataDirectory', dataDir)) {
+    if (!makeAndSave(dataDir, ['sessions', 'logs', 'debug', 'config'], () => writeRegistry('DataDirectory', dataDir))) {
       logInfo('[setup] Data directory not set: the registry did not save it')
       return false
     }
@@ -349,14 +418,9 @@ export function setResourcesDirectory(resourcesDir: string): boolean {
     return false
   }
   try {
-    fs.mkdirSync(path.join(resourcesDir, 'insights'), { recursive: true })
-    fs.mkdirSync(path.join(resourcesDir, 'screenshots'), { recursive: true })
-    fs.mkdirSync(path.join(resourcesDir, 'scripts'), { recursive: true })
-    fs.mkdirSync(path.join(resourcesDir, 'status'), { recursive: true })
-
     // As setDataDirectory: set only once writeRegistry says it saved it; the
     // cache and the listeners are left as they were otherwise.
-    if (!writeRegistry('ResourcesDirectory', resourcesDir)) {
+    if (!makeAndSave(resourcesDir, ['insights', 'screenshots', 'scripts', 'status'], () => writeRegistry('ResourcesDirectory', resourcesDir))) {
       logInfo('[setup] Resources directory not set: the registry did not save it')
       return false
     }

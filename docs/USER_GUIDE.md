@@ -1441,12 +1441,14 @@ Linux), then `npm install -g @anthropic-ai/claude-code`.
   and checks again; **Not now** leaves PATH as it is and says how to add the
   folder yourself. On macOS and Linux CCC shows a command to run once in a
   terminal, with **Copy**, which adds the folder to the shell file your login
-  shell reads (`~/.zprofile` for zsh); CCC itself never edits that file.
+  shell reads (`~/.zprofile` for zsh, `~/.tcshrc` or else `~/.cshrc` for
+  tcsh and csh); CCC itself never edits that file.
   Codex gets the same on macOS and Linux. CCC advises quitting and starting
   it again only when that would help (on Windows: the tool is in a folder
-  your PATH names that CCC could not pick up; or, as a note beside the
-  not-found message, your PATH names a folder through a variable set after
-  CCC started).
+  your PATH names that CCC could not pick up, or Windows did not announce the
+  change **Add it to PATH for me** made; or, as a note beside the not-found
+  message, your PATH names a folder through a variable set after CCC
+  started).
 - On Windows, when Claude Code is in none of the folders PATH names, CCC also
   asks Windows PowerShell, with your profile, where it is (for example when
   fnm puts Node.js and Claude Code on PATH only in your profile). It looks

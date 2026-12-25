@@ -9,6 +9,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 > `src/renderer/changelog.ts`. After editing that file, run `npm run changelog`
 > (CI enforces that this file is in sync via `npm run changelog:check`).
 
+## [2.1.3-beta.45] - 2026-12-25
+
+### Changed
+- Setup on Windows no longer asks for the data and resources folders. A new install chooses them when the app first opens; an install that has them keeps them.
+- Run it for me shows one line, the one it will type.
+- Stricter checks on the folder that is added to PATH and on the fixed install address.
+
+### Fixed
+- A folder that is not a full path is refused, and a save that did not happen leaves no new folder behind.
+- A saved folder that is not a full path is read where your data is, and saved as a full path.
+- With csh or tcsh, the line that adds a folder to PATH goes to ~/.tcshrc or ~/.cshrc.
+- When Windows does not announce a PATH change, the app says to quit it and open it again.
+- While the app says Claude Code is installed but not yet usable, the footer's CLI help no longer offers to install it again or asks whether it is already installed, also while it is checking.
+
 ## [2.1.3-beta.44] - 2026-12-25
 
 ### Warnings
@@ -3293,6 +3307,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Tab attention indicators for waiting prompts
 - Context usage tracking via statusline API
 
+[2.1.3-beta.45]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.45
 [2.1.3-beta.44]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.44
 [2.1.3-beta.43]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.43
 [2.1.3-beta.42]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.42
