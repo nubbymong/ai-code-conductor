@@ -39,7 +39,7 @@ beforeAll(() => {
   codexHome = join(root, 'codex-home')
   work = join(root, 'work')
   for (const d of [bin, codexHome, work]) mkdirSync(d, { recursive: true })
-  for (const f of ['fake-codex.js', 'fake-guide-codex.js', 'fake-guide.js', 'fake-mode.js', 'content.js']) copyFileSync(join(STAGE_DIR, f), join(bin, f))
+  for (const f of ['fake-codex.js', 'fake-guide-codex.js', 'fake-claude.js', 'fake-guide.js', 'fake-mode.js', 'content.js']) copyFileSync(join(STAGE_DIR, f), join(bin, f))
   hookScript = join(root, 'hook.js')
   hookLog = join(root, 'hook.log')
   writeFileSync(hookScript, `const fs=require('fs');let b='';process.stdin.on('data',(d)=>{b+=d});process.stdin.on('end',()=>fs.appendFileSync(${JSON.stringify(hookLog)},b+'\\n'))`)
@@ -294,9 +294,8 @@ describe('a redraw is one write, in both stand-ins', () => {
     holds(await writesOf([join(bin, 'fake-codex.js'), '-m', 'gpt-5.5']))
   })
 
-  it('the Claude Code stand-in', async () => {
-    const runner = join(root, 'claude-runner.js')
-    writeFileSync(runner, `require(${JSON.stringify(join(bin, 'fake-guide.js'))}).run({ argv: [], STAGE: { home: ${JSON.stringify(join(root, 'home'))}, guide: { theme: 'light' } } })`)
-    holds(await writesOf([runner]))
+  it('the Claude Code stand-in, reached through the README one', async () => {
+    stage()
+    holds(await writesOf([join(bin, 'fake-claude.js')]))
   })
 })

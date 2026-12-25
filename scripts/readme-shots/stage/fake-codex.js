@@ -13,10 +13,12 @@ const C = require(path.join(__dirname, 'content.js'))
 // typed into and that reports its state: fake-guide-codex.js, and nothing
 // below.
 const STAGE = (() => { try { return JSON.parse(fs.readFileSync(path.join(__dirname, 'fake-stage.json'), 'utf8')) } catch { return {} } })()
-if (STAGE.mode === 'guide') {
-  require(path.join(__dirname, 'fake-guide-codex.js')).run({ argv: process.argv.slice(2), STAGE })
-  return
-}
+if (STAGE.mode === 'guide') require(path.join(__dirname, 'fake-guide-codex.js')).run({ argv: process.argv.slice(2), STAGE })
+else standIn()
+
+// The README stand-in, to the end of the file. Not indented: the lines are as
+// they were, and a `return` outside a function does not parse for every reader.
+function standIn() {
 
 // 2.1.1 asks a Codex it found for its version (and launches one only between
 // the tested minimum and maximum; src/main/providers/codex/cli-contract.ts),
@@ -81,3 +83,4 @@ function drawSession() {
 
 if (args[0] === 'app-server') serveAppServer()
 else drawSession()
+}
