@@ -104,8 +104,9 @@ export function SetupTokenRow({ token, name, email, machines }: { token: SetupTo
         <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0 flex-1">
           {waiting && (
             <>
-              <span role="status" className={`${LINE} min-w-0 truncate`} style={{ color: MUTED }} title={approveInBrowser(email)} data-testid="setup-token-waiting">{approveInBrowser(email)}</span>
-              <span className="ml-auto"><LineButton onClick={token.cancel} testId="setup-token-cancel">Cancel</LineButton></span>
+              {/* Whole: it is where the account to approve as is read. */}
+              <span role="status" className={`${LINE} min-w-0 flex-1 [overflow-wrap:anywhere]`} style={{ color: MUTED }} title={approveInBrowser(email)} data-testid="setup-token-waiting">{approveInBrowser(email)}</span>
+              <span className="ml-auto shrink-0"><LineButton onClick={token.cancel} testId="setup-token-cancel">Cancel</LineButton></span>
             </>
           )}
           {none && (token.keyStore === 'own'
