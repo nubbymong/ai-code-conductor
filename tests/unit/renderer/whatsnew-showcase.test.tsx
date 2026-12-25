@@ -1077,6 +1077,23 @@ describe('since tags: pinned, parseable, and curated for the newest release', ()
     expect(driftProblem(bare, sets, { '2.1.3-beta.42': ' ' })).toBe('2.1.3-beta.42 is named with no reason')
     expect(driftProblem([older], sets, { '2.1.3-beta.40': 'why' })).toBe('2.1.3-beta.40 is named as having no line, and it has 1')
   })
+
+  it('DRIFT GUARD: a release still being put together passes without lines only until its version bump', () => {
+    const better = { type: 'improvement' }
+    const sets: Lines = [{ items: [{ since: '2.1.3-beta.42' }] }]
+    const log = [{ version: '2.1.3-beta.44', changes: [better] }]
+    const at = (appVersion: string) => driftProblem(log, sets, {}, { release: '2.1.3-beta.44', appVersion })
+    // Before the cut package.json is older than the release.
+    expect(at('2.1.3-beta.43')).toBeNull()
+    // From the version bump on, its lines are asked for like any other release's.
+    for (const v of ['2.1.3-beta.44', '2.1.3-beta.45', '2.1.3-rc.1', '2.1.3']) {
+      expect(at(v), v).toBe('no What\'s New line of 2.1.3-beta.44\'s own')
+    }
+    // It holds for that one release alone, and no reason written by hand stands in for it.
+    const next = [{ version: '2.1.3-beta.45', changes: [better] }, ...log]
+    expect(driftProblem(next, sets, {}, { release: '2.1.3-beta.44', appVersion: '2.1.3-beta.43' })).toBe('no What\'s New line of 2.1.3-beta.45\'s own')
+    expect(Object.keys(NO_LINE_OF_ITS_OWN)).not.toContain('2.1.3-beta.44')
+  })
 })
 
 // ── O3: the 2.1.1 content ─────────────────────────────────────────────
