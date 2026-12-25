@@ -510,7 +510,7 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
               e.preventDefault()
               if (!useTabLinkStore.getState().links[sessionId]) openSwitchMenu(sessionId, 'strip', e.currentTarget, true)
             }}
-            aria-haspopup="menu"
+            aria-haspopup="dialog"
             aria-expanded={next.open}
             data-switch-door={`strip-${sessionId}`}
             data-testid="strip-account-pill"

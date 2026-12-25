@@ -131,7 +131,7 @@ describe("the strip's account pill opens the Switch account list", () => {
   it('a click asks for the list for its own tab; the strip draws no list of its own', () => {
     render('sessions', vi.fn())
     expect(pill(), 'the strip offers Switch account').not.toBeNull()
-    expect(pill()!.getAttribute('aria-haspopup')).toBe('menu')
+    expect(pill()!.getAttribute('aria-haspopup')).toBe('dialog')
     act(() => { pill()!.click() })
     expect(useSwitchMenuStore.getState().open).toMatchObject({ sessionId: 's1', from: 'strip' })
     expect(pickerOpen()).toBe(false)

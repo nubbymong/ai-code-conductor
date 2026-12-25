@@ -500,6 +500,10 @@ function SwitchMenu({ opening, notice, onSignInAgain }: {
         ref={frame}
         className="sw"
         tabIndex={-1}
+        // A picker with a question of its own, not one of the app's menus:
+        // those are the one menu part's (ui/ItemMenu).
+        role="dialog"
+        aria-label={SWITCH_ACCOUNT}
         data-testid="switch-list"
         data-from={from}
         data-ux-id="switch-list"
@@ -533,7 +537,7 @@ function SwitchMenu({ opening, notice, onSignInAgain }: {
           />
         ) : (
           <div className="sw-body ledges">
-            <div ref={box} className="sw-scroll" role="menu" aria-label={SWITCH_ACCOUNT} data-testid="switch-list-rows" onScroll={() => setTip(null)}>
+            <div ref={box} className="sw-scroll" role="group" aria-label={SWITCH_ACCOUNT} data-testid="switch-list-rows" onScroll={() => setTip(null)}>
               <Rows rows={rows} stateOf={stateOf} colourOf={colourOf} onPick={pick} onTip={showTip} />
             </div>
             <ListEdges listRef={box} card=".sw-row" names={{ above: SHOW_ACCOUNTS_ABOVE, below: SHOW_ACCOUNTS_BELOW }} />
@@ -602,7 +606,6 @@ function Row({ row, state, address, colour, onPick, onTip }: {
   return (
     <button
       type="button"
-      role="menuitem"
       tabIndex={-1}
       className="sw-row"
       data-testid={id}

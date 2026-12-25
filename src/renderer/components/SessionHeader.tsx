@@ -247,7 +247,7 @@ function AccountPart({ name, colour, title, switchTitle = 'Switch account', sess
         e.preventDefault()
         press(e.currentTarget, true)
       } : undefined}
-      hasPopup={switchable ? 'menu' : undefined}
+      hasPopup={switchable ? 'dialog' : undefined}
       expanded={switchable ? open : undefined}
       door={switchable ? `head-${sessionId}` : undefined}
     />

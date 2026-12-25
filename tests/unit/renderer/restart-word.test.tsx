@@ -368,7 +368,7 @@ describe('the strip is held back while its tab is not live (lane V3, b3)', () =>
     act(() => { pill.click() })
     expect(useSwitchMenuStore.getState().open).toMatchObject({ sessionId: 's1', from: 'strip' })
     expect(pill.getAttribute('aria-expanded')).toBe('true')
-    expect(pill.getAttribute('aria-haspopup')).toBe('menu')
+    expect(pill.getAttribute('aria-haspopup')).toBe('dialog')
     expect(pill.getAttribute('data-switch-door')).toBe('strip-s1')
     act(() => { useSwitchMenuStore.setState({ open: null }) })
     act(() => { pill.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true })) })

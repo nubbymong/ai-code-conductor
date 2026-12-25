@@ -1024,7 +1024,7 @@ describe('the joined groups (lane V3, mockup v8)', () => {
     render(makeSession({ profileId: 'p1', provider: 'claude' }))
     const acct = part('session-pill-account')
     expect(acct.tagName).toBe('BUTTON')
-    expect(acct.getAttribute('aria-haspopup')).toBe('menu')
+    expect(acct.getAttribute('aria-haspopup')).toBe('dialog')
     expect(acct.getAttribute('data-switch-door')).toBe('head-s1')
     expect(acct.getAttribute('title')).toBe('Switch account')
     act(() => { acct.click() })
