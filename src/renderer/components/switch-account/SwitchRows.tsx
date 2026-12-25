@@ -29,9 +29,9 @@ export function useRowColour(): (row: Pick<SwitchRow, 'colourKey'>) => string {
 }
 
 /** The colour of the tick on an account of colour `colour`: its own, mixed
- *  toward white. RowTick draws it, and the Start session dialog's Account
- *  menu and a session row's Switch account layer give it to the one menu
- *  part's tick. */
+ *  toward white; the Start session dialog's Account menu gives it to the one
+ *  menu part's tick. RowTick mixes the same toward the Switch account list's
+ *  ink, which is dark in the light theme. */
 export const rowTickColour = (colour: string): string => `color-mix(in srgb, ${colour} 78%, white)`
 
 /** The tick on the account the tab runs on (hidden on every other row, so
@@ -41,7 +41,7 @@ export function RowTick({ on, colour, to = false, big = false }: { on: boolean; 
   return (
     <svg width={size} height={size} viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden
       className="shrink-0 transition-opacity duration-150 motion-reduce:transition-none"
-      style={{ opacity: on || to ? 1 : 0, color: rowTickColour(colour) }} data-tick={on ? 'on' : to ? 'to' : 'off'}>
+      style={{ opacity: on || to ? 1 : 0, color: `color-mix(in srgb, ${colour} 78%, var(--sw-ink, white))` }} data-tick={on ? 'on' : to ? 'to' : 'off'}>
       {/* An arrow: the account the tab is going to. */}
       <path d={to ? 'M2 6h8M7 3l3 3-3 3' : 'M2.5 6.2l2.3 2.3 4.7-5'} />
     </svg>
@@ -71,7 +71,7 @@ export function SharePill({ row, testId, big = false }: { row: Pick<SwitchRow, '
   return (
     <span
       className={`shrink-0 inline-flex items-center justify-center rounded-full font-semibold tabular-nums ${big ? 'text-[11px]' : 'text-[10px]'}`}
-      style={{ width: big ? 52 : 48, height: big ? 20 : 18, color: row.band === 'none' ? c : `color-mix(in srgb, ${c} 72%, #fff)`, background: `color-mix(in srgb, ${c} 16%, transparent)` }}
+      style={{ width: big ? 52 : 48, height: big ? 20 : 18, color: row.band === 'none' ? c : `color-mix(in srgb, ${c} 72%, var(--sw-ink, #fff))`, background: `color-mix(in srgb, ${c} 16%, transparent)` }}
       title={row.usedTitle}
       data-band={row.band}
       data-testid={testId}

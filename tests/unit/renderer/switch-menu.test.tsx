@@ -347,6 +347,35 @@ describe('the one panel', () => {
   })
 })
 
+describe('where the list stands and how high it may be', () => {
+  const box = (el: Element, r: { left: number; top: number; width: number; height: number }) => {
+    el.getBoundingClientRect = () => ({ ...r, right: r.left + r.width, bottom: r.top + r.height, x: r.left, y: r.top, toJSON: () => r }) as DOMRect
+  }
+  const cap = () => list()!.style.getPropertyValue('--cap')
+
+  it('under the header\'s account, its height stopping above the status line; above the status line\'s account under the header', async () => {
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 900 })
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1500 })
+    useSessionStore.setState({ sessions: [tab], activeSessionId: 'sess-1' })
+    await act(async () => { root.render(<><div data-testid="session-header" /><button data-switch-door="head-sess-1">head</button><button data-switch-door="strip-sess-1">door</button><SwitchMenuHost notice={null} /></>) })
+    const head = document.querySelector('[data-switch-door="head-sess-1"]')!
+    const strip = document.querySelector('[data-switch-door="strip-sess-1"]')!
+    box(document.querySelector('[data-testid="session-header"]')!, { left: 296, top: 80, width: 1200, height: 34 })
+    box(head, { left: 1180, top: 86, width: 60, height: 20 })
+    box(strip, { left: 308, top: 877, width: 60, height: 20 })
+    await act(async () => { openSwitchMenu('sess-1', 'head', head as HTMLElement, false) })
+    await settle()
+    expect(list()!.style.top).toBe('112px')
+    // The status line's top, less the margin, the header's foot and the gap.
+    expect(cap()).toBe(`${877 - 10 - 106 - 6 - 2}px`)
+    await act(async () => { useSwitchMenuStore.getState().close() })
+    await act(async () => { openSwitchMenu('sess-1', 'strip', strip as HTMLElement, false) })
+    await settle()
+    expect(list()!.style.bottom).toBe(`${900 - 877 + 6}px`)
+    expect(cap()).toBe(`${877 - 6 - 114 - 10 - 2}px`)
+  })
+})
+
 describe('Sign in from the list, on this computer', () => {
   const C = pid('cl1entc')
 

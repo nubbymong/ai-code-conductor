@@ -156,7 +156,9 @@ function place(frame: HTMLElement, opening: SwitchOpening): void {
     frame.style.left = fit(rect.right + 10)
     frame.style.top = `${Math.max(8, Math.min(rect.top, window.innerHeight - frame.offsetHeight - 8))}px`
   } else if (anchor.getAttribute('data-switch-door')?.startsWith('head-')) {
-    cap(window.innerHeight - 10 - rect.bottom - 6)
+    // The pane's foot: above the tab's status line where one shows.
+    const foot = document.querySelector(`[data-switch-door="strip-${opening.sessionId}"]`)?.getBoundingClientRect()
+    cap((foot && foot.height > 0 ? foot.top : window.innerHeight) - 10 - rect.bottom - 6)
     frame.style.left = fit(rect.left)
     frame.style.top = `${rect.bottom + 6}px`
   } else {
