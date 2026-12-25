@@ -340,16 +340,10 @@ const askKey = (sessionId: string, question: string): string => `${sessionId}\n$
 
 export const _askRecordsForTest = (): number => asks.size
 
-/** It went: one taken back says so, else its waiting line goes. */
-function went(sessionId: string, question: string, takenBack: boolean): void {
-  if (takenBack) useAskNoticeStore.getState().show({ sessionId, kind: 'went' }, question)
+/** It went: one taken back says so, else its waiting line goes. `ask`: its record, where it has one. */
+function saidSent(sessionId: string, question: string, ask = asks.get(askKey(sessionId, question))): void {
+  if (ask?.takenBack) useAskNoticeStore.getState().show({ sessionId, kind: 'went' }, question)
   else useAskNoticeStore.getState().sent(sessionId, question)
-}
-
-/** Main's word that a question went. */
-function saidSent(sessionId: string, question: string): void {
-  const ask = asks.get(askKey(sessionId, question))
-  went(sessionId, question, ask?.takenBack === true)
   if (ask) ask.takenBack = false
 }
 
@@ -411,11 +405,7 @@ function handQuestionToRunning(id: string, question: string): void {
   void Promise.resolve()
     .then(() => handOff({ sessionId: id, question }))
     .then((answer) => {
-      if (answer?.delivered === true) {
-        const ask = answered()
-        if (ask) went(id, question, ask.takenBack)
-        return
-      }
+      if (answer?.delivered === true) { const ask = answered(); if (ask) saidSent(id, question, ask); return }
       const said = (answer as { reason?: unknown } | null | undefined)?.reason
       notDelivered(isNotDeliveredReason(said) ? said : 'session-gone', isNotDeliveredReason(said), (answer as { typed?: unknown } | null | undefined)?.typed === true)
     })

@@ -329,9 +329,7 @@ export interface ComposerSubmitOptions {
    *  were cleared answers (canvas/claude-marker-typing.ts); the caller holds
    *  the check, so it knows why. Never asked once the text is typed: what was
    *  typed is always confirmed or taken back. The Watchdog's retry sets it to
-   *  "its incident is still the one it was sent for". With `writing` true it is
-   *  asked just before the text itself is written: a caller can take nothing
-   *  back from then on. */
+   *  "its incident is still the one it was sent for"; `writing` true: the text goes now. */
   stillWanted?: (writing?: boolean) => boolean
   /** ADR-032 decision 6 (2.1.3-beta.21 review round 2, R2-1): whether a
    *  text that was typed but not confirmed is taken back with Ctrl+U (step
