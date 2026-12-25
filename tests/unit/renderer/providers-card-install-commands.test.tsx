@@ -357,8 +357,11 @@ describe('Providers card: a CLI in its publisher\'s folder, off PATH', () => {
     pa.addToPath.mockResolvedValueOnce({ ok: true, added: 'added', installation: {}, pathHint: { kind: 'restart' } })
     await render(codex({ discoveryState: 'missing', version: undefined }))
     await click('provider-check-again-codex')
+    expect(byTest('provider-checked-again-codex')).not.toBeNull()
     await click('provider-codex-path-add')
     expect(byTest('provider-codex-path-restart')!.textContent).toBe('Quit the app and open it again to use it.')
+    // The line of the check made before the add is out of date: it goes.
+    expect(byTest('provider-checked-again-codex')).toBeNull()
   })
 
   it('a restart is advised only when main says it would help', async () => {
