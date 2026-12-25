@@ -11,7 +11,8 @@ HLPR44 (2.1.3-beta.44).
   program, arguments, folder and environment, and its tab says so with the
   reason: in the start's note, or in the tab's toast when the hold fails after
   the terminal was taken. The note rides on the terminal it started (no list
-  of tabs), and waits behind a notice that needs an answer.
+  of tabs), and waits behind a notice that needs an answer, a canvas decision
+  not delivered included.
 - Nothing of the usual way is removed: it is what a tab falls back to.
 
 ### How a plain terminal ends
@@ -72,13 +73,25 @@ for `hold --detach` to see the holder's record, which it looked for every
 says when its record is written and the start waits for that word; the exit
 waits for the output's end the same way. With the look every 2 ms, a program
 that ends at once read (median, usual / helper) 28 / 37 ms on Linux, 44 / 71
-on macOS and 1098 / 176 on Windows. What is left is the system's time for a
-second process and its connections.
+on macOS and 1098 / 176 on Windows.
+
+With every mend in, the last comparison in CI read, usual / helper, 20 / 26 ms
+on Linux, 53 / 58 on macOS and 1092 / 264 on Windows (helper: 117 to 703).
+The held figure on Windows rose over the runs (106, 120, 176, then 264 ms at
+the median) and spread, and the cause is not known. The measure runs from the
+start to the exit, so the end counts in it. The end's wait for the console's
+last output was there in each of those runs, and no sample came near its 2 s
+limit (the longest was 703 ms from start to exit), so the limit is as it was. The live test now also reads the start to
+the first bytes, the start to the output, and the output to the exit, so the
+next run shows which part grew.
 
 ### Left as it is
 
-- A held terminal still takes longer to start than the usual way, as above,
-  under a fifth of a second.
+- A held terminal takes a little longer to bring a program up than the usual
+  way. In the same comparison a full-screen editor's first screen came, at the
+  median of five, 5 ms later on Linux, 12 ms on macOS and 7 ms on Windows. A
+  program that ends at once was over 6 ms later held on Linux and 5 ms on
+  macOS, and sooner on Windows (264 ms against 1092).
 - On Windows, a program left on a held terminal's console ends when its shell
   does, as in the table.
 
@@ -94,8 +107,8 @@ user put itself where the helper is looked for; does a plain terminal's
 environment reach a file or a log; does an elevated tab ever go through the
 helper; can anything but a plain terminal's launch ask for the usual end.
 
-A helper that did not say its version, or failed its self-test, is set up
-again by Start on Services or Self-test on Machines.
+A helper that reads Failed, whatever it failed at, is tried again by Start on
+This computer's card in Services or Run self-test on Machines.
 
 ### Lines for the beta.44 entry
 
