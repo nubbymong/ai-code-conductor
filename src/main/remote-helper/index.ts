@@ -704,12 +704,15 @@ export function remoteTabPaste(sessionId: string): RemoteTabPaste | null {
   const notAvailable = pty.pasteNotAvailable
   let m: RemoteMachineRecord | undefined
   try { m = deps?.machines.get(pty.machineDid) } catch { m = undefined }
+  const asksFirst = m?.os === 'Darwin' && macAsksFirst(m.release?.version)
   return {
     standIn: pty.pasteStandIn, key: pty.imagePasteKey,
-    ...(m?.os === 'Darwin' && macAsksFirst(m.release?.version) ? { asksFirst: true as const } : {}),
+    ...(asksFirst ? { asksFirst: true as const } : {}),
     put: (bytes, kind) => pty.putPicture(bytes, kind),
-    // 2.1.3-beta.44: a picture that has shown at its prompt is noted on the tab's machine.
+    // 2.1.3-beta.44: a picture that has shown at the prompt of a Mac that asks is noted on the tab's machine; one shown on
+    // an older macOS is not, so what its newer one asks is still said beforehand.
     shown: () => {
+      if (!asksFirst) return
       try { deps?.machines.notePictureShown(pty.machineDid) } catch { /* an older store, or the record's own */ }
     },
     ...(pty.pasteByPngOnly ? { pngOnly: true } : {}),

@@ -447,7 +447,7 @@ are listed.
   only where the last Check found a setting that limits the machine: each one,
   where to change it there, and **Check again**; the card says how many. A Mac
   on macOS 26 or later also has it until a picture of the app has shown in a
-  session there, to say that macOS may ask on that Mac: accept it on its own
+  session there (one shown on an older macOS does not count), to say that macOS may ask on that Mac: accept it on its own
   screen or through Screen Sharing, and where the setting is: System Settings,
   Privacy and Security, Paste from Other Apps),
   **Running** (the
