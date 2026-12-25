@@ -526,6 +526,133 @@ describe('what was said while indexing was off is never words later', () => {
   })
 })
 
+describe('a conversation whose words were left out stays so in every file of it', () => {
+  const offWords = 'the walrus keeps the ledger'
+  const first = said(offWords) + answered(1)
+
+  /** A conversation said with indexing off and seen so, then a look with it on again. */
+  async function leftOutOnce() {
+    settings = { loggingEnabled: false }
+    const mc = createMachineConversations(deps())
+    const t = watch(mc, 'tab1')
+    t.machine.put(1, first, 'conversation', 1, sid(9))
+    await t.turn()
+    settings = {}
+    const again = createMachineConversations(deps())
+    const u = watch(again, 'tab1')
+    await u.turn()
+    expect(holding(offWords)).toEqual([])
+    return { mc: again, t: u }
+  }
+
+  it('a second file of it that turns up later starts its words where it then ends', async () => {
+    const { t } = await leftOutOnce()
+    t.machine.put(2, first + said('another way'), 'conversation', 2, sid(9))
+    await t.turn()
+    expect(holding(offWords)).toEqual([])
+    t.machine.more(2, said('after going back'))
+    await t.turn()
+    expect(holding(offWords)).toEqual([])
+    expect(copyText()).toContain('after going back')
+  })
+
+  it('a file put in its place starts its words where it then ends', async () => {
+    const { t } = await leftOutOnce()
+    t.machine.put(1, said('written over '.repeat(40)) + said(offWords) + answered(1), 'conversation', 1, sid(9))
+    await t.turn()
+    expect(holding(offWords)).toEqual([])
+    t.machine.more(1, said('after the change'))
+    await t.turn()
+    expect(holding(offWords)).toEqual([])
+    expect(copyText()).toContain('after the change')
+  })
+
+  const tick = async (mc: ReturnType<typeof createMachineConversations>, more: typeof settings = {}) => { settings = { ...more, transcriptsMachinesOff: [] }; await mc.settingsSaved() }
+  const leave = async (mc: ReturnType<typeof createMachineConversations>, more: typeof settings = {}) => { settings = { ...more, transcriptsMachinesOff: [DID_A] }; await mc.settingsSaved() }
+
+  it('its machine left out and ticked again: what was left out stays out, and what was said with indexing on is taken again', async () => {
+    const { mc, t } = await leftOutOnce()
+    t.machine.more(1, said('said with it on'))
+    await t.turn()
+    await leave(mc)
+    expect(copies()).toEqual([])
+    expect(holding('said with it on')).toEqual([])
+    t.machine.more(1, said('said while left out'))
+    await tick(mc)
+    await t.turn()
+    expect(holding(offWords)).toEqual([])
+    expect(copyText()).toContain('said with it on')
+    expect(copyText()).toContain('said while left out')
+    expect(copyText()).toContain('"m1"')
+  })
+
+  it('indexing switched off while its machine was left out: none of it is words once ticked again', async () => {
+    const mc = createMachineConversations(deps())
+    const t = watch(mc, 'tab1')
+    t.machine.put(1, said('said with it on'), 'conversation', 1, sid(9))
+    await t.turn()
+    await leave(mc)
+    await leave(mc, { loggingEnabled: false })
+    t.machine.more(1, said(offWords))
+    await leave(mc)
+    await tick(mc)
+    const u = watch(mc, 'tab1')
+    await u.turn()
+    expect(holding(offWords)).toEqual([])
+    u.machine.more(1, said('after it'))
+    await u.turn()
+    expect(holding(offWords)).toEqual([])
+    expect(copyText()).toContain('after it')
+  })
+
+  it('left out from the start with indexing off: after the app starts again, a tab takes its words from where the file then ends', async () => {
+    const mc = createMachineConversations(deps())
+    await leave(mc, { loggingEnabled: false })
+    const t = watch(mc, 'tab1')
+    t.machine.put(1, first, 'conversation', 1, sid(9))
+    await t.turn()
+    await tick(mc)
+    t.signals.ended!('tab1')
+    const again = createMachineConversations(deps())
+    await again.settingsSaved()
+    const u = watch(again, 'tab2')
+    u.signals.started!('tab2', 'launch', DID_A)
+    await again.settle()
+    expect(holding(offWords)).toEqual([])
+    u.machine.more(1, said('after it'))
+    await u.turn()
+    expect(holding(offWords)).toEqual([])
+    expect(copyText()).toContain('after it')
+  })
+
+  it('a conversation begun after the machine is ticked again keeps all its words', async () => {
+    const mc = createMachineConversations(deps())
+    await leave(mc)
+    await tick(mc)
+    const t = watch(mc, 'tab1')
+    t.signals.started!('tab1', 'launch', DID_A)
+    await mc.settle()
+    t.machine.put(1, first, 'conversation', 1, sid(9))
+    await t.turn()
+    expect(copyText()).toBe(first)
+  })
+
+  it('with the note of its length gone, its words start where the file ends when its machine is ticked again', async () => {
+    const mc = createMachineConversations(deps())
+    const t = watch(mc, 'tab1')
+    t.machine.put(1, said('said before'), 'conversation', 1, sid(9))
+    await t.turn()
+    await leave(mc)
+    for (const f of allFiles(path.join(dir, 'machine-conversations', DID_A)).filter((x) => x.endsWith('.copy.json'))) fs.rmSync(f)
+    await tick(mc)
+    await t.turn()
+    expect(holding('said before')).toEqual([])
+    t.machine.more(1, said('after it'))
+    await t.turn()
+    expect(copyText()).toContain('after it')
+  })
+})
+
 describe('whose usage it is', () => {
   const noted = (): Array<[number, string]> => JSON.parse(fs.readFileSync(allFiles(path.join(dir, 'machine-conversations', DID_A)).find((f) => f.endsWith('.copy.json'))!, 'utf8')).accounts
 
@@ -812,7 +939,9 @@ describe('a machine left out, ticked again, removed', () => {
     expect(copyText(DID_B)).toBe(otherBefore)
     expect(queries).toEqual(['delete-machine'])
     expect(ended).toEqual(['tab1'])
-    expect(fs.readdirSync(path.join(dir, 'machine-conversations')).sort()).toEqual([DID_B, `transcripts.forget-${DID_A}`, `usage.forget-${DID_A}`])
+    expect(fs.readdirSync(path.join(dir, 'machine-conversations')).sort()).toEqual([DID_A, DID_B, `transcripts.forget-${DID_A}`, `usage.forget-${DID_A}`])
+    // What stays of the machine left out: the lengths noted of its conversation, and that it was left out.
+    expect(allFiles(path.join(dir, 'machine-conversations', DID_A)).map((f) => path.basename(f).replace(/^[0-9a-f-]{36}/, '')).sort()).toEqual(['.copy.json', 'left-out'])
     one.machine.asked.length = 0
     await one.turn()
     expect(one.machine.asked).toEqual([])

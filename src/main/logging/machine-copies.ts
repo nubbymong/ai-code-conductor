@@ -60,6 +60,10 @@ export interface CopyMeta {
   wordsFrom: number
   /** Last seen with indexing off for it: the next look with indexing on keeps words from the length the file has then. */
   seenOff: boolean
+  /** On a conversation's note alone: its own id, and whose Index conversation logs switch its words go by. */
+  conversation?: string
+  provider?: string
+  configId?: string
 }
 
 export const digestOf = (bytes: Buffer): string => createHash('sha256').update(bytes).digest('hex')
@@ -101,6 +105,7 @@ export function metaOf(text: string): CopyMeta | null {
     const whole = (n: unknown): boolean => Number.isSafeInteger(n) && (n as number) >= 0
     if (!m || !COPY_RE.test(m.file) || !(m.format in USAGE_LINE_OF) || !whole(m.len) || !whole(m.taken) || !whole(m.rev) || !whole(m.wordsFrom) || typeof m.tail !== 'string' || typeof m.seenOff !== 'boolean') return null
     if (!Array.isArray(m.accounts) || !m.accounts.every((a) => Array.isArray(a) && whole(a[0]) && typeof a[1] === 'string')) return null
+    if (![m.conversation, m.provider, m.configId].every((v) => v === undefined || typeof v === 'string')) return null
     return m
   } catch { return null }
 }
@@ -141,20 +146,49 @@ export function numbersOf(text: string, format: TranscriptFormat, keep: (line: s
   return out.length ? `${out.join('\n')}\n` : ''
 }
 
+/** The notes in folder `dir`, a machine's, by the id of each. */
+export async function copyNotes(dir: string): Promise<Array<[string, CopyMeta]>> {
+  const out: Array<[string, CopyMeta]> = []
+  for (const name of await readdir(dir).catch((): string[] => [])) {
+    const meta = name.endsWith(META_END) ? metaOf(await readFile(join(dir, name), 'utf8').catch(() => '')) : null
+    if (meta) out.push([name.slice(0, -META_END.length), meta])
+  }
+  return out
+}
+
+/** In the folder of a machine that was left out: a conversation found there later with no note may hold words said meanwhile. */
+const LEFT_OUT = 'left-out'
+export const wasLeftOut = (root: string, did: string): Promise<boolean> => stat(join(root, did, LEFT_OUT)).then(() => true, () => false)
+
 /** The two stores that hold rows of a machine; each takes its own note. */
 export type MachineStore = 'transcripts' | 'usage'
 export const forgetLead = (store: MachineStore): string => `${store}.forget-`
 
-/** A machine's copies go now; with `rows`, each store is told to delete its rows of it the next time it looks. The folder is
- *  renamed before the notes are written, so no copy is read again once a note stands; either name left by a stop is taken up. */
+/** A machine's copies go now. With `rows` it is left out: each store is told to delete its rows of it the next time it looks, and
+ *  the lengths noted of each conversation stay, in notes with no copy, so that ticked again nothing left out is taken as words.
+ *  The folder is renamed before a store is told, so no copy is read again after; either name left by a stop is taken up. */
 export async function forgetMachineCopies(root: string, did: string, rows: boolean): Promise<void> {
   if (!DID_RE.test(did)) return
   const folder = join(root, did)
   const gone = `${folder}.gone`
+  const kept = new Map<string, CopyMeta>()
+  /** Something was copied here, so there may be rows of it. */
+  let held = false
+  for (const dir of [gone, folder]) {
+    const notes = new Map((await copyNotes(dir)).map(([id, meta]) => [`${id}${META_END}`, meta]))
+    for (const name of await readdir(dir).catch((): string[] => [])) {
+      const meta = notes.get(name)
+      if (name !== LEFT_OUT && meta?.len !== 0) held = true
+      if (!meta?.conversation) continue
+      const id = name.slice(0, -META_END.length)
+      kept.set(id, meta.taken ? { ...meta, file: copyName(id, meta.rev + 1, meta.format), rev: meta.rev + 1, accounts: [], len: 0, taken: 0, skipping: false, tail: '' } : meta)
+    }
+  }
   await rename(folder, gone).catch(() => {})
-  const there = (p: string): Promise<boolean> => stat(p).then(() => true, () => false)
-  // Nothing of this machine here: nothing to say to either store.
-  if (!await there(folder) && !await there(gone)) return
-  if (rows) for (const store of ['transcripts', 'usage'] satisfies MachineStore[]) await writeFile(join(root, `${forgetLead(store)}${did}`), '', { mode: KEEP_MODE.file })
+  if (rows && held) for (const store of ['transcripts', 'usage'] satisfies MachineStore[]) await writeFile(join(root, `${forgetLead(store)}${did}`), '', { mode: KEEP_MODE.file })
   for (const p of [folder, gone]) await rm(p, { recursive: true, force: true, maxRetries: 3 })
+  if (!rows) return
+  await mkdir(folder, { recursive: true, mode: KEEP_MODE.dir })
+  await writeFile(join(folder, LEFT_OUT), '', { mode: KEEP_MODE.file })
+  for (const [id, meta] of kept) await writeCopyMeta(root, did, id, meta)
 }

@@ -1066,6 +1066,8 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
         // The event loop is given back between copies, as between transcripts.
         if (i > 0) await new Promise<void>((r) => setImmediate(r))
         if (!db) break
+        // A note with no copy: what stays of a conversation of a machine that is left out.
+        if (!c.meta.len) continue
         const copy = { machine: c.did, accounts: c.meta.accounts }
         events += c.meta.format === 'codex-rollout' ? ingestCodexFile(c.path, accountAt(copy.accounts, Number.MAX_SAFE_INTEGER), copy) : ingestClaudeFile(c.path, copy)
       }

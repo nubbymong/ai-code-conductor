@@ -21,7 +21,7 @@
  * No default export (project convention).
  */
 import { appendFile, mkdir, rm, stat, truncate } from 'fs/promises'
-import { dirname } from 'path'
+import { dirname, join } from 'path'
 import type { ConversationEntry, ConversationFiles } from '../session-helper/protocol'
 import { CONVERSATION_READ_MAX } from '../session-helper/protocol'
 import type { RemoteSignalDeps } from '../remote-helper/signals'
@@ -30,7 +30,7 @@ import { tkAccountKey, type TkProvider } from '../tokenomics/tk-types'
 import { shouldRegisterRun } from './should-register-run'
 import {
   COPY_LINE_MAX_BYTES, COPY_MAX_BYTES, CUT_END, DID_RE, MACHINE_MAX_BYTES, TAIL_BYTES, copiesRoot, copyId, copyName, copyPath, digestOf,
-  forgetMachineCopies, hasCuts, machineBytes, readCopyMeta, writeCopyMeta, type CopyMeta,
+  copyNotes, forgetMachineCopies, hasCuts, machineBytes, readCopyMeta, wasLeftOut, writeCopyMeta, type CopyMeta,
 } from './machine-copies'
 import type { RunStartMeta } from './log-supervisor'
 
@@ -106,8 +106,8 @@ interface Tab extends MachineTab {
   quiet: boolean
   /** When the tab's account was last said as its watch began. */
   saidAt: number
-  /** Entry numbers with no note yet of a conversation last seen with indexing off. */
-  marked: Set<number>
+  /** A look of this start has taken what was listed. */
+  looked: boolean
   /** What the machine's copies held when an append no longer fitted: nothing more is asked while they hold that much. */
   capped?: number
   /** The size each listed file (by its number), or conversation noted with indexing off (by id), had when last seen to. */
@@ -135,9 +135,9 @@ export function createMachineConversations(deps: MachineConversationsDeps) {
 
   const root = (): string => copiesRoot(deps.dataDir())
   const leftOut = (did: string): boolean => leftOutMachines(deps.settings()).includes(did)
-  const wordsOn = (of: { configId?: string; provider: string }): boolean => deps.transcripts() !== null && shouldRegisterRun(
+  const wordsOn = (of: { configId?: string; provider: string }, settings: Settings = deps.settings()): boolean => deps.transcripts() !== null && shouldRegisterRun(
     { provider: of.provider as 'claude' | 'codex', ...(deps.configOff(of.configId, of.provider) ? { loggingEnabled: false } : {}) },
-    deps.settings(),
+    settings,
   )
 
   function endRun(t: Tab, status: string): void {
@@ -155,10 +155,20 @@ export function createMachineConversations(deps: MachineConversationsDeps) {
     return !t.quiet
   }
 
-  /** The note of a copy of which nothing was taken yet. */
-  const fresh = (t: Tab, id: string): CopyMeta => ({
+  /** The note of a copy of which nothing was taken yet; on a conversation's, what its words go by. */
+  const fresh = (t: Tab, id: string, conversation: string | null): CopyMeta => ({
     file: copyName(id, 0, t.format), format: t.format, accounts: [], len: 0, taken: 0, rev: 0, skipping: false, tail: '', wordsFrom: 0, seenOff: false,
+    ...(conversation ? { conversation, provider: t.provider, ...(t.configId ? { configId: t.configId } : {}) } : {}),
   })
+
+  /** Whether words of a conversation were left out of any file of it. */
+  async function partial(t: Tab, conversation: string): Promise<boolean> {
+    for (let n = 0; ; n++) {
+      const meta = await readCopyMeta(root(), t.did, copyId(t.did, t.format, `c:${conversation}`, n))
+      if (!meta) return false
+      if (meta.seenOff || meta.wordsFrom > 0) return true
+    }
+  }
 
   /** Whose usage what the tab says now is: its account as the app last said it since the tab began (a sign-in inside it moves it),
    *  or, until then, the one it was started on. */
@@ -171,15 +181,16 @@ export function createMachineConversations(deps: MachineConversationsDeps) {
    *  copy of it is noted, and a first one is made for a conversation with none. */
   async function noteOff(t: Tab, entries: ConversationEntry[]): Promise<void> {
     const sizes = new Map<string, number>()
-    for (const e of entries) if (holdsWords(e)) sizes.set(`c:${e.id}`, Math.max(sizes.get(`c:${e.id}`) ?? 0, e.size))
-    for (const [of, size] of sizes) {
+    for (const e of entries) if (holdsWords(e)) sizes.set(e.id!, Math.max(sizes.get(e.id!) ?? 0, e.size))
+    for (const [conversation, size] of sizes) {
+      const of = `c:${conversation}`
       if (t.seen.get(of) === size) continue
       t.seen.set(of, size)
       for (let n = 0; ; n++) {
         const id = copyId(t.did, t.format, of, n)
         const meta = await readCopyMeta(root(), t.did, id)
         if (!meta) {
-          if (n === 0) await writeCopyMeta(root(), t.did, id, { ...fresh(t, id), seenOff: true, wordsFrom: size })
+          if (n === 0) await writeCopyMeta(root(), t.did, id, { ...fresh(t, id, conversation), seenOff: true, wordsFrom: size })
           break
         }
         if (!meta.seenOff || meta.wordsFrom !== size) await writeCopyMeta(root(), t.did, id, { ...meta, seenOff: true, wordsFrom: size })
@@ -193,6 +204,13 @@ export function createMachineConversations(deps: MachineConversationsDeps) {
     for (const id of t.ids.values()) {
       const meta = await readCopyMeta(root(), t.did, id)
       if (meta && !meta.seenOff) await writeCopyMeta(root(), t.did, id, { ...meta, seenOff: true })
+    }
+  }
+
+  /** A machine left out: nothing of it is asked for, so words switched off meanwhile are noted on what stays of it. */
+  async function markLeftOut(did: string, settings: Settings): Promise<void> {
+    for (const [id, meta] of await copyNotes(join(root(), did))) {
+      if (meta.conversation && !meta.seenOff && !wordsOn({ configId: meta.configId, provider: meta.provider ?? '' }, settings)) await writeCopyMeta(root(), did, id, { ...meta, seenOff: true })
     }
   }
 
@@ -292,8 +310,6 @@ export function createMachineConversations(deps: MachineConversationsDeps) {
         if (!meta) break
         made.push({ id, meta })
       }
-      // A file of a conversation noted as seen with indexing off takes that note with it.
-      if (made.some((c) => c.meta.seenOff)) for (const entry of left) t.marked.add(entry.n)
       const free = made.filter((c) => !used.has(c.id))
       // One file and one copy: whether it is that file is seen as it is read on. With more, each copy goes to the file it matches.
       if (left.length === 1 && made.length === 1 && free.length === 1) give(left.pop()!, free[0].id)
@@ -319,20 +335,30 @@ export function createMachineConversations(deps: MachineConversationsDeps) {
     const base = root()
     const id = t.ids.get(entry.n)
     if (!id) return
-    let meta: CopyMeta = (await readCopyMeta(base, t.did, id)) ?? { ...fresh(t, id), seenOff: t.marked.has(entry.n) }
+    const conversation = holdsWords(entry) ? entry.id : null
+    const made = await readCopyMeta(base, t.did, id)
+    let meta: CopyMeta = made ?? fresh(t, id, conversation)
+    if (conversation && made) meta = { ...meta, provider: t.provider, configId: t.configId }
+    // A copy with no note yet may hold words said while they were left out: another file of the conversation has some left
+    // out, or its machine was left out and this start has not looked before.
+    if (conversation && !made && ((!t.looked && await wasLeftOut(base, t.did)) || await partial(t, conversation))) meta.seenOff = true
     // A copy still to be cut waits: what is appended beside it would be cut with it.
     if (deps.transcripts() && await stat(`${copyPath(base, t.did, meta.file)}${CUT_END}`).then(() => true, () => false)) return
-    // The first look with words on after one with them off: what the file holds so far is only ever numbers.
-    if (holdsWords(entry) && meta.seenOff && follow(t)) {
+    // The first look with words on after they were left out: what the file holds so far is only ever numbers.
+    const fromHere = async (): Promise<void> => {
+      if (!conversation || !meta.seenOff || !follow(t)) return
       meta = { ...meta, seenOff: false, wordsFrom: entry.size }
       await writeCopyMeta(base, t.did, id, meta)
     }
+    await fromHere()
     /** Shorter or replaced there: taken again from its start, under a new name. */
     const again = async (): Promise<void> => {
       await rm(copyPath(base, t.did, meta.file), { force: true })
       totals.delete(t.did)
-      meta = { ...meta, file: copyName(id, meta.rev + 1, t.format), rev: meta.rev + 1, accounts: [], len: 0, taken: 0, skipping: false, tail: '' }
+      const seenOff = meta.seenOff || (!!conversation && await partial(t, conversation))
+      meta = { ...meta, file: copyName(id, meta.rev + 1, t.format), rev: meta.rev + 1, accounts: [], len: 0, taken: 0, skipping: false, tail: '', seenOff }
       await writeCopyMeta(base, t.did, id, meta)
+      await fromHere()
     }
     if (entry.size < meta.taken) await again()
     const end = Math.min(entry.size, copyMax)
@@ -424,6 +450,7 @@ export function createMachineConversations(deps: MachineConversationsDeps) {
       // Counted on as the copies grew; a copy begun again let the count go.
       if (totals.has(t.did)) totals.set(t.did, held.bytes)
     }
+    t.looked = true
   }
 
   /** `work` in its turn on machine `did`, after what is already asked of it: the one writer of that machine's copies. */
@@ -449,7 +476,7 @@ export function createMachineConversations(deps: MachineConversationsDeps) {
       const before = tabs.get(facts.appId)
       if (before) { before.over = true; endRun(before, 'exited') }
       const t: Tab = {
-        ...facts, ids: new Map(), queued: false, over: false, full: false, run: false, bound: null, quiet: false, marked: new Set(), seen: new Map(),
+        ...facts, ids: new Map(), queued: false, over: false, full: false, run: false, bound: null, quiet: false, looked: false, seen: new Map(),
         saidAt: deps.account(facts.appId).at,
       }
       tabs.set(t.appId, t)
@@ -461,7 +488,7 @@ export function createMachineConversations(deps: MachineConversationsDeps) {
           if (appId !== t.appId) return
           // Another start of the tab: the holder numbers its files afresh, and Transcripts may have ended the run at its spawn.
           t.ids.clear()
-          t.marked.clear()
+          t.looked = false
           t.seen.clear()
           t.run = false
           t.bound = null
@@ -494,10 +521,13 @@ export function createMachineConversations(deps: MachineConversationsDeps) {
       applied = new Set(out)
       for (const t of tabs.values()) if (was.has(t.did) !== applied.has(t.did)) deps.changed(t.appId)
       for (const did of fresh) {
-        for (const t of ofMachine(did)) { endRun(t, 'exited'); t.ids.clear(); t.seen.clear(); t.capped = undefined }
+        for (const t of ofMachine(did)) { endRun(t, 'exited'); t.ids.clear(); t.seen.clear(); t.looked = false; t.capped = undefined }
         queueOn(did, 'left out', () => forgetMachineCopies(root(), did, true).finally(() => totals.delete(did)))
         await chains.get(did)
       }
+      // As the switches stand at this save, whatever they are by the time the machine's turn comes.
+      const settings = deps.settings()
+      for (const did of out) if (DID_RE.test(did)) queueOn(did, 'left out', () => markLeftOut(did, settings))
       if (fresh.length) await deps.transcripts()?.query('delete-machine', {})
     },
 
