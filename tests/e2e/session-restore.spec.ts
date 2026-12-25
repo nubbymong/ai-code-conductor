@@ -41,6 +41,7 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import { launchIsolatedApp, endAppHard, IsolatedApp } from './helpers/electron-app'
+import { alive } from './helpers/running-app'
 import { isolatedHomeDir, isolatedLaunchEnv } from './helpers/isolated-env'
 import { claudeProjectDirName } from '../../src/main/logging/transcript-discovery'
 import { createLocalTerminalConfig } from './helpers/config-editor'
@@ -313,10 +314,6 @@ function startsOf(dir: string, id: string): Start[] {
 }
 
 const resumed = (s: Start): string | undefined => (s.argv.includes('--resume') ? s.argv[s.argv.indexOf('--resume') + 1] : undefined)
-
-function alive(pid: number): boolean {
-  try { process.kill(pid, 0); return true } catch { return false }
-}
 
 /** The saved set as a closed app leaves it: three Claude Code tabs, each with its conversation kept by Claude Code. */
 function seedThreeTabs(dir: string): void {
