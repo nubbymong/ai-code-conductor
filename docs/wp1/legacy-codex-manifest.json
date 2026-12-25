@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-25T06:55:55.314Z",
-  "head": "639ac0983a7e572cfa9a842ac01b44ef33842a6c",
-  "tree": "ad5a1f1c48af0082dee9a4ec398d9953860b972a",
+  "generatedAt": "2026-12-25T15:38:38.850Z",
+  "head": "d1092a05bad9ce12f7a4ca0c9a9a91103a5bf81c",
+  "tree": "c51e4862ad58ade5e68fd904fba3760c78fabff4",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 6570,
-  "excludedFileCount": 1215,
-  "scannedFileCount": 5355,
+  "trackedFileCount": 6564,
+  "excludedFileCount": 1216,
+  "scannedFileCount": 5348,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -6898,7 +6898,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 71
+      "lineCount": 72
     },
     {
       "path": "tests/unit/main/install-tab-command-secrets.test.ts",
@@ -10106,7 +10106,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 272
+      "lineCount": 274
     },
     {
       "path": "tests/unit/renderer/onboarding-flow-stubs.tsx",
@@ -10230,7 +10230,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 222
+      "lineCount": 228
     },
     {
       "path": "tests/unit/renderer/quick-start-panel.test.tsx",
