@@ -210,9 +210,10 @@ function inTurn(kind: MacKind, run: () => Promise<unknown>): Promise<void> {
 
 /** Before the app works in `dir` on this computer. On a Mac, and for a folder
  *  macOS guards: says so the first time, then opens the folder, which is when
- *  macOS asks; a refusal says Refused, once a run. */
-export function beforeFolder(dir: string | undefined, win: BrowserWindow | null): Promise<void> {
-  if (process.platform !== 'darwin' || !dir || !guardedFolder(dir, os.homedir())) return Promise.resolve()
+ *  macOS asks; a refusal says Refused, once a run. Null where there is
+ *  nothing to wait for. */
+export function beforeFolder(dir: string | undefined, win: BrowserWindow | null): Promise<void> | null {
+  if (process.platform !== 'darwin' || typeof dir !== 'string' || !guardedFolder(dir, os.homedir())) return null
   const full = dir === '~' || dir.startsWith('~/') ? os.homedir() + dir.slice(1) : dir
   const opens = async (): Promise<string> => {
     try {
