@@ -22,7 +22,9 @@ const said = (text: string, ts = '2026-03-01T10:00:00.000Z'): string =>
 const answered = (n: number, ts = '2026-03-01T10:00:01.000Z', text = SENTENCE): string =>
   JSON.stringify({ type: 'assistant', timestamp: ts, sessionId: 's1', requestId: `r${n}`, cwd: '/home/pat/garden', message: { id: `m${n}`, model: 'claude-sonnet-4-5', content: [{ type: 'text', text }], usage: { input_tokens: 10, output_tokens: 5 } } }) + '\n'
 
-interface Held { n: number; kind: ConversationKind; time: number; bytes: Buffer }
+interface Held { n: number; kind: ConversationKind; time: number; bytes: Buffer; id: string | null }
+/** A conversation's own id, as an event of a session gives it. */
+const sid = (n: number): string => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 
 /** One machine's holder: the files of one session, and what was asked of it. */
 function machine() {
@@ -44,12 +46,14 @@ function machine() {
   return {
     asked,
     mostAtOnce: () => most,
-    put(n: number, text: string | Buffer, kind: ConversationKind = 'conversation', time = n) {
+    put(n: number, text: string | Buffer, kind: ConversationKind = 'conversation', time = n, id: string | null = kind === 'conversation' ? sid(n) : null) {
       const bytes = Buffer.from(text)
       const had = files.find((f) => f.n === n)
       if (had) had.bytes = bytes
-      else files.push({ n, kind, time, bytes })
+      else files.push({ n, kind, time, bytes, id })
     },
+    /** The file changes its place in the listing, which is sorted by the time of the last change. */
+    touch(n: number, time: number) { files.find((f) => f.n === n)!.time = time },
     more(n: number, text: string) {
       const f = files.find((x) => x.n === n)!
       f.bytes = Buffer.concat([f.bytes, Buffer.from(text)])
@@ -60,7 +64,7 @@ function machine() {
       return () => { gate = null; go() }
     },
     calls: {
-      list: () => answer('list', () => ({ gen: 1, cut: false, entries: files.map((f) => ({ n: f.n, kind: f.kind, size: f.bytes.length, time: f.time, id: null })) })),
+      list: () => answer('list', () => ({ gen: 1, cut: false, entries: files.map((f) => ({ n: f.n, kind: f.kind, size: f.bytes.length, time: f.time, id: f.id })) })),
       read: (ask: ConversationAsk) => answer(`read ${ask.n} ${ask.from}`, () => {
         const f = files.find((x) => x.n === ask.n)!
         return { bytes: f.bytes.subarray(ask.from, ask.from + ask.max), size: f.bytes.length }
@@ -180,16 +184,17 @@ describe('when a machine is asked', () => {
     }
   })
 
-  it('asks from the byte it has: one list and one read for a turn', async () => {
+  it('asks from a little before the byte it has: one list and one read for a turn', async () => {
     const mc = createMachineConversations(deps())
     const t = watch(mc, 'tab1')
-    const first = said('one') + answered(1)
+    const first = said('one'.repeat(500)) + answered(1)
     t.machine.put(1, first)
     await t.turn()
     t.machine.asked.length = 0
     t.machine.more(1, said('two') + answered(2))
     await t.turn()
-    expect(t.machine.asked).toEqual(['list', `read 1 ${Buffer.byteLength(first)}`])
+    // The last 1,024 bytes it took are read again in the same read, to know the file is the one it had.
+    expect(t.machine.asked).toEqual(['list', `read 1 ${Buffer.byteLength(first) - 1024}`])
     expect(copyText()).toBe(t.machine.calls && first + said('two') + answered(2))
     t.machine.asked.length = 0
     await t.turn()
@@ -256,6 +261,62 @@ describe('when a machine is asked', () => {
     await mc.settle()
     expect(t.machine.asked).toEqual(['list'])
     expect(copies()).toEqual([])
+  })
+})
+
+describe('which file is which', () => {
+  const start = said('one start')
+
+  it('takes a file put in the place of the one it had, no shorter, from its start', async () => {
+    const mc = createMachineConversations(deps())
+    const t = watch(mc, 'tab1')
+    t.machine.put(1, start + said('two'))
+    await t.turn()
+    const before = copies()
+    t.machine.put(1, start + said('uno') + said('dos'))
+    await t.turn()
+    expect(copyText()).toBe(start + said('uno') + said('dos'))
+    expect(copies()).not.toEqual(before)
+  })
+
+  it('keeps two conversations of one listing apart though their first lines are the same', async () => {
+    const mc = createMachineConversations(deps())
+    const t = watch(mc, 'tab1')
+    t.machine.put(1, start + said('of the first'))
+    t.machine.put(2, start + said('of the second'))
+    await t.turn()
+    expect(copies().map((f) => fs.readFileSync(f, 'utf8')).sort()).toEqual([start + said('of the first'), start + said('of the second')].sort())
+  })
+
+  it('goes on with the copy of the file it matches when two files carry one conversation id, over a restart too', async () => {
+    const mc = createMachineConversations(deps())
+    const t = watch(mc, 'tab1')
+    const first = start + said('of the first')
+    t.machine.put(1, first, 'conversation', 1, sid(9))
+    await t.turn()
+    const one = copies()[0]
+    t.machine.put(2, start + said('of the second'), 'conversation', 2, sid(9))
+    t.machine.more(1, said('the first goes on'))
+    await t.turn()
+    expect(copies()).toHaveLength(2)
+    expect(fs.readFileSync(one, 'utf8')).toBe(first + said('the first goes on'))
+    const was = copies().map((f) => [f, fs.readFileSync(f, 'utf8')])
+    // The app starts again and the newer file is listed first: each copy still goes with its own file.
+    t.machine.touch(1, 5)
+    const again = createMachineConversations(deps())
+    const after = watch(again, 'tab1')
+    await after.turn()
+    expect(copies().map((f) => [f, fs.readFileSync(f, 'utf8')])).toEqual(was)
+  })
+
+  it('takes a conversation it has no id for, for its numbers only', async () => {
+    const mc = createMachineConversations(deps())
+    const t = watch(mc, 'tab1')
+    t.machine.put(1, said(SENTENCE) + answered(1), 'conversation', 1, null)
+    await t.turn()
+    expect(holding('heron')).toEqual([])
+    expect(copyText()).toContain('"m1"')
+    expect(runs).toEqual([])
   })
 })
 
