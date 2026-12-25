@@ -47,7 +47,8 @@ import * as nodeFs from 'fs'
 import { createHash, type Hash } from 'crypto'
 import { basename as pathBasename, dirname as pathDirname, join as pathJoin, sep as pathSep } from 'path'
 import { copiesRoot } from './machine-copies'
-import { noteCuts, standingCuts, takeForgotten } from './machine-copies-worker'
+import { listCopies, noteCuts, standingCuts, takeForgotten } from './machine-copies-worker'
+import { tkStoredSessionId } from '../tokenomics/tk-types'
 import { homedir, tmpdir } from 'os'
 import { claudeFolderKey, claudeProjectsRootKey } from './claude-folder-key'
 import { normaliseFolder } from './folder-key'
@@ -1101,6 +1102,13 @@ export function createTranscriptsWorker(
   function askCuts(dids: string[]): void {
     if (dids.length) post({ type: 'cut-copies', dids })
   }
+  /** A copy's file is named by a digest, and Tokenomics stores a machine's session by the conversation's own id and the
+   *  machine's: each file key of a conversation of a machine, as Tokenomics is to be asked for it. */
+  function usageKey(machineId: string | null): (fileKey: string) => string {
+    if (machineId === null) return (key) => key
+    const own = new Map(listCopies(copies).filter((c) => c.did === machineId).map((c) => [codexConversationKey(c.path), c.meta.conversation]))
+    return (key) => { const id = own.get(key); return id ? tkStoredSessionId(id, machineId) : key }
+  }
   /** The machines main left a note of are let go of and their rows deleted, each in its own job: it can be long. */
   function forgetNoted(): number {
     let deleted = 0
@@ -1319,14 +1327,17 @@ export function createTranscriptsWorker(
         break
       case 'conversation-detail': {
         const detail = db!.conversationDetail(typeof args.conversationId === 'number' ? args.conversationId : -1)
-        rows = detail === null ? [] : [{ ...detail, facts: withHome([detail.facts])[0] }]
+        if (detail === null) { rows = []; break }
+        const fileKeys = [...new Set(detail.facts.fileKeys.map(usageKey(detail.facts.machineId)))]
+        rows = [{ ...detail, facts: { ...withHome([detail.facts])[0], fileKeys } }]
         break
       }
       // The actions on a conversation: where it lives (main reads the files and the folder from it, and none
       // of it goes on to a page), its name, and the list Export all walks.
       case 'conversation-place': {
         const place = db!.conversationPlace(typeof args.conversationId === 'number' ? args.conversationId : -1, codexConversationKey)
-        rows = place === null ? [] : [place]
+        const asStored = place && usageKey(place.machineId)
+        rows = place === null ? [] : [{ ...place, files: place.files.map((f) => ({ ...f, key: asStored!(f.key) })) }]
         break
       }
       case 'rename-conversation': {

@@ -1,22 +1,10 @@
 import Database from 'better-sqlite3'
 import { sep } from 'path'
 import type { TkEvent, TkPricing, TkProvider, TkSummary, TkSummaryFilter, TkSessionsQuery, TkSessionsPage, TkSessionDetail, TkAccountPresent } from './tk-types'
-import { tkAccountKeyOk, tkClaudeAccountKeyOk, tkExcludedAccounts, TK_ACCOUNT_NOT_RECORDED } from './tk-types'
+import { tkAccountKeyOk, tkClaudeAccountKeyOk, tkExcludedAccounts, tkShownSession, tkStoredSessionId, TK_ACCOUNT_NOT_RECORDED } from './tk-types'
 import { tkDailySeriesOf, tkKpisOf, tkTokenSumsSql } from './tk-summary'
 import { TK_COMPACT_PAGE, tkAddMachine, tkCompactor, tkCompactTurnWriter, tkIsCompact, tkRegisterTurnKey, tkTextTurnWriter, type TkCompactStep } from './tk-compact'
 import type { TkDailyRow, TkLifeRow, TkPrevWeekRow, TkWeekRow } from './tk-summary'
-
-// 2.1.3-beta.44: a session of another machine is stored under its own id and the machine's (the store's key is the session id
-// alone, and an older build opens the same file), so no turn of a machine can join, or take the account of, a session of this
-// computer or of another machine. These two are the only places that know the shape.
-export function tkStoredSessionId(sessionId: string, machine: string): string {
-  return machine ? `${sessionId}\u001f${machine}` : sessionId
-}
-/** A stored id as it is shown: the session's own, and the stored one beside it where the two differ (to ask for it again). */
-export function tkShownSession(stored: string): { sessionId: string; key?: string } {
-  const at = stored.lastIndexOf('\u001f')
-  return at < 0 ? { sessionId: stored } : { sessionId: stored.slice(0, at), key: stored }
-}
 
 function dayOf(ts: number): string {
   const d = new Date(ts)
@@ -1428,30 +1416,26 @@ function setUpTkDb(sqlite: Database.Database, opts: TkDbOpenOptions): TkDb {
 
     querySessionDetail(pricing, sessionId, excludeAccountKeys) {
       const { cte, binds: pb } = pricingCte(pricing, usedPriceModels())
-      const one = (where: string, binds: Record<string, unknown>): any => sqlite.prepare(
-        `SELECT s.*, c.label AS cfgLabel FROM tk_sessions s LEFT JOIN tk_configs c ON s.configId=c.configId WHERE ${where}`
-      ).get(binds)
-      // Transcripts asks by a conversation's own id: a machine's one answers where this computer has none by it.
-      const s = one('s.sessionId = @sid', { sid: sessionId })
-        ?? one('s.sessionId > @from AND s.sessionId < @to ORDER BY s.lastTs DESC LIMIT 1', { from: `${sessionId}\u001f`, to: `${sessionId}\u0020` })
+      const s = sqlite.prepare(
+        `SELECT s.*, c.label AS cfgLabel FROM tk_sessions s LEFT JOIN tk_configs c ON s.configId=c.configId WHERE s.sessionId=@sid`
+      ).get({ sid: sessionId }) as any
       if (!s) return null
-      const stored = s.sessionId as string
       // 2.1.3-beta.4: with accounts left out, the session's figures are of
       // its kept turns; with none kept it is as one that is not stored.
       const leftOut = leftOutAccounts(excludeAccountKeys)
       const filtered = leftOut.keys.length > 0
-      const byModel = filtered ? keptByModel(stored, leftOut, cte, pb) : sqlite.prepare(
+      const byModel = filtered ? keptByModel(sessionId, leftOut, cte, pb) : sqlite.prepare(
         `WITH ${cte} SELECT sm.model AS model, ${COST('sm')} AS costUsd,
           sm.inTok AS inTok, sm.outTok AS outTok, sm.cacheReadTok AS cacheReadTok,
           sm.cacheCreateTok AS cacheCreateTok, sm.msgCount AS msgCount
         FROM tk_session_models sm LEFT JOIN pricing p ON sm.priceModel=p.pm
         WHERE sm.sessionId=@sid ORDER BY costUsd DESC`
-      ).all({ ...pb, sid: stored }) as any[]
+      ).all({ ...pb, sid: sessionId }) as any[]
       if (filtered && byModel.length === 0) return null
       const kept = totalsOf(byModel)
       const own = (s.accountKey as string | null) ?? ''
       return {
-        ...tkShownSession(stored),
+        ...tkShownSession(sessionId),
         provider: s.provider as TkProvider,
         configId: (s.configId === '' ? null : s.configId) as string | null,
         configLabel: (s.cfgLabel && s.cfgLabel !== '') ? s.cfgLabel as string : 'External / no config',
@@ -1466,7 +1450,7 @@ function setUpTkDb(sqlite: Database.Database, opts: TkDbOpenOptions): TkDb {
         cacheCreateTok: filtered ? kept.cacheCreateTok : s.cacheCreateTok as number,
         msgCount: filtered ? kept.msgCount : s.msgCount as number,
         lastTs: s.lastTs as number,
-        accountKey: filtered ? keptAccount(stored, own, leftOut) : own,
+        accountKey: filtered ? keptAccount(sessionId, own, leftOut) : own,
         firstTs: s.firstTs as number,
         projectDir: s.projectDir as string,
         byModel: byModel.map((m: any) => ({

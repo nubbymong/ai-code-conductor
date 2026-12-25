@@ -187,14 +187,6 @@ describeBothShapes('a machine\'s session is its own', () => {
     db.close()
   })
 
-  it('a machine\'s session is found by its own id when this computer has none by it', () => {
-    const db = openShaped(path.join(tmp, 'tk.db'))
-    db.insertEvents([ev(1, there)])
-    expect(db.querySessionDetail(PRICING, 's1')).toMatchObject({ sessionId: 's1', key: expect.any(String), msgCount: 1, projectDir: '/home/pat/garden' })
-    expect(db.querySessionDetail(PRICING, 's')).toBeNull()
-    db.close()
-  })
-
   it('says the figures hold a machine\'s usage only while a turn of one is stored', () => {
     const db = openShaped(path.join(tmp, 'tk.db'))
     db.insertEvents([ev(1, here)])

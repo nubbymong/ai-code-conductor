@@ -13,6 +13,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { createTranscriptsWorker, type TranscriptsWorker } from '../../../src/main/logging/transcripts-worker'
 import { FakeTranscriptsWorkerTransport, type FromTranscriptsWorker, type ToTranscriptsWorker } from '../../../src/main/logging/log-worker-transport'
 import { openTranscriptsDb } from '../../../src/main/logging/transcripts-db'
+import { openTkDb } from '../../../src/main/tokenomics/tk-db'
 import { copiesRoot, copyId, copyName, copyPath, cutNoted, digestOf, forgetMachineCopies, writeCopyMeta } from '../../../src/main/logging/machine-copies'
 
 const DID_A = 'a'.repeat(32)
@@ -49,11 +50,11 @@ function boot() {
 }
 
 /** A copy of machine `did` holding `text`, as machine-conversations.ts leaves it. */
-async function copy(did: string, text: string): Promise<string> {
+async function copy(did: string, text: string, conversation?: string): Promise<string> {
   const root = copiesRoot(dir)
   const id = copyId(did, 'claude-jsonl', `h:${digestOf(Buffer.from(text))}`, 0)
   const file = copyName(id, 0, 'claude-jsonl')
-  await writeCopyMeta(root, did, id, { file, format: 'claude-jsonl', accounts: [], len: Buffer.byteLength(text), taken: Buffer.byteLength(text), rev: 0, skipping: false, tail: digestOf(Buffer.from(text).subarray(-1024)), wordsFrom: 0, seenOff: false })
+  await writeCopyMeta(root, did, id, { file, format: 'claude-jsonl', accounts: [], len: Buffer.byteLength(text), taken: Buffer.byteLength(text), rev: 0, skipping: false, tail: digestOf(Buffer.from(text).subarray(-1024)), wordsFrom: 0, seenOff: false, ...(conversation ? { conversation } : {}) })
   writeFileSync(copyPath(root, did, file), text)
   return copyPath(root, did, file)
 }
@@ -141,6 +142,20 @@ describe('conversations of other machines', () => {
     expect([...dids].sort()).toEqual([DID_A, DID_B])
     for (const did of dids) await cutNoted(copiesRoot(dir), did)
     for (const p of [a, b]) expect(readFileSync(p, 'utf8')).not.toContain('words')
+  })
+
+  it('gives a conversation of a machine the key Tokenomics stored it by, so its cost is found', async () => {
+    const h = boot()
+    run(h, 'on-a', await copy(DID_A, said('user', 'alpha words') + said('assistant', 'alpha reply', 2), 's1'), DID_A)
+    const [{ convId }] = conversations()
+    const [{ facts }] = h.query('conversation-detail', { conversationId: convId }) as Array<{ facts: { fileKeys: string[] } }>
+    const [place] = h.query('conversation-place', { conversationId: convId }) as Array<{ files: Array<{ key: string }> }>
+    expect(place.files.map((f) => f.key)).toEqual(facts.fileKeys)
+    const usage = openTkDb(join(dir, 'tk.db'))
+    usage.insertEvents([{ dedupKey: 'c:m2:r2', sessionId: 's1', machine: DID_A, provider: 'claude', model: 'claude-opus-4-8', priceModel: 'claude-opus-4-8', ts: 100, cwd: '/home/pat/garden', inTok: 1_000_000, outTok: 0, cacheReadTok: 0, cacheCreateTok: 0, configId: null }])
+    const costs = facts.fileKeys.map((key) => usage.querySessionDetail({ 'claude-opus-4-8': { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 } }, key)?.costUsd)
+    usage.close()
+    expect(costs).toEqual([5])
   })
 
   it('a machine left out takes its rows alone, while open and at the next open', async () => {
