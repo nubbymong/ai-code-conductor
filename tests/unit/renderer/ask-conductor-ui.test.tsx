@@ -465,6 +465,30 @@ describe('the Ask Conductor dock row (P4.3)', () => {
       expect(q('sidebar-ask-notice-cancel')).not.toBeNull()
     })
 
+    // Two wait on a starting assistant: each answer's notice goes to its own question.
+    it.each([
+      ['both not sent', { delivered: false, reason: 'prompt-on-screen' }, ['"another?"', `"${Q}"`]],
+      ['the second delivered', { delivered: true }, [`"${Q}"`]],
+    ])('two questions waiting, %s: each one not sent is kept to send again or copy, and none is left waiting', async (_name, second, kept) => {
+      const answers: Array<(v: unknown) => void> = []
+      handOff.mockImplementation(() => new Promise((resolve) => { answers.push(resolve) }))
+      await asked()
+      push({ kind: 'waiting', cancel: true })
+      await act(async () => { await askConductor.launchAskConductor('another?'); await flush() })
+      push({ kind: 'waiting', cancel: true, question: 'another?' })
+      await act(async () => { answers[0]({ delivered: false, reason: 'prompt-on-screen' }); await flush() })
+      await act(async () => { answers[1](second); await flush() })
+      for (const question of kept) {
+        expect(q('sidebar-ask-notice-question')!.textContent).toBe(question)
+        expect(q('sidebar-ask-notice-line')!.textContent).toContain('Your question was not sent')
+        expect(q('sidebar-ask-notice-send')).not.toBeNull()
+        expect(q('sidebar-ask-notice-copy')).not.toBeNull()
+        expect(q('sidebar-ask-notice-cancel')).toBeNull()
+        act(() => { (q('sidebar-ask-notice-dismiss') as HTMLButtonElement).click() })
+      }
+      expect(q('sidebar-ask-notice')).toBeNull()
+    })
+
     it('a Cancel that came too late says it was already sent', async () => {
       handOff.mockImplementationOnce(() => new Promise(() => {}))
       cancel.mockResolvedValueOnce(false)
