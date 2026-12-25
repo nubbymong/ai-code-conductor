@@ -1022,6 +1022,11 @@ export function codexCommandTyped(lines: ScreenLine[] | null | undefined, comman
  *  command of Codex's own has such a name; a folder path does not. */
 export const CODEX_COMMAND_NAME = /^\/[A-Za-z][A-Za-z0-9_-]*(?=\s|$)/
 
+/** Whether Codex's command list is up with a row for `name`: the name, two or more spaces and its words. The list
+ *  stands over the composer with the footer still under it (0.180.0), or in the footer's place. */
+export const codexCommandListed = (lines: ScreenLine[] | null, name: string): boolean =>
+  !!lines?.some((l) => new RegExp(`^(?:[${GLYPHS}] | {1,8})${escapeRe(name)} {2,}\\S`).test(l.text))
+
 /** P3.15 round 1 (F8): whether the screen shows `text` typed at the composer,
  *  over the composer row and the rows Codex wraps it onto in a narrow pane
  *  (each indented under the text), with nothing in the way: no blocking
