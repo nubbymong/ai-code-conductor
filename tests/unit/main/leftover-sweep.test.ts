@@ -173,6 +173,18 @@ describe('a configuration file for one ssh left in the temp folder', () => {
     expect(sum).toEqual({ files: 2, folders: 2, failed: 0 })
   })
 
+  // The age is the only thing that keeps the folder of a session that is starting now.
+  it('keeps a fresh, empty folder and takes one a day old', async () => {
+    const temp = tempFolder()
+    left(temp, 'aicc-ssh-Fr3sh1', [], 0)
+    left(temp, 'aicc-ssh-D4y0ld', [], 1.1)
+
+    const sum = await sweepLeftovers(Date.now(), temp)
+
+    expect(readdirSync(temp)).toEqual(['aicc-ssh-Fr3sh1'])
+    expect(sum).toEqual({ files: 0, folders: 1, failed: 0 })
+  })
+
   it('is looked for in the system\'s temp folder at the start', async () => {
     const temp = tempFolder()
     const old = left(temp, 'aicc-ssh-St4rt0', ['config'], 2)
