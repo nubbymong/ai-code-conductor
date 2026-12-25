@@ -432,6 +432,16 @@ describe('the agents of the turn that runs', () => {
     expect(counts('cl')).toEqual(of(3, 1, 0))
   })
 
+  it('a session that ends while they run has no count at once, and its next run starts from none', () => {
+    turn('cl')
+    starts('a1')
+    setSessions({ cl: { ptyExited: true } })
+    expect(counts('cl')).toBeUndefined()
+    setSessions({ cl: { createdAt: 2 } })
+    turn('cl')
+    expect(counts('cl')).toBeUndefined()
+  })
+
   it('one whose end was lost is let go after the time a lost agent has', () => {
     turn('cl')
     starts('a1')
