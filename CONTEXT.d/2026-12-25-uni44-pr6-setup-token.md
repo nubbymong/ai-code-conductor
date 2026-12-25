@@ -60,8 +60,11 @@ from the environment of the session's programs.
 ### Proof
 
 Unit tests with a stand-in program (make, keep, refuse, launch, tick). Live cases
-with a made-up value, by name; which shells and machines passed them is written
-at the merge, from the run on this branch.
+with a made-up value, by name. Run 51846061629, on this branch, passed them: bash,
+zsh and dash on Linux x64 and arm64 and on macOS x64 and arm64; cmd.exe, Windows
+PowerShell, PowerShell 7 and Git Bash on Windows x64; cmd.exe and Windows
+PowerShell on Windows arm64. The real program with a made-up token passed on
+Claude Code 2.1.278 and 2.1.358 on Windows, macOS and Ubuntu.
 
 - `remote_helper_e2e`: "a setup token reaches its program in its environment
   alone: no argument of a process there, no file and no log line holds it";
