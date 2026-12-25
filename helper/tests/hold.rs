@@ -319,7 +319,7 @@ fn end_left(pid: u32) {
 }
 
 #[test]
-fn a_usual_end_ends_what_is_on_the_terminal() {
+fn a_usual_end_treats_what_is_on_the_terminal_as_the_usual_way() {
     let h = start_usual(&[FAKE.to_string()]);
     assert!(h.wait_for_text("FAKE-CLI READY", WAIT));
     let held = start_grandchild(&h);
@@ -375,7 +375,7 @@ fn a_usual_end_at_the_programs_exit_leaves_what_left_the_terminal() {
 /// with it (Windows), or the system hangs it up (macOS and Linux), as the
 /// terminal's end does.
 #[test]
-fn a_usual_end_at_the_programs_exit_ends_what_is_on_the_terminal() {
+fn a_usual_end_at_the_programs_exit_treats_what_is_on_the_terminal_as_the_usual_way() {
     let h = start_usual(&[FAKE.to_string()]);
     assert!(h.wait_for_text("FAKE-CLI READY", WAIT));
     let held = start_grandchild(&h);
