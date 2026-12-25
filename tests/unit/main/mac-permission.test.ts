@@ -197,6 +197,20 @@ describe('the two entry points, on a Mac', () => {
       await vi.waitFor(() => expect(done).toBe(true))
     })
 
+    // macOS asks its question on the start that has just said the notice, and a person takes a while to answer it.
+    it('the start that says the notice waits long enough for an answer: a no after twenty seconds is said', async () => {
+      let refuse: (e: unknown) => void = () => {}
+      const open = opendir().mockImplementation(() => new Promise((_resolve, reject) => { refuse = reject }))
+      vi.useFakeTimers()
+      let done = false
+      void mac.beforeFolder(GUARDED('first'), null)!.then(() => { done = true })
+      await vi.waitFor(() => expect(open).toHaveBeenCalled())
+      await vi.advanceTimersByTimeAsync(20_000)
+      expect(done).toBe(false)
+      refuse(Object.assign(new Error('refused'), { code: 'EPERM' }))
+      await vi.waitFor(() => expect(shown.map((s) => s.detail)).toEqual([mac.FOLDER_BEFORE_MESSAGE, mac.FOLDER_REFUSED_MESSAGE]))
+    })
+
     it('a folder that does not answer is waited for five seconds, then the start goes ahead, said once without its name', async () => {
       await mac.beforeFolder(GUARDED('first'), null)
       opendir().mockImplementation(() => new Promise(() => {}))
