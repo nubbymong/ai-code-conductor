@@ -645,9 +645,9 @@ export function createMachineConversations(deps: MachineConversationsDeps) {
     /** Whether tab `appId`'s machine is read: false while Settings leaves it out, undefined for a tab no start of this run watched. */
     reads: (appId: string): boolean | undefined => { const t = tabs.get(appId); return t ? !leftOut(t.did) : undefined },
 
-    /** Once nothing is being asked for (tests). */
-    async settle(): Promise<void> {
-      await Promise.all(chains.values())
+    /** Once nothing is being asked for, of machine `did` or of any (tests). */
+    async settle(did?: string): Promise<void> {
+      await (did ? chains.get(did) : Promise.all(chains.values()))
     },
   }
 }

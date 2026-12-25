@@ -44,12 +44,14 @@ function machine() {
   const asked: string[] = []
   let gate: Promise<void> | null = null
   let began: (() => void) | null = null
+  let readBegan: (() => void) | null = null
   let readGate: Promise<void> | null = null
   let open = 0
   let most = 0
   const answer = async <T>(what: string, make: () => T): Promise<T> => {
     asked.push(what)
     began?.()
+    if (what.startsWith('read')) readBegan?.()
     open++
     most = Math.max(most, open)
     try {
@@ -83,11 +85,14 @@ function machine() {
       began = first
       return Object.assign(() => { gate = null; go() }, { asked })
     },
-    /** The reads alone wait; a list is answered. */
-    holdReads(): () => void {
+    /** The reads alone wait; a list is answered. `asked` settles when the first read is asked for. */
+    holdReads(): (() => void) & { asked: Promise<void> } {
       let go!: () => void
+      let first!: () => void
       readGate = new Promise<void>((r) => { go = r })
-      return () => { readGate = null; go() }
+      const asked = new Promise<void>((r) => { first = r })
+      readBegan = first
+      return Object.assign(() => { readGate = null; go() }, { asked })
     },
     calls: {
       list: () => answer('list', () => ({ gen: 1, cut: false, entries: files.map((f) => ({ n: f.n, kind: f.kind, size: f.bytes.length, time: f.time, id: f.id })) })),
@@ -265,7 +270,7 @@ describe('when a machine is asked', () => {
     one.event('Stop')
     two.event('Stop')
     other.event('Stop')
-    for (let i = 0; i < 2000 && copyText(DID_B) !== said('other'); i++) await new Promise<void>((r) => setImmediate(r))
+    await mc.settle(DID_B)
     expect(copyText(DID_B)).toBe(said('other'))
     expect(copies(DID_A)).toEqual([])
     go()
@@ -464,7 +469,7 @@ describe('words and numbers', () => {
     expect(ended).toEqual(['tab1'])
     t.machine.more(1, said(SENTENCE) + answered(1))
     settings = {}
-    await mc.settingsSaved()
+    await mc.settingsSaved(); await mc.settle()
     t.machine.more(1, said('after the switch'))
     await t.turn()
     // A later turn is kept no more than the first: the tab keeps none until it is started again.
@@ -540,10 +545,10 @@ describe('what was said while indexing was off is never words later', () => {
     t.machine.put(1, said('before'))
     await t.turn()
     settings = { loggingEnabled: false }
-    await mc.settingsSaved()
+    await mc.settingsSaved(); await mc.settle()
     t.machine.more(1, said(offWords))
     settings = {}
-    await mc.settingsSaved()
+    await mc.settingsSaved(); await mc.settle()
     await mc.settle()
     const again = watch(createMachineConversations(deps()), 'tab1')
     await again.turn()
@@ -610,8 +615,8 @@ describe('a conversation whose words were left out stays so in every file of it'
     expect(copyText()).toContain('after the change')
   })
 
-  const tick = async (mc: ReturnType<typeof createMachineConversations>, more: typeof settings = {}) => { settings = { ...more, transcriptsMachinesOff: [] }; await mc.settingsSaved() }
-  const leave = async (mc: ReturnType<typeof createMachineConversations>, more: typeof settings = {}) => { settings = { ...more, transcriptsMachinesOff: [DID_A] }; await mc.settingsSaved() }
+  const tick = async (mc: ReturnType<typeof createMachineConversations>, more: typeof settings = {}) => { settings = { ...more, transcriptsMachinesOff: [] }; await mc.settingsSaved(); await mc.settle() }
+  const leave = async (mc: ReturnType<typeof createMachineConversations>, more: typeof settings = {}) => { settings = { ...more, transcriptsMachinesOff: [DID_A] }; await mc.settingsSaved(); await mc.settle() }
 
   it('its machine left out and ticked again: what was left out stays out, and what was said with indexing on is taken again', async () => {
     const { mc, t } = await leftOutOnce()
@@ -655,10 +660,10 @@ describe('a conversation whose words were left out stays so in every file of it'
     await t.turn()
     t.signals.ended!('tab1')
     settings = { loggingEnabled: false }
-    await mc.settingsSaved()
+    await mc.settingsSaved(); await mc.settle()
     t.machine.more(1, said(offWords))
     settings = {}
-    await mc.settingsSaved()
+    await mc.settingsSaved(); await mc.settle()
     const u = watch(mc, 'tab1')
     await u.turn()
     expect(holding(offWords)).toEqual([])
@@ -676,7 +681,7 @@ describe('a conversation whose words were left out stays so in every file of it'
     t.signals.ended!('tab1')
     t.machine.more(1, said('said while the app was closed'))
     service = false
-    await mc.settingsSaved()
+    await mc.settingsSaved(); await mc.settle()
     await mc.settle()
     service = true
     const u = watch(mc, 'tab1')
@@ -694,7 +699,7 @@ describe('a conversation whose words were left out stays so in every file of it'
     await tick(mc)
     t.signals.ended!('tab1')
     const again = createMachineConversations(deps())
-    await again.settingsSaved()
+    await again.settingsSaved(); await again.settle()
     const u = watch(again, 'tab2')
     u.start('launch')
     await u.attach()
@@ -980,9 +985,9 @@ describe('what one event costs, and what a tab that is gone takes', () => {
     t.machine.put(1, said('one'))
     await t.turn()
     settings = { transcriptsMachinesOff: [DID_A] }
-    await mc.settingsSaved()
+    await mc.settingsSaved(); await mc.settle()
     settings = {}
-    await mc.settingsSaved()
+    await mc.settingsSaved(); await mc.settle()
     await t.turn()
     expect(copyText()).toBe(said('one'))
   })
@@ -1009,8 +1014,7 @@ describe('what one event costs, and what a tab that is gone takes', () => {
       t.machine.asked.length = 0
       t.event('Stop')
       // Gone while the read is out: asked for, and not yet answered.
-      for (let i = 0; i < 2000 && !t.machine.asked.some((a) => a.startsWith('read')); i++) await new Promise<void>((r) => setImmediate(r))
-      expect(t.machine.asked.some((a) => a.startsWith('read'))).toBe(true)
+      await release.asked
       gone(mc, t)
       release()
       await mc.settle()
@@ -1105,7 +1109,7 @@ describe('a copy is cut by one writer at a time', () => {
     t.machine.put(1, said('one'))
     await t.turn()
     settings = { transcriptsMachinesOff: [DID_B] }
-    await mc.settingsSaved()
+    await mc.settingsSaved(); await mc.settle()
     expect(allFiles(dir).filter((f) => path.basename(f).includes('.forget-'))).toEqual([])
     expect(copyText()).toBe(said('one'))
   })
@@ -1154,7 +1158,7 @@ describe('Delete all with no log service', () => {
     expect(holding('the heron word')).toEqual([file])
     fs.rmdirSync(`${file}.cut`)
     const again = createMachineConversations(deps())
-    await again.settingsSaved()
+    await again.settingsSaved(); await again.settle()
     await again.settle()
     expect(holding('the heron word')).toEqual([])
     expect(allFiles(dir).filter((f) => f.endsWith('.tocut'))).toEqual([])
@@ -1181,8 +1185,7 @@ describe('a cut noted while a read is out', () => {
     const release = t.machine.holdReads()
     t.machine.asked.length = 0
     t.event('Stop')
-    for (let i = 0; i < 2000 && !t.machine.asked.some((a) => a.startsWith('read')); i++) await new Promise<void>((r) => setImmediate(r))
-    expect(t.machine.asked.some((a) => a.startsWith('read'))).toBe(true)
+    await release.asked
     return { mc, t, release }
   }
 
@@ -1228,7 +1231,7 @@ describe('the bound of one machine, with more than one file', () => {
     await t.turn()
     expect(mc.full('tab1')).toBe(true)
     settings = { loggingEnabled: false }
-    await mc.settingsSaved()
+    await mc.settingsSaved(); await mc.settle()
     t.machine.put(2, said(SENTENCE))
     await t.turn()
     // Room again (a larger bound), indexing on again, and the tab started anew.
@@ -1293,8 +1296,8 @@ describe('a machine left out, ticked again, removed', () => {
     await two.turn()
     const otherBefore = copyText(DID_B)
     settings = { transcriptsMachinesOff: [DID_A] }
-    await mc.settingsSaved()
-    await mc.settingsSaved()
+    await mc.settingsSaved(); await mc.settle()
+    await mc.settingsSaved(); await mc.settle()
     expect(copies(DID_A)).toEqual([])
     expect(holding('heron')).toEqual([])
     expect(copyText(DID_B)).toBe(otherBefore)
@@ -1316,13 +1319,13 @@ describe('a machine left out, ticked again, removed', () => {
     expect(mc.reads('no such tab')).toBeUndefined()
     changed.length = 0
     settings = { transcriptsMachinesOff: [DID_A] }
-    await mc.settingsSaved()
+    await mc.settingsSaved(); await mc.settle()
     expect(mc.reads('tab1')).toBe(false)
     expect(mc.reads('tab2')).toBe(true)
     expect(changed).toEqual(['tab1'])
     changed.length = 0
     settings = {}
-    await mc.settingsSaved()
+    await mc.settingsSaved(); await mc.settle()
     expect(mc.reads('tab1')).toBe(true)
     expect(changed).toEqual(['tab1'])
   })
@@ -1333,9 +1336,9 @@ describe('a machine left out, ticked again, removed', () => {
     t.machine.put(1, said('kept there'))
     await t.turn()
     settings = { transcriptsMachinesOff: [DID_A] }
-    await mc.settingsSaved()
+    await mc.settingsSaved(); await mc.settle()
     settings = {}
-    await mc.settingsSaved()
+    await mc.settingsSaved(); await mc.settle()
     await t.turn()
     expect(copyText()).toBe(said('kept there'))
   })

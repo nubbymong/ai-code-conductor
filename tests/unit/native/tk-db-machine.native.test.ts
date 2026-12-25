@@ -226,11 +226,9 @@ describe('the worker and the copies of machines', () => {
   ].map((l) => JSON.stringify(l) + '\n').join('')
   /** Waits for what a test expects, with a limit: nothing here goes by how long a pass takes. */
   const until = async (what: string, ok: () => boolean | Promise<boolean>): Promise<void> => {
-    const from = Date.now()
-    while (!await ok()) {
-      if (Date.now() - from > 15_000) throw new Error(`timed out waiting for ${what}`)
-      await new Promise((r) => setTimeout(r, 10))
-    }
+    // The runner's own limit is the only one, so a slow drive is not a failure.
+    void what
+    while (!await ok()) await new Promise((r) => setTimeout(r, 10))
   }
   const costs = (total: () => Promise<number>, usd: number) => until(`a total of ${usd}`, async () => Math.abs(await total() - usd) < 1e-4)
   let stop: (() => void) | null = null

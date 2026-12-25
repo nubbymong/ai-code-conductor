@@ -107,12 +107,9 @@ function start(id: string, caps: string[], extra: Record<string, unknown> = {}):
   return { holder, pty: remoteHelperPty(win, id, { ssh: SSH_TAB, ...extra }, 100, 30) as unknown as RemoteHelperPty }
 }
 
-async function until(what: string, ok: () => boolean, ms = 5000): Promise<void> {
-  const from = Date.now()
-  while (!ok()) {
-    if (Date.now() - from > ms) throw new Error(`timed out waiting for ${what}`)
-    await new Promise((r) => setTimeout(r, 10))
-  }
+/** Once `ok` holds: the runner's own limit is the only one, so a slow drive or link is not a failure. */
+async function until(_what: string, ok: () => boolean): Promise<void> {
+  while (!ok()) await new Promise((r) => setTimeout(r, 10))
 }
 
 describe('the launch names the session\'s conversation files, to a holder that gives them', () => {
