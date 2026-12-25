@@ -141,7 +141,7 @@ export async function machineBytes(root: string, did: string): Promise<number> {
 
 /** What a removal that did not finish left behind, each with its machine: every folder set aside, and, where `known` is the
  *  machines the record names, all that is kept of one it does not name. */
-export const leftBehind = async (root: string, known: string[] | null): Promise<Array<[string, string]>> => (await readdir(root).catch((): string[] => []))
+export const leftBehind = async (root: string, known: string[] | null): Promise<Array<[string, string]>> => (await readdir(root).catch(noneIfGone))
   .map((name): [string, string] => [name.replace(/\.(gone|words\.json)$/, ''), join(root, name)])
   .filter(([did, path]) => DID_RE.test(did) && (path.endsWith('.gone') || (!!known && !known.includes(did))))
 
