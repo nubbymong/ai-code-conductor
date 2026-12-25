@@ -265,6 +265,10 @@ export interface ElectronAPI {
     save: (configId: string, password: string) => Promise<boolean>
     delete: (configId: string) => Promise<boolean>
   }
+  /** 2.1.3-beta.44: whether this computer has a key store of its own (main's key-store.ts). */
+  keyStore: {
+    kind: () => Promise<import('../../shared/setup-token').KeyStoreKind>
+  }
   pty: {
     spawn: (sessionId: string, options?: {
       cwd?: string
@@ -997,7 +1001,7 @@ export interface ElectronAPI {
   }
   /** The Machines page: This computer's session helper and the terminals it holds. */
   machines: {
-    status: () => Promise<import('../../shared/machines').MachineStatus>
+    status: (quiet?: boolean) => Promise<import('../../shared/machines').MachineStatus>
     runSelfTest: () => Promise<import('../../shared/machines').SelfTestResult>
     endSession: (id: string) => Promise<import('../../shared/machines').MachineActionResult>
     reattach: (id: string) => Promise<import('../../shared/machines').MachineActionResult>

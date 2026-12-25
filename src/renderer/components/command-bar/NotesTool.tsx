@@ -6,6 +6,7 @@ import { trackUsage } from '../../stores/tipsStore'
 import { isContextMenuGesture } from '../../lib/pointer'
 import { useMenuOccludesNativePanes } from '../../stores/paneOcclusionStore'
 import { SHOWS_IN_WORDS } from '../../lib/shows-in-words'
+import { savingASecret } from '../NoKeyStoreAsk'
 
 export interface NotesToolHandle {
   /** Open the note dialog for a NEW note (the Add ▾ menu, the Core menu). */
@@ -105,7 +106,8 @@ const NotesTool = forwardRef<NotesToolHandle, Props>(function NotesTool({ config
     el.focus()
   }, [open])
 
-  const save = async (id: string, label: string, content: string, color: string, noteConfigId?: string) => {
+  const save = (id: string, label: string, content: string, color: string, noteConfigId?: string): void => savingASecret(() => void keep(id, label, content, color, noteConfigId))
+  const keep = async (id: string, label: string, content: string, color: string, noteConfigId?: string) => {
     await window.electronAPI.notes.save(id, label, content, color, noteConfigId)
     trackUsage('security.encrypted-notes')
     setAdding(false)

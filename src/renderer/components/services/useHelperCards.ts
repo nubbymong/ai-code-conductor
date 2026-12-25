@@ -33,6 +33,10 @@ const SAME_ENDED_TABS = sessionsEqualOn(ENDED_TAB_SESSION_FIELDS)
  * at once. A read that has no bridge (a build without one) leaves the cards
  * as they were.
  *
+ * 2.1.3-beta.44: a status read starts the helper's program (its listing) unless
+ * it is asked for quietly, when main reads what its holders' records say. The
+ * first read of each pace asks; every repeated one is quiet.
+ *
  * 2.1.3-beta.34: the cards it computes are also kept as the latest
  * (latestHelperCards.ts), for a reader that must not poll beside it; and
  * (2.1.3-beta.43) each machine's last report, for a page that opens after it
@@ -51,16 +55,16 @@ export function useHelperCards(open: boolean, helperRow: ServiceHealth | undefin
     let alive = true
     const api = window.electronAPI
     let reads = 0
-    const read = () => {
+    const read = (quiet: boolean) => {
       const n = reads++
       void Promise.resolve().then(() => api?.serviceHealth?.helpers?.(false, false)).then((h) => { if (alive && h) { keepReports(h); setHelpers(h) } }).catch(() => { /* not read this time */ })
-      void Promise.resolve().then(() => api?.machines?.status?.()).then((s) => { if (alive && s) setStatus(s) }).catch(() => { /* not read this time */ })
+      void Promise.resolve().then(() => api?.machines?.status?.(quiet)).then((s) => { if (alive && s) setStatus(s) }).catch(() => { /* not read this time */ })
       if (n % SERVICES_MACHINES_EVERY_READS === 0) {
         void Promise.resolve().then(() => api?.machines?.remote?.state?.()).then((s) => { if (alive && s && Array.isArray(s.machines)) { setMachines(s.machines); dropRemoved(s.machines.map((m) => m.did)) } }).catch(() => { /* not read this time */ })
       }
     }
-    read()
-    const t = window.setInterval(read, open ? HELPER_HEALTH_READ_EVERY_MS : HELPER_HEALTH_CLOSED_EVERY_MS)
+    read(false)
+    const t = window.setInterval(() => read(true), open ? HELPER_HEALTH_READ_EVERY_MS : HELPER_HEALTH_CLOSED_EVERY_MS)
     return () => { alive = false; window.clearInterval(t) }
   }, [open])
 

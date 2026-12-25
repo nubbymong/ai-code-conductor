@@ -25,7 +25,7 @@ export const LOG_WRITERS: Readonly<Record<string, readonly string[]>> = {
   'machines.link': ['remote-helper', 'ssh'],
   'machines.setup': ['machine-tools', 'program-update'],
   'machines.list': ['machines', 'remote-machines', 'helper-health'],
-  'accounts.sign-in': ['account-web', 'account-auth', 'account-pane', 'artifacts', 'codex-web', 'client-certificate', 'credentials'],
+  'accounts.sign-in': ['account-web', 'account-auth', 'account-pane', 'artifacts', 'codex-web', 'client-certificate', 'credentials', 'setup-token'],
   'accounts.list': ['accounts', 'profiles', 'account-profiles', 'provider-accounts', 'registry', 'config-accounts', 'account-logs'],
   'accounts.usage': ['account-usage', 'copilot-usage', 'usage', 'usage-snapshots'],
   'services.tools-server': ['mcp', 'vision-mcp', 'conductor-mcp', 'conductor-tools', 'codex-mcp'],

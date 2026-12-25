@@ -129,6 +129,7 @@ export function useStatuslineSubscription(sessionId: string) {
       else if (data.remoteUsageNotShown) updates.remoteUsageNotShown = data.remoteUsageNotShown
       // 2.1.3-beta.42 (PARI42 PR 8): such a tab's binding (main's own), for the header's sign-in state.
       if (data.remoteAccountBinding) updates.accountBinding = data.remoteAccountBinding
+      if (data.remoteTokenSignIn !== undefined) updates.tokenSignIn = data.remoteTokenSignIn === true
       if (data.remoteSignInMethod) updates.signInMethod = data.remoteSignInMethod
       // 2.1.3-beta.35 (CXSB): the sandbox screen main read on the run, or
       // none any more (null). Main's own: only its sends carry the object.

@@ -78,7 +78,7 @@ vi.mock('../../../src/main/provider-accounts', () => ({
   }),
 }))
 
-const { dispatchHelperStatus, setHelperAccount, endHelperAccount, _resetHelperUsageForTest, noteHelperStart, noteHelperRelinked, moveHelperAccount } = await import('../../../src/main/session-signals/helper-status')
+const { dispatchHelperStatus, setHelperAccount, endHelperAccount, _resetHelperUsageForTest, noteHelperStart, noteHelperRelinked, moveHelperAccount, noteHelperSignInMethod } = await import('../../../src/main/session-signals/helper-status')
 const { deliverStatusPost } = await import('../../../src/main/session-signals/status-post')
 const { startStatuslineWatcher } = await import('../../../src/main/session-signals/status-file')
 const { setStatuslineUsageSink } = await import('../../../src/main/session-signals/status')
@@ -1519,5 +1519,70 @@ describe('D9: windows held back until they are known to be new', () => {
     send(2, 5)
     expect(told).toEqual(['tab-remote'])
     expect(statuses.slice(-2)).toEqual(['1:Opus', '1:Opus'])
+  })
+})
+
+// 2.1.3-beta.44: a tab whose session runs on a setup token keeps the account this computer chose for it.
+describe('a session on a setup token', () => {
+  const DID = 'fedcba9876543210fedcba9876543210'
+  const usage: RemoteAccountUsage = { profiles: async () => [{ id: 'profile-core', accountEmail: 'me@example.com' }], usage: async () => null }
+
+  it('its launch is recorded as one, and a sign-in the machine reports never moves it', async () => {
+    setHelperAccount('tab-token', { account: 'me@example.com', token: true }, usage)
+    noteHelperStart('tab-token', 'launch', DID)
+    await vi.waitFor(() => expect(tabLaunchRecord('tab-token')).toMatchObject({ machineId: DID, profileId: 'profile-core', token: true }))
+    expect(moveHelperAccount('tab-token', { account: 'other@example.com' }, usage, DID)).toBe('same')
+    expect(tabLaunchRecord('tab-token')).toMatchObject({ profileId: 'profile-core', token: true })
+    endHelperAccount('tab-token')
+  })
+
+  it('tells the window the session is on a token, at its launch and again at an attach, from the launch record', async () => {
+    const told = async (): Promise<unknown> => { await settle(); return [...sent].reverse().find((d) => d.sessionId === 'tab-told' && d.remoteTokenSignIn !== undefined)?.remoteTokenSignIn }
+    setHelperAccount('tab-told', { account: 'me@example.com', token: true }, usage, 'folder')
+    noteHelperStart('tab-told', 'launch', DID)
+    expect(await told()).toBe(true)
+    await vi.waitFor(() => expect(tabLaunchRecord('tab-told')).toMatchObject({ token: true }))
+    // The app starts again and attaches: the read names nothing of a token, the record of the launch does.
+    endHelperAccount('tab-told', { runsOn: true })
+    sent = []
+    setHelperAccount('tab-told', { account: 'me@example.com' }, usage)
+    noteHelperStart('tab-told', 'attach', DID)
+    expect(await told()).toBe(true)
+    endHelperAccount('tab-told')
+  })
+
+  it('an attach to a session launched without a token is not on one, whatever this start\'s read says: the record of the launch', async () => {
+    const told = async (): Promise<unknown> => { await settle(); return [...sent].reverse().find((d) => d.sessionId === 'tab-later' && d.remoteTokenSignIn !== undefined)?.remoteTokenSignIn }
+    setHelperAccount('tab-later', { account: 'me@example.com' }, usage)
+    noteHelperStart('tab-later', 'launch', DID)
+    await vi.waitFor(() => expect(tabLaunchRecord('tab-later')).toBeDefined())
+    endHelperAccount('tab-later', { runsOn: true })
+    // A token was ticked for the machine since: the session there was not launched with it.
+    sent = []
+    setHelperAccount('tab-later', { account: 'me@example.com', token: true }, usage)
+    noteHelperStart('tab-later', 'attach', DID)
+    expect(await told()).toBe(false)
+    expect(moveHelperAccount('tab-later', { account: 'other@example.com' }, usage, DID)).toBe('moved')
+    endHelperAccount('tab-later')
+  })
+
+  it('how the machine\'s own program is signed in says nothing of a tab on a token', async () => {
+    setHelperAccount('tab-key', { account: 'me@example.com', token: true }, usage)
+    noteHelperStart('tab-key', 'launch', DID)
+    await vi.waitFor(() => expect(tabLaunchRecord('tab-key')).toBeDefined())
+    sent = []
+    noteHelperSignInMethod('tab-key', 'apiKey')
+    await settle()
+    expect(sent.filter((d) => d.sessionId === 'tab-key' && d.remoteSignInMethod !== undefined)).toEqual([])
+    endHelperAccount('tab-key')
+  })
+
+  it('a launch on the machine\'s own sign-in is recorded without it, and still moves', async () => {
+    setHelperAccount('tab-plain', { account: 'me@example.com' }, usage)
+    noteHelperStart('tab-plain', 'launch', DID)
+    await vi.waitFor(() => expect(tabLaunchRecord('tab-plain')).toBeDefined())
+    expect(tabLaunchRecord('tab-plain')).not.toHaveProperty('token')
+    expect(moveHelperAccount('tab-plain', { account: 'other@example.com' }, usage, DID)).toBe('moved')
+    endHelperAccount('tab-plain')
   })
 })

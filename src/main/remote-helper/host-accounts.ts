@@ -216,7 +216,7 @@ export function signInStateOf(email: string | undefined, folder: HostSignInFacts
  *  device id (and 2.1.3-beta.25 phase 4, provider: stateKey), for the run;
  *  and the last read that answered, for Remove's account list when the
  *  machine no longer answers. `match`: the provider's folder rule. */
-type AnsweredRead = { at: number; read: SignInsRead; match?: RemoteAccounts['folderMatch'] }
+type AnsweredRead = { at: number; read: SignInsRead; match?: RemoteAccounts['folderMatch']; mac?: true }
 const lastRead = new Map<string, AnsweredRead | { at: number; why: string }>()
 const lastAnswer = new Map<string, AnsweredRead>()
 
@@ -279,7 +279,12 @@ export function machineAccounts(did: string, profiles: readonly HostProfile[], p
   const { own, folders } = last.read
   return {
     did, ...whose, readAt: last.at, ok: true, own,
-    accounts: accounts.map((p) => ({ profileId: p.id, ...signInStateOf(p.accountEmail, folders.get(p.id), own, last.match) })),
+    accounts: accounts.map((p) => {
+      const signIn = signInStateOf(p.accountEmail, folders.get(p.id), own, last.match)
+      // 2.1.3-beta.44: a Mac keeps a sign-in in its keychain, so a file there names the account and holds no credential.
+      const keychain = last.mac && last.match !== 'folder' && signIn.state === 'not-signed-in' && (sameAccount(p.accountEmail, folders.get(p.id)?.identity ?? null) || sameAccount(p.accountEmail, own?.identity ?? null))
+      return { profileId: p.id, ...signIn, ...(keychain ? { keychain: true as const } : {}) }
+    }),
     ...foldersElsewhere(last.read, held),
   }
 }
@@ -342,7 +347,7 @@ export async function readMachineAccountsReach(ctx: HostAccountsContext, m: Remo
   const provider = via.provider
   const key = stateKey(m.did, provider)
   if (answered.ok) {
-    const rec: AnsweredRead = { at, read: answered.read, ...(via.folderMatch ? { match: via.folderMatch } : {}) }
+    const rec: AnsweredRead = { at, read: answered.read, ...(via.folderMatch ? { match: via.folderMatch } : {}), ...(m.os === 'Darwin' ? { mac: true as const } : {}) }
     lastRead.set(key, rec)
     lastAnswer.set(key, rec)
   } else {
@@ -608,7 +613,7 @@ function sayOwnName(ctx: HostAccountsContext, m: RemoteMachineRecord, profileId:
  * `plainName`, the folder did not take the second name asked for, so a start
  * gives its CLI the folder by its own. Never throws.
  */
-export async function prepareAccountFolder(ctx: HostAccountsContext, m: RemoteMachineRecord, via: RemoteAccounts, profileId: string, mode: 'make' | 'refresh' | 'adopt', settings: string | null | 'keep', held?: string): Promise<{ ok: true; own: string[]; adopted?: 'old' | 'elsewhere'; settingsChanged?: true; plainName?: true } | { ok: false; why: string; gone?: true; refused?: string; reach?: ReachState; missed?: SignInMissed }> {
+export async function prepareAccountFolder(ctx: HostAccountsContext, m: RemoteMachineRecord, via: RemoteAccounts, profileId: string, mode: 'make' | 'refresh' | 'adopt', settings: string | null | 'keep', held?: string, tokenSignsIn = false): Promise<{ ok: true; own: string[]; adopted?: 'old' | 'elsewhere'; settingsChanged?: true; plainName?: true } | { ok: false; why: string; gone?: true; refused?: string; reach?: ReachState; missed?: SignInMissed }> {
   try {
     // The account's settings file is the app's copy where the program's part says so (`whole`, ADR-068): written or
     // removed whatever it holds. Any other is the program's own: written only with text composed from it, over the file
@@ -626,6 +631,8 @@ export async function prepareAccountFolder(ctx: HostAccountsContext, m: RemoteMa
     // #862: the sh table's last value, the folder's second name there (`-`: none).
     const link = windows ? null : accountConfigLink(via, m)
     if (!windows) values.push(link ?? '-')
+    // 2.1.3-beta.44: a folder a setup token signs in has had no first run (the table's last value, sh and Windows alike).
+    values.push(tokenSignsIn ? via.firstRun ?? '-' : '-')
     const r = await runScript(ctx.runner, targetOf(m), 'account', values, windows ? { ...windowsLoaded(m, 'account', values), host: scriptHostOf(m) } : { ...(stdin ? { stdin } : {}), host: scriptHostOf(m) })
     if (r.notStarted) ctx.log(notStartedLogLine(m.host, r.stderr))
     const failed = sshFailure(r)

@@ -113,7 +113,7 @@
  */
 import { createHash } from 'crypto'
 import { HELPER_FOLDER_RE, NONCE_RE, SHA256_RE, SID_RE } from '../session-helper/protocol'
-import { ACCOUNT_IDS_RE, ACCOUNT_PROFILE_RE, ACCOUNT_SOURCE_RE, ACCOUNT_SETTINGS_HELD_RE, ACCOUNT_SETTINGS_RE, ANCHOR_HELD, CLI_WORD_RE, CLI_WORDS_RE, CARRY_SERVERS_MAX_BYTES, CONFIG_VAR_RE, CONTAINER_ENGINE_RE, CONTAINER_ID_RE, CONTAINER_OPERATION_RE, CONTAINER_SCRIPT_NAME_RE, DID_RE, FIELD_FILE_RE, FIELD_KEY_RE, FIELD_KEYS_RE, FILES_LAYOUT_RE, HOLDER_KIND_RE, PLUGIN_NAMES_RE, CLI_HOME_RE, SKILL_FILES_RE, HOST_READ_MAX, INSTALL_ID_RE, LABEL_RE, PLAIN_NAME_RE, PLAIN_NAMES_RE, REMOTE_AWAY_SECS, REVIEW_READ_MAX, RUN_TIMEOUT_RE, SCRIPT_NAMES, SWEEP_SESSIONS_MAX, type ScriptName } from './scripts'
+import { ACCOUNT_IDS_RE, ACCOUNT_PROFILE_RE, ACCOUNT_SOURCE_RE, ACCOUNT_SETTINGS_HELD_RE, ACCOUNT_FIRST_RUN_RE, ACCOUNT_SETTINGS_RE, ANCHOR_HELD, CLI_WORD_RE, CLI_WORDS_RE, CARRY_SERVERS_MAX_BYTES, CONFIG_VAR_RE, CONTAINER_ENGINE_RE, CONTAINER_ID_RE, CONTAINER_OPERATION_RE, CONTAINER_SCRIPT_NAME_RE, DID_RE, FIELD_FILE_RE, FIELD_KEY_RE, FIELD_KEYS_RE, FILES_LAYOUT_RE, HOLDER_KIND_RE, PLUGIN_NAMES_RE, CLI_HOME_RE, SKILL_FILES_RE, HOST_READ_MAX, INSTALL_ID_RE, LABEL_RE, PLAIN_NAME_RE, PLAIN_NAMES_RE, REMOTE_AWAY_SECS, REVIEW_READ_MAX, RUN_TIMEOUT_RE, SCRIPT_NAMES, SWEEP_SESSIONS_MAX, type ScriptName } from './scripts'
 import type { WindowsOuterShell } from './host-flavour'
 import { PLUGIN_SKILLS, PLUGIN_TREE, STAGED_SKILL_MARK } from '../canvas/canvas-plugin-text'
 import { CARRY_MAX_BYTES, CARRY_MAX_ENTRIES, CONVERSATION_ID_RE, PROJECT_FOLDER_RE } from '../sessions/carried-journals'
@@ -1594,7 +1594,7 @@ const WINDOWS_SPECS = {
       { name: 'home config folder', variable: 'RF', re: PLAIN_NAME_RE }, { name: 'linked folders', variable: 'L', re: PLAIN_NAMES_RE },
       { name: 'linked files', variable: 'E', re: PLAIN_NAMES_RE }, { name: 'settings file name', variable: 'FN', re: SETTINGS_NAME_RE },
       { name: 'settings copy', variable: 'Z', re: ACCOUNT_SETTINGS_RE }, { name: 'settings held', variable: 'YH', re: ACCOUNT_SETTINGS_HELD_RE },
-      { name: 'settings bytes', variable: 'X', re: WINDOWS_SETTINGS_BYTES_RE },
+      { name: 'settings bytes', variable: 'X', re: WINDOWS_SETTINGS_BYTES_RE }, { name: 'first run', variable: 'FR', re: ACCOUNT_FIRST_RUN_RE },
     ],
     body: [
       W_OUT,
@@ -1617,6 +1617,7 @@ const WINDOWS_SPECS = {
       String.raw`function AiccWas($p){$ok=$YH -ceq 'any';if(!$ok){$pa=[int]([IO.FileInfo]$p).Attributes;if($pa -eq -1){$ok=$YH -ceq '-'}elseif(!($pa -band 1040)){try{$ok=(AiccHb ([IO.File]::ReadAllBytes($p))) -ceq $YH}catch{}}};$ok}`,
       String.raw`$sf=$qa+'\'+$FN;if([IO.Directory]::Exists($sf)){AiccNo 'settings-is-a-folder'}`,
       String.raw`if($Z -cne 'keep'){if([long]$Z -gt 0){$bt=[byte[]]@();if($X -cne '-'){try{$tx=$X.Replace('-','+').Replace('_','/');$tx+='='*((4-$tx.Length%4)%4);$bt=[Convert]::FromBase64String($tx)}catch{}};if($bt.Length -ne [long]$Z){AiccNo 'short-upload'};$sw=$qa+'\.'+$FN+'.'+$N;try{[IO.File]::WriteAllBytes($sw,$bt);if(AiccWas $sf){$at=[int]([IO.FileInfo]$sf).Attributes;if($at -ne -1 -and ($at -band 1024)){[IO.File]::Delete($sf)};if([IO.File]::Exists($sf)){[IO.File]::Replace($sw,$sf,[NullString]::Value)}else{[IO.File]::Move($sw,$sf)}}else{[IO.File]::Delete($sw);AiccOut settings changed}}catch{try{[IO.File]::Delete($sw)}catch{};AiccNo 'cannot-place'}}elseif(AiccWas $sf){try{[IO.File]::Delete($sf)}catch{AiccNo 'cannot-remove-settings'}}else{AiccOut settings changed}}`,
+      String.raw`if($FR -cne '-'){$fp=$FR.Split(':');$ff=$qa+'\'+$fp[0];if([int]([IO.FileInfo]$ff).Attributes -eq -1){try{[IO.File]::WriteAllText($ff,'{"'+$fp[1]+'":true}'+[string][char]10)}catch{AiccNo 'cannot-place'}}}`,
       'AiccOut end ok',
     ],
   },

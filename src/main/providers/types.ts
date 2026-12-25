@@ -455,6 +455,9 @@ export interface RemoteAccounts {
    *  through a link into `~/.claude` makes it ask the user before it writes.
    *  Absent: the CLI is given the folder itself. */
   readonly configLink?: string
+  /** 2.1.3-beta.44: `<file>:<key>`, the file in an account's folder and the key that is true once the CLI's first-run
+   *  questions are done there. Written only where the file is missing, for a start a setup token signs in. */
+  readonly firstRun?: string
   /** The CLI's own sign-out (section 3.1.8): a program name and its words. */
   readonly signOut: { readonly program: string; readonly args: readonly string[] }
   /** The package's settings part (ADR-068), the same object, where an added account takes the user's own settings on a
@@ -591,6 +594,34 @@ export interface RemoteLimitsReading {
   versionOf(status: Readonly<Record<string, unknown>>): string | null
   /** True while this computer's own reads of the service the run asks are paused by a rate limit: nothing is run then. Absent: never. */
   paused?(): Promise<boolean>
+}
+
+/** A command of the CLI ready to run here for one account (ProviderSetupToken.prepare), or why it cannot be, in a sentence.
+ *  `release` lets the account's hold go once the run has ended. */
+export type ProviderSetupCommand =
+  | { file: string; args: string[]; env: Record<string, string>; cwd: string; release(): void }
+  | { refused: string }
+
+/** A long-lived sign-in the CLI makes by a command of its own, for the user's other machines (2.1.3-beta.44): the program's own
+ *  words, and how its output reads. Core keeps the token (setup-token.ts) and never uses it for a request of its own. */
+export interface ProviderSetupToken {
+  /** The arguments that make one. */
+  readonly args: readonly string[]
+  /** `args` in the account's own folder here, with the environment of a managed launch of that account, for a terminal that is
+   *  not shown. */
+  prepare(profileId: string): Promise<ProviderSetupCommand>
+  /** The variable a start on a machine hands it to the CLI in. */
+  readonly envVar: string
+  /** The variables the CLI takes before it: such a start carries none of them, nor its shell's. */
+  clears(): readonly string[]
+  /** How long one lasts, in days. */
+  readonly days: number
+  /** The part every token begins with: all of one the window is ever given to show. */
+  readonly start: string
+  /** The token on the screen of that command: whole on a line of its own, 'broken' where it is not, null where there is none. */
+  read(screen: readonly string[]): { token: string } | 'broken' | null
+  /** The address the command said it signed in, or null where it said none. */
+  account(screen: readonly string[]): string | null
 }
 
 /** A provider's launch of a session on another machine through the session
@@ -733,6 +764,8 @@ export interface ProviderRemoteLaunch {
    *  (RemoteAccounts). Absent: its accounts are not signed in on hosts, and
    *  its tabs run on the host's own sign-in. */
   accounts?(): RemoteAccounts
+  /** 2.1.3-beta.44: the CLI's long-lived sign-in for other machines, where it has one. Absent: its accounts have none. */
+  setupToken?: ProviderSetupToken
   /** 2.1.3-beta.21: true when a tab of this provider
    *  may ask for a review on its machine, in its folder there, by its
    *  reviewing provider (the tool host's rule, offeredReviewTool: a Claude

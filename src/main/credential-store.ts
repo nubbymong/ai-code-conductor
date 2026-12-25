@@ -29,6 +29,7 @@
  * at-rest / cross-user protection, which this design preserves.
  */
 
+import { canEncrypt } from './key-store'
 import { safeStorage } from 'electron'
 import { join } from 'path'
 import { readFileSync, existsSync } from 'fs'
@@ -97,7 +98,7 @@ export function loadCredential(configId: string): string | null {
  * or the entry does not decrypt.
  */
 export function credentialReader(): (configId: string) => string | null {
-  if (!safeStorage.isEncryptionAvailable()) return () => null
+  if (!canEncrypt()) return () => null
   const creds = loadAllCredentials()
   return (configId) => {
     const encrypted = creds[configId]
@@ -123,7 +124,7 @@ export function readCredential(configId: string): CredentialRead {
   if (creds === null) return { failed: true }
   const encrypted = Object.prototype.hasOwnProperty.call(creds, configId) ? creds[configId] : undefined
   if (typeof encrypted !== 'string' || encrypted === '') return { missing: true }
-  if (!safeStorage.isEncryptionAvailable()) return { failed: true }
+  if (!canEncrypt()) return { failed: true }
   try {
     const password = safeStorage.decryptString(Buffer.from(encrypted, 'base64'))
     return password === '' ? { missing: true } : { password }
@@ -136,7 +137,7 @@ export function readCredential(configId: string): CredentialRead {
  * or when the write failed -- the caller must not claim the secret is stored.
  */
 export function saveCredential(configId: string, password: string): boolean {
-  if (!safeStorage.isEncryptionAvailable()) return false
+  if (!canEncrypt()) return false
   const creds = readCredentialsFile()
   if (creds === null) return false
   const encrypted = safeStorage.encryptString(password).toString('base64')
@@ -171,7 +172,7 @@ export function machineCredentialKey(did: string): string | null {
 
 /** Whether a machine's password can be kept now: encryption is available and the file reads. */
 export function machineCredentialStoreAvailable(): boolean {
-  try { return safeStorage.isEncryptionAvailable() && readCredentialsFile() !== null } catch { return false }
+  try { return canEncrypt() && readCredentialsFile() !== null } catch { return false }
 }
 
 export function readMachineCredential(did: string): CredentialRead {

@@ -1998,6 +1998,48 @@ function refusedState(r: AccountRefusal): string {
   return 'stopped' in r ? 'needs attention on this computer' : `reads ${r.state} there`
 }
 
+/** 2.1.3-beta.44: a setup token for one start: the variable the CLI reads it from, its value, the variables the CLI would take
+ *  before it, and the address this computer chose it for. In main only, and only ever into the launch's environment. */
+export interface TokenStart {
+  name: string
+  value: string
+  clears: readonly string[]
+  email: string
+}
+
+/** The variable the token comes in under where a login shell runs first, so what its start-up files export never wins. */
+export const TOKEN_CARRIER = 'AICC_SETUP_TOKEN'
+const SHELL_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/
+/** What a login shell's text does first: where the value did not come in (a start-up file that clears its environment), nothing
+ *  is started, and the tab says so. */
+const NO_TOKEN_CAME = `[ -n "\${${TOKEN_CARRIER}-}" ] || { echo 'The setup token did not reach this session, so nothing was started.' >&2; exit 127; }; `
+
+/**
+ * 2.1.3-beta.44: `spec` for a start on a setup token. The value is in the launch's environment only, never an argument or a
+ * file there. Through a login shell of the sh family (`-il -c`), the text first unsets what the CLI would take before the
+ * token and then names it, after the start-up files; where it did not come in, nothing is started. A program that starts
+ * itself has the launch's environment alone on a POSIX machine, and over its holder's own on a Windows one, where each of
+ * those variables is set empty. The launch's own limits run is left out: it is a request of the app's, which never carries
+ * the token.
+ */
+export function tokenStartSpec(m: Pick<RemoteMachineRecord, 'flavour'>, spec: LaunchSpec, token: TokenStart): LaunchSpec {
+  if (![token.name, ...token.clears].every((n) => SHELL_NAME.test(n))) throw new Error('a variable name outside the gate')
+  const { reading: _reading, ...rest } = spec
+  const windows = hostFlavour(m) === 'windows'
+  const env = { ...spec.env }
+  if (!windows && spec.argv[1] === '-il' && spec.argv[2] === '-c') {
+    const step = `unset ${[...new Set([...token.clears, token.name])].join(' ')}; ${token.name}="$${TOKEN_CARRIER}"; export ${token.name}; unset ${TOKEN_CARRIER}; `
+    env[TOKEN_CARRIER] = token.value
+    return { ...rest, argv: spec.argv.map((a, i) => (i === 3 ? NO_TOKEN_CAME + step + a : a)), env }
+  }
+  for (const n of token.clears) {
+    if (windows) env[n] = ''
+    else delete env[n]
+  }
+  env[token.name] = token.value
+  return { ...rest, env }
+}
+
 /**
  * 2.1.3-beta.20 section 3: a tab's account on its machine. `plan` (the
  * session options') is the launch on the account's own folder there; `own`
@@ -2008,12 +2050,17 @@ function refusedState(r: AccountRefusal): string {
  */
 export interface RemoteTabAccount {
   profileId: string
+  /** 2.1.3-beta.44: the account's setup token for this machine, read at each start; null where the machine is not ticked for it.
+   *  Absent: this start takes none (its program makes none, or its launch runs a command first or attaches under tmux). */
+  setupToken?: () => Promise<TokenStart | null>
   via: RemoteAccounts
   signIn: boolean
   own?: { plan: RemoteLaunchPlan; spec: LaunchSpec }
   /** #862: the same launch with the account's folder under its own name, present where `plan` gives the CLI a second
    *  name of it (a link the `account` script makes there): taken when the script did not give the folder that name. */
   plain?: { plan: RemoteLaunchPlan; spec: LaunchSpec }
+  /** 2.1.3-beta.44: the address of the account a session kept for this tab was started on with a setup token, or null. */
+  tokenSession?: () => string | null
   /** The tab started nothing for its account: where the renderer is told. */
   notice?: (n: HostAccountNotice) => void
   /** Final review round 2 (F2-1): the app's account aliases (host-accounts.ts
@@ -2375,6 +2422,8 @@ export class RemoteDriver implements HelperPtyDriver {
    *  the read, and for an account that is stopped on this computer (the machine is not read at all): a refusal built from a
    *  read that never reached the machine says nothing of the link (refuseForAccount). */
   private accountsAnswered = false
+  /** 2.1.3-beta.44: the setup token this start runs on (bindAccount reads it); null for a start on a sign-in there. */
+  private token: TokenStart | null = null
   /** How far ssh got when the accounts read did not reach the machine (bindAccount); undefined when it reached it or was not made. */
   private accountsUnreached: ReachState | undefined
   private accountsMissed: SignInMissed | undefined
@@ -2701,6 +2750,9 @@ export class RemoteDriver implements HelperPtyDriver {
     await afterEnding(sid)
     if (this.o.account) {
       const refused = await this.bindAccount(this.o.account)
+      // 2.1.3-beta.44: a session on a setup token is told the account this computer chose for it, at its start and at an attach.
+      const kept = this.token ? null : this.o.account.tokenSession?.() ?? null
+      this.signals?.chose(this.token?.email ?? kept, kept !== null)
       if (refused) {
         // 2.1.3-beta.20 fix round (NIT-8): an attach starts no CLI. A session
         // kept for this tab runs on with the sign-in it started with, so its
@@ -2727,6 +2779,8 @@ export class RemoteDriver implements HelperPtyDriver {
         this.untilEnded = true
         // An attach: the tab's usage is filed under the account its launch
         // was on (no host read was made at this start).
+        const ofKept = this.o.account.tokenSession?.()
+        if (ofKept) this.signals?.account({ account: ofKept, token: true }, this.current.plan?.options)
         this.signals?.started('attach')
         this.signals?.runFacts(this.current.plan?.via.runFacts?.(this.o.machine, 'attach'))
         // The session runs on: the sign-in the tab's account names, which a later start on another one carries from.
@@ -2752,6 +2806,8 @@ export class RemoteDriver implements HelperPtyDriver {
     const signIn = account?.signIn ? undefined : account && this.boundTo === 'folder' ? account.profileId : ''
     // Switch account keeps the MCP servers: before the program starts on the new sign-in, what it does not have goes to it.
     if (read && signIn !== undefined && !this.attachOnly) await this.carryServersAlong(signIn)
+    // 2.1.3-beta.44: a launch on a setup token carries it in the program's environment alone, and runs no limits read.
+    if (this.token && this.current.plan) this.current = { plan: { ...this.current.plan, limitsReading: undefined }, spec: tokenStartSpec(this.o.machine, this.current.spec, this.token) }
     const held = await this.startHolder(sid, label, abandoned)
     // (A session kept for the tab: the sign-in its account names.)
     if (signIn !== undefined) noteSignInRan(this.o.appPtyId, { did: this.o.machine.did, folder: signIn })
@@ -2807,6 +2863,41 @@ export class RemoteDriver implements HelperPtyDriver {
   private takesInbox(): boolean {
     const plan = this.current.plan
     return !!plan && readsHookReply(tryGetProvider(plan.provider)) && this.signals?.asks.hooks === true
+  }
+
+  /** 2.1.3-beta.44: a token start asks for its token once more, right before the launch: an untick, a Delete or another account
+   *  here since the start began means nothing is started. A token replaced for the same account is the one it starts on. */
+  launchLast(): Promise<{ refused: string } | undefined> | undefined {
+    const held = this.token
+    const ask = this.o.account?.setupToken
+    if (!held || !ask) return undefined
+    return ask().catch(() => null).then((now) => {
+      if (now && now.email === held.email) {
+        if (now.value !== held.value) {
+          // Changed in place: the launch frame reads this same object.
+          const env = this.current.spec.env
+          for (const n of [TOKEN_CARRIER, held.name]) if (env[n] === held.value) env[n] = now.value
+          this.token = now
+        }
+        return undefined
+      }
+      const text = 'The setup token no longer signs this machine in, so nothing was started: press Restart.'
+      this.accountRefused = { stopped: true, text }
+      this.why = text
+      return { refused: text }
+    })
+  }
+
+  /** 2.1.3-beta.44: the frame has gone, so the app's own records of this start let the token's value go (a Restart asks for it
+   *  anew). The spec takes a copy of the environment without it, and the frame keeps the one it was made with: a start tried
+   *  again on that frame (wrapRequests) has the token too, and it goes with the frame once the holder has answered. */
+  launchSent(): void {
+    if (!this.token) return
+    const env = { ...this.current.spec.env }
+    for (const n of [TOKEN_CARRIER, this.token.name]) delete env[n]
+    // HelperPty holds this same spec object, so its environment is replaced here, never the spec.
+    this.current.spec.env = env
+    this.token = { ...this.token, value: '' }
   }
 
   /** 2.1.3-beta.31: the launch on `conn` asks its holder to keep the
@@ -3044,6 +3135,7 @@ export class RemoteDriver implements HelperPtyDriver {
     this.accountsAnswered = false
     this.accountsUnreached = undefined
     this.accountsMissed = undefined
+    this.token = null
     if (a.signIn) {
       // Final review round 4 (F4-1): a sign-in tab for an account this
       // computer no longer holds makes no folder and signs nothing in there:
@@ -3088,6 +3180,7 @@ export class RemoteDriver implements HelperPtyDriver {
     // `accountsAnswered` is false until the read below: an account stopped here is refused with the machine not asked.
     const stopped = stoppedAccountText(profiles, a.profileId, a.aliases, this.press(this.accountsAnswered)) ?? (await this.archivedAccountText(a, profiles))
     if (stopped !== null) return { stopped: true, text: stopped }
+    this.token = this.attachOnly ? null : await a.setupToken?.() ?? null
     const read = await readMachineAccountsReach(ctx, m, a.via)
     const accounts = read.accounts
     // This computer's own accounts not reading is the refusal's reason then (accountBinding), not the machine's silence: that ends as it did.
@@ -3096,7 +3189,17 @@ export class RemoteDriver implements HelperPtyDriver {
     this.accountsAnswered = accounts.ok
     // MACP41 stage 9: a read that never reached the machine names the setting to check there, as a start's note does.
     const bound = accountBinding(accounts, a.profileId, m, machineName(m), profiles, a.aliases, this.press(this.accountsAnswered), refusalPlaceOf(m, this.accountsUnreached, this.accountsMissed), this.accountsUnreached !== undefined && this.waitsOnOwner)
-    if ('refused' in bound) return bound.refused
+    if ('refused' in bound) {
+      // 2.1.3-beta.44: a setup token signs in a folder that is not signed in. Every other refusal stands: a folder signed in as
+      // another account, or kept by the app on another computer, is never used.
+      const tokenSignsIn = !!this.token && accounts.ok && bound.refused.state === 'not-signed-in' && !accounts.elsewhere?.includes(a.profileId) && !!profiles?.some((p) => p.id === a.profileId)
+      if (!tokenSignsIn) return bound.refused
+      const made = await prepareAccountFolder(ctx, m, a.via, a.profileId, 'make', 'keep', undefined, true)
+      if (!made.ok) this.failWith(`the account's folder could not be made on ${m.host}: ${made.why}`, false, made.refused !== undefined, made.reach, made.missed)
+      if (made.plainName) this.byOwnName(a)
+      this.boundTo = 'folder'
+      return null
+    }
     if (bound.via === 'own') {
       // After the accounts read answered: the machine is there, this is the app's own decision.
       if (!a.own) this.failWith('its account is the machine\'s own sign-in there, and no launch on that was made', false, true)

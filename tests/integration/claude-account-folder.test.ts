@@ -169,7 +169,7 @@ function remoteHome(link = '-'): Home {
   const home = path.join(root, `h${++count}`)
   for (const d of [home, path.join(home, '.claude'), path.join(home, '.aicc'), path.join(home, '.aicc', D), path.join(home, 'work')]) owned(d)
   fs.writeFileSync(path.join(home, '.aicc', D, 'owner'), `aicc-owner 1 ${D} ${I}\n`)
-  const r = spawnSync('/bin/sh', ['-c', scriptText('account'), 'aicc', N, D, I, PROFILE, 'make', '.claude', SHARED, 'CLAUDE.md', 'settings.json', 'keep', 'any', link],
+  const r = spawnSync('/bin/sh', ['-c', scriptText('account'), 'aicc', N, D, I, PROFILE, 'make', '.claude', SHARED, 'CLAUDE.md', 'settings.json', 'keep', 'any', link, '-'],
     { env: { HOME: home, PATH: '/usr/bin:/bin' }, encoding: 'utf8', timeout: 30_000 })
   expect(r.stdout.split('\n').filter((l) => l.startsWith(`AICC-RESULT ${N} end`)), r.stderr).toEqual([`AICC-RESULT ${N} end ok`])
   return { home, work: path.join(home, 'work'), account: path.join(home, '.aicc', 'accounts', PROFILE) }

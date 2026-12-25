@@ -49,7 +49,8 @@ describe('Machines channel names', () => {
 describe('Machines preload bridge', () => {
   it('each method invokes exactly its own channel with the argument unchanged', async () => {
     const cases: Array<[() => Promise<unknown>, string, unknown[]]> = [
-      [() => api.machines.status(), IPC.MACHINES_STATUS, []],
+      [() => api.machines.status(), IPC.MACHINES_STATUS, [undefined]],
+      [() => api.machines.status(true), IPC.MACHINES_STATUS, [true]],
       [() => api.machines.runSelfTest(), IPC.MACHINES_SELF_TEST, []],
       [() => api.machines.endSession('held-1'), IPC.MACHINES_END_SESSION, ['held-1']],
       [() => api.machines.reattach('held-1'), IPC.MACHINES_REATTACH, ['held-1']],

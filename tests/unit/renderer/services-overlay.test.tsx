@@ -832,3 +832,36 @@ describe('the model (servicesModel.ts)', () => {
     expect([...got].sort()).toEqual([['dev-a', 3]])
   })
 })
+
+// 2.1.3-beta.44: a status read starts the session helper's program (main's `list`) unless it is asked for quietly, so the open
+// page asks as before when it opens and after a Check, and quietly every time after.
+describe('the open page\'s repeated reads of This computer start no session helper program', () => {
+  beforeEach(() => { vi.useFakeTimers() })
+  const kept = (id: string, label: string) => ({ id, kind: 'plain', label, startedAt: NOW - 1000, attached: false, tabOpen: true })
+  const tick = async () => { await act(async () => { await vi.advanceTimersByTimeAsync(HELPER_HEALTH_READ_EVERY_MS) }) }
+
+  it('the first read and the one after Check now ask; each ten second read is quiet', async () => {
+    const api = mockApi()
+    const c = await render()
+    expect(api.status.mock.calls).toEqual([[false]])
+    for (let i = 0; i < 2 * SERVICES_MACHINES_EVERY_READS; i++) await tick()
+    expect(api.status.mock.calls.slice(1)).toEqual(Array(2 * SERVICES_MACHINES_EVERY_READS).fill([true]))
+    await click(card(c, 'this-computer').querySelector('.svc-dots'))
+    await click(document.querySelector('[role="menuitem"]'))
+    expect(api.selfTest).toHaveBeenCalledOnce()
+    expect(api.status.mock.calls.at(-1)).toEqual([false])
+  })
+
+  it('a holder that ended leaves the card within one repeated read', async () => {
+    let held = [kept('h1', 'API'), kept('h2', 'Web')]
+    const api = mockApi()
+    api.status.mockImplementation(async () => ({ ...status(), sessions: held }))
+    const c = await render()
+    const line = () => text(c.querySelector('[data-testid="services-card-kept-this-computer"]'))
+    expect(line()).toBe('Kept: API, Web')
+    held = [kept('h1', 'API')]
+    await tick()
+    expect(api.status.mock.calls.at(-1)).toEqual([true])
+    expect(line()).toBe('Kept: API')
+  })
+})

@@ -26,15 +26,20 @@ import { registerProvider } from '../../../src/main/providers'
 import { accountsLeftText, adoptRemoteAccounts, forgetRemoteHelperTab, readRemoteAccounts, remoteAccountsState, remoteHelperFlowState, remoteHelperPty as remoteHelperDoor, remoteTabPaste, setRemoteHelperDeps, signOutForRemove, signOutRemoteAccount } from '../../../src/main/remote-helper'
 import { CLAUDE_REMOTE_ACCOUNTS, claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
 import { CLAUDE_RUN_SCREEN } from '../../../src/main/providers/claude/run-screen'
-import { POST_CONNECT_CLI_WRAPPER, POST_CONNECT_ENV, remoteSessionId } from '../../../src/main/remote-helper/session'
+import { _resetTabLaunchAccountsForTest, initTabLaunchAccounts, launchAddressDigest, noteTabLaunch } from '../../../src/main/remote-helper/tab-launch-account'
+import { BUNDLED_CONSOLE_UNUSABLE, HOLDER_LAUNCH_FAILED, POST_CONNECT_CLI_WRAPPER, POST_CONNECT_ENV, remoteSessionId, tokenStartSpec } from '../../../src/main/remote-helper/session'
 import { ANCHOR_HELD } from '../../../src/main/remote-helper/scripts'
 import { _resetHostAccountsForTest, forgetHostAccounts, type HostProfile } from '../../../src/main/remote-helper/host-accounts'
 import { RemoteMachines, type RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
+import { createSetupTokens } from '../../../src/main/setup-token'
+import { CLAUDE_SETUP_TOKEN } from '../../../src/main/providers/claude/setup-token'
+import { machineStartRule } from '../../../src/renderer/utils/machineStart'
 import type { SSHOptions } from '../../../src/main/ssh-options'
 import { IPC } from '../../../src/shared/ipc-channels'
 import type { HostAccountNotice } from '../../../src/shared/host-accounts'
 import { FakeHolder } from '../main/session-helper-fake-holder'
 import { FakeSsh, result, type ExecCall, type FakeAnswer } from './fake-ssh'
+import { FakeWindowsSsh } from './fake-ssh-windows'
 import { _resetRemoteSignInDoneForTest, onRemoteSignInDone } from '../../../src/main/account-web/remote-sign-in-done'
 import { recordOutputReaders, entriesOf } from '../../helpers/session-output-readers'
 import { adoptRun } from '../../../src/main/sessions/session-directory'
@@ -190,7 +195,7 @@ function answer(c: ExecCall): FakeAnswer {
   }
 }
 
-function plugIn(machines?: RemoteMachines): void {
+function plugIn(machines?: RemoteMachines, extra: Partial<Parameters<typeof setRemoteHelperDeps>[0]> = {}): void {
   ssh = new FakeSsh({ answer, bridge: () => holder.connect() })
   setRemoteHelperDeps({
     platform: 'win32',
@@ -201,6 +206,7 @@ function plugIn(machines?: RemoteMachines): void {
     systemPrefersDark: () => true,
     log: (m) => logs.push(m),
     profileSignIn: (id) => ({ email: PROFILES.find((p) => p.id === id)?.accountEmail, ...(methods[id] ? { method: methods[id] } : {}) }),
+    ...extra,
   })
 }
 
@@ -408,7 +414,7 @@ describe('a sign-in tab (3.1.4)', () => {
     start(id, { profileId: 'profile-personal', remoteAccountSignIn: true })
     await until(() => launchOf() !== null)
     expect(ssh.scripts()).toEqual(['account', 'hold', 'bridge'])
-    expect((ssh.calls[0]).values.slice(3)).toEqual(['profile-personal', 'make', '.claude', 'projects,memory,agents,skills,commands,plugins', 'CLAUDE.md', 'settings.json', 'keep', 'any', '.claude'])
+    expect((ssh.calls[0]).values.slice(3)).toEqual(['profile-personal', 'make', '.claude', 'projects,memory,agents,skills,commands,plugins', 'CLAUDE.md', 'settings.json', 'keep', 'any', '.claude', '-'])
     expect(launchOf()?.argv?.slice(4)).toEqual(['/usr/local/bin/claude', 'auth', 'login', '--claudeai', '--email', 'personal@example.com'])
     expect(launchOf()?.env?.CLAUDE_CONFIG_DIR).toBe('/home/dev/.aicc/accounts/profile-personal/.claude')
     // As a plain SSH tab: the away clock, not kept.
@@ -1322,5 +1328,304 @@ describe('a sign-in tab\'s output: once to the window, counted once, fed once (o
     pty.kill()
     forgetRemoteHelperTab(id)
     await until(() => notices().some((x) => x.kind === 'sign-in-ended' && x.sessionId === id))
+  })
+})
+
+// 2.1.3-beta.44: a ticked machine's start carries its account's setup token, in the program's environment alone.
+describe('a setup token on a ticked machine', () => {
+  const TOKEN = `sk-ant-oat01-${'Q7x_'.repeat(23)}AA`
+  const UNSIGNED: HostProfile = { id: 'profile-unsigned', accountEmail: 'unsigned@example.com', name: 'Unsigned' }
+  let asked: Array<[string, string]>
+  const ticked = (...ids: string[]): void => {
+    asked = []
+    extraProfiles = [UNSIGNED]
+    plugIn(undefined, { setupTokenFor: async (profileId, did) => { asked.push([profileId, did]); return ids.includes(profileId) ? { token: TOKEN, email: `${profileId}@example.com` } : null } })
+  }
+  /** Everything the app sent or wrote of this start, the launch's own environment left out. */
+  const elsewhere = (): string => JSON.stringify([ssh.calls.map((c) => [c.script, c.values, c.args, c.stdin?.toString(), c.env]), logs, sent, launchOf()?.argv])
+  /** The first thing a login shell's text does: where the value did not come in, it starts nothing and says so. */
+  const NONE_CAME = `[ -n "\${AICC_SETUP_TOKEN-}" ] || { echo 'The setup token did not reach this session, so nothing was started.' >&2; exit 127; }; `
+
+  it('not signed in there: the folder is made, and the login shell names the token just before the program', async () => {
+    ticked('profile-unsigned')
+    const id = 'token-unsigned'
+    const pty = start(id, { profileId: 'profile-unsigned' })
+    await until(() => launchOf() !== null)
+    // Asked when the start begins, and once more right before the launch.
+    expect(asked).toEqual([['profile-unsigned', MACHINE.did], ['profile-unsigned', MACHINE.did]])
+    expect(ssh.calls.find((c) => c.script === 'account')?.values.slice(3, 5)).toEqual(['profile-unsigned', 'make'])
+    // The folder has had no first run, so the program is told it has (only the start that made it for the token says so).
+    expect(ssh.calls.filter((c) => c.script === 'account').map((c) => c.values.at(-1))).toEqual(['.claude.json:hasCompletedOnboarding', '-'])
+    const { argv, env } = launchOf()!
+    expect(env?.CLAUDE_CONFIG_DIR).toBe('/home/dev/.aicc/accounts/profile-unsigned/.claude')
+    expect(env?.AICC_SETUP_TOKEN).toBe(TOKEN)
+    expect(env).not.toHaveProperty('CLAUDE_CODE_OAUTH_TOKEN')
+    expect(argv!.slice(0, 3)).toEqual([MACHINE.shell, '-il', '-c'])
+    const text = argv![3]
+    expect(text.startsWith(NONE_CAME)).toBe(true)
+    const rest = text.slice(NONE_CAME.length)
+    expect(rest.startsWith('unset ')).toBe(true)
+    for (const name of ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL', 'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_OAUTH_TOKEN']) expect(rest.split(';')[0].split(' ')).toContain(name)
+    expect(rest).toContain('; CLAUDE_CODE_OAUTH_TOKEN="$AICC_SETUP_TOKEN"; export CLAUDE_CODE_OAUTH_TOKEN; unset AICC_SETUP_TOKEN; ')
+    expect(text.endsWith('exec "$0" "$@"')).toBe(true)
+    expect(holder.launch).not.toHaveProperty('reading')
+    expect(elsewhere()).not.toContain(TOKEN.slice(13))
+    pty.kill()
+    forgetRemoteHelperTab(id)
+  })
+
+  it('not ticked: as before, not signed in there and nothing started', async () => {
+    ticked()
+    const id = 'token-unticked'
+    start(id, { profileId: 'profile-unsigned' })
+    await until(() => notices().length === 1)
+    expect(launchOf()).toBeNull()
+    expect(notices()[0]).toMatchObject({ kind: 'launch-refused', refusal: { state: 'not-signed-in' } })
+    forgetRemoteHelperTab(id)
+  })
+
+  it('a folder signed in there as another account is still never used', async () => {
+    ticked('profile-side')
+    const id = 'token-other'
+    start(id, { profileId: 'profile-side' })
+    await until(() => notices().length === 1)
+    expect(launchOf()).toBeNull()
+    expect(notices()[0]).toMatchObject({ kind: 'launch-refused', refusal: { state: 'someone-else' } })
+    forgetRemoteHelperTab(id)
+  })
+
+  it('signed in as the machine\'s own sign-in: the token goes with the machine\'s own folder', async () => {
+    ticked('profile-work')
+    const id = 'token-own'
+    const pty = start(id, { profileId: 'profile-work' })
+    await until(() => launchOf() !== null)
+    expect(launchOf()?.env?.AICC_SETUP_TOKEN).toBe(TOKEN)
+    expect(launchOf()?.env).not.toHaveProperty('CLAUDE_CONFIG_DIR')
+    pty.kill()
+    forgetRemoteHelperTab(id)
+  })
+
+  it.each([
+    ['unticked or deleted while the start ran', () => null],
+    ['the account became another one while the start ran', () => ({ token: TOKEN, email: 'another@example.com' })],
+  ])('asked again right before the launch: %s, nothing is started, and the tab says why, with Restart', async (_why, then) => {
+    extraProfiles = [UNSIGNED]
+    const asks: Array<string> = []
+    plugIn(undefined, { setupTokenFor: async (profileId) => { asks.push(profileId); return asks.length === 1 ? { token: TOKEN, email: `${profileId}@example.com` } : then() } })
+    const id = 'token-late'
+    start(id, { profileId: 'profile-unsigned' })
+    await until(() => shown(id).includes('press Restart'))
+    expect(asks).toEqual(['profile-unsigned', 'profile-unsigned'])
+    expect(launchOf()).toBeNull()
+    expect(shown(id)).toContain('The setup token no longer signs this machine in, so nothing was started: press Restart.')
+    forgetRemoteHelperTab(id)
+  })
+
+  it('a token replaced for the same account while the start ran: the start goes on the new one', async () => {
+    extraProfiles = [UNSIGNED]
+    const replaced = `${TOKEN}-replaced`
+    let asks = 0
+    plugIn(undefined, { setupTokenFor: async (profileId) => ({ token: ++asks === 1 ? TOKEN : replaced, email: `${profileId}@example.com` }) })
+    const id = 'token-replaced'
+    const pty = start(id, { profileId: 'profile-unsigned' })
+    await until(() => launchOf() !== null)
+    expect(asks).toBe(2)
+    expect(launchOf()?.env?.AICC_SETUP_TOKEN).toBe(replaced)
+    expect(shown(id)).not.toContain('press Restart')
+    pty.kill()
+    forgetRemoteHelperTab(id)
+  })
+
+  it('once the launch frame has gone, this computer lets the value go, and keeps only whose it was', async () => {
+    extraProfiles = [UNSIGNED]
+    plugIn(undefined, { setupTokenFor: async (profileId) => ({ token: TOKEN, email: `${profileId}@example.com` }) })
+    const id = 'token-gone'
+    const pty = start(id, { profileId: 'profile-unsigned' })
+    await until(() => launchOf() !== null)
+    expect(launchOf()?.env?.AICC_SETUP_TOKEN).toBe(TOKEN)
+    const held = pty as unknown as { driver: { token: { email: string } | null; spec: { env: Record<string, string> } }; inner: { spec: { env: Record<string, string> } } }
+    expect(JSON.stringify([held.driver.token, held.driver.spec.env, held.inner.spec.env]).includes(TOKEN.slice(13))).toBe(false)
+    expect(held.driver.token?.email).toBe('profile-unsigned@example.com')
+    pty.kill()
+    forgetRemoteHelperTab(id)
+  })
+
+  // A Windows machine's launch goes once more on the system console where the bundled one cannot be used (plan C6): the same
+  // frame but for its console. The other second try, in the home folder, is for a plain terminal only, which takes no token.
+  const WINDOWS: RemoteMachineRecord = {
+    ...MACHINE, os: 'Windows', arch: 'AMD64', home: 'C:\\Users\\dev', shell: 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe', shellIsSh: false,
+    claudePath: 'C:\\Users\\dev\\.local\\bin\\claude.exe', path: '', flavour: 'windows', outerShell: 'cmd', systemRoot: 'C:\\Windows', jobReading: 'left', local: 'C:\\Users\\dev\\AppData\\Local',
+    helper: { path: 'windows-x64/aicc-helper.exe', version: '0.1.0', sha256: SHA, folder: `0.1.0-${'b'.repeat(12)}`, hashes: [SHA, 'c'.repeat(64), 'd'.repeat(64)] },
+  }
+  const onWindows = (): void => {
+    const pipe = (): string => `\\\\.\\pipe\\aicc-helper-${holder.sid}-${'0123456789abcdef'.repeat(2)}`
+    const runner = new FakeWindowsSsh({
+      answer: (c) => (c.script === 'hold' ? { stdout: `AICC-HASH ${c.values[0]} ok ${SHA}\n${JSON.stringify({ ...holder.record(), endpoint: pipe() })}\n` } : answer(c)),
+      bridge: () => holder.connect(),
+    })
+    plugIn({ findByTarget: () => WINDOWS, get: () => WINDOWS, list: () => [WINDOWS], installId: () => INSTALL } as unknown as RemoteMachines,
+      { runner, setupTokenFor: async (profileId) => ({ token: TOKEN, email: `${profileId}@example.com` }) })
+  }
+
+  it.each([
+    ['answered', 'so this terminal runs on the system console', [] as Array<{ code: string; text: string }>],
+    ['refused too', 'could not be started', [{ code: 'io', text: `${HOLDER_LAUNCH_FAILED}: Access is denied. (os error 5)` }]],
+  ])('a start that is tried again on the system\'s own console has the setup token too, and once it is %s the app holds it nowhere', async (end, said, then) => {
+    extraProfiles = [UNSIGNED]
+    onWindows()
+    const id = `token-again-${end.split(' ')[0]}`
+    const pty = start(id, { profileId: 'profile-unsigned' })
+    holder.launchRefusals.push({ code: 'io', text: `${HOLDER_LAUNCH_FAILED}: ${BUNDLED_CONSOLE_UNUSABLE}: conpty.dll is not signed` }, ...then)
+    await until(() => shown(id).includes(said))
+    const launches = holder.requests.filter((r) => r.t === 'term.launch') as unknown as Array<{ conpty?: string; env: Record<string, string> }>
+    expect(launches.map((l) => l.conpty ?? null)).toEqual(['bundled', null])
+    const [first, again] = launches
+    expect(first.env).toHaveProperty('CLAUDE_MULTI_SESSION_ID')
+    expect(first.env.CLAUDE_CODE_OAUTH_TOKEN).toBe(TOKEN)
+    expect(again.env.CLAUDE_CODE_OAUTH_TOKEN).toBe(TOKEN)
+    expect(Object.values(again.env).filter((v) => v.includes(TOKEN.slice(13)))).toHaveLength(1)
+    // And all else as the first had it, the hook variables among it.
+    expect(again.env).toEqual(first.env)
+    const app = pty as unknown as { driver: { token: { value: string }; spec: object }; inner: { spec: object } }
+    expect(app.driver.token.value).toBe('')
+    expect(JSON.stringify([app.driver.token, app.driver.spec, app.inner.spec])).not.toContain(TOKEN.slice(13))
+    pty.kill()
+    forgetRemoteHelperTab(id)
+  })
+
+  it('a start with a post-connect command carries none, and none is read for it', async () => {
+    ticked('profile-personal')
+    const id = 'token-post'
+    const pty = start(id, { profileId: 'profile-personal', ssh: { ...SSH_TAB, postCommand: 'echo ready' } })
+    await until(() => launchOf() !== null)
+    expect(asked).toEqual([])
+    expect(JSON.stringify(launchOf())).not.toContain(TOKEN.slice(13))
+    pty.kill()
+    forgetRemoteHelperTab(id)
+  })
+
+  it('a login shell\'s start takes the value in the launch\'s environment alone, names it after the start-up files, and starts nothing without it', () => {
+    const token = { name: 'CLAUDE_CODE_OAUTH_TOKEN', value: TOKEN, clears: ['ANTHROPIC_API_KEY'], email: 'a@example.com' }
+    const spec = tokenStartSpec(MACHINE, { argv: ['/bin/bash', '-il', '-c', 'exec "$0" "$@"', '/usr/local/bin/claude'], cwd: '/home/dev', env: {}, cols: 80, rows: 24 }, token)
+    expect(spec.argv).toEqual(['/bin/bash', '-il', '-c', `${NONE_CAME}unset ANTHROPIC_API_KEY CLAUDE_CODE_OAUTH_TOKEN; CLAUDE_CODE_OAUTH_TOKEN="$AICC_SETUP_TOKEN"; export CLAUDE_CODE_OAUTH_TOKEN; unset AICC_SETUP_TOKEN; exec "$0" "$@"`, '/usr/local/bin/claude'])
+    expect(spec.env).toEqual({ AICC_SETUP_TOKEN: TOKEN })
+  })
+
+  it('a program that starts itself gets the variable alone; a Windows machine also clears what outranks it over its own environment', () => {
+    const token = { name: 'CLAUDE_CODE_OAUTH_TOKEN', value: TOKEN, clears: ['ANTHROPIC_API_KEY'], email: 'a@example.com' }
+    const direct = tokenStartSpec({ ...MACHINE, shellIsSh: false, shell: '/usr/bin/nu' }, { argv: ['/usr/local/bin/claude'], cwd: '/home/dev', env: { TERM: 'x' }, cols: 80, rows: 24 }, token)
+    expect(direct.argv).toEqual(['/usr/local/bin/claude'])
+    expect(direct.env).toEqual({ TERM: 'x', CLAUDE_CODE_OAUTH_TOKEN: TOKEN })
+    const windows = tokenStartSpec({ ...MACHINE, os: 'Windows_NT', flavour: 'windows', home: 'C:\\Users\\dev', shellIsSh: false }, { argv: ['C:\\claude.exe'], cwd: 'C:\\Users\\dev', env: {}, cols: 80, rows: 24, envBase: 'own' }, token)
+    expect(windows.env).toEqual({ ANTHROPIC_API_KEY: '', CLAUDE_CODE_OAUTH_TOKEN: TOKEN })
+    expect(() => tokenStartSpec(MACHINE, { argv: ['/bin/sh'], cwd: '/', env: {}, cols: 1, rows: 1 }, { ...token, clears: ['A; rm'] })).toThrow()
+  })
+})
+
+// 2.1.3-beta.44: a session on a setup token is on the account this computer chose, whatever the machine's own sign-in says.
+describe('whose session a setup token start is', () => {
+  const TOKEN = `sk-ant-oat01-${'Q7x_'.repeat(23)}AA`
+  const UNSIGNED: HostProfile = { id: 'profile-unsigned', accountEmail: 'unsigned@example.com', name: 'Unsigned' }
+  const address = (id: string): string => `${id}@example.com`
+  let told: unknown[]
+  const plug = (ticked: boolean, machines?: RemoteMachines): void => {
+    told = []
+    extraProfiles = [UNSIGNED]
+    plugIn(machines, {
+      setupTokenFor: async (profileId) => (ticked ? { token: TOKEN, email: address(profileId) } : null),
+      profileSignIn: (id) => ({ email: address(id) }),
+      signals: { toolsServed: () => false, status: () => {}, event: () => {}, serve: () => false, ended: () => {}, started: () => {}, account: (_tab, read) => { told.push(read) } },
+    })
+  }
+  const persistent: RemoteMachineRecord = { ...MACHINE, logind: { kill: 'no', exclude: '', linger: 'no' } }
+  const keeping = { findByTarget: () => persistent, get: () => persistent, list: () => [persistent], installId: () => INSTALL } as unknown as RemoteMachines
+  /** The tab's launch, as an earlier start on a token recorded it. */
+  const launchedOnToken = (id: string, profileId: string): void => {
+    initTabLaunchAccounts({ file: () => join(store, 'tab-launch-accounts.json') })
+    noteTabLaunch(id, MACHINE.did, profileId, launchAddressDigest(address(profileId)), true)
+  }
+  const keptTab = (id: string): void => {
+    holder = new FakeHolder(remoteSessionId(id), id, store)
+    holder.launch = { t: 'term.launch' }
+    holder.child = 'running'
+    kept = [keptRecord(holder)]
+  }
+  afterEach(() => _resetTabLaunchAccountsForTest())
+
+  it('a launch on a token tells the tab its account from the app, not from what the machine says', async () => {
+    plug(true)
+    const id = 'whose-launch'
+    const pty = start(id, { profileId: 'profile-unsigned' })
+    await until(() => launchOf() !== null && told.length > 0)
+    expect(told).toEqual([{ account: address('profile-unsigned'), token: true }])
+    pty.kill()
+    forgetRemoteHelperTab(id)
+  })
+
+  for (const profileId of ['profile-unsigned', 'profile-personal']) {
+    it(`an attach to that session says so again, ticked or not since (${profileId})`, async () => {
+      plug(false, keeping)
+      const id = `whose-attach-${profileId}`
+      launchedOnToken(id, profileId)
+      keptTab(id)
+      // Signed in there, the start gets as far as the hold, which says a holder runs already.
+      heldAlready = profileId === 'profile-personal'
+      const pty = remoteHelperPty(win, id, { ssh: { ...SSH_TAB, detachable: true }, profileId }, 100, 30) as IPty
+      await until(() => holder.attaches > 0 && told.length > 0)
+      expect(told).toEqual([{ account: address(profileId), token: true }])
+      expect(holder.launch).toEqual({ t: 'term.launch' })
+      pty.kill()
+      forgetRemoteHelperTab(id)
+    })
+  }
+
+  it('an earlier launch\'s record says nothing of a new launch without a token', async () => {
+    plug(false)
+    const id = 'whose-new'
+    launchedOnToken(id, 'profile-personal')
+    const pty = start(id, { profileId: 'profile-personal' })
+    await until(() => launchOf() !== null && told.length > 0)
+    expect(told).toHaveLength(1)
+    expect(told[0]).not.toHaveProperty('token')
+    pty.kill()
+    forgetRemoteHelperTab(id)
+  })
+})
+
+// 2.1.3-beta.44: the whole way from a new tab to the machine: the app's own token record with this machine ticked, the machine's
+// own read, the window's rule for a tab naming no account, then the start that tab makes, read at the launch frame.
+describe('a new tab naming no account, one account ticked for its machine', () => {
+  const TOKEN = `sk-ant-oat01-${'Q7x_'.repeat(23)}AA`
+  const UNSIGNED: HostProfile = { id: 'profile-unsigned', accountEmail: 'unsigned@example.com', name: 'Unsigned' }
+
+  it('starts on that account with its token, over the machine\'s own sign-in', async () => {
+    extraProfiles = [UNSIGNED]
+    folders = new Map()
+    const keys = new Map<string, string>()
+    const tokens = createSetupTokens({
+      file: () => join(store, 'setup-tokens.json'),
+      keys: { save: (k, v) => { keys.set(k, v); return true }, read: (k) => (keys.has(k) ? { password: keys.get(k)! } : { missing: true }), remove: (k) => keys.delete(k) },
+      keyStore: () => 'own',
+      setupTokenOf: () => CLAUDE_SETUP_TOKEN,
+      email: (id) => [...PROFILES, UNSIGNED].find((p) => p.id === id)?.accountEmail ?? null,
+      prepare: async () => ({ file: 'claude', args: ['setup-token'], env: {}, cwd: store, release: () => {} }),
+      terminal: (run) => { queueMicrotask(() => { run.onData(`Your OAuth token (valid for 1 year):\r\n\r\n${TOKEN}\r\n`); run.onExit(0) }); return { kill: () => {} } },
+      now: () => Date.now(), log: () => {}, clipboard: () => {}, timeoutMs: 60_000,
+    })
+    expect(await tokens.make(UNSIGNED.id)).toMatchObject({ ok: true })
+    expect(await tokens.tick(UNSIGNED.id, MACHINE.did, true)).toBe(true)
+    plugIn(undefined, { setupTokenFor: (profileId, did) => tokens.forStart(profileId, did) })
+    const [read] = await readRemoteAccounts([MACHINE.did])
+    // The machine's own sign-in is somebody's there, and no account of this computer has a folder.
+    expect(read.own?.credentials).toBe(true)
+    const picked = machineStartRule({ profiles: [UNSIGNED], machine: { did: MACHINE.did, kind: 'linux' }, read, tokens: await tokens.state(), ssh: SSH_TAB })
+    expect(picked).toEqual({ accounts: [UNSIGNED.id], by: UNSIGNED.id })
+    const id = 'token-from-new-tab'
+    const pty = start(id, { profileId: picked.by })
+    await until(() => launchOf() !== null)
+    expect(launchOf()?.env?.AICC_SETUP_TOKEN).toBe(TOKEN)
+    expect(launchOf()?.env?.CLAUDE_CONFIG_DIR).toBe('/home/dev/.aicc/accounts/profile-unsigned/.claude')
+    pty.kill()
+    forgetRemoteHelperTab(id)
   })
 })

@@ -2,6 +2,7 @@
 // what each machine's card and bar say, decided from main's answers
 // and the app's own lists. Pure: no store, no bridge, so each rule is tested
 // on its own (tests/unit/renderer/machines-model.test.ts).
+import { IN_THE_MACS_KEYCHAIN } from '../accounts/words'
 import type { HostAccountSignIn, HostMachineAccounts } from '../../../shared/host-accounts'
 import type { HeldSession, HelperState } from '../../../shared/machines'
 import type { MachineToolStamp } from '../../../shared/machine-tools'
@@ -182,7 +183,7 @@ export function remoteAccountRows(
       name: a.name,
       ...(a.colour ? { colour: a.colour } : {}),
       state,
-      role: words.word !== null && state !== 'signed-in-here' ? words.word : null,
+      role: signIn?.keychain ? IN_THE_MACS_KEYCHAIN : words.word !== null && state !== 'signed-in-here' ? words.word : null,
       inUse,
       signOut: words.action === 'sign-out',
       signedIn: words.action === 'sign-out' ? true : state === 'not-read' ? null : false,

@@ -362,3 +362,34 @@ export const USED_PERCENT = '%'
 export const CREDITS_WORD = 'credits'
 /** The 5h window's mark after the week's figure, while it blocks. */
 export const FIVE_HOUR_MARK = '5h'
+
+// 2.1.3-beta.44: the setup token's row, its two windows and the machines' ticks.
+export const SETUP_TOKEN = 'Setup token'
+export const SETUP_TOKEN_WHY = 'Signs in other machines from here'
+export const SETUP_TOKEN_MAKE_TITLE = 'One approval in your browser signs in Claude Code on other machines as this account, for a year.'
+export const approveInBrowser = (email: string | null): string => (email ? `Approve in your browser as ${email}` : 'Approve in your browser')
+export const SETUP_TOKEN_NO_KEY_STORE = 'No key store on this computer'
+export const validUntil = (date: string): string => `Valid until ${date}`
+/** What the row says of a token no start takes. */
+export const tokenLapsed = (stands: 'ended' | 'other-account' | 'unreadable', date: string): string =>
+  stands === 'ended' ? `Ended on ${date}` : stands === 'other-account' ? 'Made for another account' : 'Could not be read on this computer'
+export const SETUP_TOKEN_KEPT_TITLE = 'Kept in this computer\'s own key store'
+export const SETUP_TOKEN_KEPT = 'Kept encrypted on this computer, never saved on a machine.'
+export const SETUP_TOKEN_UNCHECKED = 'Not checked'
+/** Why nothing was made or kept; a cancel says nothing. */
+export const SETUP_TOKEN_REFUSALS: Readonly<Record<string, string>> = {
+  'no-key-store': SETUP_TOKEN_NO_KEY_STORE, busy: 'Another one is being made', 'not-saved': 'Not saved', refused: 'Refused',
+  'no-token': 'No token came', broken: 'The token could not be read', 'other-account': 'Other account', timeout: 'Timed out',
+}
+export const TICK_HINT = 'Tick the machines the token signs in'
+export const TICK_HOVER = 'Remote Control and the claude.ai connectors do not work in a session that uses the token.'
+export const USES_THE_TOKEN = 'Uses the token'
+export const IN_THE_MACS_KEYCHAIN = 'In the Mac\'s keychain'
+export const useTheTokenOn = (machine: string): string => `Use the setup token on ${machine}`
+export const setupTokenFor = (name: string): string => `Setup token for ${name}`
+export const SHOWN_ONLY_NOW = 'Shown only now. Machines you tick get it, so copy it for elsewhere.'
+export const DELETE_TOKEN_ASK = 'Delete the setup token?'
+export const noLongerSignsIn = (machines: readonly string[]): string =>
+  machines.length === 0 ? 'No machine uses it.'
+    : machines.length <= 2 ? `It no longer signs in ${machines.join(' and ')}.`
+      : `It no longer signs in the ${machines.length} ticked machines.`

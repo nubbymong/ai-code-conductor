@@ -11,6 +11,7 @@
 // provider's own word (its descriptor's remoteAccounts), never by its name.
 import { describe, it, expect } from 'vitest'
 import { composeRendererProviders } from '../../../src/renderer/providers'
+import { claudeCodeMenuState } from '../../../src/renderer/utils/cliSignIn'
 import { cliSignInOf, cliSignInPart, type CliSignInKind, type CliSignInMachines } from '../../../src/renderer/utils/accountChip'
 import type { HostAccountSignIn, HostMachineAccounts, HostSignInFacts, HostSignInState } from '../../../src/shared/host-accounts'
 
@@ -203,5 +204,22 @@ describe('with the start\'s binding, a tab on a machine says what a local tab sa
     expect(cliSignInOf(tab('home@x.io', 'own'), 'signed-out', after('signed-in-here', 'work@x.io', facts('home@x.io'))).kind).toBe('signed-in')
     expect(cliSignInOf(tab('home@x.io', 'own'), 'signed-in', after('signed-in-here', 'work@x.io', facts('else@x.io'))).kind).toBe('other-account')
     expect(cliSignInOf(tab('home@x.io', 'own'), 'signed-in', after('signed-in-here', 'work@x.io', facts('home@x.io', false))).kind).toBe('signed-out')
+  })
+})
+
+// 2.1.3-beta.44: a session main started on a setup token is signed in where it runs, whatever the machine's folder holds. Main
+// says so of the start (the launch, and an attach by the launch's record).
+describe('a session on a setup token', () => {
+  const notSignedIn = machinesOf({ claude: claudeRead([account('p1', 'not-signed-in')]) })
+  it('reads signed in on its machine, whatever the last read there says', () => {
+    expect(cliSignInOf(onMachine({ tokenSignIn: true }), 'signed-out', notSignedIn)).toMatchObject({ kind: 'signed-in', place: 'machine' })
+    expect(cliSignInOf(onMachine({ tokenSignIn: true }), 'signed-out', machinesOf({}))).toMatchObject({ kind: 'signed-in', place: 'machine' })
+  })
+  it('the menu offers no sign-in to it', () => {
+    expect(claudeCodeMenuState(onMachine({ tokenSignIn: true }), null, false, notSignedIn).codeSignedIn).toBe(true)
+  })
+  it('a session not on one reads as before', () => {
+    expect(cliSignInOf(onMachine(), 'signed-in', notSignedIn)).toMatchObject({ kind: 'signed-out' })
+    expect(cliSignInOf({ provider: 'claude', sessionType: 'local', tokenSignIn: true }, 'signed-out', notSignedIn)).toEqual({ kind: 'signed-out', place: 'here' })
   })
 })

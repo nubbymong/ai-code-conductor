@@ -192,6 +192,8 @@ export interface Session {
   /** 2.1.3-beta.42 (PARI42 PR 8): such a tab's binding on its machine, its account's own folder or the machine's own sign-in
    *  (utils/accountChip.ts cliSignInOf reads it). Main's own; never persisted. */
   accountBinding?: 'own' | 'folder'
+  /** 2.1.3-beta.44: main's word that the start runs on the account's setup token. Main's own; never persisted. */
+  tokenSignIn?: boolean
   /** 2.1.3-beta.42 (PARI42 PR 8, D15): how the CLI on the tab's machine is signed in, as main read it. */
   signInMethod?: 'apiKey' | 'account'
   /** 2.1.3-beta.35 (CXSB): the sandbox screen the session's program shows
@@ -683,6 +685,7 @@ export const NEW_RUN_CLEARED = {
   remoteUsageNotShown: undefined,
   // PARI42 PR 8: and its binding.
   accountBinding: undefined,
+  tokenSignIn: undefined,
   signInMethod: undefined,
   // 2.1.3-beta.35 (CXSB): the sandbox screen was the previous run's.
   sandboxState: undefined,
@@ -739,6 +742,7 @@ export const STRUCTURAL_SESSION_FIELDS = [
   'remoteAccountNotShown',
   // PARI42 PR 8: the header's sign-in part reads the tab's binding beside its account.
   'accountBinding',
+  'tokenSignIn',
   'signInMethod',
   // sshTmuxPersistent is the same masking class: the header's SshConnectionPill
   // reads it to caption SSH-Persistent vs plain SSH, and it lands on the same

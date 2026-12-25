@@ -42,6 +42,7 @@ import { submitFirstCommand } from '../session-input'
 import { appMachineConversations } from '../logging/machine-conversations'
 import { readDetachedRemotesRegistry } from '../session-state'
 import { forgetMachineSessions } from '../session-accounts'
+import { appSetupTokens } from '../setup-token'
 import { CONTAINER_SWEEP_WAIT_MS, sweepContainers, sweepContainersWithin } from '../remote-helper/container'
 import { MACHINE_TEXT, RemoteMachines, fileStore, machineTextCode, readBuildHelpers } from '../remote-helper/machines'
 import { reasonDataText, type MachineReasonCode } from '../../shared/machine-reason-words'
@@ -55,6 +56,7 @@ import { secureScriptFoldersRule } from '../owner-only-folders'
 import { SignInDialogs } from '../remote-helper/sign-in-dialog'
 import * as path from 'path'
 import { deleteMachineCredential, machineCredentialStoreAvailable, readCredential, readMachineCredential, saveMachineCredential } from '../credential-store'
+import { keyStoreKind } from '../key-store'
 import { bundledHelperPath } from '../session-helper/install'
 import { readHostReviewMaterial, runOnHost } from '../remote-helper/review'
 import { hostRunEnv } from '../remote-helper/session'
@@ -257,6 +259,13 @@ const APP_SESSION_ID_RE = /^[A-Za-z0-9_-]{1,128}$/
  *  section 1.2): past the start's own work, never on its way. */
 export const STARTUP_SESSIONS_DELAY_MS = 5_000
 
+/** A machine's password is also kept from an answer to ssh's own question, which asks nothing about how it is kept. Where this
+ *  computer has no key store, it is kept only once the person has said so. */
+export function keepMachinePassword(did: string, password: string): boolean {
+  if (keyStoreKind() === 'none' && savedSettings()?.noKeyStoreAccepted !== true) return false
+  return saveMachineCredential(did, password)
+}
+
 /** The saved settings; null when they do not read. */
 function savedSettings(): Record<string, unknown> | null {
   try {
@@ -382,7 +391,7 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
       // outlives the door's wait (REMOTE_REMOVE_TIMEOUT_MS) is covered too.
       // 2.1.3-beta.42: and the waits on it end (the owner of the tries); a passed Check lets the owner go of what it kept.
       // 2.1.3-beta.44: and the copies of its conversations (what Transcripts and Tokenomics hold of them stays).
-      forgotten: (did) => { forgetHostAccounts(did); forgetMachineSessions(did); forgetMachineReach(did); forgetAccountSettingsPlace(did); void appMachineConversations()?.removed(did) },
+      forgotten: (did) => { forgetHostAccounts(did); forgetMachineSessions(did); forgetMachineReach(did); forgetAccountSettingsPlace(did); void appSetupTokens()?.forgetMachine(did); void appMachineConversations()?.removed(did) },
       checked: noteMachineChecked,
       // 2.1.3-beta.21: a Check reads the machine's Codex
       // version and model list by the Codex package's own rules.
@@ -390,7 +399,7 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
       // 2.1.3-beta.25 plan phase 4, fix round 1: and Claude Code's version, for a Claude review there.
       claudeReviewer: registeredClaudeRemoteReview,
       // 2.1.3-beta.32 (plan D41, D56): a machine's own password, under its id.
-      machinePassword: { available: machineCredentialStoreAvailable, read: readMachineCredential, save: saveMachineCredential, remove: deleteMachineCredential },
+      machinePassword: { available: machineCredentialStoreAvailable, read: readMachineCredential, save: keepMachinePassword, remove: deleteMachineCredential },
     })
     // A line written before this read the list as empty: the names are read again now that it is there.
     logNamesChanged()
@@ -449,6 +458,8 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
         const email = listProfiles().find((p) => p.id === id)?.accountEmail || undefined
         return { ...(email ? { email } : {}), method: getAuthMethod(id) }
       },
+      // 2.1.3-beta.44: a ticked machine's start takes the account's setup token.
+      setupTokenFor: async (profileId, did) => await appSetupTokens()?.forStart(profileId, did) ?? null,
     })
     // 2.1.3-beta.21: a remote tab's codex_review runs on
     // its machine: its record, the read of the change there and the run there.

@@ -381,13 +381,28 @@ describe('Add Codex account', () => {
     act(() => { signInOutput!({ accountId: 'acc-other', text: 'https://other.example.com/x WXYZ-QRST' }) })
     expect(q('add-account-url')?.textContent).toBe('https://auth.example.com/codex/device')
     expect(q('add-account-code')?.textContent).toBe('ABCD-EFGH')
-    expect(q('add-account-log')?.textContent).toContain('Then enter the code ABCD-EFGH')
-    expect(q('add-account-log')?.textContent).not.toContain('other.example.com')
+    // 2.1.3-beta.44: what the box above shows is said once, not again in the output under it.
+    expect(q('add-account-log')?.textContent).toBe('Open this link: \nThen enter the code ')
 
     await click('add-account-cancel')
     expect(pa.cancelSignIn).toHaveBeenCalledWith('acc-new')
     expect(pa.abandonSetup).toHaveBeenCalledWith('acc-new')
     expect(q('add-account-dialog')).toBeNull()
+  })
+
+  it('a browser sign-in shows its address once: in the box, not again in the output under it (2.1.3-beta.44)', async () => {
+    pa.beginSetup.mockResolvedValue({ ok: true, accountId: 'acc-new' })
+    pa.signIn.mockImplementation(() => new Promise(() => {}))
+    render(snapshot())
+    await openAdd()
+    await click('add-account-method-browser')
+    act(() => { signInOutput!({ accountId: 'acc-new', text: 'Starting local login server on http://localhost:1455.\nIf your browser did not open, navigate to this URL:\n\nhttps://auth.example/oauth/authorize?state=abc' }) })
+    expect(q('add-account-url')?.textContent).toBe('https://auth.example/oauth/authorize?state=abc')
+    const log = q('add-account-log')!.textContent!
+    expect(log).not.toContain('auth.example/oauth')
+    // An address the box does not show stays where the program said it.
+    expect(log).toContain('http://localhost:1455.')
+    expect(log).toContain('navigate to this URL:')
   })
 
   it('never starts a sign-in after Cancel while the setup is being created, and abandons the setup it made', async () => {

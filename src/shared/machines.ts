@@ -126,7 +126,8 @@ export const REATTACH_TAB_ID = /^[A-Za-z0-9_-]{1,128}$/
 
 /** What the Machines page reads and does. Main owns the one that is plugged in. */
 export interface MachinesSource {
-  status(): Promise<MachineStatus>
+  /** `quiet`: with no program started to read the held sessions. */
+  status(quiet?: boolean): Promise<MachineStatus>
   runSelfTest(): Promise<SelfTestResult>
   endSession(id: string): Promise<MachineActionResult>
   reattach(id: string): Promise<MachineActionResult>

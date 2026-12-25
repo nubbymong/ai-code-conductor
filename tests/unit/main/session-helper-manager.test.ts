@@ -881,6 +881,31 @@ describe('a crash: held terminals come back', () => {
   })
 })
 
+describe('2.1.3-beta.44: a quiet status reads the held terminals with no program started', () => {
+  it('ten start none, and one that comes or ends is there at the next', async () => {
+    const dead = new Set<number>()
+    const m = await started(makeManager({ processGone: (pid) => dead.has(pid) }))
+    setSessionHelper(m)
+    spawnPlainPty({ plain: true, sessionId: 'abcdef0123456789abcdef21' }, SHELL, [], opts())
+    const first = heldSessionId('abcdef0123456789abcdef21')
+    await until(() => !!helper.holders.get(first)?.attached, 'attached')
+    const lists = () => helper.calls.filter((c) => c.args[0] === 'list').length
+    const at = lists()
+    const ids = async () => (await m.status(true)).sessions.map((s) => s.id).sort()
+    for (let i = 0; i < 10; i++) expect(await ids()).toEqual([first])
+    spawnPlainPty({ plain: true, sessionId: 'abcdef0123456789abcdef22' }, SHELL, [], opts())
+    const second = heldSessionId('abcdef0123456789abcdef22')
+    await until(() => !!helper.holders.get(second)?.attached, 'attached')
+    expect(await ids()).toEqual([first, second].sort())
+    // Its holder was killed: the record is left behind, the process is gone.
+    dead.add(helper.holders.get(second)!.pid)
+    expect(await ids()).toEqual([first])
+    expect(lists()).toBe(at)
+    await m.status()
+    expect(lists()).toBe(at + 1)
+  })
+})
+
 describe('a normal quit ends every terminal through the helper', () => {
   it('ends the tabs\' holders and the kept ones, and removes the running mark', async () => {
     const m = await started(makeManager())

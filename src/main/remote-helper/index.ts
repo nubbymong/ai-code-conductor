@@ -66,6 +66,7 @@ import { IPC, ptyUsualPathNoteChannel } from '../../shared/ipc-channels'
 import { typeLaunchFirstCommand } from '../session-input/first-command'
 import { REMOTE_ROUTE_REASONS, SSH_THROUGH_HELPER, isUnderTmuxReason, routeNoteOf, routeStateLine, type RemoteActionResult, type RemoteMachineSessions } from '../../shared/remote-machines'
 import type { HelperUpdateNotice } from '../../shared/helper-update'
+import { setupTokenReaches } from '../../shared/setup-token'
 import type { HostAccountNotice, HostAccountsState, HostAdoptRequest, HostAdoptResult, HostMachineAccounts, HostSignOutRequest, HostSignOutResult } from '../../shared/host-accounts'
 import type { CodexOptions, DetachedRemote, DetachedRemoteLiveness, SessionSandboxState, SshEndRemoteResult, SubmitTextResult } from '../../shared/types'
 import { DEFAULT_PROVIDER_ID, PROVIDER_IDS, unknownAssistantOf, type ProviderId } from '../../shared/providers/ids'
@@ -97,6 +98,7 @@ import { noteLinkGivenUp } from '../helper-health'
 import { HelperUpdateWait, forgetHelperUpdateTab, retryNextStart, shellReadThisRun, sweepEarlierSoon, takeRetryPress, updateFailedLately, waitForHelperUpdate, type UpdateOwner } from './helper-update'
 import type { HolderKind } from './scripts'
 import { HOST_READS_MAX, hostReadProblem, sessionFilesInput } from './session-files'
+import { launchAddressDigest, tabLaunchRecord } from './tab-launch-account'
 import type { RemoteSignalDeps } from './signals'
 import type { MachineConversations } from '../logging/machine-conversations'
 import type { ConversationFiles } from '../session-helper/protocol'
@@ -167,6 +169,9 @@ export interface RemoteHelperDeps {
    *  MINOR-5: as this computer's own sign-in of it uses). Absent, or a field
    *  left out: none is named, and the method is the CLI's default. */
   profileSignIn?: (profileId: string) => { email?: string; method?: string }
+  /** 2.1.3-beta.44: the account's setup token for machine `did` and the address this computer chose it for, or null where the
+   *  machine is not ticked for it (setup-token.ts forStart). Absent: no start takes one. */
+  setupTokenFor?: (profileId: string, did: string) => Promise<{ token: string; email: string } | null>
   /** The clock of the owner of the tries (reach.ts) and of the view it tells the window (reach-push.ts). Absent: the system's. A seam for tests, which move a fake one by hand. */
   reachClock?: ReachClock
   /**
@@ -1676,6 +1681,16 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
     namedAccount = profileId
     const folder = accounts && profileId ? accountLaunchFolder(accounts, m, profileId) : undefined
     const plan = folder ? launchOn(folder) : launchOn()
+    // 2.1.3-beta.44: a ticked machine's start takes the account's setup token. Not where a command of the config's runs first
+    // (it would be in that command's environment, and on some shells in a file of its own), nor a start that attaches under tmux.
+    const setup = tmuxName === undefined && setupTokenReaches(options.ssh) ? remote.setupToken : undefined
+    const setupTokenFor = d.setupTokenFor
+    const tokenOf = {
+      ...(setup && setupTokenFor && profileId
+        ? { setupToken: async () => { const t = await setupTokenFor(profileId, m.did); return t ? { name: setup.envVar, value: t.token, clears: setup.clears(), email: t.email } : null } }
+        : {}),
+      ...(remote.setupToken ? { tokenSession: () => tokenSessionAddress(d, sessionId, m.did) } : {}),
+    }
     // 2.1.3-beta.42 (PARI42 PR 4, D4): whether this start carries anything to carry on with (an id, or the CLI's own list), by the
     // package's own rule asked with the options the launch itself got (the plan's: its `reconnect` is the ssh option or `resumes`), so the
     // decision cannot drift from the arguments: a start meant to carry on that carries nothing begins a new conversation, never the
@@ -1684,7 +1699,7 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
     let account: RemoteTabAccount | undefined
     if (accounts && profileId && folder) {
       const own = launchOn()
-      account = { profileId, via: accounts, signIn: false, own: { plan: own, spec: own.spec }, ...ownNameLaunch(folder, launchOn), notice: (n) => sendNotice(win, n), aliases: accountAliasesOf(settings) }
+      account = { profileId, via: accounts, signIn: false, ...tokenOf, own: { plan: own, spec: own.spec }, ...ownNameLaunch(folder, launchOn), notice: (n) => sendNotice(win, n), aliases: accountAliasesOf(settings) }
     }
     // 2.1.3-beta.44: what the session says is copied here, filed under the machine; nothing for a launch that names no files.
     const format = plan.first.conversationFiles?.format
@@ -2154,6 +2169,15 @@ function plainTerminalPty(win: OutputWindow, d: RemoteHelperDeps, sessionId: str
     kill(signal)
   }
   return pty
+}
+
+/** 2.1.3-beta.44: the address of the account this tab's session on machine `did` was started on with a setup token, from its
+ *  launch's record; null for any other session, and where the account has been signed in as another one here since. */
+function tokenSessionAddress(d: RemoteHelperDeps, sessionId: string, did: string): string | null {
+  const record = tabLaunchRecord(sessionId)
+  if (!record?.token || record.machineId !== did || !record.profileId) return null
+  const email = d.profileSignIn?.(record.profileId).email
+  return email && launchAddressDigest(email) === record.addressDigest ? email : null
 }
 
 /** 2.1.3-beta.25 phase 2: a tab's signals, with the conversation each of its

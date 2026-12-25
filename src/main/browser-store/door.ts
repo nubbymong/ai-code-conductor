@@ -26,6 +26,7 @@
  * Only in the packaged app: the development program does not encrypt its
  * stores. No default export.
  */
+import { engineKeyCipher } from '../key-store'
 import { app, safeStorage, session, type Session } from 'electron'
 import { readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -136,7 +137,7 @@ function inTime<T>(call: Promise<T>): Promise<T> {
  * rest. v10 is the engine's own key: none.
  */
 function kindOf(cipher: Buffer): string | null {
-  if (cipher.subarray(0, 3).toString('latin1') === 'v10') return null
+  if (engineKeyCipher(cipher)) return null
   const backend: string = safeStorage.getSelectedStorageBackend()
   return backend.startsWith('kwallet') ? backend : 'secret_service'
 }

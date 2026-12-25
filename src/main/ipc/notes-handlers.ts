@@ -1,3 +1,4 @@
+import { canEncrypt } from '../key-store'
 import { ipcMain, safeStorage } from 'electron'
 import { readFileSync, writeFileSync, existsSync, mkdirSync, unlinkSync } from 'fs'
 import { join } from 'path'
@@ -54,7 +55,7 @@ export function registerNotesHandlers(): void {
 
   // Load and decrypt a single note's content
   ipcMain.handle('notes:load', async (_event, id: string) => {
-    if (!safeStorage.isEncryptionAvailable()) return null
+    if (!canEncrypt()) return null
     if (!isValidNoteId(id)) return null
     try {
       const filePath = join(getNotesDir(), `${id}.enc`)
@@ -68,7 +69,7 @@ export function registerNotesHandlers(): void {
 
   // Save (create or update) a note — encrypts content
   ipcMain.handle('notes:save', async (_event, id: string, label: string, content: string, color: string, configId?: string) => {
-    if (!safeStorage.isEncryptionAvailable()) return false
+    if (!canEncrypt()) return false
     if (!isValidNoteId(id)) return false
     try {
       const notesDir = getNotesDir()

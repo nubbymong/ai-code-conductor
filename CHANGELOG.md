@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A card shows what its session is running.
 - Conversations on your other machines are in Transcripts and Tokenomics.
 - A machine can be left out of Transcripts and Tokenomics, on the Machines page.
+- An account can have a setup token, and a machine can use it.
 
 ### Changed
 - The session list has no scrollbar. When there is more above or below, a chevron shows at that edge.
@@ -42,6 +43,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Removing a machine takes the app's skills off it.
 - A Codex session you are not looking at shows its own model and level on its card.
 - A conversation that is not copied says why in its Transcripts pane.
+- On a Linux computer with no key store, the app says how a password, a GitHub sign-in or a protected note is kept there before it saves one.
 
 ### Fixed
 - The canvas list no longer says a canvas could not be read when it was only never annotated.
@@ -57,6 +59,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A prompt that starts with a folder path such as /home/me/notes is no longer lost on its way into Codex.
 - A message that sends you to Adopt now says where it is: the account's Machines row on the Accounts page.
 - Costs that stood under a wrong model name are put right.
+- The app no longer starts the session helper's program again and again while it is open.
+- An empty tick box is dark in the dark theme.
 
 ## [2.1.3-beta.43] - 2026-12-24
 

@@ -199,6 +199,21 @@ export class RemoteSignals {
    *  the launch options of that start (2.1.3-beta.25 plan phase 5: a Codex
    *  tab's account, by the folder it runs in). */
   account(read: HostAccountRead, options?: RemoteLaunchOptions): void {
+    if (this.chosen?.ofKept) { this.waiting = [read, options]; return }
+    this.tellAccount(this.chosen ? { account: this.chosen.address, token: true } : read, options)
+  }
+
+  /** 2.1.3-beta.44: the address this computer chose for a session on a setup token, which the machine's own sign-in never
+   *  replaces. `ofKept`: it is the launch record's, so it stands only where this start attaches; the read waits for that. */
+  chose(address: string | null, ofKept = false): void {
+    this.chosen = address === null ? null : { address, ofKept }
+    this.waiting = null
+  }
+
+  private chosen: { address: string; ofKept: boolean } | null = null
+  private waiting: [HostAccountRead, RemoteLaunchOptions | undefined] | null = null
+
+  private tellAccount(read: HostAccountRead, options?: RemoteLaunchOptions): void {
     try {
       const usage = this.o.via.accountUsage?.(options)
       if (this.binding) this.o.deps.account?.(this.o.appPtyId, read, usage, this.binding)
@@ -252,6 +267,9 @@ export class RemoteSignals {
   /** This start launched the tab's session (`launch`) or attached to one
    *  kept for it (`attach`), as its holder answered; told once per start. */
   started(kind: 'launch' | 'attach'): void {
+    const waited = this.waiting
+    this.waiting = null
+    if (waited && this.chosen) this.tellAccount(kind === 'attach' ? { account: this.chosen.address, token: true } : waited[0], waited[1])
     this.kind = kind
     this.since = Date.now()
     this.awaitStatus()

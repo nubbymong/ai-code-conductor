@@ -11,6 +11,7 @@ import { isIpcStreamEnd, IPC_STREAM_END_WAIT_MS } from '../shared/ipc-stream'
 import type { HookEventSignal, HooksGatewayStatus } from '../shared/hook-types'
 import { PLAN_MODE_WHYS, type PlanModeWhy } from '../shared/types'
 import type { StatuslineData, SubmitTextResult, PromptButtonResult, CliBarCommand, AskConductorNotice, CanvasMarkerUndelivered, ClaudeMarkerAsk, ClaudeMarkerAnswer, CanvasSessionGuidance, AccountLogFolders, AccountLogFolderKind, AccountLogFolderOpenResult } from '../shared/types'
+import type { KeyStoreKind } from '../shared/setup-token'
 import type { WebviewNavState } from '../shared/browser-url'
 import type { WindowMarkKind } from '../shared/log-marks'
 import type { PasteKeyPress, PasteKeyResult, SnapPasteAnswer } from '../shared/clipboard-paste'
@@ -245,6 +246,8 @@ export interface ElectronAPI {
     /** Refresh: one account's usage read now, only while it says No reading
      *  since reset. Ids and figures only. */
     refreshUsage: (req: import('../shared/usage-types').UsageRefreshRequest) => Promise<import('../shared/usage-types').UsageRefreshResult>
+    /** 2.1.3-beta.44: the setup token for other machines. No answer carries a token. */
+    setupToken: import('../shared/setup-token').SetupTokenBridge
   }
   window: {
     minimize: () => void
@@ -281,6 +284,10 @@ export interface ElectronAPI {
   credentials: {
     save: (configId: string, password: string) => Promise<boolean>
     delete: (configId: string) => Promise<boolean>
+  }
+  /** 2.1.3-beta.44: whether this computer has a key store of its own (main's key-store.ts). */
+  keyStore: {
+    kind: () => Promise<KeyStoreKind>
   }
   pty: {
     spawn: (sessionId: string, options?: {
@@ -1389,11 +1396,20 @@ const electronAPI: ElectronAPI = {
   accounts: {
     usageHistory: () => ipcRenderer.invoke(IPC.ACCOUNTS_USAGE_HISTORY),
     setThrowaway: (req) => ipcRenderer.invoke(IPC.ACCOUNTS_SET_THROWAWAY, req),
-    sessions: () => ipcRenderer.invoke(IPC.ACCOUNTS_SESSIONS),
+    sessions: (quiet?: boolean) => ipcRenderer.invoke(IPC.ACCOUNTS_SESSIONS, quiet),
     configAccounts: () => ipcRenderer.invoke(IPC.ACCOUNTS_CONFIG_ACCOUNTS),
     forgetConfigAccount: (req) => ipcRenderer.invoke(IPC.ACCOUNTS_CONFIG_ACCOUNT_FORGET, req),
     onConfigAccountsChanged: (cb) => onChannel(IPC.ACCOUNTS_CONFIG_ACCOUNTS_CHANGED, cb),
     refreshUsage: (req) => ipcRenderer.invoke(IPC.ACCOUNTS_USAGE_REFRESH, req),
+    setupToken: {
+      state: () => ipcRenderer.invoke(IPC.ACCOUNTS_SETUP_TOKEN_STATE),
+      make: (accountId) => ipcRenderer.invoke(IPC.ACCOUNTS_SETUP_TOKEN_MAKE, { accountId }),
+      cancel: (accountId) => ipcRenderer.invoke(IPC.ACCOUNTS_SETUP_TOKEN_CANCEL, { accountId }),
+      remove: (accountId) => ipcRenderer.invoke(IPC.ACCOUNTS_SETUP_TOKEN_DELETE, { accountId }),
+      tick: (accountId, machineId, on) => ipcRenderer.invoke(IPC.ACCOUNTS_SETUP_TOKEN_TICK, { accountId, machineId, on }),
+      copy: (accountId) => ipcRenderer.invoke(IPC.ACCOUNTS_SETUP_TOKEN_COPY, { accountId }),
+      copyClose: (accountId) => ipcRenderer.invoke(IPC.ACCOUNTS_SETUP_TOKEN_COPY_CLOSE, { accountId }),
+    },
   },
   window: {
     minimize: () => ipcRenderer.send(IPC.WINDOW_MINIMIZE),
@@ -1427,6 +1443,9 @@ const electronAPI: ElectronAPI = {
   credentials: {
     save: (configId, password) => ipcRenderer.invoke(IPC.CREDENTIALS_SAVE, configId, password),
     delete: (configId) => ipcRenderer.invoke(IPC.CREDENTIALS_DELETE, configId)
+  },
+  keyStore: {
+    kind: () => ipcRenderer.invoke(IPC.KEY_STORE_KIND)
   },
   pty: {
     spawn: (sessionId, options) =>
@@ -1849,8 +1868,8 @@ const electronAPI: ElectronAPI = {
       ipcRenderer.invoke(IPC.MACHINE_USAGE_GET, typeof machine === 'string' ? machine.slice(0, USAGE_MACHINE_KEY_MAX) : ''),
   },
   machines: {
-    status: (): Promise<import('../shared/machines').MachineStatus> =>
-      ipcRenderer.invoke(IPC.MACHINES_STATUS),
+    status: (quiet?: boolean): Promise<import('../shared/machines').MachineStatus> =>
+      ipcRenderer.invoke(IPC.MACHINES_STATUS, quiet),
     runSelfTest: (): Promise<import('../shared/machines').SelfTestResult> =>
       ipcRenderer.invoke(IPC.MACHINES_SELF_TEST),
     endSession: (id: string): Promise<import('../shared/machines').MachineActionResult> =>

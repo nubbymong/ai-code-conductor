@@ -58,8 +58,11 @@ describe('shouldGateAccountChoice', () => {
   it('does not gate when there is no session record', () => {
     expect(shouldGateAccountChoice({ hasSession: false, profileCount: 2, provider: 'claude' })).toBe(false)
   })
-  it('does NOT gate an SSH session even if provider is Claude (remote host uses its own login)', () => {
+  it('a tab on a machine asks only when two accounts are signed in or ticked there (2.1.3-beta.44)', () => {
     expect(shouldGateAccountChoice({ hasSession: true, profileCount: 2, provider: 'claude', isSsh: true })).toBe(false)
+    expect(shouldGateAccountChoice({ hasSession: true, profileCount: 3, isSsh: true, machineAccounts: 1 })).toBe(false)
+    expect(shouldGateAccountChoice({ hasSession: true, profileCount: 3, isSsh: true, machineAccounts: 2 })).toBe(true)
+    expect(shouldGateAccountChoice({ hasSession: true, profileCount: 3, isSsh: true, machineAccounts: 2, shellOnly: true })).toBe(false)
   })
 })
 

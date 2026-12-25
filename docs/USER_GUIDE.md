@@ -496,7 +496,8 @@ are listed.
   keeps it in its credential store. A form filled from a config that keeps
   a password uses that config's password when you type none. Where this
   computer has no credential store the app can use, Saved password is
-  refused, and **Key file** still works.
+  refused, and **Key file** still works. On a Linux computer with no key store
+  the app says so first, and saves the password with a fixed key if you go on.
 - **After an app update.** The helper on each machine you added updates
   itself when a tab next starts there: the tab's screen is held back while
   its status line says **Updating helper**, and a session the machine keeps
@@ -973,6 +974,38 @@ sign an account in for you: Claude Code signs in from the account's own stored
 login exactly as it does in a normal terminal. The app
 never renews a sign-in itself either: Claude Code renews an account's sign-in
 when a session opens on it.
+
+### Setup token
+
+A setup token signs in Claude Code on the machines you added, without signing
+in on each one. In an account's details on the Accounts page, under Sign-in,
+press **Make** beside **Setup token**. Your browser opens; approve as the
+account the row names. The token lasts a year.
+
+The app shows the new token once, by how it starts, with **Copy**. Then tick,
+under **Machines** in the same details, the machines it signs in. A Claude Code
+session you start on a ticked machine uses it. A new tab there asks which
+account when two or more are signed in or ticked on that machine, and starts on
+a ticked one when it is the only account there.
+
+- The token is kept encrypted on this computer and is never saved on a machine.
+  On a machine it is in the environment of the session it is used for, so the
+  programs that session starts can read it, those your login shell's start-up
+  files start among them. It is never written to a file there, never on a
+  command line and never in the app's own records. If a start-up file clears the environment,
+  nothing is started and the tab says the setup token did not reach the session.
+- Remote Control and the claude.ai connectors do not work in a session that
+  uses the token.
+- A config with an **After connecting** command or a container does not take
+  the token, and neither does a session an older version left under tmux. Those
+  use the sign-in on the machine.
+- The row says so when no start takes the token: **Ended on** its date, **Made
+  for another account** when the account now has another address, or **Could
+  not be read on this computer**. **Replace** makes a new one.
+- **Delete** removes it from this computer. The token itself stays valid until
+  its date.
+- A computer with no key store of its own makes none.
+- On a Mac only your primary account (your normal Claude sign-in) can make one.
 
 ## Choosing your assistants (Claude Code and Codex)
 

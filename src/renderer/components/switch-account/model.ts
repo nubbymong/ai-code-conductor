@@ -158,7 +158,9 @@ export type SwitchPlace =
   | { kind: 'here'; signingIn: ReadonlySet<string> }
   /** Another machine, through the session helper: its last read (undefined
    *  while it has none, or the machine is not on the list). */
-  | { kind: 'machine'; read: HostMachineAccounts | undefined; signingIn: ReadonlySet<string> }
+  | { kind: 'machine'; read: HostMachineAccounts | undefined; signingIn: ReadonlySet<string>
+      /** 2.1.3-beta.44: the accounts a start there would sign in with their setup token. */
+      token?: ReadonlySet<string> }
 
 /** What the switch's own list allows of an account (switchAccountItems):
  *  `disabled`, an account a switch refuses (inactive, blocked). */
@@ -172,6 +174,7 @@ export function switchAction(item: LedgerItem | undefined, allowed: SwitchAllowe
   if (place.kind === 'machine') {
     const state = stateOn(place.read, allowed.id)
     if (state === 'signed-in-here' || state === 'machine-own') return { action: 'switch' }
+    if (state === 'not-signed-in' && place.token?.has(allowed.id)) return { action: 'switch' }
     if (state === 'not-signed-in' || state === 'someone-else') {
       return { action: place.signingIn.has(allowed.id) ? 'signing-in' : 'sign-in', ...(state === 'someone-else' ? { reason: reasonOf(state) } : {}) }
     }

@@ -89,3 +89,8 @@ describe('what a machine says a Codex session may do (#847)', () => {
     expect(sent).toEqual([{ sessionId: 'tab-remote' }])
   })
 })
+
+// 2.1.3-beta.44: the word that a session is on a setup token is main's own: a status from the other machine never gives it.
+it('a status from another machine never says a session is on a setup token', () => {
+  expect(sanitiseStatusPayload({ sessionId: 't', remoteTokenSignIn: true, model: 'x' })).toEqual({ sessionId: 't', model: 'x' })
+})

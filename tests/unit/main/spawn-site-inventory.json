@@ -335,6 +335,11 @@
    "how": "full-path",
    "reason": "The terminal the usual way, with the very program, arguments and options pty-manager handed it, when the session helper is off or cannot carry it. Through spawnPlainPty, a Terminal only tab or a partner terminal (on Windows PowerShell by its full path in the system folder, gsudo by the full path found in PATH's folders for an elevated tab, and the install or update tab's program lookup kept to PATH's fully qualified folders). Through spawnAgentPty (2.1.3-beta.7), a local agent session as its provider builds it: on Windows PowerShell by its full path in the system folder for a Claude session, Codex or its cmd.exe line by full paths, and the Codex resume list's node by the full path found in PATH's fully qualified folders (none found: nothing starts). Through spawnRunPty (2.1.3-beta.9), Insights' report terminal as insights-runner.ts builds it: Claude Code for /insights by the full path resolveClaudeForPty finds (PATH's fully qualified folders on Windows), with an environment that keeps the lookup of what it starts to PATH's folders. The agent sessions' usual start after a failed hold (usualStart) calls the same injected spawn, spawnDirect, whose default is this site."
   },
+  "src/main/setup-token-app.ts :: pty.spawn(start.file": {
+   "count": 1,
+   "how": "full-path",
+   "reason": "claude setup-token in a hidden terminal (2.1.3-beta.44, setup-token-app.ts): the program the Claude package prepares, which resolveClaudeBinary finds (on Windows by the full path found in PATH's fully qualified folders; elsewhere claude through the login shell's folders). One fixed argument, setup-token, and the environment of a managed launch."
+  },
   "src/main/snap/helper-capture.ts :: deps.spawn(helper": {
    "count": 1,
    "how": "not-a-process",

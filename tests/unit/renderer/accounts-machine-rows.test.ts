@@ -138,3 +138,20 @@ describe('the rows, the count and the names', () => {
     expect(own.offers.map((o) => o.label)).toEqual(['Sign in on Build box'])
   })
 })
+
+describe('a Mac whose sign-in is in its keychain (2.1.3-beta.44)', () => {
+  const kept = read(M, 'not-signed-in')
+  kept.accounts[0] = { ...kept.accounts[0], keychain: true }
+
+  it('is said as it is, never counted, and Sign in is still offered', () => {
+    const r = of(data({ [M]: kept }))
+    expect(r.rows).toEqual([{ did: M, name: 'Build box', end: 'In the Mac\'s keychain', signedIn: false, kind: 'other' }])
+    expect(r.count).toBe(0)
+    expect(r.offers.map((o) => o.action)).toEqual(['sign-in'])
+  })
+
+  it('with a token it has its tick like any other machine', () => {
+    const r = accountMachines({ providerId: 'claude', accountId: ID, sessions: [], here: NOT_HERE, data: data({ [M]: kept }), token: { machines: [], stands: 'ok' } })
+    expect(r.rows.map((x) => x.end)).toEqual(['In the Mac\'s keychain'])
+  })
+})

@@ -181,6 +181,17 @@ describe('each account\'s state from one read of the machine (3.1.5, 3.1.6)', ()
     expect(ssh.calls[0].values.slice(5)).toEqual(['.claude.json', '.claude/.credentials.json', '.claude.json', '.credentials.json', 'oauthAccount.emailAddress', 'claudeAiOauth.subscriptionType,claudeAiOauth.rateLimitTier,claudeAiOauth.expiresAt'])
   })
 
+  it('on a Mac, a folder or own sign-in that names the account and holds no credential file is in its keychain (2.1.3-beta.44)', async () => {
+    tree.own = { id: { [K.identity]: 'side@example.com' }, cr: null }
+    tree.folders.set('profile-fresh', { id: { [K.identity]: 'fresh@example.com' }, cr: null })
+    tree.folders.set('profile-work', { id: { [K.identity]: 'someone@example.org' }, cr: null })
+    const on = async (os: string) => Object.fromEntries((await readMachineAccounts(ctx(), { ...MACHINE, os }, VIA)).accounts.map((x) => [x.profileId, x]))
+    const mac = await on('Darwin')
+    expect([mac['profile-fresh'], mac['profile-side']].map((x) => [x.state, x.keychain])).toEqual([['not-signed-in', true], ['not-signed-in', true]])
+    expect([mac['profile-work'].keychain, mac['profile-personal'].keychain]).toEqual([undefined, undefined])
+    expect((await on('Linux'))['profile-fresh']).not.toHaveProperty('keychain')
+  })
+
   it('a folder signed in as one it does not name, and an account this computer knows no email for, are never matched', () => {
     const facts = (identity: string | null): HostSignInFacts => ({ identity, plan: 'max', tier: null, expiresAt: 5, credentials: true })
     expect(signInStateOf('a@example.com', facts(null), null).state).toBe('someone-else')
@@ -446,9 +457,9 @@ describe('the account\'s folder (3.1.3): its links only ever point into ~/.claud
     // It deletes nothing recursively; it replaces a link only (rm -f), and an empty folder only (rmdir).
     expect(t).not.toMatch(/rm -rf/)
     // The values: the home config folder and each name are plain names; anything that leaves is refused before ssh starts.
-    const ok = ['profile-work', 'make', '.claude', 'projects,memory', 'CLAUDE.md', 'settings.json', 'keep', 'any', '.claude']
+    const ok = ['profile-work', 'make', '.claude', 'projects,memory', 'CLAUDE.md', 'settings.json', 'keep', 'any', '.claude', '-']
     expect(() => scriptCommand('account', ['0'.repeat(32), MACHINE.did, INSTALL, ...ok])).not.toThrow()
-    for (const [i, bad] of [[2, '../x'], [2, '.'], [2, 'a/b'], [3, 'projects,../etc'], [3, 'a/b'], [3, '..'], [4, '.'], [5, '../settings.json'], [0, 'Profile'], [1, 'remove'], [6, '-1'], [7, 'sometimes'], [8, 'claude'], [8, '..'], [8, '.'], [8, './x'], [8, '']] as Array<[number, string]>) {
+    for (const [i, bad] of [[2, '../x'], [2, '.'], [2, 'a/b'], [3, 'projects,../etc'], [3, 'a/b'], [3, '..'], [4, '.'], [5, '../settings.json'], [0, 'Profile'], [1, 'remove'], [6, '-1'], [7, 'sometimes'], [8, 'claude'], [8, '..'], [8, '.'], [8, './x'], [8, ''], [9, '.claude.json'], [9, '../x:key'], [9, '.claude.json:a b'], [9, '']] as Array<[number, string]>) {
       const values = [...ok]
       values[i] = bad
       expect(() => scriptCommand('account', ['0'.repeat(32), MACHINE.did, INSTALL, ...values]), `${i} ${bad}`).toThrow()
@@ -458,7 +469,7 @@ describe('the account\'s folder (3.1.3): its links only ever point into ~/.claud
 
   it('a sign-in makes the folder and leaves its settings copy; a launch refreshes it with the sanitised copy, and a folder gone since answers gone', async () => {
     expect((await prepareAccountFolder(ctx(), MACHINE, VIA, 'profile-work', 'make', 'keep')).ok).toBe(true)
-    expect(ssh.calls[0].values.slice(3)).toEqual(['profile-work', 'make', '.claude', SHARED_DIR_NAMES.join(','), 'CLAUDE.md', 'settings.json', 'keep', 'any', '.claude'])
+    expect(ssh.calls[0].values.slice(3)).toEqual(['profile-work', 'make', '.claude', SHARED_DIR_NAMES.join(','), 'CLAUDE.md', 'settings.json', 'keep', 'any', '.claude', '-'])
     expect(ssh.calls[0].stdin.length).toBe(0)
     const copy = accountSettingsText(VIA, [{ from: 'home', path: '.claude/settings.json', content: JSON.stringify({ apiKeyHelper: '/bin/key', env: { ANTHROPIC_API_KEY: 'x', EDITOR: 'vim' }, theme: 'dark' }) }])
     expect(copy).not.toBeNull()
@@ -537,7 +548,7 @@ describe('a start on an added account whose settings file is the program\'s own 
 })
 
 describe('what the account\'s settings file must still be when the new one is moved over it (ADR-068)', () => {
-  const values = (held: string): string[] => ['0'.repeat(32), MACHINE.did, INSTALL, 'profile-work', 'refresh', '.claude', 'projects', 'CLAUDE.md', 'settings.json', '8', held, '-']
+  const values = (held: string): string[] => ['0'.repeat(32), MACHINE.did, INSTALL, 'profile-work', 'refresh', '.claude', 'projects', 'CLAUDE.md', 'settings.json', '8', held, '-', '-']
 
   it('takes a SHA-256, `-` for no file, or `any` for a copy of the app\'s, and nothing else', () => {
     for (const ok of ['any', '-', 'a'.repeat(64), '0123456789abcdef'.repeat(4)]) expect(() => scriptCommand('account', values(ok)), ok).not.toThrow()
@@ -696,7 +707,7 @@ describe('round 2 (R1): folders of an earlier build, and of an earlier install',
     expect(t).toContain('then if am "$Q" "$P"; then :; elif aw "$Q" "$P"; then mw "$P" "$Q" || no cannot-write-marker; r adopted old; elif ao "$Q" "$P"; then [ "$M" = adopt ] || no account-folder-elsewhere; mw "$P" "$Q" || no cannot-write-marker; r adopted elsewhere; else no account-folder-not-the-apps; fi')
     // Adopt changes only the marker: it ends before the links and the settings copy.
     expect(t.indexOf('[ "$M" = adopt ] && { r end ok; exit 0; }')).toBeLessThan(t.indexOf('lk() {'))
-    expect(() => scriptCommand('account', ['0'.repeat(32), MACHINE.did, INSTALL, 'profile-a', 'adopt', '.claude', 'projects', 'CLAUDE.md', 'settings.json', 'keep', 'any', '-'])).not.toThrow()
+    expect(() => scriptCommand('account', ['0'.repeat(32), MACHINE.did, INSTALL, 'profile-a', 'adopt', '.claude', 'projects', 'CLAUDE.md', 'settings.json', 'keep', 'any', '-', '-'])).not.toThrow()
     // The read names an old-marker folder and still reads it; Remove's list signs one out only when it names it, and names the rest.
     expect(scriptText('accounts')).toContain('{ aw "$B/$X" "$X" && echo "AICC-FIELD $N $X old"; }')
     expect(scriptText('signout')).toContain('Q=$B/$P; am "$Q" "$P" || aw "$Q" "$P" || continue;')
@@ -835,7 +846,8 @@ describe('a Mac machine\'s sign-ins read as a Linux machine\'s do (D12)', () => 
     expect(ssh.calls[1].values.slice(1)).toEqual([MAC.did, INSTALL, ...accountsValues(MAC, VIA)])
     expect(ssh.calls[1].values.slice(3)).toEqual(ssh.calls[0].values.slice(3))
     expect(mac.ok).toBe(true)
-    expect({ ...mac, did: MACHINE.did }).toEqual(linux)
+    // (2.1.3-beta.44: a sign-in a Mac's folder names with no credential file is said to be in its keychain.)
+    expect({ ...mac, did: MACHINE.did }).toEqual({ ...linux, accounts: linux.accounts.map((x) => (x.profileId === 'profile-fresh' ? { ...x, keychain: true } : x)) })
     expect(mac.accounts.map((a) => a.state)).toEqual(['machine-own', 'signed-in-here', 'someone-else', 'not-signed-in'])
     for (const p of PROFILES) {
       const onLinux = accountBinding(linux, p.id, MACHINE, 'Box', PROFILES)

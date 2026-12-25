@@ -28,6 +28,7 @@ import { hostEarlierInstall, hostElsewhere, hostLaunchable, machineLabel, sessio
 import { hostAccountsOf } from '../stores/hostAccountsStore'
 import { useProviderAccountsStore } from '../stores/providerAccountsStore'
 import { registryHostAccounts, sessionHostAccountId, signsInByRegistry } from './hostProviderAccounts'
+import { lastSetupTokens, tokenSignsInThere } from './machineStart'
 
 /** Tabs whose switch is ending their kept session: a second pick meanwhile is ignored. */
 const switching = new Set<string>()
@@ -58,10 +59,12 @@ function helperSwitchRoute(session: Session, nextId: string | undefined): 'none'
   const machine = sessionMachine(session, host.machines)
   const acc = machine ? hostAccountsOf(host, session.provider, machine.did) : undefined
   const there = acc?.accounts.find((a) => a.profileId === nextId)
-  if (machine && acc && (there?.state === 'not-signed-in' || there?.state === 'someone-else')) return 'notice'
+  // 2.1.3-beta.44: an account ticked there, whose setup token a start would take, is one the tab can switch to.
+  const byToken = !!machine && tokenSignsInThere(lastSetupTokens(), nextId, machine.did, session.sshConfig, acc)
+  if (machine && acc && !byToken && (there?.state === 'not-signed-in' || there?.state === 'someone-else')) return 'notice'
   // The saved mark counts on an SSH Persistent tab only (isHelperTab).
   const kept = session.remoteVia === 'helper' && session.sshConfig?.detachable !== false
-  if (kept && !hostLaunchable(there?.state)) return 'not-read'
+  if (kept && !byToken && !hostLaunchable(there?.state)) return 'not-read'
   return 'switch'
 }
 

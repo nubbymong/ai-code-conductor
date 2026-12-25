@@ -484,6 +484,12 @@ input[type="radio"],
 input[type="range"] {
   accent-color: var(--color-blue);
 }
+/* An empty tick box or option mark is the browser's own drawing: dark in the dark theme, light in the light one.
+   On these two only: a scheme on the page would restyle every scrollbar, list and field with it. */
+input[type="checkbox"],
+input[type="radio"] { color-scheme: dark; }
+[data-theme="light"] input[type="checkbox"],
+[data-theme="light"] input[type="radio"] { color-scheme: light; }
 
 /* Ensure xterm.js textarea can receive keyboard input */
 .xterm-helper-textarea {

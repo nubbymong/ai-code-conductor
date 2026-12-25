@@ -70,6 +70,7 @@ import { remoteSessionNameArgs } from '../../session-name-launch'
 import { remoteConfigDir } from '../remote-config-dir'
 import type { PasteKey, ProviderRemoteLaunch, RemoteAccounts, RemoteAccountUsage, RemoteHelperCommands, RemoteHostField, RemoteHostFile, RemoteHostRead, RemoteLaunch, RemoteLaunchMachine, RemoteLaunchOptions, RemoteStatusLine } from '../types'
 import type { CreditsInfo, UsageBucket } from '../../../shared/usage-types'
+import { CLAUDE_SETUP_TOKEN } from './setup-token'
 
 /** The Claude Code the launch starts on machine `m`: where its last Check
  *  found it. 2.1.3-beta.25 phase 2 (fix round 1): a machine's Check passes
@@ -304,6 +305,7 @@ export const CLAUDE_REMOTE_ACCOUNTS: RemoteAccounts = Object.freeze({
   configVar: CLAUDE_CONFIG_VAR,
   // #862: the folder's path has no .claude in it on a machine, and its saved results are reached through a link into ~/.claude.
   configLink: '.claude',
+  firstRun: '.claude.json:hasCompletedOnboarding',
   signOut: { program: 'claude', args: ['auth', 'logout'] },
   settings: CLAUDE_SETTINGS,
 })
@@ -664,6 +666,7 @@ export const claudeRemoteLaunch: ProviderRemoteLaunch = {
   }),
   accountUsage: () => CLAUDE_ACCOUNT_USAGE,
   accounts: () => CLAUDE_REMOTE_ACCOUNTS,
+  setupToken: CLAUDE_SETUP_TOKEN,
   // 2.1.3-beta.21: a Claude Code tab asks for a review
   // on its machine, run there.
   reviewsOnMachine: true,

@@ -30,6 +30,9 @@ const h = vi.hoisted(() => {
     creds: {} as Record<string, string>,
     /** 2.1.3-beta.30 (lane L8 part 2, item E): the credential store does not read. */
     storeFails: false,
+    /** 2.1.3-beta.44: what the computer's key store is said to be, and each machine password kept. */
+    keyStore: 'own' as 'own' | 'none' | 'closed',
+    kept: [] as string[],
     helperAsked: [] as unknown[],
     /** The session helper program's path (default: this test's own Node). */
     helperPath: null as string | null,
@@ -105,6 +108,11 @@ vi.mock('../../../src/main/credential-store', async (importOriginal) => ({
   loadCredential: (id: string) => h.creds[id] ?? null,
   // 2.1.3-beta.30 (lane L8 part 2, item E): none saved is not a store that does not read.
   readCredential: (id: string) => (h.storeFails ? { failed: true } : h.creds[id] ? { password: h.creds[id] } : { missing: true }),
+  saveMachineCredential: (did: string, password: string) => { h.kept.push(`${did} ${password}`); return true },
+}))
+vi.mock('../../../src/main/key-store', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/main/key-store')>()),
+  keyStoreKind: () => h.keyStore,
 }))
 // The owner-only copy of the program (askpass-copy.ts) is made by a maker the handlers build, with the folder and the app's own owner-only rule:
 // stood in for here, so a test never makes a folder or starts the rule's PowerShell on the host.
@@ -135,7 +143,7 @@ vi.mock('../../../src/main/session-helper/install', async (importOriginal) => ({
   bundledHelperPath: (where: unknown) => { h.helperAsked.push(where); return h.helperPath ?? process.execPath },
 }))
 
-const { registerRemoteMachinesHandlers } = await import('../../../src/main/ipc/remote-machines-handlers')
+const { keepMachinePassword, registerRemoteMachinesHandlers } = await import('../../../src/main/ipc/remote-machines-handlers')
 
 const win = { isDestroyed: () => false, webContents: { mainFrame: {}, send: vi.fn() } } as any
 const SECRET = 'a saved password 1'
@@ -160,6 +168,8 @@ beforeEach(() => {
   h.runnerArgs = []
   h.creds = { 'cfg-pw': SECRET }
   h.storeFails = false
+  h.keyStore = 'own'
+  h.kept = []
   h.helperAsked = []
   h.named = []
   h.sshG = ''
@@ -189,6 +199,20 @@ describe('the remote machines\' ssh runner and password sign-in', () => {
     expect(h.helperAsked.length).toBeGreaterThan(0)
     // Asked with where this build keeps its files, as the installer's own helper is found.
     for (const w of h.helperAsked) expect(Object.keys(w as object).sort()).toEqual(['appPath', 'isPackaged', 'resourcesPath'])
+  })
+
+  // 2.1.3-beta.44: a password answered to ssh's own question was not typed into one of the app's forms, which ask first.
+  it('a password answered to ssh is kept on a computer with no key store only once the person has said so', () => {
+    const did = 'd'.repeat(32)
+    h.keyStore = 'none'
+    expect(keepMachinePassword(did, 'made-up')).toBe(false)
+    expect(h.kept).toEqual([])
+    h.settings = { noKeyStoreAccepted: true }
+    expect(keepMachinePassword(did, 'made-up')).toBe(true)
+    h.keyStore = 'own'
+    h.settings = {}
+    expect(keepMachinePassword(did, 'made-up')).toBe(true)
+    expect(h.kept).toEqual([`${did} made-up`, `${did} made-up`])
   })
 
   // 2.1.3-beta.32 step L5.5: the runner's key file (the

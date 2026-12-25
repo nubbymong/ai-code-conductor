@@ -289,6 +289,8 @@ function SignInProgress({ prefix, lines, method, providerName, phase, accountOf 
   const code = method === 'device' ? lastMatch(lines, CODE_RE) : undefined
   const [note, setNote] = useState<string | null>(null)
   const opens = !!url && url.startsWith('https://')
+  // The address and the code the box shows are not said again in the program's output under it.
+  const rest = lines.map((l) => [url, code].reduce<string>((t, shown) => (shown ? t.split(shown).join('') : t), l))
   const open = (): void => { if (url && opens) openSignInAddress(accountOf?.() ?? null, url, setNote) }
   return (
     <div className="space-y-3" data-testid={`${prefix}-step-signing-in`}>
@@ -330,7 +332,7 @@ function SignInProgress({ prefix, lines, method, providerName, phase, accountOf 
           style={{ borderColor: 'var(--border-subtle)', background: 'var(--surface-sunken)', color: 'var(--text-secondary)' }}
           data-testid={`${prefix}-log`}
         >
-          {lines.join('\n')}
+          {rest.join('\n')}
         </pre>
       ) : (
         // Nothing printed yet: the program is starting, and the part says so where its output will be.
