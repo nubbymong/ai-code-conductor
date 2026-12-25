@@ -412,9 +412,10 @@ describe('a waiting switch, and the assistant asks', () => {
   const rows = (...text: string[]) => text.map((t) => ({ text: t, typed: t }))
   const CODEX_APPROVAL = rows(`${G} remove the stale file`, '', '  Would you like to run the following command?', '', '  $ rm stale.txt', '',
     `${G} 1. Yes, proceed (y)`, '  2. No, and tell Codex what to do differently (esc)', '', '  Press enter to confirm or esc to cancel')
+  // Each assistant's screens, by its id: at work, asking, at rest.
   const SCREENS = {
-    claude: { busy: claudeScreens.BUSY, asks: claudeScreens.TOOL_QUESTION, atRest: claudeScreens.READY },
-    codex: { busy: codexScreens.WORKING_NOW, asks: CODEX_APPROVAL, atRest: codexScreens.READY },
+    'claude': { busy: claudeScreens.BUSY, asks: claudeScreens.TOOL_QUESTION, atRest: claudeScreens.READY },
+    'codex': { busy: codexScreens.WORKING_NOW, asks: CODEX_APPROVAL, atRest: codexScreens.READY },
   }
 
   for (const k of [KINDS[0], KINDS[1]]) {
