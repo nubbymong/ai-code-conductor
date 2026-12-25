@@ -5330,3 +5330,30 @@ describe('2.1.3-beta.43: known issues after the fault fixes', () => {
     expect(k()).toContain('choose Sign out on that account, then sign in again.')
   })
 })
+
+// 2.1.3-beta.44: the setup token is a second way a Claude Code account signs in on a machine, so no text may say there is one.
+describe('2.1.3-beta.44: the texts on signing in on a machine name the setup token', () => {
+  const all = () => APP_KNOWLEDGE_SECTIONS.map((s) => s.body).join('\n')
+
+  it('names the token beside the sign-in on the machine, and says who starts with no sign-in there', () => {
+    expect(all()).not.toContain('signs in on a machine one way')
+    expect(all()).toContain('A Claude Code account has a second way, a setup token (a preview): on a machine ticked for it, its sessions start on the token, with no sign-in there (Setup token says which configs take none).')
+    expect(all()).toContain('as a Claude Code config does where no setup token signs its account in there;')
+    expect(all()).toContain('Setup token (from 2.1.3-beta.44, Claude Code accounts, a preview):')
+  })
+
+  it('says which account a new tab on a machine starts on, and when nothing starts', () => {
+    expect(all()).toContain('A new Claude Code tab on a machine asks which account when two or more are signed in there or ticked for it with a setup token; with exactly one, a config that names no account starts on it when its setup token signs it in there, or when it is signed in there in a folder of its own and the machine has no sign-in of its own, and otherwise on the machine\'s own sign-in.')
+    expect(all()).toContain('A Claude Code account whose setup token a start takes (a preview) needs no sign-in there. Otherwise, if the account the tab is to run on is not signed in on the machine, nothing starts')
+  })
+
+  it('says what account isolation does on another machine, the token included', () => {
+    const said = 'uses its account\'s own sign-in there, or, on a machine ticked for it, the account\'s setup token (a preview, see Setup token). A config with no account starts on the one account ticked or signed in there where that account is what would sign it in, asks which when there are two or more, and otherwise uses the machine\'s own sign-in.'
+    expect(all()).toContain(said)
+    expect(all()).not.toContain('or the machine\'s own for a config with no account. The app does not sign an account in for you')
+    const guide = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'docs', 'USER_GUIDE.md'), 'utf8').replace(/\s+/g, ' ')
+    expect(guide).toContain('uses its account\'s own sign-in there, or, on a machine ticked for it, the account\'s setup token (a preview, see Setup token below). A config with no account starts on the one account ticked or signed in there where that account is what would sign it in, asks which when there are two or more, and otherwise uses the machine\'s own sign-in.')
+    expect(guide).toContain('A Claude Code account can also use its setup token there, a preview (see Setup token below).')
+    expect(guide).toContain('without signing in on each one. It is a preview.')
+  })
+})
