@@ -250,12 +250,14 @@
       ],
       "shows": [
         {
-          "file": "src/renderer/components/logs/ConversationParts.tsx",
-          "testid": "logs-meta"
-        },
-        {
           "file": "src/renderer/components/logs/OpenConversation.tsx",
-          "testid": "logs-conversation"
+          "testid": "logs-conversation",
+          "with": [
+            {
+              "file": "src/renderer/components/logs/ConversationParts.tsx",
+              "testid": "logs-meta"
+            }
+          ]
         }
       ],
       "acts": [

@@ -175,6 +175,10 @@
       "parts": [
         {
           "file": "src/renderer/components/SessionStatusStrip.tsx",
+          "testid": "strip-context-figure"
+        },
+        {
+          "file": "src/renderer/components/SessionStatusStrip.tsx",
           "testid": "strip-context"
         },
         {
@@ -471,19 +475,21 @@
       "shows": [
         {
           "file": "src/renderer/components/config-editor/groups.tsx",
-          "uxid": "group-permissions"
-        },
-        {
-          "file": "src/renderer/components/config-editor/groups.tsx",
-          "uxid": "group-startup"
-        },
-        {
-          "file": "src/renderer/components/config-editor/groups.tsx",
-          "uxid": "group-session"
-        },
-        {
-          "file": "src/renderer/components/config-editor/groups.tsx",
-          "uxid": "group-organise"
+          "uxid": "group-permissions",
+          "with": [
+            {
+              "file": "src/renderer/components/config-editor/groups.tsx",
+              "uxid": "group-startup"
+            },
+            {
+              "file": "src/renderer/components/config-editor/groups.tsx",
+              "uxid": "group-session"
+            },
+            {
+              "file": "src/renderer/components/config-editor/groups.tsx",
+              "uxid": "group-organise"
+            }
+          ]
         }
       ],
       "acts": [
@@ -588,8 +594,14 @@
         },
         {
           "file": "src/renderer/components/SessionStatusStrip.tsx",
-          "testid": "strip-context",
-          "view": "stripv"
+          "testid": "strip-context-figure",
+          "view": "stripv",
+          "with": [
+            {
+              "file": "src/renderer/components/SessionStatusStrip.tsx",
+              "testid": "strip-context"
+            }
+          ]
         },
         {
           "file": "src/renderer/components/strip/ModelEffortControls.tsx",
