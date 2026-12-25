@@ -69,6 +69,9 @@ describe('registryForAccount', () => {
 
   it('which marked model a name is: its id, also with a suffix; nothing for another model', () => {
     expect(whereServedModelOf(registry, `${IDS[1]}[1m]`)).toBe(IDS[1])
+    expect(whereServedModelOf(registry, `${IDS[2]}-20261001`)).toBe(IDS[2])
+    // A name a pattern would place on one of the rows is not that row's model.
+    for (const other of ['claude-mythos-preview', 'Mythos Preview', 'claude-mythos-6', 'claude-mythos-5-3']) expect(whereServedModelOf(registry, other), other).toBeNull()
     expect(whereServedModelOf(registry, 'claude-opus-5-6')).toBeNull()
     expect(whereServedModelOf(registry, 'something-else')).toBeNull()
     expect(whereServedModelOf(registry, '')).toBeNull()
