@@ -1927,7 +1927,10 @@ handle list that names only its standard error pipe, and on macOS and Linux it
 closes every descriptor from 3 up as it starts. `--hook-port` (from helper
 0.6.0, ADR-061), given only for a session on the app's own computer, lets the
 holder open the tool events port when asked (below), and `--detach` passes it
-on; without it the holder opens no port.
+on; without it the holder opens no port. `--announce` (from 2.1.3-beta.44),
+which `--detach` gives the holder it starts, has the holder write the line
+`AICC-READY` on stderr once its record is written, so `--detach` waits for
+that line rather than for its next look at the record.
 
 The holder runs in a new session (Unix `setsid`). On Windows it runs as a
 detached process outside the app's job when that job lets a process leave it;
