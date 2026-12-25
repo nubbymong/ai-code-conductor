@@ -14,6 +14,8 @@ import React from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
 import type { Review, CanvasLibraryEntry } from '../../../src/shared/canvas'
+import { totalsFrom } from '../../helpers/canvas-totals-stand-in'
+import { useSessionStore } from '../../../src/renderer/stores/sessionStore'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -24,7 +26,8 @@ const { useExcalidrawStore } = await import('../../../src/renderer/stores/excali
 const { default: AgentCanvasButton } = await import('../../../src/renderer/components/AgentCanvasButton')
 
 const api = (window as any).electronAPI.canvas
-const listAll = api.listAll as ReturnType<typeof vi.fn>
+/** What a session owns, as canvas:totals answers it: the stand-in asks this for each tab named. */
+const listAll = vi.fn()
 
 const review = (id: string, status: Review['status'], annotationIds: string[] = []): Review => ({
   id, canvas: { canvasId: 'c1', versionId: 'v1' } as Review['canvas'], versionId: 'v1', annotationIds, status, createdAt: '2026-08-20T10:00:00.000Z',
@@ -78,6 +81,9 @@ beforeEach(() => {
   useCanvasStore.setState({ bySessionId: {} })
   useExcalidrawStore.setState({ bySessionId: {} })
   listAll.mockReset(); listAll.mockResolvedValue([])
+  api.totals = totalsFrom(listAll)
+  // The button under test stands on an open tab.
+  useSessionStore.setState({ sessions: [{ id: 's1' }] as never })
   container = document.createElement('div')
   document.body.appendChild(container)
   root = createRoot(container)

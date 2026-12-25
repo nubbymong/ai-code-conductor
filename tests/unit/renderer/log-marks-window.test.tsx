@@ -22,7 +22,7 @@ const mark = vi.fn()
 ;(globalThis as any).window.electronAPI = {
   ...((globalThis as any).window?.electronAPI ?? {}),
   log: { mark },
-  canvas: { onChanged: () => () => {}, getState: vi.fn().mockResolvedValue(null), reviewGetState: vi.fn().mockResolvedValue(null), listAll: vi.fn().mockResolvedValue([]) },
+  canvas: { onChanged: () => () => {}, getState: vi.fn().mockResolvedValue(null), reviewGetState: vi.fn().mockResolvedValue(null), totals: vi.fn().mockResolvedValue({ bySessionId: {} }) },
 }
 const SRC = resolve(__dirname, '..', '..', '..', 'src', 'renderer')
 

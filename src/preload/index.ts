@@ -38,8 +38,7 @@ import type {
   CanvasLibraryResult,
   CanvasLibraryTab,
   CanvasResumeResult,
-  ResumableRow,
-  CanvasLibraryEntry,
+  CanvasTotalsAnswer,
   CanvasSnapshotRequestEvent,
   CanvasState,
   ComposerDraftInput,
@@ -643,10 +642,6 @@ export interface ElectronAPI {
       filter?: CanvasLibraryFilter
       sort?: 'recent'
     }) => Promise<CanvasLibraryResult>
-    /** OWNERLESS IN-FLIGHT canvases on this project. Pure read; nothing moves
-     *  until the user picks one. Each row carries the owner it was listed
-     *  with — pass it straight back to `resume`. */
-    listResumables: (args: { sessionId: string; openTileSessionIds?: string[] }) => Promise<ResumableRow[]>
     /** RESUME one, first-wins. `expectedOwnerSessionId` is the row's own
      *  `expectedOwnerSessionId`: main compares and sets in one synchronous
      *  step, so a second session racing you is told 'changed'. */
@@ -666,11 +661,10 @@ export interface ElectronAPI {
     /** READ a COMPLETED canvas owned by another session in this project, for
      *  the read-only view. Never transfers ownership and grants no write. */
     getReadonly: (args: { sessionId: string; canvasId: string }) => Promise<CanvasState | null>
-    /** The canvases for this session's PROJECT, for the totals sweep. Pure
-     *  read: listing a canvas never binds it to a session. sessionId scopes the
-     *  list to that project AND names the caller for the privacy rule; main
-     *  resolves the directory itself. */
-    listAll: (args?: { openTileSessionIds?: string[]; sessionId?: string }) => Promise<CanvasLibraryEntry[]>
+    /** What the Canvas button of each tab asked about shows, in one answer: the canvases it
+     *  owns with what is owed on each, and the ownerless ones it may resume. The open tabs
+     *  are the ones on screen. */
+    totals: (args: { sessionIds: string[]; openTileSessionIds?: string[] }) => Promise<CanvasTotalsAnswer>
     /** The user deletes a canvas and its files. The only destructive canvas
      *  call, and OWNER-GUARDED since M4: `sessionId` says who is asking, and a
      *  canvas a live other session owns — or somebody else's signed-off one —
@@ -1631,8 +1625,6 @@ const electronAPI: ElectronAPI = {
       filter?: CanvasLibraryFilter
       sort?: 'recent'
     }) => ipcRenderer.invoke(IPC.CANVAS_LIBRARY_LIST, args),
-    listResumables: (args: { sessionId: string; openTileSessionIds?: string[] }) =>
-      ipcRenderer.invoke(IPC.CANVAS_LIST_RESUMABLES, args),
     resume: (args: { sessionId: string; canvasId: string; expectedOwnerSessionId: string; openTileSessionIds?: string[] }) =>
       ipcRenderer.invoke(IPC.CANVAS_RESUME, args),
     dismiss: (args: { sessionId: string; canvasId: string; openTileSessionIds?: string[] }) =>
@@ -1640,8 +1632,7 @@ const electronAPI: ElectronAPI = {
     getReadonly: (args: { sessionId: string; canvasId: string }) => ipcRenderer.invoke(IPC.CANVAS_GET_READONLY, args),
     reclaim: (args: { sessionId: string; canvasId: string; openTileSessionIds?: string[] }) =>
       ipcRenderer.invoke(IPC.CANVAS_RECLAIM, args),
-    listAll: (args?: { openTileSessionIds?: string[]; sessionId?: string }) =>
-      ipcRenderer.invoke(IPC.CANVAS_LIST_ALL, args ?? {}),
+    totals: (args: { sessionIds: string[]; openTileSessionIds?: string[] }) => ipcRenderer.invoke(IPC.CANVAS_TOTALS, args),
     deleteCanvas: (args: { sessionId: string; canvasId: string; openTileSessionIds?: string[] }) =>
       ipcRenderer.invoke(IPC.CANVAS_DELETE, args),
     archiveArtifact: (args: { sessionId: string; canvasId: string; versionId: string; archived: boolean; openTileSessionIds?: string[] }) =>

@@ -473,15 +473,14 @@ describe('the enumeration cannot rot', () => {
    * mandatory.
    */
   const NOT_A_RENDERER_MUTATION = new Set<string>([
-    // Pure reads. None of them writes, and each is separately scoped: the two
-    // listing channels apply the privacy rule in main, getReadonly is
+    // Pure reads. None of them writes, and each is separately scoped: the
+    // library and the totals apply the privacy rule in main, getReadonly is
     // completed-and-same-project, describeForceClosures is owner-only, and
     // evidenceRead resolves only paths the record itself carries.
     IPC.CANVAS_GET_STATE,
     IPC.CANVAS_GET_READONLY,
-    IPC.CANVAS_LIST_ALL,
+    IPC.CANVAS_TOTALS,
     IPC.CANVAS_LIBRARY_LIST,
-    IPC.CANVAS_LIST_RESUMABLES,
     IPC.CANVAS_REVIEW_GET_STATE,
     IPC.CANVAS_DESCRIBE_FORCE_CLOSURES,
     IPC.CANVAS_EVIDENCE_READ,
@@ -573,7 +572,7 @@ describe('the enumeration cannot rot', () => {
       IPC.CANVAS_RECLAIM,
       IPC.CANVAS_GET_READONLY,
       IPC.CANVAS_LIBRARY_LIST,
-      IPC.CANVAS_LIST_RESUMABLES,
+      IPC.CANVAS_TOTALS,
     ]) {
       expect(handlers.has(channel), `${channel} is not registered`).toBe(true)
     }

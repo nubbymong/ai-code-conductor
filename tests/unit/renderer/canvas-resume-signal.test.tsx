@@ -21,6 +21,7 @@ import { CONFIRM_GUARD_MS } from '../../../src/renderer/hooks/useArmedConfirm'
 import { useCanvasStore } from '../../../src/renderer/stores/canvasStore'
 import { useCanvasReviewStore } from '../../../src/renderer/stores/canvasReviewStore'
 import { useCanvasTotalsStore } from '../../../src/renderer/stores/canvasTotalsStore'
+import { totalsFrom } from '../../helpers/canvas-totals-stand-in'
 import { useExcalidrawStore } from '../../../src/renderer/stores/excalidrawStore'
 import { useSessionStore } from '../../../src/renderer/stores/sessionStore'
 import type { CanvasLibraryEntry, ResumableRow } from '../../../src/shared/canvas'
@@ -45,8 +46,7 @@ const reclaim = vi.fn(async () => ({ ok: true, state: null }))
     onReviewChanged: () => () => {},
     getState,
     reviewGetState,
-    listAll,
-    listResumables,
+    totals: totalsFrom(listAll, listResumables),
     resume,
     dismiss,
     reclaim,

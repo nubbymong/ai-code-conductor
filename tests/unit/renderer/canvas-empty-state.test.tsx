@@ -22,6 +22,7 @@ import { useCanvasReviewStore } from '../../../src/renderer/stores/canvasReviewS
 import { useCanvasTotalsStore } from '../../../src/renderer/stores/canvasTotalsStore'
 import { useSessionStore } from '../../../src/renderer/stores/sessionStore'
 import type { CanvasLibraryRow, ResumableRow } from '../../../src/shared/canvas'
+import { totalsFrom } from '../../helpers/canvas-totals-stand-in'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -69,11 +70,10 @@ const completeReopenMock = vi.fn(async () => ({ ok: true }))
   canvas: {
     ...((globalThis as any).window?.electronAPI?.canvas ?? {}),
     libraryList: libraryListMock,
-    listResumables: listResumablesMock,
     resume: resumeMock,
     dismiss: dismissMock,
     reclaim: reclaimMock,
-    listAll: listAllMock,
+    totals: totalsFrom(listAllMock, listResumablesMock),
     getState: getStateMock,
     completeReopen: completeReopenMock,
   },

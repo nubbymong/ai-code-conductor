@@ -19,6 +19,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A group stays in Saved until you delete it, also when it is empty.
 - The small arrow beside a group's name now points down while its list is open, and right when it is folded.
 - Right-click a group's name for its menu; double-click it to rename.
+- The Canvas buttons on your tabs now share one read.
+
+### Fixed
+- The canvas list no longer says a canvas could not be read when it was only never annotated.
 
 ## [2.1.3-beta.43] - 2026-12-24
 

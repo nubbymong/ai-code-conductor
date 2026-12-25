@@ -205,8 +205,8 @@ const mockElectronAPI = {
     setActiveVersion: vi.fn(() => Promise.resolve(null)),
     onChanged: vi.fn(() => () => {}),
     onReviewChanged: vi.fn(() => () => {}),
-    // The library listing: the cross-canvas totals store reads it on mount.
-    listAll: vi.fn(() => Promise.resolve([])),
+    // What the tabs' Canvas buttons show: the totals store reads it on mount.
+    totals: vi.fn(() => Promise.resolve({ bySessionId: {} })),
   },
   accountWeb: {
     status: vi.fn(() => Promise.resolve({ ok: false, error: 'not stubbed' })),

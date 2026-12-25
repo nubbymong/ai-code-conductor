@@ -80,7 +80,7 @@ const credDelete = vi.fn((_key: string) => Promise.resolve(true))
 const credSave = vi.fn((_key: string, _value: string) => Promise.resolve(true))
 const notesApi = { list: vi.fn(() => Promise.resolve([])), load: vi.fn(() => Promise.resolve('')), save: vi.fn(() => Promise.resolve(true)), delete: vi.fn(() => Promise.resolve(true)) }
 const canvasApi = {
-  listAll: vi.fn(() => Promise.resolve([])),
+  totals: vi.fn(() => Promise.resolve({ bySessionId: {} })),
   getState: vi.fn(() => Promise.resolve(null)),
   reviewGetState: vi.fn(() => Promise.resolve(null)),
 }

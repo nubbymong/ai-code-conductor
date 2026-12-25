@@ -25,7 +25,7 @@ const SID = 'session-race'
     onChanged: () => () => {},
     getState: vi.fn().mockResolvedValue(null),
     reviewGetState: vi.fn().mockResolvedValue(null),
-    listAll: vi.fn().mockResolvedValue([]),
+    totals: vi.fn().mockResolvedValue({ bySessionId: {} }),
   },
 }
 
