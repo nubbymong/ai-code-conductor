@@ -166,7 +166,9 @@ const PROFILES: HostProfile[] = [
   { id: 'profile-a', accountEmail: 'a@example.com', name: 'A' },
   { id: 'profile-b', accountEmail: 'b@example.com', name: 'B' },
 ]
-const VIA: RemoteAccounts = { ...CLAUDE_REMOTE_ACCOUNTS, profiles: async () => PROFILES }
+/** The accounts this computer holds (a case adds one). */
+let held: HostProfile[]
+const VIA: RemoteAccounts = { ...CLAUDE_REMOTE_ACCOUNTS, profiles: async () => held }
 const K = CLAUDE_REMOTE_ACCOUNTS.keys
 const provider = {
   id: 'claude', displayName: 'Claude', resolveBinary: () => null, buildSpawnCommand: () => ({ cmd: '', args: [], env: {} }),
@@ -194,8 +196,8 @@ const signals: RemoteSignalDeps = { toolsServed: () => false, status: () => {}, 
 function accountsOut(n: string): string {
   const lines = [`AICC-HASH ${n} ok ${SHA}`]
   const field = (slot: string, part: string, obj: Record<string, unknown>) => { lines.push(`AICC-FIELD ${n} ${slot} ${part}`, JSON.stringify(obj)) }
-  for (const slot of ['own', ...PROFILES.map((p) => p.id)].filter((s) => !notThere.has(s))) {
-    field(slot, 'id', { [K.identity]: PROFILES.find((p) => p.id === slot)?.accountEmail ?? 'own@example.com' })
+  for (const slot of ['own', ...held.map((p) => p.id)].filter((s) => !notThere.has(s))) {
+    field(slot, 'id', { [K.identity]: held.find((p) => p.id === slot)?.accountEmail ?? 'own@example.com' })
     field(slot, 'cr', { [K.plan]: 'max', [K.expiresAt]: 1_764_000_000_000 })
   }
   return `${lines.join('\n')}\nAICC-RESULT ${n} end ok\n`
@@ -255,6 +257,7 @@ beforeEach(() => {
   logs.length = 0
   machine = MACHINE
   notThere = new Set()
+  held = [...PROFILES]
   registerProvider(provider)
   _resetHostAccountsForTest()
   ssh = new FakeSsh({ answer, bridge: () => holder.connect() })
@@ -266,7 +269,7 @@ beforeEach(() => {
     bundledSha256: () => SHA,
     systemPrefersDark: () => true,
     log: (m) => logs.push(m),
-    profileSignIn: (id) => ({ email: PROFILES.find((p) => p.id === id)?.accountEmail }),
+    profileSignIn: (id) => ({ email: held.find((p) => p.id === id)?.accountEmail }),
     signals,
   })
 })
@@ -325,6 +328,18 @@ describe('a Switch Account of a tab on a machine keeps the MCP servers', () => {
     const fourth = await restarted(id, third, { profileId: 'profile-b' })
     expect(signIns()).toEqual([['profile-a', '-'], ['-', 'profile-b']])
     closed(id, fourth)
+  })
+
+  it('from an account to an account that is the machine\'s own sign-in there: the carry goes to the machine\'s own', async () => {
+    const id = 'cs-account-to-machine-own'
+    forgetRemoteHelperTab(id)
+    const first = await started(id, TAB, { profileId: 'profile-a' })
+    // An account of this computer's with no folder signed in there, whose email the machine's own sign-in has.
+    held.push({ id: 'profile-own', accountEmail: 'own@example.com', name: 'Own' })
+    notThere.add('profile-own')
+    const second = await restarted(id, first, { profileId: 'profile-own' })
+    expect(signIns()).toEqual([['profile-a', '-']])
+    closed(id, second)
   })
 
   it('a tab whose last start was on another machine runs none; the next switch there does', async () => {
