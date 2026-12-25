@@ -111,6 +111,11 @@ describe('the rules on a step’s boxes', () => {
     expect(B.faultsOf(step({ rest: 'after', shows: [onlyBefore] }), views).join()).toMatch(/"Draft" is not in the picture at rest/)
   })
 
+  it('a list open in the picture at rest is wholly inside it', () => {
+    expect(B.faultsOf(step({ lists: [{ name: 'Model', box: [400, 300, 150, 180] }] }), views)).toEqual([])
+    expect(B.faultsOf(step({ lists: [{ name: 'Model', box: [400, 600, 150, 300] }] }), views).join()).toMatch(/the open list "Model" is not wholly inside/)
+  })
+
   it('a press that rests on the press rings the part where it was before it', () => {
     const moved = { box: [1400, 900, 10, 10] as Box, boxBefore: [400, 300, 10, 10] as Box, name: 'Row', in: ['before', 'after'] }
     expect(B.faultsOf(step({ shows: [moved] }), views)).toEqual([])
