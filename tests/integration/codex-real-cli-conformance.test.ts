@@ -2140,6 +2140,26 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
     expect(tui.stopped(), 'the turn was not stopped').toBe(false)
   }), TURN_CASE_MS)
 
+  // TYPE44 (2.1.3-beta.44): through the prompt button's own door, so its turn
+  // rule is what is read: a text that starts with a folder path is a plain
+  // message, and goes into the running turn as one.
+  it('(a) a prompt button\'s text that starts with a folder path goes into a held turn, as written, once', () => withTui(async (tui) => {
+    await held(tui, 'hold-path-1')
+    const text = '/demo/notes is a folder, carry on please'
+    const door = codexDoorMembers({ has: () => true, submit: (_id, t, o) => submitToCodexComposer(t, depsOf(tui), o) })
+    const result = await door.prompt('turn', text, { readyWaitMs: 60_000, maxCodePoints: 4_000, enterDelayMs: 0 }, {} as never)
+    record({ case: '(a) a folder path sent', result, seen: seen('hold-path-1', text), ...(result.outcome === 'sent' ? {} : { rows: lastRows(tui) }) })
+    expect(result).toEqual({ outcome: 'sent' })
+    stand!.release('hold-path-1')
+    expect(await until(() => carrying(text).length > 0, 30_000), 'the text reaches the model').toBe(true)
+    await sleep(2_000)
+    record({ case: '(a) a folder path', requests: carrying(text).length, turns: tui.turnContexts().length })
+    expect(carrying(text)).toHaveLength(1)
+    expect(carrying(text)[0].userTexts!.filter((t) => t === text)).toHaveLength(1)
+    expect(tui.turnContexts().length, PROVE_RED ? WRONG : 'the same turn').toBe(PROVE_RED ? 2 : 1)
+    expect(tui.stopped(), 'the turn was not stopped').toBe(false)
+  }), TURN_CASE_MS)
+
   /** Exactly `n` characters. */
   const letters = (n: number) => 'abcdefghij '.repeat(Math.ceil(n / 11)).slice(0, n - 1) + 'z'
   it.each([

@@ -1874,32 +1874,20 @@ describe('a text that starts with a folder path, when Codex takes its first key 
   const PATHS = ['/p11/notes the folder, not a command', '//demo/share is a folder', '/ demo/notes is a folder', '/demo.d/notes holds them', '/p11/my notes are here']
   const codex = () => sim({ popup: LIST, firstKeyAlone: '/model' })
   const doorOver = (s: ReturnType<typeof sim>) => codexDoorMembers({ has: () => true, submit: (_id, text, opts) => submitToCodexComposer(text, s.deps, opts) })
-  const press = (s: ReturnType<typeof sim>, text: string) => doorOver(s).prompt('t', text, { readyWaitMs: 10_000, maxCodePoints: 4_000, enterDelayMs: 0 }, {} as never)
 
-  it('a prompt button (a broadcast is the same door) sends it, its words as written', async () => {
+  it('the plain write (the Watchdog\'s retry) carries the space, and Codex gets its words as written', async () => {
     for (const text of PATHS) {
       const s = codex()
-      expect(await press(s, text), text).toEqual({ outcome: 'sent' })
+      expect(await doorOver(s).retry('t', text, { readyWaitMs: 10_000, readyBy: 10_000 }), text).toMatchObject({ delivered: true })
       expect(s.submitted.map((t) => t.trim()), text).toEqual([text])
       expect(s.writes.map((w) => w.data), text).toEqual([` ${text}`, ENTER])
-    }
-  })
-
-  it('so do the Watchdog\'s retry and Ask Conductor\'s question', async () => {
-    for (const text of PATHS) {
-      const retried = codex()
-      expect(await doorOver(retried).retry('t', text, { readyWaitMs: 10_000, readyBy: 10_000 }), text).toMatchObject({ delivered: true })
-      expect(retried.submitted.map((t) => t.trim()), text).toEqual([text])
-      const asked = codex()
-      expect(await doorOver(asked).ask('t', text, { readyWaitMs: 10_000, removed: () => {} }), text).toMatchObject({ delivered: true })
-      expect(asked.submitted.map((t) => t.trim()), text).toEqual([text])
     }
   })
 
   it('two lines and a very long one go as one paste, the space inside it', async () => {
     for (const text of ['/p11/notes holds them\nread it first', `/p11/${ascii(1_200)}`]) {
       const s = sim()
-      expect(await press(s, text), text.slice(0, 40)).toEqual({ outcome: 'sent' })
+      expect(await submitToCodexComposer(text, s.deps, { readyWaitMs: 10_000, paste: true }), text.slice(0, 40)).toEqual({ delivered: true })
       expect(s.writes[0].data, text.slice(0, 40)).toBe(`${PASTE_START} ${pasteBody(text)}${PASTE_END}`)
       expect(s.submitted.map((t) => t.trim()), text.slice(0, 40)).toEqual([text])
     }
@@ -1907,8 +1895,8 @@ describe('a text that starts with a folder path, when Codex takes its first key 
 
   it('a command, a slash and a name alone, and a Windows path are typed as written', async () => {
     for (const text of ['/status', '/review the last commit', '/status page is wrong', '/nosuchthing', '/tmp', 'C:/demo/notes is a folder', 'read /p11/notes']) {
-      // Through the retry door: a button's text that does not start with "/" goes
-      // in "/" first (#880), which this composer does not model.
+      // Through the retry door: a button's text that may go into a turn is typed
+      // "/" first (#880), which this composer does not model (the turn file does).
       const s = sim({ popup: LIST })
       expect(await doorOver(s).retry('t', text, { readyWaitMs: 10_000, readyBy: 10_000 }), text).toMatchObject({ delivered: true })
       expect(s.writes.map((w) => w.data), text).toEqual([text, ENTER])

@@ -72,6 +72,11 @@ interface Options {
   longDrawMs?: number
   /** How long Codex takes to act on the app's Backspace sent on its own. */
   backspaceTakes?: number
+  /** TYPE44: a write whose first key, into an empty composer, is a "/" with
+   *  another "/" after it meets the gap a real Codex has where it takes that
+   *  first key alone: its command list opens and the later "/" takes the
+   *  list's first command (this name), that "/" gone. */
+  firstKeyAlone?: string
   /** #885: how Codex draws a long text it took in parts. */
   drawsLong?: (composer: string) => string
   /** Codex on Windows drops every character outside the BMP from a paste. */
@@ -160,7 +165,10 @@ function codex(o: Options = {}) {
       sent.push({ text: composer, inTurn: running() })
       if (composer.startsWith('/') && o.asksOnEnter) question = { kind: o.asksOnEnter === 'full access' ? 'full access' : 'command', heldUntil: t + 1_000 }
       composer = ''
-    } else if (k !== DELETE) composer += k
+    } else if (k !== DELETE) {
+      const next = o.firstKeyAlone && composer === '' && k.startsWith('/') ? k.indexOf('/', 1) : -1
+      composer += next > 0 ? `${o.firstKeyAlone} ${k.slice(1, next)}${k.slice(next + 1)}` : k
+    }
   }
   /** The keys of one write: a paste is one event (its text), Delete one key. */
   const keys = (data: string): string[] => {
@@ -394,6 +402,50 @@ describe('when the screen is slow, or the user types', () => {
     const s = codex({ draft: 'half a thought' })
     expect(await take(s)).toEqual({ delivered: false, reason: 'busy-timeout', why: 'text-at-prompt' })
     expect(s.writes).toEqual([])
+  })
+})
+
+// TYPE44 (2.1.3-beta.44): a text whose first word is no command's name is a
+// plain message, whatever its first sign: a running turn never holds it back.
+// It goes the turn's way ("/" first, Backspace, then the text as one paste),
+// its space still in front, so Codex opens no command list for it.
+describe('a text that starts with a folder path goes like any other text', () => {
+  const PATHS = ['/demo/notes is a folder, carry on', '//demo/share is a folder', '/ demo/notes is a folder', '/demo.d/notes holds them', '/demo/my notes are here']
+  const doorOver = (s: ReturnType<typeof codex>) => codexDoorMembers({ has: () => true, submit: (_id, text, opts) => submitToCodexComposer(text, s.deps, opts) })
+  const press = (s: ReturnType<typeof codex>, text: string) => doorOver(s).prompt('t', text, { readyWaitMs: 10_000, maxCodePoints: 4_000, enterDelayMs: 0 }, {} as never)
+
+  it.each([['while a turn runs', undefined, true], ['while none runs', 0, false]] as const)('a prompt button (Announce and a broadcast are the same door) sends it %s: its exact writes, once', async (_when, turnEndsAt, inTurn) => {
+    for (const text of PATHS) {
+      const s = codex({ turnEndsAt, firstKeyAlone: '/model' })
+      expect(await press(s, text), text).toEqual({ outcome: 'sent' })
+      expect(s.writes, text).toEqual(['/', `${TAKE_BACK_JOIN_KEY}${paste(` ${text}`)}`, SEND])
+      expect(s.sent, text).toEqual([{ text: ` ${text}`, inTurn }])
+    }
+  })
+
+  it('so does Ask Conductor\'s question', async () => {
+    for (const text of PATHS) {
+      const s = codex({ firstKeyAlone: '/model' })
+      expect(await doorOver(s).ask('t', text, { readyWaitMs: 10_000, removed: () => {} }), text).toMatchObject({ delivered: true })
+      expect(s.writes, text).toEqual(['/', `${TAKE_BACK_JOIN_KEY}${paste(` ${text}`)}`, SEND])
+      expect(s.sent, text).toEqual([{ text: ` ${text}`, inTurn: true }])
+    }
+  })
+
+  it('the Watchdog\'s retry types it as it types every text, at the ready prompt, with its space', async () => {
+    for (const text of PATHS) {
+      const s = codex({ turnEndsAt: 0, firstKeyAlone: '/model' })
+      expect(await doorOver(s).retry('t', text, { readyWaitMs: 10_000, readyBy: 10_000 }), text).toMatchObject({ delivered: true })
+      expect(s.writes, text).toEqual([` ${text}`, ENTER])
+    }
+  })
+
+  it('a text whose first word is a command\'s name still waits for the ready prompt during a turn: nothing typed', async () => {
+    for (const text of ['/status page is wrong', '/tmp is full', '/compact']) {
+      const s = codex()
+      expect(await press(s, text), text).toMatchObject({ outcome: 'not-sent', reason: 'busy-timeout' })
+      expect(s.writes, text).toEqual([])
+    }
   })
 })
 
