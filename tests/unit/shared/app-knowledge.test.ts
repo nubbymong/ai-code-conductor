@@ -2836,8 +2836,8 @@ describe('the 2.1.3-beta.9 sweep', () => {
 // 2.1.3-beta.10 user-facing sweep: a command bar prompt button sends on every
 // session by one rule, with the Type it only setting (#729); a Codex installed
 // with npm off PATH on Windows is offered Add it to PATH for me (#732); a Codex
-// prompt that starts with / is typed but not sent, a known issue with its
-// workaround (#746); a Codex retry is not typed once its limit has cleared
+// prompt that starts with / (#746; from 2.1.3-beta.44 it is sent, so no known
+// issue is left of it); a Codex retry is not typed once its limit has cleared
 // (#746); and the release notes, so a later edit cannot drop them silently.
 describe('the 2.1.3-beta.10 sweep', () => {
   const body = (id: string) => APP_KNOWLEDGE_SECTIONS.find((x) => x.id === id)!.body
@@ -2853,6 +2853,8 @@ describe('the 2.1.3-beta.10 sweep', () => {
     // 2.1.3-beta.42 (#853): a prompt goes into a working Codex too, so the sentence that said it waited for the empty prompt is gone.
     expect(s).toContain("On Codex the prompt goes in at Codex's empty prompt, and from 2.1.3-beta.42 while Codex works too, into the running turn")
     expect(s).toContain('On Windows, where the session was started with a Codex older than 0.174.0 or one the app does not know, a prompt that holds a digit, a tab or a line break waits for the turn to end and is sent then: the toast says Waiting for Codex, then Prompt sent.')
+    // 2.1.3-beta.44: such a prompt is sent, so the section sends nobody to a known issue about it.
+    expect(s).not.toContain('for a prompt that starts with /')
     expect(s).toContain('if Codex shows a question of its own, or text is already in the box, a toast out of the tab\'s status line says so in a few words and nothing is typed')
     expect(s).not.toContain('On Codex the prompt goes in only once Codex waits at its empty prompt')
     // 2.1.3-beta.31 (lane L11): a line break or an emoji
