@@ -28,6 +28,7 @@ import type { AccountsSnapshot } from '../../../src/shared/providers/accounts-vi
 
 const { composeRendererProviders } = await import('../../../src/renderer/providers')
 const { default: MachinesPage } = await import('../../../src/renderer/components/MachinesPage')
+const { openSwitchMenu } = await import('../../../src/renderer/components/switch-account/switchMenuStore')
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
 const { useConfigStore } = await import('../../../src/renderer/stores/configStore')
 const { useAccountProfilesStore } = await import('../../../src/renderer/stores/accountProfilesStore')
@@ -281,8 +282,8 @@ describe('Codex\'s own words on every surface where a Codex account signs in on 
     expect(document.body.textContent).not.toMatch(/Remote Control|device sign-in/)
   })
 
-  // 2.1.3-beta.33: the notice is the Switch Account dialog,
-  // with no sentence; its Sign in runs Codex's own sign-in on that machine.
+  // The notice is the one Switch account list, with no sentence; its Sign in
+  // runs Codex's own sign-in on that machine.
   it('the not-signed-in notice of a Codex session: the Codex accounts, Sign in runs Codex\'s own sign-in there; no Remote Control, no Claude Code account', async () => {
     useHostAccountsStore.setState({ machines: [ROCKY as never] })
     useHostAccountsStore.getState().setAccounts({ machines: [CLAUDE_READ, CODEX_READ] })
@@ -291,15 +292,23 @@ describe('Codex\'s own words on every surface where a Codex account signs in on 
     await mount(<HostSignInNotice />)
     await act(async () => { switchHelperTabAccount(tab as never, SPARE, vi.fn(() => true)) })
     await settle()
-    const dialog = byId('switch-account-dialog')
+    const dialog = byId('switch-list')
     expect(dialog).not.toBeNull()
     expect(byId(`switch-row-${WORK}`)?.getAttribute('aria-current')).toBe('true')
     expect(byId('switch-row-p1')).toBeNull()
     expect(dialog!.textContent).not.toMatch(/Remote Control|Claude/)
+    // Past the moment presses are ignored for as the list appears.
+    const later = Date.now() + 1000
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(later)
     await press(byId(`switch-row-${SPARE}-action`))
+    clock.mockRestore()
     const signIn = useSessionStore.getState().sessions.find((s) => s.remoteAccountSignIn)
     expect(signIn).toMatchObject({ provider: 'codex', providerAccountId: SPARE })
     expect(useHostAccountsStore.getState().waiting[0]).toMatchObject({ sessionId: 'tab-1', profileId: SPARE, mode: 'switch' })
+    // The list has gone; opened again, the row reads Signing in.
+    expect(byId('switch-list')).toBeNull()
+    await act(async () => { openSwitchMenu('tab-1', 'strip', null, false) })
+    await settle()
     expect(byId(`switch-row-${SPARE}-action`)?.textContent).toBe('Signing in')
   })
 

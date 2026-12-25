@@ -222,7 +222,11 @@ function SwitchMenu({ opening, notice, onSignInAgain }: {
     // it runs there: the tab waits for the one this press starts.
     ? list.rows.map((r) => (r.id === notice.profileId && r.action === 'signing-in' ? { ...r, action: 'sign-in' as const } : r))
     : list.rows
-  const stateOf = (r: SwitchRow): Shown => (r.current ? 'current' : waitingTo !== undefined && r.id === waitingTo ? 'waiting' : r.action)
+  // The tab's own account takes no press, unless it has to be signed in again.
+  const stateOf = (r: SwitchRow): Shown => {
+    if (waitingTo !== undefined && r.id === waitingTo) return 'waiting'
+    return r.current && r.action !== 'sign-in' && r.action !== 'signing-in' ? 'current' : r.action
+  }
 
   // Presses are ignored for a moment after what is under the pointer changes.
   const quiet = useRef(0)
@@ -230,11 +234,14 @@ function SwitchMenu({ opening, notice, onSignInAgain }: {
   useLayoutEffect(() => { quiet.current = Date.now() + HUSH_MS }, [shape])
   const hushed = () => Date.now() < quiet.current
 
+  // What had the focus as the list opened: where it goes back with no door on
+  // screen (a notice's list).
+  const [before] = useState(() => document.activeElement as HTMLElement | null)
   const close = useCallback((back: boolean) => {
-    const to = back ? anchorOf(opening) : null
+    const to = back ? anchorOf(opening) ?? (before?.isConnected ? before : null) : null
     useSwitchMenuStore.getState().close()
     to?.focus({ preventScroll: true })
-  }, [opening])
+  }, [opening, before])
 
   // Closing without an answer: a question left standing is cancelled, and a
   // notice is answered with its Cancel (nothing starts, the tab stays).
@@ -299,16 +306,19 @@ function SwitchMenu({ opening, notice, onSignInAgain }: {
       return
     }
     if (took.current) return
-    // Opened by a key, or for a notice: the first account that can be chosen
-    // has the focus once the reads have answered and the rows hold still (the
-    // list itself has it until then, unless the keys moved it). Opened by a
-    // press: the list itself, so its keys reach it.
+    // Opened by a key: the first account that can be chosen has the focus
+    // once the reads have answered and the rows hold still (the list itself
+    // has it until then, unless the keys moved it). For a notice: the first
+    // account a press switches to, and never a Sign in (Enter alone would
+    // start one). Opened by a press: the list itself, so its keys reach it.
     const first = opening.keys || from === 'notice'
     if (first && list?.settled) {
-      const row = scroll.querySelector<HTMLElement>('.sw-row:not([aria-disabled="true"])')
-      if (!row) return
+      const row = scroll.querySelector<HTMLElement>(from === 'notice'
+        ? '.sw-row[data-action="switch"], .sw-row[data-action="open"]'
+        : '.sw-row:not([aria-disabled="true"]):not([aria-current="true"])')
       took.current = true
-      if (document.activeElement === el || !el.contains(document.activeElement)) focusRow(scroll, row)
+      if (row && (document.activeElement === el || !el.contains(document.activeElement))) focusRow(scroll, row)
+      else if (!el.contains(document.activeElement)) el.focus({ preventScroll: true })
     } else if (!el.contains(document.activeElement)) {
       if (!first) took.current = true
       el.focus({ preventScroll: true })
@@ -425,7 +435,8 @@ function SwitchMenu({ opening, notice, onSignInAgain }: {
   keys.current = (e) => {
     const el = frame.current
     const target = e.target as Node
-    if (!el || (!el.contains(target) && target !== document.body)) return
+    // Keys made in the list, or with the focus nowhere (a row that went).
+    if (!el || (!el.contains(target) && target !== document.body && (e.target as unknown) !== document)) return
     if (e.repeat && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); return }
     if (e.ctrlKey || e.metaKey || e.altKey) return
     const take = () => { e.preventDefault(); e.stopPropagation() }
@@ -574,13 +585,15 @@ function Row({ row, state, address, colour, onPick, onTip }: {
   const id = `switch-row-${row.id}`
   const why = reasonOfRow(row)
   const inert = state === 'current' || state === 'none' || state === 'signing-in'
+  const own = row.current
   const word = state === 'sign-in' ? SIGN_IN : state === 'signing-in' ? SIGNING_IN : state === 'waiting' ? CANCEL : null
   const figures = why ? { ...row, usedTitle: '', hoursTitle: '' } : row
   const spoken = [
     row.name, address, row.role,
     row.used === null ? '' : usedWeekSpoken(row.used),
     row.hours === null ? '' : resetsInSpoken(row.hours),
-    state === 'current' ? THIS_SESSION_SPOKEN : state === 'waiting' ? `${SWITCH_WAITING}, ${CANCEL}` : word,
+    own ? THIS_SESSION_SPOKEN : '',
+    state === 'waiting' ? `${SWITCH_WAITING}, ${CANCEL}` : word,
     why,
   ].filter(Boolean).join(', ')
   return (
@@ -593,13 +606,13 @@ function Row({ row, state, address, colour, onPick, onTip }: {
       data-row={row.id}
       data-action={state}
       aria-label={spoken}
-      aria-current={state === 'current' ? 'true' : undefined}
+      aria-current={own ? 'true' : undefined}
       aria-disabled={inert ? 'true' : undefined}
       onClick={() => onPick(row)}
       onMouseOver={(e) => onTip(row, e.currentTarget)}
       onFocus={(e) => onTip(row, e.currentTarget)}
     >
-      <span className="sw-mark"><RowTick on={state === 'current'} to={state === 'waiting'} colour={colour} big /></span>
+      <span className="sw-mark"><RowTick on={own} to={state === 'waiting'} colour={colour} big /></span>
       <RowDot colour={colour} big />
       <span className="sw-name">
         <span className="sw-n" data-testid="switch-row-name">{row.name}</span>
@@ -650,7 +663,7 @@ function AskPanel({ list, rows, toId, toName, colourOf, busy, talk, questionOnly
     <div className="sw-ask" role="alertdialog" aria-labelledby={titleId} aria-describedby={busy ? whyId : undefined} data-testid="switch-ask" data-machine={list.machineName}>
       <h2 className="sw-ask-t" id={titleId} data-testid="switch-ask-title">
         <span>{SWITCH_TO}</span>{' '}
-        {to && <RowDot colour={colourOf(to)} big />}
+        {to && <RowDot colour={colourOf(to)} big testId="switch-ask-dot" />}
         <span className="sw-n" title={address || name}>{name}</span>
         {address && <span className="sw-addr" title={address}>{address}</span>}
         <span>?</span>

@@ -46,11 +46,11 @@ type Restart = (overrides?: Partial<Session>, options?: RestartOptions) => boole
  *  line reads restarting until the new run answers, and a new conversation
  *  reads 0 until its first figures. What the restart does is unchanged. */
 function shownRestart(sessionId: string, restart: Restart): Restart {
-  return (overrides, options) => {
-    const went = restart(overrides, options)
+  return (...args) => {
+    const went = restart(...args)
     if (went) {
       markRestarting(sessionId)
-      if (options?.freshConversation === true) useSessionStore.getState().updateSession(sessionId, { contextPercent: 0, inputTokens: 0 })
+      if (args[1]?.freshConversation === true) useSessionStore.getState().updateSession(sessionId, { contextPercent: 0, inputTokens: 0 })
     }
     return went
   }

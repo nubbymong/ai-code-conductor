@@ -35,6 +35,8 @@ const { useProviderAccountsStore } = await import('../../../src/renderer/stores/
 const { useTabLinkStore } = await import('../../../src/renderer/stores/tabLinkStore')
 const { useSwitchAccount, useSwitchChoiceStore, answerSwitchChoice, answerSwitchWork, cancelSwitchWait, switchHelperTabAfterWork, switchClaudeTabBack } = await import('../../../src/renderer/hooks/useSwitchAccount')
 const { SwitchAccountTabHost } = await import('../../../src/renderer/components/SwitchAccountChoice')
+const { SwitchMenuHost } = await import('../../../src/renderer/components/switch-account/SwitchMenu')
+const { useSwitchMenuStore } = await import('../../../src/renderer/components/switch-account/switchMenuStore')
 const { sessionMenu } = await import('../../../src/renderer/components/sidebar/SessionContextMenu')
 const { registerScreenReader } = await import('../../../src/renderer/components/terminal/screenRegistry')
 const claudeScreens = await import('../shared/claude-screens')
@@ -73,12 +75,26 @@ function Driver({ k }: { k: Kind }) {
 
 async function start(k: Kind): Promise<void> {
   useSessionStore.setState({ sessions: [tab(k)], activeSessionId: 's1' } as never)
-  await act(async () => { root.render(React.createElement(Driver, { k })) })
+  await act(async () => { root.render(app(React.createElement(Driver, { k }))) })
 }
+/** As the app mounts them: the tab's host, and the window's one list. */
+const app = (...of: React.ReactNode[]) => React.createElement(React.Fragment, null, ...of, React.createElement(SwitchMenuHost, { notice: null, key: 'list' }))
 const flush = async (ms = 0) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms) }) }
 const press = async (k: Kind) => { await act(async () => { switchTo('s1', nextAccount(k)) }); await flush() }
 const byTest = (id: string) => document.body.querySelector<HTMLElement>(`[data-testid="${id}"]`)
-const click = async (id: string) => { await act(async () => { byTest(id)!.click() }); await flush() }
+/** A press, past the moment presses are ignored for after what is under it changed. */
+const click = async (id: string) => { vi.setSystemTime(Date.now() + 500); await act(async () => { byTest(id)!.click() }); await flush() }
+/** The one panel's answer about running work: its own buttons, or, where it asks about the conversation too, when to switch and then Carry conversation. */
+const answerWork = async (choice: 'wait' | 'now') => {
+  if (!byTest('switch-ask-when')) { await click(`switch-ask-${choice}`); return }
+  await click(`switch-ask-when-${choice}`)
+  await click('switch-ask-carry')
+}
+/** Whether the panel asks about the conversation too (a Claude Code tab that has started, on another machine). */
+const asksBoth = (k: Kind) => k.ssh && k.provider === 'claude'
+const buttons = () => [...byTest('switch-ask')!.querySelectorAll('button')].map((b) => b.textContent)
+const BOTH = ['Wait for it', 'Switch now', 'Cancel', 'New conversation', 'Carry conversation']
+const WORK_ONLY = ['Cancel', 'Wait for it', 'Switch now']
 /** A tab on another machine asks its own question after the work one: carry, or new. */
 const answerCarry = async () => { if (useSwitchChoiceStore.getState().request) { await act(async () => { answerSwitchChoice('carry') }); await flush() } }
 const work = (working: boolean, background = 0) => { h.sign = { kind: 'live', working, background, screen: true } }
@@ -99,8 +115,8 @@ beforeEach(() => {
   work(false)
   h.real = false
   useTabLinkStore.setState({ links: {} } as never)
-  useAccountProfilesStore.setState({ profiles: [{ id: 'p1', name: 'One', isPrimary: true }, { id: 'p2', name: 'Two' }] } as never)
-  useProviderAccountsStore.setState({ snapshot: { providers: [], identities: [], accounts: ['a1', 'a2'].map((id) => ({ id, providerId: 'codex', lifecycle: 'active', operationalState: 'ready', label: id })) } } as never)
+  useAccountProfilesStore.setState({ profiles: [{ id: 'p1', name: 'One', isPrimary: true, accountEmail: '' }, { id: 'p2', name: 'Two', accountEmail: '' }] } as never)
+  useProviderAccountsStore.setState({ snapshot: { registry: { mode: 'ready' }, providers: [], identities: [], accounts: ['a1', 'a2'].map((id) => ({ id, providerId: 'codex', lifecycle: 'active', operationalState: 'ready', label: id })) } } as never)
   el = document.createElement('div')
   document.body.appendChild(el)
   root = createRoot(el)
@@ -108,6 +124,7 @@ beforeEach(() => {
 afterEach(async () => {
   cancelSwitchWait('s1')
   useSwitchChoiceStore.setState({ request: null, work: null })
+  useSwitchMenuStore.getState().close()
   await act(async () => { root.unmount() })
   el.remove()
   vi.useRealTimers()
@@ -119,14 +136,12 @@ for (const k of KINDS) {
       await start(k)
       work(true)
       await press(k)
-      const dialog = byTest('switch-work-dialog')!
-      expect(dialog.textContent).toContain('Work is still running')
-      expect(dialog.textContent).toContain('working')
-      expect([...dialog.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Cancel', 'Switch now', 'Wait for it'])
-      expect(document.activeElement).toBe(byTest('switch-work-wait'))
+      expect(byTest('switch-ask-work-line')!.textContent).toBe('Work is still running')
+      expect(buttons()).toEqual(asksBoth(k) ? BOTH : WORK_ONLY)
+      expect(document.activeElement).toBe(byTest(asksBoth(k) ? 'switch-ask-carry' : 'switch-ask-wait'))
       expect(kill).not.toHaveBeenCalled()
       expect(useSwitchChoiceStore.getState().request).toBeNull()
-      await click('switch-work-now')
+      await answerWork('now')
       await answerCarry()
       expect(accountOf()).toBe(nextAccount(k))
       expect(kill).toHaveBeenCalledWith('s1', 'restart')
@@ -136,9 +151,9 @@ for (const k of KINDS) {
       await start(k)
       work(false, 2)
       await press(k)
-      expect(byTest('switch-work-dialog')!.textContent).toContain('2 background tasks')
-      await click('switch-work-cancel')
-      expect(byTest('switch-work-dialog')).toBeNull()
+      expect(byTest('switch-ask-work-tasks')!.textContent).toBe('2 background tasks')
+      await click('switch-ask-cancel')
+      expect(byTest('switch-ask-work')).toBeNull()
       expect(useSwitchChoiceStore.getState().waiting.s1).toBeUndefined()
       // The work ends: Cancel left nothing that would switch then.
       work(false)
@@ -150,7 +165,7 @@ for (const k of KINDS) {
     it('nothing at work: no question', async () => {
       await start(k)
       await press(k)
-      expect(byTest('switch-work-dialog')).toBeNull()
+      expect(byTest('switch-ask-work')).toBeNull()
       await answerCarry()
       expect(accountOf()).toBe(nextAccount(k))
     })
@@ -159,7 +174,7 @@ for (const k of KINDS) {
       await start(k)
       work(true)
       await press(k)
-      await click('switch-work-wait')
+      await answerWork('wait')
       expect(useSwitchChoiceStore.getState().waiting.s1).toBe(true)
       await flush(10_000)
       expect(kill).not.toHaveBeenCalled()
@@ -176,7 +191,7 @@ for (const k of KINDS) {
       await start(k)
       work(true)
       await press(k)
-      await click('switch-work-wait')
+      await answerWork('wait')
       await act(async () => { cancelSwitchWait('s1') })
       work(false)
       await flush(20_000)
@@ -188,7 +203,7 @@ for (const k of KINDS) {
       await start(k)
       work(true)
       await press(k)
-      await click('switch-work-wait')
+      await answerWork('wait')
       await act(async () => { useSessionStore.getState().removeSession('s1') })
       work(false)
       await flush(20_000)
@@ -213,7 +228,7 @@ describe('other ways a switch comes to run', () => {
     await start(KINDS[1])
     work(true)
     await press(KINDS[1])
-    await click('switch-work-wait')
+    await answerWork('wait')
     work(false)
     await askOfAnother()
     await flush(20_000)
@@ -241,7 +256,7 @@ describe('other ways a switch comes to run', () => {
       await start(far)
       work(true)
       await press(far)
-      await click('switch-work-wait')
+      await answerWork('wait')
       work(false)
       const stillWaits = async () => {
         await flush(20_000)
@@ -262,23 +277,26 @@ describe('other ways a switch comes to run', () => {
   // A tab's switch that goes on after its wait asks main about its
   // conversation before it asks the user: that is a question on its way.
   it('two tabs whose work ends at the same moment: each is asked about, one after the other', async () => {
-    const reads: Array<() => void> = []
-    ;(window as any).electronAPI.logsdb = { getResumeTarget: () => new Promise((r) => { reads.push(() => r({ uuid: '0f8fad5b-d9cb-469f-a165-70867728950e', cwd: 'C:/work' })) }) }
+    const reads: Array<(on?: boolean) => void> = []
+    ;(window as any).electronAPI.logsdb = { getResumeTarget: () => new Promise((r) => { reads.push((on = true) => r(on ? { uuid: '0f8fad5b-d9cb-469f-a165-70867728950e', cwd: 'C:/work' } : null)) }) }
     try {
       const here = KINDS[0]
       let second: (id: string, next: string) => void = () => {}
       function Second() { second = useSwitchAccount(useSessionStore((s) => s.sessions.find((x) => x.id === 's2'))); return null }
       useSessionStore.setState({ sessions: [tab(here), { ...tab(here), id: 's2' }], activeSessionId: 's1' } as never)
-      await act(async () => { root.render(React.createElement(React.Fragment, null, React.createElement(Driver, { k: here }), React.createElement(Second))) })
+      await act(async () => { root.render(app(React.createElement(Driver, { k: here, key: 'first' }), React.createElement(Second, { key: 'second' }))) })
       work(true)
       await press(here)
-      await click('switch-work-wait')
+      // No conversation yet as the pick is made: the panel asks about the work alone.
+      await act(async () => { reads[0](false) })
+      await flush()
+      await answerWork('wait')
       await act(async () => { second('s2', 'p2') })
       await act(async () => { answerSwitchWork('wait') })
       work(false)
       const account = (id: string) => useSessionStore.getState().getSession(id)?.profileId
       const asked = () => useSwitchChoiceStore.getState().request?.sessionId
-      for (const [n, id] of [[0, 's1'], [1, 's2']] as const) {
+      for (const [n, id] of [[2, 's1'], [3, 's2']] as const) {
         await flush(6000)
         expect(reads).toHaveLength(n + 1)
         await act(async () => { reads[n]() })
@@ -300,9 +318,9 @@ describe('other ways a switch comes to run', () => {
     const restart = vi.fn(() => true)
     await act(async () => { switchHelperTabAfterWork(useSessionStore.getState().getSession('s1')!, 'p2', restart, { carry: true }) })
     await flush()
-    expect(byTest('switch-work-dialog')).not.toBeNull()
+    expect(byTest('switch-ask-work')).not.toBeNull()
     expect(restart).not.toHaveBeenCalled()
-    await click('switch-work-now')
+    await answerWork('now')
     expect(restart).toHaveBeenCalledTimes(1)
   })
 })
@@ -313,7 +331,7 @@ describe('other ways a switch comes to run', () => {
 describe('a second switch of the same tab', () => {
   const k = KINDS[2]
   const live = () => useSessionStore.getState().getSession('s1')!
-  const threeAccounts = () => useAccountProfilesStore.setState({ profiles: [{ id: 'p1', name: 'One', isPrimary: true }, { id: 'p2', name: 'Two' }, { id: 'p3', name: 'Three' }] } as never)
+  const threeAccounts = () => useAccountProfilesStore.setState({ profiles: [{ id: 'p1', name: 'One', isPrimary: true, accountEmail: '' }, { id: 'p2', name: 'Two', accountEmail: '' }, { id: 'p3', name: 'Three', accountEmail: '' }] } as never)
   const restarts = () => vi.fn((o?: Partial<Session>) => { useSessionStore.getState().updateSession('s1', { ...(o ?? {}) }); return true })
   /** The timers of an open tab with no switch waiting (its host's own). */
   let idle = 0
@@ -330,7 +348,7 @@ describe('a second switch of the same tab', () => {
     const restart = restarts()
     await act(async () => { switchHelperTabAfterWork(live(), 'p3', restart as never, { carry: true }) })
     await flush()
-    expect(byTest('switch-work-dialog')).not.toBeNull()
+    expect(byTest('switch-ask-work')).not.toBeNull()
     expect(useSwitchChoiceStore.getState().waiting.s1).toBeUndefined()
     return restart
   }
@@ -347,7 +365,7 @@ describe('a second switch of the same tab', () => {
 
   it('the newer switch takes the question\'s place: Switch now goes where it was asked', async () => {
     const restart = await askedTwice()
-    await click('switch-work-now')
+    await answerWork('now')
     expect(restart).toHaveBeenCalledTimes(1)
     expect(accountOf()).toBe('p3')
     await flush(20_000)
@@ -356,20 +374,20 @@ describe('a second switch of the same tab', () => {
 
   it('Cancel: nothing switches when the work ends', async () => {
     const restart = await askedTwice()
-    await click('switch-work-cancel')
+    await click('switch-ask-cancel')
     await nothingSwitches(restart)
   })
 
   it('Wait for it, then Cancel in the menu: nothing switches when the work ends', async () => {
     const restart = await askedTwice()
-    await click('switch-work-wait')
+    await answerWork('wait')
     await act(async () => { cancelSwitchWait('s1') })
     await nothingSwitches(restart)
   })
 
   it('Cancel, then the tab is put on another account by hand: nothing moves it later', async () => {
     const restart = await askedTwice()
-    await click('switch-work-cancel')
+    await click('switch-ask-cancel')
     await act(async () => { useSessionStore.getState().updateSession('s1', { profileId: 'p2' }) })
     await nothingSwitches(restart, 'p2')
   })
@@ -379,7 +397,7 @@ describe('a second switch of the same tab', () => {
     await open()
     work(true)
     await press(k)
-    await click('switch-work-wait')
+    await answerWork('wait')
     work(false)
     const restart = restarts()
     await act(async () => { switchHelperTabAfterWork(live(), 'p3', restart as never, { carry: true }) })
@@ -410,7 +428,7 @@ describe('a second switch of the same tab', () => {
     for (const answer of ['work', 'choice'] as const) {
       work(true)
       await act(async () => { switchHelperTabAfterWork(live(), 'p2', restart as never, { carry: true }) })
-      await click('switch-work-wait')
+      await answerWork('wait')
       expect(useSwitchChoiceStore.getState().waiting.s1).toBe(true)
       await act(async () => {
         if (answer === 'work') useSwitchChoiceStore.setState({ work: { sessionId: 's1', chips: [], go: () => {} } })
@@ -466,7 +484,7 @@ describe('a waiting switch, and the assistant asks', () => {
           expect(useSwitchChoiceStore.getState().waiting.s1).toBe(true)
         }
         await press(k)
-        await click('switch-work-wait')
+        await answerWork('wait')
         await shows(s.asks, true)
         await stillWaits()
         // Answered yes: the turn goes on, and then it asks again.
@@ -517,11 +535,12 @@ describe('a switch asked for while the assistant\'s own question is open', () =>
       it('asks, saying a question is open, and ends nothing before the answer', async () => {
         await shows(s.asks, true)
         await press(k)
-        const dialog = byTest('switch-work-dialog')!
-        expect(dialog.querySelector('h2')!.textContent).toBe('A question is open')
-        expect([...dialog.querySelectorAll('.restart-chip')].map((c) => c.textContent)).toEqual(['Question open', ...(k.ssh ? ['build-box'] : [])])
-        expect([...dialog.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Cancel', 'Switch now', 'Wait for it'])
-        expect(document.activeElement).toBe(byTest('switch-work-wait'))
+        expect(byTest('switch-ask-work-line')!.textContent).toBe('A question is open')
+        expect(byTest('switch-ask-work-tasks')).toBeNull()
+        // The frame says the machine, once.
+        expect(byTest('switch-list-machine')?.textContent ?? '').toBe(k.ssh ? 'dev@build-box:22' : '')
+        expect(buttons()).toEqual(asksBoth(k) ? BOTH : WORK_ONLY)
+        expect(document.activeElement).toBe(byTest(asksBoth(k) ? 'switch-ask-carry' : 'switch-ask-wait'))
         expect(useSwitchChoiceStore.getState().request).toBeNull()
         await flush(30_000)
         expect(kill).not.toHaveBeenCalled()
@@ -531,7 +550,7 @@ describe('a switch asked for while the assistant\'s own question is open', () =>
       it('Switch now switches', async () => {
         await shows(s.asks, true)
         await press(k)
-        await click('switch-work-now')
+        await answerWork('now')
         await answerCarry()
         expect(accountOf()).toBe(nextAccount(k))
         expect(kill).toHaveBeenCalledWith('s1', 'restart')
@@ -540,8 +559,8 @@ describe('a switch asked for while the assistant\'s own question is open', () =>
       it('Cancel changes nothing, after the question is answered too', async () => {
         await shows(s.asks, true)
         await press(k)
-        await click('switch-work-cancel')
-        expect(byTest('switch-work-dialog')).toBeNull()
+        await click('switch-ask-cancel')
+        expect(byTest('switch-ask-work')).toBeNull()
         await shows(s.atRest, false)
         await flush(20_000)
         expect(kill).not.toHaveBeenCalled()
@@ -552,7 +571,7 @@ describe('a switch asked for while the assistant\'s own question is open', () =>
       it('Wait for it goes only after the answer and the end of the turn', async () => {
         await shows(s.asks, true)
         await press(k)
-        await click('switch-work-wait')
+        await answerWork('wait')
         await flush(30_000)
         expect(kill).not.toHaveBeenCalled()
         await shows(s.busy, false)
@@ -568,17 +587,17 @@ describe('a switch asked for while the assistant\'s own question is open', () =>
       })
 
       it('a second pick while the wait is held by the question asks again', async () => {
-        useAccountProfilesStore.setState({ profiles: [1, 2, 3].map((n) => ({ id: `p${n}`, name: `P${n}`, isPrimary: n === 1 })) } as never)
-        useProviderAccountsStore.setState({ snapshot: { providers: [], identities: [], accounts: ['a1', 'a2', 'a3'].map((id) => ({ id, providerId: 'codex', lifecycle: 'active', operationalState: 'ready', label: id })) } } as never)
+        useAccountProfilesStore.setState({ profiles: [1, 2, 3].map((n) => ({ id: `p${n}`, name: `P${n}`, isPrimary: n === 1, accountEmail: '' })) } as never)
+        useProviderAccountsStore.setState({ snapshot: { registry: { mode: 'ready' }, providers: [], identities: [], accounts: ['a1', 'a2', 'a3'].map((id) => ({ id, providerId: 'codex', lifecycle: 'active', operationalState: 'ready', label: id })) } } as never)
         await shows(s.asks, true)
         await press(k)
-        await click('switch-work-wait')
+        await answerWork('wait')
         await act(async () => { switchTo('s1', account(k, 3)) })
         await flush()
-        expect(byTest('switch-work-dialog')!.querySelector('h2')!.textContent).toBe('A question is open')
+        expect(byTest('switch-ask-work-line')!.textContent).toBe('A question is open')
         expect(useSwitchChoiceStore.getState().waiting.s1).toBeUndefined()
         expect(kill).not.toHaveBeenCalled()
-        await click('switch-work-cancel')
+        await click('switch-ask-cancel')
         await shows(s.atRest, false)
         await flush(20_000)
         expect(kill).not.toHaveBeenCalled()
@@ -588,22 +607,21 @@ describe('a switch asked for while the assistant\'s own question is open', () =>
       it('no question open and nothing at work: the switch goes at once', async () => {
         await shows(s.atRest, false)
         await press(k)
-        expect(byTest('switch-work-dialog')).toBeNull()
+        expect(byTest('switch-ask-work')).toBeNull()
         await answerCarry()
         expect(accountOf()).toBe(nextAccount(k))
       })
     })
   }
 
-  it('work that runs too: the dialog says work is still running', async () => {
+  it('work that runs too: the panel says work is still running', async () => {
     await start(KINDS[0])
     await act(async () => { useSessionStore.getState().updateSession('s1', { needsAttention: true, openQuestion: true }) })
     work(false, 2)
     await press(KINDS[0])
-    const dialog = byTest('switch-work-dialog')!
-    expect(dialog.querySelector('h2')!.textContent).toBe('Work is still running')
-    expect(dialog.textContent).toContain('2 background tasks')
-    expect(dialog.textContent).not.toContain('Question open')
+    expect(byTest('switch-ask-work-line')!.textContent).toBe('Work is still running')
+    expect(byTest('switch-ask-work-tasks')!.textContent).toBe('2 background tasks')
+    expect(byTest('switch-ask')!.textContent).not.toContain('A question is open')
   })
 })
 
@@ -615,7 +633,7 @@ describe('Switch back, and an earlier switch of the tab', () => {
   const restarts = () => vi.fn((o?: Partial<Session>) => { useSessionStore.getState().updateSession('s1', { ...(o ?? {}) }); return true })
   /** The tab, switched from p1 to p2 with its conversation: Switch back is offered. */
   async function switched(): Promise<void> {
-    useAccountProfilesStore.setState({ profiles: [{ id: 'p1', name: 'One', isPrimary: true }, { id: 'p2', name: 'Two' }, { id: 'p3', name: 'Three' }] } as never)
+    useAccountProfilesStore.setState({ profiles: [{ id: 'p1', name: 'One', isPrimary: true, accountEmail: '' }, { id: 'p2', name: 'Two', accountEmail: '' }, { id: 'p3', name: 'Three', accountEmail: '' }] } as never)
     await start(k)
     await press(k)
     expect(accountOf()).toBe('p2')
@@ -626,7 +644,7 @@ describe('Switch back, and an earlier switch of the tab', () => {
     await switched()
     work(true)
     await act(async () => { switchTo('s1', 'p3') })
-    await click('switch-work-wait')
+    await answerWork('wait')
     expect(useSwitchChoiceStore.getState().waiting.s1).toBe(true)
     const restart = restarts()
     await act(async () => { expect(switchClaudeTabBack(live(), restart as never)).toBe(true) })
@@ -670,7 +688,7 @@ describe('a closed tab whose id comes back within a read', () => {
       return open ? React.createElement(Driver, { k }) : null
     }
     useSessionStore.setState({ sessions: [tab(k)], activeSessionId: 's1' } as never)
-    await act(async () => { root.render(React.createElement(WhileOpen)) })
+    await act(async () => { root.render(app(React.createElement(WhileOpen, { key: 'tab' }))) })
     const closedAndBack = async () => {
       await act(async () => { useSessionStore.getState().removeSession('s1') })
       await flush(1000)
@@ -680,20 +698,21 @@ describe('a closed tab whose id comes back within a read', () => {
     // A wait.
     work(true)
     await press(k)
-    await click('switch-work-wait')
+    await answerWork('wait')
     await closedAndBack()
     expect(useSwitchChoiceStore.getState().waiting.s1).toBeUndefined()
     // The question about running work.
     await press(k)
-    expect(byTest('switch-work-dialog')).not.toBeNull()
+    expect(byTest('switch-ask-work')).not.toBeNull()
     await closedAndBack()
-    expect(byTest('switch-work-dialog')).toBeNull()
+    expect(byTest('switch-ask-work')).toBeNull()
     // The question about the conversation.
     work(false)
     await press(k)
-    expect(byTest('switch-choice-dialog')).not.toBeNull()
+    expect(byTest('switch-ask')).not.toBeNull()
+    expect(byTest('switch-ask-work')).toBeNull()
     await closedAndBack()
-    expect(byTest('switch-choice-dialog')).toBeNull()
+    expect(byTest('switch-ask')).toBeNull()
     await flush(20_000)
     expect(kill).not.toHaveBeenCalled()
     expect(accountOf()).toBe('p1')

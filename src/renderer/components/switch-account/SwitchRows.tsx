@@ -48,9 +48,9 @@ export function RowTick({ on, colour, to = false, big = false }: { on: boolean; 
   )
 }
 
-export function RowDot({ colour, big = false }: { colour: string; big?: boolean }) {
+export function RowDot({ colour, big = false, testId }: { colour: string; big?: boolean; testId?: string }) {
   const size = big ? 8 : 7
-  return <span aria-hidden className="shrink-0 rounded-full" style={{ width: size, height: size, background: colour }} />
+  return <span aria-hidden className="shrink-0 rounded-full" style={{ width: size, height: size, background: colour }} data-testid={testId} />
 }
 
 /** The name, cut with an ellipsis, and its role beside it. Every row's name

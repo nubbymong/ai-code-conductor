@@ -20,6 +20,9 @@ vi.mock('../../../src/renderer/ptyTracker', () => ({
   killSessionPty: vi.fn(), clearSpawned: vi.fn(), hasSpawned: vi.fn(() => false), markSpawned: vi.fn(),
 }))
 vi.mock('../../../src/renderer/utils/resumePicker', () => ({ markSessionForResumePicker: vi.fn(), shouldUseResumePicker: vi.fn(() => false) }))
+// What runs in a tab, as the switch reads it.
+const h = vi.hoisted(() => ({ sign: { kind: 'live', working: false, background: 0, screen: true } }))
+vi.mock('../../../src/renderer/lib/sessionSign', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../../src/renderer/lib/sessionSign')>()), readSign: () => h.sign }))
 
 const { NOW, ownerSeed, pid } = await import('./fixtures/accounts-page-seeds')
 const { SwitchMenuHost } = await import('../../../src/renderer/components/switch-account/SwitchMenu')
@@ -29,7 +32,11 @@ const { forgetAccountsKeptSessions } = await import('../../../src/renderer/compo
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
 const { useAccountProfilesStore } = await import('../../../src/renderer/stores/accountProfilesStore')
 const { useProviderAccountsStore } = await import('../../../src/renderer/stores/providerAccountsStore')
-const { resetHostAccountsStore } = await import('../../../src/renderer/stores/hostAccountsStore')
+const { resetHostAccountsStore, useHostAccountsStore } = await import('../../../src/renderer/stores/hostAccountsStore')
+const { useSwitchChoiceStore, cancelSwitchWait } = await import('../../../src/renderer/hooks/useSwitchAccount')
+const { useTabLinkStore } = await import('../../../src/renderer/stores/tabLinkStore')
+const { SwitchAccountTabHost } = await import('../../../src/renderer/components/SwitchAccountChoice')
+const { default: HostSignInNotice } = await import('../../../src/renderer/components/HostSignInNotice')
 
 const SEED = ownerSeed()
 const W = pid('w0rk')
@@ -49,6 +56,13 @@ const row = (name: string) => rows().find((r) => r.querySelector('[data-testid="
 const focused = () => (document.activeElement as HTMLElement | null)?.querySelector('[data-testid="switch-row-name"]')?.textContent
 const door = () => byTest('door')!
 const account = () => useSessionStore.getState().getSession('sess-1')?.profileId
+const live = () => useSessionStore.getState().getSession('sess-1')!
+const flush = async (ms = 0) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms) }) }
+const work = (working: boolean, background = 0) => { h.sign = { kind: 'live', working, background, screen: true } }
+/** The tab is on a conversation the app can resume. */
+const onConversation = () => { (window as any).electronAPI.logsdb.getResumeTarget = vi.fn(async () => ({ uuid: '0f8fad5b-d9cb-469f-a165-70867728950e', cwd: 'C:/work' })) }
+const ask = () => byTest('switch-ask')
+const buttons = () => [...ask()!.querySelectorAll('button')].map((b) => b.textContent)
 async function settle(): Promise<void> {
   for (let i = 0; i < 10; i++) await act(async () => { await Promise.resolve() })
 }
@@ -71,8 +85,10 @@ async function open(keys = false, over: Partial<Session> = {}): Promise<void> {
 }
 
 beforeEach(() => {
-  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.useFakeTimers()
   vi.setSystemTime(NOW)
+  h.sign = { kind: 'live', working: false, background: 0, screen: true }
+  useTabLinkStore.setState({ links: {} } as never)
   forgetSwitchListReads()
   forgetAccountsKeptSessions()
   resetHostAccountsStore()
@@ -82,7 +98,7 @@ beforeEach(() => {
     pty: { kill: vi.fn() },
     session: { save: vi.fn(async () => true) },
     logsdb: { getResumeTarget: vi.fn(async () => null) },
-    accountProfiles: { authInfo: vi.fn(async () => Object.values(SEED.profiles.auth)) },
+    accountProfiles: { authInfo: vi.fn(async () => Object.values(SEED.profiles.auth)), refreshIdentity: vi.fn(async () => ({ email: 'c***@example.net' })), list: vi.fn(async () => profiles) },
     accountUsage: { lastKnown: vi.fn(async () => Object.values(SEED.profiles.usage)), fetchOne: vi.fn(async () => null) },
     accounts: { usageHistory: vi.fn(async () => []), sessions: vi.fn(async () => []) },
     machines: { remote: { sessions: vi.fn(async () => ({ machines: [] })), onAccountsChanged: vi.fn(() => () => {}) } },
@@ -95,6 +111,9 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  cancelSwitchWait('sess-1')
+  useSwitchChoiceStore.setState({ request: null, work: null })
+  useSwitchMenuStore.setState({ open: null, signIns: {} })
   act(() => { root.unmount() })
   container.remove()
   document.body.innerHTML = ''
@@ -203,5 +222,175 @@ describe('the one list', () => {
     await open()
     const addresses = rows().map((r) => r.querySelector('.sw-addr')?.getAttribute('title')).filter(Boolean)
     expect(addresses.sort()).toEqual(['l***@example.io', 's***@example.com'])
+  })
+})
+
+describe('the one panel', () => {
+  it('running work and a conversation are asked together, with one press for each answer', async () => {
+    onConversation()
+    work(true, 2)
+    await open()
+    await press(row('Lab'))
+    expect(document.querySelectorAll('[data-testid="switch-ask"]')).toHaveLength(1)
+    expect(byTest('switch-ask-title')!.textContent).toBe('Switch to Lab?')
+    expect(byTest('switch-ask-work-line')!.textContent).toBe('Work is still running')
+    expect(byTest('switch-ask-work-tasks')!.textContent).toBe('2 background tasks')
+    expect(buttons()).toEqual(['Wait for it', 'Switch now', 'Cancel', 'New conversation', 'Carry conversation'])
+    expect(byTest('switch-ask-when-wait')!.getAttribute('aria-checked')).toBe('true')
+    expect(document.activeElement).toBe(byTest('switch-ask-carry'))
+    // The second half of a double press takes nothing.
+    await press(byTest('switch-ask-carry')!)
+    expect(account()).toBe(W)
+    expect(ask()).not.toBeNull()
+    later()
+    await press(byTest('switch-ask-when-now')!)
+    await press(byTest('switch-ask-carry')!)
+    expect(account()).toBe(pid('l4b'))
+    expect(list()).toBeNull()
+  })
+
+  it('Cancel returns to the list, on the row that was picked, and nothing changes', async () => {
+    onConversation()
+    await open()
+    await press(row('Lab'))
+    expect(byTest('switch-ask-work')).toBeNull()
+    expect(buttons()).toEqual(['Cancel', 'New conversation', 'Carry conversation'])
+    later()
+    await press(byTest('switch-ask-cancel')!)
+    expect(ask()).toBeNull()
+    expect(focused()).toBe('Lab')
+    expect(account()).toBe(W)
+    expect(useSwitchChoiceStore.getState().request).toBeNull()
+  })
+
+  it('the keys move among its buttons, and Escape is its Cancel', async () => {
+    onConversation()
+    await open()
+    await press(row('Lab'))
+    await key('ArrowRight'); expect(document.activeElement).toBe(byTest('switch-ask-cancel'))
+    await key('ArrowLeft'); expect(document.activeElement).toBe(byTest('switch-ask-carry'))
+    await key('Escape')
+    expect(ask()).toBeNull()
+    expect(list()).not.toBeNull()
+    expect(account()).toBe(W)
+  })
+
+  it('a new conversation reads 0 and the tab reads restarting until its new run answers', async () => {
+    onConversation()
+    await open(false, { contextPercent: 40, inputTokens: 90_000, contextWindowSize: 1_000_000 })
+    await press(row('Lab'))
+    later()
+    await press(byTest('switch-ask-new')!)
+    expect(account()).toBe(pid('l4b'))
+    expect([live().contextPercent, live().inputTokens, live().contextWindowSize]).toEqual([0, 0, 1_000_000])
+    expect(useTabLinkStore.getState().links['sess-1']).toBe('restarting')
+  })
+
+  it('the work ends while the panel asks: its part about the work goes, the conversation stays asked', async () => {
+    onConversation()
+    work(true)
+    await open()
+    await press(row('Lab'))
+    expect(byTest('switch-ask-work')).not.toBeNull()
+    work(false)
+    await flush(20_000)
+    expect(byTest('switch-ask-work')).toBeNull()
+    expect(buttons()).toEqual(['Cancel', 'New conversation', 'Carry conversation'])
+    expect(account()).toBe(W)
+    later()
+    await press(byTest('switch-ask-carry')!)
+    expect(account()).toBe(pid('l4b'))
+  })
+
+  it('with no conversation to decide on, the work\'s end switches by itself', async () => {
+    work(true)
+    await open()
+    await press(row('Lab'))
+    expect(buttons()).toEqual(['Cancel', 'Wait for it', 'Switch now'])
+    work(false)
+    await flush(20_000)
+    expect(account()).toBe(pid('l4b'))
+    expect(list()).toBeNull()
+  })
+
+  it('a switch that waits shows on its row, with the arrow and Cancel, and a press there ends the wait', async () => {
+    work(true)
+    await open()
+    await press(row('Lab'))
+    later()
+    await press(byTest('switch-ask-wait')!)
+    expect(list()).toBeNull()
+    await act(async () => { openSwitchMenu('sess-1', 'strip', door(), false) })
+    await settle()
+    later()
+    expect(row('Lab').getAttribute('data-action')).toBe('waiting')
+    expect(row('Lab').querySelector('[data-tick]')!.getAttribute('data-tick')).toBe('to')
+    expect(byTest(`switch-row-${pid('l4b')}-action`)!.textContent).toBe('Cancel')
+    await press(row('Lab'))
+    expect(useSwitchChoiceStore.getState().waiting['sess-1']).toBeUndefined()
+    expect(row('Lab').getAttribute('data-action')).toBe('switch')
+    work(false)
+    await flush(20_000)
+    expect(account()).toBe(W)
+  })
+
+  it('a question the tab raises while no list is up opens the list there, while the tab is shown', async () => {
+    onConversation()
+    useSessionStore.setState({ sessions: [tab], activeSessionId: 'sess-1' })
+    await act(async () => { root.render(<><button data-testid="door" data-switch-door="strip-sess-1">door</button><SwitchAccountTabHost sessionId="sess-1" shown /><SwitchMenuHost notice={null} /></>) })
+    await act(async () => { useSwitchChoiceStore.getState().ask({ sessionId: 'sess-1', fromName: 'Work', toName: 'Lab', toId: pid('l4b'), proceed: () => {} }) })
+    await settle()
+    expect(byTest('switch-ask-title')!.textContent).toBe('Switch to Lab?')
+    await key('Escape')
+    expect(list()).toBeNull()
+    expect(useSwitchChoiceStore.getState().request).toBeNull()
+  })
+})
+
+describe('Sign in from the list, on this computer', () => {
+  const C = pid('cl1entc')
+
+  async function signIn(): Promise<void> {
+    useSessionStore.setState({ sessions: [tab], activeSessionId: 'sess-1' })
+    await act(async () => { root.render(<><button data-testid="door" data-switch-door="strip-sess-1">door</button><HostSignInNotice /></>) })
+    await act(async () => { openSwitchMenu('sess-1', 'strip', door(), false) })
+    await settle()
+    later()
+    await press(row('Client C'))
+  }
+
+  it('opens the sign-in the app has for it, and once signed in the session goes on to that account by itself', async () => {
+    await signIn()
+    const signInTab = useSessionStore.getState().sessions.find((x) => x.signInAgain === true)!
+    expect(signInTab.profileId).toBe(C)
+    expect(list()).toBeNull()
+    expect(useSwitchMenuStore.getState().signIns['sess-1']).toEqual({ accountId: C, tabId: signInTab.id })
+    expect(account()).toBe(W)
+    await flush(5000)
+    expect(account()).toBe(C)
+    // The sign-in tab was still in front: the session's own comes back.
+    expect(useSessionStore.getState().activeSessionId).toBe('sess-1')
+    expect(useSwitchMenuStore.getState().signIns['sess-1']).toBeUndefined()
+  })
+
+  it('a sign-in that is cancelled changes nothing', async () => {
+    ;(window as any).electronAPI.accountProfiles.refreshIdentity = vi.fn(async () => null)
+    await signIn()
+    const signInTab = useSessionStore.getState().sessions.find((x) => x.signInAgain === true)!
+    await act(async () => { useSessionStore.getState().removeSession(signInTab.id) })
+    await flush(20_000)
+    expect(account()).toBe(W)
+    expect(useHostAccountsStore.getState().runs).toEqual([])
+  })
+
+  it('a newer pick takes its place: the sign-in then moves nothing', async () => {
+    await signIn()
+    await act(async () => { openSwitchMenu('sess-1', 'strip', door(), false) })
+    await settle()
+    later()
+    await press(row('Lab'))
+    expect(account()).toBe(pid('l4b'))
+    await flush(20_000)
+    expect(account()).toBe(pid('l4b'))
   })
 })
