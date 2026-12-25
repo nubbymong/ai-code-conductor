@@ -125,18 +125,16 @@ test('Switch account is one list from the status line, the header and a card, an
     const strip = page.locator(`[data-switch-door="strip-${SHOWN}"]`)
     const head = page.locator(`[data-switch-door="head-${SHOWN}"]`)
 
-    // One list: a second place takes it, and a press on the header's account again closes it. No key is sent here (the
-    // list's own keys are driven by the unit tests).
+    // One list, and each door closes it by a second press. A press anywhere else only closes it and reaches nothing under
+    // it, so the card's list, which no second press closes, comes last. No key is sent here (the list's own keys are
+    // driven by the unit tests).
     await clickOrRead(strip, 'switch-status-line', () => theList(page, 'strip'))
+    await page.waitForTimeout(PAST_THE_HUSH)
+    await clickOrRead(strip, 'switch-status-line-closed', () => expect(list).toHaveCount(0))
     await page.waitForTimeout(PAST_THE_HUSH)
     await clickOrRead(head, 'switch-header', () => theList(page, 'head'))
     await page.waitForTimeout(PAST_THE_HUSH)
     await clickOrRead(head, 'switch-header-again', () => expect(list).toHaveCount(0))
-
-    await page.waitForTimeout(PAST_THE_HUSH)
-    await clickOrRead(page.getByTestId('panel-tab-running'), 'switch-running-tab', () => expect(page.getByTestId('running-tab')).toBeVisible())
-    await page.locator(`.session-card[data-session-id="${HIDDEN}"]`).click({ button: 'right' })
-    await clickOrRead(page.getByTestId('session-ctx-switch'), 'switch-card-menu', () => theList(page, 'card'))
 
     await page.waitForTimeout(PAST_THE_HUSH)
     await clickOrRead(strip, 'switch-status-line-again', () => theList(page, 'strip'))
@@ -146,6 +144,12 @@ test('Switch account is one list from the status line, the header and a card, an
     await clickOrRead(page.getByTestId('switch-ask-new'), 'switch-new-conversation', () => expect(list).toHaveCount(0))
     await expect.poll(() => startsOf(dataDir, SHOWN).length, { timeout: 45_000, message: 'the tab did not start again' }).toBe(2)
     expect(startsOf(dataDir, SHOWN)[1].home).toContain(PERSONAL)
+
+    // The other tab's card, from the Running list.
+    await page.waitForTimeout(PAST_THE_HUSH)
+    await clickOrRead(page.getByTestId('panel-tab-running'), 'switch-running-tab', () => expect(page.getByTestId('running-tab')).toBeVisible())
+    await page.locator(`.session-card[data-session-id="${HIDDEN}"]`).click({ button: 'right' })
+    await clickOrRead(page.getByTestId('session-ctx-switch'), 'switch-card-menu', () => theList(page, 'card'))
   } finally {
     await closeIsolatedApp(app)
   }
