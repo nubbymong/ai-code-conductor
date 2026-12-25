@@ -1023,8 +1023,9 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
       if (deps.now() >= until) break
     }
     if (deps.now() - unseenAt > holdMs || deps.now() >= until || !wanted()) {
-      log('the "/" was not shown in time; taken back')
+      // Clear here only after this call's Backspace, so only then is it said taken back.
       const clear = await removeSlash(atSlash)
+      log(clear ? 'the "/" was not shown in time; taken back' : 'the "/" was not shown in time; not seen taken back')
       if (!wanted()) return withdrawn()
       return clear ? 'later' : notDelivered('not-drawn')
     }
