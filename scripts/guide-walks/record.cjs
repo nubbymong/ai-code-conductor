@@ -580,6 +580,10 @@ async function recordRestart(ctx, act, stem, picture) {
   return record
 }
 
+/** Where a walk's pictures wait until their step's text has passed: beside the
+ *  run's folder and not inside it, for what is uploaded is the run's folder. */
+const heldDirOf = (out, id, theme) => path.join(`${out}-held`, id, theme)
+
 /** Write a step's text into the run's files, private text taken out, and fail
  *  the walk where it held any. */
 function keepText(ctx, writeText, n) {
@@ -782,8 +786,7 @@ async function main() {
       const walk = JSON.parse(fs.readFileSync(file, 'utf8'))
       const id = path.basename(file, '.json')
       const dir = path.join(OUT, id, theme)
-      // Beside the run's folder and not inside it: what is uploaded is OUT.
-      const aside = path.join(`${OUT}-held`, id, theme)
+      const aside = heldDirOf(OUT, id, theme)
       const t0 = Date.now()
       console.log(`--- ${id} (${theme}) ---`)
       const since = Date.now()
@@ -853,7 +856,7 @@ async function main() {
   process.exit(0)
 }
 
-module.exports = { camera, recordWalk }
+module.exports = { camera, recordWalk, heldDirOf }
 
 // Run as a program, it refuses before anything else: the app starts only on a
 // GitHub-hosted Windows runner.
