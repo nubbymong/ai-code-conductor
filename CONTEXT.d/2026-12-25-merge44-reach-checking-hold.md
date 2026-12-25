@@ -9,5 +9,9 @@ that clock. When the clock moved on between the two readings, the view still sai
 Checking and no timer was set, so it stayed until some other event came.
 
 The view and its timer now work from one reading. A test whose timers fire a
-millisecond early was red first. That this was what the CI run hit is read from
-its logs, not seen directly: the next run of the same case is the evidence.
+millisecond early was red first: it proves the fault and its mend. That this was
+what the CI run hit is read from its logs, not seen. The fault is rare, so one
+green run of the same case does not prove what the red run hit.
+
+A later check found that a clock set back during a hold kept the word for as long
+as the step was. A hold with more than its own second to run is now over.
