@@ -206,10 +206,7 @@ export const useCanvasTotalsStore = create<State & Actions>((set) => {
 
     scheduleRefresh: (sessionId) => {
       pending.add(sessionId)
-      timer ??= setTimeout(() => {
-        takePushes()
-        void soon()
-      }, 150)
+      timer ??= setTimeout(() => void soon(), 150)
     },
 
     reset: () => {
