@@ -1,0 +1,45 @@
+## 2026-12-25 -- GUIDE45: the Feature Guide's recorder comes in
+
+**What landed.** The recordings the Feature Guide will show are made from the
+built app on GitHub's Windows runners, never on a person's computer:
+
+- each feature is a walk file (`src/shared/guide/walks/`), held by a test to 4
+  to 12 steps, one sentence a step, and parts found on the feature map;
+- a stand-in for Codex joins the stand-in for Claude Code, so a session of
+  either can be typed into;
+- a walk can press, right press, type, drag, scroll, and close and start the
+  app again;
+- every picture's text is read, and a walk that would show something private
+  fails and keeps no picture;
+- a step whose part is not there, not wholly inside its view, drawn outside the
+  allowed sizes, cut short, or standing on a picture that is nearly one colour
+  fails by its name;
+- the last job packs each feature and theme into one file and makes a sheet of
+  each feature to look at.
+
+A recording is started by pushing to a branch named `guide-walks/<walk>` or
+`guide-walks/all`. Its pictures are run artifacts and are never committed.
+
+**Six walks** are recorded: `session-marks`, `first-config`, `canvas`,
+`command-buttons`, `status-line`, `transcripts`. The status line walk hides the
+sidebar and leaves changed lines and duration off the strip, so each limit
+shows when it resets.
+
+**ADR-009 note.** Touches a workflow that only reads, holds no secret and
+publishes nothing but run artifacts; a recorder that refuses to run anywhere
+but a hosted runner; `unpack.cjs`, which writes files named by a pack; and the
+check that keeps private text out of public pictures. An attacker should try a
+branch name outside the list of walks, a pack with a name that leaves its
+folder or a length that lies, text drawn so that the reader of the screen does
+not see it (a picture, a frame, a window title), and starting the recorder on a
+person's own computer.
+
+**Left for later pull requests.** The guide's page itself; accepting a run's
+packs into the build (the committed list of pack names, sizes and hashes, the
+release check, the two ignored picture folders); the other 26 features' walks;
+the answers and the app's own knowledge.
+
+## Lines for the beta.45 entry
+
+- What is new: nothing yet. No screen a user sees has changed.
+- App knowledge, tips, README: nothing is made untrue by this change.
