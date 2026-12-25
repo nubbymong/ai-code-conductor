@@ -76,7 +76,7 @@ import type { ClipboardPasteDoorResult } from '../session-input'
 import type { PasteKey } from '../providers/types'
 import { PASTE_PICTURE_MAX, PICTURE_NO_READER_WHYS, type PictureNoReaderWhy } from '../session-helper/protocol'
 import type { PictureKey } from '../session-helper/picture-press'
-import { pasteboardRefused } from '../session-helper/connection'
+import { pasteboardTaken } from '../session-helper/connection'
 import type { ClipboardWriteResult } from './clipboard-writer'
 import type { RemotePasteRoute } from './index'
 import { fromDoor } from './door-result'
@@ -158,6 +158,7 @@ export const HELPER_NO_READER_NOTES: Readonly<Record<PictureNoReaderWhy, string>
   io: 'the session\'s pictures could not be set up on that machine',
 }
 const NOT_AVAILABLE_IN_TAB = 'Image paste is not available in this tab: '
+const TAKEN_NOTE = 'Another program took that machine\'s clipboard in the same moment, so nothing was pasted.'
 
 const noteOf = (reason: PasteNotPastedReason, note: string): PasteKeyResult => ({ outcome: 'not-pasted', reason, note })
 
@@ -221,7 +222,7 @@ function refused(err: unknown, kind: 'png' | 'jpg'): { result: PasteKeyResult; c
     // A holder from before 2.1.3-beta.21, which offers no `paste`.
     case 'unknown-type': return { result: notPasted('not-available'), code }
     case 'too-large': return { result: there('too-large-to-send'), code }
-    default: return { result: there(pasteboardRefused(err) ? 'mac-refused' : 'not-written'), code: /^[a-z-]{1,24}$/.test(code) ? code : 'error' }
+    default: return { result: pasteboardTaken(err) ? noteOf('not-written', TAKEN_NOTE) : there('not-written'), code: /^[a-z-]{1,24}$/.test(code) ? code : 'error' }
   }
 }
 

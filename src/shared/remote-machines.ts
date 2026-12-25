@@ -410,7 +410,7 @@ export interface RemoteMachineView {
    *  time the Check kept beside a missing sleep, in seconds. Absent for a record from before this build or a system with no readings.
    *  Nothing the machine printed is in it. */
   setup?: MachineSetupView
-  /** 2.1.3-beta.44: what the last picture sent there showed (machine-setup.ts LastPicture). */
+  /** 2.1.3-beta.44: a picture was stored there (machine-setup.ts LastPicture). */
   lastPicture?: LastPicture
 }
 

@@ -752,7 +752,7 @@ function readRecord(v: unknown, log?: (line: string) => void): RemoteMachineReco
     ...readSystemFields(r, check.at, check.ok),
     ...(r.logind && typeof r.logind === 'object' ? { logind: readLogind((r.logind as Record<string, unknown>).kill, (r.logind as Record<string, unknown>).exclude, (r.logind as Record<string, unknown>).linger) } : {}),
     ...((): Pick<RemoteMachineRecord, 'setup'> => { const t = readSetup(r.setup, os); return t ? { setup: t } : {} })(),
-    ...(r.lastPicture === 'put' || r.lastPicture === 'refused' ? { lastPicture: r.lastPicture } : {}),
+    ...(r.lastPicture === 'put' ? { lastPicture: r.lastPicture } : {}),
     ...readReviewFields(r, flavour),
     ...readContainersField(r, log),
     ...own,
@@ -1777,15 +1777,15 @@ export class RemoteMachines {
     this.deps.log(`[remote-helper] ${m.user}@${m.host}:${m.port} (${did.slice(0, 8)}): the record keeps the address this computer reached it from, ${m.seenFrom === undefined ? 'the first' : 'a new one'}`)
   }
 
-  /** 2.1.3-beta.44: a tab's picture was stored on this machine, or its system refused it (what its page says of a Mac's
-   *  pasteboard). Written only when that changes. */
+  /** 2.1.3-beta.44: a tab's picture was stored on this machine (what its page says of a Mac's pasteboard). Written only when
+   *  that changes. */
   notePicture(did: string, showed: LastPicture): void {
     const f = this.load(true)
     const m = f.machines.find((x) => x.did === did)
     if (!m || m.lastPicture === showed) return
     f.machines = f.machines.map((x) => (x.did === did ? { ...x, lastPicture: showed } : x))
     this.saveSoon(f, `${did.slice(0, 8)}'s last picture`)
-    this.deps.log(`[remote-helper] ${did.slice(0, 8)}: a picture sent there was ${showed === 'put' ? 'stored' : 'refused'}`)
+    this.deps.log(`[remote-helper] ${did.slice(0, 8)}: a picture sent there was stored`)
   }
 
   /** The machine added for this host, port and user. */

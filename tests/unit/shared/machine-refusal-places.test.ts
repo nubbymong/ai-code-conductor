@@ -79,8 +79,8 @@ describe('what a refused connection says beside the built words', () => {
 
 describe('which outcomes of a picture a row on a machine\'s page can mend', () => {
   it('is nobody signed in, and a paste macOS refused: each its own row of Image paste', () => {
-    expect(PICTURE_MENDED_BY).toEqual({ 'signed-out': 'mac.image-paste', 'mac-refused': 'mac.paste-refused' })
+    expect(PICTURE_MENDED_BY).toEqual({ 'signed-out': 'mac.image-paste' })
     expect(Object.isFrozen(PICTURE_MENDED_BY)).toBe(true)
-    for (const reason of Object.keys(PICTURE_ROWS) as PasteNotPastedReason[]) expect(reason in PICTURE_MENDED_BY, reason).toBe(reason === 'signed-out' || reason === 'mac-refused')
+    for (const reason of Object.keys(PICTURE_ROWS) as PasteNotPastedReason[]) expect(reason in PICTURE_MENDED_BY, reason).toBe(reason === 'signed-out')
   })
 })

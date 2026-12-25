@@ -4,8 +4,8 @@
 // One row for each setting the machine's last Check read as missing: what it is for (the label, in the bar's own 72 px track), its
 // state, one action, then the exact place on that machine as a path in that system's own words, the last step strong. The action is
 // Check again (it runs the machine's existing Check again and changes no setting there) or, where the place is a command,
-// Copy command (it puts the table's text on the clipboard and nothing else). A row about what a Mac may ask before a paste, or
-// a paste it refused, has no action: a Check reads neither. What works shares one quiet line, Works.
+// Copy command (it puts the table's text on the clipboard and nothing else). A row about what a Mac may ask before a paste
+// has no action: a Check does not read it. What works shares one quiet line, Works.
 //
 // Every word is a table's (shared/machine-reason-words.ts MACHINE_SETUP_WORDS, machines/words.ts); the model is
 // shared/machine-setup-rows.ts. Nothing here names a user, an address or anything the machine printed.

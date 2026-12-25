@@ -466,7 +466,7 @@ export function signOutQuestion(account: string): string {
  * A new word goes in this table, never inline in the page.
  */
 export type SetupNeedId =
-  | 'mac.connect' | 'mac.stay-awake' | 'mac.image-paste' | 'mac.paste-asks' | 'mac.paste-refused' | 'mac.hooks' | 'mac.containers'
+  | 'mac.connect' | 'mac.stay-awake' | 'mac.image-paste' | 'mac.paste-asks' | 'mac.hooks' | 'mac.containers'
   | 'windows.connect' | 'windows.connect-key' | 'windows.keep' | 'windows.stay-awake' | 'windows.hooks' | 'windows.containers'
   | 'linux.keep' | 'linux.stay-awake' | 'linux.containers'
 
@@ -527,18 +527,12 @@ export const MACHINE_SETUP_WORDS: Readonly<Record<SetupNeedId, SetupWords>> = fr
       { lead: 'After a restart', path: ['System Settings', 'Users & Groups', 'Automatically log in as'], hover: 'Not with FileVault on, on a managed Mac, or with an Apple Account password' },
     ],
   },
-  // 2.1.3-beta.44: what macOS asks on the Mac's own screen before a paste, and where a refusal is changed.
+  // 2.1.3-beta.44: what macOS asks on the Mac's own screen before a paste.
   'mac.paste-asks': {
     name: 'Image paste',
     hover: 'Image paste and Snap',
     state: 'macOS may ask',
     places: [{ lead: 'If macOS asks whether the helper may paste', path: ["Mac's own screen or Screen Sharing", 'Accept'] }],
-  },
-  'mac.paste-refused': {
-    name: 'Image paste',
-    hover: 'Image paste and Snap',
-    state: 'macOS refused a paste',
-    places: [{ lead: 'Change it on that Mac', path: ['System Settings', 'Privacy and Security', 'Pasteboard'] }],
   },
   'mac.hooks': { name: 'Status line and hooks' },
   'mac.containers': { name: 'Containers' },

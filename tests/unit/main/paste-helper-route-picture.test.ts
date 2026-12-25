@@ -143,12 +143,12 @@ describe('the machine\'s turn is taken: asked again every 500 ms for up to 10 s,
 })
 
 describe('the closed answers of the holder, each its own row, none with the holder\'s text', () => {
-  it('a Mac\'s pasteboard refused the picture: said, with where to change it; any other "io" answer is as before', async () => {
+  it('a Mac whose clipboard another program took that moment: not pasted, try again; any other "io" answer says it was not sent', async () => {
     putErrors = [new HolderError('io', 'the pasteboard refused the picture')]
-    expect(await paste()).toEqual({ outcome: 'not-pasted', reason: 'mac-refused', note: PICTURE_ROWS['mac-refused'].note })
-    expect(PICTURE_ROWS['mac-refused'].note).toBe('macOS refused the paste. Change it on that Mac: System Settings, Privacy and Security, Pasteboard.')
+    expect(await paste()).toEqual({ outcome: 'not-pasted', reason: 'not-written', note: 'Another program took that machine\'s clipboard in the same moment, so nothing was pasted.' })
     putErrors = [new HolderError('io', 'the clipboard mode did not put the picture')]
     expect(await paste()).toEqual({ outcome: 'not-pasted', reason: 'not-written', note: HELPER_NOT_SENT_NOTE })
+    expect(Object.keys(PICTURE_ROWS)).not.toContain('mac-refused')
     expect(doorCalls).toEqual([])
   })
 

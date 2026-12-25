@@ -152,20 +152,6 @@ describe('Nobody signed in there: one action, Open Machines', () => {
   })
 })
 
-describe('macOS refused the paste (2.1.3-beta.44): Open Machines, at that Mac\'s refused row', () => {
-  const refused = [{ ...MAC_A, lastPicture: 'refused' }, { ...MAC_B, lastPicture: 'refused' }] as typeof MAC_A[]
-
-  it('opens the card of the tab\'s own machine with the row lit and the setting in it', async () => {
-    await open('tab-b', refused)
-    await answer('tab-b', 'mac-refused')
-    expect(visible(action())).toBe('Open Machines')
-    await click(action())
-    expect(events).toEqual([{ did: MAC_B.did, need: 'mac.paste-refused' }])
-    expect(barName()).toContain('mac-mini')
-    expect(rowOf('mac.paste-refused')?.textContent).toContain('Pasteboard')
-  })
-})
-
 describe('no button where the machine cannot be told or was removed', () => {
   it('a machine that is not on the list: no action, and the hint stays as it was', async () => {
     await open('tab-b', [MAC_A])
@@ -198,7 +184,7 @@ describe('no button where the machine cannot be told or was removed', () => {
 })
 
 describe('no button on an outcome no row on a machine\'s page can mend', () => {
-  const rest = (Object.keys(PICTURE_ROWS) as PasteNotPastedReason[]).filter((r) => r !== 'signed-out' && r !== 'mac-refused')
+  const rest = (Object.keys(PICTURE_ROWS) as PasteNotPastedReason[]).filter((r) => r !== 'signed-out')
 
   it.each(rest)('%s offers nothing', async (reason) => {
     await open('tab-a')

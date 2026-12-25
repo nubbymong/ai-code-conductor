@@ -403,7 +403,7 @@ describe('the table is the 33 rows of setup-table.json, by their page field', ()
 })
 
 // 2.1.3-beta.44: macOS asks its questions on the Mac's own screen, where a person connected from elsewhere does not see them.
-describe('page kind asks: what a Mac will ask before a paste, said beforehand, and a refusal that was read', () => {
+describe('page kind asks: what a Mac will ask before a paste, said beforehand', () => {
   const fine = { desktop: 'fine', sleep: 'fine' }
 
   it('may ask: the Image paste row says where to accept it, with no Check again (a Check cannot read it) and no count', () => {
@@ -416,14 +416,9 @@ describe('page kind asks: what a Mac will ask before a paste, said beforehand, a
     expect(works(m)).not.toContain('Image paste')
   })
 
-  it('refused: the row in the warning tone, counted, with the setting that changes it', () => {
-    const m = setupModelOf(mac(fine, { lastPicture: 'refused' }))
-    expect(m?.rows).toEqual([{
-      id: 'mac.paste-refused', name: 'Image paste', hover: 'Image paste and Snap', state: 'macOS refused a paste', tone: 'warn', noCheck: true,
-      places: [{ lead: 'Change it on that Mac', path: ['System Settings', 'Privacy and Security', 'Pasteboard'] }],
-    }])
-    expect(m?.count).toBe(1)
-    expect(works(m)).not.toContain('Image paste')
+  it('nothing says a paste was refused: there is no such row, and no such word of the record makes one', () => {
+    expect(Object.keys(MACHINE_SETUP_WORDS)).not.toContain('mac.paste-refused')
+    expect(setupModelOf(mac(fine, { lastPicture: 'refused' }))).toBeNull()
   })
 
   it('a picture that was stored there ends what may be asked, and a macOS that does not ask says nothing', () => {
@@ -432,13 +427,12 @@ describe('page kind asks: what a Mac will ask before a paste, said beforehand, a
     expect(works(setupModelOf(mac({ desktop: 'fine', sleep: 'missing' })))).toContain('Image paste')
   })
 
-  it('with nobody signed in, only that is said before a first paste; a refusal that was read is still said', () => {
+  it('with nobody signed in, only that is said before a first paste', () => {
     expect(ids(setupModelOf(mac({ desktop: 'missing', asksFirst: true })))).toEqual(['mac.image-paste'])
-    expect(ids(setupModelOf(mac({ desktop: 'missing' }, { lastPicture: 'refused' })))).toEqual(['mac.image-paste', 'mac.paste-refused'])
   })
 
   it('a Windows PC and a Linux machine are given no such row, whatever is put beside their readings', () => {
-    for (const m of [windows({ sshStart: 'fine', sleep: 'fine' }, { lastPicture: 'refused' }), linux({ sleep: 'fine', asksFirst: true })]) expect(setupModelOf(m)).toBeNull()
+    for (const m of [windows({ sshStart: 'fine', sleep: 'fine' }, { asksFirst: true }), linux({ sleep: 'fine', asksFirst: true })]) expect(setupModelOf(m)).toBeNull()
   })
 })
 

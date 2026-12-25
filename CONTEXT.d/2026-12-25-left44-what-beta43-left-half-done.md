@@ -11,8 +11,8 @@ Seven points, one commit group each.
   reads that variable.
 - The program a shell names is checked the same way everywhere before it is run.
 - A test runs the real first-start worker thread.
-- A Mac says beforehand what macOS may ask before a paste (15.4 and later), and
-  where a refused paste is changed. Only what was read is said.
+- A Mac says beforehand what macOS may ask before a paste (15.4 and later).
+  Only what was read is said.
 - Each skill follows its own switch, for both assistants, here and on another
   machine. A Codex session on a machine is given the skills in that machine's own
   skills folder, in folders the app marks, never through a link and never into a
@@ -41,8 +41,7 @@ What is new:
   not do it, the tab says so, and Restart puts it right.
 - Each skill now follows its switch: the canvas skills with Agent tools, the
   browser skill with Vision too. A Codex session on another machine gets them.
-- A Mac now says beforehand what macOS may ask before a paste, and where a
-  refused paste is changed.
+- A Mac now says beforehand what macOS may ask before a paste.
 
 App knowledge, user guide and privacy page: changed in this lane.
 Tips and README: no line of them is made untrue, so neither changed.

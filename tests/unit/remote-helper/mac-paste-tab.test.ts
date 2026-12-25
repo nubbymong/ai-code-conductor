@@ -200,7 +200,7 @@ describe('a tab on a Mac takes pictures through the one request (issue 813)', ()
   })
 
   // 2.1.3-beta.44: what the machine's row says of macOS asking before a paste is what was read here.
-  it('a picture that reached the Mac, and one its pasteboard refused, are each noted on that machine', async () => {
+  it('a picture that reached the Mac is noted on that machine; one its pasteboard did not take is not', async () => {
     plugIn(mac('arm64'))
     const id = 'mac-paste-noted'
     forgetRemoteHelperTab(id)
@@ -212,11 +212,8 @@ describe('a tab on a Mac takes pictures through the one request (issue 813)', ()
     expect(await r.paste(id, press(id))).toEqual({ outcome: 'pasted' })
     expect(noted).toEqual([[LINUX.did, 'put']])
     holder.storedRefusal = { code: 'io', text: 'the pasteboard refused the picture' }
-    expect(await r.paste(id, press(id))).toMatchObject({ outcome: 'not-pasted', reason: 'mac-refused' })
-    expect(noted).toEqual([[LINUX.did, 'put'], [LINUX.did, 'refused']])
-    holder.storedRefusal = { code: 'io', text: 'the clipboard mode did not put the picture' }
     expect(await r.paste(id, press(id))).toMatchObject({ outcome: 'not-pasted', reason: 'not-written' })
-    expect(noted).toHaveLength(2)
+    expect(noted).toHaveLength(1)
     pty.kill()
     await pty.ended
   })

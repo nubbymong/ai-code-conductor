@@ -122,7 +122,7 @@ describe('a machine with something missing: its card says how many, its bar says
   })
 })
 
-// 2.1.3-beta.44: what a Mac may ask before a paste, and a paste it refused.
+// 2.1.3-beta.44: what a Mac may ask before a paste.
 describe('what a Mac will ask before a paste, said beforehand', () => {
   const quiet = (lastPicture?: string) => ({ ...MAC, setup: { system: 'mac', desktop: 'fine', sleep: 'fine', asksFirst: true }, ...(lastPicture ? { lastPicture } : {}) }) as typeof MAC
 
@@ -137,17 +137,6 @@ describe('what a Mac will ask before a paste, said beforehand', () => {
     expect(row.textContent).toContain('Screen Sharing')
     expect(within(row, 'machines-bar-setup-check')).toBeNull()
     expect(within(row, 'machines-bar-setup-copy')).toBeNull()
-  })
-
-  it('after a refusal: counted, in the warning tone, with the setting', async () => {
-    install({ remote: remoteState([quiet('refused')]) })
-    await mount(page())
-    expect(visible(within(cardOf('mac-studio'), 'remote-machine-setup'))).toBe('1 to set up')
-    await click(cardOf('mac-studio'))
-    const row = rowOf('mac.paste-refused')
-    expect(within(row, 'machines-bar-setup-state')?.dataset.tone).toBe('warn')
-    expect(row.textContent).toContain('Pasteboard')
-    expect(within(row, 'machines-bar-setup-check')).toBeNull()
   })
 })
 

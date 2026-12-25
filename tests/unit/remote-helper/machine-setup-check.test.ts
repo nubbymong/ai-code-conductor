@@ -156,32 +156,14 @@ describe('a Mac\'s view says what it may ask before a paste, by the version the 
     expect(said(m)).toBe(want)
   })
 
-  it('a picture that reached its pasteboard ends the line, a refusal changes it, and both are read again after a restart of the app', async () => {
+  it('a picture that reached its pasteboard ends the line, read again after a restart of the app and kept by a Check', async () => {
     const { m, record, store } = await added(on('15.4'), reads)
     const again = () => machines(new FakeSsh(host(on('15.4'), reads)), store)
-    m.notePicture(record.did, 'refused')
-    expect(said(m)).toBe('refused')
-    await vi.waitFor(() => expect(said(again())).toBe('refused'))
     m.notePicture(record.did, 'put')
     expect(said(m)).toBe('put')
     await vi.waitFor(() => expect(again().list()[0].lastPicture).toBe('put'))
-  })
-
-  it('a refusal is said on any version it was read on', async () => {
-    const { m, record } = await added(on('14.7'), reads)
-    m.notePicture(record.did, 'refused')
-    expect(said(m)).toBe('refused')
-  })
-
-  it('a Check forgets a refusal, which it cannot read, and keeps a picture that went through', async () => {
-    const { m, record } = await added(on('15.4'), reads)
-    m.notePicture(record.did, 'refused')
-    expect((await m.check(record.did)).ok).toBe(true)
-    expect(said(m)).toBe('may-ask')
-    m.notePicture(record.did, 'put')
     expect((await m.check(record.did)).ok).toBe(true)
     expect(said(m)).toBe('put')
-    expect(m.list()[0].lastPicture).toBe('put')
   })
 
   it('a Linux machine is never said to ask first, whatever its release', async () => {

@@ -10,7 +10,7 @@
  *                   an ability, Image paste or Connect, only while the machine answers; No idle sleep either way)
  *   already         a name in Works, where the machine's own record says it works (no row, ever)
  *   failure-words   a name in Works while the machine answers; its failure's words are the built ones
- *   asks            a row on a Mac whose macOS asks first, until a picture reaches it, and one once it refused a picture
+ *   asks            a row on a Mac whose macOS asks first, until a picture reaches it
  *   wait, never, none   never drawn
  * A reading that was NOT READ draws nothing at all: no row, no name, no count.
  *
@@ -216,18 +216,15 @@ export function setupModelOf(m: SetupInput, table: readonly SetupTableRow[] = SE
     const w = words[r.need]
     if (!w) continue
     if (r.page === 'asks') {
-      // A refusal that was read is always said. What may be asked is said until a first picture, and not while nobody is signed
-      // in there, whose own row already says why no paste can work.
-      const refused = m.lastPicture === 'refused'
-      if (!refused && (!setup.asksFirst || m.lastPicture || setupStateOf(setup, 'desktop') === 'missing')) continue
-      const id: SetupNeedId = refused ? 'mac.paste-refused' : r.need
-      const said = words[id]
+      // What may be asked is said until a first picture, and not while nobody is signed in there, whose own row already says
+      // why no paste can work.
+      if (!setup.asksFirst || m.lastPicture || setupStateOf(setup, 'desktop') === 'missing') continue
       missing.push({
-        id, name: said.name, ...(said.hover !== undefined ? { hover: said.hover } : {}), state: said.state ?? said.name,
-        tone: refused ? 'warn' : 'plain', places: placesOf(said), noCheck: true, ...(refused ? {} : { uncounted: true as const }),
+        id: r.need, name: w.name, ...(w.hover !== undefined ? { hover: w.hover } : {}), state: w.state ?? w.name,
+        tone: 'plain', places: placesOf(w), noCheck: true, uncounted: true,
       })
       // Image paste is not named as working beside a row that says it may not.
-      met = met.filter((x) => x.name !== said.name)
+      met = met.filter((x) => x.name !== w.name)
     } else if (r.page === 'reading' && r.reading && has.includes(r.reading)) {
       const state = setupStateOf(setup, r.reading)
       if (state === 'not-read') continue
@@ -254,7 +251,6 @@ export function setupModelOf(m: SetupInput, table: readonly SetupTableRow[] = SE
  */
 export const PICTURE_MENDED_BY: Readonly<Partial<Record<PasteNotPastedReason, SetupNeedId>>> = Object.freeze({
   'signed-out': 'mac.image-paste',
-  'mac-refused': 'mac.paste-refused',
 })
 
 /** What a record says of a machine that bears on the words of a refused connection. */
