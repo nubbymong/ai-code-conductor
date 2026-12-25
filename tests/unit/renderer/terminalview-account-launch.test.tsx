@@ -2268,6 +2268,28 @@ describe('a new Claude tab on a machine where one account may start', () => {
     expect(useAccountGateStore.getState().queue).toEqual([])
   })
 
+  it('a tab that has started there before keeps the machine\'s own sign-in, with one ticked account there', async () => {
+    machines = [DID]
+    read('not-signed-in', facts)
+    mountOnMachine({ remoteVia: 'helper', remoteDid: DID })
+    await settle()
+    expect(spawn).toHaveBeenCalledTimes(1)
+    expect(spawn.mock.calls[0][1].profileId).toBeUndefined()
+    expect(H.lastUsed).toEqual([])
+  })
+
+  it('a tab that names another account starts on that one, with only the other ticked there', async () => {
+    held.profiles = [{ id: 'a', name: 'personal' }, { id: 'w', name: 'work', active: true }]
+    machines = [DID]
+    read('not-signed-in', facts)
+    mountOnMachine({ profileId: 'a' })
+    await settle()
+    expect(spawn).toHaveBeenCalledTimes(1)
+    expect(spawn.mock.calls[0][1]).toMatchObject({ profileId: 'a' })
+    expect(H.lastUsed).toEqual([])
+    expect(useAccountGateStore.getState().queue).toEqual([])
+  })
+
   it.each([
     ['signed in there beside the machine\'s own sign-in', {}],
     ['on a tab that was restored', { restored: true }],
