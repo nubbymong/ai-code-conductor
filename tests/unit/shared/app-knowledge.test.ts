@@ -3175,14 +3175,17 @@ describe('the 2.1.3-beta.20 final review', () => {
   const flat = (...p: string[]) => fs.readFileSync(path.join(root, ...p), 'utf8').replace(/\s+/g, ' ')
   const body = (id: string) => APP_KNOWLEDGE_SECTIONS.find((x) => x.id === id)!.body
 
-  // F-1: Adopt's result says the next step by where Adopt was chosen
-  // (adoptNextText): a Restart after a Switch Account notice would start the
-  // tab on its old account, so the Feature Guide says the same three steps.
-  it('after Adopt, the next step follows where it was chosen, as its result says (F-1)', () => {
+  // F-1, as it stands from 2.1.3-beta.44: Adopt is offered from the Accounts
+  // page only (useAccountsPageActions asks it; a refused start and Switch
+  // Account open the one list, which offers none), so the Feature Guide gives
+  // that one next step and no other.
+  it('after Adopt, the Feature Guide gives the one next step, for the Accounts page, the one place Adopt is offered (F-1)', () => {
     const machines = body('machines')
     // 2.1.3-beta.32 (lane L10): Adopt sits in an account's Machines row on the Accounts page (lane L7)
-    expect(machines).toContain('After Adopt, the next step depends on where you chose it. From a refused start, Restart the tab. From a Switch Account notice, switch the tab to that account again, because a Restart starts it on its old account. From the Accounts page, restart a tab on that account.')
+    expect(machines).toContain('After Adopt, restart a tab on that account.')
     expect(machines).not.toContain('After Adopt, Restart the tab.')
+    expect(machines).not.toContain('From a refused start, Restart the tab')
+    expect(machines).not.toContain('From a Switch Account notice')
   })
 
   // F-2: a sign-in was renewed by the Usage page, and by a helper tab's status
