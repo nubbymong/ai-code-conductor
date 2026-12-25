@@ -1531,13 +1531,20 @@ Linux), then `npm install -g @anthropic-ai/claude-code`.
   folder `CODEX_HOME` names), where Codex lists them for every session that
   uses that folder, started in CCC or not. CCC rewrites or removes only the skill
   folders it marked as its own, removes them when you turn Codex or
-  Agent tools off, and never touches a skill of your own with the same name, or a
+  Agent tools off (the browser skill also when you turn Vision off), and never
+  touches a skill of your own with the same name, or a
   link of yours at that name: the session then uses yours, and the canvas page
   names it. Rename yours, or run the session on a Codex account you added with
   **Add account** on the Accounts page. A Codex skills folder that is itself a link is never
   written into (the canvas page says the skills could not be put there). The
   copies stay if you uninstall CCC: turn Codex or Agent tools off
   first, or delete the three folders afterwards.
+- **Skills follow their switches.** A session is given the canvas review and
+  canvas plan skills while Agent tools are on, and the browser skill while Vision
+  is on too, here and on a machine you added. A Codex session on a machine gets
+  them in that machine's own `.codex` skills folder; a Codex session starting
+  there with a switch off removes them, and turning Codex off or removing the
+  machine leaves them there for you to delete.
 - **Ask Conductor on Codex cannot pass on emoji typed into Codex's prompt.**
   When the question has to be typed into Codex's prompt, CCC removes the
   characters it cannot take first, and the Ask Conductor row says how many. Say

@@ -7,8 +7,8 @@
 // One staging serves both (stageCanvasSkillsIn).
 //
 // Parity with Claude's plugin (canvas-plugin.ts, passed by --plugin-dir only
-// while the built-in tools are on): staged before a launch while the tools
-// are on, removed when they are off, and the bytes are the plugin's own
+// while the built-in tools are on): each skill staged before a launch while
+// its own switch is on, removed when it is off (skillsSwitchedOff), and the bytes are the plugin's own
 // Buffers, verified on every launch and never trusted from disk -- the first
 // session of an account (its trust and sandbox screens) does not hold its
 // preset and runs approved commands outside the sandbox (PB8), so nothing

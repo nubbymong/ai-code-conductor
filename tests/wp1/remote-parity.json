@@ -309,12 +309,12 @@
   {
    "id": "D45",
    "what": "The canvas and browser skills (the second assistant)",
-   "state": "missing",
+   "state": "different",
    "issues": [
     829
    ],
    "closes": "later",
-   "why": "Here: src/main/providers/claude/local-launch.ts gives the skills as a plugin folder. A Claude Code session on a machine is given the same since PARI42 PR 6: the plugin's four files go with the session's files, a `plugin` script on the machine moves them into the session folder's own plugin/ tree, and the CLI is started with --plugin-dir on it (src/main/providers/claude/remote-launch.ts, src/main/canvas/canvas-plugin-text.ts; the page is given to the canvas as its text, as the machine has no shared disk). The second assistant is not built (src/main/providers/codex/remote-launch.ts sends none), and the user's own plugins on the machine are not read or changed: stays missing."
+   "why": "Here and on a machine the same three skills now follow the same two switches, for both assistants: agent-canvas and canvas-plan while Agent tools are on, conductor-vision while Vision is on too. A Claude Code session on a machine has them as a plugin folder in its session folder since PARI42 PR 6 (src/main/providers/claude/remote-launch.ts); the second assistant there has them in its own skills folder on the machine, in folders the app marks (src/main/providers/codex/remote-launch.ts, the homeskills script), since LEFT44. What still differs: those copies are brought in line only by a start of that assistant there, so turning it off in the app or removing the machine leaves them, where here a pass of the app removes them."
   },
   {
    "id": "D46",
