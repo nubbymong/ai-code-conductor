@@ -160,6 +160,12 @@ describe('the Machines list of an account with a token', () => {
     expect(q('accounts-machines-list')).toBeNull()
     await show(row(1))
     expect(q('accounts-machines-hint')!.textContent).toBe('Tick the machines the token signs in')
+    // As drawn: the names stand in one column with This computer, and each tick hangs to the left of it by its own width and gap.
+    for (const pick of Array.from(document.body.querySelectorAll('[data-testid="accounts-machine-pick"]'))) {
+      expect(pick.className).toContain('-ml-[21px]')
+      expect(pick.className).toContain('gap-2')
+      expect(pick.querySelector('input')!.className).toContain('w-[13px]')
+    }
     const ticks = Array.from(document.body.querySelectorAll<HTMLInputElement>('[data-testid="accounts-machine-tick"]'))
     expect(ticks.map((t) => [t.getAttribute('aria-label'), t.checked])).toEqual([['Use the setup token on mac-studio', false], ['Use the setup token on build-box', true]])
     expect(document.activeElement).toBe(ticks[0])
