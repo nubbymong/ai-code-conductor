@@ -139,10 +139,12 @@ export function createMachineConversations(deps: MachineConversationsDeps) {
 
   const root = (): string => copiesRoot(deps.dataDir())
   const leftOut = (did: string): boolean => leftOutMachines(deps.settings()).includes(did)
-  const wordsOn = (of: { configId?: string; provider: string }, settings: Settings = deps.settings()): boolean => deps.transcripts() !== null && shouldRegisterRun(
+  /** What the switches say of a conversation's words. */
+  const switchedOn = (of: { configId?: string; provider: string }, settings: Settings): boolean => shouldRegisterRun(
     { provider: of.provider as 'claude' | 'codex', ...(deps.configOff(of.configId, of.provider) ? { loggingEnabled: false } : {}) },
     settings,
   )
+  const wordsOn = (of: { configId?: string; provider: string }): boolean => deps.transcripts() !== null && switchedOn(of, deps.settings())
 
   function endRun(t: Tab, status: string): void {
     if (t.run) deps.transcripts()?.runEnd(t.appId, deps.now(), status)
@@ -212,10 +214,11 @@ export function createMachineConversations(deps: MachineConversationsDeps) {
     }
   }
 
-  /** A machine left out: nothing of it is asked for, so words switched off meanwhile are noted on what stays of it. */
-  async function markLeftOut(did: string, settings: Settings): Promise<void> {
+  /** Words switched off where no tab reads a conversation (closed, not connected, its machine left out) are noted on what is kept
+   *  of it, by the switches its own words go by. */
+  async function markOff(did: string, settings: Settings): Promise<void> {
     for (const [id, meta] of await copyNotes(join(root(), did))) {
-      if (meta.conversation && !meta.seenOff && !wordsOn({ configId: meta.configId, provider: meta.provider ?? '' }, settings)) await writeCopyMeta(root(), did, id, { ...meta, seenOff: true })
+      if (meta.conversation && !meta.seenOff && !switchedOn({ configId: meta.configId, provider: meta.provider ?? '' }, settings)) await writeCopyMeta(root(), did, id, { ...meta, seenOff: true })
     }
   }
 
@@ -557,9 +560,10 @@ export function createMachineConversations(deps: MachineConversationsDeps) {
       }
       // As the switches stand at this save, whatever they are by the time the machine's turn comes.
       const settings = deps.settings()
-      for (const did of out) if (DID_RE.test(did)) queueOn(did, 'left out', () => markLeftOut(did, settings))
+      const kept = await machineFolders(root())
+      for (const did of kept) queueOn(did, 'noted', () => markOff(did, settings))
       // A cut a delete left standing: at the app's start at the latest, with or without a log service.
-      cut(await machineFolders(root()))
+      cut(kept)
       if (fresh.length) await deps.transcripts()?.query('delete-machine', {})
     },
 

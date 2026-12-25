@@ -628,6 +628,43 @@ describe('a conversation whose words were left out stays so in every file of it'
     expect(copyText()).toContain('after it')
   })
 
+  it('indexing switched off while no tab of the conversation is connected: none of what was said then is words later', async () => {
+    const mc = createMachineConversations(deps())
+    const t = watch(mc, 'tab1')
+    t.machine.put(1, said('said with it on'), 'conversation', 1, sid(9))
+    await t.turn()
+    t.signals.ended!('tab1')
+    settings = { loggingEnabled: false }
+    await mc.settingsSaved()
+    t.machine.more(1, said(offWords))
+    settings = {}
+    await mc.settingsSaved()
+    const u = watch(mc, 'tab1')
+    await u.turn()
+    expect(holding(offWords)).toEqual([])
+    u.machine.more(1, said('after it'))
+    await u.turn()
+    expect(holding(offWords)).toEqual([])
+    expect(copyText()).toContain('after it')
+  })
+
+  it('a start whose transcript service is not there, with indexing on, takes nothing from what a conversation may keep', async () => {
+    const mc = createMachineConversations(deps())
+    const t = watch(mc, 'tab1')
+    t.machine.put(1, said('said with it on'), 'conversation', 1, sid(9))
+    await t.turn()
+    t.signals.ended!('tab1')
+    t.machine.more(1, said('said while the app was closed'))
+    service = false
+    await mc.settingsSaved()
+    await mc.settle()
+    service = true
+    const u = watch(mc, 'tab1')
+    u.machine.put(1, said('said with it on') + said('said while the app was closed'), 'conversation', 1, sid(9))
+    await u.turn()
+    expect(copyText()).toContain('said while the app was closed')
+  })
+
   it('left out from the start with indexing off: after the app starts again, a tab takes its words from where the file then ends', async () => {
     const mc = createMachineConversations(deps())
     await leave(mc, { loggingEnabled: false })
