@@ -62,6 +62,9 @@ export interface MenuItem {
   /** In place of `run`, for a press that needs the item's own element (what
    *  a popover it raises points at): handed it. */
   runFrom?: (item: HTMLElement) => void
+  /** In place of `run`, for a press whose way matters: whether a key made it
+   *  (what it opens then puts the focus on its first choice). */
+  runKeyed?: (keys: boolean) => void
   /** Refused now: greyed, a press does nothing, and this state (1 to 4
    *  words) is said on a small line under it. */
   why?: string | null
@@ -383,13 +386,13 @@ export function ItemMenu({ label, items, at, onClose, testId, attrs }: {
     else if (e.key === 'Enter' || e.key === ' ') e.stopPropagation()
   }
 
-  const press = (it: MenuItem, el: HTMLElement) => {
+  const press = (it: MenuItem, el: HTMLElement, keys = false) => {
     // Refused, or the menu is already closing (a second press before its caller took it away): nothing runs.
     if (it.why || closed.current) return
     if (it.sub) { if (subOf === it.id) setSubOf(null); else openSub(it.id); return }
     // Nothing to run (the account the tab runs on): inert, and the menu stays.
-    if (!it.run && !it.runFrom) return
-    const go = () => (it.runFrom ? it.runFrom(el) : it.run?.())
+    if (!it.run && !it.runFrom && !it.runKeyed) return
+    const go = () => (it.runKeyed ? it.runKeyed(keys) : it.runFrom ? it.runFrom(el) : it.run?.())
     if (it.keepOpen) { asked.current = it.id; go(); return }
     close()
     go()
@@ -427,7 +430,7 @@ export function ItemMenu({ label, items, at, onClose, testId, attrs }: {
       const ticked = e.check ?? e.tick
       const whyId = `${uid}-${where}-why-${last}`
       const open = !!e.sub && subOf === e.id
-      const inert = !off && !e.run && !e.runFrom && !e.sub
+      const inert = !off && !e.run && !e.runFrom && !e.runKeyed && !e.sub
       const keys = e.keys
       return (
         <React.Fragment key={e.id}>
@@ -451,7 +454,7 @@ export function ItemMenu({ label, items, at, onClose, testId, attrs }: {
             title={e.hover}
             data-testid={e.testId}
             {...dataAttrs(e.attrs)}
-            onClick={(ev) => press(e, ev.currentTarget)}
+            onClick={(ev) => press(e, ev.currentTarget, ev.detail === 0)}
           >
             {gutter && <MenuTick on={!!ticked} colour={e.tickColour} className="svc-mi-tick" />}
             {e.content ?? <span className="svc-mi-l">{e.label}</span>}

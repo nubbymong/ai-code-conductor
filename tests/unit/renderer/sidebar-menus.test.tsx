@@ -210,21 +210,14 @@ describe("the sidebar's other menus: each press runs its one handler", () => {
 })
 
 describe("1 a session row's menu: each press runs its one handler", () => {
-  const SESSION = ['onRename', 'onPinConfig', 'onToggleWatchdogCheck', 'onRemoveFromGroup', 'onOpenArtifacts', 'onAuthenticateWeb', 'onSignInCode', 'onClose', 'onSwitch', 'onOtherAccounts'] as const
+  const SESSION = ['onRename', 'onPinConfig', 'onToggleWatchdogCheck', 'onRemoveFromGroup', 'onOpenArtifacts', 'onAuthenticateWeb', 'onSignInCode', 'onClose', 'onOpenSwitch'] as const
   type S = Record<(typeof SESSION)[number], ReturnType<typeof vi.fn>>
-  const row = (id: string, name: string, over: Partial<SwitchRow> = {}): SwitchRow => ({
-    key: `claude:${id}`, id, providerId: 'claude', source: 'profile', name, role: null, colourKey: null, used: 10, approx: false, band: 'green',
-    usedTitle: 'Weekly 10% used', hours: 5, hoursTitle: 'Resets', signInProblem: null, current: false, inUse: false, ready: true, action: 'none' as never, order: 0, ...over,
-  })
   const view = (s: S, over: Partial<SessionMenuView> = {}): SessionMenuView => ({
     provider: 'claude', hasGroup: true, onRename: s.onRename, onRemoveFromGroup: s.onRemoveFromGroup, onClose: s.onClose,
     configPinned: false, onPinConfig: s.onPinConfig,
     watchdogChecks: { rateLimit: true, overload: false, safeguard: true }, onToggleWatchdogCheck: s.onToggleWatchdogCheck,
     onOpenArtifacts: s.onOpenArtifacts, onAuthenticateWeb: s.onAuthenticateWeb, onSignInCode: s.onSignInCode, hasWebSession: true, codeSignedIn: false,
-    switchAccount: {
-      groups: [{ id: 'free', rows: [{ row: row('p2', 'Personal'), colour: '#a6e3a1' }] }, { id: 'used', rows: [{ row: row('p1', 'Work', { current: true, inUse: true }), colour: '#89b4fa' }] }],
-      onSwitch: s.onSwitch, onOtherAccounts: s.onOtherAccounts,
-    },
+    switchAccount: { open: s.onOpenSwitch },
     ...over,
   })
   const sessionSpies = (): S => Object.fromEntries(SESSION.map((h) => [h, vi.fn()])) as S
@@ -258,22 +251,28 @@ describe("1 a session row's menu: each press runs its one handler", () => {
 
   // The other harness's chatgpt.com sign-in: sidebar-context-menus.test.tsx.
 
-  it('Switch account opens its layer and runs nothing; the current account runs nothing and keeps the menu; another switches to it; Other accounts… opens the dialog', async () => {
-    let s = sessionSpies()
-    const none = () => { for (const h of SESSION) expect(s[h], h).not.toHaveBeenCalled(); expect(onClose).not.toHaveBeenCalled() }
+  it('Switch account is one item: it opens the one list, told whether a key pressed it, and the menu goes', async () => {
+    const s = sessionSpies()
     await mount(sessionMenu(view(s)))
+    await act(async () => { byId('session-ctx-switch').dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 })) })
+    onlyOne(s, 'onOpenSwitch', [false])
+    expect(byId('session-ctx-switch-list')).toBeNull()
+    const k = sessionSpies()
+    onClose.mockClear()
+    await mount(sessionMenu(view(k)))
     await press('Switch account')
-    none()
-    expect(byId('session-ctx-switch-list')).not.toBeNull()
-    await act(async () => { byId('session-ctx-switch-row-p1').click() })
-    none()
-    await act(async () => { byId('session-ctx-switch-row-p2').click() })
-    onlyOne(s, 'onSwitch', ['p2'])
-    s = sessionSpies()
-    await mount(sessionMenu(view(s)))
-    await press('Switch account')
-    await press('Other accounts\u2026')
-    onlyOne(s, 'onOtherAccounts', [])
+    onlyOne(k, 'onOpenSwitch', [true])
+  })
+
+  it('a switch that waits: Switch waiting stands in its place, a press cancels it', async () => {
+    const s = sessionSpies()
+    const cancel = vi.fn()
+    await mount(sessionMenu(view(s, { switchWaiting: { cancel } })))
+    const waiting = byId('session-ctx-switch')
+    expect(waiting.textContent).toBe('Switch waitingCancel')
+    await act(async () => { waiting.click() })
+    expect(cancel).toHaveBeenCalledTimes(1)
+    expect(s.onOpenSwitch).not.toHaveBeenCalled()
   })
 })
 

@@ -722,12 +722,12 @@ describe('a closed tab whose id comes back within a read', () => {
 describe('a card whose switch waits', () => {
   it('says Switch waiting in place of Switch account, with Cancel', () => {
     const cancel = vi.fn()
-    const items = sessionMenu({ provider: 'claude', onRename: () => {}, onRemoveFromGroup: () => {}, onClose: () => {}, hasGroup: false, switchAccount: { groups: [], onSwitch: () => {}, onOtherAccounts: () => {} }, switchWaiting: { cancel } } as never)
+    const items = sessionMenu({ provider: 'claude', onRename: () => {}, onRemoveFromGroup: () => {}, onClose: () => {}, hasGroup: false, switchAccount: { open: () => {} }, switchWaiting: { cancel } } as never)
     // The rule above it has the same id: the item is the one with words.
-    const item = items.find((e) => (e as { id?: string }).id === 'switch' && 'label' in e) as { label: string; sub: Array<{ label: string; run?: () => void }> }
+    const item = items.find((e) => (e as { id?: string }).id === 'switch' && 'label' in e) as { label: string; run?: () => void; end?: React.ReactElement<{ children: string }> }
     expect(item.label).toBe('Switch waiting')
-    expect(item.sub.map((s) => s.label)).toEqual(['Cancel'])
-    item.sub[0].run!()
+    expect(item.end!.props.children).toBe('Cancel')
+    item.run!()
     expect(cancel).toHaveBeenCalledTimes(1)
   })
 })

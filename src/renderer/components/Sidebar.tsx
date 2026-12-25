@@ -55,7 +55,6 @@ import { useAppMetaStore } from '../stores/appMetaStore'
 import { deriveOnboarding } from '../onboarding/gate'
 import { useHelloCodexStore } from '../onboarding/hello-codex-open'
 import { useAccountProfilesStore } from '../stores/accountProfilesStore'
-import { useSwitchAccount } from '../hooks/useSwitchAccount'
 import { useHelperTabHost } from '../hooks/useHelperTabHost'
 import { useCliSignInMachines } from '../hooks/useCliSignInMachines'
 import { claudeCodeMenuState } from '../utils/cliSignIn'
@@ -486,7 +485,6 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
   const cliMachines = useCliSignInMachines()
   const menuSwitchItems = switchAccountItems(menuSession, { profiles: accountProfiles, aliases: accountAliases, snapshot: accountsSnapshot }, menuHelper.host)
   const canSwitchAccount = canSwitchAccountForSession({ provider: menuSession?.provider, isSsh: !!menuSession?.sshConfig, viaHelper: menuHelper.viaHelper, shellOnly: !!menuSession?.shellOnly, profileCount: accountProfiles.length, providerAccountCount: menuSwitchItems.length })
-  const switchMenuAccount = useSwitchAccount(menuSession)
 
   // Inject attention styles on mount
   useEffect(() => {
@@ -1948,11 +1946,6 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
             onDismiss={() => setSessionContextMenu(null)}
             canSwitchAccount={canSwitchAccount}
             switchItems={menuSwitchItems}
-            onSwitchAccount={(accountId) => {
-              // Gates the multi-account tip's "you already do this" variant.
-              trackUsage('accounts.switch-session-account')
-              switchMenuAccount(s.id, accountId)
-            }}
             // #216: account actions on the session itself. Gated to a local
             // session with a resolved account — an SSH session's browser and
             // credentials live on another machine, and a shell-only session has

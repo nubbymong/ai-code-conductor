@@ -21,6 +21,7 @@ import { useHostAccountsStore, type HostNotice } from '../../stores/hostAccounts
 import { useProviderAccountsStore } from '../../stores/providerAccountsStore'
 import { useRestartSession } from '../../hooks/useRestartSession'
 import { useReauthAccount } from '../../hooks/useReauthAccount'
+import { trackUsage } from '../../stores/tipsStore'
 import {
   answerSwitchChoice,
   answerSwitchWork,
@@ -401,6 +402,8 @@ function SwitchMenu({ opening, notice, onSignInAgain }: {
     useSwitchMenuStore.getState().forgetSignIn(sessionId)
     useHostAccountsStore.getState().dropWaits(sessionId)
     if (state === 'sign-in') { cancelSwitchWait(sessionId); signIn(row); return }
+    // The tips know the user has switched from here.
+    trackUsage('accounts.switch-session-account')
     setWhen('wait')
     setPicked(row.id)
     if (notice) {

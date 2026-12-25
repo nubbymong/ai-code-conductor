@@ -1,16 +1,13 @@
 import React from 'react'
 import { Session } from '../../stores/sessionStore'
-import { ItemMenu, menuBlock, menuLabel, menuRule, type MenuEntry, type MenuItem } from '../ui/ItemMenu'
+import { ItemMenu, menuLabel, menuRule, type MenuEntry } from '../ui/ItemMenu'
 import { asks, MENU_WHY, MENU_WORDS } from '../ui/menuWords'
 import { nothingRuns, openRestartWarning, useRestartHeld } from '../../hooks/useRestartInput'
 import { RESTART_WORDS } from '../../lib/restartControl'
 import type { SwitchAccountItem } from '../../utils/switchAccountItems'
-import { useSwitchList } from '../switch-account/useSwitchList'
-import { switchGroups, type SwitchGroupId, type SwitchRow } from '../switch-account/model'
-import { GroupHead, ResetHours, RowDot, RowName, rowTickColour, SharePill, useRowColour } from '../switch-account/SwitchRows'
-import { useSwitchDialogStore } from '../switch-account/SwitchAccountDialog'
+import { openSwitchMenu } from '../switch-account/switchMenuStore'
 import { cancelSwitchWait, useSwitchChoiceStore } from '../../hooks/useSwitchAccount'
-import { CANCEL, OTHER_ACCOUNTS, SWITCH_ACCOUNT, SWITCH_WAITING } from '../accounts/words'
+import { CANCEL, SWITCH_ACCOUNT, SWITCH_WAITING } from '../accounts/words'
 import { pinMenuLabel, WATCHDOG_CHECK_ITEMS, WATCHDOG_UNAVAILABLE_HINT } from './sessionsPanelState'
 
 export type WatchdogCheckKey = 'rateLimit' | 'overload' | 'safeguard'
@@ -32,13 +29,9 @@ interface SessionContextMenuProps {
   onPinConfig?: () => void
   /** Multi-account switch: gated by the caller. When false the item is hidden. */
   canSwitchAccount?: boolean
-  /** The Switch Account sub-chooser's rows, for the session's provider
-   *  (utils/switchAccountItems: Claude's profiles, or a Codex session's
-   *  Codex accounts; P3.6). */
+  /** The accounts Switch account offers, for the session's provider
+   *  (utils/switchAccountItems; P3.6): the item stands with two or more. */
   switchItems?: SwitchAccountItem[]
-  /** Switch this session to the chosen account (a Claude profile id, or a
-   *  registry account id). No-op upstream when it equals the current account. */
-  onSwitchAccount?: (accountId: string | undefined) => void
   /** #216: open claude.ai artifacts as THIS session's account. Hidden when undefined. */
   onOpenArtifacts?: () => void
   /** #216: acquire this account's claude.ai web session (opens the system browser). */
@@ -74,52 +67,24 @@ interface SessionContextMenuProps {
   codexWebUnavailable?: string | null
 }
 
-/** Switch account's accounts, as the list of the approved v3 reads them:
- *  each group's rows, each with its account's colour. */
-export interface SessionMenuSwitch {
-  groups: ReadonlyArray<{ id: SwitchGroupId; rows: ReadonlyArray<{ row: SwitchRow; colour: string }> }>
-  onSwitch: (accountId: string) => void
-  onOtherAccounts: () => void
-}
-
 /** What the session menu is built from: the props, the session's harness,
- *  and Switch account's accounts while it is offered. */
-export type SessionMenuView = Omit<SessionContextMenuProps, 'x' | 'y' | 'from' | 'session' | 'onDismiss' | 'canSwitchAccount' | 'switchItems' | 'onSwitchAccount'> & {
+ *  and Switch account while it is offered. */
+export type SessionMenuView = Omit<SessionContextMenuProps, 'x' | 'y' | 'from' | 'session' | 'onDismiss' | 'canSwitchAccount' | 'switchItems'> & {
   provider: Session['provider']
-  switchAccount?: SessionMenuSwitch | null
+  /** 2.1.3-beta.44: it opens the one Switch account list beside the card. */
+  switchAccount?: { open: (keys: boolean) => void } | null
   /** 2.1.3-beta.44: a switch of this session waits for its work to end. */
   switchWaiting?: { cancel: () => void } | null
   /** The tab's Restart: its warning at the card, refused with `why`. */
   restart?: { why: string | null; run: () => void }
 }
 
-/** An account of Switch account's layer: its tick (the one the tab runs on,
- *  in the account's colour), its dot, name, weekly share and hours to reset.
- *  A press on another switches to it; the tab's own has nothing to run, so
- *  the part draws it inert (no hover, a press does nothing, the menu stays). */
-const accountItem = ({ row, colour }: { row: SwitchRow; colour: string }, onSwitch: (id: string) => void): MenuItem => ({
-  id: `account-${row.key}`,
-  label: row.name,
-  tick: row.current,
-  tickColour: rowTickColour(colour),
-  content: (
-    <>
-      <RowDot colour={colour} />
-      <RowName row={row} />
-      <SharePill row={row} testId={`session-ctx-switch-row-${row.id}-week`} />
-      <ResetHours row={row} testId={`session-ctx-switch-row-${row.id}-reset`} />
-    </>
-  ),
-  ...(row.current ? {} : { run: () => onSwitch(row.id) }),
-  testId: `session-ctx-switch-row-${row.id}`,
-})
-
 /**
  * 1 A session row's (2.1.3-beta.38 lane MENU38: the one menu part): Rename…,
  * its config's pin, the live watchdog checks (switches), Remove from group,
- * the account's sign-ins, Switch account (its accounts in a layer to the
- * side: the owner's note of 14 Dec 2026, "simple, layered"), Restart (its
- * warning at the card, sidebar/RestartFromMenu), Close session.
+ * the account's sign-ins, Switch account (the one list, beside the card:
+ * switch-account/SwitchMenu), Restart (its warning at the card,
+ * sidebar/RestartFromMenu), Close session.
  */
 export function sessionMenu(v: SessionMenuView): MenuEntry[] {
   // WP2 PR 4, P4.6 (row 58): Claude's account items act on a Claude account's
@@ -187,27 +152,15 @@ export function sessionMenu(v: SessionMenuView): MenuEntry[] {
     })
   }
 
-  const sw = v.switchAccount
   if (v.switchWaiting) {
     // 2.1.3-beta.44: in Switch account's place, with its one way out.
-    out.push(menuRule('switch'), { id: 'switch', label: SWITCH_WAITING, sub: [{ id: 'switch-cancel', label: CANCEL, run: v.switchWaiting.cancel, testId: 'session-ctx-switch-cancel' }], testId: 'session-ctx-switch' })
-  } else if (sw) {
-    // 2.1.3-beta.33 (#550, the approved mockup v3): the accounts signed in on
-    // the tab's machine, Not in use then In use, the least used first, each
-    // with its share and the hours to its reset; then "Other accounts..."
-    // opens the dialog with every account.
-    const sub: MenuEntry[] = []
-    sw.groups.forEach((g, gi) => {
-      if (gi > 0) sub.push(menuRule(`group-${g.id}-rule`))
-      // A block, not the part's label: v3's group head (switch-account/
-      // SwitchRows GroupHead, the Switch account dialog's too) is approved
-      // content carried over as drawn, past the tick gutter in its own type.
-      sub.push(menuBlock(`group-${g.id}`, () => <GroupHead id={g.id} inset="pl-[31px] pr-[9px]" testId={`session-ctx-switch-group-${g.id}-head`} />))
-      for (const r of g.rows) sub.push(accountItem(r, sw.onSwitch))
+    out.push(menuRule('switch'), {
+      id: 'switch', label: SWITCH_WAITING, run: v.switchWaiting.cancel, testId: 'session-ctx-switch',
+      end: <span data-testid="session-ctx-switch-cancel">{CANCEL}</span>,
     })
-    if (sw.groups.length > 0) sub.push(menuRule('other-rule'))
-    sub.push({ id: 'other', label: OTHER_ACCOUNTS, run: sw.onOtherAccounts, testId: 'session-ctx-switch-other' })
-    out.push(menuRule('switch'), { id: 'switch', label: SWITCH_ACCOUNT, sub, testId: 'session-ctx-switch' })
+  } else if (v.switchAccount) {
+    const { open } = v.switchAccount
+    out.push(menuRule('switch'), { id: 'switch', label: SWITCH_ACCOUNT, runKeyed: open, testId: 'session-ctx-switch' })
   }
 
   out.push(menuRule('close'))
@@ -216,16 +169,11 @@ export function sessionMenu(v: SessionMenuView): MenuEntry[] {
   return out
 }
 
-/** A session row's menu, on the one menu part. Switch account's accounts
- *  are read (switch-account/useSwitchList) only while the menu is open and
- *  the item is offered. */
+/** A session row's menu, on the one menu part. */
 export default function SessionContextMenu({
-  x, y, from, session, onDismiss, canSwitchAccount, switchItems, onSwitchAccount, ...rest
+  x, y, from, session, onDismiss, canSwitchAccount, switchItems, ...rest
 }: SessionContextMenuProps) {
-  const showSwitch = !!canSwitchAccount && !!switchItems && switchItems.length > 1 && !!onSwitchAccount
-  const switchList = useSwitchList(showSwitch ? session : null)
-  const colourOf = useRowColour()
-  const groups = switchList ? switchGroups(switchList.rows, true).map((g) => ({ id: g.id, rows: g.rows.map((row) => ({ row, colour: colourOf(row) })) })) : []
+  const showSwitch = !!canSwitchAccount && !!switchItems && switchItems.length > 1
   const held = useRestartHeld(session.id)
   const waits = useSwitchChoiceStore((s) => !!s.waiting[session.id])
   const restartWhy = held ? MENU_WHY.busy : nothingRuns(session) ? RESTART_WORDS.nothingRunning : null
@@ -237,9 +185,8 @@ export default function SessionContextMenu({
         provider: session.provider,
         switchWaiting: waits ? { cancel: () => cancelSwitchWait(session.id) } : null,
         restart: { why: restartWhy, run: () => openRestartWarning(session.id, 'card') },
-        switchAccount: showSwitch && onSwitchAccount
-          ? { groups, onSwitch: (id) => onSwitchAccount(id), onOtherAccounts: () => useSwitchDialogStore.getState().open(session.id) }
-          : null,
+        // Beside the card the menu opened on, which stays in sight.
+        switchAccount: showSwitch ? { open: (keys) => openSwitchMenu(session.id, 'card', from ?? null, keys) } : null,
       })}
       at={{ x, y, from: from ?? document.body }}
       onClose={onDismiss}
