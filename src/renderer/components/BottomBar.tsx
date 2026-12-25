@@ -170,8 +170,10 @@ export default function BottomBar({ currentView, onViewChange, onUpdateRequested
   // found nothing. A hint that says what helps (the folder off PATH, a
   // restart) leads the help in place of the still-not-found line and the
   // install commands; a restart that only may help (pathHintIsNote) is a note:
-  // the line and the commands stay and the note follows them.
-  const shownHint = stillMissing && !rechecking ? pathHint : undefined
+  // the line and the commands stay and the note follows them. While a check
+  // runs, a notice that takes the line's place stays, so no install command
+  // shows for a moment; only a note goes.
+  const shownHint = stillMissing && (!rechecking || !pathHintIsNote(pathHint)) ? pathHint : undefined
   const hintReplacesLine = !!shownHint && !pathHintIsNote(shownHint)
   const hintNotice = shownHint && (
     <PathHintNotice
