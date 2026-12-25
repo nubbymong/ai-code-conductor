@@ -1,6 +1,7 @@
 import { defineConfig, configDefaults } from 'vitest/config'
 import { BaseSequencer, type TestSpecification } from 'vitest/node'
 import { relative, resolve, sep } from 'path'
+import { readFileSync } from 'fs'
 import { canvasBridgePlugin } from './scripts/vite-plugin-canvas-bridge.mjs'
 import { heavyFirst, pathsOfPart } from './scripts/ci/shard-by-weight.mjs'
 import { quarantineExclude } from './scripts/host-quarantine.mjs'
@@ -28,7 +29,11 @@ export class WeightedShardSequencer extends BaseSequencer {
   }
 }
 
+const pkg = JSON.parse(readFileSync(resolve(__dirname, 'package.json'), 'utf-8')) as { build: { productName: string } }
+
 export default defineConfig({
+  // The name the app shows, as the build fills it in (src/shared/app-name.ts).
+  define: { __APP_NAME__: JSON.stringify(pkg.build.productName) },
   // Tests drive the SAME bundled bridge string the app serves — no second,
   // hand-maintained copy of the in-page script to drift.
   plugins: [canvasBridgePlugin()],
