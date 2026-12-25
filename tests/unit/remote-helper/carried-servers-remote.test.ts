@@ -28,7 +28,7 @@ import { remoteSessionId } from '../../../src/main/remote-helper/session'
 import { _resetHostAccountsForTest, type HostProfile } from '../../../src/main/remote-helper/host-accounts'
 import type { RemoteMachineRecord, RemoteMachines } from '../../../src/main/remote-helper/machines'
 import { SCRIPT_NAMES, scriptCommand, scriptText } from '../../../src/main/remote-helper/scripts'
-import { WINDOWS_SCRIPT_NAMES, windowsInputValue, windowsScriptLoaded, windowsScriptText } from '../../../src/main/remote-helper/scripts-windows'
+import { WINDOWS_SCRIPT_NAMES, windowsInputValue, windowsLoadedText, windowsScriptLoaded, windowsScriptSpec, windowsScriptText } from '../../../src/main/remote-helper/scripts-windows'
 import { carryServersOnMachine, describeServerCarry, type RemoteServerCarry } from '../../../src/main/remote-helper/carried-servers'
 import { CARRY_SERVERS_AWK } from '../../../src/main/remote-helper/carried-servers-awk'
 import { markTabClosed, openSession } from '../../../src/main/sessions/session-directory'
@@ -87,6 +87,13 @@ describe('the carryservers script, in both tables', () => {
     expect(t).toContain('cmp -s "$t/was" "$G" || fin changed')
     expect(t).toContain('trap cl EXIT')
     expect(t).not.toMatch(/'|\\|\n/)
+  })
+
+  it('leaves a settings file over the limit as it is, on both kinds of machine, and the log says so in plain words', () => {
+    const limit = 4 * 1048576
+    expect(scriptText('carryservers')).toContain(`[ $((k+0)) -le ${limit} ] || fin nothing too-large`)
+    expect(windowsLoadedText('carryservers', windowsScriptSpec('carryservers'), [...VALUES, windowsInputValue('C:\\work')])).toContain(`-gt ${limit}){AiccFin nothing 'too-large'}`)
+    expect(describeServerCarry({ done: 'nothing', why: 'too-large', kept: [] })).toBe('no MCP server went with the account change there (a settings file there is larger than 4 MiB)')
   })
 })
 

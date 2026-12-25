@@ -22,7 +22,7 @@ import { spawn, spawnSync } from 'child_process'
 import { randomBytes } from 'crypto'
 import * as fs from 'fs'
 import * as path from 'path'
-import { accountMarker, scriptText } from '../../../src/main/remote-helper/scripts'
+import { CARRY_SERVERS_MAX_BYTES, accountMarker, scriptText } from '../../../src/main/remote-helper/scripts'
 import { CARRY_SERVERS_AWK } from '../../../src/main/remote-helper/carried-servers-awk'
 import { windowsCommandOf, windowsInputValue, windowsLoadedHash, windowsLoadedText, windowsScriptSpec, windowsScriptText, windowsUploadLines } from '../../../src/main/remote-helper/scripts-windows'
 import { IS_JSON, NOT_JSON, settingsOfSize } from './carried-servers-cases'
@@ -181,15 +181,23 @@ if (POSIX) describe('the carryservers script on a real sh and awk', () => {
     expect(Object.keys((read(path.join(account, FILE)) as { mcpServers: object }).mcpServers).sort()).toEqual(['here', 'odd'])
   })
 
-  it('says how long the merge takes with two files of 4 MiB and of 8 MiB', () => {
-    for (const mib of [4, 8]) {
-      const { h, account, folder } = home()
-      fs.writeFileSync(path.join(h, FILE), settingsOfSize(mib * 1048576, 'mine'))
-      fs.writeFileSync(path.join(account, FILE), settingsOfSize(mib * 1048576, 'other'))
-      const at = Date.now()
-      const r = run(h, folder, '-', TARGET, '', 200_000)
-      console.log(`carryservers reading: ${process.platform}-${process.arch}, sh, two files of ${mib} MiB, ${Date.now() - at} ms`)
-      expect(r.lines.slice(-2), r.said).toEqual(['carried yes', 'end ok'])
+  it('merges two files as large as the limit, and leaves one a byte larger as it is', () => {
+    const { h, account, folder } = home()
+    const source = path.join(h, FILE)
+    const target = path.join(account, FILE)
+    fs.writeFileSync(source, settingsOfSize(CARRY_SERVERS_MAX_BYTES, 'mine'))
+    fs.writeFileSync(target, settingsOfSize(CARRY_SERVERS_MAX_BYTES, 'other'))
+    const at = Date.now()
+    const r = run(h, folder, '-', TARGET, '', 200_000)
+    console.log(`carryservers reading: ${process.platform}-${process.arch}, sh, two files at the limit of ${CARRY_SERVERS_MAX_BYTES} bytes, ${Date.now() - at} ms`)
+    expect(r.lines.slice(-2), r.said).toEqual(['carried yes', 'end ok'])
+    const over = settingsOfSize(CARRY_SERVERS_MAX_BYTES + 1, 'more')
+    for (const [from, to] of [[over, '{}'], [ONE_SERVER, over]]) {
+      fs.writeFileSync(source, from)
+      fs.writeFileSync(target, to)
+      const left = run(h, folder)
+      expect(left.lines.slice(-3), left.said).toEqual(['carried nothing', 'why too-large', 'end ok'])
+      expect(fs.readFileSync(target, 'utf8') === to).toBe(true)
     }
   }, 500_000)
 
@@ -340,15 +348,23 @@ if (WIN) describe('the carryservers script under the real powershell.exe', () =>
     expect(Object.keys((read(path.join(account, FILE)) as { mcpServers: object }).mcpServers).sort()).toEqual(['here', 'odd'])
   }, 120_000)
 
-  it('says how long the merge takes with two files of 4 MiB and of 8 MiB', async () => {
-    for (const mib of [4, 8]) {
-      const { h, account, folder } = home()
-      fs.writeFileSync(path.join(h, FILE), settingsOfSize(mib * 1048576, 'mine'))
-      fs.writeFileSync(path.join(account, FILE), settingsOfSize(mib * 1048576, 'other'))
-      const at = Date.now()
-      const r = await run(h, folder)
-      console.log(`carryservers reading: ${process.platform}-${process.arch}, powershell, two files of ${mib} MiB, ${Date.now() - at} ms`)
-      expect(r.lines.slice(-2), r.said).toEqual(['carried yes', 'end ok'])
+  it('merges two files as large as the limit, and leaves one a byte larger as it is', async () => {
+    const { h, account, folder } = home()
+    const source = path.join(h, FILE)
+    const target = path.join(account, FILE)
+    fs.writeFileSync(source, settingsOfSize(CARRY_SERVERS_MAX_BYTES, 'mine'))
+    fs.writeFileSync(target, settingsOfSize(CARRY_SERVERS_MAX_BYTES, 'other'))
+    const at = Date.now()
+    const r = await run(h, folder)
+    console.log(`carryservers reading: ${process.platform}-${process.arch}, powershell, two files at the limit of ${CARRY_SERVERS_MAX_BYTES} bytes, ${Date.now() - at} ms`)
+    expect(r.lines.slice(-2), r.said).toEqual(['carried yes', 'end ok'])
+    const over = settingsOfSize(CARRY_SERVERS_MAX_BYTES + 1, 'more')
+    for (const [from, to] of [[over, '{}'], [ONE_SERVER, over]]) {
+      fs.writeFileSync(source, from)
+      fs.writeFileSync(target, to)
+      const left = await run(h, folder)
+      expect(left.lines.slice(-3), left.said).toEqual(['carried nothing', 'why too-large', 'end ok'])
+      expect(fs.readFileSync(target, 'utf8') === to).toBe(true)
     }
   }, 500_000)
 
