@@ -4,7 +4,7 @@
 import type { SessionProvider, SpawnOptions, SpawnPartContract, TelemetrySource, HistorySession, ExitKey, ProviderLocalLaunch } from '../types'
 import type { LegacyVersion, StatuslineData } from '../../../shared/types'
 import type { ProviderCapabilities } from '../../../shared/providers'
-import type { ProviderPackage } from '../core'
+import type { ProviderInstallFolder, ProviderPackage } from '../core'
 import type { HarnessCell, HarnessClaim } from '../../../shared/providers/harness'
 import { HARNESS_SEAM_GAP } from '../../../shared/providers/harness'
 import { HELPER_HOOK_KINDS } from '../../session-helper/protocol'
@@ -412,6 +412,13 @@ export const CLAUDE_HARNESS: HarnessClaim = {
   },
 }
 
+/** Where Claude Code's own installer puts `claude` on macOS and Linux (install-recipes.ts): a link in the home's
+ *  .local/bin, which not every login shell's PATH holds. */
+export const CLAUDE_INSTALL_FOLDER: ProviderInstallFolder = Object.freeze({
+  program: 'claude',
+  folders: Object.freeze({ darwin: Object.freeze(['.local', 'bin']), linux: Object.freeze(['.local', 'bin']) }),
+})
+
 /** Created by the composition root; importing this entry point has no side
  *  effects -- and in particular it does not read the authority manifest.
  *
@@ -447,6 +454,7 @@ export function createClaudePackage(deps: ClaudePackageDeps = {}): ProviderPacka
     settings: CLAUDE_SETTINGS,
     // What an unfinished write of its own leaves in a home (home-leftovers.ts).
     homeLeftovers: CLAUDE_HOME_LEFTOVERS,
+    installFolder: CLAUDE_INSTALL_FOLDER,
     ...(deps.legacyAccountsIo ? { legacyAccounts: createClaudeLegacyAccountsPort(deps.legacyAccountsIo) } : {}),
     // A reviewer for Codex sessions: discovery, a review-only launch in the
     // reviewer account's profile home, and the adapter (commit 5b). Claude

@@ -31,7 +31,7 @@ const WHERE = { program: 'tool', folders: { darwin: ['.local', 'bin'], linux: ['
 const FILE = `${HOME}/.local/bin/tool`
 
 /** A disk that holds `files` (path to owner), each a plain file the user may run unless listed otherwise. */
-function disk(files: Record<string, { owner?: number; plain?: boolean; runnable?: boolean }>, uid: number | undefined = 1000) {
+function disk(files: Record<string, { owner?: number; plain?: boolean; runnable?: boolean }>, uid: number | null = 1000) {
   const asked: string[] = []
   return {
     asked,
@@ -43,7 +43,7 @@ function disk(files: Record<string, { owner?: number; plain?: boolean; runnable?
         return { isFile: () => entry.plain !== false, uid: entry.owner ?? 1000 }
       },
       access: async (file: string) => { if (files[file]?.runnable === false) throw Object.assign(new Error('EACCES'), { code: 'EACCES' }) },
-      uid: () => uid,
+      uid: () => uid ?? undefined,
     },
   }
 }
@@ -81,7 +81,7 @@ describe('the installer\'s own folder below the home', () => {
 
   it('a file of root\'s is taken, and where the system keeps no user no owner is asked', async () => {
     expect(await findInInstallFolder(WHERE, 'linux', { HOME }, disk({ [FILE]: { owner: 0 } }).ports)).toBe(FILE)
-    expect(await findInInstallFolder(WHERE, 'linux', { HOME }, disk({ [FILE]: { owner: 1001 } }, undefined).ports)).toBe(FILE)
+    expect(await findInInstallFolder(WHERE, 'linux', { HOME }, disk({ [FILE]: { owner: 1001 } }, null).ports)).toBe(FILE)
   })
 
   it('a home that is not a full path, and a part that is not a plain name, look at nothing', async () => {

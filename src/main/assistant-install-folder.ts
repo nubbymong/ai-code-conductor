@@ -21,14 +21,34 @@ const DISK: InstallFolderPorts = {
   uid: () => process.getuid?.(),
 }
 
-/** The full path of the program in its installer's folder below the home, or null. */
+/** A part of a path: a plain name, never `.`, `..` or one that holds a separator. */
+const plainName = (part: string): boolean => /^[A-Za-z0-9._-]+$/.test(part) && part !== '.' && part !== '..'
+
+/** The full path of the program in its installer's folder below the home, or null. macOS and Linux only: on Windows
+ *  an installer's folder is put on PATH, which every lookup walks. A link is followed as running it follows it, and
+ *  what it leads to must be a plain file this user may run, owned by this user or by root. */
 export async function findInInstallFolder(
   where: ProviderInstallFolder | undefined,
   platform: NodeJS.Platform,
   env: Readonly<NodeJS.ProcessEnv>,
   ports: InstallFolderPorts = DISK,
 ): Promise<string | null> {
-  return null
+  if (platform !== 'darwin' && platform !== 'linux') return null
+  const folder = where?.folders[platform]
+  if (!where || !folder?.length || ![...folder, where.program].every(plainName)) return null
+  const home = env.HOME || os.homedir()
+  if (!home || !posix.isAbsolute(home)) return null
+  const file = posix.join(home, ...folder, where.program)
+  try {
+    const found = await ports.stat(file)
+    if (!found.isFile()) return null
+    const uid = ports.uid()
+    if (uid !== undefined && found.uid !== uid && found.uid !== 0) return null
+    await ports.access(file, fsConstants.X_OK)
+    return file
+  } catch {
+    return null
+  }
 }
 
 const declared = new Map<string, ProviderInstallFolder>()

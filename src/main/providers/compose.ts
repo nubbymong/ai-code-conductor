@@ -7,6 +7,7 @@ import type { ProviderId } from '../../shared/providers'
 import { PROVIDER_IDS } from '../../shared/providers'
 import type { ProviderPackageFactory } from './core'
 import { registerProviderPackage, listProviderPackages, tryGetProviderPackage } from './core'
+import { declareInstallFolder } from '../assistant-install-folder'
 import { createClaudePackage, claudeUsageRead } from './claude'
 import type { ClaudeLegacyAccountsIo, ClaudeReviewPorts, ClaudeAuthPorts } from './claude'
 import { createCodexPackage, cliCommandLine, codexShellEnv, runCodexCli, defaultCodexRunDeps, flushPendingCodexKills, codexMxcFileStore } from './codex'
@@ -161,6 +162,8 @@ const PACKAGE_FACTORIES: Readonly<Record<ProviderId, ProviderPackageFactory>> = 
  *  provider because two others happen to be registered already. */
 export function composeProviders(): void {
   for (const id of PROVIDER_IDS) if (!tryGetProviderPackage(id)) registerProviderPackage(PACKAGE_FACTORIES[id]())
+  // Where each package's program is when the login shell names none, for the lookups in the app's shared code.
+  for (const p of listProviderPackages()) if (p.installFolder) declareInstallFolder(p.installFolder)
 }
 
 export function composedProviderIds(): readonly string[] {

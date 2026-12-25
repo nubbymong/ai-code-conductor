@@ -5,6 +5,7 @@ import { AGENTS_ENV, LEFT_OUT_ENV, askPromptEnvValue } from '../../terminal-laun
 import { SESSION_NAME_ENV } from '../../session-name-launch'
 import { findOnWindowsPath, windowsEnvValue, withFullyQualifiedProgramLookup } from '../../windows-programs'
 import { CLAUDE_LOOKUP_UNDER_WAY, CLAUDE_NOT_ON_PATH, CLAUDE_PATH_NOT_ANSWERING, CLAUDE_WINDOWS_NAMES, claudeFromPowerShellProfileForLaunch, claudeInLoginShellPathForLaunch, claudeOnWindowsPathAnswered, claudeOnWindowsPathUnanswered, claudeOnWindowsPathWalkedRecently, recentClaudeInLoginShellPath, recentClaudeOnWindows, recordClaudeOnWindows } from '../../claude-cli-probe'
+import { programToRun } from '../../assistant-install-folder'
 import { launchLookupsArmed } from '../../launch-lookups-armed'
 import { GSUDO_NOT_FOUND, GSUDO_LOOKUP_UNDER_WAY, recentGsudo, warmGsudo } from '../../gsudo-lookup'
 import { LEGACY_PIN_NOT_USED, isValidLegacyVersion } from '../../../shared/legacy-version'
@@ -246,7 +247,7 @@ export function findClaudeOnWindows(env: NodeJS.ProcessEnv = process.env, stat?:
 export function resolveClaudeBinary(legacyVersion?: LegacyVersion, env: NodeJS.ProcessEnv = process.env): { cmd: string; args: string[] } {
   if (legacyVersion?.enabled && legacyVersion.version) logInfo(`[claude-provider] ${LEGACY_PIN_NOT_USED}`)
 
-  if (os.platform() !== 'win32') return { cmd: recentClaudeInLoginShellPath(env, os.platform())?.claude ?? 'claude', args: [] }
+  if (os.platform() !== 'win32') return { cmd: recentClaudeInLoginShellPath(env, os.platform())?.claude ?? programToRun('claude'), args: [] }
 
   const found = findClaudeOnWindows(env)
   if (found) return { cmd: found, args: [] }
