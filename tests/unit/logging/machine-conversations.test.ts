@@ -391,6 +391,21 @@ describe('which file is which', () => {
     expect(holding('a new head')).toHaveLength(1)
   })
 
+  it('gives a file that grew out of another its own copy when it is listed alone', async () => {
+    const t = watch(createMachineConversations(deps()), 'tab1')
+    const both = said('the first turn') + said('the second turn')
+    t.machine.put(1, said('the first turn'), 'conversation', 1, sid(9))
+    t.machine.put(2, both, 'conversation', 2, sid(9))
+    await t.turn()
+    // The next start's holder names the longer of the two alone.
+    machines.set(DID_A, machine())
+    const u = watch(createMachineConversations(deps()), 'tab1')
+    u.machine.put(7, both + said('the third turn'), 'conversation', 3, sid(9))
+    await u.turn()
+    expect(holding('the second turn')).toHaveLength(1)
+    expect(holding('the third turn')).toHaveLength(1)
+  })
+
   it('keeps one copy for two tabs that list one file, as when one takes up a conversation the other had', async () => {
     const mc = createMachineConversations(deps())
     const one = watch(mc, 'tab1')

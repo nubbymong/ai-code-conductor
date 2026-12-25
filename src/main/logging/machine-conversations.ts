@@ -365,9 +365,9 @@ export function createMachineConversations(deps: MachineConversationsDeps) {
       }
       const free = made.filter((c) => !used.has(c.id))
       const mine = new Set(t.ids.values())
-      // Each copy goes to the file it matches; a file that matches none takes a number of its own, so no copy is begun over
-      // with another file's bytes.
-      for (const c of [...free, ...made.filter((c) => c.meta.taken && used.has(c.id) && !mine.has(c.id))]) {
+      // Each copy goes to the file it matches, the longest first (a file may have grown out of another); a file that matches
+      // none takes a number of its own, so no copy is begun over with another file's bytes.
+      for (const c of [...free, ...made.filter((c) => c.meta.taken && used.has(c.id) && !mine.has(c.id))].sort((a, b) => b.meta.taken - a.meta.taken)) {
         for (const entry of left) {
           if (!await isOf(files, gen, entry, c.meta)) continue
           give(entry, c.id)
