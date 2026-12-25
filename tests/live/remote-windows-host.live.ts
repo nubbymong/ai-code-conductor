@@ -929,13 +929,16 @@ async function tokenOn(r: Round, shell: ShellId): Promise<void> {
     // The read finds the holder by its session, so it would find a command line with the value.
     expect(processesWith(sid).length).toBeGreaterThan(0)
     expect(processesWith(tail.slice(0, 32))).toEqual([])
-    const home = r.m.home.split("'").join("''")
+    // Three folders of the account there: the helper's own, %LOCALAPPDATA%\aicc (the device folder's parent: the owner file, the
+    // helper's copy, the holders' store and session files); ~\.aicc\accounts, the sign-in folders of the accounts; and the
+    // temporary folder.
+    const folders = [path.win32.dirname(deviceOf(r.m).dev), `${r.m.home}\\.aicc\\accounts`, `${r.m.home}\\AppData\\Local\\Temp`]
     const look = onHost(account('administrator'), [
-      `foreach($w in @('aicc-owner','${tail}')){$n=0;foreach($d in @('${home}\\.aicc','${home}\\AppData\\Local\\Temp')){if(Test-Path -LiteralPath $d){$n+=@(Get-ChildItem -LiteralPath $d -Recurse -File -Force -ErrorAction SilentlyContinue | Select-String -SimpleMatch -List -Pattern $w -ErrorAction SilentlyContinue).Count}};Write-Output ('FOUND:'+$n)}`,
+      `foreach($w in @('aicc-owner','${tail}')){$n=0;foreach($d in @(${folders.map((f) => psLiteral(f)).join(',')})){if(Test-Path -LiteralPath $d){$n+=@(Get-ChildItem -LiteralPath $d -Recurse -File -Force -ErrorAction SilentlyContinue | Select-String -SimpleMatch -List -Pattern $w -ErrorAction SilentlyContinue).Count}};Write-Output ('FOUND:'+$n)}`,
     ])
     expect(look.status, look.err).toBe(0)
     const found = [...String(look.out).matchAll(/FOUND:(\d+)/g)].map((m) => Number(m[1]))
-    // The first word is one the helper's folder holds, which proves the files are read.
+    // The first word is one the helper's own folder holds (the owner file), which proves the files are read.
     expect(found[0]).toBeGreaterThan(0)
     expect(found[1]).toBe(0)
   } finally {
