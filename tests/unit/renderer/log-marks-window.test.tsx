@@ -104,10 +104,18 @@ describe('the canvas pane opened and closed', () => {
     }
   })
 
-  it('a tab that went away with its pane open is not a close, and a saved drawing read in is not an opening', () => {
+  it('a tab that went away with its pane open is not a close, and a saved drawing read in is not an opening', async () => {
     pane().setOpen(SID, true)
     mark.mockClear()
     pane().reconcile([])
+    expect(mark).not.toHaveBeenCalled()
+
+    const drawing = { id: 'd1', name: 'One', scene: null, createdAt: 1, updatedAt: 1 }
+    const api = (window as any).electronAPI
+    api.config = { load: vi.fn().mockResolvedValue({ failed: false, value: { bySessionId: { saved: { drawings: [drawing], activeDrawingId: 'd1', isOpen: true } } } }), save: vi.fn().mockResolvedValue(true) }
+    pane().forgetDrawings()
+    await pane().readDrawings()
+    expect(pane().bySessionId.saved.drawings).toHaveLength(1)
     expect(mark).not.toHaveBeenCalled()
   })
 })
