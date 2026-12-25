@@ -37,6 +37,7 @@ vi.mock('../../../src/renderer/stores/configStore', () => ({
 let logsView: 'chat' | 'plain' | undefined
 // The assistants Settings turned off (the Index rows of the Logs group): provider ids, as saved.
 let offProviders: string[] | undefined
+let machinesOff: string[] = []
 const updateSettings = vi.fn()
 const settingsListeners = new Set<() => void>()
 vi.mock('../../../src/renderer/stores/settingsStore', async () => {
@@ -44,8 +45,8 @@ vi.mock('../../../src/renderer/stores/settingsStore', async () => {
   let cache: any = null
   let cacheKey = ''
   const state = () => {
-    const key = `${globalLogging}|${logsView}|${JSON.stringify(offProviders)}`
-    if (key !== cacheKey) { cacheKey = key; cache = { settings: { loggingEnabled: globalLogging, logsView, loggingOffProviders: offProviders }, updateSettings } }
+    const key = `${globalLogging}|${logsView}|${JSON.stringify(offProviders)}|${machinesOff}`
+    if (key !== cacheKey) { cacheKey = key; cache = { settings: { loggingEnabled: globalLogging, logsView, loggingOffProviders: offProviders, transcriptsMachinesOff: machinesOff }, updateSettings } }
     return cache
   }
   const subscribe = (l: () => void) => { settingsListeners.add(l); return () => { settingsListeners.delete(l) } }
@@ -174,6 +175,24 @@ describe('LogsPane (logs2)', () => {
     expect(chrome.textContent).not.toContain('Live')
     expect(container.querySelector('[data-testid="chat-transcript"]')).toBeTruthy()
     cleanup()
+  })
+
+  it('an ssh session whose machine is left out says so, with the way to the Machines page', async () => {
+    machinesOff = ['m1']
+    session = { ...session, sessionType: 'ssh', remoteDid: 'm1', remoteConversations: false }
+    const asked: unknown[] = []
+    const heard = (e: Event) => asked.push((e as CustomEvent).detail)
+    window.addEventListener('app:openMachines', heard)
+    const { container, cleanup } = await mount(<LogsPane sessionId="s1" />)
+    const state = container.querySelector('[data-testid="log-empty-state"]') as HTMLElement
+    expect(state.textContent).toContain('Left out on the Machines page')
+    expect(state.textContent).not.toContain('Not read')
+    const open = [...state.querySelectorAll('button')].find((b) => b.textContent === 'Open Machines')!
+    await act(async () => { open.click() })
+    expect(asked).toEqual([{ did: 'm1' }])
+    window.removeEventListener('app:openMachines', heard)
+    cleanup()
+    machinesOff = []
   })
 
   it('an ssh session with no line copied yet waits for one, and names no folder of the machine', async () => {
