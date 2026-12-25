@@ -3,20 +3,23 @@
  * The status strip shows when each limit resets, in the page's local time,
  * and it has room for an hour of one digit: with two, the words are cut and the
  * walk fails. So whatever hour a run starts at, the zone makes the local time
- * one where the sample's reset times are short.
+ * one where the sample's reset times are short. Only a walk that asks for it
+ * gets the zone: every other walk keeps the runner's clock, by which the app's
+ * main process dates what it lists, so the page and it agree.
  *
  * The sample's own figures are read from the staging; nothing is started.
  */
 import { describe, it, expect } from 'vitest'
-import { readFileSync } from 'fs'
+import { readdirSync, readFileSync } from 'fs'
 import { join, resolve } from 'path'
 import { createRequire } from 'module'
 
 const REPO = resolve(__dirname, '..', '..', '..')
 const req = createRequire(join(REPO, 'scripts', 'guide-walks', 'lib', 'clock.cjs'))
 type Zone = { id: string; hours: number }
-const { zoneFor } = req('./clock.cjs') as { zoneFor: (utcHour: number) => Zone }
-const { camera } = req('../record.cjs') as { camera: (page: unknown, zone: Zone) => Promise<unknown> }
+const { zoneFor, zoneOf } = req('./clock.cjs') as { zoneFor: (utcHour: number) => Zone; zoneOf: (walk: unknown, utcHour: number) => Zone | null }
+const { camera } = req('../record.cjs') as { camera: (page: unknown, zone: Zone | null) => Promise<unknown> }
+const WALK_DIR = join(REPO, 'src', 'shared', 'guide', 'walks')
 const { ACCOUNTS } = createRequire(join(REPO, 'scripts', 'readme-shots', 'stage', 'content.js'))('./content.js') as { ACCOUNTS: { sessionResetsInMin: number; weeklyResetsInDays: number }[] }
 
 const MIN = 60_000
@@ -59,5 +62,21 @@ describe('the zone of the recorded page', () => {
     // The stage knows its own app by when the system says it started: a zone
     // changed under the runner moves what the system says.
     expect(readFileSync(join(REPO, '.github', 'workflows', 'guide-walks.yml'), 'utf8')).not.toMatch(/tzutil|Set-TimeZone/)
+  })
+
+  it('is not given to a walk that does not ask for it', async () => {
+    const sent: string[] = []
+    const cdp = { send: async (method: string) => { sent.push(method) } }
+    for (const walk of [{}, { sample: {} }, { sample: { states: { storefront: 'idle' } } }]) expect(zoneOf(walk, 20), JSON.stringify(walk)).toBeNull()
+    await camera({ context: () => ({ newCDPSession: async () => cdp }) }, zoneOf({ sample: {} }, 20))
+    expect(sent).not.toContain('Emulation.setTimezoneOverride')
+    // The size of the window is held all the same.
+    expect(sent).toContain('Emulation.setDeviceMetricsOverride')
+    expect(zoneOf({ sample: { zone: true } }, 20)).toEqual(zoneFor(20))
+  })
+
+  it('is asked for by the status line walk alone', () => {
+    const asking = readdirSync(WALK_DIR).filter((f) => f.endsWith('.json') && zoneOf(JSON.parse(readFileSync(join(WALK_DIR, f), 'utf8')), 20))
+    expect(asking).toEqual(['status-line.json'])
   })
 })
