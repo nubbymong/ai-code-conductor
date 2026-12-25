@@ -12,12 +12,14 @@ vi.mock('electron', () => ({ app: { getPath: () => os.tmpdir(), getVersion: () =
 import { initSentinel, setSentinelMachines, sentinelMachinesChanged } from '../../src/main/sentinel'
 import { machineVersionFindings, type MachineVersions } from '../../src/main/sentinel/sentinel-machines'
 import { versionCheckOf } from '../../src/main/sentinel/supported-range'
+import { createClaudeVersionCheck } from '../../src/main/providers/claude/version-check'
+import type { ProviderId } from '../../src/shared/providers'
 import { createClaudePackage } from '../../src/main/providers/claude'
 import { createCodexPackage } from '../../src/main/providers/codex'
 import { registerProviderPackage, _resetProviderRegistryForTest } from '../../src/main/providers/core'
 import type { SentinelState } from '../../src/main/sentinel/sentinel-state'
 
-const OLD = '1.0.0'
+const OLD = '0.1.0'
 const NEW = '99.0.0'
 const box = (name: string, versions: MachineVersions['versions'], did = 'a'.repeat(32)): MachineVersions => ({ did, name, versions })
 
@@ -38,16 +40,20 @@ beforeEach(() => {
 afterEach(() => { fs.rmSync(dir, { recursive: true, force: true }) })
 
 describe('a machine\'s versions in Sentinel', () => {
-  it('a version under the app\'s minimum raises the package\'s own finding, naming the machine, for each assistant alike', () => {
+  it('a version under a floor raises the package\'s own finding, naming the machine, for each assistant alike', () => {
+    // Claude Code's floors are the manifest's (none today): a floor of the test's own shows the same door serves it.
+    const floor = createClaudeVersionCheck([{ id: 'f1', area: 'sessions', contract: 'a floor', files: [], failureMode: 'x', severity: 'high', configFixable: false, minCcVersion: '2.0.0' }])
+    const checkOf = (id: ProviderId) => (id === 'claude' ? floor : versionCheckOf(id))
     for (const id of ['claude', 'codex'] as const) {
-      const local = versionCheckOf(id)!.raised(OLD)
+      const local = checkOf(id)!.raised(OLD)
       expect(local.length, `${id} raises nothing for ${OLD}`).toBeGreaterThan(0)
-      const got = machineVersionFindings([box('Rocky', { [id]: OLD })], versionCheckOf)
+      const got = machineVersionFindings([box('Rocky', { [id]: OLD })], checkOf)
       expect(got.map((f) => f.id)).toEqual(local.map((f) => `machine:${'a'.repeat(32)}:${f.id}`))
       for (const [i, f] of got.entries()) {
         expect(f.title).toBe(`${local[i].title} on Rocky`)
         expect(f.badgeText).toBe(`${local[i].badgeText} on Rocky`)
         expect(f.evidence.startsWith('Rocky: ')).toBe(true)
+        expect(f.evidence).not.toContain('Settings, Accounts')
         expect([f.provider, f.severity, f.status]).toEqual([id, local[i].severity, 'open'])
       }
     }
@@ -69,6 +75,25 @@ describe('a machine\'s versions in Sentinel', () => {
     machines = []
     sentinelMachinesChanged()
     expect(machineFindings()).toEqual([])
+  })
+
+  it('a Check that read no version keeps the finding; a machine gone takes even a muted one', () => {
+    machines = [box('Rocky', { codex: OLD })]
+    sentinelMachinesChanged()
+    machines = [box('Rocky', {})]
+    sentinelMachinesChanged()
+    expect(machineFindings()).toHaveLength(1)
+    state.setStatus(machineFindings()[0].id, 'muted')
+    machines = []
+    sentinelMachinesChanged()
+    expect(machineFindings()).toEqual([])
+  })
+
+  it('records that do not read change nothing', () => {
+    machines = [box('Rocky', { codex: OLD })]
+    sentinelMachinesChanged()
+    setSentinelMachines(() => { throw new Error('not read') })
+    expect(machineFindings()).toHaveLength(1)
   })
 
   it('a renamed machine is named by its new name, and a dismissed finding stays dismissed', () => {

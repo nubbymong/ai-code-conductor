@@ -94,15 +94,24 @@ describe('Sentinel reads a harness\'s version backstop from the registry', () =>
     ({ id, area: 'a', contract: 'c', files: [], failureMode: 'f', severity, configFixable: false, affectedFeature: 'logs', minCcVersion })
   const stored = (...ids: string[]) => ids.map((id) => ({ id, kind: 'compat' as const, severity: 'high' as const, title: 't', evidence: 'e', status: 'open' as const, createdAt: 1 }))
 
-  it('Claude Code states one, the second harness none, and nothing is found for a harness that is not registered', async () => {
-    expect(claude().setup?.versionCheck).toBeDefined()
-    expect((await second()).setup?.versionCheck).toBeUndefined()
+  it('each harness states one, and nothing is found for a harness that is not registered', async () => {
+    // 2.1.3-beta.44: the second harness states one too, so a machine's version is compared as this computer's is.
     registerProviderPackage(claude())
     registerProviderPackage(await second())
     expect(versionCheckOf(DEFAULT_PROVIDER_ID)).not.toBeNull()
-    expect(versionCheckOf(SECOND)).toBeNull()
+    expect(versionCheckOf(SECOND)).not.toBeNull()
     _resetProviderRegistryForTest()
     expect(versionCheckOf(DEFAULT_PROVIDER_ID)).toBeNull()
+    expect(versionCheckOf(SECOND)).toBeNull()
+  })
+
+  it('the second harness\'s: the minimum of its own range, and nothing at or above it', async () => {
+    registerProviderPackage(await second())
+    const check = versionCheckOf(SECOND)!
+    const { minimum } = supportedVersionsOf(SECOND)!
+    expect(check.raised('0.0.1').map((f) => f.severity)).toEqual(['high'])
+    expect(check.raised(minimum)).toEqual([])
+    expect(check.retired(check.raised('0.0.1'), minimum)).toEqual(check.raised('0.0.1').map((f) => f.id))
   })
 
   it('the shipped manifest carries no floors, so the package raises nothing and retires every stored floor finding', () => {

@@ -497,7 +497,6 @@ describe('the harness contract: each registered package claims a level, and is h
    *  definition's fragment (2026-12-15-b39-harness-definition-pr1.md) records
    *  how the gap was first named. */
   const KNOWN_GAPS: ReadonlyArray<readonly [string, string, Place, string]> = [
-    ['claude', 'sentinel', 'helperThere', 'versionOnMachine'],
     // Claude Code shows and changes its mode in its own screen (Shift+Tab, /plan); no command names one, so the app has no
     // control for it (#847).
     ['claude', 'mode', 'local', 'modeFromTheApp'],
@@ -509,7 +508,6 @@ describe('the harness contract: each registered package claims a level, and is h
     ['codex', 'statusLine', 'local', 'runningModelAndReasoning'],
     ['codex', 'statusLine', 'helperHere', 'runningModelAndReasoning'],
     ['codex', 'statusLine', 'helperThere', 'runningModelAndReasoning'],
-    ['codex', 'sentinel', 'helperThere', 'versionOnMachine'],
   ]
 
   /** THE ITEMS THE CHECKLIST GAINED when it went from 13 items to 19 (the harness

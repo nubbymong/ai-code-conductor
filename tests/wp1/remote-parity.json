@@ -417,16 +417,8 @@
   {
    "id": "D57",
    "what": "Sentinel checks the version of the CLI",
-   "state": "missing",
-   "issues": [
-    829
-   ],
-   "closes": "later",
-   "why": "Here: src/main/sentinel/index.ts. On a machine: src/main/providers/claude/index.ts and src/main/providers/codex/index.ts: declared as a gap on a machine. No pull request of beta.42 closes it; it stays listed with its issue. Mend when built: Run the same check on the version the last machine Check found.",
-   "gaps": [
-    "claude|sentinel|helperThere|versionOnMachine",
-    "codex|sentinel|helperThere|versionOnMachine"
-   ]
+   "state": "same",
+   "why": "Closed in 2.1.3-beta.44: the version a machine's last Check read goes into the comparison the local one goes into (src/main/sentinel/sentinel-machines.ts, each package's setup.versionCheck), with the machine's name in the finding. No read of its own; the finding goes when a later Check reads a version that no longer raises it, or the machine leaves the list."
   },
   {
    "id": "D58",

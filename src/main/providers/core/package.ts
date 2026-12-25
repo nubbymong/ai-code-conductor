@@ -186,8 +186,9 @@ export interface ProviderSetupOperations {
 /** What a package's backstop says of an installed version. Pure: it reads
  *  nothing and sends nothing. */
 export interface ProviderVersionCheck {
-  /** The findings `installed` raises. */
-  raised(installed: string): SentinelFinding[]
+  /** The findings `installed` raises. `onMachine`: the version is another
+   *  machine's (its last Check), so words about this computer are left out. */
+  raised(installed: string, where?: { onMachine?: boolean }): SentinelFinding[]
   /** The ids among `stored` (findings it raised before) whose cause `installed`
    *  has put right: the caller closes the open ones. */
   retired(stored: readonly SentinelFinding[], installed: string): string[]
