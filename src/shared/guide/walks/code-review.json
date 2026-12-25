@@ -20,11 +20,13 @@
       "shows": [
         {
           "file": "src/renderer/components/AgentToolsPage.tsx",
-          "testid": "tool-codex-review"
-        },
-        {
-          "file": "src/renderer/components/AgentToolsPage.tsx",
-          "testid": "tool-claude-review"
+          "testid": "tool-codex-review",
+          "with": [
+            {
+              "file": "src/renderer/components/AgentToolsPage.tsx",
+              "testid": "tool-claude-review"
+            }
+          ]
         }
       ],
       "acts": [
