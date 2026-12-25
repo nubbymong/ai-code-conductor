@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-25T19:00:55.394Z",
-  "head": "38a9dbeee511941aa02ecade416f3beb24036641",
-  "tree": "9c99a5630edb2d981a01719c974b10893a5feaf2",
+  "generatedAt": "2026-12-25T20:39:59.143Z",
+  "head": "ac4f8ad9dd5ebd71078ad2f99a05ee8c66c6a3c8",
+  "tree": "3704362f3a9a04bb42be9c3ca2ac2f7ac29f0b1b",
   "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 6629,
-  "excludedFileCount": 1225,
-  "scannedFileCount": 5404,
+  "trackedFileCount": 6639,
+  "excludedFileCount": 1226,
+  "scannedFileCount": 5413,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -140,8 +140,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1470,
-  "pathDigest": "37434a37bd70b2522f38b468ab19fcd8eda6a535fdfbc1b6260b4cc41064cc84",
+  "matchedPathCount": 1472,
+  "pathDigest": "856de072e89d52a45d2bceafd7221f477495b1c113880b97c31d8af5235186d4",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -2352,7 +2352,7 @@
         "P01",
         "P14"
       ],
-      "lineCount": 56
+      "lineCount": 57
     },
     {
       "path": "src/main/providers/codex/kept-hooks.ts",
@@ -2570,7 +2570,7 @@
         "P07",
         "P14"
       ],
-      "lineCount": 271
+      "lineCount": 275
     },
     {
       "path": "src/main/providers/codex/start-files.ts",
@@ -6836,6 +6836,20 @@
         "P13"
       ],
       "lineCount": 1
+    },
+    {
+      "path": "tests/unit/main/first-run-folder-links.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 13
+    },
+    {
+      "path": "tests/unit/main/first-run-folder.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 7
     },
     {
       "path": "tests/unit/main/first-start-routing.test.ts",

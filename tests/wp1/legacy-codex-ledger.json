@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "37434a37bd70b2522f38b468ab19fcd8eda6a535fdfbc1b6260b4cc41064cc84",
-  "manifestHead": "38a9dbeee511941aa02ecade416f3beb24036641",
+  "manifestPathDigest": "856de072e89d52a45d2bceafd7221f477495b1c113880b97c31d8af5235186d4",
+  "manifestHead": "ac4f8ad9dd5ebd71078ad2f99a05ee8c66c6a3c8",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -10313,6 +10313,26 @@
       "disposition": "added",
       "evidence": "new WP2 PR 3 P3.7 (row 36) test (tests/unit/main/conversation-running-time.test.ts): the running-time store keeps each conversation's time by id, refuses what is not an id or a time, keeps the most recent entries, and reads the saved list back schema-checked without undoing a later count (WP1.33, WP1.38); WP2 PR 3 P3.16a main track (WP1.68): merged gaps, the shortest dropped past the cap, gapMs kept, saved and read back; tests/unit/main/conversation-running-time.test.ts",
       "note": "created by WP2 PR 3 P3.7; pure, fake timers only"
+    },
+    {
+      "path": "tests/unit/main/first-run-folder-links.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.45 SET45 test (tests/unit/main/first-run-folder-links.test.ts, run on CI): the move over real links and junctions, the folder Codex makes for one run among them, whose links are taken away as links with their targets untouched (WP1.2)",
+      "note": "created by SET45 PR 2"
+    },
+    {
+      "path": "tests/unit/main/first-run-folder.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.45 SET45 test (tests/unit/main/first-run-folder.test.ts): the move of the first run's data folder with real files, the folders Codex makes in an account home for one run among them, not copied and taken away with the old folder (WP1.2)",
+      "note": "created by SET45 PR 2"
     },
     {
       "path": "tests/unit/main/first-start-routing.test.ts",

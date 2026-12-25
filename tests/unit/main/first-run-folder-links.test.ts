@@ -8,10 +8,11 @@ import { describe, it, expect, vi, beforeAll, afterEach } from 'vitest'
 import { existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmdirSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import * as fsp from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { moveFirstRunFolder, type FirstRunMovePorts } from '../../../src/main/first-run-folder'
 import { _setRootsForTest, mirrorsHomeEntry, setupProfileLinks, SHARED_DIR_NAMES } from '../../../src/main/account-profiles'
 import { composeProviders } from '../../../src/main/providers/compose'
+import { CODEX_THROWAWAY } from '../../../src/main/providers/codex/realm-paths'
 
 const ID = 'profile-move-test01'
 const made: string[] = []
@@ -63,6 +64,7 @@ function world(extra: Partial<FirstRunMovePorts> = {}) {
     record: (dir) => { seen.recorded = dir; roots(dir); return true },
     isRecorded: (dir) => seen.recorded === dir,
     links: { realHome: home, sharedRoot: shared, sharedNames: SHARED_DIR_NAMES, mirrored: mirrorsHomeEntry },
+    throwaway: [CODEX_THROWAWAY],
     relink: (name) => setupProfileLinks(name),
     copy: async (a, b) => { seen.copied.push(a); await fsp.copyFile(a, b) },
     ...extra,
@@ -117,6 +119,48 @@ describe('the app\'s own links', () => {
   })
 })
 
+/** Codex's name for this system, in the folder it makes for one run. */
+const SYSTEM = process.platform === 'win32' ? 'windows' : process.platform === 'darwin' ? 'macos' : 'linux'
+const codexHome = (w: ReturnType<typeof world>): string => join(w.from, 'resources', 'codex-realms', 'realm-1')
+
+/** The folder of one run, with two links whose targets stand outside the data folder, as Codex's own are to its
+ *  program (junctions on Windows, which need no right). */
+function oneRun(w: ReturnType<typeof world>): string {
+  const program = join(w.root, 'tool', 'bin', 'codex')
+  const other = join(w.root, 'tool', 'sandbox', 'helper')
+  put(program, 'the program')
+  put(other, 'its helper')
+  const run = join(codexHome(w), 'tmp', `arg0-${SYSTEM}`, 'codex-arg0x1')
+  put(join(run, '.lock'), '')
+  for (const [name, target] of [['apply_patch', program], ['applypatch', other]] as const) {
+    if (process.platform === 'win32') folderLink(dirname(target), join(run, name))
+    else symlinkSync(target, join(run, name), 'file')
+  }
+  return join(w.root, 'tool')
+}
+
+describe('the folder an assistant makes for one run', () => {
+  it('is not copied; the old one is emptied without going through a link, and what its links lead to is whole', async () => {
+    const w = world()
+    const tool = oneRun(w)
+    const before = holdsOf(tool)
+    expect(await w.move()).toEqual({ moved: true, left: [] })
+    expect(existsSync(w.from)).toBe(false)
+    expect(holdsOf(tool)).toEqual(before)
+    expect(readdirSync(join(w.to, 'resources', 'codex-realms', 'realm-1', 'tmp'))).toEqual([])
+    expect(w.seen.copied.filter((source) => /arg0|tool/.test(source.slice(w.root.length)))).toEqual([])
+  })
+
+  it('a move that fails leaves it, and what its links lead to, as they were', async () => {
+    const w = world({ record: () => false })
+    const tool = oneRun(w)
+    const [outside, from] = [holdsOf(tool), holdsOf(w.from)]
+    expect(await w.move()).toMatchObject({ moved: false, why: 'record-failed' })
+    expect(holdsOf(tool)).toEqual(outside)
+    expect(holdsOf(w.from)).toEqual(from)
+  })
+})
+
 describe('second names inside the data folder', () => {
   it('two names of one file inside the folder are two files in the new place', async () => {
     const w = world()
@@ -151,6 +195,21 @@ describe('any other link stops the move, and nothing is touched', () => {
     const w = world()
     try { rmdirSync(join(w.account, '.ssh')) } catch { unlinkSync(join(w.account, '.ssh')) }
     folderLink(join(w.home, 'Documents'), join(w.account, '.ssh'))
+    await stopped(w)
+  })
+
+  it('the folder made for one run is itself a link', async () => {
+    const w = world()
+    put(join(codexHome(w), 'auth.json'), 'sign-in')
+    mkdirSync(join(codexHome(w), 'tmp'))
+    folderLink(join(w.home, 'Documents'), join(codexHome(w), 'tmp', `arg0-${SYSTEM}`))
+    await stopped(w)
+  })
+
+  it('a link one level beside the folder made for one run', async () => {
+    const w = world()
+    mkdirSync(join(codexHome(w), 'tmp'), { recursive: true })
+    folderLink(join(w.home, 'Documents'), join(codexHome(w), 'tmp', 'other'))
     await stopped(w)
   })
 

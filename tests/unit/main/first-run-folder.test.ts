@@ -6,6 +6,7 @@ import * as fsp from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { moveFirstRunFolder, FIRST_RUN_MOVE_MARK, type FirstRunMovePorts, type FirstRunMoveStep } from '../../../src/main/first-run-folder'
+import { CODEX_THROWAWAY } from '../../../src/main/providers/codex/realm-paths'
 
 // What was flushed to the disk, in order: the real calls, noted.
 const flushed = vi.hoisted(() => [] as string[])
@@ -55,6 +56,7 @@ function world(extra: Partial<FirstRunMovePorts> = {}) {
     record: (dir) => { seen.recorded = dir; return true },
     isRecorded: (dir) => seen.recorded === dir,
     links: { realHome: join(root, 'home'), sharedRoot: join(root, 'home', '.claude'), sharedNames: ['projects'], mirrored: (n) => n.startsWith('.') && n !== '.claude' && n !== '.claude.json' },
+    throwaway: [CODEX_THROWAWAY],
     relink: (name) => { seen.relinked.push(name) },
     ...extra,
   }
@@ -71,6 +73,9 @@ function holdsOf(dir: string, rel = ''): Record<string, string> {
   }
   return out
 }
+
+class Crash extends Error {}
+const crashAt = (step: FirstRunMoveStep) => (at: FirstRunMoveStep) => { if (at === step) throw new Crash(step) }
 
 describe('a move', () => {
   it('takes every file and folder to the new place, records it, then takes the old folder away', async () => {
@@ -134,6 +139,46 @@ describe('a move', () => {
     writeFileSync(join(w.to, '.DS_Store'), 'finder')
     expect(await w.move()).toEqual({ moved: true, left: [] })
     expect(readFileSync(join(w.to, '.DS_Store'), 'utf8')).toBe('finder')
+  })
+})
+
+describe('what an assistant makes in an account home for one run', () => {
+  const HOME = join('resources', 'codex-realms', 'realm-1')
+  const put = (root: string, rel: string, text: string): void => { mkdirSync(join(root, rel, '..'), { recursive: true }); writeFileSync(join(root, rel), text) }
+
+  it('Codex declares tmp/arg0 and tmp/arg0-<system>, in the homes of its own accounts', () => {
+    expect(CODEX_THROWAWAY).toEqual({ homesDir: 'codex-realms', folders: [['tmp', 'arg0'], ['tmp', 'arg0-linux'], ['tmp', 'arg0-macos'], ['tmp', 'arg0-windows']] })
+  })
+
+  it('is not copied, and the old one is taken away with the old folder', async () => {
+    const w = world()
+    for (const folder of ['arg0', 'arg0-linux', 'arg0-macos', 'arg0-windows']) put(w.from, join(HOME, 'tmp', folder, 'codex-arg0x1', '.lock'), '')
+    put(w.from, join(HOME, 'tmp', 'arg0-windows', 'codex-arg0x1', 'apply_patch.bat'), 'run')
+    put(w.from, join(HOME, 'auth.json'), 'the sign-in')
+    expect(await w.move()).toEqual({ moved: true, left: [] })
+    expect(existsSync(w.from)).toBe(false)
+    expect(readdirSync(join(w.to, HOME, 'tmp'))).toEqual([])
+    expect(readFileSync(join(w.to, HOME, 'auth.json'), 'utf8')).toBe('the sign-in')
+  })
+
+  it('at those places only: the same names anywhere else are copied as any other folder', async () => {
+    const w = world()
+    const others = [join(HOME, 'tmp', 'other', 'f'), join(HOME, 'arg0', 'f'), join('resources', 'account-profiles', 'p1', 'tmp', 'arg0', 'f'), join('config', 'tmp', 'arg0', 'f')]
+    for (const rel of others) put(w.from, rel, 'kept')
+    expect(await w.move()).toEqual({ moved: true, left: [] })
+    expect(others.map((rel) => readFileSync(join(w.to, rel), 'utf8'))).toEqual(others.map(() => 'kept'))
+  })
+
+  it('a note names no other folder to empty', async () => {
+    const w = world({ checkpoint: crashAt('recorded') })
+    await expect(w.move()).rejects.toThrow(Crash)
+    const note = JSON.parse(readFileSync(join(w.to, FIRST_RUN_MOVE_MARK), 'utf8'))
+    writeFileSync(join(w.to, FIRST_RUN_MOVE_MARK), JSON.stringify({ ...note, throwaway: ['logs'] }))
+    writeFileSync(join(w.from, 'logs', 'since.log'), 'since')
+    delete w.ports.checkpoint
+    const done = await w.move()
+    expect(done.moved && done.left).toContain('logs')
+    expect(readFileSync(join(w.from, 'logs', 'since.log'), 'utf8')).toBe('since')
   })
 })
 
@@ -240,9 +285,6 @@ describe('anything that fails leaves everything where it was', () => {
 })
 
 describe('a start after a crash', () => {
-  class Crash extends Error {}
-  const crashAt = (step: FirstRunMoveStep) => (at: FirstRunMoveStep) => { if (at === step) throw new Crash(step) }
-
   it.each(['marked', 'copied', 'recorded'] as const)('crashed after "%s": the next one finishes the move', async (step) => {
     const w = world()
     const before = holdsOf(w.from)
