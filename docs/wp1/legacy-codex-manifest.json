@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-25T02:33:06.108Z",
-  "head": "2a7fce82d3284bfae345410bfff8603f18b13f5a",
-  "tree": "e2d26c2fa9dd3dd2a5f68c676770fb54104e175e",
+  "generatedAt": "2026-12-25T04:49:36.935Z",
+  "head": "cc03bc4766438269f24f35051c458bd313456661",
+  "tree": "19fd1a6fab0c8842fc645f5c157cd24644d186c5",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 6558,
-  "excludedFileCount": 1213,
-  "scannedFileCount": 5345,
+  "trackedFileCount": 6570,
+  "excludedFileCount": 1215,
+  "scannedFileCount": 5355,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -140,8 +140,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1446,
-  "pathDigest": "8342844bb9422a884d56d9467a2250987d56ee0d46c025cab600b65256aad995",
+  "matchedPathCount": 1450,
+  "pathDigest": "332ce0d945fc282e0ac6f50c71262bb49774795b2515b91e91c63fbded61e9c0",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -234,7 +234,7 @@
       "predicates": [
         "P12"
       ],
-      "lineCount": 13
+      "lineCount": 14
     },
     {
       "path": "docs/wp2/completion-plan.md",
@@ -3206,7 +3206,7 @@
         "P05",
         "P11"
       ],
-      "lineCount": 47
+      "lineCount": 45
     },
     {
       "path": "src/renderer/components/SetupDialog.tsx",
@@ -4010,7 +4010,7 @@
         "P05",
         "P11"
       ],
-      "lineCount": 37
+      "lineCount": 35
     },
     {
       "path": "src/renderer/stores/tipsStore.ts",
@@ -4041,14 +4041,14 @@
         "P11",
         "P12"
       ],
-      "lineCount": 289
+      "lineCount": 291
     },
     {
       "path": "src/renderer/training-steps.ts",
       "predicates": [
         "P11"
       ],
-      "lineCount": 129
+      "lineCount": 127
     },
     {
       "path": "src/renderer/types/electron.d.ts",
@@ -4487,6 +4487,13 @@
         "P13"
       ],
       "lineCount": 3
+    },
+    {
+      "path": "tests/e2e/helper-not-started.spec.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 8
     },
     {
       "path": "tests/e2e/helpers/boot-surfaces.ts",
@@ -7577,7 +7584,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 116
+      "lineCount": 111
     },
     {
       "path": "tests/unit/main/session-helper-not-held-line.test.ts",
@@ -8895,6 +8902,16 @@
       "lineCount": 30
     },
     {
+      "path": "tests/unit/remote-helper/new-conversation-kept-session.test.ts",
+      "predicates": [
+        "P07",
+        "P08",
+        "P10",
+        "P13"
+      ],
+      "lineCount": 6
+    },
+    {
       "path": "tests/unit/remote-helper/no-electron-import.test.ts",
       "predicates": [
         "P13"
@@ -9251,6 +9268,13 @@
         "P13"
       ],
       "lineCount": 10
+    },
+    {
+      "path": "tests/unit/renderer/always-new-conversation.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 3
     },
     {
       "path": "tests/unit/renderer/app-lifecycle-wiring.test.ts",
@@ -9742,7 +9766,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 4
+      "lineCount": 3
     },
     {
       "path": "tests/unit/renderer/fixtures/accounts-page-seeds.ts",
@@ -9788,13 +9812,6 @@
         "P13"
       ],
       "lineCount": 6
-    },
-    {
-      "path": "tests/unit/renderer/held-terminal-tab.test.ts",
-      "predicates": [
-        "P13"
-      ],
-      "lineCount": 4
     },
     {
       "path": "tests/unit/renderer/hello-codex-usage-copy.test.ts",
@@ -10382,6 +10399,13 @@
       "lineCount": 8
     },
     {
+      "path": "tests/unit/renderer/session-menu-restart.test.tsx",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 1
+    },
+    {
       "path": "tests/unit/renderer/session-persistence-codex-review.test.ts",
       "predicates": [
         "P01",
@@ -10630,6 +10654,14 @@
         "P13"
       ],
       "lineCount": 1
+    },
+    {
+      "path": "tests/unit/renderer/switch-account-running-work.test.tsx",
+      "predicates": [
+        "P05",
+        "P13"
+      ],
+      "lineCount": 20
     },
     {
       "path": "tests/unit/renderer/tab-on-screen.test.tsx",
@@ -11221,7 +11253,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 828,
+      "lineCount": 827,
       "truncated": true
     },
     {
