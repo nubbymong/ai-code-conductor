@@ -2303,7 +2303,9 @@ describe('the 2.1.3-beta.6 sweep', () => {
 
   it('the known issues cover a terminal that starts the usual way, a Failed helper and the folder an uninstall leaves', () => {
     const k = body('known-issues')
-    expect(k).toContain('two variables whose names differ only in capitals')
+    // 2.1.3-beta.44: names that differ only in capitals are two variables on
+    // macOS and Linux, and Windows has one of them; no terminal is refused for it.
+    expect(k).not.toContain('differ only in capitals')
     expect(k).toContain('(more than 1024 variables, a name over 255 characters, or a value over 32767 characters)')
     // 2.1.3-beta.33 (lane V3): Services is a part of the title bar's first group, not a pill of its own.
     expect(k).toContain('The Machines page can read Failed, with the reason, and Services in the title bar then reads Down, in red')
