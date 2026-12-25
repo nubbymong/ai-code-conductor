@@ -9,10 +9,14 @@
  *  - the session's end clears it at once, a restart clears it, and a tab that is not live shows none;
  *  - a session with work running never reads as asleep.
  */
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach, beforeAll } from 'vitest'
 import { createElement, act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import * as S from '../shared/claude-screens'
+import { screenAtMark } from '../../integration/b32-capture-border'
+import type { Recording } from '../../integration/b32-capture-lib'
 import { hookEventSignal, runningReadingOf, type HookEventSignal } from '../../../src/shared/hook-types'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
@@ -171,6 +175,10 @@ describe('a turn that ends with something running', () => {
   })
 })
 
+const DOT = String.fromCharCode(0xb7)
+const DOWN = String.fromCharCode(0x2193)
+const DOT_MARK = String.fromCharCode(0x25ef)
+const MODE_ROW = `${String.fromCharCode(0x23f8)} manual mode on`
 /** The ready prompt with `footer` under its box. */
 const RULE = S.plain(String.fromCharCode(0x2500).repeat(100))
 const readyWith = (footer: string): S.Row[] => [S.plain(`${String.fromCharCode(0x276f)} add a hello script`), S.plain(''), RULE, S.plain(String.fromCharCode(0x276f)), RULE, S.plain(footer), S.plain('')]
@@ -258,6 +266,71 @@ describe('what lowers a count that no event lowers', () => {
     expect(cardOn('far')).toBe(false)
     useTabLinkStore.getState().set('far', null)
     expect(counts('far')).toEqual(of(0, 3, 0))
+  })
+})
+
+describe('the screen lowers only the kinds it speaks of', () => {
+  // Claude Code 2.1.332 as recorded (tests/fixtures/b32-capture, f13): a turn that ended with an agent at work, and one
+  // with a workflow. Its footer counts no agent: the task rows name them, or a line above the box does.
+  const RECORDING = JSON.parse(readFileSync(resolve(__dirname, '../../fixtures/b32-capture/linux-x64/f13-claude-120.json'), 'utf8')) as Recording
+  const recorded: Record<string, S.Row[]> = {}
+  beforeAll(async () => {
+    for (const mark of ['main-turn-ended', 'workflow-main-ended']) recorded[mark] = (await screenAtMark(RECORDING, mark))!.rows as unknown as S.Row[]
+  })
+  const show = (rows: S.Row[]): void => { screens.cl = rows; emit('cl'); vi.advanceTimersByTime(CHECK_EVERY_MS * 4) }
+
+  it.each(['main-turn-ended', 'workflow-main-ended'])('%s: the count of the agent holds, long after', (mark) => {
+    turn('cl')
+    hook('cl', 'Stop', { tasks: [task(mark === 'main-turn-ended' ? 'subagent' : 'workflow')] })
+    show(recorded[mark])
+    vi.advanceTimersByTime(IDLE_AFTER_MS * 3)
+    expect(counts('cl')).toEqual(of(1, 0, 0))
+    expect(cardOn('cl')).toBe(true)
+  })
+
+  it('two agents after the turn ended stay two until their own ends are heard', () => {
+    turn('cl')
+    hook('cl', 'Stop', { tasks: [task('subagent', 'a1'), task('subagent', 'a2')] })
+    show(recorded['main-turn-ended'])
+    vi.advanceTimersByTime(IDLE_AFTER_MS * 3)
+    expect(counts('cl')).toEqual(of(2, 0, 0))
+    hook('cl', 'SubagentStop', { agentId: 'a1', tasks: [task('subagent', 'a1'), task('subagent', 'a2')] })
+    expect(counts('cl')).toEqual(of(1, 0, 0))
+  })
+
+  it('a footer that counts one shell says nothing of the agents', () => {
+    turn('cl')
+    hook('cl', 'Stop', { tasks: [task('subagent', 'a1'), task('subagent', 'a2'), task('shell', 's1')] })
+    show(readyWith(`  ${MODE_ROW} ${DOT} 1 shell ${DOT} ${DOWN} to manage`))
+    expect(counts('cl')).toEqual(of(2, 1, 0))
+    expect(cardOn('cl')).toBe(true)
+  })
+
+  it('each kind is lowered by its own number', () => {
+    turn('cl')
+    hook('cl', 'Stop', { tasks: [task('subagent', 'a1'), task('shell', 's1'), task('shell', 's2'), task('shell', 's3'), task('monitor', 'm1'), task('monitor', 'm2')] })
+    show(readyWith(`  ${MODE_ROW} ${DOT} 1 shell, 2 monitors`))
+    expect(counts('cl')).toEqual(of(1, 1, 2))
+    show(readyWith(`  ${MODE_ROW} ${DOT} 1 monitor`))
+    expect(counts('cl')).toEqual(of(1, 0, 1))
+    show(readyWith(`  ${MODE_ROW}`))
+    expect(counts('cl')).toEqual(of(1, 0, 0))
+  })
+
+  it('a count of no kind lowers nothing', () => {
+    turn('cl')
+    hook('cl', 'Stop', { tasks: [task('subagent', 'a1'), task('shell', 's1'), task('shell', 's2')] })
+    show(readyWith(`  ${MODE_ROW} ${DOT} 1 background task ${DOT} ${DOWN} to manage`))
+    expect(counts('cl')).toEqual(of(1, 2, 0))
+  })
+
+  it('what a task row says of itself is not the footer\'s count', () => {
+    turn('cl')
+    hook('cl', 'Stop', { tasks: [task('subagent', 'a1'), task('shell', 's1')] })
+    const rows = readyWith(`  ${MODE_ROW} ${DOT} 1 shell`)
+    rows.push(S.plain(''), S.plain(`  ${DOT_MARK} general-purpose  watch 0 monitors and 9 shells`))
+    show(rows)
+    expect(counts('cl')).toEqual(of(1, 1, 0))
   })
 })
 
