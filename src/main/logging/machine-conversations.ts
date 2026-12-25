@@ -441,7 +441,10 @@ export function createMachineConversations(deps: MachineConversationsDeps) {
     if (t.over || leftOut(t.did)) return
     // A copy a delete left to be cut is cut before anything is appended.
     if (await cutNoted(root(), t.did)) totals.delete(t.did)
-    const held = { bytes: totals.get(t.did) ?? await machineBytes(root(), t.did), max: Math.min(machineMax, t.capped ?? machineMax) }
+    const bytes = totals.get(t.did) ?? await machineBytes(root(), t.did)
+    // Room was made since an append did not fit.
+    if (t.capped !== undefined && bytes < t.capped) t.capped = undefined
+    const held = { bytes, max: t.capped ?? machineMax }
     totals.set(t.did, held.bytes)
     if (held.bytes >= held.max) {
       full(t)
@@ -467,6 +470,11 @@ export function createMachineConversations(deps: MachineConversationsDeps) {
       if (totals.has(t.did)) totals.set(t.did, held.bytes)
     }
     t.looked = true
+    // Room, and everything listed taken to its end: the tab is too large to copy no longer.
+    if (t.full && held.bytes < held.max && listing.entries.every((e) => e.size <= copyMax) && entries.every((e) => t.seen.get(e.n) === e.size)) {
+      t.full = false
+      deps.changed(t.appId)
+    }
   }
 
   /** `work` in its turn on machine `did`, after what is already asked of it: the one writer of that machine's copies. */

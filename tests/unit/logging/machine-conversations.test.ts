@@ -1104,6 +1104,35 @@ describe('the bound of one machine, with more than one file', () => {
     expect(copyText()).toContain('after it')
   })
 
+  it('stops saying a tab is too large to copy once a cut has made room and its files are taken to their end', async () => {
+    const mc = createMachineConversations(deps({ machineMax: 2500 }))
+    const t = watch(mc, 'tab1')
+    t.machine.put(1, said('x'.repeat(1000)) + answered(1))
+    await t.turn()
+    t.machine.more(1, said('y'.repeat(1500)))
+    await t.turn()
+    expect(mc.full('tab1')).toBe(true)
+    expect(noteCuts(path.join(dir, 'machine-conversations'), () => true)).toEqual([DID_A])
+    mc.cut([DID_A])
+    await mc.settle()
+    changed = []
+    await t.turn()
+    expect(copyText()).toContain('y'.repeat(1500))
+    expect(mc.full('tab1')).toBe(false)
+    expect(changed).toEqual(['tab1'])
+  })
+
+  it('goes on saying so for a tab with a file larger than one copy may hold', async () => {
+    const mc = createMachineConversations(deps({ copyMax: 300 }))
+    const t = watch(mc, 'tab1')
+    t.machine.put(1, said('x'.repeat(1000)))
+    await t.turn()
+    t.machine.put(2, said('small'), 'conversation', 2)
+    await t.turn()
+    expect(copyText()).toContain('small')
+    expect(mc.full('tab1')).toBe(true)
+  })
+
   it('reads no further file of a machine once its copies are full', async () => {
     const mc = createMachineConversations(deps({ machineMax: 100 }))
     const t = watch(mc, 'tab1')
