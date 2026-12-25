@@ -45,6 +45,7 @@
  *    that row, which leaves the dim pointer to tell).
  * A screen this does not recognise reads as no prompt: nothing is typed.
  */
+import type { ScreenRunning } from './hook-types'
 
 /** One row of a terminal's live screen, as the app's screen reader reports
  *  it: the text, the same text with every dim cell as a space, and (when the
@@ -541,20 +542,38 @@ export function claudeBackgroundTasks(lines: readonly ScreenRow[] | null | undef
 
 /** The monitors the footer counts, apart from its background tasks ("2 monitors"). */
 const MONITOR_COUNT_RE = /\b(\d{1,3}) monitors?\b/i
+/** The footer's count of shells by name ("1 shell", "2 bashes"). */
+const SHELL_COUNT_RE = /\b(\d{1,3}) (?:background )?(?:shells?|bash(?:es)?)\b/i
+/** A count of another kind, or of none: Claude Code names one kind only where all it counts are of it, else it says
+ *  "background tasks". */
+const OTHER_COUNT_RE = /\b\d{1,3} (?:(?:background|local) )?(?:tasks?|agents?|workflows?|teams?|cloud sessions?|MCP tasks?)\b/i
+/** A task row under the footer, led by its mark: its words are the session's own, and count nothing. */
+const TASK_ROW_RE = /^[\u25c9\u25cb\u25cf\u25ef] /
 
 /**
- * 2.1.3-beta.44: how many things Claude Code's screen says run under the
- * session: the background tasks and the monitors its footer counts, and 0
- * after its own words as it exits to a shell. null where the screen says
- * nothing either way (no prompt box: a question, a picker, another view).
+ * 2.1.3-beta.44: what Claude Code's screen says runs under the session: the
+ * shells and monitors its footer counts (none where it counts nothing, null
+ * where it counts "background tasks" or another kind), and nothing of agents
+ * or workflows, which its footer never counts and whose task rows stay drawn
+ * after they end; all 0 after its own words as it exits to a shell. null
+ * where no prompt box is drawn (a question, a picker, another view).
  */
-export function claudeRunningOnScreen(lines: readonly ScreenRow[] | null | undefined): number | null {
+export function claudeRunningOnScreen(lines: readonly ScreenRow[] | null | undefined): ScreenRunning | null {
   if (!lines || lines.length === 0) return null
   const box = promptBox(lines)
-  if (lines.slice(box ? box.bottom + 1 : 0).some((l) => EXITED_RE.test(l.text))) return 0
+  if (lines.slice(box ? box.bottom + 1 : 0).some((l) => EXITED_RE.test(l.text))) return { agents: 0, shells: 0, watchers: 0, total: 0 }
   if (!box) return null
-  const footer = lines.slice(box.bottom + 1, box.bottom + 1 + MAX_FOOTER_ROWS).filter((l) => FOOTER_ROW_RE.test(l.text)).map((l) => l.text.trim()).join(' ').replace(/\s+/g, ' ')
-  return claudeBackgroundTasks(lines) + Number(MONITOR_COUNT_RE.exec(footer)?.[1] ?? 0)
+  const footer = lines.slice(box.bottom + 1, box.bottom + 1 + MAX_FOOTER_ROWS).filter((l) => FOOTER_ROW_RE.test(l.text)).map((l) => l.text.trim())
+    .filter((text) => !TASK_ROW_RE.test(text)).join(' ').replace(/\s+/g, ' ')
+  const shells = SHELL_COUNT_RE.exec(footer)?.[1]
+  const watchers = MONITOR_COUNT_RE.exec(footer)?.[1]
+  const unsaid = shells === undefined && watchers === undefined && OTHER_COUNT_RE.test(footer)
+  return {
+    agents: null,
+    shells: unsaid ? null : Number(shells ?? 0),
+    watchers: unsaid ? null : Number(watchers ?? 0),
+    total: claudeBackgroundTasks(lines) + Number(watchers ?? 0),
+  }
 }
 
 /**

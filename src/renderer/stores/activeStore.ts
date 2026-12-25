@@ -6,7 +6,7 @@ import { tryGetRendererProvider } from '../providers/core'
 import { readSessionScreen } from '../components/terminal/screenRegistry'
 import { quietScreenRead } from '../components/terminal/hiddenOutputQueue'
 import { DEFAULT_PROVIDER_ID } from '../../shared/providers/ids'
-import type { HookEventSignal, RunningCount } from '../../shared/hook-types'
+import type { HookEventSignal, RunningCount, ScreenRunning } from '../../shared/hook-types'
 
 /**
  * Active sessions (the inverse of the sleep moon — owner call, 2026-08-27):
@@ -60,8 +60,9 @@ import type { HookEventSignal, RunningCount } from '../../shared/hook-types'
  *    one reading, shared/hook-types.ts), and a session with any is working
  *    and never asleep. A turn's end is the truth and replaces what was held;
  *    an agent's end only lowers it. So does the screen, by each assistant's
- *    own rule, for a turn that has ended. The session's end and a restart
- *    clear it, and a tab that is not live shows none.
+ *    own rule and only for the kinds it speaks of, for a turn that has ended.
+ *    The session's end and a restart clear it, and a tab that is not live
+ *    shows none.
  *  - A SCREEN THAT SAYS MORE is read for every open tab (2.1.3-beta.44): where
  *    a harness says its model, or what it keeps running, only on its screen
  *    (descriptor footerShown, runningFromScreenOnly). A tab that printed is
@@ -145,8 +146,8 @@ const agentsHeard = new Map<string, Map<string, number>>()
 const listed = new Map<string, RunningCount>()
 // Sessions whose main turn has ended with something running: the screen may lower what they hold.
 const turnEnded = new Set<string>()
-// Per session: the lower total its screen showed at the last look. The next look must agree.
-const saidLess = new Map<string, number>()
+// Per session: what its screen said at the last look, where that was less than was held. The next look must agree.
+const saidLess = new Map<string, ScreenRunning>()
 // Per session: what its screen says runs, where the harness says it only there, with the run it was read of.
 const onScreen = new Map<string, { count: RunningCount; run: number }>()
 // Tabs that printed since their screen was last read, and per tab: whether its harness has anything to read there, when
@@ -281,14 +282,30 @@ function noteRunning(id: string, e: HookEventSignal): void {
   armCheck()
 }
 
-/** How many things a tab's screen says run, by its assistant's own rule; null where it cannot say. */
-function runningOnScreen(id: string): number | null {
+/** What a tab's screen says runs, by its assistant's own rule; null where it cannot say. */
+function runningOnScreen(id: string): ScreenRunning | null {
   const rule = tryGetRendererProvider(sessionOf(id)?.provider ?? DEFAULT_PROVIDER_ID)?.backgroundTasksOnScreen
   if (!rule) return null
   return quietScreenRead(() => {
     const lines = readSessionScreen(id)
     return lines && lines.length > 0 ? rule(lines) : null
   })
+}
+
+/** `held` with each kind a screen says fewer of lowered to what it says, or null where it says fewer of none. */
+function lowered(held: RunningCount, said: ScreenRunning): RunningCount | null {
+  const low = {
+    agents: Math.min(held.agents, said.agents ?? held.agents),
+    shells: Math.min(held.shells, said.shells ?? held.shells),
+    watchers: Math.min(held.watchers, said.watchers ?? held.watchers),
+  }
+  return runningTotal(low) < runningTotal(held) ? low : null
+}
+
+/** What two looks both say: of each kind the higher number, and nothing where either says nothing of it. */
+function agreed(a: ScreenRunning, b: ScreenRunning): ScreenRunning {
+  const higher = (x: number | null, y: number | null): number | null => (x === null || y === null ? null : Math.max(x, y))
+  return { agents: higher(a.agents, b.agents), shells: higher(a.shells, b.shells), watchers: higher(a.watchers, b.watchers), total: Math.max(a.total, b.total) }
 }
 
 /** Whether a turn that ended holds a count its screen may lower. */
@@ -324,9 +341,11 @@ export function readTabScreen(id: string): boolean {
     if (!lines || lines.length === 0) return false
     const patch = rules.footerShown?.(lines, id, session)
     if (patch) useSessionStore.getState().updateSession?.(id, patch as Partial<Session>)
-    const n = rules.runningFromScreenOnly ? rules.backgroundTasksOnScreen?.(lines) : null
-    if (typeof n === 'number') {
-      if (n > 0) onScreen.set(id, { count: { agents: 0, shells: n, watchers: 0 }, run: session.createdAt })
+    const said = rules.runningFromScreenOnly ? rules.backgroundTasksOnScreen?.(lines) : null
+    if (said) {
+      const was = onScreen.get(id)?.count ?? NOTHING
+      const count = { agents: said.agents ?? was.agents, shells: said.shells ?? was.shells, watchers: said.watchers ?? was.watchers }
+      if (runningTotal(count) > 0) onScreen.set(id, { count, run: session.createdAt })
       else onScreen.delete(id)
       publishRunning()
     }
@@ -362,27 +381,19 @@ function readScreens(now: number): void {
   }
 }
 
-/** `count` cut to `total` things: shells go first, which end with the least said of them, then agents, then watchers. */
-function cutTo(count: RunningCount, total: number): RunningCount {
-  let over = runningTotal(count) - total
-  const cut = (n: number): number => { const take = Math.min(n, over); over -= take; return n - take }
-  const shells = cut(count.shells)
-  const agents = cut(count.agents)
-  return { agents, shells, watchers: cut(count.watchers) }
-}
-
-/** The screen may lower what a turn that ended holds, never raise it. Two looks running must say less: a footer can show
- *  another line for a moment. A screen that cannot say keeps the count. */
+/** The screen may lower what a turn that ended holds, never raise it, and only the kinds it speaks of. Two looks running
+ *  must say less: a footer can show another line for a moment. A screen that cannot say keeps the count. */
 function lowerByScreen(): void {
   for (const id of turnEnded) {
     const held = listed.get(id)
     if (!held || !isLive(id)) continue
     const said = runningOnScreen(id)
-    if (said === null || said >= runningTotal(held)) { saidLess.delete(id); continue }
+    if (!said || !lowered(held, said)) { saidLess.delete(id); continue }
     const before = saidLess.get(id)
-    if (before === undefined) { saidLess.set(id, said); continue }
+    if (!before) { saidLess.set(id, said); continue }
     saidLess.delete(id)
-    holdRunning(id, cutTo(held, Math.max(before, said)))
+    const low = lowered(held, agreed(before, said))
+    if (low) holdRunning(id, low)
   }
   publishRunning()
 }

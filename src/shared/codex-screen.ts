@@ -28,6 +28,7 @@
  * never writes, is marked by readXtermScreen (ScreenLine.staleCells) and left
  * out of the composer and the rows under it by every reader here.
  */
+import type { ScreenRunning } from './hook-types'
 import { isCodexModelId } from './model-registry'
 
 /** One row of a terminal's live screen. */
@@ -1327,12 +1328,15 @@ function backgroundRowCount(row: ScreenLine): number {
   return row.width !== undefined && row.text.length < row.width - 1 ? 0 : n
 }
 
-/** 2.1.3-beta.44: what Codex's screen says it keeps running, or null where it
+/** 2.1.3-beta.44: what Codex's screen says it keeps running: its background
+ *  terminals, the app's shells, and nothing of agents or watchers. null where it
  *  cannot say: with no composer on it (a question or a list covers it) a count
  *  the app holds stands. */
-export function codexRunningOnScreen(lines: readonly ScreenLine[] | null | undefined): number | null {
+export function codexRunningOnScreen(lines: readonly ScreenLine[] | null | undefined): ScreenRunning | null {
   const screen = lines ? readCodexScreen([...lines]).screen : null
-  return screen === 'ready' || screen === 'busy' || screen === 'starting' ? codexBackgroundTerminals(lines) : null
+  if (screen !== 'ready' && screen !== 'busy' && screen !== 'starting') return null
+  const n = codexBackgroundTerminals(lines)
+  return { agents: null, shells: n, watchers: null, total: n }
 }
 
 /** #857: how many commands Codex keeps running in the background, as its own

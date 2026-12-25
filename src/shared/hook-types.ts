@@ -35,6 +35,15 @@ export interface RunningCount {
   watchers: number
 }
 
+/** What an assistant's screen says runs (2.1.3-beta.44): by kind, null where it says nothing of that kind (never 0
+ *  there), and `total`, everything it counts, of a named kind or not. */
+export interface ScreenRunning {
+  agents: number | null
+  shells: number | null
+  watchers: number | null
+  total: number
+}
+
 /** The one reading of Claude Code's `background_tasks` (and of a program
  *  started afresh): the counts, and whether something listed may ask a
  *  question. */

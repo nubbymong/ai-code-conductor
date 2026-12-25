@@ -9,6 +9,7 @@ import { resolveCapability } from '../../../shared/providers'
 import { joinNames, type HostSignInWords } from '../../../shared/host-accounts'
 import type { ModelControl } from '../../../shared/providers/model-control'
 import type { ModeControl } from '../../../shared/providers/mode-control'
+import type { ScreenRunning } from '../../../shared/hook-types'
 import type { ModelRegistry } from '../../../shared/model-registry'
 import type { HarnessIcon } from '../../../shared/providers/harness'
 import type { RendererConfigForm } from './config-form'
@@ -224,12 +225,12 @@ export interface RendererProviderDescriptor {
    *  harness has no such notice (Codex's asks for an install first, which a
    *  restart does not do); its update is read from versions instead. */
   readonly updateInstalledOnScreen?: (lines: readonly ProviderScreenRow[] | null | undefined) => boolean
-  /** 2.1.3-beta.34 (Restart session v2, D3): how many background tasks the
-   *  harness's screen says it runs, which a restart ends (the warning's
-   *  chip). null: this screen says nothing either way, so a count the app
-   *  holds stands (2.1.3-beta.44: the screen may lower it, never raise it,
+  /** 2.1.3-beta.34 (Restart session v2, D3): what the harness's screen says it
+   *  runs, which a restart ends (the warning's chip: `total`). null: its prompt
+   *  is not on this screen, so a count the app holds stands (2.1.3-beta.44: the
+   *  screen may lower the kinds it speaks of, never raise them,
    *  stores/activeStore.ts). Absent: none is read. */
-  readonly backgroundTasksOnScreen?: (lines: readonly ProviderScreenRow[] | null | undefined) => number | null
+  readonly backgroundTasksOnScreen?: (lines: readonly ProviderScreenRow[] | null | undefined) => ScreenRunning | null
   /** 2.1.3-beta.44: the harness's events list nothing of what it keeps
    *  running, so its screen's count is the count: read for every open tab
    *  (stores/activeStore.ts readTabScreen), it raises and lowers, and the
