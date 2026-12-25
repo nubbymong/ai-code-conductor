@@ -339,30 +339,18 @@ function seedThreeTabs(dir: string): void {
   fs.writeFileSync(metaFile, JSON.stringify({ ...meta, multiSpawnIntroVersion: meta.setupVersion }))
 }
 
-test.describe('a card\'s Restart, and New conversation each time', () => {
+// One test with an app of its own (the job's time budget counts each bound). Windows only: the stand-in is a cmd shim.
+test('a card that is not on show is restarted from its menu, and a config with New conversation each time names none, also closed and opened again', async () => {
   test.skip(process.platform !== 'win32', 'the stand-in is a cmd shim; the job that runs this spec is Windows')
+  test.setTimeout(150000)
 
-  let first: IsolatedApp | undefined
+  const first = await launchIsolatedApp({ seedExtra: seedThreeTabs, env: standInEnv })
+  const dir = first.dataDir
   let again: ElectronApplication | undefined
-
-  test.beforeAll(async () => {
-    test.setTimeout(120000)
-    first = await launchIsolatedApp({ seedExtra: seedThreeTabs, env: standInEnv })
-  })
-
-  test.afterAll(async () => {
-    test.setTimeout(60000)
-    if (again) hardKill(again)
-    if (!first) return
-    hardKill(first.app)
-    try { fs.rmSync(first.dataDir, { recursive: true, force: true }) } catch { /* a spawned shell may still hold a handle on Windows */ }
-  })
-
-  test('a card that is not on show is restarted from its menu: the tab on show stays, and the restarted one is back on its conversation', async () => {
-    test.setTimeout(120000)
-    const { page, dataDir: dir } = first!
+  try {
+    const { page } = first
     for (const id of Object.keys(TAB_FOLDER)) {
-      await expect.poll(() => startsOf(dir, id).length, { timeout: 60000, message: `no start of ${TAB_FOLDER[id]}` }).toBe(1)
+      await expect.poll(() => startsOf(dir, id).length, { timeout: 45000, message: `no start of ${TAB_FOLDER[id]}` }).toBe(1)
     }
     // The ordinary tabs are on their saved conversations; the config that starts new each time names none.
     expect(resumed(startsOf(dir, SHOWN)[0])).toBe(CONVERSATION[SHOWN])
@@ -370,6 +358,7 @@ test.describe('a card\'s Restart, and New conversation each time', () => {
     expect(resumed(startsOf(dir, EACH_TIME)[0])).toBeUndefined()
     expect(startsOf(dir, EACH_TIME)[0].argv.join(' ')).not.toContain(CONVERSATION[EACH_TIME])
 
+    // The card that is not on show, restarted from its menu: the tab on show stays, and the restarted one is back on its own.
     await expect(page.getByTestId('restoring-overlay')).toHaveCount(0, { timeout: 30000 })
     await page.locator('[data-testid="panel-tab-running"]').click()
     const onShow = page.locator('[data-terminal-active]')
@@ -377,44 +366,41 @@ test.describe('a card\'s Restart, and New conversation each time', () => {
     const shownPid = startsOf(dir, SHOWN)[0].pid
     // The app notes which conversation a start resumed a moment after it (the transcript bind's debounce).
     await page.waitForTimeout(3000)
-
     await page.locator(`.session-card[data-session-id="${HIDDEN}"]`).click({ button: 'right' })
     await page.locator('[data-testid="session-ctx-restart"]').click()
     await expect(page.locator('[data-testid="restart-warning"]')).toBeVisible({ timeout: 10000 })
     await page.locator('[data-testid="restart-warning-restart"]').click()
-
-    await expect.poll(() => startsOf(dir, HIDDEN).length, { timeout: 60000, message: 'the restarted tab did not start again' }).toBe(2)
+    await expect.poll(() => startsOf(dir, HIDDEN).length, { timeout: 30000, message: 'the restarted tab did not start again' }).toBe(2)
     expect(resumed(startsOf(dir, HIDDEN)[1])).toBe(CONVERSATION[HIDDEN])
     await expect(onShow).toHaveAttribute('data-terminal-session', SHOWN)
     expect(startsOf(dir, SHOWN)).toHaveLength(1)
     expect(alive(shownPid), 'the tab on show kept its session').toBe(true)
-  })
 
-  test('a config with New conversation each time, closed with the app and opened again, starts with no old conversation', async () => {
-    test.setTimeout(120000)
-    const dir = first!.dataDir
+    // Closed and opened again, from the app's own saved set, naming each tab's conversation as a run that was on it saves it.
+    hardKill(first.app)
     const stateOf = path.join(dir, 'resources', 'CONFIG', 'session-state.json')
-    hardKill(first!.app)
-    // The app's own saved set, naming each tab's conversation as a run that was on it saves it.
     const state = JSON.parse(fs.readFileSync(stateOf, 'utf-8')) as { sessions: Array<Record<string, unknown>> }
     expect(state.sessions.map((s) => s.id).sort()).toEqual(Object.keys(TAB_FOLDER).sort())
     const sessions = state.sessions.map((s) => ({ ...s, resumeUuid: CONVERSATION[String(s.id)], resumeCwd: s.workingDirectory }))
     fs.writeFileSync(stateOf, JSON.stringify({ ...state, sessions, savedAt: Date.now(), savedForUpdate: { fromVersion: '2.0.0' } }))
     try { fs.unlinkSync(`${stateOf}.bak`) } catch { /* none */ }
     const before = startsOf(dir, EACH_TIME).length
-
     again = await electron.launch({
       args: [APP_PATH, `--user-data-dir=${path.join(dir, 'electron-userdata-again')}`],
       env: isolatedLaunchEnv(dir, standInEnv(dir)),
     })
-    await expect.poll(() => startsOf(dir, EACH_TIME).length, { timeout: 60000, message: 'the tab did not start again' }).toBe(before + 1)
+    await expect.poll(() => startsOf(dir, EACH_TIME).length, { timeout: 45000, message: 'the tab did not start again' }).toBe(before + 1)
     const start = startsOf(dir, EACH_TIME)[before]
     expect(resumed(start)).toBeUndefined()
     expect(start.argv.join(' ')).not.toContain(CONVERSATION[EACH_TIME])
-    // The same reopening does carry an ordinary tab's conversation.
-    await expect.poll(() => startsOf(dir, SHOWN).length, { timeout: 60000, message: 'the tab on show did not start again' }).toBe(2)
+    // The same opening does carry an ordinary tab's conversation.
+    await expect.poll(() => startsOf(dir, SHOWN).length, { timeout: 45000, message: 'the tab on show did not start again' }).toBe(2)
     expect(resumed(startsOf(dir, SHOWN)[1])).toBe(CONVERSATION[SHOWN])
-  })
+  } finally {
+    if (again) hardKill(again)
+    hardKill(first.app)
+    try { fs.rmSync(dir, { recursive: true, force: true }) } catch { /* a spawned shell may still hold a handle on Windows */ }
+  }
 })
 
 // ─────────────────────────────────────────────────────────────── helpers
