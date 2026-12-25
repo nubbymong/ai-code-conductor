@@ -138,6 +138,79 @@ describeBothShapes('turns of machines', () => {
   })
 })
 
+describeBothShapes('a machine\'s session is its own', () => {
+  const here = { cwd: 'F:\\here', configId: 'cfg-here', accountKey: 'claude:acct-here', model: 'claude-opus-4-8' }
+  const there = { machine: DID_A, cwd: '/home/pat/garden', configId: null, accountKey: 'claude:acct-there', model: 'claude-opus-4-1' }
+  const sessions = (db: TkDb) => {
+    rebuilt(db)
+    return db.querySessions(PRICING, {}).rows.map((r) => {
+      const d = db.querySessionDetail(PRICING, r.key ?? r.sessionId)!
+      return { id: d.sessionId, machine: r.key !== undefined, n: d.msgCount, dir: d.projectDir, account: d.accountKey, config: d.configId, models: d.byModel.map((m) => m.model) }
+    }).sort((a, b) => Number(a.machine) - Number(b.machine))
+  }
+  const local = (n: number) => ({ id: 's1', machine: false, n, dir: 'F:\\here', account: 'claude:acct-here', config: 'cfg-here', models: ['claude-opus-4-8'] })
+  const away = (n: number) => ({ id: 's1', machine: true, n, dir: '/home/pat/garden', account: 'claude:acct-there', config: null, models: ['claude-opus-4-1'] })
+
+  it('a message met on a machine first and here after is this computer\'s: its figures, account, folder and model', () => {
+    const db = openShaped(path.join(tmp, 'tk.db'))
+    db.insertEvents([ev(1, there), ev(2, there)])
+    expect(db.insertEvents([ev(1, here)])).toBe(1)
+    expect(db.eventCount()).toBe(2)
+    expect(sessions(db)).toEqual([local(1), away(1)])
+    const only = openShaped(path.join(tmp, 'only.db'))
+    only.insertEvents([ev(1, here), ev(2, there)])
+    expect(cost(db)).toBeCloseTo(cost(only), 9)
+    only.close()
+    db.close()
+  })
+
+  it('a machine\'s turns of a session id that is this computer\'s too never join that session, its account or its turns', () => {
+    const db = openShaped(path.join(tmp, 'tk.db'))
+    db.insertEvents([ev(1, { ...here, accountKey: '' })])
+    db.setSessionAccount('s1', 'claude:acct-here', T1)
+    db.insertEvents([ev(1, there), ev(2, { ...there, accountKey: '' })])
+    rebuilt(db)
+    const rows = db.querySessions(PRICING, {}).rows
+    expect(rows.map((r) => [r.sessionId, r.key !== undefined, r.msgCount, r.accountKey]).sort()).toEqual([['s1', false, 1, 'claude:acct-here'], ['s1', true, 1, '']])
+    expect(db.querySessions(PRICING, { search: 's1' }).rows).toHaveLength(2)
+    expect(db.querySessions(PRICING, { search: DID_A.slice(0, 8) }).rows).toEqual([])
+    db.close()
+  })
+
+  it('a machine\'s turn never stamps an account on a turn of this computer', () => {
+    const db = openShaped(path.join(tmp, 'tk.db'))
+    db.insertEvents([ev(1, { ...here, accountKey: '' })])
+    expect(db.insertEvents([ev(1, there)])).toBe(0)
+    expect(db.raw.prepare('SELECT accountKey, machine FROM tk_events').all()).toEqual([{ accountKey: '', machine: '' }])
+    expect(sessions(db)).toEqual([{ ...local(1), account: '' }])
+    db.close()
+  })
+
+  it('a machine\'s session is found by its own id when this computer has none by it', () => {
+    const db = openShaped(path.join(tmp, 'tk.db'))
+    db.insertEvents([ev(1, there)])
+    expect(db.querySessionDetail(PRICING, 's1')).toMatchObject({ sessionId: 's1', key: expect.any(String), msgCount: 1, projectDir: '/home/pat/garden' })
+    expect(db.querySessionDetail(PRICING, 's')).toBeNull()
+    db.close()
+  })
+
+  it('a message two machines hold is still counted once one of them is left out', () => {
+    const db = openShaped(path.join(tmp, 'tk.db'))
+    const dir = path.join(tmp, 'machine-conversations')
+    const cursor = (p: string) => ({ path: p, size: 1, mtime: 1, lastOffset: 1, lastIngestedAt: 1, scannedTo: 1, readMark: '' })
+    db.insertEvents([ev(1, { machine: DID_A }), ev(1, { machine: DID_B })])
+    db.setFileCursor(cursor(path.join(dir, DID_A, 'a.jsonl')))
+    db.setFileCursor(cursor(path.join(dir, DID_B, 'b.jsonl')))
+    db.setFileCursor(cursor(path.join(tmp, 'local.jsonl')))
+    expect(db.forgetMachine(DID_A, dir)).toBe(1)
+    // The other machine's copy is read again from its start; a file of this computer is not.
+    expect(db.listFilePaths()).toEqual([path.join(tmp, 'local.jsonl')])
+    expect(db.insertEvents([ev(1, { machine: DID_B })])).toBe(1)
+    expect(db.eventCount()).toBe(1)
+    db.close()
+  })
+})
+
 describe('the worker and the copies of machines', () => {
   const usage = (n: number) => JSON.stringify({ type: 'assistant', timestamp: '2026-06-01T10:00:00Z', sessionId: 's1', requestId: `r${n}`, message: { id: `m${n}`, model: 'claude-opus-4-8', usage: { input_tokens: 1_000_000, output_tokens: 0 } } }) + '\n'
   const rollout = [
@@ -202,6 +275,19 @@ describe('the worker and the copies of machines', () => {
     const got = (raw.prepare("SELECT sessionId, accountKey FROM tk_events WHERE machine <> '' ORDER BY sessionId, ts, rowid").all() as Array<{ sessionId: string; accountKey: string }>).map((r) => r.accountKey)
     raw.close()
     expect(got).toEqual(['codex:acct-c', 'codex:acct-d', 'claude:acct-a', 'claude:acct-b'])
+  })
+
+  it('keeps counting a message two machines hold, in the same pass as one of them is left out', async () => {
+    const root = copiesRoot(path.join(tmp, 'data'))
+    await copy(DID_A, 'claude-jsonl', usage(2))
+    await copy(DID_B, 'claude-jsonl', usage(2) + usage(3))
+    const cbs = new Map<string, (event: string, filename: string | null) => void>()
+    const total = await start(cbs)
+    expect(await total()).toBeCloseTo(15, 5)
+    await forgetMachineCopies(root, DID_A, true)
+    cbs.get(root)!('rename', `usage.forget-${DID_A}`)
+    await tick(200)
+    expect(await total()).toBeCloseTo(15, 5)
   })
 
   it('reads a copy written while it is open, and forgets a machine left out', async () => {
