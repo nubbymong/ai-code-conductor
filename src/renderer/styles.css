@@ -3536,8 +3536,9 @@ html[data-theme="light"] .sw { --sw-ink: #000; --sw-shadow: 0 18px 36px -16px rg
    under way, and one short mark as the account changes. */
 .sl-to { display: inline-flex; min-width: 0; align-items: center; gap: 6px; color: var(--text-secondary); white-space: nowrap; }
 .sl-to > * { flex: none; }
+.sl-to svg { width: 11px; height: 11px; }
 .sl-to > .sl-addr { flex: 0 1 auto; min-width: 0; max-width: 14rem; overflow: hidden; text-overflow: ellipsis; font-family: var(--font-mono); font-size: 11px; }
-.sl-say { color: var(--text-secondary); white-space: nowrap; }
+.sl-say { padding-left: 7px; border-left: 1px solid var(--border-strong); color: var(--text-secondary); white-space: nowrap; }
 .sl-new { animation: sl-new 900ms var(--m-ease); }
 @keyframes sl-new { from { color: var(--text-primary); border-color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent); } }
 @media (prefers-reduced-motion: reduce) { .sl-new { animation: none; } }
