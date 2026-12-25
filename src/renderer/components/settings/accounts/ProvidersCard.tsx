@@ -306,7 +306,7 @@ function ProviderRow({ p, first }: { p: ProviderInstallationView; first: boolean
         toolName={p.displayName}
         providerId={p.providerId}
         testIdPrefix={`provider-${p.providerId}`}
-        onAdded={(r) => notePathHint(p.providerId, { ok: true, ...r })}
+        onAdded={(r) => { setChecked(false); notePathHint(p.providerId, { ok: true, ...r }) }}
       />
     </div>
   )
