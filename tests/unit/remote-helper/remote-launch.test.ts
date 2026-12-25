@@ -156,8 +156,10 @@ describe('the launch is the same, byte for byte (characterisation against d0be04
       const before = withStandIn(beforeLaunchSpec(m, [...files, ...beforeCliArgs(options)], beforeCliEnv(settings, options, systemPrefersDark, sid), options.ssh?.remotePath, 100, 30), m, `${folder}/bin`)
       // 2.1.3-beta.43 (PARI42 PR 9): beside the launch, the line the holder may later run for its saved limits
       // (limits-reading-declare.test.ts holds what is in it); the launch itself is as it was.
-      const { reading, ...after } = remoteLaunchOf(claudeRemoteLaunch, m, options, settings, systemPrefersDark, sid, 100, 30, tools).spec
+      // 2.1.3-beta.44 (UNI44 PR 4): and the names of the tab's conversation files (conversation-files-word.test.ts holds them).
+      const { reading, conversation, ...after } = remoteLaunchOf(claudeRemoteLaunch, m, options, settings, systemPrefersDark, sid, 100, 30, tools).spec
       if (!reading) differ.push(`no reading: ${JSON.stringify({ m: m.claudePath, remotePath, options })}`)
+      if (!conversation) differ.push(`no conversation files: ${JSON.stringify({ m: m.claudePath, remotePath, options })}`)
       rows++
       if (JSON.stringify(after) !== JSON.stringify(before)) differ.push(`${JSON.stringify({ m: m.claudePath, remotePath, options, settings, dark, tools })}\n  before ${JSON.stringify(before)}\n  after  ${JSON.stringify(after)}`)
     }

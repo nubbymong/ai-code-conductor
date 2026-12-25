@@ -8,7 +8,6 @@
  */
 import { readdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'fs'
 import { join } from 'path'
-import { codexConversationKey } from '../../shared/codex-conversation-key'
 import { DID_RE, KEEP_MODE, META_END, forgetLead, metaOf, numbersOf, type CopyMeta, type MachineStore } from './machine-copies'
 
 const names = (dir: string): string[] => { try { return readdirSync(dir) } catch { return [] } }
@@ -27,12 +26,12 @@ export function listCopies(root: string): Array<{ did: string; path: string; met
   return out
 }
 
-/** Cut the copies of the conversations `keys` (codexConversationKey of a copy's name), or every copy, to their numbers, in place.
- *  What is written beside one while it is read is read again. */
-export function cutCopies(root: string, keys: ReadonlySet<string> | null): number {
+/** Cut the copies `chosen` takes (by a copy's file name) to their numbers, in place. What is written beside one while it is read
+ *  is read again. */
+export function cutCopies(root: string, chosen: (file: string) => boolean): number {
   let cut = 0
   for (const { path, meta } of listCopies(root)) {
-    if (keys && !keys.has(codexConversationKey(meta.file))) continue
+    if (!chosen(meta.file)) continue
     const next = `${path}.cut`
     try {
       for (let pass = 0; pass < 4; pass++) {

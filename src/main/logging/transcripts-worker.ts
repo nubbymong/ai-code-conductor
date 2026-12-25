@@ -1095,7 +1095,7 @@ export function createTranscriptsWorker(
    *  deleted takes the words of its copy with it, and a machine left out takes its rows. */
   let copies = ''
   function cutDeletedCopies(keys: ReadonlySet<string>): void {
-    if (keys.size) cutCopies(copies, keys)
+    if (keys.size) cutCopies(copies, (file) => keys.has(codexConversationKey(file)))
   }
   function forgetMachine(did: string): number {
     for (const [id, tail] of [...tails]) if (tail.path.startsWith(pathJoin(copies, did) + pathSep)) tails.delete(id)

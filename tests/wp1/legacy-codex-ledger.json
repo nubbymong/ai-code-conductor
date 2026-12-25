@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "2c889850d2e5b316e30d45bbd23aedfebb6466f0e6c8c6f9f7bdfca8f0640854",
-  "manifestHead": "93f5bdabc4a5a2e06e25812dd16d8960b7c2a59f",
+  "manifestPathDigest": "5437ae9cc748c223d178b1d9c04843df7a0062ddcf5ae76d5f7ea7747fcfd0db",
+  "manifestHead": "4dcb726ad85e49d2ce6349d2b996536462b7f71d",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -3295,16 +3295,6 @@
       "disposition": "added",
       "evidence": "new 2.1.3-beta.44 lane UNI44 PR 4 module (src/main/logging/machine-conversations.ts): the conversations of tabs on other machines copied here through the helper and told to the two stores, by the same switches as here; no provider name compared, each tab brings its own format (WP1.68); tests/unit/logging/machine-conversations.test.ts",
       "note": "P14: names the rollout format"
-    },
-    {
-      "path": "src/main/logging/machine-copies-worker.ts",
-      "predicates": [
-        "P14"
-      ],
-      "category": "OTHER",
-      "disposition": "added",
-      "evidence": "new 2.1.3-beta.44 lane UNI44 PR 4 module (src/main/logging/machine-copies-worker.ts): what the two workers alone do with those copies: list, cut to numbers, take a forget note (WP1.68); tests/unit/logging/machine-transcripts.native.test.ts, tests/unit/native/tk-db-machine.native.test.ts",
-      "note": "P14: names the key a rollout is found by"
     },
     {
       "path": "src/main/logging/machine-copies.ts",
