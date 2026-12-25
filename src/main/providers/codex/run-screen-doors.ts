@@ -15,7 +15,7 @@ import type { PromptButtonResult, SubmitNotSentWhy, SubmitTextResult } from '../
 import { CODEX_COMMAND_NAME, CODEX_PERSISTENT_LEVEL, codexPromptKeeps } from '../../../shared/codex-screen'
 import { logInfo } from '../../debug-logger'
 import { CODEX_EFFORTS } from '../../sanitize-restored-spawn-options'
-import type { ComposerSubmitOptions, ComposerSubmitResult } from './composer-submit'
+import { codexTypedText, type ComposerSubmitOptions, type ComposerSubmitResult } from './composer-submit'
 
 /** The run screen's own primitives the door members type through: whether
  *  main reads the session's screen, the submit primitive, and (ADR-032) the
@@ -83,9 +83,10 @@ function turnRule(text: string): { whileWorking?: 'take'; command?: true } {
 }
 
 /** The door members, over `base`. */
-export function codexDoorMembers(base: CodexScreenPrimitives): Required<Pick<SessionRunScreen, 'retry' | 'prompt' | 'marker' | 'ask' | 'clipboard' | 'controlLine'>> {
+export function codexDoorMembers(base: CodexScreenPrimitives): Required<Pick<SessionRunScreen, 'retry' | 'prompt' | 'marker' | 'ask' | 'clipboard' | 'controlLine' | 'typedText'>> {
   return {
     controlLine: codexControlLine,
+    typedText: codexTypedText,
     /** ADR-032 (plan 2.1.3-beta.21 phase 2): Codex's own clipboard image
      *  paste, the key as one write, then its placeholder, then (a press from
      *  outside the terminal, and Snap) the sentence and Enter through the

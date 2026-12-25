@@ -395,8 +395,9 @@ async function textSettled(data: string, delayMs: number = PROMPT_ENTER_DELAY_MS
  * the next press cannot land between its slices. Since 2.1.3-beta.18
  * section 4 a Send is the prompt member of the run screen of the provider
  * that runs the session, handed the door's waits and the run; "Type it only"
- * is this door's own, for any provider with that member; a provider without
- * it takes nothing (`session-gone`, and one log line). Never rejects: a
+ * is this door's own, for any provider with that member, the text as its
+ * `typedText` gives it where it has one; a provider without the prompt
+ * member takes nothing (`session-gone`, and one log line). Never rejects: a
  * write that throws is the session gone.
  */
 async function typePrompt(sessionId: string, text: string, mode: PromptButtonMode, pressedFor: IPty | undefined, onWaiting?: () => void, stillWanted?: () => boolean): Promise<PromptButtonResult> {
@@ -422,7 +423,7 @@ async function typePrompt(sessionId: string, text: string, mode: PromptButtonMod
     const promptRefusal = (screen as SessionRunScreen & PromptRefusalReader).promptRefusal
     const refusal = typeof promptRefusal === 'function' ? await promptRefusal(sessionId, typing) : null
     if (refusal) return refusal
-    const data = `${typing.leave}${text}`
+    const data = `${typing.leave}${screen.typedText?.(text) ?? text}`
     typing.write(data)
     await textSettled(data)
     return { outcome: 'typed' }

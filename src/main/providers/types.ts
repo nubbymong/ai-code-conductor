@@ -1636,6 +1636,10 @@ export interface SessionRunScreen {
    *  'idle' only at the ready prompt; null for any other text, which is not
    *  typed. Absent: the package has none of its own to type this way. */
   controlLine?(command: string): 'take' | 'idle' | null
+  /** 2.1.3-beta.44: `text` as this CLI's prompt is to be given it, for a
+   *  door that types a text and submits nothing ("Type it only"). Absent: as
+   *  written. */
+  typedText?(text: string): string
   /** ADR-032 (plan 2.1.3-beta.21 phase 2): the CLI's own clipboard image
    *  paste on the package's own screen reading, after anything already in
    *  flight for the run (the door member `clipboard` says what it does).

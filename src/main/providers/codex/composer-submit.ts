@@ -231,6 +231,17 @@ export function pasteBody(text: string): string {
   return text.replace(/\r\n?/g, '\n')
 }
 
+/** 2.1.3-beta.44: a text as it is given to Codex's prompt, on every road
+ *  that types one. Codex can take more than its paste burst's 8 ms between
+ *  the first key of a write and the next (paste_burst.rs): a "/" then stands
+ *  in the box alone, the command list opens, and the next "/" takes the list's
+ *  first command, that "/" gone, so a folder path is never sent. A text that
+ *  starts with "/" and whose first word is no command's name therefore goes
+ *  after one space: no list opens, and Codex trims the space as it sends. */
+export function codexTypedText(text: string): string {
+  return text.startsWith('/') && !CODEX_COMMAND_NAME.test(text) ? ` ${text}` : text
+}
+
 /** The display width of one code point: 2 for the wide East Asian ranges and
  *  for a character outside the BMP (most are emoji), else 1 (an upper bound
  *  is what the fit check needs). */
@@ -667,14 +678,7 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
   // what is written between its marks, and what every step below reads.
   const paste = opts.paste === true && submitTextRefusal(text, { paste: true }) === null && needsBracketedPaste(text)
   if (!paste && submitTextRefusal(text)) return notDelivered('refused-text')
-  // 2.1.3-beta.44: Codex can take more than its paste burst's 8 ms between
-  // the first key of a write and the next (paste_burst.rs). A "/" then stands
-  // in the box alone, the command list opens, and the next "/" takes the
-  // list's first command, that "/" gone: a folder path is never sent. A text
-  // that starts with "/" and whose first word is no command's name therefore
-  // goes after one space: no list opens, and Codex trims the space as it sends.
-  const spaced = text.startsWith('/') && !CODEX_COMMAND_NAME.test(text) ? ' ' : ''
-  const body = spaced + (paste ? pasteBody(text) : text)
+  const body = codexTypedText(paste ? pasteBody(text) : text)
   const codePoints = [...body].length
   const folded = codePoints > SUBMIT_EXACT_MAX_CODE_POINTS
   // #864: past that length the text goes as one paste too: a plain write of it
