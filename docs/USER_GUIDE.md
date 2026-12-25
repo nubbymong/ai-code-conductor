@@ -767,6 +767,9 @@ runs, are neither counted nor ended there. The icon goes by itself once the app 
   **Group**. Sections from an earlier version are shown as groups, in the same
   order. The lists have no scrollbar: a chevron at an edge says there is more
   that way, and a press on it moves the list.
+- Right-click a group's name for its menu, and double-click it to rename it. The
+  small arrow beside the name points down while the list is open and right when
+  it is folded.
 - In the sidebar, **drag** a session card or a saved config to a new place in
   its own group or list, or give it the focus and press **Alt+Up** or
   **Alt+Down**. A row moves only inside the list it is in: to put a config in

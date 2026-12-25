@@ -5351,6 +5351,12 @@ describe('2.1.3-beta.44: the texts on signing in on a machine name the setup tok
     const said = 'uses its account\'s own sign-in there, or, on a machine ticked for it, the account\'s setup token (a preview, see Setup token). A config with no account starts on the one account ticked or signed in there where that account is what would sign it in, asks which when there are two or more, and otherwise uses the machine\'s own sign-in.'
     expect(all()).toContain(said)
     expect(all()).not.toContain('or the machine\'s own for a config with no account. The app does not sign an account in for you')
+    // The two other places that say what a tab with no account starts on say the same.
+    expect(all()).toContain('signed in on that machine from the Accounts page (see The Machines page, Accounts on a machine); a config with no account starts on the one account ticked or signed in there where that account is what would sign it in, asks which when there are two or more, and otherwise uses the machine\'s own sign-in.')
+    expect(all()).toContain('A remote Claude Code tab whose config names no account starts on the one account ticked or signed in there where that account is what would sign it in, asks which when there are two or more, and otherwise uses that machine\'s own login. Codex has accounts of its own (see Codex: sessions and accounts).')
+    expect(all()).toContain('A config tied to no account starts on the one account ticked or signed in there where that account is what would sign it in, asks which when there are two or more, and otherwise runs on the machine\'s own sign-in (see The Machines page, Accounts on a machine).')
+    expect(all()).not.toContain('the machine\'s own sign-in, as before')
+    expect(all()).not.toContain('names no account uses that machine\'s own login')
     const guide = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'docs', 'USER_GUIDE.md'), 'utf8').replace(/\s+/g, ' ')
     expect(guide).toContain('uses its account\'s own sign-in there, or, on a machine ticked for it, the account\'s setup token (a preview, see Setup token below). A config with no account starts on the one account ticked or signed in there where that account is what would sign it in, asks which when there are two or more, and otherwise uses the machine\'s own sign-in.')
     expect(guide).toContain('A Claude Code account can also use its setup token there, a preview (see Setup token below).')
