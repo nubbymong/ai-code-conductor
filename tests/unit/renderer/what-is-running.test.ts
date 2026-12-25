@@ -1,0 +1,294 @@
+// @vitest-environment jsdom
+/**
+ * 2.1.3-beta.44 (UNI44 PR 3): what a session is running. At the end of a turn, and at the end of a sub-agent, Claude
+ * Code lists what is still at work (background_tasks, by kind). Main makes one reading of it (shared/hook-types.ts
+ * runningReadingOf), sends the window the counts and never a description, and the activity store keeps them:
+ *  - a session is working while any count is above none, and reads done at the next end that lists nothing;
+ *  - a sub-agent's end lowers, never raises; its own entry, still listed, is left out;
+ *  - the screen lowers a count of a turn that has ended and never raises it; a screen that cannot say keeps it;
+ *  - the session's end clears it at once, a restart clears it, and a tab that is not live shows none;
+ *  - a session with work running never reads as asleep.
+ */
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { createElement, act } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import * as S from '../shared/claude-screens'
+import { hookEventSignal, runningReadingOf, type HookEventSignal } from '../../../src/shared/hook-types'
+
+;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
+
+const settingsState: any = { settings: { accountAliases: {}, accountColourOverrides: {} } }
+const profilesState: any = { profiles: [] }
+vi.mock('../../../src/renderer/hooks/useThemeController', () => ({ useResolvedTheme: () => 'dark' }))
+vi.mock('../../../src/renderer/stores/accountProfilesStore', () => ({
+  useAccountProfilesStore: (sel: any) => sel(profilesState),
+}))
+vi.mock('../../../src/renderer/stores/settingsStore', () => {
+  const useSettingsStore: any = (sel: any) => sel(settingsState)
+  useSettingsStore.getState = () => settingsState
+  return { useSettingsStore }
+})
+
+const { composeRendererProviders } = await import('../../../src/renderer/providers')
+const { useActiveStore, setupActiveListeners, teardownActiveListeners, CHECK_EVERY_MS, IDLE_AFTER_MS } =
+  await import('../../../src/renderer/stores/activeStore')
+const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
+const { useTabLinkStore } = await import('../../../src/renderer/stores/tabLinkStore')
+const { useSleepStore } = await import('../../../src/renderer/stores/sleepStore')
+const { registerScreenReader } = await import('../../../src/renderer/components/terminal/screenRegistry')
+const { sessionsAtWorkOf } = await import('../../../src/renderer/lib/sessionsAtWork')
+const { default: SessionRow } = await import('../../../src/renderer/components/sidebar/SessionRow')
+import type { Session } from '../../../src/renderer/stores/sessionStore'
+composeRendererProviders()
+
+const dataCallbacks = new Map<string, (d: string) => void>()
+const hookCallbacks = new Set<(e: HookEventSignal) => void>()
+const emit = (id: string): void => { dataCallbacks.get(id)?.('x') }
+
+/** One event as the window is told of it: the list is read in main, by the one reading, and only the counts go on. */
+function hook(sessionId: string, event: string, extra: { tasks?: unknown[]; agentId?: string; source?: string } = {}): void {
+  const payload: Record<string, unknown> = {
+    hook_event_name: event,
+    ...(extra.tasks ? { background_tasks: extra.tasks } : {}),
+    ...(extra.agentId ? { agent_id: extra.agentId } : {}),
+    ...(extra.source ? { source: extra.source } : {}),
+  }
+  const running = runningReadingOf(event, payload, extra.agentId)
+  const signal = hookEventSignal({ sessionId, event, ...(extra.agentId ? { agentId: extra.agentId } : {}), payload, ts: Date.now(), ...(running ? { running } : {}) })
+  for (const cb of hookCallbacks) cb(signal)
+}
+const task = (type: string, id = type): Record<string, string> => ({ id, type, status: 'running', description: 'a description that stays in main', command: 'sleep 999' })
+
+/** Working as the card and the list of sessions at work read it: output, or something running. */
+const cardOn = (id: string): boolean => useActiveStore.getState().activeIds.has(id) || useActiveStore.getState().running[id] !== undefined
+const counts = (id: string) => useActiveStore.getState().running[id]
+const of = (agents: number, shells: number, watchers: number) => ({ agents, shells, watchers })
+
+const START = 1_000_000
+const SESSIONS = [
+  { id: 'cl', provider: 'claude', sessionType: 'local', label: 'Checkout flow', color: '#89b4fa', status: 'idle', createdAt: 1, contextPercent: 10 },
+  { id: 'far', provider: 'claude', sessionType: 'ssh', label: 'Cart review', color: '#89b4fa', status: 'idle', createdAt: 1, contextPercent: 10 },
+]
+const setSessions = (patch: Partial<Record<string, Record<string, unknown>>> = {}): void => {
+  useSessionStore.setState({ sessions: SESSIONS.map((s) => ({ ...s, ...(patch[s.id] ?? {}) })) as never })
+}
+
+let screens: Record<string, S.Row[] | null> = {}
+let unregister: Array<() => void> = []
+
+beforeEach(() => {
+  dataCallbacks.clear()
+  hookCallbacks.clear()
+  screens = {}
+  ;(window as any).electronAPI = {
+    pty: { onData: vi.fn((id: string, cb: (d: string) => void) => { dataCallbacks.set(id, cb); return () => { dataCallbacks.delete(id) } }) },
+    hooks: { onEvent: (cb: any) => { hookCallbacks.add(cb); return () => { hookCallbacks.delete(cb) } } },
+  }
+  vi.useFakeTimers()
+  vi.setSystemTime(START)
+  useTabLinkStore.setState({ links: {}, nothing: {} })
+  useSleepStore.setState({ silentSince: {}, attentionDismissedAt: {}, graceTick: 0 })
+  setSessions()
+  unregister = ['cl', 'far'].map((id) => registerScreenReader(id, () => screens[id] ?? null))
+  setupActiveListeners()
+})
+afterEach(() => {
+  teardownActiveListeners()
+  for (const off of unregister) off()
+  vi.useRealTimers()
+})
+
+/** A turn: the prompt, some output. */
+function turn(id: string): void {
+  hook(id, 'UserPromptSubmit')
+  emit(id)
+}
+
+describe('a turn that ends with something running', () => {
+  it.each([
+    ['shell', of(0, 1, 0)],
+    ['monitor', of(0, 0, 1)],
+    ['subagent', of(1, 0, 0)],
+    ['a kind this version does not know', of(1, 0, 0)],
+  ])('%s: stays working with no output, and the next end without it is done', (kind, want) => {
+    turn('cl')
+    hook('cl', 'Stop', { tasks: [task(kind)] })
+    expect(cardOn('cl')).toBe(true)
+    expect(counts('cl')).toEqual(want)
+    vi.advanceTimersByTime(IDLE_AFTER_MS * 10)
+    expect(cardOn('cl')).toBe(true)
+    turn('cl')
+    hook('cl', 'Stop', { tasks: [] })
+    expect(cardOn('cl')).toBe(false)
+    expect(counts('cl')).toBeUndefined()
+  })
+
+  it('the window is told counts by kind and never a description or a command', () => {
+    const told: HookEventSignal[] = []
+    hookCallbacks.add((e) => told.push(e))
+    hook('cl', 'Stop', { tasks: [task('shell', 's1'), task('monitor', 'm1'), task('workflow', 'w1'), task('cloud session', 'c1'), task('MCP task', 't1')] })
+    expect(told[0]).toEqual({ sessionId: 'cl', event: 'Stop', ts: START, running: of(3, 1, 1) })
+    expect(JSON.stringify(told[0])).not.toContain('sleep 999')
+  })
+
+  it('a turn of another tab says nothing of this one', () => {
+    turn('cl')
+    hook('far', 'Stop', { tasks: [task('shell')] })
+    expect(counts('cl')).toBeUndefined()
+    expect(counts('far')).toEqual(of(0, 1, 0))
+  })
+
+  it('a sub-agent\'s end lowers, leaves itself out, and never raises', () => {
+    turn('cl')
+    hook('cl', 'Stop', { tasks: [task('subagent', 'a1'), task('shell', 's1')] })
+    // Its own entry is still listed as running when it says it ends.
+    hook('cl', 'SubagentStop', { agentId: 'a1', tasks: [task('subagent', 'a1'), task('shell', 's1'), task('shell', 's2')] })
+    expect(counts('cl')).toEqual(of(0, 1, 0))
+    // With no id to leave out (another machine's list holds kinds alone), nothing is raised.
+    hook('cl', 'SubagentStop', { agentId: 'a2', tasks: [{ type: 'subagent' }, { type: 'shell' }, { type: 'shell' }] })
+    expect(counts('cl')).toEqual(of(0, 1, 0))
+    expect(cardOn('cl')).toBe(true)
+  })
+
+  it('a new run of the program in the tab starts from none', () => {
+    turn('cl')
+    hook('cl', 'Stop', { tasks: [task('shell')] })
+    hook('cl', 'SessionStart', { source: 'compact' })
+    expect(counts('cl')).toEqual(of(0, 1, 0))
+    hook('cl', 'SessionStart', { source: 'startup' })
+    expect(counts('cl')).toBeUndefined()
+  })
+
+  it('an end with no list (an older version) clears what an earlier one said', () => {
+    turn('cl')
+    hook('cl', 'Stop', { tasks: [task('shell')] })
+    turn('cl')
+    hook('cl', 'Stop')
+    expect(counts('cl')).toBeUndefined()
+    expect(cardOn('cl')).toBe(false)
+  })
+})
+
+/** The ready prompt with `footer` under its box. */
+const readyWith = (footer: string): S.Row[] => [...S.HISTORY, S.rule(), S.plain(String.fromCharCode(0x276f)), S.rule(), S.plain(footer), ...S.blank(3)]
+
+describe('what lowers a count that no event lowers', () => {
+  const three = [task('shell', '1'), task('shell', '2'), task('shell', '3')]
+
+  it('the screen lowers it and never raises it', () => {
+    turn('cl')
+    screens.cl = readyWith('  ? for shortcuts   3 shells')
+    hook('cl', 'Stop', { tasks: three })
+    screens.cl = readyWith('  ? for shortcuts   1 shell')
+    emit('cl')
+    vi.advanceTimersByTime(CHECK_EVERY_MS * 3)
+    expect(counts('cl')).toEqual(of(0, 1, 0))
+    screens.cl = readyWith('  ? for shortcuts   9 shells')
+    emit('cl')
+    vi.advanceTimersByTime(CHECK_EVERY_MS * 3)
+    expect(counts('cl')).toEqual(of(0, 1, 0))
+    screens.cl = readyWith('  ? for shortcuts')
+    emit('cl')
+    vi.advanceTimersByTime(IDLE_AFTER_MS + CHECK_EVERY_MS * 3)
+    expect(counts('cl')).toBeUndefined()
+    expect(cardOn('cl')).toBe(false)
+  })
+
+  it('one reading that says less is not enough: a footer that shows another line for a moment keeps the count', () => {
+    turn('cl')
+    screens.cl = readyWith('  ? for shortcuts   3 shells')
+    hook('cl', 'Stop', { tasks: three })
+    vi.advanceTimersByTime(CHECK_EVERY_MS)
+    screens.cl = readyWith('  Press Ctrl-C again to exit')
+    emit('cl')
+    vi.advanceTimersByTime(CHECK_EVERY_MS)
+    screens.cl = readyWith('  ? for shortcuts   3 shells')
+    emit('cl')
+    vi.advanceTimersByTime(CHECK_EVERY_MS * 3)
+    expect(counts('cl')).toEqual(of(0, 3, 0))
+  })
+
+  it('a screen that cannot say (a question in the prompt\'s place, no view) keeps the count', () => {
+    turn('cl')
+    hook('cl', 'Stop', { tasks: three })
+    screens.cl = [S.plain('Do you want to proceed?'), S.plain('  1. Yes'), S.plain('  2. No')]
+    emit('cl')
+    vi.advanceTimersByTime(CHECK_EVERY_MS * 6)
+    screens.cl = null
+    emit('cl')
+    vi.advanceTimersByTime(CHECK_EVERY_MS * 6)
+    expect(counts('cl')).toEqual(of(0, 3, 0))
+  })
+
+  it('the program\'s own words as it exits to a shell drop it', () => {
+    turn('far')
+    hook('far', 'Stop', { tasks: three })
+    screens.far = [S.plain('Resume this session with:'), S.plain('claude --resume 0f0f'), S.plain('$ ')]
+    emit('far')
+    vi.advanceTimersByTime(CHECK_EVERY_MS * 3)
+    expect(counts('far')).toBeUndefined()
+  })
+
+  it('the session\'s end clears it at once', () => {
+    turn('cl')
+    hook('cl', 'Stop', { tasks: three })
+    setSessions({ cl: { ptyExited: true } })
+    expect(counts('cl')).toBeUndefined()
+    // A late event of the run that ended brings nothing back.
+    hook('cl', 'SubagentStop', { agentId: 'a', tasks: three })
+    expect(counts('cl')).toBeUndefined()
+  })
+
+  it('a restart clears it', () => {
+    turn('cl')
+    hook('cl', 'Stop', { tasks: three })
+    useTabLinkStore.getState().set('cl', 'restarting')
+    useTabLinkStore.getState().set('cl', null)
+    expect(counts('cl')).toBeUndefined()
+  })
+
+  it('a tab that is not live shows none and is not held: it shows again when the tab is', () => {
+    turn('far')
+    hook('far', 'Stop', { tasks: three })
+    vi.advanceTimersByTime(IDLE_AFTER_MS * 2)
+    useTabLinkStore.getState().set('far', 'off')
+    expect(cardOn('far')).toBe(false)
+    useTabLinkStore.getState().set('far', null)
+    expect(counts('far')).toEqual(of(0, 3, 0))
+  })
+})
+
+describe('a session with work running never reads as asleep', () => {
+  let container: HTMLDivElement
+  let root: Root
+  beforeEach(() => {
+    container = document.createElement('div')
+    document.body.appendChild(container)
+    root = createRoot(container)
+  })
+  afterEach(() => { act(() => { root.unmount() }); container.remove() })
+  const row = (): void => {
+    const session = useSessionStore.getState().sessions.find((s) => s.id === 'cl') as Session
+    act(() => {
+      root.render(createElement(SessionRow, {
+        session, isActive: false, needsAttention: false, isRenaming: false, renameValue: '', renameRef: { current: null },
+        onRenameChange: () => {}, onRenameFinish: () => {}, onRenameCancel: () => {}, onClick: () => {}, onContextMenu: () => {},
+      }))
+    })
+  }
+
+  it('silent for the Watchdog with a shell running: the card says working, with no moon', () => {
+    turn('cl')
+    hook('cl', 'Stop', { tasks: [task('shell')] })
+    vi.advanceTimersByTime(IDLE_AFTER_MS * 2)
+    useSleepStore.getState().applyWatchdogSessions([{ sessionId: 'cl', silent: true, idleMs: 400_000 }])
+    row()
+    expect(container.querySelector('[data-testid="moon-badge"]')).toBeNull()
+    expect(container.querySelector('[data-testid="working-badge"]')).not.toBeNull()
+  })
+
+  it('it is also one of the sessions at work the window names', () => {
+    const reads = { moving: new Set(['cl']), running: new Set(['cl']), silentSince: { cl: 1 }, dismissedAt: {} }
+    expect(sessionsAtWorkOf([{ id: 'cl' }], reads, START)).toEqual(['cl'])
+  })
+})
