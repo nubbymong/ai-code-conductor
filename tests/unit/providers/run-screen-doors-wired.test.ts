@@ -58,6 +58,15 @@ describe('the real packages offer the doors\' members', () => {
     expect(doorsOf(screen)).toEqual(['retry', 'prompt', 'marker', 'clipboard', 'ask'])
   })
 
+  // TYPE44 (2.1.3-beta.44): how a CLI's prompt is given a text, for the door that types and submits nothing.
+  it('Codex says how its prompt is given a text (typedText); Claude Code takes every text as written', () => {
+    const screen = new CodexProvider().runScreen
+    expect(screen?.typedText?.('/demo/notes is a folder')).toBe(' /demo/notes is a folder')
+    expect(screen?.typedText?.('/status page is wrong')).toBe('/status page is wrong')
+    expect(screen?.typedText?.('read /demo/notes')).toBe('read /demo/notes')
+    expect(new ClaudeProvider().runScreen?.typedText).toBeUndefined()
+  })
+
   it('neither offers the path route\'s image members any more (2.1.3-beta.22)', () => {
     expect(pathMembers(new ClaudeProvider().runScreen)).toEqual([undefined, undefined])
     expect(pathMembers(new CodexProvider().runScreen)).toEqual([undefined, undefined])
