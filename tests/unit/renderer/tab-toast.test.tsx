@@ -687,6 +687,23 @@ describe('a start\'s note and a canvas decision not delivered', () => {
     await record(list, [])
     shownWithItsTimeWhole()
   })
+
+  it('the decision gone and the note drawn, the pointer over it and away: the note leaves', async () => {
+    const list: unknown[] = []
+    canvasApi(list)
+    render()
+    await settle()
+    note()
+    tick(TOAST_HALF_MS)
+    await record(list, [BUSY])
+    expect(text()).toBe('Review 1 not delivered')
+    await record(list, [])
+    expect(text()).toBe('Not held')
+    act(() => { toastEl().dispatchEvent(new MouseEvent('pointerover', { bubbles: true })) })
+    act(() => { toastEl().dispatchEvent(new MouseEvent('pointerout', { bubbles: true })) })
+    tick(2200)
+    expect(st().notices.s1).toBeUndefined()
+  })
 })
 
 describe('motion', () => {

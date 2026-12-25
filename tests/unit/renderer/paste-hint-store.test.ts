@@ -153,6 +153,23 @@ describe('pasteHintStore: a start\'s notes', () => {
     expect(st().notices.s1).toBeUndefined()
   })
 
+  it('covered, then off the line for another word: back on show, its time waits until it is seen again', () => {
+    st().notify('s1', START('one'))
+    const key = st().notices.s1!.key
+    st().seen('s1', key)
+    vi.advanceTimersByTime(3000)
+    st().cover('s1', key)
+    st().show('s1', 'no image')
+    expect(st().notices.s1!.text).toBe('no image')
+    vi.advanceTimersByTime(5000)
+    expect(st().notices.s1!.text).toBe('one')
+    vi.advanceTimersByTime(60_000)
+    expect(st().notices.s1!.text).toBe('one')
+    st().seen('s1', key)
+    vi.advanceTimersByTime(7000)
+    expect(st().notices.s1).toBeUndefined()
+  })
+
   it('a second one while the first is up waits its turn behind it, and comes on show when the first goes', () => {
     st().notify('s1', START('one'))
     st().notify('s1', START('two'))
