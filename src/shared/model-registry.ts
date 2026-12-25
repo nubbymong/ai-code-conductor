@@ -978,6 +978,12 @@ export function codexModelShown(registry: ModelRegistry, sources: CodexModelSour
   return { name, level }
 }
 
+// ── What an account is served ──
+
+/** What the app knows an account is served: model ids. whole: the account's own list, so a model of a listed family that
+ *  is not on it is not served; else only what a session on it was seen to run, which takes nothing away. */
+export interface ServedModels { ids: readonly string[]; whole: boolean }
+
 // ── The Codex models from the installed Codex's own list ──
 
 /** The models the installed Codex lists in its own picker, read from it
