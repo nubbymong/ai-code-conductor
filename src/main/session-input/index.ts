@@ -872,15 +872,15 @@ function oneAsk(sessionId: string, question: string, go: (wanted: (writing?: boo
   if (held && held.run === run && !held.cancelled) return held.answer
   const own = { run, cancelled: false, written: false } as AskInFlight
   own.answer = go((writing) => {
-    if (writing && !own.cancelled) own.written = true
+    if (writing !== undefined && !own.cancelled) own.written = writing
     return !own.cancelled
   }).finally(() => { if (asking.get(key) === own) asking.delete(key) })
   asking.set(key, own)
   return own.answer
 }
 
-/** A waiting question is taken back (askConductor:cancel): nothing is typed for it. False where none waits, and from the
- *  moment its text is written, so a Cancel that is accepted always means nothing was typed. */
+/** A waiting question is taken back (askConductor:cancel): nothing more is typed for it. False where none waits, and while its
+ *  text is written and not taken back out, so a Cancel that is accepted always means nothing of it is sent. */
 export function cancelAskQuestion(sessionId: string, question: string): boolean {
   const held = asking.get(`${sessionId}\n${question}`)
   if (!held || held.cancelled || held.written) return false

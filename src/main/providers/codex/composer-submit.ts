@@ -329,7 +329,7 @@ export interface ComposerSubmitOptions {
    *  were cleared answers (canvas/claude-marker-typing.ts); the caller holds
    *  the check, so it knows why. Never asked once the text is typed: what was
    *  typed is always confirmed or taken back. The Watchdog's retry sets it to
-   *  "its incident is still the one it was sent for"; `writing` true: the text goes now. */
+   *  "its incident is still the one it was sent for"; `writing` true: the text goes now, false: it was taken back. */
   stillWanted?: (writing?: boolean) => boolean
   /** ADR-032 decision 6 (2.1.3-beta.21 review round 2, R2-1): whether a
    *  text that was typed but not confirmed is taken back with Ctrl+U (step
@@ -1210,6 +1210,7 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
         if (!wanted()) return withdrawn()
         const typed = await typeIntoTurn()
         if (typed !== 'later') return typed
+        wanted(false) // taken back: not written while it waits, so its caller may still take it off
         if (++turnTries >= TURN_TRIES) return timedOut(state, shot)
         rule = 'after'
         tellWaiting()
