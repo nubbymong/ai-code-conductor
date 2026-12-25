@@ -652,6 +652,7 @@ export async function readComputerClaudeAuth(env: Record<string, string>, platfo
 /** `claude auth login` for this computer's own sign-in, ready for a terminal of the app's own. A Windows command line
  *  cmd.exe is to read verbatim is one string. */
 export async function computerClaudeLoginCommand(env: Record<string, string>, platform: NodeJS.Platform = process.platform): Promise<{ file: string; args: string[] | string; env: Record<string, string> } | null> {
+  if (providerProbeRefusal('claude')) return null
   const run = await computerClaude(['auth', 'login', `--${DEFAULT_CLI_AUTH_METHOD}`], env, platform)
   return run && { file: run.file, args: run.verbatim ? run.args.join(' ') : run.args, env: run.env }
 }
