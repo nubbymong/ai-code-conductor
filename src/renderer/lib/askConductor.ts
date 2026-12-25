@@ -216,6 +216,9 @@ export const useAskNoticeStore = create<AskNoticeState>((set, get) => ({
   // A new question takes the front. What was said about the last one no longer
   // applies to it; one still waiting or not sent goes behind.
   keep: (sessionId, question) => set((s) => {
+    const held = sameAsk(s.kept, sessionId, question) ? s.notice : s.behind.find((h) => sameAsk(h.kept, sessionId, question))?.notice
+    // The same question asked again while it waits: its line, and Cancel, stay.
+    if (held?.kind === 'waiting') return {}
     let behind = s.behind.filter((h) => !sameAsk(h.kept, sessionId, question))
     if (s.kept && s.notice && s.notice.kind !== 'removed' && !sameAsk(s.kept, sessionId, question)) behind = [...behind, { kept: s.kept, notice: s.notice }].slice(1 - ASK_KEPT_MAX)
     return { kept: { sessionId, question }, notice: null, under: null, behind }
@@ -367,7 +370,7 @@ function handQuestionToRunning(id: string, question: string): void {
     // RASK-5).
     const tab = useSessionStore.getState().sessions.find((s) => s.id === id)
     if (mainAnswered && !typed && reason === 'session-gone' && askSessionIsLive(tab)) {
-      useAskNoticeStore.getState().show({ sessionId: id, kind: 'not-delivered', reason, starting: true })
+      useAskNoticeStore.getState().show({ sessionId: id, kind: 'not-delivered', reason, starting: true }, question)
       return
     }
     showAskNotice({ sessionId: id, kind: 'not-delivered', reason, typed })
