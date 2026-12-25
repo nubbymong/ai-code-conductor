@@ -19,11 +19,13 @@ const REPO = path.resolve(__dirname, '..', '..', '..')
 
 /** The sample data's own made-up text that the rules would otherwise take:
  *  the home folders of its invented machines, this computer's own loopback,
- *  and two file names that end like a private host. */
+ *  two file names that end like a private host, and an address at the name
+ *  reserved for examples (RFC 2606), where no mailbox can exist. */
 const INVENTED = [
   /^\/home\/(?:dev|deploy)(?:\/|$)/,
   /^127\.0\.0\.1$/,
   /^(?:settings|env)\.local$/i,
+  /@[a-z0-9-]+\.example$/i,
 ]
 
 /** The runner's own names, to be found in no picture. One of fewer than four

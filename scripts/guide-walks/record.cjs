@@ -203,8 +203,30 @@ async function present(page, t, { press = false, timeout = WAIT_MS } = {}) {
 
 /** Where an element is. One laid out as its children alone has no box of its
  *  own: theirs, taken together. */
+/** A terminal's row is as wide as the terminal: what a walk names is the words
+ *  in it, so their extent is the part's box. Null for anything else. */
+function wordsOfRow(el) {
+  if (!el.parentElement || !el.parentElement.classList.contains('xterm-rows')) return null
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+  let first = null
+  let last = null
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const at = node.data.search(/\S/)
+    if (at < 0) continue
+    first = first || [node, at]
+    last = [node, node.data.trimEnd().length]
+  }
+  if (!first) return null
+  const range = document.createRange()
+  range.setStart(first[0], first[1])
+  range.setEnd(last[0], last[1])
+  const words = range.getBoundingClientRect()
+  const row = el.getBoundingClientRect()
+  return words.width ? { x: words.left, y: row.top, width: words.width, height: row.height } : null
+}
+
 async function boxOf(one) {
-  return (await one.boundingBox()) || (await one.evaluate((el) => {
+  return (await one.evaluate(wordsOfRow)) || (await one.boundingBox()) || (await one.evaluate((el) => {
     const all = [...el.querySelectorAll('*')].map((c) => c.getBoundingClientRect()).filter((r) => r.width && r.height)
     if (!all.length) return null
     const x = Math.min(...all.map((r) => r.left))
@@ -634,8 +656,7 @@ async function recordWalk(ctx, walk, dir) {
     const { pad, min, max } = walk.views[name]
     return [name, { b: box, ...(pad === undefined ? {} : { pad }), ...(min === undefined ? {} : { min }), ...(max === undefined ? {} : { max }) }]
   }))
-  await judgeBoxes(ctx, walk, steps, through, dir)
-  return { steps, views: through }
+  return { steps, views: through, wrong: await judgeBoxes(ctx, walk, steps, through, dir) }
 }
 
 /** How much of the stage is one colour, in a step's picture at rest. */
@@ -655,8 +676,8 @@ async function flatShare(page, file, view) {
   return boxes.stageShare(Buffer.from(raw, 'base64'), covered)
 }
 
-/** The view rules (lib/boxes.cjs) on a recorded walk: a step that cannot be
- *  shown fails the walk by its name. */
+/** The view rules (lib/boxes.cjs) on a recorded walk: what is wrong with each
+ *  step that cannot be shown, by its name. */
 async function judgeBoxes(ctx, walk, steps, views, dir) {
   const wrong = []
   for (const step of steps) {
@@ -672,7 +693,7 @@ async function judgeBoxes(ctx, walk, steps, views, dir) {
     }
     for (const f of faults) wrong.push(`step ${step.n} "${step.title}": ${f}`)
   }
-  if (wrong.length) throw new Error(`WALK FAILED ${walk.name}: ${wrong.join('; ')}`)
+  return wrong
 }
 
 /** Every element a walk names that the feature map does not have yet. */
@@ -731,13 +752,15 @@ async function main() {
             throw new Error(`WALK FAILED ${walk.name}: setup ${i + 1}: ${String(e.message).split('\n')[0]}`)
           }
         }
-        const { steps, views } = await recordWalk(ctx, walk, dir)
-        recorded.set(id, { ...(recorded.get(id) || {}), [theme]: { walk, steps, views } })
+        const { steps, views, wrong } = await recordWalk(ctx, walk, dir)
+        if (!wrong.length) recorded.set(id, { ...(recorded.get(id) || {}), [theme]: { walk, steps, views } })
         const unmapped = toMap(steps)
         // The names, titles and words the file holds are public too.
         const told = privateText.judge('steps.json', JSON.stringify({ feature: id, name: walk.name, theme, build: VERSION, window: WINDOW, views, steps, toMap: unmapped }, null, 2), terms)
-        fs.writeFileSync(path.join(dir, 'steps.json'), `${told.text}\n`)
+        // A walk the view rules fail is written apart: its sheet is drawn, and nothing packs it.
+        fs.writeFileSync(path.join(dir, wrong.length ? 'steps-failed.json' : 'steps.json'), `${told.text}\n`)
         if (told.rules.length) failPrivate(told.rules)
+        if (wrong.length) throw new Error(`WALK FAILED ${walk.name}: ${wrong.join('; ')}`)
         for (const u of unmapped) if (!todo.some((x) => x.file === u.file && JSON.stringify(x.anchor) === JSON.stringify(u.anchor))) todo.push({ file: u.file, anchor: u.anchor, hasTestId: u.hasTestId, name: u.name })
         console.log(`--- ${id} (${theme}): ${steps.length} steps in ${Math.round((Date.now() - t0) / 1000)} s; a picture took ${ctx.cam.meanMs()} ms on average`)
       } catch (e) {

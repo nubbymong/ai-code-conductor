@@ -76,6 +76,9 @@ function restPicture(step) {
 /** What is ringed at rest, each with the view it is seen through. */
 function ringsOf(step) {
   if (step.shows && step.shows.length) return step.shows
+  // A step that cuts to another screen rings only what it names: the part
+  // pressed is not in the picture it rests on.
+  if (step.cut) return []
   const act = [...step.acts].reverse().find((a) => a.target)
   return act ? [act.target] : []
 }

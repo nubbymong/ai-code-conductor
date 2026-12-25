@@ -103,6 +103,10 @@
     "one": {
       "parts": [
         {
+          "file": "src/renderer/components/sidebar/SessionRow.tsx",
+          "session": "storefront"
+        },
+        {
           "file": "src/renderer/components/CommandBar.tsx",
           "testid": "command-add-button"
         },

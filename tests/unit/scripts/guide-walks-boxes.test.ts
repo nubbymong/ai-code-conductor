@@ -122,6 +122,12 @@ describe('the rules on a step’s boxes', () => {
     expect(B.faultsOf(step({ acts: out, shows }), views).join()).toMatch(/pressed at step/)
     expect(B.faultsOf(step({ acts: out, shows, cut: true, rest: 'after' }), views)).toEqual([])
   })
+
+  it('a step that cuts and names nothing rings nothing, the part pressed being gone', () => {
+    const out = [press([10, 10, 30, 10])]
+    expect(B.ringsOf(step({ acts: out, shows: [], cut: true, rest: 'after' }))).toEqual([])
+    expect(B.faultsOf(step({ acts: out, shows: [], cut: true, rest: 'after' }), views)).toEqual([])
+  })
 })
 
 describe('no nearly empty picture', () => {

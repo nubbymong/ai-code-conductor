@@ -4,7 +4,7 @@ above light, with what is ringed, its view, size and share of one colour.
     python sheets.py <recording folder> --out <folder>
 
 The recorder wrote each step's picture at rest into its steps.json (atRest); a walk without it shows the step's last
-picture whole.
+picture whole. A walk the view rules failed wrote steps-failed.json: its sheet says FAILED, and nothing packs it.
 """
 import argparse
 import json
@@ -54,10 +54,12 @@ def walks_of(folder):
     """{feature: {theme: (folder, record)}} of every steps.json under a recording."""
     walks = {}
     for root, _, files in os.walk(folder):
-        if 'steps.json' in files:
-            with open(os.path.join(root, 'steps.json'), encoding='utf-8') as f:
-                record = json.load(f)
-            walks.setdefault(record['feature'], {})[record['theme']] = (root, record)
+        for name in ('steps.json', 'steps-failed.json'):
+            if name in files:
+                with open(os.path.join(root, name), encoding='utf-8') as f:
+                    record = json.load(f)
+                record['failed'] = name != 'steps.json'
+                walks.setdefault(record['feature'], {})[record['theme']] = (root, record)
     return walks
 
 
@@ -72,7 +74,8 @@ def sheet(themes, out):
     title, note = font(17), font(13)
     for i, step in enumerate(steps):
         x, y = (i % COLUMNS) * (WIDTH + 10), (i // COLUMNS) * (cell + 10)
-        draw.text((x + 4, y + 2), '%d. %s' % (step['n'], step['title']), fill=(255, 225, 140), font=title)
+        failed = ', '.join(t for t in order if themes[t][1].get('failed'))
+        draw.text((x + 4, y + 2), '%d. %s%s' % (step['n'], step['title'], '   [FAILED: %s]' % failed if failed else ''), fill=(255, 225, 140), font=title)
         facts = []
         for t in order:
             rest = themes[t][1]['steps'][i].get('atRest') if i < len(themes[t][1]['steps']) else None

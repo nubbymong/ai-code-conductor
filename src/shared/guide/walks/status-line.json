@@ -201,6 +201,14 @@
     "right": {
       "parts": [
         {
+          "file": "src/renderer/components/strip/ModelEffortControls.tsx",
+          "testid": "model-menu"
+        },
+        {
+          "file": "src/renderer/components/strip/ModelEffortControls.tsx",
+          "testid": "effort-menu"
+        },
+        {
           "file": "src/renderer/components/terminal/RateLimitBar.tsx",
           "within": "[data-strip]",
           "label": "5h rate limit used",
@@ -365,7 +373,6 @@
       "says": "The model is a button on the strip. Its list holds Claude's models.",
       "words": "model models opus sonnet haiku fable switch another",
       "view": [
-        "strip",
         "right"
       ],
       "acts": [
@@ -405,7 +412,6 @@
       "says": "Effort has its own button beside the model. It sets how much thinking the model does.",
       "words": "effort thinking think level high low medium max",
       "view": [
-        "strip",
         "right"
       ],
       "acts": [
