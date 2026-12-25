@@ -1481,7 +1481,7 @@ function spawnPtyResolved(
   const cols = options?.cols || 120
   const rows = options?.rows || 30
 
-  let ptyProcess: pty.IPty, takenOver: KeptSessionTakenOver | null, run: Run | null = null // S16 step 5: a kept session its restored tab takes over (launch-bindings.ts)
+  let ptyProcess: pty.IPty, takenOver: KeptSessionTakenOver | null = null, run: Run | null = null // S16 step 5: a kept session its restored tab takes over (launch-bindings.ts)
   // P3.12 round 6 (Z1): when this launch's Codex process was started (taken before
   // its spawn): the moment the session became not indexed, when it launched so.
   let codexLaunchedAt: number | undefined
