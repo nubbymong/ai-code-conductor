@@ -217,7 +217,8 @@ describe('the two entry points, on a Mac', () => {
       release()
       await Promise.all(both)
       expect(shown.map((s) => s.detail)).toEqual([mac.FOLDER_BEFORE_MESSAGE])
-      expect(open.mock.calls.map((c) => c[0])).toEqual([GUARDED('a'), GUARDED('b')])
+      // Either may be the one that shows the notice, so either may open first.
+      expect(open.mock.calls.map((c) => c[0]).sort()).toEqual([GUARDED('a'), GUARDED('b')])
     })
 
     it('a folder that does not answer holds no other start', async () => {
