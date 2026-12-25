@@ -1347,7 +1347,8 @@ describe('a setup token on a ticked machine', () => {
     const id = 'token-unsigned'
     const pty = start(id, { profileId: 'profile-unsigned' })
     await until(() => launchOf() !== null)
-    expect(asked).toEqual([['profile-unsigned', MACHINE.did]])
+    // Asked when the start begins, and once more right before the launch.
+    expect(asked).toEqual([['profile-unsigned', MACHINE.did], ['profile-unsigned', MACHINE.did]])
     expect(ssh.calls.find((c) => c.script === 'account')?.values.slice(3, 5)).toEqual(['profile-unsigned', 'make'])
     // The folder has had no first run, so the program is told it has (only the start that made it for the token says so).
     expect(ssh.calls.filter((c) => c.script === 'account').map((c) => c.values.at(-1))).toEqual(['.claude.json:hasCompletedOnboarding', '-'])

@@ -2873,6 +2873,21 @@ export class RemoteDriver implements HelperPtyDriver {
     return !!plan && readsHookReply(tryGetProvider(plan.provider)) && this.signals?.asks.hooks === true
   }
 
+  /** 2.1.3-beta.44: a token start asks for its token once more, right before the launch: an untick, a Delete or another account
+   *  here since the start began means nothing is started. */
+  launchLast(): Promise<{ refused: string } | undefined> | undefined {
+    const held = this.token
+    const ask = this.o.account?.setupToken
+    if (!held || !ask) return undefined
+    return ask().catch(() => null).then((now) => {
+      if (now && now.email === held.email) return undefined
+      const text = 'The setup token no longer signs this machine in, so nothing was started: press Restart.'
+      this.accountRefused = { stopped: true, text }
+      this.why = text
+      return { refused: text }
+    })
+  }
+
   /** 2.1.3-beta.31: the launch on `conn` asks its holder to keep the
    *  session's canvas decisions, on a connection that acked `inbox`. */
   launchInbox(conn: HolderConnection): boolean {
