@@ -532,7 +532,10 @@ export const MACHINE_SETUP_WORDS: Readonly<Record<SetupNeedId, SetupWords>> = fr
     name: 'Image paste',
     hover: 'Image paste and Snap',
     state: 'macOS may ask',
-    places: [{ lead: 'If macOS asks, accept it on that Mac', path: ['On its own screen, or through Screen Sharing'] }],
+    places: [
+      { lead: 'If macOS asks, accept it on that Mac', path: ['On its own screen, or through Screen Sharing'] },
+      { lead: 'The setting on that Mac', path: ['System Settings', 'Privacy and Security', 'Paste from Other Apps'] },
+    ],
   },
   'mac.hooks': { name: 'Status line and hooks' },
   'mac.containers': { name: 'Containers' },

@@ -136,6 +136,7 @@ describe('what a Mac will ask before a paste, said beforehand', () => {
     expect(visible(within(row, 'machines-bar-setup-state'))).toBe('macOS may ask')
     expect(row.textContent).toContain('If macOS asks, accept it on that Mac')
     expect(row.textContent).toContain('On its own screen, or through Screen Sharing')
+    expect(row.textContent).toContain('Paste from Other Apps')
     expect(within(row, 'machines-bar-setup-check')).toBeNull()
     expect(within(row, 'machines-bar-setup-copy')).toBeNull()
   })

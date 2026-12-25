@@ -446,7 +446,8 @@ are listed.
   where to change it there, and **Check again**; the card says how many. A Mac
   on macOS 26 or later also has it until a picture of the app has shown in a
   session there, to say that macOS may ask on that Mac: accept it on its own
-  screen or through Screen Sharing),
+  screen or through Screen Sharing, and where the setting is: System Settings,
+  Privacy and Security, Paste from Other Apps),
   **Running** (the
   terminals and sessions there, with **Go to tab**, **Re-attach** and
   **End**), **VMs and containers**, **Accounts**, **Connection** (for another

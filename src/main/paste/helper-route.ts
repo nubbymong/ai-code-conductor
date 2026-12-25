@@ -74,6 +74,7 @@ import type { NativeImage } from 'electron'
 import { notPasted, PASTE_SENTENCE, type PasteKeyPress, type PasteKeyResult, type PasteNotPastedReason } from '../../shared/clipboard-paste'
 import type { ClipboardPasteDoorResult } from '../session-input'
 import type { PasteKey } from '../providers/types'
+import { PICTURE_MAC_ASK_NOTE } from '../../shared/picture-words'
 import { PASTE_PICTURE_MAX, PICTURE_NO_READER_WHYS, type PictureNoReaderWhy } from '../session-helper/protocol'
 import type { PictureKey } from '../session-helper/picture-press'
 import { pasteboardTaken } from '../session-helper/connection'
@@ -107,6 +108,8 @@ export interface HelperTabPaste {
   put(bytes: Buffer, kind: 'png' | 'jpg'): Promise<{ name: string; sha256: string; press?: PictureKey }>
   /** A picture showed at the tab's prompt (its placeholder was seen). */
   shown?(): void
+  /** The tab's machine is a Mac whose macOS asks, on its own screen, before a picture is used. */
+  readonly asksFirst?: boolean
 }
 
 /** The few calls of a picture the route makes. */
@@ -304,7 +307,8 @@ export function helperPasteRoute(deps: HelperRouteDeps): RemotePasteRoute {
     if (press && (!left || (answer !== null && SHOWED.has(answer.outcome)))) press.done()
     if (answer === null) return notPasted('session-gone')
     if (SHOWED.has(answer.outcome) && !('unsure' in answer && answer.unsure)) tab.shown?.()
-    return fromHelperDoor(answer, pngOnly)
+    const said = fromHelperDoor(answer, pngOnly)
+    return tab.asksFirst && said.outcome === 'not-pasted' && said.reason === 'no-placeholder' ? { ...said, note: `${said.note} ${PICTURE_MAC_ASK_NOTE}` } : said
   }
 
   const press = async (sessionId: string, p: PasteKeyPress): Promise<PasteKeyResult> => {

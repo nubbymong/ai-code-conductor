@@ -100,6 +100,7 @@ import { HOST_READS_MAX, hostReadProblem, sessionFilesInput } from './session-fi
 import type { RemoteSignalDeps } from './signals'
 import { signInTabOf, watchingSignIn } from './sign-in-notice'
 import { logoutCleanUp, machineName, type RemoteMachineRecord, type RemoteMachines } from './machines'
+import { macAsksFirst } from '../../shared/machine-setup'
 import { updateOnMachine } from './program-update'
 import { UPDATE_FAILURE_WORDS, type ProgramUpdateResult } from '../../shared/program-update'
 import type { SshRunner, SshTarget } from './ssh-exec'
@@ -689,6 +690,8 @@ export interface RemoteTabPaste {
   readonly pngOnly?: boolean
   readonly notAvailable?: string
   readonly oldHolder?: boolean
+  /** Its machine is a Mac whose macOS asks before a picture is used. */
+  readonly asksFirst?: boolean
   put(bytes: Buffer, kind: 'png' | 'jpg'): Promise<{ name: string; sha256: string; press?: PictureKey }>
   shown(): void
 }
@@ -699,8 +702,11 @@ export function remoteTabPaste(sessionId: string): RemoteTabPaste | null {
   const pty = transportOf(sessionId)?.open
   if (!pty) return null
   const notAvailable = pty.pasteNotAvailable
+  let m: RemoteMachineRecord | undefined
+  try { m = deps?.machines.get(pty.machineDid) } catch { m = undefined }
   return {
     standIn: pty.pasteStandIn, key: pty.imagePasteKey,
+    ...(m?.os === 'Darwin' && macAsksFirst(m.release?.version) ? { asksFirst: true as const } : {}),
     put: (bytes, kind) => pty.putPicture(bytes, kind),
     // 2.1.3-beta.44: a picture that has shown at its prompt is noted on the tab's machine.
     shown: () => {

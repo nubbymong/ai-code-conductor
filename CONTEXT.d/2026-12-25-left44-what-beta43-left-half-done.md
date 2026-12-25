@@ -12,7 +12,8 @@ Seven points, one commit group each.
 - The program a shell names is checked the same way everywhere before it is run.
 - A test runs the real first-start worker thread.
 - A Mac says beforehand what macOS may ask before a paste (macOS 26 and later), until a
-  picture has shown in a session on it.
+  picture has shown in a session on it, and a picture that does not show there
+  says in its hover where the setting is.
   Only what was read is said.
 - Each skill follows its own switch, for both assistants, here and on another
   machine. A Codex session on a machine is given the skills in that machine's own

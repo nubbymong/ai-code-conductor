@@ -220,6 +220,19 @@ describe('a tab on a Mac takes pictures through the one request (issue 813)', ()
     await pty.ended
   })
 
+  it.each([['Darwin', '26.1', true], ['Darwin', '15.5', false], ['Linux', '26.1', false]] as const)('a tab on %s %s: asked first only by a Mac whose macOS asks (%s)', async (os, version, asks) => {
+    plugIn({ ...mac('arm64'), os, release: { version } } as RemoteMachineRecord)
+    const id = `mac-paste-asks-${os}-${version}`
+    forgetRemoteHelperTab(id)
+    const holder = holderFor(id, PICTURE_OFFERS)
+    host(holder)
+    const pty = remoteHelperPty(win, id, { ssh: SSH_TAB }, 100, 30) as unknown as RemoteHelperPty
+    await until('the launch', () => holder.launch !== null && holder.attached !== null)
+    expect(remoteTabPaste(id)!.asksFirst === true).toBe(asks)
+    pty.kill()
+    await pty.ended
+  })
+
   it('a placeholder that did not show: the key went, and no file.done is sent (the holder\'s 30 s ends the turn)', async () => {
     plugIn(mac('arm64'))
     const id = 'mac-paste-late'

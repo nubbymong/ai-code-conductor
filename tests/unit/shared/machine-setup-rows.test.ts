@@ -410,7 +410,10 @@ describe('page kind asks: what a Mac will ask before a paste, said beforehand', 
     const m = setupModelOf(mac({ ...fine, asksFirst: true }))
     expect(m?.rows).toEqual([{
       id: 'mac.paste-asks', name: 'Image paste', hover: 'Image paste and Snap', state: 'macOS may ask', tone: 'plain', noCheck: true, uncounted: true,
-      places: [{ lead: 'If macOS asks, accept it on that Mac', path: ['On its own screen, or through Screen Sharing'] }],
+      places: [
+        { lead: 'If macOS asks, accept it on that Mac', path: ['On its own screen, or through Screen Sharing'] },
+        { lead: 'The setting on that Mac', path: ['System Settings', 'Privacy and Security', 'Paste from Other Apps'] },
+      ],
     }])
     expect(m?.count).toBe(0)
     expect(works(m)).not.toContain('Image paste')

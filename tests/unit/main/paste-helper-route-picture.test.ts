@@ -188,6 +188,22 @@ describe('the closed answers of the holder, each its own row, none with the hold
   })
 })
 
+describe('a picture that did not show in a tab on a Mac that asks: one sentence more in the hover, as something to check', () => {
+  const CHECK = 'If macOS asked on that Mac, accept it there. The setting is in System Settings, Privacy and Security, Paste from Other Apps.'
+  it.each([[false], [true]])('its placeholder did not show (png only: %s)', async (pngOnly) => {
+    doorAnswer = { outcome: 'no-placeholder' }
+    tab = { ...tab, pngOnly }
+    const elsewhere = (await paste()) as { note: string }
+    tab = { ...tab, asksFirst: true }
+    expect(await paste()).toEqual({ outcome: 'not-pasted', reason: 'no-placeholder', note: `${elsewhere.note} ${CHECK}` })
+  })
+  it.each([[{ outcome: 'busy' }], [{ outcome: 'sentence-not-sent' }], [{ outcome: 'not-connected' }], [{ outcome: 'prompt-on-screen' }]])('no other answer says it: %j', async (answer) => {
+    doorAnswer = answer
+    tab = { ...tab, asksFirst: true }
+    expect(JSON.stringify(await paste())).not.toContain('macOS')
+  })
+})
+
 describe('the tab is told a picture showed only when its placeholder was seen', () => {
   it.each([
     [{ outcome: 'placeholder' }, 1], [{ outcome: 'sent' }, 1], [{ outcome: 'sentence-not-sent' }, 1],
