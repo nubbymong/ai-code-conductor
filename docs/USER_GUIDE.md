@@ -1647,12 +1647,14 @@ A machine is read until you turn that off. To leave one out, turn off
 transcripts and usage** in the bar's menu) and press **Stop reading**: its
 copies and its rows in Transcripts and Tokenomics are removed from this
 computer, and the machine keeps its own. Ticking it again takes them from the
-files there, without what was said while it was left out or with Indexing off.
+files there, without what was said while it was left out or with Indexing off,
+and words you deleted do not come back.
 Removing the machine
 deletes its copies and keeps the rows. Deleting a conversation in Transcripts,
 by hand or by Keep for, cuts its copy to the numbers, and **Delete all** does
 that to every copy, with Indexing on or off; a copy in use at that moment is cut
-at the next turn on that machine or at the app's next start. Resume from the
+at the next turn on that machine or at the app's next start. Words you deleted
+do not come back; what is said after is copied as before. Resume from the
 Transcripts page is not
 offered for these (**Other machine**). The tab of a machine left out says
 **Left out on the Machines page** in its Transcripts pane, with **Open

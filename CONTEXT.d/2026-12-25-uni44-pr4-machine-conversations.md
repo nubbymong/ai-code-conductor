@@ -35,11 +35,16 @@ noted on every conversation kept, whether a tab of it is connected or not.
 **When words were last switched on** is kept per machine, in
 `<machine id>.words.json` beside its folder: the switches then off, the time one
 last came on, the time of the last Delete all, and how far the machine's clock is
-ahead (the times of its files show it). A conversation with no note whose first
+ahead (the times of its files show it). A note that would not change is not
+written. A conversation with no note whose first
 record is older, or names no time, starts its words at the length then listed; in
 a copy that is new or begun over, a line from before that time or the last Delete
-all is written as numbers. The record's time is the machine's clock, so its lead
-is taken off: a machine that is behind may lose what was said within that lag.
+all is written as numbers. A line that names no time belongs to the one before
+it. The record's time is the machine's clock, so its lead is taken off: a machine
+that is behind may lose what was said within that lag. The lead kept is the
+largest seen, so a machine whose clock was hours ahead once, and is right again,
+keeps only numbers for that long after a Delete all or a switch-on: it loses
+words, it never keeps words it should not.
 (`indexing-gaps.ts` keeps periods of this computer's conversations, no switch
 time, so it could not serve.)
 
@@ -64,12 +69,15 @@ Leaving a machine out deletes its copies and both stores delete its rows (a note
 on disk carries that to a store that is not open). Removing a machine deletes its
 copies and keeps the rows. Deleting a conversation in Transcripts, by hand or by
 Keep for, notes its copy first and then has it cut to the numbers; Delete all
-does the same for every copy, with indexing on or off. A copy that is noted is
+does the same for every copy in each machine's folder, with indexing on or off.
+The time of a delete is kept in the notes of the copies, so words you deleted do
+not come back: a copy taken again, or another file of that conversation, takes
+only what was said after it. A copy that is noted is
 appended to no further until the cut is made; one in use at that moment is cut at
 the next turn on that machine or at the app's next start. At its start the app
 also removes what an unfinished removal left of a machine (only where the record
-of machines could be read); Delete all does so for one set aside, and stops
-before the index goes where a machine's folder cannot be listed.
+of machines could be read and the folder listed); Delete all does so for one set
+aside, and stops before the index goes where a machine's folder cannot be listed.
 
 **Keys.** The machine is part of the key everywhere a row is found, changed or
 deleted: the stored session id of a machine's turn carries the machine, so it
@@ -104,7 +112,7 @@ out while an answer is on the way, and markdown in a message.
 conversation; a session started on a machine outside the app; Insights over the
 copies; a conversation Codex writes afresh after going back (public issue 894);
 after a machine is removed, the head of its conversations in Transcripts shows no
-cost or model. A second file Codex writes after a Delete all brings the earlier
+cost or model. A second file Codex writes after a delete brings the earlier
 words along and is taken, as on this computer.
 
 ### Lines for the beta.44 entry

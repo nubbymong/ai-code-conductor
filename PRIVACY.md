@@ -116,9 +116,10 @@ each machine you added. On Windows a registry key keeps the app's settings.
   line that names a Codex session, and no word of a conversation; with
   Tokenomics off too, nothing is copied. Beside each copy the app keeps a note
   of it: how long the file on the machine was, which account was in use, from
-  where in the file words may be kept, and the conversation's id, assistant and
-  config. With indexing and Tokenomics both off only the lengths are noted, so
-  that what was said then is never taken later. For each machine it also keeps
+  where in the file words may be kept, the conversation's id, assistant and
+  config, when its words were last deleted here and, where a line is judged by
+  its time, the time of the last one. With indexing and Tokenomics both off only
+  the lengths are noted, so that what was said then is never taken later. For each machine it also keeps
   which of these switches are off, when one was last switched on, when
   everything was last deleted and how far the machine's clock is ahead, so that
   a conversation it meets later is not taken from before those times. One file is copied up to 512 MB
@@ -126,11 +127,12 @@ each machine you added. On Windows a registry key keeps the app's settings.
   deletes its copies and what Transcripts and Tokenomics hold of it; a note of
   each conversation stays, with no word of it, so that what was said with
   indexing off or while it was left out is not taken if you tick the machine
-  again. Remove deletes the
+  again, and words you deleted do not come back. Remove deletes the
   machine's copies; deleting a conversation in Transcripts, by hand or by Keep
   for, cuts its copy to the numbers, and Delete all does that to every copy,
-  with indexing on or off. A copy that is in use at that moment is cut at the
-  next turn on that machine, or at the app's next start
+  with indexing on or off; words you deleted do not come back. A copy that is in
+  use at that moment is cut at the next turn on that machine, or at the app's
+  next start
 - a record of when sessions ran with conversation indexing off, so that what
   a session wrote then is never indexed later: start and end times, each kept
   under a conversation's id, a Claude transcript's file name, or a one-way
