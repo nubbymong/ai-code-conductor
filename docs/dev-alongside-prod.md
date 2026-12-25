@@ -12,7 +12,7 @@ ports — and its window is labeled so you never confuse the two.
 ccc            :: launch dev (reuse existing dev data), vision on
 ccc --seed     :: copy PROD's config into the dev data dir, then launch
 ccc --clean    :: wipe the dev data dir first (fresh; setup wizard skipped)
-ccc -nv        :: launch with the vision browser auto-launch off
+ccc -nv        :: launch with Vision held off for the run (your saved switch is not changed)
 ```
 
 Flags combine, e.g. `ccc --clean --seed -nv`. Keep prod running; `ccc` opens a

@@ -178,6 +178,7 @@ import { getConfigDir, snapshotConfig, proveConfigDirOffThread, readConfig, read
 import { followResourcesDirectoryChanges, recoverFirstRunConfig } from './config-dir-follow'
 import { stopGlobalVision, killSpawnedBrowser, cleanupLegacyVisionMarkers, endRecordedVisionBrowser, refuseVisionStartsAtQuit } from './vision-manager'
 import { startVisionAtBoot, applyVisionSwitch, noteVisionResume, onVisionBrowserChange, visionBrowserState } from './vision-switch'
+import { holdVisionOffForDevRun } from './conductor-tools-switch'
 import { exitOnSigterm, onHardExit } from './hard-exit'
 import { stopGitHubSync, sendToAppWindow } from './github/sync-lifecycle'
 import { startConductorMcpServer, stopConductorMcpServer, isMcpServerRunning, getMcpPort, resetConductorMcpPort, setToolSessionWhere } from './conductor-mcp-server'
@@ -1154,6 +1155,8 @@ if (!gotTheLock) {
     registerTerminalLinkHandlers(getWindow)
     registerInsightsHandlers(getWindow)
     registerNotesHandlers()
+    // `ccc --no-vision` holds Vision off for a dev run, before any door to the browser (never in a packaged app).
+    holdVisionOffForDevRun(process.env, app.isPackaged)
     registerVisionHandlers(getWindow)
     registerProviderAccountsHandlers(getWindow, getAccountsService)
     // 2.1.3-beta.34 (Restart session v2): the harnesses' update readings and a restart's install step.
