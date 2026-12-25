@@ -434,6 +434,60 @@ describe('BottomBar: Claude Code installed in Anthropic\'s folder, off PATH', ()
     }
   })
 
+  // A notice that takes the not-found line's place says Claude Code IS there, so
+  // installing it again is not offered; a note beside the line keeps the commands.
+  async function checkAgainIn(hint: Record<string, unknown>, recipes: unknown) {
+    const api = (globalThis as any).window.electronAPI
+    api.cli = { check: vi.fn(() => Promise.resolve(false)) }
+    api.providerAccounts = { installRecipes: vi.fn(async () => recipes), discover: vi.fn(async () => ({ ok: true, installation: {}, pathHint: hint })), addToPath: vi.fn() }
+    useSessionStore.setState({ sessions: [], activeSessionId: null })
+    await render()
+    await settleRed()
+    await act(async () => { (container.querySelector('[data-testid="bottom-bar-cli"]') as HTMLElement).click() })
+    await flush()
+    const before = commandsShown()
+    await act(async () => { byTest('bottombar-cli-recheck')!.click() })
+    await flush()
+    return before
+  }
+  const commandsShown = () => !!(byTest('bottombar-recipes-install') || byTest('bottombar-cli-npm-install-command'))
+  const buttonTexts = () => [...byTest('bottombar-cli-help')!.querySelectorAll('button')].map((b) => b.textContent)
+
+  for (const [what, hint, recipes, notice] of [
+    ['the folder is off PATH', HINT, RECIPES, 'bottombar-path-hint'],
+    ['a restart is needed', { kind: 'restart' }, RECIPES, 'bottombar-path-restart'],
+    ['a shell file is to be changed', { kind: 'shell-profile', folder: '~/.local/bin', file: '~/.zprofile', line: 'x' }, RECIPES, 'bottombar-path-hint'],
+    ['a restart is needed and the npm command stood in for the list', { kind: 'restart' }, null, 'bottombar-path-restart'],
+  ] as const) {
+    it(`${what}: the notice stands, with no install command; Check again and Close stay`, async () => {
+      const api = (globalThis as any).window.electronAPI
+      const kept = { cli: api.cli, pa: api.providerAccounts }
+      try {
+        expect(await checkAgainIn(hint, recipes)).toBe(true)
+        expect(byTest(notice)).not.toBeNull()
+        expect(commandsShown()).toBe(false)
+        expect(buttonTexts()).toEqual(expect.arrayContaining(['Close', 'Check again']))
+      } finally {
+        api.cli = kept.cli
+        api.providerAccounts = kept.pa
+      }
+    })
+  }
+
+  it('a note beside the not-found line keeps the install commands', async () => {
+    const api = (globalThis as any).window.electronAPI
+    const kept = { cli: api.cli, pa: api.providerAccounts }
+    try {
+      expect(await checkAgainIn({ kind: 'restart', unresolved: true }, RECIPES)).toBe(true)
+      expect(byTest('bottombar-cli-after-install')).not.toBeNull()
+      expect(byTest('bottombar-path-restart')).not.toBeNull()
+      expect(commandsShown()).toBe(true)
+    } finally {
+      api.cli = kept.cli
+      api.providerAccounts = kept.pa
+    }
+  })
+
   it('a change Windows did not announce keeps the help open with the sentence that says to open the app again', async () => {
     const api = (globalThis as any).window.electronAPI
     const before = { cli: api.cli, pa: api.providerAccounts }
