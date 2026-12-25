@@ -361,10 +361,21 @@ describe('a start after a crash', () => {
     rmSync(join(w.from, 'config'), { recursive: true })
     writeFileSync(join(w.from, 'transcripts.db'), 'database, written since')
     delete w.ports.checkpoint
-    expect(await w.move()).toEqual({ moved: true, left: ['transcripts.db', '.'] })
+    expect(await w.move()).toEqual({ moved: true, left: ['transcripts.db'] })
     expect(readFileSync(join(w.from, 'transcripts.db'), 'utf8')).toBe('database, written since')
     expect(readFileSync(join(w.to, 'transcripts.db'), 'utf8')).toBe('database')
     expect(readFileSync(join(w.to, 'config', 'settings.json'), 'utf8')).toBe('{"a":1}')
+  })
+
+  it('what has appeared in the old folder since is named, by its first level', async () => {
+    const w = world()
+    w.ports.checkpoint = (step) => {
+      if (step !== 'recorded') return
+      writeFileSync(join(w.from, 'late.txt'), 'late')
+      writeFileSync(join(w.from, 'config', 'also-late.txt'), 'late')
+    }
+    expect(await w.move()).toEqual({ moved: true, left: ['config', 'late.txt'] })
+    expect(holdsOf(w.from)).toMatchObject({ 'late.txt': 'late' })
   })
 
   it.each([['emptied', ''], ['altered at the same size', 'DATABASE']])('a new file %s after the record: the old one stays and is named', async (_how, text) => {
