@@ -486,12 +486,17 @@ describe('where the list stands and how high it may be', () => {
 describe('Sign in from the list, on this computer', () => {
   const C = pid('cl1entc')
 
-  async function signIn(): Promise<void> {
+  /** The list, open at its door, with the app root's host (it runs what a sign-in ends in). */
+  async function mount(): Promise<void> {
     useSessionStore.setState({ sessions: [tab], activeSessionId: 'sess-1' })
     await act(async () => { root.render(<><button data-testid="door" data-switch-door="strip-sess-1">door</button><HostSignInNotice /></>) })
     await act(async () => { openSwitchMenu('sess-1', 'strip', door(), false) })
     await settle()
     later()
+  }
+
+  async function signIn(): Promise<void> {
+    await mount()
     await press(row('Client C'))
   }
 
@@ -504,6 +509,70 @@ describe('Sign in from the list, on this computer', () => {
     expect(waiting()).toEqual([])
     expect(useHostAccountsStore.getState().runs).toEqual([])
   }
+
+  // The newest choice on a tab ends everything before it (a pick, then Sign in on another account).
+  const identity = () => (window as any).electronAPI.accountProfiles.refreshIdentity as ReturnType<typeof vi.fn>
+  /** The sign-in stays open until `signInEnds`. */
+  const stillSigningIn = () => { identity().mockImplementation(async () => null) }
+  const signInEnds = async () => {
+    identity().mockImplementation(async () => ({ email: 'c***@example.net' }))
+    await flush(5000)
+  }
+  /** main's answer about the tab's conversation, held until it is called. */
+  function heldRead(): (v: unknown) => void {
+    let answer: (v: unknown) => void = () => {}
+    ;(window as any).electronAPI.logsdb.getResumeTarget.mockImplementationOnce(() => new Promise((r) => { answer = r }))
+    return (v) => answer(v)
+  }
+
+  it('Sign in takes the place of a pick main has not answered: the tab stays until that sign-in ends, then goes to that account', async () => {
+    stillSigningIn()
+    const answer = heldRead()
+    await mount()
+    await press(row('Lab'))
+    later()
+    await press(row('Client C'))
+    await act(async () => { answer(null) })
+    await settle()
+    expect(account()).toBe(W)
+    await signInEnds()
+    expect(account()).toBe(C)
+  })
+
+  it('Sign in takes the place of a question still being read: no question for the earlier pick stands behind the sign-in', async () => {
+    stillSigningIn()
+    work(true)
+    const answer = heldRead()
+    await mount()
+    await press(row('Lab'))
+    later()
+    await press(row('Client C'))
+    await act(async () => { answer(null) })
+    await settle()
+    expect(useSwitchChoiceStore.getState().work).toBeNull()
+    expect(account()).toBe(W)
+    work(false)
+    await signInEnds()
+    expect(account()).toBe(C)
+  })
+
+  it('Sign in takes the place of a switch that waits: the work ends and nothing moves until the sign-in has ended', async () => {
+    stillSigningIn()
+    work(true)
+    await mount()
+    await press(row('Lab'))
+    later()
+    await press(byTest('switch-ask-wait')!)
+    await act(async () => { openSwitchMenu('sess-1', 'strip', door(), false) })
+    await settle()
+    later()
+    await press(row('Client C'))
+    work(false)
+    await flush(20_000)
+    expect(account()).toBe(W)
+    await signInEnds()
+    expect(account()).toBe(C)
+  })
 
   it('opens the sign-in the app has for it, and once signed in the session goes on to that account by itself', async () => {
     await signIn()
