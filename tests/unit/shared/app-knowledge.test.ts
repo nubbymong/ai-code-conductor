@@ -230,8 +230,10 @@ describe('app knowledge after P3.12', () => {
     expect(issues).toMatch(/listed as a conversation of its own, not joined to the older one/)
     expect(issues).not.toMatch(/the timeline beside an older conversation can be empty/)
   })
-  it('says a conversation on another machine is not in Transcripts yet, as a known limit and not only in the pages entry', () => {
-    expect(body('known-issues')).toMatch(/A conversation on another machine is not in Transcripts yet\./)
+  // 2.1.3-beta.44 (UNI44 PR 4): a conversation of another machine is read now, so it is no known limit, and the guide says how.
+  it('says how a conversation of another machine is read, and no longer lists it as missing', () => {
+    expect(body('known-issues')).not.toMatch(/A conversation on another machine is not in Transcripts yet/)
+    expect(body('machines')).toMatch(/copied to this computer as each turn ends/)
     expect(body('pages')).toMatch(/another machine/)
   })
   // 2.1.3-beta.40 (issue 806, the release sweep) listed a gap that shipped with a live workaround: Restart to Update on a far
@@ -1063,17 +1065,19 @@ describe('Insights for Codex, said where Ask Conductor reads it (P4.7)', () => {
 // SSH sessions were listed as Not recorded, but a session on another machine
 // is not in the index at all; and the tip called the page a dashboard for
 // every session. Both now say what is counted, as the header does.
-describe('Tokenomics says what it counts: this computer only (TK3)', () => {
+// 2.1.3-beta.44 (UNI44 PR 4): the app's tabs on the machines added are counted too, and both say so.
+describe('Tokenomics says what it counts: this computer and the tabs on the machines added (TK3)', () => {
   const pages = () => APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'pages')!.body
-  it('the Feature Guide: this computer only, as the header says; another machine is not counted, and is never said to be Not recorded', () => {
-    expect(pages()).toMatch(/Tokenomics counts the sessions on this computer only, as its header says \(This computer\): a session on another machine, over SSH or through the session helper, is not counted\./)
+  it('the Feature Guide: what is counted, as the header says; a session started outside the app on a machine is not, and is never said to be Not recorded', () => {
+    expect(pages()).toMatch(/Tokenomics counts the sessions on this computer and, from 2\.1\.3-beta\.44, the Claude Code and Codex tabs on the machines you added/)
+    expect(pages()).toMatch(/Its header says This computer, or This computer and machines once a machine is added\. A session started on a machine outside the app is not counted\./)
     expect(pages()).not.toMatch(/SSH sessions[^.]*listed as Not recorded/)
     expect(pages()).toMatch(/Older usage, sessions run outside the app and sessions with no account profile are listed as Not recorded/)
   })
   it('the tip says the same, and no longer claims every session', () => {
     const tip = TIPS_LIBRARY.find((t) => t.id === 'tip.tokenomics')!.variants.primary.body
     expect(tip).toMatch(/what Claude Code and Codex on this computer cost/)
-    expect(tip).toMatch(/Sessions on another machine are not counted\./)
+    expect(tip).toMatch(/Tabs on the machines you added are counted too\./)
     expect(tip).not.toMatch(/every Claude and Codex session/)
   })
   // TK9 (#565): the page and Settings say states only; the explanation they
