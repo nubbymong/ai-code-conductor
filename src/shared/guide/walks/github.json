@@ -98,7 +98,7 @@
     },
     {
       "title": "The pull request",
-      "says": "Active PR shows the pull request for your branch, with a button that opens it on GitHub.",
+      "says": "Active PR shows the pull request for your branch. Open in GitHub opens it there.",
       "words": "pull request pr title author open in github mergeable",
       "view": [
         "panel"
@@ -116,7 +116,7 @@
     },
     {
       "title": "Its checks",
-      "says": "CI / Actions lists each workflow once, with its latest result and a way to run a failed one again.",
+      "says": "CI / Actions lists each workflow once, with its latest result. Re-run runs a failed one again.",
       "words": "checks ci actions workflow failed passing rerun",
       "view": [
         "panel"
@@ -134,15 +134,16 @@
     },
     {
       "title": "Its reviews",
-      "says": "Reviews and comments shows who reviewed it and what each one decided.",
+      "says": "Reviews & Comments shows who reviewed it and what each one decided.",
       "words": "reviews reviewers approved changes requested comments",
       "view": [
         "panel"
       ],
       "shows": [
         {
-          "file": "src/renderer/components/github/GitHubPanel.tsx",
-          "label": "GitHub panel"
+          "file": "src/renderer/components/github/sections/ReviewsSection.tsx",
+          "button": "Reviews & Comments 0 open",
+          "within": "[data-section-id=\"reviews\"]"
         }
       ],
       "acts": [
@@ -153,7 +154,7 @@
     },
     {
       "title": "Hide the panel",
-      "says": "The cross at the top hides the panel. Press GitHub on the header line to bring it back.",
+      "says": "The double arrow at the top of the panel hides it. Press GitHub on the header line to bring it back.",
       "words": "hide close panel bring back toggle",
       "view": [
         "panel"
@@ -363,9 +364,14 @@
         {
           "file": "src/renderer/components/github/GitHubSetupDialog.tsx",
           "label": "Close GitHub configuration"
+        },
+        {
+          "file": "src/renderer/components/SessionHeader.tsx",
+          "testid": "session-pill-github"
         }
       ],
-      "min": 0.6
+      "min": 0.6,
+      "pad": 24
     },
     "panel": {
       "parts": [

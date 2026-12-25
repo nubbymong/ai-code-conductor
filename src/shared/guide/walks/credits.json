@@ -254,21 +254,16 @@
           "file": "src/renderer/components/github/config/AddProfileModal.tsx",
           "button": "Save PAT"
         },
-        "expect": {
-          "file": "src/renderer/components/github/config/AccountPanel.tsx",
-          "label": "alex-larkspur avatar"
-        }
-      },
-      {
-        "do": "press",
-        "target": {
-          "file": "src/renderer/components/github/config/AccountPanel.tsx",
-          "label": "alex-larkspur avatar"
-        },
-        "expect": {
-          "file": "src/renderer/components/github/config/github-feature-meta.tsx",
-          "label": "AI credits usage"
-        }
+        "expect": [
+          {
+            "file": "src/renderer/components/github/config/AccountPanel.tsx",
+            "label": "alex-larkspur avatar"
+          },
+          {
+            "file": "src/renderer/components/github/config/github-feature-meta.tsx",
+            "label": "AI credits usage"
+          }
+        ]
       }
     ]
   },
