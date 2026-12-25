@@ -171,6 +171,16 @@ describe('the tab on show', () => {
 })
 
 describe('a read that got no screen loses nothing', () => {
+  it('a hidden tab is tried once more ten seconds on, with no more output', () => {
+    open(['a'])
+    print('a')
+    vi.advanceTimersByTime(HIDDEN_READ_MS)
+    expect(footer('a')).toBeUndefined()
+    screens.set('a', codex('gpt-6-astra', 'high'))
+    vi.advanceTimersByTime(HIDDEN_READ_MS)
+    expect(footer('a')?.model).toBe('gpt-6-astra')
+  })
+
   it('the tab on show is read again as its status line calls, until a screen is there', () => {
     open(['a'])
     print('a')
@@ -253,10 +263,12 @@ describe('a count read off the screen of a program that is gone', () => {
     expect(running('a')).toBeUndefined()
   })
 
-  it('a silent composer keeps it, and the silent tab is read once for that', () => {
-    holding()
+  it('a silent composer keeps it, and the silent tab is read once for that, while another tab keeps the check going', () => {
+    open(['a', 'b'])
+    print('a', codex('gpt-5.5', 'medium', 1))
+    vi.advanceTimersByTime(HIDDEN_READ_MS)
     const before = readsOf('a')
-    vi.advanceTimersByTime(AGENT_LOST_MS * 5)
+    for (let t = 0; t < AGENT_LOST_MS * 3; t += 30_000) { print('b', codex()); vi.advanceTimersByTime(30_000) }
     expect(running('a')).toEqual({ agents: 0, shells: 1, watchers: 0 })
     expect(readsOf('a') - before).toBe(1)
   })

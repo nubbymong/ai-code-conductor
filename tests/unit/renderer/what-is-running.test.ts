@@ -38,6 +38,8 @@ const { useActiveStore, setupActiveListeners, teardownActiveListeners, CHECK_EVE
   await import('../../../src/renderer/stores/activeStore')
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
 const { useTabLinkStore } = await import('../../../src/renderer/stores/tabLinkStore')
+const { useReachStore } = await import('../../../src/renderer/stores/reachStore')
+const { EMPTY_REACH_VIEW } = await import('../../../src/shared/reach-view')
 const { useSleepStore } = await import('../../../src/renderer/stores/sleepStore')
 const { registerScreenReader } = await import('../../../src/renderer/components/terminal/screenRegistry')
 const { sessionsAtWorkOf } = await import('../../../src/renderer/lib/sessionsAtWork')
@@ -93,6 +95,7 @@ beforeEach(() => {
   vi.useFakeTimers()
   vi.setSystemTime(START)
   useTabLinkStore.setState({ links: {}, nothing: {} })
+  useReachStore.setState({ view: EMPTY_REACH_VIEW })
   useSleepStore.setState({ silentSince: {}, attentionDismissedAt: {}, graceTick: 0 })
   setSessions()
   unregister = ['cl', 'far'].map((id) => registerScreenReader(id, () => screens[id] ?? null))
@@ -327,10 +330,10 @@ describe('the screen lowers only the kinds it speaks of', () => {
   it('what a task row says of itself is not the footer\'s count', () => {
     turn('cl')
     hook('cl', 'Stop', { tasks: [task('subagent', 'a1'), task('shell', 's1')] })
-    const rows = readyWith(`  ${MODE_ROW} ${DOT} 1 shell`)
-    rows.push(S.plain(''), S.plain(`  ${DOT_MARK} general-purpose  watch 0 monitors and 9 shells`))
+    const rows = readyWith(`  ${MODE_ROW}`)
+    rows.push(S.plain(''), S.plain(`  ${DOT_MARK} general-purpose  review 9 shells`))
     show(rows)
-    expect(counts('cl')).toEqual(of(1, 1, 0))
+    expect(counts('cl')).toEqual(of(1, 0, 0))
   })
 })
 
@@ -445,6 +448,53 @@ describe('the agents of the turn that runs', () => {
     vi.advanceTimersByTime(IDLE_AFTER_MS + CHECK_EVERY_MS * 2)
     expect(counts('cl')).toBeUndefined()
     expect(cardOn('cl')).toBe(false)
+  })
+})
+
+describe('the rules of the count', () => {
+  it('an end that lists replaces what was heard one by one: a new turn counts none of it', () => {
+    turn('cl')
+    hook('cl', 'SubagentStart', { agentId: 'a1' })
+    hook('cl', 'Stop', { tasks: [] })
+    turn('cl')
+    expect(counts('cl')).toBeUndefined()
+  })
+
+  it('while a turn is on the screen lowers nothing', () => {
+    turn('cl')
+    hook('cl', 'Stop', { tasks: [task('shell')] })
+    turn('cl')
+    screens.cl = readyWith('  ? for shortcuts')
+    for (let t = 0; t < IDLE_AFTER_MS * 2; t += CHECK_EVERY_MS) { emit('cl'); vi.advanceTimersByTime(CHECK_EVERY_MS) }
+    expect(counts('cl')).toEqual(of(0, 1, 0))
+  })
+
+  it.each([['1 shell', '2 shells'], ['2 shells', '1 shell']])('two looks that say less by different numbers (%s, then %s) leave the higher', (first, second) => {
+    turn('cl')
+    screens.cl = readyWith(`  ? for shortcuts   ${first}`)
+    hook('cl', 'Stop', { tasks: [task('shell', '1'), task('shell', '2'), task('shell', '3')] })
+    vi.advanceTimersByTime(CHECK_EVERY_MS)
+    screens.cl = readyWith(`  ? for shortcuts   ${second}`)
+    emit('cl')
+    vi.advanceTimersByTime(CHECK_EVERY_MS)
+    expect(counts('cl')).toEqual(of(0, 2, 0))
+  })
+
+  it('a machine that is waited for hides the count at once, and it shows again when it is reached', () => {
+    turn('far')
+    hook('far', 'Stop', { tasks: [task('shell')] })
+    useReachStore.setState({ view: { ...EMPTY_REACH_VIEW, waiting: ['far'] } })
+    expect(counts('far')).toBeUndefined()
+    useReachStore.setState({ view: EMPTY_REACH_VIEW })
+    expect(counts('far')).toEqual(of(0, 1, 0))
+  })
+
+  it('a late end of a program that exited brings nothing to the next run', () => {
+    turn('cl')
+    setSessions({ cl: { ptyExited: true } })
+    hook('cl', 'Stop', { tasks: [task('shell')] })
+    setSessions({ cl: { createdAt: 2 } })
+    expect(counts('cl')).toBeUndefined()
   })
 })
 
