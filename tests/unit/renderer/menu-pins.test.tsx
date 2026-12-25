@@ -696,8 +696,8 @@ const PINS: Pin[] = [
         await M.click(M.$('machines-bar-menu'))
         return M.$('machines-bar-menu-menu')
       },
-      read: (m: Element) => items(m, firstText),
-      lines: state === 'no tabs' ? ['Remove…'] : ['Remove… · off'],
+      read: (m: Element) => partLines(m),
+      lines: state === 'no tabs' ? ['Read its transcripts · on', '---', 'Remove…'] : ['Read its transcripts · on', '---', 'Remove… · off', '(2 tabs open)'],
     })),
   },
   {

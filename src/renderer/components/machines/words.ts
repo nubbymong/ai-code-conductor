@@ -43,6 +43,11 @@ export const MACHINES_PAGE_WORDS = Object.freeze({
   selfTest: 'Self-test',
   runSelfTest: 'Run self-test',
   lastSeen: 'Last seen',
+  // 2.1.3-beta.44: a machine left out of Transcripts and Tokenomics, by the switch in its bar or the tick in its menu.
+  transcripts: 'Transcripts',
+  readTranscripts: 'Read its transcripts',
+  stopReading: 'Stop reading',
+  transcriptsGo: 'Transcripts and usage go',
   name: 'Name',
   address: 'Address',
   // A session's row: whether a tab shows it.

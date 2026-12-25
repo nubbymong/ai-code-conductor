@@ -16,6 +16,7 @@ import type { ProviderId } from '../../../shared/providers'
 import { REMOTE_MACHINE_NAME_MAX } from '../../../shared/remote-machines'
 import { LineButton } from '../rows/RowParts'
 import { RightBarSection } from '../RightBar'
+import { Switch } from '../ui/DialogFormParts'
 import { AccountsSection, Question, RunningSection, type BarSession } from './BarParts'
 import { SetupSection } from './SetupParts'
 import type { AccountRow, DotTone } from './model'
@@ -123,7 +124,7 @@ export interface HarnessRow { provider: ProviderId; version?: string; code?: Mac
 /** One row of a machine's Connection section: a code's "<row>: <line>". */
 export interface ConnectionRow { code: MachineReasonCode; title?: string; warn?: boolean }
 
-export function RemoteBar({ name, address, needsCheck, setup, setupHeadingRef, lit, onLitDone, onCopy, rows, tools, toolsAge, busy, checking, accounts, onSignOut, connection, helperVersion, harnesses, lastSeen, tone, stateWord, onCheck, onRename, removing, signedIn, onRemoveConfirm, onRemoveKeep }: {
+export function RemoteBar({ name, address, needsCheck, setup, setupHeadingRef, lit, onLitDone, onCopy, rows, tools, toolsAge, busy, checking, accounts, onSignOut, connection, helperVersion, harnesses, lastSeen, tone, stateWord, onCheck, onRename, removing, signedIn, onRemoveConfirm, onRemoveKeep, read, onRead, stoppingRead, onStopReadConfirm, onStopReadKeep }: {
   name: string
   address: string
   /** Why it needs a Check, or did not answer: its reason. */
@@ -162,6 +163,12 @@ export function RemoteBar({ name, address, needsCheck, setup, setupHeadingRef, l
   signedIn: number
   onRemoveConfirm: () => void
   onRemoveKeep: () => void
+  /** 2.1.3-beta.44: whether its transcripts are read, and the switch; turning it off asks first (stoppingRead). */
+  read: boolean
+  onRead: (read: boolean) => void
+  stoppingRead: boolean
+  onStopReadConfirm: () => void
+  onStopReadKeep: () => void
 }) {
   const [draft, setDraft] = useState(name)
   useOnChange(() => { setDraft(name) }, [name])
@@ -186,6 +193,11 @@ export function RemoteBar({ name, address, needsCheck, setup, setupHeadingRef, l
             onKeep={onRemoveKeep}
             testId="machines-remove-question"
           />
+        </RightBarSection>
+      )}
+      {stoppingRead && (
+        <RightBarSection testId="machines-bar-stop-reading">
+          <Question action={W.stopReading} name={name} confirm={W.stopReading} more={W.transcriptsGo} onConfirm={onStopReadConfirm} onKeep={onStopReadKeep} testId="machines-transcripts-question" />
         </RightBarSection>
       )}
       {needsCheck && (
@@ -222,6 +234,9 @@ export function RemoteBar({ name, address, needsCheck, setup, setupHeadingRef, l
         </FormRow>
         <FormRow label={W.address} testId="machines-bar-address">
           <span className="min-w-0 truncate font-mono text-[11px]" title={address} data-copy="data">{address}</span>
+        </FormRow>
+        <FormRow label={W.transcripts} testId="machines-bar-transcripts-row">
+          <Switch label={W.readTranscripts} checked={read} onChange={onRead} testId="machines-bar-transcripts" />
         </FormRow>
       </RightBarSection>
       <RunningSection machine={name} rows={rows} empty={MACHINE_WORDS.noSessions} busy={busy} testId="machines-bar-running" />

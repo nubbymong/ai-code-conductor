@@ -344,14 +344,14 @@ describe('another machine\'s bar', () => {
     expect(visible($('machines-bar-menu-remove-why'))).toBe('2 tabs open')
   })
 
-  it('a menu whose every item is refused still closes from the keyboard: its refused item takes the focus, Escape shuts it and gives the focus back; Escape on the trigger shuts an open menu and not the bar', async () => {
+  it('the menu closes from the keyboard with Remove refused: its first item takes the focus, Escape shuts it and gives the focus back; Escape on the trigger shuts an open menu and not the bar', async () => {
     install({ remote: remoteState([{ ...ONE, inUse: 2 }]) })
     await mount(page())
     await click(card(ONE.did))
     const trigger = $('machines-bar-menu') as HTMLElement
     await click(trigger)
     expect($('machines-bar-menu-remove')?.getAttribute('aria-disabled')).toBe('true')
-    expect(document.activeElement).toBe($('machines-bar-menu-remove'))
+    expect(document.activeElement).toBe($('machines-bar-menu-transcripts'))
     await key(document.activeElement, 'Escape')
     expect($('machines-bar-menu-menu')).toBeNull()
     expect($('machines-bar')).toBeTruthy()
@@ -467,9 +467,9 @@ describe('the bar\'s "..." menu and scrolling (2.1.3-beta.37)', () => {
   it('a scroll that moves its trigger (the bar\'s own, a layout clamp) places it again under the trigger, and the focus stays where the user put it (red before lane MENU: it closed)', async () => {
     const { move } = await openMenu(80)
     expect(menu()!.style.top).toBe('106px')
-    // The bar's menu has the one item (Remove), which takes the focus when the menu opens; the focus is put elsewhere in
-    // the menu (its own frame), as a screen reader or a click on its padding would.
-    expect(document.activeElement).toBe($('machines-bar-menu-remove'))
+    // The bar menu's first item takes the focus when the menu opens; the focus is put elsewhere in the menu (its own frame),
+    // as a screen reader or a click on its padding would.
+    expect(document.activeElement).toBe($('machines-bar-menu-transcripts'))
     await act(async () => { menu()!.focus() })
     const focused = document.activeElement
     expect(focused, 'the focus is on the menu itself now').toBe(menu())
