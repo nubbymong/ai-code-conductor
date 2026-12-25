@@ -49,8 +49,9 @@
 // The PATH change (addToolFolderToPath) appends exactly that one folder,
 // computed here, to HKCU\Environment Path through windows-registry-path.ts:
 // never a folder the renderer names (the IPC carries only a provider id),
-// never a change to an entry already there. It then adds the folder to this
-// process's PATH too, so the check that follows, later sessions, the version
+// never a change to an entry already there. Nothing is added when the tool is
+// already in another folder of the registry's PATH. It then adds the folder
+// to this process's PATH too, so the check that follows, later sessions, the version
 // check and terminals find the tool. One log line per change: the folder and
 // what happened.
 //
@@ -155,7 +156,8 @@ export interface InstallFolderDeps {
   /** This process's environment: %VARIABLES% are read from it, and an added
    *  folder is appended to its PATH. */
   env: Record<string, string | undefined>
-  /** What `p` itself is (lstat: a link is a link, never followed). */
+  /** What `p` itself is (lstat: a link is a link, never followed; so is an
+   *  entry the listing of its folder marks as one). */
   entryKind: (p: string) => Promise<EntryKind>
   /** The deadline of one check's looks in an install folder, which may be on
    *  a share that does not answer (a redirected %APPDATA%). Default: the
@@ -174,10 +176,18 @@ export interface InstallFolderDeps {
   log: (line: string) => void
 }
 
+/** Whether the listing of its folder marks `p` as a link. */
+async function listedAsLink(p: string): Promise<boolean> {
+  const name = path.basename(p).toLowerCase()
+  const entries = await fs.promises.readdir(path.dirname(p), { withFileTypes: true })
+  return entries.some((e) => e.name.toLowerCase() === name && e.isSymbolicLink())
+}
+
 async function lstatKind(p: string): Promise<EntryKind> {
   try {
     const s = await fs.promises.lstat(p)
-    return s.isSymbolicLink() ? 'link' : s.isDirectory() ? 'dir' : s.isFile() ? 'file' : 'other'
+    if (s.isSymbolicLink() || await listedAsLink(p)) return 'link'
+    return s.isDirectory() ? 'dir' : s.isFile() ? 'file' : 'other'
   } catch {
     return 'none'
   }
@@ -388,6 +398,17 @@ export async function addToolFolderToPath(providerId: ProviderId, deps: InstallF
   if (!at) return { outcome: 'refused', message: 'There is no install folder the app adds to PATH for this tool.' }
   if (!(await installedThere(deps, at.dir, at.known))) {
     return { outcome: 'refused', message: `${at.known.file} is not in ${at.known.display}, so the folder was not added.` }
+  }
+  // Found already in another folder of the registry's PATH: nothing to add.
+  const names = WINDOWS_NAMES[providerId]?.()
+  const reg = names ? await registryOrNull(deps) : null
+  if (names && reg) {
+    const own = windowsFolderKey(at.dir)
+    const others = registryFolders(reg, deps.env as NodeJS.ProcessEnv).filter((f) => windowsFolderKey(f) !== own)
+    if (await findOnWindowsPathAsync(names, { PATH: others.join(';') }, deps.isFile, 'name')) {
+      deps.log(`[path] Adding ${at.dir} to the user PATH: the tool is already in another folder on the PATH, nothing written`)
+      return { outcome: 'already' }
+    }
   }
   let r: UserPathAppendResult
   try {

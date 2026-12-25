@@ -460,6 +460,29 @@ describe('Add it to PATH for me: only ever the one folder main computes, appende
     expect(d.env.Path!.endsWith(`;${LOCAL_BIN}`)).toBe(true)
   })
 
+  it('the tool already found in another folder of the registry PATH: nothing is written', async () => {
+    const registry: RegistryPaths = { machine: null, user: { kind: 'String', data: w('D:/tools') } }
+    for (const [provider, name, entries] of [
+      ['claude', 'claude.cmd', INSTALLED],
+      ['codex', 'codex.exe', { [NPM]: 'dir', [NPM + BS + 'codex.cmd']: 'file' } as Record<string, EntryKind>],
+    ] as const) {
+      const { d, appendUserPath } = deps({ entries, registry, files: [w('D:/tools/') + name] })
+      d.env.APPDATA = w('C:/Users/u/AppData/Roaming')
+      const before = d.env.Path
+      expect(await addToolFolderToPath(provider, d), provider).toEqual({ outcome: 'already' })
+      expect(appendUserPath, provider).not.toHaveBeenCalled()
+      expect(d.env.Path, provider).toBe(before)
+    }
+  })
+
+  it('found only in its own folder, which the registry PATH names already: this process still takes the folder in', async () => {
+    const registry: RegistryPaths = { machine: null, user: { kind: 'String', data: LOCAL_BIN } }
+    const { d, appendUserPath } = deps({ entries: INSTALLED, registry, files: [CLAUDE_EXE] })
+    appendUserPath.mockResolvedValueOnce({ outcome: 'already' })
+    expect(await addToolFolderToPath('claude', d)).toEqual({ outcome: 'already' })
+    expect(d.env.Path!.endsWith(';' + LOCAL_BIN)).toBe(true)
+  })
+
   it('refused, with nothing written, when the tool is not there as a regular file, off Windows, or for a provider with no folder here (Codex with no %APPDATA%)', async () => {
     for (const entries of [{}, { [LOCAL_BIN]: 'dir', [CLAUDE_EXE]: 'link' }, { [LOCAL_BIN]: 'link', [CLAUDE_EXE]: 'file' }] as Array<Record<string, EntryKind>>) {
       const { d, appendUserPath } = deps({ entries })
@@ -491,6 +514,24 @@ describe('Add it to PATH for me: only ever the one folder main computes, appende
 // so nothing on disk is read. A look on a share that is down holds one of
 // the few threads file tests share for tens of seconds, so a path whose
 // look has not ended is not looked at again until it has (review of #732).
+describe('the real looks: an entry the folder listing marks', () => {
+  it('is a link and not taken for an install; an entry not marked is what lstat says', async () => {
+    const file = () => Promise.resolve({ isSymbolicLink: () => false, isDirectory: () => false, isFile: () => true })
+    const lstat = vi.spyOn(fs.promises, 'lstat').mockImplementation(file as never)
+    const entry = (name: string, link: boolean) => ({ name, isSymbolicLink: () => link })
+    const readdir = vi.spyOn(fs.promises, 'readdir').mockImplementation((() => Promise.resolve([entry('TOOL.exe', true), entry('plain.exe', false)])) as never)
+    try {
+      expect(await installFolderDeps().entryKind(w('C:/marked/tool.exe'))).toBe('link')
+      expect(await installFolderDeps().entryKind(w('C:/marked/plain.exe'))).toBe('file')
+      readdir.mockImplementation((() => Promise.reject(new Error('cannot list'))) as never)
+      expect(await installFolderDeps().entryKind(w('C:/marked/unlisted.exe'))).toBe('none')
+    } finally {
+      readdir.mockRestore()
+      lstat.mockRestore()
+    }
+  })
+})
+
 describe('the real looks: one lstat outstanding per path', () => {
   it('a look at a path whose last look has not ended gets that look; another path, or a look after it ended, starts its own', async () => {
     const gone = () => Object.assign(new Error('gone'), { code: 'ENOENT' })
