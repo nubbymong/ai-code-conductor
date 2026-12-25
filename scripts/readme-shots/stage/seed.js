@@ -196,7 +196,7 @@ function installFakeClis() {
   // Where the fake Claude keeps each session's status file (this staging's
   // resources; it has no default of its own) and the home its transcripts
   // are under.
-  if (GUIDE) fs.copyFileSync(`${here}/fake-guide.js`, `${NPM_BIN}/fake-guide.js`)
+  if (GUIDE) for (const f of ['fake-guide.js', 'fake-guide-codex.js']) fs.copyFileSync(`${here}/${f}`, `${NPM_BIN}/${f}`)
   writeJson(`${NPM_BIN}/fake-stage.json`, { statusDir: `${RES}/status`, home: HOME, ...(GUIDE ? { mode: 'guide', root: STAGE.ROOT, guide: { theme: THEME, states: {} } } : {}) })
   log('fake claude/codex installed on PATH')
 }
@@ -211,6 +211,7 @@ function uninstallFakeClis() {
   rmrf(`${NPM_BIN}/content.js`)
   rmrf(`${NPM_BIN}/fake-mode.js`)
   rmrf(`${NPM_BIN}/fake-guide.js`)
+  rmrf(`${NPM_BIN}/fake-guide-codex.js`)
   rmrf(`${NPM_BIN}/fake-stage.json`)
   log('fake CLIs removed')
 }

@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-25T09:17:10.153Z",
-  "head": "993f430e375ca74d8a72ec236f426f2d948d2191",
-  "tree": "38b0056a25e3c43fef7a4aeda9884648c2e77f78",
+  "generatedAt": "2026-12-25T16:58:00.791Z",
+  "head": "8dfa25a1aeb3ea70acd4ece14e4c93fba16f2bbf",
+  "tree": "cf445f01d255556495da091f170cb3cd52ab5916",
   "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 6616,
+  "trackedFileCount": 6622,
   "excludedFileCount": 1215,
-  "scannedFileCount": 5401,
+  "scannedFileCount": 5407,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -140,8 +140,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1454,
-  "pathDigest": "dcad2cbc7b2ef6af0371659646154f61d9d9fee42548f17dbb5779cd7d3ebc04",
+  "matchedPathCount": 1456,
+  "pathDigest": "c612befed668660a08f85b8bb0db35a8c1d4099b81cd4a61b8ee63a9bf2650e5",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -1465,7 +1465,17 @@
         "P04",
         "P14"
       ],
-      "lineCount": 17
+      "lineCount": 20
+    },
+    {
+      "path": "scripts/readme-shots/stage/fake-guide-codex.js",
+      "predicates": [
+        "P01",
+        "P04",
+        "P10",
+        "P14"
+      ],
+      "lineCount": 28
     },
     {
       "path": "scripts/readme-shots/stage/launch.js",
@@ -1483,7 +1493,7 @@
         "P07",
         "P14"
       ],
-      "lineCount": 70
+      "lineCount": 72
     },
     {
       "path": "scripts/readme-shots/stage/stage-root.js",
@@ -11078,6 +11088,15 @@
         "P13"
       ],
       "lineCount": 41
+    },
+    {
+      "path": "tests/unit/scripts/fake-guide-codex.test.ts",
+      "predicates": [
+        "P01",
+        "P04",
+        "P13"
+      ],
+      "lineCount": 34
     },
     {
       "path": "tests/unit/scripts/helper-probe-p3-p6.test.ts",

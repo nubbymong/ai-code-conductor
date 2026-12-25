@@ -51,6 +51,41 @@
         "do": "press",
         "target": {
           "map": "tab-strip.session-tab.tab",
+          "text": "docs-site"
+        },
+        "expect": {
+          "map": "tab-strip.session-tab.tab",
+          "text": "docs-site",
+          "attr": [
+            "aria-current",
+            "true"
+          ]
+        }
+      },
+      {
+        "do": "type",
+        "target": {
+          "terminal": "New conversation"
+        },
+        "text": "1"
+      },
+      {
+        "do": "key",
+        "key": "Enter",
+        "expect": [
+          {
+            "terminal": "gpt-5.5 high ·"
+          },
+          {
+            "file": "src/renderer/components/SessionStatusStrip.tsx",
+            "testid": "strip-context"
+          }
+        ]
+      },
+      {
+        "do": "press",
+        "target": {
+          "map": "tab-strip.session-tab.tab",
           "text": "infra"
         },
         "expect": {

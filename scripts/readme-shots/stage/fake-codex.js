@@ -5,8 +5,18 @@
 
 'use strict'
 
+const fs = require('fs')
 const path = require('path')
 const C = require(path.join(__dirname, 'content.js'))
+
+// The Feature Guide recordings (scripts/guide-walks) need a Codex that can be
+// typed into and that reports its state: fake-guide-codex.js, and nothing
+// below.
+const STAGE = (() => { try { return JSON.parse(fs.readFileSync(path.join(__dirname, 'fake-stage.json'), 'utf8')) } catch { return {} } })()
+if (STAGE.mode === 'guide') {
+  require(path.join(__dirname, 'fake-guide-codex.js')).run({ argv: process.argv.slice(2), STAGE })
+  return
+}
 
 // 2.1.1 asks a Codex it found for its version (and launches one only between
 // the tested minimum and maximum; src/main/providers/codex/cli-contract.ts),
