@@ -1423,7 +1423,7 @@ const SPECS = {
       't=$(mktemp -d "${G%/*}/.aicc-carry.XXXXXXXX") || fin nothing cannot-stage',
       'cl() { rm -rf -- "$t"; }; trap cl EXIT; trap "exit 1" HUP INT TERM',
       'cat > "$t/p.awk" || fin nothing cannot-stage',
-      'if [ -f "$G" ]; then cat "$G" > "$t/was" || fin nothing unreadable; else echo "{}" > "$t/was"; fi',
+      'if [ -f "$G" ]; then had=1; cat "$G" > "$t/was" || fin nothing unreadable; else had=0; echo "{}" > "$t/was"; fi',
       // The awk program holds the files to the grammar of JSON; that their bytes are UTF-8 is asked here, where iconv is.
       'u8() { ! command -v iconv >/dev/null 2>&1 || iconv -f UTF-8 -t UTF-8 < "$1" >/dev/null 2>&1; }',
       'u8 "$S" && u8 "$t/was" || fin nothing unreadable',
@@ -1436,7 +1436,9 @@ const SPECS = {
       '[ "$st" != unreadable ] || fin nothing unreadable',
       'rn() { while IFS= read -r l; do case "$l" in "$1 "*) r "$1" "$(printf %s "${l#"$1 "}" | hx)";; esac; done < "$t/report"; }',
       '[ "$st" = ok ] || { rn kept; fin nothing; }',
-      'if [ -e "$G" ]; then cmp -s "$t/was" "$G" || fin changed; fi',
+      // Only over the file as it was read: there or not as then, and the same bytes.
+      'now=0; [ ! -e "$G" ] || now=1; [ "$now" = "$had" ] || fin changed',
+      'if [ "$had" = 1 ]; then cmp -s "$t/was" "$G" || fin changed; fi',
       'mv -f -- "$t/out" "$G" || fin nothing cannot-place',
       'rn added; rn kept; fin yes',
     ]),
