@@ -6,7 +6,7 @@ import { openTkDb, TK_REBUILD_PAGE, type TkDb, type TkFileCursor } from './tk-db
 import { hasDiskRoom } from '../disk-room'
 import { parseClaudeUsageLine, extractCwdFromLine, codexEventsFromRollout, closerPriceModel, type CodexRolloutSeed } from './tk-parse'
 import { findConfigForCwd, isJunkCwd } from './tk-config-match'
-import { accountAt, copiesRoot, type CopyMeta } from '../logging/machine-copies'
+import { accountAt, copiesRoot, CUT_END, type CopyMeta } from '../logging/machine-copies'
 import { listCopies, noteAt, takeForgotten } from '../logging/machine-copies-worker'
 import type { TkConfigDim, TkEvent, TkPricing, TkSessionsRoot, TkAccountReread, TkWalkCount, TkWalkStats } from './tk-types'
 import { tkAccountKeyOk, tkSessionUuidOk, tkClaudeAccountKeyOk, TK_CODEX_EXTERNAL } from './tk-types'
@@ -1077,6 +1077,8 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
         // A note with no copy: what stays of a conversation of a machine that is left out.
         if (!meta?.len) continue
         const file = path.join(path.dirname(c.beside), meta.file)
+        // A cut not finished: the copy may already be shorter than its note says. It is read once the cut's note has gone.
+        if (fs.existsSync(`${file}${CUT_END}`)) continue
         const copy = { machine: c.did, accounts: meta.accounts, len: meta.len }
         events += meta.format === 'codex-rollout' ? ingestCodexFile(file, accountAt(copy.accounts, Number.MAX_SAFE_INTEGER), copy) : ingestClaudeFile(file, copy)
       }

@@ -330,6 +330,26 @@ describe('the worker and the copies of machines', () => {
     expect(filedUnder()).toEqual(['claude:acct-a', 'claude:acct-b'])
   })
 
+  it('passes over a copy whose cut is not finished beside it, its note still saying the old length', async () => {
+    const root = copiesRoot(path.join(tmp, 'data'))
+    // As a cut leaves it between the rename and the note: the copy already shorter, the note's offsets those of the longer one.
+    const longer = Buffer.byteLength(usage(2)) + 200
+    const file = await copy(DID_A, 'claude-jsonl', usage(2) + usage(3), [[0, 'claude:acct-a'], [longer, 'claude:acct-b']])
+    const note = noteBeside(DID_A)
+    note.write({ ...note.meta, len: longer + Buffer.byteLength(usage(3)) })
+    fs.writeFileSync(`${file}.tocut`, '')
+    await copy(DID_B, 'claude-jsonl', usage(4))
+    const cbs = new Map<string, (event: string, filename: string | null) => void>()
+    await start(cbs)
+    await until('the other machine read', () => filedUnder().length > 0)
+    expect(filedUnder()).toEqual([''])
+    note.write({ ...note.meta, len: Buffer.byteLength(usage(2) + usage(3)), accounts: [[0, 'claude:acct-a'], [Buffer.byteLength(usage(2)), 'claude:acct-b']] })
+    fs.rmSync(`${file}.tocut`)
+    cbs.get(root)!('change', path.relative(root, file))
+    await until('the cut copy read', () => filedUnder().length === 3)
+    expect(filedUnder().sort()).toEqual(['', 'claude:acct-a', 'claude:acct-b'])
+  })
+
   it('reads a copy by its note as it is when that copy is read', async () => {
     const first = await copy(DID_A, 'claude-jsonl', usage(2))
     await copy(DID_B, 'claude-jsonl', usage(3), [[0, 'claude:acct-old']])
