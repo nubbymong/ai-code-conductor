@@ -149,7 +149,8 @@ async function marks(): Promise<Partial<Record<MacKind, boolean>>> {
 }
 
 async function wasSaid(kind: MacKind): Promise<boolean> {
-  return saidNow.has(kind) || (await marks())[kind] === true
+  if (!saidNow.has(kind) && (await marks())[kind] === true) saidNow.add(kind)
+  return saidNow.has(kind)
 }
 
 async function noteSaid(kind: MacKind): Promise<void> {
@@ -219,6 +220,7 @@ export function beforeFolder(dir: string | undefined, win: BrowserWindow | null)
  *  once. macOS's answer cannot be read, so nothing is said after it. Null as above. */
 export function beforeLocalNetwork(host: unknown, win: BrowserWindow | null): Promise<void> | null {
   if (process.platform !== 'darwin' || typeof host !== 'string' || !localNetworkHost(host)) return null
+  if (saidNow.has('network') && !showing.has('network')) return null
   return macAllowed('network', {
     platform: 'darwin',
     status: async () => (await noticeDue('network')) ? 'not-determined' : 'unknown',

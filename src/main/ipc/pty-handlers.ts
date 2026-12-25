@@ -1386,6 +1386,15 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     const profileReadCouldMatter = startWritesSpawnFolders && restoredStart && profileReadPending() && !keptForItsTab(sessionId)
     const wouldGoDirect = profileReadCouldMatter ? claudeStartWouldGoDirect() : false
     const holdForProfileRead = wouldGoDirect === true || (wouldGoDirect === undefined && holdForClaudeLookup)
+    // A session on another machine is bound to its saved config (below) before anything is asked or
+    // held: a request refused here leaves a start under way as it was.
+    const plainShell = options?.shellOnly === true && isPartnerPtyId(sessionId)
+    const bound = options?.ssh && options.configId ? bindSshToSavedConfig(options.ssh, options.configId, readConfig('configs'), { plainShell }) : null
+    if (bound && !bound.ok) {
+      logWarn(`[pty] SSH spawn refused: ${bound.reason}`)
+      claim.why = 'its connection does not match a saved config'
+      throw new Error(`SSH spawn refused: does not match a saved config (${bound.reason})`)
+    }
     // On a Mac, a start waits, as a prepared spawn, for the notice said once before macOS asks
     // about its guarded folder, or about the local network its machine is on.
     const macNotice = options?.ssh ? beforeLocalNetwork(options.ssh.host, win) : beforeFolder(options?.cwd, win)
@@ -1434,20 +1443,13 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
       // config's password at an attacker host (private advisory, 2026-08-22). The
       // resolved block is built FROM the saved config, so nothing the renderer
       // added rides along; credentials are injected only for a bound spawn.
-      if (options?.ssh && options.configId) {
+      if (bound?.ok && options?.configId) {
         // #86: the partner terminal of an SSH session is a PLAIN shell on the
         // config's own host: bound to the same saved host, port and user, with
         // no post-connect command, no container runtime and no persistence
         // (bindSshToSavedConfig's plainShell). The sudo secret exists only for
         // a post-connect command, which a plain shell never runs, so it is not
         // read for one.
-        const plainShell = options.shellOnly === true && isPartnerPtyId(sessionId)
-        const bound = bindSshToSavedConfig(options.ssh, options.configId, readConfig('configs'), { plainShell })
-        if (!bound.ok) {
-          logWarn(`[pty] SSH spawn refused: ${bound.reason}`)
-          claim.why = 'its connection does not match a saved config'
-          throw new Error(`SSH spawn refused: does not match a saved config (${bound.reason})`)
-        }
         // bindSshToSavedConfig pins the spawn to the SAVED config's host/user/port;
         // the credential invalidation in config-handlers (config:save) is what keeps
         // that saved identity honest, dropping `<id>` / `<id>_sudo` the moment a
