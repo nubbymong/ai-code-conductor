@@ -1,0 +1,97 @@
+/**
+ * [host] The stand-in for GitHub the recordings of the GitHub panel and of the
+ * Copilot credits walk use (scripts/guide-walks/stand-in/github-api.cjs): it
+ * changes a machine (a certificate, a name in the hosts file, a server), so it
+ * refuses every machine but a GitHub-hosted Windows runner, and what it answers
+ * is what the app's own readers take. Nothing here writes, listens or runs a
+ * program: the machine is fakes.
+ */
+import { describe, it, expect } from 'vitest'
+import { join, resolve } from 'path'
+import { createRequire } from 'module'
+import { normalizeAiUsage } from '../../../src/main/github/copilot-usage'
+
+const REPO = resolve(__dirname, '..', '..', '..')
+const req = createRequire(join(REPO, 'scripts', 'guide-walks', 'stand-in', 'github-api.cjs'))
+type Facts = { platform: string; env: Record<string, string | undefined>; user: string; exists: (p: string) => boolean }
+type Answer = { status: number; headers: Record<string, string>; body: unknown }
+const api = req('./github-api.cjs') as {
+  refusal: (f: Facts) => string | null
+  install: (env: Record<string, string>, deps: Record<string, unknown>) => unknown
+  answer: (url: string, now: number) => Answer
+}
+
+const runner: Facts = {
+  platform: 'win32',
+  env: { GITHUB_ACTIONS: 'true', RUNNER_ENVIRONMENT: 'github-hosted' },
+  user: 'runneradmin',
+  exists: () => true,
+}
+
+describe('the stand-in for GitHub changes a hosted runner and nothing else', () => {
+  it('takes a GitHub-hosted Windows runner', () => {
+    expect(api.refusal(runner)).toBeNull()
+  })
+
+  it.each([
+    ['another system', { platform: 'darwin' }],
+    ['Linux', { platform: 'linux' }],
+    ['no Actions variable', { env: { RUNNER_ENVIRONMENT: 'github-hosted' } }],
+    ['no runner variable', { env: { GITHUB_ACTIONS: 'true' } }],
+    ['a runner of one\'s own', { env: { GITHUB_ACTIONS: 'true', RUNNER_ENVIRONMENT: 'self-hosted' } }],
+    ['another account, with both variables set', { user: 'someone' }],
+    ['no runner image folder, with both variables set', { exists: () => false }],
+  ])('refuses %s', (_name, change) => {
+    expect(api.refusal({ ...runner, ...change })).toEqual(expect.any(String))
+  })
+
+  it('writes, runs and opens nothing where it refuses', () => {
+    const done: string[] = []
+    const touch = (what: string) => (..._args: unknown[]) => { done.push(what); throw new Error(what) }
+    const deps = {
+      facts: () => ({ ...runner, user: 'someone' }),
+      exec: touch('a program was run'),
+      readFile: touch('a file was read'),
+      writeFile: touch('a file was written'),
+      makeFolder: touch('a folder was made'),
+      listen: touch('a port was opened'),
+    }
+    expect(() => api.install({}, deps)).toThrow(/refusing/)
+    expect(done).toEqual([])
+  })
+})
+
+describe('what it answers', () => {
+  const now = Date.UTC(2026, 11, 20, 12, 0, 0)
+
+  it('names the signed-in person and the scopes the walk needs', () => {
+    const a = api.answer('/user', now)
+    expect(a.status).toBe(200)
+    expect((a.body as { login: string }).login).toBe('alex-larkspur')
+    expect(a.headers['x-oauth-scopes'].split(',').map((s) => s.trim())).toEqual(expect.arrayContaining(['repo', 'user']))
+  })
+
+  it('gives a usage report the app reads, with invented models', () => {
+    const a = api.answer('/users/alex-larkspur/settings/billing/ai_credit/usage', now)
+    expect(a.status).toBe(200)
+    const report = normalizeAiUsage(a.body, 'ai_credit', now)
+    expect(report?.items.map((i) => i.grossQuantity)).toEqual([412, 238, 61])
+    expect(report?.totals.billedAmount).toBe(0)
+  })
+
+  it('lists one open pull request, with no mergeable field, as GitHub\'s list does not have it', () => {
+    const a = api.answer('/repos/larkspur-shop/storefront/pulls?head=larkspur-shop%3Apromo-codes&state=open', now)
+    const [pr, ...rest] = a.body as Record<string, unknown>[]
+    expect(rest).toEqual([])
+    expect(pr.number).toBe(128)
+    expect(Object.keys(pr)).not.toContain('mergeable')
+  })
+
+  it('answers the checks, the reviews and the repository, and 404 for the rest', () => {
+    expect((api.answer('/repos/larkspur-shop/storefront/actions/runs?branch=promo-codes&per_page=10', now).body as { workflow_runs: unknown[] }).workflow_runs).toHaveLength(3)
+    expect(api.answer('/repos/larkspur-shop/storefront/pulls/128/reviews', now).body).toHaveLength(2)
+    expect(api.answer('/repos/larkspur-shop/storefront', now).status).toBe(200)
+    expect(api.answer('/repos/larkspur-shop/storefront/issues/1', now).status).toBe(404)
+    expect(api.answer('/anything-else', now).status).toBe(404)
+  })
+})
