@@ -66,6 +66,9 @@ export interface InstallRecipe {
   scriptUrl?: string
   /** Non-secret caveat shown beside the command. */
   note?: string
+  /** Questions its installer asks in its terminal, and what the app answers when it runs the recipe itself
+   *  (assistant-run.ts), each once: constants of the package. Never handed to the window. */
+  answers?: readonly { readonly when: string; readonly send: string }[]
 }
 
 /** The folder below the user's home where the assistant's own installer puts its program, on each system it has
