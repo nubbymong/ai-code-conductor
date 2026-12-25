@@ -28,7 +28,7 @@
     },
     {
       "title": "The figure under the terminal",
-      "says": "Back in a session, the status line shows GitHub Copilot's figure: the credits used this month.",
+      "says": "With room on the status line, it shows GitHub Copilot's figure: the credits used this month.",
       "words": "status line figure chip under terminal credits used month",
       "view": [
         "chip"

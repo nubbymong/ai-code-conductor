@@ -66,4 +66,10 @@ describe('AI credits: a step is only true when what it says is on the screen', (
     expect(s.acts.map((a) => [a.do, a.target && named(a.target), a.at?.length])).toEqual([['press', 'AI usage', 2]])
     expect(s.acts[0].expect).toEqual({ file: 'src/renderer/components/AiUsagePopover.tsx', label: 'AI usage', has: 'Covered' })
   })
+
+  // The walk's strip has readings turned off (before/credits and its state), so
+  // the sentence speaks of the figure where the line has room for it.
+  it('the figure step promises the figure where the line has room', () => {
+    expect(step('credits', 'The figure under the terminal').says).toBe('With room on the status line, it shows GitHub Copilot\'s figure: the credits used this month.')
+  })
 })
