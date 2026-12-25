@@ -94,10 +94,18 @@ describe('registryForAccount', () => {
     expect(whereServedModelOf(registry, '')).toBeNull()
   })
 
-  it('the marked rows carry no price, are kept beside the article copy on purpose, and have a colour in both themes', () => {
-    for (const m of served.models) {
-      expect([m.onlyWhereServed, m.articleExempt, m.fallbackPricing]).toEqual([true, true, undefined])
+  it('a marked row with a price names the page and the day it was read', () => {
+    const priced = served.models.filter((m) => m.fallbackPricing)
+    expect(priced.map((m) => m.id)).toEqual(IDS)
+    for (const m of priced) {
+      const source = (m as { priceSource?: { page?: unknown; read?: unknown } }).priceSource
+      expect(source?.page, m.id).toBe('https://platform.claude.com/docs/en/about-claude/pricing')
+      expect(source?.read, m.id).toMatch(/^\d{4}-\d{2}-\d{2}$/)
     }
+  })
+
+  it('the marked rows are kept beside the article copy on purpose, and have a colour in both themes', () => {
+    for (const m of served.models) expect([m.onlyWhereServed, m.articleExempt]).toEqual([true, true])
     const css = readFileSync(resolve(__dirname, '../../src/renderer/styles.css'), 'utf8')
     expect(css.match(/--chart-mythos:\s*#[0-9a-f]{6};/g)).toHaveLength(2)
     // Read on each theme's page at least as well as the faintest of the other families' colours.
