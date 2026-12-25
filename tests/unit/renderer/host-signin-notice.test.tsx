@@ -321,7 +321,7 @@ describe('Switch Account on a tab through the session helper (frame 3)', () => {
     // Review MINOR (L5.1): the question comes first here too;
     // Cancel opens nothing.
     await switchTo(kept, 'p2', 'none')
-    expect(useSwitchChoiceStore.getState().request).toMatchObject({ sessionId: 'tab-2', fromName: 'Work', toName: 'Personal' })
+    expect(useSwitchChoiceStore.getState().request).toMatchObject({ sessionId: 'tab-2', toId: 'p2' })
     expect(dialog()).toBeNull()
     await act(async () => { answerSwitchChoice('cancel') })
     await settle()
@@ -381,7 +381,7 @@ describe('Switch Account on a tab through the session helper (frame 3)', () => {
   it('a tab that started asks first: nothing is ended while it asks, and Cancel ends and moves nothing', async () => {
     useHostAccountsStore.getState().setAccounts({ machines: [read('signed-in-here', 'signed-in-here')] })
     await switchTo(kept, 'p2', 'none')
-    expect(useSwitchChoiceStore.getState().request).toMatchObject({ sessionId: 'tab-2', fromName: 'Work', toName: 'Personal' })
+    expect(useSwitchChoiceStore.getState().request).toMatchObject({ sessionId: 'tab-2', toId: 'p2' })
     expect(endTab).not.toHaveBeenCalled()
     expect(restartSpy).not.toHaveBeenCalled()
     await act(async () => { answerSwitchChoice('cancel') })

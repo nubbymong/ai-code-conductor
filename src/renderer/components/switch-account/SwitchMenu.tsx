@@ -534,7 +534,6 @@ function SwitchMenu({ opening, notice, onSignInAgain }: {
             list={list}
             rows={rows}
             toId={work ? work.toId : request!.toId}
-            toName={request?.toName}
             addressOf={addressOf}
             colourOf={colourOf}
             busy={busy}
@@ -647,12 +646,11 @@ function Row({ row, state, next, address, colour, onPick, onTip }: {
 /** The one question, in the list's own frame: which account, what is still
  *  running, when, and the conversation. Only the parts with something to ask
  *  are drawn. */
-function AskPanel({ list, rows, toId, toName, addressOf, colourOf, busy, talk, questionOnly, background, when, onWhen, onAnswer }: {
+function AskPanel({ list, rows, toId, addressOf, colourOf, busy, talk, questionOnly, background, when, onWhen, onAnswer }: {
   list: SwitchList
   rows: SwitchRow[]
   addressOf: (row: SwitchRow) => string
   toId: string | undefined
-  toName: string | undefined
   colourOf: (row: SwitchRow) => string
   busy: boolean
   talk: boolean
@@ -665,7 +663,7 @@ function AskPanel({ list, rows, toId, toName, addressOf, colourOf, busy, talk, q
   const titleId = useId()
   const whyId = useId()
   const to = rows.find((r) => r.id === toId)
-  const name = to?.name ?? toName ?? claudeAccountName(toId)
+  const name = to?.name ?? claudeAccountName(toId)
   const address = to ? addressOf(to) : ''
   const button = (a: Answer, word: string, look = '') => (
     <button type="button" className={`sw-btn${look}`} data-answer={a} data-testid={`switch-ask-${a}`} onClick={() => onAnswer(a)}>{word}</button>

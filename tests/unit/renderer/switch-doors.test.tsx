@@ -99,7 +99,7 @@ describe('what the account of the status line says of a switch', () => {
     expect(seen!.to).toBeNull()
     await act(async () => { resetHostAccountsStore() })
     const ask = async (more: { afterSignIn?: true }) => {
-      await act(async () => { useSwitchChoiceStore.getState().ask({ sessionId: 'sess-1', fromName: 'Work', toName: 'Home', toId: 'p2', proceed: () => {}, ...more }) })
+      await act(async () => { useSwitchChoiceStore.getState().ask({ sessionId: 'sess-1', toId: 'p2', proceed: () => {}, ...more }) })
     }
     await ask({ afterSignIn: true })
     expect(seen!.to).toMatchObject({ name: 'Home', address: 'two@example.com' })

@@ -2551,13 +2551,6 @@
    "why": "A switch that waits for work to end does not take a remote tab’s ended connection for the end of its work, which may run on there; a local tab’s ended process is the end of it."
   },
   {
-   "file": "src/renderer/hooks/useSwitchAccount.ts",
-   "in": "conversationQuestion",
-   "asks": "session.sshConfig",
-   "entry": "K10",
-   "why": "Whether a switch asks about the conversation: a remote tab is asked of its helper, a local one of this computer’s record. One question for both, each answered where its conversation is."
-  },
-  {
    "file": "src/renderer/lib/askAppState.ts",
    "in": "buildAskAppState",
    "asks": "!!s.sshConfig",

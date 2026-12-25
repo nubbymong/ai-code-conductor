@@ -445,7 +445,7 @@ describe('the one panel', () => {
     onConversation()
     useSessionStore.setState({ sessions: [tab], activeSessionId: 'sess-1' })
     await act(async () => { root.render(<><button data-testid="door" data-switch-door="strip-sess-1">door</button><SwitchAccountTabHost sessionId="sess-1" shown /><SwitchMenuHost notice={null} /></>) })
-    await act(async () => { useSwitchChoiceStore.getState().ask({ sessionId: 'sess-1', fromName: 'Work', toName: 'Lab', toId: pid('l4b'), proceed: () => {} }) })
+    await act(async () => { useSwitchChoiceStore.getState().ask({ sessionId: 'sess-1', toId: pid('l4b'), proceed: () => {} }) })
     await settle()
     expect(byTest('switch-ask-title')!.textContent).toBe('Switch to Lab?')
     await key('Escape')

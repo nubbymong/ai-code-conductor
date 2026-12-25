@@ -147,7 +147,7 @@ describe('L5.1: the question before anything is killed', () => {
     useAccountProfilesStore.setState({ profiles: [profile('p1', 'Work'), profile('p3', 'Home'), profile('p4', 'Home')] } as never)
     await mount(tab())
     await switchTo('p4')
-    expect(useSwitchChoiceStore.getState().request).toMatchObject({ sessionId: 'sess-1', toName: 'Home', toId: 'p4' })
+    expect(useSwitchChoiceStore.getState().request).toMatchObject({ sessionId: 'sess-1', toId: 'p4' })
     expect(byTest('switch-ask-title')!.textContent).toBe('Switch to Home?')
     expect(byTest('switch-ask-dot')).not.toBeNull()
     await click('switch-ask-cancel')

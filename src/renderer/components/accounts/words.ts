@@ -274,10 +274,8 @@ export const SWITCH_ACCOUNT = 'Switch account'
 /** 2.1.3-beta.44: the question before a switch ends running work, and the
  *  card's menu while a switch waits for that work to end. */
 export const WORK_RUNNING = 'Work is still running'
-/** That question where the assistant's open question is the only sign: its
- *  title, and its state chip. */
+/** That question's title where the assistant's open question is the only sign. */
 export const QUESTION_OPEN = 'A question is open'
-export const QUESTION_OPEN_CHIP = 'Question open'
 export const WAIT_FOR_IT = 'Wait for it'
 /** The chip of the one panel for what a session keeps running behind. */
 export const backgroundTasksChip = (n: number): string => `${n} background ${n === 1 ? 'task' : 'tasks'}`

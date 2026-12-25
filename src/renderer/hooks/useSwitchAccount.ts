@@ -14,11 +14,7 @@ import { useThroughHelper } from './useThroughHelper'
 import { isHelperTab } from '../utils/sessionLaunch'
 import { helperSwitchAsks, switchHelperTabAccount } from '../utils/helperSwitch'
 import { markRestarting, useTabLinkStore } from '../stores/tabLinkStore'
-import { useHostAccountsStore } from '../stores/hostAccountsStore'
 import { atWork, readSign, SIGN_READ_MS, type SessionSign } from '../lib/sessionSign'
-import { warningChips, type WarningChip } from '../lib/restartControl'
-import { machineLabel, sessionMachine } from '../utils/hostAccounts'
-import { QUESTION_OPEN_CHIP } from '../components/accounts/words'
 
 /**
  * Guard for the mid-session account switch. A switch is only meaningful when
@@ -84,8 +80,6 @@ export function claudeAccountName(profileId: string | undefined): string {
 export interface SwitchChoiceRequest {
   sessionId: string
   /** The account the tab is on, and the one it would switch to, by name. */
-  fromName: string
-  toName: string
   /** The account it would switch to, by its profile id (undefined: the
    *  default account): the question's dot is looked up by it, since two
    *  accounts can share a name. */
@@ -101,7 +95,6 @@ export interface SwitchChoiceRequest {
  *  conversation beside it (`talk`). */
 export interface SwitchWorkQuestion {
   sessionId: string
-  chips: readonly WarningChip[]
   /** The assistant's open question is the only sign: the panel says so. */
   questionOnly?: true
   /** How many background tasks it keeps running. */
@@ -246,14 +239,8 @@ function afterRunningWork(sessionId: string, go: (carry?: boolean) => void, abou
   if (!tab || (!work && tab.openQuestion !== true)) { go(); return }
   // Another tab's switch question is up: this switch waits, ending nothing.
   if (switchQuestionUp()) { waitThenGo(sessionId, () => go(), about.toId); return }
-  // The machine's chip: none for a tab on this computer.
-  const m = sessionMachine(tab, useHostAccountsStore.getState().machines)
-  const machine = m ? machineLabel(m) : tab.sshConfig?.host ?? null
-  const chips = work
-    ? warningChips(work.working, work.background, null, machine)
-    : warningChips(false, 0, null, machine).map((c) => (c.kind === 'state' ? { ...c, text: QUESTION_OPEN_CHIP } : c))
   const talk = about.talk ? about.talk() : false
-  useSwitchChoiceStore.setState({ work: { sessionId, chips, ...(work ? {} : { questionOnly: true as const }), background: work?.background ?? 0, toId: about.toId, ...(about.afterSignIn ? { afterSignIn: true as const } : {}), ...(typeof talk === 'boolean' ? { talk } : {}), go } })
+  useSwitchChoiceStore.setState({ work: { sessionId, ...(work ? {} : { questionOnly: true as const }), background: work?.background ?? 0, toId: about.toId, ...(about.afterSignIn ? { afterSignIn: true as const } : {}), ...(typeof talk === 'boolean' ? { talk } : {}), go } })
   if (typeof talk === 'boolean') return
   void talk.then((on) => {
     const q = useSwitchChoiceStore.getState().work
@@ -407,12 +394,16 @@ function switchWouldGo(session: Session, next: string | undefined, throughHelper
   return !target || isAccountActive(target)
 }
 
-/** Whether a switch of this tab also asks what happens to its conversation:
- *  the switch's own rule (switchNow), read early so that one panel holds that
- *  question and the one about running work. */
-function conversationQuestion(session: Session, next: string | undefined): boolean | Promise<boolean> {
+/** Whether a switch of this tab asks what happens to its conversation: the
+ *  switch asks it (switchNow), and so does the panel about running work, early,
+ *  so that one panel holds both questions. A tab through the helper that
+ *  started carries on with the conversation it is on there (or the newest in
+ *  its folder), so it asks, for a switch that would go ahead now or once the
+ *  account is signed in there (the notice keeps the answer). */
+function conversationQuestion(session: Session, next: string | undefined, throughHelper: boolean): boolean | Promise<boolean> {
   if (!isClaudeCodeTab(session)) return false
-  if (session.sshConfig) return session.neverStarted !== true && helperSwitchAsks(session, next)
+  if (isHelperTab(session, throughHelper)) return session.neverStarted !== true && helperSwitchAsks(session, next)
+  // A restored tab not started yet is on the conversation it was saved on.
   if (session.resumeUuid && session.resumeCwd) return true
   return readsConversation(session.id) ?? false
 }
@@ -477,23 +468,38 @@ export function useSwitchAccount(
       // to copy it, which shares its history with that account) or start a
       // new one there. Cancel changes nothing. The app never answers Claude
       // Code's prompt.
-      const from = session.profileId
       const ask = (proceed: (carry: boolean) => void): void => {
-        useSwitchChoiceStore.getState().ask({ sessionId, fromName: claudeAccountName(from), toName: claudeAccountName(newProfileId), toId: newProfileId, ...(afterSignIn ? { afterSignIn } : {}), proceed })
+        useSwitchChoiceStore.getState().ask({ sessionId, toId: newProfileId, ...(afterSignIn ? { afterSignIn } : {}), proceed })
+      }
+      // Runs the switch, asking about the conversation first where one does.
+      const settle = (run: (carry: boolean) => void): void => {
+        // The panel that asked about running work asked about the conversation too.
+        if (answered !== undefined) { run(answered); return }
+        const asks = conversationQuestion(session, newProfileId, throughHelper)
+        if (typeof asks === 'boolean') {
+          if (asks) ask(run)
+          else run(true)
+          return
+        }
+        const pick = Symbol()
+        reading.set(sessionId, pick)
+        void asks.then((on) => {
+          // A newer pick took this one's place while main was asked.
+          if (reading.get(sessionId) !== pick) return
+          reading.delete(sessionId)
+          // The tab was closed, or switched by other means, while main was asked.
+          const live = useSessionStore.getState().getSession(sessionId)
+          if (!live || !shouldSwitch(live.profileId, newProfileId)) return
+          if (on) ask(run)
+          else run(true)
+        })
       }
       if (session.sshConfig) {
-        const run = (carry: boolean): void => {
+        settle((carry) => {
           // The tab as it is now (the question may have been open a while).
           const live = useSessionStore.getState().getSession(sessionId) ?? session
           switchHelperTabNoted(live, newProfileId, shown, carry ? {} : { carry: false, newConversation: true })
-        }
-        // A tab through the helper that started: its next start carries on
-        // with the conversation it is on there (or the newest in its
-        // folder), so it asks, for a switch that would go ahead now or once
-        // the account is signed in there (the notice keeps the answer).
-        if (answered !== undefined) run(answered)
-        else if (session.neverStarted !== true && helperSwitchAsks(session, newProfileId)) ask(run)
-        else run(true)
+        })
         return
       }
       // 1. No-op when the chosen account is already the active one.
@@ -506,6 +512,7 @@ export function useSwitchAccount(
         const target = useAccountProfilesStore.getState().profiles.find((p) => p.id === newProfileId)
         if (target && !isAccountActive(target)) return
       }
+      const from = session.profileId
       const run = (carry: boolean): void => {
         // 2. Pin the new profile (undefined => default account) AND flush it to disk
         //    eagerly so a crash can't lose the switch. updateSession runs
@@ -523,24 +530,7 @@ export function useSwitchAccount(
           shown({ profileId: newProfileId }, { freshConversation: true })
         }
       }
-      // The panel that asked about running work asked about the conversation too.
-      if (answered !== undefined) { run(answered); return }
-      // A restored tab not started yet is on the conversation it was saved on.
-      const saved = !!session.resumeUuid && !!session.resumeCwd
-      const onConversation = saved ? Promise.resolve(true) : readsConversation(sessionId)
-      if (!onConversation) { run(true); return }
-      const pick = Symbol()
-      reading.set(sessionId, pick)
-      void onConversation.then((on) => {
-        // A newer pick took this one's place while main was asked.
-        if (reading.get(sessionId) !== pick) return
-        reading.delete(sessionId)
-        // The tab was closed, or switched by other means, while main was asked.
-        const live = useSessionStore.getState().getSession(sessionId)
-        if (!live || !shouldSwitch(live.profileId, newProfileId)) return
-        if (on) ask(run)
-        else run(true)
-      })
+      settle(run)
     },
     [session, restart, throughHelper],
   )
@@ -552,7 +542,7 @@ export function useSwitchAccount(
       endTabSwitch(sessionId)
       const after = afterSignIn ? true as const : undefined
       const go = (carry?: boolean): void => switchNow(sessionId, newProfileId, carry, after)
-      if (switchWouldGo(session, newProfileId, throughHelper)) afterRunningWork(sessionId, go, { toId: newProfileId, talk: () => conversationQuestion(session, newProfileId), ...(after ? { afterSignIn: after } : {}) })
+      if (switchWouldGo(session, newProfileId, throughHelper)) afterRunningWork(sessionId, go, { toId: newProfileId, talk: () => conversationQuestion(session, newProfileId, throughHelper), ...(after ? { afterSignIn: after } : {}) })
       else go()
     },
     [session, switchNow, throughHelper],

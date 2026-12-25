@@ -220,7 +220,7 @@ describe('other ways a switch comes to run', () => {
   const askOfAnother = async () => {
     await act(async () => {
       useSessionStore.setState((s) => ({ sessions: [...s.sessions, otherTab()] }) as never)
-      useSwitchChoiceStore.getState().ask({ sessionId: 'another', fromName: 'a', toName: 'b', proceed: () => {} })
+      useSwitchChoiceStore.getState().ask({ sessionId: 'another', proceed: () => {} })
     })
   }
 
@@ -440,8 +440,8 @@ describe('a second switch of the same tab', () => {
       await answerWork('wait')
       expect(useSwitchChoiceStore.getState().waiting.s1).toBe('p2')
       await act(async () => {
-        if (answer === 'work') useSwitchChoiceStore.setState({ work: { sessionId: 's1', chips: [], go: () => {} } })
-        else useSwitchChoiceStore.getState().ask({ sessionId: 's1', fromName: 'a', toName: 'b', proceed: () => {} })
+        if (answer === 'work') useSwitchChoiceStore.setState({ work: { sessionId: 's1', go: () => {} } })
+        else useSwitchChoiceStore.getState().ask({ sessionId: 's1', proceed: () => {} })
       })
       await act(async () => { if (answer === 'work') answerSwitchWork('cancel'); else answerSwitchChoice('cancel') })
       await nothingSwitches(restart)
