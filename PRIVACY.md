@@ -152,9 +152,9 @@ each machine you added. On Windows a registry key keeps the app's settings.
   Code on each machine you ticked. There it is in the environment of the
   session it is used for, so the programs that session starts can read it,
   those your login shell's start-up files start among them; it is never written
-  to a file there, never on a command line and never in a log. Delete removes
-  it from this computer, and the token itself stays valid until the date the
-  app shows
+  to a file there, never on a command line and never in the app's own records.
+  Delete removes it from this computer, and the token itself stays valid until
+  the date the app shows
 - on a Linux computer with no key store, a password, a GitHub sign-in or a
   protected note is encrypted with a fixed key. The app says so before it saves
   one, and you save it or stop. A person or program that can read your files

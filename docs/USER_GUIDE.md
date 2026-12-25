@@ -986,7 +986,7 @@ a ticked one when it is the only account there.
   On a machine it is in the environment of the session it is used for, so the
   programs that session starts can read it, those your login shell's start-up
   files start among them. It is never written to a file there, never on a
-  command line and never in a log. If a start-up file clears the environment,
+  command line and never in the app's own records. If a start-up file clears the environment,
   nothing is started and the tab says the setup token did not reach the session.
 - Remote Control and the claude.ai connectors do not work in a session that
   uses the token.
