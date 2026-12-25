@@ -1,9 +1,9 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-24T23:20:24.328Z",
-  "head": "2e3bb0fb1439e3716304ea75f1af1d8cefa052b8",
-  "tree": "5b8757dc27863a1538b9b1aa62a1ca5b0429dfb1",
-  "scannedWorkingTree": false,
+  "generatedAt": "2026-12-25T01:01:16.332Z",
+  "head": "13809ec2f56e37ef39de68329f561c956cb893f1",
+  "tree": "2d622a5d1d3f528e373c17678f3955a5a6727e32",
+  "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
     {
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 6527,
-  "excludedFileCount": 1209,
-  "scannedFileCount": 5318,
+  "trackedFileCount": 6543,
+  "excludedFileCount": 1210,
+  "scannedFileCount": 5333,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -140,8 +140,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1446,
-  "pathDigest": "8342844bb9422a884d56d9467a2250987d56ee0d46c025cab600b65256aad995",
+  "matchedPathCount": 1452,
+  "pathDigest": "d98b73217bba10e8e3525df25e6331ac3b6b9430e37ab8475692ed09638964e5",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -149,7 +149,7 @@
         "P04",
         "P14"
       ],
-      "lineCount": 284
+      "lineCount": 288
     },
     {
       "path": ".github/workflows/upstream-cli-watch.yml",
@@ -1979,9 +1979,10 @@
     {
       "path": "src/main/ipc/remote-machines-handlers.ts",
       "predicates": [
+        "P04",
         "P14"
       ],
-      "lineCount": 7
+      "lineCount": 9
     },
     {
       "path": "src/main/ipc/tokenomics2-handlers.ts",
@@ -2334,7 +2335,7 @@
         "P09",
         "P14"
       ],
-      "lineCount": 439,
+      "lineCount": 444,
       "truncated": true
     },
     {
@@ -2606,6 +2607,14 @@
         "P14"
       ],
       "lineCount": 72
+    },
+    {
+      "path": "src/main/providers/codex/version-check.ts",
+      "predicates": [
+        "P01",
+        "P14"
+      ],
+      "lineCount": 8
     },
     {
       "path": "src/main/providers/compose.ts",
@@ -4178,7 +4187,7 @@
         "P12",
         "P14"
       ],
-      "lineCount": 328
+      "lineCount": 330
     },
     {
       "path": "src/shared/ask-conductor-provider.ts",
@@ -5543,6 +5552,15 @@
       "lineCount": 4
     },
     {
+      "path": "tests/integration/codex-switch-shared-sessions.test.ts",
+      "predicates": [
+        "P01",
+        "P04",
+        "P13"
+      ],
+      "lineCount": 23
+    },
+    {
       "path": "tests/integration/codex-tool-stand-in.test.ts",
       "predicates": [
         "P01",
@@ -6043,6 +6061,13 @@
         "P13"
       ],
       "lineCount": 21
+    },
+    {
+      "path": "tests/unit/main/account-model-list.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 7
     },
     {
       "path": "tests/unit/main/account-registry-load-settled.test.ts",
@@ -8057,6 +8082,13 @@
       "lineCount": 2
     },
     {
+      "path": "tests/unit/providers/claude/carried-servers.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 1
+    },
+    {
       "path": "tests/unit/providers/claude/claude-accounts-service.test.ts",
       "predicates": [
         "P05"
@@ -8794,6 +8826,13 @@
         "P13"
       ],
       "lineCount": 3
+    },
+    {
+      "path": "tests/unit/registry-for-account.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 9
     },
     {
       "path": "tests/unit/remote-helper/account-config-link.test.ts",
@@ -11179,6 +11218,13 @@
         "P13"
       ],
       "lineCount": 53
+    },
+    {
+      "path": "tests/unit/sentinel-machine-versions.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 13
     },
     {
       "path": "tests/unit/sentinel-models.test.ts",
