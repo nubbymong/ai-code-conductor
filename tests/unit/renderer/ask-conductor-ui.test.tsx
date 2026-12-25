@@ -465,6 +465,58 @@ describe('the Ask Conductor dock row (P4.3)', () => {
       expect(q('sidebar-ask-notice-cancel')).not.toBeNull()
     })
 
+    it('a Cancel that came too late says it was already sent', async () => {
+      handOff.mockImplementationOnce(() => new Promise(() => {}))
+      cancel.mockResolvedValueOnce(false)
+      await asked()
+      push({ kind: 'waiting', cancel: true })
+      await act(async () => { (q('sidebar-ask-notice-cancel') as HTMLButtonElement).click(); await flush() })
+      expect(q('sidebar-ask-notice-line')!.textContent).toBe('Your question was already sent.')
+      expect(q('sidebar-ask-notice-send')).toBeNull()
+      act(() => { (q('sidebar-ask-notice-dismiss') as HTMLButtonElement).click() })
+      expect(q('sidebar-ask-notice')).toBeNull()
+    })
+
+    it('one Cancel took back that went all the same says so, by its answer or by main\'s notice', async () => {
+      let answer: (v: unknown) => void = () => {}
+      handOff.mockImplementationOnce(() => new Promise((resolve) => { answer = resolve }))
+      await asked()
+      push({ kind: 'waiting', cancel: true })
+      act(() => { (q('sidebar-ask-notice-cancel') as HTMLButtonElement).click() })
+      await act(async () => { answer({ delivered: true }); await flush() })
+      expect(q('sidebar-ask-notice-line')!.textContent).toBe('Your question was already sent.')
+      // The launch's own question has no answer here: main's notice says it went.
+      handOff.mockImplementationOnce(() => new Promise(() => {}))
+      await act(async () => { await askConductor.launchAskConductor('and this?'); await flush() })
+      act(() => { noticeCb!({ sessionId: 'ask', question: 'and this?', kind: 'waiting', cancel: true }) })
+      act(() => { (q('sidebar-ask-notice-cancel') as HTMLButtonElement).click() })
+      act(() => { noticeCb!({ sessionId: 'ask', question: 'and this?', kind: 'sent' }) })
+      expect(q('sidebar-ask-notice-line')!.textContent).toBe('Your question was already sent.')
+    })
+
+    it('one not sent before the Cancel reached main: nothing says it went', async () => {
+      let answer: (v: unknown) => void = () => {}
+      let reply: (v: boolean) => void = () => {}
+      handOff.mockImplementationOnce(() => new Promise((resolve) => { answer = resolve }))
+      cancel.mockImplementationOnce(() => new Promise<boolean>((resolve) => { reply = resolve }))
+      await asked()
+      push({ kind: 'waiting', cancel: true })
+      act(() => { (q('sidebar-ask-notice-cancel') as HTMLButtonElement).click() })
+      await act(async () => { answer({ delivered: false, reason: 'busy-timeout' }); await flush() })
+      await act(async () => { reply(false); await flush() })
+      expect(q('sidebar-ask-notice')).toBeNull()
+    })
+
+    it('collapsed: the tab says it was already sent', async () => {
+      handOff.mockImplementationOnce(() => new Promise(() => {}))
+      cancel.mockResolvedValueOnce(false)
+      await asked()
+      renderDock(true)
+      push({ kind: 'waiting', cancel: true })
+      await act(async () => { tab().action!.run(); await flush() })
+      expect(tab()).toMatchObject({ text: 'Already sent', tone: 'info' })
+    })
+
     it('collapsed: the rail tooltip and the tab\'s notice say the same, and the tab\'s Cancel takes it back and returns the keyboard', async () => {
       await asked()
       renderDock(true)
