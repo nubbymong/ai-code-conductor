@@ -197,3 +197,35 @@ describe('FIELDS (b): every row the editor says applies is drawn, and none else'
     })
   }
 })
+
+describe('the config editor checks the host and user name when you save', () => {
+  beforeEach(() => { resetStores(); stubBridge() })
+  const onMachine = (host: string, username: string) => savedConfig({
+    sessionType: 'ssh', sshConfig: { host, port: 22, username, remotePath: '~' },
+  } as never)
+
+  it.each([
+    ['-box', 'builder', 'Host refused'],
+    ['two words', 'builder', 'Host refused'],
+    ['box', '-builder', 'User name refused'],
+  ])('host %j, user %j: said under Machine, and Save waits', async (host, username, word) => {
+    const m = await mountEditor({ initial: onMachine(host, username) })
+    expect(m.state('field-machine')).toBe(word)
+    expect(m.ux('state-field-machine')!.getAttribute('data-tone')).toBe('danger')
+    expect(m.ux('state-field-machine')!.getAttribute('title')).toBeTruthy()
+    await m.save()
+    expect(m.onConfirm).not.toHaveBeenCalled()
+    m.unmount()
+  })
+
+  it.each([
+    ['box', 'builder'],
+    ['box', ''],
+  ])('host %j, user %j: nothing is said, and Save goes', async (host, username) => {
+    const m = await mountEditor({ initial: onMachine(host, username) })
+    expect(m.state('field-machine')).toBeNull()
+    await m.save()
+    expect(m.onConfirm).toHaveBeenCalledTimes(1)
+    m.unmount()
+  })
+})
