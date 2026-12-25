@@ -121,7 +121,7 @@ import { execFileSync } from 'node:child_process'
 import { Terminal } from '@xterm/headless'
 import { spawn as spawnPty, type IPty } from 'node-pty'
 import { howItStands, startTerminal } from './codex-conformance-terminal'
-import { readXtermScreen, readCodexScreen, createCodexTitleWatch, codexComposerDraft, codexTextTyped, codexPromptKeeps, codexSandboxScreen, CODEX_SANDBOX_SCREEN_WORDS, CODEX_MXC_FAILURE_WORDS, codexCommandTyped, codexFooterReading, codexFooterModels, codexModelLine, codexBackgroundTerminals, CODEX_MODEL_LINE_MIN_VERSION, codexDialogShown, type ScreenLine } from '../../src/shared/codex-screen'
+import { readXtermScreen, readCodexScreen, createCodexTitleWatch, codexComposerDraft, codexTextTyped, codexPromptKeeps, codexSandboxScreen, CODEX_SANDBOX_SCREEN_WORDS, CODEX_MXC_FAILURE_WORDS, codexCommandTyped, codexFooterReading, codexFooterModels, codexModelLine, codexBackgroundTerminals, CODEX_MODEL_LINE_MIN_VERSION, codexDialogShown, codexListShown, type ScreenLine } from '../../src/shared/codex-screen'
 import { pasteShown, pasteParts } from '../helpers/codex-paste-shown'
 import { wholeJsonLines } from '../helpers/whole-json-lines'
 import { codexLeadingFlags, codexDenyProfileArgs, codexWindowsSandboxArgs, codexConductorToolFlags, codexLoopbackToolEntries, codexRelayEntries, codexDaemonAutoStartOffArgs, CODEX_DAEMON_AUTO_START_OFF } from '../../src/main/providers/codex/session-flags'
@@ -1613,6 +1613,12 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
     record({ case: 'door: a command of Codex\'s own from a prompt button', result, turnsMade: turns() - before, rows: rowsShown() })
     expect(result).toEqual({ outcome: PROVE_RED ? WRONG : 'sent' })
     expect(turns() - before, '/status is Codex\'s own: no request to the model').toBe(0)
+    // From 0.180.0 /status opens a panel of its own over the composer: the app reads it as a list, and Esc closes it.
+    if (codexVersionAtLeast(VERSION, '0.180.0')) {
+      expect(codexListShown(screen()), PROVE_RED ? WRONG : 'the panel is read as a list').toBe(PROVE_RED ? WRONG : true)
+      write('\x1b')
+      expect(await readyEmpty(15_000), 'the composer again').toBe(true)
+    }
     await clean()
   }, F6_CASE_MS)
 
