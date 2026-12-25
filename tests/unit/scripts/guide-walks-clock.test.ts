@@ -55,6 +55,10 @@ describe('the zone of the recording’s clock', () => {
     expect(set).toBeGreaterThan(-1)
     // Git Bash would read /s as a path.
     expect(steps[set].shell).toBe('pwsh')
+    // WMI's providers keep the zone they started in and then give a process's
+    // start hours off, by which the stage knows its own app to end it: they are
+    // ended after the zone is set, and the two clocks are compared.
+    expect(steps[set].run).toMatch(/tzutil \/s[\s\S]*Get-Process WmiPrvSE[\s\S]*Stop-Process[\s\S]*Get-CimInstance Win32_Process[\s\S]*StartTime[\s\S]*exit 1/)
     expect(set).toBeLessThan(steps.findIndex((s) => s.name === 'Record'))
   })
 })
