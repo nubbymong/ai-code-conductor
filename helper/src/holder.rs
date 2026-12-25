@@ -65,6 +65,7 @@ pub const END_GRACE: Duration = Duration::from_secs(2);
 /// a job that still holds the terminal keeps its output open: what node-pty
 /// gives it (`SpawnOptions::usual_end`).
 pub const USUAL_DRAIN: Duration = Duration::from_millis(200);
+
 /// How long the last output may take to drain once the first process exited.
 pub const DRAIN: Duration = Duration::from_secs(2);
 
