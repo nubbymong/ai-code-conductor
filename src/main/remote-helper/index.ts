@@ -98,6 +98,9 @@ import { HelperUpdateWait, forgetHelperUpdateTab, retryNextStart, shellReadThisR
 import type { HolderKind } from './scripts'
 import { HOST_READS_MAX, hostReadProblem, sessionFilesInput } from './session-files'
 import type { RemoteSignalDeps } from './signals'
+import type { MachineConversations } from '../logging/machine-conversations'
+import type { ConversationFiles } from '../session-helper/protocol'
+import { tkAccountKey, type TkProvider } from '../tokenomics/tk-types'
 import { signInTabOf, watchingSignIn } from './sign-in-notice'
 import { logoutCleanUp, machineName, type RemoteMachineRecord, type RemoteMachines } from './machines'
 import { updateOnMachine } from './program-update'
@@ -155,6 +158,8 @@ export interface RemoteHelperDeps {
    *  (session-input submitFirstCommand), given by
    *  ipc/remote-machines-handlers.ts. Absent: no such command is typed. */
   typeFirstCommand?: (sessionId: string, command: string, opts: { readyWaitMs: number; stillWanted: () => boolean; interrupted: () => void }) => Promise<SubmitTextResult>
+  /** 2.1.3-beta.44: what a tab's session says is copied here (logging/machine-conversations.ts). Absent: nothing is. */
+  conversations?: Pick<MachineConversations, 'watch'>
   /** 2.1.3-beta.20 section 3.1.4: what this computer holds of an account
    *  for its sign-in, read when a sign-in tab starts: its email (so the CLI's
    *  sign-in asks for that account) and its sign-in method (fix round,
@@ -704,6 +709,11 @@ export function remoteTabPaste(sessionId: string): RemoteTabPaste | null {
     ...(notAvailable !== undefined ? { notAvailable } : {}),
     ...(pty.pasteOldHolder ? { oldHolder: true } : {}),
   }
+}
+
+/** 2.1.3-beta.44: the reads of the conversation files of this app session's open tab through the helper, or undefined. */
+export function remoteTabConversationFiles(sessionId: string): ConversationFiles | undefined {
+  return transportOf(sessionId)?.open?.conversationFiles
 }
 
 /** 2.1.3-beta.21 (ADR-032): the holder's screen read of this app session's
@@ -1648,6 +1658,14 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
       const own = launchOn()
       account = { profileId, via: accounts, signIn: false, own: { plan: own, spec: own.spec }, ...ownNameLaunch(folder, launchOn), notice: (n) => sendNotice(win, n), aliases: accountAliasesOf(settings) }
     }
+    // 2.1.3-beta.44: what the session says is copied here, filed under the machine; nothing for a launch that names no files.
+    const format = plan.first.conversationFiles?.format
+    const copied = (signals: RemoteSignalDeps): RemoteSignalDeps => (format && d.conversations
+      ? d.conversations.watch(signals, {
+        appId: sessionId, did: m.did, provider: providerId, format, cwd: remoteCwd(sshHere.remotePath, mm.home), configLabel: options.configLabel ?? 'default',
+        ...(options.configId ? { configId: options.configId } : {}), ...(profileId ? { profileId } : {}), accountKey: tkAccountKey(providerId as TkProvider, profileId),
+      })
+      : signals)
     // 2.1.3-beta.42 (lane REACH41, PR 3): a restored tab's first start, read before this start makes its mark (lastPath).
     restoredStart = restoredTabs.has(sessionId) && !lastPath.has(sessionId)
     pty = helperPtyOf(d, {
@@ -1666,7 +1684,7 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
       // sign-in started on that, not on its account folder's plan). A tab in a container reads its container's own door instead (its
       // account is the container's: PARI42 PR 8's `limits.read`, for a provider that keeps a copy of the limits), and none for a
       // provider that names no notice or has no accounts on hosts.
-      ...(d.signals ? { signals: notingTyping(watchingSignIn(remote.conversationOf ? keepingConversation(d.signals, remote, remoteCwd(sshHere.remotePath, mm.home), mm.did) : d.signals, remote, signInTabOf({ apart, machine: m, accounts, profileId, usage: () => remote.accountUsage?.(pty.launchOptions ?? plan.options), ...(run && remote.limitsCopyFile ? { readAccount: async () => (await pty.askLimitsNow())?.account?.email ?? null } : {}) }), { read: (rec, via) => readMachineAccounts(accountsCtx(d), rec, via), log: d.log })) } : {}),
+      ...(d.signals ? { signals: copied(notingTyping(watchingSignIn(remote.conversationOf ? keepingConversation(d.signals, remote, remoteCwd(sshHere.remotePath, mm.home), mm.did) : d.signals, remote, signInTabOf({ apart, machine: m, accounts, profileId, usage: () => remote.accountUsage?.(pty.launchOptions ?? plan.options), ...(run && remote.limitsCopyFile ? { readAccount: async () => (await pty.askLimitsNow())?.account?.email ?? null } : {}) }), { read: (rec, via) => readMachineAccounts(accountsCtx(d), rec, via), log: d.log }))) } : {}),
       ...(account ? { account } : {}),
       ...(sudo ? { sudo } : {}),
       // Never attached to the session its CLI's Restart ended.

@@ -19,7 +19,7 @@
  */
 import { appendFileSync, mkdirSync, rmSync, statSync } from 'fs'
 import { dirname } from 'path'
-import type { ConversationAsk, ConversationEntry, ConversationListing } from '../session-helper/protocol'
+import type { ConversationEntry, ConversationFiles } from '../session-helper/protocol'
 import { CONVERSATION_READ_MAX } from '../session-helper/protocol'
 import type { RemoteSignalDeps } from '../remote-helper/signals'
 import { USAGE_LINE_OF, type TranscriptFormat } from '../tokenomics/tk-parse'
@@ -35,12 +35,6 @@ const ASK_AT: ReadonlySet<string> = new Set(['Stop', 'StopFailure', 'SubagentSto
 /** The most of a file read to tell which file it is: its first line, or this much of it. */
 const HEAD_BYTES = 4096
 const NOTHING = Buffer.alloc(0)
-
-/** The two reads of a tab's connection, while it is attached to a holder that gives conversations. */
-export interface MachineFiles {
-  list(): Promise<ConversationListing>
-  read(ask: ConversationAsk): Promise<{ bytes: Buffer; size: number }>
-}
 
 /** What this computer knows of a tab on another machine: nothing here comes from the machine. */
 export interface MachineTab {
@@ -63,7 +57,8 @@ type Settings = { loggingEnabled?: boolean; loggingConsentSeen?: boolean; loggin
 
 export interface MachineConversationsDeps {
   dataDir(): string
-  files(appId: string): MachineFiles | undefined
+  /** The reads of a tab's connection, while it is attached to a holder that gives conversations. */
+  files(appId: string): ConversationFiles | undefined
   settings(): Settings
   /** The saved config's own Index conversation logs switch is off. */
   configOff(configId: string | undefined, provider: string): boolean
@@ -197,7 +192,7 @@ export function createMachineConversations(deps: MachineConversationsDeps) {
   }
 
   /** Take what one listed file has that its copy has not. */
-  async function take(t: Tab, files: MachineFiles, gen: number, entry: ConversationEntry): Promise<void> {
+  async function take(t: Tab, files: ConversationFiles, gen: number, entry: ConversationEntry): Promise<void> {
     const base = root()
     let id = t.ids.get(entry.n)
     let meta: CopyMeta | null = id ? readCopyMeta(base, t.did, id) : null

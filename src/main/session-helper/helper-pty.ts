@@ -83,7 +83,7 @@ import type { IDisposable, IEvent, IPty } from 'node-pty'
 import { StringDecoder } from 'string_decoder'
 import { HolderError, type HolderConnection } from './connection'
 import type { PictureKey } from './picture-press'
-import { LAUNCH_LIMITS, type HolderRecord, type LaunchSpec, type PictureReader, type ScreenRows } from './protocol'
+import { LAUNCH_LIMITS, type ConversationFiles, type HolderRecord, type LaunchSpec, type PictureReader, type ScreenRows } from './protocol'
 import { stripSpoofableText } from '../../shared/safe-text'
 import { EARLIER_NOT_HELD } from '../../shared/earlier-output'
 import { NOT_HELD_LEAD } from '../../shared/not-held-note'
@@ -755,6 +755,13 @@ export class HelperPty implements IPty {
     }
   }
 
+  /** 2.1.3-beta.44: the reads of the session's conversation files, while attached through a connection that acked `conversation`. */
+  get conversationFiles(): ConversationFiles | undefined {
+    const conn = this.conn
+    if (this.inner || this.exited || !this.attached || !conn || conn.isClosed || !conn.conversation) return undefined
+    return { list: () => conn.listConversation(), read: (ask) => conn.readConversation(ask) }
+  }
+
   /**
    * 2.1.3-beta.21 (ADR-032; section 15, capability `paste`): one picture into
    * the session's own `paste/` folder on its holder's machine
@@ -1002,6 +1009,8 @@ export class HelperPty implements IPty {
         ...(conn.reading && this.spec.reading ? { reading: this.spec.reading } : {}),
         // 2.1.3-beta.44: a plain terminal ends as it does without the helper.
         ...(this.spec.usualEnd ? { usualEnd: true } : {}),
+        // 2.1.3-beta.44: which files are its conversation, to a holder that gives them.
+        ...(conn.conversation && this.spec.conversation ? { conversation: this.spec.conversation } : {}),
       })
       if (typeof launched.pid === 'number') this.childPid = launched.pid
     } catch (err) {

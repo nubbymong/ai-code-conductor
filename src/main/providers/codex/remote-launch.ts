@@ -569,6 +569,8 @@ export const codexRemoteLaunch: ProviderRemoteLaunch = {
       files: [{ name: CODEX_REMOTE_LAUNCH_FILE, content: codexRemoteLaunchFile(o, helper) }],
       statusKeep: CODEX_REMOTE_STATUS_KEEP,
       hookKeep: CODEX_REMOTE_HOOK_KEEP,
+      // The session's rollouts, and those of its sub-agents, by the id their first line gives for the session they belong to.
+      conversationFiles: { named: ['transcript_path', 'agent_transcript_path'], firstLine: { type: 'session_meta', id: 'payload.parent_thread_id' }, format: 'codex-rollout' },
       hookKinds: CODEX_HOOK_EVENTS,
       // Plan phase 3 fix round 1: Codex's composer rule types by reading the
       // holder's screen there, so the tab's connection asks for it.
