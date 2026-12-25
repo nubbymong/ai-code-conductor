@@ -132,6 +132,20 @@ describe('conversations of other machines', () => {
     for (const p of [a, b]) expect(readFileSync(p, 'utf8')).not.toContain('words')
   })
 
+  it('delete all takes a copy with no note beside it, and one the index never read', async () => {
+    const h = boot()
+    const a = await copy(DID_A, said('user', 'alpha words'))
+    run(h, 'on-a', a, DID_A)
+    // The app stopped between the first append to a new copy and the write of its note; another copy is not read yet.
+    const loose = await copy(DID_A, said('user', 'loose words'))
+    rmSync(loose.replace(/\.jsonl$/, '.copy.json'))
+    const unread = await copy(DID_B, said('user', 'unread words'))
+    h.query('clear-all')
+    for (const did of [DID_A, DID_B]) await cutNoted(copiesRoot(dir), did)
+    expect(existsSync(loose)).toBe(false)
+    for (const p of [a, unread]) expect(readFileSync(p, 'utf8')).not.toContain('words')
+  })
+
   it('Keep for in the worker notes the copies of what it deletes, and they are cut', async () => {
     const { h, a, b } = await three()
     for (let i = 0; i < 5; i++) h.worker.buildStepNow()
