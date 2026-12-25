@@ -320,8 +320,10 @@ export function createMachineConversations(deps: MachineConversationsDeps) {
       for (const t of tabs.values()) follow(t)
       for (const [key, of] of off) if (wordsOn(of)) { off.delete(key); deps.gaps.close(key, deps.now()) }
       const out = leftOutMachines(deps.settings())
-      const fresh = out.filter((did) => !applied.has(did))
+      const was = applied
+      const fresh = out.filter((did) => !was.has(did))
       applied = new Set(out)
+      for (const t of tabs.values()) if (was.has(t.did) !== applied.has(t.did)) deps.changed(t.appId)
       for (const did of fresh) {
         for (const t of ofMachine(did)) { endRun(t, 'exited'); t.ids.clear() }
         await chains.get(did)
@@ -339,6 +341,8 @@ export function createMachineConversations(deps: MachineConversationsDeps) {
 
     /** The tab's copy, or its machine's copies, reached their bound. */
     full: (appId: string): boolean => tabs.get(appId)?.full === true,
+    /** Whether tab `appId`'s machine is read: false while Settings leaves it out, undefined for a tab no start of this run watched. */
+    reads: (appId: string): boolean | undefined => { const t = tabs.get(appId); return t ? !leftOut(t.did) : undefined },
 
     /** Once nothing is being asked for (tests). */
     async settle(): Promise<void> {

@@ -265,6 +265,8 @@ export interface SavedSession {
   remoteVia?: 'helper'
   /** The device id of the machine that keeps it, with remoteVia. */
   remoteDid?: string
+  /** 2.1.3-beta.44: the tab's conversation on its machine is copied here (stores/sessionStore.ts). */
+  remoteConversations?: true
   machineName?: string
   githubIntegration?: import('./github-types').SessionGitHubIntegration
   // Provider discriminator + sub-options

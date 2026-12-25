@@ -415,6 +415,7 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
       conversations: {
         watch: (signals, tab) => appMachineConversations()?.watch(signals, tab) ?? signals,
         full: (id) => appMachineConversations()?.full(id) === true,
+        reads: (id) => appMachineConversations()?.reads(id),
       },
       registry: readDetachedRemotesRegistry,
       // 2.1.3-beta.42 (REACH41 PR 6): the one echo of an outage and this computer's address towards a machine: the app's own wiring gives

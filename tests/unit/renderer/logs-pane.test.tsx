@@ -156,6 +156,37 @@ describe('LogsPane (logs2)', () => {
     cleanup()
   })
 
+  it('an ssh session whose conversation is copied here shows it, with no line about a bound', async () => {
+    session = { ...session, sessionType: 'ssh', remoteConversations: true }
+    const { container, cleanup } = await mount(<LogsPane sessionId="s1" />)
+    expect(ingestStatus).toHaveBeenCalledWith({ sessionId: 's1' })
+    expect(container.querySelector('[data-testid="chat-transcript"]')).toBeTruthy()
+    expect(emptyReason(container)).toBeUndefined()
+    expect(container.textContent).not.toContain('Too large to copy')
+    cleanup()
+  })
+
+  it('a copy that reached its bound says so where Live stands, and keeps showing what is here', async () => {
+    session = { ...session, sessionType: 'ssh', remoteConversations: true, remoteCopyFull: true }
+    const { container, cleanup } = await mount(<LogsPane sessionId="s1" />)
+    const chrome = container.querySelector('[data-testid="logs-pane-chrome"]') as HTMLElement
+    expect(chrome.textContent).toContain('Too large to copy')
+    expect(chrome.textContent).not.toContain('Live')
+    expect(container.querySelector('[data-testid="chat-transcript"]')).toBeTruthy()
+    cleanup()
+  })
+
+  it('an ssh session with no line copied yet waits for one, and names no folder of the machine', async () => {
+    session = { ...session, sessionType: 'ssh', remoteConversations: true }
+    ingestStatus = vi.fn().mockResolvedValue({ transcripts: [], messageCount: 0 })
+    conversationForSession.mockResolvedValue(null)
+    bridge()
+    const { container, cleanup } = await mount(<LogsPane sessionId="s1" />)
+    expect(emptyReason(container)).toBe('no-transcript')
+    expect(container.textContent).not.toContain('C:/work')
+    cleanup()
+  })
+
   // LG1: the machine's own name over Not read, not a sentence about SSH.
   describe('a session on another machine names its machine and says Not read', () => {
     const OLD_WORDS = /SSH sessions|remote host|can't index|no local transcript/i

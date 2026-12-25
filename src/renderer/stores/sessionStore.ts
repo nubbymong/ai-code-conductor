@@ -346,6 +346,10 @@ export interface Session {
    *  never saved; cleared by a start that says neither. */
   remoteAnchored?: true
   remoteNotKept?: true
+  /** 2.1.3-beta.44: this tab's conversation on its machine is copied here (main's flow state), so Transcripts reads it; saved with the
+   *  tab, so a restored tab shows what is here while its machine is away. `remoteCopyFull`: the copy reached its bound. */
+  remoteConversations?: true
+  remoteCopyFull?: true
   /** 2.1.3-beta.20 section 5: a sign-in tab (utils/hostSignIn.ts): the CLI's
    *  own sign-in for `profileId` on the machine its SSH config reaches,
    *  through the session helper (the spawn's remoteAccountSignIn). Always
@@ -749,6 +753,8 @@ export const STRUCTURAL_SESSION_FIELDS = [
   // The header pill's title for a tab held by a
   // connection kept open for it, or not kept, lands on the same late tick.
   'remoteAnchored', 'remoteNotKept',
+  // 2.1.3-beta.44: the Transcripts button and pane read these, and they land on a late tick too.
+  'remoteConversations', 'remoteCopyFull',
   // 2.1.3-beta.24: the partner terminal's own key
   // (PartnerTerminalPane): a partner whose held terminal was lost is mounted
   // again by it alone, and only a re-render of the shell does that.

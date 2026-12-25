@@ -422,6 +422,25 @@ describe('a machine left out, ticked again, removed', () => {
     expect(one.machine.asked).toEqual([])
   })
 
+  it('says of each tab whether its machine is read, and tells a tab when that changes', async () => {
+    const mc = createMachineConversations(deps())
+    watch(mc, 'tab1')
+    watch(mc, 'tab2', DID_B)
+    expect(mc.reads('tab1')).toBe(true)
+    expect(mc.reads('no such tab')).toBeUndefined()
+    changed.length = 0
+    settings = { transcriptsMachinesOff: [DID_A] }
+    await mc.settingsSaved()
+    expect(mc.reads('tab1')).toBe(false)
+    expect(mc.reads('tab2')).toBe(true)
+    expect(changed).toEqual(['tab1'])
+    changed.length = 0
+    settings = {}
+    await mc.settingsSaved()
+    expect(mc.reads('tab1')).toBe(true)
+    expect(changed).toEqual(['tab1'])
+  })
+
   it('takes it again from the files there once ticked again', async () => {
     const mc = createMachineConversations(deps())
     const t = watch(mc, 'tab1')

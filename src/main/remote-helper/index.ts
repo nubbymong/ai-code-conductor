@@ -159,7 +159,7 @@ export interface RemoteHelperDeps {
    *  ipc/remote-machines-handlers.ts. Absent: no such command is typed. */
   typeFirstCommand?: (sessionId: string, command: string, opts: { readyWaitMs: number; stillWanted: () => boolean; interrupted: () => void }) => Promise<SubmitTextResult>
   /** 2.1.3-beta.44: what a tab's session says is copied here (logging/machine-conversations.ts). Absent: nothing is. */
-  conversations?: Pick<MachineConversations, 'watch' | 'full'>
+  conversations?: Pick<MachineConversations, 'watch' | 'full' | 'reads'>
   /** 2.1.3-beta.20 section 3.1.4: what this computer holds of an account
    *  for its sign-in, read when a sign-in tab starts: its email (so the CLI's
    *  sign-in asks for that account) and its sign-in method (fix round,
@@ -1002,7 +1002,7 @@ export function restoredTabStanding(sessionId: string, tab: { ssh: SSHOptions; c
 type HelperHold = { anchored?: true; noReattach?: true }
 
 /** The flow state of a tab through the helper (src/preload/index.ts types it). */
-export type RemoteHelperFlow = { state: string; kept?: { did: string }; nothing?: true; waits?: true; unreached?: true; clear?: true; resumed?: true; running?: true; conversations?: true; copyFull?: true } & HelperHold
+export type RemoteHelperFlow = { state: string; kept?: { did: string }; nothing?: true; waits?: true; unreached?: true; clear?: true; resumed?: true; running?: true; conversations?: boolean; copyFull?: true } & HelperHold
 
 /** Keeps how the helper holds tab `sessionId`'s session now started (HelperHold). */
 function noteHeldAs(sessionId: string, hold: { anchored?: boolean; noReattach?: boolean }): void {
@@ -1023,8 +1023,10 @@ export function remoteHelperFlowState(sessionId: string): RemoteHelperFlow | nul
   const did = keptOn.get(sessionId)
   // 2.1.3-beta.32 (lane L15): a tab waiting for its machine's helper update has started nothing yet either.
   if (started instanceof NoticePty || started instanceof HelperUpdateWait) return { state: SSH_THROUGH_HELPER, ...(did ? { kept: { did } } : {}), nothing: true, ...(started instanceof HelperUpdateWait ? { waits: true as const } : {}) }
-  // 2.1.3-beta.44: the holder gives the session's conversation files (the window offers Transcripts), and a bound was reached.
-  return { state: SSH_THROUGH_HELPER, ...(did ? { kept: { did } } : {}), ...part?.held, ...(remoteTabConversationFiles(sessionId) ? { conversations: true as const } : {}), ...(deps?.conversations?.full(sessionId) ? { copyFull: true as const } : {}) }
+  // 2.1.3-beta.44: whether the tab's conversation is copied here (the window offers Transcripts): yes while its holder gives the
+  // files, no while its machine is left out, and nothing is said while neither is known. And whether a bound was reached.
+  const copied = deps?.conversations?.reads(sessionId) === false ? false : remoteTabConversationFiles(sessionId) ? true : undefined
+  return { state: SSH_THROUGH_HELPER, ...(did ? { kept: { did } } : {}), ...part?.held, ...(copied === undefined ? {} : { conversations: copied }), ...(deps?.conversations?.full(sessionId) ? { copyFull: true as const } : {}) }
 }
 
 /** 2.1.3-beta.44: push tab `sessionId`'s flow state again (what is kept of its conversation changed). */

@@ -74,7 +74,7 @@ export default function LogsPane({ sessionId }: Props) {
   // so the pane and the bar cannot drift. (ADR-018 D2)
   const caps = sessionCapabilities(session)
   const structuralReason: LogEmptyReason | null = caps.logsEmptyReason
-  void isShell; void isSSH
+  void isShell
   // A session on another machine is named by the machine's own short name, as the
   // session header names it; a machine that was never added by its host.
   const addedName = useHostAccountsStore((s) => {
@@ -177,7 +177,10 @@ export default function LogsPane({ sessionId }: Props) {
   if (!emptyReason && loggingOff) emptyReason = 'logging-off'
   if (!emptyReason && hasTranscript === false) emptyReason = 'no-transcript'
 
-  const watchedCwd = session?.workingDirectory ?? config?.workingDirectory ?? null
+  // The folder watched is this computer's; a session on another machine names none of its machine's.
+  const watchedCwd = isSSH ? null : session?.workingDirectory ?? config?.workingDirectory ?? null
+  // 2.1.3-beta.44: a conversation of a machine past its bound is not copied further, said where Live stands.
+  const copyFull = emptyReason === null && session?.remoteCopyFull === true
 
   return (
     <div className="flex-1 flex flex-col min-h-0 bg-[var(--surface-stage)]">
@@ -191,7 +194,8 @@ export default function LogsPane({ sessionId }: Props) {
         {/* A still dot (#555, plan 2.1.3-beta.32 D14): Live is a state, not a
             loop, and the pane can stay open for hours. */}
         {emptyReason === null && typeof here === 'number' && <ViewSwitch view={mview} onView={chooseView} />}
-        {emptyReason === null && (
+        {copyFull && <span className="text-[10px] text-yellow shrink-0" data-testid="logs-copy-full">Too large to copy</span>}
+        {emptyReason === null && !copyFull && (
           <span className="flex items-center gap-1 text-[10px] text-green shrink-0" title="Live-following the conversation">
             <span className="w-1.5 h-1.5 rounded-full bg-green" />
             Live
