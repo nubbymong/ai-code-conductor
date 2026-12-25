@@ -148,6 +148,9 @@ function percentile(values, p) {
   return v[Math.min(v.length, Math.max(1, rank)) - 1]
 }
 
+/** How a table marks a processor figure by where it came from: the cycle counts plain, the app's own figure `a`, Windows' tick-sampled time `w`. */
+const MARK = Object.freeze({ cycles: '', app: ' a', windows: ' w' })
+
 /** Where a role's CPU came from over its intervals: 'cycles' when every
  *  process-interval had cycle counts, 'windows' when none did, 'mixed'
  *  otherwise, null when there was nothing to measure. */
@@ -513,5 +516,5 @@ function fixed(v, d = 1) {
 module.exports = {
   MB, normalizeRow, parseSampleText, cycleRate, procKey, cpuPercent, cpuSample, ratePerSec, mean, percentile, summarizeByRole,
   appCpuByRole, metricsObject, perfMetricsDelta, profileSelfTimes, attributeProfile, functionTimes, frameLabel,
-  unescapedBackticks, backtickCounts, topLevelName, topLevelNamer, markdownTable, fixed,
+  unescapedBackticks, backtickCounts, topLevelName, topLevelNamer, markdownTable, fixed, MARK,
 }

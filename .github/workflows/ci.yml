@@ -169,12 +169,12 @@ on:
         required: false
         default: '2.1.2,2.1.3-beta.39'
       perf_parts:
-        description: 'With perf_measure: the parts to run, probes (one leg for all the builds: each run about 30 minutes, every build twice, about 3 hours for three), day (a leg for each build, about 2 h 15) and drawing (what draws the window: one leg for all the builds, each about an hour, once)'
+        description: 'With perf_measure: the parts to run, probes (one leg for all the builds: each run about 30 minutes, every build twice, about 3 hours for three), day (a leg for each build, about 2 h 15), drawing (what draws the window: one leg for all the builds, each about an hour, once) and terminals (12 and then 25 plain terminals: one leg for all the builds, twice)'
         type: string
         required: false
         default: 'probes,day'
       perf_quick:
-        description: 'With perf_measure: shorten each part to see that the harness runs (about 20 minutes for a day leg, about 70 for the probes leg of three builds, about 35 for the drawing leg of one); the table says it is not to be quoted'
+        description: 'With perf_measure: shorten each part to see that the harness runs (about 20 minutes for a day leg, about 70 for the probes leg of three builds, about 35 for the drawing leg of one, about 25 for the terminals leg of two); the table says it is not to be quoted'
         type: boolean
         required: false
         default: false
@@ -3445,8 +3445,8 @@ jobs:
       # The drawing part takes the same turns, once: what draws the window, with
       # one suspect taken away at a time in the running app
       # (scripts/perf/README.md, "What draws the window").
-      - name: Measure every build in turn (the probes, or what draws the window)
-        if: ${{ matrix.part == 'probes' || matrix.part == 'drawing' }}
+      - name: Measure every build in turn (the probes, what draws the window, or plain terminals)
+        if: ${{ matrix.part == 'probes' || matrix.part == 'drawing' || matrix.part == 'terminals' }}
         shell: bash
         env:
           PART: ${{ matrix.part }}

@@ -23,6 +23,7 @@ import { createRequire } from 'module'
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, appendFileSync, readdirSync, rmSync, unlinkSync } from 'fs'
 import { tmpdir } from 'os'
 import { join, resolve } from 'path'
+import { runInNewContext } from 'vm'
 
 const PERF = resolve(__dirname, '..', '..', '..', 'scripts', 'perf')
 const req = createRequire(join(PERF, 'run-matrix.cjs'))
@@ -44,7 +45,10 @@ const M = req('./run-matrix.cjs') as {
   HOOKS_RATE: number
   HOOKS_MODE_SETTLE: number
   newRunRec: (run: Run, now?: number) => Record<string, unknown>
+  strayHelper: (rows: ProcRow[]) => string | null
+  heldRows: (rows: ProcRow[], stage: { ROOT: string }, sinceMs: number) => ProcRow[]
 }
+type ProcRow = { pid: number; ppid: number; name: string; created: number; cmd: string }
 type Session = { id: string; label?: string; customName?: string; resumeUuid: string; resumeCwd?: string; workingDirectory?: string; claudeOptions?: Record<string, unknown>; shellOnly?: boolean }
 const Gs = req('./gen-sessions.cjs') as {
   planSessions: (templates: Session[], n: number) => Array<{ session: Session; from: string | null }>
@@ -60,6 +64,13 @@ const L = req('./load-sidecar.cjs') as {
   assistantLine: (s: { cwd: string; resumeUuid: string }, parentUuid: string | null, n: number) => Record<string, any>
 }
 const S = createRequire(join(PERF, '..', 'readme-shots', 'stage', 'stage-root.js'))('./stage-root.js') as { MARKER: string; MARKER_TEXT: string }
+const TERM = req('./lib/terminals.cjs') as { COMMAND: string; PRINTED: string }
+const Cdp = req('./cdp-sample.cjs') as { printedScript: (want: string, stepMs: number) => string }
+const Ci = req('./ci-measure.cjs') as {
+  planLegs: (env: Record<string, string>) => { legs: Array<Record<string, unknown>> }
+  matrixArgs: (o: Record<string, unknown>) => string[]
+  runProbesLeg: (o: Record<string, unknown>, deps: Record<string, unknown>) => Promise<{ failures: string[] }>
+}
 
 describe("the runner's options", () => {
   it('has the plan\'s defaults: 5 min settles, 3 min windows, the three ablations at N=25', () => {
@@ -280,6 +291,19 @@ describe('the start state every run is put back to', () => {
     expect(JSON.parse(readFileSync(join(stage.RES, 'CONFIG', 'session-state.json'), 'utf8')).sessions.map((s: Session) => s.id)).toEqual(['s1', Gs.sessionIdFor(1)])
     // Every write went through a rename: no temporary file is left.
     expect(readdirSync(stage.NPM_BIN).filter((n) => n.endsWith('.tmp'))).toEqual([])
+  })
+
+  it('writes N plain terminals from the seeded terminal-only session, each with its own id and the command that proves it, and no CLI copy', () => {
+    Gs.generate(['--terminals', '12'], stage)
+    const saved = JSON.parse(readFileSync(join(stage.RES, 'CONFIG', 'session-state.json'), 'utf8'))
+    expect(saved.activeSessionId).toBe(saved.sessions[0].id)
+    expect([saved.sessions.length, new Set(saved.sessions.map((s: Session) => s.id)).size, new Set(saved.sessions.map((s: Session) => s.customName)).size]).toEqual([12, 12, 12])
+    for (const s of saved.sessions) expect([s.shellOnly, s.resumeUuid, s.terminalOptions.command]).toEqual([true, undefined, TERM.COMMAND])
+    expect(JSON.parse(readFileSync(join(stage.NPM_BIN, 'fake-stage.json'), 'utf8')).copies).toEqual({})
+    // The typed line does not hold what it prints: only a shell that ran it can show that.
+    expect(TERM.COMMAND).not.toContain(TERM.PRINTED)
+    expect(() => Gs.generate(['--terminals', '2', '--n', '2'], stage)).toThrow(/--terminals and --n are two lists/)
+    expect(() => Gs.generate(['--terminals', '0'], stage)).toThrow(/whole number from 1 to 60/)
   })
 
   it('refuses a root an older harness set up (no kept start state)', () => {
@@ -764,5 +788,62 @@ describe('the hooks off/on pairs (--hooks-at)', () => {
     // A start and stop (120 s), the first settle and window, and three more of a mode settle and window, each with its sampler interval: under ten minutes of the 40 a probes run has in the CI leg.
     expect(extra).toBe(120 + (120 + 60 + 5) + 3 * (20 + 60 + 5))
     expect(extra).toBeLessThan(10 * 60)
+  })
+})
+
+describe("the session helper of a terminals run", () => {
+  const row = (pid: number, ppid: number, name: string, cmd = '', created = 2000) => ({ pid, ppid, name, created, cmd })
+
+  it('refuses a run while a session helper from before it is still running, and asks before the app is started', () => {
+    expect(M.strayHelper([row(7, 4, 'aicc-helper.exe', 'aicc-helper.exe hold'), row(8, 4, 'conhost.exe')])).toBe('a session helper is still running from before this run (pid 7)')
+    expect(M.strayHelper([row(8, 4, 'conhost.exe')])).toBeNull()
+    expect(readFileSync(join(PERF, 'run-matrix.cjs'), 'utf8')).toContain('if (terminals) noStrayHelper()')
+  })
+
+  it("takes with this run's holders what they run, which the app's own tree does not hold, and no other holder's", () => {
+    const held = (pid: number, store: string) => row(pid, 4, 'aicc-helper.exe', `"C:\\h\\aicc-helper.exe" hold --store ${store}`)
+    const rows = [held(300, 'C:\\stage\\s'), row(310, 300, 'conhost.exe'), row(311, 310, 'powershell.exe'), held(301, 'C:\\other\\s'), row(320, 301, 'conhost.exe')]
+    expect(M.heldRows(rows, { ROOT: 'C:\\stage' }, 1000).map((r) => r.pid)).toEqual([300, 310, 311])
+    expect(M.heldRows(rows, { ROOT: 'C:\\stage' }, 3000)).toEqual([])
+  })
+})
+
+describe('the terminals part (--terminals)', () => {
+  it('opens 12 and then 25 plain terminals, each left two minutes and then read for three, as a run of its own', () => {
+    const o = M.parseOptions(['--terminals'])
+    expect([o.ns, o.settle, o.window, o.probes]).toEqual([[12, 25], 120, 180, false])
+    expect(M.planMatrix(o).map((r) => [r.id, r.kind, r.n, r.off, r.phases.map((p) => [p.tag, p.mode, p.settle, p.window])])).toEqual([
+      ['terminals-n12', 'terminals', 12, 'none', [['n12-rest', 'idle', 120, 180]]],
+      ['terminals-n25', 'terminals', 25, 'none', [['n25-rest', 'idle', 120, 180]]],
+    ])
+    for (const other of ['--probes', '--day', '--drawing']) expect(() => M.parseOptions(['--terminals', other]), other).toThrow(/--terminals is a run of its own/)
+  })
+
+  it('is one leg for all the builds, both rounds on one runner, and runs the grid with --terminals', () => {
+    const { legs } = Ci.planLegs({ PERF_PARTS: 'terminals', PERF_BUILDS: '2.1.3-beta.43,candidate', WINDOWS_INSTALLER: 'true' })
+    expect(legs.map((l) => [l.id, l.part, l.builds, l.rounds, l.runs, l.timeoutMinutes])).toEqual([['terminals', 'terminals', '2.1.3-beta.43 candidate', 2, 4, 135]])
+    const args = (quick: boolean) => Ci.matrixArgs({ part: 'terminals', quick, version: '1.0.0', exe: 'C:\\a.exe', label: 'x', out: 'o' }).slice(9)
+    expect([args(false), args(true)]).toEqual([['--terminals'], ['--terminals', '--settle', '20', '--window', '30']])
+  })
+
+  it('starts its leg with one pass on the first build that opens 12 terminals and keeps nothing', async () => {
+    const turns = async (part: string) => {
+      const seen: unknown[][] = []
+      await Ci.runProbesLeg({ part, order: ['A', 'B'], rounds: 2, temp: 'C:\\t', keep: 'C:\\k', env: {} }, {
+        getInstaller: async () => 'i.exe', installBuild: async () => ({ exe: 'C:\\a.exe', version: '1.0.0' }), uninstallBuild: async () => undefined,
+        measureRun: (o: Record<string, unknown>) => { seen.push([o.build, o.warm === true, o.keep ?? null]) }, removeRoot: () => undefined, log: () => undefined,
+      })
+      return seen
+    }
+    expect(await turns('terminals')).toEqual([['A', true, null], ['A', false, 'C:\\k\\A'], ['B', false, 'C:\\k\\B'], ['A', false, 'C:\\k\\A'], ['B', false, 'C:\\k\\B']])
+    expect(await turns('probes')).toHaveLength(4)
+    expect(Ci.matrixArgs({ part: 'terminals', warm: true, version: '1.0.0', exe: 'C:\\a.exe', label: 'x', out: 'o' }).slice(9)).toEqual(['--terminals', '--n', '12', '--settle', '20', '--window', '30'])
+  })
+
+  it('counts each terminal that shows what it printed once, and no other', async () => {
+    const rows = ['CCCPERF-41CCCPERF-42CCCPERF-43', 'PS C:\\dev> 1..3', 'CCCPERF-43'].map((textContent) => ({ textContent }))
+    const card = { click: () => undefined }
+    const document = { querySelectorAll: (sel: string) => (sel === 'button.session-card' ? [card, card, card] : rows) }
+    expect(await runInNewContext(Cdp.printedScript(TERM.PRINTED, 0), { document, setTimeout })).toBe(2)
   })
 })

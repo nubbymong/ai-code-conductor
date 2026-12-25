@@ -5,6 +5,7 @@
 //
 //   plan      from PERF_BUILDS, PERF_PARTS, PERF_QUICK and WINDOWS_INSTALLER: the legs (ONE probes leg for
 //             every build, one day leg for each), their order and whether it is a quick check, written to $GITHUB_OUTPUT
+//             (a drawing or a terminals part is one leg for every build too)
 //   get       --build <name> --dir <dir> [--artifact-dir <dir>]: a published build's installer downloaded
 //             from this repository's own releases and refused, deleted, unless its SHA-256 is the one
 //             pinned in builds.json; the candidate's is the one installer in the artifact the same run built
@@ -38,10 +39,10 @@ const HERE = __dirname
 const REPO = path.resolve(HERE, '..', '..')
 const PIN_FILE = path.join(HERE, 'builds.json')
 const CANDIDATE = 'candidate'
-const PARTS = Object.freeze(['probes', 'day', 'drawing'])
+const PARTS = Object.freeze(['probes', 'day', 'drawing', 'terminals'])
 /** The parts that are ONE leg for every build in turn on one runner: how many rounds each runs. A drawing run
  *  reads the window as it is before and after every switch, so its spread is its own. */
-const ONE_LEG = Object.freeze({ probes: 2, drawing: 1 })
+const ONE_LEG = Object.freeze({ probes: 2, drawing: 1, terminals: 2 })
 /** The rounds of a part that is one leg for every build, or null: only a part of that name, never one every object has (toString). */
 const oneLegRounds = (part) => (Object.hasOwn(ONE_LEG, part) ? ONE_LEG[part] : null)
 const MAX_BUILDS = 3
@@ -55,6 +56,8 @@ const MAX_LEG_MINUTES = 300
 const PROBES_RUN_MINUTES = Object.freeze({ full: 40, quick: 15 })
 /** One drawing run: about 68 minutes planned (every switch at 1 and at 10 tabs), about 13 as a quick check (run 50149583692 took under 10). */
 const DRAWING_RUN_MINUTES = Object.freeze({ full: 90, quick: 20 })
+/** One terminals run of a build (12, then 25 terminals), install and uninstall included: about 18 minutes planned. */
+const TERMINALS_RUN_MINUTES = Object.freeze({ full: 30, quick: 15 })
 /** What a day leg is given: its two hours took 2 h 13 min on the runner (run 50041312030). */
 const DAY_LEG_MINUTES = Object.freeze({ full: 210, quick: 60 })
 const LEG_SETUP_MINUTES = 15
@@ -74,7 +77,8 @@ const list = (text) => String(text).split(',').map((s) => s.trim()).filter(Boole
  * apart between dispatches, even at the same clock, so a processor figure compares only with the other
  * builds of the same probes leg, and the spread beside a cell is two runs on one runner, so the builds are
  * measured in turn on the same runner and the whole round is run again (A B C A B C): the spread is the
- * two rounds. What draws the window (`drawing`) is one leg for every build too, one round. The day is one leg for each build, run once. The candidate is the installer
+ * two rounds. What draws the window (`drawing`) is one leg for every build too, one round, and plain terminals (`terminals`) are one too, both rounds after one unmeasured
+ * pass (a quick check of two builds took 20 minutes without the pass, run 51806822717). The day is one leg for each build, run once. The candidate is the installer
  * the same dispatch builds (`windows_installer`): without it there is nothing to measure. Each leg's time
  * limit is its runs at what one took on the runner, with room; a limit over five hours is refused here,
  * before any runner starts (three builds are 255 minutes). Throws, naming the input.
@@ -110,7 +114,7 @@ function planLegs(env, pins = loadPins()) {
   for (const part of parts) {
     const rounds = oneLegRounds(part)
     if (rounds) {
-      const timeoutMinutes = rounds * builds.length * (part === 'probes' ? PROBES_RUN_MINUTES : DRAWING_RUN_MINUTES)[kind] + LEG_SETUP_MINUTES
+      const timeoutMinutes = rounds * builds.length * { probes: PROBES_RUN_MINUTES, drawing: DRAWING_RUN_MINUTES, terminals: TERMINALS_RUN_MINUTES }[part][kind] + LEG_SETUP_MINUTES
       if (timeoutMinutes > MAX_LEG_MINUTES) throw new Error(`the ${part} leg of ${builds.length} builds needs ${timeoutMinutes} minutes: more than the ${MAX_LEG_MINUTES} a leg may have`)
       legs.push({
         id: part, name: `${part}: ${builds.join(', ')}`, build: 'all', builds: builds.join(' '), part, rounds, runs: rounds * builds.length,
@@ -256,16 +260,20 @@ function installedApps(env, fsx = fs) {
 const QUICK_PROBES = ['--settle', '30', '--mode-settle', '20', '--window', '20', '--profile', '20', '--starts', '1']
 const QUICK_DRAWING = ['--settle', '20', '--window', '15', '--draw-switches', 'still-meters,no-sidebar', '--draw-trace', '5']
 const QUICK_DAY = ['--day-minutes', '12', '--day-read-at', '2,6', '--day-rest', '2', '--window', '30']
+const QUICK_TERMINALS = ['--settle', '20', '--window', '30']
+/** The pass a terminals leg starts with and does not count: 12 terminals opened and closed, as the first run on a new runner opens cold shells that keep more memory. */
+const WARM_TERMINALS = ['--n', '12', ...QUICK_TERMINALS]
 
 /** run-matrix.cjs's arguments for one run of a part: the build under test and where its readings go,
  *  then the part's plan. The probes run 1, 10 and 25 tabs (the fill at 25, no focus windows); the day is
  *  ten tabs for two hours. A quick check shortens each so the harness can be seen to run. */
-function matrixArgs({ part, quick = false, version, exe, label, out }) {
+function matrixArgs({ part, quick = false, warm = false, version, exe, label, out }) {
   // The probes end with the restore reading (WAIT42 PR 7): twenty sessions saved and started again, read from outside the app.
   const plan = part === 'probes' ? ['--probes', '--n', '1,10,25', '--focus-at', 'none', '--restore-at', '20', ...(quick ? QUICK_PROBES : [])]
     : part === 'day' ? ['--day', ...(quick ? QUICK_DAY : [])]
       : part === 'drawing' ? ['--drawing', ...(quick ? QUICK_DRAWING : [])]
-        : null
+        : part === 'terminals' ? ['--terminals', ...(warm ? WARM_TERMINALS : quick ? QUICK_TERMINALS : [])]
+          : null
   if (!plan) throw new Error(`unknown part ${part}: one of ${PARTS.join(', ')}`)
   return ['--prepare', '--app-version', version, '--app-exe', exe, '--label', label, '--out', out, ...plan]
 }
@@ -379,8 +387,8 @@ function removeRoot(root) {
  * One run of run-matrix.cjs for `build` on a staging root of its own (`root`), then the seed's project folders put back, the run's own
  * report beside its readings, and the readings copied into `keep` whatever the run ended with. Throws when the run did not end well.
  */
-function measureRun({ part, build, exe, version, root, out, keep, quick, env }) {
-  const args = matrixArgs({ part, quick, version, exe, label: build, out })
+function measureRun({ part, build, exe, version, root, out, keep, quick, warm, env }) {
+  const args = matrixArgs({ part, quick, warm, version, exe, label: build, out })
   const e = runEnv(root, env)
   console.log(`run-matrix.cjs ${args.join(' ')}`)
   const r = spawnSync(process.execPath, [path.join(HERE, 'run-matrix.cjs'), ...args], { env: e, stdio: 'inherit', windowsHide: true })
@@ -405,8 +413,10 @@ async function runProbesLeg({ part = 'probes', order, rounds, quick = false, tem
   const failures = []
   const installers = new Map()
   let stopped = null
-  for (const { round, build } of probesSchedule(order, rounds)) {
-    const where = `${build}, round ${round}`
+  // A terminals leg starts with the unmeasured pass (round 0), on the first build; nothing of it is kept.
+  const warmUp = part === 'terminals' ? [{ round: 0, build: order[0], warm: true }] : []
+  for (const { round, build, warm } of [...warmUp, ...probesSchedule(order, rounds)]) {
+    const where = warm ? `${build}, the unmeasured pass` : `${build}, round ${round}`
     const root = path.win32.join(temp, `perf-stage-${part}-${round}-${build}`)
     let installed = null
     d.log(`${part}: ${where}`)
@@ -419,7 +429,7 @@ async function runProbesLeg({ part = 'probes', order, rounds, quick = false, tem
     }
     if (installed) {
       try {
-        await d.measureRun({ part, build, exe: installed.exe, version: installed.version, root, out: path.win32.join(root, 'perf-out', `${part}-${round}`), keep: path.win32.join(keep, build), quick, env })
+        await d.measureRun({ part, build, exe: installed.exe, version: installed.version, root, out: path.win32.join(root, 'perf-out', `${part}-${round}`), keep: warm ? undefined : path.win32.join(keep, build), quick, warm, env })
       } catch (e) {
         failures.push(`${where}: ${messageOf(e)}`)
       }

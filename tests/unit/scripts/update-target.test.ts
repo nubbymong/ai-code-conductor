@@ -122,4 +122,13 @@ describe('a pin against the release\'s own CHECKSUMS.txt', () => {
       sha256: '42b604c7b15dd0c376286b7c9bf219cc7e7d40bdbf27352f787addb40cedafb9',
     })
   })
+
+  it('has beta.43 pinned with its tag, file and sum, the base the memory measure compares with', () => {
+    const pins = JSON.parse(readFileSync(resolve(__dirname, '../../../scripts/perf/builds.json'), 'utf8')).builds
+    expect(pins['2.1.3-beta.43']).toEqual({
+      tag: 'v2.1.3-beta.43',
+      file: 'AI-Code-Conductor-2.1.3-beta.43.exe',
+      sha256: '1c5da87d167ce70680022acc18e752ed1532e9ba930ae16221027970dd0d60a3',
+    })
+  })
 })
