@@ -51,6 +51,7 @@ const HP = require('./lib/hook-pairs.cjs')
 const { freezeCell } = require('./lib/freezes.cjs')
 const DRAW = require('./lib/drawing.cjs')
 const RS = require('./lib/restore.cjs')
+const TERM = require('./lib/terminals.cjs')
 
 /** A processor's name with its whitespace squeezed. */
 const squeeze = (n) => (typeof n === 'string' ? n.replace(/\s+/g, ' ').trim() : '')
@@ -93,7 +94,7 @@ function probesProcessorsState(builds) {
 /** What kind of run a run.json is: the day (--day), what draws the window (--drawing), the probes grid (--probes) or the B1 grid. */
 function runKind(record) {
   const o = (record && record.options) || {}
-  return o.day ? 'day' : o.drawing ? 'drawing' : o.probes ? 'probes' : 'grid'
+  return o.day ? 'day' : o.drawing ? 'drawing' : o.terminals ? 'terminals' : o.probes ? 'probes' : 'grid'
 }
 
 /** The main-profile functions the probes read in every profile (inclusive ms per second): the
@@ -487,6 +488,12 @@ function analyseFolder(dir, serviceMap, { functions = [] } = {}) {
         page: w.renderer && w.renderer.end && w.renderer.end.page ? { terminals: w.renderer.end.page.terminals, runningTab: w.renderer.end.page.runningTab } : null,
         errors: runRec.errors,
       })
+    }
+    // The terminals part (lib/terminals.cjs): each run's one window read by its parts, or why it has none.
+    if (runRec.kind === 'terminals') {
+      const w = raw.get((runRec.windows[0] || {}).tag)
+      const parsed = w && readSamples(w.samples)
+      json.terminals = (json.terminals || []).concat({ n: runRec.n, errors: runRec.errors, ...(w ? TERM.reading(parsed, roleFunction(parsed, contextOf(w, record), record, runRec), w, rate.perSec, runRec.n) : { problems: [] }) })
     }
     for (const p of runRec.profiles) {
       const readProfile = (f) => JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'))
@@ -1269,6 +1276,7 @@ function readBuild(dir, serviceMap) {
     probes: analysed.filter((j) => j.kind === 'probes'),
     drawing: analysed.filter((j) => j.kind === 'drawing').flatMap((j) => j.drawing.map((r) => ({ ...r, build: first.label || path.basename(dir) }))),
     day: analysed.filter((j) => j.kind === 'day'),
+    terminals: analysed.flatMap((j) => j.terminals || []),
     // The restore reading of each probes run that had one (the same run twice on one runner).
     restore: analysed.map((j) => j.restore).filter(Boolean),
     // The probes' hooks off/on pairs, where the run had them.
@@ -1286,14 +1294,18 @@ function buildsCli(argv) {
   const builds = dirs.map((d) => readBuild(path.resolve(d), serviceMap))
   const drawing = builds.flatMap((b) => b.drawing)
   // A dispatch of the drawing part alone has no cell of the table for stable: its own tables stand alone.
-  const drawingOnly = drawing.length > 0 && builds.every((b) => !b.probes.length && !b.day.length)
-  const md = drawingOnly ? [`# What draws the window: ${builds.map((b) => b.label).join(', ')}`, '', ...(argv.includes('--quick') ? ['A quick check: the harness runs. Not to be quoted.', ''] : [])] : renderStable(builds, { quick: argv.includes('--quick') })
+  const terminals = builds.some((b) => b.terminals.length)
+  const alone = builds.every((b) => !b.probes.length && !b.day.length)
+  const drawingOnly = drawing.length > 0 && alone
+  const own = drawingOnly ? 'What draws the window' : terminals && alone ? 'Plain terminals' : null
+  const md = own ? [`# ${own}: ${builds.map((b) => b.label).join(', ')}`, '', ...(argv.includes('--quick') ? ['A quick check: the harness runs. Not to be quoted.', ''] : [])] : renderStable(builds, { quick: argv.includes('--quick') })
+  md.push(...TERM.render(builds))
   // The restore reading, build against build (WAIT42 PR 7), where a build's probes had one.
   md.push(...RS.renderRestore(builds))
   if (drawing.length) md.push('', ...DRAW.renderDrawing(drawing))
   fs.mkdirSync(path.dirname(out), { recursive: true })
   fs.writeFileSync(out, md.join('\n') + '\n')
-  fs.writeFileSync(out.replace(/\.md$/, '') + '.json', JSON.stringify({ table: stableTableDrawn(builds), builds: builds.map((b) => ({ label: b.label, version: b.version, machines: b.machines, processors: b.processors, folders: b.folders })), ...(drawing.length ? { drawing: drawing.map((r) => ({ ...r, ...DRAW.compareSwitches(r.readings) })) } : {}) }, null, 1))
+  fs.writeFileSync(out.replace(/\.md$/, '') + '.json', JSON.stringify({ table: stableTableDrawn(builds), builds: builds.map((b) => ({ label: b.label, version: b.version, machines: b.machines, processors: b.processors, folders: b.folders })), ...(terminals ? { terminals: builds.map((b) => ({ label: b.label, runs: b.terminals })) } : {}), ...(drawing.length ? { drawing: drawing.map((r) => ({ ...r, ...DRAW.compareSwitches(r.readings) })) } : {}) }, null, 1))
   console.log(md.join('\n'))
 }
 
@@ -1321,6 +1333,7 @@ function main() {
   folders.forEach((f, i) => {
     const md = renderFolder(f.record, f.json, serviceMap, { functions, pooledWith })
     if (f.json.drawing) md.push('', ...DRAW.renderDrawing(f.json.drawing))
+    if (f.json.terminals) md.push(...TERM.render([{ label: f.json.label || path.basename(f.json.dir), terminals: f.json.terminals }]))
     if (f.json.restore) md.push(...RS.renderRestore([{ label: f.json.label || path.basename(f.json.dir), restore: [f.json.restore] }]))
     if (i === 0 && folders.length > 1) md.push(...renderSpread(folders))
     fs.writeFileSync(path.join(f.json.dir, 'report.json'), JSON.stringify(f.json, null, 1))

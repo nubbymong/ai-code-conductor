@@ -1518,3 +1518,53 @@ describe('a hooks run in a results folder', () => {
     } finally { rmSync(root, { recursive: true, force: true }) }
   })
 })
+
+describe('the terminals part in the report', () => {
+  const REPORT = resolve(__dirname, '../../../scripts/perf/report.cjs')
+  const HOLD = '"C:\\stage\\data\\home\\aicc-helper.exe" hold --store C:\\stage\\data\\store'
+  /** A results folder of one terminals run: the app, `held` holders each with a console host and a shell, and Defender. */
+  const terminalsFolder = (dir: string, held: number, n: number, errors: string[] = []) => {
+    mkdirSync(dir, { recursive: true })
+    const procs: Array<[number, number, string, number, string]> = [[100, 4, 'AI Code Conductor.exe', 100, APP], [5, 4, 'MsMpEng.exe', 900, '']]
+    for (let i = 0; i < held; i++) procs.push([300 + i, 4, 'aicc-helper.exe', 2, HOLD], [310 + i, 300 + i, 'conhost.exe', 5, 'conhost.exe'], [320 + i, 310 + i, 'powershell.exe', 50, 'powershell.exe'])
+    const lines = [JSON.stringify({ kind: 'header', t: 0, samplerPid: 9001, cyclesPerSec: HZ })]
+    for (const k of [0, 1, 2]) {
+      lines.push(JSON.stringify({ kind: 'tick', t: k * 5000, k }))
+      for (const [pid, ppid, name, mb, cmd] of procs) lines.push(JSON.stringify({ kind: 'p', t: k * 5000, pid, ppid, name, created: 1000 + pid, user: 0, kernel: 0, priv: mb * 1024 * 1024, cyc: k * (pid === 320 ? 0.02 : 0) * 5 * HZ, tc: k * 5000, ...(k === 0 ? { cmd } : {}) }))
+    }
+    writeFileSync(join(dir, 'samples-n.jsonl'), lines.join('\n') + '\n')
+    writeFileSync(join(dir, 'window-n.json'), JSON.stringify({ tag: 'n', n, mode: 'idle', from: 0, to: 10000, samples: 'samples-n.jsonl' }))
+    const windows = errors.length ? [] : [{ tag: 'n', file: 'window-n.json' }]
+    writeFileSync(join(dir, 'run.json'), JSON.stringify({ started: 1, options: { terminals: true }, label: dir.split(/[\\/]/).at(-2), stageRoot: 'C:\\stage', runs: [{ id: 'r', kind: 'terminals', n, appPid: 100, windows, errors, profiles: [], ab: [] }] }))
+  }
+
+  it('gives each build the two readings and their middle, by group, and no figure for a reading in which a terminal was missing', () => {
+    const root = mkdtempSync(join(tmpdir(), 'perf-terminals-'))
+    try {
+      terminalsFolder(join(root, 'old', 'terminals-1'), 2, 2)
+      terminalsFolder(join(root, 'old', 'terminals-2'), 1, 2)
+      terminalsFolder(join(root, 'new', 'terminals-1'), 2, 2)
+      terminalsFolder(join(root, 'new', 'terminals-2'), 2, 2, ['only 1 of 2 terminals showed their output'])
+      const out = join(root, 'out', 'stable-notes.md')
+      const r = spawnSync(process.execPath, [REPORT, '--builds', join(root, 'old'), join(root, 'new'), '--out', out], { encoding: 'utf8' })
+      expect(r.status, r.stderr).toBe(0)
+      const md = readFileSync(out, 'utf8')
+      expect(md.split('\n')[0]).toBe('# Plain terminals: old, new')
+      const row = (label: string) => md.split('\n').find((l) => l.startsWith(`| ${label} |`))
+      // Defender is in no figure; old's second reading has one shell of two, so it gives none.
+      expect(row('The whole, private MB')).toBe('| The whole, private MB | 214.0 (one reading) | 214.0 (one reading) |')
+      expect(row('The session helper and its holders, private MB')).toBe('| The session helper and its holders, private MB | 4.0 (one reading) | 4.0 (one reading) |')
+      expect(row('The shells, processes')).toBe('| The shells, processes | 2 (one reading) | 2 (one reading) |')
+      expect(row('The shells, processor %')).toBe('| The shells, processor % | 2.00 (one reading) | 2.00 (one reading) |')
+      expect(md).toContain('old, 2 terminals, no figure from one reading: only 1 of 2 shells ran through the window.')
+      expect(md).toContain('new, 2 terminals, no figure from one reading: only 1 of 2 terminals showed their output.')
+      expect(md).toContain('Counted: ')
+    } finally { rmSync(root, { recursive: true, force: true }) }
+  })
+
+  it('takes a helper process that cannot be told from another as a failed reading', () => {
+    const rows = [{ t: 0, pid: 700, ppid: 4, name: 'aicc-helper.exe', created: 1, privateBytes: 1 }]
+    const read = req('./lib/terminals.cjs').reading({ rows }, () => null, { from: 0, to: 0 }, HZ, 0)
+    expect(read.problems).toContain('a session helper process could not be told from another')
+  })
+})
