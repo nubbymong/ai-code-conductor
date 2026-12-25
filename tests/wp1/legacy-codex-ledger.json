@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "3d5c267b438045365b08c9a95d0d1780a9939872c0fca34778a69d83e0546197",
-  "manifestHead": "87fcbc06f3c444a0f9ca0b389a53695108c2d92d",
+  "manifestPathDigest": "7e11c1704cd4c7bea199a9c5676ea9b065b8e3fdcc947fbd615ad95b900c0e73",
+  "manifestHead": "19e9df612dbadcbc76d04263b22ec40ce3db97ba",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -2350,6 +2350,16 @@
       "category": "SCRIPTS",
       "disposition": "added",
       "evidence": "new 2.1.3-beta.45 file (scripts/guide-walks/states/assistants.cjs): the sample state of the two assistants walk, on the recorder's own stage only: it sets the setting codexEnabled off and leaves the Codex session out of the seeded session list, so the walk switches it on; no Codex code path of the app, no provider name compared by the app (WP1.68); tests/unit/scripts/walk-files.test.ts",
+      "note": "created by the Feature Guide walk files (GUIDE45)"
+    },
+    {
+      "path": "scripts/guide-walks/states/code-review.cjs",
+      "predicates": [
+        "P14"
+      ],
+      "category": "SCRIPTS",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.45 file (scripts/guide-walks/states/code-review.cjs): the sample state of the review walk, on the recorder's own stage only: it adds the review turn to the staged sample CLIs and marks one seeded Codex conversation as the last one used, so the walk takes it up; no Codex code path of the app, no provider name compared by the app (WP1.68); tests/unit/scripts/guide-walks-review-turn.test.ts",
       "note": "created by the Feature Guide walk files (GUIDE45)"
     },
     {

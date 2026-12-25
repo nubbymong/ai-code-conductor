@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-25T20:24:49.079Z",
-  "head": "87fcbc06f3c444a0f9ca0b389a53695108c2d92d",
-  "tree": "0161aa73a68c4ce80ae1d0286e675a47052831df",
+  "generatedAt": "2026-12-25T20:59:54.609Z",
+  "head": "19e9df612dbadcbc76d04263b22ec40ce3db97ba",
+  "tree": "db7094a46015380e3144b53134fc4a27914d6d18",
   "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -140,8 +140,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1461,
-  "pathDigest": "3d5c267b438045365b08c9a95d0d1780a9939872c0fca34778a69d83e0546197",
+  "matchedPathCount": 1462,
+  "pathDigest": "7e11c1704cd4c7bea199a9c5676ea9b065b8e3fdcc947fbd615ad95b900c0e73",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -1440,6 +1440,13 @@
         "P14"
       ],
       "lineCount": 6
+    },
+    {
+      "path": "scripts/guide-walks/states/code-review.cjs",
+      "predicates": [
+        "P14"
+      ],
+      "lineCount": 1
     },
     {
       "path": "scripts/lib/codex-resume-picker-lib.js",
@@ -4305,7 +4312,7 @@
       "predicates": [
         "P14"
       ],
-      "lineCount": 20
+      "lineCount": 22
     },
     {
       "path": "src/shared/guide/walks/code-review.json",
@@ -11125,7 +11132,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 8
+      "lineCount": 10
     },
     {
       "path": "tests/unit/scripts/helper-probe-p3-p6.test.ts",
