@@ -167,8 +167,25 @@ export type ModelCatalogueResult =
   | { ok: true; version: string; models: ModelCatalogueEntry[] }
   | { ok: false; code: ModelCatalogueFailureCode; detail: string }
 
+/** A program of a package's, ready for a terminal the app owns. `args` as one string is a whole command line, for
+ *  Windows' cmd.exe. */
+export interface FirstSignInCommand {
+  readonly file: string
+  readonly args: readonly string[] | string
+  readonly env: Readonly<Record<string, string>>
+}
+/** What the app hands a package for its first sign-in on this computer. */
+export interface FirstSignInRun {
+  /** Runs the program in a terminal of the app's own until it ends, or until the person gives up ('stopped'). */
+  terminal(command: FirstSignInCommand): Promise<'ended' | 'stopped' | 'not-started'>
+}
+export type FirstSignInOutcome = 'signed-in' | 'given-up' | 'failed'
+
 export interface ProviderSetupOperations {
   discover(): Promise<DiscoveryResult>
+  /** 2.1.3-beta.45: the package's own way of signing in on this computer while the app holds no account of this
+   *  assistant. Absent: the app makes an account of its own and signs it in as Settings does. */
+  firstSignIn?(run: FirstSignInRun): Promise<FirstSignInOutcome>
   /** `installed`: what discovery last resolved, so an update command updates
    *  that same install (the one sessions run). */
   installRecipes(platform: CapabilityPlatform, installed?: InstalledCli): readonly InstallRecipe[]

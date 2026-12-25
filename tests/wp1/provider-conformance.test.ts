@@ -412,6 +412,23 @@ describe('where a provider\'s sessions run, as the accounts service answers from
   })
 })
 
+// 2.1.3-beta.45 (the setup): the first sign-in on this computer. A package with a way of its own offers
+// setup.firstSignIn; a package without one is signed in by the app, an account of its own through auth.login. auth.browser
+// says which: `supported` only with auth.login behind it, which a package's own first sign-in is not.
+describe('the first sign-in on this computer, as the composition root registers the packages', () => {
+  it.each(cases)('$id: auth.browser says how its first sign-in is done', ({ id }) => {
+    const judged = judgedPackage(id)
+    const declared = judged.capabilities['auth.browser']
+    expect(typeof judged.setup?.firstSignIn === 'function', 'a way of its own').toBe(id === 'claude')
+    if (judged.setup?.firstSignIn) {
+      expect(declared.state).not.toBe('unsupported')
+      expect(declared.note).toContain('setup.firstSignIn')
+    } else {
+      expect(declared.state, 'with no way of its own, the app signs an account in through auth.login').toBe('supported')
+    }
+  })
+})
+
 // S2.7.3, the harness contract (owner change 1 of the one-session-record plan):
 // each registered package claims one of three levels against the one checklist
 // (src/shared/providers/harness.ts: 21 items), and this block holds it to the

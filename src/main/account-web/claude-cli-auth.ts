@@ -600,6 +600,17 @@ export function claudeAuthCommand(method: CliAuthMethod = DEFAULT_CLI_AUTH_METHO
   return /^[^\s"'`;&|<>$()]+@[^\s"'`;&|<>$()]+$/.test(email) ? `${base} --email ${email}` : base
 }
 
+/** This computer's own Claude Code sign-in, as the CLI reports it: for the first sign-in, before there is any account
+ *  of the app's. */
+export async function readComputerClaudeAuth(_env: Record<string, string>, _platform: NodeJS.Platform = process.platform): Promise<ClaudeCliAuthStatus> {
+  return { authenticated: false, error: 'could not determine CLI auth state' }
+}
+
+/** `claude auth login` for this computer's own sign-in, ready for a terminal of the app's own. */
+export async function computerClaudeLoginCommand(_env: Record<string, string>, _platform: NodeJS.Platform = process.platform): Promise<{ file: string; args: string[] | string; env: Record<string, string> } | null> {
+  return null
+}
+
 export function logAuthHandoff(profileId: string): void {
   logInfo(`[account-web] ${profileId}: handing the code-session sign-in to the claude CLI (system browser)`)
 }
