@@ -356,7 +356,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: "A remote session gets your account's tools",
         title: 'Account tools on a remote session',
-        body: 'When a session on another machine is signed in as an account you also use here, its header has the **claude.ai** and Claude Code pills a local one has. Its right-click menu also has Switch account, which lists the accounts signed in on that machine.',
+        body: 'When a session on another machine is signed in as an account you also use here, its header has the **claude.ai** and Claude Code pills a local one has. Its right-click menu also has Switch account, which lists every account, with Sign in beside one that is not signed in on that machine.',
         focusHint: "A remote session's header, and its right-click menu",
       },
     },
