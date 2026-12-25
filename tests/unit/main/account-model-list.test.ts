@@ -4,8 +4,12 @@
 import { describe, it, expect, vi } from 'vitest'
 import { harness, addCodexAccount, managedHome, claudeSnapshot } from '../../wp1/accounts-harness'
 import type { CliScript } from '../../wp1/accounts-harness'
+import bundledJson from '../../../resources/model-registry.json'
+import { registryForAccount, type ModelRegistry } from '../../../src/shared/model-registry'
+import { codexReviewModels } from '../../../src/main/review-request'
 
 const P1 = 'profile-served-1'
+const bundled = bundledJson as unknown as ModelRegistry
 const list = (...ids: string[]) => ({ exitCode: 0, stdout: JSON.stringify({ models: ids.map((slug, i) => ({ slug, display_name: slug, visibility: 'list', priority: i, supported_reasoning_levels: [{ effort: 'low' }] })) }) })
 
 async function setup() {
@@ -38,7 +42,24 @@ describe('what an account is served', () => {
     expect(view(b).servedModels).toEqual({ ids: ['gpt-test-b', 'gpt-test-both'], whole: true })
     expect(h.service.servedModelsOf(a)).toEqual(view(a).servedModels)
     expect([...h.service.servedModelsOfAny('codex').ids].sort()).toEqual(['gpt-test-a', 'gpt-test-b', 'gpt-test-both'])
+    expect(h.service.servedModelsOfAny('codex').whole).toBe(true)
+  })
+
+  it('what any account is served is a whole list only when every account that can run has its own', async () => {
+    const { h, add } = await setup()
+    await add('A', ['gpt-5.5'])
+    await add('B', ['gpt-test-b'])
+    await readLists(h, 2)
+    expect(h.service.servedModelsOfAny('codex').whole).toBe(true)
+    // The review tool's description and first refusal name from this: a model no account lists is not offered.
+    const offered = () => codexReviewModels(registryForAccount(bundled, h.service.servedModelsOfAny('codex')))
+    expect(offered()).toEqual(['gpt-5.5'])
+    const third = await add('C', ['gpt-test-c'])
     expect(h.service.servedModelsOfAny('codex').whole).toBe(false)
+    expect(offered()).toEqual(codexReviewModels(bundled))
+    // An account that cannot run is not asked.
+    expect(await h.service.setLifecycle({ accountId: third, lifecycle: 'inactive' })).toEqual({ ok: true })
+    expect(h.service.servedModelsOfAny('codex').whole).toBe(true)
   })
 
   it('a sign-out takes the account\'s list with it, and so does turning it off', async () => {
