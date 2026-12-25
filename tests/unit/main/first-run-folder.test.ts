@@ -1,11 +1,24 @@
 // The move of the first run's data folder (src/main/first-run-folder.ts), with real files in folders this file makes.
 // Links are first-run-folder-links.test.ts.
-import { describe, it, expect, afterEach } from 'vitest'
+import { describe, it, expect, afterEach, vi } from 'vitest'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import * as fsp from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { moveFirstRunFolder, FIRST_RUN_MOVE_MARK, type FirstRunMovePorts, type FirstRunMoveStep } from '../../../src/main/first-run-folder'
+
+// What was flushed to the disk, in order: the real calls, noted.
+const flushed = vi.hoisted(() => [] as string[])
+vi.mock('fs/promises', async (importOriginal) => {
+  const real = await importOriginal<typeof import('fs/promises')>()
+  const open: typeof real.open = async (...args) => {
+    const handle = await real.open(...args)
+    const sync = handle.sync.bind(handle)
+    handle.sync = async () => { flushed.push(String(args[0])); await sync() }
+    return handle
+  }
+  return { ...real, open, default: { ...real, open } }
+})
 
 const made: string[] = []
 afterEach(() => { for (const dir of made.splice(0)) rmSync(dir, { recursive: true, force: true }) })
@@ -93,6 +106,26 @@ describe('a move', () => {
     expect(await w.move()).toEqual({ moved: true, left: [] })
     expect(statSync(join(w.to, 'logs')).mode & 0o777).toBe(0o500)
     chmodSync(join(w.to, 'logs'), 0o700)
+  })
+
+  it('has every copy and the note on the disk, and the folders where the system can, before the folder is recorded', async () => {
+    const w = world()
+    let atRecord: string[] = []
+    w.ports.record = (dir) => { atRecord = [...flushed]; w.seen.recorded = dir; return true }
+    flushed.length = 0
+    await w.move()
+    expect(Object.keys(FILES).map((rel) => join(w.to, rel)).filter((p) => !atRecord.includes(p))).toEqual([])
+    expect(atRecord).toContain(join(w.to, `${FIRST_RUN_MOVE_MARK}.tmp`))
+    // Windows flushes no folder for a program.
+    if (process.platform !== 'win32') expect([w.to, join(w.to, 'resources'), join(w.to, 'logs')].filter((p) => !atRecord.includes(p))).toEqual([])
+  })
+
+  it('a file that may not be written is copied and flushed, and keeps its mark', async () => {
+    const w = world()
+    chmodSync(join(w.from, 'transcripts.db'), 0o400)
+    expect(await w.move()).toEqual({ moved: true, left: [] })
+    expect(statSync(join(w.to, 'transcripts.db')).mode & 0o200).toBe(0)
+    chmodSync(join(w.to, 'transcripts.db'), 0o600)
   })
 
   it('an empty folder of the person\'s choosing is taken, with the Finder\'s note in it or not', async () => {
@@ -251,6 +284,25 @@ describe('a start after a crash', () => {
     expect(readFileSync(join(w.from, 'transcripts.db'), 'utf8')).toBe('database, written since')
     expect(readFileSync(join(w.to, 'transcripts.db'), 'utf8')).toBe('database')
     expect(readFileSync(join(w.to, 'config', 'settings.json'), 'utf8')).toBe('{"a":1}')
+  })
+
+  it.each([['emptied', ''], ['altered at the same size', 'DATABASE']])('a new file %s after the record: the old one stays and is named', async (_how, text) => {
+    const w = world({ checkpoint: crashAt('recorded') })
+    await expect(w.move()).rejects.toThrow(Crash)
+    writeFileSync(join(w.to, 'transcripts.db'), text)
+    delete w.ports.checkpoint
+    const done = await w.move()
+    expect(done.moved && done.left[0]).toBe('transcripts.db')
+    expect(readFileSync(join(w.from, 'transcripts.db'), 'utf8')).toBe('database')
+    expect(existsSync(join(w.from, 'config'))).toBe(false)
+  })
+
+  it('a new file cut short as the record is made: the old one stays', async () => {
+    const w = world()
+    w.ports.checkpoint = (step) => { if (step === 'recorded') writeFileSync(join(w.to, 'transcripts.db'), 'data') }
+    const done = await w.move()
+    expect(done.moved && done.left[0]).toBe('transcripts.db')
+    expect(readFileSync(join(w.from, 'transcripts.db'), 'utf8')).toBe('database')
   })
 
   it('noted as recorded and recorded no longer: nothing of either folder is touched', async () => {
