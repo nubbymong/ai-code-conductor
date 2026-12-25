@@ -1,7 +1,7 @@
 /**
- * What every tab's Canvas button shows (2.1.3-beta.44): the window asks main once for all its
- * tabs. The window's own store and main's own handlers, over real files in a temporary folder; a
- * made-up library of canvases.
+ * What every tab's Canvas button shows (2.1.3-beta.44): the window asks main once for the tabs
+ * asked about. The window's own store and main's own handlers, over real files in a temporary
+ * folder; a made-up library of canvases.
  */
 import { describe, it, expect, beforeEach, afterAll, vi } from 'vitest'
 import * as fs from 'fs'
@@ -217,7 +217,7 @@ describe('what a button shows', () => {
     const tabs = [ME, PEER]
     for (const sessionId of tabs) expect(await totalsOf(sessionId), sessionId).toEqual(asListed(sessionId, tabs))
     const mine = useCanvasTotalsStore.getState().bySessionId[ME]
-    // Signed off is not counted; "could not tell" (two of them) is apart from "nothing owed".
+    // Signed off is not counted; "could not tell" (one of them) is apart from "nothing owed".
     expect(mine).toMatchObject({ canvases: 4, unknown: 1, openReviews: 1, withOpenReviews: 1, onActive: 0, queue: 3, queueOnActive: 1 })
     expect(mine.resumableRows.map((r) => [r.canvasId, r.noteCount]).sort()).toEqual(
       [[lib.ownerless, 1], [lib.ownerlessUnreadable, 0]].sort(),

@@ -1,7 +1,7 @@
 /**
  * canvasTotalsStore -- the number that spans canvases (item 29): open reviews
  * summed over every canvas the session owns, read from `canvas:totals`: one
- * answer for all the window's tabs, with what each may resume.
+ * answer for the tabs asked about, with what each may resume.
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import type { CanvasLibraryEntry, ResumableRow } from '../../../src/shared/canvas'
