@@ -1770,6 +1770,24 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
     const models = codexFooterModels(['gpt-5.5', 'GPT-5.5', ...cat.models.flatMap((m) => [m.id, m.label])], { unlisted: true })
     await modelLine('model line: a model pick', line, { model: target!.id, level: 'low' }, models)
   }, F6_CASE_MS)
+
+  // 0.180.0's notes change /usage and /analytics without saying how they draw: recorded once, signed out, with what the
+  // app's list rule reads of them. Nothing is asserted of them, so this runs last.
+  it('records what /usage and /analytics draw with no account (0.180.0 on)', async () => {
+    if (!codexVersionAtLeast(VERSION, '0.180.0')) return
+    expect(started, notReady()).toBe(true)
+    for (const command of ['/usage', '/analytics']) {
+      await clean()
+      write(command)
+      await sleep(1_500)
+      write('\r')
+      await sleep(4_000)
+      await settled()
+      record({ case: `record: ${command} with no account`, rows: rowsShown(), readAsList: codexListShown(screen()) })
+      write('\x1b')
+      await sleep(1_000)
+    }
+  }, F6_CASE_MS)
 })
 
 // ── Typing into a working Codex (2.1.3-beta.42, #853 and #851) ────────────
