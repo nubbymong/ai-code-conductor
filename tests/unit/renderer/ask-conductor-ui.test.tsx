@@ -489,6 +489,22 @@ describe('the Ask Conductor dock row (P4.3)', () => {
       expect(q('sidebar-ask-notice')).toBeNull()
     })
 
+    it.each([
+      ['went', { delivered: true }],
+      ['may be at the prompt', { delivered: false, reason: 'not-drawn', typed: true }],
+    ])('an earlier hand-off\'s answer (%s) leaves the question asked again waiting, with its Cancel', async (_name, earlier) => {
+      const answers: Array<(v: unknown) => void> = []
+      handOff.mockImplementation(() => new Promise((resolve) => { answers.push(resolve) }))
+      await asked()
+      push({ kind: 'waiting', cancel: true })
+      act(() => { (q('sidebar-ask-notice-cancel') as HTMLButtonElement).click() })
+      await act(async () => { await askConductor.launchAskConductor(Q); await flush() })
+      push({ kind: 'waiting', cancel: true })
+      await act(async () => { answers[0](earlier); await flush() })
+      expect(q('sidebar-ask-notice-line')!.textContent).toBe('Waiting for Claude Code')
+      expect(q('sidebar-ask-notice-cancel')).not.toBeNull()
+    })
+
     it('a Cancel that came too late says it was already sent', async () => {
       handOff.mockImplementationOnce(() => new Promise(() => {}))
       cancel.mockResolvedValueOnce(false)
