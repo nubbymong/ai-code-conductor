@@ -85,11 +85,7 @@
     829
    ],
    "closes": "later",
-   "why": "Here: src/main/providers/codex/telemetry.ts follows the session file as it grows. On a machine, since PARI42 PR 8 (helper 0.5.0): the holder reads the file every 15 seconds while a turn runs, when it grew, and once more 15 seconds after the turn ends (helper/src/codex_status.rs Watch), and at each hook event as before, so a figure between steps can be up to 15 seconds behind. The same reads carry the mode the record says (`rights`), so on a machine a change of mode shows at the next of them, not as it is written. The two gaps named here are Codex's at every place, this computer included, not a difference between the machines: their entry stays until the Codex package closes them.",
-   "gaps": [
-    "codex|status|helperThere|activeStatusInEveryState",
-    "codex|statusLine|helperThere|runningModelAndReasoning"
-   ]
+   "why": "Here: src/main/providers/codex/telemetry.ts follows the session file as it grows. On a machine, since PARI42 PR 8 (helper 0.5.0): the holder reads the file every 15 seconds while a turn runs, when it grew, and once more 15 seconds after the turn ends (helper/src/codex_status.rs Watch), and at each hook event as before, so a figure between steps can be up to 15 seconds behind. The same reads carry the mode the record says (`rights`), so on a machine a change of mode shows at the next of them, not as it is written."
   },
   {
    "id": "D14",

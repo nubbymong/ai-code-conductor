@@ -677,13 +677,19 @@ function inheritedCodexHome(env: NodeJS.ProcessEnv): Readonly<Record<string, str
  *  app's own code does an item added to the checklist later and the package has
  *  no member yet (its config options), or a known gap by name where Codex does
  *  not do an item the way Claude Code does (parity = the same as Claude Code;
- *  the gaps are where S2.11 starts). A gap may sit on a cell where the members
- *  exist: the status line on a machine has its remote status line, which reads
- *  the model and the reasoning level from the last turn only. Held to it by
+ *  the gaps are where S2.11 starts). Its state (working, Needs you, done) comes
+ *  from its events and its screen, and the model and level it runs from its
+ *  footer, read for every open tab (2.1.3-beta.44). Held to it by
  *  tests/wp1/provider-conformance.test.ts. */
 const CODEX_QUIT: HarnessCell = { members: ['session.exitKeys', 'session.detectUiRunning'] }
-const CODEX_ACTIVE_STATUS: HarnessCell = { gap: 'activeStatusInEveryState' }
-const CODEX_RUNNING_MODEL: HarnessCell = { gap: 'runningModelAndReasoning' }
+/** Working, Needs you and done (2.1.3-beta.44). Needs you comes from its hook events (attentionHooks says which), the turn
+ *  and what it keeps running from its screen's words, its events listing nothing of that. */
+const CODEX_STATE_SCREEN = ['descriptor.turnOnScreen', 'descriptor.backgroundTasksOnScreen', 'descriptor.runningFromScreenOnly'] as const
+const codexStatus = (...events: string[]): HarnessCell => ({ members: ['session.attentionHooks', ...events, ...CODEX_STATE_SCREEN] })
+/** The model, level and mode it runs: its footer, read for every open tab, and what a turn's record says. On a machine,
+ *  the remote status line says the last turn's. */
+const CODEX_RUNNING_MODEL: HarnessCell = { members: ['descriptor.footerShown', 'session.ingestSessionTelemetry'] }
+const CODEX_RUNNING_MODEL_THERE: HarnessCell = { members: ['descriptor.footerShown', 'session.remoteLaunch.statusLine'] }
 const CODEX_REALM: HarnessCell = { members: ['realmFolders.prepare', 'launch.prepare'] }
 const CODEX_USAGE: HarnessCell = { members: ['usage.live', 'usage.lastSeen'] }
 const CODEX_SETTINGS_HERE: HarnessCell = { members: ['settings.compose'] }
@@ -724,13 +730,13 @@ export const CODEX_HARNESS: HarnessClaim = {
       helperThere: { members: ['session.remoteLaunch.launch', 'session.remoteLaunch.hostReads'] },
     },
     restartClose: { local: CODEX_QUIT, helperHere: CODEX_QUIT, helperThere: { members: ['session.remoteLaunch.launch', 'session.remoteLaunch.updateArgv'] } },
-    status: { local: CODEX_ACTIVE_STATUS, helperHere: CODEX_ACTIVE_STATUS, helperThere: CODEX_ACTIVE_STATUS },
+    status: { local: codexStatus('session.lifecycle.hookEvent'), helperHere: codexStatus('session.heldHookKinds'), helperThere: codexStatus('session.remoteLaunch.hookFields') },
     events: {
       local: { members: ['session.prepareSessionHooks', 'session.lifecycle.hookEvent'] },
       helperHere: { members: ['session.heldHookKinds', 'session.rewriteSessionHooks'] },
       helperThere: { members: ['session.remoteLaunch.hookFields', 'session.remoteLaunch.launch'] },
     },
-    statusLine: { local: CODEX_RUNNING_MODEL, helperHere: CODEX_RUNNING_MODEL, helperThere: CODEX_RUNNING_MODEL },
+    statusLine: { local: CODEX_RUNNING_MODEL, helperHere: CODEX_RUNNING_MODEL, helperThere: CODEX_RUNNING_MODEL_THERE },
     modelEffort: { local: CODEX_MODEL_EFFORT, helperHere: CODEX_MODEL_EFFORT, helperThere: CODEX_MODEL_EFFORT },
     imagePaste: { local: CODEX_IMAGE_PASTE, helperHere: CODEX_IMAGE_PASTE, helperThere: CODEX_IMAGE_PASTE_ON_MACHINE },
     agentTools: {
