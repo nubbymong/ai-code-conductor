@@ -124,13 +124,13 @@ describe('the rules of a step', () => {
     }
   })
 
-  it('a sentence is one of at most 150 characters, and a title is in sentence case', () => {
+  it('a step’s text is at most 150 characters and ends with a full stop, and a title is in sentence case', () => {
     const wrong: string[] = []
     for (const key of GUIDE_NAMES) {
       const walk = GUIDE_WALKS[key]
       walk.steps.forEach((s, i) => {
         if (s.says.length > STEP_RULES.sentence) wrong.push(`${key} step ${i + 1}: ${s.says.length} characters`)
-        if (!/\.$/.test(s.says)) wrong.push(`${key} step ${i + 1}: the sentence does not end`)
+        if (!/\.$/.test(s.says)) wrong.push(`${key} step ${i + 1}: the text does not end with a full stop`)
       })
       for (const [where, t] of [['name', walk.name], ['button', walk.button.label], ...walk.steps.map((s, i) => [`step ${i + 1}`, s.title])]) {
         if (!/^[A-Z]/.test(t)) wrong.push(`${key} ${where}: "${t}" does not begin with a capital`)
