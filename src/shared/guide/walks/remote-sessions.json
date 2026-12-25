@@ -8,5 +8,383 @@
       "page": "machines"
     }
   },
-  "steps": []
+  "words": "remote session machine server run elsewhere folder close reopen",
+  "sample": {
+    "setup": [
+      {
+        "do": "press",
+        "target": {
+          "file": "src/renderer/components/ResumeWindow.tsx",
+          "testid": "resume-window-resume"
+        },
+        "expect": [
+          {
+            "gone": {
+              "file": "src/renderer/components/ResumeWindow.tsx",
+              "testid": "resume-window"
+            }
+          },
+          {
+            "terminal": "accept edits on"
+          },
+          {
+            "gone": {
+              "file": "src/renderer/components/RestoringCover.tsx",
+              "testid": "restoring-overlay"
+            }
+          },
+          {
+            "gone": {
+              "file": "src/renderer/components/RestoringCover.tsx",
+              "testid": "restoring-cover"
+            }
+          }
+        ]
+      },
+      {
+        "do": "press",
+        "target": {
+          "file": "src/renderer/components/sidebar/SidebarNav.tsx",
+          "tour": "nav-machines"
+        },
+        "expect": {
+          "file": "src/renderer/components/MachinesPage.tsx",
+          "testid": "machines-list"
+        }
+      },
+      {
+        "do": "press",
+        "target": {
+          "file": "src/renderer/components/RemoteMachinesSection.tsx",
+          "testid": "remote-add"
+        },
+        "expect": {
+          "file": "src/renderer/components/machines/AddMachinePanel.tsx",
+          "testid": "machines-add-host"
+        }
+      },
+      {
+        "do": "type",
+        "target": {
+          "file": "src/renderer/components/machines/AddMachinePanel.tsx",
+          "testid": "machines-add-host"
+        },
+        "text": "studio.example",
+        "aim": "type",
+        "expect": {
+          "file": "src/renderer/components/machines/AddMachinePanel.tsx",
+          "testid": "machines-add-host",
+          "value": "studio.example"
+        }
+      },
+      {
+        "do": "type",
+        "target": {
+          "file": "src/renderer/components/machines/AddMachinePanel.tsx",
+          "testid": "machines-add-user"
+        },
+        "text": "dev",
+        "aim": "type",
+        "expect": {
+          "file": "src/renderer/components/machines/AddMachinePanel.tsx",
+          "testid": "machines-add-user",
+          "value": "dev"
+        }
+      },
+      {
+        "do": "type",
+        "target": {
+          "file": "src/renderer/components/machines/AddMachinePanel.tsx",
+          "testid": "machines-add-name"
+        },
+        "text": "studio",
+        "aim": "type",
+        "expect": {
+          "file": "src/renderer/components/machines/AddMachinePanel.tsx",
+          "testid": "machines-add-name",
+          "value": "studio"
+        }
+      },
+      {
+        "do": "press",
+        "target": {
+          "file": "src/renderer/components/machines/AddMachinePanel.tsx",
+          "testid": "machines-add-submit"
+        },
+        "expect": {
+          "file": "src/renderer/components/machines/AddMachinePanel.tsx",
+          "testid": "remote-consent"
+        }
+      },
+      {
+        "do": "press",
+        "target": {
+          "file": "src/renderer/components/machines/AddMachinePanel.tsx",
+          "testid": "remote-consent-install"
+        },
+        "expect": [
+          {
+            "file": "src/renderer/components/machines/Cards.tsx",
+            "testid": "remote-machine"
+          },
+          {
+            "gone": {
+              "file": "src/renderer/components/machines/AddMachinePanel.tsx",
+              "testid": "remote-consent"
+            }
+          }
+        ]
+      },
+      {
+        "do": "press",
+        "target": {
+          "map": "tab-strip.session-tab.tab",
+          "text": "promo codes"
+        },
+        "expect": {
+          "map": "tab-strip.session-tab.tab",
+          "text": "promo codes",
+          "attr": [
+            "aria-current",
+            "true"
+          ]
+        }
+      },
+      {
+        "do": "press",
+        "target": {
+          "file": "src/renderer/components/Sidebar.tsx",
+          "testid": "new-button"
+        },
+        "expect": {
+          "file": "src/renderer/components/sidebar/sidebarMenus.tsx",
+          "testid": "new-menu-config"
+        }
+      },
+      {
+        "do": "press",
+        "target": {
+          "file": "src/renderer/components/sidebar/sidebarMenus.tsx",
+          "testid": "new-menu-config"
+        },
+        "expect": {
+          "file": "src/renderer/components/ConfigEditor.tsx",
+          "testid": "config-editor-name"
+        }
+      },
+      {
+        "do": "type",
+        "target": {
+          "file": "src/renderer/components/ConfigEditor.tsx",
+          "testid": "config-editor-name"
+        },
+        "text": "marketing",
+        "expect": {
+          "file": "src/renderer/components/ConfigEditor.tsx",
+          "testid": "config-editor-name",
+          "value": "marketing"
+        }
+      }
+    ]
+  },
+  "views": {
+    "all": {
+      "parts": [
+        "window"
+      ],
+      "max": 1
+    },
+    "dlg": {
+      "parts": [
+        {
+          "file": "src/renderer/components/ConfigEditor.tsx",
+          "uxid": "dialog"
+        }
+      ],
+      "max": 1
+    }
+  },
+  "steps": [
+    {
+      "title": "Choose where it runs",
+      "says": "A config can run on this computer or on a machine you have added.",
+      "words": "where runs machine choose",
+      "view": [
+        "dlg"
+      ],
+      "shows": [
+        {
+          "file": "src/renderer/components/config-editor/MachineField.tsx",
+          "uxid": "field-machine"
+        }
+      ],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/config-editor/MachineField.tsx",
+            "uxid": "machine-conn"
+          },
+          "expect": {
+            "file": "src/renderer/components/config-editor/MachineField.tsx",
+            "uxid": "container"
+          }
+        }
+      ]
+    },
+    {
+      "title": "Choose the folder there",
+      "says": "Type the folder on that machine. The session starts in it.",
+      "words": "folder directory path there",
+      "view": [
+        "dlg"
+      ],
+      "shows": [
+        {
+          "file": "src/renderer/components/ConfigEditor.tsx",
+          "testid": "config-editor-folder"
+        }
+      ],
+      "acts": [
+        {
+          "do": "type",
+          "target": {
+            "file": "src/renderer/components/ConfigEditor.tsx",
+            "testid": "config-editor-folder"
+          },
+          "text": "~/projects/site",
+          "aim": "type",
+          "expect": {
+            "file": "src/renderer/components/ConfigEditor.tsx",
+            "testid": "config-editor-folder",
+            "value": "~/projects/site"
+          }
+        }
+      ]
+    },
+    {
+      "title": "Start it",
+      "says": "Create saves the config and starts its first session on that machine.",
+      "words": "start create launch session",
+      "view": [
+        "all"
+      ],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/ConfigEditor.tsx",
+            "testid": "config-editor-submit"
+          },
+          "expect": [
+            {
+              "gone": {
+                "file": "src/renderer/components/ConfigEditor.tsx",
+                "testid": "config-editor"
+              }
+            },
+            {
+              "terminal": "accept edits on"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "The machine on its card",
+      "says": "Its card carries the machine’s mark, so you see where it runs while it works.",
+      "words": "card mark machine working where",
+      "view": [
+        "all"
+      ],
+      "shows": [
+        {
+          "file": "src/renderer/components/sidebar/SessionRow.tsx",
+          "session": "marketing"
+        }
+      ],
+      "acts": [
+        {
+          "do": "type",
+          "target": {
+            "terminal": "accept edits on"
+          },
+          "text": "add a sitemap"
+        },
+        {
+          "do": "key",
+          "key": "Enter",
+          "expect": {
+            "file": "src/renderer/components/sidebar/SessionRow.tsx",
+            "session": "marketing",
+            "attr": [
+              "data-state",
+              "working"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "title": "Close the app, it goes on",
+      "says": "Keep running saves your sessions. The one on the machine goes on working there.",
+      "words": "close quit keep running goes on",
+      "view": [
+        "all"
+      ],
+      "acts": [
+        {
+          "do": "restart",
+          "target": {
+            "file": "src/renderer/components/KeepRunningDialog.tsx",
+            "testid": "close-dialog-save"
+          },
+          "expect": {
+            "file": "src/renderer/components/ResumeWindow.tsx",
+            "testid": "resume-window"
+          }
+        }
+      ]
+    },
+    {
+      "title": "Open it, it is there",
+      "says": "Resume brings the session back with what it did while the app was closed.",
+      "words": "reopen resume back there",
+      "view": [
+        "all"
+      ],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/ResumeWindow.tsx",
+            "testid": "resume-window-resume"
+          },
+          "expect": [
+            {
+              "gone": {
+                "file": "src/renderer/components/ResumeWindow.tsx",
+                "testid": "resume-window"
+              }
+            },
+            {
+              "terminal": "Working"
+            },
+            {
+              "gone": {
+                "file": "src/renderer/components/RestoringCover.tsx",
+                "testid": "restoring-overlay"
+              }
+            },
+            {
+              "gone": {
+                "file": "src/renderer/components/RestoringCover.tsx",
+                "testid": "restoring-cover"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
 }

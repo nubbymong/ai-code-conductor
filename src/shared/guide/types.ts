@@ -36,7 +36,7 @@ export const STILL_TO_COME: readonly GuideName[] = [
   'saved-configs', 'ask', 'assistants', 'kept-and-sent', 'tips',
   'restart', 'code-review', 'web-page', 'snap', 'excalidraw', 'dynamic-workflows', 'github', 'switch-account', 'coming-back',
   'tokenomics', 'credits', 'insights', 'memory', 'sentinel',
-  'machines', 'remote-sessions', 'accounts', 'services', 'agent-tools', 'settings', 'orchestration',
+  'accounts', 'services', 'agent-tools', 'settings', 'orchestration',
 ]
 
 /** The rules of a step (held by walk-files.test.ts). */

@@ -10,5 +10,309 @@
   },
   "since": "2.1",
   "small": "Every machine as a card.",
-  "steps": []
+  "words": "machine machines computer computers remote server host add ssh install",
+  "sample": {
+    "setup": [
+      {
+        "do": "press",
+        "target": {
+          "file": "src/renderer/components/ResumeWindow.tsx",
+          "testid": "resume-window-resume"
+        },
+        "expect": [
+          {
+            "gone": {
+              "file": "src/renderer/components/ResumeWindow.tsx",
+              "testid": "resume-window"
+            }
+          },
+          {
+            "terminal": "accept edits on"
+          },
+          {
+            "gone": {
+              "file": "src/renderer/components/RestoringCover.tsx",
+              "testid": "restoring-overlay"
+            }
+          },
+          {
+            "gone": {
+              "file": "src/renderer/components/RestoringCover.tsx",
+              "testid": "restoring-cover"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "views": {
+    "all": {
+      "parts": [
+        "window"
+      ],
+      "max": 1
+    },
+    "bar": {
+      "parts": [
+        {
+          "file": "src/renderer/components/MachinesPage.tsx",
+          "testid": "machines-bar"
+        }
+      ],
+      "max": 1
+    },
+    "list": {
+      "parts": [
+        {
+          "file": "src/renderer/components/MachinesPage.tsx",
+          "testid": "machines-list"
+        }
+      ],
+      "max": 1
+    }
+  },
+  "steps": [
+    {
+      "title": "Open Machines",
+      "says": "Machines lists this computer and each machine you have added.",
+      "words": "open machines page list",
+      "view": [
+        "all"
+      ],
+      "shows": [
+        {
+          "file": "src/renderer/components/sidebar/SidebarNav.tsx",
+          "tour": "nav-machines"
+        }
+      ],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/sidebar/SidebarNav.tsx",
+            "tour": "nav-machines"
+          },
+          "expect": {
+            "file": "src/renderer/components/MachinesPage.tsx",
+            "testid": "machines-list"
+          }
+        }
+      ]
+    },
+    {
+      "title": "Add a machine",
+      "says": "Give its address, your user name there and a name to know it by.",
+      "words": "add address user name host new",
+      "view": [
+        "bar"
+      ],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/RemoteMachinesSection.tsx",
+            "testid": "remote-add"
+          },
+          "expect": {
+            "file": "src/renderer/components/machines/AddMachinePanel.tsx",
+            "testid": "machines-add-host"
+          }
+        },
+        {
+          "do": "type",
+          "target": {
+            "file": "src/renderer/components/machines/AddMachinePanel.tsx",
+            "testid": "machines-add-host"
+          },
+          "text": "studio.example",
+          "aim": "type",
+          "expect": {
+            "file": "src/renderer/components/machines/AddMachinePanel.tsx",
+            "testid": "machines-add-host",
+            "value": "studio.example"
+          }
+        },
+        {
+          "do": "type",
+          "target": {
+            "file": "src/renderer/components/machines/AddMachinePanel.tsx",
+            "testid": "machines-add-user"
+          },
+          "text": "dev",
+          "aim": "type",
+          "expect": {
+            "file": "src/renderer/components/machines/AddMachinePanel.tsx",
+            "testid": "machines-add-user",
+            "value": "dev"
+          }
+        },
+        {
+          "do": "type",
+          "target": {
+            "file": "src/renderer/components/machines/AddMachinePanel.tsx",
+            "testid": "machines-add-name"
+          },
+          "text": "studio",
+          "aim": "type",
+          "expect": {
+            "file": "src/renderer/components/machines/AddMachinePanel.tsx",
+            "testid": "machines-add-name",
+            "value": "studio"
+          }
+        }
+      ]
+    },
+    {
+      "title": "It is checked",
+      "says": "Add checks that the machine answers, then asks before it installs anything there.",
+      "words": "check reach answer connect add",
+      "view": [
+        "bar"
+      ],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/machines/AddMachinePanel.tsx",
+            "testid": "machines-add-submit"
+          },
+          "expect": {
+            "file": "src/renderer/components/machines/AddMachinePanel.tsx",
+            "testid": "remote-consent"
+          }
+        }
+      ]
+    },
+    {
+      "title": "Install what it needs",
+      "says": "Install puts a small helper on the machine, in your own folder there.",
+      "words": "install helper setup set up",
+      "view": [
+        "all"
+      ],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/machines/AddMachinePanel.tsx",
+            "testid": "remote-consent-install"
+          },
+          "expect": [
+            {
+              "file": "src/renderer/components/machines/Cards.tsx",
+              "testid": "remote-machine"
+            },
+            {
+              "gone": {
+                "file": "src/renderer/components/machines/AddMachinePanel.tsx",
+                "testid": "remote-consent"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Its card",
+      "says": "Each machine has a card: whether it answers, its system and the assistants on it.",
+      "words": "card state reachable system tools installed",
+      "view": [
+        "list"
+      ],
+      "shows": [
+        {
+          "file": "src/renderer/components/machines/Cards.tsx",
+          "testid": "remote-machine"
+        }
+      ],
+      "acts": [
+        {
+          "do": "rest",
+          "target": {
+            "file": "src/renderer/components/machines/Cards.tsx",
+            "testid": "remote-machine-name"
+          },
+          "aim": "in",
+          "expect": {
+            "file": "src/renderer/components/machines/Cards.tsx",
+            "testid": "remote-machine-tools"
+          }
+        }
+      ]
+    },
+    {
+      "title": "Its accounts",
+      "says": "The card counts the accounts signed in on the machine. Press the count to see them.",
+      "words": "accounts signed in sign login machine",
+      "view": [
+        "all"
+      ],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/machines/Cards.tsx",
+            "testid": "remote-machine-accounts"
+          },
+          "expect": {
+            "file": "src/renderer/components/machines/Bars.tsx",
+            "testid": "machines-bar-accounts"
+          }
+        }
+      ]
+    },
+    {
+      "title": "Its menu",
+      "says": "The three dots hold Read transcripts and usage, and Remove.",
+      "words": "menu dots transcripts usage remove",
+      "view": [
+        "bar"
+      ],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/MachinesPage.tsx",
+            "testid": "machines-bar-menu"
+          },
+          "expect": {
+            "map": "machines.transcripts.menu"
+          }
+        }
+      ]
+    },
+    {
+      "title": "Remove it",
+      "says": "Remove asks first. Then the helper leaves the machine and the machine leaves the list.",
+      "words": "remove delete forget",
+      "view": [
+        "all"
+      ],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "map": "machines.transcripts.menu.remove"
+          },
+          "expect": {
+            "file": "src/renderer/components/machines/Bars.tsx",
+            "testid": "machines-remove-question"
+          }
+        },
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/machines/BarParts.tsx",
+            "testid": "machines-remove-question-confirm"
+          },
+          "expect": {
+            "gone": {
+              "file": "src/renderer/components/machines/Cards.tsx",
+              "testid": "remote-machine"
+            }
+          }
+        }
+      ]
+    }
+  ]
 }
