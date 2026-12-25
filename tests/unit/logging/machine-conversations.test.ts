@@ -4,7 +4,7 @@
  * calls a connection has (`conversation.list`, `conversation.read`) from files
  * held in memory; the copies are real files in a data folder of the test's own.
  */
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
@@ -13,6 +13,13 @@ import { codexConversationKey } from '../../../src/shared/codex-conversation-key
 import { cutNoted, noteCuts } from '../../../src/main/logging/machine-copies-worker'
 import type { ConversationAsk, ConversationKind } from '../../../src/main/session-helper/protocol'
 import type { RemoteSignalDeps } from '../../../src/main/remote-helper/signals'
+
+/** The notes beside copies read, by path. */
+let notesRead: string[] = []
+vi.mock('fs/promises', async (original) => {
+  const real = await original<typeof import('fs/promises')>()
+  return { ...real, readFile: (file: string, ...rest: unknown[]) => { if (String(file).endsWith('.copy.json')) notesRead.push(String(file)); return (real.readFile as (...a: unknown[]) => Promise<unknown>)(file, ...rest) } }
+})
 
 const DID_A = 'a'.repeat(32)
 const DID_B = 'b'.repeat(32)
@@ -561,6 +568,63 @@ describe('bounds', () => {
     // The bound is looked at before the append, not after it.
     expect(copyText()).toBe('')
   })
+})
+
+describe('what one event costs, and what a tab that is gone takes', () => {
+  it('reads no note again for a conversation that has not changed', async () => {
+    const mc = createMachineConversations(deps())
+    const t = watch(mc, 'tab1')
+    t.machine.put(1, said('one'))
+    t.machine.put(2, said('two'))
+    await t.turn()
+    notesRead = []
+    await t.turn()
+    expect(notesRead).toEqual([])
+    t.machine.more(2, said('three'))
+    await t.turn()
+    expect(new Set(notesRead).size).toBe(1)
+  })
+
+  it('takes a conversation again once the machine is ticked again, though nothing of it changed', async () => {
+    const mc = createMachineConversations(deps())
+    const t = watch(mc, 'tab1')
+    t.machine.put(1, said('one'))
+    await t.turn()
+    settings = { transcriptsMachinesOff: [DID_A] }
+    await mc.settingsSaved()
+    settings = {}
+    await mc.settingsSaved()
+    await t.turn()
+    expect(copyText()).toBe(said('one'))
+  })
+
+  it('passes over a line longer than the bound of one line, and keeps those after it', async () => {
+    const mc = createMachineConversations(deps({ lineMax: 200 }))
+    const t = watch(mc, 'tab1')
+    t.machine.put(1, said('short') + said('x'.repeat(400)) + said('after'))
+    await t.turn()
+    expect(copyText()).toBe(said('short') + said('after'))
+  })
+
+  for (const [what, gone] of [
+    ['the tab closed', (mc: ReturnType<typeof createMachineConversations>, t: ReturnType<typeof watch>) => { t.signals.ended('tab1', false) }],
+    ['its machine left out', (mc: ReturnType<typeof createMachineConversations>) => { settings = { transcriptsMachinesOff: [DID_A] }; void mc.settingsSaved() }],
+  ] as const) {
+    it(`keeps nothing of a read answered after ${what}`, async () => {
+      const mc = createMachineConversations(deps())
+      const t = watch(mc, 'tab1')
+      t.machine.put(1, said('one'))
+      await t.turn()
+      t.machine.more(1, said('two'))
+      const release = t.machine.hold()
+      t.event('Stop')
+      await new Promise((r) => setImmediate(r))
+      gone(mc, t)
+      release()
+      await mc.settle()
+      expect(holding('two')).toEqual([])
+    })
+  }
 })
 
 describe('a copy is cut by one writer at a time', () => {

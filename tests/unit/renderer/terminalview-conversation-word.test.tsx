@@ -291,3 +291,15 @@ describe('Conversation not found on a tab on a machine', () => {
     expect(words()).toEqual([])
   })
 })
+
+describe('what a tab on a machine says of its conversation\'s copy (2.1.3-beta.44)', () => {
+  it('is no longer copied here once the tab goes the usual SSH way; a helper that has not answered changes nothing', async () => {
+    H.sessionState.sessions = [{ id: 's-1', label: 'agent', workingDirectory: '~', color: '#89b4fa', sessionType: 'ssh', provider: 'claude', remoteConversations: true }]
+    await mounted({ ssh: { host: 'h.example', port: 22, username: 'pat', remotePath: '~' } })
+    const said = () => H.updates.filter(([, patch]) => 'remoteConversations' in patch).map(([, patch]) => patch.remoteConversations)
+    act(() => { flowCbs.get('s-1')!({ state: 'through-helper', nothing: true }) })
+    expect(said()).toEqual([])
+    act(() => { flowCbs.get('s-1')!({ state: 'connected' }) })
+    expect(said()).toEqual([undefined])
+  })
+})

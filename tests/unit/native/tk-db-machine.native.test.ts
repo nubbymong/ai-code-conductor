@@ -93,7 +93,7 @@ describe('the machine column on a store of an earlier build', () => {
     })
   }
 
-  it('a 2.1.2 store upgraded still opens in the build before, and a compact store takes a row that names no machine', () => {
+  it('a 2.1.2 store upgraded opens with the released 2.1.2 store code, and a compact store takes a row written without the machine', () => {
     const p = path.join(tmp, 'tk.db')
     made['2.1.2'](p)
     openTkDb(p).close()
@@ -195,6 +195,17 @@ describeBothShapes('a machine\'s session is its own', () => {
     db.close()
   })
 
+  it('says the figures hold a machine\'s usage only while a turn of one is stored', () => {
+    const db = openShaped(path.join(tmp, 'tk.db'))
+    db.insertEvents([ev(1, here)])
+    expect(db.querySummary(PRICING, {}, T1).machines).toBeUndefined()
+    db.insertEvents([ev(2, there)])
+    expect(db.querySummary(PRICING, {}, T1).machines).toBe(true)
+    db.forgetMachine(DID_A)
+    expect(db.querySummary(PRICING, {}, T1).machines).toBeUndefined()
+    db.close()
+  })
+
   it('a message two machines hold is still counted once one of them is left out', () => {
     const db = openShaped(path.join(tmp, 'tk.db'))
     const dir = path.join(tmp, 'machine-conversations')
@@ -218,7 +229,15 @@ describe('the worker and the copies of machines', () => {
     { type: 'session_meta', timestamp: '2026-06-01T10:00:00Z', payload: { id: 'cx-9', cwd: '/home/pat/garden', model: 'claude-opus-4-8' } },
     { type: 'event_msg', timestamp: '2026-06-01T10:00:05Z', payload: { type: 'token_count', info: { total_token_usage: { input_tokens: 1_000_000, cached_input_tokens: 0, output_tokens: 0 }, last_token_usage: { input_tokens: 1_000_000, cached_input_tokens: 0, output_tokens: 0 } } } },
   ].map((l) => JSON.stringify(l) + '\n').join('')
-  const tick = (ms = 80) => new Promise((r) => setTimeout(r, ms))
+  /** Waits for what a test expects, with a limit: nothing here goes by how long a pass takes. */
+  const until = async (what: string, ok: () => boolean | Promise<boolean>): Promise<void> => {
+    const from = Date.now()
+    while (!await ok()) {
+      if (Date.now() - from > 15_000) throw new Error(`timed out waiting for ${what}`)
+      await new Promise((r) => setTimeout(r, 10))
+    }
+  }
+  const costs = (total: () => Promise<number>, usd: number) => until(`a total of ${usd}`, async () => Math.abs(await total() - usd) < 1e-4)
   let stop: (() => void) | null = null
   afterEach(() => { stop?.(); stop = null })
 
@@ -226,12 +245,12 @@ describe('the worker and the copies of machines', () => {
     const root = copiesRoot(path.join(tmp, 'data'))
     const id = copyId(did, format, `h:${digestOf(Buffer.from(text.slice(0, 80)))}`, 0)
     const file = copyName(id, 0, format)
-    await writeCopyMeta(root, did, id, { file, format, accountKey: '', accounts, len: Buffer.byteLength(text), taken: Buffer.byteLength(text), rev: 0, skipping: false, tail: digestOf(Buffer.from(text).subarray(-1024)), wordsFrom: 0, seenOff: false })
+    await writeCopyMeta(root, did, id, { file, format, accounts, len: Buffer.byteLength(text), taken: Buffer.byteLength(text), rev: 0, skipping: false, tail: digestOf(Buffer.from(text).subarray(-1024)), wordsFrom: 0, seenOff: false })
     fs.writeFileSync(copyPath(root, did, file), text)
     return copyPath(root, did, file)
   }
 
-  async function start(watchCbs = new Map<string, (event: string, filename: string | null) => void>(), opened: (file: string) => void = () => {}) {
+  async function start(watchCbs = new Map<string, (event: string, filename: string | null) => void>(), opened: (file: string) => void = () => {}, configs: Array<{ configId: string; label: string; workingDirectory: string }> = []) {
     const claudeDir = path.join(tmp, 'claude')
     fs.mkdirSync(path.join(claudeDir, 'F--proj'), { recursive: true })
     fs.writeFileSync(path.join(claudeDir, 'F--proj', 's0.jsonl'), usage(1))
@@ -248,13 +267,14 @@ describe('the worker and the copies of machines', () => {
     fake.onMessage((m) => msgs.push(m))
     const w = createTokenomicsWorker(fake.asWorkerSide(), { fs: watched, watchDebounceMs: 5 })
     stop = () => w.stop()
-    fake.post({ type: 'open', dbPath: path.join(tmp, 'data', 'tokenomics.db'), pricing: PRICING, configs: [], claudeProjectsDir: claudeDir, codexSessionsDir: path.join(tmp, 'codex') })
-    await tick(150)
+    fake.post({ type: 'open', dbPath: path.join(tmp, 'data', 'tokenomics.db'), pricing: PRICING, configs, claudeProjectsDir: claudeDir, codexSessionsDir: path.join(tmp, 'codex') })
+    await until('the first index', () => msgs.some((m) => m.type === 'index-progress' && m.filesDone === m.filesTotal))
     return async (): Promise<number> => {
       const id = Math.floor(Math.random() * 1e9)
+      const answer = () => msgs.find((m) => m.type === 'query-result' && (m as { id?: number }).id === id) as unknown as { rows: Array<{ kpis: { lifeToDateCostUsd: number } }> } | undefined
       fake.post({ type: 'query', id, kind: 'summary', args: {} })
-      await tick(30)
-      return (msgs.find((m) => m.type === 'query-result' && (m as { id?: number }).id === id) as unknown as { rows: Array<{ kpis: { lifeToDateCostUsd: number } }> }).rows[0].kpis.lifeToDateCostUsd
+      await until('the summary', () => answer() !== undefined)
+      return answer()!.rows[0].kpis.lifeToDateCostUsd
     }
   }
 
@@ -263,7 +283,15 @@ describe('the worker and the copies of machines', () => {
     await copy(DID_B, 'codex-rollout', rollout)
     const total = await start()
     // Message 1 once, message 2 of machine A, and machine B's one turn.
-    expect(await total()).toBeCloseTo(15, 5)
+    await costs(total, 15)
+  })
+
+  it('files a machine\'s folder under no config here, though one works in a folder of that name', async () => {
+    await copy(DID_A, 'claude-jsonl', usage(2).replace('"sessionId":"s1"', '"sessionId":"s9","cwd":"/home/pat/garden"'))
+    await costs(await start(new Map(), undefined, [{ configId: 'cfg-here', label: 'Garden', workingDirectory: '/home/pat/garden' }]), 10)
+    const raw = new Database(path.join(tmp, 'data', 'tokenomics.db'))
+    expect(raw.prepare("SELECT COALESCE(configId, '') AS configId, projectDir FROM tk_events WHERE machine <> ''").all()).toEqual([{ configId: '', projectDir: '/home/pat/garden' }])
+    raw.close()
   })
 
   it('gives the event loop back between copies', async () => {
@@ -276,7 +304,8 @@ describe('the worker and the copies of machines', () => {
       seen.push(turned)
       setImmediate(() => { turned = true })
     })
-    expect(seen).toEqual([false, true])
+    await until('both copies read', () => seen.length >= 2)
+    expect(seen.slice(0, 2)).toEqual([false, true])
   })
 
   it('files each line of a copy under the account noted from its byte, for both formats', async () => {
@@ -285,9 +314,9 @@ describe('the worker and the copies of machines', () => {
     const codex = JSON.stringify({ type: 'session_meta', timestamp: '2026-06-01T10:00:00Z', payload: { id: 'cx-7', model: 'claude-opus-4-8' } }) + '\n' + count(11) + count(22)
     await copy(DID_A, 'claude-jsonl', claude, [[0, 'claude:acct-a'], [Buffer.byteLength(usage(2)), 'claude:acct-b']])
     await copy(DID_B, 'codex-rollout', codex, [[0, 'codex:acct-c'], [Buffer.byteLength(codex) - Buffer.byteLength(count(22)), 'codex:acct-d']])
-    const total = await start()
-    await total()
+    await start()
     const raw = new Database(path.join(tmp, 'data', 'tokenomics.db'))
+    await until('the four turns', () => (raw.prepare("SELECT COUNT(*) AS n FROM tk_events WHERE machine <> ''").get() as { n: number }).n === 4)
     const got = (raw.prepare("SELECT sessionId, accountKey FROM tk_events WHERE machine <> '' ORDER BY sessionId, ts, rowid").all() as Array<{ sessionId: string; accountKey: string }>).map((r) => r.accountKey)
     raw.close()
     expect(got).toEqual(['codex:acct-c', 'codex:acct-d', 'claude:acct-a', 'claude:acct-b'])
@@ -299,10 +328,11 @@ describe('the worker and the copies of machines', () => {
     await copy(DID_B, 'claude-jsonl', usage(2) + usage(3))
     const cbs = new Map<string, (event: string, filename: string | null) => void>()
     const total = await start(cbs)
-    expect(await total()).toBeCloseTo(15, 5)
+    await costs(total, 15)
     await forgetMachineCopies(root, DID_A, true)
     cbs.get(root)!('rename', `usage.forget-${DID_A}`)
-    await tick(200)
+    // The note goes once the machine's rows are deleted; the other copy is read again in the same pass.
+    await until('the note taken', () => !fs.existsSync(path.join(root, `usage.forget-${DID_A}`)))
     expect(await total()).toBeCloseTo(15, 5)
   })
 
@@ -312,15 +342,13 @@ describe('the worker and the copies of machines', () => {
     await copy(DID_B, 'claude-jsonl', usage(3))
     const cbs = new Map<string, (event: string, filename: string | null) => void>()
     const total = await start(cbs)
-    expect(await total()).toBeCloseTo(15, 5)
+    await costs(total, 15)
     fs.appendFileSync(file, usage(4))
     cbs.get(root)!('change', path.relative(root, file))
-    await tick(150)
-    expect(await total()).toBeCloseTo(20, 5)
+    await costs(total, 20)
     await forgetMachineCopies(root, DID_A, true)
     cbs.get(root)!('rename', `usage.forget-${DID_A}`)
-    await tick(200)
-    expect(await total()).toBeCloseTo(10, 5)
+    await costs(total, 10)
     expect(fs.existsSync(path.join(root, `usage.forget-${DID_A}`))).toBe(false)
   })
 })

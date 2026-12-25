@@ -20,7 +20,7 @@ import type { SessionProvider } from '../../../src/main/providers/types'
 import { registerProvider } from '../../../src/main/providers'
 import { claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
 import { codexRemoteLaunch } from '../../../src/main/providers/codex/remote-launch'
-import { forgetRemoteHelperTab, remoteHelperPty, remoteTabConversationFiles, setRemoteHelperDeps } from '../../../src/main/remote-helper'
+import { forgetRemoteHelperTab, remoteHelperFlowState, remoteHelperPty, remoteTabConversationFiles, setRemoteHelperDeps } from '../../../src/main/remote-helper'
 import { remoteSessionId, type RemoteHelperPty } from '../../../src/main/remote-helper/session'
 import type { RemoteMachineRecord, RemoteMachines } from '../../../src/main/remote-helper/machines'
 import { DEFAULT_PROVIDER_ID } from '../../../src/shared/providers/ids'
@@ -119,6 +119,8 @@ describe('the launch names the session\'s conversation files, to a holder that g
     await until('the launch', () => holder.launch !== null && holder.attached !== null)
     expect(holder.launch).not.toHaveProperty('conversation')
     expect(remoteTabConversationFiles('convo-older')).toBeUndefined()
+    // Attached and giving none: the window is told it is not copied, not left with what it knew.
+    await until('the word', () => remoteHelperFlowState('convo-older')?.conversations === false)
     pty.kill()
     await pty.ended
   })

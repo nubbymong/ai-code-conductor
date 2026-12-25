@@ -53,7 +53,7 @@ async function copy(did: string, text: string): Promise<string> {
   const root = copiesRoot(dir)
   const id = copyId(did, 'claude-jsonl', `h:${digestOf(Buffer.from(text))}`, 0)
   const file = copyName(id, 0, 'claude-jsonl')
-  await writeCopyMeta(root, did, id, { file, format: 'claude-jsonl', accountKey: '', accounts: [], len: Buffer.byteLength(text), taken: Buffer.byteLength(text), rev: 0, skipping: false, tail: digestOf(Buffer.from(text).subarray(-1024)), wordsFrom: 0, seenOff: false })
+  await writeCopyMeta(root, did, id, { file, format: 'claude-jsonl', accounts: [], len: Buffer.byteLength(text), taken: Buffer.byteLength(text), rev: 0, skipping: false, tail: digestOf(Buffer.from(text).subarray(-1024)), wordsFrom: 0, seenOff: false })
   writeFileSync(copyPath(root, did, file), text)
   return copyPath(root, did, file)
 }
@@ -113,6 +113,18 @@ describe('conversations of other machines', () => {
     h.query('clear-all')
     expect(h.out.filter((m) => m.type === 'cut-copies')).toEqual([{ type: 'cut-copies', dids: [DID_A, DID_B] }])
     for (const did of [DID_A, DID_B]) h.query('cut-copies', { did })
+    for (const p of [a, b]) expect(readFileSync(p, 'utf8')).not.toContain('words')
+  })
+
+  it('Keep for in the worker notes the copies of what it deletes, and they are cut', async () => {
+    const { h, a, b } = await three()
+    for (let i = 0; i < 5; i++) h.worker.buildStepNow()
+    h.send({ type: 'retention', days: 30, chosen: true })
+    for (let i = 0; i < 10; i++) h.worker.pruneStepNow()
+    expect(conversations()).toEqual([])
+    const dids = new Set(h.out.flatMap((m) => (m.type === 'cut-copies' ? m.dids : [])))
+    expect([...dids].sort()).toEqual([DID_A, DID_B])
+    for (const did of dids) h.query('cut-copies', { did })
     for (const p of [a, b]) expect(readFileSync(p, 'utf8')).not.toContain('words')
   })
 
