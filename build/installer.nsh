@@ -1506,7 +1506,6 @@
   Var cccAnimPrefix
   Var cccAnimExt
   Var cccAnimFinal
-  Var cccAnimStretch
   Var cccAnimFrame
   Var cccAnimPath
   Var cccAnimBitmap
@@ -1597,14 +1596,13 @@
     StrCpy $cccAnimPrefix "ccc-side-"
     ; The settled frame is the sidebar Modern UI itself extracted.
     StrCpy $cccAnimFinal "$PLUGINSDIR\modern-wizard.bmp"
-    StrCpy $cccAnimStretch 1
     Call CccAnimStart
   FunctionEnd
 
   ; Light motion with no extra plugin: an nsDialogs timer swaps the image a
   ; few times and stops on the static frame. Expects $cccAnimCtl,
-  ; $cccAnimPrefix, $cccAnimFinal and $cccAnimStretch. The first frame is set
-  ; before nsDialogs::Show, so the page never flashes the settled image first.
+  ; $cccAnimPrefix and $cccAnimFinal. The first frame is set before
+  ; nsDialogs::Show, so the page never flashes the settled image first.
   Function CccAnimStart
     StrCpy $cccAnimExt ".bmp"
     StrCpy $cccAnimFrame 1
@@ -1629,11 +1627,7 @@
     ${Else}
       StrCpy $cccAnimPath "$PLUGINSDIR\$cccAnimPrefix$cccAnimFrame$cccAnimExt"
     ${EndIf}
-    ${If} $cccAnimStretch == 1
-      ${NSD_SetStretchedImage} $cccAnimCtl "$cccAnimPath" $cccAnimNext
-    ${Else}
-      ${NSD_SetImage} $cccAnimCtl "$cccAnimPath" $cccAnimNext
-    ${EndIf}
+    ${NSD_SetStretchedImage} $cccAnimCtl "$cccAnimPath" $cccAnimNext
     ${NSD_FreeImage} $cccAnimBitmap
     StrCpy $cccAnimBitmap $cccAnimNext
   FunctionEnd
