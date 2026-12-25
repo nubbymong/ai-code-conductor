@@ -176,10 +176,10 @@ export interface InstallFolderDeps {
   log: (line: string) => void
 }
 
-/** Whether the listing of its folder marks `p` as a link. */
+/** Whether the listing of its folder marks `p` (a Windows path) as a link. */
 async function listedAsLink(p: string): Promise<boolean> {
-  const name = path.basename(p).toLowerCase()
-  const entries = await fs.promises.readdir(path.dirname(p), { withFileTypes: true })
+  const name = path.win32.basename(p).toLowerCase()
+  const entries = await fs.promises.readdir(path.win32.dirname(p), { withFileTypes: true })
   return entries.some((e) => e.name.toLowerCase() === name && e.isSymbolicLink())
 }
 
