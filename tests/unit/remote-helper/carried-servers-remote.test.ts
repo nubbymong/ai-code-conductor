@@ -23,7 +23,7 @@ import * as path from 'path'
 import type { RemoteAccounts, SessionProvider } from '../../../src/main/providers/types'
 import { registerProvider } from '../../../src/main/providers'
 import { CLAUDE_REMOTE_ACCOUNTS, claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
-import { forgetRemoteHelperTab, remoteHelperPty, remoteTabConversation, setRemoteHelperDeps, type RemoteSignalDeps } from '../../../src/main/remote-helper'
+import { endRemoteTab, forgetRemoteHelperTab, remoteHelperPty, remoteTabConversation, setRemoteHelperDeps, type RemoteSignalDeps } from '../../../src/main/remote-helper'
 import { remoteSessionId } from '../../../src/main/remote-helper/session'
 import { _resetHostAccountsForTest, type HostProfile } from '../../../src/main/remote-helper/host-accounts'
 import type { RemoteMachineRecord, RemoteMachines } from '../../../src/main/remote-helper/machines'
@@ -168,12 +168,17 @@ const provider = {
 } as unknown as SessionProvider
 
 const TAB: SSHOptions = { host: 'rocky.lan', port: 22, username: 'dev', remotePath: '~/work', detachable: false }
+/** The same machine once a Check read that it keeps a session past a logout, and an SSH Persistent tab on it. */
+const KEEPS: RemoteMachineRecord = { ...MACHINE, logind: { kill: 'no', exclude: 'root', linger: 'no' } }
+const KEPT_TAB: SSHOptions = { ...TAB, detachable: true }
 
 let store = ''
 /** The machine the tab's address leads to (a case moves it to another one). */
 let machine: RemoteMachineRecord = MACHINE
 let ssh: FakeSsh
 let holder: FakeHolder
+/** The accounts with no folder signed in on the machine. */
+let notThere: Set<string>
 const logs: string[] = []
 const win = { webContents: { send: () => {} }, isDestroyed: () => false }
 const signals: RemoteSignalDeps = { toolsServed: () => false, status: () => {}, event: () => {}, serve: () => false, ended: () => {} }
@@ -181,12 +186,15 @@ const signals: RemoteSignalDeps = { toolsServed: () => false, status: () => {}, 
 function accountsOut(n: string): string {
   const lines = [`AICC-HASH ${n} ok ${SHA}`]
   const field = (slot: string, part: string, obj: Record<string, unknown>) => { lines.push(`AICC-FIELD ${n} ${slot} ${part}`, JSON.stringify(obj)) }
-  for (const slot of ['own', ...PROFILES.map((p) => p.id)]) {
+  for (const slot of ['own', ...PROFILES.map((p) => p.id)].filter((s) => !notThere.has(s))) {
     field(slot, 'id', { [K.identity]: PROFILES.find((p) => p.id === slot)?.accountEmail ?? 'own@example.com' })
     field(slot, 'cr', { [K.plan]: 'max', [K.expiresAt]: 1_764_000_000_000 })
   }
   return `${lines.join('\n')}\nAICC-RESULT ${n} end ok\n`
 }
+
+/** The tab's session as a machine that keeps it says it: at its hold, and in its list once its program runs. */
+const keptRecord = (): Record<string, unknown> => ({ ...holder.record(), endpoint: `/tmp/aicc-1000/${holder.sid}-0123456789abcdef.sock`, ...(machine === KEEPS ? { away: null, lifetime: 'until-ended' } : {}) })
 
 function answer(c: ExecCall): FakeAnswer {
   const n = c.values[0]
@@ -194,8 +202,8 @@ function answer(c: ExecCall): FakeAnswer {
     case 'accounts': return { stdout: accountsOut(n) }
     case 'account': case 'files': case 'unsession': case 'reads': return { stdout: result(n, {}) }
     case 'field': return { stdout: `AICC-HASH ${n} ok ${SHA}\n` }
-    case 'list': return { stdout: `AICC-HASH ${n} ok ${SHA}\n${JSON.stringify({ v: 1, sessions: [], removed: 0, skipped: 0 })}\n` }
-    case 'hold': return { stdout: `AICC-HASH ${n} ok ${SHA}\n${JSON.stringify({ ...holder.record(), endpoint: `/tmp/aicc-1000/${holder.sid}-0123456789abcdef.sock` })}\n` }
+    case 'list': return { stdout: `AICC-HASH ${n} ok ${SHA}\n${JSON.stringify({ v: 1, sessions: machine === KEEPS && holder.child === 'running' && !holder.ended ? [keptRecord()] : [], removed: 0, skipped: 0 })}\n` }
+    case 'hold': return { stdout: `AICC-HASH ${n} ok ${SHA}\n${JSON.stringify(keptRecord())}\n` }
     case 'carryservers': return { stdout: said(n, 'yes', ['github']) }
     default: return { code: 1 }
   }
@@ -238,6 +246,7 @@ beforeEach(() => {
   store = fs.mkdtempSync(path.join(os.tmpdir(), 'rh-servers-'))
   logs.length = 0
   machine = MACHINE
+  notThere = new Set()
   registerProvider(provider)
   _resetHostAccountsForTest()
   ssh = new FakeSsh({ answer, bridge: () => holder.connect() })
@@ -320,6 +329,30 @@ describe('a Switch Account of a tab on a machine keeps the MCP servers', () => {
     const third = await restarted(id, second, { profileId: 'profile-a' })
     expect(signIns()).toEqual([['profile-b', 'profile-a']])
     closed(id, third)
+  })
+
+  it('a kept tab attached while its account is refused notes the account it names: the next switch carries from it', async () => {
+    const id = 'cs-kept-refused'
+    forgetRemoteHelperTab(id)
+    machine = KEEPS
+    const first = await started(id, KEPT_TAB, { profileId: 'profile-a' })
+    // The app is closed: the machine keeps the session, and this run's record of the tab goes with it.
+    closed(id, first)
+    await until('let go', () => first.holder.attached === null)
+    // Its account is signed out there now. The tab comes back and attaches: nothing is launched, nothing carried.
+    notThere.add('profile-a')
+    openSession(id)
+    const back = remoteHelperPty(win, id, { ssh: KEPT_TAB, profileId: 'profile-a', remoteVia: 'helper' } as never, 100, 30)!
+    await until('attached again', () => first.holder.attached !== null)
+    expect(logs.some((l) => l.includes('attaching to it, nothing is launched (its account reads not-signed-in there)')), logs.join('\n')).toBe(true)
+    expect(carries()).toEqual([])
+    // Switch account: the session is ended there, and the tab starts on the other account.
+    await endRemoteTab(id)
+    back.kill()
+    forgetRemoteHelperTab(id, true)
+    const next = await started(id, { ...KEPT_TAB, reconnect: true }, { profileId: 'profile-b', remoteVia: 'helper' })
+    expect(signIns()).toEqual([['profile-a', 'profile-b']])
+    closed(id, next)
   })
 
   it('a closed tab opened again on another account runs none', async () => {
