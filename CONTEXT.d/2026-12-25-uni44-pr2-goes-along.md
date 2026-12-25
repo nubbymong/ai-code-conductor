@@ -35,7 +35,7 @@ published; `model-registry.json` and its revision are unchanged.
 - A server removed on one account and not on the other comes back at a switch
   from the account that still has it.
 - Claude Code signed out writes nothing about the models it is served, so a
-  marked model shows for an account once a session on it has run one. Nothing is
+  marked model shows for an account once a session on it has had an answer from one. Nothing is
   stored; the app forgets it when it closes. CI prints the keys the real program
   writes signed out.
 - The article copy and its one reader still leave the mythos family out, so the

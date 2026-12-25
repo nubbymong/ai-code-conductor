@@ -12,7 +12,7 @@ import { sentinelObserve } from '../sentinel/index'
 import { isBackgroundContext } from '../background-context'
 import { logWarn } from '../debug-logger'
 import { hold } from '../sessions/release-table'
-import { dropTabFact, launchProviderOf, setTabFact, tabFact } from '../sessions/session-directory'
+import { currentRun, dropTabFact, launchProviderOf, setTabFact, tabFact } from '../sessions/session-directory'
 import { EXTRA_USAGE_OFF, helperFrameBuckets } from '../usage/remote-tab-usage'
 import { windowsAgainstHeld, windowsDrawn } from '../usage/reset-agreement'
 import { bucketPastReset, withWindowTime } from '../../shared/usage-labels'
@@ -236,11 +236,32 @@ export function setStatuslineUsageSink(sink: StatuslineUsageSink): void {
   statuslineUsageSink = sink
 }
 
-// 2.1.3-beta.44: the model each session says it runs, for what its account is
-// served (accounts-service noteModelRan). A sink, as the two above are.
+// 2.1.3-beta.44: the model each session has had an answer from, for what its
+// account is served (accounts-service noteModelRan). A sink, as the two above are.
 let modelRanSink: ((sessionId: string, model: string) => void) | null = null
 export function setStatuslineModelSink(sink: (sessionId: string, model: string) => void): void {
   modelRanSink = sink
+}
+
+/** What stood when the tab's status first named a model: the run, and the last answer's token figures then. */
+const MODEL_NAMED = 'modelNamed'
+const MODEL_NAMED_TABS = 512
+
+/**
+ * Whether this status says `model` has answered in the tab: the last answer's token figures changed while the status
+ * named it, with output of its own. Naming a model (a pick, a resume, a call that is refused) changes none; another
+ * model's naming, or a new run of the tab, starts it over.
+ */
+function answeredBy(id: string, model: string, data: StatuslineData): boolean {
+  const run = currentRun(id)
+  if (!run?.agent) return false
+  const figures = `${data.inputTokens ?? 0}/${data.outputTokens ?? 0}`
+  const held = tabFact(id, run.agent, MODEL_NAMED) as { model: string; run: number; figures: string } | undefined
+  if (held?.model !== model || held.run !== run.seq) {
+    setTabFact(id, run.agent, MODEL_NAMED, { model, run: run.seq, figures }, MODEL_NAMED_TABS)
+    return false
+  }
+  return figures !== held.figures && (data.outputTokens ?? 0) > 0
 }
 
 /** How the fan-out reads a payload's usage. */
@@ -277,7 +298,8 @@ export function deliverStatus(data: StatuslineData, getWindow: (() => BrowserWin
   // is session- or account-level and still flows. Sentinel (below) and the
   // transcript binder read the RAW `data`, so they are unaffected.
   let forDisplay = decorated
-  if (isBackgroundContext(data.sessionId, data.transcriptPath)) {
+  const background = isBackgroundContext(data.sessionId, data.transcriptPath)
+  if (background) {
     forDisplay = { ...decorated }
     delete forDisplay.model
     delete forDisplay.modelId
@@ -335,7 +357,8 @@ export function deliverStatus(data: StatuslineData, getWindow: (() => BrowserWin
   // initSentinel: sentinelObserve is a no-op when the observer is not yet set.
   const rawModel = data.modelId ?? data.model
   if (typeof rawModel === 'string' && rawModel) {
-    if (data.sessionId && modelRanSink) {
+    // A subagent's status is its own model and figures, so it says nothing of the session's.
+    if (data.sessionId && modelRanSink && !background && answeredBy(data.sessionId, rawModel, data)) {
       try { modelRanSink(data.sessionId, rawModel) } catch { /* sink must not break fan-out */ }
     }
     try { sentinelObserve({ kind: 'model', value: rawModel, source: 'statusline' }) } catch { /* must not break fan-out */ }
