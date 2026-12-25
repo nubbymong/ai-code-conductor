@@ -12,12 +12,13 @@
 import { describe, it, expect, vi, beforeEach, afterEach, beforeAll } from 'vitest'
 import { createElement, act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import * as S from '../shared/claude-screens'
 import { screenAtMark } from '../../integration/b32-capture-border'
 import type { Recording } from '../../integration/b32-capture-lib'
 import { hookEventSignal, runningReadingOf, type HookEventSignal } from '../../../src/shared/hook-types'
+import { claudeRunningOnScreen, readClaudeScreenWhy } from '../../../src/shared/claude-screen'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -185,6 +186,17 @@ const MODE_ROW = `${String.fromCharCode(0x23f8)} manual mode on`
 /** The ready prompt with `footer` under its box. */
 const RULE = S.plain(String.fromCharCode(0x2500).repeat(100))
 const readyWith = (footer: string): S.Row[] => [S.plain(`${String.fromCharCode(0x276f)} add a hello script`), S.plain(''), RULE, S.plain(String.fromCharCode(0x276f)), RULE, S.plain(footer), S.plain('')]
+const POINTER = String.fromCharCode(0x276f)
+const ELL = String.fromCharCode(0x2026)
+/** The prompt box, `typed` at its prompt, with `under` in the rows below it. */
+const boxOver = (typed: string, under: string[]): S.Row[] => [S.plain(`${POINTER} add a hello script`), S.plain(''), RULE, S.plain(typed ? `${POINTER} ${typed}` : POINTER), RULE, ...under.map((text) => S.plain(text)), S.plain('')]
+// Lists that stand where the footer stands. Drawn by hand: the repository records none of Claude Code's.
+const SLASH_MENU = ['  /add-dir          Add a new working directory', '  /agents           Manage agent configurations', '  /clear            Clear conversation history']
+const LISTS: Array<[string, string, string[]]> = [
+  ['the slash menu', '/', SLASH_MENU],
+  ['the shortcuts help', '', ['  ! for bash mode       double tap esc to clear input', '  / for commands        shift + tab to auto-accept edits', '  @ for file paths      ctrl + o for verbose output']],
+  ['a file list', '@src', ['  + src/main/index.ts', '  + src/renderer/App.tsx', '  + src/shared/']],
+]
 
 describe('what lowers a count that no event lowers', () => {
   const three = [task('shell', '1'), task('shell', '2'), task('shell', '3')]
@@ -208,12 +220,15 @@ describe('what lowers a count that no event lowers', () => {
     expect(cardOn('cl')).toBe(false)
   })
 
-  it('one reading that says less is not enough: a footer that shows another line for a moment keeps the count', () => {
+  it.each([
+    ['a line that says nothing', '  Press Ctrl-C again to exit'],
+    ['a whole footer that counts nothing', '  ? for shortcuts'],
+  ])('one look is not enough: a footer that shows %s for a moment keeps the count', (_what, line) => {
     turn('cl')
     screens.cl = readyWith('  ? for shortcuts   3 shells')
     hook('cl', 'Stop', { tasks: three })
     vi.advanceTimersByTime(CHECK_EVERY_MS)
-    screens.cl = readyWith('  Press Ctrl-C again to exit')
+    screens.cl = readyWith(line)
     emit('cl')
     vi.advanceTimersByTime(CHECK_EVERY_MS)
     screens.cl = readyWith('  ? for shortcuts   3 shells')
@@ -232,6 +247,21 @@ describe('what lowers a count that no event lowers', () => {
     emit('cl')
     vi.advanceTimersByTime(CHECK_EVERY_MS * 6)
     expect(counts('cl')).toEqual(of(0, 3, 0))
+  })
+
+  it('a menu in the footer\'s place keeps the count; once the footer is back and names none, two looks drop it', () => {
+    turn('cl')
+    screens.cl = readyWith(`  ${MODE_ROW} ${DOT} 1 shell`)
+    hook('cl', 'Stop', { tasks: [task('shell')] })
+    screens.cl = boxOver('/', SLASH_MENU)
+    vi.advanceTimersByTime(60_000)
+    expect(counts('cl')).toEqual(of(0, 1, 0))
+    screens.cl = readyWith(`  ${MODE_ROW}`)
+    vi.advanceTimersByTime(CHECK_EVERY_MS)
+    expect(counts('cl')).toEqual(of(0, 1, 0))
+    vi.advanceTimersByTime(CHECK_EVERY_MS)
+    expect(counts('cl')).toBeUndefined()
+    expect(cardOn('cl')).toBe(false)
   })
 
   it('the program\'s own words as it exits to a shell drop it', () => {
@@ -293,8 +323,8 @@ describe('the screen lowers only the kinds it speaks of', () => {
   const RECORDING = JSON.parse(readFileSync(resolve(__dirname, '../../fixtures/b32-capture/linux-x64/f13-claude-120.json'), 'utf8')) as Recording
   const recorded: Record<string, S.Row[]> = {}
   beforeAll(async () => {
-    for (const mark of ['main-turn-ended', 'workflow-main-ended']) recorded[mark] = (await screenAtMark(RECORDING, mark))!.rows as unknown as S.Row[]
-  })
+    for (const event of RECORDING.events) if (event.ev === 'mark') recorded[event.label!] = (await screenAtMark(RECORDING, event.label!))!.rows as unknown as S.Row[]
+  }, 120_000)
   const show = (rows: S.Row[]): void => { screens.cl = rows; emit('cl'); vi.advanceTimersByTime(CHECK_EVERY_MS * 4) }
 
   it.each(['main-turn-ended', 'workflow-main-ended'])('%s: the count of the agent holds, long after', (mark) => {
@@ -304,6 +334,20 @@ describe('the screen lowers only the kinds it speaks of', () => {
     vi.advanceTimersByTime(IDLE_AFTER_MS * 3)
     expect(counts('cl')).toEqual(of(1, 0, 0))
     expect(cardOn('cl')).toBe(true)
+  })
+
+  it('every footer the repository recorded drawn whole says none of each kind', () => {
+    const dir = resolve(__dirname, '../../../helper/fixtures/screens')
+    const screens = readdirSync(dir).filter((file) => file.startsWith('claude-') && file.endsWith('.rows.json'))
+      .flatMap((file) => (JSON.parse(readFileSync(resolve(dir, file), 'utf8')) as { screens: Array<{ lines: S.Row[] }> }).screens.map((s) => s.lines))
+    screens.push(...Object.values(recorded))
+    // Rows under a prompt box: a screen taken as a resize drops the footer's row has none.
+    const whole = screens.filter((lines) => claudeRunningOnScreen(lines) && readClaudeScreenWhy(lines).footerRows > 0)
+    expect(whole.length).toBeGreaterThan(60)
+    for (const lines of whole) {
+      const read = claudeRunningOnScreen(lines)!
+      expect([read.shells, read.watchers], lines.map((l) => l.text).join('\n')).toEqual([0, 0])
+    }
   })
 
   it('two agents after the turn ended stay two until their own ends are heard', () => {
@@ -349,6 +393,53 @@ describe('the screen lowers only the kinds it speaks of', () => {
     rows.push(S.plain(''), S.plain(`  ${DOT_MARK} general-purpose  review 9 shells`))
     show(rows)
     expect(counts('cl')).toEqual(of(1, 0, 0))
+  })
+})
+
+describe('the footer says none of a kind only where the row that carries the count is drawn whole', () => {
+  const EDITS = `${String.fromCharCode(0x23f5, 0x23f5)} accept edits on (shift+tab to cycle)`
+  const said = (typed: string, under: string[]): Array<number | null | undefined> => {
+    const read = claudeRunningOnScreen(boxOver(typed, under))
+    return [read?.shells, read?.watchers]
+  }
+
+  it.each(LISTS)('%s stands in the footer\'s place: neither kind is said', (_list, typed, under) => {
+    expect(said(typed, under)).toEqual([null, null])
+  })
+
+  it.each<[string, string[], Array<number | null>]>([
+    ['within its count', [`  ${MODE_ROW} ${DOT} 1 sh${ELL}`], [null, null]],
+    ['before its count', [`  ${MODE_ROW} ${DOT} ${ELL}`], [null, null]],
+    ['within the mode\'s name', [`  ${String.fromCharCode(0x23f8)} manual mo${ELL}`], [null, null]],
+    ['with a notice at the row\'s right', [`  ${MODE_ROW} ${DOT} 1 sh${ELL}     Update installed`], [null, null]],
+    ['after the shortcuts hint', [`  ? for shortcuts   1 sh${ELL}`], [null, null]],
+    ['on the row it wrapped onto', [`  ${EDITS} ${DOT}`, `  1 sh${ELL}`], [null, null]],
+    ['after a count it still shows', [`  ${MODE_ROW} ${DOT} 2 shells ${DOT} 1 mon${ELL}`], [2, null]],
+  ])('a footer cut %s says nothing of a kind it does not show', (_where, under, want) => {
+    expect(said('', under)).toEqual(want)
+  })
+
+  it.each<[string, Array<number | null>]>([
+    [`2 background tasks ${DOT} 1 monitor`, [null, 1]],
+    [`1 shell ${DOT} 1 background agent`, [1, null]],
+  ])('a count of another kind leaves each unnamed kind unsaid: %s', (count, want) => {
+    expect(said('', [`  ${MODE_ROW} ${DOT} ${count}`])).toEqual(want)
+  })
+
+  it.each<[string, string[], number[]]>([
+    ['the shortcuts hint', ['  ? for shortcuts'], [0, 0]],
+    ['the mode and the hint', [`  ${EDITS} ${DOT} ? for shortcuts`], [0, 0]],
+    ['manual mode', [`  ${MODE_ROW}`], [0, 0]],
+    ['plan mode', [`  ${String.fromCharCode(0x23f8)} plan mode on (shift+tab to cycle)`], [0, 0]],
+    ['bypass permissions', [`  ${String.fromCharCode(0x23f5, 0x23f5)} bypass permissions on (shift+tab to cycle)`], [0, 0]],
+    ['don\'t ask', [`  ${String.fromCharCode(0x23f5, 0x23f5)} don't ask on (shift+tab to cycle)`], [0, 0]],
+    ['a terminal without Unicode', ['  >> accept edits on (shift+tab to cycle)'], [0, 0]],
+    ['vim\'s insert mode', ['  -- INSERT --'], [0, 0]],
+    ['a count that leads the row', [`  1 monitor ${DOT} ${DOWN} to manage`], [0, 1]],
+    ['a cut status line above the mode', [`  Opus 4.8 | demo@ma${ELL}`, `  ${MODE_ROW}`], [0, 0]],
+    ['a cut notice at the right of the mode', [`  ${MODE_ROW}     Checking for updates${ELL}`], [0, 0]],
+  ])('a whole footer row says none of what it does not name: %s', (_row, under, want) => {
+    expect(said('', under)).toEqual(want)
   })
 })
 
