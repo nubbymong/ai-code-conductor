@@ -381,7 +381,7 @@ function handQuestionToRunning(id: string, question: string): void {
       useAskNoticeStore.getState().show({ sessionId: id, kind: 'not-delivered', reason, starting: true }, question)
       return
     }
-    showAskNotice({ sessionId: id, kind: 'not-delivered', reason, typed })
+    showAskNotice({ sessionId: id, kind: 'not-delivered', reason, typed, question })
   }
   const handOff = window.electronAPI?.askConductor?.handOff
   if (typeof handOff !== 'function') { notDelivered('session-gone'); return }
