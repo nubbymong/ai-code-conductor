@@ -1669,6 +1669,12 @@ describe('#880: the Enter over a prompt that cannot be read, and a prompt with n
     const listed = thenShows(PICKER_ROWS)
     expect(await submitToCodexComposer('/goal fix src/main', listed.deps, opts)).toEqual({ delivered: false, reason: 'not-drawn' })
     expect(listed.s.writes.map((w) => w.data)).toEqual(['/goal '])
+    // Codex's own command list still drawn over the name is a list up too, also where a row the app does not know
+    // stands under the composer and the prompt box cannot be read.
+    const over = thenShows([plain('  Tip: New Build faster with Codex.'), plain(''), plain(`${P} /goal     set or view the goal`), plain('  /model    choose the model'),
+      plain(`${P} /goal`), plain('a row the app does not know'), plain(''), plain('  my own status line')])
+    expect(await submitToCodexComposer('/goal fix src/main', over.deps, opts)).toEqual({ delivered: false, reason: 'not-drawn' })
+    expect(over.s.writes.map((w) => w.data)).toEqual(['/goal '])
   })
 })
 
