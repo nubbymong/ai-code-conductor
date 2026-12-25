@@ -112,16 +112,20 @@ each machine you added. On Windows a registry key keeps the app's settings.
   you added, taken over the app's SSH connection as each turn ends, so they can
   be listed and counted here. A machine is read from when you add it until you
   turn that off. With conversation indexing off (for the app, that assistant or
-  that config) the copy holds only the numbers usage is counted from, and no
-  word of a conversation; with Tokenomics off too, nothing is copied. Beside
-  each copy the app keeps a note of it: how long the file on the machine was,
-  which account was in use, and from where in the file words may be kept. With
-  indexing and Tokenomics both off only the lengths are noted, so that what was
-  said then is never taken later. One file is copied up to 512 MB and one
-  machine's up to 2 GB. Leaving a machine out on the Machines page deletes its
-  copies and what Transcripts and Tokenomics hold of it; Remove deletes its
-  copies; deleting a conversation in Transcripts, by hand or by Keep for, cuts
-  its copy to the numbers. A copy that is in use at that moment is cut at the
+  that config) the copy holds only the numbers usage is counted from and the
+  line that names a Codex session, and no word of a conversation; with
+  Tokenomics off too, nothing is copied. Beside each copy the app keeps a note
+  of it: how long the file on the machine was, which account was in use, from
+  where in the file words may be kept, and the conversation's id, assistant and
+  config. With indexing and Tokenomics both off only the lengths are noted, so
+  that what was said then is never taken later. One file is copied up to 512 MB
+  and one machine's up to 2 GB. Leaving a machine out on the Machines page
+  deletes its copies and what Transcripts and Tokenomics hold of it; a note of
+  each conversation stays, with no word of it, so that what was said with
+  indexing off is not taken if you tick the machine again. Remove deletes the
+  machine's copies; deleting a conversation in Transcripts, by hand or by Keep
+  for, cuts its copy to the numbers, and Delete all does that to every copy,
+  with indexing on or off. A copy that is in use at that moment is cut at the
   next turn on that machine, or at the app's next start
 - a record of when sessions ran with conversation indexing off, so that what
   a session wrote then is never indexed later: start and end times, each kept

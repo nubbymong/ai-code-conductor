@@ -6,25 +6,37 @@ protocol section 15), and both stores read the copies as any transcript.
 
 **What is kept, and where.** `<data>/machine-conversations/<machine id>/`: one
 `.jsonl` per conversation file and a small note beside it (which format, the
-bytes taken, a digest of the last of them, which account from which byte, and
-from where words may be kept). Folders 0o700 and files 0o600. Every name in a
-path is made here: the machine's id as this computer gave it, and a digest. No
-name from a machine is a part of a path.
+bytes taken, a digest of the last of them, which account from which byte, from
+where words may be kept, and of a conversation its id, assistant and config).
+Folders 0o700 and files 0o600. Every name in a path is made here: the machine's
+id as this computer gave it, and a digest. No name from a machine is a part of a
+path.
 
 **Which file is which.** A conversation is known by its own id, another file by
 its first line. Before a copy is read on, the last bytes taken are read again in
 the same read; where they are not there, it is taken again under a new name.
 
 **Words.** The one rule (`should-register-run.ts`): indexing off for the app,
-the assistant or the config writes only the lines usage is counted from; with
-Tokenomics off too, only the files' lengths are noted, so that what was said then
-is never taken later. Off stops a running tab's words at once; on counts for a
-tab started after, as on this computer. An agent's file, or a file beside, is
-only ever numbers.
+the assistant or the config writes only the lines usage is counted from, and a
+rollout's own head, which names its session; with Tokenomics off too, only the
+files' lengths are noted, so that what was said then is never taken later. Off
+stops a running tab's words at once; on counts for a tab started after, as on
+this computer. An agent's file, or a file beside, is only ever numbers.
+
+A conversation that had words left out stays so in every file of it, and in a
+conversation forked from it (by the tab, or named by a record): each counts from
+the length its file has when first seen with words on. Switching indexing off is
+noted on every conversation kept, whether a tab of it is connected or not.
 
 **Whose usage.** The note lists from which byte of the copy which account. A
 sign-in made inside a tab is followed where the app notices it for a machine's
 tab (Claude Code); elsewhere the tab keeps the account it was started on.
+
+**A note with no copy** is what stays of a conversation of a machine that is left
+out: its lengths, and nothing of the conversation, beside one mark that the
+machine was left out. Ticked again, words said meanwhile with indexing off are
+not taken; where a note is gone or cannot be read, words start at the size listed
+then.
 
 **Bounds.** One copy takes at most 512 MB of a file (what a carry of a
 conversation on this computer stops at), one machine's copies at most 2 GB, and a
@@ -32,11 +44,13 @@ line over 16 MB is passed over (neither worker reads one). The bounds are checke
 before an append. Past a bound the tab's Transcripts pane says `Too large to
 copy` and nothing more is asked for.
 
-**Deletion.** One writer: the machine's own chain in main. Leaving a machine out
-deletes its copies and both stores delete its rows (a note on disk carries that
-to a store that is not open). Removing a machine deletes its copies and keeps the
-rows. Deleting a conversation in Transcripts, by hand or by Keep for, notes its
-copy first and then cuts it to the numbers; a copy in use at that moment is cut at
+**Deletion.** One writer: the machine's own chain in main, which makes every cut.
+Leaving a machine out deletes its copies and both stores delete its rows (a note
+on disk carries that to a store that is not open). Removing a machine deletes its
+copies and keeps the rows. Deleting a conversation in Transcripts, by hand or by
+Keep for, notes its copy first and then has it cut to the numbers; Delete all
+does the same for every copy, with indexing on or off. A copy that is noted is
+appended to no further until the cut is made; one in use at that moment is cut at
 the next turn on that machine or at the app's next start.
 
 **Keys.** The machine is part of the key everywhere a row is found, changed or

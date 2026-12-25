@@ -1070,7 +1070,7 @@ describe('Tokenomics says what it counts: this computer and the tabs on the mach
   const pages = () => APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'pages')!.body
   it('the Feature Guide: what is counted, as the header says; a session started outside the app on a machine is not, and is never said to be Not recorded', () => {
     expect(pages()).toMatch(/Tokenomics counts the sessions on this computer and, from 2\.1\.3-beta\.44, the Claude Code and Codex tabs on the machines you added/)
-    expect(pages()).toMatch(/Its header says This computer, or This computer and machines once a machine is added\. A session started on a machine outside the app is not counted\./)
+    expect(pages()).toMatch(/Its header says This computer, or This computer and machines once usage of a machine is counted\. A session started on a machine outside the app is not counted\./)
     expect(pages()).not.toMatch(/SSH sessions[^.]*listed as Not recorded/)
     expect(pages()).toMatch(/Older usage, sessions run outside the app and sessions with no account profile are listed as Not recorded/)
   })

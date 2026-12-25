@@ -1631,7 +1631,8 @@ ends, and as the tab starts or attaches, by the same switches as a session
 here: with Indexing off (for the app, that assistant or that config) only the
 numbers Tokenomics counts are written, never a word, and with Tokenomics off
 too nothing is copied. As for a session here, switching Indexing off stops the
-words at once and switching it on counts for tabs started after. It is listed,
+words at once and switching it on counts for tabs started after; what was said
+meanwhile is never taken, also in a conversation forked from one. It is listed,
 searched and exported under the machine's name, and counted in Tokenomics. No
 page waits for a machine. A file is copied up to 512 MB and one machine up to
 2 GB; past that the tab's Transcripts pane says **Too large to copy** and
@@ -1644,10 +1645,12 @@ A machine is read until you turn that off. To leave one out, turn off
 transcripts and usage** in the bar's menu) and press **Stop reading**: its
 copies and its rows in Transcripts and Tokenomics are removed from this
 computer, and the machine keeps its own. Ticking it again takes them from the
-files there. Removing the machine deletes its copies and keeps the rows.
-Deleting a conversation in Transcripts, by hand or by Keep for, cuts its copy
-to the numbers; a copy in use at that moment is cut at the next turn on that
-machine or at the app's next start. Resume from the Transcripts page is not
+files there, without what was said with Indexing off. Removing the machine
+deletes its copies and keeps the rows. Deleting a conversation in Transcripts,
+by hand or by Keep for, cuts its copy to the numbers, and **Delete all** does
+that to every copy, with Indexing on or off; a copy in use at that moment is cut
+at the next turn on that machine or at the app's next start. Resume from the
+Transcripts page is not
 offered for these (**Other machine**). The tab of a machine left out says
 **Left out on the Machines page** in its Transcripts pane, with **Open
 Machines**; a tab whose helper gives no conversations says the machine's name
