@@ -578,7 +578,8 @@ function stillHolds(draft: string, own: readonly string[], folded: boolean): boo
  *    code points, #864, and with `paste` for a shorter one that needs it),
  *    then re-reads the screen once before any further
  *    key: a prompt there (the race window between the second ready
- *    read and the write) stops it with no further key.
+ *    read and the write) stops it with no further key. A command with a "/"
+ *    in its words is written in two: its name, then the rest (codexCommandListed).
  * 5. Enter, as its own write, only once the screen confirms the text: the
  *    exact mode (up to 1,000 code points) when codexTextTyped reads the whole
  *    text at the composer, polled within SUBMIT_EXACT_CONFIRM_MS; the folded
