@@ -86,8 +86,8 @@ const byTest = (id: string) => document.body.querySelector<HTMLElement>(`[data-t
 const click = async (id: string) => { vi.setSystemTime(Date.now() + 500); await act(async () => { byTest(id)!.click() }); await flush() }
 /** The one panel's answer about running work: its own buttons, or, where it asks about the conversation too, when to switch and then Carry conversation. */
 const answerWork = async (choice: 'wait' | 'now') => {
-  if (!byTest('switch-ask-when')) { await click(`switch-ask-${choice}`); return }
-  await click(`switch-ask-when-${choice}`)
+  if (!byTest('switch-when')) { await click(`switch-ask-${choice}`); return }
+  await click(`switch-when-${choice}`)
   await click('switch-ask-carry')
 }
 /** Whether the panel asks about the conversation too (a Claude Code tab that has started, on another machine). */

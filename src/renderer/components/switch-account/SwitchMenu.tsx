@@ -608,7 +608,7 @@ function Row({ row, state, address, colour, onPick, onTip }: {
       type="button"
       tabIndex={-1}
       className="sw-row"
-      data-testid={id}
+      data-testid={`switch-row-${row.id}`}
       data-row={row.id}
       data-action={state}
       aria-label={spoken}
@@ -660,7 +660,7 @@ function AskPanel({ list, rows, toId, toName, colourOf, busy, talk, questionOnly
     <button type="button" className={`sw-btn${look}`} data-answer={a} data-testid={`switch-ask-${a}`} onClick={() => onAnswer(a)}>{word}</button>
   )
   const segment = (value: 'wait' | 'now', word: string) => (
-    <button type="button" className="sw-seg" role="radio" aria-checked={when === value} data-when={value} data-testid={`switch-ask-when-${value}`} onClick={() => onWhen(value)}>
+    <button type="button" className="sw-seg" role="radio" aria-checked={when === value} data-when={value} data-testid={`switch-when-${value}`} onClick={() => onWhen(value)}>
       <RowTick on={when === value} colour="var(--text-primary)" />
       <span>{word}</span>
     </button>
@@ -670,8 +670,8 @@ function AskPanel({ list, rows, toId, toName, colourOf, busy, talk, questionOnly
       <h2 className="sw-ask-t" id={titleId} data-testid="switch-ask-title">
         <span>{SWITCH_TO}</span>{' '}
         {to && <RowDot colour={colourOf(to)} big testId="switch-ask-dot" />}
-        <span className="sw-n" title={address || name}>{name}</span>
-        {address && <span className="sw-addr" title={address}>{address}</span>}
+        <span className="sw-n" title={address || name} data-testid="switch-to-name">{name}</span>
+        {address && <span className="sw-addr" title={address} data-testid="switch-to-address">{address}</span>}
         <span>?</span>
       </h2>
       {busy && (
@@ -679,7 +679,7 @@ function AskPanel({ list, rows, toId, toName, colourOf, busy, talk, questionOnly
           <span className="sw-ask-why" id={whyId} data-testid="switch-ask-work-line">{questionOnly ? QUESTION_OPEN : WORK_RUNNING}</span>
           {background > 0 && <span className="sw-chip" data-testid="switch-ask-work-tasks">{backgroundTasksChip(background)}</span>}
           {talk && (
-            <span className="sw-when" role="radiogroup" aria-labelledby={whyId} data-testid="switch-ask-when">
+            <span className="sw-when" role="radiogroup" aria-labelledby={whyId} data-testid="switch-when">
               {segment('wait', WAIT_FOR_IT)}
               {segment('now', SWITCH_NOW)}
             </span>
