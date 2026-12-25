@@ -38,19 +38,19 @@ export function userFileTakes(user: string): boolean {
 const quoted = (s: string): string => `"${s.replace(/\\(?=[\\'"]|$)/g, '\\\\')}"`
 
 /** The system's configuration, which -F leaves out: ssh reads it from here. */
-function systemConfig(platform: NodeJS.Platform, env: NodeJS.ProcessEnv): string {
-  if (platform !== 'win32') return '/etc/ssh/ssh_config'
+function systemConfig(env: NodeJS.ProcessEnv = process.env): string {
+  if (process.platform !== 'win32') return '/etc/ssh/ssh_config'
   return `${(env.ProgramData ?? env.PROGRAMDATA ?? 'C:\\ProgramData').replace(/\\/g, '/')}/ssh/ssh_config`
 }
 
 /** The file's text: the name for `host` alone (a jump host, given the same file, keeps its own), then the two configurations ssh would have read. An Include of a file that is not there is passed over. */
-export function sshUserFileText(target: { host: string; user: string }, platform: NodeJS.Platform = process.platform, env: NodeJS.ProcessEnv = process.env): string {
+export function sshUserFileText(target: { host: string; user: string }, system: string = systemConfig()): string {
   return [
     `Host ${target.host}`,
     `  User ${quoted(target.user)}`,
     'Host *',
     '  Include "~/.ssh/config"',
-    `  Include ${quoted(systemConfig(platform, env))}`,
+    `  Include ${quoted(system)}`,
     '',
   ].join('\n')
 }
