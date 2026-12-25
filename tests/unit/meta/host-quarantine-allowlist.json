@@ -71,7 +71,7 @@
     },
     {
       "path": "tests/unit/scripts/fake-guide-codex.test.ts",
-      "reason": "Starts only this Node, on copies of the stand-in scripts in a temp folder of its own, with HOME, USERPROFILE, APPDATA, LOCALAPPDATA and CODEX_HOME inside it; the hooks it runs write one log file there. No link, no access list, no other program, no connection; each child is ended and the folder removed."
+      "reason": "Starts only this Node, on copies of the stand-in scripts in a temp folder of its own, with HOME, USERPROFILE, APPDATA, LOCALAPPDATA and the home of the sessions it starts inside it; the hooks it runs write one log file there. No link, no access list, no other program, no connection; each child is ended and the folder removed."
     },
     {
       "path": "tests/unit/scripts/helper-ci-job.test.ts",

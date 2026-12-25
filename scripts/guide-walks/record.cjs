@@ -19,7 +19,7 @@ const fs = require('fs')
 const path = require('path')
 const { execFileSync } = require('child_process')
 const { hostedRunnerRefusal } = require('../perf/lib/guard.cjs')
-const { REPO, loadMap, selectorOf } = require('./lib/map.cjs')
+const { REPO, loadMap, selectorOf, mapIdOf } = require('./lib/map.cjs')
 const hooks = require('./lib/hooks.cjs')
 
 const refusal = hostedRunnerRefusal({ platform: process.platform, env: process.env })
@@ -201,16 +201,17 @@ async function describe(page, t) {
     name: (el.getAttribute('aria-label') || el.innerText || el.value || el.getAttribute('placeholder') || el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 160),
     title: (el.getAttribute('title') || (el.closest('[title]') ? el.closest('[title]').getAttribute('title') : '') || '').slice(0, 200),
   }))
-  const element = t.map ? MAP.get(t.map) : null
+  const id = t.map || mapIdOf(MAP, t)
+  const element = id ? MAP.get(id) : null
   const own = Object.entries(t).filter(([k]) => [...KEYS, 'terminal', 'within'].includes(k))
   return {
-    id: t.map || null,
+    id,
     file: t.map ? element.files[0] : t.file || null,
     // A session card has no test id of its own: it is found by the session it carries.
-    anchor: t.map ? element.anchor : own.length ? Object.fromEntries(own) : { attribute: 'data-session-id' },
+    anchor: element ? element.anchor : own.length ? Object.fromEntries(own) : { attribute: 'data-session-id' },
     ...(t.session ? { session: t.session } : {}),
     ...(t.frame ? { insidePage: t.frame } : {}),
-    mapped: !!t.map,
+    mapped: !!id,
     name: said.name,
     ...(said.title ? { title: said.title } : {}),
     box: rounded(box),

@@ -34,4 +34,19 @@ function selectorOf(anchor) {
   return id.endsWith('*') ? `[data-testid^="${id.slice(0, -1)}"]` : `[data-testid="${id}"]`
 }
 
-module.exports = { REPO, loadMap, selectorOf }
+/** The map id of the element a file and a test id name, or null: a part a walk
+ *  names that way is still written with its place on the map. A whole test id
+ *  wins over a family of them (an anchor ending "*"). */
+function mapIdOf(byId, ref) {
+  if (!ref || !ref.file || !ref.testid) return null
+  let family = null
+  for (const [id, element] of byId) {
+    const anchor = element.anchor && element.anchor.testid
+    if (!anchor || !element.files.includes(ref.file)) continue
+    if (anchor === ref.testid) return id
+    if (anchor.endsWith('*') && ref.testid.startsWith(anchor.slice(0, -1))) family = family || id
+  }
+  return family
+}
+
+module.exports = { REPO, loadMap, selectorOf, mapIdOf }
