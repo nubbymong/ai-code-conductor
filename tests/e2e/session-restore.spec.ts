@@ -42,7 +42,8 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import { launchIsolatedApp, IsolatedApp } from './helpers/electron-app'
-import { isolatedLaunchEnv } from './helpers/isolated-env'
+import { isolatedHomeDir, isolatedLaunchEnv } from './helpers/isolated-env'
+import { claudeProjectDirName } from '../../src/main/logging/transcript-discovery'
 import { createLocalTerminalConfig } from './helpers/config-editor'
 import { clickOrRead } from './helpers/launch-stall'
 
@@ -256,6 +257,164 @@ test('a choice of some: only the ticked session comes back, and the one left out
 
   hardKill(live!.app)
   live = null
+})
+
+// ──────────────────────────────── a card's Restart, and a config that starts new each time
+// 2.1.3-beta.44. A stand-in for Claude Code records the line each tab's program is started with. The app opens a saved set as a
+// closed app leaves it, with a conversation on every tab: two ordinary tabs, and one of a config with New conversation each time.
+
+const SHOWN = 'e2e-restart-shown'
+const HIDDEN = 'e2e-restart-hidden'
+const EACH_TIME = 'e2e-restart-each-time'
+const TAB_FOLDER: Record<string, string> = { [SHOWN]: 'work-shown', [HIDDEN]: 'work-hidden', [EACH_TIME]: 'work-each-time' }
+const CONVERSATION: Record<string, string> = {
+  [SHOWN]: '11111111-1111-4111-8111-111111111111',
+  [HIDDEN]: '22222222-2222-4222-8222-222222222222',
+  [EACH_TIME]: '33333333-3333-4333-8333-333333333333',
+}
+
+interface Start { argv: string[]; cwd: string; pid: number }
+
+/** A stand-in for Claude Code behind npm's cmd shim: each tab's start is recorded, then it stays up. */
+function installStandIn(dir: string): void {
+  fs.mkdirSync(dir, { recursive: true })
+  fs.writeFileSync(path.join(dir, 'stand-in.js'), [
+    "const fs = require('fs'), path = require('path')",
+    'const argv = process.argv.slice(2)',
+    "if (argv.includes('--version') || argv.includes('-v')) { process.stdout.write('2.1.332 (Claude Code)' + String.fromCharCode(10)); process.exit(0) }",
+    // A check the app runs through pipes (not a tab): answer nothing.
+    'if (!process.stdin.isTTY) process.exit(0)',
+    "fs.appendFileSync(path.join(__dirname, 'starts.jsonl'), JSON.stringify({ argv, cwd: process.cwd(), pid: process.pid }) + String.fromCharCode(10))",
+    "process.stdout.write('Restart stand-in: ready' + String.fromCharCode(13, 10))",
+    'if (process.stdin.setRawMode) process.stdin.setRawMode(true)',
+    "process.stdin.on('data', (c) => { if (String(c).includes(String.fromCharCode(3))) process.exit(0) })",
+    "process.stdin.on('end', () => process.exit(0))",
+    'setInterval(() => {}, 60000)',
+    '',
+  ].join('\n'))
+  fs.writeFileSync(path.join(dir, 'claude.cmd'), [
+    '@ECHO off', 'GOTO start', ':find_dp0', 'SET dp0=%~dp0', 'EXIT /b', ':start', 'SETLOCAL', 'CALL :find_dp0',
+    `SET "_prog=${process.execPath}"`,
+    'endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%stand-in.js" %*', '',
+  ].join('\r\n'))
+}
+
+const standInEnv = (dir: string): Record<string, string> => ({ PATH: [path.join(dir, 'stand-in'), process.env.PATH ?? ''].join(path.delimiter) })
+
+/** Every start of the tab's program so far, oldest first. */
+function startsOf(dir: string, id: string): Start[] {
+  let text = ''
+  try { text = fs.readFileSync(path.join(dir, 'stand-in', 'starts.jsonl'), 'utf-8') } catch { return [] }
+  return text.split('\n').flatMap((line) => { try { return [JSON.parse(line) as Start] } catch { return [] } })
+    .filter((s) => path.basename(s.cwd).toLowerCase() === TAB_FOLDER[id])
+}
+
+const resumed = (s: Start): string | undefined => (s.argv.includes('--resume') ? s.argv[s.argv.indexOf('--resume') + 1] : undefined)
+
+function alive(pid: number): boolean {
+  try { process.kill(pid, 0); return true } catch { return false }
+}
+
+/** The saved set as a closed app leaves it: three Claude Code tabs, each with its conversation kept by Claude Code. */
+function seedThreeTabs(dir: string): void {
+  installStandIn(path.join(dir, 'stand-in'))
+  const config = path.join(dir, 'resources', 'CONFIG')
+  const sessions = Object.keys(TAB_FOLDER).map((id) => {
+    const folder = path.join(dir, TAB_FOLDER[id])
+    fs.mkdirSync(folder, { recursive: true })
+    const kept = path.join(isolatedHomeDir(dir), '.claude', 'projects', claudeProjectDirName(folder))
+    fs.mkdirSync(kept, { recursive: true })
+    fs.writeFileSync(path.join(kept, `${CONVERSATION[id]}.jsonl`), JSON.stringify({ type: 'user', cwd: folder, sessionId: CONVERSATION[id], message: { role: 'user', content: 'hello' } }) + '\n')
+    return {
+      id, label: `E2E ${TAB_FOLDER[id]}`, workingDirectory: folder, color: '#89b4fa', sessionType: 'local', provider: 'claude',
+      resumeUuid: CONVERSATION[id], resumeCwd: folder, ...(id === EACH_TIME ? { configId: 'e2e-each-time' } : {}),
+    }
+  })
+  fs.writeFileSync(path.join(config, 'configs.json'), JSON.stringify([{
+    id: 'e2e-each-time', label: 'E2E each time', workingDirectory: path.join(dir, TAB_FOLDER[EACH_TIME]), color: '#cba6f7', sessionType: 'local', provider: 'claude', alwaysNewConversation: true,
+  }]))
+  fs.writeFileSync(path.join(config, 'session-state.json'), JSON.stringify({ sessions, activeSessionId: SHOWN, savedAt: Date.now(), savedForUpdate: { fromVersion: '2.0.0' } }))
+  const metaFile = path.join(config, 'app-meta.json')
+  const meta = JSON.parse(fs.readFileSync(metaFile, 'utf-8')) as Record<string, unknown>
+  fs.writeFileSync(metaFile, JSON.stringify({ ...meta, multiSpawnIntroVersion: meta.setupVersion }))
+}
+
+test.describe('a card\'s Restart, and New conversation each time', () => {
+  test.skip(process.platform !== 'win32', 'the stand-in is a cmd shim; the job that runs this spec is Windows')
+
+  let first: IsolatedApp | undefined
+  let again: ElectronApplication | undefined
+
+  test.beforeAll(async () => {
+    test.setTimeout(120000)
+    first = await launchIsolatedApp({ seedExtra: seedThreeTabs, env: standInEnv })
+  })
+
+  test.afterAll(async () => {
+    test.setTimeout(60000)
+    if (again) hardKill(again)
+    if (!first) return
+    hardKill(first.app)
+    try { fs.rmSync(first.dataDir, { recursive: true, force: true }) } catch { /* a spawned shell may still hold a handle on Windows */ }
+  })
+
+  test('a card that is not on show is restarted from its menu: the tab on show stays, and the restarted one is back on its conversation', async () => {
+    test.setTimeout(120000)
+    const { page, dataDir: dir } = first!
+    for (const id of Object.keys(TAB_FOLDER)) {
+      await expect.poll(() => startsOf(dir, id).length, { timeout: 60000, message: `no start of ${TAB_FOLDER[id]}` }).toBe(1)
+    }
+    // The ordinary tabs are on their saved conversations; the config that starts new each time names none.
+    expect(resumed(startsOf(dir, SHOWN)[0])).toBe(CONVERSATION[SHOWN])
+    expect(resumed(startsOf(dir, HIDDEN)[0])).toBe(CONVERSATION[HIDDEN])
+    expect(resumed(startsOf(dir, EACH_TIME)[0])).toBeUndefined()
+    expect(startsOf(dir, EACH_TIME)[0].argv.join(' ')).not.toContain(CONVERSATION[EACH_TIME])
+
+    await expect(page.getByTestId('restoring-overlay')).toHaveCount(0, { timeout: 30000 })
+    await page.locator('[data-testid="panel-tab-running"]').click()
+    const onShow = page.locator('[data-terminal-active]')
+    await expect(onShow).toHaveAttribute('data-terminal-session', SHOWN)
+    const shownPid = startsOf(dir, SHOWN)[0].pid
+    // The app notes which conversation a start resumed a moment after it (the transcript bind's debounce).
+    await page.waitForTimeout(3000)
+
+    await page.locator(`.session-card[data-session-id="${HIDDEN}"]`).click({ button: 'right' })
+    await page.locator('[data-testid="session-ctx-restart"]').click()
+    await expect(page.locator('[data-testid="restart-warning"]')).toBeVisible({ timeout: 10000 })
+    await page.locator('[data-testid="restart-warning-restart"]').click()
+
+    await expect.poll(() => startsOf(dir, HIDDEN).length, { timeout: 60000, message: 'the restarted tab did not start again' }).toBe(2)
+    expect(resumed(startsOf(dir, HIDDEN)[1])).toBe(CONVERSATION[HIDDEN])
+    await expect(onShow).toHaveAttribute('data-terminal-session', SHOWN)
+    expect(startsOf(dir, SHOWN)).toHaveLength(1)
+    expect(alive(shownPid), 'the tab on show kept its session').toBe(true)
+  })
+
+  test('a config with New conversation each time, closed with the app and opened again, starts with no old conversation', async () => {
+    test.setTimeout(120000)
+    const dir = first!.dataDir
+    const stateOf = path.join(dir, 'resources', 'CONFIG', 'session-state.json')
+    hardKill(first!.app)
+    // The app's own saved set, naming each tab's conversation as a run that was on it saves it.
+    const state = JSON.parse(fs.readFileSync(stateOf, 'utf-8')) as { sessions: Array<Record<string, unknown>> }
+    expect(state.sessions.map((s) => s.id).sort()).toEqual(Object.keys(TAB_FOLDER).sort())
+    const sessions = state.sessions.map((s) => ({ ...s, resumeUuid: CONVERSATION[String(s.id)], resumeCwd: s.workingDirectory }))
+    fs.writeFileSync(stateOf, JSON.stringify({ ...state, sessions, savedAt: Date.now(), savedForUpdate: { fromVersion: '2.0.0' } }))
+    try { fs.unlinkSync(`${stateOf}.bak`) } catch { /* none */ }
+    const before = startsOf(dir, EACH_TIME).length
+
+    again = await electron.launch({
+      args: [APP_PATH, `--user-data-dir=${path.join(dir, 'electron-userdata-again')}`],
+      env: isolatedLaunchEnv(dir, standInEnv(dir)),
+    })
+    await expect.poll(() => startsOf(dir, EACH_TIME).length, { timeout: 60000, message: 'the tab did not start again' }).toBe(before + 1)
+    const start = startsOf(dir, EACH_TIME)[before]
+    expect(resumed(start)).toBeUndefined()
+    expect(start.argv.join(' ')).not.toContain(CONVERSATION[EACH_TIME])
+    // The same reopening does carry an ordinary tab's conversation.
+    await expect.poll(() => startsOf(dir, SHOWN).length, { timeout: 60000, message: 'the tab on show did not start again' }).toBe(2)
+    expect(resumed(startsOf(dir, SHOWN)[1])).toBe(CONVERSATION[SHOWN])
+  })
 })
 
 // ─────────────────────────────────────────────────────────────── helpers
