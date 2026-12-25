@@ -51,7 +51,9 @@ install_machine() {
   printf '[network]\nhostname = %s\ngenerateHosts = false\n' "$name" > /etc/wsl.conf
   hostname "$name"
   grep -q " $name\$" /etc/hosts || echo "127.0.1.1 $name" >> /etc/hosts
-  echo "node $(/opt/node/bin/node --version) and the two stand-ins are on the machine"
+  local version
+  version=$(/opt/node/bin/node --version)
+  echo "node $version and the two stand-ins are on the machine"
 }
 
 reset_account() {
