@@ -91,7 +91,7 @@ interface Options {
   pasteInPieces?: { pieces: number; every: number }
   /** SLSH44: the first paste is drawn only as far as its first this many characters. */
   drawnShort?: number
-  /** SLSH44: the `count` reads after a write that starts with `after` each take `ms` (the clock moves within the call). */
+  /** SLSH44: the `count` reads after a write of exactly `after` each take `ms` (the clock moves within the call). */
   slowReads?: { after: string; count: number; ms: number }
   /** #885: how Codex draws a long text it took in parts. */
   drawsLong?: (composer: string) => string
@@ -239,7 +239,7 @@ function codex(o: Options = {}) {
         if (o.userTypes?.with === n) composer += o.userTypes.text
         if (o.userEntersWith === n) key(ENTER)
       }
-      if (o.slowReads && data.startsWith(o.slowReads.after)) slowLeft = o.slowReads.count
+      if (o.slowReads && data === o.slowReads.after) slowLeft = o.slowReads.count
       const queue = (after: number, act: () => void): void => { pending.push({ at: Math.max(pending.at(-1)?.at ?? 0, t + after), run: act }) }
       const pasting = data.includes(PASTE_START) && !question
       // A question takes its keys as they come; the composer draws a moment later.
@@ -1556,4 +1556,11 @@ describe('SLSH44: a press that ends unsent leaves none of its text at the prompt
     expect(s.writes).toEqual(['/', withSlash(TEXT), TAKE_BACK_KEY, '/', withSlash(TEXT), SEND])
     expect(s.sent).toEqual([{ text: TEXT, inTurn: false }])
   })
+  it('the Backspace behind the "/" is waited for from the first read after it as well, and the text then goes', async () => {
+    const s = codex({ turnEndsAt: 0, slashTakes: [5_050], backspaceTakes: 3_000, slowReads: { after: TAKE_BACK_JOIN_KEY, count: 2, ms: 2_500 } })
+    expect(await press(s, TEXT)).toEqual({ outcome: 'sent' })
+    expect(s.writes).toEqual(['/', TAKE_BACK_JOIN_KEY, '/', withSlash(TEXT), SEND])
+    expect(s.sent).toEqual([{ text: TEXT, inTurn: false }])
+  })
+
 })
