@@ -785,7 +785,7 @@ describe('app knowledge after PR 4 (ADR-009 round 2)', () => {
     expect(all).toMatch(/The app copies its three canvas skills into your own Codex folder for an account 2\.1\.1-beta\.2 registered for the Codex sign-in already on this computer\./)
     expect(all).toMatch(/That account gets them in your own Codex skills folder \(~\/\.codex\/skills, or the skills folder inside the folder CODEX_HOME names\), where Codex lists them for every session that uses that folder, however it is started\./)
     expect(all).toMatch(/they are removed when you turn Codex or Agent tools off \(the browser skill also when you turn Vision off\), and kept up to date while both are on\./)
-    expect(all).toMatch(/A Codex session on a machine you added gets the same skills in that machine's own \.codex skills folder, in folders the app marks the same way: a Codex session starting there with a switch off removes them, and turning Codex off or removing the machine leaves them there, for you to delete\./)
+    expect(all).toMatch(/A Codex session on a machine you added gets the same skills in that machine's own \.codex skills folder, in folders the app marks the same way: a Codex session starting there with a switch off removes them, for sessions already running in that folder too; a Check of the machine while Codex is off in the app removes them, and so does removing the machine\. Another computer of yours that uses that machine puts them back at its next Codex start there\./)
     expect(all).toMatch(/A skill of your own with the same name \(agent-canvas, canvas-plan or conductor-vision\) is never touched/)
     // Option A's words are gone: no developer instructions, no picker clause.
     expect(all).not.toMatch(/developer_instructions|Through the resume picker, the guidance/)
@@ -1006,7 +1006,7 @@ describe('the P4.11 review: images, privacy and the first-launch session', () =>
     // LEFT44 (c): each skill follows its own switch, so the browser one is said to need Vision too.
     expect(p).toMatch(/while the built-in tools are on, the Conductor browser one only while Vision is on too, and removes each at that account's next launch with its switch off/)
     expect(p).not.toMatch(/whichever of them are on|while the matching built-in tool is on/)
-    expect(p).toMatch(/For a Codex session on a machine you added, it writes the same ones into that machine's own `\.codex` folder, under `skills\/`; a Codex session starting there with a switch off removes them, and turning Codex off or removing the machine leaves them there\./)
+    expect(p).toMatch(/For a Codex session on a machine you added, it writes the same ones into that machine's own `\.codex` folder, under `skills\/`; a Codex session starting there with a switch off removes them, and so do a Check of the machine while Codex is off in the app and removing the machine\./)
     expect(p).toMatch(/In either folder it rewrites or removes only the skill folders it marked as its own, never through a link, and never a skill of yours with the same name\./)
     // Option A's settings scan is gone, and PRIVACY no longer lists it.
     expect(p).not.toMatch(/cloud-config-bundle-cache\.json|without reading them|ProgramData\\OpenAI\\Codex/)
