@@ -51,7 +51,9 @@
 // into the turn, where Codex can take it, by the turn rule (typeIntoTurn):
 // "/" first; then Backspace and the text as one paste; then Delete and Enter
 // in one write; each write only once the one before is shown, and no later
-// than TURN_HOLD_MS after the last read that did not yet show it.
+// than TURN_HOLD_MS after the last read that did not yet show it. A "/" not
+// shown in time may only be late, so it is taken back by a Backspace written
+// behind it, never taken as gone because the composer reads empty (SLSH44).
 // A question of Codex's must not be answered by any of the three writes. The
 // approval of a command, of an edit or of more rights holds its keys for a
 // second after it comes up and after each key, and takes no paste. A tool
@@ -950,16 +952,20 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
   const asksFullAccess = (lines: ScreenLine[]): boolean => lines.some((l) => FULL_ACCESS_RE.test(l.text))
   const textAtPrompt = (reason: SubmitNotDeliveredReason, typed: boolean): SubmitTextResult => ({ delivered: false, reason, why: 'text-at-prompt', ...(typed ? { typed: true as const } : {}) })
 
-  /** The app's own "/" back out: one Backspace, only while it is all the
-   *  composer holds and the user pressed no key since it was written
-   *  (`atSlash`, their keys then). Whether the composer is clear again. */
-  const removeSlash = async (atSlash: number): Promise<boolean> => {
+  /** The app's own "/" back out: one Backspace, only while no question is up,
+   *  the composer holds nothing but that "/" and the user pressed no key since
+   *  it was written (`atSlash`, their keys then). SLSH44: an empty composer is
+   *  no proof the "/" has gone, as it may not be drawn yet, so the Backspace
+   *  goes behind it all the same (Codex takes keys in the order they came),
+   *  unless one already stands there (`behind`). Whether the composer is clear
+   *  again. */
+  const removeSlash = async (atSlash: number, behind = false): Promise<boolean> => {
     const shot = await readBox()
     if (!shot?.lines || stateOf(shot) === 'blocked') return false
     const held = codexPromptBoxText(shot.lines, models)
     // No composer on screen is not a clear one.
-    if (held === '') { const now = stateOf(shot, true); return now === 'ready' || now === 'turn' }
-    if (held !== '/') return false
+    if (held === '' && behind) { const now = stateOf(shot, true); return now === 'ready' || now === 'turn' }
+    if (held !== '' && held !== '/') return false
     if (userKeys() !== atSlash) {
       log('the user pressed a key since the "/" was written; no Backspace')
       return false
@@ -1063,12 +1069,12 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
         if (codexPromptBoxText(shot.lines, models) === '/') stillAt = from
         if (deps.now() >= goneBy) {
           log('the "/" was not shown gone in time; no text typed')
-          return (await removeSlash(atSlash)) ? 'later' : notDelivered('not-drawn')
+          return (await removeSlash(atSlash, true)) ? 'later' : notDelivered('not-drawn')
         }
       }
       if (deps.now() - stillAt > holdMs) {
         log('the screen was read too long ago; no text typed')
-        return (await removeSlash(atSlash)) ? 'later' : notDelivered('not-drawn')
+        return (await removeSlash(atSlash, true)) ? 'later' : notDelivered('not-drawn')
       }
       if (!wanted(true)) return withdrawn()
       wroteAt = deps.now()
