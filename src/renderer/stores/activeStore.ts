@@ -60,7 +60,8 @@ import type { HookEventSignal, RunningCount, ScreenRunning } from '../../shared/
  *    one reading, shared/hook-types.ts), and a session with any is working
  *    and never asleep. A turn's end is the truth and replaces what was held;
  *    an agent's end only lowers it. So does the screen, by each assistant's
- *    own rule and only for the kinds it speaks of, for a turn that has ended.
+ *    own rule and only for the kinds it speaks of, while no turn is on (its
+ *    end heard, or its silence).
  *    The session's end and a restart clear it, and a tab that is not live
  *    shows none.
  *  - A SCREEN THAT SAYS MORE is read for every open tab (2.1.3-beta.44): where
@@ -144,8 +145,9 @@ const endedUnderAgents = new Set<string>()
 const agentsHeard = new Map<string, Map<string, number>>()
 // Per session: what its last turn's end, or an agent's end after it, said is still running.
 const listed = new Map<string, RunningCount>()
-// Sessions whose main turn has ended with something running: the screen may lower what they hold.
-const turnEnded = new Set<string>()
+// Sessions whose main turn is on: from a prompt or a tool of the main agent until its end, its silence or the run's end.
+// While it is not on, the screen may lower what the session holds.
+const turnOn = new Set<string>()
 // Per session: what its screen said at the last look, where that was less than was held. The next look must agree.
 const saidLess = new Map<string, ScreenRunning>()
 // Per session: what its screen says runs, where the harness says it only there, with the run it was read of.
@@ -236,13 +238,13 @@ function publishRunning(): void {
 /** Forget what a session's events said it was running. */
 function forgetRunning(id: string): void {
   listed.delete(id)
-  turnEnded.delete(id)
   saidLess.delete(id)
 }
 
 /** Forget all of it: the run is over. */
 function forgetRun(id: string): void {
   forgetRunning(id)
+  turnOn.delete(id)
   onScreen.delete(id)
   unread.delete(id)
   readDue.delete(id)
@@ -268,11 +270,8 @@ function noteRunning(id: string, e: HookEventSignal): void {
   } else if (said) {
     holdRunning(id, said)
     saidLess.delete(id)
-    if (TURN_END_EVENTS.has(e.event)) {
-      if (listed.has(id)) turnEnded.add(id)
-      // The list says which agents run, so what was heard of them one by one is done with.
-      agentsHeard.delete(id)
-    }
+    // The list says which agents run, so what was heard of them one by one is done with.
+    if (TURN_END_EVENTS.has(e.event)) agentsHeard.delete(id)
   } else if (e.event === 'Stop') {
     forgetRunning(id)
   } else {
@@ -308,9 +307,9 @@ function agreed(a: ScreenRunning, b: ScreenRunning): ScreenRunning {
   return { agents: higher(a.agents, b.agents), shells: higher(a.shells, b.shells), watchers: higher(a.watchers, b.watchers), total: Math.max(a.total, b.total) }
 }
 
-/** Whether a turn that ended holds a count its screen may lower. */
+/** Whether a session whose turn is not on holds a count its screen may lower. */
 function mayLower(): boolean {
-  for (const id of turnEnded) if (listed.has(id) && isLive(id)) return true
+  for (const id of listed.keys()) if (!turnOn.has(id) && isLive(id)) return true
   return false
 }
 
@@ -381,12 +380,11 @@ function readScreens(now: number): void {
   }
 }
 
-/** The screen may lower what a turn that ended holds, never raise it, and only the kinds it speaks of. Two looks running
- *  must say less: a footer can show another line for a moment. A screen that cannot say keeps the count. */
+/** The screen may lower what is held while no turn is on, never raise it, and only the kinds it speaks of. Two looks
+ *  running must say less: a footer can show another line for a moment. A screen that cannot say keeps the count. */
 function lowerByScreen(): void {
-  for (const id of turnEnded) {
-    const held = listed.get(id)
-    if (!held || !isLive(id)) continue
+  for (const [id, held] of listed) {
+    if (turnOn.has(id) || !isLive(id)) continue
     const said = runningOnScreen(id)
     if (!said || !lowered(held, said)) { saidLess.delete(id); continue }
     const before = saidLess.get(id)
@@ -418,7 +416,8 @@ function armCheck(): void {
 function checkIdle(): void {
   checkTimer = null
   const now = Date.now()
-  for (const [id, at] of lastOutputAt) if (now - at >= IDLE_AFTER_MS) lastOutputAt.delete(id)
+  // Silence ends the mark, and with it a turn whose end was not heard (interrupted with no event, a lost link).
+  for (const [id, at] of lastOutputAt) if (now - at >= IDLE_AFTER_MS) { lastOutputAt.delete(id); turnOn.delete(id) }
   // A kept end is taken here once no agent holds it (never at the agent's own end: the main agent that end wakes
   // says so a moment later), and goes with a mark that silence ended.
   for (const id of endedUnderAgents) if (!lastOutputAt.has(id) || !agentRunning(id, now)) endTurn(id)
@@ -491,10 +490,11 @@ function noteTurnEvent(e: HookEventSignal): void {
   noteAgent(id, e, now)
   if (TURN_ON_EVENTS.has(e.event)) {
     // A subagent's tool is work, and says nothing of the main agent's turn.
-    if (!e.agentId) { endedUnderAgents.delete(id); turnEnded.delete(id) }
+    if (!e.agentId) { endedUnderAgents.delete(id); turnOn.add(id) }
     stampWork(id, now, !lastOutputAt.has(id))
     return
   }
+  if (TURN_END_EVENTS.has(e.event) && !e.agentId) turnOn.delete(id)
   noteRunning(id, e)
   // A subagent's Stop is not the turn's end, and a turn whose agents run goes on.
   if (!TURN_END_EVENTS.has(e.event) || e.agentId) return
@@ -631,7 +631,7 @@ export function teardownActiveListeners(): void {
   notYetDrawn.clear()
   openingUntil.clear()
   listed.clear()
-  turnEnded.clear()
+  turnOn.clear()
   saidLess.clear()
   onScreen.clear()
   unread.clear()
