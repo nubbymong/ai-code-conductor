@@ -31,7 +31,7 @@ composeRendererProviders()
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
 const { useAccountProfilesStore } = await import('../../../src/renderer/stores/accountProfilesStore')
 const { useProviderAccountsStore } = await import('../../../src/renderer/stores/providerAccountsStore')
-const { useSwitchAccount, useSwitchChoiceStore, answerSwitchChoice, cancelSwitchWait, switchHelperTabAfterWork } = await import('../../../src/renderer/hooks/useSwitchAccount')
+const { useSwitchAccount, useSwitchChoiceStore, answerSwitchChoice, answerSwitchWork, cancelSwitchWait, switchHelperTabAfterWork } = await import('../../../src/renderer/hooks/useSwitchAccount')
 const { SwitchAccountTabHost } = await import('../../../src/renderer/components/SwitchAccountChoice')
 const { sessionMenu } = await import('../../../src/renderer/components/sidebar/SessionContextMenu')
 import type { Session } from '../../../src/renderer/stores/sessionStore'
@@ -224,6 +224,113 @@ describe('other ways a switch comes to run', () => {
     expect(restart).not.toHaveBeenCalled()
     await click('switch-work-now')
     expect(restart).toHaveBeenCalledTimes(1)
+  })
+})
+
+// A tab has at most one switch question or wait: a second switch asked for on
+// it (a sign-in that finishes on that machine while the question is up, or
+// another pick) takes the earlier one's place.
+describe('a second switch of the same tab', () => {
+  const k = KINDS[2]
+  const live = () => useSessionStore.getState().getSession('s1')!
+  const threeAccounts = () => useAccountProfilesStore.setState({ profiles: [{ id: 'p1', name: 'One', isPrimary: true }, { id: 'p2', name: 'Two' }, { id: 'p3', name: 'Three' }] } as never)
+  const restarts = () => vi.fn((o?: Partial<Session>) => { useSessionStore.getState().updateSession('s1', { ...(o ?? {}) }); return true })
+  /** The timers of an open tab with no switch waiting (its host's own). */
+  let idle = 0
+  async function open(): Promise<void> {
+    await start(k)
+    idle = vi.getTimerCount()
+  }
+  /** The pick of p2 is asked about; then the sign-in for p3 finishes there. */
+  async function askedTwice(): Promise<ReturnType<typeof restarts>> {
+    threeAccounts()
+    await open()
+    work(true)
+    await press(k)
+    const restart = restarts()
+    await act(async () => { switchHelperTabAfterWork(live(), 'p3', restart as never, { carry: true }) })
+    await flush()
+    expect(byTest('switch-work-dialog')).not.toBeNull()
+    expect(useSwitchChoiceStore.getState().waiting.s1).toBeUndefined()
+    return restart
+  }
+  /** The work ends, and a long time goes by: no switch, and no timer left. */
+  async function nothingSwitches(restart: ReturnType<typeof restarts>, account = 'p1'): Promise<void> {
+    work(false)
+    await flush(20_000)
+    expect(restart).not.toHaveBeenCalled()
+    expect(kill).not.toHaveBeenCalled()
+    expect(accountOf()).toBe(account)
+    expect(useSwitchChoiceStore.getState().waiting.s1).toBeUndefined()
+    expect(vi.getTimerCount()).toBe(idle)
+  }
+
+  it('the newer switch takes the question\'s place: Switch now goes where it was asked', async () => {
+    const restart = await askedTwice()
+    await click('switch-work-now')
+    expect(restart).toHaveBeenCalledTimes(1)
+    expect(accountOf()).toBe('p3')
+    await flush(20_000)
+    expect(restart).toHaveBeenCalledTimes(1)
+  })
+
+  it('Cancel: nothing switches when the work ends', async () => {
+    const restart = await askedTwice()
+    await click('switch-work-cancel')
+    await nothingSwitches(restart)
+  })
+
+  it('Wait for it, then Cancel in the menu: nothing switches when the work ends', async () => {
+    const restart = await askedTwice()
+    await click('switch-work-wait')
+    await act(async () => { cancelSwitchWait('s1') })
+    await nothingSwitches(restart)
+  })
+
+  it('Cancel, then the tab is put on another account by hand: nothing moves it later', async () => {
+    const restart = await askedTwice()
+    await click('switch-work-cancel')
+    await act(async () => { useSessionStore.getState().updateSession('s1', { profileId: 'p2' }) })
+    await nothingSwitches(restart, 'p2')
+  })
+
+  it('an answer ends the tab\'s wait before it acts', async () => {
+    await open()
+    const restart = restarts()
+    for (const answer of ['work', 'choice'] as const) {
+      work(true)
+      await act(async () => { switchHelperTabAfterWork(live(), 'p2', restart as never, { carry: true }) })
+      await click('switch-work-wait')
+      expect(useSwitchChoiceStore.getState().waiting.s1).toBe(true)
+      await act(async () => {
+        if (answer === 'work') useSwitchChoiceStore.setState({ work: { sessionId: 's1', chips: [], go: () => {} } })
+        else useSwitchChoiceStore.getState().ask({ sessionId: 's1', fromName: 'a', toName: 'b', proceed: () => {} })
+      })
+      await act(async () => { if (answer === 'work') answerSwitchWork('cancel'); else answerSwitchChoice('cancel') })
+      await nothingSwitches(restart)
+    }
+  })
+
+  it('a pick while main is still asked about the conversation takes its place: one question, for the newer account', async () => {
+    threeAccounts()
+    const reads: Array<() => void> = []
+    ;(window as any).electronAPI.logsdb = { getResumeTarget: () => new Promise((r) => { reads.push(() => r({ uuid: '0f8fad5b-d9cb-469f-a165-70867728950e', cwd: 'C:/work' })) }) }
+    try {
+      await start(KINDS[0])
+      await act(async () => { switchTo('s1', 'p2') })
+      await flush()
+      await act(async () => { switchTo('s1', 'p3') })
+      await flush()
+      expect(reads).toHaveLength(2)
+      await act(async () => { reads[0]() })
+      await flush()
+      expect(useSwitchChoiceStore.getState().request).toBeNull()
+      await act(async () => { reads[1]() })
+      await flush()
+      expect(useSwitchChoiceStore.getState().request?.toId).toBe('p3')
+    } finally {
+      delete (window as any).electronAPI.logsdb
+    }
   })
 })
 

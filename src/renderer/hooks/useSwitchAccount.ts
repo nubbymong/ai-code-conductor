@@ -111,6 +111,9 @@ export const useSwitchChoiceStore = create<SwitchChoiceState>((set) => ({
 // package's word.
 
 const waits = new Map<string, ReturnType<typeof setInterval>>()
+/** Sessions whose "is it on a conversation?" read is out, each with the pick
+ *  that asked. */
+const reading = new Map<string, symbol>()
 
 /** Whether a sign says a turn runs, or background work does. */
 const atWork = (sign: SessionSign): sign is Extract<SessionSign, { kind: 'live' }> =>
@@ -125,6 +128,18 @@ export function cancelSwitchWait(sessionId: string): void {
     delete waiting[sessionId]
     return { waiting }
   })
+}
+
+/** A tab has at most one switch question or wait: a new switch asked for on it
+ *  ends the earlier wait, and takes the place of its question and of a read
+ *  still out. */
+function endTabSwitch(sessionId: string): void {
+  cancelSwitchWait(sessionId)
+  reading.delete(sessionId)
+  useSwitchChoiceStore.setState((s) => ({
+    request: s.request?.sessionId === sessionId ? null : s.request,
+    work: s.work?.sessionId === sessionId ? null : s.work,
+  }))
 }
 
 /** Whether a switch question of an open tab is up: another asked now would take
@@ -156,9 +171,8 @@ function waitThenGo(sessionId: string, go: () => void): void {
 }
 
 /** Runs the switch `go` at once where nothing is at work in the tab, else asks
- *  first. A new pick takes the place of a wait the tab had. */
+ *  first. */
 function afterRunningWork(sessionId: string, go: () => void): void {
-  cancelSwitchWait(sessionId)
   const tab = useSessionStore.getState().getSession(sessionId)
   const sign = tab ? readSign(tab) : undefined
   if (!tab || !sign || !atWork(sign)) { go(); return }
@@ -170,11 +184,14 @@ function afterRunningWork(sessionId: string, go: () => void): void {
   useSwitchChoiceStore.setState({ work: { sessionId, chips: warningChips(sign.working, sign.background, null, machine), go } })
 }
 
-/** That question's answer. Cancel changes nothing. */
+/** That question's answer. Every answer ends the tab's wait before it acts;
+ *  Cancel changes nothing else. */
 export function answerSwitchWork(choice: 'wait' | 'now' | 'cancel'): void {
   const q = useSwitchChoiceStore.getState().work
   useSwitchChoiceStore.setState({ work: null })
-  if (!q || choice === 'cancel' || !useSessionStore.getState().getSession(q.sessionId)) return
+  if (!q) return
+  cancelSwitchWait(q.sessionId)
+  if (choice === 'cancel' || !useSessionStore.getState().getSession(q.sessionId)) return
   if (choice === 'now') q.go()
   else waitThenGo(q.sessionId, q.go)
 }
@@ -184,7 +201,9 @@ export function answerSwitchWork(choice: 'wait' | 'now' | 'cancel'): void {
 export function answerSwitchChoice(choice: 'carry' | 'new' | 'cancel'): void {
   const request = useSwitchChoiceStore.getState().request
   useSwitchChoiceStore.getState().clear()
-  if (!request || choice === 'cancel') return
+  if (!request) return
+  cancelSwitchWait(request.sessionId)
+  if (choice === 'cancel') return
   if (!useSessionStore.getState().getSession(request.sessionId)) return
   request.proceed(choice === 'carry')
 }
@@ -247,6 +266,7 @@ export function forgetClaudeSwitchBack(sessionId: string): void {
 export function switchClaudeTabBack(session: Session, restart: Restart): boolean {
   const back = claudeSwitchBackTarget(session)
   if (!back) return false
+  endTabSwitch(session.id)
   let went: boolean
   if (session.sshConfig) {
     went = back.from !== undefined && switchHelperTabAccount(session, back.from, restart) !== 'none'
@@ -270,9 +290,6 @@ export function startClaudeTabAfresh(session: Session, restart: Restart): boolea
   return went
 }
 
-/** Sessions whose "is it on a conversation?" read is out: a second pick meanwhile is ignored. */
-const reading = new Set<string>()
-
 /** L5.1: whether a local Claude Code tab is on a
  *  conversation: main's read of the conversation it would resume (the
  *  exact bind, else its durable record). Undefined when the app has no such
@@ -289,6 +306,7 @@ function readsConversation(sessionId: string): Promise<boolean> | undefined {
  *  a while after the press: running work is asked about first. */
 export function switchHelperTabAfterWork(...args: Parameters<typeof switchHelperTabNoted>): void {
   const [session, to, restart, opts] = args
+  endTabSwitch(session.id)
   afterRunningWork(session.id, () => { switchHelperTabNoted(useSessionStore.getState().getSession(session.id) ?? session, to, restart, opts) })
 }
 
@@ -411,9 +429,11 @@ export function useSwitchAccount(
       const saved = !!session.resumeUuid && !!session.resumeCwd
       const onConversation = saved ? Promise.resolve(true) : readsConversation(sessionId)
       if (!onConversation) { run(true); return }
-      if (reading.has(sessionId)) return
-      reading.add(sessionId)
+      const pick = Symbol()
+      reading.set(sessionId, pick)
       void onConversation.then((on) => {
+        // A newer pick took this one's place while main was asked.
+        if (reading.get(sessionId) !== pick) return
         reading.delete(sessionId)
         // The tab was closed, or switched by other means, while main was asked.
         const live = useSessionStore.getState().getSession(sessionId)
@@ -428,8 +448,10 @@ export function useSwitchAccount(
   // A switch that would end running work asks first, then goes on as above.
   return useCallback(
     (sessionId, newProfileId) => {
+      if (session?.id !== sessionId) return
+      endTabSwitch(sessionId)
       const go = (): void => switchNow(sessionId, newProfileId)
-      if (session?.id === sessionId && switchWouldGo(session, newProfileId, throughHelper)) afterRunningWork(sessionId, go)
+      if (switchWouldGo(session, newProfileId, throughHelper)) afterRunningWork(sessionId, go)
       else go()
     },
     [session, switchNow, throughHelper],
