@@ -264,6 +264,23 @@ describe('the one list', () => {
     expect(reason()).toBeNull()
   })
 
+  it('Enter or Space held down presses nothing again (the key that opened the list is not a choice)', async () => {
+    await open(true)
+    const at = document.activeElement!
+    const down = async (key: string, repeat: boolean) => {
+      const e = new KeyboardEvent('keydown', { key, repeat, bubbles: true, cancelable: true })
+      await act(async () => { at.dispatchEvent(e) })
+      return e.defaultPrevented
+    }
+    for (const k of ['Enter', ' ']) {
+      expect(await down(k, false)).toBe(false)
+      expect(await down(k, true)).toBe(true)
+    }
+    // (A held arrow goes on moving.)
+    await down('ArrowDown', true)
+    expect(document.activeElement).not.toBe(at)
+  })
+
   it('a press outside closes it and switches nothing; a press on its own door closes it too', async () => {
     await open()
     await act(async () => { byTest('elsewhere')!.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true })) })
