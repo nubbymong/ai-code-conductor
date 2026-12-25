@@ -75,23 +75,27 @@ waits for the output's end the same way. With the look every 2 ms, a program
 that ends at once read (median, usual / helper) 28 / 37 ms on Linux, 44 / 71
 on macOS and 1098 / 176 on Windows.
 
-With every mend in, the last comparison in CI read, usual / helper, 20 / 26 ms
-on Linux, 53 / 58 on macOS and 1092 / 264 on Windows (helper: 117 to 703).
-The held figure on Windows rose over the runs (106, 120, 176, then 264 ms at
-the median) and spread, and the cause is not known. The measure runs from the
-start to the exit, so the end counts in it. The end's wait for the console's
-last output was there in each of those runs, and no sample came near its 2 s
-limit (the longest was 703 ms from start to exit), so the limit is as it was. The live test now also reads the start to
-the first bytes, the start to the output, and the output to the exit, so the
-next run shows which part grew.
+With every mend in, the last comparison in CI read, usual / helper, 29 / 37 ms
+on Linux, 42 / 45 on macOS and 1098 / 126 on Windows (helper: 112 to 350). The
+measure runs from the start to the exit, so the end counts in it, and the live
+test now reads the start to the first bytes, the start to the output and the
+output to the exit apart. Held on Windows, the end takes at most 13 ms: the
+spread between runs and samples is all in the start, before the first bytes.
+The held median of 264 ms that an earlier run read on Windows did not come
+back. No sample came near the 2 s limit of the end's wait for the console's
+last output, so the limit is as it was.
+
+The quit question with the real Claude Code and the terminal memory test were
+read the usual way only: neither job holds a terminal through the helper, so
+they are no proof for held terminals.
 
 ### Left as it is
 
 - A held terminal takes a little longer to bring a program up than the usual
   way. In the same comparison a full-screen editor's first screen came, at the
-  median of five, 5 ms later on Linux, 12 ms on macOS and 7 ms on Windows. A
-  program that ends at once was over 6 ms later held on Linux and 5 ms on
-  macOS, and sooner on Windows (264 ms against 1092).
+  median of five, 8 ms later on Linux, 13 ms on macOS and 18 ms on Windows. A
+  program that ends at once was 8 ms later held on Linux and 3 ms on macOS, and
+  sooner on Windows (126 ms against 1098).
 - On Windows, a program left on a held terminal's console ends when its shell
   does, as in the table.
 
