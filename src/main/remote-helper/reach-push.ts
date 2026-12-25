@@ -41,11 +41,20 @@ export function createReachPush(deps: ReachPushDeps): ReachPush {
   let timer: unknown
   let stopped = false
 
+  /** Whether machine `did`'s Checking is still held. A hold with more than its own length to run was set before the clock
+   *  was set back: kept, the word would stay for as long as the step was, so it is over. */
+  function held(did: string, now: number): boolean {
+    const left = (checkingUntil.get(did) ?? 0) - now
+    if (left > 0 && left <= REACH_CHECKING_HOLD_MS) return true
+    checkingUntil.delete(did)
+    return false
+  }
+
   function stateOf(m: ReachMachineView, now: number): ReachViewState | null {
     if (m.mode === 'needs-check') return 'needs-check'
     const open = m.busy
     if (open) checkingUntil.set(m.did, now + REACH_CHECKING_HOLD_MS)
-    if (open || (checkingUntil.get(m.did) ?? 0) > now) return 'checking'
+    if (open || held(m.did, now)) return 'checking'
     if (m.mode === 'out') return m.quick ? 'reconnecting' : 'unreachable'
     return null
   }
@@ -65,15 +74,13 @@ export function createReachPush(deps: ReachPushDeps): ReachPush {
       machines.push({ did: m.did, state, ...(m.how ? { how: m.how } : {}), since, ...(m.nextAt !== null ? { nextAt: m.nextAt } : {}), ...(changed ? { changed } : {}) })
     }
     // A machine that is no longer in the owner's list but whose Checking is held for a moment more still reads Checking.
-    for (const [did, until] of checkingUntil) {
-      if (seen.has(did)) continue
-      if (until > now) {
-        const before = stood.get(did)
-        const since = before && before.state === 'checking' ? before.since : now
-        stood.set(did, { state: 'checking', since })
-        machines.push({ did, state: 'checking', since })
-        seen.add(did)
-      } else checkingUntil.delete(did)
+    for (const did of checkingUntil.keys()) {
+      if (seen.has(did) || !held(did, now)) continue
+      const before = stood.get(did)
+      const since = before && before.state === 'checking' ? before.since : now
+      stood.set(did, { state: 'checking', since })
+      machines.push({ did, state: 'checking', since })
+      seen.add(did)
     }
     for (const did of [...stood.keys()]) if (!seen.has(did)) stood.delete(did)
     machines.sort((a, b) => (a.did < b.did ? -1 : a.did > b.did ? 1 : 0))
