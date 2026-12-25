@@ -857,7 +857,7 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
     try {
       await new Promise((r) => setTimeout(r, 1500))
       // The program has the value (its hash is printed, never the value), the carrier is gone, and what outranks it is cleared.
-      pty.write('printf %s "$CLAUDE_CODE_OAUTH_TOKEN" | { sha256sum 2>/dev/null || shasum -a 256; }; echo "carrier:${AICC_SETUP_TOKEN:-gone} other:${ANTHROPIC_API_KEY:-gone}"\r')
+      pty.write(`printf %s "$CLAUDE_CODE_OAUTH_TOKEN" | ${TOOLS.sha256}; echo "carrier:\${AICC_SETUP_TOKEN:-gone} other:\${ANTHROPIC_API_KEY:-gone}"\r`)
       await until('the program\'s own answer', () => out.includes(createHash('sha256').update(value).digest('hex')) && /carrier:gone other:gone/.test(out))
       const processes = sshRun('ps -A -o args=')
       expect(processes.code, processes.err).toBe(0)
