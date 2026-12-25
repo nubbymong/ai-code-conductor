@@ -3,6 +3,8 @@ import { z } from 'zod'
 import { spawnPty, writePty, resizePty, killPty, holdsCodexLaunchLease, codexLaunchLeaseTaken, beginSpawnPreparation, isSessionLiveOrStarting, SSHOptions, getKeptCodexConversation, getKeptCodexConversationSource, codexRunEnded, codexConversationHeldElsewhere, endAgentRunsInFolder } from '../pty-manager'
 import type { CodexLaunch } from '../pty-manager'
 import { closeTab } from '../sessions/close-tab'
+import { homedir } from 'os'
+import { beforeFolder, guardedFolder } from '../mac-permission'
 import { beginCopy, copyGap, copyHolderSize, copyOf, copySize } from '../session-copy'
 import { partOf } from '../sessions/session-directory'
 import { noteUserKeys } from '../sessions/run-input'
@@ -1952,7 +1954,21 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     }
   })
 
-  ipcMain.handle('pty:spawn', (_event, sessionId: string, options?: Parameters<typeof spawnSession>[2]) => startAtTheDoor(sessionId, sessionIdSchema.safeParse(sessionId).success, options))
+  // Starts that wait for a Mac's notice about their folder, each by its tab; a tab closed meanwhile starts nothing.
+  const waiting = new Map<string, object>()
+  ipcMain.handle('pty:spawn', (_event, sessionId: string, options?: Parameters<typeof spawnSession>[2]) => {
+    const start = () => startAtTheDoor(sessionId, sessionIdSchema.safeParse(sessionId).success, options)
+    // On a Mac, a tab on this computer in a folder macOS guards says so before macOS asks.
+    const dir = process.platform === 'darwin' && !options?.ssh && typeof options?.cwd === 'string' && guardedFolder(options.cwd, homedir()) ? options.cwd : null
+    if (dir === null) return start()
+    const mine = {}
+    waiting.set(sessionId, mine)
+    return beforeFolder(dir, getWindow()).then(() => {
+      if (waiting.get(sessionId) !== mine) return undefined
+      waiting.delete(sessionId)
+      return start()
+    })
+  })
 
   ipcMain.on('pty:write', (_event, sessionId: string, data: string) => {
     // #853: what the app typed is never typed again once the user has pressed a key since.
@@ -1967,6 +1983,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
   })
 
   ipcMain.on('pty:kill', (_event, sessionId: string, reason?: unknown) => {
+    waiting.delete(sessionId)
     // P3.16a round 2 (Q5): a Restart's kill (its next process follows) is not
     // the session's end; any other kill is a close: the tab's close (plan
     // S2.5.2, closeTab: its run's end as a close, then what the tab holds).

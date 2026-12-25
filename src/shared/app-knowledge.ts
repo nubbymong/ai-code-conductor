@@ -690,6 +690,8 @@ Remote sessions through the session helper (preview): every command the app send
 
 Remote sessions through the session helper (preview): from the app on a Mac, reaching a machine on your local network needs macOS's Local Network permission for the app, which macOS asks for the first time; this has not been tried yet. Workaround: if Add or Check cannot reach a machine on your network that ssh in Terminal reaches, turn the app on in System Settings, Privacy and Security, Local Network, then press Check.
 
+On a Mac, before macOS asks about a folder it guards (the Desktop, Documents, Downloads, an external or a network disk) or about your local network, the app says so once, and after a refused folder it says Refused and offers System Settings. macOS does not tell the app its answer for the local network, so a refusal there shows only as a machine that cannot be reached; switch it on in System Settings, Privacy and Security, Local Network. macOS\'s own questions have not been checked with this on a real Mac yet.
+
 On Windows, a Claude Code tab that starts without PowerShell gets what your PowerShell profile sets in the environment, read in the background (on an account you added, not what decides which account signs in), and nothing else the profile does. A profile change reaches a tab at its next start. Workaround: restart the tab after you change your profile; if something your profile sets up is missing in a Claude Code tab, turn on Settings, General, Terminal, Start in PowerShell, and restart the tab.
 
 On Windows, a Claude Code installed with npm (claude.cmd) still starts through PowerShell; only the native install (claude.exe) starts without it. Workaround: install Claude Code's native build.

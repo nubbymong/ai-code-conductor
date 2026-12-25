@@ -1255,6 +1255,13 @@
   },
   {
    "file": "src/main/ipc/pty-handlers.ts",
+   "in": "registerPtyHandlers",
+   "asks": "!options?.ssh",
+   "entry": "K14",
+   "why": "A Mac’s notice before it asks about a guarded folder is about a folder of this computer; a tab on another machine works in a folder there, which this computer’s system never asks about."
+  },
+  {
+   "file": "src/main/ipc/pty-handlers.ts",
    "in": "<module>",
    "asks": "!opts.ssh",
    "entry": "K13",

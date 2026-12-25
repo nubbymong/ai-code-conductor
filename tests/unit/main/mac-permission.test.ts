@@ -2,7 +2,7 @@
 // the Screen Recording permission, a folder macOS guards, and a machine on the
 // local network. macOS's answers are stood in for; the real questions show on
 // a person's Mac only.
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
@@ -113,6 +113,7 @@ describe('the two entry points, on a Mac', () => {
     userData = fs.mkdtempSync(path.join(os.tmpdir(), 'aicc-mac-notices-'))
     mac.forgetMacNoticesForTest()
   })
+  afterEach(() => { fs.rmSync(userData, { recursive: true, force: true }) })
 
   it('the local network notice is shown once, two at once included, and never again after a restart', async () => {
     asMac()

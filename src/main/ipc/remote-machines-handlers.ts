@@ -60,6 +60,7 @@ import { CONTAINER_SAVE_REFUSED, readContainerSave } from '../../shared/containe
 import { MACHINES_NOT_APP, answer } from './machines-handlers'
 import { appWindowSender } from './trusted-sender'
 import { keptFileIo } from '../kept-file-io'
+import { beforeLocalNetwork } from '../mac-permission'
 
 /**
  * The Machines page's doors for remote machines (2.1.3-beta.17, plan section
@@ -504,6 +505,8 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
     if (!trusted(event)) { logWarn('[machines] remote connect refused: not the app window'); return codedConnect({ ok: false, message: MACHINES_NOT_APP }) }
     const m = machines
     if (!m) return codedConnect({ ok: false, message: REMOTE_NOT_AVAILABLE })
+    // On a Mac, a machine on the local network is told of before macOS asks.
+    if (platform === 'darwin') await beforeLocalNetwork((req as { host?: unknown } | null)?.host, getWindow())
     return codedConnect(await answer('remote connect', REMOTE_ACTION_TIMEOUT_MS, () => m.connect(req, readConfig('configs')), (): RemoteConnectAnswer => ({ ok: false, message: MACHINES_NO_ANSWER })))
   })
 
