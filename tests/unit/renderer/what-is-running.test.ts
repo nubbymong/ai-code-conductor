@@ -334,6 +334,35 @@ describe('the screen lowers only the kinds it speaks of', () => {
   })
 })
 
+describe('a count of an earlier turn does not hold a session working for ever', () => {
+  /** A turn that ended with a shell, then a prompt whose turn brings no end that lists; the screen says none runs. */
+  function endedThenPrompted(): void {
+    turn('cl')
+    hook('cl', 'Stop', { tasks: [task('shell')] })
+    turn('cl')
+    screens.cl = readyWith('  ? for shortcuts')
+  }
+  const gone = (): void => {
+    expect(counts('cl')).toBeUndefined()
+    expect(cardOn('cl')).toBe(false)
+  }
+
+  it.each(['Interrupt', 'StopFailure'])('%s ends the turn: the screen may lower the count again', (event) => {
+    endedThenPrompted()
+    hook('cl', event)
+    emit('cl')
+    vi.advanceTimersByTime(IDLE_AFTER_MS + CHECK_EVERY_MS * 3)
+    gone()
+  })
+
+  it('a turn that is interrupted with no event ends with its silence', () => {
+    endedThenPrompted()
+    emit('cl')
+    vi.advanceTimersByTime(IDLE_AFTER_MS + CHECK_EVERY_MS * 4)
+    gone()
+  })
+})
+
 describe('what is asked before a session is ended, restarted or switched', () => {
   const tab = { id: 'cl', provider: 'claude' as const }
 
