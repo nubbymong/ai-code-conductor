@@ -297,6 +297,9 @@ interface HelperAccount {
   /** A sign-in in the session moved the tab to another account since its last start (moveHelperAccount): that start's read of how
    *  the CLI is signed in is of the earlier account. */
   movedSinceStart?: boolean
+  /** 2.1.3-beta.44: the tab's session runs on a setup token: its account is the one this computer chose, and what the machine
+   *  says of its own sign-in never replaces it. */
+  onToken?: boolean
   /** Kind (a), below: windows shown since a replay may have come, as a key
    *  (null: the next frame's windows), held until a status with others comes. */
   unsure?: { key: string | null }
@@ -530,6 +533,7 @@ export function setHelperAccount(appPtyId: string, read: HelperAccountRead, usag
   const gen = ++helperAccountGen
   const email = read && 'account' in read ? sanitiseRemoteAccountEmail(read.account) : undefined
   const st: HelperAccount = { gen }
+  if (read && 'token' in read && read.token) st.onToken = true
   const bound = binding ?? earlier?.binding
   if (bound) st.binding = bound
   // The run's last answer of the limits read is judged again against this start's account (PARI42 PR 8).
@@ -594,7 +598,7 @@ export function setHelperAccount(appPtyId: string, read: HelperAccountRead, usag
  *  start's read, so it is dropped for a tab that has moved to another account since that start. */
 export function noteHelperSignInMethod(appPtyId: string, method: 'apiKey' | 'account'): void {
   const st = helperAccounts.get(appPtyId)
-  if (!st || st.movedSinceStart || (method !== 'apiKey' && method !== 'account')) return
+  if (!st || st.movedSinceStart || st.onToken || (method !== 'apiKey' && method !== 'account')) return
   st.signInMethod = method
   deliverHelperAccount(appPtyId)
 }
@@ -679,7 +683,7 @@ async function applyHelperStart(appPtyId: string): Promise<void> {
   const { kind, machineId } = st.start
   if (kind === 'launch') {
     setFilesOnAgreement(appPtyId, false)
-    noteTabLaunch(appPtyId, machineId, st.profileId ?? null, st.copyFor)
+    noteTabLaunch(appPtyId, machineId, st.profileId ?? null, st.copyFor, st.onToken)
     // The kind is known: a launch's windows held back are its own (D9).
     settleHeldFrames(appPtyId, st, kind)
     return
@@ -687,6 +691,8 @@ async function applyHelperStart(appPtyId: string): Promise<void> {
   // An attach's kept status, and any replayed after it, stay held back (D9).
   settleHeldFrames(appPtyId, st, kind)
   const kept = tabLaunchRecord(appPtyId)
+  // 2.1.3-beta.44: an attached session is on a token where its launch was.
+  if (kept && kept.machineId === machineId) st.onToken = kept.token === true
   if (!kept || kept.machineId !== machineId) {
     setFilesOnAgreement(appPtyId, st.profileId !== undefined)
     return
@@ -759,6 +765,7 @@ export function moveHelperAccount(appPtyId: string, read: { account: string }, u
   const email = sanitiseRemoteAccountEmail(read.account)
   const st = helperAccounts.get(appPtyId)
   if (!email || !st) return 'unusable'
+  if (st.onToken) return 'same'
   if (st.email !== undefined && canonicaliseEmail(st.email) === canonicaliseEmail(email)) return 'same'
   st.unshownEmail = undefined // a sign-in inside the session is a change of account, whatever an attach read before it
   setHelperAccount(appPtyId, { account: email }, usage)

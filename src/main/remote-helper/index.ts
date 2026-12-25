@@ -97,6 +97,7 @@ import { noteLinkGivenUp } from '../helper-health'
 import { HelperUpdateWait, forgetHelperUpdateTab, retryNextStart, shellReadThisRun, sweepEarlierSoon, takeRetryPress, updateFailedLately, waitForHelperUpdate, type UpdateOwner } from './helper-update'
 import type { HolderKind } from './scripts'
 import { HOST_READS_MAX, hostReadProblem, sessionFilesInput } from './session-files'
+import { launchAddressDigest, tabLaunchRecord } from './tab-launch-account'
 import type { RemoteSignalDeps } from './signals'
 import type { MachineConversations } from '../logging/machine-conversations'
 import type { ConversationFiles } from '../session-helper/protocol'
@@ -1665,9 +1666,12 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
     // (it would be in that command's environment, and on some shells in a file of its own), nor a start that attaches under tmux.
     const setup = tmuxName === undefined && !options.ssh?.postCommand?.trim() ? remote.setupToken : undefined
     const setupTokenFor = d.setupTokenFor
-    const tokenOf = setup && setupTokenFor && profileId
-      ? { setupToken: async () => { const t = await setupTokenFor(profileId, m.did); return t ? { name: setup.envVar, value: t.token, clears: setup.clears(), email: t.email } : null } }
-      : {}
+    const tokenOf = {
+      ...(setup && setupTokenFor && profileId
+        ? { setupToken: async () => { const t = await setupTokenFor(profileId, m.did); return t ? { name: setup.envVar, value: t.token, clears: setup.clears(), email: t.email } : null } }
+        : {}),
+      ...(remote.setupToken ? { tokenSession: () => tokenSessionAddress(d, sessionId, m.did) } : {}),
+    }
     // 2.1.3-beta.42 (PARI42 PR 4, D4): whether this start carries anything to carry on with (an id, or the CLI's own list), by the
     // package's own rule asked with the options the launch itself got (the plan's: its `reconnect` is the ssh option or `resumes`), so the
     // decision cannot drift from the arguments: a start meant to carry on that carries nothing begins a new conversation, never the
@@ -2144,6 +2148,15 @@ function plainTerminalPty(win: OutputWindow, d: RemoteHelperDeps, sessionId: str
     kill(signal)
   }
   return pty
+}
+
+/** 2.1.3-beta.44: the address of the account this tab's session on machine `did` was started on with a setup token, from its
+ *  launch's record; null for any other session, and where the account has been signed in as another one here since. */
+function tokenSessionAddress(d: RemoteHelperDeps, sessionId: string, did: string): string | null {
+  const record = tabLaunchRecord(sessionId)
+  if (!record?.token || record.machineId !== did || !record.profileId) return null
+  const email = d.profileSignIn?.(record.profileId).email
+  return email && launchAddressDigest(email) === record.addressDigest ? email : null
 }
 
 /** 2.1.3-beta.25 phase 2: a tab's signals, with the conversation each of its

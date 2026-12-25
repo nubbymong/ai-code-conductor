@@ -1460,6 +1460,8 @@ describe('whose session a setup token start is', () => {
       const id = `whose-attach-${profileId}`
       launchedOnToken(id, profileId)
       keptTab(id)
+      // Signed in there, the start gets as far as the hold, which says a holder runs already.
+      heldAlready = profileId === 'profile-personal'
       const pty = remoteHelperPty(win, id, { ssh: { ...SSH_TAB, detachable: true }, profileId }, 100, 30) as IPty
       await until(() => holder.attaches > 0 && told.length > 0)
       expect(told).toEqual([{ account: address(profileId), token: true }])

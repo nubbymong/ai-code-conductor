@@ -2055,6 +2055,8 @@ export interface RemoteTabAccount {
   /** #862: the same launch with the account's folder under its own name, present where `plan` gives the CLI a second
    *  name of it (a link the `account` script makes there): taken when the script did not give the folder that name. */
   plain?: { plan: RemoteLaunchPlan; spec: LaunchSpec }
+  /** 2.1.3-beta.44: the address of the account a session kept for this tab was started on with a setup token, or null. */
+  tokenSession?: () => string | null
   /** The tab started nothing for its account: where the renderer is told. */
   notice?: (n: HostAccountNotice) => void
   /** Final review round 2 (F2-1): the app's account aliases (host-accounts.ts
@@ -2744,6 +2746,9 @@ export class RemoteDriver implements HelperPtyDriver {
     await afterEnding(sid)
     if (this.o.account) {
       const refused = await this.bindAccount(this.o.account)
+      // 2.1.3-beta.44: a session on a setup token is told the account this computer chose for it, at its start and at an attach.
+      const kept = this.token ? null : this.o.account.tokenSession?.() ?? null
+      this.signals?.chose(this.token?.email ?? kept, kept !== null)
       if (refused) {
         // 2.1.3-beta.20 fix round (NIT-8): an attach starts no CLI. A session
         // kept for this tab runs on with the sign-in it started with, so its
@@ -2770,6 +2775,8 @@ export class RemoteDriver implements HelperPtyDriver {
         this.untilEnded = true
         // An attach: the tab's usage is filed under the account its launch
         // was on (no host read was made at this start).
+        const ofKept = this.o.account.tokenSession?.()
+        if (ofKept) this.signals?.account({ account: ofKept, token: true }, this.current.plan?.options)
         this.signals?.started('attach')
         this.signals?.runFacts(this.current.plan?.via.runFacts?.(this.o.machine, 'attach'))
         // The session runs on: the sign-in the tab's account names, which a later start on another one carries from.
