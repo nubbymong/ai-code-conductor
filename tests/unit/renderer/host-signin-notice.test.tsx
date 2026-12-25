@@ -205,8 +205,9 @@ describe('the not-signed-in notice before a helper launch (frame 2)', () => {
     const heard: string[] = []
     for (const t of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click', 'contextmenu']) under.addEventListener(t, () => heard.push(t))
     document.body.appendChild(under)
-    for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', button === 2 ? 'contextmenu' : 'click']) {
-      await act(async () => { under.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, button, detail: 1 })) })
+    // The release's events come in one task, as a browser sends them.
+    for (const part of [['pointerdown', 'mousedown'], ['pointerup', 'mouseup', button === 2 ? 'contextmenu' : 'click']]) {
+      await act(async () => { for (const type of part) under.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, button, detail: 1 })) })
     }
     await settle()
     expect(dialog()).toBeNull()
