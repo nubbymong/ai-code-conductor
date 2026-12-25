@@ -1,0 +1,12 @@
+{
+  "name": "Memory",
+  "group": "look-back",
+  "line": "See what Claude Code remembers, and how much it loads.",
+  "button": {
+    "label": "Open Memory",
+    "opens": {
+      "page": "memory"
+    }
+  },
+  "steps": []
+}

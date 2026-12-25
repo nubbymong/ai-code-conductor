@@ -1,0 +1,12 @@
+{
+  "name": "Agent tools",
+  "group": "set-up",
+  "line": "The tools every session gets: a browser, the canvas, reviews.",
+  "button": {
+    "label": "Open Agent tools",
+    "opens": {
+      "page": "vision"
+    }
+  },
+  "steps": []
+}

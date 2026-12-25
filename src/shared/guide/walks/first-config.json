@@ -1,0 +1,613 @@
+{
+  "name": "Your first config",
+  "group": "start",
+  "line": "Press New, choose the assistant and a folder, then Create.",
+  "button": {
+    "label": "Show New",
+    "opens": {
+      "sidebar": {
+        "file": "src/renderer/components/Sidebar.tsx",
+        "testid": "new-button"
+      }
+    }
+  },
+  "words": "first config new create start session folder model effort account",
+  "sample": {
+    "setup": [
+      {
+        "do": "press",
+        "target": {
+          "file": "src/renderer/components/ResumeWindow.tsx",
+          "testid": "resume-window-resume"
+        },
+        "expect": [
+          {
+            "gone": {
+              "file": "src/renderer/components/ResumeWindow.tsx",
+              "testid": "resume-window"
+            }
+          },
+          {
+            "terminal": "accept edits on"
+          },
+          {
+            "gone": {
+              "file": "src/renderer/components/RestoringCover.tsx",
+              "testid": "restoring-overlay"
+            }
+          },
+          {
+            "gone": {
+              "file": "src/renderer/components/RestoringCover.tsx",
+              "testid": "restoring-cover"
+            }
+          }
+        ]
+      },
+      {
+        "do": "press",
+        "target": {
+          "map": "tab-strip.session-tab.tab",
+          "text": "infra"
+        },
+        "expect": {
+          "map": "tab-strip.session-tab.tab",
+          "text": "infra",
+          "attr": [
+            "aria-current",
+            "true"
+          ]
+        }
+      },
+      {
+        "do": "press",
+        "target": {
+          "map": "tab-strip.session-tab.tab",
+          "text": "promo codes"
+        },
+        "expect": {
+          "map": "tab-strip.session-tab.tab",
+          "text": "promo codes",
+          "attr": [
+            "aria-current",
+            "true"
+          ]
+        }
+      },
+      {
+        "do": "press",
+        "target": {
+          "file": "src/renderer/components/Sidebar.tsx",
+          "testid": "panel-tab-saved"
+        },
+        "expect": {
+          "file": "src/renderer/components/Sidebar.tsx",
+          "testid": "saved-list"
+        }
+      }
+    ]
+  },
+  "views": {
+    "side": {
+      "parts": [
+        {
+          "file": "src/renderer/components/Sidebar.tsx",
+          "testid": "new-button"
+        },
+        {
+          "file": "src/renderer/components/sidebar/sidebarMenus.tsx",
+          "testid": "new-menu"
+        }
+      ],
+      "max": 1
+    },
+    "dlg": {
+      "parts": [
+        {
+          "file": "src/renderer/components/ConfigEditor.tsx",
+          "uxid": "dialog"
+        }
+      ],
+      "max": 1,
+      "min": 0.75
+    },
+    "dlgA": {
+      "parts": [
+        {
+          "file": "src/renderer/components/ConfigEditor.tsx",
+          "uxid": "dialog"
+        }
+      ],
+      "max": 0.6,
+      "pad": 4
+    },
+    "dlgB": {
+      "parts": [
+        {
+          "file": "src/renderer/components/ConfigEditor.tsx",
+          "uxid": "dialog"
+        }
+      ],
+      "max": 0.6,
+      "pad": 1
+    },
+    "start": {
+      "parts": [
+        {
+          "file": "src/renderer/components/AccountLaunchGate.tsx",
+          "label": "Choose account for this session"
+        }
+      ]
+    },
+    "all": {
+      "parts": [
+        "window"
+      ],
+      "max": 1
+    },
+    "tabv": {
+      "parts": [
+        {
+          "map": "tab-strip.session-tab.tab",
+          "text": "checkout-flow"
+        }
+      ],
+      "max": 0.76
+    },
+    "cardv": {
+      "parts": [
+        {
+          "file": "src/renderer/components/sidebar/SessionRow.tsx",
+          "session": "checkout-flow"
+        }
+      ],
+      "max": 0.76
+    },
+    "stripv": {
+      "parts": [
+        {
+          "file": "src/renderer/components/SessionStatusStrip.tsx",
+          "testid": "strip-context"
+        },
+        {
+          "file": "src/renderer/components/strip/ModelEffortControls.tsx",
+          "testid": "strip-model"
+        },
+        {
+          "map": "status-strip.effort.pill"
+        }
+      ],
+      "max": 0.76
+    }
+  },
+  "steps": [
+    {
+      "title": "Press New, then Config",
+      "says": "A config is a saved way to start a session: its name, machine, folder and settings.",
+      "words": "new config configs create add start begin first another session saved",
+      "view": [
+        "side"
+      ],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/Sidebar.tsx",
+            "testid": "new-button"
+          },
+          "expect": {
+            "file": "src/renderer/components/sidebar/sidebarMenus.tsx",
+            "testid": "new-menu-config"
+          }
+        },
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/sidebar/sidebarMenus.tsx",
+            "testid": "new-menu-config"
+          },
+          "expect": {
+            "file": "src/renderer/components/ConfigEditor.tsx",
+            "testid": "config-editor-name"
+          }
+        }
+      ]
+    },
+    {
+      "title": "Choose the assistant",
+      "says": "Claude Code, Codex or a plain terminal. The fields below change with the one you choose.",
+      "words": "assistant claude code codex terminal agent shell plain which",
+      "view": [
+        "dlg",
+        "dlgA"
+      ],
+      "rest": "after",
+      "shows": [
+        {
+          "file": "src/renderer/components/ConfigEditor.tsx",
+          "uxid": "harness"
+        }
+      ],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/ConfigEditor.tsx",
+            "testid": "config-editor-tab-codex"
+          },
+          "expect": {
+            "file": "src/renderer/components/ConfigEditor.tsx",
+            "testid": "config-editor-tab-codex",
+            "attr": [
+              "aria-checked",
+              "true"
+            ]
+          }
+        },
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/ConfigEditor.tsx",
+            "testid": "config-editor-tab-terminal"
+          },
+          "expect": {
+            "file": "src/renderer/components/ConfigEditor.tsx",
+            "testid": "config-editor-tab-terminal",
+            "attr": [
+              "aria-checked",
+              "true"
+            ]
+          }
+        },
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/ConfigEditor.tsx",
+            "testid": "config-editor-tab-claude"
+          },
+          "expect": {
+            "file": "src/renderer/components/ConfigEditor.tsx",
+            "testid": "config-editor-tab-claude",
+            "attr": [
+              "aria-checked",
+              "true"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "title": "Give it a name",
+      "says": "The session's card and tab carry this name.",
+      "words": "name rename named call label title",
+      "view": [
+        "dlg",
+        "dlgA"
+      ],
+      "acts": [
+        {
+          "do": "type",
+          "target": {
+            "file": "src/renderer/components/ConfigEditor.tsx",
+            "testid": "config-editor-name"
+          },
+          "text": "checkout-flow",
+          "aim": "type",
+          "expect": {
+            "file": "src/renderer/components/ConfigEditor.tsx",
+            "testid": "config-editor-name",
+            "value": "checkout-flow"
+          }
+        }
+      ]
+    },
+    {
+      "title": "Pick a colour",
+      "says": "The colour marks this config's cards and tabs, so you can tell them apart at a glance.",
+      "words": "colour colours color colors paint tint rose",
+      "view": [
+        "dlg",
+        "dlgA"
+      ],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/ConfigEditor.tsx",
+            "uxid": "colour-rose"
+          }
+        }
+      ]
+    },
+    {
+      "title": "Choose where it runs",
+      "says": "It can run on this computer or on a machine you have added. Each added machine says whether it could be reached.",
+      "words": "machine machines computer remote where runs host server reach reachable",
+      "view": [
+        "dlg",
+        "dlgA"
+      ],
+      "shows": [
+        {
+          "file": "src/renderer/components/config-editor/MachineField.tsx",
+          "uxid": "field-machine"
+        }
+      ],
+      "acts": [
+        {
+          "do": "rest",
+          "target": {
+            "file": "src/renderer/components/config-editor/MachineField.tsx",
+            "uxid": "machine-this"
+          },
+          "aim": "in"
+        }
+      ]
+    },
+    {
+      "title": "Point it at a folder",
+      "says": "The session starts in this folder. On this computer, Browse picks it for you.",
+      "words": "folder folders directory path project browse repo code",
+      "view": [
+        "dlg",
+        "dlgA"
+      ],
+      "shows": [
+        {
+          "file": "src/renderer/components/ConfigEditor.tsx",
+          "testid": "config-editor-folder"
+        },
+        {
+          "file": "src/renderer/components/ConfigEditor.tsx",
+          "testid": "config-editor-browse"
+        }
+      ],
+      "acts": [
+        {
+          "do": "type",
+          "target": {
+            "file": "src/renderer/components/ConfigEditor.tsx",
+            "testid": "config-editor-folder"
+          },
+          "text": "C:\\dev\\web\\checkout-flow",
+          "aim": "type",
+          "expect": {
+            "file": "src/renderer/components/ConfigEditor.tsx",
+            "testid": "config-editor-folder",
+            "value": "C:\\dev\\web\\checkout-flow"
+          }
+        }
+      ]
+    },
+    {
+      "title": "Pick a model",
+      "says": "Model sets which Claude model sessions of this config start on.",
+      "words": "model models opus sonnet haiku fable version",
+      "view": [
+        "dlg",
+        "dlgA"
+      ],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/config-editor/ModelEffortFields.tsx",
+            "testid": "model-control"
+          },
+          "expect": {
+            "file": "src/renderer/components/config-editor/ModelEffortFields.tsx",
+            "testid": "model-menu"
+          }
+        },
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/strip/ModelEffortControls.tsx",
+            "testid": "model-menu-item",
+            "text": "Sonnet"
+          },
+          "expect": {
+            "gone": {
+              "file": "src/renderer/components/config-editor/ModelEffortFields.tsx",
+              "testid": "model-menu"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "title": "Pick the effort",
+      "says": "Effort sets how much thinking the model does. More takes longer and uses more of your limits.",
+      "words": "effort thinking think level high low medium max harder deeper",
+      "view": [
+        "dlg",
+        "dlgA"
+      ],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/config-editor/ModelEffortFields.tsx",
+            "testid": "effort-control"
+          },
+          "expect": {
+            "file": "src/renderer/components/config-editor/ModelEffortFields.tsx",
+            "testid": "effort-menu"
+          }
+        },
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/strip/ModelEffortControls.tsx",
+            "testid": "effort-menu-item",
+            "dataValue": "high"
+          },
+          "expect": {
+            "gone": {
+              "file": "src/renderer/components/config-editor/ModelEffortFields.tsx",
+              "testid": "effort-menu"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "title": "Open More",
+      "says": "More holds the rest in four groups: permissions, startup, how a session behaves, and where the config sits in the list.",
+      "words": "more options settings permissions permission startup advanced rest groups organise behaviour",
+      "view": [
+        "dlg",
+        "dlgB"
+      ],
+      "rest": "after",
+      "shows": [
+        {
+          "file": "src/renderer/components/config-editor/groups.tsx",
+          "uxid": "group-permissions"
+        },
+        {
+          "file": "src/renderer/components/config-editor/groups.tsx",
+          "uxid": "group-startup"
+        },
+        {
+          "file": "src/renderer/components/config-editor/groups.tsx",
+          "uxid": "group-session"
+        },
+        {
+          "file": "src/renderer/components/config-editor/groups.tsx",
+          "uxid": "group-organise"
+        }
+      ],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/ConfigEditor.tsx",
+            "testid": "config-editor-more"
+          },
+          "expect": {
+            "file": "src/renderer/components/config-editor/groups.tsx",
+            "uxid": "group-permissions"
+          }
+        }
+      ]
+    },
+    {
+      "title": "Create it",
+      "says": "Create saves the config and starts its first session.",
+      "words": "create save saves finish done",
+      "view": [
+        "dlg",
+        "dlgB"
+      ],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/ConfigEditor.tsx",
+            "testid": "config-editor-submit"
+          },
+          "expect": [
+            {
+              "gone": {
+                "file": "src/renderer/components/ConfigEditor.tsx",
+                "testid": "config-editor"
+              }
+            },
+            {
+              "file": "src/renderer/components/AccountLaunchGate.tsx",
+              "testid": "account-launch-confirm"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Choose the account and launch",
+      "says": "The session is signed in with the account named here. Launch starts it.",
+      "words": "account accounts launch sign signed login starts",
+      "view": [
+        "start"
+      ],
+      "cut": true,
+      "acts": [
+        {
+          "do": "rest",
+          "target": {
+            "file": "src/renderer/components/AccountLaunchGate.tsx",
+            "testid": "account-launch-select"
+          },
+          "aim": "in"
+        },
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/AccountLaunchGate.tsx",
+            "testid": "account-launch-confirm"
+          },
+          "expect": [
+            {
+              "gone": {
+                "file": "src/renderer/components/AccountLaunchGate.tsx",
+                "testid": "account-launch-confirm"
+              }
+            },
+            {
+              "terminal": "accept edits on"
+            },
+            {
+              "file": "src/renderer/components/SessionStatusStrip.tsx",
+              "testid": "strip-context"
+            }
+          ],
+          "lit": true
+        }
+      ]
+    },
+    {
+      "title": "Your session is running",
+      "says": "The new session has its own tab and card. The strip under its terminal shows how full it is, its model and its effort.",
+      "words": "running started ready tab card strip",
+      "view": [
+        "all",
+        "cardv"
+      ],
+      "cut": true,
+      "shows": [
+        {
+          "file": "src/renderer/components/sidebar/SessionRow.tsx",
+          "session": "checkout-flow"
+        },
+        {
+          "file": "src/renderer/components/SessionStatusStrip.tsx",
+          "testid": "strip-context",
+          "view": "stripv"
+        },
+        {
+          "file": "src/renderer/components/strip/ModelEffortControls.tsx",
+          "testid": "strip-model"
+        },
+        {
+          "map": "tab-strip.session-tab.tab",
+          "text": "checkout-flow",
+          "view": "tabv"
+        }
+      ],
+      "acts": [
+        {
+          "do": "wait",
+          "expect": [
+            {
+              "file": "src/renderer/components/SessionStatusStrip.tsx",
+              "testid": "strip-context"
+            },
+            {
+              "file": "src/renderer/components/strip/ModelEffortControls.tsx",
+              "testid": "strip-model"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

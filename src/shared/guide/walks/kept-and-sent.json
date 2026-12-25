@@ -1,0 +1,12 @@
+{
+  "name": "What is kept, what is sent",
+  "group": "start",
+  "line": "Configs, transcripts and usage figures stay on this computer.",
+  "button": {
+    "label": "Show Update Channel",
+    "opens": {
+      "settings": "general"
+    }
+  },
+  "steps": []
+}

@@ -1,0 +1,12 @@
+{
+  "name": "Claude Code and Codex",
+  "group": "start",
+  "line": "Run either assistant, or both at once.",
+  "button": {
+    "label": "Open Settings, Accounts",
+    "opens": {
+      "settings": "accounts"
+    }
+  },
+  "steps": []
+}

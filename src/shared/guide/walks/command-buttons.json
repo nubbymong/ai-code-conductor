@@ -1,0 +1,316 @@
+{
+  "name": "Command buttons",
+  "group": "work",
+  "line": "Your own buttons type a command into the session.",
+  "button": {
+    "label": "Show the command buttons",
+    "opens": {
+      "session": {
+        "file": "src/renderer/components/CommandBar.tsx",
+        "testid": "command-add-button"
+      }
+    }
+  },
+  "words": "command commands button buttons shortcut prompt bar",
+  "sample": {
+    "states": {
+      "storefront": "idle"
+    },
+    "setup": [
+      {
+        "do": "press",
+        "target": {
+          "file": "src/renderer/components/ResumeWindow.tsx",
+          "testid": "resume-window-resume"
+        },
+        "expect": [
+          {
+            "gone": {
+              "file": "src/renderer/components/ResumeWindow.tsx",
+              "testid": "resume-window"
+            }
+          },
+          {
+            "terminal": "accept edits on"
+          },
+          {
+            "gone": {
+              "file": "src/renderer/components/RestoringCover.tsx",
+              "testid": "restoring-overlay"
+            }
+          },
+          {
+            "gone": {
+              "file": "src/renderer/components/RestoringCover.tsx",
+              "testid": "restoring-cover"
+            }
+          }
+        ]
+      },
+      {
+        "do": "press",
+        "target": {
+          "map": "tab-strip.session-tab.tab",
+          "text": "infra"
+        },
+        "expect": {
+          "map": "tab-strip.session-tab.tab",
+          "text": "infra",
+          "attr": [
+            "aria-current",
+            "true"
+          ]
+        }
+      },
+      {
+        "do": "press",
+        "target": {
+          "map": "tab-strip.session-tab.tab",
+          "text": "promo codes"
+        },
+        "expect": {
+          "map": "tab-strip.session-tab.tab",
+          "text": "promo codes",
+          "attr": [
+            "aria-current",
+            "true"
+          ]
+        }
+      },
+      {
+        "do": "press",
+        "target": {
+          "file": "src/renderer/components/Sidebar.tsx",
+          "testid": "panel-tab-running"
+        },
+        "expect": [
+          {
+            "file": "src/renderer/components/Sidebar.tsx",
+            "testid": "running-list"
+          },
+          {
+            "terminal": "accept edits on"
+          },
+          {
+            "file": "src/renderer/components/CommandBar.tsx",
+            "testid": "command-add-button"
+          }
+        ]
+      }
+    ]
+  },
+  "views": {
+    "one": {
+      "parts": [
+        {
+          "file": "src/renderer/components/CommandBar.tsx",
+          "testid": "command-add-button"
+        },
+        {
+          "file": "src/renderer/components/CommandDialog.tsx",
+          "uxid": "cb-dialog"
+        },
+        {
+          "file": "src/renderer/components/command-bar/chips.tsx",
+          "testid": "command-chip",
+          "text": "Run tests"
+        }
+      ],
+      "max": 1,
+      "min": 0.8
+    },
+    "main": {
+      "parts": [
+        {
+          "file": "src/renderer/components/CommandDialog.tsx",
+          "uxid": "cb-dialog"
+        }
+      ]
+    },
+    "work": {
+      "parts": [
+        {
+          "file": "src/renderer/components/sidebar/SessionRow.tsx",
+          "session": "storefront"
+        },
+        {
+          "terminal": "esc to interrupt"
+        }
+      ],
+      "max": 0.76
+    }
+  },
+  "steps": [
+    {
+      "title": "Add a command button",
+      "says": "A command button holds words you send often. Add one from the bar under the terminal.",
+      "words": "add command commands button buttons own shortcut bar",
+      "view": [
+        "one",
+        "main"
+      ],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/CommandBar.tsx",
+            "testid": "command-add-button"
+          },
+          "expect": {
+            "file": "src/renderer/components/CommandDialog.tsx",
+            "testid": "command-label"
+          }
+        }
+      ]
+    },
+    {
+      "title": "Name the button",
+      "says": "The name is what the button reads. The preview at the top shows it.",
+      "words": "name label reads preview",
+      "view": [
+        "one",
+        "main"
+      ],
+      "shows": [
+        {
+          "file": "src/renderer/components/CommandDialog.tsx",
+          "testid": "command-label"
+        },
+        {
+          "file": "src/renderer/components/CommandDialog.tsx",
+          "testid": "command-preview"
+        }
+      ],
+      "acts": [
+        {
+          "do": "type",
+          "target": {
+            "file": "src/renderer/components/CommandDialog.tsx",
+            "testid": "command-label"
+          },
+          "text": "Run tests",
+          "aim": "type",
+          "expect": {
+            "file": "src/renderer/components/CommandDialog.tsx",
+            "testid": "command-label",
+            "value": "Run tests"
+          }
+        }
+      ]
+    },
+    {
+      "title": "Say what to send",
+      "says": "These are the words Claude gets when you press the button.",
+      "words": "words prompt text send sends message",
+      "view": [
+        "one",
+        "main"
+      ],
+      "acts": [
+        {
+          "do": "type",
+          "target": {
+            "file": "src/renderer/components/CommandDialog.tsx",
+            "testid": "command-text"
+          },
+          "text": "Run the unit tests and fix anything that fails",
+          "aim": "type",
+          "expect": {
+            "file": "src/renderer/components/CommandDialog.tsx",
+            "testid": "command-text",
+            "value": "Run the unit tests and fix anything that fails"
+          }
+        }
+      ]
+    },
+    {
+      "title": "Create it",
+      "says": "Create puts the button on the bar under the terminal.",
+      "words": "create save puts",
+      "view": [
+        "one",
+        "main"
+      ],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/CommandDialog.tsx",
+            "testid": "command-submit"
+          },
+          "expect": [
+            {
+              "gone": {
+                "file": "src/renderer/components/CommandDialog.tsx",
+                "testid": "command-dialog"
+              }
+            },
+            {
+              "file": "src/renderer/components/command-bar/chips.tsx",
+              "testid": "command-chip",
+              "text": "Run tests"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Press it",
+      "says": "One press types the words at Claude's prompt and sends them.",
+      "words": "run tests types typed",
+      "view": [
+        "one",
+        "main"
+      ],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/command-bar/chips.tsx",
+            "testid": "command-chip",
+            "text": "Run tests"
+          },
+          "expect": [
+            {
+              "terminal": "Run the unit tests and fix"
+            },
+            {
+              "terminal": "esc to interrupt"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Claude gets to work",
+      "says": "The session starts on it at once, and its card shows the working mark.",
+      "words": "work works result starts",
+      "view": [
+        "one",
+        "work"
+      ],
+      "shows": [
+        {
+          "terminal": "esc to interrupt"
+        },
+        {
+          "file": "src/renderer/components/sidebar/SessionRow.tsx",
+          "session": "storefront"
+        }
+      ],
+      "acts": [
+        {
+          "do": "wait",
+          "expect": {
+            "file": "src/renderer/components/sidebar/SessionRow.tsx",
+            "session": "storefront",
+            "attr": [
+              "data-state",
+              "working"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

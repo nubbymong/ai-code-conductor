@@ -1,0 +1,12 @@
+{
+  "name": "Sentinel",
+  "group": "look-back",
+  "line": "Checks each assistant's new release for changes that affect the app.",
+  "button": {
+    "label": "Show Sentinel",
+    "opens": {
+      "popover": "sentinel"
+    }
+  },
+  "steps": []
+}

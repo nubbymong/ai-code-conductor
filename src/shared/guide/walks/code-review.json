@@ -1,0 +1,12 @@
+{
+  "name": "Code review",
+  "group": "work",
+  "line": "One assistant reviews the other's work.",
+  "button": {
+    "label": "Open Agent tools",
+    "opens": {
+      "page": "vision"
+    }
+  },
+  "steps": []
+}

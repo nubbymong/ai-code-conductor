@@ -43,6 +43,12 @@ const resumeUuid = argAfter('--resume')
 // folder, from the file seed.js wrote beside this one. No default: without it
 // no status file is written, never one into a real install's resources.
 const STAGE = (() => { try { return JSON.parse(fs.readFileSync(path.join(__dirname, 'fake-stage.json'), 'utf8')) } catch { return {} } })()
+// The Feature Guide recordings (scripts/guide-walks) need a CLI that can be
+// typed into and that reports its state: fake-guide.js, and nothing below.
+if (STAGE.mode === 'guide') {
+  require(path.join(__dirname, 'fake-guide.js')).run({ argv, STAGE })
+  return
+}
 // The performance harness's copies of the seeded sessions (scripts/perf/
 // gen-sessions.cjs) resume conversations content.js does not know: `copies`
 // maps each to the seeded conversation it was made from, so a copy draws that

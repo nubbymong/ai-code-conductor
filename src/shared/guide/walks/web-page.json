@@ -1,0 +1,15 @@
+{
+  "name": "A web page in a session",
+  "group": "work",
+  "line": "Browser opens a web page in the session's place.",
+  "button": {
+    "label": "Show the Browser button",
+    "opens": {
+      "session": {
+        "file": "src/renderer/components/CommandBar.tsx",
+        "testid": "core-tool-browser"
+      }
+    }
+  },
+  "steps": []
+}

@@ -1,0 +1,12 @@
+{
+  "name": "Settings",
+  "group": "set-up",
+  "line": "Change how the app looks, updates and behaves.",
+  "button": {
+    "label": "Open Settings",
+    "opens": {
+      "page": "settings"
+    }
+  },
+  "steps": []
+}

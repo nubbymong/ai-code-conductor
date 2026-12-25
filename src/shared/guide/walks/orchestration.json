@@ -1,0 +1,12 @@
+{
+  "name": "Orchestration preview",
+  "group": "set-up",
+  "line": "A preview of planning one project across people and machines.",
+  "button": {
+    "label": "Open Orchestration preview",
+    "opens": {
+      "page": "cloud-agents"
+    }
+  },
+  "steps": []
+}

@@ -1,0 +1,12 @@
+{
+  "name": "Accounts",
+  "group": "set-up",
+  "line": "Sign in to several accounts and see each one's limits.",
+  "button": {
+    "label": "Open Accounts",
+    "opens": {
+      "page": "accounts"
+    }
+  },
+  "steps": []
+}

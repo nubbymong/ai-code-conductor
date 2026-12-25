@@ -1,0 +1,15 @@
+{
+  "name": "Tips and shortcuts",
+  "group": "start",
+  "line": "Learn one small thing at a time, at the sidebar's foot.",
+  "button": {
+    "label": "Show the tip",
+    "opens": {
+      "sidebar": {
+        "file": "src/renderer/components/sidebar/AskConductorDock.tsx",
+        "uxid": "sidebar-tip-pill"
+      }
+    }
+  },
+  "steps": []
+}

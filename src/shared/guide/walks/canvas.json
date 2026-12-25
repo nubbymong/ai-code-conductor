@@ -1,0 +1,354 @@
+{
+  "name": "Agent Canvas",
+  "group": "work",
+  "line": "Claude shows you a page. You pin notes on it and send them back.",
+  "button": {
+    "label": "Open the canvas",
+    "opens": {
+      "session": {
+        "file": "src/renderer/components/AgentCanvasButton.tsx",
+        "testid": "canvas-button"
+      }
+    }
+  },
+  "words": "canvas review mockup design notes approve reject page",
+  "since": "2.1",
+  "small": "A review surface for anything visual the agent makes.",
+  "sample": {
+    "states": {
+      "storefront": "idle"
+    },
+    "setup": [
+      {
+        "do": "press",
+        "target": {
+          "file": "src/renderer/components/ResumeWindow.tsx",
+          "testid": "resume-window-resume"
+        },
+        "expect": [
+          {
+            "gone": {
+              "file": "src/renderer/components/ResumeWindow.tsx",
+              "testid": "resume-window"
+            }
+          },
+          {
+            "terminal": "accept edits on"
+          },
+          {
+            "gone": {
+              "file": "src/renderer/components/RestoringCover.tsx",
+              "testid": "restoring-overlay"
+            }
+          },
+          {
+            "gone": {
+              "file": "src/renderer/components/RestoringCover.tsx",
+              "testid": "restoring-cover"
+            }
+          }
+        ]
+      },
+      {
+        "do": "press",
+        "target": {
+          "map": "tab-strip.session-tab.tab",
+          "text": "infra"
+        },
+        "expect": {
+          "map": "tab-strip.session-tab.tab",
+          "text": "infra",
+          "attr": [
+            "aria-current",
+            "true"
+          ]
+        }
+      },
+      {
+        "do": "press",
+        "target": {
+          "map": "tab-strip.session-tab.tab",
+          "text": "promo codes"
+        },
+        "expect": {
+          "map": "tab-strip.session-tab.tab",
+          "text": "promo codes",
+          "attr": [
+            "aria-current",
+            "true"
+          ]
+        }
+      },
+      {
+        "do": "press",
+        "target": {
+          "file": "src/renderer/components/Sidebar.tsx",
+          "testid": "panel-tab-running"
+        },
+        "expect": [
+          {
+            "file": "src/renderer/components/Sidebar.tsx",
+            "testid": "running-list"
+          },
+          {
+            "terminal": "accept edits on"
+          },
+          {
+            "file": "src/renderer/components/AgentCanvasButton.tsx",
+            "testid": "canvas-button"
+          }
+        ]
+      }
+    ]
+  },
+  "views": {
+    "bar": {
+      "parts": [
+        {
+          "file": "src/renderer/components/AgentCanvasButton.tsx",
+          "testid": "canvas-button"
+        }
+      ],
+      "max": 1,
+      "min": 0.9
+    },
+    "barS": {
+      "parts": [
+        {
+          "file": "src/renderer/components/AgentCanvasButton.tsx",
+          "testid": "canvas-button"
+        }
+      ],
+      "max": 1
+    },
+    "canvas": {
+      "parts": [
+        {
+          "file": "src/renderer/components/AgentCanvasPane.tsx",
+          "testid": "canvas-content-frame"
+        },
+        {
+          "file": "src/renderer/components/CanvasNotesPanel.tsx",
+          "testid": "canvas-submit"
+        }
+      ],
+      "min": 0.7
+    },
+    "left": {
+      "parts": [
+        {
+          "file": "src/renderer/components/AgentCanvasPane.tsx",
+          "testid": "canvas-content-frame"
+        }
+      ]
+    },
+    "right": {
+      "parts": [
+        {
+          "file": "src/renderer/components/CanvasNotesPanel.tsx",
+          "testid": "composer-textarea"
+        },
+        {
+          "file": "src/renderer/components/CanvasNotesPanel.tsx",
+          "testid": "canvas-submit"
+        }
+      ]
+    },
+    "lines": {
+      "parts": [
+        {
+          "terminal": "Review R2"
+        },
+        {
+          "terminal": "Reading your notes"
+        }
+      ],
+      "max": 0.8
+    }
+  },
+  "steps": [
+    {
+      "title": "Open the canvas",
+      "says": "Claude can put a page on the session's canvas for you to look at. This button opens it.",
+      "words": "canvas button mockup mockups design look preview",
+      "view": [
+        "bar",
+        "barS"
+      ],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/AgentCanvasButton.tsx",
+            "testid": "canvas-button"
+          },
+          "expect": [
+            {
+              "file": "src/renderer/components/AgentCanvasPane.tsx",
+              "testid": "canvas-content-frame"
+            },
+            {
+              "frame": "canvas-content-frame",
+              "uxid": "option-a-discount"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "The page Claude made",
+      "says": "The canvas shows the page Claude made, right inside the app.",
+      "words": "page made shows frame",
+      "view": [
+        "canvas",
+        "left"
+      ],
+      "shows": [
+        {
+          "file": "src/renderer/components/AgentCanvasPane.tsx",
+          "testid": "canvas-content-frame"
+        }
+      ],
+      "acts": [
+        {
+          "do": "wait"
+        }
+      ]
+    },
+    {
+      "title": "Point at a part",
+      "says": "Press a part of the page and your next note is about that part.",
+      "words": "point part element select pin target inspect",
+      "view": [
+        "canvas",
+        "left"
+      ],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "frame": "canvas-content-frame",
+            "uxid": "option-a-discount"
+          },
+          "expect": {
+            "file": "src/renderer/components/CanvasNotesPanel.tsx",
+            "testid": "composer-clear-focus"
+          }
+        }
+      ]
+    },
+    {
+      "title": "Write the note",
+      "says": "Say what should change, in your own words.",
+      "words": "note notes write comment feedback annotate say",
+      "view": [
+        "canvas",
+        "right"
+      ],
+      "acts": [
+        {
+          "do": "type",
+          "target": {
+            "file": "src/renderer/components/CanvasNotesPanel.tsx",
+            "testid": "composer-textarea"
+          },
+          "text": "Make the saving stand out, just above the total.",
+          "aim": "type",
+          "expect": {
+            "file": "src/renderer/components/CanvasNotesPanel.tsx",
+            "testid": "composer-textarea",
+            "value": "Make the saving stand out, just above the total."
+          }
+        }
+      ]
+    },
+    {
+      "title": "Add the note",
+      "says": "Add note puts it in your review, pinned to the part you pointed at.",
+      "words": "add pinned keep joins",
+      "view": [
+        "canvas",
+        "right"
+      ],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/CanvasNotesPanel.tsx",
+            "testid": "composer-add-note"
+          },
+          "expect": {
+            "file": "src/renderer/components/CanvasNotesPanel.tsx",
+            "testid": "composer-textarea",
+            "value": ""
+          }
+        }
+      ]
+    },
+    {
+      "title": "Reject this version",
+      "says": "A review approves the page or rejects it. Your notes go with either.",
+      "words": "reject rejects approve approves decision verdict accept refuse",
+      "view": [
+        "canvas",
+        "right"
+      ],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/CanvasNotesPanel.tsx",
+            "testid": "decision-reject"
+          }
+        }
+      ]
+    },
+    {
+      "title": "Send the review",
+      "says": "One press sends all your notes to the session as one review.",
+      "words": "send sends submit review deliver",
+      "view": [
+        "canvas",
+        "right"
+      ],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/CanvasNotesPanel.tsx",
+            "testid": "canvas-submit"
+          },
+          "expect": {
+            "terminal": "Review R2"
+          }
+        }
+      ]
+    },
+    {
+      "title": "The line arrives",
+      "says": "The session gets one line that names the review. Claude then reads your notes from the canvas.",
+      "words": "line arrives reads gets result after",
+      "view": [
+        "canvas",
+        "lines"
+      ],
+      "cut": true,
+      "shows": [
+        {
+          "terminal": "Review R2"
+        },
+        {
+          "terminal": "Reading your notes"
+        }
+      ],
+      "acts": [
+        {
+          "do": "wait",
+          "expect": {
+            "terminal": "Reading your notes"
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "name": "GitHub panel",
+  "group": "work",
+  "line": "Your branch's pull request, checks and reviews, beside the session.",
+  "button": {
+    "label": "Show GitHub",
+    "opens": {
+      "session": {
+        "file": "src/renderer/components/SessionHeader.tsx",
+        "testid": "session-group-github"
+      }
+    }
+  },
+  "steps": []
+}

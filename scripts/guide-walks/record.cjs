@@ -1,0 +1,566 @@
+// The Feature Guide recorder: runs a walk (src/shared/guide/walks/<name>.json,
+// its shape in src/shared/guide/types.ts) against the app on the sample data of
+// scripts/readme-shots, and writes for each step the pictures before, while the
+// screen changes and after, the box and on-screen name of everything the step
+// points at, and the box of every view it names. A target that is not there, is
+// hidden or cannot be pressed stops the walk with one line. Runs only on a
+// GitHub-hosted Windows runner.
+//
+//   node scripts/guide-walks/record.cjs --exe <app exe> --app-version <v> --out <dir>
+//        [--walks first-config,canvas] [--themes dark,light] [--walk-file <file>]
+//
+// Without --walks, every walk that has steps. Boxes are in CSS pixels of a 1500
+// by 940 window; pictures have twice as many.
+
+'use strict'
+
+const crypto = require('crypto')
+const fs = require('fs')
+const path = require('path')
+const { execFileSync } = require('child_process')
+const { hostedRunnerRefusal } = require('../perf/lib/guard.cjs')
+const { REPO, loadMap, selectorOf } = require('./lib/map.cjs')
+const hooks = require('./lib/hooks.cjs')
+
+const refusal = hostedRunnerRefusal({ platform: process.platform, env: process.env })
+if (refusal) { console.error('refusing: ' + refusal); process.exit(2) }
+
+const { chromium } = require(path.join(REPO, 'node_modules', 'playwright-core'))
+const STAGE_DIR = path.join(REPO, 'scripts', 'readme-shots', 'stage')
+const CONTENT = require(path.join(STAGE_DIR, 'content.js'))
+const STAGE_ROOTS = require(path.join(STAGE_DIR, 'stage-root.js'))
+
+const WINDOW = { width: 1500, height: 940, scale: 2 }
+const FRAME_MS = 83
+const STILL_FRAMES = 4
+const FILM_MS = 2000
+const MAX_FRAMES = 24
+const WAIT_MS = 30000
+const PORT = 9335
+/** Where the pointer goes when a step takes it away: the title bar's own name, which has no words of its own. */
+const AWAY = [WINDOW.width / 2, 12]
+
+const argv = process.argv.slice(2)
+const opt = (name, fallback) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : fallback }
+const EXE = opt('--exe', process.env.CCC_STAGE_APP_EXE || '')
+const VERSION = opt('--app-version', '')
+const OUT = path.resolve(opt('--out', 'guide-rec'))
+const THEMES = opt('--themes', 'dark').split(',').filter(Boolean)
+const WALK_DIR = path.join(REPO, 'src', 'shared', 'guide', 'walks')
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+const hashOf = (buf) => crypto.createHash('sha1').update(buf).digest('hex')
+const pad = (n) => String(n).padStart(2, '0')
+const MAP = loadMap()
+
+/** The walks to run: the named ones, or every walk that has steps. */
+function walkFiles() {
+  if (opt('--walk-file')) return [path.resolve(opt('--walk-file'))]
+  const asked = opt('--walks')
+  const all = fs.readdirSync(WALK_DIR).filter((f) => f.endsWith('.json')).map((f) => f.replace(/\.json$/, ''))
+  const names = asked ? asked.split(',').filter(Boolean) : all.filter((n) => JSON.parse(fs.readFileSync(path.join(WALK_DIR, `${n}.json`), 'utf8')).steps.length)
+  for (const n of names) if (!all.includes(n)) throw new Error(`no walk is called ${n}`)
+  return names.map((n) => path.join(WALK_DIR, `${n}.json`))
+}
+
+/** A sample session, by the label on its card. */
+const sampleSession = (label) => CONTENT.SESSIONS.find((x) => x.label === label)
+
+// ── the sample data and the app ──────────────────────────────────────────────
+function stageEnv(root) {
+  return { ...process.env, CCC_STAGE_ROOT: root, CCC_STAGE_APP_EXE: EXE, CCC_STAGE_SCALE: String(WINDOW.scale) }
+}
+function script(env, file, args) {
+  execFileSync(process.execPath, [path.join(STAGE_DIR, file), ...args], { env, stdio: 'inherit', timeout: 180000 })
+}
+
+/** Each theme has a start and a data folder of its own. */
+async function startApp(id, walk, theme) {
+  const root = `C:\\guide\\${id}-${theme}`
+  const env = stageEnv(root)
+  const seed = ['--app-version', VERSION, '--dom-terminals', '--guide', '--theme', theme]
+  const launch = ['start', '--size', `${WINDOW.width}x${WINDOW.height}`]
+  script(env, 'seed.js', seed)
+  const stage = STAGE_ROOTS.resolveStage(env)
+  const given = { id, theme, env, stage, exe: EXE }
+  await hooks.run('before', id, given)
+  script(env, 'launch.js', launch) // the first start: the app makes its own folders
+  script(env, 'launch.js', ['stop'])
+  script(env, 'seed.js', [...seed, '--reuse-backup'])
+  await hooks.run('states', id, given)
+  const stageFile = path.join(stage.NPM_BIN, 'fake-stage.json')
+  const fake = JSON.parse(fs.readFileSync(stageFile, 'utf8'))
+  fake.guide.states = Object.fromEntries(Object.entries((walk.sample || {}).states || {}).map(([label, state]) => {
+    const session = sampleSession(label)
+    if (!session) throw new Error(`no sample session is called ${label}`)
+    return [session.id, state]
+  }))
+  fs.writeFileSync(stageFile, JSON.stringify(fake, null, 2))
+  script(env, 'launch.js', launch)
+  return env
+}
+
+async function attach() {
+  let browser = null
+  for (let i = 0; i < 60 && !browser; i++) {
+    try { browser = await chromium.connectOverCDP(`http://127.0.0.1:${PORT}`) } catch { await sleep(1000) }
+  }
+  if (!browser) throw new Error('the app never answered on its debug port')
+  for (let i = 0; i < 60; i++) {
+    const page = browser.contexts().flatMap((c) => c.pages()).find((p) => /out\/renderer\/index\.html/.test(p.url()))
+    if (page) return { browser, page }
+    await sleep(1000)
+  }
+  throw new Error('the app window never appeared')
+}
+
+// ── targets ──────────────────────────────────────────────────────────────────
+const KEYS = ['testid', 'uxid', 'tour', 'label', 'button']
+/** What a part is called in a failure line and in steps.json. */
+function nameOfRef(t) {
+  if (t.map) return `${t.map}${t.text ? ` "${t.text}"` : ''}`
+  if (t.terminal) return `terminal text "${t.terminal}"`
+  const key = KEYS.find((k) => t[k])
+  const extra = [t.dataValue && `value ${t.dataValue}`, t.text && `"${t.text}"`, t.session && `session ${t.session}`].filter(Boolean).join(', ')
+  return `${t.file || 'page content'}: ${key ? `${key} ${t[key]}` : 'card'}${extra ? ` (${extra})` : ''}`
+}
+
+function locate(page, t) {
+  if (t.terminal) return page.locator('.xterm-rows > div').filter({ hasText: t.terminal })
+  const scope = t.frame ? page.frameLocator(`[data-testid="${t.frame}"] iframe`) : t.within ? page.locator(t.within) : page
+  if (t.button) return scope.getByRole('button', { name: t.button, exact: true })
+  let css = ''
+  if (t.map) {
+    const element = MAP.get(t.map)
+    if (!element) throw new Error(`${t.map} is not on the feature map`)
+    css = selectorOf(element.anchor)
+  } else if (t.testid) css = `[data-testid="${t.testid}"]`
+  else if (t.uxid) css = `[data-ux-id="${t.uxid}"]`
+  else if (t.tour) css = `[data-tour="${t.tour}"]`
+  else if (t.label) css = `[aria-label="${t.label}"]`
+  if (t.dataValue) css += `[data-value="${t.dataValue}"]`
+  let found
+  if (t.session) {
+    // A sample session is found by its id; a session made during the walk by the name on its card.
+    const session = sampleSession(t.session)
+    const card = session
+      ? scope.locator(`[data-session-id="${session.id}"][data-state]`)
+      : scope.locator('[data-session-id][data-state]').filter({ hasText: t.session })
+    found = css ? card.locator(css) : card
+  } else found = scope.locator(css)
+  if (t.text) found = found.filter({ hasText: t.text })
+  if (t.titled) found = found.locator('xpath=ancestor-or-self::*[@title][1]')
+  return found
+}
+
+const visibleCount = async (page, t) => locate(page, t).filter({ visible: true }).count().catch(() => 0)
+
+/** The one visible element a part names, or a failure that says what is wrong. */
+async function present(page, t, { press = false, timeout = WAIT_MS } = {}) {
+  const all = locate(page, t)
+  const seen = all.filter({ visible: true })
+  try {
+    await seen.first().waitFor({ state: 'visible', timeout })
+  } catch {
+    throw new Error(`${nameOfRef(t)} ${(await all.count()) ? 'is hidden' : 'is not there'}`)
+  }
+  const count = await seen.count()
+  if (count > 1 && t.nth === undefined && !t.terminal) throw new Error(`${nameOfRef(t)} names ${count} things on the screen`)
+  const one = t.terminal ? seen.last() : seen.nth(t.nth || 0)
+  if (press) {
+    const why = await one.evaluate((el) => {
+      if (el.disabled || el.getAttribute('aria-disabled') === 'true') return 'is disabled'
+      el.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+      const r = el.getBoundingClientRect()
+      const top = el.ownerDocument.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)
+      if (top && (top === el || el.contains(top) || top.contains(el))) return ''
+      return `is covered by ${top ? top.getAttribute('data-testid') || top.tagName.toLowerCase() : 'nothing'}`
+    })
+    if (why) throw new Error(`${nameOfRef(t)} cannot be pressed: it ${why}`)
+  }
+  return one
+}
+
+/** Where an element is. One laid out as its children alone has no box of its
+ *  own: theirs, taken together. */
+async function boxOf(one) {
+  return (await one.boundingBox()) || (await one.evaluate((el) => {
+    const all = [...el.querySelectorAll('*')].map((c) => c.getBoundingClientRect()).filter((r) => r.width && r.height)
+    if (!all.length) return null
+    const x = Math.min(...all.map((r) => r.left))
+    const y = Math.min(...all.map((r) => r.top))
+    return { x, y, width: Math.max(...all.map((r) => r.right)) - x, height: Math.max(...all.map((r) => r.bottom)) - y }
+  }))
+}
+const rounded = (box) => (box ? [box.x, box.y, box.width, box.height].map((v) => Math.round(v * 10) / 10) : null)
+
+async function describe(page, t) {
+  const one = await present(page, t, { timeout: 2000 })
+  const box = await boxOf(one)
+  const said = await one.evaluate((el) => ({
+    name: (el.getAttribute('aria-label') || el.innerText || el.value || el.getAttribute('placeholder') || el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 160),
+    title: (el.getAttribute('title') || (el.closest('[title]') ? el.closest('[title]').getAttribute('title') : '') || '').slice(0, 200),
+  }))
+  const element = t.map ? MAP.get(t.map) : null
+  const own = Object.entries(t).filter(([k]) => [...KEYS, 'terminal', 'within'].includes(k))
+  return {
+    id: t.map || null,
+    file: t.map ? element.files[0] : t.file || null,
+    // A session card has no test id of its own: it is found by the session it carries.
+    anchor: t.map ? element.anchor : own.length ? Object.fromEntries(own) : { attribute: 'data-session-id' },
+    ...(t.session ? { session: t.session } : {}),
+    ...(t.frame ? { insidePage: t.frame } : {}),
+    mapped: !!t.map,
+    name: said.name,
+    ...(said.title ? { title: said.title } : {}),
+    box: rounded(box),
+  }
+}
+
+/** Whether what an act expects has come about (never throws). */
+async function met(page, expect) {
+  if (!expect) return true
+  for (const want of [].concat(expect)) {
+    if (want.gone) { if (await visibleCount(page, want.gone)) return false; continue }
+    if (want.value !== undefined) {
+      const value = await locate(page, want).first().inputValue({ timeout: 500 }).catch(() => null)
+      if (value !== want.value) return false
+      continue
+    }
+    if (want.has) {
+      const text = await locate(page, want).filter({ visible: true }).first().innerText({ timeout: 500 }).catch(() => '')
+      if (!text.toLowerCase().includes(want.has.toLowerCase())) return false
+      continue
+    }
+    if (want.attr) {
+      const value = await locate(page, want).first().getAttribute(want.attr[0], { timeout: 500 }).catch(() => null)
+      if (value !== want.attr[1]) return false
+      continue
+    }
+    if (!(await visibleCount(page, want))) return false
+  }
+  return true
+}
+const expectWords = (expect) => [].concat(expect || []).map((w) => (w.gone ? `${nameOfRef(w.gone)} to go` : `${nameOfRef(w)}${w.value !== undefined ? ` to read "${w.value}"` : ''}${w.has ? ` to say "${w.has}"` : ''}${w.attr ? ` to have ${w.attr.join('=')}` : ''}`)).join(' and ')
+
+// ── pictures ─────────────────────────────────────────────────────────────────
+/** Two ways to take the screen: `still` for the pictures before and after (WebP
+ *  80), `quick` for the ones taken while it changes (a fast JPEG, turned into
+ *  WebP when the step is done, so that about twelve a second can be taken). */
+async function camera(page) {
+  const cdp = await page.context().newCDPSession(page)
+  // The app already draws at WINDOW.scale (CCC_STAGE_SCALE); only the size is
+  // held here, whatever the runner's screen allows the window itself.
+  await cdp.send('Emulation.setDeviceMetricsOverride', { width: WINDOW.width, height: WINDOW.height, deviceScaleFactor: 0, mobile: false })
+  const took = []
+  const shoot = async (how) => {
+    const t0 = Date.now()
+    const { data } = await cdp.send('Page.captureScreenshot', how)
+    took.push(Date.now() - t0)
+    return Buffer.from(data, 'base64')
+  }
+  return {
+    still: () => shoot({ format: 'webp', quality: 80 }),
+    quick: () => shoot({ format: 'jpeg', quality: 92, optimizeForSpeed: true }),
+    meanMs: () => Math.round(took.reduce((a, b) => a + b, 0) / Math.max(1, took.length)),
+  }
+}
+
+/** Do something and film the screen until what is expected has come about and
+ *  the screen has stopped changing, or has had two seconds to. Frames equal to
+ *  the one before (the first: to `base`) are left out. */
+async function film(page, cam, action, expect, base) {
+  const t0 = Date.now()
+  let done = false
+  let failed = null
+  const doing = action().catch((e) => { failed = e }).finally(() => { done = true })
+  const frames = []
+  let last = base ? hashOf(base) : ''
+  let prior = ''
+  let same = 0
+  let metAt = null
+  for (;;) {
+    const started = Date.now()
+    const data = await cam.quick()
+    const h = hashOf(data)
+    // A blinking caret alternates between two pictures: that is a still screen.
+    if (h !== last && h !== prior) { frames.push({ ms: started - t0, data }); same = 0 } else same++
+    if (h !== last) { prior = last; last = h }
+    if (metAt === null && done && (failed || (await met(page, expect)))) metAt = Date.now() - t0
+    if (metAt !== null && (failed || same >= STILL_FRAMES || Date.now() - t0 - metAt >= FILM_MS)) break
+    if (metAt === null && Date.now() - t0 > WAIT_MS) throw new Error(`waited ${WAIT_MS / 1000} s for ${expectWords(expect) || 'the action'}`)
+    await sleep(Math.max(0, FRAME_MS - (Date.now() - started)))
+  }
+  await doing
+  if (failed) throw failed
+  const tookMs = frames.length ? frames[frames.length - 1].ms : 0
+  const kept = frames.length <= MAX_FRAMES ? frames : Array.from({ length: MAX_FRAMES }, (_, i) => frames[Math.round((i * (frames.length - 1)) / (MAX_FRAMES - 1))])
+  return { frames: kept, tookMs }
+}
+
+/** A quick frame as WebP, and the part of it that differs from `base` (both
+ *  quick pictures), cut out: what a page can lay over the picture before. */
+async function develop(page, base, frame) {
+  return page.evaluate(async ([a, b]) => {
+    const image = async (b64) => createImageBitmap(new Blob([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], { type: 'image/jpeg' }))
+    const [one, two] = [await image(a), await image(b)]
+    const read = (bmp) => { const c = new OffscreenCanvas(bmp.width, bmp.height); const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(bmp, 0, 0); return x.getImageData(0, 0, bmp.width, bmp.height) }
+    const webp = async (canvas) => {
+      const bytes = new Uint8Array(await (await canvas.convertToBlob({ type: 'image/webp', quality: 0.8 })).arrayBuffer())
+      let s = ''
+      for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000))
+      return btoa(s)
+    }
+    const draw = (w, h, x, y) => { const c = new OffscreenCanvas(w, h); c.getContext('2d').drawImage(two, -x, -y); return c }
+    const full = await webp(draw(two.width, two.height, 0, 0))
+    const p = new Uint32Array(read(one).data.buffer)
+    const q = new Uint32Array(read(two).data.buffer)
+    const w = two.width
+    let left = w, top = two.height, right = -1, bottom = -1
+    for (let i = 0; i < q.length; i++) {
+      if (p[i] === q[i]) continue
+      const x = i % w
+      const y = (i - x) / w
+      if (x < left) left = x
+      if (x > right) right = x
+      if (y < top) top = y
+      if (y > bottom) bottom = y
+    }
+    if (right < 0) return { full, part: null }
+    const size = [right - left + 1, bottom - top + 1]
+    return { full, part: { x: left, y: top, w: size[0], h: size[1], data: await webp(draw(size[0], size[1], left, top)) } }
+  }, [base.toString('base64'), frame.toString('base64')])
+}
+
+// ── one act ──────────────────────────────────────────────────────────────────
+const PRESSED = ['press', 'type']
+
+/** The act as two moves: the pointer to the part, then what is done there. */
+async function prepare(page, act) {
+  if (act.do === 'wait') return { move: null, go: async () => {} }
+  if (act.do === 'key') return { move: null, go: async () => { await page.keyboard.press(act.key) } }
+  if (act.do !== 'rest' && !PRESSED.includes(act.do)) throw new Error(`this recorder cannot do "${act.do}" yet`)
+  const one = await present(page, act.target, { press: act.do !== 'rest' })
+  const box = await boxOf(one)
+  const at = act.at || [0.5, 0.5]
+  const point = [box.x + box.width * at[0], box.y + box.height * at[1]]
+  const move = () => page.mouse.move(point[0], point[1], { steps: 8 })
+  const go = async () => {
+    if (act.do === 'rest') return
+    await page.mouse.down()
+    await page.mouse.up()
+    if (act.do === 'type') await page.keyboard.type(act.text, { delay: 45 })
+  }
+  return { one, move, go }
+}
+
+/** How a part looks, as far as a pointer on it can change it. */
+const lookOf = (one) => one.evaluate((el) => {
+  const s = getComputedStyle(el)
+  return [s.backgroundColor, s.color, s.borderColor, s.boxShadow, s.filter, s.opacity, s.outlineColor].join('|')
+})
+/** Wait until the pointer is on the part and its own changes have run. */
+async function underPointer(one) {
+  const t0 = Date.now()
+  while (!(await one.evaluate((el) => el.matches(':hover') && el.getAnimations().every((a) => a.playState !== 'running')))) {
+    if (Date.now() - t0 > WAIT_MS) throw new Error('the part never came under the pointer')
+    await sleep(FRAME_MS)
+  }
+}
+
+/** An act that is done and not recorded (the walk's setup). */
+async function runAct(page, cam, act) {
+  const { move, go } = await prepare(page, act)
+  await film(page, cam, async () => { if (move) await move(); await go() }, act.expect)
+}
+
+/** What the part's own title says under a resting pointer (the system draws it,
+ *  and no picture holds it): it must say the words the walk says it does. */
+async function told(page, act) {
+  if (!act.tells) return null
+  const said = (await describe(page, act.target)).title || ''
+  if (!said.toLowerCase().includes(act.tells.toLowerCase())) throw new Error(`${nameOfRef(act.target)} says "${said}" under the pointer, not "${act.tells}"`)
+  return said
+}
+
+async function recordAct(page, cam, act, dir, stem, picture, write) {
+  const { one, move, go } = await prepare(page, act)
+  const target = act.target ? await describe(page, act.target) : null
+  const before = await cam.still()
+  const base = await cam.quick()
+  const record = { do: act.do, ...(act.text ? { text: act.text } : {}), ...(act.key ? { key: act.key } : {}), ...(act.aim ? { aim: act.aim } : {}), target, before: picture(`${stem}-before.webp`, before) }
+  if (move && act.do !== 'rest') {
+    const was = act.lit ? await lookOf(one) : null
+    await film(page, cam, move)
+    if (act.lit) {
+      await underPointer(one)
+      record.lit = (await lookOf(one)) !== was
+      if (!record.lit) console.log(`  note: ${nameOfRef(act.target)} looks the same under the pointer`)
+    }
+    record.over = picture(`${stem}-over.webp`, await cam.still())
+  }
+  const action = act.do === 'rest' && move ? move : go
+  const { frames, tookMs } = await film(page, cam, action, act.expect, base)
+  const said = await told(page, act)
+  if (said) record.tells = said
+  if (act.leave) await film(page, cam, () => page.mouse.move(AWAY[0], AWAY[1], { steps: 4 }))
+  const after = await cam.still()
+  const last = await cam.quick()
+  const cut = (name, part) => ({ file: write(name, Buffer.from(part.data, 'base64')), x: part.x, y: part.y, w: part.w, h: part.h })
+  record.frames = []
+  for (const [j, f] of frames.entries()) {
+    const made = await develop(page, base, f.data)
+    const entry = { file: write(`${stem}-f${pad(j + 1)}.webp`, Buffer.from(made.full, 'base64')), ms: f.ms }
+    if (made.part) entry.changed = cut(`${stem}-f${pad(j + 1)}-part.webp`, made.part)
+    record.frames.push(entry)
+  }
+  record.after = picture(`${stem}-after.webp`, after)
+  const whole = (await develop(page, base, last)).part
+  if (whole) record.changed = cut(`${stem}-after-part.webp`, whole)
+  record.tookMs = tookMs
+  return record
+}
+
+// ── one walk ─────────────────────────────────────────────────────────────────
+/** What a step says it shows, as it stands now; an element that was there only
+ *  before the acts is told as it was then. */
+async function shownNow(page, wanted, before) {
+  const found = []
+  for (const [k, t] of wanted.entries()) {
+    const now = (await visibleCount(page, t)) ? await describe(page, t) : null
+    if (!now && !before[k]) await describe(page, t) // throws, naming it
+    found.push({ ...(now || before[k]), ...(t.view ? { view: t.view } : {}), in: [before[k] && 'before', now && 'after'].filter(Boolean), ...(before[k] && now ? { boxBefore: before[k].box } : {}) })
+  }
+  return found
+}
+
+/** Widen each view a step names by the parts of it that stand on the screen now:
+ *  one box for a view, the same for every step that looks through it. */
+async function lookAt(page, walk, step, views) {
+  const names = new Set([...step.view, ...(step.shows || []).map((s) => s.view).filter(Boolean)])
+  for (const name of names) {
+    const view = (walk.views || {})[name]
+    if (!view) throw new Error(`the walk has no view called ${name}`)
+    for (const part of view.parts) {
+      let box = null
+      if (part === 'window') box = [0, 0, WINDOW.width, WINDOW.height]
+      else if (await visibleCount(page, part)) box = rounded(await boxOf(locate(page, part).filter({ visible: true }).first()))
+      if (!box) continue
+      const was = views[name]
+      if (!was) { views[name] = box; continue }
+      const x = Math.min(was[0], box[0])
+      const y = Math.min(was[1], box[1])
+      views[name] = [x, y, Math.max(was[0] + was[2], box[0] + box[2]) - x, Math.max(was[1] + was[3], box[1] + box[3]) - y]
+    }
+  }
+}
+
+async function recordWalk(page, cam, walk, dir) {
+  fs.mkdirSync(dir, { recursive: true })
+  const write = (name, data) => { fs.writeFileSync(path.join(dir, name), data); return name }
+  const steps = []
+  const views = {}
+  let previous = null
+  const picture = (name, data) => {
+    if (previous && previous.hash === hashOf(data)) return previous.name
+    previous = { hash: hashOf(data), name: write(name, data) }
+    return name
+  }
+  for (const [i, step] of walk.steps.entries()) {
+    const n = i + 1
+    try {
+      const wanted = step.shows || []
+      const shownBefore = []
+      for (const t of wanted) shownBefore.push((await visibleCount(page, t)) ? await describe(page, t) : null)
+      await lookAt(page, walk, step, views)
+      const record = { n, title: step.title, says: step.says, view: step.view, ...(step.cut ? { cut: true } : {}), ...(step.rest ? { rest: step.rest } : {}), ...(step.words ? { words: step.words } : {}), acts: [] }
+      for (const [j, act] of step.acts.entries()) {
+        record.acts.push(await recordAct(page, cam, act, dir, `${pad(n)}-${j + 1}`, picture, write))
+        await lookAt(page, walk, step, views)
+      }
+      // The names and boxes of what is shown have to fit the picture, and a
+      // terminal can move a line between the two: taken again until nothing
+      // has moved.
+      let shows
+      for (let go = 0; ; go++) {
+        shows = await shownNow(page, wanted, shownBefore)
+        record.after = picture(`${pad(n)}-after.webp`, await cam.still())
+        const again = await shownNow(page, wanted, shownBefore)
+        if (go === 3 || JSON.stringify(again.map((x) => x.box)) === JSON.stringify(shows.map((x) => x.box))) break
+      }
+      record.shows = shows
+      steps.push(record)
+      console.log(`  step ${n} "${step.title}": ${record.acts.reduce((a, x) => a + x.frames.length, 0)} frames, ${record.acts.reduce((a, x) => a + x.tookMs, 0)} ms`)
+    } catch (e) {
+      try { write(`${pad(n)}-FAILED.webp`, await cam.still()) } catch { /* the window is gone */ }
+      throw new Error(`WALK FAILED ${walk.name}: step ${n} "${step.title}": ${String(e.message).split('\n')[0]}`)
+    }
+  }
+  return { steps, views }
+}
+
+/** Every element a walk names that the feature map does not have yet. */
+function toMap(steps) {
+  const found = new Map()
+  for (const s of steps) {
+    for (const t of [...s.acts.map((a) => a.target), ...(s.shows || [])]) {
+      if (!t || t.mapped || !t.file) continue
+      const key = `${t.file}\t${JSON.stringify(t.anchor)}`
+      if (!found.has(key)) found.set(key, { file: t.file, anchor: t.anchor, hasTestId: !!t.anchor.testid, name: t.name.slice(0, 60), steps: [] })
+      if (!found.get(key).steps.includes(s.n)) found.get(key).steps.push(s.n)
+    }
+  }
+  return [...found.values()]
+}
+
+async function main() {
+  if (!EXE || !VERSION) throw new Error('--exe and --app-version are needed')
+  fs.mkdirSync(OUT, { recursive: true })
+  const files = walkFiles()
+  const failures = []
+  const todo = []
+  for (const theme of THEMES) {
+    for (const file of files) {
+      const walk = JSON.parse(fs.readFileSync(file, 'utf8'))
+      const id = path.basename(file, '.json')
+      const dir = path.join(OUT, id, theme)
+      const t0 = Date.now()
+      console.log(`--- ${id} (${theme}) ---`)
+      let env = null
+      let browser = null
+      try {
+        env = await startApp(id, walk, theme)
+        const got = await attach()
+        browser = got.browser
+        const page = got.page
+        const cam = await camera(page)
+        for (const [i, act] of ((walk.sample || {}).setup || []).entries()) {
+          try { await runAct(page, cam, act) } catch (e) {
+            fs.mkdirSync(dir, { recursive: true })
+            fs.writeFileSync(path.join(dir, 'setup-FAILED.webp'), await cam.still())
+            throw new Error(`WALK FAILED ${walk.name}: setup ${i + 1}: ${String(e.message).split('\n')[0]}`)
+          }
+        }
+        const { steps, views } = await recordWalk(page, cam, walk, dir)
+        const unmapped = toMap(steps)
+        fs.writeFileSync(path.join(dir, 'steps.json'), JSON.stringify({ feature: id, name: walk.name, theme, build: VERSION, window: WINDOW, views, steps, toMap: unmapped }, null, 2) + '\n')
+        for (const u of unmapped) if (!todo.some((x) => x.file === u.file && JSON.stringify(x.anchor) === JSON.stringify(u.anchor))) todo.push({ file: u.file, anchor: u.anchor, hasTestId: u.hasTestId, name: u.name })
+        console.log(`--- ${id} (${theme}): ${steps.length} steps in ${Math.round((Date.now() - t0) / 1000)} s; a picture took ${cam.meanMs()} ms on average`)
+      } catch (e) {
+        console.error(e.message)
+        failures.push(e.message)
+      } finally {
+        if (browser) await browser.close().catch(() => {})
+        if (env) script(env, 'launch.js', ['stop'])
+      }
+    }
+  }
+  fs.writeFileSync(path.join(OUT, 'to-map.json'), JSON.stringify(todo.sort((a, b) => a.file.localeCompare(b.file)), null, 2) + '\n')
+  if (failures.length) {
+    console.error(`\n${failures.length} walk(s) failed:\n${failures.join('\n')}`)
+    process.exit(1)
+  }
+  process.exit(0)
+}
+
+main().catch((e) => { console.error(e && e.stack ? e.stack : e); process.exit(1) })

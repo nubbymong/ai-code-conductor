@@ -1,0 +1,17 @@
+{
+  "name": "Snap",
+  "group": "work",
+  "line": "Drag a region of the screen. The session gets the picture.",
+  "button": {
+    "label": "Show the Snap button",
+    "opens": {
+      "session": {
+        "file": "src/renderer/components/CommandBar.tsx",
+        "testid": "core-tool-snap"
+      }
+    }
+  },
+  "since": "1.4",
+  "small": "Capture a region of any screen.",
+  "steps": []
+}

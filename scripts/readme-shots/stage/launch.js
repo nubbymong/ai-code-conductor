@@ -55,7 +55,9 @@ function planLaunch(env, captureLaunchEnv, opts = {}) {
   return {
     stage,
     exe: installedExe(env),
-    args: [`--remote-debugging-port=${port}`, `--inspect=${inspectPort}`, `--user-data-dir=${userData}`],
+    // CCC_STAGE_SCALE (the Feature Guide recordings): the app draws at this
+    // many pixels to one, as on a sharp display, so a part can be shown large.
+    args: [`--remote-debugging-port=${port}`, `--inspect=${inspectPort}`, `--user-data-dir=${userData}`, ...(env.CCC_STAGE_SCALE ? [`--force-device-scale-factor=${Number(env.CCC_STAGE_SCALE)}`] : [])],
     env: launchEnv,
     cwd: stage.DATA,
     port,

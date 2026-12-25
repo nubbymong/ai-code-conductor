@@ -1,0 +1,12 @@
+{
+  "name": "Ask a question",
+  "group": "start",
+  "line": "Ask in plain words. It answers from this app's own guide.",
+  "button": {
+    "label": "Ask a question",
+    "opens": {
+      "ask": true
+    }
+  },
+  "steps": []
+}

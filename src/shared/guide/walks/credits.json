@@ -1,0 +1,12 @@
+{
+  "name": "AI credits usage",
+  "group": "look-back",
+  "line": "GitHub Copilot credits used, on the status line.",
+  "button": {
+    "label": "Open Settings, GitHub",
+    "opens": {
+      "settings": "github"
+    }
+  },
+  "steps": []
+}

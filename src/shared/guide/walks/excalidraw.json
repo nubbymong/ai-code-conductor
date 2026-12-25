@@ -1,0 +1,15 @@
+{
+  "name": "Excalidraw",
+  "group": "work",
+  "line": "Freeze a web page and sketch over it.",
+  "button": {
+    "label": "Show Freeze",
+    "opens": {
+      "session": {
+        "file": "src/renderer/components/CommandBar.tsx",
+        "testid": "core-tool-browser"
+      }
+    }
+  },
+  "steps": []
+}
