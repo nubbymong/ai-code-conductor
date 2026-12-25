@@ -354,6 +354,37 @@ require('fs').writeFileSync(process.argv[2], String(c.pid)); c.unref()`)
     }
   }, 600_000)
 
+  it('a program beside one that is no shell, on the same terminal: as the usual way', async () => {
+    const beside = script('beside.js', `const c = require('child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: 'ignore' }); c.unref();
+require('fs').writeFileSync(process.argv[2], String(c.pid)); process.stdin.setRawMode(true); process.stdout.write('READY\\r\\n');
+process.stdin.on('data', () => process.exit(0))`)
+    const alive = (pid: number): boolean => { try { process.kill(pid, 0); return true } catch { return false } }
+    for (const how of ['closed', 'program ended'] as const) {
+      const after: Partial<Record<Way, boolean>> = {}
+      for (const way of WAYS) {
+        const pidFile = path.join(work, `beside-${how}-${way}.pid`.replace(/ /g, '-'))
+        const t = open(way, process.execPath, [beside, pidFile])
+        await until(t, has(t, 'READY'), 'the program')
+        assertWay(t, way)
+        const pid = Number(fs.readFileSync(pidFile, 'utf8').trim())
+        expect(alive(pid), `${way}: the program beside never started`).toBe(true)
+        const at = performance.now()
+        if (how === 'closed') await t.end()
+        else {
+          t.proc.write('x')
+          await Promise.race([t.exit, sleep(30_000)])
+          await t.end()
+        }
+        await sleep(8_000)
+        const lives = alive(pid)
+        if (lives) { try { process.kill(pid, 'SIGKILL') } catch { /* gone */ } }
+        after[way] = lives
+        readings.push({ item: `beside a program, the terminal ${how}`, way, ms: [performance.now() - at], note: `still running afterwards: ${lives ? 'yes' : 'no'}` })
+      }
+      expect(after.helper, `beside a program, ${how}: the usual way left it ${after.usual ? 'running' : 'ended'}`).toBe(after.usual)
+    }
+  }, 300_000)
+
   it('a program that ends at once: its output and its exit code', async () => {
     for (const way of WAYS) {
       const ms: number[] = []
