@@ -344,9 +344,7 @@
       "acts": [
         {
           "do": "wait",
-          "expect": {
-            "terminal": "Reading your notes"
-          }
+          "expect": [{ "terminal": "Reading your notes" }, { "terminal": "esc to interrupt" }]
         }
       ]
     }

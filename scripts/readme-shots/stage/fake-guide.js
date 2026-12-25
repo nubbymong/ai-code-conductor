@@ -152,27 +152,27 @@ exports.run = function run({ argv, STAGE }) {
     return [working, '', rule, ...prompt, rule, `  ${YELLOW}⏵⏵ accept edits on${RESET} ${DIM}(shift+tab to cycle)${RESET}`]
   }
 
-  function clearBlock() {
-    if (blockRows) out(`${ESC}${blockRows}A\r${ESC}J`)
+  // A picture can be taken between two writes, so what takes the bottom lines
+  // away goes out in the same write as what comes in their place.
+  function erase() {
+    const s = blockRows ? `${ESC}${blockRows}A\r${ESC}J` : ''
     blockRows = 0
+    return s
   }
-  function drawBlock() {
+  function drawBlock(above = '') {
     const lines = blockLines()
-    clearBlock()
-    out(lines.join('\n') + '\n')
+    out(erase() + above + lines.join('\n') + '\n')
     blockRows = lines.length
   }
   function paint() {
-    out(`${ESC}?25l${ESC}2J${ESC}3J${ESC}H`)
+    let all = `${ESC}?25l${ESC}2J${ESC}3J${ESC}H`
+    for (const it of items) { const rows = renderItem(it); if (rows.length) all += rows.join('\n') + '\n' }
     blockRows = 0
-    for (const it of items) { const rows = renderItem(it); if (rows.length) out(rows.join('\n') + '\n') }
-    drawBlock()
+    drawBlock(all)
   }
   function push(it) {
     items.push(it)
-    clearBlock()
-    out(renderItem(it).join('\n') + '\n')
-    drawBlock()
+    drawBlock(renderItem(it).join('\n') + '\n')
   }
 
   // ── the status file and the hooks ────────────────────────────────────────

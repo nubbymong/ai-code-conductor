@@ -39,7 +39,7 @@ beforeAll(() => {
   codexHome = join(root, 'codex-home')
   work = join(root, 'work')
   for (const d of [bin, codexHome, work]) mkdirSync(d, { recursive: true })
-  for (const f of ['fake-codex.js', 'fake-guide-codex.js', 'content.js']) copyFileSync(join(STAGE_DIR, f), join(bin, f))
+  for (const f of ['fake-codex.js', 'fake-guide-codex.js', 'fake-guide.js', 'fake-mode.js', 'content.js']) copyFileSync(join(STAGE_DIR, f), join(bin, f))
   hookScript = join(root, 'hook.js')
   hookLog = join(root, 'hook.log')
   writeFileSync(hookScript, `const fs=require('fs');let b='';process.stdin.on('data',(d)=>{b+=d});process.stdin.on('end',()=>fs.appendFileSync(${JSON.stringify(hookLog)},b+'\\n'))`)
@@ -253,5 +253,50 @@ describe('the hook command as Windows writes it', () => {
     expect(hookProgram("node '/home/u/scripts/ccc-codex-hook.js'")).toEqual(['/home/u/scripts/ccc-codex-hook.js'])
     expect(hookProgram('rm -rf /')).toBeNull()
     expect(hookProgram('C:\\x\\other.cmd')).toBeNull()
+  })
+})
+
+// A picture can be taken between two writes of a stand-in. One that takes the
+// bottom lines away and writes them again must do both in a single write.
+describe('a redraw is one write, in both stand-ins', () => {
+  const ERASE = '\x1b[J'
+
+  async function writesOf(script: string[]): Promise<string[]> {
+    const log = join(root, `writes-${children.length}.log`)
+    const preload = join(root, `writes-${children.length}.js`)
+    writeFileSync(preload, `const fs=require('fs');const w=process.stdout.write.bind(process.stdout);process.stdout.write=(s,...a)=>{fs.appendFileSync(${JSON.stringify(log)},JSON.stringify(String(s))+'\\n');return w(s,...a)}`)
+    const child = spawn(process.execPath, ['-r', preload, ...script], { cwd: work, env: env() })
+    children.push(child)
+    let out = ''
+    child.stdout.on('data', (d) => { out += String(d) })
+    const until = async (want: string) => {
+      const t0 = Date.now()
+      while (!out.includes(want)) {
+        if (Date.now() - t0 > 8000) throw new Error(`waited for ${want}`)
+        await new Promise((r) => setTimeout(r, 40))
+      }
+    }
+    await until(ERASE.slice(0, 1))
+    child.stdin.write('run the tests\r')
+    await until('esc to interrupt')
+    await new Promise((r) => setTimeout(r, 1200))
+    child.kill()
+    return readFileSync(log, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l) as string)
+  }
+
+  const holds = (writes: string[]) => {
+    expect(writes.filter((w) => w.includes(ERASE)).length).toBeGreaterThan(2)
+    expect(writes.filter((w) => w.endsWith(ERASE))).toEqual([])
+  }
+
+  it('the Codex stand-in', async () => {
+    stage()
+    holds(await writesOf([join(bin, 'fake-codex.js'), '-m', 'gpt-5.5']))
+  })
+
+  it('the Claude Code stand-in', async () => {
+    const runner = join(root, 'claude-runner.js')
+    writeFileSync(runner, `require(${JSON.stringify(join(bin, 'fake-guide.js'))}).run({ argv: [], STAGE: { home: ${JSON.stringify(join(root, 'home'))}, guide: { theme: 'light' } } })`)
+    holds(await writesOf([runner]))
   })
 })

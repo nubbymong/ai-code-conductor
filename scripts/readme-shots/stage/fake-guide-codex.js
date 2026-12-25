@@ -282,30 +282,30 @@ function drawSession({ argv, STAGE }) {
     return [...working, ...typed, '', footer]
   }
 
-  const clearBlock = () => {
-    if (blockRows) out(`${ESC}${blockRows}A\r${ESC}J`)
+  // A picture can be taken between two writes, so what takes the bottom lines
+  // away goes out in the same write as what comes in their place.
+  function erase() {
+    const s = blockRows ? `${ESC}${blockRows}A\r${ESC}J` : ''
     blockRows = 0
+    return s
   }
-  function drawBlock() {
+  function drawBlock(above = '') {
     const lines = blockLines()
-    clearBlock()
-    out(lines.join('\n') + '\n')
+    out(erase() + above + lines.join('\n') + '\n')
     blockRows = lines.length
   }
   function setTitle() {
     out(`\x1b]0;${state === 'working' ? `${SPIN[tick % SPIN.length]} ` : ''}${folder}\x07`)
   }
   function paint() {
-    out(`${ESC}?25l${ESC}2J${ESC}3J${ESC}H`)
+    let all = `${ESC}?25l${ESC}2J${ESC}3J${ESC}H`
+    for (const it of items) all += renderItem(it).join('\n') + '\n'
     blockRows = 0
-    for (const it of items) out(renderItem(it).join('\n') + '\n')
-    drawBlock()
+    drawBlock(all)
   }
   function push(it) {
     items.push(it)
-    clearBlock()
-    out(renderItem(it).join('\n') + '\n')
-    drawBlock()
+    drawBlock(renderItem(it).join('\n') + '\n')
   }
 
   // ── a turn ──────────────────────────────────────────────────────────────
