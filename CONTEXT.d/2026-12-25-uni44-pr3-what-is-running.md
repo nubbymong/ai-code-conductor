@@ -23,7 +23,7 @@
 
 - What is New: "A card shows what its session is running."
 - What is New: "A quoted notice in your own message is not taken for a real one, in screen reader mode too."
-- What is New: "A hidden Codex tab shows its own model and level on its card."
+- What is New: "A Codex session you are not looking at shows its own model and level on its card."
 - App knowledge: changed in this lane (the sidebar's lines on the card's state and its count).
 - Tips: none new.
 - README: nothing made untrue, nothing to add.

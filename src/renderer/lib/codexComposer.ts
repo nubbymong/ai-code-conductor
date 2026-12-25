@@ -91,7 +91,7 @@ export function codexFooterShown(sessionId: string, deps: CodexFooterDeps = defa
 const sameFooter = (a: CodexFooterReading | null | undefined, b: CodexFooterReading): boolean =>
   !!a && a.model === b.model && a.level === b.level && a.planMode === b.planMode
 
-/** 2.1.3-beta.44: what a reading of a Codex tab's screen puts on its record:
+/** 2.1.3-beta.44: what a reading of a Codex session's screen puts on its record:
  *  its footer, when it says something new. With no footer on the screen (a
  *  popup or a prompt is up) the last reading holds. */
 export function codexFooterPatch(lines: readonly ScreenLine[], sessionId: string, record: Pick<Session, 'codexFooter'>): Pick<Session, 'codexFooter'> | null {
