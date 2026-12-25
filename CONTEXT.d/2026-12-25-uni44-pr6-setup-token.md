@@ -12,8 +12,9 @@ never in a log. Through a login shell it comes in under a name of the app's own,
 and the shell names it just before the program; where it did not come in,
 nothing is started and the tab says so. It is asked for again right before the
 launch is sent (a token replaced for the same account meanwhile is the one
-used), and the app lets the value go once the holder has answered the launch.
-The app sends no request with it. The variables that outrank a sign-in are
+used), and the app lets the value go once the holder has answered the launch. A
+start that ends before its launch goes out holds it until its tab is closed or
+started again. The app sends no request with it. The variables that outrank a sign-in are
 cleared for that start. A tab
 on the token names the token's account and reads signed in, also after an
 attach. A new tab on a machine asks which account when two or more are signed in
@@ -40,7 +41,7 @@ account of a Mac keeps the sign-in it has; no new way to sign in there.
 | --- | --- |
 | The app's credential store file, encrypted with this computer's key store | until Delete, Replace or the account's removal |
 | The daily copies of that file (encrypted the same way) | up to 7 days after it changes |
-| Main process memory: the hidden terminal while it is made, a start of a tab until its launch is answered, Copy | the step it serves |
+| Main process memory: the hidden terminal while it is made, a start of a tab until its launch is answered (where it ends before its launch goes out, until its tab is closed or started again), Copy | the step it serves |
 | This computer's clipboard, after Copy (and its history, where the system keeps one) | until something else is copied or the history is cleared |
 | The start request to a machine, over the app's ssh connection's input | the request |
 | The session helper's memory on that machine | the start, at most as long as the session |
