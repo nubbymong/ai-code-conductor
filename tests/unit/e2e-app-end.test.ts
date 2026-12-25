@@ -780,10 +780,13 @@ describe('an app ended hard is waited for until it is gone', () => {
     const spec = read('session-restore.spec.ts')
     expect(spec).toMatch(/import \{[^}]*\bendAppHard\b[^}]*\} from '\.\/helpers\/electron-app'/)
     expect(spec).not.toMatch(/taskkill['\s]|process\.kill\(|execSync|function hardKill/)
-    // The first launch, each of the five cases on the shared launch, the closing hook, and the case with an app of
-    // its own (2.1.3-beta.44: its close before the reopen, and its two ends).
-    expect(spec.match(/await endAppHard\(/g)).toHaveLength(10)
-    expect(spec.match(/endAppHard\(/g)).toHaveLength(10)
+    // The first launch, each of the five cases on the shared launch, the closing hook, and the two ends of the clean-up
+    // of the case with an app of its own (2.1.3-beta.44). That case's close before its reopen is not one of them: it is
+    // the app's own quit, answered Close all, with the session helper left beside the app, so the programs it holds end.
+    expect(spec.match(/await endAppHard\(/g)).toHaveLength(9)
+    expect(spec.match(/endAppHard\(/g)).toHaveLength(9)
+    expect(spec, 'the restart case keeps the session helper').not.toContain('moveAsideAppHelper')
+    expect(spec, 'and closes by the app\'s own quit, ending the sessions').toContain("getByTestId('close-dialog-discard')")
     const helper = read('helpers/electron-app.ts')
     const fn = helper.slice(helper.indexOf('export async function endAppHard'), helper.indexOf('export async function closeIsolatedApp'))
     const order = ['watchClose(child)', 'killProcessTree(child.pid, since, treeKillMayEndRoot(child))', 'await waitAppGone('].map((s) => fn.indexOf(s))
