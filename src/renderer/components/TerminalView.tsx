@@ -940,6 +940,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
           sessionId,
           bytesReceived,
           cols: size?.cols ?? 0,
+          rows: size?.rows,
           generation: integrityGeneration,
         })
       }, 1000)

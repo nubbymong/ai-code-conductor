@@ -105,6 +105,8 @@ export interface ServiceRegistrySources {
   /** The week (2.1.3-beta.40, FRZ40 PR 4; freeze-week.ts): its causes, the raised ones and its total; null before
    *  the week was started. Only a beta raises a cause. */
   week?: () => { week: WeekRow[]; raise: string[]; read?: boolean; total?: WeekTotal | null } | null
+  /** The terminals whose width is out of step (2.1.3-beta.44; pty-integrity-monitor.ts). */
+  outOfStep?: () => string[]
   /** Injectable clock for tests. */
   now?: () => number
 }
@@ -222,8 +224,9 @@ export function createServiceStateLog(write: (line: string) => void): (services:
 
 /** What a person can see of a picture outside the open Services page: each service's state (a stopped one that only
  *  sleeps, and the hooks row fallen back into the app, are states), the reason the helper card gives, each watched
- *  session's quiet, monitor and sub-flow marks, today's freezes (Slow), the causes the week raised, and the last run
- *  that did not answer. Everything else in the picture (counters, ports, costs, the week's rows) is the page's alone. */
+ *  session's quiet, monitor and sub-flow marks, today's freezes (Slow), the causes the week raised, the last run
+ *  that did not answer, and the terminals out of step (their tabs say it). Everything else in the picture (counters,
+ *  ports, costs, the week's rows) is the page's alone. */
 export function shownOutsidePage(s: DiagnosticsSnapshot): string {
   return JSON.stringify([
     s.services.map((r) => [r.id, r.state, r.onDemand === true, r.host, r.id === SERVICE_ID.helper ? r.lastError?.message ?? '' : '']),
@@ -232,6 +235,7 @@ export function shownOutsidePage(s: DiagnosticsSnapshot): string {
     s.raise ?? [],
     s.weekRead === true,
     s.hang?.fromMs ?? null,
+    [...(s.outOfStep ?? [])].sort(),
   ])
 }
 
@@ -393,6 +397,8 @@ export function createServiceRegistry(sources: ServiceRegistrySources): ServiceR
       // The last run's hang: on a stable build too.
       let hang: HangNotice | null = null
       try { hang = sources.hang?.() ?? null } catch { hang = null }
+      let outOfStep: string[] = []
+      try { outOfStep = sources.outOfStep?.() ?? [] } catch { outOfStep = [] }
       // The week: its causes are left out when there are none or they cannot be read.
       let week: { week: WeekRow[]; raise: string[]; read?: boolean; total?: WeekTotal | null } | null = null
       try { week = sources.week?.() ?? null } catch { week = null }
@@ -402,6 +408,7 @@ export function createServiceRegistry(sources: ServiceRegistrySources): ServiceR
         ...(watchdog ? { watchdog } : {}),
         ...(freezes && freezes.length > 0 ? { freezes } : {}),
         ...(hang ? { hang } : {}),
+        ...(outOfStep.length > 0 ? { outOfStep } : {}),
         ...(week && week.week.length > 0 ? { week: week.week.slice(0, WEEK_ROWS_MAX) } : {}),
         ...(week && week.raise.length > 0 ? { raise: week.raise.slice(0, WEEK_ROWS_MAX) } : {}),
         ...(week?.read === true ? { weekRead: true as const } : {}),

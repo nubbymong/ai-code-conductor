@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect, vi, afterEach } from 'vitest'
 import { PtyIntegrityMonitor, ENDED_SESSIONS_MAX } from '../../../src/main/services/pty-integrity-monitor'
 import type { PtyIntegrityReport } from '../../../src/shared/service-health'
 
@@ -352,5 +352,168 @@ describe('nothing of a terminal is sent to the window (#849)', () => {
     expect(vi.getTimerCount()).toBe(0)
     expect(emit).not.toHaveBeenCalled()
     vi.useRealTimers()
+  })
+})
+
+// LEFT44 (b): a terminal whose width is out of step is put right by the app, and only when that does not do it does
+// its tab say so. Time is the test's own.
+describe('a width out of step puts itself right, and says so only when it cannot', () => {
+  const S = 'aaaaaaaaaaaaaaaaaaaaaaaa'
+  /** A monitor over a terminal whose program takes a size (`takes`), or refuses every one. */
+  function world(opts: { takes?: boolean } = {}) {
+    vi.useFakeTimers({ now: 10_000 })
+    const written: string[] = []
+    const sent: Array<[string, number, number]> = []
+    const changes: string[][] = []
+    const m: PtyIntegrityMonitor = new PtyIntegrityMonitor({
+      say: (level, line) => written.push(`${level} ${line}`),
+      resend: (id, cols, rows) => { sent.push([id, cols, rows]); if (opts.takes !== false) m.recordResizeApplied(id, cols, rows) },
+      changed: () => changes.push(m.outOfStep()),
+    })
+    const report = (cols: number, rows = 30, id = S) => m.recordRendererReport({ sessionId: id, bytesReceived: 0, cols, rows })
+    return { m, written, sent, changes, report }
+  }
+  afterEach(() => { vi.useRealTimers() })
+
+  it('a session in step costs no extra send and no timer', () => {
+    const w = world()
+    w.m.recordResizeApplied(S, 120, 30)
+    w.report(120)
+    w.m.recordResizeApplied(S, 100, 30)
+    w.report(100)
+    vi.advanceTimersByTime(60_000)
+    expect(w.sent).toEqual([])
+    expect(vi.getTimerCount()).toBe(0)
+    expect(w.changes).toEqual([])
+  })
+
+  it('apart in one report and together in the next: nothing is sent and no timer is left', () => {
+    const w = world()
+    w.m.recordResizeApplied(S, 80, 24)
+    w.report(120)
+    vi.advanceTimersByTime(2_000)
+    w.m.recordResizeApplied(S, 120, 30)
+    w.report(120)
+    expect(vi.getTimerCount()).toBe(0)
+    vi.advanceTimersByTime(60_000)
+    expect(w.sent).toEqual([])
+    expect(w.changes).toEqual([])
+  })
+
+  it('still apart five seconds after the first report that showed it: the size the window has goes once, and the log says so', () => {
+    const w = world()
+    w.m.recordResizeApplied(S, 80, 24)
+    w.report(120, 33)
+    w.written.length = 0
+    vi.advanceTimersByTime(4_999)
+    w.report(120, 33)
+    expect(w.sent).toEqual([])
+    vi.advanceTimersByTime(1)
+    w.report(120, 33)
+    expect(w.sent).toEqual([[S, 120, 33]])
+    expect(w.written[0]).toBe(`info [pty] ${S}: the width is sent again: cols 120`)
+    // The program took it: the next report agrees, and nothing more happens.
+    w.report(120, 33)
+    vi.advanceTimersByTime(60_000)
+    expect(w.sent).toHaveLength(1)
+    expect(w.changes).toEqual([])
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('a session that says nothing more is put right too: the wait is the monitor\'s own', () => {
+    const w = world()
+    w.m.recordResizeApplied(S, 80, 24)
+    w.report(120, 33)
+    vi.advanceTimersByTime(5_000)
+    expect(w.sent).toEqual([[S, 120, 33]])
+    vi.advanceTimersByTime(60_000)
+    expect(w.written.at(-1)).toBe(`info [pty] ${S}: the width matches again: cols 120`)
+    expect(w.sent).toHaveLength(1)
+    expect(w.changes).toEqual([])
+  })
+
+  it('still apart five seconds after it was sent again: the tab says it, once, and no size is sent again; together: it is gone', () => {
+    const w = world({ takes: false })
+    w.m.recordResizeApplied(S, 80, 24)
+    w.report(120)
+    vi.advanceTimersByTime(5_000)
+    expect(w.sent).toHaveLength(1)
+    expect(w.m.outOfStep()).toEqual([])
+    vi.advanceTimersByTime(4_999)
+    expect(w.changes).toEqual([])
+    vi.advanceTimersByTime(1)
+    expect(w.changes).toEqual([[S]])
+    w.report(120)
+    vi.advanceTimersByTime(60_000)
+    expect(w.sent).toHaveLength(1)
+    expect(w.changes).toEqual([[S]])
+    w.m.recordResizeApplied(S, 120, 30)
+    w.report(120)
+    expect(w.changes).toEqual([[S], []])
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('a report that is older than a size just applied is judged by the next one, never sent again', () => {
+    const w = world()
+    w.m.recordResizeApplied(S, 80, 24)
+    w.report(100)
+    vi.advanceTimersByTime(4_000)
+    // The window's new size reaches main; its next report has not come.
+    w.m.recordResizeApplied(S, 140, 30)
+    vi.advanceTimersByTime(3_000)
+    expect(w.sent).toEqual([])
+    w.report(140)
+    vi.advanceTimersByTime(60_000)
+    expect(w.sent).toEqual([])
+    expect(w.changes).toEqual([])
+  })
+
+  it('a Restart and a session\'s end take what the tab said with them, and leave no timer', () => {
+    for (const end of ['resetSession', 'endSession'] as const) {
+      const w = world({ takes: false })
+      w.m.recordResizeApplied(S, 80, 24)
+      w.report(120)
+      vi.advanceTimersByTime(10_000)
+      expect(w.m.outOfStep()).toEqual([S])
+      w.m[end](S)
+      expect(w.changes).toEqual([[S], []])
+      expect(vi.getTimerCount()).toBe(0)
+      vi.useRealTimers()
+    }
+  })
+
+  it('a session that ends while it waits is sent nothing', () => {
+    const w = world()
+    w.m.recordResizeApplied(S, 80, 24)
+    w.report(120)
+    w.m.endSession(S)
+    vi.advanceTimersByTime(60_000)
+    expect(w.sent).toEqual([])
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('a size goes into the session that is apart and no other', () => {
+    const w = world()
+    const OTHER = 'bbbbbbbbbbbbbbbbbbbbbbbb'
+    w.m.recordResizeApplied(S, 80, 24)
+    w.m.recordResizeApplied(OTHER, 100, 30)
+    w.report(120)
+    w.report(100, 30, OTHER)
+    vi.advanceTimersByTime(60_000)
+    expect(w.sent.map((x) => x[0])).toEqual([S])
+  })
+
+  it('a report with no rows sends the rows main last applied, and a size that is no size is sent by nobody', () => {
+    const w = world()
+    w.m.recordResizeApplied(S, 80, 24)
+    w.m.recordRendererReport({ sessionId: S, bytesReceived: 0, cols: 120 })
+    vi.advanceTimersByTime(5_000)
+    expect(w.sent).toEqual([[S, 120, 24]])
+    vi.useRealTimers()
+    const x = world()
+    x.m.recordResizeApplied(S, 80, 24)
+    x.m.recordRendererReport({ sessionId: S, bytesReceived: 0, cols: 1.5, rows: -1 } as never)
+    vi.advanceTimersByTime(60_000)
+    expect(x.sent).toEqual([])
   })
 })

@@ -10,6 +10,7 @@ import { listenForLinkRetry } from '../../lib/linkRetry'
 import { useSessionStore } from '../../stores/sessionStore'
 import { useSettingsStore } from '../../stores/settingsStore'
 import { usePasteHintStore } from '../../stores/pasteHintStore'
+import { parentOfPartnerPtyId } from '../../../shared/multi-spawn-rule'
 import { resetTitleStatus, useTitleStatusStore, type MachineNews, type SentinelNow } from '../../stores/titleStatusStore'
 import { useMachineParts } from './useMachineParts'
 import { useSentinelStore } from '../../stores/sentinelStore'
@@ -30,6 +31,7 @@ import { sentinelCheckFailed, sentinelNewsKeys, sentinelSeenOf } from '../../lib
  * Carried here:
  *  - the diagnostics snapshot (get, then pushes);
  *  - the last run's hang, said once in the active tab's toast (hang-notice.ts);
+ *  - the terminals out of step (their width), said in their tab's toast until they are in step again;
  *  - the helper cards, as Services reads them, kept as the latest (the machine part and Ask Conductor read them);
  *  - the raised causes the Services week line has shown (servicesWeekSeen);
  *  - T2, the wrong-hold timeout: a service that is down, degraded or on fallback is news only after 10 s of it;
@@ -41,6 +43,22 @@ import { sentinelCheckFailed, sentinelNewsKeys, sentinelSeenOf } from '../../lib
  */
 
 const sameRow = (a: ServiceHealth | undefined, b: ServiceHealth | undefined): boolean => a === b || JSON.stringify(a) === JSON.stringify(b)
+
+export const WIDTH_TOAST_ORIGIN = 'width'
+
+/** Says in each tab of `ids` (terminals main could not bring into step) that its width is out of step, and takes it
+ *  back from a tab no longer in them. A second terminal's is its tab's. `said`: the tabs told so far. It waits behind
+ *  a line that needs an answer and never covers it. */
+export function sayWidthsOutOfStep(ids: readonly string[] | undefined, said: Set<string>): void {
+  const now = new Set((ids ?? []).map((id) => parentOfPartnerPtyId(id) ?? id))
+  const store = usePasteHintStore.getState()
+  for (const id of [...said]) if (!now.has(id)) { said.delete(id); store.resolve(id, WIDTH_TOAST_ORIGIN) }
+  for (const id of now) {
+    if (said.has(id)) continue
+    said.add(id)
+    store.notify(id, { text: 'This terminal\'s width is out of step.', hint: ['Restart puts it right.'], tone: 'error', ms: null, origin: WIDTH_TOAST_ORIGIN, behind: true })
+  }
+}
 
 export function useTitleStatusFeed(servicesOpen: boolean): void {
   const snap = useTitleStatusStore((s) => s.snap)
@@ -75,6 +93,10 @@ export function useTitleStatusFeed(servicesOpen: boolean): void {
     }
     sayLastHang(snap, deps)
   }, [snap, activeId])
+
+  // 2.1.3-beta.44: a terminal whose width main could not put right says so in its tab until it is in step.
+  const toldWidths = useRef(new Set<string>())
+  useEffect(() => { sayWidthsOutOfStep(snap?.outOfStep, toldWidths.current) }, [snap])
 
   // The helper cards, read as the overlay reads them and kept as the latest. The helper's row is held as long as it
   // reads the same, so a push that changes nothing of it recomputes no card.
