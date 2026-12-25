@@ -156,7 +156,7 @@ export function cancelSwitchWait(sessionId: string): void {
 /** A tab has at most one switch question or wait: a new switch asked for on it
  *  ends the earlier wait, and takes the place of its question and of a read
  *  still out. */
-function endTabSwitch(sessionId: string): void {
+export function endTabSwitch(sessionId: string): void {
   cancelSwitchWait(sessionId)
   reading.delete(sessionId)
   useSwitchChoiceStore.setState((s) => ({

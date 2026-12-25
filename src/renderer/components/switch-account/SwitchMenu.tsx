@@ -26,6 +26,7 @@ import {
   cancelSwitchWait,
   claudeAccountName,
   endSwitchWork,
+  endTabSwitch,
   switchHelperTabAfterWork,
   useSwitchAccount,
   useSwitchChoiceStore,
@@ -400,7 +401,7 @@ function SwitchMenu({ opening, notice, onSignInAgain }: {
     setProblem(null)
     // A new choice takes the place of the one before it, waiting or signing in.
     useHostAccountsStore.getState().dropWaits(sessionId)
-    if (state === 'sign-in') { cancelSwitchWait(sessionId); signIn(row); return }
+    if (state === 'sign-in') { endTabSwitch(sessionId); signIn(row); return }
     // The tips know the user has switched from here.
     trackUsage('accounts.switch-session-account')
     setWhen('wait')
