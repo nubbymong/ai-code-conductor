@@ -210,6 +210,7 @@ describe('the PTY byte count across a Restart (P3.16, M5)', () => {
     const first = spawn()
     first.data('x'.repeat(10_000))
     report(2_000)
+    report(2_000) // a loss is said at the report after it
     expect(row()?.byteGap).toBe(8_000)
     expect(gapLines()).toHaveLength(1)
   })

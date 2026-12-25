@@ -58,7 +58,7 @@ describe('PtyIntegrityMonitor: a new renderer mount restarts the count (N8)', ()
     const { m, written } = makeMonitor()
     m.recordPtyData(S, 10_000); rep(m, 'mountA', 10_000)
     m.recordPtyData(S, 500); rep(m, 'mountB', 500)
-    m.recordPtyData(S, 10_000); rep(m, 'mountB', 2_500)
+    m.recordPtyData(S, 10_000); rep(m, 'mountB', 2_500); rep(m, 'mountB', 2_500)
     expect(row(m).byteGap).toBe(8_000)
     expect(gapLines(written)).toHaveLength(1)
   })
@@ -75,7 +75,7 @@ describe('PtyIntegrityMonitor: a new renderer mount restarts the count (N8)', ()
     expect(row(m).byteGap).toBe(0)
     expect(written).toEqual([])
     // A real gap of the live mount after that still shows.
-    m.recordPtyData(S, 9_000); rep(m, 'mountB', 900)
+    m.recordPtyData(S, 9_000); rep(m, 'mountB', 900); rep(m, 'mountB', 900)
     expect(row(m).byteGap).toBe(8_800)
     expect(gapLines(written)).toHaveLength(1)
   })
@@ -89,6 +89,7 @@ describe('PtyIntegrityMonitor: a new renderer mount restarts the count (N8)', ()
     rep(m, 'mountA', 19_000)
     rep(m, 'mountB', 900)
     rep(m, 'mountA', 19_000)
+    rep(m, 'mountB', 900)
     expect(row(m).bytesFromPty).toBe(9_500)
     expect(row(m).byteGap).toBe(8_600)
     expect(gapLines(written)).toHaveLength(1)
@@ -112,7 +113,7 @@ describe('PtyIntegrityMonitor: a new renderer mount restarts the count (N8)', ()
 
   it('a quiet reset (a respawn) zeroes the counts and the mount with no line; the session\'s end drops the record', () => {
     const { m, written } = makeMonitor()
-    m.recordPtyData(S, 10_000); rep(m, 'mountA', 1_000)
+    m.recordPtyData(S, 10_000); rep(m, 'mountA', 1_000); rep(m, 'mountA', 1_000)
     expect(gapLines(written)).toHaveLength(1)
     m.resetSession(S)
     expect(written).toHaveLength(1)
@@ -120,7 +121,7 @@ describe('PtyIntegrityMonitor: a new renderer mount restarts the count (N8)', ()
     // The next process and the next mount start from 0 together: the mount's
     // first report is compared as it is (the reset left no mount to restart
     // from), so a gap in it shows and is flagged again.
-    m.recordPtyData(S, 10_000); rep(m, 'mountB', 2_000)
+    m.recordPtyData(S, 10_000); rep(m, 'mountB', 2_000); rep(m, 'mountB', 2_000)
     expect(row(m).byteGap).toBe(8_000)
     expect(gapLines(written)).toHaveLength(2)
     m.endSession(S)
@@ -156,7 +157,7 @@ describe('PtyIntegrityMonitor: a new renderer mount restarts the count (N8)', ()
   ])('a generation that is %s is ignored: the report counts against the mount main has', (_label, bad) => {
     const { m, written } = makeMonitor()
     m.recordPtyData(S, 10_000); rep(m, 'mountA', 10_000)
-    m.recordPtyData(S, 10_000); rep(m, bad, 12_000)
+    m.recordPtyData(S, 10_000); rep(m, bad, 12_000); rep(m, bad, 12_000)
     expect(row(m).byteGap).toBe(8_000)
     expect(gapLines(written)).toHaveLength(1)
     // It did not become the mount either: mount A's next report is no new mount.
@@ -323,10 +324,43 @@ describe('the two findings as lines of the app log (#849)', () => {
     expect(written).toEqual([])
   })
 
+  // Main counts what it has sent when the window's report arrives; the window counted what it had when it made it.
+  it('a burst on its way between the two counts is no loss: nothing is said', () => {
+    const { m, written } = makeMonitor()
+    m.recordPtyData('s1', 100)
+    report(m, 120, 100)
+    m.recordPtyData('s1', 50_000)
+    report(m, 120, 100)
+    report(m, 120, 50_100)
+    expect(written).toEqual([])
+  })
+
+  it('a terminal that never stops printing, its window always a little behind, is no loss', () => {
+    const { m, written } = makeMonitor()
+    for (let i = 1; i <= 20; i++) {
+      m.recordPtyData('s1', 8_000)
+      report(m, 120, (i - 1) * 8_000)
+    }
+    expect(written).toEqual([])
+  })
+
+  it('a loss under a terminal that never stops printing is still said', () => {
+    const { m, written } = makeMonitor()
+    for (let i = 1; i <= 4; i++) {
+      m.recordPtyData('s1', 8_000)
+      report(m, 120, i * 8_000 - 6_000)
+    }
+    expect(written).toHaveLength(0)
+    m.recordPtyData('s1', 8_000)
+    report(m, 120, 5 * 8_000 - 20_000)
+    expect(written).toEqual(['warn [pty] s1: 20000 bytes unaccounted (sent 40000, received 20000)'])
+  })
+
   it('bytes missing on the way to the window: one line when found, one when over', () => {
     const { m, written } = makeMonitor({ byteGapThreshold: 4096 })
     m.recordPtyData('s1', 10000)
     report(m, 120, 5000)
+    expect(written).toEqual([])
     report(m, 120, 5000)
     expect(written).toEqual(['warn [pty] s1: 5000 bytes unaccounted (sent 10000, received 5000)'])
     written.length = 0
