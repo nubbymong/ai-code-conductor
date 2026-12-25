@@ -1521,3 +1521,27 @@ describe('D9: windows held back until they are known to be new', () => {
     expect(statuses.slice(-2)).toEqual(['1:Opus', '1:Opus'])
   })
 })
+
+// 2.1.3-beta.44: a tab whose session runs on a setup token keeps the account this computer chose for it.
+describe('a session on a setup token', () => {
+  const DID = 'fedcba9876543210fedcba9876543210'
+  const usage: RemoteAccountUsage = { profiles: async () => [{ id: 'profile-core', accountEmail: 'me@example.com' }], usage: async () => null }
+
+  it('its launch is recorded as one, and a sign-in the machine reports never moves it', async () => {
+    setHelperAccount('tab-token', { account: 'me@example.com', token: true }, usage)
+    noteHelperStart('tab-token', 'launch', DID)
+    await vi.waitFor(() => expect(tabLaunchRecord('tab-token')).toMatchObject({ machineId: DID, profileId: 'profile-core', token: true }))
+    expect(moveHelperAccount('tab-token', { account: 'other@example.com' }, usage, DID)).toBe('same')
+    expect(tabLaunchRecord('tab-token')).toMatchObject({ profileId: 'profile-core', token: true })
+    endHelperAccount('tab-token')
+  })
+
+  it('a launch on the machine\'s own sign-in is recorded without it, and still moves', async () => {
+    setHelperAccount('tab-plain', { account: 'me@example.com' }, usage)
+    noteHelperStart('tab-plain', 'launch', DID)
+    await vi.waitFor(() => expect(tabLaunchRecord('tab-plain')).toBeDefined())
+    expect(tabLaunchRecord('tab-plain')).not.toHaveProperty('token')
+    expect(moveHelperAccount('tab-plain', { account: 'other@example.com' }, usage, DID)).toBe('moved')
+    endHelperAccount('tab-plain')
+  })
+})

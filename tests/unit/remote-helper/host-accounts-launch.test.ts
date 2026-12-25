@@ -26,6 +26,7 @@ import { registerProvider } from '../../../src/main/providers'
 import { accountsLeftText, adoptRemoteAccounts, forgetRemoteHelperTab, readRemoteAccounts, remoteAccountsState, remoteHelperFlowState, remoteHelperPty as remoteHelperDoor, remoteTabPaste, setRemoteHelperDeps, signOutForRemove, signOutRemoteAccount } from '../../../src/main/remote-helper'
 import { CLAUDE_REMOTE_ACCOUNTS, claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
 import { CLAUDE_RUN_SCREEN } from '../../../src/main/providers/claude/run-screen'
+import { _resetTabLaunchAccountsForTest, initTabLaunchAccounts, launchAddressDigest, noteTabLaunch } from '../../../src/main/remote-helper/tab-launch-account'
 import { POST_CONNECT_CLI_WRAPPER, POST_CONNECT_ENV, remoteSessionId, tokenStartSpec } from '../../../src/main/remote-helper/session'
 import { ANCHOR_HELD } from '../../../src/main/remote-helper/scripts'
 import { _resetHostAccountsForTest, forgetHostAccounts, type HostProfile } from '../../../src/main/remote-helper/host-accounts'
@@ -1410,5 +1411,73 @@ describe('a setup token on a ticked machine', () => {
     const windows = tokenStartSpec({ ...MACHINE, os: 'Windows_NT', flavour: 'windows', home: 'C:\\Users\\dev', shellIsSh: false }, { argv: ['C:\\claude.exe'], cwd: 'C:\\Users\\dev', env: {}, cols: 80, rows: 24, envBase: 'own' }, token)
     expect(windows.env).toEqual({ ANTHROPIC_API_KEY: '', CLAUDE_CODE_OAUTH_TOKEN: TOKEN })
     expect(() => tokenStartSpec(MACHINE, { argv: ['/bin/sh'], cwd: '/', env: {}, cols: 1, rows: 1 }, { ...token, clears: ['A; rm'] })).toThrow()
+  })
+})
+
+// 2.1.3-beta.44: a session on a setup token is on the account this computer chose, whatever the machine's own sign-in says.
+describe('whose session a setup token start is', () => {
+  const TOKEN = `sk-ant-oat01-${'Q7x_'.repeat(23)}AA`
+  const UNSIGNED: HostProfile = { id: 'profile-unsigned', accountEmail: 'unsigned@example.com', name: 'Unsigned' }
+  const address = (id: string): string => `${id}@example.com`
+  let told: unknown[]
+  const plug = (ticked: boolean, machines?: RemoteMachines): void => {
+    told = []
+    extraProfiles = [UNSIGNED]
+    plugIn(machines, {
+      setupTokenFor: async (profileId) => (ticked ? { token: TOKEN, email: address(profileId) } : null),
+      profileSignIn: (id) => ({ email: address(id) }),
+      signals: { toolsServed: () => false, status: () => {}, event: () => {}, serve: () => false, ended: () => {}, started: () => {}, account: (_tab, read) => { told.push(read) } },
+    })
+  }
+  const persistent: RemoteMachineRecord = { ...MACHINE, logind: { kill: 'no', exclude: '', linger: 'no' } }
+  const keeping = { findByTarget: () => persistent, get: () => persistent, list: () => [persistent], installId: () => INSTALL } as unknown as RemoteMachines
+  /** The tab's launch, as an earlier start on a token recorded it. */
+  const launchedOnToken = (id: string, profileId: string): void => {
+    initTabLaunchAccounts({ file: () => join(store, 'tab-launch-accounts.json') })
+    noteTabLaunch(id, MACHINE.did, profileId, launchAddressDigest(address(profileId)), true)
+  }
+  const keptTab = (id: string): void => {
+    holder = new FakeHolder(remoteSessionId(id), id, store)
+    holder.launch = { t: 'term.launch' }
+    holder.child = 'running'
+    kept = [keptRecord(holder)]
+  }
+  afterEach(() => _resetTabLaunchAccountsForTest())
+
+  it('a launch on a token tells the tab its account from the app, not from what the machine says', async () => {
+    plug(true)
+    const id = 'whose-launch'
+    const pty = start(id, { profileId: 'profile-unsigned' })
+    await until(() => launchOf() !== null && told.length > 0)
+    expect(told).toEqual([{ account: address('profile-unsigned'), token: true }])
+    pty.kill()
+    forgetRemoteHelperTab(id)
+  })
+
+  for (const profileId of ['profile-unsigned', 'profile-personal']) {
+    it(`an attach to that session says so again, ticked or not since (${profileId})`, async () => {
+      plug(false, keeping)
+      const id = `whose-attach-${profileId}`
+      launchedOnToken(id, profileId)
+      keptTab(id)
+      const pty = remoteHelperPty(win, id, { ssh: { ...SSH_TAB, detachable: true }, profileId }, 100, 30) as IPty
+      await until(() => holder.attaches > 0 && told.length > 0)
+      expect(told).toEqual([{ account: address(profileId), token: true }])
+      expect(holder.launch).toEqual({ t: 'term.launch' })
+      pty.kill()
+      forgetRemoteHelperTab(id)
+    })
+  }
+
+  it('an earlier launch\'s record says nothing of a new launch without a token', async () => {
+    plug(false)
+    const id = 'whose-new'
+    launchedOnToken(id, 'profile-personal')
+    const pty = start(id, { profileId: 'profile-personal' })
+    await until(() => launchOf() !== null && told.length > 0)
+    expect(told).toHaveLength(1)
+    expect(told[0]).not.toHaveProperty('token')
+    pty.kill()
+    forgetRemoteHelperTab(id)
   })
 })
