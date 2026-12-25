@@ -1829,3 +1829,29 @@ fn the_command_line_refuses_what_it_does_not_know() {
         assert!(!Path::new("x").exists(), "{args:?} made a store");
     }
 }
+
+/// The detached start waits for this line rather than for its next look at
+/// the record: a holder asked to say it is ready writes it once its record is
+/// there.
+#[test]
+fn a_holder_asked_to_say_it_is_ready_does_so_once_its_record_is_written() {
+    let _serial = one_at_a_time();
+    let store_dir = temp_dir("store-ready");
+    let arg = store_dir.to_string_lossy().into_owned();
+    let mut child = Command::new(HELPER)
+        .args(["hold", "--announce", "--store", arg.as_str(), "--session", "probe-ready-1", "--away", "1"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("the holder starts");
+    let mut said = [0u8; 11];
+    let read = child.stderr.take().expect("its standard error").read_exact(&mut said);
+    let recorded = store::read(&store_dir, "probe-ready-1").is_some();
+    let _ = child.kill();
+    let _ = child.wait();
+    read.expect("the line");
+    assert_eq!(&said, b"AICC-READY\n");
+    assert!(recorded, "the line came before the record");
+    let _ = fs::remove_dir_all(&store_dir);
+}
