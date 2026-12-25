@@ -38,7 +38,14 @@
         {
           "file": "src/renderer/components/accounts/AccountCard.tsx",
           "testid": "accounts-row",
-          "text": "website"
+          "text": "website",
+          "with": [
+            {
+              "file": "src/renderer/components/accounts/AccountCard.tsx",
+              "testid": "accounts-row",
+              "text": "reviews"
+            }
+          ]
         }
       ],
       "acts": [

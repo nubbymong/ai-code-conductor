@@ -23,4 +23,8 @@ describe('one ring goes round all a sentence is about', () => {
   it('code review: the two review tools are one ring', () => {
     expect(rings(step('code-review', 'Reviews are a tool'))).toEqual([['tool-codex-review', 'tool-claude-review']])
   })
+
+  it('assistants: both Codex accounts are one ring', () => {
+    expect(rings(step('assistants', 'Its accounts are signed in'))).toEqual([['accounts-row:website', 'accounts-row:reviews']])
+  })
 })
