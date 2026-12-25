@@ -393,7 +393,9 @@ async function takeOldAway(from: string, to: string, mark: Mark, ports: FirstRun
       await fs.rmdir(from)
     }
   } catch {
-    left.push('.')
+    // What is still in it, by its first level; the folder itself where that cannot be read.
+    const names = await fs.readdir(from).catch((): string[] => [])
+    left.push(...(names.length ? names.filter((name) => !left.includes(name)) : ['.']))
   }
   for (const { rel } of mark.dirs) {
     const parts = rel.split(path.sep)
