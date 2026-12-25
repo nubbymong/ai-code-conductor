@@ -1287,7 +1287,10 @@ export async function openScriptStream(
       settled = true
       timer.clear()
       stream.destroy()
-      reject(Object.assign(new Error(why), { final, ...(startError === undefined ? {} : { startError }), ...(refused === undefined ? {} : { refused }), ...(sshStop ? { sshStop: true as const } : {}), ...(reach === undefined ? {} : { reach }), ...(missed === undefined ? {} : { missed }) }))
+      const no = Object.assign(new Error(why), { final, ...(startError === undefined ? {} : { startError }), ...(refused === undefined ? {} : { refused }), ...(sshStop ? { sshStop: true as const } : {}), ...(reach === undefined ? {} : { reach }), ...(missed === undefined ? {} : { missed }) })
+      // A refusal is given once the app's ssh file is gone; a yes is given at once, as the stream is in use from then.
+      if (userFile) void userFile.remove().then(() => reject(no))
+      else reject(no)
     }
     const timer = waitingTimer(() => fail('the machine did not answer in time', false, undefined, undefined, undefined, stream.heardFromHost ? 'lost' : 'silent'), timeoutMs, lease)
     stream.on('error', (e) => {
