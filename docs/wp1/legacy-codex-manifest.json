@@ -1,9 +1,9 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-24T22:18:12.869Z",
-  "head": "125501b8fe729c776894b097a1d1e7a521f8cacc",
-  "tree": "62135ec24d222d7e0eaaa89072bb7a6e20a86d95",
-  "scannedWorkingTree": true,
+  "generatedAt": "2026-12-25T00:38:05.711Z",
+  "head": "77ce4e7e662c075e5399534815c045fc5887b1e3",
+  "tree": "7a3844ca185654f42052e64b817ef162f11b9fa0",
+  "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
     {
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 6523,
+  "trackedFileCount": 6525,
   "excludedFileCount": 1208,
-  "scannedFileCount": 5315,
+  "scannedFileCount": 5317,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -234,7 +234,7 @@
       "predicates": [
         "P12"
       ],
-      "lineCount": 13
+      "lineCount": 14
     },
     {
       "path": "docs/wp2/completion-plan.md",
@@ -4178,7 +4178,7 @@
         "P12",
         "P14"
       ],
-      "lineCount": 324
+      "lineCount": 326
     },
     {
       "path": "src/shared/ask-conductor-provider.ts",
@@ -11221,7 +11221,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 824,
+      "lineCount": 826,
       "truncated": true
     },
     {
