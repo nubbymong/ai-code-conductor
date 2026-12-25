@@ -17,6 +17,7 @@
 import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { useSessionBesidesFigures } from '../../lib/sessionsOn'
 import { useHostAccountsStore, type HostNotice } from '../../stores/hostAccountsStore'
+import { useProviderAccountsStore } from '../../stores/providerAccountsStore'
 import { useRestartSession } from '../../hooks/useRestartSession'
 import { useReauthAccount } from '../../hooks/useReauthAccount'
 import { trackUsage } from '../../stores/tipsStore'
@@ -64,8 +65,10 @@ function questionFor(sessionId: string): boolean {
 }
 
 /** The window's one place for the list (HostSignInNotice's host): open where
- *  a door asked for it, and for the head notice's tab. */
-export function SwitchMenuHost({ notice }: { notice: HostNotice | null }) {
+ *  a door asked for it, and for the head notice's tab. `behind`: the Adopt
+ *  question or a message; the list steps aside while it shows, and both wait
+ *  while a sign-in dialog the list opened is up. */
+export function SwitchMenuHost({ notice, behind }: { notice: HostNotice | null; behind?: React.ReactNode }) {
   const open = useSwitchMenuStore((s) => s.open)
   // A provider's own "Sign in again" dialog, which the list opened.
   const [again, setAgain] = useState<AccountsDialog | null>(null)
@@ -83,9 +86,16 @@ export function SwitchMenuHost({ notice }: { notice: HostNotice | null }) {
   const ended = (dialog: AccountsDialog | null | undefined, signedIn: boolean) => {
     if (dialog?.kind === 'sign-in-again') useHostAccountsStore.getState().signInEnded(undefined, '', dialog.accountId, signedIn)
   }
+  // The dialog going away any other way gives its sign-in up at once: this
+  // host leaving the screen, or its account gone (it then draws nothing).
+  const gone = useProviderAccountsStore((s) => again?.kind === 'sign-in-again' && !s.snapshot?.accounts.some((a) => a.id === again.accountId))
+  useEffect(() => { if (gone) { ended(again, false); setAgain(null) } }, [gone])
+  const left = useRef(again)
+  left.current = again
+  useEffect(() => () => ended(left.current, false), [])
   return (
     <>
-      {open && (
+      {open && !behind && !again && (
         <PagePortal>
           <SwitchMenu
             key={open.seq}
@@ -95,7 +105,7 @@ export function SwitchMenuHost({ notice }: { notice: HostNotice | null }) {
           />
         </PagePortal>
       )}
-      {again && (
+      {again ? (
         <AccountsDialogs
           dialog={again}
           closeDialog={(which, signedIn) => {
@@ -105,7 +115,7 @@ export function SwitchMenuHost({ notice }: { notice: HostNotice | null }) {
           // Handed over to Add account: the sign-in it was opened for is given up.
           openDialog={(next) => { ended(again, false); setAgain(next) }}
         />
-      )}
+      ) : behind}
     </>
   )
 }

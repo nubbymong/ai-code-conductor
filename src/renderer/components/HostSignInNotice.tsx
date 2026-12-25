@@ -164,14 +164,15 @@ export default function HostSignInNotice({ suppressed = false }: { suppressed?: 
   const runs = useHostAccountsStore((s) => s.runs)
   const message = useHostAccountsStore((s) => s.message)
   const adoptAsk = useHostAccountsStore((s) => s.adoptAsk)
+  // The Adopt question, else a message, never over a notice: a list a door
+  // asked for steps aside while one shows; a notice's own always shows.
+  const behind = notice ? null
+    : adoptAsk ? <AdoptDialog ask={adoptAsk} />
+      : message ? <MessageDialog title={message.title} text={message.text} /> : null
   return (
     <>
       {runs.map((r) => <HostRunner key={r.id} run={r} />)}
-      {/* A list a door asked for steps aside while the Adopt question or a
-          message shows; a notice's own always shows. */}
-      {!suppressed && (notice || (!adoptAsk && !message)) && <SwitchMenuHost notice={notice} />}
-      {!suppressed && !notice && adoptAsk && <AdoptDialog ask={adoptAsk} />}
-      {!suppressed && !notice && !adoptAsk && message && <MessageDialog title={message.title} text={message.text} />}
+      {!suppressed && <SwitchMenuHost notice={notice} behind={behind} />}
     </>
   )
 }
