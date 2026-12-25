@@ -27,7 +27,7 @@ import { accountsLeftText, adoptRemoteAccounts, forgetRemoteHelperTab, readRemot
 import { CLAUDE_REMOTE_ACCOUNTS, claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
 import { CLAUDE_RUN_SCREEN } from '../../../src/main/providers/claude/run-screen'
 import { _resetTabLaunchAccountsForTest, initTabLaunchAccounts, launchAddressDigest, noteTabLaunch } from '../../../src/main/remote-helper/tab-launch-account'
-import { POST_CONNECT_CLI_WRAPPER, POST_CONNECT_ENV, remoteSessionId, tokenStartSpec } from '../../../src/main/remote-helper/session'
+import { POST_CONNECT_CLI_WRAPPER, POST_CONNECT_ENV, remoteSessionId, TOKEN_HANDOFF, tokenStartSpec } from '../../../src/main/remote-helper/session'
 import { ANCHOR_HELD } from '../../../src/main/remote-helper/scripts'
 import { _resetHostAccountsForTest, forgetHostAccounts, type HostProfile } from '../../../src/main/remote-helper/host-accounts'
 import { RemoteMachines, type RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
@@ -1342,7 +1342,7 @@ describe('a setup token on a ticked machine', () => {
   /** Everything the app sent or wrote of this start, the launch's own environment left out. */
   const elsewhere = (): string => JSON.stringify([ssh.calls.map((c) => [c.script, c.values, c.args, c.stdin?.toString(), c.env]), logs, sent, launchOf()?.argv])
 
-  it('not signed in there: the folder is made and the program gets the token after its shell start-up files, over what they set', async () => {
+  it('not signed in there: the folder is made and the program gets the token after its shell start-up files, which never have it', async () => {
     ticked('profile-unsigned')
     const id = 'token-unsigned'
     const pty = start(id, { profileId: 'profile-unsigned' })
@@ -1355,10 +1355,14 @@ describe('a setup token on a ticked machine', () => {
     expect(env?.CLAUDE_CONFIG_DIR).toBe('/home/dev/.aicc/accounts/profile-unsigned/.claude')
     expect(env?.AICC_SETUP_TOKEN).toBe(TOKEN)
     expect(env).not.toHaveProperty('CLAUDE_CODE_OAUTH_TOKEN')
-    const text = argv![3]
+    // The login shell is started by an sh that takes the value out of its environment first (token-handoff-shell.test.ts runs it).
+    expect(argv!.slice(0, 6)).toEqual(['/bin/sh', '-c', TOKEN_HANDOFF, MACHINE.shell, '-il', '-c'])
+    expect(TOKEN_HANDOFF).toContain('unset AICC_SETUP_TOKEN; ')
+    const text = argv![6]
     expect(text.startsWith('unset ')).toBe(true)
     for (const name of ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL', 'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_OAUTH_TOKEN']) expect(text.split(';')[0].split(' ')).toContain(name)
-    expect(text).toContain('CLAUDE_CODE_OAUTH_TOKEN="$AICC_SETUP_TOKEN"; export CLAUDE_CODE_OAUTH_TOKEN; unset AICC_SETUP_TOKEN; ')
+    expect(text).toContain('IFS= read -r CLAUDE_CODE_OAUTH_TOKEN <&7; export CLAUDE_CODE_OAUTH_TOKEN; exec 7<&-; ')
+    expect(text).not.toContain('AICC_SETUP_TOKEN')
     expect(text.endsWith('exec "$0" "$@"')).toBe(true)
     expect(holder.launch).not.toHaveProperty('reading')
     expect(elsewhere()).not.toContain(TOKEN.slice(13))

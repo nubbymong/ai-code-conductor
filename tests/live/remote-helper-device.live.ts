@@ -880,6 +880,92 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
     await untilHost('the holder to end', `pgrep -f -- "--store $HOME/[.]aicc/${machine.did}/store" | wc -l`, '0')
   })
 
+  // 2.1.3-beta.44: the login shell of a token start never hands the value to its start-up files, with each shell the machine has:
+  // start-up files of the test's own, in a home of its own, write whether they find it. The program has it, its descriptor shut,
+  // in the terminal's own process group: Ctrl+C reaches it, Ctrl+Z does not stop it, its exit status comes back, and its end, a
+  // kill or a lost holder takes it along. A made-up token; the programs print words only.
+  it('a setup token start through bash, zsh and dash: no start-up file finds the value, and the program keeps the terminal', async () => {
+    const d = remoteFakeDir
+    expect(d).toMatch(/aicc-e2e\./)
+    const shells = sshRun('for s in bash zsh dash; do command -v "$s" || true; done').out.split('\n').map((s) => s.trim()).filter((s) => s.startsWith('/'))
+    note('token-shells', shells)
+    expect(shells.some((s) => s.endsWith('/bash')), 'bash on the machine').toBe(true)
+    if (machine.os === 'Darwin') expect(shells.some((s) => s.endsWith('/zsh')), 'zsh on a Mac').toBe(true)
+    const home = `${d}/token-home`
+    const seen = `${d}/token-seen`
+    const look = `if env | grep -q '=sk-ant-oat01-'; then echo yes; else echo no; fi >> '${seen}'\n`
+    const files = ['.profile', '.bash_profile', '.bashrc', '.zshenv', '.zprofile', '.zshrc', '.zlogin', '.kshrc'].map((f) => `'${home}/${f}'`).join(' ')
+    expect(sshRun(`mkdir -p '${home}' && tee ${files} >/dev/null`, Buffer.from(look)).code).toBe(0)
+    let n = 0
+    const tails: string[] = []
+    /** One token start through `shell`, up to where its program waits for a line. */
+    const begin = async (shell: string) => {
+      const m: RemoteMachineRecord = { ...machine, shell, shellIsSh: true, claudePath: '/bin/sh', check: { at: Date.now(), ok: true } }
+      const tail = randomBytes(48).toString('base64url')
+      tails.push(tail)
+      const mark = `aicc-e2e-handoff-${randomBytes(6).toString('hex')}`
+      const program = [
+        `: ${mark}`,
+        'trap \'echo caught-int\' INT',
+        'case "${CLAUDE_CODE_OAUTH_TOKEN-}" in sk-ant-oat01-*) echo token-given ;; *) echo token-missing ;; esac',
+        'echo "carrier:${AICC_SETUP_TOKEN-gone} other:${ANTHROPIC_API_KEY-gone}"',
+        'if (true <&7) 2>/dev/null; then echo descriptor-open; else echo descriptor-shut; fi',
+        'set -- $(ps -o pgid= -o tpgid= -p $$)',
+        'if [ "$1" = "$PPID" ] && [ "$2" = "$1" ]; then echo group-terminal; else echo "group-apart $1 $2 $PPID"; fi',
+        'echo "holder $(ps -o ppid= -p $PPID)"',
+        'echo ready-to-read',
+        'while :; do if read -r line; then echo "got:$line"; if [ "$line" = bye ]; then exit 7; fi; else sleep 1; fi; done',
+      ].join('; ')
+      const plain = remoteLaunchSpec(m, { program: '/bin/sh', args: ['-c', program], env: { ANTHROPIC_API_KEY: 'set-before' } }, {}, '~', 100, 30)
+      const spec = tokenStartSpec(m, { ...plain, env: { ...plain.env, HOME: home, ZDOTDIR: home, ENV: `${home}/.kshrc` } }, { name: 'CLAUDE_CODE_OAUTH_TOKEN', value: `sk-ant-oat01-${tail}`, clears: ['ANTHROPIC_API_KEY'], email: 'someone@example.com' })
+      inUse = 1
+      const pty = new RemoteHelperPty({ appPtyId: `e2e-handoff-${++n}`, machine: m, installId: machines.installId(), runner, spec, log: sessionLog })
+      const run = { pty, out: '', code: undefined as number | undefined, gone: `pgrep -f -- '${mark.replace('aicc', '[a]icc')}' | wc -l` }
+      pty.onData((data) => { run.out += data })
+      pty.onExit(({ exitCode }) => { run.code = exitCode })
+      await until(`the program under ${shell}`, () => run.out.includes('ready-to-read'))
+      return run
+    }
+    for (const shell of shells) {
+      const run = await begin(shell)
+      try {
+        for (const line of ['token-given', 'carrier:gone other:gone', 'descriptor-shut', 'group-terminal']) expect(run.out, shell).toContain(line)
+        run.pty.write('\x03')
+        await until(`Ctrl+C under ${shell}`, () => run.out.includes('caught-int'))
+        run.pty.write('\x1a')
+        run.pty.write('still\r')
+        await until(`a line after Ctrl+Z under ${shell}`, () => run.out.includes('got:still'))
+        run.pty.write('bye\r')
+        await until(`the end under ${shell}`, () => run.code !== undefined)
+        expect(run.code, shell).toBe(7)
+      } finally {
+        run.pty.kill()
+        await run.pty.ended
+      }
+      const killed = await begin(shell)
+      killed.pty.kill()
+      await killed.pty.ended
+      await untilHost(`the program to end with a kill under ${shell}`, killed.gone, '0')
+    }
+    const lost = await begin(shells[0])
+    try {
+      const holder = /holder\s+(\d+)/.exec(lost.out)?.[1] ?? ''
+      expect(sshRun(`ps -o args= -p ${holder}`).out).toContain('aicc-helper')
+      sshRun(`kill -9 ${holder}`)
+      await untilHost('the program to end with its holder', lost.gone, '0')
+    } finally {
+      lost.pty.kill()
+      await lost.pty.ended
+      inUse = 0
+    }
+    const found = sshRun(`cat '${seen}'`).out.trim().split('\n')
+    note('token-startup-looks', found.length)
+    expect(found.length).toBeGreaterThanOrEqual(shells.length)
+    expect(found.filter((l) => l !== 'no')).toEqual([])
+    for (const tail of tails) expect([...sessionLogs, ...machineLogs].join('\n').includes(tail), 'the value in a line the app wrote').toBe(false)
+    await untilHost('the holders to end', `pgrep -f -- "--store $HOME/[.]aicc/${machine.did}/store" | wc -l`, '0')
+  }, 240_000)
+
   // 2.1.3-beta.26 (ADR-030 D20, parity rows Plain terminal and
   // Partner terminal): the launches the app gives a Terminal only tab, a
   // partner terminal and a Terminal only tab whose post-connect command
