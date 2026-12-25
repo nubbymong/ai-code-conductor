@@ -739,7 +739,7 @@ describe('the account view: a press with no key and no mouse', () => {
   /** The view's own isolated world: one document, with the clock its clicks are timed on. */
   function world(view: any) {
     const clock = { now: 1_000 }
-    let listeners: Array<(e: { isTrusted: boolean }) => void> = []
+    let listeners: Array<(e: { isTrusted: boolean; timeStamp: number }) => void> = []
     const fresh = () => {
       listeners = []
       const ctx: any = { performance: { now: () => clock.now }, addEventListener: (type: string, fn: any) => { if (type === 'click') listeners.push(fn) } }
@@ -751,7 +751,8 @@ describe('the account view: a press with no key and no mouse', () => {
     return {
       clock,
       newDocument: () => { ctx = fresh(); view.webContents.handlers['dom-ready']?.() },
-      click: (isTrusted = true) => listeners.forEach((fn) => fn({ isTrusted })),
+      /** `madeAgoMs`: how long before the page handles it the click was made. */
+      click: (isTrusted = true, madeAgoMs = 0) => listeners.forEach((fn) => fn({ isTrusted, timeStamp: clock.now - madeAgoMs })),
       watchers: () => listeners.length,
     }
   }
@@ -808,6 +809,15 @@ describe('the account view: a press with no key and no mouse', () => {
     await a.press()
     expect(openedExternal).toEqual([])
     closeAccountPane('sess-a11y-old')
+  })
+
+  it('a click counts from the moment it was made, not from when the page handles it', async () => {
+    const a = await signedIn('sess-a11y-late', 'profile-ally9')
+    a.page.clock.now += 10_000
+    a.page.click(true, 5_000)
+    await a.press()
+    expect(openedExternal).toEqual([])
+    closeAccountPane('sess-a11y-late')
   })
 
   it('a trusted click in another view does not open this one\'s link', async () => {
