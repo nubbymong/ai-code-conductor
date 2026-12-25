@@ -4185,7 +4185,10 @@ holder never sends one), or any with no read open, end the connection. Code: `he
 `tests/unit/main/helper-conversation-files.test.ts`, and on real machines
 `tests/live/conversation-files.ts`. The app's two calls are
 `listConversation` and `readConversation` in
-`src/main/session-helper/connection.ts`; nothing in the app asks yet.
+`src/main/session-helper/connection.ts`. From 2.1.3-beta.44 the app asks them for a
+tab's conversation on a machine (`src/main/logging/machine-conversations.ts`): at a
+turn's end, a sub-agent's end and the tab's start or attach, from the byte its copy
+has, one answer at a time for a machine.
 
 **The session's picture (capability `picture`, from helper 0.5.0; lane
 MACP41, issue #813; ADR-032 amended).** One request for every system:

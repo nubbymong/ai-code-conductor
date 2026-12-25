@@ -647,7 +647,7 @@ export const trainingSteps: TrainingStep[] = [
     sinceVersion: '1.5.10',
     section: 'admin',
     summary:
-      'Track every dollar Claude and Codex cost you on this computer, as its header says (**This computer**). An indexer reads all of your transcripts (including subagent and sidechain files) while this page is open, dedups globally, and computes cost at query time from live pricing, so the dashboard opens instantly with a KPI row, charts, and a sessions table you can filter.',
+      'Track every dollar Claude and Codex cost you on this computer and in tabs on your machines, as its header says (**This computer**, or **This computer and machines**). An indexer reads all of your transcripts (including subagent and sidechain files) while this page is open, dedups globally, and computes cost at query time from live pricing, so the dashboard opens instantly with a KPI row, charts, and a sessions table you can filter.',
     highlights: [
       '**KPI row** -- Life-to-date, Last 7 days and Cache efficiency, each split between Claude Code and Codex when both have usage and no filter narrows the view',
       '**Charts** for daily spend, with a line per provider when both have spend in the range, and a per-model breakdown',
@@ -846,6 +846,7 @@ export const trainingSteps: TrainingStep[] = [
       "Transcripts (called Logs before 2.1.3) is a chat-transcript viewer. The Conductor indexes Claude's own conversation transcripts (which live in ~/.claude/projects), and a local Codex session's conversation (from its Codex account's sessions folder), and renders them back as a readable chat -- messages and tool calls -- listed as conversations, with an outline for fast jumping and full-text search across everything.",
     highlights: [
       'Browse conversations as a chat, grouped five ways: Recent, Projects, Machines, Accounts and Dates',
+      'Conversations of tabs on your other machines are here too, under each machine\'s name; **Read its transcripts** on the Machines page leaves one out',
       'An outline beside the open conversation has a tick for each of your prompts; click one to jump',
       'Read a conversation as Chat or as Plain, one line of text for each message; the choice is kept',
       'Resume opens a tab on the config the conversation last ran on, and says beside itself why it is off when it cannot; Export saves it as Markdown or JSON, or copies it as text',
