@@ -1023,10 +1023,13 @@ export function codexCommandTyped(lines: ScreenLine[] | null | undefined, comman
  *  not. */
 export const CODEX_COMMAND_NAME = /^\/[A-Za-z][A-Za-z0-9_-]*(?=\s|$)/
 
-/** Whether Codex's command list is up with a row for `name`: the name, two or more spaces and its words. The list
- *  stands over the composer with the footer still under it (0.180.0), or in the footer's place. */
-export const codexCommandListed = (lines: ScreenLine[] | null, name: string): boolean =>
-  !!lines?.some((l) => new RegExp(`^(?:[${GLYPHS}] | {1,8})${escapeRe(name)} {2,}\\S`).test(l.text))
+/** Whether Codex's command list is up with a row for `name`: the name, two or more spaces and its words, on a row
+ *  that `before` (the screen kept just before the text was typed) did not show, so a reply listing commands is none.
+ *  The list stands over the composer with the footer still under it (0.180.0), or in the footer's place. */
+export const codexCommandListed = (lines: ScreenLine[] | null, name: string, before: ScreenLine[] | null): boolean => {
+  const row = new RegExp(`^(?:[${GLYPHS}] | {1,8})${escapeRe(name)} {2,}\\S`)
+  return !!lines?.some((l) => row.test(l.text) && !before?.some((b) => b.text === l.text))
+}
 
 /** P3.15 round 1 (F8): whether the screen shows `text` typed at the composer,
  *  over the composer row and the rows Codex wraps it onto in a narrow pane

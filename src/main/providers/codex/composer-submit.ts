@@ -1266,7 +1266,7 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
       if (!deps.live()) return notDelivered('session-gone')
       const shot = await read()
       if (stateOf(shot) === 'blocked') return promptAfterWrite()
-      if (userKeys() === keys && codexTextTyped(shot.lines, head, models, shot.title, { working: true }) && !codexCommandListed(shot.lines, name)) break
+      if (userKeys() === keys && codexTextTyped(shot.lines, head, models, shot.title, { working: true }) && !codexCommandListed(shot.lines, name, atWrite)) break
       if (userKeys() !== keys || deps.now() >= headAt + SUBMIT_EXACT_CONFIRM_MS) {
         // #880 here too: a box that cannot be read holds nothing back, and the Enter then goes by its own rule.
         if (unread(shot, keys)) {
