@@ -39,6 +39,7 @@ function machine() {
   const files: Held[] = []
   const asked: string[] = []
   let gate: Promise<void> | null = null
+  let readGate: Promise<void> | null = null
   let open = 0
   let most = 0
   const answer = async <T>(what: string, make: () => T): Promise<T> => {
@@ -47,6 +48,7 @@ function machine() {
     most = Math.max(most, open)
     try {
       if (gate) await gate
+      if (readGate && what.startsWith('read')) await readGate
       await Promise.resolve()
       return make()
     } finally { open-- }
@@ -70,6 +72,12 @@ function machine() {
       let go!: () => void
       gate = new Promise<void>((r) => { go = r })
       return () => { gate = null; go() }
+    },
+    /** The reads alone wait; a list is answered. */
+    holdReads(): () => void {
+      let go!: () => void
+      readGate = new Promise<void>((r) => { go = r })
+      return () => { readGate = null; go() }
     },
     calls: {
       list: () => answer('list', () => ({ gen: 1, cut: false, entries: files.map((f) => ({ n: f.n, kind: f.kind, size: f.bytes.length, time: f.time, id: f.id })) })),
@@ -304,6 +312,24 @@ describe('which file is which', () => {
     const after = watch(again, 'tab1')
     await after.turn()
     expect(copies().map((f) => [f, fs.readFileSync(f, 'utf8')])).toEqual(was)
+  })
+
+  it('takes a second file of a conversation noted with indexing off from where it is first seen', async () => {
+    settings = { loggingEnabled: false }
+    const mc = createMachineConversations(deps())
+    const t = watch(mc, 'tab1')
+    const first = said(SENTENCE) + answered(1)
+    t.machine.put(1, first, 'conversation', 1, sid(9))
+    await t.turn()
+    settings = {}
+    const again = watch(createMachineConversations(deps()), 'tab1')
+    again.machine.put(2, first + said('another way'), 'conversation', 2, sid(9))
+    await again.turn()
+    expect(holding('heron')).toEqual([])
+    again.machine.more(2, said('after it'))
+    await again.turn()
+    expect(holding('heron')).toEqual([])
+    expect(copyText()).toContain('after it')
   })
 
   it('takes a conversation it has no id for, for its numbers only', async () => {
@@ -620,9 +646,12 @@ describe('what one event costs, and what a tab that is gone takes', () => {
       t.machine.put(1, said('one'))
       await t.turn()
       t.machine.more(1, said('two'))
-      const release = t.machine.hold()
+      const release = t.machine.holdReads()
+      t.machine.asked.length = 0
       t.event('Stop')
-      await new Promise((r) => setImmediate(r))
+      // Gone while the read is out: asked for, and not yet answered.
+      for (let i = 0; i < 2000 && !t.machine.asked.some((a) => a.startsWith('read')); i++) await new Promise<void>((r) => setImmediate(r))
+      expect(t.machine.asked.some((a) => a.startsWith('read'))).toBe(true)
       gone(mc, t)
       release()
       await mc.settle()
@@ -709,13 +738,50 @@ describe('a copy is cut by one writer at a time', () => {
 
   it('leaves no note to forget a machine it holds nothing of', async () => {
     const mc = createMachineConversations(deps())
+    const t = watch(mc, 'tab1')
+    t.machine.put(1, said('one'))
+    await t.turn()
     settings = { transcriptsMachinesOff: [DID_B] }
     await mc.settingsSaved()
-    expect(allFiles(dir)).toEqual([])
+    expect(allFiles(dir).filter((f) => path.basename(f).includes('.forget-'))).toEqual([])
+    expect(copyText()).toBe(said('one'))
   })
 })
 
 describe('the bound of one machine, with more than one file', () => {
+  it('counts what a machine holds afresh once a file is taken again from its start', async () => {
+    const mc = createMachineConversations(deps({ machineMax: 4000 }))
+    const t = watch(mc, 'tab1')
+    t.machine.put(1, said('x'.repeat(2500)))
+    await t.turn()
+    t.machine.put(1, said('y'))
+    await t.turn()
+    t.machine.more(1, said('z'.repeat(1500)))
+    await t.turn()
+    expect(copyText()).toBe(said('y') + said('z'.repeat(1500)))
+    expect(mc.full('tab1')).toBe(false)
+  })
+
+  it('notes the lengths of files while a machine is full and indexing is off, so nothing of that is taken later', async () => {
+    const mc = createMachineConversations(deps({ machineMax: 100 }))
+    const t = watch(mc, 'tab1')
+    t.machine.put(1, said('x'.repeat(120)))
+    await t.turn()
+    expect(mc.full('tab1')).toBe(true)
+    settings = { loggingEnabled: false }
+    await mc.settingsSaved()
+    t.machine.put(2, said(SENTENCE))
+    await t.turn()
+    // Room again (a larger bound), indexing on again, and the tab started anew.
+    settings = {}
+    const again = watch(createMachineConversations(deps()), 'tab1')
+    await again.turn()
+    again.machine.more(2, said('after it'))
+    await again.turn()
+    expect(holding('heron')).toEqual([])
+    expect(copyText()).toContain('after it')
+  })
+
   it('reads no further file of a machine once its copies are full', async () => {
     const mc = createMachineConversations(deps({ machineMax: 100 }))
     const t = watch(mc, 'tab1')

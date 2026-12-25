@@ -108,6 +108,21 @@ describe('conversations of other machines', () => {
     expect(readFileSync(b, 'utf8')).toContain('bravo words')
   })
 
+  it('a delete that is refused, and Delete all, leave the copy of a conversation that stays', async () => {
+    const h = boot()
+    const a = await copy(DID_A, said('user', 'alpha words') + said('assistant', 'alpha reply', 2))
+    // Its run goes on: the conversation is live, so neither delete takes it.
+    h.send({ type: 'run-start', meta: { sessionId: 'on-a', configLabel: 'on-a', projectCwd: '/home/pat/garden', provider: 'claude', startedAt: 100, machine: DID_A } })
+    h.send({ type: 'transcript-bind', sessionId: 'on-a', path: a, confidence: 'exact' })
+    h.worker.tickNow()
+    expect(h.query('delete-conversation', { conversationId: conversations()[0].convId })).toEqual([expect.objectContaining({ deleted: false })])
+    expect(existsSync(`${a}.tocut`)).toBe(false)
+    h.query('clear-all')
+    expect(conversations()).toHaveLength(1)
+    expect(existsSync(`${a}.tocut`)).toBe(false)
+    expect(readFileSync(a, 'utf8')).toContain('alpha words')
+  })
+
   it('delete all and Keep for cut the copies of what they delete', async () => {
     const { h, a, b } = await three()
     h.query('clear-all')
