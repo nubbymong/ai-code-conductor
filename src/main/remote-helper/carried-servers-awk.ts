@@ -9,8 +9,10 @@
 // by name, at the top level and under the folder's entry of `projects`, with the
 // folder's approvals of its own server file; what the new account has is never
 // changed, another folder's entry is left alone, the app's own entries are not
-// carried. The new account's file keeps its every byte: only what it lacks is
-// put in, after the `{` or `[` that opens the place it goes.
+// carried. The new account's file keeps its every byte (but a byte order mark at
+// its head): only what it lacks is put in, after the `{` or `[` that opens the
+// place it goes. Both files are checked against the whole grammar of JSON before
+// anything is read from them: one that is not JSON answers `unreadable`.
 //
 // Read with: `SRC` and `DST` the two files (DST a copy of the target), `AICC_OUT`
 // the merged file, `AICC_REPORT` the lines the script reads (`state ok`,
@@ -19,7 +21,7 @@
 // under, `AICC_CASE` 1 where folder names match in any case.
 export const CARRY_SERVERS_AWK = String.raw`
 BEGIN { BS = sprintf("%c", 92); Q = sprintf("%c", 34); nf = 0 }
-FNR == 1 { nf++ }
+FNR == 1 { nf++; sub(/^\357\273\277/, "") }
 { if (nf == 2) line[FNR] = $0; toks(nf, $0, FNR); if (nf == 2) last = FNR }
 function add(w, v, ln, col) { n[w]++; t[w, n[w]] = v; if (w == 2) { L[n[w]] = ln; C[n[w]] = col } }
 function toks(w, s, ln,   p, m, i, o, c, ch, off, lit, str, q, b, len, closed) {
@@ -48,18 +50,40 @@ function toks(w, s, ln,   p, m, i, o, c, ch, off, lit, str, q, b, len, closed) {
     add(w, str, ln, 0)
   }
 }
-function whole(w,   i, d, v, open) {
+function str(v,   s) {
+  s = substr(v, 2, length(v) - 2)
+  if (index(s, BS)) gsub(/\\["\\\/bfnrt]|\\u[0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]/, "", s)
+  return !index(s, BS) && s !~ /[\001-\037]/
+}
+function scalar(v) {
+  if (substr(v, 1, 1) == Q) return str(v)
+  return v == "true" || v == "false" || v == "null" || v ~ /^-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?$/
+}
+# The file is one object and every token stands where the grammar puts it: st is what the next one may be.
+function whole(w,   i, d, v, open, st) {
   if (bad[w] || n[w] < 2 || t[w, 1] != "{") return 0
+  st = "value"
   for (i = 1; i <= n[w]; i++) {
     v = t[w, i]
-    if (v == "{" || v == "[") open[++d] = v
-    else if (v == "}" || v == "]") {
-      if (d == 0 || open[d] != (v == "}" ? "{" : "[")) return 0
-      d--
-      if (d == 0 && i < n[w]) return 0
-    }
+    if (i > 1 && d == 0) return 0
+    if (st == "key" || st == "first key") {
+      if (st == "first key" && v == "}") { d--; st = "after" }
+      else if (substr(v, 1, 1) == Q && str(v)) st = "colon"
+      else return 0
+    } else if (st == "colon") {
+      if (v != ":") return 0
+      st = "value"
+    } else if (st == "after") {
+      if (v == ",") st = open[d] == "{" ? "key" : "value"
+      else if (v == (open[d] == "{" ? "}" : "]")) d--
+      else return 0
+    } else if (st == "first value" && v == "]") { d--; st = "after" }
+    else if (v == "{") { open[++d] = v; st = "first key" }
+    else if (v == "[") { open[++d] = v; st = "first value" }
+    else if (scalar(v)) st = "after"
+    else return 0
   }
-  return d == 0
+  return d == 0 && st == "after"
 }
 function skip(w, i,   d, v) {
   v = t[w, i]

@@ -2069,7 +2069,8 @@ function writeProfileHomeIdentity(home: string, data: string | Uint8Array, still
 /** An account's own settings file here (`<home>/.claude.json`), as text; null when it has none. Throws when it cannot be read. */
 export function readProfileSettingsText(id: string): string | null {
   try {
-    return fs.readFileSync(path.join(getProfileConfigDir(id), '.claude.json'), 'utf8')
+    // UTF-8 only, a byte order mark let go: other bytes throw, so a file that is not JSON is never read as one.
+    return new TextDecoder('utf-8', { fatal: true }).decode(fs.readFileSync(path.join(getProfileConfigDir(id), '.claude.json')))
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null
     throw e

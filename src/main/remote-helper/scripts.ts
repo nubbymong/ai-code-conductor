@@ -1424,6 +1424,9 @@ const SPECS = {
       'cl() { rm -rf -- "$t"; }; trap cl EXIT; trap "exit 1" HUP INT TERM',
       'cat > "$t/p.awk" || fin nothing cannot-stage',
       'if [ -f "$G" ]; then cat "$G" > "$t/was" || fin nothing unreadable; else echo "{}" > "$t/was"; fi',
+      // The awk program holds the files to the grammar of JSON; that their bytes are UTF-8 is asked here, where iconv is.
+      'u8() { ! command -v iconv >/dev/null 2>&1 || iconv -f UTF-8 -t UTF-8 < "$1" >/dev/null 2>&1; }',
+      'u8 "$S" && u8 "$t/was" || fin nothing unreadable',
       // The folders the session's entry may be filed under: as given, by its real path, and the checkout's canonical root.
       'rp=$(cd -P -- "$W" 2>/dev/null && pwd -P) || rp=$W',
       'R=; d=$rp; while :; do if [ -e "$d/.git" ]; then R=$d; if [ -f "$d/.git" ]; then l=; IFS= read -r l < "$d/.git"; case "$l" in "gitdir: "*) g=${l#gitdir: }; case "$g" in /*) ;; *) g=$d/$g;; esac; case "$g" in */.git/worktrees/*) R=$(cd -P -- "${g%/.git/worktrees/*}" 2>/dev/null && pwd -P) || R=$d;; esac;; esac; fi; break; fi; [ "$d" = / ] && break; d=${d%/*}; [ -n "$d" ] || d=/; done',
