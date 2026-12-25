@@ -38,6 +38,7 @@ import { sessionHostAccountId } from '../../utils/hostProviderAccounts'
 import { useMenuOccludesNativePanes, useSurfaceOnScreen } from '../../stores/paneOcclusionStore'
 import { machineReasonText } from '../../../shared/machine-reason-words'
 import { PagePortal } from '../ui/PagePortal'
+import { takePressOutside } from '../ui/ItemMenu'
 import { ListEdges } from '../sidebar/ListEdges'
 import { AccountsDialogs } from '../accounts/AccountsRoute'
 import type { AccountsDialog } from '../accounts/useAccountsPageActions'
@@ -344,18 +345,13 @@ function SwitchMenu({ opening, notice, onSignInAgain }: {
   }, [opening])
 
   // ---- a press outside ----
-  useEffect(() => {
-    const down = (e: PointerEvent) => {
-      const el = frame.current
-      const target = e.target as Element | null
-      if (!el || !target || el.contains(target) || hushed()) return
-      // Its own door closes it by the door's press.
-      if (from !== 'card' && target.closest?.('[data-switch-door]')?.getAttribute('data-switch-door') === `${from}-${sessionId}`) return
-      dismissRef.current(false)
-    }
-    document.addEventListener('pointerdown', down, true)
-    return () => document.removeEventListener('pointerdown', down, true)
-  }, [from, sessionId])
+  // The menus' one rule: it closes the list, or is the question's Cancel, and reaches nothing under it.
+  useEffect(() => takePressOutside(
+    // Its own door is not outside: the door's press closes it.
+    (t) => !frame.current || frame.current.contains(t) || (from !== 'card' && (t as Element).closest?.('[data-switch-door]')?.getAttribute('data-switch-door') === `${from}-${sessionId}`),
+    // While presses do not count, it closes nothing either.
+    () => { if (!hushed()) dismissRef.current(false) },
+  ), [from, sessionId])
 
   // ---- a choice ----
   const signIn = (row: SwitchRow) => {

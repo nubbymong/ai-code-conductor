@@ -167,6 +167,34 @@ function swallowRestOfPress(first: Event): void {
   endPress = end
 }
 
+/** A press outside a menu, or outside the Switch account list: taken in the
+ *  capture phase, it reaches nothing under it, and a context menu outside,
+ *  however it came (a press, a key), is inert: it never reaches a terminal,
+ *  whose right-click pastes. `keeps`: what is not outside. Returns the stop. */
+export function takePressOutside(keeps: (target: Node) => boolean, dismiss: () => void): () => void {
+  const onDown = (e: Event) => {
+    if (keeps(e.target as Node)) return
+    e.stopImmediatePropagation()
+    if (e.cancelable) e.preventDefault()
+    swallowRestOfPress(e)
+    dismiss()
+  }
+  const onContext = (e: Event) => {
+    if (keeps(e.target as Node)) return
+    e.stopImmediatePropagation()
+    e.preventDefault()
+    dismiss()
+  }
+  window.addEventListener('pointerdown', onDown, true)
+  window.addEventListener('mousedown', onDown, true)
+  window.addEventListener('contextmenu', onContext, true)
+  return () => {
+    window.removeEventListener('pointerdown', onDown, true)
+    window.removeEventListener('mousedown', onDown, true)
+    window.removeEventListener('contextmenu', onContext, true)
+  }
+}
+
 const dataAttrs = (attrs: Readonly<Record<string, string>> | undefined) => Object.fromEntries(Object.entries(attrs ?? {}).map(([k, v]) => [`data-${k}`, v]))
 
 export function ItemMenu({ label, items, at, onClose, testId, attrs }: {
@@ -320,32 +348,8 @@ export function ItemMenu({ label, items, at, onClose, testId, attrs }: {
   // Its tab left the screen: it closes.
   useEffect(() => { if (!onScreen) close() }, [onScreen, close])
 
-  // A press outside it: closes it, and reaches nothing under it. A context
-  // menu outside it, however it came (a press, a key), is an inert dismiss:
-  // it never reaches a terminal, whose right-click pastes.
-  useEffect(() => {
-    const onDown = (e: Event) => {
-      if (ref.current?.contains(e.target as Node)) return
-      e.stopImmediatePropagation()
-      if (e.cancelable) e.preventDefault()
-      swallowRestOfPress(e)
-      close()
-    }
-    const onContext = (e: Event) => {
-      if (ref.current?.contains(e.target as Node)) return
-      e.stopImmediatePropagation()
-      e.preventDefault()
-      close()
-    }
-    window.addEventListener('pointerdown', onDown, true)
-    window.addEventListener('mousedown', onDown, true)
-    window.addEventListener('contextmenu', onContext, true)
-    return () => {
-      window.removeEventListener('pointerdown', onDown, true)
-      window.removeEventListener('mousedown', onDown, true)
-      window.removeEventListener('contextmenu', onContext, true)
-    }
-  }, [close])
+  // A press outside it: closes it, and reaches nothing under it.
+  useEffect(() => takePressOutside((t) => !!ref.current?.contains(t), close), [close])
 
   // Escape while the focus is somewhere else (moved off it without a press): the menu first.
   useEffect(() => {
