@@ -144,6 +144,12 @@ interface SimOptions {
    *  rows stand where the footer does (tui-slash-popup.txt), the names that
    *  start so, or "no matches". */
   popup?: readonly string[]
+  /** TYPE44: Codex takes more than its paste burst's 8 ms between the first
+   *  key of a plain write and the next, as the F6 check recorded it on Windows
+   *  with 0.180.0. A "/" first then stands in the box alone, the command list
+   *  opens, and the next "/" takes the list's first command (this name) as a
+   *  completion, that "/" gone: "/p11/notes" reads "/model p11notes". */
+  firstKeyAlone?: string
 }
 
 /** Codex 0.172.0's model picker rows as that recording draws them (the list
@@ -290,6 +296,10 @@ function sim(opts: SimOptions = {}) {
           ? `[200~${data.slice(PASTE_START.length, -PASTE_END.length)}[201~`
           : data.slice(PASTE_START.length, -PASTE_END.length)
         if (opts.pasteDropsAstral) text = [...text].filter((ch) => (ch.codePointAt(0) ?? 0) <= 0xffff).join('')
+      }
+      if (opts.firstKeyAlone && data.startsWith('/')) {
+        const next = data.indexOf('/', 1)
+        if (next > 0) text = `${opts.firstKeyAlone} ${data.slice(1, next)}${data.slice(next + 1)}`
       }
       if (opts.pasteBurst && (opts.pasteBurst.keys === 'all' || !data.startsWith(PASTE_START))) burstKey(t + (opts.pasteBurst.lastKeyMs ?? 0), text)
       else {
@@ -1852,5 +1862,56 @@ describe('a panel of Codex\'s own over the composer', () => {
     expect(await submitToCodexComposer(MARKER, { ...s.deps, readScreen }, { readyWaitMs: 10_000 })).toEqual({ delivered: true })
     expect(s.writes.map((w) => w.data)).toEqual([MARKER, ENTER])
     expect(s.writes[0].at).toBeGreaterThanOrEqual(3_000)
+  })
+})
+
+// TYPE44 (2.1.3-beta.44): a text that starts with a folder path reaches Codex
+// however its keys arrive. The simulated composer does what the F6 check
+// recorded on Windows with Codex 0.180.0 when the first "/" landed alone
+// (firstKeyAlone). Codex takes the space off again as it sends.
+describe('a text that starts with a folder path, when Codex takes its first key alone', () => {
+  const LIST = ['/model', '/status', '/review']
+  const PATHS = ['/p11/notes the folder, not a command', '//demo/share is a folder', '/ demo/notes is a folder', '/demo.d/notes holds them']
+  const codex = () => sim({ popup: LIST, firstKeyAlone: '/model' })
+  const doorOver = (s: ReturnType<typeof sim>) => codexDoorMembers({ has: () => true, submit: (_id, text, opts) => submitToCodexComposer(text, s.deps, opts) })
+  const press = (s: ReturnType<typeof sim>, text: string) => doorOver(s).prompt('t', text, { readyWaitMs: 10_000, maxCodePoints: 4_000, enterDelayMs: 0 }, {} as never)
+
+  it('a prompt button (a broadcast is the same door) sends it, its words as written', async () => {
+    for (const text of PATHS) {
+      const s = codex()
+      expect(await press(s, text), text).toEqual({ outcome: 'sent' })
+      expect(s.submitted.map((t) => t.trim()), text).toEqual([text])
+      expect(s.writes.map((w) => w.data), text).toEqual([` ${text}`, ENTER])
+    }
+  })
+
+  it('so do the Watchdog\'s retry and Ask Conductor\'s question', async () => {
+    for (const text of PATHS) {
+      const retried = codex()
+      expect(await doorOver(retried).retry('t', text, { readyWaitMs: 10_000, readyBy: 10_000 }), text).toMatchObject({ delivered: true })
+      expect(retried.submitted.map((t) => t.trim()), text).toEqual([text])
+      const asked = codex()
+      expect(await doorOver(asked).ask('t', text, { readyWaitMs: 10_000, removed: () => {} }), text).toMatchObject({ delivered: true })
+      expect(asked.submitted.map((t) => t.trim()), text).toEqual([text])
+    }
+  })
+
+  it('two lines and a very long one go as one paste, the space inside it', async () => {
+    for (const text of ['/p11/notes holds them\nread it first', `/p11/${ascii(1_200)}`]) {
+      const s = sim()
+      expect(await press(s, text), text.slice(0, 40)).toEqual({ outcome: 'sent' })
+      expect(s.writes[0].data, text.slice(0, 40)).toBe(`${PASTE_START} ${pasteBody(text)}${PASTE_END}`)
+      expect(s.submitted.map((t) => t.trim()), text.slice(0, 40)).toEqual([text])
+    }
+  })
+
+  it('a command, a slash and a name alone, and a Windows path are typed as written', async () => {
+    for (const text of ['/status', '/review the last commit', '/nosuchthing', '/tmp', 'C:/demo/notes is a folder', 'read /p11/notes']) {
+      // Through the retry door: a button's text that does not start with "/" goes
+      // in "/" first (#880), which this composer does not model.
+      const s = sim({ popup: LIST })
+      expect(await doorOver(s).retry('t', text, { readyWaitMs: 10_000, readyBy: 10_000 }), text).toMatchObject({ delivered: true })
+      expect(s.writes.map((w) => w.data), text).toEqual([text, ENTER])
+    }
   })
 })
