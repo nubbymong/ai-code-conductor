@@ -373,3 +373,15 @@ describe("AccountLaunchGate: a RESUMED session shows its own account (O9)", () =
     expect(gateState.resolveChoice).toHaveBeenCalledWith('p2')
   })
 })
+
+describe('AccountLaunchGate: a new tab on a machine', () => {
+  it('lists only the accounts signed in or ticked there, and starts on one of them', () => {
+    profilesState.profiles = [profile({ id: 'primary', isPrimary: true }), profile({ id: 'there-1', accountEmail: 'one@b.co' }), profile({ id: 'there-2', accountEmail: 'two@b.co' })]
+    gateState.queue = [{ sessionId: 's1', sessionLabel: 'web', currentProfileId: undefined, only: ['there-1', 'there-2'], resolve: () => {} }]
+    render()
+    expect(selectedId()).toBe('there-1')
+    openMenu()
+    expect(menuRow('there-2')).not.toBeNull()
+    expect(menuRow('primary')).toBeNull()
+  })
+})
