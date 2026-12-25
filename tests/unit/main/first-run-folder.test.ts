@@ -277,6 +277,10 @@ describe('anything that fails leaves everything where it was', () => {
     await failed(world({ record }), 'record-failed')
   })
 
+  it('a record that says yes and saved nothing: what is recorded decides', async () => {
+    await failed(world({ record: () => true }), 'record-failed')
+  })
+
   it('a record that saved and then said no is taken as saved: a folder the app points at is never emptied', async () => {
     const w = world()
     w.ports.record = (dir) => { w.seen.recorded = dir; return false }
