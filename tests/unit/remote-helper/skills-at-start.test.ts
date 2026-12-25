@@ -125,6 +125,19 @@ describe('Codex on another machine', () => {
     expect(H.logs.some((l) => l.includes('the app\'s skills could not be brought in line there') && l.includes('the file could not be put in place'))).toBe(true)
     t.stop()
   })
+
+  it('a step that cannot be run at all is logged in the same words, and the tab still starts', async () => {
+    // A folder name no script takes: running the step throws here, before ssh.
+    const launch: ProviderRemoteLaunch['launch'] = (o, m, h, r) => {
+      const built = codexRemoteLaunch.launch(o, m, h, r)
+      return 'homeSkills' in built && built.homeSkills ? { ...built, homeSkills: { ...built.homeSkills, home: 'no such name' } } : built
+    }
+    const t = await start(providerOf('codex', { ...codexRemoteLaunch, launch }), [])
+    expect(t.holder.launch).toBeTruthy()
+    expect(t.ssh.scripts()).not.toContain('homeskills')
+    expect(H.logs.some((l) => l.includes('the app\'s skills could not be brought in line there'))).toBe(true)
+    t.stop()
+  })
 })
 
 describe('Claude Code on another machine', () => {

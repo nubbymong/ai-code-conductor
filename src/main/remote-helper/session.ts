@@ -3205,14 +3205,19 @@ export class RemoteDriver implements HelperPtyDriver {
         else if (!movedResult) why = `${host} did not answer the session helper's placing of the session's plugin`
         else if (!movedResult.ok) { why = `the session's plugin could not be placed on ${host}: ${refusalText(movedResult.refused)}`; answered = true }
       }
-      // LEFT44 (c): the skills of a CLI that lists them only from its own folder there. A machine that does not take them is logged:
-      // the session still starts, as one here does.
+      // LEFT44 (c): the skills of a CLI that lists them only from its own folder there. A machine that does not take them, or a
+      // step that fails here, is logged: the session still starts, as one here does.
       if (why === null && launch.homeSkills) {
-        const skillNonce = newNonce()
-        const { home, names } = launch.homeSkills
-        const placed = await runScript(this.o.runner, this.target, 'homeskills', [skillNonce, this.o.machine.did, this.o.installId, sid, home, names.join(',') || '-'], { host: this.scriptHost })
-        const said = sshFailure(placed) ? null : readScriptResult(placed.stdout, skillNonce)
-        if (!said?.ok) this.o.log(`[remote-helper] ${host}: the app's skills could not be brought in line there${said ? `: ${refusalText(said.refused)}` : ''}`)
+        const not = (because: string): void => this.o.log(`[remote-helper] ${host}: the app's skills could not be brought in line there${because ? `: ${because}` : ''}`)
+        try {
+          const skillNonce = newNonce()
+          const { home, names } = launch.homeSkills
+          const placed = await runScript(this.o.runner, this.target, 'homeskills', [skillNonce, this.o.machine.did, this.o.installId, sid, home, names.join(',') || '-'], { host: this.scriptHost })
+          const said = sshFailure(placed) ? null : readScriptResult(placed.stdout, skillNonce)
+          if (!said?.ok) not(said ? refusalText(said.refused) : '')
+        } catch (err) {
+          not((err as Error).message)
+        }
       }
     } catch (err) {
       why = (err as Error).message
