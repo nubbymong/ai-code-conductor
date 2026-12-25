@@ -173,6 +173,30 @@ describe('readConversation', () => {
     expect(output).toEqual(['screen'])
   })
 
+  it('a piece is copied as it arrives, into the read\'s own buffer: the pieces themselves are not kept', async () => {
+    const taken: Buffer[] = []
+    const push = FrameReader.prototype.push
+    const spy = vi.spyOn(FrameReader.prototype, 'push').mockImplementation(function (this: FrameReader, chunk: Buffer) {
+      const frames = push.call(this, chunk)
+      for (const f of frames) if (f.kind === 1 && f.channel === 3) taken.push(f.bytes)
+      return frames
+    })
+    try {
+      const c = await connected(OFFERS, (_m, send) => {
+        send.bytes(Buffer.from('ab'))
+        send.bytes(Buffer.from('c'))
+      })
+      const read = c.conn.readConversation(ASK)
+      await until(() => taken.length === 2, 'the two pieces')
+      // Written over once the connection has taken them: what the read answers is its own copy.
+      for (const piece of taken) piece.fill('*')
+      c.send.json({ t: 'conversation.chunk', re: c.sent[1].id, gen: 3, n: 1, from: 0, len: 3, size: 3 })
+      await expect(read).resolves.toEqual({ bytes: Buffer.from('abc'), size: 3 })
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
   it('a second read while one is open is refused, and sends nothing', async () => {
     const c = await connected(OFFERS)
     const first = code(c.conn.readConversation(ASK))
