@@ -32,6 +32,7 @@ composeRendererProviders()
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
 const { useAccountProfilesStore } = await import('../../../src/renderer/stores/accountProfilesStore')
 const { useProviderAccountsStore } = await import('../../../src/renderer/stores/providerAccountsStore')
+const { useTabLinkStore } = await import('../../../src/renderer/stores/tabLinkStore')
 const { useSwitchAccount, useSwitchChoiceStore, answerSwitchChoice, answerSwitchWork, cancelSwitchWait, switchHelperTabAfterWork } = await import('../../../src/renderer/hooks/useSwitchAccount')
 const { SwitchAccountTabHost } = await import('../../../src/renderer/components/SwitchAccountChoice')
 const { sessionMenu } = await import('../../../src/renderer/components/sidebar/SessionContextMenu')
@@ -87,6 +88,7 @@ beforeEach(() => {
   kill.mockClear()
   work(false)
   h.real = false
+  useTabLinkStore.setState({ links: {} } as never)
   useAccountProfilesStore.setState({ profiles: [{ id: 'p1', name: 'One', isPrimary: true }, { id: 'p2', name: 'Two' }] } as never)
   useProviderAccountsStore.setState({ snapshot: { providers: [], identities: [], accounts: ['a1', 'a2'].map((id) => ({ id, providerId: 'codex', lifecycle: 'active', operationalState: 'ready', label: id })) } } as never)
   el = document.createElement('div')
@@ -127,7 +129,10 @@ for (const k of KINDS) {
       expect(byTest('switch-work-dialog')!.textContent).toContain('2 background tasks')
       await click('switch-work-cancel')
       expect(byTest('switch-work-dialog')).toBeNull()
-      await flush(10_000)
+      expect(useSwitchChoiceStore.getState().waiting.s1).toBeUndefined()
+      // The work ends: Cancel left nothing that would switch then.
+      work(false)
+      await flush(20_000)
       expect(kill).not.toHaveBeenCalled()
       expect(accountOf()).toBe(k.provider === 'codex' ? 'a1' : 'p1')
     })
@@ -218,6 +223,31 @@ describe('other ways a switch comes to run', () => {
     expect(useSwitchChoiceStore.getState().waiting.s1).toBe(true)
     expect(kill).not.toHaveBeenCalled()
   })
+
+  // A tab that cannot say its work has ended goes on waiting: what its screen
+  // shows then is not what its session does.
+  for (const far of [KINDS[2], KINDS[3]]) {
+    it(`${far.name}: a wait goes on while the tab has no link, and while its connection has ended`, async () => {
+      await start(far)
+      work(true)
+      await press(far)
+      await click('switch-work-wait')
+      work(false)
+      const stillWaits = async () => {
+        await flush(20_000)
+        expect(kill).not.toHaveBeenCalled()
+        expect(useSwitchChoiceStore.getState().waiting.s1).toBe(true)
+      }
+      await act(async () => { useTabLinkStore.setState({ links: { s1: 'off' } } as never) })
+      await stillWaits()
+      await act(async () => { useTabLinkStore.setState({ links: {} } as never); useSessionStore.getState().updateSession('s1', { ptyExited: true }) })
+      await stillWaits()
+      await act(async () => { useSessionStore.getState().updateSession('s1', { ptyExited: false }) })
+      await flush(6000)
+      await answerCarry()
+      expect(accountOf()).toBe(nextAccount(far))
+    })
+  }
 
   it('the switch a not-signed-in notice goes on to asks too, while work runs', async () => {
     await start(k)

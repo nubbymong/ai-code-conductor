@@ -25,7 +25,7 @@ const { useConfigStore } = await import('../../../src/renderer/stores/configStor
 const { useAccountProfilesStore } = await import('../../../src/renderer/stores/accountProfilesStore')
 const { useLaunchSessionAction } = await import('../../../src/renderer/hooks/useLaunchConfig')
 const { restartSessionNow } = await import('../../../src/renderer/hooks/useRestartSession')
-const { useSwitchAccount } = await import('../../../src/renderer/hooks/useSwitchAccount')
+const { useSwitchAccount, switchClaudeTabBack } = await import('../../../src/renderer/hooks/useSwitchAccount')
 const { restoreSavedSessions, buildSessionState } = await import('../../../src/renderer/session-persistence')
 const { heldTerminalLost } = await import('../../../src/renderer/utils/heldTerminalLost')
 const { shouldUseResumePicker } = await import('../../../src/renderer/utils/resumePicker')
@@ -156,6 +156,22 @@ describe('a config with New conversation each time', () => {
     expect(useSessionStore.getState().getSession('sw')!.profileId).toBe('p2')
     expect(kill).toHaveBeenCalledWith('sw', 'restart')
     expect(nextStart('sw').fresh).toBe(false)
+  })
+
+  it('Switch back, from the end note, keeps the conversation too', () => {
+    useAccountProfilesStore.setState({ profiles: [{ id: 'p1', name: 'One', isPrimary: true }, { id: 'p2', name: 'Two' }] } as never)
+    useSessionStore.setState({ sessions: [tab('sb', { profileId: 'p1' })] } as never)
+    const live = () => useSessionStore.getState().getSession('sb')!
+    const switchTo = hookOf(() => useSwitchAccount(live()))
+    act(() => switchTo('sb', 'p2'))
+    nextStart('sb')
+    kill.mockClear()
+    let went = false
+    act(() => { went = switchClaudeTabBack(live(), (overrides, options) => restartSessionNow(live(), overrides, options)) })
+    expect(went).toBe(true)
+    expect(live().profileId).toBe('p1')
+    expect(kill).toHaveBeenCalledWith('sb', 'restart')
+    expect(nextStart('sb').fresh).toBe(false)
   })
 
   it('Switch account keeps the conversation, for a Codex session', async () => {

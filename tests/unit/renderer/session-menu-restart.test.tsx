@@ -21,6 +21,8 @@ import type { Session } from '../../../src/renderer/stores/sessionStore'
 
 let roots: Array<{ root: Root; host: HTMLDivElement }> = []
 const kill = vi.fn()
+/** Main's door that ends a session's program on its machine, ahead of the Restart. */
+const restartProgram = vi.fn(async () => ({ ok: true }))
 
 async function settle(times = 8): Promise<void> {
   for (let i = 0; i < times; i++) await act(async () => { await Promise.resolve() })
@@ -68,7 +70,8 @@ async function openFromCard(id: string): Promise<void> {
 
 beforeEach(() => {
   kill.mockClear()
-  ;(window as any).electronAPI = { update: { check: () => Promise.resolve(false), onAvailable: () => () => {}, getVersion: () => Promise.resolve('') }, pty: { kill, write: vi.fn() } }
+  restartProgram.mockClear()
+  ;(window as any).electronAPI = { update: { check: () => Promise.resolve(false), onAvailable: () => () => {}, getVersion: () => Promise.resolve('') }, pty: { kill, write: vi.fn() }, machines: { remote: { restartProgram, list: async () => [], accounts: async () => ({}) } } }
   useRestartFlowStore.setState({ warning: {}, told: {}, updating: {}, ending: {} })
   useTabLinkStore.setState({ links: {} } as never)
   useActiveStore.setState({ activeIds: new Set(), subflowIds: new Set() } as never)
@@ -76,14 +79,15 @@ beforeEach(() => {
 afterEach(async () => {
   for (const { root, host } of roots) { await act(async () => { root.unmount() }); host.remove() }
   roots = []
-  for (const id of ['s1', 's2']) clearSpawned(id)
+  for (const id of ['s1', 's2', 's3']) clearSpawned(id)
 })
 
 const KINDS: Array<[string, Partial<Session>]> = [
   ['Claude Code', { provider: 'claude' }],
   ['Codex', { provider: 'codex' }],
   ['a plain terminal', { shellOnly: true }],
-  ['a session on another machine', { sessionType: 'ssh', sshConfig: { host: 'far-box', port: 22, username: 'u', remotePath: '/r' } as never }],
+  // Through the session helper, the road a session on another machine takes.
+  ['a session on another machine', { sessionType: 'ssh', remoteVia: 'helper', remoteDid: 'd'.repeat(32), sshConfig: { host: 'far-box', port: 22, username: 'u', remotePath: '/r', detachable: true } as never }],
 ]
 
 describe('Restart in a session card\'s menu', () => {
@@ -94,9 +98,37 @@ describe('Restart in a session card\'s menu', () => {
     expect(useSessionStore.getState().activeSessionId).toBe('s1')
     await press(byTest('restart-warning-restart'))
     expect(kill).toHaveBeenCalledWith('s2', 'restart')
-    expect(useSessionStore.getState().sessions.find((s) => s.id === 's2')!.createdAt).not.toBe(1)
+    const after = useSessionStore.getState().sessions.find((s) => s.id === 's2')!
+    if (over.remoteVia === 'helper') {
+      // Its program is ended on its machine first, and its own view starts again where it is (its partner terminal runs on).
+      expect(restartProgram).toHaveBeenCalledWith('s2')
+      expect(after.sessionGeneration).toBe(1)
+    } else {
+      expect(restartProgram).not.toHaveBeenCalled()
+      expect(after.createdAt).not.toBe(1)
+    }
     expect(useSessionStore.getState().activeSessionId).toBe('s1')
     expect(byTest('restart-warning')).toBeNull()
+  })
+
+  it('one card warning at a time: another card\'s takes its place', async () => {
+    await panel([tab('s1'), tab('s2'), tab('s3')])
+    await openFromCard('s2')
+    await act(async () => { useRestartFlowStore.getState().openWarning('s3', { at: 'card' }) })
+    await settle()
+    expect(all('restart-warning')).toHaveLength(1)
+    expect(Object.keys(useRestartFlowStore.getState().warning)).toEqual(['s3'])
+  })
+
+  it('goes with its card when only the card goes: the panel on its Saved tab', async () => {
+    await panel([tab('s1'), tab('s2')])
+    await openFromCard('s2')
+    await press(byTest('panel-tab-saved'))
+    await settle()
+    expect(card('s2')).toBeNull()
+    expect(useSessionStore.getState().getSession('s2')).toBeDefined()
+    expect(byTest('restart-warning')).toBeNull()
+    expect(useRestartFlowStore.getState().warning.s2).toBeUndefined()
   })
 
   it.each([

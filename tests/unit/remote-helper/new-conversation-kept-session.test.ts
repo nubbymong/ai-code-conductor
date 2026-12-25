@@ -174,6 +174,44 @@ for (const h of HARNESSES) {
       await done(id, pty)
     })
 
+    /** A Restart in the same run: the window sends no saved conversation along, and main holds the tab's. */
+    const inRun = (): RemoteSpawnOptions => ({ ssh: { ...KEPT, reconnect: true }, remoteVia: 'helper', provider: h.id, ...h.options, freshConversation: 'when-started' } as unknown as RemoteSpawnOptions)
+    /** A tab that ran on the saved conversation this run, its session then ended by a Restart. */
+    const endedByRestart = async (id: string): Promise<void> => {
+      const holder = new FakeHolder(remoteSessionId(id), id, store)
+      machineOf(holder)
+      const first = remoteHelperPty(win, id, { ssh: KEPT, remoteVia: 'helper', provider: h.id, ...h.options, resume: savedTarget } as unknown as RemoteSpawnOptions, 100, 30)!
+      await until('the first attach', () => holder.attached !== null)
+      await settle()
+      expect(remoteTabConversation(id)).toBe(h.saved)
+      first.kill()
+      await endRemoteTab(id)
+    }
+
+    it('a Restart in this run on a machine that is not reached lets go of nothing', async () => {
+      const id = `new-run-unreached-${h.id}`
+      await endedByRestart(id)
+      ssh.host = { answer: () => ({ code: 255, stderr: 'Connection refused' }) } as never
+      const pty = remoteHelperPty(win, id, inRun(), 100, 30)!
+      await settle()
+      expect(remoteTabConversation(id)).toBe(h.saved)
+      await done(id, pty)
+    })
+
+    it('a Restart in this run that starts: nothing of the old conversation on its line, the newest is not continued, and it is let go of', async () => {
+      const id = `new-run-real-${h.id}`
+      await endedByRestart(id)
+      const holder = new FakeHolder(remoteSessionId(id), id, store)
+      machineOf(holder)
+      const pty = remoteHelperPty(win, id, inRun(), 100, 30)!
+      await until('the attach', () => holder.attached !== null)
+      await settle()
+      expect(argvOf(holder)).not.toContain(h.saved)
+      expect(argvOf(holder)).not.toMatch(/--continue|--last/)
+      expect(remoteTabConversation(id)).toBeUndefined()
+      await done(id, pty)
+    })
+
     it('an event that names the new conversation before the start\'s first word is kept', async () => {
       const id = `new-event-${h.id}`
       const holder = new FakeHolder(remoteSessionId(id), id, store)
