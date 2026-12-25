@@ -636,11 +636,11 @@ struct WaitFacts {
 /// record file that did not read; a record of another process; the holder's
 /// own record, seen only by the last read), how long the wait lasted, the
 /// longest gap between two checks and how long before the end of the wait the
-/// last check began. A gap far above the sleep between checks (25 ms) says this
-/// process, or the machine, was held, or that a check itself blocked (a
-/// record read, a check of the holder's process): the line does not tell those
-/// apart. Where the holder did not write its record in time the line begins as
-/// it always did.
+/// last check began. A gap far above the sleep between checks (2 ms, 25 ms
+/// after the first second) says this process, or the machine, was held, or
+/// that a check itself blocked (a record read, a check of the holder's
+/// process): the line does not tell those apart. Where the holder did not
+/// write its record in time the line begins as it always did.
 fn holder_wait_failure(f: &WaitFacts) -> String {
     let pid = f.pid;
     let secs = DETACH_WAIT.as_secs();
