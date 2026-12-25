@@ -1,7 +1,7 @@
 // 2.1.3-beta.43 (SWEP43): what the start removes, and from where. It deletes files of the user's installation, so each place has
 // what goes and, beside it, what stays. A real folder; the app's own resources folder is this test's.
 import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from 'vitest'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative, sep } from 'node:path'
 
@@ -12,7 +12,7 @@ vi.mock('../../../src/main/debug-logger', () => ({
 }))
 
 import { composeProviders } from '../../../src/main/providers/compose'
-import { sweepLeftovers } from '../../../src/main/leftover-sweep'
+import { startLeftoverSweep, sweepLeftovers } from '../../../src/main/leftover-sweep'
 
 const DAY = 86_400_000
 const made: string[] = []
@@ -139,6 +139,51 @@ describe('the skills folder of the resources folder', () => {
     const root = join(__dirname, '..', '..', '..')
     expect(readFileSync(join(root, 'src', 'main', 'data-paths.ts'), 'utf8')).not.toContain("'skills'")
     expect(readFileSync(join(root, 'build', 'installer.nsh'), 'utf8')).not.toContain('CreateDirectory "$0\\skills"')
+  })
+})
+
+// 2.1.3-beta.44: the file ssh reads a user name from, left in the temp folder by an app or a computer that stopped first.
+describe('a configuration file for one ssh left in the temp folder', () => {
+  /** A folder of `temp` holding `files`, last written `days` ago. */
+  const left = (temp: string, name: string, files: string[], days: number): string => {
+    const dir = join(temp, name)
+    mkdirSync(dir)
+    for (const f of files) writeFileSync(join(dir, f), 'x')
+    const then = new Date(Date.now() - days * DAY)
+    utimesSync(dir, then, then)
+    return dir
+  }
+  const tempFolder = (): string => { const t = join(h.root, 'temp'); mkdirSync(t); return t }
+
+  it('goes a day after it was written, with its folder; a fresh one, another name and a folder with more in it stay', async () => {
+    const temp = tempFolder()
+    left(temp, 'aicc-ssh-AbC123', ['config'], 2)
+    left(temp, 'aicc-ssh-Xy9999', [], 2)
+    const fresh = left(temp, 'aicc-ssh-Fr3sh0', ['config'], 0)
+    const more = left(temp, 'aicc-ssh-M0re00', ['config', 'notes'], 2)
+    const other = left(temp, 'aicc-ssh-toolong1', ['config'], 2)
+    writeFileSync(join(temp, 'aicc-ssh-aFile1'), 'x')
+
+    const sum = await sweepLeftovers(Date.now(), temp)
+
+    expect(readdirSync(temp).sort()).toEqual(['aicc-ssh-Fr3sh0', 'aicc-ssh-M0re00', 'aicc-ssh-aFile1', 'aicc-ssh-toolong1'])
+    expect(readdirSync(fresh)).toEqual(['config'])
+    expect(readdirSync(more)).toEqual(['notes'])
+    expect(readdirSync(other)).toEqual(['config'])
+    expect(sum).toEqual({ files: 2, folders: 2, failed: 0 })
+  })
+
+  it('is looked for in the system\'s temp folder at the start', async () => {
+    const temp = tempFolder()
+    const old = left(temp, 'aicc-ssh-St4rt0', ['config'], 2)
+    const before = { TEMP: process.env.TEMP, TMP: process.env.TMP, TMPDIR: process.env.TMPDIR }
+    try {
+      for (const k of Object.keys(before)) process.env[k] = temp
+      startLeftoverSweep()
+      await vi.waitFor(() => expect(existsSync(old)).toBe(false))
+    } finally {
+      for (const [k, v] of Object.entries(before)) { if (v === undefined) delete process.env[k]; else process.env[k] = v }
+    }
   })
 })
 
