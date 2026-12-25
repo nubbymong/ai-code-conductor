@@ -65,10 +65,10 @@ import { blockPartitionDownloads, diagHost, subFrameNavAllowed, toChromeUserAgen
 import { allowPartitionPermissions, claudeAiPageMayUse, denyPartitionPermissions, type PermissionAllowance } from './partition-permissions'
 import { clearCodexWebSession } from './codex-web-session'
 import { readAccountEmail, readServiceAccountEmail } from './account-email-read'
-import { claudeWebStoreIsNewer, getWebSession, NEWER_WEB_STORE_REASON, saveWebSession, removeWebSession } from './session-store'
+import { claudeWebStoreIsNewer, getWebSession, NEWER_WEB_STORE_REASON, saveWebSession, removeWebSession, readClaudeWebRecordsForSweep } from './session-store'
 import { clearWebSession, isClaudeWebClearing, WEB_SESSION_CLEARING_REASON } from './sign-in'
 import { refreshClaudeWebExpiry } from './web-session-expiry'
-import { getCodexWebSession, saveCodexWebSession, removeCodexWebSession } from './codex-web-store'
+import { getCodexWebSession, saveCodexWebSession, removeCodexWebSession, readCodexWebRecordsForSweep } from './codex-web-store'
 import { attachPaneView, detachPaneView } from '../pane-slot'
 import { flushPartitionCookies } from './flush-cookies'
 import { keptPartition, keptSession } from '../browser-store/door'
@@ -1204,6 +1204,18 @@ export function closeCodexAccountPanesWhere(shouldClose: (sessionId: string, acc
     if (close && closeAccountPane(sessionId, reason)) n++
   }
   return n
+}
+
+/** Whether a web sign-in is on record for the account whose page this is. A
+ *  record that cannot be read through counts as one: nothing is offered to be
+ *  emptied on a reading that cannot tell. */
+export function webSignInOnRecord(page: { profileId: string } | { accountId: string }): boolean {
+  if ('profileId' in page) {
+    const read = readClaudeWebRecordsForSweep()
+    return !read.ok || read.profiles.has(page.profileId)
+  }
+  const read = readCodexWebRecordsForSweep()
+  return !read.ok || read.accounts.has(page.accountId)
 }
 
 /** Tear down all account panes — app quit. */

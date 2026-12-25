@@ -1450,7 +1450,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Move a session to another account',
         title: 'Use more than one account',
-        body: "Click the **account** at the left of a session's status line, or right-click the session and choose Switch account. The accounts not in use come first, the least used of the week at the top. With two or more Claude accounts, Settings, Accounts, Resuming sessions decides whether a reopened app asks which to use; after an update with Keep running it never asks.",
+        body: "Click the **account** at the left of a session's status line or in its header, or right-click the session and choose Switch account. The accounts not in use come first, the least used of the week at the top. With two or more Claude accounts, Settings, Accounts, Resuming sessions decides whether a reopened app asks which to use; after an update with Keep running it never asks.",
         focusHint: 'Right-click a session in the sidebar',
       },
     },
@@ -1925,7 +1925,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Switch account works on a machine too',
         title: 'Switch account on a machine',
-        body: 'Right-click a session on another machine and choose **Switch account** to pick an account signed in there. Other accounts lists the rest, each with Sign in there.',
+        body: 'Right-click a session on another machine and choose **Switch account**, or press the account at the left of its status line. One not signed in on that machine has Sign in, and once you have signed in the session goes on to it by itself.',
         actionLabel: 'Got it',
         focusHint: 'Right-click a session on another machine',
       },

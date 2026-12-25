@@ -43,7 +43,7 @@ const { useProviderAccountsStore, accountDisplayName } = await import('../../../
 const { resolveIdentityColor } = await import('../../../src/shared/identity-colors')
 const { middleTruncateEmail } = await import('../../../src/shared/account-chip-color')
 const { snapshot, work, personal, local, parked, claudeMain } = await import('./accounts-snapshot-harness')
-const { useSwitchDialogStore } = await import('../../../src/renderer/components/switch-account/SwitchAccountDialog')
+const { useSwitchMenuStore } = await import('../../../src/renderer/components/switch-account/switchMenuStore')
 // One Codex account: the read-only chip, as a single-account Claude session
 // shows (two or more make it the Switch account pill, below).
 const only = (a: typeof work) => snapshot({ accounts: [a, claudeMain] })
@@ -179,21 +179,22 @@ describe('the session strip shows a Codex session\'s account (P3.6, row 20)', ()
   })
 
   it('P3.6 (row 22): with two or more Codex accounts it is the Switch account pill, and it stays with the master switch off', async () => {
-    const pill = () => container.querySelector('button[title="Switch account (respawns + resumes this session)"]') as HTMLButtonElement | null
+    const pill = () => container.querySelector('[data-testid="strip-account-pill"]') as HTMLButtonElement | null
     await strip({ id: 'x4d', provider: 'codex', status: 'idle', providerAccountId: personal.id })
     expect(chip()).toBeNull()
     expect(pill()!.textContent).toBe('Personal')
     expect((pill()!.querySelector('span span') as HTMLElement).style.backgroundColor).toBe(css('pink'))
-    // 2.1.3-beta.33 (lane V1, L8's open point 2): it opens the one Switch
-    // Account dialog for its tab (switch-account/SwitchAccountDialog.tsx,
-    // its own rows and their rules), and draws no list of its own.
-    useSwitchDialogStore.setState({ sessionId: null })
+    // 2.1.3-beta.44: it opens the one Switch account list for its tab
+    // (switch-account/SwitchMenu.tsx, its own rows and their rules), and draws
+    // no list of its own.
+    expect(pill()!.title).toBe('Switch account')
+    useSwitchMenuStore.setState({ open: null })
     const buttons = container.querySelectorAll('button').length
     await act(async () => { pill()!.click() })
-    expect(useSwitchDialogStore.getState().sessionId).toBe('x4d')
+    expect(useSwitchMenuStore.getState().open).toMatchObject({ sessionId: 'x4d', from: 'strip' })
     expect(container.querySelectorAll('button')).toHaveLength(buttons)
     expect(container.textContent).not.toContain(accountDisplayName(snapshot(), local))
-    useSwitchDialogStore.setState({ sessionId: null })
+    useSwitchMenuStore.setState({ open: null })
     settingsState.settings = { ...settingsState.settings, statusLineEnabled: false, statusLine: { ...STATUS_LINE, showAccount: false } }
     await strip({ id: 'x4e', provider: 'codex', status: 'idle', providerAccountId: parked.id })
     expect(pill()!.textContent).toBe('Parked')

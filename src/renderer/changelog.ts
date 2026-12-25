@@ -60,7 +60,9 @@ export const changelog: ChangelogEntry[] = [
       { type: 'improvement', description: 'Switch account keeps your MCP servers, here and on your machines.' },
       { type: 'improvement', description: 'Sentinel now checks the versions on your machines too.' },
       { type: 'improvement', description: 'Each account offers the models it is served.' },
+      { type: 'improvement', description: 'Switch account is one list. It opens at what you pressed, asks what it needs in one panel, and after a sign-in the session goes on to that account by itself, the status line saying where it is going.' },
       { type: 'fix', description: 'The canvas list no longer says a canvas could not be read when it was only never annotated.' },
+      { type: 'fix', description: 'On Linux, an account page closed because the key store does not answer offers Start again when no sign-in is kept on it.' },
     ],
   },
   {

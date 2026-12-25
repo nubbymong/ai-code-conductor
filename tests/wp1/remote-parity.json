@@ -2531,7 +2531,7 @@
   },
   {
    "file": "src/renderer/hooks/useSwitchAccount.ts",
-   "in": "waitThenGo",
+   "in": "quietReader",
    "asks": "tab.sessionType === 'ssh'",
    "entry": "K10",
    "why": "A switch that waits for work to end does not take a remote tab’s ended connection for the end of its work, which may run on there; a local tab’s ended process is the end of it."

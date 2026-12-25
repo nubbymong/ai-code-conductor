@@ -16,7 +16,8 @@ import { useResolvedTheme } from '../hooks/useThemeController'
 import { useRegionTypography } from '../hooks/useTypography'
 import { useAccountProfilesStore } from '../stores/accountProfilesStore'
 import { resolveAccountNameByEmail } from '../../shared/account-chip-color'
-import { useSwitchDialogStore } from './switch-account/SwitchAccountDialog'
+import { openSwitchMenu } from './switch-account/switchMenuStore'
+import { useSwitchNext } from './switch-account/useSwitchNext'
 import { machineOwnAccountName, nameByEmail, sessionProviderAccount } from '../utils/accountChip'
 import { useProviderAccountChip, useEmailChipColourKey, useSwitchAccountItems } from '../hooks/useAccountChip'
 import { resolveIdentityColor } from '../../shared/identity-colors'
@@ -27,6 +28,8 @@ import { DEFAULT_PROVIDER_ID } from '../../shared/providers'
 import AiUsageChip from './github/AiUsageChip'
 import { allowanceCreditsOf, codexCreditsText, creditsCount } from './accounts/usage-parts'
 import { RestartControl } from './RestartControl'
+import { RowDot, RowTick } from './switch-account/SwitchRows'
+import { SIGNING_IN, SWITCH_WAITING } from './accounts/words'
 import { useTabLinkStore } from '../stores/tabLinkStore'
 import { sendCodexCommand, codexFooterShown, codexFooterAfter, codexCommandNoteTitle, type CodexFooterReading } from '../lib/codexComposer'
 import { sessionViewKey } from '../utils/tabViewKeys'
@@ -230,6 +233,8 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
   const providerChip = useProviderAccountChip(session)
   const emailColourKey = useEmailChipColourKey(session?.accountEmail, { profiles, overrides: accountColourOverrides }, session?.accountColour)
   const canSwitchAccount = canSwitchAccountForSession({ provider: session?.provider, isSsh: !!session?.sshConfig, viaHelper: helperTab.viaHelper, shellOnly: !!session?.shellOnly, profileCount: profiles.length, providerAccountCount: switchItems.length })
+  // 2.1.3-beta.44: what the account of this line says of a switch.
+  const next = useSwitchNext(session, switchItems)
   // CXF38: the shown tab's Codex footer, read once a second while its run is
   // live (useCodexFooterReading).
   const isCodexSession = !!session && session.provider === 'codex'
@@ -492,33 +497,49 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
           the read-only chip (single-account / SSH — honours sl.showAccount).
           Previously this was split between the telemetry cluster (chip) and the
           controls cluster (pill), so the account jumped left/right by session.
-          2.1.3-beta.33 (lane V1, L8's open point 2; the approved Switch
-          Account menu and dialog mockup v3): the pill opens the one Switch
-          Account dialog, as the session menu's "Other accounts..." does
-          (switch-account/SwitchAccountDialog.tsx), not a list of its own. */}
+          2.1.3-beta.44 (the approved drawing "Switch account" v4): the pill
+          opens the one Switch account list above itself
+          (switch-account/SwitchMenu.tsx), and says where a switch that waits
+          is going, and that a sign-in the list started is under way. */}
       {canSwitchAccount ? (
         <div className="shrink-0" data-strip-acct="" onClickCapture={holdWhileLinked}>
           <button
-            onClick={() => useSwitchDialogStore.getState().open(sessionId)}
+            onClick={(e) => openSwitchMenu(sessionId, 'strip', e.currentTarget, e.detail === 0)}
+            onKeyDown={(e) => {
+              if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return
+              e.preventDefault()
+              if (!useTabLinkStore.getState().links[sessionId]) openSwitchMenu(sessionId, 'strip', e.currentTarget, true)
+            }}
             aria-haspopup="dialog"
+            aria-expanded={next.open}
+            data-switch-door={`strip-${sessionId}`}
             data-testid="strip-account-pill"
-            className={CONTROL_PILL}
+            className={next.changed ? `${CONTROL_PILL} sl-new` : CONTROL_PILL}
             style={{
-              background: 'var(--surface-raised)',
-              border: '1px solid var(--border-subtle)',
-              color: 'var(--text-secondary)',
+              background: next.open ? 'var(--surface-overlay)' : 'var(--surface-raised)',
+              border: next.open ? '1px solid var(--border-strong)' : '1px solid var(--border-subtle)',
+              color: next.open ? 'var(--text-primary)' : 'var(--text-secondary)',
             }}
             onMouseEnter={(e) => { e.currentTarget.style.background = 'var(--surface-overlay)'; e.currentTarget.style.color = 'var(--text-primary)' }}
-            onMouseLeave={(e) => { e.currentTarget.style.background = 'var(--surface-raised)'; e.currentTarget.style.color = 'var(--text-secondary)' }}
-            title="Switch account (respawns + resumes this session)"
+            onMouseLeave={(e) => { if (next.open) return; e.currentTarget.style.background = 'var(--surface-raised)'; e.currentTarget.style.color = 'var(--text-secondary)' }}
+            title={next.address || 'Switch account'}
           >
-            <span className="flex items-center gap-1">
+            <span className="flex items-center gap-1.5">
               <span
                 className="w-1.5 h-1.5 rounded-full shrink-0"
                 style={{ backgroundColor: accountDot }}
                 aria-hidden
               />
               <span className="truncate max-w-[16rem]">{accountName ?? 'Account'}</span>
+              {next.to && (
+                <span className="sl-to" title={SWITCH_WAITING} data-testid="strip-switch-waiting">
+                  <RowTick on={false} to colour="var(--text-secondary)" />
+                  <RowDot colour={next.to.colour} />
+                  <span>{next.to.name}</span>
+                  {next.to.address && <span className="sl-addr">{next.to.address}</span>}
+                </span>
+              )}
+              {next.signingIn && <span className="sl-say" data-testid="strip-signing-in">{SIGNING_IN}</span>}
             </span>
           </button>
         </div>

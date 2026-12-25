@@ -5,14 +5,12 @@
 // helper tab whose account is not signed in on its machine starts nothing
 // there (main's launch-refused notice, phase 3), and a Switch Account to such
 // an account switches nothing (utils/helperSwitch); either way the app asks
-// how the tab goes on there. 2.1.3-beta.33 (the
-// approved "Switch Account menu and dialog" mockup v3): that question is the
-// Switch Account dialog (switch-account/SwitchAccountDialog.tsx), the one
-// dialog the session menu's "Other accounts..." opens too. It replaces the
-// notice dialog that was here; it keeps the notice's answers (a Sign in
-// there, after which the tab starts or switches on that account; another
-// account signed in there; Close, the notice's Cancel), in the tab's own
-// provider's accounts (a Codex session's are Codex's, from 2.1.3-beta.25).
+// how the tab goes on there. 2.1.3-beta.44: that question is the one
+// Switch account list (switch-account/SwitchMenu.tsx), the list every door
+// opens. It keeps the notice's answers (a Sign in there, after which the tab
+// starts or switches on that account; another account signed in there;
+// closing it, the notice's Cancel), in the tab's own provider's accounts (a
+// Codex session's are Codex's).
 // Every machine signs in on itself (Q7): Lend from this computer is not built
 // yet, so it is not offered here, not even greyed.
 //
@@ -30,12 +28,13 @@ import { useProviderAccountsStore } from '../stores/providerAccountsStore'
 import { registryHostAccounts, registryHostNamer, sessionHostAccountId, signsInByRegistry } from '../utils/hostProviderAccounts'
 import { NOT_HELD_ACCOUNT } from '../../shared/host-accounts'
 import type { ProviderId } from '../../shared/types'
-import { switchHelperTabAfterWork } from '../hooks/useSwitchAccount'
+import { switchHelperTabAfterWork, useSwitchAccount } from '../hooks/useSwitchAccount'
 import {
   DialogOverlay, DialogPanel, DialogHeader, DialogBody, DialogFooter, DialogButton, useDialogEscape,
 } from './ui/Dialog'
-import { SwitchAccountDialogHost } from './switch-account/SwitchAccountDialog'
+import { SwitchMenuHost } from './switch-account/SwitchMenu'
 import { WaitEdge } from './ui/Waiting'
+import { goToSession } from '../lib/goToSession'
 
 /** Round 4 (R4-5): the one naming the cards' Adopt hover text uses too.
  *  Final review round 3 (F3-1): as a sentence names it mid-way
@@ -65,13 +64,19 @@ function useReturnFocus(): void {
 function HostRunner({ run }: { run: HostRun }) {
   const session = useSessionStore((s) => s.sessions.find((x) => x.id === run.sessionId) ?? null)
   const { restart } = useRestartSession(session, false)
+  const switchAccount = useSwitchAccount(session)
   const done = useRef(false)
   useEffect(() => {
     if (done.current) return
     done.current = true
     useHostAccountsStore.getState().takeRun(run.id)
     if (!session || session.createdAt !== run.createdAt) return
-    if (run.mode === 'restart') {
+    if (run.mode === 'pick') {
+      // 2.1.3-beta.44: a sign-in the list started ended signed in. The tab goes
+      // on to that account as a pick of it would (a newer pick took the wait).
+      if (run.back) goToSession(session.id)
+      switchAccount(session.id, run.profileId, true)
+    } else if (run.mode === 'restart') {
       // 2.1.3-beta.25 phase 4: the account as the tab's kind names it (a Codex session's providerAccountId).
       if (sessionHostAccountId(session) !== run.profileId) return
       const pin = signsInByRegistry(session.provider) ? { providerAccountId: run.profileId } : { profileId: run.profileId }
@@ -159,14 +164,15 @@ export default function HostSignInNotice({ suppressed = false }: { suppressed?: 
   const runs = useHostAccountsStore((s) => s.runs)
   const message = useHostAccountsStore((s) => s.message)
   const adoptAsk = useHostAccountsStore((s) => s.adoptAsk)
+  // The Adopt question, else a message, never over a notice: a list a door
+  // asked for steps aside while one shows; a notice's own always shows.
+  const behind = notice ? null
+    : adoptAsk ? <AdoptDialog ask={adoptAsk} />
+      : message ? <MessageDialog title={message.title} text={message.text} /> : null
   return (
     <>
       {runs.map((r) => <HostRunner key={r.id} run={r} />)}
-      {/* The dialog the session menu asked for steps aside while the Adopt
-          question or a message shows; a notice's own always shows. */}
-      {!suppressed && (notice || (!adoptAsk && !message)) && <SwitchAccountDialogHost notice={notice} />}
-      {!suppressed && !notice && adoptAsk && <AdoptDialog ask={adoptAsk} />}
-      {!suppressed && !notice && !adoptAsk && message && <MessageDialog title={message.title} text={message.text} />}
+      {!suppressed && <SwitchMenuHost notice={notice} behind={behind} />}
     </>
   )
 }

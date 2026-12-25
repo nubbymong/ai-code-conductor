@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-25T08:46:49.456Z",
-  "head": "993f430e375ca74d8a72ec236f426f2d948d2191",
-  "tree": "38b0056a25e3c43fef7a4aeda9884648c2e77f78",
+  "generatedAt": "2026-12-25T08:52:07.780Z",
+  "head": "1fb9e49bf84d6e48f839bccb6a9594a7108fa542",
+  "tree": "397a1b92884748690458e68ed7d8944cedf99ca2",
   "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 6592,
-  "excludedFileCount": 1220,
-  "scannedFileCount": 5372,
+  "trackedFileCount": 6601,
+  "excludedFileCount": 1221,
+  "scannedFileCount": 5380,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -1540,7 +1540,7 @@
       "predicates": [
         "P14"
       ],
-      "lineCount": 44
+      "lineCount": 45
     },
     {
       "path": "src/main/account-web/claude-cli-auth.ts",
@@ -3483,7 +3483,7 @@
         "P05",
         "P11"
       ],
-      "lineCount": 20
+      "lineCount": 18
     },
     {
       "path": "src/renderer/components/sidebar/SessionRow.tsx",
@@ -5752,7 +5752,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 3
+      "lineCount": 6
     },
     {
       "path": "tests/unit/browser-store-closed-run.test.ts",
@@ -9656,7 +9656,7 @@
         "P01",
         "P13"
       ],
-      "lineCount": 33
+      "lineCount": 36
     },
     {
       "path": "tests/unit/renderer/codex-title-busy.test.ts",
@@ -9893,7 +9893,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 76
+      "lineCount": 80
     },
     {
       "path": "tests/unit/renderer/insights-codex-empty.test.ts",
@@ -10707,7 +10707,7 @@
         "P05",
         "P13"
       ],
-      "lineCount": 20
+      "lineCount": 21
     },
     {
       "path": "tests/unit/renderer/tab-on-screen.test.tsx",

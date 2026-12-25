@@ -1,9 +1,8 @@
 // src/renderer/utils/switchAccountItems.ts
 //
-// P3.6 (row 22): what the Switch account lists show -- the session menu's
-// (SessionContextMenu) and the Switch Account dialog's, which the strip's
-// account pill opens too (2.1.3-beta.33, lane V1) -- for every provider, from
-// one rule, so they can never disagree. Claude's reads exactly as it always has (its profiles:
+// P3.6 (row 22): which accounts the Switch account list offers, and what its
+// doors say of them, for every provider, from one rule, so they can never
+// disagree. Claude's reads exactly as it always has (its profiles:
 // the current one marked, inactive ones greyed). A provider whose sessions
 // run under a registry account (Codex) lists that provider's accounts the
 // same way, archived ones left out, plus the two states its launch picker

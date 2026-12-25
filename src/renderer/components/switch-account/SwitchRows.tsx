@@ -1,5 +1,5 @@
-// The parts of a Switch Account row the menu and the dialog share
-// (2.1.3-beta.33, the approved mockup v3): the
+// The parts of an account's row that the Switch account list, the Start
+// session dialog and the Sentinel panel share (2.1.3-beta.33): the
 // account's dot, its name (cut with an ellipsis) and role, its share as a
 // pill in its band, and the hours to its reset as one number.
 import React from 'react'
@@ -29,25 +29,28 @@ export function useRowColour(): (row: Pick<SwitchRow, 'colourKey'>) => string {
 }
 
 /** The colour of the tick on an account of colour `colour`: its own, mixed
- *  toward white. RowTick draws it, and the Start session dialog's Account
- *  menu and a session row's Switch account layer give it to the one menu
- *  part's tick. */
-export const rowTickColour = (colour: string): string => `color-mix(in srgb, ${colour} 78%, white)`
+ *  toward white, and inside the Switch account list toward that list's ink
+ *  (dark in the light theme). RowTick draws it, and the Start session
+ *  dialog's Account menu gives it to the one menu part's tick. */
+export const rowTickColour = (colour: string): string => `color-mix(in srgb, ${colour} 78%, var(--sw-ink, white))`
 
 /** The tick on the account the tab runs on (hidden on every other row, so
  *  the names line up). */
-export function RowTick({ on, colour }: { on: boolean; colour: string }) {
+export function RowTick({ on, colour, to = false, big = false }: { on: boolean; colour: string; to?: boolean; big?: boolean }) {
+  const size = big ? 14 : 12
   return (
-    <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden
+    <svg width={size} height={size} viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden
       className="shrink-0 transition-opacity duration-150 motion-reduce:transition-none"
-      style={{ opacity: on ? 1 : 0, color: rowTickColour(colour) }} data-tick={on ? 'on' : 'off'}>
-      <path d="M2.5 6.2l2.3 2.3 4.7-5" />
+      style={{ opacity: on || to ? 1 : 0, color: rowTickColour(colour) }} data-tick={on ? 'on' : to ? 'to' : 'off'}>
+      {/* An arrow: the account the tab is going to. */}
+      <path d={to ? 'M2 6h8M7 3l3 3-3 3' : 'M2.5 6.2l2.3 2.3 4.7-5'} />
     </svg>
   )
 }
 
-export function RowDot({ colour }: { colour: string }) {
-  return <span aria-hidden className="shrink-0 rounded-full" style={{ width: 7, height: 7, background: colour }} />
+export function RowDot({ colour, big = false, testId }: { colour: string; big?: boolean; testId?: string }) {
+  const size = big ? 8 : 7
+  return <span aria-hidden className="shrink-0 rounded-full" style={{ width: size, height: size, background: colour }} data-testid={testId} />
 }
 
 /** The name, cut with an ellipsis, and its role beside it. Every row's name
@@ -63,12 +66,12 @@ export function RowName({ row }: { row: Pick<SwitchRow, 'name' | 'role'> }) {
 }
 
 /** The share as a pill in its band: "20%", "~20%", or a dash with none. */
-export function SharePill({ row, testId }: { row: Pick<SwitchRow, 'used' | 'approx' | 'band' | 'usedTitle'>; testId?: string }) {
+export function SharePill({ row, testId, big = false }: { row: Pick<SwitchRow, 'used' | 'approx' | 'band' | 'usedTitle'>; testId?: string; big?: boolean }) {
   const c = BAND_COLOUR[row.band]
   return (
     <span
-      className="shrink-0 inline-flex items-center justify-center rounded-full text-[10px] font-semibold tabular-nums"
-      style={{ width: 48, height: 18, color: row.band === 'none' ? c : `color-mix(in srgb, ${c} 72%, #fff)`, background: `color-mix(in srgb, ${c} 16%, transparent)` }}
+      className={`shrink-0 inline-flex items-center justify-center rounded-full font-semibold tabular-nums ${big ? 'text-[11px]' : 'text-[10px]'}`}
+      style={{ width: big ? 52 : 48, height: big ? 20 : 18, color: row.band === 'none' ? c : `color-mix(in srgb, ${c} 72%, var(--sw-ink, #fff))`, background: `color-mix(in srgb, ${c} 16%, transparent)` }}
       title={row.usedTitle}
       data-band={row.band}
       data-testid={testId}
@@ -86,15 +89,5 @@ export function ResetHours({ row, testId }: { row: Pick<SwitchRow, 'hours' | 'ho
         ? <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>{NO_FIGURE}</span>
         : <><span className="text-[15px] font-medium" style={{ color: 'var(--text-primary)' }}>{row.hours}</span><span className="ml-0.5 text-[11px]" style={{ color: 'var(--text-muted)' }}>{HOURS_UNIT}</span></>}
     </span>
-  )
-}
-
-/** A group's name over its rows (10 px, as the app's group headers), in the
- *  text colour as the approved v3 draws it (.sw-gh), not the muted one. */
-export function GroupHead({ id, testId, inset }: { id: SwitchGroupId; testId?: string; inset: string }) {
-  return (
-    <div className={`text-[10px] leading-4 tracking-[0.06em] whitespace-nowrap py-1 ${inset}`} style={{ color: 'var(--color-text)' }} data-testid={testId} id={testId}>
-      {GROUP_WORDS[id]}
-    </div>
   )
 }

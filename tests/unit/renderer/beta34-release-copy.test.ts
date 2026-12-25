@@ -150,12 +150,10 @@ describe('the Feature Guide and what Ask Conductor knows (beta.34)', () => {
 
   it('the known issues give each live workaround', () => {
     const k = section('known-issues')
-    // (a) the list is one machine's accounts
-    expect(k).toContain('Switch account lists only the accounts signed in on the tab\'s machine')
-    expect(k).toContain('Workaround: press Other accounts, at the end of the list (or the account on the status line): it lists every account, and Sign in beside one signs it in on that machine.')
-    // (b) Sign in leaves the dialog open
-    expect(k).toContain('Pressing Sign in in the Other accounts dialog leaves the dialog open over the tab')
-    expect(k).toContain('Workaround: close the dialog to reach the sign-in prompt in the tab')
+    // (a) and (b) 2.1.3-beta.44: Switch account is one list of every account, and it closes on Sign in, so
+    // the entries about the one machine's list and about the dialog that stayed open are gone.
+    expect(k).not.toContain('Switch account lists only the accounts signed in on the tab\'s machine')
+    expect(k).not.toContain('Other accounts')
     // (c) 2.1.3-beta.39 (lane LEG39, PR 5): no tab takes the usual SSH path, so the entry about one closed at its password prompt is gone.
     expect(k).not.toContain('Closing an SSH tab on the usual SSH path')
   })

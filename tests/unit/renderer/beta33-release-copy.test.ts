@@ -167,11 +167,14 @@ describe('the 2.1.3-beta.33 changelog entry', () => {
 })
 
 describe('the Feature Guide and what Ask Conductor knows', () => {
-  it('says Switch account v3: the two groups, least used first, Other accounts and Sign in, opened from the status line too', () => {
+  it('says Switch account: one list, the two groups, least used first, and Sign in, opened from the status line too', () => {
+    // 2.1.3-beta.44: the menu's list and the dialog behind it are one list,
+    // and the two questions are one.
     const a = section('accounts')
-    expect(a).toContain('Switch account lists the accounts signed in on the tab\'s machine in two groups, Not in use first and then In use, each with the least used of its week at the top')
-    expect(a).toContain('Other accounts, at the end of the list, and the account on the status line open the same list as a dialog with every account')
-    expect(a).toContain('three answers: Carry conversation')
+    expect(a).toContain('Switch account is one list, opened at what you pressed: the account at the far left of a session\'s status line')
+    expect(a).toContain('in two groups, Not in use first and then In use, each with the least used of its week at the top')
+    expect(a).toContain('Carry conversation (Claude Code then asks whether to copy it')
+    expect(a).not.toContain('Other accounts')
     expect(a).not.toContain('from the account pill, which sits at the far left')
     expect(section('statusline')).toContain('the account, kept at the far left (press it for Switch account)')
     expect(knowledge).not.toContain('Carry this conversation')
@@ -234,8 +237,10 @@ describe('the Feature Guide and what Ask Conductor knows', () => {
 describe('the tips', () => {
   it('has a tip for Switch account from the status line, and the v8 sidebar\'s two', () => {
     // 2.1.3-beta.43 (the tips): the two tips on switching an account are one.
-    expect(tipText('tip.multi-account')).toContain('Click the **account** at the left of a session\'s status line')
-    expect(tipText('tip.switch-account-helper-tab')).toContain('Other accounts lists the rest, each with Sign in there.')
+    expect(tipText('tip.multi-account')).toContain('Click the **account** at the left of a session\'s status line or in its header')
+    // 2.1.3-beta.44: one list, so a tab on a machine has no second list behind it.
+    expect(tipText('tip.switch-account-helper-tab')).toContain('One not signed in on that machine has Sign in')
+    expect(tipText('tip.switch-account-helper-tab')).not.toContain('Other accounts')
     expect(tipText('tip.sidebar-search')).toContain('press **Search** and type part of a name')
     expect(tipText('tip.sidebar-compact')).toContain('Right-click the sidebar and tick **Compact view**')
   })

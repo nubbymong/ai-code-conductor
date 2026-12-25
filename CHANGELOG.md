@@ -29,9 +29,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Switch account keeps your MCP servers, here and on your machines.
 - Sentinel now checks the versions on your machines too.
 - Each account offers the models it is served.
+- Switch account is one list. It opens at what you pressed, asks what it needs in one panel, and after a sign-in the session goes on to that account by itself, the status line saying where it is going.
 
 ### Fixed
 - The canvas list no longer says a canvas could not be read when it was only never annotated.
+- On Linux, an account page closed because the key store does not answer offers Start again when no sign-in is kept on it.
 
 ## [2.1.3-beta.43] - 2026-12-24
 

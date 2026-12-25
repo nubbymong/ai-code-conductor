@@ -1,7 +1,7 @@
 /**
  * 2.1.3-beta.32 (plan v3.2 D54): an account's
  * state on a machine, in one set of words with one action, held here once and
- * read in three places: the Switch Account dialog (D46), the Accounts bar's
+ * read in three places: the Switch account list (D46), the Accounts bar's
  * "Sign in on" list (D37) and the Machines bar's Accounts rows. Lanes L6, L7
  * and L8 read this file and do not edit it; only step L0.1 changes its words,
  * where the approved mockup's words differ (D4).
@@ -34,14 +34,15 @@ export const ACCOUNT_MACHINE_STATES: readonly AccountMachineState[] = Object.fre
   'not-read',
 ] as const)
 
-/** The three places that draw a state: the Switch Account dialog (D46), the
- *  Accounts bar's "Sign in on" list (D37), the Machines bar's Accounts rows. */
+/** The three places that draw a state: the Switch account list (D46; `dialog`
+ *  here), the Accounts bar's "Sign in on" list (D37), the Machines bar's
+ *  Accounts rows. */
 export type AccountStatePlace = 'dialog' | 'accounts' | 'machines'
 
 export const ACCOUNT_STATE_PLACES: readonly AccountStatePlace[] = Object.freeze(['dialog', 'accounts', 'machines'] as const)
 
 /** What a state's one action does. `switch` is a press of the row itself (the
- *  dialog moves the tab to that account); the others are a button. */
+ *  list moves the tab to that account); the others are a button. */
 export type AccountStateAction = 'switch' | 'sign-in' | 'sign-out' | 'adopt'
 
 /** Each action's words. `switch` has no button: its words name the row's

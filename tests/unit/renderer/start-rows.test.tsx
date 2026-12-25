@@ -12,7 +12,7 @@ function row(id: string, name: string, over: Partial<SwitchRow> = {}): SwitchRow
   return {
     key: `claude:${id}`, id, providerId: 'claude', source: 'profile', name, role: null, colourKey: 'mauve',
     used: null, approx: false, band: 'none', usedTitle: 'Waiting', hours: null, hoursTitle: '',
-    signInProblem: null, current: false, inUse: false, ready: true, action: 'switch', order: 0, ...over,
+    signInProblem: null, current: false, inUse: false, action: 'switch', order: 0, ...over,
   }
 }
 const week = (used: number, hours: number, band: SwitchRow['band']): Partial<SwitchRow> => ({ used, band, usedTitle: `Weekly ${used}% used`, hours, hoursTitle: 'Resets Tue 14:00' })
@@ -41,7 +41,7 @@ describe('startGroups: the rows of the accounts a start may pick', () => {
   })
 
   it('an account not signed in here keeps its row, with Switch account\'s word for it where the share is', () => {
-    const rows = [row('a', 'Alpha', { ready: false, action: 'sign-in' }), row('b', 'Bravo', { ready: false, action: 'signing-in', order: 1 }), row('c', 'Charlie', { ready: false, action: 'open', reason: NOT_READ, order: 2 }), row('d', 'Delta', { ready: false, action: 'none', reason: 'Inactive', order: 3 })]
+    const rows = [row('a', 'Alpha', { action: 'sign-in' }), row('b', 'Bravo', { action: 'signing-in', order: 1 }), row('c', 'Charlie', { action: 'open', reason: NOT_READ, order: 2 }), row('d', 'Delta', { action: 'none', reason: 'Inactive', order: 3 })]
     const [g] = startGroups(accounts(...rows), rows)
     expect(g.rows.map((r) => [r.name, r.state])).toEqual([['Alpha', 'Sign in'], ['Bravo', 'Signing in'], ['Charlie', null], ['Delta', null]])
   })
@@ -92,7 +92,7 @@ describe('startMenu: the Account menu (41)', () => {
 
   it('a press picks the account, and nothing is refused: no row has a why', () => {
     const pick = vi.fn()
-    const rows = [row('s', 'Signed out', { ready: false, action: 'sign-in' }), row('n', 'Nothing to offer', { ready: false, action: 'none', reason: 'Inactive', order: 1 })]
+    const rows = [row('s', 'Signed out', { action: 'sign-in' }), row('n', 'Nothing to offer', { action: 'none', reason: 'Inactive', order: 1 })]
     const items = startMenu(startGroups(accounts(...rows), rows), 's', { pick, colourOf: () => 'red' })
     for (const e of items) {
       if (e.kind === 'label') continue

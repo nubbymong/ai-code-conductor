@@ -3,10 +3,10 @@
 // on another account at its own prompt ("This session belongs to another
 // account", Exit selected).
 //  - L5.1: before anything is killed, the question: carry this conversation
-//    (Claude Code then asks to copy it, which shares its history with that
-//    account) or start a new conversation there. Cancel changes nothing; no
-//    choice is remembered (plan D23). 2.1.3-beta.33 (D48): its title and three
-//    actions only.
+//    or start a new one there. 2.1.3-beta.44: the Switch account list's one
+//    panel asks it (switch-account/SwitchMenu.tsx), with the question about
+//    running work; this host opens the list at the tab when a question of its
+//    session's waits to be shown.
 //  - L5.3: while Claude Code's prompt is on the tab's screen, a short note of
 //    what each of its answers does, advising against Change login. The app
 //    never types into that prompt.
@@ -16,16 +16,13 @@
 //  - L5r: the screen reads for the prompt are quiet (quietScreenRead), so a
 //    hidden tab keeps writing its output in batches.
 // App mounts SwitchAccountTabHost once per tab, beside the terminal pane.
-import React, { useCallback, useEffect, useId, useReducer, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
+import React, { useEffect, useReducer, useRef, useState } from 'react'
 import { useSessionStore } from '../stores/sessionStore'
 import { useSessionBesidesFigures } from '../lib/sessionsOn'
 import { lastPrintedAt } from '../stores/activeStore'
 import { useAccountProfilesStore } from '../stores/accountProfilesStore'
 import { useRestartSession } from '../hooks/useRestartSession'
 import {
-  answerSwitchChoice,
-  answerSwitchWork,
   claudeAccountName,
   claudeSwitchBackTarget,
   forgetClosedTabSwitch,
@@ -33,11 +30,9 @@ import {
   startClaudeTabAfresh,
   switchClaudeTabBack,
   useSwitchChoiceStore,
-  type SwitchChoiceRequest,
-  type SwitchWorkQuestion,
 } from '../hooks/useSwitchAccount'
-import { useFocusTrap } from '../hooks/useFocusTrap'
-import { PortalOnScreen } from '../stores/paneOcclusionStore'
+import { useSurfaceOnScreen } from '../stores/paneOcclusionStore'
+import { openSwitchMenu, useSwitchMenuStore } from './switch-account/switchMenuStore'
 import { readSessionScreen } from './terminal/screenRegistry'
 import { HIDDEN_OUTPUT_FLUSH_MS, quietScreenRead } from './terminal/hiddenOutputQueue'
 import { readClaudeScreen } from '../../shared/claude-screen'
@@ -47,10 +42,7 @@ import {
   readClaudeAccountPrompt,
   type ClaudeAccountPromptReading,
 } from '../../shared/claude-account-prompt'
-import { DialogButton, DialogFooter, DialogOverlay, DialogPanel } from './ui/Dialog'
-import { useRowAccounts } from './MachineRows'
-import { DEFAULT_PROVIDER_ID } from '../../shared/providers/ids'
-import { CANCEL, CARRY_CONVERSATION, NEW_CONVERSATION, QUESTION_OPEN, SWITCH_NOW, SWITCH_TO, WAIT_FOR_IT, WORK_RUNNING } from './accounts/words'
+import { DialogButton } from './ui/Dialog'
 
 /** How often a tab's screen is read for Claude Code's account prompt: the
  *  tab in front, and the others. L5r: a read is quiet (readTabScreen), so a
@@ -99,97 +91,6 @@ function sameReading(a: ClaudeAccountPromptReading | null, b: ClaudeAccountPromp
   return a.selected === b.selected && a.answers.length === b.answers.length && a.answers.every((x, i) => x === b.answers[i])
 }
 
-/** Left and Right step through a question's buttons, as the mockup's. */
-function stepButtons(panel: React.RefObject<HTMLDivElement | null>, e: React.KeyboardEvent<HTMLDivElement>): void {
-  if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
-  const stops = Array.from(panel.current?.querySelectorAll<HTMLElement>('button:not([disabled])') ?? [])
-  const i = stops.indexOf(document.activeElement as HTMLElement)
-  if (!stops.length) return
-  e.preventDefault()
-  stops[e.key === 'ArrowRight' ? (i + 1) % stops.length : i <= 0 ? stops.length - 1 : i - 1].focus()
-}
-
-/** 2.1.3-beta.44: before a switch ends running work, or the assistant's own
- *  open question, in the same frame: the chips of Restart's warning, then
- *  Cancel, Switch now and Wait for it, which has the focus (it ends nothing). */
-function RunningWorkDialog({ question }: { question: SwitchWorkQuestion }) {
-  const titleId = useId()
-  const panelRef = useRef<HTMLDivElement>(null)
-  const waitRef = useRef<HTMLButtonElement>(null)
-  const cancel = useCallback(() => answerSwitchWork('cancel'), [])
-  useFocusTrap(panelRef, true, cancel, { onBody: true })
-  useEffect(() => { waitRef.current?.focus() }, [])
-  return createPortal(
-    <PortalOnScreen>
-      <DialogOverlay z="z-[70]" testId="switch-work-overlay" className="pane-fade-in">
-        <DialogPanel labelledBy={titleId} panelRef={panelRef} width="w-[400px]" role="alertdialog" testId="switch-work-dialog" onKeyDown={(e) => stepButtons(panelRef, e)}>
-          <div className="px-[18px] pt-4">
-            <h2 id={titleId} className="text-sm font-semibold leading-5" style={{ color: 'var(--text-primary)' }}>{question.questionOnly ? QUESTION_OPEN : WORK_RUNNING}</h2>
-            <div className="restart-dlg-chips">
-              {question.chips.map((c) => <span key={c.kind} className="restart-chip" data-kind={c.kind} data-tone={c.tone}>{c.text}</span>)}
-            </div>
-          </div>
-          <DialogFooter plain>
-            <DialogButton variant="secondary" onClick={cancel} testId="switch-work-cancel">{CANCEL}</DialogButton>
-            <DialogButton variant="secondary" onClick={() => answerSwitchWork('now')} testId="switch-work-now">{SWITCH_NOW}</DialogButton>
-            <DialogButton ref={waitRef} variant="primary" onClick={() => answerSwitchWork('wait')} testId="switch-work-wait">{WAIT_FOR_IT}</DialogButton>
-          </DialogFooter>
-        </DialogPanel>
-      </DialogOverlay>
-    </PortalOnScreen>,
-    document.body,
-  )
-}
-
-/** L5.1: the question before a Switch Account of a tab on a conversation.
- *  2.1.3-beta.33 (plan D48; the approved
- *  "Switch Account menu and dialog" mockup v3): cut to its title, "Switch to
- *  <account>?" with the account's dot, and its three actions: Cancel, New
- *  conversation, and Carry conversation, which has the focus as the mockup
- *  draws it. Claude Code itself still asks before it copies a conversation to
- *  the other account, so nothing is copied unasked. It sits above the Switch
- *  Account dialog, which stays behind it until the switch goes. */
-export function SwitchChoiceDialog({ request }: { request: SwitchChoiceRequest }) {
-  const titleId = useId()
-  const panelRef = useRef<HTMLDivElement>(null)
-  const carryRef = useRef<HTMLButtonElement>(null)
-  const cancel = useCallback(() => answerSwitchChoice('cancel'), [])
-  useFocusTrap(panelRef, true, cancel, { onBody: true })
-  useEffect(() => { carryRef.current?.focus() }, [])
-  const dot = useToAccountColour(request.toId)
-  return createPortal(
-    <PortalOnScreen>
-      <DialogOverlay z="z-[70]" testId="switch-choice-overlay" className="pane-fade-in">
-        <DialogPanel labelledBy={titleId} panelRef={panelRef} width="w-[400px]" role="alertdialog" testId="switch-choice-dialog" onKeyDown={(e) => stepButtons(panelRef, e)}>
-          <div className="px-[18px] pt-4 pb-1">
-            <h2 id={titleId} className="text-sm font-semibold leading-5 truncate" style={{ color: 'var(--text-primary)' }} title={`${SWITCH_TO} ${request.toName}?`} data-testid="switch-choice-title">
-              {SWITCH_TO}{' '}
-              {dot && <span aria-hidden className="inline-block rounded-full align-middle mr-1.5 -mt-px" style={{ width: 7, height: 7, background: dot }} data-testid="switch-choice-dot" />}
-              {request.toName}?
-            </h2>
-          </div>
-          <DialogFooter plain>
-            <DialogButton variant="secondary" onClick={cancel} testId="switch-choice-cancel">{CANCEL}</DialogButton>
-            <DialogButton variant="secondary" onClick={() => answerSwitchChoice('new')} testId="switch-choice-new">{NEW_CONVERSATION}</DialogButton>
-            <DialogButton ref={carryRef} variant="primary" onClick={() => answerSwitchChoice('carry')} testId="switch-choice-carry">{CARRY_CONVERSATION}</DialogButton>
-          </DialogFooter>
-        </DialogPanel>
-      </DialogOverlay>
-    </PortalOnScreen>,
-    document.body,
-  )
-}
-
-/** The colour of the account the question names, as the Accounts page draws
- *  it, looked up by the account's id (two accounts can share a name, as
- *  Primary and Default tell apart). None for the default account (no
- *  profile) or an id the app does not hold: the title then names it without
- *  a dot. */
-function useToAccountColour(toId: string | undefined): string | null {
-  const rowAccount = useRowAccounts()
-  return rowAccount(DEFAULT_PROVIDER_ID, toId)?.colour ?? null
-}
-
 // A card does not position itself: App.tsx draws it inside PaneCornerStack,
 // the pane's one top-right column, so it stacks with the other cards drawn
 // there (the restore notice after an update) instead of sitting under them.
@@ -200,16 +101,32 @@ const cardStyle = (accent: string): React.CSSProperties => ({
   color: 'var(--text-primary)',
 })
 
+/** A switch question of the tab's, raised with no list on screen (a sign-in
+ *  ended, a wait is over, or the tab came back to the front): the list opens
+ *  at the tab and asks it, while the tab is shown. A list open at a tab that
+ *  leaves the screen closes, its question kept for the tab's return. */
+function useSwitchQuestionAtTab(sessionId: string): void {
+  const onScreen = useSurfaceOnScreen()
+  const asks = useSwitchChoiceStore((s) => (s.work?.sessionId === sessionId && s.work.talk !== undefined) || s.request?.sessionId === sessionId)
+  const open = useSwitchMenuStore((s) => (s.open?.sessionId === sessionId ? s.open.from : null))
+  const was = useRef(onScreen)
+  useEffect(() => {
+    const left = was.current && !onScreen
+    was.current = onScreen
+    if (left && open && open !== 'notice') { useSwitchMenuStore.getState().close(); return }
+    if (asks && onScreen && !open) openSwitchMenu(sessionId, 'strip', null, false)
+  }, [asks, onScreen, open, sessionId])
+}
+
 /**
- * One tab's Switch Account surfaces: the question before a switch ends running
- * work or an open question (any assistant's tab); and, on a Claude Code tab only, the question
- * while it asks, the note while Claude Code's account prompt is on its
- * screen, and the end note when Claude Code ended there.
+ * One tab's Switch Account surfaces: its questions (the list's one panel, any
+ * assistant's tab); and, on a Claude Code tab only, the note while Claude
+ * Code's account prompt is on its screen, and the end note when Claude Code
+ * ended there.
  */
 export function SwitchAccountTabHost({ sessionId, shown }: { sessionId: string; shown: boolean }) {
   const session = useSessionBesidesFigures((list) => list.find((x) => x.id === sessionId))
-  const request = useSwitchChoiceStore((s) => (s.request?.sessionId === sessionId ? s.request : null))
-  const work = useSwitchChoiceStore((s) => (s.work?.sessionId === sessionId ? s.work : null))
+  useSwitchQuestionAtTab(sessionId)
   const { restart } = useRestartSession(session, false)
   const claude = isClaudeCodeTab(session)
   const exited = session?.ptyExited === true
@@ -284,13 +201,10 @@ export function SwitchAccountTabHost({ sessionId, shown }: { sessionId: string; 
   // record of where a switch took it from.
   useEffect(() => () => { if (!useSessionStore.getState().getSession(sessionId)) forgetClosedTabSwitch(sessionId) }, [sessionId])
 
-  const running = session && work ? <RunningWorkDialog question={work} /> : null
-  if (!session || !claude) return running
+  if (!session || !claude) return null
   const back = endedThere ? claudeSwitchBackTarget(session) : null
   return (
     <>
-      {running}
-      {request && <SwitchChoiceDialog request={request} />}
       {reading && !exited && !noteHidden && <AccountPromptNote reading={reading} onHide={() => setNoteHidden(true)} />}
       {endedThere && exited && !endHidden && (
         <div className={CARD} style={cardStyle('var(--status-warning)')} data-testid="claude-account-prompt-end" role="status">

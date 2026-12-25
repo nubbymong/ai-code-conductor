@@ -236,10 +236,10 @@ describe('the 2.1.3-beta.35 changelog entry', () => {
     expect(source('src/main/pty-manager.ts')).toContain('kill: ({ id, run }) =>')
     expect(source('src/main/pty-manager.ts')).toContain('try { run.ptyProcess.kill() } catch (err) {')
     expect(section('known-issues')).not.toContain('Closing an SSH tab on the usual SSH path')
-    // Switch account: the list is still one machine\'s, and Sign in still
-    // leaves the dialog open.
-    expect(section('known-issues')).toContain('Switch account lists only the accounts signed in on the tab\'s machine')
-    expect(section('known-issues')).toContain('Pressing Sign in in the Other accounts dialog leaves the dialog open over the tab')
+    // Switch account: its two known issues went with the one list
+    // (2.1.3-beta.44), which holds every account and closes on Sign in.
+    expect(section('known-issues')).not.toContain('Switch account lists only the accounts signed in on the tab\'s machine')
+    expect(section('known-issues')).not.toContain('Other accounts')
   })
 })
 

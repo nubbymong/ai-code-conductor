@@ -92,7 +92,7 @@ export const MOUNTS: Record<string, { mounts: number; menus: number[]; what: str
   'src/renderer/components/sidebar/QuickStartPanel.tsx': { mounts: 1, menus: [4], what: "the Quick Start heading's" },
   'src/renderer/components/sidebar/AskConductorDock.tsx': { mounts: 1, menus: [7], what: "a dock row's (Ask Conductor's, the tip's)" },
   'src/renderer/components/sidebar/LeftRunningSection.tsx': { mounts: 1, menus: [8], what: "a left-running card's" },
-  'src/renderer/components/sidebar/SessionContextMenu.tsx': { mounts: 1, menus: [1], what: "a session row's, Switch account's accounts in its layer to the side" },
+  'src/renderer/components/sidebar/SessionContextMenu.tsx': { mounts: 1, menus: [1], what: "a session row's" },
   'src/renderer/components/TabBar.tsx': { mounts: 2, menus: [10, 11, 43], what: "a session tab's own, More tabs, and a page tab's (the tab's mount, drawn with the page tab's entries: Pin tab while it is not pinned, then Close)" },
   'src/renderer/components/TabToast.tsx': { mounts: 1, menus: [12], what: "a tab notice's More menu" },
   'src/renderer/components/TerminalContextMenu.tsx': { mounts: 1, menus: [13], what: "the terminal's right-click menu, at the pointer on the terminal" },
@@ -166,6 +166,7 @@ export const CONTEXT: Record<string, { count: number; what: string }> = {
   'src/renderer/components/sidebar/LeftRunningSection.tsx': { count: 1, what: "a left-running card opens its menu at the pointer (8)" },
   'src/renderer/components/sidebar/SessionGroupHeader.tsx': { count: 1, what: "a Running group heading hands its right-click to its menu (5)" },
   'src/renderer/components/sidebar/SessionRow.tsx': { count: 1, what: "a session row hands its right-click to its menu (1)" },
+  'src/renderer/components/switch-account/SwitchMenu.tsx': { count: 1, what: 'the Switch account list keeps a right-click from reaching what is under it' },
   'src/renderer/components/tokenomics/SessionDetailDrawer.tsx': { count: 1, what: 'the tokenomics drawer keeps a right-click from reaching what is under it' },
 }
 

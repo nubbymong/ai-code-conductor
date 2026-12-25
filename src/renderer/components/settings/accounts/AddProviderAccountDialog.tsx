@@ -674,7 +674,8 @@ export interface SignInAgainDialogProps {
   /** The same name inside a sentence (this computer's own sign-in in lower
    *  case): used only in the dialog's title. */
   nameInSentence: string
-  onClose: () => void
+  /** `signedIn`: it ended signed in as this account (a cancelled one never says so). */
+  onClose: (signedIn?: boolean) => void
   /** "A different account": nothing runs here; the sign-in is added as a
    *  new account (Add account, with this method). */
   onNewAccount: (method: SignInMethod) => void
@@ -740,10 +741,11 @@ export function SignInAgainDialog({ provider, account, name, nameInSentence, onC
   // "The same account as before" (main refuses a sign in again without it).
   // Never for this computer's own sign-in: it is retired, its row does not
   // offer Sign in again, and main refuses it first (O5, #196).
+  const signedInRef = useRef(false)
   const runner = useSignInRun({
     initialAccountId: account.id,
     run: (req) => providerAccountActions.signInAgain({ ...req, sameAccount: true }),
-    onClose,
+    onClose: () => onClose(signedInRef.current),
   })
 
   // onBody: as above, AccountsModal portals this dialog onto document.body.
@@ -761,6 +763,7 @@ export function SignInAgainDialog({ provider, account, name, nameInSentence, onC
       return
     }
     if (r.ok && r.state === 'signed-in') {
+      signedInRef.current = true
       // Signed in again, with earlier conversation files left behind: said
       // before the dialog closes, never only logged.
       if (typeof r.notCarriedOver === 'number' && r.notCarriedOver > 0) {

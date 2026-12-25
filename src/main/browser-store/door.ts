@@ -74,6 +74,11 @@ function keptBack(name: string): 'refused' | 'other-kind' | null {
   return kind === null ? 'refused' : 'other-kind'
 }
 
+/** Whether this run has a key and the store of `partition` is kept back by its own record alone, saved with a key store that gave this run none (Linux). Asks nothing. */
+export function keptBackByItsRecord(partition: string): boolean {
+  return answered() && keptBack(folderOf(partition)) === 'refused'
+}
+
 /** Whether the store of `partition` may be opened now. Asks nothing. */
 export function keyDoorOpen(partition: string): boolean {
   const name = folderOf(partition)

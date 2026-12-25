@@ -397,7 +397,7 @@ async function switchMenu(): Promise<Element | null> {
   const session = sideSession('s1', 'a', { profileId: pid('w0rk'), label: 'web-app' })
   useSessionStore.setState({ sessions: [session] } as never)
   const items = switchAccountItems(session, { profiles: useAccountProfilesStore.getState().profiles, aliases: {}, snapshot: useProviderAccountsStore.getState().snapshot })
-  return sessionMenu({ session, canSwitchAccount: true, switchItems: items, onSwitchAccount: () => {}, watchdogChecks: undefined, onPinConfig: undefined, onOpenArtifacts: undefined, onAuthenticateWeb: undefined, onSignInCode: undefined })
+  return sessionMenu({ session, canSwitchAccount: true, switchItems: items, watchdogChecks: undefined, onPinConfig: undefined, onOpenArtifacts: undefined, onAuthenticateWeb: undefined, onSignInCode: undefined })
 }
 
 /** A small registry for the Model and Effort menus (15, 42): two models of one family, one of another. */
@@ -906,8 +906,8 @@ const PINS: Pin[] = [
           ...(web === 'none' ? ['Sign in to chatgpt.com\u2026'] : web === 'active' ? ['Sign in to chatgpt.com again\u2026'] : ['Sign in to chatgpt.com\u2026 \u00b7 off', '(Needs newer app)']),
           '---', 'Restart\u2026', 'Close session \u00b7 red'],
       })),
-      { state: 'accounts to switch to (Switch account pressed: its layer to the side)', open: async () => { const m = await switchMenu(); await press(byTest('session-ctx-switch')); return m }, read: menuLines,
-        lines: ['Rename\u2026', '---', 'Switch account', '> {Not in use}', '> Research 3% 132h', '> Family ~18% 78h', '> Personal 20% 46h', '> Hobby 27% 32h', '> Studio 29% 117h', '> Lab 59% 43h', '> Client A 100% 5h', '> ---', '> {In use}', '> Work 36% 89h \u00b7 on', '> ---', '> Other accounts\u2026', '---', 'Restart\u2026', 'Close session \u00b7 red'] },
+      { state: 'accounts to switch to (Switch account is one item: a press opens the one list)', open: async () => switchMenu(), read: menuLines,
+        lines: ['Rename\u2026', '---', 'Switch account', '---', 'Restart\u2026', 'Close session \u00b7 red'] },
     ],
   },
   {

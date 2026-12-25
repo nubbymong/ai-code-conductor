@@ -1,8 +1,6 @@
-// The Switch Account menu and dialog (2.1.3-beta.33;
-// the approved "Switch Account menu and dialog" mockup v3, canvas
-// 3cf08e6dd503d4b516a60166, and the owner's direction it implements, review
-// R2 note a2): one list of accounts in two groups, the accounts not in use
-// first, each group by its share used, the least used first.
+// The Switch account list (2.1.3-beta.33, and the one list of 2.1.3-beta.44):
+// one list of accounts in two groups, the accounts not in use first, each
+// group by its share used, the least used first.
 //
 // Each account reads as its Accounts page card does, from the same model:
 // the ledger's line (accounts/ledger.ts), its figure and its reset
@@ -31,6 +29,7 @@ import { ACCOUNT_STATE_WORDS, type AccountMachineState } from '../../../shared/a
 import { ragFor, type RagState } from '../usage-dots'
 import { cardRole, cardUsage } from '../accounts/cards'
 import { signedInHere, type LedgerItem } from '../accounts/ledger'
+import { canOfferSignInAgain } from '../../stores/providerAccountsStore'
 import { stateOn } from '../accounts/machineRows'
 import { CREDITS_WORD, FIGURE_WAITING, INACTIVE_WORD, NOT_READ, noReadingSinceResetTitle, shareTitle, USED_BY_ANOTHER_INSTALL } from '../accounts/words'
 
@@ -51,6 +50,9 @@ export interface SwitchRow {
   providerId: ProviderId
   source: 'profile' | 'registry'
   name: string
+  /** Its address, where it has one ('' with none): what tells apart two
+   *  accounts of one name. */
+  address: string
   /** Primary, or a provider's Default (the cards' role words). */
   role: string | null
   /** The account's identity colour, as its card draws it; null for an
@@ -76,8 +78,6 @@ export interface SwitchRow {
   current: boolean
   /** A session runs on it, on any computer (the page's In use). */
   inUse: boolean
-  /** Signed in on the tab's machine: the menu lists only these. */
-  ready: boolean
   action: SwitchRowAction
   /** Why a row offers nothing (or is not known there): its hover. */
   reason?: string
@@ -142,10 +142,9 @@ export type SwitchGroupId = 'free' | 'used'
 export interface SwitchGroup { id: SwitchGroupId; rows: SwitchRow[] }
 
 /** The two groups, each in switchOrder: the accounts not in use, then those
- *  in use. A group with no row is left out. `readyOnly`: the menu's list,
- *  the accounts signed in on the tab's machine. */
-export function switchGroups(rows: readonly SwitchRow[], readyOnly: boolean): SwitchGroup[] {
-  const shown = rows.filter((r) => !readyOnly || r.ready).slice().sort(switchOrder)
+ *  in use. A group with no row is left out. */
+export function switchGroups(rows: readonly SwitchRow[]): SwitchGroup[] {
+  const shown = rows.slice().sort(switchOrder)
   const groups: SwitchGroup[] = [
     { id: 'free', rows: shown.filter((r) => !r.inUse) },
     { id: 'used', rows: shown.filter((r) => r.inUse) },
@@ -168,34 +167,37 @@ export interface SwitchAllowed { id: string; current: boolean; disabled: boolean
 const reasonOf = (state: AccountMachineState): string => ACCOUNT_STATE_WORDS[state].reason ?? ACCOUNT_STATE_WORDS[state].label
 
 /** One account's state and action on the tab's machine. */
-export function switchAction(item: LedgerItem | undefined, allowed: SwitchAllowed, place: SwitchPlace, now: number): Pick<SwitchRow, 'ready' | 'action' | 'reason'> {
-  if (allowed.disabled) return { ready: false, action: 'none', reason: allowed.state ? `${allowed.state.charAt(0).toUpperCase()}${allowed.state.slice(1)}` : INACTIVE_WORD }
+export function switchAction(item: LedgerItem | undefined, allowed: SwitchAllowed, place: SwitchPlace, now: number): Pick<SwitchRow, 'action' | 'reason'> {
+  if (allowed.disabled) return { action: 'none', reason: allowed.state ? `${allowed.state.charAt(0).toUpperCase()}${allowed.state.slice(1)}` : INACTIVE_WORD }
   if (place.kind === 'machine') {
     const state = stateOn(place.read, allowed.id)
-    if (state === 'signed-in-here' || state === 'machine-own') return { ready: true, action: 'switch' }
+    if (state === 'signed-in-here' || state === 'machine-own') return { action: 'switch' }
     if (state === 'not-signed-in' || state === 'someone-else') {
-      return { ready: false, action: place.signingIn.has(allowed.id) ? 'signing-in' : 'sign-in', ...(state === 'someone-else' ? { reason: reasonOf(state) } : {}) }
+      return { action: place.signingIn.has(allowed.id) ? 'signing-in' : 'sign-in', ...(state === 'someone-else' ? { reason: reasonOf(state) } : {}) }
     }
     // A folder there that is the app's on another computer, or carries
     // another install's mark: no sign-in from here, and no Adopt in this
     // list. The first keeps D54's line; the second may be this computer's
     // own, so its line is one that is true either way (no earlier-install
     // word, the owner's rule of 2026-12-09).
-    if (state === 'used-elsewhere') return { ready: false, action: 'none', reason: reasonOf('used-elsewhere') }
-    if (state === 'earlier-install') return { ready: false, action: 'none', reason: USED_BY_ANOTHER_INSTALL }
-    return { ready: false, action: 'open', reason: NOT_READ }
+    if (state === 'used-elsewhere') return { action: 'none', reason: reasonOf('used-elsewhere') }
+    if (state === 'earlier-install') return { action: 'none', reason: USED_BY_ANOTHER_INSTALL }
+    return { action: 'open', reason: NOT_READ }
   }
   // This computer: the Accounts page's own rule for signed in here.
-  if (!item) return { ready: false, action: 'open', reason: NOT_READ }
-  if (signedInHere(item, now)) return { ready: true, action: 'switch' }
+  if (!item) return { action: 'open', reason: NOT_READ }
+  if (signedInHere(item, now)) return { action: 'switch' }
   if (item.source === 'profile') {
     // Its sign-in here not read yet: a press switches as it always did.
-    if (!item.auth) return { ready: false, action: 'open', reason: NOT_READ }
-    return { ready: false, action: place.signingIn.has(allowed.id) ? 'signing-in' : 'sign-in' }
+    if (!item.auth) return { action: 'open', reason: NOT_READ }
+    return { action: place.signingIn.has(allowed.id) ? 'signing-in' : 'sign-in' }
   }
-  // A registry account's sign-in here is its provider's own (Settings,
-  // Accounts): the row switches as its list always did, and the launch asks.
-  return { ready: false, action: 'open' }
+  // 2.1.3-beta.44: a registry account signed out here, one its provider can
+  // sign in again, has Sign in (the sign-in Settings, Accounts opens). Any
+  // other switches as its list always did, and the launch asks.
+  const reg = item.registry
+  if (reg && (reg.lastKnownAuthState === 'signed-out' || reg.lastKnownAuthState === 'expired') && canOfferSignInAgain(reg)) return { action: 'sign-in' }
+  return { action: 'open' }
 }
 
 /** The rows of a tab's list: one per account the switch's own list offers
@@ -203,7 +205,7 @@ export function switchAction(item: LedgerItem | undefined, allowed: SwitchAllowe
  *  the page has no line for (its list not read yet) is still a row, by the
  *  name the switch's list gives it, with no figure. */
 export function switchRows(input: {
-  allowed: ReadonlyArray<SwitchAllowed & { label: string }>
+  allowed: ReadonlyArray<SwitchAllowed & { label: string; address?: string }>
   items: readonly LedgerItem[]
   providerId: ProviderId
   /** Where the provider's accounts live (LedgerItem.source). */
@@ -224,6 +226,7 @@ export function switchRows(input: {
       providerId,
       source,
       name: it?.name ?? a.label,
+      address: a.address ?? '',
       role: it ? cardRole(it) : null,
       colourKey: it?.colourKey ?? null,
       ...figure,

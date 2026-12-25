@@ -12,7 +12,10 @@
 // when Claude Code ended there, why, with Switch back and Start a new
 // conversation.
 //
-// PURE: the real hook, dialog, stores and restart; the terminal tracker and
+// 2.1.3-beta.44: the one Switch account list's panel asks it
+// (switch-account/SwitchMenu.tsx), at the tab whose question it is.
+//
+// PURE: the real hook, panel, stores and restart; the terminal tracker and
 // the picker mark are spies; a fake window.electronAPI; the screen is a
 // registered reader returning recorded-style rows. Nothing spawns.
 import React from 'react'
@@ -47,6 +50,8 @@ const { useSwitchAccount, useSwitchChoiceStore, answerSwitchChoice, claudeSwitch
 const { restartSessionNow, takeFreshConversation } = await import('../../../src/renderer/hooks/useRestartSession')
 const { SwitchAccountTabHost, ACCOUNT_PROMPT_POLL_MS, ACCOUNT_PROMPT_END_GRACE_MS } = await import('../../../src/renderer/components/SwitchAccountChoice')
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
+const { SwitchMenuHost } = await import('../../../src/renderer/components/switch-account/SwitchMenu')
+const { useSwitchMenuStore } = await import('../../../src/renderer/components/switch-account/switchMenuStore')
 const { useAccountProfilesStore } = await import('../../../src/renderer/stores/accountProfilesStore')
 const { registerScreenReader } = await import('../../../src/renderer/components/terminal/screenRegistry')
 
@@ -63,7 +68,7 @@ let switchFn: ((id: string, p: string | undefined) => void) | null = null
 function Harness({ session }: { session: Session }) {
   const fn = useSwitchAccount(session)
   React.useEffect(() => { switchFn = fn }, [fn])
-  return <SwitchAccountTabHost sessionId={session.id} shown />
+  return <><SwitchAccountTabHost sessionId={session.id} shown /><SwitchMenuHost notice={null} /></>
 }
 
 async function mount(session: Session) {
@@ -71,7 +76,15 @@ async function mount(session: Session) {
   await act(async () => { root.render(<Harness session={session} />) })
 }
 const byTest = (id: string) => document.body.querySelector<HTMLElement>(`[data-testid="${id}"]`)
-const click = async (id: string) => { await act(async () => { byTest(id)!.click() }) }
+// The panel ignores a press for a moment after it appears: each press here is
+// made a second on from the one before it.
+let later = 0
+const click = async (id: string) => {
+  later += 1000
+  const now = Date.now()
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(now + later)
+  try { await act(async () => { byTest(id)!.click() }) } finally { clock.mockRestore() }
+}
 const live = () => useSessionStore.getState().getSession('sess-1')
 async function switchTo(profileId: string | undefined) {
   await act(async () => { switchFn!('sess-1', profileId) })
@@ -83,6 +96,8 @@ beforeEach(() => {
   markPickerMock.mockClear()
   getResumeTarget.mockClear()
   useSwitchChoiceStore.getState().clear()
+  useSwitchMenuStore.getState().close()
+  later = 0
   useAccountProfilesStore.setState({ profiles: [profile('p1', 'Work'), profile('p2', 'Home')] } as never)
   takeFreshConversation('sess-1')
   container = document.createElement('div')
@@ -102,15 +117,15 @@ describe('L5.1: the question before anything is killed', () => {
     await mount(tab())
     await switchTo('p2')
     expect(getResumeTarget).toHaveBeenCalledWith('sess-1')
-    const dlg = byTest('switch-choice-dialog')
+    const dlg = byTest('switch-ask')
     expect(dlg).not.toBeNull()
     expect(dlg!.getAttribute('role')).toBe('alertdialog')
-    expect(byTest('switch-choice-title')!.textContent).toBe('Switch to Home?')
+    expect(byTest('switch-ask-title')!.textContent).toBe('Switch to Home?')
     // Review NIT (L5.1): it claims no owner for the conversation; D48: no sentence at all.
     expect(dlg!.textContent).not.toContain('Work')
     expect(dlg!.querySelector('p')).toBeNull()
     expect([...dlg!.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Cancel', 'New conversation', 'Carry conversation'])
-    expect(document.activeElement).toBe(byTest('switch-choice-carry'))
+    expect(document.activeElement).toBe(byTest('switch-ask-carry'))
     expect(killSessionPtyMock).not.toHaveBeenCalled()
     expect(live()?.profileId).toBe('p1')
   })
@@ -118,11 +133,11 @@ describe('L5.1: the question before anything is killed', () => {
   it('the title carries the dot of the account in its colour; a name no single profile has gets none', async () => {
     await mount(tab())
     await switchTo('p2')
-    expect(byTest('switch-choice-dot')).not.toBeNull()
-    await click('switch-choice-cancel')
+    expect(byTest('switch-ask-dot')).not.toBeNull()
+    await click('switch-ask-cancel')
     await switchTo(undefined)
-    expect(byTest('switch-choice-title')!.textContent).toBe('Switch to the default account?')
-    expect(byTest('switch-choice-dot')).toBeNull()
+    expect(byTest('switch-ask-title')!.textContent).toBe('Switch to the default account?')
+    expect(byTest('switch-ask-dot')).toBeNull()
   })
 
   // The mockup's own case (Primary and Default beside two accounts on one
@@ -132,13 +147,13 @@ describe('L5.1: the question before anything is killed', () => {
     useAccountProfilesStore.setState({ profiles: [profile('p1', 'Work'), profile('p3', 'Home'), profile('p4', 'Home')] } as never)
     await mount(tab())
     await switchTo('p4')
-    expect(useSwitchChoiceStore.getState().request).toMatchObject({ sessionId: 'sess-1', toName: 'Home', toId: 'p4' })
-    expect(byTest('switch-choice-title')!.textContent).toBe('Switch to Home?')
-    expect(byTest('switch-choice-dot')).not.toBeNull()
-    await click('switch-choice-cancel')
+    expect(useSwitchChoiceStore.getState().request).toMatchObject({ sessionId: 'sess-1', toId: 'p4' })
+    expect(byTest('switch-ask-title')!.textContent).toBe('Switch to Home?')
+    expect(byTest('switch-ask-dot')).not.toBeNull()
+    await click('switch-ask-cancel')
     await switchTo('p3')
     expect(useSwitchChoiceStore.getState().request).toMatchObject({ toId: 'p3' })
-    expect(byTest('switch-choice-dot')).not.toBeNull()
+    expect(byTest('switch-ask-dot')).not.toBeNull()
   })
 
   it('Left and Right step through the three actions', async () => {
@@ -146,31 +161,31 @@ describe('L5.1: the question before anything is killed', () => {
     await switchTo('p2')
     const key = async (k: string) => { await act(async () => { document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true })) }) }
     await key('ArrowRight')
-    expect(document.activeElement).toBe(byTest('switch-choice-cancel'))
+    expect(document.activeElement).toBe(byTest('switch-ask-cancel'))
     await key('ArrowRight')
-    expect(document.activeElement).toBe(byTest('switch-choice-new'))
+    expect(document.activeElement).toBe(byTest('switch-ask-new'))
     await key('ArrowLeft')
     await key('ArrowLeft')
-    expect(document.activeElement).toBe(byTest('switch-choice-carry'))
+    expect(document.activeElement).toBe(byTest('switch-ask-carry'))
   })
 
   it('Cancel changes nothing, and no choice is remembered: the next switch asks again', async () => {
     await mount(tab())
     await switchTo('p2')
-    await click('switch-choice-cancel')
-    expect(byTest('switch-choice-dialog')).toBeNull()
+    await click('switch-ask-cancel')
+    expect(byTest('switch-ask')).toBeNull()
     expect(killSessionPtyMock).not.toHaveBeenCalled()
     expect(live()?.profileId).toBe('p1')
     expect(takeFreshConversation('sess-1')).toBe(false)
     await switchTo('p2')
-    expect(byTest('switch-choice-dialog')).not.toBeNull()
+    expect(byTest('switch-ask')).not.toBeNull()
   })
 
   it('Escape is Cancel', async () => {
     await mount(tab())
     await switchTo('p2')
     await act(async () => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
-    expect(byTest('switch-choice-dialog')).toBeNull()
+    expect(byTest('switch-ask')).toBeNull()
     expect(killSessionPtyMock).not.toHaveBeenCalled()
     expect(live()?.profileId).toBe('p1')
   })
@@ -178,8 +193,8 @@ describe('L5.1: the question before anything is killed', () => {
   it('"Start a new conversation": the tab restarts on the account, its spawn marked fresh (no resume), no picker', async () => {
     await mount(tab())
     await switchTo('p2')
-    await click('switch-choice-new')
-    expect(byTest('switch-choice-dialog')).toBeNull()
+    await click('switch-ask-new')
+    expect(byTest('switch-ask')).toBeNull()
     expect(killSessionPtyMock).toHaveBeenCalledWith('sess-1', { restart: true })
     expect(live()?.profileId).toBe('p2')
     expect(markPickerMock).not.toHaveBeenCalled()
@@ -193,7 +208,7 @@ describe('L5.1: the question before anything is killed', () => {
   it('"Carry this conversation": the restart a switch always was (the picker mark, no fresh mark)', async () => {
     await mount(tab())
     await switchTo('p2')
-    await click('switch-choice-carry')
+    await click('switch-ask-carry')
     expect(killSessionPtyMock).toHaveBeenCalledWith('sess-1', { restart: true })
     expect(live()?.profileId).toBe('p2')
     expect(markPickerMock).toHaveBeenCalledWith('sess-1')
@@ -205,7 +220,7 @@ describe('L5.1: the question before anything is killed', () => {
     getResumeTarget.mockResolvedValueOnce(null)
     await mount(tab())
     await switchTo('p2')
-    expect(byTest('switch-choice-dialog')).toBeNull()
+    expect(byTest('switch-ask')).toBeNull()
     expect(killSessionPtyMock).toHaveBeenCalledTimes(1)
     expect(live()?.profileId).toBe('p2')
     expect(takeFreshConversation('sess-1')).toBe(false)
@@ -215,7 +230,7 @@ describe('L5.1: the question before anything is killed', () => {
     await mount(tab({ resumeUuid: '671210ff-e528-4528-ae98-928a2b6d68ab', resumeCwd: 'C:/work' }))
     await switchTo(undefined)
     expect(getResumeTarget).not.toHaveBeenCalled()
-    expect(byTest('switch-choice-dialog')!.textContent).toContain('Switch to the default account')
+    expect(byTest('switch-ask')!.textContent).toContain('Switch to the default account')
   })
 
   it('the same account, or a tab closed while main was asked, asks nothing and kills nothing', async () => {
@@ -301,7 +316,7 @@ describe('L5.3 and L5.4: the notes on Claude Code\'s account prompt', () => {
   it('Claude Code ended at the prompt after a carried switch: why, Switch back to the account it came from, or a new conversation', async () => {
     await mount(tab())
     await switchTo('p2')
-    await click('switch-choice-carry')
+    await click('switch-ask-carry')
     killSessionPtyMock.mockClear()
     markPickerMock.mockClear()
     // The restart re-keyed nothing here; the harness keeps its host.
@@ -387,7 +402,7 @@ describe('L5.3 and L5.4: the notes on Claude Code\'s account prompt', () => {
   const endAfterCarry = async (from: string | undefined) => {
     await mount(tab({ profileId: from }))
     await switchTo('p2')
-    await click('switch-choice-carry')
+    await click('switch-ask-carry')
     screen = PROMPT
     await tick()
     await act(async () => { useSessionStore.getState().updateSession('sess-1', { ptyExited: true }) })
@@ -432,7 +447,7 @@ describe('L5.3 and L5.4: the notes on Claude Code\'s account prompt', () => {
   it('a closed tab forgets where it was switched from', async () => {
     await mount(tab())
     await switchTo('p2')
-    await click('switch-choice-carry')
+    await click('switch-ask-carry')
     expect(claudeSwitchBackTarget(live())).toEqual({ from: 'p1' })
     await act(async () => { useSessionStore.setState({ sessions: [] }) })
     await act(async () => { root.render(<></>) })
