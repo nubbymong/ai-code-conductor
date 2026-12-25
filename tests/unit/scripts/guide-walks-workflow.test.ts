@@ -1,0 +1,27 @@
+/**
+ * [host] The uploads of a recording (.github/workflows/guide-walks.yml). The
+ * run's pictures are public, so a recording is uploaded after a walk fails but
+ * never from a job that was cancelled or ran out of time: what stands in its
+ * folder then was not all judged.
+ *
+ * It only reads the workflow.
+ */
+import { describe, it, expect } from 'vitest'
+import { readFileSync } from 'fs'
+import { resolve } from 'path'
+import yaml from 'js-yaml'
+
+type Step = { name?: string; uses?: string; if?: string; with?: { name?: string; path?: string } }
+const flow = yaml.load(readFileSync(resolve(__dirname, '../../..', '.github/workflows/guide-walks.yml'), 'utf8').replace(/\r\n/g, '\n')) as { jobs: Record<string, { steps: Step[] }> }
+
+describe('the uploads of a recording', () => {
+  const uploads = Object.entries(flow.jobs).flatMap(([job, j]) => j.steps.filter((s) => s.uses?.startsWith('actions/upload-artifact@') && s.name === 'Upload the recording').map((s) => ({ job, ...s })))
+
+  it('are the two of the jobs that record', () => {
+    expect(uploads.map((u) => [u.job, u.with?.path])).toEqual([['record', 'guide-rec'], ['again', 'guide-again']])
+  })
+
+  it('happen after a failed walk, and not from a job that was cancelled or ran out of time', () => {
+    for (const u of uploads) expect(u.if, u.job).toBe('${{ !cancelled() }}')
+  })
+})

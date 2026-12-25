@@ -8,7 +8,7 @@
  * run's folders are made in a folder of this test's own.
  */
 import { describe, it, expect, afterEach } from 'vitest'
-import { mkdtempSync, mkdirSync, readFileSync, rmSync } from 'fs'
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync } from 'fs'
 import { tmpdir } from 'os'
 import { join, resolve } from 'path'
 import { createRequire } from 'module'
@@ -67,6 +67,28 @@ async function record(ctx: ReturnType<typeof window_>) {
   const run = setUp()
   return recordWalk({ ...ctx, aside: run.aside }, WALK, run.dir)
 }
+
+describe('a step’s pictures', () => {
+  const pictures = (folder: string) => (existsSync(folder) ? readdirSync(folder).filter((f) => f.endsWith('.webp')) : [])
+
+  it('stand where no upload takes them until the step’s text has passed', async () => {
+    const run = setUp()
+    const whenJudged: string[][] = []
+    const ctx = window_({ text: () => { whenJudged.push(pictures(run.dir)); return 'Sessions' } })
+    await recordWalk({ ...ctx, aside: run.aside }, WALK, run.dir)
+    expect(whenJudged).toEqual([[]])
+    expect(pictures(run.dir)).toEqual(['01-1-before.webp'])
+    expect(pictures(run.aside)).toEqual([])
+  }, 20000)
+
+  it('are never put into the run’s folder where the text is private', async () => {
+    const run = setUp()
+    const ctx = window_({ text: () => 'ssh 10.9.8.7' })
+    await expect(recordWalk({ ...ctx, aside: run.aside }, WALK, run.dir)).rejects.toThrow(/private text/)
+    expect(pictures(run.dir)).toEqual([])
+    expect(pictures(run.aside)).toEqual([])
+  }, 20000)
+})
 
 describe('a step’s text', () => {
   it('a private thing that only a terminal’s joined rows show fails the step, and the run keeps nothing of it', async () => {
