@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "8342844bb9422a884d56d9467a2250987d56ee0d46c025cab600b65256aad995",
-  "manifestHead": "2e3bb0fb1439e3716304ea75f1af1d8cefa052b8",
+  "manifestPathDigest": "580b3385a4440a8604b50530455af82885f2a1a84441e826b95796f25133c554",
+  "manifestHead": "1f5626ce3cea4eb54f217699a39f81a2610e57b4",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -8258,6 +8258,17 @@
       "note": "created by lane GOAL43"
     },
     {
+      "path": "tests/helpers/codex-status-panel.ts",
+      "predicates": [
+        "P01",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.44 lane UNI44 test helper: the rows of Codex 0.180.0's /status panel, for the screen reader's and the composer's tests (tests/unit/shared/codex-prompt-rule.test.ts; WP1.68); tests/unit/main/codex-composer-submit.test.ts",
+      "note": "created by lane UNI44"
+    },
+    {
       "path": "tests/helpers/home-guard-core.mjs",
       "predicates": [
         "P04",
@@ -11072,6 +11083,16 @@
       "disposition": "added",
       "evidence": "new 2.1.3-beta.43 test (tests/unit/main/pty-start-failure.test.ts): a terminal start that does not connect is kept with node-pty's reason before its exit and logged by kind, for any assistant's tab, a Codex one among them, and a program that ran and ended is not called a failed start; it also drives the conformance suites' helper with a stand-in spawn and reads the suites' lines that say how a start stands (WP1.2)",
       "note": "created by issue 870; the library's event emitter stands in, nothing is started"
+    },
+    {
+      "path": "tests/unit/main/pty-start-mac-folder.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.44 lane UNI44 test: a start waiting for the notice before macOS asks counts as starting, and a close or a sweep takes it back; it names a provider only to start a session (tests/unit/main/pty-start-mac-folder.test.ts; WP1.33)",
+      "note": "created by lane UNI44"
     },
     {
       "path": "tests/unit/main/pty-transcripts-off-restore.test.ts",
