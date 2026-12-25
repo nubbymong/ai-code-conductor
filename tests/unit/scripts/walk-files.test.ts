@@ -179,6 +179,17 @@ describe('the rules of a step', () => {
     expect(wrong).toEqual([])
   })
 
+  it('a pointer that rests on a part of a tab leaves before the picture at rest', () => {
+    // A pointer on a tab shows the tab's close cross, which covers part of its name.
+    const stays: string[] = []
+    for (const key of GUIDE_NAMES) {
+      GUIDE_WALKS[key].steps.forEach((s, i) => {
+        for (const a of s.acts) if (a.do === 'rest' && a.target?.map?.startsWith('tab-strip.session-tab.') && !a.leave) stays.push(`${key} step ${i + 1}`)
+      })
+    }
+    expect(stays).toEqual([])
+  })
+
   it('every part is on the feature map or is drawn by the file it names', () => {
     const wrong: string[] = []
     for (const key of GUIDE_NAMES) for (const [where, t] of parts(GUIDE_WALKS[key])) for (const f of faults(t)) wrong.push(`${key} ${where}: ${f}`)
