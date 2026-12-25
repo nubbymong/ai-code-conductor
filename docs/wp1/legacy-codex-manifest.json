@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-25T06:53:06.234Z",
-  "head": "8573425a004a75693a91ec14fa8ca01ee2de963d",
-  "tree": "76cbb2a7696e3fbe3cdbc75d60489aa66ecc3b53",
+  "generatedAt": "2026-12-25T08:37:26.889Z",
+  "head": "793fcb0f8ee3884a0941100d84e6046c0ca7f27b",
+  "tree": "16008f3adc20a89cb60c6f5c68109d34e09d80fa",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -6360,7 +6360,7 @@
         "P01",
         "P13"
       ],
-      "lineCount": 161
+      "lineCount": 166
     },
     {
       "path": "tests/unit/main/codex-effort-allowlist.test.ts",
