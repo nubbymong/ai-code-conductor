@@ -1064,7 +1064,7 @@ describe('the caller chooses the review model and effort, and the result names w
   describe('a model offered only where an account is served it', () => {
     const ROWS = withServedRows(BUNDLED, servedJson as never)
     const MARKED = servedJson.models[0].id
-    const ONLY = { ids: [MARKED], whole: false }
+    const ONLY = { provider: 'claude' as const, ids: [MARKED], whole: false }
     /** Two accounts of the reviewer, `acct-1` (the one handed out) and `acct-2`; `servedTo` is the one served the model. */
     const served = (servedTo: string): ReviewToolDeps => deps(ROWS, {
       accounts: () => ({

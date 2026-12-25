@@ -3570,7 +3570,7 @@ export class AccountsService {
         if (o && o.ok === true) {
           if (!signal.aborted && (this.usageEpoch.get(accountId) ?? 0) === epoch) {
             try { keep(o) } catch { /* a keeper's failure never fails the read */ }
-            this.keepServed(accountId, { ids: o.models.map((m) => m.id), whole: true })
+            this.keepServed(accountId, { provider: providerId, ids: o.models.map((m) => m.id), whole: true })
           }
         } else if (o && o.code === 'not-started') {
           // Nothing ran: the spacing is not spent.
@@ -3601,11 +3601,13 @@ export class AccountsService {
   /** A session on the account of the program's own profile `legacyId` runs `modelId`, a model marked "only where
    *  served": so that account is served it. */
   noteModelRan(legacyId: string, modelId: string): void {
-    const accountId = this.currentStore()?.current()?.legacyLinks.find((l) => l.legacyId === legacyId)?.accountId
-    if (!accountId || !modelId) return
-    const held = this.served.get(accountId)
+    const doc = this.currentStore()?.current()
+    const accountId = doc?.legacyLinks.find((l) => l.legacyId === legacyId)?.accountId
+    const account = doc?.accounts.find((a) => a.id === accountId)
+    if (!account || !modelId) return
+    const held = this.served.get(account.id)
     if (held?.ids.includes(modelId)) return
-    this.keepServed(accountId, { ids: [...(held?.ids ?? []), modelId], whole: held?.whole ?? false })
+    this.keepServed(account.id, { provider: account.providerId, ids: [...(held?.ids ?? []), modelId], whole: held?.whole ?? false })
   }
 
   /** What the app knows `accountId` is served; null: nothing. */
@@ -3616,7 +3618,7 @@ export class AccountsService {
   servedModelsOfAny(providerId: ProviderId): ServedModels {
     const accounts = (this.currentStore()?.current()?.accounts ?? []).filter((a) => a.providerId === providerId && a.lifecycle === 'active')
     const lists = accounts.map((a) => this.served.get(a.id))
-    return { ids: [...new Set(lists.flatMap((l) => l?.ids ?? []))], whole: lists.every((l) => l?.whole === true) }
+    return { provider: providerId, ids: [...new Set(lists.flatMap((l) => l?.ids ?? []))], whole: lists.every((l) => l?.whole === true) }
   }
 
   /** CXF38 (ADR-052): `keep` takes each model list a closed account of

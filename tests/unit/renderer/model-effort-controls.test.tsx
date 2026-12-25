@@ -535,7 +535,7 @@ describe('a model offered only where the account is served it', () => {
     const { default: servedJson } = await import('../../../resources/model-registry-where-served.json')
     const before = [useRegistryStore.getState().registry, useProviderAccountsStore.getState().snapshot] as const
     useRegistryStore.setState({ registry: withServedRows(registryJson as never, servedJson as never) })
-    const account = (id: string, legacyId: string, ids: string[]) => ({ id, providerId: 'claude', legacyId, lifecycle: 'active', identityId: id, servedModels: { ids, whole: false } })
+    const account = (id: string, legacyId: string, ids: string[]) => ({ id, providerId: 'claude', legacyId, lifecycle: 'active', identityId: id, servedModels: { provider: 'claude', ids, whole: false } })
     useProviderAccountsStore.setState({ snapshot: { providers: [], accounts: [account('a1', 'p1', [servedJson.models[0].id]), account('a2', 'p2', [])], identities: [] } as never })
     try {
       sessionState.sessions = [claude({ profileId, ...over })]

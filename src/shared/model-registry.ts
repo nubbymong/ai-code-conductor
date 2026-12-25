@@ -982,9 +982,10 @@ export function codexModelShown(registry: ModelRegistry, sources: CodexModelSour
 
 // ── What an account is served ──
 
-/** What the app knows an account is served: model ids. `whole`: the account's own list, so a model of a listed
- *  family that is not on it is not served; else only what a session on it was seen to run, which takes nothing away. */
-export interface ServedModels { ids: readonly string[]; whole: boolean }
+/** What the app knows an account of `provider` is served: model ids. `whole`: the account's own list, so a model of
+ *  that program's that is not on it is not served; else only what a session on it was seen to run, which takes
+ *  nothing away. */
+export interface ServedModels { provider: ModelProvider; ids: readonly string[]; whole: boolean }
 
 /** Rows built into the app that are offered only where served (resources/model-registry-where-served.json). */
 export interface ServedRows { families: Record<string, FamilySpec>; models: ModelEntry[] }
@@ -1007,7 +1008,7 @@ export function withServedRows(registry: ModelRegistry, rows: ServedRows): Model
 export function registryForAccount(registry: ModelRegistry, served: ServedModels | null | undefined): ModelRegistry {
   if (!served || !Array.isArray(served.ids) || served.ids.length === 0) return registry
   const ids = new Set(served.ids)
-  const listed = new Set(served.whole ? registry.models.filter((m) => ids.has(m.id)).map((m) => m.family) : [])
+  const listed = (m: ModelEntry): boolean => served.whole && familyProvider(m.family) === served.provider
   return {
     ...registry,
     models: registry.models.map((m) => {
@@ -1017,7 +1018,7 @@ export function registryForAccount(registry: ModelRegistry, served: ServedModels
         void _mark
         return offered
       }
-      return listed.has(m.family) && !m.onlyWhereServed ? { ...m, onlyWhereServed: true } : m
+      return listed(m) && !m.onlyWhereServed ? { ...m, onlyWhereServed: true } : m
     }),
   }
 }

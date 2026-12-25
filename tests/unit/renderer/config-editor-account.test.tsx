@@ -188,7 +188,7 @@ describe('ACCOUNT: on a machine', () => {
 // 2.1.3-beta.44: the Model menu offers what the account chosen here is served.
 describe('ACCOUNT: the models of the account', () => {
   const MARKED = servedJson.models[0]
-  const only = { ids: [MARKED.id], whole: false }
+  const only = { provider: 'claude' as const, ids: [MARKED.id], whole: false }
   const HERE = PROVIDER_IDS.find((id) => tryGetRendererProvider(id)?.configForm?.hasAccount === false)!
   const before = useRegistryStore.getState().registry
   beforeEach(() => { useRegistryStore.setState({ registry: withServedRows(before, servedJson as never) }) })
@@ -204,7 +204,7 @@ describe('ACCOUNT: the models of the account', () => {
   }
 
   it('with an account field, offers the models of the account chosen: one its whole list lacks is left out until another account is chosen', async () => {
-    open([as({ ...work, servedModels: { ids: ['gpt-5.5'], whole: true } }), as(personal)])
+    open([as({ ...work, servedModels: { provider: 'codex', ids: ['gpt-5.5'], whole: true } }), as(personal)])
     const n = await mount()
     n.type('field-name', 'api-server'); n.type('field-folder', 'C:\\proj')
     const lacked = () => { n.press('field-model'); const more = document.querySelector<HTMLButtonElement>('[data-testid="model-menu-more"]'); if (more && !document.querySelector('[data-testid="model-menu-more-list"]')) act(() => { more.click() }); const t = document.querySelector('[data-testid="model-menu"]')!.textContent ?? ''; n.press('field-model'); return t.includes('GPT-5.2') }
@@ -214,7 +214,7 @@ describe('ACCOUNT: the models of the account', () => {
   })
 
   it('a new config starts on a model its default account is served', async () => {
-    open([as({ ...work, servedModels: { ids: ['gpt-5.5'], whole: true } }), as(personal)])
+    open([as({ ...work, servedModels: { provider: 'codex', ids: ['gpt-5.5'], whole: true } }), as(personal)])
     const n = await mount()
     n.type('field-name', 'api-server'); n.type('field-folder', 'C:\\proj')
     expect(n.ux('field-model')!.textContent).toContain('GPT-5.5')
