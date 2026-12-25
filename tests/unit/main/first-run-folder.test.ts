@@ -363,7 +363,7 @@ describe('a start after a crash', () => {
     const w = world()
     mkdirSync(w.to)
     writeFileSync(join(w.root, 'outside.txt'), 'outside')
-    writeFileSync(join(w.to, FIRST_RUN_MOVE_MARK), JSON.stringify({ v: 1, from: w.from, state: 'recorded', dirs: [], files: [{ rel: join('..', 'outside.txt'), size: '7', mtime: '0' }], links: [] }))
+    writeFileSync(join(w.to, FIRST_RUN_MOVE_MARK), JSON.stringify({ v: 1, from: w.from, state: 'recorded', dirs: [], files: [{ rel: join('..', 'outside.txt'), size: '7', mtime: '0' }], links: [], throwaway: [] }))
     w.seen.recorded = w.to
     expect(await w.move()).toMatchObject({ moved: false, why: 'not-empty' })
     expect(readFileSync(join(w.root, 'outside.txt'), 'utf8')).toBe('outside')

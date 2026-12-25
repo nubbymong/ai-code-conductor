@@ -167,6 +167,15 @@ export type ModelCatalogueResult =
   | { ok: true; version: string; models: ModelCatalogueEntry[] }
   | { ok: false; code: ModelCatalogueFailureCode; detail: string }
 
+/** The folders the assistant's own program makes in an account home for one run and throws away, links among them.
+ *  The move of the first run's folder neither copies them nor stops on what is in them (first-run-folder.ts). */
+export interface ProviderHomeThrowaway {
+  /** The folder of the resources folder that holds this assistant's account homes, one folder each. */
+  readonly homesDir: string
+  /** Each throwaway folder by its exact place below one account home, as path segments. */
+  readonly folders: readonly (readonly string[])[]
+}
+
 /** A program of a package's, ready for a terminal the app owns. `args` as one string is a whole command line, for
  *  Windows' cmd.exe. */
 export interface FirstSignInCommand {
@@ -900,6 +909,8 @@ export interface ProviderPackage {
   readonly homeLeftovers?: readonly RegExp[]
   /** Where its own installer puts its program, when that folder is not always on the PATH a login shell builds. */
   readonly installFolder?: ProviderInstallFolder
+  /** What its program makes in an account home for one run and throws away. */
+  readonly homeThrowaway?: ProviderHomeThrowaway
   readonly setup?: ProviderSetupOperations
   readonly auth?: ProviderAuthOperations
   /** Present when the provider's accounts launch through the accounts
