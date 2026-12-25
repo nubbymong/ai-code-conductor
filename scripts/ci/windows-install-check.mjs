@@ -747,12 +747,7 @@ export function updaterLegProblems(f) {
     problems.push(`the update started as the app starts it landed in ${f.after?.folder ?? 'no folder'}, not in the folder of the install it replaced, ${f.before?.folder ?? 'no folder'}`)
   }
   if (f.records !== 1) problems.push(`${f.records} uninstall records of ${PRODUCT} stand after the update, not one`)
-  for (const key of FOLDER_VALUES) {
-    const was = f.valuesBefore?.[key] ?? null
-    const now = f.valuesAfter?.[key] ?? null
-    if (was !== now) problems.push(`the ${key} registry value was changed by the update: it was ${JSON.stringify(was)}, it is ${JSON.stringify(now)}`)
-    if (was && f.foldersAfter?.[key] !== true) problems.push(`the ${key} folder ${was} is gone after the update`)
-  }
+  problems.push(...keptFolderProblems(f.valuesBefore, f.valuesAfter, f.foldersAfter))
   for (const [path, existed] of Object.entries(f.shortcutsBefore ?? {})) {
     if (existed && f.shortcutsAfter?.[path] !== true) problems.push(`the shortcut ${path} was there before the update and is gone after it`)
   }
@@ -849,6 +844,18 @@ async function checkSavedFolders(installDir, arch, version, log) {
   return problems
 }
 
+/** What an update changed of the two folder values it must keep (before and after), and each saved folder that is gone after it. */
+export function keptFolderProblems(valuesBefore, valuesAfter, foldersAfter) {
+  const problems = []
+  for (const key of FOLDER_VALUES) {
+    const was = valuesBefore?.[key] ?? null
+    const now = valuesAfter?.[key] ?? null
+    if (was !== now) problems.push(`the ${key} registry value was changed by the update: it was ${JSON.stringify(was)}, it is ${JSON.stringify(now)}`)
+    if (was && foldersAfter?.[key] !== true) problems.push(`the ${key} folder ${was} is gone after the update`)
+  }
+  return problems
+}
+
 /** How many uninstall records of the product stand, in HKCU and in both views of HKLM. */
 function countInstallRecords() {
   const ps = `$keys = @('HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*', 'HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*', 'HKLM:\\Software\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*')
@@ -924,6 +931,10 @@ async function updateOnto(file, arch, listed, planted, log, seeded = null, mode 
     log(`as the app starts it: setup was started with ${installerArguments(mode.scope, true).join(' ')}; folder ${record.folder} (before: ${mode.leg.before.folder}); ${facts.records} uninstall record(s); ${FOLDER_VALUES.map((k) => `${k} ${now.values[k] === mode.leg.valuesBefore[k] ? 'unchanged' : 'CHANGED'}`).join(', ')}; shortcuts there before: ${Object.entries(mode.leg.shortcutsBefore).map(([p, e]) => `${p} ${e ? 'yes' : 'no'}`).join(', ')}, after: ${Object.values(shortcutsAfter).map((e) => (e ? 'yes' : 'no')).join(', ')}`)
     log('wizard: NOT DRAWN. A silent Setup shows no page, so that it skips its Welcome page and the question of who the install is for, shows the install-location page once, and starts the app by itself at the end, is held by the guard test of build/installer.nsh and is for the owner to see on the first real update after 2.1.3-beta.42.')
     problems.push(...updaterLegProblems(facts))
+  } else {
+    const now = readFolderValues()
+    log(`folder values after the update: ${FOLDER_VALUES.map((k) => `${k} ${now.values[k] === mode.valuesBefore[k] ? 'unchanged' : 'CHANGED'}`).join(', ')}`)
+    problems.push(...keptFolderProblems(mode.valuesBefore, now.values, now.folders))
   }
   problems.push(...checkComplete(record.folder, arch, listed, log))
   problems.push(...checkFiles(record.folder, arch, log))
@@ -984,17 +995,17 @@ async function update(args, log) {
     log(`inventory before the update: ${JSON.stringify(sizesOf(seeded.before))}`)
   }
   let leg = null
-  let folderPlants = { planted: [] }
+  // Every update keeps the two folder values an earlier installer saved (planted here: a silent install of the old build saves none).
+  const folderPlants = plantFolderValues(log)
+  const valuesBefore = readFolderValues().values
   if (updater) {
-    // What the update must leave as it was, read now: the two folder values (planted here: a silent install of the old build saves none), the
-    // shortcuts there are, and the folder of the old install.
-    folderPlants = plantFolderValues(log)
+    // What else the update must leave as it was, read now: the shortcuts there are, and the folder of the old install.
     const shortcutsBefore = Object.fromEntries(shortcutPaths(scope).map((p) => [p, existsSync(p)]))
     log(`shortcuts before the update: ${Object.entries(shortcutsBefore).map(([p, e]) => `${p} ${e ? 'yes' : 'no'}`).join(', ')}`)
-    leg = { before, valuesBefore: readFolderValues().values, shortcutsBefore }
+    leg = { before, valuesBefore, shortcutsBefore }
   }
   try {
-    problems.push(...(await updateOnto(args.to, args.arch, read.lists[args.arch], planted, log, seeded, { scope, updater, leg })))
+    problems.push(...(await updateOnto(args.to, args.arch, read.lists[args.arch], planted, log, seeded, { scope, updater, leg, valuesBefore })))
   } finally {
     unplantFolderValues(folderPlants.planted)
   }

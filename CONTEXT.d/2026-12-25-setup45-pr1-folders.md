@@ -18,8 +18,9 @@
   Windows does not announce a PATH change.
 - Stricter checks on the folder that is added to PATH and on the fixed install
   address.
-- The CI install check: a fresh install saves no folder, and the installed app is
-  started on two saved folders that are not full paths.
+- The CI install check: a fresh install saves no folder, every update keeps both
+  saved values and their folders, and the installed app is started on two saved
+  folders that are not full paths.
 
 **Decisions**
 

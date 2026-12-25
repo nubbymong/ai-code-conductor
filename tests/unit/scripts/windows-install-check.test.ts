@@ -24,6 +24,7 @@ import {
   installerArguments,
   updaterLegProblems,
   freshInstallProblems,
+  keptFolderProblems,
   savedFolderProblems,
   SAVED_FOLDER_CASES,
   appFileLists,
@@ -522,6 +523,20 @@ describe('windows-install-check: an update started as the app starts it (2.1.3-b
     expect(updaterLegProblems({ ...same, valuesAfter: { ...same.valuesAfter, ResourcesDirectory: null } }).join('\n')).toMatch(/ResourcesDirectory registry value was changed/)
     expect(updaterLegProblems({ ...same, foldersAfter: { DataDirectory: false, ResourcesDirectory: true } }).join('\n')).toMatch(/DataDirectory folder .* is gone/)
     expect(updaterLegProblems({ ...same, shortcutsAfter: { 'C:\\Users\\Public\\Desktop\\AI Code Conductor.lnk': false, 'C:\\ProgramData\\Start\\AI Code Conductor.lnk': true } }).join('\n')).toMatch(/Desktop\\AI Code Conductor.lnk was there before the update and is gone/)
+  })
+
+  it('every update keeps both folder values and their folders, however Setup was started', () => {
+    const values = { DataDirectory: 'D:\\data', ResourcesDirectory: 'D:\\res' }
+    const there = { DataDirectory: true, ResourcesDirectory: true }
+    expect(keptFolderProblems(values, values, there)).toEqual([])
+    expect(keptFolderProblems(values, { ...values, DataDirectory: null }, there).join('\n')).toMatch(/DataDirectory registry value was changed/)
+    expect(keptFolderProblems(values, values, { ...there, ResourcesDirectory: false }).join('\n')).toMatch(/ResourcesDirectory folder .* is gone/)
+    const source = readFileSync(join(ROOT, 'scripts/ci/windows-install-check.mjs'), 'utf8')
+    const body = source.slice(source.indexOf('async function update(args, log)'), source.indexOf('async function main('))
+    // Planted before the leg's own branch, so the seeded updates from a published installer hold it too.
+    expect(body.indexOf('plantFolderValues(log)')).toBeGreaterThan(-1)
+    expect(body.indexOf('plantFolderValues(log)')).toBeLessThan(body.indexOf('if (updater)'))
+    expect(source.slice(source.indexOf('async function updateOnto('), source.indexOf('async function update(args, log)'))).toContain('keptFolderProblems(')
   })
 
   it('a fresh install saves no data or resources folder; each value it did save is named', () => {
