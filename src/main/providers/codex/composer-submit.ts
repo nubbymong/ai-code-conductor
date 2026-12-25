@@ -389,7 +389,8 @@ export interface ComposerSubmitOptions {
 }
 
 /** #880: how many times the "/" is typed for one text: a view that does not
- *  show it gets no more than these and nothing else. */
+ *  show it gets no more than these, each with its Backspace behind it (unless a
+ *  question is up or the user pressed a key), and no text. */
 const TURN_TRIES = 2
 
 type Ready = 'ready' | 'turn' | 'blocked' | 'waiting'
