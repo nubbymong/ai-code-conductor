@@ -26,7 +26,7 @@ import { HolderConnection } from '../../src/main/session-helper/connection'
 import { HELPER_HOOK_KINDS, helperOs, readRecord, type HolderRecord, type HookEventFrame } from '../../src/main/session-helper/protocol'
 import { claudeHookKinds, helperHooksBlockFor } from '../../src/main/hooks/helper-hook-commands'
 import { endIfImage, endSpawned } from '../helpers/started-processes'
-import { processesUnder, type Proc } from '../helpers/processes-under'
+import { parseProcessList, processListCommand, processesUnder, type Proc } from '../helpers/processes-under'
 
 const BIN = process.env.CCC_CLAUDE_CONFORMANCE_BIN ?? ''
 const HELPER = process.env.CCC_HOLDER_BIN ?? ''
@@ -320,15 +320,9 @@ describe.skipIf(!LIVE)('how the real Claude Code sends an http hook', () => {
 // -- the holder killed hard ----------------------------------------------------------------------------------------------------
 /** Every process under `root`, read once (processesUnder: what counts as under it). */
 function under(root: number): Proc[] {
-  let all: Proc[]
-  if (WIN) {
-    const r = noted('the process list (PowerShell)', () => spawnSync(path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoProfile', '-NonInteractive', '-Command', "Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name,@{n='Born';e={if($_.CreationDate){$_.CreationDate.ToFileTimeUtc()}else{0}}} | ConvertTo-Json -Compress"], { encoding: 'utf8', timeout: 60_000, windowsHide: true, maxBuffer: 16 * 1024 * 1024 }))
-    all = (JSON.parse(r.stdout) as Array<{ ProcessId: number; ParentProcessId: number; Name: string; Born: number }>).map((p) => ({ pid: p.ProcessId, ppid: p.ParentProcessId, name: p.Name, born: p.Born }))
-  } else {
-    const r = noted('the process list (ps)', () => spawnSync('ps', ['-A', '-o', 'pid=,ppid=,comm='], { encoding: 'utf8', timeout: 60_000, maxBuffer: 16 * 1024 * 1024 }))
-    all = r.stdout.split('\n').map((l) => /^\s*(\d+)\s+(\d+)\s+(.+)$/.exec(l)).filter((m) => m !== null).map((m) => ({ pid: Number(m![1]), ppid: Number(m![2]), name: path.basename(m![3].trim()), born: 0 }))
-  }
-  return processesUnder(all, root)
+  const list = processListCommand(process.platform, process.env.SystemRoot)
+  const r = noted(WIN ? 'the process list (PowerShell)' : 'the process list (ps)', () => spawnSync(list.file, list.args, { encoding: 'utf8', timeout: 60_000, windowsHide: true, maxBuffer: 16 * 1024 * 1024 }))
+  return processesUnder(parseProcessList(process.platform, r.stdout), root)
 }
 
 /** Whether `pid` still runs (signal 0 only asks; on Unix an ended one not yet collected does not run). */

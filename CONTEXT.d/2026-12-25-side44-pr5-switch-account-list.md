@@ -69,6 +69,10 @@ that lands on content that had just changed.
 The CI step that drives the real CLI's http hooks ends after eight minutes, and
 its test says which synchronous call is under way.
 
+On Windows the Codex rights suite waits until the launcher and every program
+under it have ended before the next run on the same Codex folder, at most 20
+seconds, and fails naming what still runs.
+
 ### Other surfaces
 
 - app-knowledge, tips, the training steps, README and the user guide: the lines
