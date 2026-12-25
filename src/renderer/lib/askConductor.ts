@@ -163,7 +163,7 @@ type WithoutQuestion<N> = N extends unknown ? Omit<N, 'question'> : never
 export interface AskKept { sessionId: string; question: string }
 /** An earlier question there is still something to say of. */
 interface AskHeld { kept: AskKept; notice: ShownAskNotice }
-/** How many questions are kept at once: the one on show and those behind it. */
+/** How many questions not sent are kept at once: the one on show and those behind it. */
 const ASK_KEPT_MAX = 5
 
 /**
@@ -208,6 +208,15 @@ export function shownAsk(s: Pick<AskNoticeState, 'kept' | 'notice' | 'behind'>):
   return waits ?? last ?? s.behind[0] ?? { kept: s.kept, notice: null }
 }
 
+/** Past ASK_KEPT_MAX not sent, the oldest goes; one that waits is never dropped. */
+function fewerUnsent(s: Pick<AskNoticeState, 'notice' | 'behind'>): AskHeld[] {
+  const unsent = s.behind.filter((h) => h.notice.kind === 'not-delivered')
+  const over = unsent.length + (s.notice?.kind === 'not-delivered' ? 1 : 0) - ASK_KEPT_MAX
+  if (over <= 0) return s.behind
+  const gone = new Set(unsent.slice(0, over))
+  return s.behind.filter((h) => !gone.has(h))
+}
+
 export const useAskNoticeStore = create<AskNoticeState>((set, get) => ({
   kept: null,
   notice: null,
@@ -220,7 +229,7 @@ export const useAskNoticeStore = create<AskNoticeState>((set, get) => ({
     // The same question asked again while it waits: its line, and Cancel, stay.
     if (held?.kind === 'waiting') return {}
     let behind = s.behind.filter((h) => !sameAsk(h.kept, sessionId, question))
-    if (s.kept && s.notice && s.notice.kind !== 'removed' && !sameAsk(s.kept, sessionId, question)) behind = [...behind, { kept: s.kept, notice: s.notice }].slice(1 - ASK_KEPT_MAX)
+    if (s.kept && s.notice && s.notice.kind !== 'removed' && !sameAsk(s.kept, sessionId, question)) behind = [...behind, { kept: s.kept, notice: s.notice }]
     return { kept: { sessionId, question }, notice: null, under: null, behind }
   }),
   show: (notice, question) => {
@@ -229,10 +238,11 @@ export const useAskNoticeStore = create<AskNoticeState>((set, get) => ({
       const at = s.behind.findIndex((h) => sameAsk(h.kept, notice.sessionId, question))
       // A removal note about an earlier question is not shown.
       if (notice.kind === 'removed') return
-      if (at >= 0) { set({ behind: s.behind.map((h, i) => (i === at ? { kept: h.kept, notice } : h)) }); return }
+      if (at >= 0) { set({ behind: s.behind.map((h, i) => (i === at ? { kept: h.kept, notice } : h)) }); set((now) => ({ behind: fewerUnsent(now) })); return }
       s.keep(notice.sessionId, question)
     }
     set((now) => ({ notice, under: notice.kind !== 'waiting' ? null : now.notice?.kind === 'removed' ? now.notice : now.under }))
+    set((now) => ({ behind: fewerUnsent(now) }))
   },
   sent: (sessionId, question) => set((s) => {
     if (sameAsk(s.kept, sessionId, question)) return s.notice?.kind === 'waiting' ? { notice: s.under, under: null } : {}
