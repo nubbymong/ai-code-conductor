@@ -236,12 +236,18 @@ character, white space at either end, a dash first or right after a space,
 more than one backslash or one at either end, `@` first, a name of dots
 alone, or a character Windows forbids in one (`" / [ ] : ; | = , + * ? < >`).
 The ssh on this computer refuses more when the user is named on its command
-line, as the app names it (`ssh-exec.ts` `sshUserProblem`, by its `ssh -V`):
-an apostrophe, a backtick, `&`, `(`, `)`, `{` or `}` under OpenSSH 9.6 and
-later and the earlier builds with the same fix (the 9.5p2 Windows ships among
-them), and a backslash or a `$` under 10.6 and later (a domain account is
-then written `user@domain`). Add and Check say so before connecting, and a
-tab starts nothing and says the reason. The target (name, address or
+line: an apostrophe, a backtick, `&`, `(`, `)`, `{` or `}` under OpenSSH 9.6
+and later and the earlier builds with the same fix (the 9.5p2 Windows ships
+among them), and a backslash or a `$` under 10.6 and later. For such a name
+only, the app writes a configuration file of its own for that one ssh (`Host
+<target>`, `User "<name>"`, then `Host *` with an `Include` of the user's own
+and the system's file) and gives it with `-F`, with no `-l`; the file is in a
+folder of its own that only the user can read, and is removed when the machine
+answers or ssh ends (`ssh-user-file.ts`). What the file may hold is an allowed
+list, so a `%` or a `${` refuses the name, and OpenSSH 10.0, which checks the
+file's name too, refuses it (`ssh-exec.ts` `sshUserProblem`, by `ssh -V`); Add
+and Check say so before connecting. Every other name goes after `-l`. The
+target (name, address or
 config alias) `^[A-Za-z0-9][A-Za-z0-9._:-]{0,252}$`,
 the port 1 to 65535; a value that breaks its pattern stops before ssh starts.
 

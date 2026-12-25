@@ -77,6 +77,9 @@ import { ASKPASS_MIN_SSH, type LeaseOptions, type SignInLease, type SshSignIn } 
 import { REMOTE_USER_MAX, REMOTE_USER_RULE, remoteUserNameProblem } from '../../shared/remote-names'
 import { REMOTE_KEY_FILE_MAX } from '../../shared/remote-machines'
 import { isFinalReach, type ReachState, type SignInMissed } from '../../shared/machine-reach'
+import { sshUserFileFor, userFileTakes, userNeedsFile, type SshUserFile } from './ssh-user-file'
+
+export { sshUserFileFor, type SshUserFile }
 import { cleanLogHead } from '../log-clean'
 
 /** A host as a saved SSH config names it: its name or address, port and user. */
@@ -108,12 +111,12 @@ export const TARGET_RE = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,252}$/
  *     but `\` once inside it (DOMAIN\user) and `@` not first (user@domain);
  *   - never a name of dots alone.
  * So a space inside it, an apostrophe (Sean O'Brien), letters outside ASCII
- * and the other characters Windows allows are taken by the rule. The ssh on
- * this computer refuses some of those on its command line in its own words
- * (sshUserProblem says which, before ssh starts). The name stays one argument of
- * ssh's after `-l`, with `--` before the host (execArgv; askpass.ts's `ssh
- * -G`), ssh starts with no shell, and the name is never part of a command
- * sent to a host nor a value of a script.
+ * and the other characters Windows allows are taken by the rule. The name is
+ * one argument of ssh's after `-l`, with `--` before the host (execArgv;
+ * askpass.ts's `ssh -G`); one that ssh refuses there is named in a
+ * configuration file of the app's own instead (ssh-user-file.ts), given with
+ * -F. ssh starts with no shell, and the name is never part of a command sent
+ * to a host nor a value of a script.
  */
 /** The most code points a user name may hold. */
 export const USER_MAX = REMOTE_USER_MAX
@@ -144,41 +147,23 @@ export function parseSshVersion(text: string): [number, number] | null {
 const atLeast = (v: [number, number] | null, major: number, minor: number): boolean =>
   !!v && (v[0] > major || (v[0] === major && v[1] >= minor))
 
-/** 2.1.3-beta.30 (plan C14; part 1's recheck, MINOR): OpenSSH from 10.6
- *  refuses a backslash in a user name given on its command line, in its own
- *  words, which read as the machine's. The app says why before ssh starts;
- *  the user@domain form, which the shared user name rule takes too, signs in. */
-export const USER_BACKSLASH_REFUSED = 'the ssh on this computer (OpenSSH 10.6 or later) refuses a backslash in a user name; use the user@domain form (for example dev@CORP), which the session helper takes too'
+/** What the app says where the ssh on this computer refuses a user name even
+ *  from a configuration file: OpenSSH 10.0, which checks it there too. */
+export const USER_SSH_10_REFUSED = 'the ssh on this computer (OpenSSH 10.0) refuses this user name even from a configuration file, so this account cannot be reached through it; an ssh before or after 10.0 can reach it'
 
-/** Lane L7 part 2f: the characters the shared rule takes that OpenSSH
- *  refuses in a user name given on its command line (`-l`, `user@host`,
- *  `-o User=`: ssh.c valid_ruser, "remote username contains invalid
- *  characters"); `" ; < > |` it refuses too, and the shared rule already
- *  does. OpenSSH 9.6 brought the check, and builds before 9.6 carry it too:
- *  the 9.5p2 Windows ships refuses an apostrophe so (read on Windows 11 with
- *  `ssh -G -l`, no connection), as do the distributions' patched ones. So it
- *  is not read by the version: every ssh is taken to refuse them. A user name
- *  from ssh's own config file is not read by that check, but the app names
- *  the user on the command line. */
-const SSH_USER_REFUSED_RE = /['`&(){}]/
-
-/** Lane L7 part 2f: what the app says before such an ssh would refuse. */
-export const USER_SSH_REFUSED = 'the ssh on this computer refuses a user name that holds an apostrophe, a backtick, & ( ) { or } when it is named on its command line, as the app names it (OpenSSH 9.6 and later, and the earlier builds with the same fix, the 9.5p2 Windows ships among them), so this account cannot be reached through it yet'
-
-/** Lane L7 part 2f: OpenSSH from 10.6 refuses `$` in a user name on its
- *  command line too (the C14 note with the backslash). */
-export const USER_DOLLAR_REFUSED = 'the ssh on this computer (OpenSSH 10.6 or later) refuses a $ in a user name, so this account cannot be reached through it; an ssh before 10.6 can reach it'
+/** What the app says of a name ssh refuses on its command line that holds a
+ *  character the app does not write in a configuration file (ssh-user-file.ts
+ *  userFileTakes). */
+export const USER_SSH_REFUSED = 'the ssh on this computer refuses this user name on its command line, and it holds a character the app does not write in a configuration file (a % or a ${ among them), so this account cannot be reached through it'
 
 /** Why the ssh on this computer (its `major.minor`, or null where `ssh -V`
- *  gave none) cannot take this target's user name, or null when it can. The
- *  characters of SSH_USER_REFUSED_RE whatever the version; a backslash and a
- *  `$` from 10.6, where a version that did not read is not taken as 10.6:
- *  ssh says its own words then. */
+ *  gave none) cannot take this target's user name, or null when it can: a
+ *  name it refuses on its command line (ssh-user-file.ts userNeedsFile) goes
+ *  in a configuration file, which every release but 10.0 takes. */
 export function sshUserProblem(user: string, version: [number, number] | null): string | null {
-  if (atLeast(version, 10, 6) && user.includes('\\')) return USER_BACKSLASH_REFUSED
-  if (atLeast(version, 10, 6) && user.includes('$')) return USER_DOLLAR_REFUSED
-  if (SSH_USER_REFUSED_RE.test(user)) return USER_SSH_REFUSED
-  return null
+  if (!userNeedsFile(user, version)) return null
+  if (version && version[0] === 10 && version[1] === 0) return USER_SSH_10_REFUSED
+  return userFileTakes(user) ? null : USER_SSH_REFUSED
 }
 
 /** One fixed option and the ssh version that brought it. */
@@ -247,6 +232,9 @@ export interface ExecArgvOptions {
    *  one argument whatever it holds; the app never opens or reads the file.
    *  Absent: the user's own keys and agent, as before. */
   keyFile?: string
+  /** The app's own configuration file that names the user (ssh-user-file.ts),
+   *  for a name ssh refuses on its command line: given with -F, and no -l. */
+  userFile?: string
 }
 
 /** The options a password sign-in adds (ExecArgvOptions.password). */
@@ -293,10 +281,17 @@ export function keyFileProblem(path: unknown): string | null {
  * target breaks its patterns, or a key file its rule (keyFileProblem),
  * before anything starts.
  */
-export function execArgv(target: SshTarget, opts: ExecArgvOptions, command: string): string[] {
+export function checkExecTarget(target: SshTarget, opts: Pick<ExecArgvOptions, 'version' | 'keyFile'>): void {
   const problem = targetProblem(target) ?? sshUserProblem(target.user, opts.version) ?? (opts.keyFile !== undefined ? keyFileProblem(opts.keyFile) : null)
   if (problem) throw new Error(`The machine cannot be reached through the session helper: ${problem}.`)
+}
+
+export function execArgv(target: SshTarget, opts: ExecArgvOptions, command: string): string[] {
+  checkExecTarget(target, opts)
+  // A name ssh refuses on its command line never goes there.
+  if (opts.userFile === undefined && userNeedsFile(target.user, opts.version)) throw new Error('The machine cannot be reached through the session helper: its user name is not given to ssh on its command line.')
   const args = ['-a', '-x', '-T', '-e', 'none']
+  if (opts.userFile !== undefined) args.push('-F', opts.userFile)
   for (const f of FIXED) {
     if (opts.password && f.opt === 'BatchMode=yes') continue
     if (!f.since || atLeast(opts.version, f.since[0], f.since[1])) args.push('-o', f.opt)
@@ -306,7 +301,7 @@ export function execArgv(target: SshTarget, opts: ExecArgvOptions, command: stri
   // Step L5.5: the machine's own key file, its path one argument after -i.
   if (opts.keyFile !== undefined) args.push('-i', opts.keyFile, '-o', IDENTITIES_ONLY_OPTION)
   args.push('-o', `StrictHostKeyChecking=${opts.firstConnection && (!opts.password || opts.acceptNew === true) ? 'accept-new' : 'yes'}`)
-  args.push('-p', String(target.port), '-l', target.user, '--', target.host, command)
+  args.push('-p', String(target.port), ...(opts.userFile === undefined ? ['-l', target.user] : []), '--', target.host, command)
   return args
 }
 
@@ -894,13 +889,21 @@ export async function runScript(
   const version = await runner.version()
   // 2.1.3-beta.32 (step L5.5): the machine's own key file, read once for this ssh.
   const keyFile = keyFileOf(runner, target)
-  // The target (and its key file) is checked (execArgv throws) before its saved password is read.
-  execArgv(target, { version, ...(keyFile !== undefined ? { keyFile } : {}) }, command)
+  // The target (and its key file) is checked (throws) before its saved password is read.
+  checkExecTarget(target, { version, ...(keyFile !== undefined ? { keyFile } : {}) })
   const { lease, keyNote, keyMissed } = await signInFor(runner, target, version, { ...(opts.firstConnection ? { firstConnection: true } : {}), ...(opts.ownPassword ? { ownPassword: true } : {}) })
-  const args = execArgv(target, { version, firstConnection: opts.firstConnection, password: lease !== null, acceptNew: lease?.acceptNew === true, userOnly: lease?.userOnly === true, noPassword: lease?.noPassword === true, ...(keyFile !== undefined ? { keyFile } : {}) }, command)
-  return new Promise<ExecResult>((resolve) => {
+  // The file that names a user ssh refuses on its command line, for this ssh only.
+  let userFile: SshUserFile | null
+  try {
+    userFile = await sshUserFileFor(target, version)
+  } catch (err) {
+    lease?.end({ code: null, stderr: '' })
+    return { code: null, stdout: '', stderr: (err as Error).message.slice(0, STDERR_MAX), timedOut: false, notStarted: true }
+  }
+  const result = await new Promise<ExecResult>((resolve) => {
     let child: ChildProcess
     try {
+      const args = execArgv(target, { version, firstConnection: opts.firstConnection, password: lease !== null, acceptNew: lease?.acceptNew === true, userOnly: lease?.userOnly === true, noPassword: lease?.noPassword === true, ...(keyFile !== undefined ? { keyFile } : {}), ...(userFile ? { userFile: userFile.path } : {}) }, command)
       child = runner.spawn(runner.sshPath(), args, signInSpawnOptions(runner.env(), lease))
     } catch (err) {
       lease?.end({ code: null, stderr: '' })
@@ -952,6 +955,8 @@ export async function runScript(
       resolve({ code: null, stdout: Buffer.concat(out).toString('utf8'), stderr: err.head, timedOut: false, open, ...(note ? { signInNote: note } : {}) })
     }
     child.stdout?.on('data', (c: Buffer) => {
+      // The machine answered, so ssh has read its files.
+      void userFile?.remove()
       // Read on after an open exec's answer, and not kept.
       if (opts.openWhen && settled) return
       outBytes += c.length
@@ -994,6 +999,8 @@ export async function runScript(
     else if (input) child.stdin?.end(input)
     else child.stdin?.end()
   })
+  await userFile?.remove()
+  return result
 }
 
 /** The marked lines of one exec: `<marker> <nonce> <rest>`, in order. Only
@@ -1227,16 +1234,19 @@ export async function openScriptStream(
   const version = await runner.version()
   // 2.1.3-beta.32 (step L5.5): the machine's own key file, as runScript gives it.
   const keyFile = keyFileOf(runner, target)
-  execArgv(target, { version, ...(keyFile !== undefined ? { keyFile } : {}) }, command)
+  checkExecTarget(target, { version, ...(keyFile !== undefined ? { keyFile } : {}) })
   const { lease, keyNote, keyMissed } = await signInFor(runner, target, version, {})
-  const args = execArgv(target, { version, password: lease !== null, userOnly: lease?.userOnly === true, noPassword: lease?.noPassword === true, ...(keyFile !== undefined ? { keyFile } : {}) }, command)
   let child: ChildProcess
+  let userFile: SshUserFile | null = null
   try {
+    userFile = await sshUserFileFor(target, version)
+    const args = execArgv(target, { version, password: lease !== null, userOnly: lease?.userOnly === true, noPassword: lease?.noPassword === true, ...(keyFile !== undefined ? { keyFile } : {}), ...(userFile ? { userFile: userFile.path } : {}) }, command)
     child = runner.spawn(runner.sshPath(), args, signInSpawnOptions(runner.env(), lease))
     // 2.1.3-beta.39: a container exec behind the engine's sudo reads its password line first (runScript's).
     const first = execInputHead(stdinHead, host)
     if (first) child.stdin?.write(first)
   } catch (e) {
+    await userFile?.remove()
     lease?.end({ code: null, stderr: '' })
     // No ssh found, or none that could be spawned: nothing started.
     throw Object.assign(new Error(SSH_NOT_STARTED), { final: false, reach: 'this-pc' as const, startError: e instanceof Error ? e.message : String(e) })
@@ -1259,10 +1269,12 @@ export async function openScriptStream(
     child.on('close', (code, signal) => settle(typeof code === 'number' ? code : null, false, signal))
     // A spawn that failed (no process id) never started ssh.
     child.on('error', (e) => { err.note(e.message); settle(null, child.pid === undefined) })
-  })
+  }).then(async (r) => { await userFile?.remove(); return r })
   return new Promise((resolve, reject) => {
     let settled = false
     const stream = new ExecStream(child, nonce, (state) => {
+      // The machine's side answered, so ssh has read its files.
+      void userFile?.remove()
       if (settled || state !== 'ok') return
       settled = true
       timer.clear()

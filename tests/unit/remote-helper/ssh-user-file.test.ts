@@ -9,8 +9,12 @@
  */
 import { describe, it, expect } from 'vitest'
 import * as fs from 'fs'
+import type { ChildProcess } from 'child_process'
 import { execArgv, openScriptStream, runScript, sshUserProblem, type SshRunner } from '../../../src/main/remote-helper/ssh-exec'
-import { FakeSsh, type ExecCall } from './fake-ssh'
+import { sshConfigReader } from '../../../src/main/remote-helper/askpass'
+import { endLeftTmux } from '../../../src/main/upgrade/end-left-tmux'
+import { readOldData } from '../../../src/shared/upgrade/old-data'
+import { FakeChild, FakeSsh, type ExecCall } from './fake-ssh'
 
 const T = { host: 'rocky.lan', port: 2222, user: 'dev' }
 const N = '0'.repeat(32)
@@ -135,7 +139,8 @@ describe('ssh exec: a user name the command line refuses goes in a file of the a
       bridge: (call: ExecCall) => { at = fileArg(call.args); text = fs.readFileSync(at, 'utf8'); return null },
     })
     ssh.bridgeExit = 0
-    await openScriptStream(ssh as SshRunner, { ...T, user: "o'brien" }, 'bridge', [N, 'a'.repeat(32), '0.1.0-abcdef012345', 'f'.repeat(64), 'f'.repeat(64), 'rm' + '3'.repeat(30), 'x'], N, 10_000).catch(() => undefined)
+    const values = [N, D, I, `0.1.0-${'a'.repeat(12)}`, 'f'.repeat(64), `rm${'3'.repeat(30)}`]
+    await openScriptStream(ssh as SshRunner, { ...T, user: "o'brien" }, 'bridge', values, N, 10_000).catch(() => undefined)
     expect(text).toContain('  User "o\'brien"')
     expect(fs.existsSync(at!)).toBe(false)
   })
@@ -148,5 +153,53 @@ describe('ssh exec: a user name the command line refuses goes in a file of the a
     expect(r.notStarted).toBe(true)
     expect(at).not.toBeNull()
     expect(fs.existsSync(at!)).toBe(false)
+  })
+})
+
+describe('the other ssh of the helper\'s side take the file too', () => {
+  it('ssh -G for such a name reads by the file, then removes it; an ordinary name as before', async () => {
+    const calls: Array<readonly string[]> = []
+    let at = ''
+    let text = ''
+    const reader = sshConfigReader((_f, args, _o, cb) => {
+      calls.push(args)
+      if (args.includes('-F')) { at = fileArg(args); text = fs.readFileSync(at, 'utf8') }
+      setImmediate(() => cb(null, 'hostname rocky.lan\n'))
+    }, () => 'ssh', () => ({}))
+    await reader.names({ ...T, user: "o'brien" }, [9, 5])
+    expect(calls[0]).toEqual(['-G', '-F', at, '-p', '2222', '--', 'rocky.lan'])
+    expect(text).toContain('  User "o\'brien"')
+    expect(fs.existsSync(at)).toBe(false)
+    await reader.jump(T, [9, 5])
+    expect(calls[1]).toEqual(['-G', '-p', '2222', '-l', 'dev', '--', 'rocky.lan'])
+  })
+
+  it('the End of a session left running under an older build takes it, and removes it', async () => {
+    let at = ''
+    let args: readonly string[] = []
+    let text = ''
+    const runner: SshRunner = {
+      sshPath: () => 'ssh',
+      env: () => ({}),
+      version: async () => [9, 5],
+      spawn: ((_f: string, a: readonly string[]) => {
+        args = a
+        at = fileArg(a)
+        text = fs.readFileSync(at, 'utf8')
+        const child = new FakeChild(61000)
+        child.stdin.on('finish', () => setImmediate(() => child.finish(0)))
+        return child as unknown as ChildProcess
+      }) as SshRunner['spawn'],
+    }
+    const base = { host: 'linux1.example', port: 22, username: "o'brien", remotePath: '~/work' }
+    const old = readOldData({
+      configs: [{ id: 'c1', label: 'C', sessionType: 'ssh', provider: 'claude', sshConfig: base }],
+      sessionState: { sessions: [], detachedRemotes: [{ sessionId: 'tab-l1-left', configId: 'c1', ...base, runtime: { type: 'host' }, mux: 'tmux', label: 'L', detachedAt: 1 }] },
+      settings: null,
+    })
+    expect(await endLeftTmux({ runner, nonce: () => 'abcdef12' }, old.leftRunning[0], old.configs[0], false)).toEqual({ kind: 'ended' })
+    expect(args).not.toContain('-l')
+    expect(text).toContain('  User "o\'brien"')
+    expect(fs.existsSync(at)).toBe(false)
   })
 })

@@ -310,12 +310,13 @@ describe('the known issues beta.30 adds, each with its workaround', () => {
     return found[0]
   }
 
-  it('names the login names ssh refuses, and the rename that keeps the profile folder', () => {
-    const i = issue('a sign-in name that holds an apostrophe, a backtick, & ( ) { or } cannot be reached through the session helper yet')
-    expect(i).toContain('the 9.5p2 that Windows ships among them')
-    expect(i).toContain('OpenSSH 10.6 and later on this computer also refuse a name with a backslash (DOMAIN\\user) or a $.')
-    expect(i).toContain('Workaround: rename that Windows account\'s sign-in name to one without those characters (its profile folder keeps its name, so a folder with an apostrophe in its name still works); for a domain account, write it as user@domain.')
-    expect(read('src/main/remote-helper/ssh-exec.ts')).toContain('refuses a user name that holds an apostrophe, a backtick, & ( ) { or } when it is named on its command line')
+  // 2.1.3-beta.44: such a name is reached, by a file of the app's own; only OpenSSH 10.0 cannot take it.
+  it('names the login names ssh refuses, what the app does for them, and the one ssh that cannot', () => {
+    const i = issue('where the ssh on this computer is OpenSSH 10.0, a sign-in name that holds an apostrophe')
+    expect(i).toContain('the app names such a user in a small ssh configuration file of its own, which also includes your own ssh configuration and the system\'s')
+    expect(i).toContain('A name that holds one of those characters and also a % or ${ cannot be reached on any version.')
+    expect(i).toContain('Workaround for 10.0: use a different OpenSSH on this computer, or rename that account\'s sign-in name to one without those characters (on Windows its profile folder keeps its name, so a folder with an apostrophe in its name still works).')
+    expect(read('src/main/remote-helper/ssh-exec.ts')).toContain('(OpenSSH 10.0) refuses this user name even from a configuration file')
   })
 
   it('names the instruction-file copies, the hooks of a project anyone can write, leftover folders, WSL, encoded commands and a Mac\'s Local Network permission', () => {
@@ -417,7 +418,7 @@ describe('the tour cards and the user guide: a Windows machine, and the preview 
       // 2.1.3-beta.31 (lane L11): the folder sentence now takes
       // a drive path; beta31-release-copy.test.ts pins it.
       'for example: The remote directory cannot hold & (U+0026).',
-      'A sign-in name with an apostrophe, a backtick, & ( ) { or } cannot be reached yet',
+      'A sign-in name with an apostrophe, a backtick, & ( ) { or } works',
       // L9 fix round (the review's MINOR 3): hedged as the known issue is;
       // F19 measured the logon, not where either CLI keeps its sign-in.
       'reach the machine with its saved password, not a key: a key sign-in cannot unlock Windows\' data protection there, so a CLI that keeps its sign-in that way cannot sign in.',

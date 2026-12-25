@@ -349,12 +349,14 @@ instance of it. You can run many sessions from the same config.
   Any other symbol the app does not take is refused, with a sentence that
   names the character, for example: The remote directory cannot hold &
   (U+0026). A
-  sign-in name with an apostrophe, a backtick, & ( ) { or } cannot be reached
-  yet: the ssh on this computer refuses such a name on its command line, so
-  Add and Check say so before connecting. For an account you sign in there,
-  reach the machine with its saved password, not a key: a key sign-in cannot
-  unlock Windows' data protection there, so a CLI that keeps its sign-in that
-  way cannot sign in.
+  sign-in name with an apostrophe, a backtick, & ( ) { or } works: the ssh on
+  this computer refuses such a name on its command line, so the app names it in
+  a small ssh configuration file of its own, which also includes your own ssh
+  configuration and the system's. Only where this computer's ssh is OpenSSH
+  10.0 can such a name not be reached, and Add and Check say so before
+  connecting. For an account you sign in there, reach the machine with its
+  saved password, not a key: a key sign-in cannot unlock Windows' data
+  protection there, so a CLI that keeps its sign-in that way cannot sign in.
 - **SSH Persistent where logind ends your processes at logout.** An SSH
   Persistent tab goes through the session helper on a checked machine. Where the machine's logind does not end your processes
   when you log out, the helper keeps it until you end it; a Mac has no logind,

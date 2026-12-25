@@ -22,7 +22,7 @@ import { claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-la
 import { REMOTE_NO_CLAUDE_NOTE, REMOTE_NO_CLI_NOTE, REMOTE_OTHER_HELPER } from '../../../src/shared/remote-machines'
 import { DeviceTree, FakeSsh, result, type ExecCall, type FakeAnswer } from './fake-ssh'
 import { ASKING_WINDOW_MS, ASKPASS_TEXT, ASKPASS_TOKEN_ENV, AskpassBroker, type LeaseOptions, type SavedPassword, type SshSignIn } from '../../../src/main/remote-helper/askpass'
-import { KEY_SIGN_IN_REFUSED, USER_BACKSLASH_REFUSED, newNonce, runScript, sshFailure, type SshTarget } from '../../../src/main/remote-helper/ssh-exec'
+import { KEY_SIGN_IN_REFUSED, USER_SSH_10_REFUSED, newNonce, runScript, sshFailure, type SshTarget } from '../../../src/main/remote-helper/ssh-exec'
 import type { RemoteSignInQuestion } from '../../../src/shared/remote-sign-in'
 
 const SHA = 'a'.repeat(64)
@@ -1650,32 +1650,38 @@ describe('a Windows record\'s Codex is read with the Windows path rules', () => 
   })
 })
 
-describe('remote machines: a backslash user name and an ssh of 10.6 or later (2.1.3-beta.30, C14)', () => {
+describe('remote machines: a user name the ssh here does not take (2.1.3-beta.30, C14)', () => {
+  const ODD = [{ id: 'cfg-odd', label: 'Odd', sessionType: 'ssh', sshConfig: { host: 'corp.lan', port: 22, username: "o'brien" } }]
   const CORP = [{ id: 'cfg-corp', label: 'Corp', sessionType: 'ssh', sshConfig: { host: 'corp.lan', port: 22, username: 'CORP\\dev' } }]
 
-  it('Add asks its question with an ssh before 10.6, and with 10.6 says why in the app\'s words, reaching nothing', async () => {
-    const old = new FakeSsh(linuxHost())
-    old.version = async () => [10, 5]
-    expect((await machines(old).prepare(CORP, 'cfg-corp')).ok).toBe(true)
+  it('Add asks its question for a name its command line refuses (named in a file there), and for a backslash from 10.6', async () => {
+    for (const [configs, id, version] of [[ODD, 'cfg-odd', [9, 5]], [ODD, 'cfg-odd', [10, 1]], [CORP, 'cfg-corp', [10, 6]]] as const) {
+      const ssh = new FakeSsh(linuxHost())
+      ssh.version = async () => [...version] as [number, number]
+      expect((await machines(ssh).prepare(configs, id)).ok, `${id} ${version}`).toBe(true)
+    }
+  })
+
+  it('with 10.0, which checks the file too, says why in the app\'s words, reaching nothing', async () => {
     const ssh = new FakeSsh(linuxHost())
-    ssh.version = async () => [10, 6]
-    expect(await machines(ssh).prepare(CORP, 'cfg-corp')).toEqual({ ok: false, message: `It cannot be added: ${USER_BACKSLASH_REFUSED}.`, messageCode: 'target-refused', messageData: USER_BACKSLASH_REFUSED.replace(/\.$/, '') })
+    ssh.version = async () => [10, 0]
+    expect(await machines(ssh).prepare(ODD, 'cfg-odd')).toEqual({ ok: false, message: `It cannot be added: ${USER_SSH_10_REFUSED}.`, messageCode: 'target-refused', messageData: USER_SSH_10_REFUSED.replace(/\.$/, '') })
     expect(ssh.calls).toEqual([])
   })
 
-  it('a Check of such a machine after ssh was updated to 10.6 fails with those words, not a thrown error', async () => {
+  it('a Check of such a machine after ssh was updated to 10.0 fails with those words, not a thrown error', async () => {
     const ssh = new FakeSsh(linuxHost())
     const m = machines(ssh)
-    const q = await m.prepare(CORP, 'cfg-corp')
+    const q = await m.prepare(ODD, 'cfg-odd')
     if (!q.ok) throw new Error(q.message)
     expect((await m.add(q.token)).ok).toBe(true)
     const calls = ssh.calls.length
-    ssh.version = async () => [10, 6]
+    ssh.version = async () => [10, 0]
     const did = m.list()[0].did
     const r = await m.check(did)
     expect(r.ok).toBe(false)
-    expect(r.message.endsWith(` did not pass its check: corp.lan could not be reached: ${USER_BACKSLASH_REFUSED}.`), r.message).toBe(true)
-    expect(m.list()[0].check).toMatchObject({ ok: false, detail: `corp.lan could not be reached: ${USER_BACKSLASH_REFUSED}.` })
+    expect(r.message.endsWith(` did not pass its check: corp.lan could not be reached: ${USER_SSH_10_REFUSED}.`), r.message).toBe(true)
+    expect(m.list()[0].check).toMatchObject({ ok: false, detail: `corp.lan could not be reached: ${USER_SSH_10_REFUSED}.` })
     expect(ssh.calls).toHaveLength(calls)
   })
 })
