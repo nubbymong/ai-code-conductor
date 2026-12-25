@@ -979,7 +979,8 @@ account the row names. The token lasts a year.
 The app shows the new token once, by how it starts, with **Copy**. Then tick,
 under **Machines** in the same details, the machines it signs in. A Claude Code
 session you start on a ticked machine uses it. A new tab there asks which
-account when two or more are signed in or ticked on that machine.
+account when two or more are signed in or ticked on that machine, and starts on
+a ticked one when it is the only account there.
 
 - The token is kept encrypted on this computer and is never saved on a machine.
   Claude Code there gets it in its environment, so the programs it starts can
