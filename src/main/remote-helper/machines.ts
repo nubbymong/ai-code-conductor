@@ -83,7 +83,7 @@ import { hostFlavour, hostHelperOs, hostPathIsAbsolute, isHostFlavour, isWindows
 import { hexText, readProbeRelease, readRecordRelease } from './os-release'
 import { isIpAddressText, readCheckReach, sameAddress, type CheckReach } from '../../shared/machine-reach'
 import { REMOTE_TOOLS_TIMEOUT_MS, readStoredTools, readToolsLine, toolsSystemOf } from '../machine-tools'
-import { readSetup, setupLogText, setupReadingsOf, type LastPicture, type MachineSetup } from '../../shared/machine-setup'
+import { readSetup, setupLogText, setupReadingsOf, type MachineSetup } from '../../shared/machine-setup'
 import { setupViewOf } from '../../shared/machine-setup-rows'
 import { REMOTE_SETUP_TIMEOUT_MS, setupFromAnswer } from './setup-reads'
 import type { MachineToolsReading } from '../../shared/machine-tools'
@@ -209,8 +209,8 @@ export interface RemoteMachineRecord {
    *  not read, for the readings its system has. Absent on a record no Check of
    *  this build wrote: every reading reads as not read. Shown nowhere yet. */
   setup?: MachineSetup
-  /** 2.1.3-beta.44: what the last picture sent there showed (notePicture). */
-  lastPicture?: LastPicture
+  /** 2.1.3-beta.44: a picture has shown in a session there (notePictureShown). */
+  pictureShown?: true
   /** 2.1.3-beta.21: where `codex` is there, from the
    *  same `-il` lookup as Claude Code's (else the exec's PATH), its version
    *  (`codex --version`; null when it did not read), and the models its own
@@ -752,7 +752,7 @@ function readRecord(v: unknown, log?: (line: string) => void): RemoteMachineReco
     ...readSystemFields(r, check.at, check.ok),
     ...(r.logind && typeof r.logind === 'object' ? { logind: readLogind((r.logind as Record<string, unknown>).kill, (r.logind as Record<string, unknown>).exclude, (r.logind as Record<string, unknown>).linger) } : {}),
     ...((): Pick<RemoteMachineRecord, 'setup'> => { const t = readSetup(r.setup, os); return t ? { setup: t } : {} })(),
-    ...(r.lastPicture === 'put' ? { lastPicture: r.lastPicture } : {}),
+    ...(r.pictureShown === true ? { pictureShown: true as const } : {}),
     ...readReviewFields(r, flavour),
     ...readContainersField(r, log),
     ...own,
@@ -1777,15 +1777,15 @@ export class RemoteMachines {
     this.deps.log(`[remote-helper] ${m.user}@${m.host}:${m.port} (${did.slice(0, 8)}): the record keeps the address this computer reached it from, ${m.seenFrom === undefined ? 'the first' : 'a new one'}`)
   }
 
-  /** 2.1.3-beta.44: a tab's picture was stored on this machine (what its page says of a Mac's pasteboard). Written only when
-   *  that changes. */
-  notePicture(did: string, showed: LastPicture): void {
+  /** 2.1.3-beta.44: a picture has shown in a session on this machine (its page then says no more of what a Mac may ask).
+   *  Written once. */
+  notePictureShown(did: string): void {
     const f = this.load(true)
     const m = f.machines.find((x) => x.did === did)
-    if (!m || m.lastPicture === showed) return
-    f.machines = f.machines.map((x) => (x.did === did ? { ...x, lastPicture: showed } : x))
-    this.saveSoon(f, `${did.slice(0, 8)}'s last picture`)
-    this.deps.log(`[remote-helper] ${did.slice(0, 8)}: a picture sent there was stored`)
+    if (!m || m.pictureShown) return
+    f.machines = f.machines.map((x) => (x.did === did ? { ...x, pictureShown: true as const } : x))
+    this.saveSoon(f, `${did.slice(0, 8)}'s first picture`)
+    this.deps.log(`[remote-helper] ${did.slice(0, 8)}: a picture showed in a session there`)
   }
 
   /** The machine added for this host, port and user. */
@@ -1898,7 +1898,7 @@ export class RemoteMachines {
         // 2.1.3-beta.42 (lane MACP41, stage 8): what its last Check read of what the machine needs (its own system's readings and a
         // sleep's time), for the Setup section of its bar and the count on its card. Never anything the machine printed.
         ...(setupView ? { setup: setupView } : {}),
-        ...(m.lastPicture ? { lastPicture: m.lastPicture } : {}),
+        ...(m.pictureShown ? { pictureShown: true as const } : {}),
       }
     })
   }
@@ -3012,7 +3012,7 @@ export class RemoteMachines {
       ...(tools ? { tools } : {}),
       ...(setup ? { setup } : !checked.ok && a.known?.setup ? { setup: a.known.setup } : {}),
       // One that was stored there is kept; a refusal is not, as a Check cannot read whether it still stands.
-      ...(a.known?.lastPicture === 'put' ? { lastPicture: 'put' as const } : {}),
+      ...(a.known?.pictureShown ? { pictureShown: true as const } : {}),
       os, arch, home, shell, shellIsSh, claudePath,
       ...(claudeVersion ? { claudeVersion } : {}),
       ...(seen.release ? { release: seen.release } : {}), seenAt: seen.at,

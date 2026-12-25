@@ -188,6 +188,20 @@ describe('the closed answers of the holder, each its own row, none with the hold
   })
 })
 
+describe('the tab is told a picture showed only when its placeholder was seen', () => {
+  it.each([
+    [{ outcome: 'placeholder' }, 1], [{ outcome: 'sent' }, 1], [{ outcome: 'sentence-not-sent' }, 1],
+    [{ outcome: 'placeholder', unsure: true }, 0], [{ outcome: 'sentence-not-sent', unsure: true }, 0],
+    [{ outcome: 'no-placeholder' }, 0], [{ outcome: 'busy' }, 0],
+  ])('the door answers %j: told %i times', async (answer, times) => {
+    let told = 0
+    tab = { ...tab, shown: () => { told++ } }
+    doorAnswer = answer
+    await paste()
+    expect(told).toBe(times)
+  })
+})
+
 describe('the key goes through the press, and the turn ends as the design says', () => {
   it('the door is handed the press of the picture just stored, with the key and the sentence', async () => {
     await paste(false)

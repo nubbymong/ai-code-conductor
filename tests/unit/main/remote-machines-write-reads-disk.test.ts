@@ -96,7 +96,7 @@ describe('RemoteMachines builds its writes on the disk', () => {
   it('every load a save follows is a fresh one (source-level: no write is built from a kept read)', () => {
     const src = readFileSync(join(__dirname, '..', '..', '..', 'src', 'main', 'remote-helper', 'machines.ts'), 'utf8').replace(/\r\n/g, '\n')
     // Nine, and from 2.1.3-beta.42 (REACH41 PR 6) a tenth: noteSeenFrom, which keeps the address this computer reached a machine from.
-    // From 2.1.3-beta.44 an eleventh: notePicture, which keeps what the last picture sent there showed.
+    // From 2.1.3-beta.44 an eleventh: notePictureShown, which keeps that a picture has shown in a session there.
     expect(src.match(/const f = this\.load\(true\)/g)?.length, 'the eleven writers').toBe(11)
     expect(src, 'no writer loads from memory').not.toMatch(/const f = this\.load\(\)/)
   })

@@ -444,9 +444,9 @@ are listed.
 - **The bar.** Press a card for its bar on the right: **Setup** (first, and
   only where the last Check found a setting that limits the machine: each one,
   where to change it there, and **Check again**; the card says how many. A Mac
-  on macOS 15.4 or later also has it before a first paste, to say that macOS may
-  ask there whether the helper may paste, and after a paste its pasteboard
-  refused, to say where to change it),
+  on macOS 26 or later also has it until a picture of the app has shown in a
+  session there, to say that macOS may ask on that Mac: accept it on its own
+  screen or through Screen Sharing),
   **Running** (the
   terminals and sessions there, with **Go to tab**, **Re-attach** and
   **End**), **VMs and containers**, **Accounts**, **Connection** (for another

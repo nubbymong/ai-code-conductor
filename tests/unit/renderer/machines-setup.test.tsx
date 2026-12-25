@@ -124,7 +124,7 @@ describe('a machine with something missing: its card says how many, its bar says
 
 // 2.1.3-beta.44: what a Mac may ask before a paste.
 describe('what a Mac will ask before a paste, said beforehand', () => {
-  const quiet = (lastPicture?: string) => ({ ...MAC, setup: { system: 'mac', desktop: 'fine', sleep: 'fine', asksFirst: true }, ...(lastPicture ? { lastPicture } : {}) }) as typeof MAC
+  const quiet = () => ({ ...MAC, setup: { system: 'mac', desktop: 'fine', sleep: 'fine', asksFirst: true } }) as typeof MAC
 
   it('before the first paste: the Image paste row says it, with no count on the card or the heading and no Check again', async () => {
     install({ remote: remoteState([quiet()]) })
@@ -134,7 +134,8 @@ describe('what a Mac will ask before a paste, said beforehand', () => {
     expect(visible(within($('machines-bar-setup'), 'machines-bar-setup-title'))).toBe('Setup')
     const row = rowOf('mac.paste-asks')
     expect(visible(within(row, 'machines-bar-setup-state'))).toBe('macOS may ask')
-    expect(row.textContent).toContain('Screen Sharing')
+    expect(row.textContent).toContain('If macOS asks, accept it on that Mac')
+    expect(row.textContent).toContain('On its own screen, or through Screen Sharing')
     expect(within(row, 'machines-bar-setup-check')).toBeNull()
     expect(within(row, 'machines-bar-setup-copy')).toBeNull()
   })

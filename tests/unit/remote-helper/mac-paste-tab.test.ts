@@ -83,7 +83,7 @@ function plugIn(machine: RemoteMachineRecord, asks = true): void {
   setRemoteHelperDeps({
     platform: 'win32',
     settings: () => ({}),
-    machines: { findByTarget: () => machine, get: () => machine, list: () => [machine], installId: () => 'f'.repeat(32), notePicture: (did: string, reading: string) => { noted.push([did, reading]) } } as unknown as RemoteMachines,
+    machines: { findByTarget: () => machine, get: () => machine, list: () => [machine], installId: () => 'f'.repeat(32), notePictureShown: (did: string) => { noted.push([did, 'shown']) } } as unknown as RemoteMachines,
     runner: ssh,
     bundledSha256: () => SHA,
     systemPrefersDark: () => true,
@@ -199,8 +199,8 @@ describe('a tab on a Mac takes pictures through the one request (issue 813)', ()
     await pty.ended
   })
 
-  // 2.1.3-beta.44: what the machine's row says of macOS asking before a paste is what was read here.
-  it('a picture that reached the Mac is noted on that machine; one its pasteboard did not take is not', async () => {
+  // 2.1.3-beta.44: what the machine's row says of macOS asking before a paste goes only once a picture has shown there.
+  it('a Mac is noted once a picture has shown in a session there, never at the mere writing of it', async () => {
     plugIn(mac('arm64'))
     const id = 'mac-paste-noted'
     forgetRemoteHelperTab(id)
@@ -208,12 +208,14 @@ describe('a tab on a Mac takes pictures through the one request (issue 813)', ()
     host(holder)
     const pty = remoteHelperPty(win, id, { ssh: SSH_TAB }, 100, 30) as unknown as RemoteHelperPty
     await until('the launch', () => holder.launch !== null && holder.attached !== null)
-    const { r } = route('placeholder')
-    expect(await r.paste(id, press(id))).toEqual({ outcome: 'pasted' })
-    expect(noted).toEqual([[LINUX.did, 'put']])
+    expect(await route('no-placeholder').r.paste(id, press(id))).toMatchObject({ outcome: 'not-pasted', reason: 'no-placeholder' })
+    expect(noted).toEqual([])
     holder.storedRefusal = { code: 'io', text: 'the pasteboard refused the picture' }
-    expect(await r.paste(id, press(id))).toMatchObject({ outcome: 'not-pasted', reason: 'not-written' })
-    expect(noted).toHaveLength(1)
+    expect(await route('placeholder').r.paste(id, press(id))).toMatchObject({ outcome: 'not-pasted', reason: 'not-written' })
+    expect(noted).toEqual([])
+    holder.storedRefusal = undefined
+    expect(await route('placeholder').r.paste(id, press(id))).toEqual({ outcome: 'pasted' })
+    expect(noted).toEqual([[LINUX.did, 'shown']])
     pty.kill()
     await pty.ended
   })

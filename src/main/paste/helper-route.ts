@@ -105,6 +105,8 @@ export interface HelperTabPaste {
    *  connection that got `file.stored` (session-helper/picture-press.ts);
    *  absent for a tab that has none, whose key then goes as the door types. */
   put(bytes: Buffer, kind: 'png' | 'jpg'): Promise<{ name: string; sha256: string; press?: PictureKey }>
+  /** A picture showed at the tab's prompt (its placeholder was seen). */
+  shown?(): void
 }
 
 /** The few calls of a picture the route makes. */
@@ -301,6 +303,7 @@ export function helperPasteRoute(deps: HelperRouteDeps): RemotePasteRoute {
     const left = press?.settle() ?? false
     if (press && (!left || (answer !== null && SHOWED.has(answer.outcome)))) press.done()
     if (answer === null) return notPasted('session-gone')
+    if (SHOWED.has(answer.outcome) && !('unsure' in answer && answer.unsure)) tab.shown?.()
     return fromHelperDoor(answer, pngOnly)
   }
 

@@ -379,7 +379,7 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   person, a clipboard manager or a local session on that Mac copying something
   in the one to four seconds between `file.stored` and the assistant's read
   replaces the picture, and a clipboard manager may keep it; and macOS may ask
-  the person before an assistant reads the clipboard (macOS 15.4 and later).
+  the person before an assistant reads the clipboard (macOS 26 and later).
   An assistant that does not read its terminal for 15 to 30 s (the key may go
   up to 15 s after `file.stored`, and the turn ends 30 s after it), and then
   takes the key, may read another picture.

@@ -8,7 +8,6 @@ import type { MachineKind } from './machine-kinds'
 import type { CheckReach } from './machine-reach'
 import type { MachineReasonCode } from './machine-reason-words'
 import type { MachineSetupView } from './machine-setup-rows'
-import type { LastPicture } from './machine-setup'
 import type { MachineToolsReading } from './machine-tools'
 
 /** The setting an earlier build saved for its remote sessions switch
@@ -410,8 +409,8 @@ export interface RemoteMachineView {
    *  time the Check kept beside a missing sleep, in seconds. Absent for a record from before this build or a system with no readings.
    *  Nothing the machine printed is in it. */
   setup?: MachineSetupView
-  /** 2.1.3-beta.44: a picture was stored there (machine-setup.ts LastPicture). */
-  lastPicture?: LastPicture
+  /** 2.1.3-beta.44: a picture has shown in a session there. */
+  pictureShown?: true
 }
 
 /** 2.1.3-beta.30 (plan C4): the card's line for a Linux distribution of WSL

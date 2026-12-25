@@ -690,6 +690,7 @@ export interface RemoteTabPaste {
   readonly notAvailable?: string
   readonly oldHolder?: boolean
   put(bytes: Buffer, kind: 'png' | 'jpg'): Promise<{ name: string; sha256: string; press?: PictureKey }>
+  shown(): void
 }
 
 /** The paste of this app session's open tab through the helper, or null:
@@ -698,13 +699,13 @@ export function remoteTabPaste(sessionId: string): RemoteTabPaste | null {
   const pty = transportOf(sessionId)?.open
   if (!pty) return null
   const notAvailable = pty.pasteNotAvailable
-  // 2.1.3-beta.44: a picture stored there is noted on the tab's machine.
-  const note = (): void => {
-    try { deps?.machines.notePicture(pty.machineDid, 'put') } catch { /* an older store, or the record's own */ }
-  }
   return {
     standIn: pty.pasteStandIn, key: pty.imagePasteKey,
-    put: (bytes, kind) => pty.putPicture(bytes, kind).then((stored) => { note(); return stored }),
+    put: (bytes, kind) => pty.putPicture(bytes, kind),
+    // 2.1.3-beta.44: a picture that has shown at its prompt is noted on the tab's machine.
+    shown: () => {
+      try { deps?.machines.notePictureShown(pty.machineDid) } catch { /* an older store, or the record's own */ }
+    },
     ...(pty.pasteByPngOnly ? { pngOnly: true } : {}),
     ...(notAvailable !== undefined ? { notAvailable } : {}),
     ...(pty.pasteOldHolder ? { oldHolder: true } : {}),

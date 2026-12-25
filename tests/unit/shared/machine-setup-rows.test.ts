@@ -410,19 +410,18 @@ describe('page kind asks: what a Mac will ask before a paste, said beforehand', 
     const m = setupModelOf(mac({ ...fine, asksFirst: true }))
     expect(m?.rows).toEqual([{
       id: 'mac.paste-asks', name: 'Image paste', hover: 'Image paste and Snap', state: 'macOS may ask', tone: 'plain', noCheck: true, uncounted: true,
-      places: [{ lead: 'If macOS asks whether the helper may paste', path: ["Mac's own screen or Screen Sharing", 'Accept'] }],
+      places: [{ lead: 'If macOS asks, accept it on that Mac', path: ['On its own screen, or through Screen Sharing'] }],
     }])
     expect(m?.count).toBe(0)
     expect(works(m)).not.toContain('Image paste')
   })
 
-  it('nothing says a paste was refused: there is no such row, and no such word of the record makes one', () => {
+  it('nothing says a paste was refused: there is no such row', () => {
     expect(Object.keys(MACHINE_SETUP_WORDS)).not.toContain('mac.paste-refused')
-    expect(setupModelOf(mac(fine, { lastPicture: 'refused' }))).toBeNull()
   })
 
-  it('a picture that was stored there ends what may be asked, and a macOS that does not ask says nothing', () => {
-    expect(setupModelOf(mac({ ...fine, asksFirst: true }, { lastPicture: 'put' }))).toBeNull()
+  it('a picture that has shown there ends what may be asked, and a macOS that does not ask says nothing', () => {
+    expect(setupModelOf(mac({ ...fine, asksFirst: true }, { pictureShown: true }))).toBeNull()
     expect(setupModelOf(mac(fine))).toBeNull()
     expect(works(setupModelOf(mac({ desktop: 'fine', sleep: 'missing' })))).toContain('Image paste')
   })

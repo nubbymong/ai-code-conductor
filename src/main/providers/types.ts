@@ -1768,7 +1768,8 @@ export type PressKey = (key: string) => Promise<'sent' | 'expired' | 'link-chang
  *  the prompt, so the hint asks for neither; review rounds 2 and 3, R2-1 and
  *  R3-1); main reads no screen for the session (`no-screen`). */
 export type RunScreenClipboardResult =
-  | { outcome: 'placeholder' | 'sent' }
+  // `unsure` (here and on `sentence-not-sent`): the placeholder was not seen, and nothing says the picture did not arrive.
+  | { outcome: 'placeholder' | 'sent'; unsure?: true }
   /** 2.1.3-beta.31 (plan S28): `why`, when the last reading
    *  found no prompt, says why in the provider's own word (Claude Code's
    *  run screen: shared/claude-screen.ts ClaudeNotReadyWhy), for the paste
@@ -1778,7 +1779,8 @@ export type RunScreenClipboardResult =
   | { outcome: 'no-placeholder'; why?: string }
   /** Lane MACP41: a tab on another machine's key could not be pressed because the link it was
    *  bound to is no longer the tab's (`not-connected`): nothing was typed. */
-  | { outcome: 'session-gone' | 'busy' | 'sentence-not-sent' | 'prompt-on-screen' | 'no-screen' | 'not-connected' }
+  | { outcome: 'session-gone' | 'busy' | 'prompt-on-screen' | 'no-screen' | 'not-connected' }
+  | { outcome: 'sentence-not-sent'; unsure?: true }
 
 /** ADR-032 (row 14): a CLI's image paste key, as the bytes of one write, or
  *  none: `unbound`, the account's keybindings took the default away and

@@ -516,7 +516,7 @@ export async function pasteClaudeClipboard(key: string, sentence: string | null,
       }
       if (deps.seen) deps.seen.unsure = true
       // A sentence still owed, and the user sent nothing themselves: the stop is said.
-      return { outcome: sentence !== null && !sent ? 'sentence-not-sent' : 'placeholder' }
+      return { outcome: sentence !== null && !sent ? 'sentence-not-sent' : 'placeholder', unsure: true }
     }
   }
   if (sentence === null) return { outcome: 'placeholder' }

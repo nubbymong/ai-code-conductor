@@ -10,7 +10,7 @@
  *                   an ability, Image paste or Connect, only while the machine answers; No idle sleep either way)
  *   already         a name in Works, where the machine's own record says it works (no row, ever)
  *   failure-words   a name in Works while the machine answers; its failure's words are the built ones
- *   asks            a row on a Mac whose macOS asks first, until a picture reaches it
+ *   asks            a row on a Mac whose macOS asks first, until a picture has shown there
  *   wait, never, none   never drawn
  * A reading that was NOT READ draws nothing at all: no row, no name, no count.
  *
@@ -116,7 +116,7 @@ export const SETUP_TABLE: readonly SetupTableRow[] = Object.freeze([
 ])
 
 /** What the model reads of a machine: its readings and the flags of its record that say what works. */
-export type SetupInput = Pick<RemoteMachineView, 'checked' | 'reachable'> & Partial<Pick<RemoteMachineView, 'signIn' | 'persistentCode' | 'persistentNote' | 'noClaudeNote' | 'noCliNote' | 'tools' | 'lastPicture'>> & {
+export type SetupInput = Pick<RemoteMachineView, 'checked' | 'reachable'> & Partial<Pick<RemoteMachineView, 'signIn' | 'persistentCode' | 'persistentNote' | 'noClaudeNote' | 'noCliNote' | 'tools' | 'pictureShown'>> & {
   readonly setup?: MachineSetupView
 }
 
@@ -218,7 +218,7 @@ export function setupModelOf(m: SetupInput, table: readonly SetupTableRow[] = SE
     if (r.page === 'asks') {
       // What may be asked is said until a first picture, and not while nobody is signed in there, whose own row already says
       // why no paste can work.
-      if (!setup.asksFirst || m.lastPicture || setupStateOf(setup, 'desktop') === 'missing') continue
+      if (!setup.asksFirst || m.pictureShown || setupStateOf(setup, 'desktop') === 'missing') continue
       missing.push({
         id: r.need, name: w.name, ...(w.hover !== undefined ? { hover: w.hover } : {}), state: w.state ?? w.name,
         tone: 'plain', places: placesOf(w), noCheck: true, uncounted: true,
