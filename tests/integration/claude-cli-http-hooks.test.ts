@@ -317,23 +317,25 @@ describe.skipIf(!LIVE)('how the real Claude Code sends an http hook', () => {
 })
 
 // -- the holder killed hard ----------------------------------------------------------------------------------------------------
-interface Proc { pid: number; ppid: number; name: string }
+interface Proc { pid: number; ppid: number; name: string; born: number }
 
-/** Every process under `root`, read once. */
+/** Every process under `root`, read once. A parent id outlives its owner on Windows and is handed out again, so a process born
+ *  before the one that now holds that id is no child of it (on Unix an orphan is given a new parent, and `born` stays 0). */
 function under(root: number): Proc[] {
   let all: Proc[]
   if (WIN) {
-    const r = noted('the process list (PowerShell)', () => spawnSync(path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoProfile', '-NonInteractive', '-Command', 'Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name | ConvertTo-Json -Compress'], { encoding: 'utf8', timeout: 60_000, windowsHide: true, maxBuffer: 16 * 1024 * 1024 }))
-    all = (JSON.parse(r.stdout) as Array<{ ProcessId: number; ParentProcessId: number; Name: string }>).map((p) => ({ pid: p.ProcessId, ppid: p.ParentProcessId, name: p.Name }))
+    const r = noted('the process list (PowerShell)', () => spawnSync(path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoProfile', '-NonInteractive', '-Command', "Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name,@{n='Born';e={if($_.CreationDate){$_.CreationDate.ToFileTimeUtc()}else{0}}} | ConvertTo-Json -Compress"], { encoding: 'utf8', timeout: 60_000, windowsHide: true, maxBuffer: 16 * 1024 * 1024 }))
+    all = (JSON.parse(r.stdout) as Array<{ ProcessId: number; ParentProcessId: number; Name: string; Born: number }>).map((p) => ({ pid: p.ProcessId, ppid: p.ParentProcessId, name: p.Name, born: p.Born }))
   } else {
     const r = noted('the process list (ps)', () => spawnSync('ps', ['-A', '-o', 'pid=,ppid=,comm='], { encoding: 'utf8', timeout: 60_000, maxBuffer: 16 * 1024 * 1024 }))
-    all = r.stdout.split('\n').map((l) => /^\s*(\d+)\s+(\d+)\s+(.+)$/.exec(l)).filter((m) => m !== null).map((m) => ({ pid: Number(m![1]), ppid: Number(m![2]), name: path.basename(m![3].trim()) }))
+    all = r.stdout.split('\n').map((l) => /^\s*(\d+)\s+(\d+)\s+(.+)$/.exec(l)).filter((m) => m !== null).map((m) => ({ pid: Number(m![1]), ppid: Number(m![2]), name: path.basename(m![3].trim()), born: 0 }))
   }
   const out: Proc[] = []
   const from = [root]
   while (from.length > 0) {
     const at = from.shift() as number
-    for (const p of all) if (p.ppid === at && p.pid !== root && !out.some((x) => x.pid === p.pid)) { out.push(p); from.push(p.pid) }
+    const since = all.find((p) => p.pid === at)?.born ?? 0
+    for (const p of all) if (p.ppid === at && p.born >= since && p.pid !== root && !out.some((x) => x.pid === p.pid)) { out.push(p); from.push(p.pid) }
   }
   return out
 }
