@@ -1843,7 +1843,9 @@ is the next-to-last two.
   a container between sessions. A container stopped or silent at that moment is
   named as left. A container that runs has the same done, after its `list` shows
   no session, at a machine's Check, at its Remove, and at the end of the next
-  session in it.
+  session in it. A container that shares the home folder of the machine's user
+  shares these skill folders too, and the next Codex start on the machine puts
+  them back.
 - **sudo.** The saved sudo password is the container engine's alone: read by
   the machine's shell and handed to its sudo from the first line of the exec's
   input, never in a command line, a saved record, a log line, or the container.
