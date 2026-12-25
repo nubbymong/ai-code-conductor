@@ -32,7 +32,7 @@ vi.mock('../../../src/main/provider-launch-gate', () => ({ providerLaunchRefusal
 vi.mock('../../../src/main/pty-manager', () => ({ resolveClaudeForPty: () => ({ cmd: 'C:\\npm\\claude.cmd', args: [] }) }))
 vi.mock('../../../src/main/update-watcher', () => ({ getInstallPath: () => '', getProjectRootPath: () => '' }))
 vi.mock('../../../src/main/claude-cli-probe', () => ({ probeClaudeCli: vi.fn() }))
-vi.mock('../../../src/main/login-shell', () => ({ defaultLoginShell: () => '/bin/zsh' }))
+vi.mock('../../../src/main/login-shell', () => ({ defaultLoginShell: () => '/bin/zsh', programAShellNamed: () => null }))
 vi.mock('../../../src/main/pty-input-guard', () => ({ guardPtyIo: vi.fn() }))
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn() }))
 vi.mock('../../../src/main/data-paths', () => ({
