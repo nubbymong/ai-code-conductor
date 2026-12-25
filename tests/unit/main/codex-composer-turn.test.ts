@@ -77,6 +77,13 @@ interface Options {
    *  first key alone: its command list opens and the later "/" takes the
    *  list's first command (this name), that "/" gone. */
   firstKeyAlone?: string
+  /** SLSH44: how long Codex takes over the app's nth "/" written on its own
+   *  (from 0); every key behind it waits for it, as keys are taken in order. */
+  slashTakes?: number[]
+  /** SLSH44: Codex's command list takes a "/" typed while it is up as the pick
+   *  of its first command (this name): the box reads the name and a space, and
+   *  that "/" is gone (handle_key_event_with_slash_popup, at 0.153.4 and 0.180.0). */
+  slashPicks?: string
   /** #885: how Codex draws a long text it took in parts. */
   drawsLong?: (composer: string) => string
   /** Codex on Windows drops every character outside the BMP from a paste. */
@@ -102,6 +109,7 @@ function codex(o: Options = {}) {
   let turnEndsAt = o.turnEndsAt ?? Number.POSITIVE_INFINITY
 
   let stalled = false
+  let slashes = 0
   let slowRead = false
   let unread = ''
   /** The user's own key writes, as main counts them (not the app's). */
@@ -165,7 +173,8 @@ function codex(o: Options = {}) {
       sent.push({ text: composer, inTurn: running() })
       if (composer.startsWith('/') && o.asksOnEnter) question = { kind: o.asksOnEnter === 'full access' ? 'full access' : 'command', heldUntil: t + 1_000 }
       composer = ''
-    } else if (k !== DELETE) {
+    } else if (k === '/' && o.slashPicks && /^\/[a-z]*$/.test(composer)) composer = `${o.slashPicks} `
+    else if (k !== DELETE) {
       const next = o.firstKeyAlone && composer === '' && k.startsWith('/') ? k.indexOf('/', 1) : -1
       composer += next > 0 ? `${o.firstKeyAlone} ${k.slice(1, next)}${k.slice(next + 1)}` : k
     }
@@ -215,7 +224,7 @@ function codex(o: Options = {}) {
       // A question takes its keys as they come; the composer draws a moment later.
       if (question) run()
       // Codex takes its keys in the order they came.
-      else pending.push({ at: Math.max(pending.at(-1)?.at ?? 0, t + (o.longDrawMs !== undefined && data.length > 1_000 ? o.longDrawMs : data.startsWith(DELETE) ? o.enterTakes ?? 50 : data === TAKE_BACK_JOIN_KEY ? o.backspaceTakes ?? 50 : 50)), run })
+      else pending.push({ at: Math.max(pending.at(-1)?.at ?? 0, t + (o.longDrawMs !== undefined && data.length > 1_000 ? o.longDrawMs : data.startsWith(DELETE) ? o.enterTakes ?? 50 : data === TAKE_BACK_JOIN_KEY ? o.backspaceTakes ?? 50 : data === '/' ? o.slashTakes?.[slashes++] ?? 50 : 50)), run })
       if (o.slow?.write === n) { t += o.slow.ms; slowRead = true }
     },
     live: () => o.endsAt === undefined || writes.length <= o.endsAt,
@@ -1306,5 +1315,97 @@ describe('an Ask question taken back in a turn, then its Cancel', () => {
     expect(s.writes.slice(writes)).toEqual([])
     expect(s.sent).toEqual([])
     expect(result).toEqual({ delivered: false, reason: 'session-gone' })
+  })
+})
+
+// SLSH44 (2.1.3-beta.44): the app's "/" that Codex has not drawn yet. Seen in
+// the built app on a busy machine: the box read empty, the app took that for a
+// "/" taken back and typed a second one, and the first was drawn late. The
+// second then picked the first entry of the command list, so "/model" stood in
+// front of the text, unsent, and every later press was refused.
+describe('SLSH44: a "/" that Codex draws late is not gone because the box reads empty', () => {
+  const PATH = '/demo/notes is a folder, carry on'
+  const LONG = `carry on ${'abcdefghij '.repeat(110).trimEnd()}`
+  /** A prompt button's Send, as the command bar asks it. `told`: how often the tab was told that it waits. */
+  const press = (s: ReturnType<typeof codex>, text: string, told = { waits: 0 }) =>
+    codexDoorMembers({ has: () => true, submit: (_id, t, o) => submitToCodexComposer(t, s.deps, o) })
+      .prompt('t', text, { readyWaitMs: 10_000, maxCodePoints: 4_000, enterDelayMs: 0, onWaiting: () => { told.waits++ } }, {} as never)
+  const slow = (o: Options) => codex({ turnEndsAt: 0, slashPicks: '/model', ...o })
+  const logged = (s: ReturnType<typeof codex>): string[] => {
+    const lines: string[] = []
+    s.deps.log = (msg) => { lines.push(msg) }
+    return lines
+  }
+  const short = (body: string) => ['/', TAKE_BACK_JOIN_KEY, '/', `${TAKE_BACK_JOIN_KEY}${paste(body)}`, SEND]
+
+  // The wait for the "/" ends 5 s after its write: drawn just after the take-back looked, or only once the second try has
+  // begun, or (the built app's case) once that try has written its own "/", which Codex takes later again.
+  describe.each([['just after the take-back looked', [5_050]], ['once the second try has begun', [5_500]], ['as the second try\'s "/" is on its way', [5_500, 600]]] as const)('drawn %s', (_when, takes) => {
+    it.each([
+      ['a text that starts with a path', PATH, ` ${PATH}`, short(` ${PATH}`)],
+      ['plain words', TEXT, TEXT, short(TEXT)],
+      ['a long text', LONG, LONG, ['/', TAKE_BACK_JOIN_KEY, '/', TAKE_BACK_JOIN_KEY, paste(LONG), SEND]],
+    ] as const)('%s: a Backspace goes behind it, the text goes once, and nothing stays at the prompt', async (_what, text, body, writes) => {
+      const s = slow({ slashTakes: [...takes] })
+      const told = { waits: 0 }
+      const lines = logged(s)
+      expect(await press(s, text, told)).toEqual({ outcome: 'sent' })
+      expect(s.writes).toEqual(writes)
+      await s.deps.sleep(60_000)
+      expect(s.composer).toBe('')
+      expect(s.sent).toEqual([{ text: body, inTurn: false }])
+      expect(told.waits, 'the tab said it waits').toBe(1)
+      expect(lines).toContain('the "/" was not shown in time; taken back')
+    })
+  })
+
+  it('drawn late in a running turn: the text goes once the turn has ended, once', async () => {
+    const s = slow({ turnEndsAt: 20_000, slashTakes: [5_500] })
+    expect(await press(s, PATH)).toEqual({ outcome: 'sent' })
+    expect(s.writes).toEqual(short(` ${PATH}`))
+    await s.deps.sleep(60_000)
+    expect(s.composer).toBe('')
+    expect(s.sent).toEqual([{ text: ` ${PATH}`, inTurn: false }])
+  })
+
+  it('never drawn while the app waits: two tries, each "/" with its Backspace behind it, no text, and the tab is told', async () => {
+    const s = slow({ slashTakes: [60_000] })
+    const told = { waits: 0 }
+    expect(await press(s, PATH, told)).toEqual({ outcome: 'not-sent', reason: 'busy-timeout', why: 'no-prompt' })
+    expect(s.writes).toEqual(['/', TAKE_BACK_JOIN_KEY, '/', TAKE_BACK_JOIN_KEY])
+    expect(told.waits).toBe(1)
+    await s.deps.sleep(120_000)
+    expect(s.composer, 'nothing is left once Codex takes its keys').toBe('')
+    expect(s.sent).toEqual([])
+  })
+
+  it('its caller no longer wants it while the "/" is not drawn: the Backspace goes behind it all the same', async () => {
+    const s = slow({ slashTakes: [60_000] })
+    const result = await submitToCodexComposer(PATH, s.deps, { readyWaitMs: 10_000, whileWorking: 'take', stillWanted: () => s.writes.length === 0 })
+    expect(result).toEqual({ delivered: false, reason: 'session-gone' })
+    expect(s.writes).toEqual(['/', TAKE_BACK_JOIN_KEY])
+    await s.deps.sleep(120_000)
+    expect(s.composer).toBe('')
+    expect(s.sent).toEqual([])
+  })
+
+  it('a key of the user\'s since a "/" not drawn: no Backspace, nothing more typed, and the log says it was not taken back', async () => {
+    const s = slow({ slashTakes: [8_000] })
+    const lines = logged(s)
+    const write = s.deps.write
+    let pressed = false
+    s.deps.write = (d) => {
+      write(d)
+      if (pressed || d !== '/') return
+      pressed = true
+      s.userPressesDrawnLate('a', s.now + 700, s.now + 8_700)
+    }
+    expect(await press(s, PATH)).toEqual({ outcome: 'not-sent', reason: 'not-drawn' })
+    expect(s.writes).toEqual(['/'])
+    expect(lines).toContain('the "/" was not shown in time; not seen taken back')
+    expect(lines).not.toContain('the "/" was not shown in time; taken back')
+    await s.deps.sleep(10_000)
+    expect(s.composer).toBe('/a')
+    expect(s.sent).toEqual([])
   })
 })
