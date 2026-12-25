@@ -19,6 +19,7 @@ const load = vi.fn()
 ;(globalThis as any).window.electronAPI = { ...(globalThis as any).window.electronAPI, notes: { list: vi.fn(async () => []), load, save: vi.fn(async () => true), delete: vi.fn(async () => true) } }
 
 const { default: NoteDialog } = await import('../../../src/renderer/components/NoteDialog')
+const { useNoKeyStore } = await import('../../../src/renderer/components/NoKeyStoreAsk')
 
 let container: HTMLDivElement
 let root: Root
@@ -32,6 +33,19 @@ const mount = async (onSave = vi.fn()) => {
   await act(async () => { await Promise.resolve() })
   return onSave
 }
+
+describe('what the dialog says about how a note is kept', () => {
+  // 2.1.3-beta.44: a computer with no key store has no keychain to encrypt with.
+  it('names the keychain where this computer has a key store, and the fixed key where it has none', async () => {
+    load.mockResolvedValue('secret text')
+    await mount()
+    expect(container.textContent).toContain('Encrypted with the OS keychain.')
+    await act(async () => { useNoKeyStore.setState({ kind: 'none' }) })
+    expect(container.textContent).toContain('Encrypted with a fixed key: this computer has no key store.')
+    expect(container.textContent).not.toContain('OS keychain.')
+    useNoKeyStore.setState({ kind: null })
+  })
+})
 
 describe('an undecryptable note', () => {
   it('null from notes:load → says why, no editor, Save disabled', async () => {

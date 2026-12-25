@@ -54,6 +54,7 @@ import { secureScriptFoldersRule } from '../owner-only-folders'
 import { SignInDialogs } from '../remote-helper/sign-in-dialog'
 import * as path from 'path'
 import { deleteMachineCredential, machineCredentialStoreAvailable, readCredential, readMachineCredential, saveMachineCredential } from '../credential-store'
+import { keyStoreKind } from '../key-store'
 import { bundledHelperPath } from '../session-helper/install'
 import { readHostReviewMaterial, runOnHost } from '../remote-helper/review'
 import { hostRunEnv } from '../remote-helper/session'
@@ -255,6 +256,13 @@ const APP_SESSION_ID_RE = /^[A-Za-z0-9_-]{1,128}$/
  *  section 1.2): past the start's own work, never on its way. */
 export const STARTUP_SESSIONS_DELAY_MS = 5_000
 
+/** A machine's password is also kept from an answer to ssh's own question, which asks nothing about how it is kept. Where this
+ *  computer has no key store, it is kept only once the person has said so. */
+export function keepMachinePassword(did: string, password: string): boolean {
+  if (keyStoreKind() === 'none' && savedSettings()?.noKeyStoreAccepted !== true) return false
+  return saveMachineCredential(did, password)
+}
+
 /** The saved settings; null when they do not read. */
 function savedSettings(): Record<string, unknown> | null {
   try {
@@ -378,7 +386,7 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
       // 2.1.3-beta.25 plan phase 4, fix round 1: and Claude Code's version, for a Claude review there.
       claudeReviewer: registeredClaudeRemoteReview,
       // 2.1.3-beta.32 (plan D41, D56): a machine's own password, under its id.
-      machinePassword: { available: machineCredentialStoreAvailable, read: readMachineCredential, save: saveMachineCredential, remove: deleteMachineCredential },
+      machinePassword: { available: machineCredentialStoreAvailable, read: readMachineCredential, save: keepMachinePassword, remove: deleteMachineCredential },
     })
     // A line written before this read the list as empty: the names are read again now that it is there.
     logNamesChanged()

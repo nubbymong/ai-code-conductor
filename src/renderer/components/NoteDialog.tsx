@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react'
 import { useOccludesNativePanes, useSurfaceOnScreen } from '../stores/paneOcclusionStore'
+import { useNoKeyStore } from './NoKeyStoreAsk'
 import { generateId } from '../utils/id'
 import { COMMAND_SWATCHES, swatchesFor } from '../lib/command-swatches'
 import { ConfirmCard } from './command-bar/menus'
@@ -57,6 +58,7 @@ export default function NoteDialog({ note, configId, configName, onSave, onCance
   // native panes hidden while mounted, or the browser pane paints over it.
   useOccludesNativePanes()
   const isEdit = !!note
+  const keptWith = useNoKeyStore((s) => s.kind) === 'none' ? 'Encrypted with a fixed key: this computer has no key store.' : 'Encrypted with the OS keychain.'
   const [label, setLabel] = useState(note?.label || '')
   const [content, setContent] = useState('')
   const [color, setColor] = useState(note?.color || DEFAULT_NOTE_COLOR)
@@ -123,7 +125,7 @@ export default function NoteDialog({ note, configId, configName, onSave, onCance
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ color: 'var(--text-secondary)' }} aria-hidden><rect x="4" y="11" width="16" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></svg>
             {isEdit ? 'Edit note' : 'New note'}
           </h2>
-          <p className="text-xs mt-0.5" style={{ color: 'var(--text-secondary)' }}>Encrypted with the OS keychain. Decrypted only while this dialog is open.</p>
+          <p className="text-xs mt-0.5" style={{ color: 'var(--text-secondary)' }}>{keptWith} Decrypted only while this dialog is open.</p>
         </div>
 
         <form onSubmit={handleSubmit} className="flex flex-col min-h-0">
