@@ -180,14 +180,16 @@ async function bringUp(given, deps = {}) {
   // Its own list of met machines, so the walk's home has none when the app starts.
   const met = path.join(d.work, 'check_known_hosts')
   fs.rmSync(met, { force: true })
-  // No key named: ssh takes the default one of the home it is given, as the app's own ssh must.
+  // No key named: ssh takes the default one of the home it is given, as the app's own ssh must. The app is
+  // started with the walk's home (stage/launch.js), so the question is asked with that home.
+  const asApp = { ...given.env, HOME: given.stage.HOME, USERPROFILE: given.stage.HOME }
   const ask = ['-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=accept-new', '-o', `UserKnownHostsFile=${met}`, '-o', 'ConnectTimeout=30', '-p', String(made.port), `${USER}@${NAME}`, 'uname -n; command -v claude codex; claude --version; codex --version; pwd']
   let said
   try {
-    said = d.run('ssh.exe', ask, { env: given.env }).trim()
+    said = d.run('ssh.exe', ask, { env: asApp }).trim()
   } catch (err) {
     // What ssh looked for, for the run's log.
-    try { d.run('ssh.exe', ['-v', ...ask], { env: given.env }) } catch { /* the first failure is the one told */ }
+    try { d.run('ssh.exe', ['-v', ...ask], { env: asApp }) } catch { /* the first failure is the one told */ }
     throw err
   }
   console.log(`  the machine answers:\n${said.split('\n').map((l) => `    ${l.trim()}`).join('\n')}`)
