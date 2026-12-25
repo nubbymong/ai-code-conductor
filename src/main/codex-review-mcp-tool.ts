@@ -21,7 +21,7 @@ import { recordReview } from './codex-review-usage'
 import { logInfo } from './debug-logger'
 import { produceReviewDiff, produceReviewFiles } from './review-diff'
 import type { ReviewDiffResult, ReviewFilesResult } from './review-diff'
-import { withInstalledCodexModels } from '../shared/model-registry'
+import { registryForAccount, withInstalledCodexModels } from '../shared/model-registry'
 import type { ModelRegistry } from '../shared/model-registry'
 import { getRegistry } from './model-registry-service'
 import { machineName, type RemoteMachineRecord } from './remote-helper/machines'
@@ -77,7 +77,8 @@ function claudeRefusalText(code: string, message: string): string {
  *  either, the named files). Injected for the tests; production reads the
  *  running app's. */
 export interface ReviewToolDeps {
-  accounts: () => Pick<AccountsService, 'prepareLaunch'> | null
+  /** 2.1.3-beta.44: the last two say what an account is served; absent, no account is served a marked model. */
+  accounts: () => (Pick<AccountsService, 'prepareLaunch'> & Partial<Pick<AccountsService, 'servedModelsOf' | 'servedModelsOfAny'>>) | null
   reviewer: () => ProviderReviewOperations | undefined
   diff?: (input: { cwd: string; mode: 'working' | 'range'; range?: string; signal?: AbortSignal }) => Promise<ReviewDiffResult>
   files?: (input: { cwd: string; paths: readonly string[]; signal?: AbortSignal }) => Promise<ReviewFilesResult>
@@ -164,6 +165,11 @@ const CLAUDE_SPEC: ReviewSpec = {
   choose: (args, registry) => chooseClaudeReview(args, registry),
   environment: (pick, env, platform, registry) => claudeReviewEnvironment(pick, env, platform, registry),
   ranOn: (pick, reported) => claudeRanOn(pick, reported),
+}
+
+/** The registry a review tool's description names models from: what any account of its reviewer is served. */
+function anyAccountRegistry(deps: ReviewToolDeps, providerId: ProviderId): ModelRegistry {
+  return registryForAccount((deps.registry ?? getRegistry)(), deps.accounts()?.servedModelsOfAny?.(providerId))
 }
 
 /** Owner ids of review leases: one per invocation. */
@@ -267,7 +273,9 @@ async function runReview(
   //      reviewer's allow-lists as the registry stands now. A value off them
   //      is refused with them here, before anything is read, leased or run.
   const registry = (deps.registry ?? getRegistry)()
-  const chosen = spec.choose(args, registry)
+  // 2.1.3-beta.44: the account is not known yet, so from what any account of the reviewer is served; looked at again
+  // with the account given, before anything starts.
+  const chosen = spec.choose(args, registryForAccount(registry, deps.accounts()?.servedModelsOfAny?.(spec.providerId)))
   if ('refused' in chosen) return { isError: true, text: chosen.refused }
   let pick: ReviewPick = chosen
 
@@ -328,6 +336,11 @@ async function runReview(
     // the lease is held until that has finished, whatever the outcome.
     let kill: Promise<void> | undefined
     try {
+      // The account given decides: a model it is not served is refused, by the
+      // sentence that refuses any other value, and the account is given back.
+      const given = registryForAccount(registry, accounts.servedModelsOf?.(prepared.binding.providerAccountId))
+      const again = spec.choose(args, given)
+      if ('refused' in again) return { isError: true, text: again.refused }
       // 5. One isolated reviewer invocation, in the project, prompt on stdin.
       // P7.7.15: honour caller-supplied timeoutSeconds when provided; zod
       // already clamped it to [TIMEOUT_SECONDS_MIN, TIMEOUT_SECONDS_MAX].
@@ -336,7 +349,7 @@ async function runReview(
       // its model and effort from two variables): reported, and a chosen
       // value it would override is refused, before the reviewer runs.
       if (spec.environment) {
-        const withEnv = spec.environment(pick, prepared.env, deps.platform ?? process.platform, registry)
+        const withEnv = spec.environment(pick, prepared.env, deps.platform ?? process.platform, given)
         if ('refused' in withEnv) return { isError: true, text: withEnv.refused }
         pick = withEnv
       }
@@ -500,7 +513,7 @@ export function registerCodexReviewTool(
   server.tool(
     'codex_review',
     'Get a Codex code review on a change. Use when the user asks for a "Codex review" or "second opinion". The mode arg picks scope: "working" for uncommitted changes to tracked files (no extra arg), "range" for a git revision range (provide range, e.g. "HEAD~1..HEAD"), "paths" for specific files (provide paths). Optional focus directs Codex\'s attention. Runs on the Codex reviewer account (Accounts), and cannot run commands or read or change files: it reviews what the request carries (the diff, or for "paths" the named files\' content; 512 KB at most), with the AGENTS.md files Codex loads itself, where there are any: the reviewer account\'s (the user\'s own instructions, unless that account has its own) and the project\'s. Optional model and effort choose the Codex model and the reasoning effort it runs on: each lists the values it takes, and any other value is refused with that list; unset, it runs on the reviewer account\'s default model at medium effort. Returns the review markdown plus a footer naming the model and the effort it ran on and where each came from (caller or default), and its token usage, so you can self-govern usage. The Conductor session id is resolved automatically from the MCP connection -- no need to pass it.',
-    reviewToolShape(zMod, RANGE_TEXT, codexReviewChoiceText((deps.registry ?? getRegistry)())),
+    reviewToolShape(zMod, RANGE_TEXT, codexReviewChoiceText(anyAccountRegistry(deps, 'codex'))),
     // SECURITY (adversarial review, #188): trust ONLY the transport-bound
     // session id; a prompt-injected session could otherwise pass ANOTHER
     // session's id and have it reviewed. Legacy in-flight sessions that
@@ -528,7 +541,7 @@ export function registerClaudeReviewTool(
   server.tool(
     'claude_review',
     'Get a Claude Code review of a change. Use when the user asks for a "Claude review" or "second opinion". The mode arg picks scope: "working" for uncommitted changes to tracked files (no extra arg), "range" for a git revision range (provide range, e.g. "HEAD~1..HEAD"), "paths" for specific files (provide paths). Optional focus directs Claude\'s attention. Runs on the Claude reviewer account (Accounts), read-only (it can read files in the project, nothing else). Optional model and effort choose the Claude model and the effort level it runs on: each lists the values it takes, and any other value is refused with that list; unset, it runs on Claude Code\'s defaults for the reviewer account, or on ANTHROPIC_MODEL and CLAUDE_CODE_EFFORT_LEVEL when this app\'s environment sets them. Returns the review markdown plus a footer naming the model and the effort it ran on and where each came from (caller, default or environment; the model as Claude Code reports it, or marked not confirmed), and its token usage, so you can self-govern usage. The Conductor session id is resolved automatically from the MCP connection -- no need to pass it.',
-    reviewToolShape(zMod, RANGE_TEXT, claudeReviewChoiceText((deps.registry ?? getRegistry)())),
+    reviewToolShape(zMod, RANGE_TEXT, claudeReviewChoiceText(anyAccountRegistry(deps, 'claude'))),
     reviewHandler(
       (args, optedIn, cwd, signal) => runClaudeReview(args, optedIn, cwd, deps, signal),
       getOptedIn, getCwdForSession, getBoundSessionId,
