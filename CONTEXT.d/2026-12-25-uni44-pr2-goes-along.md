@@ -39,8 +39,8 @@ published; `model-registry.json` and its revision are unchanged.
   stored; the app forgets it when it closes. CI prints the keys the real program
   writes signed out.
 - The article copy and its one reader still leave the mythos family out, so the
-  three rows are marked `articleExempt`. No price is given: the article states
-  none.
+  three rows are marked `articleExempt`. Each has the list price of Anthropic's
+  pricing page, with that page and the day it was read in its row.
 - A review on a machine runs on that machine's own sign-in, which is no account
   here, so no marked model is offered there.
 

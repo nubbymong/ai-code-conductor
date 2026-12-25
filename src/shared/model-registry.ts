@@ -20,6 +20,8 @@ export interface ModelEntry {
   color?: string                             // optional per-model override of families[family].color
   efforts?: string[]
   fallbackPricing?: ModelPricingSpec
+  /** Where `fallbackPricing` was read, and on which day (the rows built into the app that are offered only where served). */
+  priceSource?: { page: string; read: string }
   /** false = never offer this entry as a pinned model-picker row (#385). For
    *  catch-all entries whose `id` is not a launchable model id (`codex-family`),
    *  or a retired model kept for its name and price (#844).

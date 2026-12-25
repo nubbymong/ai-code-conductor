@@ -2,14 +2,15 @@
   "$comment": [
     "Models offered only to an account that is served them (registryForAccount, src/shared/model-registry.ts).",
     "Built into the app only: never part of model-registry.json, of its revision or of the list published between releases,",
-    "so a build that does not know the mark is never sent it. No price: the page the app reads for models states none."
+    "so a build that does not know the mark is never sent it. Each price is the page's per million tokens (cache write: the",
+    "5-minute one), and its row names the page and the day it was read."
   ],
   "families": {
     "mythos": { "label": "mythos", "color": "var(--chart-mythos)" }
   },
   "models": [
-    { "id": "claude-mythos-5-2", "patterns": ["mythos-5-2"], "family": "mythos", "label": "Mythos 5.2", "onlyWhereServed": true, "articleExempt": true },
-    { "id": "claude-mythos-5-1", "patterns": ["mythos-5-1"], "family": "mythos", "label": "Mythos 5.1", "onlyWhereServed": true, "articleExempt": true },
-    { "id": "claude-mythos-5", "patterns": ["mythos-5", "mythos"], "family": "mythos", "label": "Mythos 5", "onlyWhereServed": true, "articleExempt": true }
+    { "id": "claude-mythos-5-2", "patterns": ["mythos-5-2"], "family": "mythos", "label": "Mythos 5.2", "onlyWhereServed": true, "articleExempt": true, "fallbackPricing": { "input": 8, "output": 40, "cacheRead": 0.2, "cacheWrite": 10 }, "priceSource": { "page": "https://platform.claude.com/docs/en/about-claude/pricing", "read": "2026-12-25" } },
+    { "id": "claude-mythos-5-1", "patterns": ["mythos-5-1"], "family": "mythos", "label": "Mythos 5.1", "onlyWhereServed": true, "articleExempt": true, "fallbackPricing": { "input": 10, "output": 50, "cacheRead": 0.25, "cacheWrite": 12.5 }, "priceSource": { "page": "https://platform.claude.com/docs/en/about-claude/pricing", "read": "2026-12-25" } },
+    { "id": "claude-mythos-5", "patterns": ["mythos-5", "mythos"], "family": "mythos", "label": "Mythos 5", "onlyWhereServed": true, "articleExempt": true, "fallbackPricing": { "input": 10, "output": 50, "cacheRead": 1, "cacheWrite": 12.5 }, "priceSource": { "page": "https://platform.claude.com/docs/en/about-claude/pricing", "read": "2026-12-25" } }
   ]
 }
