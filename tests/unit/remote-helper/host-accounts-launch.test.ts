@@ -1401,6 +1401,22 @@ describe('a setup token on a ticked machine', () => {
     forgetRemoteHelperTab(id)
   })
 
+  it.each([
+    ['unticked or deleted while the start ran', () => null],
+    ['the account became another one while the start ran', () => ({ token: TOKEN, email: 'another@example.com' })],
+  ])('asked again right before the launch: %s, nothing is started, and the tab says why, with Restart', async (_why, then) => {
+    extraProfiles = [UNSIGNED]
+    const asks: Array<string> = []
+    plugIn(undefined, { setupTokenFor: async (profileId) => { asks.push(profileId); return asks.length === 1 ? { token: TOKEN, email: `${profileId}@example.com` } : then() } })
+    const id = 'token-late'
+    start(id, { profileId: 'profile-unsigned' })
+    await until(() => shown(id).includes('press Restart'))
+    expect(asks).toEqual(['profile-unsigned', 'profile-unsigned'])
+    expect(launchOf()).toBeNull()
+    expect(shown(id)).toContain('The setup token no longer signs this machine in, so nothing was started: press Restart.')
+    forgetRemoteHelperTab(id)
+  })
+
   it('a start with a post-connect command carries none, and none is read for it', async () => {
     ticked('profile-personal')
     const id = 'token-post'
