@@ -2118,7 +2118,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && inputs.snap_e2e == true
     name: Snap e2e (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: ${{ inputs.snap_e2e_paste == 'gate' && 319 || inputs.snap_e2e_paste == 'probe' && 305 || 272 }}
+    timeout-minutes: ${{ inputs.snap_e2e_paste == 'gate' && 322 || inputs.snap_e2e_paste == 'probe' && 307 || 275 }}
     permissions:
       contents: read
     strategy:
@@ -2497,6 +2497,26 @@ jobs:
         shell: bash
         env:
           REPORT: ${{ runner.temp }}/snap-e2e/command-buttons-report.json
+        run: node scripts/ci/playwright-no-retry.mjs "$REPORT"
+
+      # 2.1.3-beta.44: a link in the account view pressed through Windows'
+      # accessibility interface (UI Automation), in the same built app: the
+      # view's page is the spec's own on a made-up account, and the browser is
+      # a list the spec reads. Same rules: retries off, and a retried or flaky
+      # test fails the job.
+      - name: Run the account view accessibility check
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ runner.temp }}/snap-e2e/account-view-accessibility-report.json
+          ACCESSIBILITY_RESULTS: ${{ runner.temp }}/snap-e2e/account-view-accessibility-results
+        run: npx playwright test tests/e2e/account-view-accessibility.spec.ts --retries=0 --workers=1 --reporter=list,json --output "$ACCESSIBILITY_RESULTS"
+
+      - name: Fail an account view run Playwright retried or reported flaky
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          REPORT: ${{ runner.temp }}/snap-e2e/account-view-accessibility-report.json
         run: node scripts/ci/playwright-no-retry.mjs "$REPORT"
 
       # 2.1.3-beta.39, the config editor (CFG39 PR 1): New config at 1600 by

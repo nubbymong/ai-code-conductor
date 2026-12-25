@@ -348,12 +348,14 @@ instance of it. You can run many sessions from the same config.
   Any other symbol the app does not take is refused, with a sentence that
   names the character, for example: The remote directory cannot hold &
   (U+0026). A
-  sign-in name with an apostrophe, a backtick, & ( ) { or } cannot be reached
-  yet: the ssh on this computer refuses such a name on its command line, so
-  Add and Check say so before connecting. For an account you sign in there,
-  reach the machine with its saved password, not a key: a key sign-in cannot
-  unlock Windows' data protection there, so a CLI that keeps its sign-in that
-  way cannot sign in.
+  sign-in name with an apostrophe, a backtick, & ( ) { or } works: the ssh on
+  this computer refuses such a name on its command line, so the app names it in
+  a small ssh configuration file of its own, which also includes your own ssh
+  configuration and the system's. Only where this computer's ssh is OpenSSH
+  10.0 can such a name not be reached, and Add and Check say so before
+  connecting. For an account you sign in there, reach the machine with its
+  saved password, not a key: a key sign-in cannot unlock Windows' data
+  protection there, so a CLI that keeps its sign-in that way cannot sign in.
 - **SSH Persistent where logind ends your processes at logout.** An SSH
   Persistent tab goes through the session helper on a checked machine. Where the machine's logind does not end your processes
   when you log out, the helper keeps it until you end it; a Mac has no logind,
@@ -902,8 +904,8 @@ machines it is signed in on; right-click it (or press **Shift+F10**) for
 A state that needs a sentence shows as a word or two, such as **Needs
 attention**; point at it for the sentence. A **throwaway** account drops to
 the free plan on a day you enter in its details (the app cannot detect it):
-from 7 days out its card counts the days left, and on the day it says **Free
-plan**.
+from 7 days out its card counts the days left, on the day itself it says **Last
+day**, and after midnight it says **Free plan** and becomes inactive.
 An account added with no name takes its assistant's name and the next number,
 and its details ask for a better one.
 

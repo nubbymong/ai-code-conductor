@@ -8,10 +8,15 @@
 // behaviour is proven by the codex-conformance job's held-turn cases; this
 // holds the app's side of the rule: what it writes, in which order, and when
 // it writes nothing more.
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, beforeAll, vi } from 'vitest'
 import { submitToCodexComposer, submitIngestionWindowMs, PASTE_START, PASTE_END, TAKE_BACK_KEY, TAKE_BACK_JOIN_KEY, SUBMIT_CLEAR_VERIFY_MS, type ComposerSubmitDeps } from '../../../src/main/providers/codex/composer-submit'
 import { codexDoorMembers } from '../../../src/main/providers/codex/run-screen-doors'
 import type { ScreenLine } from '../../../src/shared/codex-screen'
+
+// The Ask question cases below go through the session input, which finds a session's run screen through the providers.
+const ask = vi.hoisted(() => ({ screen: undefined as unknown }))
+vi.mock('../../../src/main/providers', () => ({ getProvider: () => ({ runScreen: ask.screen }) }))
+vi.mock('../../../src/main/debug-logger', () => ({ logInfo: () => {}, logWarn: () => {}, logError: () => {} }))
 
 const P = String.fromCharCode(0x203a)
 const DOT = String.fromCharCode(0xb7)
@@ -426,6 +431,26 @@ describe('a text that waits for the turn to end', () => {
     const result = await submitToCodexComposer(TEXT, s.deps, { readyWaitMs: 5_000, whileWorking: 'after', stillWanted: () => s.now < 10_000 })
     expect(result).toEqual({ delivered: false, reason: 'session-gone' })
     expect(s.writes).toEqual([])
+  })
+
+  it('a caller that takes it back between the Backspace and the paste of a long text: no paste', async () => {
+    const long = `carry on ${'abcdefghij '.repeat(110).trimEnd()}`
+    const s = codex({ turnEndsAt: 30_000 })
+    const result = await take(s, long, { paste: true, stillWanted: () => !s.writes.includes(TAKE_BACK_JOIN_KEY) })
+    expect(result).toEqual({ delivered: false, reason: 'session-gone' })
+    expect(s.writes).toEqual(['/', TAKE_BACK_JOIN_KEY])
+  })
+
+  // What a caller can still take back ends where the text is written, so it is told just then.
+  it.each([
+    ['a short text', TEXT, {}],
+    ['a long text', `carry on ${'abcdefghij '.repeat(110).trimEnd()}`, { paste: true }],
+  ])('%s: the caller is told once, as the text itself is about to be written', async (_name, text, opts) => {
+    const s = codex({ turnEndsAt: 30_000 })
+    const told: number[] = []
+    const result = await take(s, text, { ...opts, stillWanted: (writing?: boolean) => { if (writing) told.push(s.writes.length); return true } })
+    expect(result).toEqual({ delivered: true })
+    expect(told).toEqual([s.writes.findIndex((w) => w.includes(text))])
   })
 
   const KEYED = [['take 2 of them', {}], ['one line\nand two', { paste: true }], ['a tab\there', { paste: true }]] as const
@@ -1137,5 +1162,69 @@ describe('a text written into a reply the screen does not show (macOS)', () => {
     expect(s.writes).toEqual([HELD, TAKE_BACK_KEY])
     expect(interrupted).toBe(1)
     expect(s.now).toBeLessThan(12_000)
+  })
+})
+
+// 2.1.3-beta.44: Ask's question that was pasted into a turn and taken back waits for the turn to end; until it is
+// typed again it can still be taken back (the session input's Cancel, by way of Codex's ask member).
+describe('an Ask question taken back in a turn, then its Cancel', () => {
+  type Press = (cancel: () => boolean, s: ReturnType<typeof codex>) => void
+  // The session input takes its ports once, for a run that is the same process all along.
+  const run = {} as never
+  beforeAll(async () => {
+    const input = await import('../../../src/main/session-input')
+    input.setSessionInputPorts({ write: () => {}, run: () => run, providerOf: () => 'codex', isAskSession: () => true } as never)
+  })
+
+  /** TEXT handed to Ask while a turn runs: its first paste is read too late and is taken back. `waits` runs once the
+   *  composer is empty and only the turn holds the question (the turn ends 20 s later); `again` as it is pasted a
+   *  second time. */
+  async function handedOff(on: { waits?: Press; again?: Press } = {}) {
+    const input = await import('../../../src/main/session-input')
+    const s = codex({ stall: { after: 1, ms: 900 } })
+    const cancel = (): boolean => input.cancelAskQuestion('sid', TEXT)
+    const pasted = (): number => s.writes.filter((w) => w.includes(paste(TEXT))).length
+    const sleep = s.deps.sleep
+    const seen = { polls: 0, waited: false, again: false }
+    s.deps.sleep = async (ms) => {
+      await sleep(ms)
+      if (!seen.waited && s.writes.includes(TAKE_BACK_KEY) && s.composer === '' && ++seen.polls > 5) {
+        seen.waited = true
+        on.waits?.(cancel, s)
+        s.endTurnAt(s.now + 20_000)
+      }
+      if (!seen.again && pasted() === 2) { seen.again = true; on.again?.(cancel, s) }
+    }
+    ask.screen = codexDoorMembers({ has: () => true, submit: (_sid: string, text: string, opts: object) => submitToCodexComposer(text, s.deps, opts as never) } as never)
+    const notices: Array<{ kind: string }> = []
+    const win = { isDestroyed: () => false, webContents: { send: (_channel: string, n: { kind: string }) => { notices.push(n) } } } as never
+    const result = await input.handOffAskQuestion(win, 'sid', TEXT)
+    return { s, result, seen, notSent: notices.filter((n) => n.kind === 'not-delivered') }
+  }
+
+  it('while it waits for the turn: accepted, and nothing is typed or sent after it', async () => {
+    let accepted: boolean | undefined
+    let writes = 0
+    const { s, result, notSent } = await handedOff({ waits: (cancel, sim) => { writes = sim.writes.length; accepted = cancel() } })
+    expect(accepted).toBe(true)
+    expect(s.writes.slice(writes)).toEqual([])
+    expect(s.sent).toEqual([])
+    expect(result).toEqual({ delivered: false, reason: 'session-gone' })
+    expect(notSent).toEqual([])
+  })
+
+  it('with no Cancel it is typed once, when the turn ends', async () => {
+    const { s, result, seen } = await handedOff()
+    expect(seen.waited).toBe(true)
+    expect(result).toEqual({ delivered: true })
+    expect(s.sent).toEqual([{ text: TEXT, inTurn: false }])
+  })
+
+  it('once it is typed again: refused, as it has gone', async () => {
+    let accepted: boolean | undefined
+    const { s, result } = await handedOff({ again: (cancel) => { accepted = cancel() } })
+    expect(accepted).toBe(false)
+    expect(result).toEqual({ delivered: true })
+    expect(s.sent).toEqual([{ text: TEXT, inTurn: false }])
   })
 })

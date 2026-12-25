@@ -1307,13 +1307,21 @@
    "asks": "options?.ssh",
    "nth": 3,
    "entry": "K14",
-   "why": "A remote start with a saved config gets its credentials from the keychain and the partner terminal is made a plain shell on the machine; both are what a remote start needs and a local start does not."
+   "why": "Before macOS asks, a tab on this computer waits for the notice about its folder, and a tab on a machine waits for the one about the local network it is reached over: each side gets the notice for what it asks of macOS."
   },
   {
    "file": "src/main/ipc/pty-handlers.ts",
    "in": "spawnSession",
    "asks": "options?.ssh",
    "nth": 4,
+   "entry": "K14",
+   "why": "A remote start with a saved config gets its credentials from the keychain and the partner terminal is made a plain shell on the machine; both are what a remote start needs and a local start does not."
+  },
+  {
+   "file": "src/main/ipc/pty-handlers.ts",
+   "in": "spawnSession",
+   "asks": "options?.ssh",
+   "nth": 5,
    "entry": "K14",
    "why": "A remote start with no config id loads nothing from the keychain and so carries no stored credentials; the branch exists so such a start is not given another config’s secrets."
   },
@@ -1329,7 +1337,7 @@
    "file": "src/main/ipc/pty-handlers.ts",
    "in": "spawnSession",
    "asks": "options?.ssh",
-   "nth": 5,
+   "nth": 6,
    "entry": "K14",
    "why": "The canvas stamp of a start (config name and id, account) is the same for both; its folder and its conversation are left out of a remote start's, because a path on another machine is no folder of this computer's and the folder is what finds work an earlier local session of the same project left stranded."
   },

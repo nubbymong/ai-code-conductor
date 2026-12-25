@@ -30,10 +30,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Sentinel now checks the versions on your machines too.
 - Each account offers the models it is served.
 - Switch account is one list. It opens at what you pressed, asks what it needs in one panel, and after a sign-in the session goes on to that account by itself, the status line saying where it is going.
+- The config editor checks the host and user name when you save.
+- On a Mac, the app tells you once what it needs before macOS asks.
+- Ask Conductor shows when your question is waiting and lets you cancel it, and keeps your last five questions that were not sent.
 
 ### Fixed
 - The canvas list no longer says a canvas could not be read when it was only never annotated.
 - On Linux, an account page closed because the key store does not answer offers Start again when no sign-in is kept on it.
+- A user name with an apostrophe or brackets now works on a machine you added.
+- On Codex, a prompt button that starts with / is now sent.
+- Links in an account's claude.ai or ChatGPT page open for screen readers and Voice Access.
+- On Codex, an open panel such as /status is no longer read as text at your prompt.
+- A throwaway account now works all of its last day and goes inactive at midnight after it.
 
 ## [2.1.3-beta.43] - 2026-12-24
 

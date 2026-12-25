@@ -2891,16 +2891,10 @@ describe('the 2.1.3-beta.10 sweep', () => {
     expect(p).toContain('so on another account the Set up Codex page and the Codex row in Settings, Accounts say Codex is installed but its folder is not on PATH, in place of the not-found message and the install commands, and offer Add it to PATH for me. A row in Settings, Accounts that shows Claude Code or Codex as not found checks once by itself when you first see it, so a message like this one shows there without pressing Check again. The app advises')
   })
 
-  it('known issues: a Codex prompt button that starts with / is typed but not sent, with its workaround (#746)', () => {
-    const k = body('known-issues')
-    const para = k.split('\n\n').find((x) => x.startsWith('On a Codex session, a command bar prompt button whose text starts with / (for example /compact)'))!
-    expect(para).toContain("is typed into Codex's prompt but not sent.")
-    expect(para).toContain("A Watchdog retry message that starts with / is left in Codex's prompt the same way, with no note.")
-    expect(para).not.toContain('The same goes for a Watchdog retry message')
-    expect(para).toContain('Workaround: press Enter in the session to send it.')
-    // The command bar's own words for that case (a state and an action since
-    // 2.1.3-beta.32).
-    expect(src('renderer', 'components', 'CommandBar.tsx')).toContain("'not-drawn': 'Not sent: check the prompt',")
+  // 2.1.3-beta.44: it is sent, as one of Codex's commands, so no such known issue is left.
+  it('known issues: nothing says a Codex prompt button or retry that starts with / is left unsent (#746)', () => {
+    expect(body('known-issues')).not.toContain('a command bar prompt button whose text starts with /')
+    expect(body('known-issues')).not.toContain('A Watchdog retry message that starts with /')
   })
 
   it('the Watchdog section says a Codex retry is not typed once its limit has cleared (#746)', () => {

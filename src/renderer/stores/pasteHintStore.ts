@@ -41,6 +41,8 @@ export interface TabNotice {
    *  a chip after its words (a tab on another machine). */
   where?: string
   action?: ToastAction
+  /** Told of the user's own Dismiss (More), never of a resolve: for a giver that says it elsewhere too. */
+  onDismiss?: () => void
   /** 2.1.3-beta.34 (Restart session v2): the More menu's own items, above
    *  Copy line ("Restart without update"). */
   menu?: readonly ToastAction[]

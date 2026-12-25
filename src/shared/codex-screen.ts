@@ -1060,9 +1060,10 @@ export function codexComposerDraft(lines: ScreenLine[] | null | undefined, model
 }
 
 /** #880: whether the screen shows a list of Codex's that takes keys (its
- *  model or resume picker, any numbered choices) where no composer stands on a
- *  footer: the glyph on one row among numbered rows, or a list's key hint at
- *  the bottom. A numbered text at a composer with its footer is the user's. */
+ *  model or resume picker, any numbered choices, a panel such as /status)
+ *  where no composer stands on a footer: the glyph on one row among numbered
+ *  rows, or a list's or a panel's key hints at the bottom. A numbered text at
+ *  a composer with its footer is the user's. */
 export function codexListShown(lines: ScreenLine[] | null | undefined, models?: CodexFooterModels | null): boolean {
   if (!lines || lines.length === 0) return false
   if (codexPickerShown(lines)) return true
@@ -1070,12 +1071,14 @@ export function codexListShown(lines: ScreenLine[] | null | undefined, models?: 
   const i = composerIndex(shown)
   if (i >= 0 && composerBox(lines, shown, i, footerRe(models))?.onFooter) return false
   const bottom = lines.filter(nonBlank).slice(-1)[0]
-  if (bottom && LIST_HINT_RE.test(bottom.text)) return true
+  if (bottom && (LIST_HINT_RE.test(bottom.text) || PANEL_HINT_RE.test(bottom.text))) return true
   const row = composerIndex(lines)
   return row >= 0 && LIST_CHOICE_RE.test(lines[row].text) && [lines[row - 1], lines[row + 1]].some((l) => !!l && LIST_SIBLING_RE.test(l.text))
 }
 /** A list's key hint ("enter resume ... esc exit"). */
 const LIST_HINT_RE = /^\s{0,6}enter \S.*\besc \S/i
+/** A panel's key hints, parted by dots, the last one leaving it ("... c copy all . esc close"). */
+const PANEL_HINT_RE = new RegExp(`^ {1,8}\\S.*? ${MIDDLE_DOT} esc (?:close|back|exit)\\s*$`)
 /** A numbered choice with the selection mark, and one beside it without. */
 const LIST_CHOICE_RE = new RegExp(`^[${GLYPHS}] \\d{1,2}\\. `)
 const LIST_SIBLING_RE = /^ {2}\d{1,2}\. /

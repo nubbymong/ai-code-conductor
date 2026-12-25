@@ -1818,7 +1818,7 @@ if (!gotTheLock) {
         return r && r.ok ? r.usage : null
       },
     })
-    // Owner, 12 Dec 2026: a throwaway account becomes inactive on its day:
+    // Owner, 12 Dec 2026: a throwaway account becomes inactive after its day:
     // at start (an account already past it, once), then at a checker turn
     // once this computer's day has changed. First, then the usage repair.
     const throwawayDeps: ThrowawayExpiryDeps = {

@@ -2469,9 +2469,9 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
     const from = mainLines.length
     const id = await launchConfig(page, AMPERSAND.label)
     // The tab writes a launch that failed in its terminal (TerminalView, describeLaunchFailure): the door's
-    // message, its issues as JSON (a backslash doubled), which the rows may wrap; read without white space.
+    // one line, the refused field and its sentence, which the rows may wrap; read without white space.
     const flat = (s: string) => s.replace(/\s+/g, '')
-    const want = flat(JSON.stringify(AMPERSAND_REFUSED).slice(1, -1))
+    const want = flat(`ssh.remotePath: ${AMPERSAND_REFUSED}`)
     const until = Date.now() + 30_000
     let screen = ''
     while (Date.now() < until && !flat(screen).includes(want)) { screen = await screenOf(page, id); await sleep(250) }

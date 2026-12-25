@@ -265,7 +265,7 @@ describe('the opening question', () => {
     start({ isAsk: true, askPrompt: `${EMOJI} how do I hide tips? ${EMOJI}` })
     await tick(20)
     expect(h.submits[0].text).toBe(' how do I hide tips? ')
-    expect(h.sent[0].payload).toEqual({ sessionId: SID, kind: 'removed', count: 2 })
+    expect(h.sent[0].payload).toEqual({ sessionId: SID, kind: 'removed', count: 2, question: `${EMOJI} how do I hide tips? ${EMOJI}` })
     expect(h.events.indexOf('notice removed')).toBeLessThan(h.events.indexOf('submit'))
     killPty(SID)
   })
@@ -274,7 +274,7 @@ describe('the opening question', () => {
     h.submitAnswer = { delivered: false, reason: 'prompt-on-screen' }
     start({ isAsk: true, askPrompt: 'how do I add an account?' })
     await tick(20)
-    expect(h.sent.map((n) => n.payload)).toEqual([{ sessionId: SID, kind: 'not-delivered', reason: 'prompt-on-screen' }])
+    expect(h.sent.map((n) => n.payload)).toEqual([{ sessionId: SID, kind: 'not-delivered', reason: 'prompt-on-screen', question: 'how do I add an account?' }])
     killPty(SID)
   })
 
@@ -283,8 +283,8 @@ describe('the opening question', () => {
     await tick(20)
     expect(h.submits).toEqual([])
     expect(h.sent.map((n) => n.payload)).toEqual([
-      { sessionId: SID, kind: 'removed', count: 2 },
-      { sessionId: SID, kind: 'not-delivered', reason: 'refused-text' },
+      { sessionId: SID, kind: 'removed', count: 2, question: EMOJI + EMOJI },
+      { sessionId: SID, kind: 'not-delivered', reason: 'refused-text', question: EMOJI + EMOJI },
     ])
     killPty(SID)
   })
@@ -386,7 +386,7 @@ describe('a question for the live Ask tab', () => {
     await tick(5)
     expect(await handOffAskQuestion(fakeWin, SID, `and then? ${EMOJI}`)).toEqual({ delivered: true })
     expect(h.submits).toEqual([{ sessionId: SID, text: 'and then? ', readyWaitMs: ASK_READY_WAIT_MS }])
-    expect(h.sent[0].payload).toEqual({ sessionId: SID, kind: 'removed', count: 1 })
+    expect(h.sent[0].payload).toEqual({ sessionId: SID, kind: 'removed', count: 1, question: `and then? ${EMOJI}` })
     expect(h.ptyWrites).toEqual([])
     killPty(SID)
   })

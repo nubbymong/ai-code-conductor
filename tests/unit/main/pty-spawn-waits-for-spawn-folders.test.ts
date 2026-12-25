@@ -126,6 +126,7 @@ vi.mock('../../../src/main/claude-start-lookup', async (importOriginal) => ({
   awaitClaudeStartLookup: () => lookup.settled,
 }))
 
+const { beforeLocalNetwork, forgetMacNoticesForTest } = await import('../../../src/main/mac-permission')
 const { registerPtyHandlers } = await import('../../../src/main/ipc/pty-handlers')
 registerPtyHandlers(() => ({} as never))
 const spawn = handlers.get('pty:spawn')!
@@ -418,6 +419,8 @@ describe('what the folders ahead do not hold', () => {
   // drop the shellOnly check (the sign-in tab is the one launch it decides:
   // the plain terminal tab names no provider, so it is no Claude Code launch).
   it('a launch over SSH, a terminal-only one, a Codex one and a sign-in tab start without waiting for them', async () => {
+    // On a Mac, a start over SSH to a machine on the local network waits for a notice, once a run: said already here.
+    await beforeLocalNetwork('build-box', null)
     holdTheFolders()
     // Each shape, and whether it is held at all: a Codex launch is, for its
     // account, never for the folders.
@@ -440,6 +443,24 @@ describe('what the folders ahead do not hold', () => {
       }
     } finally {
       ahead.open()
+    }
+  })
+
+  it('the first start over SSH to a local machine on a Mac waits for the notice and for nothing else', async () => {
+    const real = process.platform
+    Object.defineProperty(process, 'platform', { value: 'darwin', configurable: true })
+    forgetMacNoticesForTest()
+    try {
+      holdTheFolders()
+      const options = { cwd: 'C:/w', ssh: { host: 'build-box', port: 22, username: 'dev', remotePath: '~/proj' } }
+      expect(await outcome(spawn({}, S, options))).toBe('started')
+      expect(beginSpawnPreparation).toHaveBeenCalledTimes(1)
+      expect([ahead.runs, tokens.asked.length]).toEqual([0, 0])
+      expect(await outcome(spawn({}, 'd1d2e3f4a5b6c1d2e3f4a5b6', options))).toBe('started')
+      expect(beginSpawnPreparation, 'the notice is said: the next start is not held').toHaveBeenCalledTimes(1)
+    } finally {
+      ahead.open()
+      Object.defineProperty(process, 'platform', { value: real, configurable: true })
     }
   })
 

@@ -16,6 +16,8 @@ vi.mock('electron', () => ({
 const spawnPty = vi.fn()
 vi.mock('../../../src/main/pty-manager', () => ({
   spawnPty, writePty: vi.fn(), resizePty: vi.fn(), killPty: vi.fn(), getSshFlow: vi.fn(), endSshRemote: vi.fn(),
+  // A held start (on a Mac, the local network notice) goes on as it would be spawned at once.
+  beginSpawnPreparation: (win: unknown, sid: string) => ({ current: true, spawn: (o: unknown) => spawnPty(win, sid, o), abandon: () => {} }),
   // P3.13: no session is held here (the one-at-a-time rule has its own files).
   isSessionLiveOrStarting: () => false,
 }))

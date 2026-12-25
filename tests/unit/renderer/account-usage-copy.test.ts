@@ -31,9 +31,9 @@ describe('the Feature Guide', () => {
     expect(a).toContain('a tab that attaches to a session its machine kept files under the account that session was launched on')
   })
 
-  it('a throwaway account becomes inactive on its day; Make active sticks; never the primary or the last active', () => {
+  it('a throwaway account becomes inactive after its day; Make active sticks; never the primary or the last active', () => {
     const a = section('accounts')
-    expect(a).toContain('on the day it says Free plan and becomes inactive. Make it active again in its details and it stays active; a later day you set arms it again.')
+    expect(a).toContain('and on the day itself Last day; at the midnight that ends that day it says Free plan and becomes inactive. Make it active again in its details and it stays active; a later day you set arms it again.')
     expect(a).toContain('The primary account and the last active account are never made inactive this way, and a session running on it is left alone.')
   })
 

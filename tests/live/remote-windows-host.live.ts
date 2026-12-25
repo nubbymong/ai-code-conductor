@@ -126,9 +126,10 @@ import type { RemoteLaunchPlan } from '../../src/main/remote-helper/session'
 import type { HelperLimitsReport } from '../../src/shared/helper-limits'
 import { _resetMachineLimitsForTest } from '../../src/main/remote-helper/machine-limits'
 import { checkTarget } from './never-hosts'
-import { RemoteMachines, launchHash, scriptHostOf, type MachineStore, type RemoteMachineRecord } from '../../src/main/remote-helper/machines'
-import { reasonDataText } from '../../src/shared/machine-reason-words'
-import { afterHashLine, newNonce, nodeSshRunner, openScriptStream, runScript, sshEndUnexplained, sshFailure, sshUserProblem, USER_SSH_REFUSED, type ExecResult } from '../../src/main/remote-helper/ssh-exec'
+import { RemoteMachines, WINDOWS_PROBE_CLIS, launchHash, scriptHostOf, type MachineStore, type RemoteMachineRecord } from '../../src/main/remote-helper/machines'
+import { afterHashLine, newNonce, nodeSshRunner, openScriptStream, readScriptResult, runScript, sshEndUnexplained, sshFailure, type ExecResult } from '../../src/main/remote-helper/ssh-exec'
+import { userNeedsFile } from '../../src/main/remote-helper/ssh-user-file'
+import { readWindowsProbe } from '../../src/main/remote-helper/windows-probe'
 import { holderLabel, scriptCommand, scriptText } from '../../src/main/remote-helper/scripts'
 import { RemoteHelperPty, machineStepLaunchSpec, remoteHelperCommands, remoteSessionId, stepPtyId } from '../../src/main/remote-helper/session'
 import { machineSystems, plainTerminalLaunchOf, remoteLaunchOf, setRemoteHelperDeps, type RemoteHelperDeps } from '../../src/main/remote-helper'
@@ -221,8 +222,8 @@ function onHostArgs(a: Account, command: string): string[] {
 }
 
 /** Lane L7 part 2f: whether the ssh here refuses this account's name on its
- *  command line, by the app's own rule (ssh-exec.ts sshUserProblem). */
-const nameRefusedOnCommandLine = (a: Account): boolean => sshUserProblem(a.user, null) !== null
+ *  command line, by the app's own rule (ssh-user-file.ts userNeedsFile). */
+const nameRefusedOnCommandLine = (a: Account): boolean => userNeedsFile(a.user, null)
 
 /** Lane L7 part 2f: onHost for an account whose name the ssh here refuses on
  *  its command line (an apostrophe: valid_ruser): its name and key named by an
@@ -2056,10 +2057,10 @@ describe('a Windows machine as a host (plan 2.1.3-beta.30, section 5)', () => {
   // Lane L7 part 2f (the owner's rule of 6 Dec 2026: Sean O'Brien's name), on
   // windows-x64: the apostrophe-name account. The ssh here refuses its name
   // on its command line (valid_ruser; the 9.5p2 Windows ships carries the
-  // check), so the app says why before any ssh starts (Add's question is not
-  // asked); the machine itself takes the name, by an ssh config file's User.
+  // check), so the app names it in a configuration file of its own
+  // (ssh-user-file.ts), which includes the run's ssh config and so its key.
   if (LEG.id === 'windows-x64' && !X64_NODE_ROUND) {
-    it('1b. an account named with a space and an apostrophe (lane L7 part 2f): the ssh here refuses its name on its command line, the app says why before ssh starts, and it signs in by an ssh config file\'s User', async () => {
+    it('1b. an account named with a space and an apostrophe (lane L7 part 2f; 2.1.3-beta.44): the ssh here refuses its name on its command line, and the app reaches it by a configuration file of its own', async () => {
       const a = account('apostrophe-name')
       expect(a.user).toBe("aicc O'Brien")
       const reading: Record<string, unknown> = { user: a.user }
@@ -2069,18 +2070,22 @@ describe('a Windows machine as a host (plan 2.1.3-beta.30, section 5)', () => {
         reading.commandLine = { status: g.status, err: String(g.stderr ?? '').trim().slice(0, 300) }
         expect(g.status, JSON.stringify(reading.commandLine)).not.toBe(0)
         expect(String(g.stderr ?? '')).toContain('remote username contains invalid characters')
-        // The app's Add: why, in its own words, before any ssh starts.
+        // The app's Add asks its question.
         const q = await machinesWith(memoryStore()).prepare([{ id: 'e2e', label: 'e2e host', sessionType: 'ssh', sshConfig: { host: hosts.host, port: hosts.port, username: a.user, remoteOs: 'windows' } }], 'e2e')
         reading.prepare = q
-        // 2.1.3-beta.32 (plan D57): with its code, and the ssh's refusal as its data, bounded.
-        expect(q).toEqual({ ok: false, message: `It cannot be added: ${USER_SSH_REFUSED}.`, messageCode: 'target-refused', messageData: reasonDataText(USER_SSH_REFUSED) })
-        // The machine takes the name: by an ssh config file's User.
-        const r = onHostByConfig(a, TOOLS.hostFacts)
-        const facts = TOOLS.readHostFacts(r.out)
-        reading.byConfig = { status: r.status, ...facts, err: r.status === 0 ? undefined : r.err }
-        expect(r.status, r.err).toBe(0)
-        expect(facts.who.split('\\').pop()).toBe(a.user)
-        expect(facts.profile).toMatch(/\\aicc O'Brien(\.[^\\]+)?$/)
+        expect(q.ok, JSON.stringify(q)).toBe(true)
+        // The app's own ssh signs in: the user in its file, the run's key in the included config.
+        useKey(a)
+        const n = newNonce()
+        const r = await runScript(runner, { host: hosts.host, port: hosts.port, user: a.user }, 'probe', [n, newNonce(), newNonce(), WINDOWS_PROBE_CLIS], { firstConnection: true, host: { flavour: 'windows' } })
+        const res = readScriptResult(r.stdout, n)
+        reading.probe = { code: r.code, ok: res?.ok ?? null, err: r.stderr.slice(0, 600) }
+        expect(res?.ok, JSON.stringify(reading.probe)).toBe(true)
+        const read = readWindowsProbe(res!.values, WINDOWS_PROBE_CLIS)
+        if (!read.ok) throw new Error(`the probe's answer did not read: ${read.key} ${read.why}`)
+        reading.account = read.probe.account
+        expect(read.probe.account.split('\\').pop()).toBe(a.user)
+        expect(read.probe.home).toMatch(/\\aicc O'Brien(\.[^\\]+)?$/)
       } finally {
         note('apostrophe-name', reading)
       }

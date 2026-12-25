@@ -30,11 +30,12 @@ beforeEach(() => {
 })
 import {
   EXIT_AFTER_OUTPUT_MS, ExecStream, PREAMBLE_MAX, execArgv, markedLines, nodeSshRunner, notStartedLogLine, openScriptStream, parseSshVersion, readHashLine, readScriptLines, readScriptResult, runScript, sshEnv, sshFailure, targetProblem,
-  USER_BACKSLASH_REFUSED, USER_DOLLAR_REFUSED, USER_NAME_REFUSED, USER_MAX, USER_SSH_REFUSED, STDERR_MAX, STDERR_TAIL, exitText, localSshEnd, readExecStatus, sshUserProblem, userNameFits,
+  USER_NAME_REFUSED, USER_MAX, USER_SSH_REFUSED, USER_SSH_10_REFUSED, STDERR_MAX, STDERR_TAIL, exitText, localSshEnd, readExecStatus, sshUserProblem, userNameFits,
   SSH_NOT_CONNECTED, SSH_OWN_CONFIG, isFinalSshFailure, sshBeforeSessionLine, sshConnectionLine, sshEndUnexplained,
   type SshRunner, type SpawnFn,
 } from '../../../src/main/remote-helper/ssh-exec'
 import { windowsScriptCommand } from '../../../src/main/remote-helper/scripts-windows'
+import { userNeedsFile } from '../../../src/main/remote-helper/ssh-user-file'
 import type { ScriptStatusReading } from '../../../src/main/remote-helper/host-scripts'
 import { ANCHOR_HELD, REMOTE_AWAY_SECS, scriptCommand, scriptText, holderLabel, type ScriptName } from '../../../src/main/remote-helper/scripts'
 import { FakeChild, FakeSsh } from './fake-ssh'
@@ -691,8 +692,8 @@ describe('ssh exec: the user name rule (C14)', () => {
       for (const platform of ['win32', 'darwin', 'linux']) {
         Object.defineProperty(process, 'platform', { value: platform, configurable: true })
         // Lane L7 part 2f: every name of TAKEN that ssh takes on its command line
-        // (the ones it refuses there are refused before ssh starts: the describe below).
-        const reachable = TAKEN.filter((u) => sshUserProblem(u, [9, 5]) === null)
+        // (the ones it refuses there are named in the app's own file: the describe below).
+        const reachable = TAKEN.filter((u) => !userNeedsFile(u, [9, 5]))
         expect(reachable).toContain('aicc sp')
         expect(reachable).toContain('CORP\\aicc sp')
         for (const user of reachable) {
@@ -835,58 +836,56 @@ describe('ssh exec: a Windows exec\'s end status (C1)', () => {
 
 // ── 2.1.3-beta.30, plan C14, step L5.7's recheck (part 1's Opus MINOR) ──────
 
-// OpenSSH from 10.6 refuses a backslash in a user name given on its command
-// line. The app refuses such a name for that ssh before it starts, in its own
-// words, where ssh's would read as the machine's; the user@domain form signs in.
-describe('ssh exec: a backslash in a user name and the ssh on this computer', () => {
-  it('is taken by an ssh before 10.6 and refused, before anything starts, by 10.6 and later', () => {
-    const user = 'CORP\\dev'
-    expect(user).toHaveLength(8)
-    expect(execArgv({ ...T, user }, { version: [10, 5] }, 'C').slice(-5)).toEqual(['-l', user, '--', 'rocky.lan', 'C'])
-    expect(execArgv({ ...T, user }, { version: [9, 6] }, 'C')).toContain(user)
-    for (const version of [[10, 6], [10, 7], [11, 0]] as Array<[number, number]>) {
-      expect(() => execArgv({ ...T, user }, { version }, 'C'), String(version)).toThrow(`The machine cannot be reached through the session helper: ${USER_BACKSLASH_REFUSED}.`)
-    }
-    // A version ssh -V did not give is not read as 10.6: ssh says its own words then.
-    expect(execArgv({ ...T, user }, { version: null }, 'C')).toContain(user)
-    // A name with no backslash is untouched by 10.6.
-    expect(execArgv({ ...T, user: 'dev@corp' }, { version: [10, 6] }, 'C')).toContain('dev@corp')
-    expect(USER_BACKSLASH_REFUSED).toBe('the ssh on this computer (OpenSSH 10.6 or later) refuses a backslash in a user name; use the user@domain form (for example dev@CORP), which the session helper takes too')
-  })
-})
+// OpenSSH refuses some user names on its command line: ' ` & ( ) { } (ssh.c
+// valid_ruser: "remote username contains invalid characters", from 9.6 and in
+// earlier builds that carry the same fix, the 9.5p2 Windows ships among them),
+// and from 10.6 a backslash or a $. The shared rule takes them (Windows allows
+// them), so the app names such a user in a configuration file of its own
+// instead (ssh-user-file.ts; its cases are ssh-user-file.test.ts).
+describe('ssh exec: a user name ssh refuses on its command line', () => {
+  const NO_PLACE = 'The machine cannot be reached through the session helper: its user name is not given to ssh on its command line.'
 
-// Lane L7 part 2f: OpenSSH refuses a user name named on its command line that
-// holds ' ` & ( ) { } (ssh.c valid_ruser: "remote username contains invalid
-// characters"): from 9.6, and in earlier builds that carry the same fix (the
-// 9.5p2 Windows ships: `ssh -G -l "aicc O'Brien" 127.0.0.1` says so on Windows
-// 11, no connection made; Git's 10.0p2 too). The shared rule takes those
-// (Windows allows them), so the app says why, whatever the version, before ssh
-// starts; from 10.6 a $ too.
-describe('ssh exec: an apostrophe and the other characters OpenSSH refuses on its command line, and the ssh on this computer', () => {
-  it('each is refused in the app\'s words, before anything starts, whatever the version (Windows\' own 9.5p2 refuses them too)', () => {
+  it('goes with -F and no -l, whatever the version, and is never written on the command line', () => {
     for (const user of ["Sean O'Brien", "aicc O'Brien", 'a`b', 'a&b', 'a(b', 'a)b', 'a{b', 'a}b', "CORP\\Sean O'Brien"]) {
       expect(userNameFits(user), user).toBe(true)
-      // (From 10.6 a name with a backslash is refused for that first: the describe above.)
-      for (const version of [[8, 9], [9, 5], [9, 6], [9, 9], [10, 5], ...(user.includes('\\') ? [] : [[10, 6]]), null] as Array<[number, number] | null>) {
-        expect(sshUserProblem(user, version), `${user} ${String(version)}`).toBe(USER_SSH_REFUSED)
-        expect(() => execArgv({ ...T, user }, { version }, 'C'), `${user} ${String(version)}`).toThrow(`The machine cannot be reached through the session helper: ${USER_SSH_REFUSED}.`)
+      for (const version of [[8, 9], [9, 5], [9, 6], [9, 9], [10, 1], [10, 6], null] as Array<[number, number] | null>) {
+        expect(sshUserProblem(user, version), `${user} ${String(version)}`).toBeNull()
+        expect(() => execArgv({ ...T, user }, { version }, 'C'), `${user} ${String(version)}`).toThrow(NO_PLACE)
+        const a = execArgv({ ...T, user }, { version, userFile: '/x/config' }, 'C')
+        expect(a, `${user} ${String(version)}`).not.toContain('-l')
+        expect(a, `${user} ${String(version)}`).not.toContain(user)
+        expect(a.slice(a.indexOf('-F'), a.indexOf('-F') + 2)).toEqual(['-F', '/x/config'])
+        expect(a.slice(-5)).toEqual(['-p', '2222', '--', 'rocky.lan', 'C'])
       }
     }
     // A space, a letter outside ASCII, ! ^ % # ~: every version takes them, one argument after -l.
     for (const user of ['Space Name', 'aicc sp', 'aicc-\u00e9l\u00e9ve', 'a!b', 'a^b', 'a%b', 'a#b', 'a~b']) {
-      for (const version of [[9, 5], [9, 6], [10, 6], [11, 0], null] as Array<[number, number] | null>) {
+      for (const version of [[9, 5], [9, 6], [10, 0], [10, 6], [11, 0], null] as Array<[number, number] | null>) {
         expect(sshUserProblem(user, version), `${user} ${String(version)}`).toBeNull()
         expect(execArgv({ ...T, user }, { version }, 'C').slice(-5), `${user} ${String(version)}`).toEqual(['-l', user, '--', 'rocky.lan', 'C'])
       }
     }
-    expect(USER_SSH_REFUSED).toBe('the ssh on this computer refuses a user name that holds an apostrophe, a backtick, & ( ) { or } when it is named on its command line, as the app names it (OpenSSH 9.6 and later, and the earlier builds with the same fix, the 9.5p2 Windows ships among them), so this account cannot be reached through it yet')
   })
 
-  it('a $ is taken before 10.6 and refused from 10.6, in the app\'s words', () => {
-    expect(sshUserProblem('a$b', [10, 5])).toBeNull()
-    expect(execArgv({ ...T, user: 'a$b' }, { version: [9, 6] }, 'C').slice(-5)).toEqual(['-l', 'a$b', '--', 'rocky.lan', 'C'])
-    expect(sshUserProblem('a$b', [10, 6])).toBe(USER_DOLLAR_REFUSED)
-    expect(sshUserProblem('a$b', null)).toBeNull()
-    expect(USER_DOLLAR_REFUSED).toBe('the ssh on this computer (OpenSSH 10.6 or later) refuses a $ in a user name, so this account cannot be reached through it; an ssh before 10.6 can reach it')
+  it('a backslash and a $ are on the command line before 10.6, in the file from it', () => {
+    for (const user of ['CORP\\dev', 'a$b']) {
+      expect(execArgv({ ...T, user }, { version: [10, 5] }, 'C').slice(-5)).toEqual(['-l', user, '--', 'rocky.lan', 'C'])
+      // A version ssh -V did not give is not read as 10.6: ssh says its own words then.
+      expect(execArgv({ ...T, user }, { version: null }, 'C')).toContain(user)
+      for (const version of [[10, 6], [10, 7], [11, 0]] as Array<[number, number]>) {
+        expect(() => execArgv({ ...T, user }, { version }, 'C'), String(version)).toThrow(NO_PLACE)
+        expect(sshUserProblem(user, version)).toBeNull()
+      }
+    }
+    // A name with no backslash is untouched by 10.6.
+    expect(execArgv({ ...T, user: 'dev@corp' }, { version: [10, 6] }, 'C')).toContain('dev@corp')
+  })
+
+  it('OpenSSH 10.0 checks the file too, so such a name is refused there, in the app\'s words, before anything starts', () => {
+    expect(sshUserProblem("o'brien", [10, 0])).toBe(USER_SSH_10_REFUSED)
+    expect(() => execArgv({ ...T, user: "o'brien" }, { version: [10, 0], userFile: '/x/config' }, 'C')).toThrow(`The machine cannot be reached through the session helper: ${USER_SSH_10_REFUSED}.`)
+    expect(USER_SSH_10_REFUSED).toBe('the ssh on this computer (OpenSSH 10.0) refuses this user name even from a configuration file, so this account cannot be reached through it; an ssh before or after 10.0 can reach it')
+    expect(USER_SSH_REFUSED).toBe('the ssh on this computer refuses this user name on its command line, and it holds a character the app does not write in a configuration file (a % or a ${ among them), so this account cannot be reached through it')
+    expect(sshUserProblem("o'brien%x", [9, 5])).toBe(USER_SSH_REFUSED)
   })
 })

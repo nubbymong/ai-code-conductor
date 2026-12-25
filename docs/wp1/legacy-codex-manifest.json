@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-25T08:52:07.780Z",
-  "head": "1fb9e49bf84d6e48f839bccb6a9594a7108fa542",
-  "tree": "397a1b92884748690458e68ed7d8944cedf99ca2",
+  "generatedAt": "2026-12-25T08:57:57.073Z",
+  "head": "8f2e8c4c8401852f03c84682b8b262f8c09de93a",
+  "tree": "db8d11512ff20bd115a56480738dbdb9a6ca5d61",
   "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 6601,
-  "excludedFileCount": 1221,
-  "scannedFileCount": 5380,
+  "trackedFileCount": 6614,
+  "excludedFileCount": 1222,
+  "scannedFileCount": 5392,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -140,8 +140,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1457,
-  "pathDigest": "caa0341a41e25307f99ca16d6b100d80b7c3fe2ad6de17d73a6dd163b5f54b4f",
+  "matchedPathCount": 1459,
+  "pathDigest": "221c9a0b2cb1e6593379dd5a4e9f59824317f06397c8b4e43d66e39f8ac428b0",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -2281,7 +2281,7 @@
         "P01",
         "P14"
       ],
-      "lineCount": 177
+      "lineCount": 178
     },
     {
       "path": "src/main/providers/codex/conversation-carry.ts",
@@ -2535,7 +2535,7 @@
         "P01",
         "P14"
       ],
-      "lineCount": 33
+      "lineCount": 35
     },
     {
       "path": "src/main/providers/codex/session-flags.ts",
@@ -3605,7 +3605,7 @@
         "P07",
         "P11"
       ],
-      "lineCount": 33
+      "lineCount": 32
     },
     {
       "path": "src/renderer/lib/askConductorGate.ts",
@@ -4187,7 +4187,7 @@
         "P12",
         "P14"
       ],
-      "lineCount": 330
+      "lineCount": 328
     },
     {
       "path": "src/shared/ask-conductor-provider.ts",
@@ -5378,6 +5378,14 @@
       "lineCount": 9
     },
     {
+      "path": "tests/helpers/codex-status-panel.ts",
+      "predicates": [
+        "P01",
+        "P13"
+      ],
+      "lineCount": 2
+    },
+    {
       "path": "tests/helpers/home-guard-core.mjs",
       "predicates": [
         "P04",
@@ -5520,7 +5528,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 483,
+      "lineCount": 492,
       "truncated": true
     },
     {
@@ -5540,7 +5548,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 95
+      "lineCount": 98
     },
     {
       "path": "tests/integration/codex-rights-lib.test.ts",
@@ -6376,7 +6384,7 @@
         "P01",
         "P13"
       ],
-      "lineCount": 222
+      "lineCount": 236
     },
     {
       "path": "tests/unit/main/codex-composer-turn.test.ts",
@@ -6384,7 +6392,7 @@
         "P01",
         "P13"
       ],
-      "lineCount": 159
+      "lineCount": 166
     },
     {
       "path": "tests/unit/main/codex-effort-allowlist.test.ts",
@@ -6614,7 +6622,7 @@
         "P01",
         "P13"
       ],
-      "lineCount": 108
+      "lineCount": 112
     },
     {
       "path": "tests/unit/main/codex-title-busy.test.ts",
@@ -7422,6 +7430,13 @@
       "lineCount": 15
     },
     {
+      "path": "tests/unit/main/pty-start-mac-folder.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 1
+    },
+    {
       "path": "tests/unit/main/pty-transcripts-off-restore.test.ts",
       "predicates": [
         "P13"
@@ -7696,7 +7711,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 57
+      "lineCount": 62
     },
     {
       "path": "tests/unit/main/session-resume-enrich.test.ts",
@@ -9357,7 +9372,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 40
+      "lineCount": 51
     },
     {
       "path": "tests/unit/renderer/beta25-release-copy.test.ts",
@@ -11306,7 +11321,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 827,
+      "lineCount": 825,
       "truncated": true
     },
     {
@@ -11330,7 +11345,7 @@
         "P01",
         "P13"
       ],
-      "lineCount": 101
+      "lineCount": 113
     },
     {
       "path": "tests/unit/shared/codex-screen-footer-model.test.ts",

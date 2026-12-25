@@ -17,6 +17,7 @@ import {
   codexFootedReads, codexPromptBoxText, codexQuestionReading, readCodexScreen, readXtermScreen, type ScreenLine,
 } from '../../../src/shared/codex-screen'
 import { pasteShown } from '../../helpers/codex-paste-shown'
+import { STATUS_PANEL_ROWS } from '../../helpers/codex-status-panel'
 
 const WIDTH = 120
 const DOT = '\u00b7'
@@ -383,5 +384,38 @@ describe('#880: a prompt with no footer is read to the end of what stands in it'
   it('the user\'s own words on the row under it keep the Enter back', () => {
     expect(typed([`${GLYPH} carry on please`, '  and my own words'], 'carry on please')).toBe(false)
     expect(typed([`${GLYPH} carry on`, '', '  please', '  and my own words'], 'carry on\n\nplease')).toBe(false)
+  })
+})
+
+// 2.1.3-beta.44: a panel Codex opens over its composer (/status in 0.180.0) is a list: its rows take the keys.
+describe('a panel of Codex\'s own with its key hints on the bottom row', () => {
+  const panel = STATUS_PANEL_ROWS.map(line)
+
+  it('reads as a list: no prompt, and the conversation above it is not the text at the prompt', () => {
+    expect(codexListShown(panel)).toBe(true)
+    expect(readCodexScreen(panel).screen).toBe('no-prompt')
+    expect(codexComposerDraft(panel)).toBeNull()
+    expect(codexDialogShown(panel)).toBe(false)
+  })
+
+  it.each(['esc close', 'esc back', 'esc exit'])('a bottom row of hints parted by dots that ends in "%s"', (last) => {
+    expect(codexListShown([...panel.slice(0, -1), line(`  c copy all ${DOT} ${last}`)])).toBe(true)
+  })
+
+  it.each<[string, string]>([
+    ['one hint alone', '  esc close'],
+    ['words after it', `  c copy all ${DOT} esc close the panel`],
+    ['no dot before it', '  press esc close'],
+  ])('%s does not count', (_name, bottom) => {
+    expect(codexListShown([...panel.slice(0, -1), line(bottom)])).toBe(false)
+  })
+
+  it('the user\'s own words at a composer with its footer stay a text', () => {
+    for (const composer of [[line(`${GLYPH} press q ${DOT} esc close`)], [line(`${GLYPH} a long line that says`), line(`  press q ${DOT} esc close`)]]) {
+      const lines = screen(composer, FOOTER)
+      expect(codexListShown(lines)).toBe(false)
+      expect(readCodexScreen(lines).screen).toBe('ready')
+      expect(readCodexScreen(lines).text).toContain('esc close')
+    }
   })
 })

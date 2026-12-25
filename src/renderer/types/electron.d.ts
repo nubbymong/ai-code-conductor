@@ -1072,6 +1072,8 @@ export interface ElectronAPI {
     /** Give a live Ask tab its next question through main's submit primitive
      *  (never raw keystrokes and a carriage return). */
     handOff: (args: { sessionId: string; question: string }) => Promise<SubmitTextResult>
+    /** Take back a question that waits for its prompt: nothing is typed for it later. */
+    cancel: (args: { sessionId: string; question: string }) => Promise<boolean>
     /** Main's one-line notices for the dock: characters removed, or a question not delivered. */
     onNotice: (cb: (notice: AskConductorNotice) => void) => () => void
     /** 2.1.3-beta.34: the window's newest app state for Ask Conductor's

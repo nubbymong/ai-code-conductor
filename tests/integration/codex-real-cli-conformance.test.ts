@@ -121,7 +121,7 @@ import { execFileSync } from 'node:child_process'
 import { Terminal } from '@xterm/headless'
 import { spawn as spawnPty, type IPty } from 'node-pty'
 import { howItStands, startTerminal } from './codex-conformance-terminal'
-import { readXtermScreen, readCodexScreen, createCodexTitleWatch, codexComposerDraft, codexTextTyped, codexPromptKeeps, codexSandboxScreen, CODEX_SANDBOX_SCREEN_WORDS, CODEX_MXC_FAILURE_WORDS, codexCommandTyped, codexFooterReading, codexFooterModels, codexModelLine, codexBackgroundTerminals, CODEX_MODEL_LINE_MIN_VERSION, codexDialogShown, type ScreenLine } from '../../src/shared/codex-screen'
+import { readXtermScreen, readCodexScreen, createCodexTitleWatch, codexComposerDraft, codexTextTyped, codexPromptKeeps, codexSandboxScreen, CODEX_SANDBOX_SCREEN_WORDS, CODEX_MXC_FAILURE_WORDS, codexCommandTyped, codexFooterReading, codexFooterModels, codexModelLine, codexBackgroundTerminals, CODEX_MODEL_LINE_MIN_VERSION, codexDialogShown, codexListShown, type ScreenLine } from '../../src/shared/codex-screen'
 import { pasteShown, pasteParts } from '../helpers/codex-paste-shown'
 import { wholeJsonLines } from '../helpers/whole-json-lines'
 import { codexLeadingFlags, codexDenyProfileArgs, codexWindowsSandboxArgs, codexConductorToolFlags, codexLoopbackToolEntries, codexRelayEntries, codexDaemonAutoStartOffArgs, CODEX_DAEMON_AUTO_START_OFF } from '../../src/main/providers/codex/session-flags'
@@ -134,6 +134,7 @@ import { askCodexMxcInBackground } from '../../src/main/providers/codex/index'
 import { codexMxcReadingFor } from '../../src/main/providers/codex/discovery'
 import { codexFileChoices } from '../../src/main/providers/codex/settings'
 import { CODEX_C_WARNING_FROM, CODEX_HOLDS_QUESTIONS_MIN_VERSION, CODEX_MXC_MIN_VERSION, codexVersionAtLeast } from '../../src/main/providers/codex/cli-contract'
+import { codexDoorMembers } from '../../src/main/providers/codex/run-screen-doors'
 import { submitToCodexComposer, needsBracketedPaste, PASTE_START, PASTE_END, TAKE_BACK_KEY, TAKE_BACK_JOIN_KEY, type ComposerSubmitDeps, type ComposerSubmitResult } from '../../src/main/providers/codex/composer-submit'
 import { pasteClipboardIntoCodexComposer } from '../../src/main/providers/codex/session-screen'
 import { codexImagePasteKey } from '../../src/main/providers/codex/clipboard-paste'
@@ -1508,8 +1509,9 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
   }, F6_CASE_MS)
 
   /** The app's own prompt door into this Codex: submitToCodexComposer with `paste`. */
-  async function door(text: string): Promise<ComposerSubmitResult> {
-    const deps: ComposerSubmitDeps = {
+  const door = (text: string): Promise<ComposerSubmitResult> => submitToCodexComposer(text, doorDeps(), { readyWaitMs: 20_000, paste: true })
+  function doorDeps(): ComposerSubmitDeps {
+    return {
       readScreen: () => screen(),
       readTitle: () => title,
       settle: settled,
@@ -1521,8 +1523,10 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
       // CODEX177 round 3: the door's own lines, in the job's log.
       log: (msg) => note(`F6 door: ${msg}`),
     }
-    return submitToCodexComposer(text, deps, { readyWaitMs: 20_000, paste: true })
   }
+  /** A prompt button's Send, through the package's own member, which hands a command line to the composer as one. */
+  const button = (text: string) => codexDoorMembers({ has: () => true, submit: (_id, t, o) => submitToCodexComposer(t, doorDeps(), o) })
+    .prompt('f6', text, { readyWaitMs: 20_000, maxCodePoints: 4_000, enterDelayMs: 0 }, {} as never)
 
   it('the start was on a file the app merged (ADR-068): the user\'s key binding left out whole, its other setting brought', () => {
     expect(startedOn).toContain('project_doc_max_bytes = 65536')
@@ -1595,6 +1599,39 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
       expect(result).toEqual({ delivered: true })
       expect(got, PROVE_RED ? WRONG : 'the turn carries the text, its emoji kept').toBe(PROVE_RED ? WRONG : text)
     }
+    await clean()
+  }, F6_CASE_MS)
+
+  it('a prompt button sends one of Codex\'s own commands: confirmed under its list of commands, and it runs with no turn', async () => {
+    expect(started, notReady()).toBe(true)
+    await clean()
+    const turns = () => events.filter((e) => e.ev === 'request' && e.kind === 'turn').length
+    const before = turns()
+    const result = await button('/status')
+    await sleep(1_500)
+    await settled()
+    record({ case: 'door: a command of Codex\'s own from a prompt button', result, turnsMade: turns() - before, rows: rowsShown() })
+    expect(result).toEqual({ outcome: PROVE_RED ? WRONG : 'sent' })
+    expect(turns() - before, '/status is Codex\'s own: no request to the model').toBe(0)
+    // From 0.180.0 /status opens a panel of its own over the composer: the app reads it as a list, and Esc closes it.
+    if (codexVersionAtLeast(VERSION, '0.180.0')) {
+      expect(codexListShown(screen()), PROVE_RED ? WRONG : 'the panel is read as a list').toBe(PROVE_RED ? WRONG : true)
+      write('\x1b')
+      expect(await readyEmpty(15_000), 'the composer again').toBe(true)
+    }
+    await clean()
+  }, F6_CASE_MS)
+
+  it('a prompt button sends a text that starts with a path as text: one turn with all of it', async () => {
+    expect(started, notReady()).toBe(true)
+    await clean()
+    const run = 'ann-door-path-1'
+    const text = `/p11/notes p11 probe ${run} a folder's path, not a command`
+    const result = await button(text)
+    const got = await turnText(run)
+    record({ case: 'door: a text that starts with a path, from a prompt button', result, turn: got })
+    expect(result).toEqual({ outcome: 'sent' })
+    expect(got, PROVE_RED ? WRONG : 'the turn carries the text exactly').toBe(PROVE_RED ? WRONG : text)
     await clean()
   }, F6_CASE_MS)
 
@@ -1732,6 +1769,24 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
     expect(line).toBe(`/model ${target!.id} --reasoning=low`)
     const models = codexFooterModels(['gpt-5.5', 'GPT-5.5', ...cat.models.flatMap((m) => [m.id, m.label])], { unlisted: true })
     await modelLine('model line: a model pick', line, { model: target!.id, level: 'low' }, models)
+  }, F6_CASE_MS)
+
+  // 0.180.0's notes change /usage and /analytics without saying how they draw: recorded once, signed out, with what the
+  // app's list rule reads of them. Nothing is asserted of them, so this runs last.
+  it('records what /usage and /analytics draw with no account (0.180.0 on)', async () => {
+    if (!codexVersionAtLeast(VERSION, '0.180.0')) return
+    expect(started, notReady()).toBe(true)
+    for (const command of ['/usage', '/analytics']) {
+      await clean()
+      write(command)
+      await sleep(1_500)
+      write('\r')
+      await sleep(4_000)
+      await settled()
+      record({ case: `record: ${command} with no account`, rows: rowsShown(), readAsList: codexListShown(screen()) })
+      write('\x1b')
+      await sleep(1_000)
+    }
   }, F6_CASE_MS)
 })
 

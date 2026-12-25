@@ -38,6 +38,7 @@ const APP_SYSTEM_RULE = [
 
 /** The lines that stay, each with why: none keeps a feature to one system. */
 const KEPT: Record<string, string> = {
+  "ssh-user-file.ts: if (process.platform !== 'win32') return '/etc/ssh/ssh_config'": "the place of the system's ssh configuration differs by system, and no system loses a feature",
   // The askpass server's endpoint by system: a named pipe on Windows, a
   // socket in a private folder on macOS and Linux (plan section 3.2). Both
   // serve the same askpass; neither system goes without one.

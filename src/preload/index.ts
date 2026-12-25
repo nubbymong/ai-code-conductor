@@ -1160,6 +1160,7 @@ export interface ElectronAPI {
     /** Give a live Ask tab its next question through main's submit primitive
      *  (never raw keystrokes and a carriage return). */
     handOff: (args: { sessionId: string; question: string }) => Promise<SubmitTextResult>
+    cancel: (args: { sessionId: string; question: string }) => Promise<boolean>
     /** Main's one-line notices for the dock: characters removed, or a question not delivered. */
     onNotice: (cb: (notice: AskConductorNotice) => void) => () => void
     /** 2.1.3-beta.34: the window's newest app state for Ask Conductor's
@@ -1929,6 +1930,7 @@ const electronAPI: ElectronAPI = {
   },
   askConductor: {
     handOff: (args: { sessionId: string; question: string }) => ipcRenderer.invoke(IPC.ASK_CONDUCTOR_HAND_OFF, args),
+    cancel: (args: { sessionId: string; question: string }) => ipcRenderer.invoke(IPC.ASK_CONDUCTOR_CANCEL, args),
     onNotice: (cb: (notice: AskConductorNotice) => void) => onChannel(IPC.ASK_CONDUCTOR_NOTICE, cb),
     publishState: (state: import('../shared/ask-app-state').AskAppState) => ipcRenderer.invoke(IPC.ASK_CONDUCTOR_STATE, state),
   },

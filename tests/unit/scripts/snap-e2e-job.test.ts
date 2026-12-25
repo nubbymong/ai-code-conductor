@@ -405,12 +405,17 @@ describe('ci.yml: the Snap e2e job only reads, runs Playwright once per test, an
     expect({ hooks: startMeasure.hooks, tests: startMeasure.tests, own: startMeasure.own }, 'the start measure spec: one test with a bound of its own, and no hooks').toEqual({ hooks: 0, tests: 1, own: [600_000] })
     expect(startMeasure.ms / MIN).toBe(10)
 
-    const checks = accounts.ms + motion.ms + toast.ms + sidebar.ms + services.ms + sentinel.ms + logs.ms + commandButtons.ms + cloudAgents.ms + groupDrag.ms + hangRecord.ms + crashKeepers.ms + configEditor.ms + statuses.ms + agentTools.ms + strip.ms + splash.ms + sessionRestore.ms + firstLaunch.ms + upgradeQuestion.ms + stampedAhead.ms + rightPress.ms + startMeasure.ms
-    expect(checks / MIN).toBe(227)
+    // 2.1.3-beta.44: the account view accessibility check, one test with a bound of its own (150 s) and no hooks.
+    const accessibility = slots('tests/e2e/account-view-accessibility.spec.ts')
+    expect({ hooks: accessibility.hooks, tests: accessibility.tests, own: accessibility.own }, 'the account view accessibility spec: one test with a bound of its own, and no hooks').toEqual({ hooks: 0, tests: 1, own: [150_000] })
+    expect(accessibility.ms / MIN).toBe(2.5)
+
+    const checks = accounts.ms + motion.ms + toast.ms + sidebar.ms + services.ms + sentinel.ms + logs.ms + commandButtons.ms + cloudAgents.ms + groupDrag.ms + hangRecord.ms + crashKeepers.ms + configEditor.ms + statuses.ms + agentTools.ms + strip.ms + splash.ms + sessionRestore.ms + firstLaunch.ms + upgradeQuestion.ms + stampedAhead.ms + rightPress.ms + startMeasure.ms + accessibility.ms
+    expect(checks / MIN).toBe(229.5)
     expect(minutes('')).toBe(Math.ceil((build + checks) / MIN))
     expect(minutes('probe')).toBe(Math.ceil((build + pw2 + 2 * pw1 + checks) / MIN))
     expect(minutes('gate')).toBe(Math.ceil((build + gate + checks) / MIN))
-    expect([minutes(''), minutes('probe'), minutes('gate')]).toEqual([272, 305, 319])
+    expect([minutes(''), minutes('probe'), minutes('gate')]).toEqual([275, 307, 322])
     for (const s of job.steps) expect((s as { 'timeout-minutes'?: unknown })['timeout-minutes'], String(s.name)).toBeUndefined()
   })
 })

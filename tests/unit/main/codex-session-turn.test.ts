@@ -161,6 +161,17 @@ describe('a text that waits for the turn', () => {
     expect(codex.submitted.map((s) => s.text)).toEqual(['the first one', 'the second one'])
   }, 20_000)
 
+  it('the caller of a command line that waits is told as the line is written', async () => {
+    const codex = fakeCodex()
+    await drawn()
+    const told: number[] = []
+    const line = submit('/permissions :workspace', { whileWorking: 'after', command: true, stillWanted: (writing?: boolean) => { if (writing) told.push(codex.sent.length); return true } })
+    await new Promise((r) => setTimeout(r, 600))
+    codex.endTurn()
+    expect(await line).toEqual({ delivered: true })
+    expect(told).toEqual([codex.sent.findIndex((w) => w.includes('/permissions'))])
+  }, 20_000)
+
   it('a second model line takes the place of one still waiting, and answers for both; another kind of line does not', async () => {
     const codex = fakeCodex()
     await drawn()

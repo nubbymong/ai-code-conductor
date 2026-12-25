@@ -67,6 +67,11 @@ export function codexModelPick(command: string): { model: string | null; level: 
   return line ? { model: line[1] ?? null, level: line[2] ?? null } : null
 }
 
+/** One line, a slash and a name is Codex's own command, whoever types it: it is confirmed under its popup
+ *  (codexCommandTyped), or as a text where none is drawn. A path such as /home/... holds another slash. */
+const COMMAND_LINE = /^\/[A-Za-z][A-Za-z0-9_-]*(?: [^\r\n]*)?$/
+const commandLine = (text: string): { command?: true } => (COMMAND_LINE.test(text) ? { command: true } : {})
+
 /** #853, #851: what a text does while a turn runs. A plain message goes into
  *  it, as a Claude Code session takes one. A "/" line Codex does not run in
  *  a turn waits for no turn: it gets the ready prompt or is not sent. */
@@ -99,7 +104,7 @@ export function codexDoorMembers(base: CodexScreenPrimitives): Required<Pick<Ses
      *  with it (PR #746 review). The answer says whether it was delivered. */
     retry(sessionId: string, text: string, opts: { readyWaitMs: number; readyBy: number; stillWanted?: () => boolean }): Promise<SubmitTextResult> {
       // The primitive answers a session whose screen it does not read itself.
-      return base.submit(sessionId, text, { readyWaitMs: opts.readyWaitMs, readyBy: opts.readyBy, ...(opts.stillWanted ? { stillWanted: opts.stillWanted } : {}) })
+      return base.submit(sessionId, text, { readyWaitMs: opts.readyWaitMs, readyBy: opts.readyBy, ...commandLine(text), ...(opts.stillWanted ? { stillWanted: opts.stillWanted } : {}) })
     },
     /** A prompt button's Send (#333): the submit primitive, as canvas notes
      *  and Ask Conductor use it, waiting for the ready, empty composer; its
@@ -123,7 +128,7 @@ export function codexDoorMembers(base: CodexScreenPrimitives): Required<Pick<Ses
       if ([...text].length > opts.maxCodePoints) return { outcome: 'not-sent', reason: 'refused-text' }
       // The primitive answers a session whose screen it does not read itself.
       const result = await base.submit(sessionId, text, {
-        readyWaitMs: opts.readyWaitMs, paste: true, explain: true, ...turnRule(text), ...(opts.onWaiting ? { onWaiting: opts.onWaiting } : {}),
+        readyWaitMs: opts.readyWaitMs, paste: true, explain: true, ...turnRule(text), ...commandLine(text), ...(opts.onWaiting ? { onWaiting: opts.onWaiting } : {}),
         ...(opts.stillWanted ? { stillWanted: opts.stillWanted } : {}),
       })
       // 2.1.3-beta.31 (#538, F6, plan D24): sent without the characters the
@@ -148,8 +153,8 @@ export function codexDoorMembers(base: CodexScreenPrimitives): Required<Pick<Ses
      *  never the raw question and Enter (Codex submits no such write, PB3).
      *  A question with nothing left, or a session whose screen main does not
      *  read, is not delivered. The log names the question by its length
-     *  only. Never rejects. */
-    async ask(sessionId: string, question: string, opts: { readyWaitMs: number; removed: (count: number) => void }): Promise<SubmitTextResult> {
+     *  only. One its caller no longer wants is not typed. Never rejects. */
+    async ask(sessionId: string, question: string, opts: { readyWaitMs: number; removed: (count: number) => void; stillWanted?: () => boolean }): Promise<SubmitTextResult> {
       let result: SubmitTextResult
       try {
         if (!base.has(sessionId)) {
@@ -157,7 +162,7 @@ export function codexDoorMembers(base: CodexScreenPrimitives): Required<Pick<Ses
         } else {
           const { text, removed } = codexPromptKeeps(question)
           if (removed > 0) opts.removed(removed)
-          result = text.trim() ? await base.submit(sessionId, text, { readyWaitMs: opts.readyWaitMs, ...turnRule(text) }) : { delivered: false, reason: 'refused-text' }
+          result = text.trim() ? await base.submit(sessionId, text, { readyWaitMs: opts.readyWaitMs, ...turnRule(text), ...(opts.stillWanted ? { stillWanted: opts.stillWanted } : {}) }) : { delivered: false, reason: 'refused-text' }
         }
       } catch {
         result = { delivered: false, reason: 'session-gone' }

@@ -379,7 +379,7 @@ export function setRegistryThrowaway(accountId: string, mark: ThrowawayMark): { 
   return { ok: true }
 }
 
-/** A registry account's throwaway expiry applied for `day` (owner, 12 Dec
+/** A registry account's throwaway expiry was applied on `day` (owner, 12 Dec
  *  2026; throwaway-expiry.ts): the day kept beside its other fields, so the
  *  user's Make active sticks. False when it could not be written. */
 export function markRegistryThrowawayExpired(accountId: string, day: string): boolean {

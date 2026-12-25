@@ -146,7 +146,7 @@ describe('a provider with no rule for a door gets nothing typed there, never Cla
     expect(await input.handOffAskQuestion(win, id, 'how do I add an account?')).toEqual({ delivered: false, reason: 'session-gone' })
     expect(notices).toEqual([])
     expect(await input.askQuestion(win, id, 'how do I add an account?')).toEqual({ delivered: false, reason: 'session-gone' })
-    expect(notices).toEqual([{ sessionId: id, kind: 'not-delivered', reason: 'session-gone' }])
+    expect(notices).toEqual([{ sessionId: id, kind: 'not-delivered', reason: 'session-gone', question: 'how do I add an account?' }])
     expect(run.writes).toEqual([])
   })
 })
@@ -221,12 +221,27 @@ describe('a provider with a rule for a door gets its own, at each of the four do
     expect(await input.handOffAskQuestion(win, id, 'how do I add an account?')).toEqual({ delivered: false, reason: 'not-drawn', typed: true })
   })
 
+  // 2.1.3-beta.44: what was written is never written again, whatever the screen was read as.
+  it('the Ask door with no ask member: a press that typed something is not pressed again, though no prompt box was found', async () => {
+    delete h.third!.ask
+    let presses = 0
+    h.third!.prompt = async () => { presses++; return { outcome: 'not-sent', reason: 'prompt-on-screen', typed: true, why: 'no-prompt-box' } }
+    vi.useFakeTimers()
+    const id = fresh()
+    startRun(id)
+    const answer = input.handOffAskQuestion(win, id, 'how do I add an account?')
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(await answer).toEqual({ delivered: false, reason: 'prompt-on-screen', typed: true })
+    expect(presses).toBe(1)
+    expect(notices).toEqual([])
+  })
+
   it('the Ask door: its ask member, with the door\'s wait, and its "removed" count told to the dock', async () => {
     const id = fresh()
     startRun(id)
     expect(await input.handOffAskQuestion(win, id, 'how do I add an account?')).toEqual({ delivered: true })
     expect(calls).toEqual([{ door: 'ask', args: [id, 'how do I add an account?', input.ASK_READY_WAIT_MS] }])
-    expect(notices).toEqual([{ sessionId: id, kind: 'removed', count: 2 }])
+    expect(notices).toEqual([{ sessionId: id, kind: 'removed', count: 2, question: 'how do I add an account?' }])
   })
 })
 

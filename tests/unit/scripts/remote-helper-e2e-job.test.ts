@@ -11,7 +11,8 @@ import { TEST_JOB_RE } from '../../../scripts/release-gate.mjs'
 import { judge } from '../../../scripts/ci/vitest-ran.mjs'
 import { LINUX_HELPER_SOURCE, MANIFEST_SOURCE } from '../../../scripts/verify-bundled-helper.mjs'
 import { isAllowedCredentialKey } from '../../../src/main/credential-key'
-import { sshUserProblem, userNameFits, USER_SSH_REFUSED } from '../../../src/main/remote-helper/ssh-exec'
+import { sshUserProblem, userNameFits } from '../../../src/main/remote-helper/ssh-exec'
+import { userNeedsFile } from '../../../src/main/remote-helper/ssh-user-file'
 import { spawnOptionsSchema } from '../../../src/main/ipc/pty-handlers'
 import { remoteFolderRefusal } from '../../../src/shared/remote-names'
 import { DEV_MANIFEST, HOST_HELPER_ROWS, hostHelperRowById, type HostHelperRow, type HostRowId } from '../../../src/main/remote-helper/manifest'
@@ -2493,21 +2494,23 @@ describe('ci.yml: the Remote helper e2e Windows job, its first part (plan 2.1.3-
     expect(setup).toContain('foreach ($a in @($Accounts | Where-Object { $ProfileKeyRoles -notcontains $_.role })) {')
     // The profile made before the rename: the folder keeps the apostrophe.
     expect(setup.indexOf('$ap.profileFolder = New-ProfileOrNote $ap')).toBeLessThan(setup.indexOf('Rename-LocalUser -Name $ap.user -NewName $RenamedApostrophe'))
-    // The ssh on this computer refuses the first's name on its command line, and the session helper says why first.
-    expect(sshUserProblem("aicc O'Brien", [9, 5])).toBe(USER_SSH_REFUSED)
-    expect(sshUserProblem('aicc darcy', [9, 5])).toBeNull()
+    // The ssh on this computer refuses the first's name on its command line; the session helper names it in a file of its own.
+    expect(userNeedsFile("aicc O'Brien", [9, 5])).toBe(true)
+    expect(userNeedsFile('aicc darcy', [9, 5])).toBe(false)
+    expect(sshUserProblem("aicc O'Brien", [9, 5])).toBeNull()
     const file = read('tests/live/remote-windows-host.live.ts')
     expect(file).toContain("const ROUND_ACCOUNTS: readonly string[] = !X64_NODE_ROUND && LEG.id === 'windows-x64' ? ['administrator', 'non-ascii-name', 'space-name', 'non-ascii-profile', 'apostrophe-profile'] : []")
     expect(file).toContain("const mustSignIn = (role: string): boolean => role === 'standard' || role === 'administrator' || (LEG.id === 'windows-x64' && (role === 'apostrophe-name' || role === 'apostrophe-profile'))")
     expect(file).toContain('const r = byConfig ? onHostByConfig(a, TOOLS.hostFacts) : onHost(a, TOOLS.hostFacts)')
     expect(file).toContain('if (!mustSignIn(a.role) && r.status !== 0) continue')
-    expect(file).toContain("const nameRefusedOnCommandLine = (a: Account): boolean => sshUserProblem(a.user, null) !== null")
+    expect(file).toContain("const nameRefusedOnCommandLine = (a: Account): boolean => userNeedsFile(a.user, null)")
     const t1b = file.slice(file.indexOf("it('1b. "), file.indexOf("it('2. the Windows host tools"))
     expect(t1b).toContain("expect(String(g.stderr ?? '')).toContain('remote username contains invalid characters')")
-    // 2.1.3-beta.32 (plan D57): with its code, and the ssh's refusal as its bounded data.
-    expect(t1b).toContain("expect(q).toEqual({ ok: false, message: `It cannot be added: ${USER_SSH_REFUSED}.`, messageCode: 'target-refused', messageData: reasonDataText(USER_SSH_REFUSED) })")
-    expect(t1b).toContain('const r = onHostByConfig(a, TOOLS.hostFacts)')
-    expect(t1b).toContain('expect(r.status, r.err).toBe(0)')
+    // 2.1.3-beta.44: the app's question is asked, and its own ssh signs in by the file that names the user.
+    expect(t1b).toContain('expect(q.ok, JSON.stringify(q)).toBe(true)')
+    expect(t1b).toContain("useKey(a)")
+    expect(t1b).toContain("const r = await runScript(runner, { host: hosts.host, port: hosts.port, user: a.user }, 'probe'")
+    expect(t1b).toContain('expect(res?.ok, JSON.stringify(reading.probe)).toBe(true)')
     expect(file).toContain("if (parity) await parityOn(r)")
     expect(file).toContain("const parity = role === 'apostrophe-profile'")
     expect(file).toContain("expect(cmd.hook('Stop'), 'the hook command gives the apostrophe in double quotes').toContain(`\"'\"`)")
@@ -3601,7 +3604,7 @@ describe('ci.yml: the real app on the windows-x64 entry (plan 2.1.3-beta.30, ste
     }
     expect(spec).toContain("{ ...base, id: AMPERSAND.id, label: AMPERSAND.label, shellOnly: true, sshConfig: ssh(hosts.port, { detachable: false, remotePath: `${remoteFolder()}&x` }) },")
     expect(spec).toContain("test('E8: a Terminal only config whose folder holds & is refused at the spawn\\'s door with its sentence, and its tab starts nothing (lane L7 part 2g)'")
-    expect(spec).toContain('const want = flat(JSON.stringify(AMPERSAND_REFUSED).slice(1, -1))')
+    expect(spec).toContain('const want = flat(`ssh.remotePath: ${AMPERSAND_REFUSED}`)')
     expect(spec).toContain("expect(started, 'a main-process line says the refused tab started').toEqual([])")
     expect(spec).toContain("  if (IS_WIN) {\n    test('E9: with the machine removed, a Terminal only tab starts nothing and says Needs helper, with Install (lane L7 part 2g; 2.1.3-beta.38, the remote cutover)'")
     expect(spec).toContain('const nothingLine = `[remote-helper] ${id}: nothing started, because its machine is not added on the Machines page`')
@@ -3627,8 +3630,9 @@ describe('ci.yml: the real app on the windows-x64 entry (plan 2.1.3-beta.30, ste
       expect(userNameFits(name), `the session helper refuses ${JSON.stringify(name)}`).toBe(true)
     }
     // The ssh on this computer refuses an apostrophe on its command line (the 9.5p2 Windows ships too), so
-    // the session helper says why for that one name, before ssh starts (the live file reads both).
-    expect(sshUserProblem("aicc O'Brien", [9, 5])).toBe(USER_SSH_REFUSED)
+    // the session helper names that one user in a file of its own (the live file reads both).
+    expect(userNeedsFile("aicc O'Brien", [9, 5])).toBe(true)
+    expect(sshUserProblem("aicc O'Brien", [9, 5])).toBeNull()
   })
 
   it('lists the app check, its minutes and the storage the app used in the Windows summary, on the windows-x64 entry; the other entry says it is not on it', () => {
