@@ -306,7 +306,8 @@ export function createMachineConversations(deps: MachineConversationsDeps) {
       if (same) same.push(entry)
       else wanted.set(of, [entry])
     }
-    const used = new Set(t.ids.values())
+    // A copy another tab of the machine is writing is not this file's: two files of one conversation keep a copy each.
+    const used = new Set(ofMachine(t.did).flatMap((other) => [...other.ids.values()]))
     const give = (entry: ConversationEntry, id: string): void => { used.add(id); t.ids.set(entry.n, id) }
     for (const [of, left] of wanted) {
       const made: Array<{ id: string; meta: CopyMeta }> = []

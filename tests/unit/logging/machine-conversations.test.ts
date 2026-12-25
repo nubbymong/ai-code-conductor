@@ -334,6 +334,27 @@ describe('which file is which', () => {
     expect(copyText()).toContain('after it')
   })
 
+  it('keeps a copy each for two tabs that list different files of one conversation id', async () => {
+    const mc = createMachineConversations(deps())
+    const one = watch(mc, 'tab1')
+    const two = watch(mc, 'tab2')
+    const theirs = machine()
+    machines.set('tab2', theirs)
+    tabMachine.set('tab2', 'tab2')
+    one.machine.put(1, said('the first of one'.repeat(100)) + said('and more of one'), 'conversation', 1, sid(9))
+    theirs.put(1, said('the first of two'.repeat(100)), 'conversation', 1, sid(9))
+    for (let i = 0; i < 3; i++) {
+      await one.turn()
+      await two.turn()
+      one.machine.more(1, said(`one, turn ${i}`))
+      theirs.more(1, said(`two, turn ${i}`))
+    }
+    expect(copies()).toHaveLength(2)
+    for (const text of ['and more of one', 'the first of two', 'one, turn 1', 'two, turn 1']) expect(copyText()).toContain(text)
+    // Each file was read from its first byte once, and on from where it was after that.
+    for (const holder of [one.machine, theirs]) expect(holder.asked.filter((a) => a === 'read 1 0')).toHaveLength(1)
+  })
+
   it('takes a conversation it has no id for, for its numbers only', async () => {
     const mc = createMachineConversations(deps())
     const t = watch(mc, 'tab1')
