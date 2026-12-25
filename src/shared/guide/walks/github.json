@@ -165,7 +165,12 @@
       ],
       "acts": [
         {
-          "do": "wait"
+          "do": "rest",
+          "target": {
+            "file": "src/renderer/components/github/sections/ReviewsSection.tsx",
+            "button": "Reviews & Comments 0 open",
+            "within": "[data-section-id=\"reviews\"]"
+          }
         }
       ]
     },

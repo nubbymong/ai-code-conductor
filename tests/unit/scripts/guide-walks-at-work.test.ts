@@ -50,4 +50,9 @@ describe('the GitHub panel: a ring goes round the whole section a step is about'
     expect(s.says).toContain('Open in GitHub')
     expect(s.acts.map((a) => [a.do, a.target && named(a.target)])).toEqual([['rest', 'Open in GitHub']])
   })
+
+  // With nothing but a wait the pointer stayed on the step before's row.
+  it('the reviews step rests on its own heading', () => {
+    expect(step('github', 'Its reviews').acts.map((a) => [a.do, a.target && named(a.target)])).toEqual([['rest', 'Reviews & Comments 0 open']])
+  })
 })
