@@ -12,7 +12,7 @@ import { describe, it, expect } from 'vitest'
 import { existsSync, readFileSync } from 'fs'
 import { join, resolve } from 'path'
 import { createRequire } from 'module'
-import { GUIDE_NAMES, GUIDE_WALKS, STILL_TO_COME, STEP_RULES, type PartRef, type Walk, type WalkAct } from '../../../src/shared/guide'
+import { GUIDE_NAMES, GUIDE_WALKS, STILL_TO_COME, STEP_RULES, type GuideOpens, type PartRef, type Walk, type WalkAct } from '../../../src/shared/guide'
 
 const REPO = resolve(__dirname, '..', '..', '..')
 const req = createRequire(join(REPO, 'scripts', 'guide-walks', 'lib', 'map.cjs'))
@@ -74,6 +74,11 @@ function faults(t: PartRef): string[] {
   for (const k of found) if (!drawn(source, String(t[k]))) out.push(`${t.file} draws no ${k} ${t[k]}`)
   if (!found.length && !source.includes('data-session-id')) out.push(`${t.file} draws no session card`)
   return out
+}
+
+/** What is wrong with the name of where a button goes, or nothing. */
+function opensFaults(_opens: GuideOpens): string[] {
+  return []
 }
 
 /** Every part a walk names, with where it names it. */
@@ -194,6 +199,16 @@ describe('the rules of a step', () => {
     const wrong: string[] = []
     for (const key of GUIDE_NAMES) for (const [where, t] of parts(GUIDE_WALKS[key])) for (const f of faults(t)) wrong.push(`${key} ${where}: ${f}`)
     expect(wrong).toEqual([])
+  })
+
+  it('a button goes to a page, a tab of Settings or a window the app has', () => {
+    expect(GUIDE_NAMES.flatMap((key) => opensFaults(GUIDE_WALKS[key].button.opens).map((f) => `${key}: ${f}`))).toEqual([])
+  })
+
+  it('the check finds a button that goes to a name that is not there', () => {
+    for (const opens of [{ page: 'nowhere' }, { settings: 'nowhere' }, { popover: 'nowhere' }]) {
+      expect(opensFaults(opens as unknown as GuideOpens), JSON.stringify(opens)).not.toEqual([])
+    }
   })
 
   it('the check finds a part that is not there', () => {
