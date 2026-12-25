@@ -283,14 +283,20 @@
         "target": {
           "terminal": "New conversation"
         },
-        "text": "n"
+        "text": "1"
       },
       {
         "do": "key",
         "key": "Enter",
-        "expect": {
-          "terminal": "Ask Codex to do anything"
-        }
+        "expect": [
+          {
+            "terminal": "gpt-5.5 high ·"
+          },
+          {
+            "file": "src/renderer/components/SessionStatusStrip.tsx",
+            "testid": "strip-context"
+          }
+        ]
       },
       {
         "do": "press",
@@ -325,9 +331,8 @@
           "testid": "tool-claude-review"
         }
       ],
-      "max": 1,
-      "min": 0.6,
-      "pad": 24
+      "max": 1.25,
+      "min": 0.6
     },
     "talk": {
       "parts": [

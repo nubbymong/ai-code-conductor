@@ -1,7 +1,7 @@
 // The review walk writes one more turn into the stage's copies of the two
 // sample CLIs. These hold it to the sample CLIs as they stand: a change there
 // fails here, not in a recording.
-import { readFileSync, mkdtempSync, rmSync, copyFileSync } from 'node:fs'
+import { readFileSync, mkdtempSync, rmSync, copyFileSync, mkdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createRequire } from 'node:module'
@@ -10,6 +10,8 @@ import { afterEach, describe, expect, it } from 'vitest'
 
 const require = createRequire(import.meta.url)
 const standIn = require('../../../scripts/guide-walks/stand-in/review-turn.cjs')
+const states = require('../../../scripts/guide-walks/states/code-review.cjs')
+const content = require('../../../scripts/readme-shots/stage/content.js')
 const STAGE = join(__dirname, '../../../scripts/readme-shots/stage')
 const read = (name: string) => readFileSync(join(STAGE, name), 'utf8')
 
@@ -44,5 +46,37 @@ describe('the review turn of the sample CLIs', () => {
     expect(standIn.CLAUDE.asks.test('run the tests')).toBe(false)
     expect(standIn.CODEX.asks.test('Ask Claude Code to review my uncommitted changes')).toBe(true)
     expect(standIn.CODEX.asks.test('review the gateway file')).toBe(false)
+  })
+})
+
+describe('the conversation the second session takes up', () => {
+  const line = (text: string) => `${JSON.stringify({ timestamp: '2026-01-01T00:00:00.000Z', type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text }] } })}\n`
+  const seeded = (words: string[]) => {
+    folder = mkdtempSync(join(tmpdir(), 'review-turn-'))
+    const day = join(folder, 'codex-realms', 'r1', 'sessions', '2026', '01', '01')
+    mkdirSync(day, { recursive: true })
+    return words.map((w, i) => {
+      const file = join(day, `rollout-${i}.jsonl`)
+      writeFileSync(file, line(w))
+      return file
+    })
+  }
+
+  it('is one the sample data holds', () => {
+    expect(JSON.stringify(content.CODEX_LOG_RUNS)).toContain(states.TAKEN_UP)
+  })
+
+  it('is made the last one used, and no other is touched', () => {
+    const [other, wanted] = seeded(['Something else', `${states.TAKEN_UP} from the spec.`])
+    const before = readFileSync(other, 'utf8')
+    expect(states.takeUp(folder)).toBe(wanted)
+    const rows = readFileSync(wanted, 'utf8').trimEnd().split('\n').map((l) => JSON.parse(l))
+    expect(Date.parse(rows.at(-1).timestamp)).toBeGreaterThan(Date.parse(rows[0].timestamp))
+    expect(readFileSync(other, 'utf8')).toBe(before)
+  })
+
+  it('is refused when the sample data no longer holds it', () => {
+    seeded(['Something else'])
+    expect(() => states.takeUp(folder)).toThrow(/no seeded conversation/)
   })
 })
