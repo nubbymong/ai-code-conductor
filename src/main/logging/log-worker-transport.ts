@@ -56,6 +56,8 @@ export type ToTranscriptsWorker =
         /** LOGS40: Index subagents is off for this run (Settings, Logs group). Said only when off;
          *  the run keeps it, so it holds across a worker restart. Absent = on, as before. */
         subagents?: boolean
+        /** 2.1.3-beta.44: the machine the conversation is held on (its copy is read here); absent = this computer. */
+        machine?: string
       }
     }
   | { type: 'run-end'; sessionId: string; ts: number; status: string }

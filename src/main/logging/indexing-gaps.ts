@@ -109,6 +109,15 @@ let timer: ReturnType<typeof setTimeout> | null = null
 let writes = 0
 let listener: ((update: NotIndexedUpdate) => void) | null = null
 
+/** Whether a record of `key` stamped `ts` (null: unstamped) was written while it was not indexed, by the worker's own rule: what main
+ *  asks before it keeps words of another machine (machine-conversations.ts). */
+export function writtenNotIndexed(key: string, ts: number | null): boolean {
+  const list = windows.get(key)
+  if (!list?.length && before === null) return false
+  if (ts === null || (before !== null && ts < before)) return true
+  return !!list?.some(([start, end]) => ts >= start && (end === null || ts < end))
+}
+
 /** A conversation's key (its rollout id, or a Claude transcript's id), as the
  *  worker and search use it. */
 export function conversationKey(rolloutPath: string): string {

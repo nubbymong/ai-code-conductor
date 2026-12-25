@@ -120,7 +120,7 @@ function deps(extra: Partial<MachineConversationsDeps> = {}): MachineConversatio
   }
 }
 
-const quiet = (): RemoteSignalDeps => ({ toolsServed: () => false, status: () => {}, event: () => {}, serve: () => false })
+const quiet = (): RemoteSignalDeps => ({ toolsServed: () => false, status: () => {}, event: () => {}, serve: () => false, ended: () => {} }) as unknown as RemoteSignalDeps
 
 const tab = (appId: string, did: string, extra: Partial<MachineTab> = {}): MachineTab =>
   ({ appId, did, provider: 'claude', format: 'claude-jsonl', cwd: '/home/pat/garden', configId: `cfg-${appId}`, configLabel: 'Garden', accountKey: '', ...extra })
@@ -235,8 +235,10 @@ describe('when a machine is asked', () => {
     one.event('Stop')
     one.event('Stop')
     two.event('Stop')
-    await other.turn().catch(() => {})
+    other.event('Stop')
+    for (let i = 0; i < 200 && !copies(DID_B).length; i++) await new Promise<void>((r) => setImmediate(r))
     expect(copyText(DID_B)).toBe(said('other'))
+    expect(copies(DID_A)).toEqual([])
     go()
     await mc.settle()
     expect(one.machine.mostAtOnce()).toBe(1)
