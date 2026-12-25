@@ -5,8 +5,9 @@
  * section 15). The copies (machine-copies.ts) are read by the two workers as
  * any transcript is.
  *
- * A machine is asked at a turn's end, a sub-agent's end and a tab's start or
- * attach, and at no other time: no timer. One answer is waited for at a time
+ * A machine is asked at a turn's end, a sub-agent's end and when a tab's
+ * connection to its holder is there, at a launch or an attach, and at no other
+ * time: no timer. One answer is waited for at a time
  * from a machine; a tab already waiting is not asked for twice.
  *
  * What is kept is decided as for a conversation here (should-register-run.ts):
@@ -38,7 +39,7 @@ import type { RunStartMeta } from './log-supervisor'
 /** A conversation listed with its own id: the one file words are read from. */
 const holdsWords = (entry: ConversationEntry): boolean => entry.kind === 'conversation' && entry.id !== null
 
-/** The hook events a conversation is asked for at: a turn ended, a sub-agent ended (and `started`, a start or an attach). */
+/** The hook events a conversation is asked for at: a turn ended, a sub-agent ended. */
 const ASK_AT: ReadonlySet<string> = new Set(['Stop', 'StopFailure', 'SubagentStop'])
 /** The most of a file read to tell which file it is: its first line, or this much of it. */
 const HEAD_BYTES = 4096
@@ -567,7 +568,6 @@ export function createMachineConversations(deps: MachineConversationsDeps) {
           t.seen.clear()
           t.run = false
           t.bound = null
-          ask(t)
         },
         event: (appId, e) => {
           signals.event(appId, e)
@@ -581,6 +581,12 @@ export function createMachineConversations(deps: MachineConversationsDeps) {
           if (tabs.get(appId) === t) tabs.delete(appId)
         },
       }
+    },
+
+    /** The tab's connection to its holder is there: what happened while none was is asked for. */
+    attached(appId: string): void {
+      const t = tabs.get(appId)
+      if (t) ask(t)
     },
 
     /** At the app's start and after Settings or the saved configs are saved: indexing switched off stops words at once, and a

@@ -159,7 +159,7 @@ export interface RemoteHelperDeps {
    *  ipc/remote-machines-handlers.ts. Absent: no such command is typed. */
   typeFirstCommand?: (sessionId: string, command: string, opts: { readyWaitMs: number; stillWanted: () => boolean; interrupted: () => void }) => Promise<SubmitTextResult>
   /** 2.1.3-beta.44: what a tab's session says is copied here (logging/machine-conversations.ts). Absent: nothing is. */
-  conversations?: Pick<MachineConversations, 'watch' | 'full' | 'reads'>
+  conversations?: Pick<MachineConversations, 'watch' | 'attached' | 'full' | 'reads'>
   /** 2.1.3-beta.20 section 3.1.4: what this computer holds of an account
    *  for its sign-in, read when a sign-in tab starts: its email (so the CLI's
    *  sign-in asks for that account) and its sign-in method (fix round,
@@ -1870,6 +1870,7 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
   // plan phase 3: a Codex session's too, with Codex's own detectors).
   pty.onRunning(() => {
     if (over) return
+    d.conversations?.attached(sessionId)
     try {
       d.watchdog?.arm(sessionId, { provider: providerId, shellOnly: options.shellOnly === true, ask: options.isAsk === true, cols: pty.cols, rows: pty.rows })
     } catch (err) {

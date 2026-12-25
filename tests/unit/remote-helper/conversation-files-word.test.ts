@@ -20,7 +20,8 @@ import type { SessionProvider } from '../../../src/main/providers/types'
 import { registerProvider } from '../../../src/main/providers'
 import { claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
 import { codexRemoteLaunch } from '../../../src/main/providers/codex/remote-launch'
-import { forgetRemoteHelperTab, noteRestoredRemoteTabs, pressRemoteTab, remoteHelperFlowState, remoteHelperPty, remoteTabConversationFiles, setRemoteHelperDeps } from '../../../src/main/remote-helper'
+import { createMachineConversations } from '../../../src/main/logging/machine-conversations'
+import { forgetRemoteHelperTab, noteRestoredRemoteTabs, pressRemoteTab, remoteHelperFlowState, remoteHelperPty, remoteTabConversationFiles, setRemoteHelperDeps, type RemoteHelperDeps } from '../../../src/main/remote-helper'
 import { IPC } from '../../../src/shared/ipc-channels'
 import { remoteSessionId, type RemoteHelperPty } from '../../../src/main/remote-helper/session'
 import type { RemoteMachineRecord, RemoteMachines } from '../../../src/main/remote-helper/machines'
@@ -59,7 +60,12 @@ beforeEach(() => {
   registerProvider(claude)
   registerProvider(codex)
   ssh = new FakeSsh({ answer: () => ({ code: 255, stderr: 'Connection refused' }) })
-  setRemoteHelperDeps({
+  // The app's copies of machines' conversations: every tab here is one it watches.
+  setRemoteHelperDeps(helperDeps({ watch: (signals) => signals, attached: () => {}, full: () => false, reads: () => true }))
+})
+
+function helperDeps(conversations: NonNullable<RemoteHelperDeps['conversations']>): RemoteHelperDeps {
+  return {
     platform: 'win32',
     settings: () => ({}),
     machines: { findByTarget: () => LINUX, get: () => LINUX, list: () => [LINUX], installId: () => 'f'.repeat(32) } as unknown as RemoteMachines,
@@ -67,10 +73,9 @@ beforeEach(() => {
     bundledSha256: () => SHA,
     systemPrefersDark: () => true,
     log: () => {},
-    // The app's copies of machines' conversations: every tab here is one it watches.
-    conversations: { watch: (signals) => signals, full: () => false, reads: () => true },
-  })
-})
+    conversations,
+  }
+}
 afterEach(() => {
   setRemoteHelperDeps(null)
   fs.rmSync(store, { recursive: true, force: true })
@@ -152,5 +157,45 @@ describe('the launch names the session\'s conversation files, to a holder that g
     pty.kill()
     await pty.ended
     forgetRemoteHelperTab(id)
+  })
+})
+
+describe('what a tab\'s conversation holds when its connection comes is taken then', () => {
+  const SAID = 'the stork weighs nine apples'
+  const line = JSON.stringify({ type: 'user', timestamp: '2026-03-01T10:00:00.000Z', message: { role: 'user', content: SAID } }) + '\n'
+  const held = (dir: string): boolean => fs.readdirSync(dir, { recursive: true, withFileTypes: true }).some((e) => e.isFile() && fs.readFileSync(path.join(e.parentPath, e.name), 'utf8').includes(SAID))
+
+  it.each(['a launch', 'an attach to a program already running there'])('%s, with no turn, over a link that takes time', async (how) => {
+    const data = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), 'convo-data-'))
+    const mc = createMachineConversations({
+      dataDir: () => data, files: remoteTabConversationFiles, settings: () => ({}), configOff: () => false, configIds: () => [], machines: () => [], usageOn: () => true,
+      transcripts: () => ({ runStart() {}, runEnd() {}, bindTranscript() {}, query: async () => [] }),
+      account: () => ({ at: 0, id: null }), changed() {}, log() {}, now: Date.now,
+    })
+    setRemoteHelperDeps({
+      ...helperDeps({ watch: (signals, tab) => mc.watch(signals, tab), attached: (id) => mc.attached(id), full: () => false, reads: () => true }),
+      signals: { toolsServed: () => false, status: () => {}, event: () => {}, serve: () => false, ended: () => {} } as unknown as NonNullable<RemoteHelperDeps['signals']>,
+    })
+    const kept = how !== 'a launch'
+    const id = kept ? 'convo-late-attach' : 'convo-late-launch'
+    forgetRemoteHelperTab(id)
+    if (kept) noteRestoredRemoteTabs([{ id }])
+    const holder = answering(id, [...BASE, 'conversation'], kept)
+    holder.conversationFiles = [{ n: 1, kind: 'conversation', time: 1, bytes: Buffer.from(line), id: '00000000-0000-4000-8000-000000000001' }]
+    let open!: () => void
+    const link = new Promise<void>((r) => { open = r })
+    ssh.host!.bridgeSignIn = () => link.then(() => null)
+    const { detachable: _off, ...restored } = SSH_TAB
+    const pty = remoteHelperPty(win, id, kept ? { ssh: restored, remoteVia: 'helper' } : { ssh: SSH_TAB }, 100, 30) as unknown as RemoteHelperPty
+    // The bridge is on its way: nothing can have been read.
+    await until('the bridge', () => ssh.calls.some((c) => c.script === 'bridge'))
+    await mc.settle()
+    expect(held(data)).toBe(false)
+    open()
+    await until('the copy', () => held(data))
+    pty.kill()
+    await pty.ended
+    forgetRemoteHelperTab(id)
+    fs.rmSync(data, { recursive: true, force: true })
   })
 })

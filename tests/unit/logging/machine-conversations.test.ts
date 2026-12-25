@@ -115,10 +115,13 @@ let service: boolean
 let accounts: Map<string, { at: number; id: string | null }>
 let clock: number
 
+/** The tabs a start of which has no connection yet: the app has no reads for them until the attach. */
+let connecting: Set<string>
+
 function deps(extra: Partial<MachineConversationsDeps> = {}): MachineConversationsDeps {
   return {
     dataDir: () => dir,
-    files: (appId) => machines.get(tabMachine.get(appId) ?? '')?.calls,
+    files: (appId) => (connecting.has(appId) ? undefined : machines.get(tabMachine.get(appId) ?? '')?.calls),
     settings: () => settings,
     configOff: () => configOff,
     configIds: () => ['cfg-tab1'],
@@ -152,6 +155,9 @@ function watch(mc: ReturnType<typeof createMachineConversations>, appId: string,
   return {
     machine: machines.get(did)!,
     signals,
+    /** A start of the tab as the app sees it: no reads until `attach`. */
+    start: (kind: 'launch' | 'attach') => { connecting.add(appId); signals.started!(appId, kind, did) },
+    attach: async () => { connecting.delete(appId); mc.attached(appId); await mc.settle() },
     event: (kind: string) => signals.event(appId, { seq: ++seq, kind, payload: {}, lost: 0 } as never),
     turn: async () => { signals.event(appId, { seq: ++seq, kind: 'Stop', payload: {}, lost: 0 } as never); await mc.settle() },
   }
@@ -166,6 +172,7 @@ const copies = (did = DID_A): string[] => allFiles(path.join(dir, 'machine-conve
 const copyText = (did = DID_A): string => copies(did).map((f) => fs.readFileSync(f, 'utf8')).join('')
 
 beforeEach(() => {
+  connecting = new Set()
   dir = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), 'mc-'))
   machines = new Map()
   tabMachine = new Map()
@@ -184,7 +191,7 @@ beforeEach(() => {
 afterEach(() => { fs.rmSync(dir, { recursive: true, force: true }) })
 
 describe('when a machine is asked', () => {
-  it('asks at a turn ending, a sub-agent ending, a start and an attach, and at no other time', async () => {
+  it('asks at a turn ending, a sub-agent ending and when a start or an attach has its connection, and at no other time', async () => {
     const mc = createMachineConversations(deps())
     const t = watch(mc, 'tab1')
     t.machine.put(1, said('hello') + answered(1))
@@ -192,8 +199,11 @@ describe('when a machine is asked', () => {
     t.signals.status('tab1', {} as never)
     await mc.settle()
     expect(t.machine.asked).toEqual([])
-    for (const ask of [() => t.event('Stop'), () => t.event('StopFailure'), () => t.event('SubagentStop'),
-      () => t.signals.started!('tab1', 'launch', DID_A), () => t.signals.started!('tab1', 'attach', DID_A)]) {
+    // A start says nothing yet: there is no connection to ask over.
+    for (const kind of ['launch', 'attach'] as const) t.start(kind)
+    await mc.settle()
+    expect(t.machine.asked).toEqual([])
+    for (const ask of [() => { void t.attach() }, () => t.event('Stop'), () => t.event('StopFailure'), () => t.event('SubagentStop')]) {
       const before = t.machine.asked.filter((a) => a === 'list').length
       ask()
       await mc.settle()
@@ -686,8 +696,8 @@ describe('a conversation whose words were left out stays so in every file of it'
     const again = createMachineConversations(deps())
     await again.settingsSaved()
     const u = watch(again, 'tab2')
-    u.signals.started!('tab2', 'launch', DID_A)
-    await again.settle()
+    u.start('launch')
+    await u.attach()
     expect(holding(offWords)).toEqual([])
     u.machine.more(1, said('after it'))
     await u.turn()
@@ -700,8 +710,8 @@ describe('a conversation whose words were left out stays so in every file of it'
     await leave(mc)
     await tick(mc)
     const t = watch(mc, 'tab1')
-    t.signals.started!('tab1', 'launch', DID_A)
-    await mc.settle()
+    t.start('launch')
+    await t.attach()
     const after = said(offWords, LATER) + answered(1, LATER)
     t.machine.put(1, after, 'conversation', 1, sid(9))
     await t.turn()

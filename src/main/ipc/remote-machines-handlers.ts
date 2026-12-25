@@ -418,6 +418,7 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
       // 2.1.3-beta.44: what a tab's session says is copied here (made by src/main/index.ts, once its services are there).
       conversations: {
         watch: (signals, tab) => appMachineConversations()?.watch(signals, tab) ?? signals,
+        attached: (id) => appMachineConversations()?.attached(id),
         full: (id) => appMachineConversations()?.full(id) === true,
         reads: (id) => appMachineConversations()?.reads(id),
       },
