@@ -1668,8 +1668,10 @@ export interface SessionRunScreen {
    *  ready, empty composer; `removed` is told how many characters were taken
    *  out first, when any were, because the prompt would drop them. Logs the
    *  question by its length only. `stillWanted` saying no before the text
-   *  is written: nothing is typed (`session-gone`). Never rejects. */
-  ask?(sessionId: string, question: string, opts: { readyWaitMs: number; removed: (count: number) => void; stillWanted?: () => boolean }): Promise<SubmitTextResult>
+   *  is written: nothing is typed (`session-gone`). It is asked with
+   *  `writing` true just before the text goes: the question cannot be taken
+   *  back from then on. Never rejects. */
+  ask?(sessionId: string, question: string, opts: { readyWaitMs: number; removed: (count: number) => void; stillWanted?: (writing?: boolean) => boolean }): Promise<SubmitTextResult>
   /** ADR-032 (plan 2.1.3-beta.21 phase 2, 2.1.3): the CLI's own clipboard
    *  image paste (pasteFromClipboard). `key` goes as ONE write through
    *  `typing`, never inside a bracketed paste; then the rule reads the CLI's

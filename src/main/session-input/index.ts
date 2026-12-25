@@ -819,7 +819,7 @@ export function askQuestion(win: BrowserWindow, sessionId: string, question: str
   return oneAsk(sessionId, question, (wanted) => askByMember(win, sessionId, question, wanted))
 }
 
-async function askByMember(win: BrowserWindow, sessionId: string, question: string, stillWanted: () => boolean): Promise<SubmitTextResult> {
+async function askByMember(win: BrowserWindow, sessionId: string, question: string, stillWanted: (writing?: boolean) => boolean): Promise<SubmitTextResult> {
   let result: SubmitTextResult = { delivered: false, reason: 'session-gone' }
   let about: { question?: string } = {}
   let waiting: ReturnType<typeof setTimeout> | undefined
@@ -865,28 +865,32 @@ export function handOffAskQuestion(win: BrowserWindow, sessionId: string, questi
 
 /** One Ask question on its way, by session and text: the same one asked again meanwhile, of the same process, joins it, so it is
  *  never typed twice; one taken back (cancelAskQuestion) is not wanted any more, and may be asked anew. */
-function oneAsk(sessionId: string, question: string, go: (wanted: () => boolean) => Promise<SubmitTextResult>): Promise<SubmitTextResult> {
+function oneAsk(sessionId: string, question: string, go: (wanted: (writing?: boolean) => boolean) => Promise<SubmitTextResult>): Promise<SubmitTextResult> {
   const key = `${sessionId}\n${question}`
   const run = port().run(sessionId)
   const held = asking.get(key)
   if (held && held.run === run && !held.cancelled) return held.answer
-  const own = { run, cancelled: false } as AskInFlight
-  own.answer = go(() => !own.cancelled).finally(() => { if (asking.get(key) === own) asking.delete(key) })
+  const own = { run, cancelled: false, written: false } as AskInFlight
+  own.answer = go((writing) => {
+    if (writing && !own.cancelled) own.written = true
+    return !own.cancelled
+  }).finally(() => { if (asking.get(key) === own) asking.delete(key) })
   asking.set(key, own)
   return own.answer
 }
 
-/** A waiting question is taken back (askConductor:cancel): nothing more is typed for it. False where none waits. */
+/** A waiting question is taken back (askConductor:cancel): nothing is typed for it. False where none waits, and from the
+ *  moment its text is written, so a Cancel that is accepted always means nothing was typed. */
 export function cancelAskQuestion(sessionId: string, question: string): boolean {
   const held = asking.get(`${sessionId}\n${question}`)
-  if (!held || held.cancelled) return false
+  if (!held || held.cancelled || held.written) return false
   held.cancelled = true
   return true
 }
 
 const isAsk = (sessionId: string): boolean => port().isAskSession(sessionId) || isAskConductorSession(sessionId)
 
-interface AskInFlight { run: IPty | undefined; cancelled: boolean; answer: Promise<SubmitTextResult> }
+interface AskInFlight { run: IPty | undefined; cancelled: boolean; written: boolean; answer: Promise<SubmitTextResult> }
 const asking = new Map<string, AskInFlight>()
 
 /** A prompt's refusal that says it is not up yet: no prompt box, or no screen to read. */

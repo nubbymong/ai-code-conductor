@@ -329,8 +329,10 @@ export interface ComposerSubmitOptions {
    *  were cleared answers (canvas/claude-marker-typing.ts); the caller holds
    *  the check, so it knows why. Never asked once the text is typed: what was
    *  typed is always confirmed or taken back. The Watchdog's retry sets it to
-   *  "its incident is still the one it was sent for". */
-  stillWanted?: () => boolean
+   *  "its incident is still the one it was sent for". With `writing` true it is
+   *  asked just before the text itself is written: a caller can take nothing
+   *  back from then on. */
+  stillWanted?: (writing?: boolean) => boolean
   /** ADR-032 decision 6 (2.1.3-beta.21 review round 2, R2-1): whether a
    *  text that was typed but not confirmed is taken back with Ctrl+U (step
    *  6). Absent or true: it is, as for every caller before 2.1.3-beta.21.
@@ -707,9 +709,9 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
 
   // The caller's own say: still wanted (asked before each poll of the ready
   // wait and before the write).
-  const wanted = (): boolean => {
+  const wanted = (writing?: boolean): boolean => {
     if (!opts.stillWanted) return true
-    try { return opts.stillWanted() === true } catch { return false }
+    try { return opts.stillWanted(writing) === true } catch { return false }
   }
   const withdrawn = (): SubmitTextResult => {
     log('its caller no longer wants it; nothing typed')
@@ -1026,6 +1028,8 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
       wroteAt = deps.now()
       keys = userKeys()
       textAfter = wroteAt - unseenAt
+      // Nothing waits between the last asking and this write: its caller is told the text goes.
+      wanted(true)
       deps.write(written)
     } else {
       // The paste goes only after a read that shows the composer itself with
@@ -1055,6 +1059,7 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
         log('the screen was read too long ago; no text typed')
         return (await removeSlash(atSlash)) ? 'later' : notDelivered('not-drawn')
       }
+      if (!wanted(true)) return withdrawn()
       wroteAt = deps.now()
       keys = userKeys()
       textAfter = wroteAt - stillAt
@@ -1229,7 +1234,7 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
   }
 
   // 4. One write, then one read before any further key.
-  if (!wanted()) return withdrawn()
+  if (!wanted(true)) return withdrawn()
   const written = marked ? `${PASTE_START}${body}${PASTE_END}` : body
   // 2.1.3-beta.31 (#538): every form this paste can take in the composer,
   // the paste less the characters a composer drops among them.

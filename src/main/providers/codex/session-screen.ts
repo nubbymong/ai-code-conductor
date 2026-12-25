@@ -681,7 +681,7 @@ export function submitCodexText(sessionId: string, text: string, asked: Composer
   run.latest.set(name, entry)
   if (before) before.next = entry
   const wanted = asked.stillWanted
-  entry.result = submitNow(sessionId, entry.text, { ...asked, stillWanted: () => entry.next === undefined && (wanted?.() ?? true) }).then((result) => {
+  entry.result = submitNow(sessionId, entry.text, { ...asked, stillWanted: (writing) => entry.next === undefined && (wanted?.(writing) ?? true) }).then((result) => {
     if (run.latest.get(name) === entry) run.latest.delete(name)
     // Replaced while it waited: the line that took its place answers for both.
     return !result.delivered && entry.next ? entry.next.result : result
