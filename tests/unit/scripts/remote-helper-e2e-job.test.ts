@@ -3604,7 +3604,7 @@ describe('ci.yml: the real app on the windows-x64 entry (plan 2.1.3-beta.30, ste
     }
     expect(spec).toContain("{ ...base, id: AMPERSAND.id, label: AMPERSAND.label, shellOnly: true, sshConfig: ssh(hosts.port, { detachable: false, remotePath: `${remoteFolder()}&x` }) },")
     expect(spec).toContain("test('E8: a Terminal only config whose folder holds & is refused at the spawn\\'s door with its sentence, and its tab starts nothing (lane L7 part 2g)'")
-    expect(spec).toContain('const want = flat(JSON.stringify(AMPERSAND_REFUSED).slice(1, -1))')
+    expect(spec).toContain('const want = flat(`ssh.remotePath: ${AMPERSAND_REFUSED}`)')
     expect(spec).toContain("expect(started, 'a main-process line says the refused tab started').toEqual([])")
     expect(spec).toContain("  if (IS_WIN) {\n    test('E9: with the machine removed, a Terminal only tab starts nothing and says Needs helper, with Install (lane L7 part 2g; 2.1.3-beta.38, the remote cutover)'")
     expect(spec).toContain('const nothingLine = `[remote-helper] ${id}: nothing started, because its machine is not added on the Machines page`')

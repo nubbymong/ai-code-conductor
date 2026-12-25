@@ -45,7 +45,7 @@ import { getPtyIntegrityMonitor } from '../services/pty-integrity-monitor'
 import type { PtyIntegrityReport } from '../../shared/service-health'
 import type { SshRuntime, SshEndRemoteResult, SubmitTextResult, PromptButtonResult } from '../../shared/types'
 import { detachedDestinationAgrees, normalizeSshPort } from '../../shared/detached-destination'
-import { remoteFolderRefusal, usualPathUserNameProblem } from '../../shared/remote-names'
+import { remoteFolderRefusal, usualPathUserNameProblem, SSH_HOST_RE } from '../../shared/remote-names'
 import { withResolvedRemoteOs, type MachineSystem } from '../../shared/remote-os'
 import { readDetachedRemotesRegistry } from '../session-state'
 import { noteSessionSpawnForCanvas } from '../canvas/canvas-session-link'
@@ -109,11 +109,11 @@ interface RendererSSHOptions {
 // host/username are fused into `${username}@${host}` and handed to ssh as
 // argv[0]. ssh parses any argv entry beginning with `-` as an OPTION, so a
 // leading dash (e.g. `-oProxyCommand=...`) is an argument-injection primitive.
-// The host is charset-gated here -- no leading `-`, no whitespace -- and the
+// The host is charset-gated here by SSH_HOST_RE (shared/remote-names.ts) --
+// no leading `-`, no whitespace -- which the config editor reads too, and the
 // session helper's ssh (remote-helper/ssh-exec.ts) re-asserts the same as a
-// sink-side backstop (#265).
-// `[^-\s]` first char excludes a leading dash and whitespace; `\S*` keeps
-// IPv6 (`[::1]`) and internal `-`.
+// sink-side backstop (#265). Its first character excludes a leading dash and
+// whitespace; the rest keeps IPv6 (`[::1]`) and an internal `-`.
 //
 // 2.1.3-beta.30 (lane L7 part 2f; the owner's rule of 6 Dec 2026: any legal
 // Windows account name and folder works): the user name takes the shared
@@ -127,9 +127,8 @@ interface RendererSSHOptions {
 // Windows (remoteOs, below); for any other, what this door took before the
 // lane, widened by white space inside the name (usualPathUserNameProblem), so
 // a Linux account such as winbind's `CORP+jdoe` still starts here.
-const sshFieldRe = /^[^-\s]\S*$/
 const sshSchema = z.object({
-  host: z.string().min(1).regex(sshFieldRe, 'host has invalid characters'),
+  host: z.string().min(1).regex(SSH_HOST_RE, 'host has invalid characters'),
   port: z.number().int().min(1).max(65535),
   username: z.string().min(1),
   // Gated at the IPC boundary. 2.1.3-beta.30 (lane L7 part 2g, the
@@ -185,6 +184,14 @@ const sshSchema = z.object({
   const folder = remoteFolderRefusal(s.remotePath, s.remoteOs === 'windows')
   if (folder) ctx.addIssue({ code: 'custom', path: ['remotePath'], message: folder })
 }).optional()
+
+/** The checker's refusal of a start as one line, each field by its path. */
+function startRefusalLine(err: z.ZodError): string {
+  return err.issues.map((i) => {
+    const why = i.message.replace(/\s*[\r\n]+\s*/g, ' ')
+    return i.path.length ? `${i.path.join('.')}: ${why}` : why
+  }).join('; ')
+}
 
 /** Spawn-option fields that only MAIN may set -- the deferred re-entry of a
  *  managed spawn (`refreshAwaited`) and the project-settings verdict it carries
@@ -1173,7 +1180,8 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
       if (partProblems.length) throw new Error(partProblems.join('; '))
     } catch (err) {
       claim.why = 'invalid parameters'
-      throw new Error(`Invalid parameters: ${err instanceof Error ? err.message : String(err)}`)
+      const why = err instanceof z.ZodError ? startRefusalLine(err) : err instanceof Error ? err.message : String(err)
+      throw new Error(`Invalid parameters: ${why}`)
     }
     // L5.2; plan D32: a start that asks for a new conversation
     // lets go of the conversation the tab was on HERE, before the provider rule,
