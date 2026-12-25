@@ -1,0 +1,87 @@
+#!/bin/bash
+# linux-assistants.sh: what the walks machines and remote-sessions of the
+# Feature Guide run on, inside the Linux that linux-machine.cjs imports on a
+# GitHub-hosted Windows runner (WSL 1).
+#
+#   linux-assistants.sh install <folder> <port>  once: the ssh server, node, the
+#                                                two stand-ins as claude and codex
+#   linux-assistants.sh reset <folder> <theme>   before each walk: the account anew
+#
+# <folder> holds what Windows fetched, with SHA256SUMS naming each file. Nothing
+# is used before every file is what that list says. Run anywhere else, it does
+# nothing.
+set -euo pipefail
+
+refuse() { echo "linux-assistants: refusing: $*" >&2; exit 3; }
+[ "${GITHUB_ACTIONS:-}" = true ] || refuse 'not a GitHub Actions job'
+[ "${RUNNER_ENVIRONMENT:-}" = github-hosted ] || refuse 'not a GitHub-hosted runner'
+[ -d /mnt/c/hostedtoolcache ] || refuse 'the Windows drive has no tool cache of a hosted image'
+grep -qi microsoft /proc/version 2>/dev/null || refuse 'not the Linux inside Windows'
+[ "$(id -u)" = 0 ] || refuse 'not the root of its own Linux'
+
+what=${1:-}
+from=${2:-}
+[ -n "$from" ] && [ -d "$from" ] || refuse 'no folder of files'
+( cd "$from" && sha256sum --strict --quiet -c SHA256SUMS ) || refuse 'a file is not what SHA256SUMS says'
+
+# The account is outside /home.
+user=dev
+home=/srv/dev
+name=studio
+
+install_machine() {
+  local port=$1
+  export DEBIAN_FRONTEND=noninteractive
+  dpkg -i "$from"/libwrap0_*.deb "$from"/openssh-sftp-server_*.deb "$from"/openssh-server_*.deb > /dev/null
+  mkdir -p /opt/node /opt/guide
+  tar -xJf "$from"/node-v*-linux-x64.tar.xz -C /opt/node --strip-components=1
+  cp "$from"/stand-ins/*.js /opt/guide/
+  printf '#!/bin/sh\nexec /opt/node/bin/node -r /opt/guide/linux-statusline.js /opt/guide/fake-claude.js "$@"\n' > /usr/local/bin/claude
+  printf '#!/bin/sh\nexec /opt/node/bin/node /opt/guide/fake-codex.js "$@"\n' > /usr/local/bin/codex
+  chmod 755 /usr/local/bin/claude /usr/local/bin/codex
+  useradd -M -d "$home" -s /bin/bash "$user"
+  # No password at all, and not a locked account: the key is the only way in.
+  usermod -p '*' "$user"
+  ssh-keygen -A > /dev/null
+  printf '%s\n' "Port $port" 'ListenAddress 127.0.0.1' 'HostKey /etc/ssh/ssh_host_ed25519_key' \
+    'PubkeyAuthentication yes' 'PasswordAuthentication no' 'KbdInteractiveAuthentication no' 'PermitRootLogin no' \
+    "AllowUsers $user" 'UsePAM no' 'PidFile /run/sshd-guide.pid' 'Subsystem sftp /usr/lib/openssh/sftp-server' \
+    > /etc/ssh/sshd_config.guide
+  mkdir -p /run/sshd
+  printf '[network]\nhostname = %s\ngenerateHosts = false\n' "$name" > /etc/wsl.conf
+  hostname "$name"
+  grep -q " $name\$" /etc/hosts || echo "127.0.1.1 $name" >> /etc/hosts
+  echo "node $(/opt/node/bin/node --version) and the two stand-ins are on the machine"
+}
+
+reset_account() {
+  local theme=$1
+  case $theme in dark|light) ;; *) refuse "no such theme: $theme" ;; esac
+  pkill -KILL -u "$user" || true
+  sleep 1
+  rm -rf -- "${home:?}"
+  mkdir -p "$home/.ssh" "$home/.claude" "$home/projects/site/src"
+  cp -r /etc/skel/. "$home/"
+  cp "$from/key.pub" "$home/.ssh/authorized_keys"
+  printf '# site\n\nThe marketing site.\n' > "$home/projects/site/README.md"
+  printf 'export const routes = ["/", "/pricing", "/docs"]\n' > "$home/projects/site/src/routes.ts"
+  # The machine's own Claude Code sign-in (an invented account of the sample data) and the stand-ins' stage file.
+  /opt/node/bin/node -e '
+    const fs = require("fs"), C = require("/opt/guide/content.js")
+    const [theme, home] = process.argv.slice(1)
+    const put = (file, o) => fs.writeFileSync(file, JSON.stringify(o, null, 2) + "\n")
+    put(home + "/.claude.json", { hasCompletedOnboarding: true, oauthAccount: { emailAddress: C.ACCOUNTS[0].email, organizationName: "Larkspur" } })
+    put(home + "/.claude/.credentials.json", { claudeAiOauth: { accessToken: "sample", refreshToken: "sample", expiresAt: Date.now() + 7 * 3600e3, scopes: ["user:inference", "user:profile"], subscriptionType: "max" } })
+    put("/opt/guide/fake-stage.json", { mode: "guide", statusDir: "", home, root: home, guide: { theme, states: {} } })
+  ' "$theme" "$home"
+  chown -R "$user:$user" "$home"
+  chmod 700 "$home" "$home/.ssh"
+  chmod 600 "$home/.ssh/authorized_keys" "$home/.claude/.credentials.json"
+  echo "the account $user is new, for the $theme pictures"
+}
+
+case $what in
+  install) install_machine "${3:?the port}" ;;
+  reset) reset_account "${3:?the theme}" ;;
+  *) refuse "no such step: $what" ;;
+esac

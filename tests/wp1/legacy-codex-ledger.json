@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "b532862710f52bc816b331ef491b084a04f56b4a12fac377bf748fb33341bd1f",
-  "manifestHead": "0526c2545985cb33210332d82042e52307ad4ea0",
+  "manifestPathDigest": "04cf4d56e69a37fa6facdd1c97650344c745a2089820c90bc0896e506d960c7d",
+  "manifestHead": "83e584bf133a1e4c4a2cca064c503946eddcd2bf",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -2330,6 +2330,26 @@
       "disposition": "replace",
       "evidence": "WP1.68 resume picker ADAPTED in WP2 commit 4: it runs only the executable the launch proved (CCC_CODEX_EXECUTABLE, never a PATH lookup), never through a shell option, resumes only a UUID read from a transcript, and prints transcript text without control characters; tests/unit/scripts/codex-resume-picker.test.ts (lib), tests/unit/providers/codex/spawn.test.ts (the executable handed over), WP1.38; WP2 PR 3 P3.5 (row 32, parity): lists every worktree's conversations with their names, prints only the rows buildPickerRows makes, records the pick for the app and starts a picked conversation in its own worktree, with the pick file name kept from Codex (WP1.68); tests/unit/scripts/codex-resume-picker-worktrees.test.ts; WP2 PR 3 P3.10 round 1 (ADR-009 pass 1, spec, quality and VM findings) (WP1.68): the mark and the notice for a conversation open in another tab (V2); tests/unit/scripts/codex-resume-picker-open-elsewhere.test.ts; WP2 PR 4 VM checkpoint fixes (aa581eda): changed by those fixes (WP1.68); tests/unit/scripts/codex-resume-picker-worktrees.test.ts; WP2 PR 4 owner answers review fix pass (aaa6990e; reviews B-S1, INT-Q3): every Codex the picker starts, the fallback included, gets the forwarded flags unchanged (WP1.68); tests/unit/scripts/codex-resume-picker-flags.test.ts",
       "note": "re-dispositioned in WP2 commit 4 (was retain); still reads CODEX_HOME from its env, so the realm is honoured"
+    },
+    {
+      "path": "scripts/guide-walks/before/linux-assistants.sh",
+      "predicates": [
+        "P14"
+      ],
+      "category": "UI-ONLY",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.45 file (scripts/guide-walks/before/linux-assistants.sh): puts node and the two sample assistants, claude and codex, on the Linux machine the Feature Guide recordings add on a hosted runner; it runs a stand-in for each and no Codex code path, and compares no provider name (WP1.68); tests/unit/scripts/guide-walks-linux.test.ts",
+      "note": "created by the Feature Guide walks of another machine (GUIDE45)"
+    },
+    {
+      "path": "scripts/guide-walks/before/linux-machine.cjs",
+      "predicates": [
+        "P14"
+      ],
+      "category": "UI-ONLY",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.45 file (scripts/guide-walks/before/linux-machine.cjs): makes the Linux machine of the machine walks on a hosted runner and copies the sample assistants onto it, among them the stand-ins named fake-codex.js and fake-guide-codex.js; no provider name compared and no Codex code path (WP1.68); tests/unit/scripts/guide-walks-linux.test.ts",
+      "note": "created by the Feature Guide walks of another machine (GUIDE45)"
     },
     {
       "path": "scripts/lib/codex-resume-picker-lib.js",
