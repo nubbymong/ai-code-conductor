@@ -21,7 +21,7 @@ import { snapshot, provider, work, personal, old, local, parked, gone } from './
 import LaunchAckConfirm, { LAUNCH_ACK_ARM_MS } from '../../../src/renderer/components/LaunchAckConfirm'
 import { useLaunchAckStore } from '../../../src/renderer/stores/launchAckStore'
 import { useSessionStore } from '../../../src/renderer/stores/sessionStore'
-import { useSwitchMenuStore } from '../../../src/renderer/components/switch-account/switchMenuStore'
+import { endHush, useSwitchMenuStore } from '../../../src/renderer/components/switch-account/switchMenuStore'
 import { listenGoToSession } from '../../../src/renderer/lib/goToSession'
 import { useSettingsStore, DEFAULT_SETTINGS } from '../../../src/renderer/stores/settingsStore'
 
@@ -29,6 +29,7 @@ let container: HTMLDivElement
 let root: Root
 
 beforeEach(() => {
+  endHush()
   container = document.createElement('div')
   document.body.appendChild(container)
   root = createRoot(container)

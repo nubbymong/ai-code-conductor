@@ -48,7 +48,7 @@ vi.mock('../../../src/renderer/session-persistence', async () => {
 })
 
 const { default: HostSignInNotice } = await import('../../../src/renderer/components/HostSignInNotice')
-const { openSwitchMenu, useSwitchMenuStore } = await import('../../../src/renderer/components/switch-account/switchMenuStore')
+const { endHush, openSwitchMenu, useSwitchMenuStore } = await import('../../../src/renderer/components/switch-account/switchMenuStore')
 const { forgetSwitchListReads } = await import('../../../src/renderer/components/switch-account/useSwitchList')
 const { ACCOUNT_STATE_WORDS } = await import('../../../src/shared/account-state-words')
 const { USED_BY_ANOTHER_INSTALL } = await import('../../../src/renderer/components/accounts/words')
@@ -136,6 +136,7 @@ const refused = (sessionId: string, state: 'not-signed-in' | 'someone-else' | 'n
 })
 
 beforeEach(() => {
+  endHush()
   later = 0
   clock = vi.spyOn(Date, 'now').mockImplementation(() => realNow() + later)
   restartSpy.mockClear()

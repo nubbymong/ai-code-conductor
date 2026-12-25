@@ -67,7 +67,7 @@ const { composeRendererProviders } = await import('../../../src/renderer/provide
 const { ItemMenu } = await import('../../../src/renderer/components/ui/ItemMenu')
 const { modelMenu } = await import('../../../src/renderer/components/strip/ModelEffortControls')
 const { TabOnScreen } = await import('../../../src/renderer/stores/paneOcclusionStore')
-const { useSwitchMenuStore } = await import('../../../src/renderer/components/switch-account/switchMenuStore')
+const { endHush, useSwitchMenuStore } = await import('../../../src/renderer/components/switch-account/switchMenuStore')
 
 let container: HTMLDivElement
 let root: Root
@@ -75,6 +75,7 @@ let switched: ReturnType<typeof vi.fn>
 let platform: unknown
 
 beforeEach(() => {
+  endHush()
   composeRendererProviders()
   // Switch account for Claude Code is offered on Windows (sessionLaunch.ts).
   platform = (window as any).electronPlatform

@@ -39,7 +39,7 @@ vi.mock('../../../src/renderer/session-persistence', async () => {
 })
 
 const { default: HostSignInNotice } = await import('../../../src/renderer/components/HostSignInNotice')
-const { useSwitchMenuStore } = await import('../../../src/renderer/components/switch-account/switchMenuStore')
+const { endHush, useSwitchMenuStore } = await import('../../../src/renderer/components/switch-account/switchMenuStore')
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
 const { useConfigStore } = await import('../../../src/renderer/stores/configStore')
 const { useAccountProfilesStore } = await import('../../../src/renderer/stores/accountProfilesStore')
@@ -117,6 +117,7 @@ function linesOf(id: string): { lines: Array<string | null>; stop: () => void } 
 }
 
 beforeEach(() => {
+  endHush()
   restartSpy.mockClear()
   resetHostAccountsStore()
   // No case inherits the Switch account list of another.

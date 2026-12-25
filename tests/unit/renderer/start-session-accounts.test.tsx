@@ -29,7 +29,7 @@ const { forgetSwitchListReads, useSwitchList } = await import('../../../src/rend
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
 const { useAccountGateStore, GATE_CANCELLED } = await import('../../../src/renderer/stores/accountGateStore')
 const { SwitchMenuHost } = await import('../../../src/renderer/components/switch-account/SwitchMenu')
-const { openSwitchMenu, useSwitchMenuStore } = await import('../../../src/renderer/components/switch-account/switchMenuStore')
+const { endHush, openSwitchMenu, useSwitchMenuStore } = await import('../../../src/renderer/components/switch-account/switchMenuStore')
 const { sentencesIn } = await import('./no-sentence-harness')
 type State = import('./start-session-harness').State
 type SwitchRow = import('../../../src/renderer/components/switch-account/model').SwitchRow
@@ -40,6 +40,7 @@ let root: Root
 const draw = (s: State) => drawStart(root, s, resolve)
 
 beforeEach(() => {
+  endHush()
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(NOW)
   forgetSwitchListReads()

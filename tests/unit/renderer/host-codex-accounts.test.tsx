@@ -28,7 +28,7 @@ import type { AccountsSnapshot } from '../../../src/shared/providers/accounts-vi
 
 const { composeRendererProviders } = await import('../../../src/renderer/providers')
 const { default: MachinesPage } = await import('../../../src/renderer/components/MachinesPage')
-const { openSwitchMenu, useSwitchMenuStore } = await import('../../../src/renderer/components/switch-account/switchMenuStore')
+const { endHush, openSwitchMenu, useSwitchMenuStore } = await import('../../../src/renderer/components/switch-account/switchMenuStore')
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
 const { useConfigStore } = await import('../../../src/renderer/stores/configStore')
 const { useAccountProfilesStore } = await import('../../../src/renderer/stores/accountProfilesStore')
@@ -120,6 +120,7 @@ const codexTab = (over: Record<string, unknown> = {}) => ({
 })
 
 beforeEach(() => {
+  endHush()
   resetHostAccountsStore()
   useSwitchMenuStore.getState().close()
   useAccountProfilesStore.setState({ profiles: [{ id: 'p1', name: 'Claude work', accountEmail: 'w@x.io', active: true } as never] })

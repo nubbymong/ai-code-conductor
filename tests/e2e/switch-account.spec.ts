@@ -27,7 +27,7 @@ const SHOWN = 'e2e-switch-shown'
 const HIDDEN = 'e2e-switch-hidden'
 const TAB_FOLDER: Record<string, string> = { [SHOWN]: 'work-shown', [HIDDEN]: 'work-hidden' }
 const CONVERSATION: Record<string, string> = { [SHOWN]: '44444444-4444-4444-8444-444444444444', [HIDDEN]: '55555555-5555-4555-8555-555555555555' }
-/** The list takes no press for 400 ms after what is under the pointer changed. */
+/** No press is taken for 400 ms after a door was pressed, nor by the list after what is under the pointer changed. */
 const PAST_THE_HUSH = 600
 
 interface Start { cwd: string; home: string }
@@ -128,13 +128,17 @@ test('Switch account is one list from the status line, the header and a card, an
     // One list: a second place takes it, and a press on the header's account again closes it. No key is sent here (the
     // list's own keys are driven by the unit tests).
     await clickOrRead(strip, 'switch-status-line', () => theList(page, 'strip'))
+    await page.waitForTimeout(PAST_THE_HUSH)
     await clickOrRead(head, 'switch-header', () => theList(page, 'head'))
+    await page.waitForTimeout(PAST_THE_HUSH)
     await clickOrRead(head, 'switch-header-again', () => expect(list).toHaveCount(0))
 
+    await page.waitForTimeout(PAST_THE_HUSH)
     await clickOrRead(page.getByTestId('panel-tab-running'), 'switch-running-tab', () => expect(page.getByTestId('running-tab')).toBeVisible())
     await page.locator(`.session-card[data-session-id="${HIDDEN}"]`).click({ button: 'right' })
     await clickOrRead(page.getByTestId('session-ctx-switch'), 'switch-card-menu', () => theList(page, 'card'))
 
+    await page.waitForTimeout(PAST_THE_HUSH)
     await clickOrRead(strip, 'switch-status-line-again', () => theList(page, 'strip'))
     await page.waitForTimeout(PAST_THE_HUSH)
     await clickOrRead(list.getByTestId(`switch-row-${PERSONAL}`), 'switch-row', () => expect(page.getByTestId('switch-ask')).toBeVisible())

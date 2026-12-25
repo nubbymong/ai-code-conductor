@@ -26,7 +26,7 @@ vi.mock('../../../src/renderer/lib/sessionSign', async (importOriginal) => ({ ..
 
 const { NOW, ownerSeed, pid } = await import('./fixtures/accounts-page-seeds')
 const { SwitchMenuHost } = await import('../../../src/renderer/components/switch-account/SwitchMenu')
-const { openSwitchMenu, useSwitchMenuStore } = await import('../../../src/renderer/components/switch-account/switchMenuStore')
+const { endHush, openSwitchMenu, useSwitchMenuStore } = await import('../../../src/renderer/components/switch-account/switchMenuStore')
 const { forgetSwitchListReads } = await import('../../../src/renderer/components/switch-account/useSwitchList')
 const { forgetAccountsKeptSessions } = await import('../../../src/renderer/components/accounts/useAccountSessions')
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
@@ -86,6 +86,7 @@ async function open(keys = false, over: Partial<Session> = {}): Promise<void> {
 }
 
 beforeEach(() => {
+  endHush()
   vi.useFakeTimers()
   vi.setSystemTime(NOW)
   h.sign = { kind: 'live', working: false, background: 0, screen: true }
@@ -195,6 +196,37 @@ describe('the one list', () => {
     later()
     await press(moved)
     expect(account()).toBe(moved.getAttribute('data-row'))
+  })
+
+  /** A door that opens the list by its own press, and something where the list stands. */
+  async function mountDoor(under: () => void = () => {}): Promise<void> {
+    useSessionStore.setState({ sessions: [tab], activeSessionId: 'sess-1' })
+    await act(async () => { root.render(<><button data-testid="door" data-switch-door="strip-sess-1" onClick={(e) => openSwitchMenu('sess-1', 'strip', e.currentTarget, false)}>door</button><button data-testid="under" onClick={under}>under</button><SwitchMenuHost notice={null} /></>) })
+  }
+
+  it('a double press on a door opens the list and leaves it open; a press on the door later closes it', async () => {
+    await mountDoor()
+    await press(door())
+    vi.setSystemTime(Date.now() + 100)
+    await press(door())
+    expect(list()).not.toBeNull()
+    later()
+    await press(door())
+    expect(list()).toBeNull()
+  })
+
+  it('the second press of a double press on a row takes nothing where the list stood', async () => {
+    const under = vi.fn()
+    await mountDoor(under)
+    await press(door())
+    later()
+    await press(row('Lab'))
+    expect(list()).toBeNull()
+    await press(byTest('under')!)
+    expect(under).not.toHaveBeenCalled()
+    later()
+    await press(byTest('under')!)
+    expect(under).toHaveBeenCalledTimes(1)
   })
 
   it('a press on the tab\'s own account, and on one that cannot be chosen, does nothing; its reason shows beside it', async () => {

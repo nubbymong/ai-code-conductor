@@ -47,12 +47,8 @@ import {
 import { switchGroups, type SwitchGroup, type SwitchRow } from './model'
 import { useSwitchList, type SwitchList } from './useSwitchList'
 import { GROUP_WORDS, ResetHours, RowDot, RowTick, SharePill, useRowColour } from './SwitchRows'
-import { openSwitchMenu, shownList, useSwitchMenuStore, type SwitchOpening } from './switchMenuStore'
+import { HUSH_MS, hushPresses, openSwitchMenu, shownList, useSwitchMenuStore, type SwitchOpening } from './switchMenuStore'
 import { useNextAccountId } from './useSwitchNext'
-
-/** A press is ignored this long after what is under the pointer changed, so
- *  the second half of a double press takes nothing. */
-export const HUSH_MS = 400
 
 /** A row's place in the list: a chevron lies over this much of each edge. */
 const EDGE_ROOM = 28
@@ -237,8 +233,11 @@ function SwitchMenu({ opening, notice, onSignInAgain }: {
   // What had the focus as the list opened: where it goes back with no door on
   // screen (a notice's list).
   const [before] = useState(() => document.activeElement as HTMLElement | null)
+  const pressedAt = useRef(0)
   const close = useCallback((back: boolean) => {
     const to = back ? anchorOf(opening) ?? (before?.isConnected ? before : null) : null
+    // Gone from under a press: the second half of a double press takes nothing.
+    if (Date.now() - pressedAt.current < HUSH_MS) hushPresses()
     useSwitchMenuStore.getState().close()
     to?.focus({ preventScroll: true })
   }, [opening, before])
@@ -517,7 +516,7 @@ function SwitchMenu({ opening, notice, onSignInAgain }: {
         data-testid="switch-list"
         data-from={from}
         data-ux-id="switch-list"
-        onClickCapture={(e) => { if (hushed()) { e.preventDefault(); e.stopPropagation() } }}
+        onClickCapture={(e) => { if (hushed()) { e.preventDefault(); e.stopPropagation() } else pressedAt.current = Date.now() }}
         onMouseDownCapture={(e) => { if (hushed()) e.preventDefault() }}
         onContextMenu={(e) => e.preventDefault()}
         onMouseLeave={tipOfFocus}
