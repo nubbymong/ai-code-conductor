@@ -1639,7 +1639,7 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
     let account: RemoteTabAccount | undefined
     if (accounts && profileId && folder) {
       const own = launchOn()
-      account = { profileId, via: accounts, signIn: false, own: { plan: own, spec: own.spec }, ...ownNameLaunch(folder, launchOn), notice: (n) => sendNotice(win, n), aliases: accountAliasesOf(settings) }
+      account = { profileId, via: accounts, signIn: false, own: { plan: own, spec: own.spec }, ...ownNameLaunch(folder, launchOn), ...(remote.mcpServersFile ? { servers: remote.mcpServersFile } : {}), notice: (n) => sendNotice(win, n), aliases: accountAliasesOf(settings) }
     }
     // 2.1.3-beta.42 (lane REACH41, PR 3): a restored tab's first start, read before this start makes its mark (lastPath).
     restoredStart = restoredTabs.has(sessionId) && !lastPath.has(sessionId)

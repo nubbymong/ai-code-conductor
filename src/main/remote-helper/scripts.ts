@@ -482,6 +482,8 @@ export const PLUGIN_NAMES_RE = new RegExp(`^(?:${PLUGIN_NAME_ALTERNATIVES})(?:,(
 /** An account's folder name there: its profile id (Q4: never its email), the
  *  app's own shape (shared/profile-id.ts), at most 128 characters. */
 export const ACCOUNT_PROFILE_RE = /^[a-z0-9][a-z0-9-]{0,127}$/
+/** A sign-in the `carryservers` script reads or writes: an account's profile id, or `-`, the machine's own. */
+export const ACCOUNT_SOURCE_RE = /^(-|[a-z0-9][a-z0-9-]{0,127})$/
 /** One plain name in a folder: no `/`, not `.` or `..`, not starting with a
  *  dot unless the provider's own file is (`.claude.json`). */
 export const PLAIN_NAME_RE = /^(?!\.\.?$)[A-Za-z0-9._-]{1,128}$/
@@ -1388,6 +1390,52 @@ const SPECS = {
       'if [ -d "$Z" ] && [ ! -L "$Z" ]; then no settings-is-a-folder; fi',
       'if [ "$S" = keep ]; then :; elif [ "$S" -gt 0 ]; then W=$Q/.$T.$N; head -c "$S" > "$W" 2>/dev/null; k=$(wc -c < "$W"); k=$((k+0)); [ "$k" -eq "$S" ] || { rm -f -- "$W"; no short-upload; }; if was "$Z"; then mv -f -- "$W" "$Z" || { rm -f -- "$W"; no cannot-place; }; else rm -f -- "$W"; r settings changed; fi; elif was "$Z"; then rm -f -- "$Z"; else r settings changed; fi',
       'r end ok',
+    ]),
+  },
+  /** 2.1.3-beta.44, Switch account on a machine keeps the MCP servers: what the sign-in the tab ran on (`P`) keeps in its
+   *  settings file `Z` under `mcpServers`, and under the folder the next start runs in (the first line of standard input),
+   *  is added by name to the new sign-in's (`Q`) where it has none, by the awk program that follows on standard input
+   *  (carried-servers-awk.ts, which holds the rule). `-` is the machine's own sign-in (`~/<Z>`), else the account folder,
+   *  marked this install's. Both files stay on the machine: it prints names (hex of their JSON) and words, never an entry.
+   *  The new file is staged beside the target (0600) and moved over it only while the target is as it was read
+   *  (`carried changed` when it is not); a link, a folder, a file over 32 MiB or one that is not JSON is left as it is. */
+  carryservers: {
+    values: [{ name: 'from sign-in', re: ACCOUNT_SOURCE_RE }, { name: 'to sign-in', re: ACCOUNT_SOURCE_RE }, { name: 'settings file name', re: PLAIN_NAME_RE }],
+    text: join([
+      'N=$1; D=$2; I=$3; P=$4; Q=$5; Z=$6',
+      ...CHECKS,
+      ...EXISTING,
+      ...ACCOUNT_MARK,
+      HEX,
+      'umask 077',
+      'case "$Z" in */*|.|..|"") no bad-settings-name;; esac',
+      'vp() { case "$1" in -) return 0;; ""|-*|*[!abcdefghijklmnopqrstuvwxyz0123456789-]*) return 1;; esac; [ ${#1} -le 128 ]; }; vp "$P" && vp "$Q" || no bad-account',
+      'IFS= read -r W || no bad-folder',
+      'case "$W" in /*) ;; *) no bad-folder;; esac',
+      'fin() { r carried "$1"; [ -z "$2" ] || r why "$2"; r end ok; exit 0; }',
+      'B=$HOME/.aicc/accounts',
+      'if [ "$P" = - ]; then S=$HOME/$Z; else am "$B/$P" "$P" || fin nothing no-account-folder; S=$B/$P/$Z; fi',
+      'if [ "$Q" = - ]; then G=$HOME/$Z; else am "$B/$Q" "$Q" || fin nothing no-account-folder; G=$B/$Q/$Z; fi',
+      '[ -f "$S" ] || fin nothing no-file',
+      '[ ! -L "$G" ] || fin nothing link',
+      '[ ! -e "$G" ] || [ -f "$G" ] || fin nothing not-a-file',
+      'for x in "$S" "$G"; do [ ! -f "$x" ] || { k=$(wc -c < "$x"); [ $((k+0)) -le 33554432 ] || fin nothing too-large; }; done',
+      't=$(mktemp -d "${G%/*}/.aicc-carry.XXXXXXXX") || fin nothing cannot-stage',
+      'cl() { rm -rf -- "$t"; }; trap cl EXIT; trap "exit 1" HUP INT TERM',
+      'cat > "$t/p.awk" || fin nothing cannot-stage',
+      'if [ -f "$G" ]; then cat "$G" > "$t/was" || fin nothing unreadable; else echo "{}" > "$t/was"; fi',
+      // The folders the session's entry may be filed under: as given, by its real path, and the checkout's canonical root.
+      'rp=$(cd -P -- "$W" 2>/dev/null && pwd -P) || rp=$W',
+      'R=; d=$rp; while :; do if [ -e "$d/.git" ]; then R=$d; if [ -f "$d/.git" ]; then l=; IFS= read -r l < "$d/.git"; case "$l" in "gitdir: "*) g=${l#gitdir: }; case "$g" in /*) ;; *) g=$d/$g;; esac; case "$g" in */.git/worktrees/*) R=$(cd -P -- "${g%/.git/worktrees/*}" 2>/dev/null && pwd -P) || R=$d;; esac;; esac; fi; break; fi; [ "$d" = / ] && break; d=${d%/*}; [ -n "$d" ] || d=/; done',
+      'c=0; [ "$(uname -s)" != Darwin ] || c=1',
+      'LC_ALL=C AICC_OUT=$t/out AICC_REPORT=$t/report AICC_F1=$W AICC_F2=$rp AICC_F3=$R AICC_CASE=$c awk -f "$t/p.awk" "$S" "$t/was" 2>/dev/null || fin nothing cannot-merge',
+      'st=; while IFS= read -r l; do case "$l" in "state "*) st=${l#state };; esac; done < "$t/report"',
+      '[ "$st" != unreadable ] || fin nothing unreadable',
+      'rn() { while IFS= read -r l; do case "$l" in "$1 "*) r "$1" "$(printf %s "${l#"$1 "}" | hx)";; esac; done < "$t/report"; }',
+      '[ "$st" = ok ] || { rn kept; fin nothing; }',
+      'if [ -e "$G" ]; then cmp -s "$t/was" "$G" || fin changed; fi',
+      'mv -f -- "$t/out" "$G" || fin nothing cannot-place',
+      'rn added; rn kept; fin yes',
     ]),
   },
   /** 2.1.3-beta.20 section 3.1.8: Sign out. `folder`: the CLI's own sign-out

@@ -643,6 +643,8 @@ export const claudeRemoteLaunch: ProviderRemoteLaunch = {
   // A switch that carried the conversation carries its
   // workflow journals to the id Claude Code goes on under there.
   companionHome: '.claude',
+  // A switch keeps the account's MCP servers there too: each sign-in's own file.
+  mcpServersFile: '.claude.json',
   accountField: claudeAccountField,
   // PARI42 PR 8: the account field's file is where Claude Code keeps its last /usage answer (cachedUsageUtilization).
   limitsCopyFile: (o, m) => claudeAccountField(o, m)?.file ?? null,
