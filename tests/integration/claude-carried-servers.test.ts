@@ -84,6 +84,14 @@ describe.skipIf(!LIVE)('a server that goes with an account change, in the real C
       expect([listed(after.out, 'every-folder'), listed(after.out, 'this-folder')], after.out).toEqual([true, true])
       const away = cli(root, to, outside, ['mcp', 'list'])
       expect([listed(away.out, 'every-folder'), listed(away.out, 'this-folder')], away.out).toEqual([true, false])
+
+      // What the real program writes down about models with no sign-in, for the record of what an account is served:
+      // key names only, never a value. The app learns that from a session that runs such a model, not from these files.
+      for (const file of ['.claude.json', path.join('.claude', 'settings.json')]) {
+        const at = path.join(from, file)
+        const keys = fs.existsSync(at) ? Object.keys(JSON.parse(fs.readFileSync(at, 'utf8')) as Record<string, unknown>).sort() : []
+        console.log(`[claude-conformance] written signed out (${process.platform}) in ${file}: ${keys.join(', ') || 'no file'}; about models: ${keys.filter((k) => /model/i.test(k)).join(', ') || 'none'}`)
+      }
     } finally {
       _setRootsForTest(null)
       if (path.dirname(root) === tmp && path.basename(root).startsWith(PREFIX)) { try { fs.rmSync(root, { recursive: true, force: true }) } catch { /* a leftover temp folder is harmless */ } }
