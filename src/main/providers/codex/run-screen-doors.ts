@@ -156,8 +156,8 @@ export function codexDoorMembers(base: CodexScreenPrimitives): Required<Pick<Ses
      *  never the raw question and Enter (Codex submits no such write, PB3).
      *  A question with nothing left, or a session whose screen main does not
      *  read, is not delivered. The log names the question by its length
-     *  only. Never rejects. */
-    async ask(sessionId: string, question: string, opts: { readyWaitMs: number; removed: (count: number) => void }): Promise<SubmitTextResult> {
+     *  only. One its caller no longer wants is not typed. Never rejects. */
+    async ask(sessionId: string, question: string, opts: { readyWaitMs: number; removed: (count: number) => void; stillWanted?: () => boolean }): Promise<SubmitTextResult> {
       let result: SubmitTextResult
       try {
         if (!base.has(sessionId)) {
@@ -165,7 +165,7 @@ export function codexDoorMembers(base: CodexScreenPrimitives): Required<Pick<Ses
         } else {
           const { text, removed } = codexPromptKeeps(question)
           if (removed > 0) opts.removed(removed)
-          result = text.trim() ? await base.submit(sessionId, text, { readyWaitMs: opts.readyWaitMs, ...turnRule(text) }) : { delivered: false, reason: 'refused-text' }
+          result = text.trim() ? await base.submit(sessionId, text, { readyWaitMs: opts.readyWaitMs, ...turnRule(text), ...(opts.stillWanted ? { stillWanted: opts.stillWanted } : {}) }) : { delivered: false, reason: 'refused-text' }
         }
       } catch {
         result = { delivered: false, reason: 'session-gone' }

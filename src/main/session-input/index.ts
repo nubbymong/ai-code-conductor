@@ -816,9 +816,13 @@ function sendAskNotice(win: BrowserWindow, notice: AskConductorNotice): void {
  * session's notices name the question, and only it is told of a wait.
  *
  * A question that takes longer than ASK_WAITING_SAID_MS is told to the dock as
- * waiting. It cannot be taken back here: the ask member has no way to be told.
+ * waiting, and can be taken back (cancelAskQuestion).
  */
-export async function askQuestion(win: BrowserWindow, sessionId: string, question: string): Promise<SubmitTextResult> {
+export function askQuestion(win: BrowserWindow, sessionId: string, question: string): Promise<SubmitTextResult> {
+  return oneAsk(sessionId, question, (wanted) => askByMember(win, sessionId, question, wanted))
+}
+
+async function askByMember(win: BrowserWindow, sessionId: string, question: string, stillWanted: () => boolean): Promise<SubmitTextResult> {
   let result: SubmitTextResult = { delivered: false, reason: 'session-gone' }
   let about: { question?: string } = {}
   let waiting: ReturnType<typeof setTimeout> | undefined
@@ -831,15 +835,16 @@ export async function askQuestion(win: BrowserWindow, sessionId: string, questio
       notTaken(sessionId, 'an Ask question')
     } else {
       if (ask) {
-        waiting = setTimeout(() => { saidWaiting = true; sendAskNotice(win, { sessionId, kind: 'waiting', question }) }, ASK_WAITING_SAID_MS)
+        waiting = setTimeout(() => { if (!stillWanted()) return; saidWaiting = true; sendAskNotice(win, { sessionId, kind: 'waiting', question, cancel: true }) }, ASK_WAITING_SAID_MS)
       }
-      result = await screen.ask(sessionId, question, { readyWaitMs: ASK_READY_WAIT_MS, removed: (count) => sendAskNotice(win, { sessionId, kind: 'removed', count, ...about }) })
+      result = await screen.ask(sessionId, question, { readyWaitMs: ASK_READY_WAIT_MS, removed: (count) => sendAskNotice(win, { sessionId, kind: 'removed', count, ...about }), stillWanted })
     }
   } catch {
     result = { delivered: false, reason: 'session-gone' }
   }
   clearTimeout(waiting)
-  if (!result.delivered) sendAskNotice(win, { sessionId, kind: 'not-delivered', reason: result.reason, ...(result.typed ? { typed: true } : {}), ...about })
+  // One taken back with nothing typed is not said again.
+  if (!result.delivered) { if (stillWanted() || result.typed) sendAskNotice(win, { sessionId, kind: 'not-delivered', reason: result.reason, ...(result.typed ? { typed: true } : {}), ...about }) }
   else if (saidWaiting) sendAskNotice(win, { sessionId, kind: 'sent', question })
   return result
 }
@@ -850,44 +855,44 @@ export async function askQuestion(win: BrowserWindow, sessionId: string, questio
  * through the same door as the launch's (askQuestion). Any other takes it through its prompt member, as a prompt button's Send goes
  * (submitPrompt: the text, then Enter as its own write, only while its prompt is up with nothing typed there), whatever "Type it only"
  * says; the answer is that press's, in SubmitTextResult's words. A provider with neither takes nothing. While there is no prompt yet, the
- * question is pressed again (pressAskQuestion), the dock is told it is waiting, and it can be taken back (cancelAskQuestion); the same one
- * asked again meanwhile, of the same process, joins it.
+ * question is pressed again (pressAskQuestion) and the dock is told it is waiting.
  */
 export function handOffAskQuestion(win: BrowserWindow, sessionId: string, question: string): Promise<SubmitTextResult> {
   if (!isAsk(sessionId)) return Promise.resolve({ delivered: false, reason: 'session-gone' })
   if (screenOf(sessionId)?.ask) return askQuestion(win, sessionId, question)
-  const key = `${sessionId}\n${question}`
-  const run = port().run(sessionId)
-  let press = askPresses.get(key)
-  if (!press || press.run !== run || press.cancelled) {
-    const own: AskPress = { run, cancelled: false, answer: Promise.resolve({ outcome: 'dropped' }) }
-    own.answer = pressAskQuestion(sessionId, question, own, () => sendAskNotice(win, { sessionId, kind: 'waiting', question, cancel: true }))
-      .finally(() => { if (askPresses.get(key) === own) askPresses.delete(key) })
-    askPresses.set(key, own)
-    press = own
-  }
-  // Dropped: the same question is already on its way.
-  return press.answer.then((answer) => answer.outcome !== 'not-sent'
+  const waiting = (): void => sendAskNotice(win, { sessionId, kind: 'waiting', question, cancel: true })
+  return oneAsk(sessionId, question, (wanted) => pressAskQuestion(sessionId, question, wanted, waiting).then((answer) => answer.outcome !== 'not-sent'
     ? { delivered: true }
-    : { delivered: false, reason: answer.reason, ...(answer.typed ? { typed: answer.typed } : {}) })
+    : { delivered: false, reason: answer.reason, ...(answer.typed ? { typed: answer.typed } : {}) }))
 }
 
-/** A question still waiting for its prompt is taken back (askConductor:cancel): nothing is typed for it from now on. False where
- *  none waits. A question already written stays written, and its own answer says so. */
+/** One Ask question on its way, by session and text: the same one asked again meanwhile, of the same process, joins it, so it is
+ *  never typed twice; one taken back (cancelAskQuestion) is not wanted any more, and may be asked anew. */
+function oneAsk(sessionId: string, question: string, go: (wanted: () => boolean) => Promise<SubmitTextResult>): Promise<SubmitTextResult> {
+  const key = `${sessionId}\n${question}`
+  const run = port().run(sessionId)
+  const held = asking.get(key)
+  if (held && held.run === run && !held.cancelled) return held.answer
+  const own = { run, cancelled: false } as AskInFlight
+  own.answer = go(() => !own.cancelled).finally(() => { if (asking.get(key) === own) asking.delete(key) })
+  asking.set(key, own)
+  return own.answer
+}
+
+/** A question still waiting is taken back (askConductor:cancel): nothing is typed for it from now on. False where none waits. A
+ *  question already written stays written, and its own answer says so. */
 export function cancelAskQuestion(sessionId: string, question: string): boolean {
-  const press = askPresses.get(`${sessionId}\n${question}`)
-  if (!press || press.cancelled) return false
-  press.cancelled = true
+  const held = asking.get(`${sessionId}\n${question}`)
+  if (!held || held.cancelled) return false
+  held.cancelled = true
   return true
 }
 
 const isAsk = (sessionId: string): boolean => port().isAskSession(sessionId) || isAskConductorSession(sessionId)
 
-/** One Ask question being pressed: the process it was pressed for, its answer, and whether it was taken back. */
-interface AskPress { run: IPty | undefined; cancelled: boolean; answer: Promise<PromptButtonResult> }
-
-/** Each Ask question being pressed, by session and text, so the same one is never typed twice. */
-const askPresses = new Map<string, AskPress>()
+/** One Ask question on its way: the process it was asked of, its answer, and whether it was taken back. */
+interface AskInFlight { run: IPty | undefined; cancelled: boolean; answer: Promise<SubmitTextResult> }
+const asking = new Map<string, AskInFlight>()
 
 /** A prompt's refusal that says it is not up yet: no prompt box, or no screen to read. */
 const NOT_UP_YET: ReadonlySet<unknown> = new Set(['no-prompt-box', 'no-rows'])
@@ -895,9 +900,9 @@ const NOT_UP_YET: ReadonlySet<unknown> = new Set(['no-prompt-box', 'no-rows'])
 /** An Ask question by the prompt member, pressed again once a second while its prompt is not up yet
  *  (ASK_STARTING_WAIT_MS), only into the same process of a session still Ask's. Only a press that typed nothing is repeated, and
  *  none after it was taken back. `waiting` is told once, when the first press finds no prompt. */
-async function pressAskQuestion(sessionId: string, question: string, press: AskPress, waiting: () => void): Promise<PromptButtonResult> {
+async function pressAskQuestion(sessionId: string, question: string, wanted: () => boolean, waiting: () => void): Promise<PromptButtonResult> {
   const until = Date.now() + ASK_STARTING_WAIT_MS
-  const wanted = (): boolean => !press.cancelled
+  const run = port().run(sessionId)
   const gone: PromptButtonResult = { outcome: 'not-sent', reason: 'session-gone' }
   let said = false
   for (;;) {
@@ -906,11 +911,11 @@ async function pressAskQuestion(sessionId: string, question: string, press: AskP
     const first = lastPromptPress.get(sessionId)?.answer
     let answer = await mine
     if (answer.outcome === 'dropped' && first) answer = await first
-    if (press.cancelled && answer.outcome === 'not-sent' && !answer.typed) return gone
+    if (!wanted() && answer.outcome === 'not-sent' && !answer.typed) return gone
     if (answer.outcome !== 'not-sent' || answer.typed || !NOT_UP_YET.has((answer as { why?: unknown }).why) || Date.now() >= until) return answer
     if (!said) { said = true; waiting() }
     await wait(1_000)
-    if (press.cancelled || port().run(sessionId) !== press.run || !isAsk(sessionId)) return gone
+    if (!wanted() || port().run(sessionId) !== run || !isAsk(sessionId)) return gone
   }
 }
 

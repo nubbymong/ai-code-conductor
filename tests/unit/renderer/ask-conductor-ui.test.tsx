@@ -425,11 +425,11 @@ describe('the Ask Conductor dock row (P4.3)', () => {
       expect(q('sidebar-ask-notice-line')!.textContent).toBe('May already be sent')
     })
 
-    it('the same words for Codex, with no Cancel where it cannot be taken back, and gone once main says it went', async () => {
+    it('the same words for Codex, with Cancel, and gone once main says it went', async () => {
       await asked('codex')
-      push({ kind: 'waiting' })
+      push({ kind: 'waiting', cancel: true })
       expect(q('sidebar-ask-notice-line')!.textContent).toBe('Waiting for Codex')
-      expect(q('sidebar-ask-notice-cancel')).toBeNull()
+      expect(q('sidebar-ask-notice-cancel')).not.toBeNull()
       expect(q('sidebar-ask-notice-dismiss')).toBeNull()
       push({ kind: 'sent' })
       expect(q('sidebar-ask-notice')).toBeNull()
