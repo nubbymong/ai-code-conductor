@@ -204,10 +204,10 @@ describe('one menu: every right-click and "..." menu is the one part\'s', () => 
     expect(respelledWords(app), 'use MENU_WORDS (asks() for the ellipsis) rather than spelling the word again').toEqual([])
   })
 
-  it('every menu of the inventory, 1 to 47 (41 the Start session dialog\'s Account menu, 42 the status strip\'s Effort menu, 43 a page tab\'s menu, 44, 45 and 46 the Logs page\'s More, the open conversation\'s More and its Export, 47 the status strip\'s mode menu), is on the part or retired, each once: nothing is owed', () => {
+  it('every menu of the inventory, 1 to 48 (41 the Start session dialog\'s Account menu, 42 the status strip\'s Effort menu, 43 a page tab\'s menu, 44, 45 and 46 the Logs page\'s More, the open conversation\'s More and its Export, 47 the status strip\'s mode menu, 48 a saved group\'s heading), is on the part or retired, each once: nothing is owed', () => {
     const retired = Object.keys(RETIRED).map(Number)
     const all = [...MOVED, ...retired].sort((a, b) => a - b)
-    expect(all, 'a menu missing, listed twice, or both on the part and retired').toEqual(Array.from({ length: 47 }, (_, i) => i + 1))
+    expect(all, 'a menu missing, listed twice, or both on the part and retired').toEqual(Array.from({ length: 48 }, (_, i) => i + 1))
     for (const [n, why] of Object.entries(RETIRED)) expect(why.length, `retired ${n}`).toBeGreaterThan(10)
   })
 })

@@ -43,6 +43,18 @@ export interface ChangelogEntry {
 // a backtick in a comment opens a phantom string and the parse fails.
 export const changelog: ChangelogEntry[] = [
   {
+    version: '2.1.3-beta.44',
+    date: '2026-12-25',
+    highlights: 'The left panel has groups only and no scrollbar.',
+    changes: [
+      { type: 'improvement', description: 'The session list has no scrollbar. When there is more above or below, a chevron shows at that edge.' },
+      { type: 'improvement', description: 'The left panel has groups only. Your sections show as groups, in the same order.' },
+      { type: 'improvement', description: 'A group stays in Saved until you delete it, also when it is empty.' },
+      { type: 'improvement', description: 'The small arrow beside a group\'s name now points down while its list is open, and right when it is folded.' },
+      { type: 'improvement', description: 'Right-click a group\'s name for its menu; double-click it to rename.' },
+    ],
+  },
+  {
     version: '2.1.3-beta.43',
     date: '2026-12-24',
     highlights: 'Terminals keep far less in the window\'s memory, and scrolling back still reaches the earlier lines. A Resume sessions window lists what you had open, Services shows one card for each machine, and a Codex tab takes prompts while its conversation has a goal.',

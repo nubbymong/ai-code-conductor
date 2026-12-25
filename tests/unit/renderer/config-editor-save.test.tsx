@@ -4,7 +4,7 @@
  * through the new editor. Stored fields the editor does not set round-trip
  * (the SSH block's spread, the retired fields); a harness switch keeps one
  * harness's options and drops another's; the model and effort clamp as they
- * were; a group drops the section; the config the caller gets has no id.
+ * were; an earlier version's section is left as stored; the config the caller gets has no id.
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { composeRendererProviders } from '../../../src/renderer/providers'
@@ -103,10 +103,12 @@ describe('SAVE: harness switches', () => {
   })
 })
 
-describe('SAVE: Group and Section', () => {
-  it('a section is kept while no group is chosen, and dropped with one', async () => {
-    const n = await mount({ initial: savedConfig({ sectionId: 's1' }) })
+describe('SAVE: Group', () => {
+  it('writes no section, so an earlier version\'s stays on the stored record (the save is merged over it)', async () => {
+    const stored = savedConfig({ sectionId: 's1' })
+    const n = await mount({ initial: stored })
     await n.save()
-    expect(out(n).sectionId).toBe('s1')
+    expect('sectionId' in out(n)).toBe(false)
+    expect({ ...stored, ...out(n) }.sectionId).toBe('s1')
   })
 })

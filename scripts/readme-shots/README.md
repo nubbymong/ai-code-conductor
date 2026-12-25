@@ -129,7 +129,7 @@ the variable is unset or its file is missing, empty or inside the checkout.
 
 ## Staging
 
-Good shots need a believable workspace: several sections and groups of configs, live
+Good shots need a believable workspace: several groups of configs, live
 sessions under more than one account, real tokenomics history, a canvas with a submitted
 review. All of it is fictional and written by the seed; no real account is ever signed in,
 and the fake `claude`/`codex` draw the terminals with no network.

@@ -884,6 +884,28 @@ input[type="range"] {
 .tab-row::-webkit-scrollbar { display: none; }
 .tab-row[data-fade-left] { --fl: 28px; }
 .tab-row[data-fade-right] { --fr: 28px; }
+/* The left panel's lists have no scrollbar (2.1.3-beta.44, lane SIDE44): a chevron over an edge says there is more that
+   way (ListEdges.tsx), and the wheel, the trackpad and the keys move them as before. The scroll padding is the chevron's
+   room, so the card a key or the search brings into view never ends under one. */
+.slist, .lr-cards { scrollbar-width: none; scroll-padding-block: 28px; }
+.slist::-webkit-scrollbar, .lr-cards::-webkit-scrollbar { display: none; }
+/* A layer of its own: what lies over a list from outside it (the search's suggestions) lies over its chevrons too. */
+.ledges { position: relative; isolation: isolate; display: flex; flex-direction: column; min-height: 0; }
+/* Over the list's own edge: it takes no room of the column. */
+.ledge { position: absolute; left: 0; right: 0; margin: 0 auto; z-index: 5; display: grid; place-items: center; width: 40px; height: 24px; padding: 0; border-radius: 7px; border: 1px solid var(--tab-line); background-color: var(--tab-surface); color: var(--text-secondary); cursor: pointer; }
+.ledge:hover { background-color: var(--tab-surface-hover); color: var(--text-primary); }
+.ledge[data-edge="above"] { top: 2px; }
+.ledge[data-edge="below"] { bottom: 2px; }
+.ledge svg { display: block; width: 12px; height: 12px; }
+/* Under a chevron, over the list's own edge: a still fade from the sidebar's background to nothing, so a row half under the
+   button reads as more to come. It takes no pointer events. */
+.ledge-fade { position: absolute; left: 0; right: 0; z-index: 1; height: 28px; pointer-events: none; }
+.ledge-fade[data-edge="above"] { top: 0; background: linear-gradient(to bottom, var(--surface-panel), transparent); }
+.ledge-fade[data-edge="below"] { bottom: 0; background: linear-gradient(to top, var(--surface-panel), transparent); }
+/* The list the keys are on: the app's focus colour, thin, inside its box. It is drawn over the box, over the fades and
+   under the chevrons: the list's own outline would be painted under the cards that lie on an edge. */
+.slist:focus-visible, .lr-cards:focus-visible { outline: none; }
+.ledges:has(> .slist:focus-visible, > .lr-cards:focus-visible)::after { content: ''; position: absolute; inset: 0; z-index: 4; border: 1px solid var(--accent); pointer-events: none; }
 .tab {
   --sc: 154 140 240;
   --lamp: 0; --a-on: .2; --l-off: .7;
@@ -979,7 +1001,7 @@ input[type="range"] {
 .tab-over-al[data-state="retry"] { color: var(--state-retry); }
 .tab-over-al svg { display: block; width: 11px; height: 11px; }
 @media (prefers-contrast: more) {
-  .tab, .tab-over { border-color: var(--border-strong); }
+  .tab, .tab-over, .ledge { border-color: var(--border-strong); }
   .tab { --a-on: .34; --l-off: .9; }
 }
 
@@ -1283,9 +1305,9 @@ html[data-theme="light"] .st-fly { box-shadow: var(--highlight-inset), 0 18px 36
    turns; the group's own actions come up under the pointer or the keys. */
 .grp-head { position: relative; display: flex; align-items: center; gap: 4px; min-height: 24px; padding: 0 4px; border-radius: 4px; }
 .grp-tw { flex: none; display: grid; place-items: center; width: 14px; height: 14px; margin: 0; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--color-overlay0); cursor: pointer; transition: color var(--m) var(--m-ease); }
-.grp-tw svg { display: block; width: 10px; height: 10px; transition: transform var(--m) var(--m-ease); }
+.grp-tw svg { display: block; width: 10px; height: 10px; transform: rotate(90deg); transition: transform var(--m) var(--m-ease); }
 button.grp-tw:hover { color: var(--text-primary); }
-.grp-tw[aria-expanded="false"] svg, .q2-fold[aria-expanded="false"] .grp-tw svg { transform: rotate(-90deg); }
+.grp-tw[aria-expanded="false"] svg, .q2-fold[aria-expanded="false"] .grp-tw svg, .lr-fold[aria-expanded="false"] .grp-tw svg { transform: none; }
 .grp-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10px; line-height: 16px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--color-subtext1); }
 .grp-edit { flex: 1; min-width: 0; height: 18px; padding: 0 5px; border: 1px solid color-mix(in srgb, var(--accent) 70%, var(--border-strong)); border-radius: 4px; outline: 0; background: var(--surface-sunken); font: inherit; font-size: 10px; line-height: 16px; font-weight: 500; color: var(--text-primary); }
 .grp-acts { flex: none; display: flex; align-items: center; gap: 2px; opacity: 0; transition: opacity var(--m) var(--m-ease); }
@@ -1295,6 +1317,10 @@ button.grp-tw:hover { color: var(--text-primary); }
 .grp-act[data-do="start"] svg { width: 7px; height: 9px; }
 .grp-act:hover { color: var(--text-primary); background: color-mix(in srgb, var(--text-primary) 9%, transparent); }
 .grp-act:focus-visible { outline: 1px dashed color-mix(in srgb, var(--accent) 55%, transparent); outline-offset: 1px; }
+/* A group with no config, in Saved: its count beside its name, and Start all off. */
+.grp-head:has(> .q2-count) > .grp-name { flex: 0 1 auto; }
+.grp-head > .q2-count { margin-right: auto; }
+.grp-act:disabled { opacity: .4; pointer-events: none; }
 /* Quick Start's header is a group header: the same height, the same name,
    and Start all is the same action a group has, there under the pointer.
    While rows are ticked it offers only to clear them: the one Start is the
@@ -1367,7 +1393,7 @@ button.grp-tw:hover { color: var(--text-primary); }
   .side[data-density="compact"] .cd-bar { gap: 0; }
 }
 
-/* ---------- a closed heading's flags (SessionGroupHeader, SessionSectionHeader) ---------- */
+/* ---------- a closed heading's flags (SessionGroupHeader) ---------- */
 /* Closed, a heading says how many of its cards need you, in amber, and how
    many carry an alert, in the worst one's colour: red, or lime for a
    Watchdog retry (mockup v7 .grp-flags, .flag). */
@@ -1615,7 +1641,6 @@ button.grp-tw:hover { color: var(--text-primary); }
 .lr-head { flex: none; margin-top: 2px; }
 .lr-fold { flex: 1; min-width: 0; display: flex; align-items: center; gap: 4px; height: 24px; margin: 0; padding: 0; border: 0; border-radius: 4px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .lr-fold .grp-name { flex: 0 1 auto; }
-.lr-fold[aria-expanded="false"] .grp-tw svg { transform: rotate(-90deg); }
 .lr-count { flex: none; margin-left: 2px; font-size: 10px; line-height: 16px; font-variant-numeric: tabular-nums; color: var(--color-overlay1); }
 .lr-cards { display: flex; flex-direction: column; gap: 2px; min-height: 0; overflow-y: auto; }
 .session-card.lr-card { flex: none; padding: 6px 10px; }

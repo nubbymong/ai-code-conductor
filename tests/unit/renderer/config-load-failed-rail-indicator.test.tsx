@@ -37,8 +37,8 @@ vi.mock('../../../src/renderer/stores/sessionStore', () => {
   return { useSessionStore }
 })
 vi.mock('../../../src/renderer/stores/configStore', () => {
-  const STATE: any = { configs: [], groups: [], sections: [] }
-  ;['addConfig','updateConfig','removeConfig','addGroup','renameGroup','removeGroup','toggleGroupCollapsed','moveConfigToGroup','addSection','renameSection','removeSection','toggleSectionCollapsed','moveGroupToSection','moveConfigToSection','togglePinned','duplicateConfig','reorderConfigs'].forEach(k => STATE[k] = () => {})
+  const STATE: any = { configs: [], groups: [] }
+  ;['addConfig','updateConfig','removeConfig','addGroup','renameGroup','removeGroup','toggleGroupCollapsed','moveConfigToGroup','togglePinned','duplicateConfig','reorderConfigs'].forEach(k => STATE[k] = () => {})
   const useConfigStore: any = (sel?: any) => (sel ? sel(STATE) : STATE)
   useConfigStore.getState = () => STATE
   return { useConfigStore }

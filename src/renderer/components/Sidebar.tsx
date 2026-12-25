@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react'
 import { useSessionStore, Session } from '../stores/sessionStore'
 import { useSessionsBesidesFigures } from '../lib/sessionsOn'
-import { useConfigStore, TerminalConfig, ConfigGroup, ConfigSection } from '../stores/configStore'
+import { useConfigStore, TerminalConfig, ConfigGroup } from '../stores/configStore'
 import { useDetachedRemotesStore } from '../stores/detachedRemotesStore'
 import { listenForReach } from '../stores/reachStore'
 import { useCommandStore } from '../stores/commandStore'
@@ -31,11 +31,9 @@ import ConfigEditGuardDialog from './sidebar/ConfigEditGuardDialog'
 import { configEditGuardState } from './sidebar/configEditGuard'
 import { openArtifactsPerSetting, showClosedSignIn, claudeWebActionProfileId, codexWebActionAccountId } from '../lib/claude-web-targets'
 import { useCodexWebStore } from '../stores/codexWebStore'
-import SectionHeader from './sidebar/SectionHeader'
 import GroupHeader from './sidebar/GroupHeader'
 import type { GroupDrag } from './sidebar/GroupHead'
 import GroupBlock from './sidebar/GroupBlock'
-import SessionSectionHeader from './sidebar/SessionSectionHeader'
 import SessionGroupHeader from './sidebar/SessionGroupHeader'
 import UngroupedSessionsHeader from './sidebar/UngroupedSessionsHeader'
 import { attentionShown, cardStateOf, groupFlagsOf } from './sidebar/cardState'
@@ -46,7 +44,7 @@ import AskConductorDock from './sidebar/AskConductorDock'
 import QuickStartPanel from './sidebar/QuickStartPanel'
 import MultiSpawnPopover from './sidebar/MultiSpawnPopover'
 import LeftRunningSection from './sidebar/LeftRunningSection'
-import { resolveDefaultPanelTab, resolveSidebarWidth, SIDEBAR_WIDTH_MIN, SIDEBAR_WIDTH_MAX, launchableInGroup, launchableInSection, type PanelTab } from './sidebar/sessionsPanelState'
+import { resolveDefaultPanelTab, resolveSidebarWidth, SIDEBAR_WIDTH_MIN, SIDEBAR_WIDTH_MAX, launchableInGroup, type PanelTab } from './sidebar/sessionsPanelState'
 import FirstRunCard from './FirstRunCard'
 import ColourMigrationNotice from './ColourMigrationNotice'
 import ConfigHydrationNotice from './ConfigHydrationNotice'
@@ -70,8 +68,9 @@ import { writeSessionInput } from './terminal/tmuxWheelScroll'
 import SidebarSearch from './sidebar/SidebarSearch'
 import { DENSITY_SWAP_MS, useDensitySwap, useSidebarCompact } from './sidebar/CompactView'
 import { ItemMenu, type MenuAt } from './ui/ItemMenu'
-import { configMenu, groupMenu, newMenu, runningHeadMenu, sidebarMenu } from './sidebar/sidebarMenus'
-import { matchesName, useListOverflow, type SearchItem } from './sidebar/listSearch'
+import { configMenu, newMenu, runningHeadMenu, savedHeadMenu, sidebarMenu } from './sidebar/sidebarMenus'
+import { matchesName, type SearchItem } from './sidebar/listSearch'
+import { ListEdges } from './sidebar/ListEdges'
 import { sidebarSessionOrder } from '../lib/sessionOrder'
 import { findAskSession } from '../lib/askConductor'
 import { useResolvedTheme } from '../hooks/useThemeController'
@@ -145,14 +144,14 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
   const updateSession = useSessionStore((s) => s.updateSession)
   // Ask Conductor is docked at the BOTTOM of the sidebar, apart from your
   // project sessions — that separation is the whole point of the design. It is
-  // split out here, once, rather than at each of the four bucketing expressions
-  // below (sectioned groups, section-loose, unsectioned groups, unsectioned
-  // loose): missing any one of them would show it twice or lose it. Everything
+  // split out here, once, rather than at each of the bucketing expressions
+  // below (the groups and the loose list): missing one of them would show it
+  // twice or lose it. Everything
   // downstream — the "Active Sessions" count, the arrow-key list, the
   // empty-state — reads `sessions` and so agrees with what is rendered.
   const askSession = findAskSession(allSessions)
   const sessions = allSessions.filter((s) => s.kind !== 'ask')
-  const { configs, groups, sections, addConfig, updateConfig, removeConfig, addGroup, renameGroup, removeGroup, toggleGroupCollapsed, moveConfigToGroup, addSection, renameSection, removeSection, toggleSectionCollapsed, moveGroupToSection, moveConfigToSection, togglePinned, duplicateConfig, reorderConfigs } = useConfigStore()
+  const { configs, groups, addConfig, updateConfig, removeConfig, addGroup, renameGroup, removeGroup, toggleGroupCollapsed, moveConfigToGroup, togglePinned, duplicateConfig, reorderConfigs } = useConfigStore()
   const appMeta = useAppMetaStore((s) => s.meta)
   const updateAppMeta = useAppMetaStore((s) => s.update)
   // SSH Persistent (resume liveness): the amber re-attachable counters read what main says of the cards (the one view, heard once for
@@ -171,19 +170,15 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
   // resume. Null once the user proceeds (→ editingConfig) or cancels.
   const [editGuardConfig, setEditGuardConfig] = useState<TerminalConfig | null>(null)
   // A config row's menu (2): where it opened, from a Quick Start row or not,
-  // and the name field open in it (a new group's, a new section's).
-  const [contextMenuConfig, setContextMenuConfig] = useState<{ configId: string; at: MenuAt; quick?: boolean; naming?: 'group' | 'section' | 'rename' | null } | null>(null)
+  // and the name field open in it (a new group's, its own).
+  const [contextMenuConfig, setContextMenuConfig] = useState<{ configId: string; at: MenuAt; quick?: boolean; naming?: 'group' | 'rename' | null } | null>(null)
   const [renamingGroupId, setRenamingGroupId] = useState<string | null>(null)
   const [renameValue, setRenameValue] = useState('')
   const [sessionGroupCollapsed, setSessionGroupCollapsed] = useState<Record<string, boolean>>({})
-  // #363: collapse state of the "Ungrouped" pseudo-group, keyed by section id
-  // ('' = the unsectioned tail). Lives alongside the group/section state above
-  // and persists the same way (for the life of the window).
-  const [ungroupedSessionsCollapsed, setUngroupedSessionsCollapsed] = useState<Record<string, boolean>>({})
-  const toggleUngroupedSessionsCollapsed = (key: string) =>
-    setUngroupedSessionsCollapsed((prev) => ({ ...prev, [key]: !prev[key] }))
+  // #363: whether Running's "Ungrouped" list is folded away (for the life of the window).
+  const [ungroupedSessionsCollapsed, setUngroupedSessionsCollapsed] = useState(false)
   // Phase 6: the SAVED tab's loose tail gets the same headed, collapsible
-  // treatment (one bucket, so a plain boolean rather than the sessions map).
+  // treatment.
   const [ungroupedConfigsCollapsed, setUngroupedConfigsCollapsed] = useState(false)
   const [renamingSessionId, setRenamingSessionId] = useState<string | null>(null)
   const [sessionRenameValue, setSessionRenameValue] = useState('')
@@ -229,21 +224,16 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
   const authenticateCodexWebForSession = React.useCallback(async (accountId: string, sessionId: string) => {
     if (showClosedSignIn(await useCodexWebStore.getState().signIn(accountId), sessionId, { accountId })) onViewChange('sessions')
   }, [onViewChange])
-  const [renamingSectionId, setRenamingSectionId] = useState<string | null>(null)
-  const [sectionRenameValue, setSectionRenameValue] = useState('')
-  const [sessionSectionCollapsed, setSessionSectionCollapsed] = useState<Record<string, boolean>>({})
-  // A saved group's heading menu (3), and the new section's name field open in it.
-  const [groupContextMenu, setGroupContextMenu] = useState<{ groupId: string; at: MenuAt; naming?: boolean } | null>(null)
-  const [showNewSectionInput, setShowNewSectionInput] = useState(false)
-  // One central + New button (#483); the menu offers Config / Section.
   // The New menu (9), open from its button.
   const [newMenuAt, setNewMenuAt] = useState<HTMLElement | null>(null)
   const showNewMenu = newMenuAt !== null
-  const [newSectionName, setNewSectionName] = useState('')
-  // New, Section asks for the cursor in the section name; the effect below
+  // New, Group: its name's field, at the head of Saved.
+  const [showNewGroupInput, setShowNewGroupInput] = useState(false)
+  const [newGroupName, setNewGroupName] = useState('')
+  // New, Group asks for the cursor in the group name; the effect below
   // gives it, once, when Saved and the input are drawn (see there).
-  const [newSectionFocusWanted, setNewSectionFocusWanted] = useState(false)
-  const newSectionInputRef = useRef<HTMLInputElement>(null)
+  const [newGroupFocusWanted, setNewGroupFocusWanted] = useState(false)
+  const newGroupInputRef = useRef<HTMLInputElement>(null)
   // Two-mode left panel (design pass 2026-08-24): 'saved' is the launcher,
   // 'running' the live sessions. Replaces the #217 hover fly-out + pin
   // machinery — the panel is a MODE now, not an overlay over the sessions.
@@ -281,12 +271,12 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
   const selectPanelTab = (tab: PanelTab) => {
     panelTabTouchedRef.current = true
     if (tab === shownTab) return
-    // A view pressed for any other reason drops a request for the section
-    // name's cursor that Saved has not come up for (New, Section sets it after
+    // A view pressed for any other reason drops a request for the group
+    // name's cursor that Saved has not come up for (New, Group sets it after
     // this, in the same press). An empty name opened by that request goes with
     // it: the input was never focused, so its blur would never close it.
-    if (newSectionFocusWanted && !newSectionName.trim()) { setShowNewSectionInput(false); setNewSectionName('') }
-    setNewSectionFocusWanted(false)
+    if (newGroupFocusWanted && !newGroupName.trim()) { setShowNewGroupInput(false); setNewGroupName('') }
+    setNewGroupFocusWanted(false)
     if (typeof window.matchMedia !== 'function' || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       setViewTarget(null); setViewSwapping(false); setPanelTab(tab)
     } else if (tab === panelTab) {
@@ -296,17 +286,17 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
       setViewTarget(tab); setViewSwapping(true)
     }
   }
-  // The cursor goes into the section name when New, Section asks for it, and
+  // The cursor goes into the group name when New, Group asks for it, and
   // not whenever the input is drawn: it stays open, with its text, while
   // Running shows, and comes back with Saved, where the cursor belongs to the
   // tab the arrow key just moved to (so no autoFocus). Saved may not be drawn
   // yet when the item is pressed from Running (it fades in): the request waits
   // for the drawn view.
   useEffect(() => {
-    if (!newSectionFocusWanted || panelTab !== 'saved') return
-    newSectionInputRef.current?.focus()
-    setNewSectionFocusWanted(false)
-  }, [newSectionFocusWanted, panelTab])
+    if (!newGroupFocusWanted || panelTab !== 'saved') return
+    newGroupInputRef.current?.focus()
+    setNewGroupFocusWanted(false)
+  }, [newGroupFocusWanted, panelTab])
   // #461: draggable width. Live width is component state (per-frame updates);
   // the settings write happens ONCE, on pointerup. The stored value is adopted
   // when settings hydrate — but never over a width the user is/was dragging
@@ -400,12 +390,12 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
   const sideMenuEl = sideMenu
     ? <ItemMenu label="Sidebar" items={sidebarMenu(sidebarCompact, flipCompact)} at={sideMenu} onClose={() => setSideMenu(null)} testId="sidebar-menu" />
     : null
-  // A Running group's header menu (mockup v8, headMenu): Rename, Close, and
-  // Compact view. "Ungrouped" has none, and the sidebar's own menu answers.
-  const [runningGroupMenu, setRunningGroupMenu] = useState<{ at: MenuAt; groupId: string; name: string; sessionIds: string[] } | null>(null)
-  const openRunningGroupMenu = (e: React.MouseEvent, group: ConfigGroup, groupSessions: Session[]) => {
+  // A group header's menu: in Running (mockup v8, headMenu: Rename, Close all; `sessionIds` are its own) and in Saved
+  // (Start all, Rename, Delete). "Ungrouped" has none, and the sidebar's own menu answers.
+  const [groupHeadMenu, setGroupHeadMenu] = useState<{ at: MenuAt; groupId: string; name: string; sessionIds?: string[] } | null>(null)
+  const openGroupHeadMenu = (e: React.MouseEvent, group: ConfigGroup, groupSessions?: Session[]) => {
     e.preventDefault()
-    setRunningGroupMenu({ at: { x: e.clientX, y: e.clientY, from: e.currentTarget }, groupId: group.id, name: group.name, sessionIds: groupSessions.map((x) => x.id) })
+    setGroupHeadMenu({ at: { x: e.clientX, y: e.clientY, from: e.currentTarget }, groupId: group.id, name: group.name, sessionIds: groupSessions?.map((x) => x.id) })
   }
   const runningListRef = useRef<HTMLDivElement | null>(null)
   // The entry the search went to: lit for a moment, as v8's [data-found].
@@ -455,7 +445,6 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
   const [focusedSessionId, setFocusedSessionId] = useState<string | null>(null)
   const renameInputRef = useRef<HTMLInputElement>(null)
   const sessionRenameRef = useRef<HTMLInputElement>(null)
-  const sectionRenameRef = useRef<HTMLInputElement>(null)
   // The menu's DOM unmounts with the Saved body (tab switch, rail collapse) —
   // both reachable keyboard-only, where no outside mousedown fires. Without
   // this the state latches and the menu reappears unrequested (#483 review).
@@ -757,7 +746,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
     setContextMenuConfig({ configId, at: { x: e.clientX, y: e.clientY, from: e.currentTarget }, quick })
   }
   const openConfigMenu = (button: HTMLElement, configId: string, quick?: boolean) => setContextMenuConfig({ configId, at: button, quick })
-  const nameInConfigMenu = (naming: 'group' | 'section' | 'rename' | null) => setContextMenuConfig((m) => (m ? { ...m, naming } : m))
+  const nameInConfigMenu = (naming: 'group' | 'rename' | null) => setContextMenuConfig((m) => (m ? { ...m, naming } : m))
 
   const handleMoveToGroup = (configId: string, groupId: string | undefined) => {
     moveConfigToGroup(configId, groupId)
@@ -770,6 +759,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
     addGroup({ id, name: name.trim() })
     moveConfigToGroup(configId, id)
     setContextMenuConfig(null)
+    bringIntoView(savedListRef.current, `[data-group-id="${id}"]`, false)
   }
 
   const handleStartRename = (groupId: string, currentName: string) => {
@@ -805,65 +795,13 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
     setSessionRenameValue('')
   }
 
-  const handleStartSectionRename = (sectionId: string, currentName: string) => {
-    setRenamingSectionId(sectionId)
-    setSectionRenameValue(currentName)
-    setTimeout(() => sectionRenameRef.current?.focus(), 0)
-  }
-
-  const handleFinishSectionRename = () => {
-    if (renamingSectionId && sectionRenameValue.trim()) {
-      renameSection(renamingSectionId, sectionRenameValue.trim())
-    }
-    setRenamingSectionId(null)
-    setSectionRenameValue('')
-  }
-
-  const handleGroupContextMenu = (e: React.MouseEvent, groupId: string) => {
-    e.preventDefault()
-    setGroupContextMenu({ groupId, at: { x: e.clientX, y: e.clientY, from: e.currentTarget } })
-  }
-
-  const handleMoveGroupToSection = (groupId: string, sectionId: string | undefined) => {
-    moveGroupToSection(groupId, sectionId)
-    setGroupContextMenu(null)
-  }
-
-  const handleCreateSectionAndMoveGroup = (groupId: string, name: string) => {
-    if (!name.trim()) return
+  const handleCreateGroup = () => {
+    if (!newGroupName.trim()) return
     const id = generateId()
-    addSection({ id, name: name.trim() })
-    moveGroupToSection(groupId, id)
-    setGroupContextMenu(null)
-  }
-
-  const handleMoveConfigToSection = (configId: string, sectionId: string | undefined) => {
-    moveConfigToSection(configId, sectionId)
-    setContextMenuConfig(null)
-  }
-
-  const handleCreateSectionAndMoveConfig = (configId: string, name: string) => {
-    if (!name.trim()) return
-    const id = generateId()
-    addSection({ id, name: name.trim() })
-    moveConfigToSection(configId, id)
-    setContextMenuConfig(null)
-  }
-
-  const launchSection = async (sectionId: string) => {
-    // Running configs skipped for the same reason as launchGroup: bring-up
-    // fills in what is missing, never silently doubles what runs.
-    for (const config of launchableInSection(configs, groups, sectionId, runningCounts)) {
-      await launchFromConfig(config)
-    }
-  }
-
-  const handleCreateSection = () => {
-    if (!newSectionName.trim()) return
-    const id = generateId()
-    addSection({ id, name: newSectionName.trim() })
-    setNewSectionName('')
-    setShowNewSectionInput(false)
+    addGroup({ id, name: newGroupName.trim() })
+    bringIntoView(savedListRef.current, `[data-group-id="${id}"]`, false)
+    setNewGroupName('')
+    setShowNewGroupInput(false)
   }
 
   // Multi-select session handlers
@@ -893,10 +831,8 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
   // moves (it used to filter Saved's rows out).
   const theme = useResolvedTheme()
   const hostMachines = useHostAccountsStore((s) => s.machines)
-  const listOverflowing = useListOverflow(
-    () => (panelTab === 'saved' ? savedListRef.current : runningListRef.current),
-    `${panelTab}:${collapsed ? 1 : 0}`,
-  )
+  // Told by the list that shows (ListEdges), which reads it for its chevrons.
+  const [listOverflowing, setListOverflowing] = useState(false)
   const searchOn = !collapsed && (listOverflowing || searchQuery !== '')
   const dimmed = (name: string): boolean => !!searchQuery && !matchesName(name, searchQuery)
   /** Where an entry or a session runs, as its card says it: "Local", or the
@@ -909,46 +845,13 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
   const colourOf = (x: { identityColorKey?: TerminalConfig['identityColorKey']; color?: string }): string =>
     resolveIdentityColor(x.identityColorKey ?? bucketLegacyColorToKey(x.color ?? ''), theme)
 
-  // Organize configs by section -> group hierarchy
-  const getConfigEffectiveSection = (config: TerminalConfig): string | undefined => {
-    if (config.groupId) {
-      const group = groups.find((g) => g.id === config.groupId)
-      return group?.sectionId
-    }
-    return config.sectionId
-  }
-
-  const sectionData = sections.map((section) => {
-    const sectionGroups = groups
-      .filter((g) => g.sectionId === section.id)
-      .map((group) => ({
-        group,
-        configs: configs.filter((c) => c.groupId === group.id)
-      }))
-      .filter((g) => g.configs.length > 0)
-    const looseConfigs = configs.filter(
-      (c) => !c.groupId && c.sectionId === section.id
-    )
-    return { section, groups: sectionGroups, looseConfigs }
-  }).filter((s) => s.groups.length > 0 || s.looseConfigs.length > 0)
-
-  const unsectionedGroups = groups
-    .filter((g) => !g.sectionId || !sections.some((s) => s.id === g.sectionId))
-    .map((group) => ({
-      group,
-      configs: configs.filter((c) => c.groupId === group.id)
-    }))
-    .filter((g) => g.configs.length > 0)
-
-  const unsectionedUngroupedConfigs = configs.filter(
-    (c) => (!c.groupId || !groups.some((g) => g.id === c.groupId)) &&
-           (!c.sectionId || !sections.some((s) => s.id === c.sectionId))
-  )
+  // What Saved draws: every group, one with no config too (it stays until it is deleted), then the loose configs.
+  const groupData = groups.map((group) => ({ group, configs: configs.filter((c) => c.groupId === group.id) }))
+  const ungroupedConfigs = configs.filter((c) => !c.groupId || !groups.some((g) => g.id === c.groupId))
   // Phase 6: the loose tail is DIVIDED AND HEADED, but only when something
   // organised sits above it — a sidebar of nothing but loose configs needs
   // neither a rule nor the word "Ungrouped" to explain itself.
-  const showUngroupedConfigsHeader =
-    unsectionedUngroupedConfigs.length > 0 && (sectionData.length > 0 || unsectionedGroups.length > 0)
+  const showUngroupedConfigsHeader = ungroupedConfigs.length > 0 && groupData.length > 0
 
   // Each list the Saved tab draws is one drag scope, built from
   // the same values the list below renders: a config's scope is the list it is
@@ -956,12 +859,8 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
   // loose configs, where it is drawn. While the search box filters, a scope
   // holds the rows it shows, and a row the search hides keeps its index.
   const configScopes = scopeIndex([
-    ...sectionData.flatMap(({ section, groups: sectionGroups, looseConfigs }) => [
-      ...sectionGroups.map(({ group, configs: groupConfigs }) => [`group:${group.id}`, groupConfigs.map((c) => c.id)] as const),
-      [`section:${section.id}`, looseConfigs.map((c) => c.id)] as const,
-    ]),
-    ...unsectionedGroups.map(({ group, configs: groupConfigs }) => [`group:${group.id}`, groupConfigs.map((c) => c.id)] as const),
-    ['loose', unsectionedUngroupedConfigs.map((c) => c.id)] as const,
+    ...groupData.map(({ group, configs: groupConfigs }) => [`group:${group.id}`, groupConfigs.map((c) => c.id)] as const),
+    ['loose', ungroupedConfigs.map((c) => c.id)] as const,
   ])
 
   // Session organization mirrors config hierarchy
@@ -971,93 +870,45 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
     return config?.groupId
   }
 
-  const getSessionEffectiveSection = (session: Session): string | undefined => {
-    if (!session.configId) return undefined
-    const config = configs.find((c) => c.id === session.configId)
-    if (!config) return undefined
-    return getConfigEffectiveSection(config)
-  }
-
-  const sessionSectionData = sections.map((section) => {
-    const sectionGroups = groups
-      .filter((g) => g.sectionId === section.id)
-      .map((group) => ({
-        group,
-        sessions: sessions.filter((s) => getSessionGroup(s) === group.id)
-      }))
-      .filter((g) => g.sessions.length > 0)
-    const looseSessions = sessions.filter((s) => {
-      const gid = getSessionGroup(s)
-      if (gid) return false
-      return getSessionEffectiveSection(s) === section.id
-    })
-    return { section, groups: sectionGroups, looseSessions }
-  }).filter((s) => s.groups.length > 0 || s.looseSessions.length > 0)
-
-  const unsectionedSessionGroups = groups
-    .filter((g) => !g.sectionId || !sections.some((s) => s.id === g.sectionId))
-    .map((group) => ({
-      group,
-      sessions: sessions.filter((s) => getSessionGroup(s) === group.id)
-    }))
+  const sessionGroupData = groups
+    .map((group) => ({ group, sessions: sessions.filter((s) => getSessionGroup(s) === group.id) }))
     .filter((g) => g.sessions.length > 0)
-
-  const unsectionedUngroupedSessions = sessions.filter((s) => {
+  const ungroupedSessions = sessions.filter((s) => {
     const gid = getSessionGroup(s)
-    const sid = getSessionEffectiveSection(s)
-    return (!gid || !groups.some((g) => g.id === gid)) &&
-           (!sid || !sections.some((sec) => sec.id === sid))
+    return !gid || !groups.some((g) => g.id === gid)
   })
 
   // Each list the Running tab draws is one drag scope, built
   // from the same values the list below renders, so a session's scope is the
-  // list it is drawn in (its config's group, its section's loose list, or the
-  // loose list), never a group its stored ids name but it is not drawn in.
+  // list it is drawn in (its config's group, or the loose list), never a group
+  // its stored ids name but it is not drawn in.
   const sessionScopes = scopeIndex([
-    ...sessionSectionData.flatMap(({ section, groups: sectionGroups, looseSessions }) => [
-      ...sectionGroups.map(({ group, sessions: groupSessions }) => [`group:${group.id}`, groupSessions.map((s) => s.id)] as const),
-      [`section:${section.id}`, looseSessions.map((s) => s.id)] as const,
-    ]),
-    ...unsectionedSessionGroups.map(({ group, sessions: groupSessions }) => [`group:${group.id}`, groupSessions.map((s) => s.id)] as const),
-    ['loose', unsectionedUngroupedSessions.map((s) => s.id)] as const,
+    ...sessionGroupData.map(({ group, sessions: groupSessions }) => [`group:${group.id}`, groupSessions.map((s) => s.id)] as const),
+    ['loose', ungroupedSessions.map((s) => s.id)] as const,
   ])
 
-  // 2.1.3-beta.37 lane DR37: the lists of GROUPS each tab draws, each one drag
-  // scope: the groups of one section, and the groups in no section (a group
-  // whose section is gone is drawn there, so it moves there). Built from the
-  // same values the lists below render, so only a group drawn in a list is in
-  // it. The two tabs draw overlapping sets (Running only the groups with a
-  // session), so a move is made on the one group array as a move of the
-  // dragged group alone (configStore.reorderGroups): a group one tab does not
-  // draw keeps its place beside every other, and a move in either tab is the
-  // same move in both, and in the tab bar (lib/sessionOrder.ts).
-  const savedGroupScopes = scopeIndex([
-    ...sectionData.map(({ section, groups: sectionGroups }) => [`groups:section:${section.id}`, sectionGroups.map(({ group }) => group.id)] as const),
-    ['groups:none', unsectionedGroups.map(({ group }) => group.id)] as const,
-  ])
-  const runningGroupScopes = scopeIndex([
-    ...sessionSectionData.map(({ section, groups: sectionGroups }) => [`groups:section:${section.id}`, sectionGroups.map(({ group }) => group.id)] as const),
-    ['groups:none', unsectionedSessionGroups.map(({ group }) => group.id)] as const,
-  ])
+  // 2.1.3-beta.37 lane DR37: the list of GROUPS each tab draws, each one drag
+  // scope. Built from the same values the lists below render, so only a group
+  // drawn in a list is in it. The two tabs draw overlapping sets (Running only
+  // the groups with a session), so a move is made on the one group array as a
+  // move of the dragged group alone (configStore.reorderGroups): a group one
+  // tab does not draw keeps its place beside every other, and a move in either
+  // tab is the same move in both, and in the tab bar (lib/sessionOrder.ts).
+  const savedGroupScopes = scopeIndex([['groups', groupData.map(({ group }) => group.id)] as const])
+  const runningGroupScopes = scopeIndex([['groups', sessionGroupData.map(({ group }) => group.id)] as const])
   const groupScopes = panelTab === 'saved' ? savedGroupScopes : runningGroupScopes
 
-  // #363: a loose list gets its "Ungrouped" header (and so can be collapsed)
-  // only when a group or section sits above it. The list below and the visible
-  // order next both read these two, so they cannot disagree.
-  const sectionLooseHeaded = (groupCount: number, looseCount: number) => groupCount > 0 && looseCount > 0
-  const unsectionedLooseHeaded =
-    unsectionedUngroupedSessions.length > 0 && (sessionSectionData.length > 0 || unsectionedSessionGroups.length > 0)
+  // #363: the loose list gets its "Ungrouped" header (and so can be collapsed)
+  // only when a group sits above it. The list below and the visible order next
+  // both read this, so they cannot disagree.
+  const ungroupedSessionsHeaded = ungroupedSessions.length > 0 && sessionGroupData.length > 0
   // The cards in the order the Running tab draws them, with the
   // collapsed lists left out. The arrow keys walk THIS order (they walked the
   // store's flat array, which is not the order on screen once groups
   // interleave), and Enter, Delete and Alt+Up/Down act on the card it names.
   const visibleSessions: Session[] = [
-    ...sessionSectionData.flatMap(({ section, groups: sectionGroups, looseSessions }) => sessionSectionCollapsed[section.id] ? [] : [
-      ...sectionGroups.flatMap(({ group, sessions: groupSessions }) => (sessionGroupCollapsed[group.id] ? [] : groupSessions)),
-      ...(sectionLooseHeaded(sectionGroups.length, looseSessions.length) && ungroupedSessionsCollapsed[section.id] ? [] : looseSessions),
-    ]),
-    ...unsectionedSessionGroups.flatMap(({ group, sessions: groupSessions }) => (sessionGroupCollapsed[group.id] ? [] : groupSessions)),
-    ...(unsectionedLooseHeaded && ungroupedSessionsCollapsed[''] ? [] : unsectionedUngroupedSessions),
+    ...sessionGroupData.flatMap(({ group, sessions: groupSessions }) => (sessionGroupCollapsed[group.id] ? [] : groupSessions)),
+    ...(ungroupedSessionsHeaded && ungroupedSessionsCollapsed ? [] : ungroupedSessions),
   ]
   const visibleSessionIndex = new Map(visibleSessions.map((s, i) => [s.id, i]))
   // The ringed card, when it is on screen: a ring on a card a collapse hides,
@@ -1066,13 +917,9 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
   const ringedSessionId = focusedSessionId !== null && visibleSessionIndex.has(focusedSessionId) ? focusedSessionId : null
 
   // The search's names for the view that shows, in the order the view draws
-  // them: Saved's entries (sections, groups, then the loose ones), or the
+  // them: Saved's entries (the groups, then the loose ones), or the
   // running sessions (lib/sessionOrder, the order the tabs follow too).
-  const savedDrawOrder: TerminalConfig[] = [
-    ...sectionData.flatMap(({ groups: sg, looseConfigs }) => [...sg.flatMap((g) => g.configs), ...looseConfigs]),
-    ...unsectionedGroups.flatMap((g) => g.configs),
-    ...unsectionedUngroupedConfigs,
-  ]
+  const savedDrawOrder: TerminalConfig[] = [...groupData.flatMap((g) => g.configs), ...ungroupedConfigs]
   // Built only while the search can use them (it is on and something is
   // typed), and again only when the lists or what they are drawn from
   // change: this component draws on every session tick, and the names, the
@@ -1082,22 +929,27 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
     if (!searchWanted) return NO_SEARCH_ITEMS
     return panelTab === 'saved'
       ? savedDrawOrder.map((c) => ({ id: c.id, name: c.label, machine: machineNameOf(c), colour: colourOf(c) }))
-      : sidebarSessionOrder(sessions, { configs, groups, sections }).map((s) => ({
+      : sidebarSessionOrder(sessions, { configs, groups }).map((s) => ({
           id: s.id, name: s.customName?.trim() || s.label, machine: machineNameOf(s), colour: colourOf(s),
         }))
     // savedDrawOrder, machineNameOf and colourOf are rebuilt each draw from
     // exactly these.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [searchWanted, panelTab, configs, sessions, groups, sections, theme, hostMachines])
-  const reducedMotion = typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
-  /** Bring an element of a list into view once the list has drawn it. */
+  }, [searchWanted, panelTab, configs, sessions, groups, theme, hostMachines])
+  /** Bring an element of a list into view once the list has drawn it: its nearest edge, at once. The lists draw no
+   *  scrollbar, so a card a key has ringed or moved must not be left out of sight (the styles keep it clear of a chevron). */
   const bringIntoView = (list: HTMLElement | null, selector: string, focus: boolean) => {
     setTimeout(() => {
       const el = list?.querySelector<HTMLElement>(selector)
       if (!el) return
-      el.scrollIntoView?.({ block: 'center', behavior: reducedMotion ? 'auto' : 'smooth' })
+      el.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
       if (focus) el.focus?.({ preventScroll: true })
     }, 0)
+  }
+  /** The ring goes to a card (or to none), and the card comes into sight. */
+  const ringTo = (id: string | null) => {
+    setFocusedSessionId(id)
+    if (id !== null) bringIntoView(runningListRef.current, `[data-session-id="${id}"]`, false)
   }
   /** The search goes to one: in Saved the entry comes into view, lit for a
    *  moment, with the focus on it; in Running its session opens. A folded
@@ -1108,10 +960,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
       if (!c) return
       const g = c.groupId ? groups.find((x) => x.id === c.groupId) : undefined
       if (g?.collapsed) toggleGroupCollapsed(g.id)
-      const secId = getConfigEffectiveSection(c)
-      const sec = secId ? sections.find((x) => x.id === secId) : undefined
-      if (sec?.collapsed) toggleSectionCollapsed(sec.id)
-      if (!g && !sec && ungroupedConfigsCollapsed) setUngroupedConfigsCollapsed(false)
+      if (!g && ungroupedConfigsCollapsed) setUngroupedConfigsCollapsed(false)
       setFoundConfigId(c.id)
       if (foundTimer.current) clearTimeout(foundTimer.current)
       foundTimer.current = setTimeout(() => setFoundConfigId(null), 2600)
@@ -1122,14 +971,10 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
     if (!s) return
     const gid = getSessionGroup(s)
     if (gid && sessionGroupCollapsed[gid]) setSessionGroupCollapsed((p) => ({ ...p, [gid]: false }))
-    const sid = getSessionEffectiveSection(s)
-    if (sid && sessionSectionCollapsed[sid]) setSessionSectionCollapsed((p) => ({ ...p, [sid]: false }))
-    const looseKey = !gid || !groups.some((g) => g.id === gid) ? (sid && sections.some((x) => x.id === sid) ? sid : '') : null
-    if (looseKey !== null && ungroupedSessionsCollapsed[looseKey]) setUngroupedSessionsCollapsed((p) => ({ ...p, [looseKey]: false }))
+    if ((!gid || !groups.some((g) => g.id === gid)) && ungroupedSessionsCollapsed) setUngroupedSessionsCollapsed(false)
     setActiveSession(s.id)
-    setFocusedSessionId(s.id)
+    ringTo(s.id)
     onViewChange('sessions')
-    bringIntoView(runningListRef.current, `[data-session-id="${s.id}"]`, false)
   }
 
   // Collapsed mode: just show the icon rail
@@ -1170,8 +1015,8 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
   }
 
   // DnD handlers for config reordering: a config row moves
-  // inside the list it is drawn in only (a group, a section's loose list, the
-  // loose list), as a session card does. The flat array is still the one
+  // inside the list it is drawn in only (a group, or the loose list), as a
+  // session card does. The flat array is still the one
   // source of order; only the slots the dragged row's list holds are permuted,
   // so no other group's order can change (reorderWithinScope).
   /** Where a drop of the dragged config on `targetId` would land, or null when
@@ -1216,6 +1061,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
   const handleConfigDragEnd = () => {
     setConfigDrag(null)
     setConfigDropMark(null)
+    setGroupDropMark(null)
   }
   /** Alt+Up / Alt+Down on a focused config row: one place up or down inside
    *  its own list, by the drag's rule. Nothing moves at either end. The row
@@ -1224,7 +1070,9 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
   const moveConfig = (configId: string, step: -1 | 1) => {
     const scopeIds = configScopes.idsOf.get(configScopes.keyOf.get(configId) ?? '')
     const next = moveWithinScope(useConfigStore.getState().configs, scopeIds, configId, step)
-    if (next) reorderConfigs(next)
+    if (!next) return
+    reorderConfigs(next)
+    bringIntoView(savedListRef.current, `[data-config-id="${configId}"]`, false)
   }
 
   // Helper to render a config row with DnD props
@@ -1338,8 +1186,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
   }
 
   // 2.1.3-beta.37 lane DR37: a group is dragged by its header to just above or
-  // below another group of the same list (the groups of one section, or the
-  // groups in no section), carrying its cards: the cards are drawn under their
+  // below another group of the list, carrying its cards: the cards are drawn under their
   // group wherever it is, in both tabs and in the tab bar. The place comes from
   // which half of the target group's whole block the pointer is over. Another
   // list, the group itself, or where it already is gives no place, and so no
@@ -1368,7 +1215,15 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
       e.dataTransfer.setDragImage(whole, e.clientX - box.left, e.clientY - box.top)
     }
   }
+  /** A config dragged over a group that holds none: its block takes it. A group with configs takes rows of its own. */
+  const takesConfig = (groupId: string): boolean => !!configDrag && !configs.some((c) => c.groupId === groupId)
   const handleGroupDragOver = (e: React.DragEvent, targetId: string) => {
+    if (takesConfig(targetId)) {
+      e.preventDefault()
+      e.dataTransfer.dropEffect = 'move'
+      setGroupDropMark((prev) => nextDropMark(prev, targetId, 'after'))
+      return
+    }
     if (!groupDrag) return
     const place = groupDropAt(e, targetId)
     setGroupDropMark((prev) => nextDropMark(prev, targetId, place))
@@ -1377,10 +1232,17 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
     e.dataTransfer.dropEffect = 'move'
   }
   const handleGroupDragLeave = (e: React.DragEvent, targetId: string) => {
-    if (!groupDrag || dragStaysInside(e)) return
+    if (!(groupDrag || configDrag) || dragStaysInside(e)) return
     setGroupDropMark((prev) => leaveDropMark(prev, targetId))
   }
   const handleGroupDrop = (e: React.DragEvent, targetId: string) => {
+    if (configDrag && takesConfig(targetId)) {
+      e.preventDefault()
+      moveConfigToGroup(configDrag.id, targetId)
+      // The row is drawn anew in this group, so its drag end never comes.
+      handleConfigDragEnd()
+      return
+    }
     if (!groupDrag) return
     e.preventDefault()
     const place = groupDropAt(e, targetId)
@@ -1481,7 +1343,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
         if (e.key !== 'Escape' || e.defaultPrevented || !selectMode) return
         const t = e.target as HTMLElement
         if (t.closest?.('input, textarea, [role="menu"]')) return
-        if (contextMenuConfig || sessionContextMenu || groupContextMenu || showNewMenu || sideMenu || runningGroupMenu) return
+        if (contextMenuConfig || sessionContextMenu || showNewMenu || sideMenu || groupHeadMenu) return
         // A menu whose open state lives in a child (the Quick Start heading's,
         // the foot cards') is a menu on the page all the same: it takes this
         // Escape, and its own listener closes it just after this handler.
@@ -1490,8 +1352,8 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
       }}
     >
       {/* #461: drag the right edge to resize; width persists on release.
-          Sits astride the aside's edge (right: -4px) fully CLEAR of the
-          session list's 6px scrollbar — grabbing the scrollbar must scroll. */}
+          Sits astride the aside's edge (right: -4px), clear of the lists inside
+          it and their chevrons. */}
       <div
         onPointerDown={startSidebarResize}
         onDoubleClick={() => {
@@ -1602,7 +1464,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
               label="New"
               items={newMenu({
                 onConfig: () => setShowNewDialog(true),
-                onSection: () => { selectPanelTab('saved'); setShowNewSectionInput(true); setNewSectionFocusWanted(true) },
+                onGroup: () => { selectPanelTab('saved'); setShowNewGroupInput(true); setNewGroupFocusWanted(true) },
               })}
               at={newMenuAt}
               onClose={() => setNewMenuAt(null)}
@@ -1634,31 +1496,34 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
       {/* ── Saved tab: the launcher ── */}
       {panelTab === 'saved' && (
       <div id="saved-tabpanel" role="tabpanel" aria-labelledby="panel-tab-saved" className="views flex flex-col flex-1 min-h-0" data-swapping={viewSwapping ? '' : undefined} data-testid="saved-tab">
-        {/* The scrolling launcher list — sections, groups, loose configs. */}
+        {/* The scrolling launcher list — groups, loose configs. */}
+        <div className="ledges flex-1">
         <div ref={savedListRef} className="slist slist--saved flex-1 min-h-0 overflow-y-auto px-2 pb-2" data-testid="saved-list">
-        {configs.length === 0 && !showNewSectionInput && (
+        {configs.length === 0 && !showNewGroupInput && (
           <div className="text-xs text-overlay0 text-center py-4">
             No saved configs.<br />Click + to create one.
           </div>
         )}
 
-        {/* New section inline input */}
-        {showNewSectionInput && (
+        {/* New group inline input */}
+        {showNewGroupInput && (
           <div className="flex gap-1 px-1 py-1">
             <input
-              ref={newSectionInputRef}
-              value={newSectionName}
-              onChange={(e) => setNewSectionName(e.target.value)}
-              onBlur={() => { if (!newSectionName.trim()) { setShowNewSectionInput(false); setNewSectionName('') } }}
+              ref={newGroupInputRef}
+              data-testid="new-group-name"
+              value={newGroupName}
+              onChange={(e) => setNewGroupName(e.target.value)}
+              onBlur={() => { if (!newGroupName.trim()) { setShowNewGroupInput(false); setNewGroupName('') } }}
               onKeyDown={(e) => {
-                if (e.key === 'Enter') handleCreateSection()
-                if (e.key === 'Escape') { setShowNewSectionInput(false); setNewSectionName('') }
+                if (e.key === 'Enter') handleCreateGroup()
+                if (e.key === 'Escape') { setShowNewGroupInput(false); setNewGroupName('') }
               }}
-              placeholder="Section name"
+              placeholder="Group name"
               className="flex-1 bg-base border border-blue rounded px-1.5 py-0.5 text-xs text-text placeholder:text-overlay0 outline-none min-w-0"
             />
             <button
-              onClick={handleCreateSection}
+              onClick={handleCreateGroup}
+              data-testid="new-group-ok"
               className="px-2 py-0.5 rounded text-xs bg-blue text-crust font-medium hover:bg-blue/90 shrink-0"
             >
               OK
@@ -1666,67 +1531,12 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
           </div>
         )}
 
-        {/* Sectioned configs */}
-        {sectionData.map(({ section, groups: sectionGroups, looseConfigs }) => (
-          <div key={section.id} className="mb-1">
-            <SectionHeader
-              section={section}
-              isRenaming={renamingSectionId === section.id}
-              renameValue={sectionRenameValue}
-              renameRef={sectionRenameRef}
-              onRenameChange={setSectionRenameValue}
-              onRenameFinish={handleFinishSectionRename}
-              onRenameCancel={() => { setRenamingSectionId(null); setSectionRenameValue('') }}
-              onToggleCollapse={() => toggleSectionCollapsed(section.id)}
-              onStartRename={() => handleStartSectionRename(section.id, section.name)}
-              onLaunchAll={() => launchSection(section.id)}
-              onDelete={() => removeSection(section.id)}
-            />
-            {/* A section's group headings nest one step under it; its rows do
-                not. Every row in Saved keeps the list's one left edge, whatever
-                heading it is under, as every card in Running does (the owner's
-                report on 2.1.3-beta.33: the left panels' alignment is off; a
-                section's loose row sat at 16px, a group's at 20px, a loose row
-                at 8px, a section's group's at 28px). */}
-            {!section.collapsed && (
-              <div className="space-y-0.5" data-testid="saved-section-body">
-                {sectionGroups.map(({ group, configs: groupConfigs }) => (
-                  <GroupBlock key={group.id} {...groupBlockOf(group.id)}>
-                    <div className="ml-2">
-                      <GroupHeader
-                        group={group}
-                        isRenaming={renamingGroupId === group.id}
-                        renameValue={renameValue}
-                        renameRef={renameInputRef}
-                        onRenameChange={setRenameValue}
-                        onRenameFinish={handleFinishRename}
-                        onRenameCancel={() => { setRenamingGroupId(null); setRenameValue('') }}
-                        onToggleCollapse={() => toggleGroupCollapsed(group.id)}
-                        onStartRename={() => handleStartRename(group.id, group.name)}
-                        onLaunchAll={() => launchGroup(group.id)}
-                        onDelete={() => removeGroup(group.id)}
-                        onContextMenu={(e) => handleGroupContextMenu(e, group.id)}
-                        drag={groupDragOf(group.id)}
-                      />
-                    </div>
-                    {!group.collapsed && (
-                      <div className="space-y-0.5">
-                        {groupConfigs.map(renderConfigRow)}
-                      </div>
-                    )}
-                  </GroupBlock>
-                ))}
-                {looseConfigs.map(renderConfigRow)}
-              </div>
-            )}
-          </div>
-        ))}
-
-        {/* Unsectioned groups */}
-        {unsectionedGroups.map(({ group, configs: groupConfigs }) => (
+        {groupData.map(({ group, configs: groupConfigs }) => (
           <GroupBlock key={group.id} {...groupBlockOf(group.id)}>
             <GroupHeader
               group={group}
+              empty={groupConfigs.length === 0}
+              onContextMenu={(e) => openGroupHeadMenu(e, group)}
               isRenaming={renamingGroupId === group.id}
               renameValue={renameValue}
               renameRef={renameInputRef}
@@ -1737,7 +1547,6 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
               onStartRename={() => handleStartRename(group.id, group.name)}
               onLaunchAll={() => launchGroup(group.id)}
               onDelete={() => removeGroup(group.id)}
-              onContextMenu={(e) => handleGroupContextMenu(e, group.id)}
               drag={groupDragOf(group.id)}
             />
             {!group.collapsed && (
@@ -1748,7 +1557,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
           </GroupBlock>
         ))}
 
-        {/* Unsectioned ungrouped configs — the loose list. Divided from the
+        {/* Ungrouped configs — the loose list. Divided from the
             organised part above so the eye stops reading it as the tail of
             the last group, and (phase 6, signed-off replica) HEADED: the rule
             alone said "something changed here" without saying what, leaving the
@@ -1760,7 +1569,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
             <div
               className="mx-2 mt-2 mb-1.5 border-t border-surface1"
               role="separator"
-              aria-label="Configs not in a section or group"
+              aria-label="Configs not in a group"
               data-testid="loose-configs-divider"
             />
             <UngroupedConfigsHeader
@@ -1774,8 +1583,10 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
             loose rows with nothing left to expand from. Drag/drop and the
             context menu ride renderConfigRow unchanged — a loose row is still a
             drop target. */}
-        {(!showUngroupedConfigsHeader || !ungroupedConfigsCollapsed) && unsectionedUngroupedConfigs.map(renderConfigRow)}
+        {(!showUngroupedConfigsHeader || !ungroupedConfigsCollapsed) && ungroupedConfigs.map(renderConfigRow)}
       </div>
+        <ListEdges listRef={savedListRef} onOverflow={setListOverflowing} />
+        </div>
       </div>
       )}{/* end Saved tab */}
 
@@ -1795,8 +1606,6 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
               startHover,
               groups,
               groupId: cfg?.groupId,
-              sections,
-              sectionId: cfg?.sectionId,
               naming: contextMenuConfig.naming,
               onStart: () => { if (cfg) startConfig(cfg) },
               onOpen: () => openLatestSession(id),
@@ -1823,9 +1632,6 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
               onMoveToGroup: (gid) => handleMoveToGroup(id, gid),
               onNameGroup: () => nameInConfigMenu('group'),
               onCreateGroup: (name) => handleCreateGroupAndMove(id, name),
-              onMoveToSection: (sid) => handleMoveConfigToSection(id, sid),
-              onNameSection: () => nameInConfigMenu('section'),
-              onCreateSection: (name) => handleCreateSectionAndMoveConfig(id, name),
               onStopNaming: () => nameInConfigMenu(null),
               renameOnly: !!cfg && unavailableAssistantOf(cfg) !== undefined,
               onNameRename: () => nameInConfigMenu('rename'),
@@ -1863,24 +1669,6 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
           />
         )
       })()}
-
-      {/* Group context menu */}
-      {groupContextMenu && (
-        <ItemMenu
-          label="Group"
-          items={groupMenu({
-            sections,
-            sectionId: groups.find((g) => g.id === groupContextMenu.groupId)?.sectionId,
-            naming: !!groupContextMenu.naming,
-            onMoveToSection: (sid) => handleMoveGroupToSection(groupContextMenu.groupId, sid),
-            onNameSection: () => setGroupContextMenu((m) => (m ? { ...m, naming: true } : m)),
-            onCreateSection: (name) => handleCreateSectionAndMoveGroup(groupContextMenu.groupId, name),
-            onStopNaming: () => setGroupContextMenu((m) => (m ? { ...m, naming: false } : m)),
-          })}
-          at={groupContextMenu.at}
-          onClose={() => setGroupContextMenu(null)}
-        />
-      )}
 
       {/* ── Running tab: the live sessions (rows untouched by design). Quick
           Start — launch-only, collapsible — leads the tab; the old
@@ -1931,6 +1719,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
       </div>
       )}
 
+      <div className="ledges flex-1">
       <div
         ref={runningListRef}
         className="slist flex-1 min-h-0 overflow-y-auto px-2 space-y-0.5 pb-2"
@@ -1958,13 +1747,13 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
             if (!id || !moveSession(id, e.key === 'ArrowUp' ? -1 : 1)) return
             // The ring follows the card it moved. A card that had the focus
             // keeps it (React puts the focus back on an element it moves).
-            setFocusedSessionId(id)
+            ringTo(id)
           } else if (e.key === 'ArrowDown') {
             e.preventDefault()
-            setFocusedSessionId(visibleSessions[Math.min(ringAt + 1, visibleSessions.length - 1)].id)
+            ringTo(visibleSessions[Math.min(ringAt + 1, visibleSessions.length - 1)].id)
           } else if (e.key === 'ArrowUp') {
             e.preventDefault()
-            setFocusedSessionId(visibleSessions[Math.max(ringAt - 1, 0)].id)
+            ringTo(visibleSessions[Math.max(ringAt - 1, 0)].id)
           } else if (e.key === 'Enter' && ringedSessionId !== null) {
             e.preventDefault()
             setActiveSession(ringedSessionId)
@@ -1977,7 +1766,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
             requestCloseSession(ringedSessionId)
             // A card that waits for its close dialog (a persistent SSH session)
             // is still there, and keeps the ring.
-            if (!useSessionStore.getState().sessions.some((s) => s.id === ringedSessionId)) setFocusedSessionId(next)
+            if (!useSessionStore.getState().sessions.some((s) => s.id === ringedSessionId)) ringTo(next)
           }
         }}
       >
@@ -2008,86 +1797,8 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
           </div>
         )}
 
-        {/* Sectioned sessions */}
-        {sessionSectionData.map(({ section, groups: sectionGroups, looseSessions }) => (
-          <div key={section.id} className="mb-1">
-            <SessionSectionHeader
-              section={section}
-              collapsed={sessionSectionCollapsed[section.id]}
-              flags={sessionSectionCollapsed[section.id] ? flagsOf([...sectionGroups.flatMap((g) => g.sessions), ...looseSessions]) : undefined}
-              onToggleCollapse={() => setSessionSectionCollapsed((prev) => ({ ...prev, [section.id]: !prev[section.id] }))}
-              onCloseAll={() => {
-                closeSessionBatch([
-                  ...sectionGroups.flatMap((g) => g.sessions),
-                  ...looseSessions
-                ].map((s) => s.id))
-              }}
-            />
-            {/* A section's group headings and its Ungrouped heading nest one
-                step under it, as Saved draws them, so a mid-list Ungrouped
-                is not read as a top-level bucket (2.1.3-beta.33's VM review,
-                finding 6). Its cards do not: every card in Running keeps
-                the list's one left edge, whatever heading it is under (the
-                owner's report on 2.1.3-beta.33: a section's cards sat 8px
-                right of a group's, so the cards' left edges stepped in and
-                out down the list). */}
-            {!sessionSectionCollapsed[section.id] && (
-              <div className="space-y-0.5" data-testid="running-section-body">
-                {sectionGroups.map(({ group, sessions: groupSessions }) => (
-                  <GroupBlock key={group.id} {...groupBlockOf(group.id)}>
-                    <div className="ml-2">
-                      <SessionGroupHeader
-                        name={group.name}
-                        collapsed={sessionGroupCollapsed[group.id]}
-                        flags={sessionGroupCollapsed[group.id] ? flagsOf(groupSessions) : undefined}
-                        onToggleCollapse={() => setSessionGroupCollapsed((prev) => ({ ...prev, [group.id]: !prev[group.id] }))}
-                        onCloseAll={() => { closeSessionBatch(groupSessions.map((s) => s.id)) }}
-                        isRenaming={renamingGroupId === group.id}
-                        renameValue={renameValue}
-                        renameRef={renameInputRef}
-                        onRenameChange={setRenameValue}
-                        onRenameFinish={handleFinishRename}
-                        onRenameCancel={() => { setRenamingGroupId(null); setRenameValue('') }}
-                        onStartRename={() => handleStartRename(group.id, group.name)}
-                        onContextMenu={(e) => openRunningGroupMenu(e, group, groupSessions)}
-                        drag={groupDragOf(group.id)}
-                      />
-                    </div>
-                    {!sessionGroupCollapsed[group.id] && (
-                      <div className="space-y-0.5">
-                        {groupSessions.map(renderSessionRow)}
-                      </div>
-                    )}
-                  </GroupBlock>
-                ))}
-                {/* #363: loose sessions in this section get an "Ungrouped"
-                    heading only when a group sits above them; a section of
-                    nothing but loose sessions stays bare. */}
-                {sectionLooseHeaded(sectionGroups.length, looseSessions.length) ? (
-                  <div className="mb-1">
-                    <div className="ml-2">
-                      <UngroupedSessionsHeader
-                        collapsed={ungroupedSessionsCollapsed[section.id]}
-                        flags={ungroupedSessionsCollapsed[section.id] ? flagsOf(looseSessions) : undefined}
-                        onToggleCollapse={() => toggleUngroupedSessionsCollapsed(section.id)}
-                      />
-                    </div>
-                    {!ungroupedSessionsCollapsed[section.id] && (
-                      <div className="space-y-0.5">
-                        {looseSessions.map(renderSessionRow)}
-                      </div>
-                    )}
-                  </div>
-                ) : (
-                  looseSessions.map(renderSessionRow)
-                )}
-              </div>
-            )}
-          </div>
-        ))}
-
-        {/* Unsectioned grouped sessions */}
-        {unsectionedSessionGroups.map(({ group, sessions: groupSessions }) => (
+        {/* Grouped sessions */}
+        {sessionGroupData.map(({ group, sessions: groupSessions }) => (
           <GroupBlock key={group.id} {...groupBlockOf(group.id)}>
             <SessionGroupHeader
               name={group.name}
@@ -2102,7 +1813,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
               onRenameFinish={handleFinishRename}
               onRenameCancel={() => { setRenamingGroupId(null); setRenameValue('') }}
               onStartRename={() => handleStartRename(group.id, group.name)}
-              onContextMenu={(e) => openRunningGroupMenu(e, group, groupSessions)}
+              onContextMenu={(e) => openGroupHeadMenu(e, group, groupSessions)}
               drag={groupDragOf(group.id)}
             />
             {!sessionGroupCollapsed[group.id] && (
@@ -2113,28 +1824,29 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
           </GroupBlock>
         ))}
 
-        {/* Unsectioned ungrouped sessions — the loose tail. #363: headed
+        {/* Ungrouped sessions — the loose tail. #363: headed
             "Ungrouped" (collapsible, close-all, same look as a group heading)
-            only when something organised sits above it — a section or a group
-            — so it stops reading as the tail of the last group, while a
-            sidebar of nothing but loose sessions stays clean. Mirrors the
-            loose-configs divider rule above. */}
-        {unsectionedLooseHeaded ? (
+            only when a group sits above it, so it stops reading as the tail of
+            the last group, while a sidebar of nothing but loose sessions stays
+            clean. Mirrors the loose-configs divider rule above. */}
+        {ungroupedSessionsHeaded ? (
           <div className="mb-1">
             <UngroupedSessionsHeader
-              collapsed={ungroupedSessionsCollapsed['']}
-              flags={ungroupedSessionsCollapsed[''] ? flagsOf(unsectionedUngroupedSessions) : undefined}
-              onToggleCollapse={() => toggleUngroupedSessionsCollapsed('')}
+              collapsed={ungroupedSessionsCollapsed}
+              flags={ungroupedSessionsCollapsed ? flagsOf(ungroupedSessions) : undefined}
+              onToggleCollapse={() => setUngroupedSessionsCollapsed((c) => !c)}
             />
-            {!ungroupedSessionsCollapsed[''] && (
+            {!ungroupedSessionsCollapsed && (
               <div className="space-y-0.5">
-                {unsectionedUngroupedSessions.map(renderSessionRow)}
+                {ungroupedSessions.map(renderSessionRow)}
               </div>
             )}
           </div>
         ) : (
-          unsectionedUngroupedSessions.map(renderSessionRow)
+          ungroupedSessions.map(renderSessionRow)
         )}
+      </div>
+        <ListEdges listRef={runningListRef} onOverflow={setListOverflowing} />
       </div>
 
       {/* SSH Persistent (Phase 3), named Left running (2.1.3-beta.42), docked at the BOTTOM of
@@ -2168,18 +1880,14 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
 
       {/* Session context menu */}
       {sideMenuEl}
-      {runningGroupMenu && (
-        <ItemMenu
-          label="Group"
-          items={runningHeadMenu({
-            onRename: () => handleStartRename(runningGroupMenu.groupId, runningGroupMenu.name),
-            onCloseAll: () => closeSessionBatch(runningGroupMenu.sessionIds),
-          })}
-          at={runningGroupMenu.at}
-          onClose={() => setRunningGroupMenu(null)}
-          testId="head-menu"
-        />
-      )}
+      {groupHeadMenu && (() => {
+        const { groupId, name, sessionIds, at } = groupHeadMenu
+        const onRename = () => handleStartRename(groupId, name)
+        const items = sessionIds
+          ? runningHeadMenu({ onRename, onCloseAll: () => closeSessionBatch(sessionIds) })
+          : savedHeadMenu({ empty: !configs.some((c) => c.groupId === groupId), onStartAll: () => { void launchGroup(groupId) }, onRename, onDelete: () => removeGroup(groupId) })
+        return <ItemMenu label="Group" items={items} at={at} onClose={() => setGroupHeadMenu(null)} testId="head-menu" />
+      })()}
       {sessionContextMenu && (() => {
         const s = sessions.find((s) => s.id === sessionContextMenu.sessionId)
         if (!s) return null

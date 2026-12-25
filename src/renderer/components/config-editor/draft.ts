@@ -88,7 +88,6 @@ export interface Draft {
   copies: number | undefined
   pinned: boolean
   groupId: string | undefined
-  sectionId: string | undefined
   /** The first harness is switched off when the editor opened (a Terminal config cannot choose Persistent then). */
   firstHarnessOff: boolean
   /** The config opened as a Terminal config on a machine that was already Persistent: it may keep that and leave it. */
@@ -164,7 +163,6 @@ export function openDraft(initial: Partial<TerminalConfig> | undefined, o: OpenI
     copies: initial?.multiSpawnCount,
     pinned: initial?.pinned === true,
     groupId: initial?.groupId,
-    sectionId: initial?.sectionId,
     firstHarnessOff: o.firstHarnessOff === true,
     persistStored: !!initial && initial.shellOnly === true && initial.sessionType === 'ssh' && ssh?.detachable !== false,
     was: initial?.sessionType === 'ssh' && ssh ? { host: (ssh.host ?? '').trim(), port: ssh.port, user: (ssh.username ?? '').trim() } : null,
@@ -499,7 +497,6 @@ export function toConfig(d: Draft, c: SaveCtx): SaveOut {
     shellOnly: terminal,
     terminalOptions,
     groupId: d.groupId,
-    sectionId: d.groupId ? undefined : d.sectionId,
     sshConfig: isSsh ? {
       // The spread keeps what the editor does not set (dockerContainer, containerRef, remoteOs).
       ...prev,

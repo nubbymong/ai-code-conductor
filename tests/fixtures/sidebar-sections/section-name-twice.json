@@ -1,0 +1,70 @@
+{
+  "about": "A group with its section's own name, beside a group of no section with that name: both keep it (no 'Work: Work'), and the section's loose config joins its own, after that group's configs in the flat list too.",
+  "input": {
+    "configs": [
+      {
+        "id": "l",
+        "label": "Config l",
+        "sectionId": "s1"
+      },
+      {
+        "id": "a",
+        "label": "Config a",
+        "groupId": "g1"
+      },
+      {
+        "id": "x",
+        "label": "Config x",
+        "groupId": "gx"
+      }
+    ],
+    "groups": [
+      {
+        "id": "g1",
+        "name": "Work",
+        "sectionId": "s1"
+      },
+      {
+        "id": "gx",
+        "name": "Work"
+      }
+    ],
+    "sections": [
+      {
+        "id": "s1",
+        "name": "Work"
+      }
+    ]
+  },
+  "expected": {
+    "configs": [
+      {
+        "id": "a",
+        "label": "Config a",
+        "groupId": "g1"
+      },
+      {
+        "id": "l",
+        "label": "Config l",
+        "sectionId": "s1",
+        "groupId": "g1"
+      },
+      {
+        "id": "x",
+        "label": "Config x",
+        "groupId": "gx"
+      }
+    ],
+    "groups": [
+      {
+        "id": "g1",
+        "name": "Work",
+        "sectionId": "s1"
+      },
+      {
+        "id": "gx",
+        "name": "Work"
+      }
+    ]
+  }
+}

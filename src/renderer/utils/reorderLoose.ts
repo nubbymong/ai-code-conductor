@@ -1,19 +1,18 @@
 import { reorderWithinScope } from './reorderWithinScope'
 
 /**
- * Reorder among the LOOSE configs — the ones in no section and no group.
+ * Reorder among the LOOSE configs — the ones in no group.
  *
  * Drag-to-reorder used to apply to every config row and splice the flat
  * `configs` array. That array is the source of order for everything, but the
- * sidebar renders it filtered into sections and groups, so dropping a loose
+ * sidebar renders it filtered into groups, so dropping a loose
  * config onto a grouped one moved it in the array and changed nothing visible —
  * or changed the order INSIDE a group the user had not touched.
  *
- * Every list the sidebar draws is a drag scope (a group, a
- * section's loose list, the unsectioned loose list), so this is now the loose
- * list's case of reorderWithinScope: only the slots the loose configs hold are
- * permuted, and every grouped or sectioned config keeps its index, not only
- * its relative place. The moved config takes the target's position.
+ * Every list the sidebar draws is a drag scope (a group, or the loose list),
+ * so this is now the loose list's case of reorderWithinScope: only the slots
+ * the loose configs hold are permuted, and every grouped config keeps its
+ * index, not only its relative place. The moved config takes the target's position.
  *
  * No product code calls this any more: the sidebar calls reorderWithinScope for
  * every list. It stays only because docs/wp1/baseline-test-inventory.json pins

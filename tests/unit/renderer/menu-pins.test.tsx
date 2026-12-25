@@ -343,9 +343,9 @@ const itemByText = (re: RegExp): HTMLElement | null => Array.from(document.query
 const sideCfg = (id: string, over: Record<string, unknown> = {}) =>
   ({ id, label: `cfg ${id}`, workingDirectory: 'C:\\w', color: '#fff', sessionType: 'local', provider: 'claude', ...over }) as never
 /** The sidebar, on its Saved or its Running tab, with these configs and sessions. */
-async function sidebar(s: { configs: unknown[]; groups?: unknown[]; sections?: unknown[]; sessions?: Session[]; tab?: 'saved' | 'running'; settings?: Record<string, unknown> }): Promise<void> {
+async function sidebar(s: { configs: unknown[]; groups?: unknown[]; sessions?: Session[]; tab?: 'saved' | 'running'; settings?: Record<string, unknown> }): Promise<void> {
   ;(window as any).electronAPI = { update: { check: () => Promise.resolve(false), onAvailable: () => () => {}, getVersion: () => Promise.resolve('') }, pty: { kill: () => {} } }
-  useConfigStore.setState({ groups: s.groups ?? [], sections: s.sections ?? [], configs: s.configs } as never)
+  useConfigStore.setState({ groups: s.groups ?? [], configs: s.configs } as never)
   useSessionStore.setState({ sessions: s.sessions ?? [], activeSessionId: s.sessions?.[0]?.id ?? null } as never)
   useSettingsStore.setState((st: any) => ({ isLoaded: true, settings: { ...st.settings, sidebarCompact: false, claudeEnabled: true, ...s.settings } }) as never)
   await draw(<Sidebar currentView="sessions" onViewChange={() => {}} />)
@@ -353,7 +353,6 @@ async function sidebar(s: { configs: unknown[]; groups?: unknown[]; sections?: u
 }
 const configRow = (id: string) => one(`[data-config-id="${id}"]`)
 const GROUPS = [{ id: 'g1', name: 'Backend' }, { id: 'g2', name: 'Frontend' }]
-const SECTIONS = [{ id: 's1', name: 'Work' }, { id: 's2', name: 'Home' }]
 /** A sidebar session of config `configId`. */
 const sideSession = (id: string, configId: string, over: Partial<Session> = {}) => tabSession(id, { configId, provider: 'claude', ...over } as Partial<Session>)
 
@@ -909,34 +908,19 @@ const PINS: Pin[] = [
   {
     n: 2, menu: 'Config row',
     states: [
-      { state: 'a saved config, out of a group and a section', open: async () => { await sidebar({ configs: [sideCfg('a')], groups: GROUPS, sections: SECTIONS }); await rightClick(configRow('a')); return menuAround(byTest('ctx-pin')) }, read: menuLines,
-        lines: ['Start', '---', 'Pin to Quick Start', 'Edit\u2026', 'Duplicate', 'Delete \u00b7 red', '---', '[Move to group]', 'Backend', 'Frontend', '---', 'New group\u2026', '---', '[Move to section]', 'Work', 'Home', '---', 'New section\u2026'] },
-      { state: 'running', open: async () => { await sidebar({ configs: [sideCfg('a')], groups: GROUPS, sections: SECTIONS, sessions: [sideSession('s1', 'a')] }); await rightClick(configRow('a')); return menuAround(byTest('ctx-pin')) }, read: menuLines,
-        lines: ['Open', 'Start another', '---', 'Pin to Quick Start', 'Edit\u2026', 'Duplicate', 'Delete \u00b7 off \u00b7 red', '(Running)', '---', '[Move to group]', 'Backend', 'Frontend', '---', 'New group\u2026', '---', '[Move to section]', 'Work', 'Home', '---', 'New section\u2026'] },
-      { state: 'in a group', open: async () => { await sidebar({ configs: [sideCfg('a', { groupId: 'g1' })], groups: GROUPS, sections: SECTIONS }); await rightClick(configRow('a')); return menuAround(byTest('ctx-pin')) }, read: menuLines,
+      { state: 'a saved config, out of a group', open: async () => { await sidebar({ configs: [sideCfg('a')], groups: GROUPS }); await rightClick(configRow('a')); return menuAround(byTest('ctx-pin')) }, read: menuLines,
+        lines: ['Start', '---', 'Pin to Quick Start', 'Edit\u2026', 'Duplicate', 'Delete \u00b7 red', '---', '[Move to group]', 'Backend', 'Frontend', '---', 'New group\u2026'] },
+      { state: 'running', open: async () => { await sidebar({ configs: [sideCfg('a')], groups: GROUPS, sessions: [sideSession('s1', 'a')] }); await rightClick(configRow('a')); return menuAround(byTest('ctx-pin')) }, read: menuLines,
+        lines: ['Open', 'Start another', '---', 'Pin to Quick Start', 'Edit\u2026', 'Duplicate', 'Delete \u00b7 off \u00b7 red', '(Running)', '---', '[Move to group]', 'Backend', 'Frontend', '---', 'New group\u2026'] },
+      { state: 'in a group', open: async () => { await sidebar({ configs: [sideCfg('a', { groupId: 'g1' })], groups: GROUPS }); await rightClick(configRow('a')); return menuAround(byTest('ctx-pin')) }, read: menuLines,
         lines: ['Start', '---', 'Pin to Quick Start', 'Edit\u2026', 'Duplicate', 'Delete \u00b7 red', '---', '[Move to group]', 'Remove from group \u00b7 red', 'Frontend', '---', 'New group\u2026'] },
-      { state: 'in a section', open: async () => { await sidebar({ configs: [sideCfg('a', { sectionId: 's1' })], groups: GROUPS, sections: SECTIONS }); await rightClick(configRow('a')); return menuAround(byTest('ctx-pin')) }, read: menuLines,
-        lines: ['Start', '---', 'Pin to Quick Start', 'Edit\u2026', 'Duplicate', 'Delete \u00b7 red', '---', '[Move to group]', 'Backend', 'Frontend', '---', 'New group\u2026', '---', '[Move to section]', 'Remove from section \u00b7 red', 'Home', '---', 'New section\u2026'] },
       { state: 'its harness off', open: async () => { await sidebar({ configs: [sideCfg('a')], settings: { claudeEnabled: false } }); await rightClick(configRow('a')); return menuAround(byTest('ctx-pin')) }, read: menuLines,
-        lines: ['Start \u00b7 off', '(Claude Code off)', '---', 'Pin to Quick Start', 'Edit\u2026', 'Duplicate', 'Delete \u00b7 red', '---', '[Move to group]', 'New group\u2026', '---', '[Move to section]', 'New section\u2026'] },
+        lines: ['Start \u00b7 off', '(Claude Code off)', '---', 'Pin to Quick Start', 'Edit\u2026', 'Duplicate', 'Delete \u00b7 red', '---', '[Move to group]', 'New group\u2026'] },
       { state: 'naming a new group', open: async () => { await sidebar({ configs: [sideCfg('a')], groups: GROUPS }); await rightClick(configRow('a')); await press(itemByText(/new group/i)); return menuAround(byTest('ctx-pin')) }, read: menuLines,
-        lines: ['Start', '---', 'Pin to Quick Start', 'Edit\u2026', 'Duplicate', 'Delete \u00b7 red', '---', '[Move to group]', 'Backend', 'Frontend', '---', '{Group name | OK}', '---', '[Move to section]', 'New section\u2026'] },
+        lines: ['Start', '---', 'Pin to Quick Start', 'Edit\u2026', 'Duplicate', 'Delete \u00b7 red', '---', '[Move to group]', 'Backend', 'Frontend', '---', '{Group name | OK}'] },
       { state: 'a Quick Start row', open: async () => { await sidebar({ configs: [sideCfg('a', { pinned: true }), sideCfg('b', { pinned: true })], tab: 'running' }); await rightClick(one('[data-config-id="a"]')); return menuAround(byTest('ctx-pin')) }, read: menuLines,
-        lines: ['Start', 'Select', '---', 'Unpin from Quick Start', 'Edit\u2026', '---', '[Move to group]', 'New group\u2026', '---', '[Move to section]', 'New section\u2026'] },
+        lines: ['Start', 'Select', '---', 'Unpin from Quick Start', 'Edit\u2026', '---', '[Move to group]', 'New group\u2026'] },
     ],
-  },
-  {
-    n: 3, menu: 'Saved group header',
-    states: (['out of a section', 'in a section'] as const).map((state) => ({
-      state,
-      open: async () => {
-        await sidebar({ configs: [sideCfg('a', { groupId: 'g1' })], groups: [{ id: 'g1', name: 'Backend', ...(state === 'in a section' ? { sectionId: 's1' } : {}) }], sections: SECTIONS })
-        await rightClick(byTest('group-header-name')?.parentElement)
-        return menuAround(itemByText(/new section/i))
-      },
-      read: menuLines,
-      lines: ['[Move to section]', ...(state === 'in a section' ? ['Remove from section \u00b7 red', 'Home'] : ['Work', 'Home']), '---', 'New section\u2026'],
-    })),
   },
   {
     n: 4, menu: 'Quick Start header',
@@ -965,6 +949,19 @@ const PINS: Pin[] = [
       read: menuLines,
       lines: ['Rename\u2026', 'Close all \u00b7 red'],
     }],
+  },
+  {
+    n: 48, menu: 'Saved group header',
+    states: (['a group with configs', 'a group with none'] as const).map((state) => ({
+      state,
+      open: async () => {
+        await sidebar({ configs: state === 'a group with none' ? [] : [sideCfg('a', { groupId: 'g1' })], groups: [GROUPS[0]] })
+        await rightClick(one('[data-testid="group-header-name"]'))
+        return menuAround(byTest('head-menu-start-all'))
+      },
+      read: menuLines,
+      lines: state === 'a group with configs' ? ['Start all', 'Rename\u2026', 'Delete \u00b7 red'] : ['Start all \u00b7 off', '(Nothing to start)', 'Rename\u2026', 'Delete \u00b7 red'],
+    })),
   },
   {
     n: 6, menu: "The sidebar's own",
@@ -1020,7 +1017,7 @@ const PINS: Pin[] = [
       state: 'the New button',
       open: async () => { await sidebar({ configs: [] }); await press(byTest('new-button')); return byTest('new-menu') },
       read: menuLines,
-      lines: ['Config\u2026 \u00b7 Ctrl+T', 'Section\u2026'],
+      lines: ['Config\u2026 \u00b7 Ctrl+T', 'Group\u2026'],
     }],
   },
   {
@@ -1338,10 +1335,10 @@ function startTickColour(row: Element): string {
 }
 
 describe('the menu pins', () => {
-  it('every live menu of the inventory, 1 to 43 (14, the conversation caret, is retired; 41 the Start session dialog\'s Account menu, 42 the status strip\'s Effort menu, 43 a page tab\'s menu), is pinned, each once', () => {
+  it('every live menu of the inventory, 1 to 43 and 48 (3, the saved group\'s section menu, and 14, the conversation caret, are retired; 41 the Start session dialog\'s Account menu, 42 the status strip\'s Effort menu, 43 a page tab\'s menu, 48 a saved group\'s heading), is pinned, each once', () => {
     const ns = PINS.map((p) => p.n)
     expect(new Set(ns).size).toBe(ns.length)
-    expect(ns.sort((a, b) => a - b)).toEqual(Array.from({ length: 43 }, (_, i) => i + 1).filter((n) => n !== 14))
+    expect(ns.sort((a, b) => a - b)).toEqual([...Array.from({ length: 43 }, (_, i) => i + 1).filter((n) => n !== 3 && n !== 14), 48])
   })
 
   for (const pin of PINS) {

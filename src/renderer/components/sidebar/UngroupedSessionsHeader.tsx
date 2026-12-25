@@ -13,7 +13,7 @@ interface UngroupedSessionsHeaderProps {
  *  group's tail; only the wording differs. As mockup v8 draws it, it is
  *  plain: a fold and a name, no Close and no menu of its own (each card has
  *  its own Close, and Select closes several). Callers decide WHEN it shows
- *  — only when something organised (a group or a section) sits above the
+ *  — only when a group sits above the
  *  loose rows, so a sidebar of nothing but loose sessions stays clean. */
 export default function UngroupedSessionsHeader(props: UngroupedSessionsHeaderProps) {
   return (

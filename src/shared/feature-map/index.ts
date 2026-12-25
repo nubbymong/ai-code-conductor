@@ -10,6 +10,7 @@ import { LAYERS } from './layers'
 import { MACHINES_FEATURES } from './machines'
 import { SERVICES_FEATURES } from './services'
 import { SETTINGS_FEATURES } from './settings'
+import { SIDEBAR_FEATURES } from './sidebar'
 import { STRIP_FEATURES } from './strip'
 import { TAB_STRIP_FEATURES } from './tab-strip'
 import { TERMINAL_FEATURES } from './terminal'
@@ -27,6 +28,7 @@ export const FEATURE_MAP: readonly MapLayer[] = [
   { ...LAYERS[7], features: SERVICES_FEATURES },
   { ...LAYERS[8], features: APP_FEATURES },
   { ...LAYERS[9], features: BROWSER_FEATURES },
+  { ...LAYERS[10], features: SIDEBAR_FEATURES },
 ]
 
 /** What is not on the map yet. Every other list (menus, settings, pages,
@@ -213,13 +215,12 @@ export const NOT_YET: { readonly elements: Readonly<Record<string, number>> } = 
     'src/renderer/components/sidebar/MultiSpawnPopover.tsx': 2,
     'src/renderer/components/sidebar/QuickStartPanel.tsx': 5,
     'src/renderer/components/sidebar/LeftRunningSection.tsx': 5,
-    'src/renderer/components/sidebar/SectionHeader.tsx': 1,
     'src/renderer/components/sidebar/SessionContextMenu.tsx': 1,
     'src/renderer/components/sidebar/SessionRow.tsx': 8,
     'src/renderer/components/sidebar/sidebarMenus.tsx': 2,
     'src/renderer/components/sidebar/SidebarNav.tsx': 2,
     'src/renderer/components/sidebar/SidebarSearch.tsx': 2,
-    'src/renderer/components/Sidebar.tsx': 18,
+    'src/renderer/components/Sidebar.tsx': 14,
     'src/renderer/components/StageEmptyState.tsx': 3,
     'src/renderer/components/statuses/ProviderCap.tsx': 2,
     'src/renderer/components/statuses/StatusesButton.tsx': 1,

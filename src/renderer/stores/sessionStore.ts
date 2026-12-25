@@ -428,8 +428,7 @@ interface SessionState {
    *  has open on another tab. */
   nameSession: (id: string, name: string) => void
   /** Move `dragId` just before or after `targetId` inside one
-   *  sidebar list (`scopeIds`: a group's sessions, a section's loose ones, or
-   *  the unsectioned loose ones). Only the slots that list's sessions hold are
+   *  sidebar list (`scopeIds`: a group's sessions, or the loose ones). Only the slots that list's sessions hold are
    *  permuted (utils/reorderWithinScope), on the live array at the moment of
    *  the call, so every other session (the Ask session, other groups) keeps its
    *  index, and a telemetry tick since the drag started is never undone. The
@@ -449,7 +448,7 @@ interface SessionState {
  */
 function neighbourInTabOrder(sessions: readonly Session[], id: string): string | null {
   const cfg = useConfigStore.getState?.()
-  const order = sidebarSessionOrder(sessions, { configs: cfg?.configs ?? [], groups: cfg?.groups ?? [], sections: cfg?.sections ?? [] })
+  const order = sidebarSessionOrder(sessions, { configs: cfg?.configs ?? [], groups: cfg?.groups ?? [] })
   const at = order.findIndex((s) => s.id === id)
   if (at < 0) return sessions.filter((s) => s.id !== id).at(-1)?.id ?? null
   return (order[at + 1] ?? order[at - 1])?.id ?? null

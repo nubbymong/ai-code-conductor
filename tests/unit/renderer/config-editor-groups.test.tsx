@@ -8,7 +8,7 @@
  * and refusal, as the old dialog had them: the harness's permission list, the
  * extra arguments as chips under their rule, After connecting, the terminal's
  * command and arguments, Persistent, the tri-state Multi spawn with its
- * copies, Index transcripts, Auto memory, Quick Start, Group and Section.
+ * copies, Index transcripts, Auto memory, Quick Start and Group.
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { composeRendererProviders } from '../../../src/renderer/providers'
@@ -179,14 +179,12 @@ describe('GROUPS: Session behaviour', () => {
 })
 
 describe('GROUPS: Organise', () => {
-  it('Group picks a saved group or makes one (New group), and holds Section while a group is chosen', async () => {
-    useConfigStore.setState({ groups: [{ id: 'g1', name: 'Maps' }], sections: [{ id: 's1', name: 'Work' }] } as never)
+  it('Group picks a saved group or makes one (New group), and there is no Section row', async () => {
+    useConfigStore.setState({ groups: [{ id: 'g1', name: 'Maps' }] } as never)
     const n = await mount({ initial: savedConfig({ sectionId: 's1' }) })
-    expect((n.ux('organise-section')!.querySelector('select') as HTMLSelectElement).disabled).toBe(false)
+    expect(n.ux('organise-section')).toBeNull()
     n.type('organise-group', 'g1')
-    expect((n.ux('organise-section')!.querySelector('select') as HTMLSelectElement).disabled).toBe(true)
     await n.save()
     expect(saved(n).groupId).toBe('g1')
-    expect(saved(n).sectionId).toBeUndefined()
   })
 })

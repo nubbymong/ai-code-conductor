@@ -1,0 +1,83 @@
+{
+  "about": "A section id that names no section is ignored; a config with a group ignores its own section id; a group that names no section is a group of none.",
+  "input": {
+    "configs": [
+      {
+        "id": "a",
+        "label": "Config a",
+        "sectionId": "gone"
+      },
+      {
+        "id": "b",
+        "label": "Config b",
+        "groupId": "gx",
+        "sectionId": "s1"
+      },
+      {
+        "id": "d",
+        "label": "Config d",
+        "groupId": "no-such-group",
+        "sectionId": "s1"
+      },
+      {
+        "id": "y",
+        "label": "Config y",
+        "groupId": "gs"
+      }
+    ],
+    "groups": [
+      {
+        "id": "gx",
+        "name": "Other"
+      },
+      {
+        "id": "gs",
+        "name": "Stale",
+        "sectionId": "gone"
+      }
+    ],
+    "sections": [
+      {
+        "id": "s1",
+        "name": "Platform"
+      }
+    ]
+  },
+  "expected": {
+    "configs": [
+      {
+        "id": "a",
+        "label": "Config a",
+        "sectionId": "gone"
+      },
+      {
+        "id": "b",
+        "label": "Config b",
+        "groupId": "gx",
+        "sectionId": "s1"
+      },
+      {
+        "id": "d",
+        "label": "Config d",
+        "groupId": "no-such-group",
+        "sectionId": "s1"
+      },
+      {
+        "id": "y",
+        "label": "Config y",
+        "groupId": "gs"
+      }
+    ],
+    "groups": [
+      {
+        "id": "gx",
+        "name": "Other"
+      },
+      {
+        "id": "gs",
+        "name": "Stale",
+        "sectionId": "gone"
+      }
+    ]
+  }
+}

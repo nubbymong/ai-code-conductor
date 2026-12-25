@@ -1,0 +1,45 @@
+{
+  "about": "A config that names the group section-<id> of a section, where that group is missing, belongs to that section.",
+  "input": {
+    "configs": [
+      {
+        "id": "a",
+        "label": "Config a",
+        "groupId": "section-s1"
+      },
+      {
+        "id": "b",
+        "label": "Config b",
+        "sectionId": "s1"
+      }
+    ],
+    "groups": [],
+    "sections": [
+      {
+        "id": "s1",
+        "name": "Platform"
+      }
+    ]
+  },
+  "expected": {
+    "configs": [
+      {
+        "id": "a",
+        "label": "Config a",
+        "groupId": "section-s1"
+      },
+      {
+        "id": "b",
+        "label": "Config b",
+        "sectionId": "s1",
+        "groupId": "section-s1"
+      }
+    ],
+    "groups": [
+      {
+        "id": "section-s1",
+        "name": "Platform"
+      }
+    ]
+  }
+}

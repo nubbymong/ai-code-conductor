@@ -54,7 +54,7 @@ const cfg = (id: string, extra: Record<string, unknown> = {}) =>
 const sess = (id: string, configId?: string): Session =>
   ({ id, configId, label: id, workingDirectory: 'C:\\w', model: 'x', color: '#fff', status: 'idle', createdAt: 1, sessionType: 'local' }) as any
 
-/** Three groups in no section: Alpha (two cards), Solo (ONE card), Beta (two
+/** Three groups: Alpha (two cards), Solo (ONE card), Beta (two
  *  cards), then one loose card. The sessions are interleaved in the array as
  *  launches in any order leave them. */
 const GROUPS: ConfigGroup[] = [{ id: 'G1', name: 'Alpha' }, { id: 'G2', name: 'Solo' }, { id: 'G3', name: 'Beta' }]
@@ -126,7 +126,7 @@ beforeEach(() => {
   tabRoot = createRoot(tabBox)
   saveConfigNow.mockClear()
   openPages = []
-  useConfigStore.setState({ groups: GROUPS.map((g) => ({ ...g })), sections: [], configs: CONFIGS.map((c) => ({ ...c })) })
+  useConfigStore.setState({ groups: GROUPS.map((g) => ({ ...g })), configs: CONFIGS.map((c) => ({ ...c })) })
   useSessionStore.setState({ sessions: SESSIONS(), activeSessionId: 'a1' })
 })
 afterEach(() => {
@@ -134,7 +134,7 @@ afterEach(() => {
   sideBox.remove()
   tabBox.remove()
   useSessionStore.setState({ sessions: [], activeSessionId: null })
-  useConfigStore.setState({ sections: [], groups: [], configs: [] } as never)
+  useConfigStore.setState({ groups: [], configs: [] } as never)
 })
 
 function draw(): void {
@@ -180,11 +180,11 @@ function dragGroup(from: string, to: string | Element, y = TOP): MouseEvent {
 }
 
 describe('the Running tab: a group drags by its header among its groups, carrying its cards', () => {
-  it('draws every group header as draggable, a group of one card included; a section header is not', () => {
-    useConfigStore.setState({ sections: [{ id: 'S', name: 'Sec' }], groups: [...GROUPS, { id: 'G4', name: 'In sec', sectionId: 'S' }], configs: [...CONFIGS, cfg('c4', { groupId: 'G4' })] })
+  it('draws every group header as draggable, a group of one card included', () => {
+    useConfigStore.setState({ groups: [...GROUPS, { id: 'G4', name: 'Fourth' }], configs: [...CONFIGS, cfg('c4', { groupId: 'G4' })] })
     useSessionStore.setState({ sessions: [...SESSIONS(), sess('s4', 'c4')] })
     draw()
-    expect(blockOrder()).toEqual(['G4', 'G1', 'G2', 'G3'])
+    expect(blockOrder()).toEqual(['G1', 'G2', 'G3', 'G4'])
     for (const id of ['G1', 'G2', 'G3', 'G4']) expect(head(id).getAttribute('draggable'), id).toBe('true')
     for (const h of Array.from(sideBox.querySelectorAll('[data-testid="running-tab"] .grp-head:not([draggable="true"])'))) {
       expect(h.closest('[data-group-id]'), 'a header that is not draggable is not a group\'s').toBeNull()
@@ -195,7 +195,7 @@ describe('the Running tab: a group drags by its header among its groups, carryin
     const css = fs.readFileSync(path.resolve(__dirname, '../../../src/renderer/styles.css'), 'utf8').replace(/\r\n/g, '\n')
     expect(css).toMatch(/^\.grp-head\[draggable="true"\] \{ cursor: grab; \}$/m)
     expect(css).toMatch(/^\.grp-head\[draggable="true"\]:active \{ cursor: grabbing; \}$/m)
-    // Only a header that drags shows it: Ungrouped, a section, Quick Start and
+    // Only a header that drags shows it: Ungrouped, Quick Start and
     // a header being renamed carry no draggable attribute (GroupHead).
     expect(css).not.toMatch(/^\.grp-head \{[^}]*cursor/m)
     expect(css).toMatch(/^\.grp-tw \{[^}]*cursor: pointer;/m)
@@ -243,28 +243,14 @@ describe('the Running tab: a group drags by its header among its groups, carryin
     expect(savedGroupOrders()).toEqual([])
   })
 
-  it('a drop outside its list does nothing: on a loose card, on the Ungrouped header, on a group of another section', () => {
-    useConfigStore.setState({
-      sections: [{ id: 'S', name: 'Sec' }],
-      groups: [...GROUPS, { id: 'G4', name: 'In sec', sectionId: 'S' }, { id: 'G5', name: 'Also in sec', sectionId: 'S' }],
-      configs: [...CONFIGS, cfg('c4', { groupId: 'G4' }), cfg('c5', { groupId: 'G5' })],
-    })
-    useSessionStore.setState({ sessions: [...SESSIONS(), sess('s4', 'c4'), sess('s5', 'c5')] })
+  it('a drop outside its list does nothing: on a loose card, on the Ungrouped header', () => {
     draw()
-    expect(blockOrder()).toEqual(['G4', 'G5', 'G1', 'G2', 'G3'])
+    expect(blockOrder()).toEqual(['G1', 'G2', 'G3'])
     expect(dragGroup('G2', card('l1'), TOP).defaultPrevented).toBe(false)
     const ungrouped = sideBox.querySelector('[data-testid="running-tab"] [data-testid="ungrouped-sessions-name"]')!.closest('.grp-head')!
     expect(dragGroup('G2', ungrouped, TOP).defaultPrevented).toBe(false)
-    // A group in no section and a group of a section are not one list.
-    expect(dragGroup('G2', 'G4', TOP).defaultPrevented).toBe(false)
-    expect(dragGroup('G4', 'G1', TOP).defaultPrevented).toBe(false)
-    expect(storedGroups()).toEqual(['G1', 'G2', 'G3', 'G4', 'G5'])
+    expect(storedGroups()).toEqual(['G1', 'G2', 'G3'])
     expect(savedGroupOrders()).toEqual([])
-    // Inside its section it moves, and every group outside it keeps its index.
-    expect(dragGroup('G5', 'G4', TOP).defaultPrevented).toBe(true)
-    expect(storedGroups()).toEqual(['G1', 'G2', 'G3', 'G5', 'G4'])
-    expect(sidebarOrder()).toEqual(['s5', 's4', 'a1', 'a2', 'solo', 'b1', 'b2', 'l1'])
-    expect(stripOrder()).toEqual(sidebarOrder())
   })
 
   it('a card drag is still a card drag: it moves inside its group and never moves a group', () => {
@@ -517,8 +503,8 @@ describe('the tab bar keeps the sidebar\'s order: after a drop, a new session, a
     act(() => { sideRoot.unmount(); tabRoot.unmount() })
     sideRoot = createRoot(sideBox)
     tabRoot = createRoot(tabBox)
-    useConfigStore.setState({ groups: [], configs: [], sections: [] })
-    useConfigStore.getState().hydrate(CONFIGS.map((c) => ({ ...c })), JSON.parse(JSON.stringify(saved)), [])
+    useConfigStore.setState({ groups: [], configs: [] })
+    useConfigStore.getState().hydrate(CONFIGS.map((c) => ({ ...c })), JSON.parse(JSON.stringify(saved)))
     draw()
     expect(sidebarOrder()).toEqual(before)
     expect(stripOrder()).toEqual(before)
@@ -532,7 +518,7 @@ describe('the tab bar keeps the sidebar\'s order: after a drop, a new session, a
       { id: 'G1', name: 'Alpha' },
       { id: 'G2', name: 'Solo', collapsed: true },
     ] as ConfigGroup[]
-    useConfigStore.getState().hydrate(CONFIGS.map((c) => ({ ...c })), earlier.map((g) => ({ ...g })), [])
+    useConfigStore.getState().hydrate(CONFIGS.map((c) => ({ ...c })), earlier.map((g) => ({ ...g })))
     draw()
     expect(blockOrder()).toEqual(['G3', 'G1', 'G2'])
     expect(sidebarOrder()).toEqual(['b1', 'b2', 'a1', 'a2', 'solo', 'l1'])
@@ -594,7 +580,7 @@ describe('the user-facing surfaces say it (2.1.3-beta.37)', () => {
   it('the user guide says it where it covers moving sidebar rows: the header drag, a group of one, its own list, the keys, and the tab bar', () => {
     const md = fs.readFileSync(path.resolve(__dirname, '../../../docs/USER_GUIDE.md'), 'utf8').replace(/\s+/g, ' ')
     const rows = md.indexOf('In the sidebar, **drag** a session card or a saved config')
-    const group = md.indexOf('- Drag a group by its header, a group of one too, to move it, with everything in it, above or below another group of its own list (the groups of one section, or the groups in no section). With the focus on its header, **Alt+Up** or **Alt+Down** (**Option** on a Mac) moves it one place. The tab bar follows the sidebar\'s order.')
+    const group = md.indexOf('- Drag a group by its header, a group of one too, to move it, with everything in it, above or below another group. With the focus on its header, **Alt+Up** or **Alt+Down** (**Option** on a Mac) moves it one place. The tab bar follows the sidebar\'s order.')
     expect(rows, 'the guide\'s bullet on moving sidebar rows').toBeGreaterThan(-1)
     expect(group, 'the guide\'s bullet on moving a whole group').toBeGreaterThan(rows)
     expect(md.slice(rows, group)).not.toContain('## ')

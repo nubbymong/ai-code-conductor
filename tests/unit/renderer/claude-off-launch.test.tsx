@@ -29,7 +29,7 @@ import type { LaunchGateConfig } from '../../../src/renderer/hooks/useLaunchConf
 
 vi.mock('../../../src/renderer/hooks/useThemeController', () => ({ useResolvedTheme: () => 'dark' }))
 vi.mock('../../../src/renderer/stores/configStore', () => ({
-  useConfigStore: (sel: any) => sel({ groups: [], addGroup: vi.fn(), sections: [], addSection: vi.fn() }),
+  useConfigStore: (sel: any) => sel({ groups: [], addGroup: vi.fn() }),
 }))
 vi.mock('../../../src/renderer/utils/config-saver', () => ({ saveConfigNow: vi.fn() }))
 

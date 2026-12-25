@@ -85,7 +85,7 @@ const TOP_PLACES: Record<Exclude<keyof TerminalConfig, 'sshConfig' | 'terminalOp
   sessionType: at('field-machine'),
   shellOnly: at('harness'),
   groupId: at('organise-group'),
-  sectionId: at('organise-section'),
+  sectionId: carried('an earlier version\'s section; only the start\'s mapping reads it (utils/foldSections)'),
   partnerTerminalPath: carried('retired; round-trips'),
   partnerElevated: carried('retired; round-trips'),
   pinned: at('session-quick-start'),
@@ -166,7 +166,6 @@ export const ROWS: Readonly<Record<string, RowSpec>> = {
   'session-auto-memory': { group: 'session' },
   'session-quick-start': { group: 'session', agent: 'both', terminal: 'both' },
   'organise-group': { group: 'organise', agent: 'both', terminal: 'both' },
-  'organise-section': { group: 'organise', agent: 'both', terminal: 'both' },
 }
 
 const applies = (w: RowWhere | undefined, where: Where): boolean => w === 'both' || w === where
@@ -198,7 +197,7 @@ export function groupsFor(harness: Harness, where: Where): GroupId[] {
  *  and the row that now sets it. `each` is a field every harness has (counted
  *  once for each harness with an editor part); `account` one only a harness
  *  that takes an account has. Buttons, links and notes are not counted. Nothing
- *  is dropped. */
+ *  is dropped but Section, which went with the sections (2.1.3-beta.44). */
 export interface FieldSpec { name: string; row: string; each?: true; account?: true }
 
 export const FIELDS: readonly FieldSpec[] = [
@@ -230,7 +229,6 @@ export const FIELDS: readonly FieldSpec[] = [
   { name: 'Terminal arguments', row: 'startup-arguments' },
   { name: 'Allow Multi Spawn', row: 'session-multi-spawn' },
   { name: 'Group', row: 'organise-group' },
-  { name: 'Section', row: 'organise-section' },
   { name: 'Model', row: 'field-model', each: true },
   { name: 'Effort', row: 'field-effort', each: true },
   { name: 'Permissions', row: 'permissions-mode', each: true },

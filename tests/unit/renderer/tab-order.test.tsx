@@ -3,8 +3,7 @@
  * The tab bar mirrors the sidebar's order (2.1.3-beta.33, lane V3; the
  * owner's direction of 2026-12-09): the sidebar's Running list top to bottom
  * is the tab strip left to right, live as sessions move or regroup. Each
- * section in its order (its groups, then its loose sessions), then the groups
- * in no section, then the loose sessions; within a list, the store's order
+ * group in its order, then the loose sessions; within a list, the store's order
  * (which a drag or Move up / Move down changes). The Ask session, docked at
  * the sidebar's foot, comes after the sessions; pages stay after every
  * session tab. Ctrl+1 to 9 and Ctrl+Tab walk the same order.
@@ -35,37 +34,31 @@ import type { Session } from '../../../src/renderer/stores/sessionStore'
 function s(id: string, configId?: string, over: Partial<Session> = {}): Session {
   return { id, label: id, workingDirectory: '/x', model: 'opus', color: '#89b4fa', status: 'idle', createdAt: 0, sessionType: 'local', ...(configId ? { configId } : {}), ...over } as Session
 }
-const cfg = (id: string, over: { groupId?: string; sectionId?: string } = {}) => ({ id, label: id, workingDirectory: '/x', model: 'opus', color: '#89b4fa', ...over }) as never
+const cfg = (id: string, over: { groupId?: string } = {}) => ({ id, label: id, workingDirectory: '/x', model: 'opus', color: '#89b4fa', ...over }) as never
 
-// The sidebar's lists: section A holds group G1 and its own loose configs;
-// group G2 is in no section; c-loose is in neither.
+// The sidebar's lists: groups G1, A and G2 in that order; c-loose is in none.
 const CONFIG = {
-  sections: [{ id: 'A', name: 'A' }],
-  groups: [{ id: 'G2', name: 'G2' }, { id: 'G1', name: 'G1', sectionId: 'A' }],
-  configs: [cfg('c-g1', { groupId: 'G1' }), cfg('c-a', { sectionId: 'A' }), cfg('c-g2', { groupId: 'G2' }), cfg('c-loose')],
+  groups: [{ id: 'G1', name: 'G1' }, { id: 'A', name: 'A' }, { id: 'G2', name: 'G2' }],
+  configs: [cfg('c-g1', { groupId: 'G1' }), cfg('c-a', { groupId: 'A' }), cfg('c-g2', { groupId: 'G2' }), cfg('c-loose')],
 }
 const ids = (list: Array<{ id: string }>) => list.map((x) => x.id)
 
 describe('sidebarSessionOrder: the sidebar\'s order', () => {
-  it('sections (their groups, then their loose), then the groups in no section, then the loose; Ask last', () => {
+  it('the groups in their order, then the loose; Ask last', () => {
     const store = [s('loose1', 'c-loose'), s('ask', undefined, { kind: 'ask' }), s('g2a', 'c-g2'), s('a1', 'c-a'), s('g1a', 'c-g1'), s('none'), s('g1b', 'c-g1')]
     expect(ids(sidebarSessionOrder(store, CONFIG))).toEqual(['g1a', 'g1b', 'a1', 'g2a', 'loose1', 'none', 'ask'])
   })
 
-  it('groups follow the groups\' order, sections the sections\' order', () => {
-    const two = { ...CONFIG, sections: [{ id: 'B', name: 'B' }, { id: 'A', name: 'A' }], configs: [...CONFIG.configs, cfg('c-b', { sectionId: 'B' })] }
-    expect(ids(sidebarSessionOrder([s('a1', 'c-a'), s('b1', 'c-b')], two))).toEqual(['b1', 'a1'])
-    const grouped = { ...CONFIG, groups: [{ id: 'G2', name: 'G2' }, { id: 'G3', name: 'G3' }], configs: [cfg('c-g2', { groupId: 'G2' }), cfg('c-g3', { groupId: 'G3' })] }
+  it('follows the groups\' order', () => {
+    const grouped = { groups: [{ id: 'G2', name: 'G2' }, { id: 'G3', name: 'G3' }], configs: [cfg('c-g2', { groupId: 'G2' }), cfg('c-g3', { groupId: 'G3' })] }
     expect(ids(sidebarSessionOrder([s('g3', 'c-g3'), s('g2', 'c-g2')], grouped))).toEqual(['g2', 'g3'])
+    expect(ids(sidebarSessionOrder([s('g3', 'c-g3'), s('g2', 'c-g2')], { ...grouped, groups: [...grouped.groups].reverse() }))).toEqual(['g3', 'g2'])
   })
 
-  it('a group or a section that is gone leaves its sessions loose, where the sidebar draws them; nothing is lost or doubled', () => {
-    const gone = { sections: [], groups: [], configs: [cfg('c-g1', { groupId: 'G1' }), cfg('c-a', { sectionId: 'A' })] }
+  it('a group that is gone leaves its sessions loose, where the sidebar draws them; nothing is lost or doubled', () => {
+    const gone = { groups: [], configs: [cfg('c-g1', { groupId: 'G1' }), cfg('c-a', { groupId: 'A' })] }
     const store = [s('x', 'c-g1'), s('y', 'c-a'), s('z')]
     expect(ids(sidebarSessionOrder(store, gone))).toEqual(['x', 'y', 'z'])
-    // A group whose section is gone is a group in no section.
-    const orphanGroup = { sections: [], groups: [{ id: 'G1', name: 'G1', sectionId: 'A' }], configs: [cfg('c-g1', { groupId: 'G1' }), cfg('c-loose')] }
-    expect(ids(sidebarSessionOrder([s('l', 'c-loose'), s('g', 'c-g1')], orphanGroup))).toEqual(['g', 'l'])
     for (let n = 0; n < 30; n++) {
       const pool = ['c-g1', 'c-a', 'c-g2', 'c-loose', undefined, 'c-missing']
       const store2 = Array.from({ length: 8 }, (_, i) => s(`s${n}-${i}`, pool[(n * 7 + i * 3) % pool.length]))
@@ -86,7 +79,7 @@ describe('the tab bar in the sidebar\'s order', () => {
   afterEach(() => {
     act(() => { root.unmount() })
     container.remove()
-    useConfigStore.setState({ sections: [], groups: [], configs: [] } as never)
+    useConfigStore.setState({ groups: [], configs: [] } as never)
   })
   // `pages` as App hands them (tabs() of page-tabs.ts: the pinned pages, then the page tab), `pinned` the first of them.
   const render = (pages: ViewType[] = [], pinned: ViewType[] = []) => act(() => { root.render(<TabBar activeView="sessions" openPageTabs={pages as never} pinnedPages={pinned as never} onActivateSession={() => {}} onActivatePage={() => {}} onClosePage={() => {}} onPinPage={() => {}} />) })
@@ -125,7 +118,7 @@ describe('the tab bar in the sidebar\'s order', () => {
 // right, else the one to its left (stores/sessionStore.ts removeSession).
 describe('closing the open tab opens its neighbour in the strip', () => {
   beforeEach(() => { useConfigStore.setState(CONFIG as never) })
-  afterEach(() => { useConfigStore.setState({ sections: [], groups: [], configs: [] } as never) })
+  afterEach(() => { useConfigStore.setState({ groups: [], configs: [] } as never) })
 
   it('the tab to its right, else the one to its left; a tab that is not open changes nothing', () => {
     // The store's order differs from the strip's: g1a, g1b, g2a, loose1.
@@ -165,7 +158,7 @@ describe('Ctrl+1 to 9 and Ctrl+Tab walk the strip\'s order', () => {
   afterEach(() => {
     act(() => { root.unmount() })
     container.remove()
-    useConfigStore.setState({ sections: [], groups: [], configs: [] } as never)
+    useConfigStore.setState({ groups: [], configs: [] } as never)
   })
   const press = (key: string, shift = false) => act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key, ctrlKey: true, shiftKey: shift, bubbles: true })) })
   const active = () => (currentView === 'sessions' ? useSessionStore.getState().activeSessionId : `page:${currentView}`)

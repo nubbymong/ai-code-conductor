@@ -1,0 +1,95 @@
+{
+  "about": "Two sections of one name, each with loose configs and a group of one name: two loose groups, and the section name in front of the groups whose names would meet.",
+  "input": {
+    "configs": [
+      {
+        "id": "a",
+        "label": "Config a",
+        "sectionId": "s1"
+      },
+      {
+        "id": "b",
+        "label": "Config b",
+        "sectionId": "s2"
+      },
+      {
+        "id": "t1",
+        "label": "Config t1",
+        "groupId": "g1"
+      },
+      {
+        "id": "t2",
+        "label": "Config t2",
+        "groupId": "g2"
+      }
+    ],
+    "groups": [
+      {
+        "id": "g1",
+        "name": "Tools",
+        "sectionId": "s1"
+      },
+      {
+        "id": "g2",
+        "name": "Tools",
+        "sectionId": "s2"
+      }
+    ],
+    "sections": [
+      {
+        "id": "s1",
+        "name": "Work"
+      },
+      {
+        "id": "s2",
+        "name": "Work"
+      }
+    ]
+  },
+  "expected": {
+    "configs": [
+      {
+        "id": "a",
+        "label": "Config a",
+        "sectionId": "s1",
+        "groupId": "section-s1"
+      },
+      {
+        "id": "b",
+        "label": "Config b",
+        "sectionId": "s2",
+        "groupId": "section-s2"
+      },
+      {
+        "id": "t1",
+        "label": "Config t1",
+        "groupId": "g1"
+      },
+      {
+        "id": "t2",
+        "label": "Config t2",
+        "groupId": "g2"
+      }
+    ],
+    "groups": [
+      {
+        "id": "g1",
+        "name": "Work: Tools",
+        "sectionId": "s1"
+      },
+      {
+        "id": "section-s1",
+        "name": "Work"
+      },
+      {
+        "id": "g2",
+        "name": "Work: Tools",
+        "sectionId": "s2"
+      },
+      {
+        "id": "section-s2",
+        "name": "Work"
+      }
+    ]
+  }
+}

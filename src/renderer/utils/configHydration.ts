@@ -1,5 +1,6 @@
 import { useCommandStore, DEFAULT_COMMANDS, CustomCommand, CommandSection } from '../stores/commandStore'
-import { useConfigStore } from '../stores/configStore'
+import { useConfigStore, type ConfigGroup, type TerminalConfig } from '../stores/configStore'
+import { foldSections, type SavedSection } from './foldSections'
 import { useMagicButtonStore } from '../stores/magicButtonStore'
 import { useSettingsStore } from '../stores/settingsStore'
 import { useAppMetaStore } from '../stores/appMetaStore'
@@ -472,14 +473,18 @@ export function hydrateStores(configData: Record<string, unknown>): void {
   useCommandStore.getState().hydrate(commands, commandSections)
   useCommandBarStore.getState().hydrate(commandBarUi)
   const groups = coerceArray(configData.configGroups, 'configGroups', warnings)
-  const sections = coerceArray(configData.configSections, 'configSections', warnings)
-  useConfigStore.getState().hydrate(configs as any, groups as any, sections as any)
+  // Read before the configs are filled: its mark says the sections of an earlier version are done with.
+  const appMeta = coerceObject(configData.appMeta, 'appMeta', warnings)
+  // 2.1.3-beta.44: the left panel has groups only. Until the mapped lists are on the disk, a start reads the sections and
+  // maps them into groups (utils/foldSections). config-sections.json is never written.
+  const sections = appMeta.sectionsFolded === true ? [] : coerceArray(configData.configSections, 'configSections', warnings)
+  const shown = foldSections(configs as unknown as TerminalConfig[], groups as unknown as ConfigGroup[], sections as unknown as SavedSection[])
+  useConfigStore.getState().hydrate(shown.configs, shown.groups, sections.length > 0)
 
   const magicButtons = coerceObject(configData.magicButtons, 'magicButtons', warnings)
   useMagicButtonStore.getState().hydrate(magicButtons as any)
 
   const settings = coerceObject(configData.settings, 'settings', warnings)
-  const appMeta = coerceObject(configData.appMeta, 'appMeta', warnings)
   // The settings are told which kind of install this is (2.1.3-beta.40, the title bar's pins): one that has seen a version
   // before (lastSeenVersion is text, as onboarding reads it) already had the bar; any other has not. The meta is read first
   // for that; the stores are still hydrated in their order.

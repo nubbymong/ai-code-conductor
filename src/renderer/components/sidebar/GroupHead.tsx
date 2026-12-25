@@ -6,7 +6,7 @@ import React from 'react'
  * canvas 5b62f2d2c19a90a247b94b0e, its .grp-head): the fold, the name as the
  * user typed it at 10px on 16px (no capitals forced on it), then the group's
  * own actions, there under the pointer or the keys (.grp-acts, .grp-act).
- * A section, a group, "Ungrouped" and Quick Start all draw it, in Saved and
+ * A group, "Ungrouped" and Quick Start all draw it, in Saved and
  * in Running, so no header can differ from another (the owner's note of
  * 2026-12-09: "the top section has s different font to the reduced ones they
  * should all be slall"). The look is styles.css's alone.
@@ -20,6 +20,8 @@ export interface GroupAct {
   /** A fuller name for assistive technology, when the word alone is not. */
   ariaLabel?: string
   glyph: GroupActGlyph
+  /** Shown, and does nothing. */
+  off?: boolean
   onPress: () => void
   testId?: string
 }
@@ -92,7 +94,6 @@ interface GroupHeadProps {
   /** In place of the name while it is renamed. */
   renaming?: React.ReactNode
   onNameDoubleClick?: () => void
-  onNameContextMenu?: (e: React.MouseEvent) => void
   nameTitle?: string
   onContextMenu?: (e: React.MouseEvent) => void
   testId?: string
@@ -121,7 +122,7 @@ function moveStep(e: React.KeyboardEvent): -1 | 1 | null {
 
 export default function GroupHead({
   name, collapsed, onToggle, foldLabel, plain, actions, after, renaming,
-  onNameDoubleClick, onNameContextMenu, nameTitle, onContextMenu, testId, nameTestId, toggleTestId,
+  onNameDoubleClick, nameTitle, onContextMenu, testId, nameTestId, toggleTestId,
   draggable, onDragStart, onDragEnd, onMove,
 }: GroupHeadProps) {
   const acts = plain ? [] : actions ?? []
@@ -163,7 +164,6 @@ export default function GroupHead({
           className="grp-name"
           data-testid={nameTestId}
           onDoubleClick={onNameDoubleClick}
-          onContextMenu={onNameContextMenu}
           title={nameTitle}
         >
           {name}
@@ -178,6 +178,7 @@ export default function GroupHead({
               type="button"
               className="grp-act"
               data-do={a.glyph}
+              disabled={a.off}
               onClick={(e) => { e.stopPropagation(); a.onPress() }}
               title={a.label}
               aria-label={a.ariaLabel ?? a.label}

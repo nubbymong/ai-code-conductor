@@ -42,7 +42,7 @@ interface SessionRowProps {
    *  after the name so otherwise-identical rows are tellable apart. */
   ordinal?: number
   /** Drag to reorder inside the card's own list (its group,
-   *  its section's loose list, or the loose list). The Sidebar owns the rules;
+   *  or the loose list). The Sidebar owns the rules;
    *  the card only carries the handlers. */
   draggable?: boolean
   onDragStart?: (e: React.DragEvent) => void

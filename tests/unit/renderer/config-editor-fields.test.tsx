@@ -5,7 +5,8 @@
  *   (a) every field of a saved config has a place: the table is closed over
  *       the config's type and over each harness's own options, at run time as
  *       well as in the typechecker;
- *   (b) every one of the dialog's 42 fields has a named row, and every row the
+ *   (b) every one of the dialog's 41 fields has a named row (its Section field
+ *       went with the sections in 2.1.3-beta.44), and every row the
  *       editor says applies to a harness on this computer or on a machine is
  *       drawn, none else;
  *   (c) the rows and groups each harness draws on each place, by the one rule;
@@ -30,7 +31,7 @@ composeRendererProviders()
 const HARNESSES: Harness[] = [...PROVIDER_IDS, 'terminal']
 const PLACES: Where[] = ['local', 'machine']
 const REGISTRY = { models: [], families: [], schemaVersion: 1 } as never
-const names = { groupName: (id: string) => (id === 'maps' ? 'Maps' : undefined), sectionName: () => undefined }
+const names = { groupName: (id: string) => (id === 'maps' ? 'Maps' : undefined) }
 
 const draftOf = (over: Partial<Draft> = {}, harness: Harness = HARNESSES[0]): Draft => ({
   ...openDraft(undefined, { registry: REGISTRY, firstChoosable: harness }), harness, label: 'Maps', ...over,
@@ -72,10 +73,10 @@ describe('FIELDS (a): every field of a saved config has a place', () => {
 })
 
 describe('FIELDS (c): the rows and groups each harness draws on each place', () => {
-  it('there are 42 fields in the keep-list, each with a row the editor has', () => {
+  it('there are 41 fields in the keep-list, each with a row the editor has', () => {
     const withAccount = PROVIDER_IDS.filter((id) => tryGetRendererProvider(id)?.configForm?.hasAccount).length
     const total = FIELDS.reduce((n, f) => n + (f.each ? PROVIDER_IDS.length : f.account ? withAccount : 1), 0)
-    expect(total).toBe(42)
+    expect(total).toBe(41)
     for (const f of FIELDS) expect(Object.keys(ROWS), f.name).toContain(f.row)
   })
 

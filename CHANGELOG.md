@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 > `src/renderer/changelog.ts`. After editing that file, run `npm run changelog`
 > (CI enforces that this file is in sync via `npm run changelog:check`).
 
+## [2.1.3-beta.44] - 2026-12-25
+
+> The left panel has groups only and no scrollbar.
+
+### Changed
+- The session list has no scrollbar. When there is more above or below, a chevron shows at that edge.
+- The left panel has groups only. Your sections show as groups, in the same order.
+- A group stays in Saved until you delete it, also when it is empty.
+- The small arrow beside a group's name now points down while its list is open, and right when it is folded.
+- Right-click a group's name for its menu; double-click it to rename.
+
 ## [2.1.3-beta.43] - 2026-12-24
 
 ### Warnings
@@ -3244,6 +3255,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Tab attention indicators for waiting prompts
 - Context usage tracking via statusline API
 
+[2.1.3-beta.44]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.44
 [2.1.3-beta.43]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.43
 [2.1.3-beta.42]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.42
 [2.1.3-beta.41]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.41

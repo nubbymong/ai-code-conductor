@@ -42,7 +42,7 @@ export const MENU_WORDS = {
   duplicate: 'Duplicate',
   /** A session row's menu and a core tool's (Artifacts). */
   openArtifacts: 'Open artifacts',
-  /** A config row's and a saved group's menu, and a command button's. */
+  /** A command button's menu. */
   moveToSection: 'Move to section',
   /** A command button's menu and a section label's: a fold of where it goes. */
   move: 'Move',

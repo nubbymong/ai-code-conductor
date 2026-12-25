@@ -388,10 +388,9 @@ export default function TabBar({ activeView, openPageTabs, pinnedPages, onActiva
   // bottom is this strip's left to right, live as sessions move or regroup.
   const configs = useConfigStore((s) => s.configs)
   const groups = useConfigStore((s) => s.groups)
-  const sections = useConfigStore((s) => s.sections)
   const orderedSessions = React.useMemo(
-    () => sidebarSessionOrder(sessions, { configs, groups, sections }),
-    [sessions, configs, groups, sections],
+    () => sidebarSessionOrder(sessions, { configs, groups }),
+    [sessions, configs, groups],
   )
   const renamingSessionId = useSessionStore((s) => s.renamingSessionId)
   const beginRename = useSessionStore((s) => s.beginRename)

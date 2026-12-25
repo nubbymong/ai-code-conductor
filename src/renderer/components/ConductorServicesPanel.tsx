@@ -150,7 +150,6 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
   const reach = useReachStore((s) => s.view.machines)
   const configs = useConfigStore((s) => s.configs)
   const groups = useConfigStore((s) => s.groups)
-  const sections = useConfigStore((s) => s.sections)
   // When this panel first read each machine with tabs open and no link to its
   // helper (waitStarts): the wait for a first link counts from there.
   const waits = useRef<ReadonlyMap<string, number>>(new Map())
@@ -352,7 +351,7 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
   const sshIds = useMemo(() => sessions.filter((s) => s.sessionType === 'ssh').flatMap((s) => [s.id, partnerPtyIdOf(s.id, 'session')]), [sessions])
   const heldIds = useRemoteHeldIds(sshIds)
   // Each tab's place in the sidebar's list, the order a machine's sessions stand in.
-  const order = useMemo(() => new Map(sidebarSessionOrder(sessions, { configs, groups, sections }).map((s, i) => [s.id, i] as const)), [sessions, configs, groups, sections])
+  const order = useMemo(() => new Map(sidebarSessionOrder(sessions, { configs, groups }).map((s, i) => [s.id, i] as const)), [sessions, configs, groups])
   /** The sidebar's name, colour and place for each session a machine's read
    *  names, the sessions the app has there that no holder answered for, and
    *  every session the app knows there (what a read under way lists). */

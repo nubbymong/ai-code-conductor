@@ -1,0 +1,121 @@
+{
+  "about": "Only a group whose name another group on the panel would also have, one with no config too, takes its section name in front; a group of no section keeps its own.",
+  "input": {
+    "configs": [
+      {
+        "id": "a",
+        "label": "Config a",
+        "groupId": "g1"
+      },
+      {
+        "id": "b",
+        "label": "Config b",
+        "groupId": "g2"
+      },
+      {
+        "id": "x",
+        "label": "Config x",
+        "groupId": "gx"
+      },
+      {
+        "id": "y",
+        "label": "Config y",
+        "groupId": "g3"
+      }
+    ],
+    "groups": [
+      {
+        "id": "g1",
+        "name": "Tools",
+        "sectionId": "s1"
+      },
+      {
+        "id": "g2",
+        "name": "Tools",
+        "sectionId": "s2"
+      },
+      {
+        "id": "g3",
+        "name": "Docs",
+        "sectionId": "s2"
+      },
+      {
+        "id": "gx",
+        "name": "Docs"
+      },
+      {
+        "id": "ge",
+        "name": "Alone"
+      },
+      {
+        "id": "g4",
+        "name": "Alone",
+        "sectionId": "s1"
+      }
+    ],
+    "sections": [
+      {
+        "id": "s1",
+        "name": "Data"
+      },
+      {
+        "id": "s2",
+        "name": "Web"
+      }
+    ]
+  },
+  "expected": {
+    "configs": [
+      {
+        "id": "a",
+        "label": "Config a",
+        "groupId": "g1"
+      },
+      {
+        "id": "b",
+        "label": "Config b",
+        "groupId": "g2"
+      },
+      {
+        "id": "x",
+        "label": "Config x",
+        "groupId": "gx"
+      },
+      {
+        "id": "y",
+        "label": "Config y",
+        "groupId": "g3"
+      }
+    ],
+    "groups": [
+      {
+        "id": "g1",
+        "name": "Data: Tools",
+        "sectionId": "s1"
+      },
+      {
+        "id": "g4",
+        "name": "Data: Alone",
+        "sectionId": "s1"
+      },
+      {
+        "id": "g2",
+        "name": "Web: Tools",
+        "sectionId": "s2"
+      },
+      {
+        "id": "g3",
+        "name": "Web: Docs",
+        "sectionId": "s2"
+      },
+      {
+        "id": "gx",
+        "name": "Docs"
+      },
+      {
+        "id": "ge",
+        "name": "Alone"
+      }
+    ]
+  }
+}

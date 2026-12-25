@@ -27,19 +27,17 @@ export type LinePart = readonly LinePiece[]
 const count = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`
 
 export interface SummaryInput {
-  /** Group and section names, by id. */
+  /** Group names, by id. */
   groupName: (id: string) => string | undefined
-  sectionName: (id: string) => string | undefined
   /** This save writes a sudo password (draft.ts savesSudo): the Secrets line names it only then. Not given, a stored or typed one counts. */
   sudoSaved?: boolean
 }
 
-/** The names of the saved groups and sections, read from the store. */
+/** The names of the saved groups, read from the store. */
 export function summaryNames(): SummaryInput {
   const s = useConfigStore.getState()
   return {
     groupName: (id) => s.groups.find((g) => g.id === id)?.name,
-    sectionName: (id) => s.sections.find((x) => x.id === id)?.name,
   }
 }
 
@@ -83,7 +81,6 @@ function session(d: Draft): LinePart[] {
 
 function organise(d: Draft, n: SummaryInput): LinePart[] {
   if (d.groupId) return [['Group: ', n.groupName(d.groupId) !== undefined ? { user: n.groupName(d.groupId) as string } : 'removed']]
-  if (d.sectionId) return [['Section: ', n.sectionName(d.sectionId) !== undefined ? { user: n.sectionName(d.sectionId) as string } : 'removed']]
   return [['None']]
 }
 
@@ -114,6 +111,6 @@ export function holdsValue(d: Draft, g: GroupId, sudoSaved?: boolean): boolean {
     case 'secrets': return text(secrets(d, sudoSaved)) !== 'None'
     case 'startup': return text(startup(d)) !== 'Default'
     case 'session': return d.multi || d.pinned || (!!v && (!v.logging || !v.autoMemory)) || (d.where === 'machine' && !persistent(d).on)
-    case 'organise': return !!d.groupId || !!d.sectionId
+    case 'organise': return !!d.groupId
   }
 }
