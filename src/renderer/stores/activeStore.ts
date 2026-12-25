@@ -442,10 +442,11 @@ function readScreens(now: number): void {
 }
 
 /** The screen may lower what is held while no turn is on, never raise it, and only the kinds it speaks of. Two looks
- *  running must say less: a footer can show another line for a moment. A screen that cannot say keeps the count. */
+ *  running must say less: a footer can show another line for a moment. A screen that cannot say keeps the count, and a
+ *  count an agent's end lowered to none is left to be taken: only a list from an event keeps it. */
 function lowerByScreen(): void {
   for (const [id, held] of listed) {
-    if (turnOn.has(id) || !isLive(id)) continue
+    if (turnOn.has(id) || noneAt.has(id) || !isLive(id)) continue
     const said = runningOnScreen(id)
     if (!said || !lowered(held, said)) { saidLess.delete(id); continue }
     const before = saidLess.get(id)
