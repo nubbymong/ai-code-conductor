@@ -5,33 +5,52 @@ copied to this computer over the helper (`conversation.list` / `conversation.rea
 protocol section 15), and both stores read the copies as any transcript.
 
 **What is kept, and where.** `<data>/machine-conversations/<machine id>/`: one
-`.jsonl` per conversation file and a small note beside it (which format, whose
-usage, bytes taken). Folders 0o700 and files 0o600. Every name in a path is made
-here: the machine's id as this computer gave it, and a digest of the machine id,
-the format and the file's first line. No name from a machine is a part of a path.
-The words follow the one rule (`should-register-run.ts`): indexing off for the
-app, the assistant or the config writes only the lines usage is counted from; with
-Tokenomics off too, nothing is asked. An agent's file, or a file beside, is only
-ever numbers.
+`.jsonl` per conversation file and a small note beside it (which format, the
+bytes taken, a digest of the last of them, which account from which byte, and
+from where words may be kept). Folders 0o700 and files 0o600. Every name in a
+path is made here: the machine's id as this computer gave it, and a digest. No
+name from a machine is a part of a path.
+
+**Which file is which.** A conversation is known by its own id, another file by
+its first line. Before a copy is read on, the last bytes taken are read again in
+the same read; where they are not there, it is taken again under a new name.
+
+**Words.** The one rule (`should-register-run.ts`): indexing off for the app,
+the assistant or the config writes only the lines usage is counted from; with
+Tokenomics off too, only the files' lengths are noted, so that what was said then
+is never taken later. Off stops a running tab's words at once; on counts for a
+tab started after, as on this computer. An agent's file, or a file beside, is
+only ever numbers.
+
+**Whose usage.** The note lists from which byte of the copy which account. A
+sign-in made inside a tab is followed where the app notices it for a machine's
+tab (Claude Code); elsewhere the tab keeps the account it was started on.
 
 **Bounds.** One copy takes at most 512 MB of a file (what a carry of a
 conversation on this computer stops at), one machine's copies at most 2 GB, and a
-line over 16 MB is passed over (neither worker reads one). Past a bound the tab's
-Transcripts pane says `Too large to copy` and nothing more is asked for.
+line over 16 MB is passed over (neither worker reads one). The bounds are checked
+before an append. Past a bound the tab's Transcripts pane says `Too large to
+copy` and nothing more is asked for.
 
-**Deletion.** Leaving a machine out deletes its copies and both stores delete its
-rows (a note on disk carries that to a store that is not open). Removing a machine
-deletes its copies and keeps the rows. Deleting a conversation in Transcripts, by
-hand, Delete all or Keep for, cuts its copy to the numbers.
+**Deletion.** One writer: the machine's own chain in main. Leaving a machine out
+deletes its copies and both stores delete its rows (a note on disk carries that
+to a store that is not open). Removing a machine deletes its copies and keeps the
+rows. Deleting a conversation in Transcripts, by hand or by Keep for, notes its
+copy first and then cuts it to the numbers; a copy in use at that moment is cut at
+the next turn on that machine or at the app's next start.
 
 **Keys.** The machine is part of the key everywhere a row is found, changed or
-deleted. A message with the same keys as one of this computer counts once in the
-figures, as this computer's.
+deleted: the stored session id of a machine's turn carries the machine, so it
+can never join, change or take the account of a session of this computer. The
+store's own keys are unchanged. A message with the same keys as one of this
+computer counts once in the figures, as this computer's.
 
 **Cost at rest.** No timer, no poll, no program started. A machine is asked at a
-turn's end, a sub-agent's end and a tab's start or attach: one list, then one read
-for each file that grew (a first-line read too for an entry new since the tab's
-start or attach). The usage worker is neither started nor kept alive.
+turn's end, a sub-agent's end and a tab's start or attach: one list, then one
+read for each file that grew (it begins up to 1 KB before what was taken), and a
+first-line read for a new file that has no id of its own. With indexing and
+Tokenomics off it is one list and no read. The usage worker is neither started
+nor kept alive.
 
 **Nothing waits on the drive** on the main thread for the copies (the sync-call
 ratchet holds that); what only the workers do is in `machine-copies-worker.ts`.
@@ -57,5 +76,6 @@ copies; a conversation Codex writes afresh after going back (public issue 894).
 - What is new: "Conversations on your other machines are in Transcripts and Tokenomics."
 - What is new: "Costs that stood under a wrong model name are put right."
 - What is new: "A machine can be left out of Transcripts and Tokenomics, on the Machines page."
+- What is new: "A conversation that is not copied says why in its Transcripts pane."
 - App knowledge, tips, tour cards, README, user guide and PRIVACY.md are changed
   in this pull request.

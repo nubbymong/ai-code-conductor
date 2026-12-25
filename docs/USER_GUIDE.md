@@ -1630,18 +1630,28 @@ machine you added has its conversation copied to this computer as each turn
 ends, and as the tab starts or attaches, by the same switches as a session
 here: with Indexing off (for the app, that assistant or that config) only the
 numbers Tokenomics counts are written, never a word, and with Tokenomics off
-too nothing is copied. It is listed, searched and exported under the machine's
-name, and counted in Tokenomics. No page waits for a machine. A file is copied
-up to 512 MB and one machine up to 2 GB; past that the tab's Transcripts pane
-says **Too large to copy** and nothing more is asked for. To leave a machine
-out, turn off **Read its transcripts** in its bar on the Machines page (or
-untick it in the bar's menu) and press **Stop reading**: its copies and its rows
-in Transcripts and Tokenomics go. Ticking it again takes them from the files
-there. Removing the machine deletes its copies and keeps the rows. Resume from
-the Transcripts page is not offered for these (**Other machine**). While a
-tab's conversation is not copied (an older session helper on its machine, or
-the machine left out) its Transcripts pane says the machine's name over
-**Not read**.
+too nothing is copied. As for a session here, switching Indexing off stops the
+words at once and switching it on counts for tabs started after. It is listed,
+searched and exported under the machine's name, and counted in Tokenomics. No
+page waits for a machine. A file is copied up to 512 MB and one machine up to
+2 GB; past that the tab's Transcripts pane says **Too large to copy** and
+nothing more is asked for. A Claude sign-in made inside a tab is followed: what
+is used from then on counts toward the account signed in; for Codex the tab
+keeps the account it was started on.
+
+A machine is read until you turn that off. To leave one out, turn off
+**Transcripts and usage** in its bar on the Machines page (or untick **Read
+transcripts and usage** in the bar's menu) and press **Stop reading**: its
+copies and its rows in Transcripts and Tokenomics are removed from this
+computer, and the machine keeps its own. Ticking it again takes them from the
+files there. Removing the machine deletes its copies and keeps the rows.
+Deleting a conversation in Transcripts, by hand or by Keep for, cuts its copy
+to the numbers; a copy in use at that moment is cut at the next turn on that
+machine or at the app's next start. Resume from the Transcripts page is not
+offered for these (**Other machine**). The tab of a machine left out says
+**Left out on the Machines page** in its Transcripts pane, with **Open
+Machines**; a tab whose helper gives no conversations says the machine's name
+over **Not read**.
 
 **Indexing** (called Logging before 2.1.3; Settings, General, in the Transcripts group after Sentinel, or one saved
 config's own setting) turns indexing off at once, for sessions already running

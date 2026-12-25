@@ -846,7 +846,7 @@ export const trainingSteps: TrainingStep[] = [
       "Transcripts (called Logs before 2.1.3) is a chat-transcript viewer. The Conductor indexes Claude's own conversation transcripts (which live in ~/.claude/projects), and a local Codex session's conversation (from its Codex account's sessions folder), and renders them back as a readable chat -- messages and tool calls -- listed as conversations, with an outline for fast jumping and full-text search across everything.",
     highlights: [
       'Browse conversations as a chat, grouped five ways: Recent, Projects, Machines, Accounts and Dates',
-      'Conversations of tabs on your other machines are here too, under each machine\'s name; **Read its transcripts** on the Machines page leaves one out',
+      'Conversations of tabs on your other machines are here too, under each machine\'s name; **Transcripts and usage** on the Machines page leaves one out',
       'An outline beside the open conversation has a tick for each of your prompts; click one to jump',
       'Read a conversation as Chat or as Plain, one line of text for each message; the choice is kept',
       'Resume opens a tab on the config the conversation last ran on, and says beside itself why it is off when it cannot; Export saves it as Markdown or JSON, or copies it as text',

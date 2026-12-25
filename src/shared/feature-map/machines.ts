@@ -42,20 +42,20 @@ export const MACHINES_FEATURES = [
     name: 'Transcripts of a machine',
     files: [R + 'components/machines/Bars.tsx', R + 'components/machines/machineMenus.ts', R + 'components/MachinesPage.tsx', 'src/main/logging/machine-conversations.ts'],
     knowledge: [
-      { section: 'machines', starts: 'Transcripts and Tokenomics of a machine (part of the remote sessions preview, from 2.1.3-beta.44)', covers: 'turn off Read its transcripts in its bar, or untick it in the menu at the head of the bar' },
+      { section: 'machines', starts: 'Transcripts and Tokenomics of a machine (part of the remote sessions preview, from 2.1.3-beta.44)', covers: 'turn off Transcripts and usage in its bar, or untick Read transcripts and usage in the menu at the head of the bar' },
     ],
     guide: ['logs'],
     tour: [],
     elements: [
       {
-        id: 'machines.transcripts.read', name: 'Read its transcripts', anchor: { testid: 'machines-bar-transcripts' }, kinds: ['choice'],
+        id: 'machines.transcripts.read', name: 'Transcripts and usage', anchor: { testid: 'machines-bar-transcripts' }, kinds: ['choice'],
         states: ['ticked', 'unticked'], when: { place: ['machine'] }, does: 'Reads this machine\'s conversations, or leaves it out (it asks first)',
       },
       {
         id: 'machines.transcripts.menu', name: 'Machine menu', anchor: { menu: 31, testid: 'machines-bar-menu-menu' }, kinds: [],
         items: [
           {
-            id: 'machines.transcripts.menu.read', name: 'Read its transcripts', anchor: { menu: 31, item: 'transcripts' }, kinds: ['choice'],
+            id: 'machines.transcripts.menu.read', name: 'Read transcripts and usage', anchor: { menu: 31, item: 'transcripts' }, kinds: ['choice'],
             states: ['ticked', 'unticked'], does: 'The same as the switch in the bar',
           },
           { id: 'machines.transcripts.menu.remove', name: 'Remove…', anchor: { menu: 31, item: 'remove' }, kinds: ['action'], does: 'Removes the machine, after asking' },

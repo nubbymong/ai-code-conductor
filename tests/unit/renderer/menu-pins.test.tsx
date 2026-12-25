@@ -697,7 +697,7 @@ const PINS: Pin[] = [
         return M.$('machines-bar-menu-menu')
       },
       read: (m: Element) => partLines(m),
-      lines: state === 'no tabs' ? ['Read its transcripts · on', '---', 'Remove…'] : ['Read its transcripts · on', '---', 'Remove… · off', '(2 tabs open)'],
+      lines: state === 'no tabs' ? ['Read transcripts and usage · on', '---', 'Remove…'] : ['Read transcripts and usage · on', '---', 'Remove… · off', '(2 tabs open)'],
     })),
   },
   {
