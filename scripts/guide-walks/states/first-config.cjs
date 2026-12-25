@@ -1,6 +1,7 @@
-// The first config's walk: two invented machines in the New config window's
+// The first config's walk: two invented Linux machines in the New config window's
 // Machine list, as the app keeps them, each naming the helper this install
-// carries, so their cards read as checked. No host here exists.
+// carries, so their cards read as checked. A recording's build carries the
+// Windows and the static Linux helper only, so both are Linux. No host here exists.
 'use strict'
 
 const fs = require('fs')
@@ -9,7 +10,7 @@ const path = require('path')
 const DAY = 24 * 60 * 60 * 1000
 const MACHINES = [
   { name: 'studio', os: 'Linux', arch: 'x86_64', file: 'linux-x64/aicc-helper', home: '/home/dev', shell: '/bin/bash' },
-  { name: 'mini', os: 'Darwin', arch: 'arm64', file: 'darwin-arm64/aicc-helper', home: '/opt/dev', shell: '/bin/zsh' },
+  { name: 'buildbox', os: 'Linux', arch: 'x86_64', file: 'linux-x64/aicc-helper', home: '/home/dev', shell: '/bin/bash' },
 ]
 
 module.exports = function states({ stage, exe, now = Date.now() }) {
