@@ -1,9 +1,9 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-25T20:39:59.143Z",
-  "head": "ac4f8ad9dd5ebd71078ad2f99a05ee8c66c6a3c8",
-  "tree": "3704362f3a9a04bb42be9c3ca2ac2f7ac29f0b1b",
-  "scannedWorkingTree": true,
+  "generatedAt": "2026-12-25T21:01:29.409Z",
+  "head": "c6897b4a5cba5a78f87fcbf74faa12712da2bc2a",
+  "tree": "acb0ded86bd7a041342f473e36d1f08ba53b040c",
+  "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
     {
@@ -2465,7 +2465,7 @@
         "P05",
         "P14"
       ],
-      "lineCount": 61
+      "lineCount": 65
     },
     {
       "path": "src/main/providers/codex/remote-launch.ts",
