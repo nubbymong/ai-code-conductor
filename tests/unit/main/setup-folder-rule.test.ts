@@ -1,4 +1,5 @@
-// Which folders setup takes, and what a save that did not happen leaves behind.
+// Which folders setup takes, what a save that did not happen leaves behind,
+// and how a saved folder is read.
 //
 // The rule for a chosen folder is the platform's own: on Windows a drive with
 // a folder (or the drive's root) and a share; on macOS and Linux a path from
@@ -6,11 +7,16 @@
 // else. A folder they could not save is left as it was: what the call made is
 // taken away again, and what was there stays with its files.
 //
+// A saved folder that is not a full path is read where it leads today when the
+// app's own data is there, and its full path is saved in its place. One that
+// leads to nothing of the app's is not used and not written over: the default
+// is taken, and the module says which to its caller.
+//
 // The REAL data-paths runs here. The registry is a stub that records what it
 // was asked to save and says whether it did, so no case reads or writes the
-// real one (on macOS and Linux: the real config file). The first table forces
-// the platform and never touches the disk; the second part runs on the host's
-// own platform with real folders under the test's temp root.
+// real one (on macOS and Linux: the real config file). The tables force the
+// platform and never touch the disk; the part about a refused save runs on the
+// host's own platform with real folders under the test's temp root.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import * as fs from 'fs'
 import * as os from 'os'
@@ -23,11 +29,15 @@ const h = vi.hoisted(() => ({
   saveWorks: true,
   /** True: folders are not made, only recorded (the forced-platform table). */
   noDisk: false,
+  /** What the registry stub answers, by value name. */
+  saved: {} as Record<string, string>,
+  /** The paths that are there, for the reading table; null: the disk says. */
+  there: null as Set<string> | null,
 }))
 
 vi.mock('../../../src/main/registry', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/main/registry')>()),
-  readRegistry: () => null,
+  readRegistry: (name: string) => h.saved[name] ?? null,
   writeRegistry: (name: string, value: string) => { h.saves.push([name, value]); return h.saveWorks },
 }))
 vi.mock('fs', async (importOriginal) => {
@@ -36,7 +46,7 @@ vi.mock('fs', async (importOriginal) => {
   const stub = {
     mkdirSync: ((p: never, o: never) => (h.noDisk ? undefined : real.mkdirSync(p, o))) as typeof real.mkdirSync,
     lstatSync: ((p: never, o: never) => (h.noDisk ? missing() : real.lstatSync(p, o))) as typeof real.lstatSync,
-    existsSync: ((p: never) => (h.noDisk ? false : real.existsSync(p))) as typeof real.existsSync,
+    existsSync: ((p: never) => (h.there ? h.there.has(String(p)) : h.noDisk ? false : real.existsSync(p))) as typeof real.existsSync,
     rmdirSync: ((p: never) => (h.noDisk ? missing() : real.rmdirSync(p))) as typeof real.rmdirSync,
   }
   return { ...real, ...stub, default: { ...real, ...stub } }
@@ -55,6 +65,8 @@ beforeEach(() => {
   h.saves.length = 0
   h.saveWorks = true
   h.noDisk = false
+  h.saved = {}
+  h.there = null
 })
 afterEach(() => {
   Object.defineProperty(process, 'platform', hostPlatform)
@@ -162,4 +174,117 @@ describe('a save that is refused leaves the disk as it was', () => {
     expect(h.saves).toEqual([])
     expect(tree(root)).toEqual(before)
   })
+})
+
+/** A saved value that is not a full path, where it leads from the folder the
+ *  app was started in, and a folder of the app's that may be there. */
+const READ = {
+  win32: { from: 'C:\\ccc-app', values: [
+    ['old-data', 'C:\\ccc-app\\old-data'],
+    ['.\\old-data', 'C:\\ccc-app\\old-data'],
+    ['\\old-data', 'C:\\old-data'],
+    ['/old-data', 'C:\\old-data'],
+    ['C:old-data', 'C:\\ccc-app\\old-data'],
+  ] },
+  darwin: { from: '/ccc-app', values: [['old-data', '/ccc-app/old-data'], ['../old-data', '/old-data'], ['~/old-data', '/ccc-app/~/old-data']] },
+  linux: { from: '/ccc-app', values: [['old-data', '/ccc-app/old-data'], ['./old-data', '/ccc-app/old-data'], ['~/old-data', '/ccc-app/~/old-data']] },
+} as const
+
+const SETTINGS = [
+  { name: 'DataDirectory', get: 'getDataDirectory', ours: ['sessions', 'config', 'debug', 'logs', 'transcripts.db', 'logs.db', 'tokenomics.db'] },
+  { name: 'ResourcesDirectory', get: 'getResourcesDirectory', ours: ['CONFIG', 'insights', 'screenshots', 'scripts', 'status'] },
+] as const
+
+describe('a saved folder that is not a full path, read on each system', () => {
+  const VARS = ['CCC_E2E_DATA_DIR', 'CCC_DEV_DATA_DIR'] as const
+  const kept: Record<string, string | undefined> = {}
+  beforeEach(() => {
+    // The test home guard names a data folder before each test, which would
+    // be used instead of the saved one.
+    for (const v of VARS) { kept[v] = process.env[v]; delete process.env[v] }
+    h.noDisk = true
+    h.there = new Set()
+  })
+  afterEach(() => {
+    for (const v of VARS) if (kept[v] !== undefined) process.env[v] = kept[v]
+    vi.restoreAllMocks()
+  })
+
+  async function start(platform: keyof typeof READ) {
+    vi.spyOn(process, 'cwd').mockReturnValue(READ[platform].from)
+    return load(platform)
+  }
+
+  for (const platform of ['win32', 'darwin', 'linux'] as const) {
+    const rules = platform === 'win32' ? path.win32 : path.posix
+
+    for (const setting of SETTINGS) {
+      it(`${platform} ${setting.name}: read where it leads when the app's own data is there, and saved as that full path`, async () => {
+        for (const [value, leadsTo] of READ[platform].values) {
+          for (const mine of setting.ours) {
+            h.saves.length = 0
+            h.saved = { [setting.name]: value }
+            h.there = new Set([rules.join(leadsTo, mine)])
+            const paths = await start(platform)
+            expect(paths[setting.get](), `${value} ${mine}`).toBe(leadsTo)
+            expect(h.saves, `${value} ${mine}`).toEqual([[setting.name, leadsTo]])
+            expect(paths.savedFoldersNotUsed()).toEqual([])
+          }
+        }
+      })
+
+      it(`${platform} ${setting.name}: not used and not written over when nothing of the app's is there; the default is taken and said`, async () => {
+        const nothingSaved = (await start(platform))[setting.get]()
+        for (const [value, leadsTo] of READ[platform].values) {
+          h.saves.length = 0
+          h.saved = { [setting.name]: value }
+          // Something is there, but nothing of the app's.
+          h.there = new Set([leadsTo, rules.join(leadsTo, 'resources'), rules.join(leadsTo, 'notes.txt')])
+          const paths = await start(platform)
+          expect(paths[setting.get](), value).toBe(nothingSaved)
+          expect(h.saves, value).toEqual([])
+          expect(paths.savedFoldersNotUsed(), value).toEqual([{ setting: setting.name, using: nothingSaved }])
+        }
+      })
+    }
+
+    it(`${platform}: a saved full path is read as it is, and nothing is saved`, async () => {
+      const full = platform === 'win32' ? 'D:\\ccc-test\\data' : '/ccc-test/data'
+      h.saved = { DataDirectory: full, ResourcesDirectory: full }
+      const paths = await start(platform)
+      expect(paths.getDataDirectory()).toBe(full)
+      expect(paths.getResourcesDirectory()).toBe(full)
+      expect(h.saves).toEqual([])
+      expect(paths.savedFoldersNotUsed()).toEqual([])
+      expect(paths.isDataDirFromRegistry()).toBe(true)
+    })
+
+    it(`${platform}: when the full path cannot be saved, the folder is still used`, async () => {
+      const [value, leadsTo] = READ[platform].values[0]
+      h.saveWorks = false
+      h.saved = { DataDirectory: value }
+      h.there = new Set([rules.join(leadsTo, 'sessions')])
+      const paths = await start(platform)
+      expect(paths.getDataDirectory()).toBe(leadsTo)
+      expect(paths.isDataDirFromRegistry()).toBe(true)
+    })
+
+    it(`${platform}: a saved value still counts as set up when its folder is not used`, async () => {
+      h.saved = { DataDirectory: READ[platform].values[0][0] }
+      const paths = await start(platform)
+      paths.getDataDirectory()
+      expect(paths.isDataDirFromRegistry()).toBe(true)
+    })
+
+    it(`${platform}: a development run with a folder of its own saves nothing`, async () => {
+      const [value, leadsTo] = READ[platform].values[0]
+      process.env.CCC_DEV_DATA_DIR = 'not-full'
+      h.saved = { DataDirectory: value }
+      h.there = new Set([rules.join(leadsTo, 'sessions')])
+      const paths = await start(platform)
+      expect(paths.getDataDirectory()).toBe(path.join(leadsTo, 'dev'))
+      expect(h.saves).toEqual([])
+      delete process.env.CCC_DEV_DATA_DIR
+    })
+  }
 })
