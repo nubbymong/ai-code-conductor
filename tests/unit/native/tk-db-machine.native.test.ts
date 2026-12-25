@@ -116,7 +116,8 @@ describeBothShapes('turns of machines', () => {
   it('counts a message met here and on a machine once, as this computer\'s, either way round', () => {
     const db = openShaped(path.join(tmp, 'tk.db'))
     db.insertEvents([ev(1), ev(2, { machine: DID_A, sessionId: 's2' })])
-    expect(db.insertEvents([ev(1, { machine: DID_A }), ev(2, { sessionId: 's2' })])).toBe(0)
+    // The machine's turn met here gives way: one row is stored for it, this computer's.
+    expect(db.insertEvents([ev(1, { machine: DID_A }), ev(2, { sessionId: 's2' })])).toBe(1)
     expect(db.eventCount()).toBe(2)
     expect(db.forgetMachine(DID_A)).toBe(0)
     expect(db.eventCount()).toBe(2)

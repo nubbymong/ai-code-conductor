@@ -689,7 +689,7 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
           if (lineCwd) fileCwd = lineCwd
           const ev = parseClaudeUsageLine(line, priceKeys)
           if (!ev) return
-          const cwd = ev.cwd || fileCwd || db!.getSessionCwd(ev.sessionId) || ''
+          const cwd = ev.cwd || fileCwd || db!.getSessionCwd(ev.sessionId, copy?.machine) || ''
           batch.push({ ...ev, cwd, ...(copy ? { machine: copy.machine, accountKey: accountAt(copy.accounts, at) } : {}), configId: copy ? null : resolveConfigId(cwd) })
           if (batch.length >= 500) flush()
         })
@@ -1055,7 +1055,7 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
   /** 2.1.3-beta.44: the conversations of other machines this computer keeps copies of (logging/machine-conversations.ts):
    *  what a machine left out had is deleted first, then each copy is read as a transcript of its format is. */
   function forgetLeftOut(): void {
-    takeForgotten(copiesDir, 'usage', (machine) => { db!.forgetMachine(machine) })
+    takeForgotten(copiesDir, 'usage', (machine) => { db!.forgetMachine(machine, copiesDir) })
   }
   function ingestCopies(): number {
     copiesDirty = false

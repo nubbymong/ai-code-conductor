@@ -140,6 +140,8 @@ export interface TkSummary {
 
 export interface TkSessionRow {
   sessionId: string
+  /** 2.1.3-beta.44: what the session is asked for by, where that is not its id (one of another machine). */
+  key?: string
   provider: TkProvider
   configId: string | null
   configLabel: string

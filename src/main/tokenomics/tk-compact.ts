@@ -137,21 +137,29 @@ export interface TkTurnWriter {
   /** As INSERT OR IGNORE: changes 0 when the turn is stored already, or its row
    *  is refused. */
   insert(row: Record<string, unknown>): { changes: number; lastInsertRowid: number | bigint }
-  /** A stored turn with no account takes one, by its key. Returns rows changed. */
-  restamp(dedupKey: string, accountKey: string): number
-  /** A stored turn of a machine met again in this computer's own files is this computer's, by its key. */
-  here(dedupKey: string): void
+  /** A stored turn with no account takes one, by its key, from the same
+   *  machine's line ('' this computer). Returns rows changed. */
+  restamp(dedupKey: string, accountKey: string, machine: string): number
+  /** The stored turn of this key goes, where it is a machine's: the session it
+   *  was in, else null. */
+  dropMachine(dedupKey: string): string | null
 }
 
 export function tkTextTurnWriter(sqlite: Database.Database): TkTurnWriter {
   const insert = sqlite.prepare(`INSERT OR IGNORE INTO tk_events (dedupKey, ${LIST}) VALUES (@dedupKey, ${COLUMNS.map((c) => `@${c}`).join(', ')})`)
-  const restamp = sqlite.prepare("UPDATE tk_events SET accountKey = @accountKey WHERE dedupKey = @dedupKey AND accountKey = ''")
-  const here = sqlite.prepare("UPDATE tk_events SET machine = '' WHERE dedupKey = ? AND machine <> ''")
+  const restamp = sqlite.prepare("UPDATE tk_events SET accountKey = @accountKey WHERE dedupKey = @dedupKey AND accountKey = '' AND machine = @machine")
+  const machines = sqlite.prepare("SELECT sessionId FROM tk_events WHERE dedupKey = ? AND machine <> ''")
+  const drop = sqlite.prepare("DELETE FROM tk_events WHERE dedupKey = ? AND machine <> ''")
   return {
     begin: () => {},
-    here: (dedupKey) => { here.run(dedupKey) },
+    dropMachine: (dedupKey) => {
+      const held = machines.get(dedupKey) as { sessionId: string } | undefined
+      if (!held) return null
+      drop.run(dedupKey)
+      return held.sessionId
+    },
     insert: (row) => insert.run(row),
-    restamp: (dedupKey, accountKey) => restamp.run({ dedupKey, accountKey }).changes,
+    restamp: (dedupKey, accountKey, machine) => restamp.run({ dedupKey, accountKey, machine }).changes,
   }
 }
 
@@ -162,7 +170,12 @@ export function tkCompactTurnWriter(sqlite: Database.Database): TkTurnWriter {
   const addText = sqlite.prepare('INSERT INTO tk_text(s) VALUES (?)')
   const turn = sqlite.prepare(`INSERT OR IGNORE INTO tk_turns (${LIST}) VALUES (${COLUMNS.map(() => '?').join(', ')})`)
   const key = sqlite.prepare('INSERT INTO tk_turn_keys (k, rid) VALUES (?, ?)')
-  const restamp = sqlite.prepare('UPDATE tk_turns SET accountKey = ? WHERE rid = (SELECT rid FROM tk_turn_keys WHERE k = ?) AND accountKey = ?')
+  // A turn stored before the machine's column holds none, which is this computer's.
+  const restamp = sqlite.prepare("UPDATE tk_turns SET accountKey = ? WHERE rid = (SELECT rid FROM tk_turn_keys WHERE k = ?) AND accountKey = ? AND COALESCE((SELECT s FROM tk_text WHERE id = tk_turns.machine), '') = ?")
+  const machines = sqlite.prepare(`SELECT t.rid AS rid, sid.s AS sessionId FROM tk_turns t JOIN tk_text sid ON sid.id = t.sessionId
+    WHERE t.rid = (SELECT rid FROM tk_turn_keys WHERE k = ?) AND COALESCE((SELECT s FROM tk_text WHERE id = t.machine), '') <> ''`)
+  const dropTurn = sqlite.prepare('DELETE FROM tk_turns WHERE rid = ?')
+  const dropKey = sqlite.prepare('DELETE FROM tk_turn_keys WHERE k = ?')
   // The ids of the texts this batch has met: a session's turns share nearly
   // all of theirs. A batch that fails takes its new ids back with it, so each
   // batch begins with none.
@@ -178,10 +191,16 @@ export function tkCompactTurnWriter(sqlite: Database.Database): TkTurnWriter {
     }
     return id
   }
-  const here = sqlite.prepare('UPDATE tk_turns SET machine = ? WHERE rid = (SELECT rid FROM tk_turn_keys WHERE k = ?) AND machine IS NOT NULL')
   return {
     begin: () => ids.clear(),
-    here: (dedupKey) => { here.run(idOf(''), turnKey(dedupKey)) },
+    dropMachine: (dedupKey) => {
+      const k = turnKey(dedupKey)
+      const held = machines.get(k) as { rid: number; sessionId: string } | undefined
+      if (!held) return null
+      dropTurn.run(held.rid)
+      dropKey.run(k)
+      return held.sessionId
+    },
     insert: (row) => {
       // As the old shape's named parameters: a field the row does not hold
       // throws, and its batch is taken back.
@@ -193,7 +212,7 @@ export function tkCompactTurnWriter(sqlite: Database.Database): TkTurnWriter {
       if (info.changes) key.run(k, info.lastInsertRowid)
       return info
     },
-    restamp: (dedupKey, accountKey) => restamp.run(idOf(accountKey), turnKey(dedupKey), idOf('')).changes,
+    restamp: (dedupKey, accountKey, machine) => restamp.run(idOf(accountKey), turnKey(dedupKey), idOf(''), machine).changes,
   }
 }
 

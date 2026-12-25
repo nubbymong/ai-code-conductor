@@ -1,9 +1,22 @@
 import Database from 'better-sqlite3'
+import { sep } from 'path'
 import type { TkEvent, TkPricing, TkProvider, TkSummary, TkSummaryFilter, TkSessionsQuery, TkSessionsPage, TkSessionDetail, TkAccountPresent } from './tk-types'
 import { tkAccountKeyOk, tkClaudeAccountKeyOk, tkExcludedAccounts, TK_ACCOUNT_NOT_RECORDED } from './tk-types'
 import { tkDailySeriesOf, tkKpisOf, tkTokenSumsSql } from './tk-summary'
 import { TK_COMPACT_PAGE, tkAddMachine, tkCompactor, tkCompactTurnWriter, tkIsCompact, tkRegisterTurnKey, tkTextTurnWriter, type TkCompactStep } from './tk-compact'
 import type { TkDailyRow, TkLifeRow, TkPrevWeekRow, TkWeekRow } from './tk-summary'
+
+// 2.1.3-beta.44: a session of another machine is stored under its own id and the machine's (the store's key is the session id
+// alone, and an older build opens the same file), so no turn of a machine can join, or take the account of, a session of this
+// computer or of another machine. These two are the only places that know the shape.
+export function tkStoredSessionId(sessionId: string, machine: string): string {
+  return machine ? `${sessionId}\u001f${machine}` : sessionId
+}
+/** A stored id as it is shown: the session's own, and the stored one beside it where the two differ (to ask for it again). */
+export function tkShownSession(stored: string): { sessionId: string; key?: string } {
+  const at = stored.lastIndexOf('\u001f')
+  return at < 0 ? { sessionId: stored } : { sessionId: stored.slice(0, at), key: stored }
+}
 
 function dayOf(ts: number): string {
   const d = new Date(ts)
@@ -372,9 +385,10 @@ export interface TkDb {
   eventCount(): number
   insertEvents(events: TkEvent[]): number
   upsertConfigs(configs: Array<{ configId: string; label: string; workingDirectory: string }>): void
-  getSessionCwd(sessionId: string): string | null
-  /** 2.1.3-beta.44: delete what a machine's copies put in (a machine left out); the number of turns removed. */
-  forgetMachine(machine: string): number
+  getSessionCwd(sessionId: string, machine?: string): string | null
+  /** 2.1.3-beta.44: delete what a machine's copies put in (a machine left out); the number of turns removed. The cursors under
+   *  `copiesDir` go with them, so the other machines' copies are read again. */
+  forgetMachine(machine: string, copiesDir?: string): number
   querySummary(pricing: Record<string, TkPricing>, filter?: TkSummaryFilter, nowMs?: number): TkSummary
   querySessions(pricing: Record<string, TkPricing>, query?: TkSessionsQuery): TkSessionsPage
   /** `excludeAccountKeys` (2.1.3-beta.4): the session's figures are of its
@@ -721,22 +735,35 @@ function setUpTkDb(sqlite: Database.Database, opts: TkDbOpenOptions): TkDb {
       lastModel=CASE WHEN excluded.lastTs >= lastTs THEN excluded.lastModel ELSE lastModel END,
       configId=CASE WHEN tk_sessions.configId='' THEN excluded.configId ELSE tk_sessions.configId END,
       projectDir=CASE WHEN tk_sessions.projectDir='' THEN excluded.projectDir ELSE tk_sessions.projectDir END,
-      accountKey=CASE WHEN tk_sessions.accountKey='' AND tk_sessions.provider=excluded.provider THEN excluded.accountKey ELSE tk_sessions.accountKey END,
-      machine=CASE WHEN excluded.machine='' THEN '' ELSE tk_sessions.machine END`)
+      accountKey=CASE WHEN tk_sessions.accountKey='' AND tk_sessions.provider=excluded.provider THEN excluded.accountKey ELSE tk_sessions.accountKey END`)
 
   const upConfig = sqlite.prepare(`INSERT INTO tk_configs(configId,label,workingDirectory) VALUES(@configId,@label,@workingDirectory)
     ON CONFLICT(configId) DO UPDATE SET label=excluded.label, workingDirectory=excluded.workingDirectory`)
   const getCwd = sqlite.prepare('SELECT projectDir FROM tk_sessions WHERE sessionId = ?')
 
-  /** Whether any stored turn is a machine's: only then does a turn met again here claim it. */
+  /** Whether any stored turn is a machine's: only then is a turn met again here looked at. */
   let holdsMachineRows = !!getMetaStmt.get('machineRows')
-  const sessionHere = sqlite.prepare("UPDATE tk_sessions SET machine = '' WHERE sessionId = ? AND machine <> ''")
+  const sessionTurns = sqlite.prepare('SELECT sessionId,provider,model,priceModel,ts,configId,projectDir,inTok,outTok,cacheReadTok,cacheCreateTok,accountKey,machine FROM tk_events WHERE sessionId = ? ORDER BY rowid')
+  const dropSession = sqlite.prepare('DELETE FROM tk_sessions WHERE sessionId = ?')
+  const dropSessionModels = sqlite.prepare('DELETE FROM tk_session_models WHERE sessionId = ?')
+  /** A session's row and model rows, made again from the turns it still holds. */
+  const sumAgain = (sessionId: string): void => {
+    dropSession.run(sessionId)
+    dropSessionModels.run(sessionId)
+    for (const row of sessionTurns.all(sessionId) as Array<Record<string, unknown>>) {
+      const e = { ...row, configId: row.configId ?? '' }
+      upSession.run(e)
+      upSessionModel.run(e)
+    }
+  }
   // MP10: the account a Claude session was attributed to, if it was.
   const sessionAccountStmt = sqlite.prepare('SELECT accountKey FROM tk_session_accounts WHERE sessionId = ?')
   const insertEventsTxn = sqlite.transaction((events: Array<TkEvent & { configId?: string | null }>) => {
     let inserted = 0
     let restamped = false
     let lastRowid = 0
+    /** Machine sessions that lost a turn to this computer. */
+    const lost = new Set<string>()
     const attributed = new Map<string, string>()
     turns.begin()
     const sessionAccount = (sessionId: string): string => {
@@ -751,32 +778,41 @@ function setUpTkDb(sqlite: Database.Database, opts: TkDbOpenOptions): TkDb {
     for (const e of events) {
       // '' = no-config sentinel (see KEY DESIGN). MUST be non-NULL for rollup PK aggregation.
       const configId = e.configId ?? ''
+      const machine = e.machine ?? ''
+      // A machine's session is its own: see tkStoredSessionId.
+      const sessionId = tkStoredSessionId(e.sessionId, machine)
       const stamped = tkAccountKeyOk(e.accountKey) ? e.accountKey : TK_ACCOUNT_NOT_RECORDED
       // MP10: a Claude row with no account of its own takes its session's.
-      const accountKey = stamped === TK_ACCOUNT_NOT_RECORDED && e.provider === 'claude' ? sessionAccount(e.sessionId) : stamped
+      const accountKey = stamped === TK_ACCOUNT_NOT_RECORDED && e.provider === 'claude' ? sessionAccount(sessionId) : stamped
       const day = dayOf(e.ts)
       const bucket = bucketOf(e.ts)
-      const machine = e.machine ?? ''
-      const info = turns.insert({ ...e, day, configId, projectDir: e.cwd, accountKey, machine })
+      const row = { ...e, sessionId, day, configId, projectDir: e.cwd, accountKey, machine }
+      let info = turns.insert(row)
+      if (info.changes === 0 && machine === '' && holdsMachineRows) {
+        // Held for a machine and met in this computer's own files: the machine's row goes, and this one is stored as any new one.
+        const from = turns.dropMachine(e.dedupKey)
+        if (from !== null) {
+          lost.add(from)
+          info = turns.insert(row)
+        }
+      }
       if (info.changes === 0) {
-        // One held here too is this computer's: leaving a machine out never takes it.
-        if (machine === '' && holdsMachineRows) { turns.here(e.dedupKey); sessionHere.run(e.sessionId) }
         // Dedup hit -> do NOT touch rollups. MP9: a row stored before its
         // account was known is stamped now; the rollups catch up by rebuild.
         // Only by the row's own stamp (its folder's): a session's account
         // never re-stamps a row stored under another session (MP10: a
         // resumed transcript repeats earlier turns under the same keys).
-        if (stamped !== TK_ACCOUNT_NOT_RECORDED && turns.restamp(e.dedupKey, stamped) > 0) {
-          restampSession.run({ sessionId: e.sessionId, accountKey: stamped })
+        if (stamped !== TK_ACCOUNT_NOT_RECORDED && turns.restamp(e.dedupKey, stamped, machine) > 0) {
+          restampSession.run({ sessionId, accountKey: stamped })
           restamped = true
         }
         continue
       }
       inserted++
       lastRowid = Number(info.lastInsertRowid)
-      upSession.run({ ...e, configId, projectDir: e.cwd, accountKey, machine })
+      upSession.run(row)
       if (machine !== '' && !holdsMachineRows) { holdsMachineRows = true; setMetaStmt.run('machineRows', '1') }
-      upSessionModel.run(e)
+      upSessionModel.run(row)
       upDaily.run({ ...e, day, configId, accountKey })
       upHeat.run({ ...e, bucket, configId, accountKey })
       // MP9 round 1 (Q-1): the v1 rollups too, for a build from before MP9;
@@ -786,8 +822,9 @@ function setUpTkDb(sqlite: Database.Database, opts: TkDbOpenOptions): TkDb {
         upHeatV1.run({ ...e, bucket, configId })
       }
     }
+    for (const sessionId of lost) sumAgain(sessionId)
     // Once per transaction (MP9 round 1, Q-3).
-    if (restamped) { dirtyEpoch++; setMetaStmt.run('rollupsDirty', '1') }
+    if (restamped || lost.size > 0) { dirtyEpoch++; setMetaStmt.run('rollupsDirty', '1') }
     if (lastRowid > 0) setMetaStmt.run('rollupRowid', String(lastRowid))
     uncommittedInserts += inserted
     return inserted
@@ -947,31 +984,22 @@ function setUpTkDb(sqlite: Database.Database, opts: TkDbOpenOptions): TkDb {
     return keys
   }
 
-  // 2.1.3-beta.44: a machine left out. Its turns go; the sessions they were in are summed again from the turns that stay, and the
-  // daily and hourly rollups are left for the rebuild. Its files' cursors go, so ticked again they are read from the start.
-  const forgetMachine = (machine: string): number => {
+  // 2.1.3-beta.44: a machine left out. Its turns and sessions go, and the daily and hourly rollups are left for the rebuild.
+  // Its files' cursors go, so ticked again they are read from the start. The other machines' copies are read again too: a
+  // message one of them shares with this one was stored once, under this one.
+  const forgetMachine = (machine: string, copiesDir?: string): number => {
     if (!machine) return 0
     return sqlite.transaction(() => {
-      const sessions = sqlite.prepare('SELECT DISTINCT sessionId FROM tk_events WHERE machine = ?').all(machine) as Array<{ sessionId: string }>
       sqlite.prepare("DELETE FROM tk_files WHERE instr(path, ?) > 0").run(machine)
-      if (!sessions.length) return 0
+      sqlite.prepare('DELETE FROM tk_session_models WHERE sessionId IN (SELECT sessionId FROM tk_sessions WHERE machine = ?)').run(machine)
+      sqlite.prepare('DELETE FROM tk_sessions WHERE machine = ?').run(machine)
       let removed = 0
       if (compact) {
         sqlite.prepare('DELETE FROM tk_turn_keys WHERE rid IN (SELECT rowid FROM tk_events WHERE machine = ?)').run(machine)
         removed = sqlite.prepare('DELETE FROM tk_turns WHERE machine = (SELECT id FROM tk_text WHERE s = ?)').run(machine).changes
       } else removed = sqlite.prepare('DELETE FROM tk_events WHERE machine = ?').run(machine).changes
-      const rest = sqlite.prepare('SELECT sessionId,provider,model,priceModel,ts,configId,projectDir,inTok,outTok,cacheReadTok,cacheCreateTok,accountKey,machine FROM tk_events WHERE sessionId = ? ORDER BY rowid')
-      const dropSession = sqlite.prepare('DELETE FROM tk_sessions WHERE sessionId = ?')
-      const dropModels = sqlite.prepare('DELETE FROM tk_session_models WHERE sessionId = ?')
-      for (const { sessionId } of sessions) {
-        dropSession.run(sessionId)
-        dropModels.run(sessionId)
-        for (const row of rest.all(sessionId) as Array<Record<string, unknown>>) {
-          const e = { ...row, configId: row.configId ?? '' }
-          upSession.run(e)
-          upSessionModel.run(e)
-        }
-      }
+      if (!removed) return 0
+      if (copiesDir) sqlite.prepare('DELETE FROM tk_files WHERE instr(path, ?) = 1').run(copiesDir + sep)
       dirtyEpoch++
       setMetaStmt.run('rollupsDirty', '1')
       return removed
@@ -1215,7 +1243,7 @@ function setUpTkDb(sqlite: Database.Database, opts: TkDbOpenOptions): TkDb {
     eventCount,
     insertEvents: (events) => countingInserts(() => insertEventsTxn(events as any)),
     upsertConfigs: (configs) => { const txn = sqlite.transaction((cs: any[]) => { for (const c of cs) upConfig.run(c) }); txn(configs) },
-    getSessionCwd: (sessionId) => { const r = getCwd.get(sessionId) as { projectDir: string } | undefined; return r?.projectDir || null },
+    getSessionCwd: (sessionId, machine = '') => { const r = getCwd.get(tkStoredSessionId(sessionId, machine)) as { projectDir: string } | undefined; return r?.projectDir || null },
     forgetMachine,
     querySummary(pricing, filter = {}, nowMs) {
       const now = nowMs ?? Date.now()
@@ -1336,7 +1364,8 @@ function setUpTkDb(sqlite: Database.Database, opts: TkDbOpenOptions): TkDb {
       if (query.accountKey !== undefined) { where += ` AND ${leftOut.shownAs('s')} = @accountKey`; fb.accountKey = query.accountKey }
       where += leftOut.sessions('s')
       Object.assign(fb, leftOut.binds)
-      if (query.search) { where += ` AND s.sessionId LIKE @search`; fb.search = `%${query.search}%` }
+      // The id as it is shown: a machine's stored one says the machine too.
+      if (query.search) { where += ` AND substr(s.sessionId, 1, instr(s.sessionId || char(31), char(31)) - 1) LIKE @search`; fb.search = `%${query.search}%` }
       if (query.cursor) { where += ` AND (s.lastTs < @ct OR (s.lastTs = @ct AND s.sessionId < @cs))`; fb.ct = query.cursor.lastTs; fb.cs = query.cursor.sessionId }
       const lim = Math.min(Math.max(query.limit ?? 50, 1), 200)
       const binds = { ...pb, ...fb, lim: lim + 1 }
@@ -1360,8 +1389,9 @@ function setUpTkDb(sqlite: Database.Database, opts: TkDbOpenOptions): TkDb {
       const hasMore = raw.length > lim
       const pageRows = hasMore ? raw.slice(0, lim) : raw
       const rows = pageRows.map((r: any) => {
+        const stored = r.sessionId as string
         const row = {
-          sessionId: r.sessionId as string,
+          ...tkShownSession(stored),
           provider: r.provider as TkProvider,
           configId: (r.configId === '' ? null : r.configId) as string | null,
           configLabel: (r.cfgLabel && r.cfgLabel !== '') ? r.cfgLabel as string : 'External / no config',
@@ -1383,7 +1413,7 @@ function setUpTkDb(sqlite: Database.Database, opts: TkDbOpenOptions): TkDb {
         // turn. Its time and model stay the session's: they are the keys
         // the list is ordered, filtered and paged by (see leftOutAccounts).
         if (typeof r.movedTo === 'string' && r.movedTo !== row.accountKey) {
-          Object.assign(row, totalsOf(keptByModel(row.sessionId, leftOut, cte, pb)), { accountKey: keptAccount(row.sessionId, row.accountKey, leftOut) })
+          Object.assign(row, totalsOf(keptByModel(stored, leftOut, cte, pb)), { accountKey: keptAccount(stored, row.accountKey, leftOut) })
         }
         return row
       })
@@ -1395,26 +1425,30 @@ function setUpTkDb(sqlite: Database.Database, opts: TkDbOpenOptions): TkDb {
 
     querySessionDetail(pricing, sessionId, excludeAccountKeys) {
       const { cte, binds: pb } = pricingCte(pricing, usedPriceModels())
-      const s = sqlite.prepare(
-        `SELECT s.*, c.label AS cfgLabel FROM tk_sessions s LEFT JOIN tk_configs c ON s.configId=c.configId WHERE s.sessionId=@sid`
-      ).get({ sid: sessionId }) as any
+      const one = (where: string, binds: Record<string, unknown>): any => sqlite.prepare(
+        `SELECT s.*, c.label AS cfgLabel FROM tk_sessions s LEFT JOIN tk_configs c ON s.configId=c.configId WHERE ${where}`
+      ).get(binds)
+      // Transcripts asks by a conversation's own id: a machine's one answers where this computer has none by it.
+      const s = one('s.sessionId = @sid', { sid: sessionId })
+        ?? one('s.sessionId > @from AND s.sessionId < @to ORDER BY s.lastTs DESC LIMIT 1', { from: `${sessionId}\u001f`, to: `${sessionId}\u0020` })
       if (!s) return null
+      const stored = s.sessionId as string
       // 2.1.3-beta.4: with accounts left out, the session's figures are of
       // its kept turns; with none kept it is as one that is not stored.
       const leftOut = leftOutAccounts(excludeAccountKeys)
       const filtered = leftOut.keys.length > 0
-      const byModel = filtered ? keptByModel(sessionId, leftOut, cte, pb) : sqlite.prepare(
+      const byModel = filtered ? keptByModel(stored, leftOut, cte, pb) : sqlite.prepare(
         `WITH ${cte} SELECT sm.model AS model, ${COST('sm')} AS costUsd,
           sm.inTok AS inTok, sm.outTok AS outTok, sm.cacheReadTok AS cacheReadTok,
           sm.cacheCreateTok AS cacheCreateTok, sm.msgCount AS msgCount
         FROM tk_session_models sm LEFT JOIN pricing p ON sm.priceModel=p.pm
         WHERE sm.sessionId=@sid ORDER BY costUsd DESC`
-      ).all({ ...pb, sid: sessionId }) as any[]
+      ).all({ ...pb, sid: stored }) as any[]
       if (filtered && byModel.length === 0) return null
       const kept = totalsOf(byModel)
       const own = (s.accountKey as string | null) ?? ''
       return {
-        sessionId: s.sessionId as string,
+        ...tkShownSession(stored),
         provider: s.provider as TkProvider,
         configId: (s.configId === '' ? null : s.configId) as string | null,
         configLabel: (s.cfgLabel && s.cfgLabel !== '') ? s.cfgLabel as string : 'External / no config',
@@ -1429,7 +1463,7 @@ function setUpTkDb(sqlite: Database.Database, opts: TkDbOpenOptions): TkDb {
         cacheCreateTok: filtered ? kept.cacheCreateTok : s.cacheCreateTok as number,
         msgCount: filtered ? kept.msgCount : s.msgCount as number,
         lastTs: s.lastTs as number,
-        accountKey: filtered ? keptAccount(sessionId, own, leftOut) : own,
+        accountKey: filtered ? keptAccount(stored, own, leftOut) : own,
         firstTs: s.firstTs as number,
         projectDir: s.projectDir as string,
         byModel: byModel.map((m: any) => ({
