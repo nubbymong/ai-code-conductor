@@ -525,7 +525,8 @@ are listed.
   **Accounts** page: open it, and choose **Sign in on** the machine in its
   **Machines** row's menu. The tab that runs the sign-in closes itself once
   it is done. A machine's bar lists the accounts signed in there, with
-  **Sign out**.
+  **Sign out**. A Claude Code account can also use its setup token there, a
+  preview (see Setup token below).
 
 ### The Statuses button
 
@@ -969,18 +970,21 @@ everything else in your settings still run, and a session can read and write
 whatever you can. A hook you configure runs under whichever account the session
 uses, so treat it as shared across accounts. Isolation also stops at this
 machine: a Claude Code tab on another machine (preview) uses its account's own
-sign-in there, or the machine's own for a config with no account. CCC does not
-sign an account in for you: Claude Code signs in from the account's own stored
-login exactly as it does in a normal terminal. The app
-never renews a sign-in itself either: Claude Code renews an account's sign-in
-when a session opens on it.
+sign-in there, or, on a machine ticked for it, the account's setup token (a
+preview, see Setup token below). A config with no account starts on the one
+account ticked or signed in there where that account is what would sign it in,
+asks which when there are two or more, and otherwise uses the machine's own
+sign-in. CCC does not sign an account in for you: on this computer Claude Code
+signs in from the account's own stored login exactly as it does in a normal
+terminal. The app never renews a sign-in itself either: Claude Code renews an
+account's sign-in when a session opens on it.
 
 ### Setup token
 
 A setup token signs in Claude Code on the machines you added, without signing
-in on each one. In an account's details on the Accounts page, under Sign-in,
-press **Make** beside **Setup token**. Your browser opens; approve as the
-account the row names. The token lasts a year.
+in on each one. It is a preview. In an account's details on the Accounts page,
+under Sign-in, press **Make** beside **Setup token**. Your browser opens;
+approve as the account the row names. The token lasts a year.
 
 The app shows the new token once, by how it starts, with **Copy**. Then tick,
 under **Machines** in the same details, the machines it signs in. A Claude Code

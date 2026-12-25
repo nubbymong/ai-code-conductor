@@ -1081,7 +1081,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Sign your machines in from here',
         title: 'Setup token',
-        body: 'Open a Claude Code account on Accounts and press **Make** beside Setup token. Approve once in your browser, then tick the machines it signs in.',
+        body: 'Open a Claude Code account on Accounts and press **Make** beside Setup token. Approve once in your browser, then tick the machines it signs in. It is a preview.',
         actionLabel: 'Open Accounts',
         actionTarget: 'accounts',
       },
