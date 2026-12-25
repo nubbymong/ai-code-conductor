@@ -86,6 +86,7 @@ import type { PictureKey } from './picture-press'
 import { LAUNCH_LIMITS, type HolderRecord, type LaunchSpec, type PictureReader, type ScreenRows } from './protocol'
 import { stripSpoofableText } from '../../shared/safe-text'
 import { EARLIER_NOT_HELD } from '../../shared/earlier-output'
+import { NOT_HELD_LEAD } from '../../shared/not-held-note'
 import { ReplayQueryFilter } from './replay-queries'
 import { PTY_IO_FAILED_GRACE_MS, PTY_IO_FAILED_TEXT, guardPtyIo } from '../pty-input-guard'
 import { carryStartFailure } from '../pty-start-failure'
@@ -131,8 +132,8 @@ export interface HelperPtyDriver {
    *  is started, never that it starts the usual way. */
   startsNothing?: true
   /** True: a tab (not a run of the app's own): when it starts the usual way
-   *  after all, it says so in one plain line before its program's output
-   *  (notHeldLine; 2.1.3-beta.19 fix round), not only in the log. */
+   *  after all, its toast says so, once (setNotHeldNotice; 2.1.3-beta.44), not
+   *  only the log. */
   notHeldNote?: true
   /** This terminal is ending; the next holder for the same session waits for it. */
   ending(sid: string, done: Promise<void>): void
@@ -254,6 +255,18 @@ export class NothingStartedError extends Error {
  */
 export type RedrawWay = 'same-size' | 'nudge'
 
+/** What a fall back to the usual way is told besides why (HelperPty.fallBack). */
+interface FallBack {
+  record?: HolderRecord
+  conn?: HolderConnection
+  /** No program is started for this terminal. */
+  nothing?: boolean
+  err?: unknown
+  /** Whether the machine answered the failure; else read off `err`. */
+  answered?: boolean
+  quiet?: boolean
+}
+
 export interface HelperPtyOptions {
   sid: string
   label: string
@@ -278,19 +291,55 @@ export interface HelperPtyOptions {
 }
 
 /**
- * The one line a tab shows when the session helper could not hold it and it
+ * The words a tab is told when the session helper could not hold it and it
  * starts the usual way (2.1.3-beta.19 fix round: a new Codex session after an
  * update said so only in the log). The reason is the log's, up to its first
- * bracket or colon (after either come paths and error text), without a full
+ * bracket, colon or semicolon (after them come paths, error text and what was
+ * waited for), without a full
  * stop of its own: a reason that is the helper's own sentence (its set-up
  * failed while the tab waited) would otherwise end in two. It is named only
  * when it is plain words (letters, spaces, commas, apostrophes; four words or
  * more); anything else is left to the log (2.1.3-beta.19 fix round 5).
  */
-export function notHeldLine(why: string): string {
-  const head = stripSpoofableText(String(why).replace(/^the helper could not hold it:\s*/, '').split(/ \(|: /)[0], 160).trim().replace(/[\s.]+$/, '')
+export function notHeldSentence(why: string): string {
+  const head = stripSpoofableText(String(why).replace(/^the helper could not hold it:\s*/, '').split(/ \(|: |; /)[0], 160).trim().replace(/[\s.]+$/, '')
   const reason = /^[A-Za-z][A-Za-z ,']*$/.test(head) && head.split(/\s+/).length >= 4 ? head : ''
-  return `\r\n[Not held by the session helper${reason ? `: ${reason}` : ''}. This tab runs the usual way and ends when the app closes.]\r\n`
+  return `${NOT_HELD_LEAD}${reason ? `: ${reason}` : ''}. This tab runs the usual way and ends when the app closes.`
+}
+
+/**
+ * 2.1.3-beta.44: a start the helper could not take puts the words on the
+ * terminal it started, for the start's answer (ipc/pty-handlers.ts) and so for
+ * the tab to show. Said this way, not written into the terminal: a new
+ * terminal's first screen on Windows erases what was written before it, and a
+ * shell tab's first command on macOS and Linux clears the screen. Kept on the
+ * terminal itself, so it goes with it and no list of tabs is held for it.
+ */
+type NotHeldPty = { notHeldNote?: string }
+export function markNotHeld<T extends object>(pty: T, why: string): T {
+  ;(pty as NotHeldPty).notHeldNote = notHeldSentence(why)
+  return pty
+}
+/** The note of the terminal `pty`, once. */
+export function takeNotHeldNote(pty: object | null | undefined): string | undefined {
+  if (!pty) return undefined
+  const marked = pty as NotHeldPty
+  const note = marked.notHeldNote
+  delete marked.notHeldNote
+  return note
+}
+
+/**
+ * 2.1.3-beta.44: a start that falls back after its answer has gone (the set-up
+ * failed while the tab waited, or a holder was taken and did not hold it) tells
+ * its tab here, in the words a start's answer carries (markNotHeld). Not written
+ * into the terminal, where a first screen or a clear would erase it. The PTY
+ * handlers send it on the tab's start-note channel (ipc/pty-handlers.ts).
+ */
+export type NotHeldNotice = (sessionId: string, sentence: string) => void
+let notHeldNotice: NotHeldNotice | undefined
+export function setNotHeldNotice(notice: NotHeldNotice | undefined): void {
+  notHeldNotice = notice
 }
 
 /** An exit code for a terminal whose holder could no longer be reached. */
@@ -757,7 +806,8 @@ export class HelperPty implements IPty {
   pause(): void { this.inner?.pause() }
   resume(): void { this.inner?.resume() }
 
-  /** Ends the terminal: the holder ends the program's whole tree and exits.
+  /** Ends the terminal: the holder ends it (a plain terminal as it ends without the helper, any other with its whole
+   *  tree) and exits.
    *  Once released, nothing goes to the holder: the exit is this object's
    *  alone, so the PTY manager drops it as it drops any ended terminal. */
   kill(signal?: string): void {
@@ -859,8 +909,8 @@ export class HelperPty implements IPty {
     try {
       record = await this.driver.hold(this.sid, this.label, () => this.ending || this.exited)
     } catch (err) {
-      if (err instanceof NothingStartedError) this.fallBack(err.message, undefined, undefined, true, err)
-      else this.fallBack(`the helper could not hold it: ${(err as Error).message}`, undefined, undefined, false, err)
+      if (err instanceof NothingStartedError) this.fallBack(err.message, { nothing: true, err })
+      else this.fallBack(`the helper could not hold it: ${(err as Error).message}`, { err })
       return
     }
     this.record = record
@@ -868,11 +918,18 @@ export class HelperPty implements IPty {
     try {
       conn = await this.driver.connect(record)
     } catch (err) {
-      this.fallBack(`the holder could not be reached: ${(err as Error).message}`, record, undefined, false, err)
+      this.fallBack(`the holder could not be reached: ${(err as Error).message}`, { record, err })
       return
     }
     this.useConnection(conn)
     if (this.ending) { void this.endHolder(null); return }
+    // 2.1.3-beta.44: a holder from before `usual-end` would end a plain
+    // terminal's programs where the usual way leaves them. That is no fault of
+    // this start, so the tab says nothing: the log has the line.
+    if (this.spec.usualEnd && !conn.usualEnd) {
+      this.fallBack('its holder is from an earlier version, which cannot end a plain terminal as it ends without the helper', { record, conn, answered: true, quiet: true })
+      return
+    }
     if (this.driver.prepareHooks) {
       try {
         await this.driver.prepareHooks(conn)
@@ -943,6 +1000,8 @@ export class HelperPty implements IPty {
         ...(inbox ? { inbox: true } : {}),
         // PARI42 PR 9: the line that renews the CLI's saved limits, only to a holder that offers `reading`.
         ...(conn.reading && this.spec.reading ? { reading: this.spec.reading } : {}),
+        // 2.1.3-beta.44: a plain terminal ends as it does without the helper.
+        ...(this.spec.usualEnd ? { usualEnd: true } : {}),
       })
       if (typeof launched.pid === 'number') this.childPid = launched.pid
     } catch (err) {
@@ -953,7 +1012,7 @@ export class HelperPty implements IPty {
         this.driver.log(`[session-helper] ${this.sid}: after the refused launch: ${(undoErr as Error).message}`)
       }
       // A holder that refused the launch with a code of its own answered on a live connection (attachRefused): no lost link.
-      this.fallBack(`the holder refused the launch: ${(err as Error).message}`, record, conn, false, err, attachRefused(err))
+      this.fallBack(`the holder refused the launch: ${(err as Error).message}`, { record, conn, err, answered: attachRefused(err) })
       return
     }
     // A kill meanwhile sent the end already.
@@ -974,7 +1033,7 @@ export class HelperPty implements IPty {
     try {
       conn = await this.driver.connect(record)
     } catch (err) {
-      this.fallBack(`the held terminal could not be reached: ${(err as Error).message}`, undefined, undefined, false, err)
+      this.fallBack(`the held terminal could not be reached: ${(err as Error).message}`, { err })
       return
     }
     this.useConnection(conn)
@@ -1115,7 +1174,7 @@ export class HelperPty implements IPty {
       // is over, as at an attach again: the driver is told before its note is asked for, so the tab stands Ended and its press starts nothing.
       if (mode === 'adopt') {
         if (this.driver.waitsOnOwner === true && err instanceof HolderError && err.code === 'not-found') this.driver.sessionOver?.()
-        this.fallBack(`the held terminal could not be attached: ${why}`, undefined, conn, false, err, attachRefused(err))
+        this.fallBack(`the held terminal could not be attached: ${why}`, { conn, err, answered: attachRefused(err) })
         return
       }
       // The connection dropped under the attach: tried again (within the budget).
@@ -1936,6 +1995,8 @@ export class HelperPty implements IPty {
    * ended, and no attach will ever close the retry. The title bar then reads Unreachable with Reconnect, not
    * Reconnecting with no button.
    *
+   * `record` or `conn` names a holder to end. `quiet`: the tab is told nothing.
+   *
    * `err` is the failure that brought it here, when there is one, and `answered` is whether the machine ANSWERED it
    * with a refusal of its own: it is read off the error (connectAnswered: the driver flags the errors it throws, each
    * where it knows, so a refusal built from a read that never reached the machine does not say it did), or given by the
@@ -1943,7 +2004,7 @@ export class HelperPty implements IPty {
    * closes with `back`, and the bar does not go red Unreachable for a machine that answered. `gaveup` is for the
    * failures that did not reach it.
    */
-  private fallBack(why: string, record?: HolderRecord, conn?: HolderConnection, nothing = false, err?: unknown, answered: boolean = connectAnswered(err)): void {
+  private fallBack(why: string, { record, conn, nothing = false, err, answered = connectAnswered(err), quiet = false }: FallBack = {}): void {
     if (this.exited) return
     if (nothing || this.driver.startsNothing === true) this.endOpenRetry(answered)
     this.driver.log(nothing || this.ending || this.driver.startsNothing
@@ -1972,8 +2033,8 @@ export class HelperPty implements IPty {
     }
     this.inner = inner
     this.guardInner(inner)
-    // A tab says it is not held, in one line before its program's output.
-    if (this.driver.notHeldNote && !nothing && !this.driver.startsNothing) this.dataEmitter.fire(notHeldLine(why))
+    // A tab is told it is not held: its start's answer has gone.
+    if (this.driver.notHeldNote && !quiet && !nothing && !this.driver.startsNothing) notHeldNotice?.(this.label, notHeldSentence(why))
     inner.onData((d) => this.dataEmitter.fire(d))
     // This terminal stands in for the new one, so a start of it that did not connect is said as this one's (#870).
     inner.onExit((e) => { carryStartFailure(inner, this); this.finish(e.exitCode, e.signal); this.resolveEnded() })

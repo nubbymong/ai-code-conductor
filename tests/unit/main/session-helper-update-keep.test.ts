@@ -1,6 +1,6 @@
 /**
  * 2.1.3-beta.14, plan section A1 (S16 step 4):
- * an app update on Windows, with the agent sessions' setting on, lets go of a
+ * an app update on Windows lets go of a
  * held agent session of a saved tab with its CLI running, when its tool calls
  * (and a Claude Code session's hook events) go through its holder, and
  * records it for the next start. With no take-over wired for its provider
@@ -30,7 +30,7 @@ import type { IPty } from 'node-pty'
 const ptySpawn = vi.hoisted(() => vi.fn())
 vi.mock('node-pty', () => ({ spawn: ptySpawn }))
 
-import { SessionHelperManager, agentRecordsIn, keptHookFoldersIn, keptSessionIdsIn, setSessionHelper, spawnAgentPty, spawnRunPty, type HelperHookDeps, type HelperToolDeps } from '../../../src/main/session-helper/manager'
+import { SessionHelperManager, keptHookFoldersIn, keptSessionIdsIn, setSessionHelper, spawnAgentPty, spawnRunPty, type HelperHookDeps, type HelperToolDeps } from '../../../src/main/session-helper/manager'
 import { launchKeptForUpdate, setKeptLaunchBindings, type KeptLaunch, type KeptLaunchFacts } from '../../../src/main/sessions/kept-launches'
 import { heldAgentSessionId } from '../../../src/main/session-helper/protocol'
 import { FakeHelper, type FakeHolder } from './session-helper-fake-holder'
@@ -60,7 +60,7 @@ const claudeTab = (sessionId: string) => ({ sessionId, kind: 'claude' as const }
 const otherTab = (sessionId: string) => ({ sessionId, kind: 'codex' as const })
 const claudeSid = heldAgentSessionId(CLAUDE_TAB, 'claude')
 const otherSid = heldAgentSessionId(OTHER_TAB, 'codex')
-const ON_AGENTS = { atStartup: true, plain: false, agents: true }
+const ON = { atStartup: true }
 
 let dir: string
 let bundled: string
@@ -102,7 +102,7 @@ function makeManager(): SessionHelperManager {
   return m
 }
 
-async function startedWith(m: SessionHelperManager, o = ON_AGENTS): Promise<SessionHelperManager> {
+async function startedWith(m: SessionHelperManager, o = ON): Promise<SessionHelperManager> {
   await m.start(o)
   await until(() => m.serviceState().state === 'ready', 'the helper to be ready')
   setSessionHelper(m)
@@ -223,7 +223,7 @@ describe('an app update keeps a held agent session running (S16 step 4)', () => 
     exit(m)
   })
 
-  it('each other agent session ends at the update as before, and nothing is recorded: tools on the loopback route, Claude Code hooks on the gateway, a run of the app\'s own, an unsaved tab, and the setting switched off', async () => {
+  it('each other agent session ends at the update as before, and nothing is recorded: tools on the loopback route, Claude Code hooks on the gateway, a run of the app\'s own and an unsaved tab', async () => {
     // Tools that stay on the loopback route.
     toolsSwitch = false
     let m = await startedWith(makeManager())
@@ -273,12 +273,6 @@ describe('an app update keeps a held agent session running (S16 step 4)', () => 
     m.shutdown()
     managers.splice(managers.indexOf(m), 1)
 
-    // The agent sessions' setting switched off before the update.
-    m = await startedWith(makeManager())
-    held = await twoHeld(m)
-    m.setRouting({ plain: false, agents: false })
-    expect(m.releaseForUpdate(SAVED)).toBe(0)
-    expect(keptOnDisk()).toEqual([])
   })
 
   it('the installer could not start: each agent session it let go of is ended at once, its record and what it left on disk go, and nothing is kept or listed for it; its tab started again waits for that end', async () => {
@@ -363,15 +357,13 @@ describe('the next start, with no take-over wired for the provider (S16 step 5 n
 
   it('reads and logs each record, removes the record and what the session left on disk before any tab starts, and ends the session; the restored tab starts its CLI only after that end', async () => {
     const { hc, ho } = await updated()
-    // The helper comes up for the records alone, too.
-    expect(agentRecordsIn(root, 'win32')).toBe(true)
     expect(keptSessionIdsIn(root)).toEqual(new Set([CLAUDE_TAB, OTHER_TAB]))
     expect(keptHookFoldersIn(root)).toEqual([HOOK_FOLDER])
     let openGate: () => void = () => {}
     hc.endGate = new Promise<void>((r) => { openGate = r })
     logs.length = 0
     const m2 = makeManager()
-    void m2.start(ON_AGENTS)
+    void m2.start(ON)
     setSessionHelper(m2)
     // Synchronous: read, logged, removed, before the copy, the listing or any tab.
     expect(keptLine(claudeSid)).toBe(`[session-helper] ${claudeSid}: the last run's update kept this claude session of tab ${CLAUDE_TAB} running (conversation ${CONV}, account profile-abcd1234-0a1b2c, hook folder none); it is ended, and its tab resumes the conversation as before, because a take-over of this provider's sessions is not built`)
@@ -405,7 +397,7 @@ describe('the next start, with no take-over wired for the provider (S16 step 5 n
     const { hc, ho } = await updated()
     for (const h of [hc, ho]) h.vanish()
     const m2 = makeManager()
-    await m2.start({ atStartup: true, plain: false, agents: false })
+    await m2.start({ atStartup: true })
     expect(keptLine(claudeSid)).toBeDefined()
     expect(bySession(removed).map((k) => k.sessionId)).toEqual([CLAUDE_TAB, OTHER_TAB])
     expect(keptOnDisk()).toEqual([])
@@ -416,9 +408,8 @@ describe('the next start, with no take-over wired for the provider (S16 step 5 n
     writeFileSync(keptFile(claudeSid), '{ not json')
     writeFileSync(keptFile(otherSid), JSON.stringify({ v: 1, session: otherSid, label: CLAUDE_TAB, provider: 'codex', conversation: null, account: null, hookFolder: null, at: 1 }))
     expect(keptSessionIdsIn(root)).toEqual(new Set())
-    expect(agentRecordsIn(root, 'win32')).toBe(true)
     const m = makeManager()
-    await m.start({ atStartup: true, plain: false, agents: false })
+    await m.start({ atStartup: true })
     expect(keptOnDisk()).toEqual([])
     expect(removed).toEqual([])
     expect(logs).toContain(`[session-helper] ${claudeSid}: a record of an agent session an update kept running did not read, and is removed`)

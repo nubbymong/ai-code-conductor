@@ -2557,18 +2557,9 @@ function warmClaudeClipboardRead(): { ms: number; out: string } {
   return { ms: Date.now() - t0, out: `${r.stdout ?? ''}`.trim().slice(0, 200) }
 }
 
-/** GATE C4 held: agent sessions through the session helper on, past its
- *  one-time move, over the settings the shared seed saved with the route off
- *  (helpers/electron-app.ts seedCleanConfig; crash-keepers.spec.ts seeds its
- *  route on the same way). */
-function seedHeld(dataDir: string): void {
-  const file = path.join(dataDir, 'resources', 'CONFIG', 'settings.json')
-  const saved = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>
-  fs.writeFileSync(file, JSON.stringify({ ...saved, agentSessionsThroughHelper: true, agentHelperDefaultOnMigrated: true }, null, 2))
-}
-
 /** Launch an app whose Claude Code is the job's 2.1.332, pointed at the
- *  stand-in; `held`: with agent sessions through the session helper on. */
+ *  stand-in; `held`: with the session helper where the app reads it, so the
+ *  tab is in a holder. */
 async function launchClaudePasteApp(name: string, held = false): Promise<{ standIn: StandIn; projectDir: string }> {
   ctx = undefined
   standInEvents.length = 0
@@ -2587,7 +2578,6 @@ async function launchClaudePasteApp(name: string, held = false): Promise<{ stand
       projectDir = path.join(dataDir, 'claude-project')
       fs.mkdirSync(projectDir, { recursive: true })
       seedClaudeConfig(path.join(dataDir, 'claude-config'), projectDir)
-      if (held) seedHeld(dataDir)
     },
     env: (dataDir) => ({
       PATH: pathWith(CLAUDE_DIR),

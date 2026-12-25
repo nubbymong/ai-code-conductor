@@ -150,9 +150,7 @@ describe('the settings load applies it, and saves it', () => {
 
   it('an answered one loads as saved, and nothing is written for it', () => {
     saved.calls.length = 0
-    // agentHelperDefaultOnMigrated: the 2.1.3-beta.38 move of the agent route
-    // to on has run (settingsStore.ts migrateAgentHelperDefaultOn), so it writes nothing either.
-    useSettingsStore.getState().hydrate({ ...DEFAULT_SETTINGS, codexEnabled: false, codexAnswered: true, gpuDefaultOnMigrated: true, fontMigratedV2: true, agentHelperDefaultOnMigrated: true } as AppSettings)
+    useSettingsStore.getState().hydrate({ ...DEFAULT_SETTINGS, codexEnabled: false, codexAnswered: true, gpuDefaultOnMigrated: true, fontMigratedV2: true } as AppSettings)
     expect(useSettingsStore.getState().settings.codexEnabled).toBe(false)
     expect(useSettingsStore.getState().settings.codexAnswered).toBe(true)
     expect(saved.calls).toHaveLength(0)

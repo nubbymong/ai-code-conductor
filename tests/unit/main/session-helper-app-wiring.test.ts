@@ -1,13 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 // The session helper's place in the app (2.1.3-beta.6, plan section B): made
-// from the saved setting, plugged into the Machines page, switched by a
-// settings save, ended at a normal quit. The manager is a fake here, so
-// nothing is copied or started.
+// at every start (2.1.3-beta.44: no setting), plugged into the Machines page,
+// ended at a normal quit. The manager is a fake here, so nothing is copied or
+// started.
 
 const h = vi.hoisted(() => ({
-  settings: {} as Record<string, unknown> | null,
-  made: [] as Array<{ deps: Record<string, unknown>; start: ReturnType<typeof vi.fn>; setRouting: ReturnType<typeof vi.fn>; stopRouting: ReturnType<typeof vi.fn>; shutdown: ReturnType<typeof vi.fn>; noteSavedTabs: ReturnType<typeof vi.fn>; noteWindowStall: ReturnType<typeof vi.fn>; releaseForUpdate: ReturnType<typeof vi.fn>; reclaim: ReturnType<typeof vi.fn>; tabsKeptThroughUpdate: ReturnType<typeof vi.fn>; enabled: boolean }>,
+  made: [] as Array<{ deps: Record<string, unknown>; start: ReturnType<typeof vi.fn>; shutdown: ReturnType<typeof vi.fn>; noteSavedTabs: ReturnType<typeof vi.fn>; noteWindowStall: ReturnType<typeof vi.fn>; releaseForUpdate: ReturnType<typeof vi.fn>; reclaim: ReturnType<typeof vi.fn>; tabsKeptThroughUpdate: ReturnType<typeof vi.fn> }>,
   /** The saved session file as peekSessionState reads it; an Error: it does not read. */
   savedState: null as { sessions: unknown[] } | null | Error,
   savedStateReads: 0,
@@ -16,12 +15,6 @@ const h = vi.hoisted(() => ({
   machinesSource: vi.fn(),
   current: null as unknown,
   quitAnswer: null as Promise<void> | null,
-  /** The last run with the helper on did not quit normally (its running mark is there). */
-  crashMark: false,
-  crashMarkAsked: [] as string[],
-  /** The store holds an agent session's record a quit left (a held CLI it could not wait to end). */
-  agentRecords: false,
-  agentRecordsAsked: [] as string[],
   /** 2.1.3-beta.8 (A4): what the hooks wiring calls. */
   switchHooks: vi.fn((_a: unknown) => 'switched'),
   helperEvent: vi.fn(),
@@ -35,18 +28,12 @@ const h = vi.hoisted(() => ({
   serveStream: vi.fn((_id: string, _link: unknown) => true),
   switchMcp: vi.fn((_a: unknown) => 'switched'),
   providers: {} as Record<string, unknown>,
-  /** 2.1.3-beta.15 (B1): what readConfigChecked says of a settings file that gives nothing (settings null). */
-  settingsOutcome: 'failed' as 'absent' | 'unparseable' | 'failed',
-  /** Each start-up clean-up of old copies begun, with what it was given. */
-  cleanUps: [] as Array<{ root: string; bundled: string; stop: () => boolean }>,
-  /** Set: a clean-up ends only once this settles (a slow listing). */
-  cleanUpGate: null as Promise<void> | null,
 }))
 
 vi.mock('electron', () => ({ app: { isPackaged: false, getAppPath: () => 'C:\\app' } }))
+// No reader of the settings file is given: the wiring reads none (2.1.3-beta.44,
+// no setting is left), and one that did would fail here.
 vi.mock('../../../src/main/config-manager', () => ({
-  readConfig: () => { if (h.settings === null) throw new Error('unreadable'); return h.settings },
-  readConfigChecked: () => (h.settings === null ? { value: null, outcome: h.settingsOutcome } : { value: h.settings, outcome: 'ok' }),
   // 2.1.3-beta.38: the saved file's own reader of each tab entry, marked so a
   // case sees the records' entries went through it.
   migrateConfigToProviderShape: (c: Record<string, unknown>) => ({ provider: 'claude', ...c, readBy: 'migrateConfigToProviderShape' }),
@@ -72,10 +59,7 @@ vi.mock('../../../src/main/session-state', () => ({
 }))
 vi.mock('../../../src/main/session-helper/manager', () => {
   class SessionHelperManager {
-    enabled = false
-    start = vi.fn(async (o: { plain?: boolean; agents?: boolean }) => { this.enabled = (o.plain ?? true) || (o.agents ?? false) })
-    setRouting = vi.fn((r: { plain: boolean; agents: boolean }) => { this.enabled = r.plain || r.agents })
-    stopRouting = vi.fn(() => { this.enabled = false })
+    start = vi.fn(async () => {})
     shutdown = vi.fn((): Promise<void> | null => h.quitAnswer)
     noteSavedTabs = vi.fn()
     noteWindowStall = vi.fn()
@@ -84,157 +68,47 @@ vi.mock('../../../src/main/session-helper/manager', () => {
     reclaim = vi.fn(() => 0)
     /** The stand-in keeps each tab whose id ends in 1. */
     tabsKeptThroughUpdate = vi.fn((tabs: ReadonlySet<string>) => new Set([...tabs].filter((t) => t.endsWith('1'))))
-    serviceState = () => ({ state: this.enabled ? 'ready' : 'off', held: 0, lastError: null })
+    serviceState = () => ({ state: 'ready', held: 0, lastError: null })
     constructor(readonly deps: Record<string, unknown>) { h.made.push(this as never) }
     onChange() {}
-    isEnabled() { return this.enabled }
   }
   return {
     SessionHelperManager,
     getSessionHelper: () => h.current,
-    crashMarkIn: (root: string) => { h.crashMarkAsked.push(root); return h.crashMark },
-    agentRecordsIn: (root: string) => { h.agentRecordsAsked.push(root); return h.agentRecords },
     setSessionHelper: (m: unknown) => { h.current = m },
-    removeOldCopiesWithHelperOff: async (opts: { root: string; bundled: string; stop: () => boolean }) => {
-      h.cleanUps.push(opts)
-      if (h.cleanUpGate) await h.cleanUpGate
-      return []
-    },
   }
 })
 
 import {
-  QUIT_WAIT_MS, agentSessionsThroughHelperIn, applySessionHelperSettings, holdQuitForSessionHelper, initSessionHelper, loadOrHelperRecords, noteSessionHelperTabs, setClaudeVersionSource, noteSessionHelperWindow, plainTerminalsThroughHelperIn, savedStateFromHelperRecords,
+  QUIT_WAIT_MS, holdQuitForSessionHelper, initSessionHelper, loadOrHelperRecords, noteSessionHelperTabs, setClaudeVersionSource, noteSessionHelperWindow, savedStateFromHelperRecords,
   UPDATE_END_WAIT_MS, keptThroughThisUpdate, reclaimReleasedTerminals, releaseHeldTerminalsForUpdate, sessionHelperServiceState, sessionsKeptThroughUpdate, shutdownSessionHelper,
 } from '../../../src/main/session-helper/app-wiring'
 
-/** 2.1.3-beta.38: the agent sessions' setting saved off past the one-time
- *  move to the new default (app-wiring.ts AGENT_DEFAULT_ON_GUARD): the only
- *  off main reads. A case that relied on the route being off with nothing
- *  saved sets it off with this, by name. */
-const AGENTS_OFF = { agentSessionsThroughHelper: false, agentHelperDefaultOnMigrated: true }
-
 beforeEach(() => {
-  h.settings = { ...AGENTS_OFF }
   h.quitAnswer = null
-  h.crashMark = false
-  h.crashMarkAsked.length = 0
-  h.agentRecords = false
-  h.agentRecordsAsked.length = 0
   h.made.length = 0
   h.current = null
   h.machinesSource.mockReset()
   h.savedState = null
   h.savedStateReads = 0
   h.updateEnds = Promise.resolve()
-  h.settingsOutcome = 'failed'
-  h.cleanUps.length = 0
-  h.cleanUpGate = null
   h.cliVersion = null
   h.peekCli.mockClear()
   setClaudeVersionSource(h.peekCli)
 })
 
 describe('session helper wiring', () => {
-  it('the plain terminals\' setting is on only when saved as true; the agent sessions\' (2.1.3-beta.38) is on unless an off is saved past the one-time move', () => {
-    expect(plainTerminalsThroughHelperIn({ plainTerminalsThroughHelper: true })).toBe(true)
-    for (const v of [undefined, null, {}, { plainTerminalsThroughHelper: 'true' }, { plainTerminalsThroughHelper: 1 }]) expect(plainTerminalsThroughHelperIn(v)).toBe(false)
-    // The agent sessions' setting, each on its own: nothing saved, a saved
-    // true, a value that is not a boolean, and a saved false the one-time
-    // move has not passed (the old baked default) all read on.
-    for (const v of [undefined, null, {}, { agentSessionsThroughHelper: true }, { agentSessionsThroughHelper: 'false' }, { agentSessionsThroughHelper: 0 }, { agentSessionsThroughHelper: false }, { agentSessionsThroughHelper: false, agentHelperDefaultOnMigrated: 'true' }, { plainTerminalsThroughHelper: true }]) expect(agentSessionsThroughHelperIn(v)).toBe(true)
-    // Off only for a saved false past the move.
-    expect(agentSessionsThroughHelperIn(AGENTS_OFF)).toBe(false)
-    expect(agentSessionsThroughHelperIn({ ...AGENTS_OFF, plainTerminalsThroughHelper: true })).toBe(false)
-    expect(plainTerminalsThroughHelperIn({ agentSessionsThroughHelper: true })).toBe(false)
-  })
-
-  it('both off at start-up, with no crash mark: nothing is made, the Machines page keeps its off source', () => {
+  it('at start-up: one manager, plugged into the Machines page, started as a start-up (crash re-attach), no settings file read', () => {
     initSessionHelper(() => {})
-    initSessionHelper(() => {})
-    expect(h.made).toHaveLength(0)
-    // The mark was looked for, in the helper's own folder, and so was an
-    // agent session a quit left held.
-    expect(h.crashMarkAsked).toEqual(['C:\\user\\helper', 'C:\\user\\helper'])
-    expect(h.agentRecordsAsked).toEqual(['C:\\user\\helper', 'C:\\user\\helper'])
-    expect(h.machinesSource).not.toHaveBeenCalled()
-    expect(sessionHelperServiceState()).toBeNull()
-    // And the quit and the tab note have nothing to do.
-    shutdownSessionHelper()
-    noteSessionHelperTabs({ sessions: [{ id: 'a' }] })
-  })
-
-  it('on at start-up: one manager, plugged into the Machines page, started as a start-up (crash re-attach)', () => {
-    h.settings = { ...AGENTS_OFF, plainTerminalsThroughHelper: true }
     initSessionHelper(() => {})
     expect(h.made).toHaveLength(1)
     expect(h.made[0].deps).toMatchObject({ root: 'C:\\user\\helper', bundled: 'C:\\app\\helper\\aicc-helper.exe' })
-    expect(h.made[0].start).toHaveBeenCalledWith({ atStartup: true, plain: true, agents: false })
+    expect(h.made[0].start.mock.calls).toEqual([[{ atStartup: true }], [{ atStartup: true }]])
     expect(h.machinesSource).toHaveBeenCalledWith(h.made[0])
-  })
-
-  it('the agent sessions\' setting alone at start-up: the helper comes up carrying agent sessions only', () => {
-    h.settings = { agentSessionsThroughHelper: true }
-    initSessionHelper(() => {})
-    expect(h.made).toHaveLength(1)
-    expect(h.made[0].start).toHaveBeenCalledWith({ atStartup: true, plain: false, agents: true })
-  })
-
-  it('both settings off with the crash mark there: the helper still comes up, carrying nothing new, to end what the crash left held', () => {
-    h.crashMark = true
-    initSessionHelper(() => {})
-    expect(h.made).toHaveLength(1)
-    expect(h.made[0].start).toHaveBeenCalledWith({ atStartup: true, plain: false, agents: false })
-    expect(h.machinesSource).toHaveBeenCalledWith(h.made[0])
-    // Not on: a settings save that turns one on starts it as a switch-on.
-    h.settings = { agentSessionsThroughHelper: true }
-    applySessionHelperSettings()
-    expect(h.made).toHaveLength(1)
-    expect(h.made[0].start).toHaveBeenLastCalledWith({ atStartup: false, plain: false, agents: true })
-  })
-
-  it('both settings off with no crash mark, but an agent session a quit left held: the helper still comes up, carrying nothing new, to end it before its tab starts again (PR review)', () => {
-    h.agentRecords = true
-    initSessionHelper(() => {})
-    expect(h.made).toHaveLength(1)
-    expect(h.made[0].start).toHaveBeenCalledWith({ atStartup: true, plain: false, agents: false })
-    expect(h.machinesSource).toHaveBeenCalledWith(h.made[0])
-  })
-
-  it('a settings save switches it: on starts it (not as a start-up), off stops routing; terminals already through it keep running', () => {
-    applySessionHelperSettings()
-    expect(h.made).toHaveLength(0)
-    h.settings = { ...AGENTS_OFF, plainTerminalsThroughHelper: true }
-    applySessionHelperSettings()
-    expect(h.made).toHaveLength(1)
-    expect(h.made[0].start).toHaveBeenCalledWith({ atStartup: false, plain: true, agents: false })
-    // Saved again while on: not started twice.
-    applySessionHelperSettings()
-    expect(h.made[0].start).toHaveBeenCalledTimes(1)
-    // The agent sessions' setting turned on as well: the routing changes, no second start.
-    h.settings = { plainTerminalsThroughHelper: true, agentSessionsThroughHelper: true }
-    applySessionHelperSettings()
-    expect(h.made[0].start).toHaveBeenCalledTimes(1)
-    expect(h.made[0].setRouting).toHaveBeenLastCalledWith({ plain: true, agents: true })
-    // The plain one off, the agent one still on: still on, carrying agent sessions only.
-    h.settings = { agentSessionsThroughHelper: true }
-    applySessionHelperSettings()
-    expect(h.made[0].setRouting).toHaveBeenLastCalledWith({ plain: false, agents: true })
-    expect(h.made[0].stopRouting).not.toHaveBeenCalled()
-    h.settings = { ...AGENTS_OFF }
-    applySessionHelperSettings()
-    expect(h.made[0].stopRouting).toHaveBeenCalledTimes(1)
-    expect(h.made[0].shutdown).not.toHaveBeenCalled()
-    // On again: the same manager, started again.
-    h.settings = { ...AGENTS_OFF, plainTerminalsThroughHelper: true }
-    applySessionHelperSettings()
-    expect(h.made).toHaveLength(1)
-    expect(h.made[0].start).toHaveBeenCalledTimes(2)
-    expect(h.made[0].start).toHaveBeenLastCalledWith({ atStartup: false, plain: true, agents: false })
+    expect(sessionHelperServiceState()).toMatchObject({ state: 'ready' })
   })
 
   it('the saved tabs reach the manager, and a normal quit shuts it down', () => {
-    h.settings = { ...AGENTS_OFF, plainTerminalsThroughHelper: true }
     initSessionHelper(() => {})
     noteSessionHelperTabs({ sessions: [{ id: 'a', label: 'A', customName: 'Mine' }] })
     expect(h.made[0].noteSavedTabs).toHaveBeenCalledWith([{ id: 'a', label: 'A', customName: 'Mine' }])
@@ -249,7 +123,6 @@ describe('session helper wiring', () => {
   // the running mark for the tray.
   it('a span the window did not answer reaches the manager as a stall, its end as the stall\'s end; with no helper, nothing', () => {
     expect(() => noteSessionHelperWindow(1_765_600_000_000)).not.toThrow()
-    h.settings = { ...AGENTS_OFF, plainTerminalsThroughHelper: true }
     initSessionHelper(() => {})
     noteSessionHelperWindow(1_765_600_000_000)
     expect(h.made[0].noteWindowStall).toHaveBeenLastCalledWith(true)
@@ -259,90 +132,14 @@ describe('session helper wiring', () => {
   })
 })
 
-// 2.1.3-beta.15 (plan section B1): a start with both
-// switches off and nothing to end removes the old helper copies an earlier
-// run left. The clean-up itself (manager.ts removeOldCopiesWithHelperOff) is
-// a fake here; it is checked in session-helper-old-copies.test.ts.
-describe('the start-up clean-up of old helper copies (B1)', () => {
-  it('both off with nothing to end: one clean-up, in the helper\'s folder, with the installed helper, and no manager', () => {
-    initSessionHelper(() => {})
-    expect(h.cleanUps).toHaveLength(1)
-    expect(h.cleanUps[0]).toMatchObject({ root: 'C:\\user\\helper', bundled: 'C:\\app\\helper\\aicc-helper.exe' })
-    expect(h.cleanUps[0].stop()).toBe(false)
-    expect(h.made).toHaveLength(0)
-  })
-
-  it('2.1.3-beta.38: a settings file that is not there (a new install) reads the agent sessions\' default, on: the helper comes up carrying them, and no clean-up begins', () => {
-    h.settings = null
-    h.settingsOutcome = 'absent'
-    initSessionHelper(() => {})
-    expect(h.cleanUps).toHaveLength(0)
-    expect(h.made).toHaveLength(1)
-    expect(h.made[0].start).toHaveBeenCalledWith({ atStartup: true, plain: false, agents: true })
-  })
-
-  it('a settings file that is there and cannot be read, or does not parse, begins no clean-up, and reads the defaults (2.1.3-beta.38: the agent sessions\' on), as the window does', () => {
-    for (const outcome of ['failed', 'unparseable'] as const) {
-      h.settings = null
-      h.settingsOutcome = outcome
-      initSessionHelper(() => {})
-    }
-    expect(h.cleanUps).toHaveLength(0)
-    expect(h.made).toHaveLength(1)
-    // One manager, started at each of the two starts.
-    expect(h.made[0].start.mock.calls).toEqual([[{ atStartup: true, plain: false, agents: true }], [{ atStartup: true, plain: false, agents: true }]])
-  })
-
-  it('a switch on, a crash mark or an agent record at start-up: no clean-up, and the manager comes up as before', () => {
-    h.settings = { ...AGENTS_OFF, plainTerminalsThroughHelper: true }
-    initSessionHelper(() => {})
-    h.settings = { ...AGENTS_OFF }
-    h.crashMark = true
-    initSessionHelper(() => {})
-    h.crashMark = false
-    h.agentRecords = true
-    initSessionHelper(() => {})
-    expect(h.cleanUps).toHaveLength(0)
-    expect(h.made).toHaveLength(1)
-    expect(h.made[0].start.mock.calls).toEqual([
-      [{ atStartup: true, plain: true, agents: false }],
-      [{ atStartup: true, plain: false, agents: false }],
-      [{ atStartup: true, plain: false, agents: false }],
-    ])
-  })
-
-  it('a switch turned on while the clean-up runs: the clean-up stops once the manager exists, and the manager copies only once the clean-up has ended', async () => {
-    let release!: () => void
-    h.cleanUpGate = new Promise<void>((r) => { release = r })
-    initSessionHelper(() => {})
-    const { stop } = h.cleanUps[0]
-    expect(stop()).toBe(false)
-    h.settings = { agentSessionsThroughHelper: true }
-    applySessionHelperSettings()
-    expect(h.made).toHaveLength(1)
-    expect(stop()).toBe(true)
-    const copyAfter = h.made[0].deps.copyAfter as Promise<void>
-    expect(copyAfter).toBeInstanceOf(Promise)
-    let ended = false
-    void copyAfter.then(() => { ended = true })
-    await new Promise((r) => setTimeout(r, 10))
-    expect(ended).toBe(false)
-    release()
-    await copyAfter
-    expect(ended).toBe(true)
-  })
-})
-
 describe("which tabs the update dialog is told an update keeps", () => {
   it('with no helper this run: nothing is kept, and nothing is made or read', () => {
-    initSessionHelper(() => {})
     expect(sessionsKeptThroughUpdate({ agents: ['abcdef0123456789abcdef01'], terminals: ['abcdef0123456789abcdef11'] })).toEqual({ agents: [], terminals: [] })
     expect(h.made).toHaveLength(0)
     expect(h.savedStateReads).toBe(0)
   })
 
   it("with the helper on: the manager is asked about every tab once, and the ids it keeps are answered by the kind the dialog asked under; it lets go of nothing", () => {
-    h.settings = { ...AGENTS_OFF, plainTerminalsThroughHelper: true }
     initSessionHelper(() => {})
     const m = h.made[0]
     const kept = sessionsKeptThroughUpdate({
@@ -362,7 +159,6 @@ describe("which tabs the update dialog is told an update keeps", () => {
 
 describe("what THIS update keeps, said to the cover before the hand-over (2.1.3-beta.42, WAIT42 PR 5)", () => {
   it('with no helper this run: none, and nothing is made or read', () => {
-    initSessionHelper(() => {})
     h.savedState = { sessions: [{ id: 'abcdef0123456789abcdef01' }] }
     expect(keptThroughThisUpdate()).toBe(0)
     expect(h.made).toHaveLength(0)
@@ -370,7 +166,6 @@ describe("what THIS update keeps, said to the cover before the hand-over (2.1.3-
   })
 
   it("with the helper on: the tabs the saved file names are asked of the manager once, by the update's own rule, and it lets go of nothing", () => {
-    h.settings = { ...AGENTS_OFF, plainTerminalsThroughHelper: true }
     initSessionHelper(() => {})
     const m = h.made[0]
     h.savedState = { sessions: [{ id: 'abcdef0123456789abcdef01' }, { id: 'abcdef0123456789abcdef02' }, { id: 'abcdef0123456789abcdef11' }] }
@@ -381,7 +176,6 @@ describe("what THIS update keeps, said to the cover before the hand-over (2.1.3-
   })
 
   it('"Close sessions" (discarded) keeps nothing, whatever the saved file holds, and the manager is not asked', () => {
-    h.settings = { ...AGENTS_OFF, plainTerminalsThroughHelper: true }
     initSessionHelper(() => {})
     const m = h.made[0]
     h.savedState = { sessions: [{ id: 'abcdef0123456789abcdef01' }] }
@@ -390,7 +184,6 @@ describe("what THIS update keeps, said to the cover before the hand-over (2.1.3-
   })
 
   it('a file that does not read, or one with no tab, keeps none; a manager that throws answers none (a word on a cover never stops an update)', () => {
-    h.settings = { ...AGENTS_OFF, plainTerminalsThroughHelper: true }
     initSessionHelper(() => {})
     const m = h.made[0]
     h.savedState = new Error('session-state.json did not parse')
@@ -404,8 +197,7 @@ describe("what THIS update keeps, said to the cover before the hand-over (2.1.3-
 })
 
 describe('an app update on Windows (plan section B2)', () => {
-  it('with no helper this run (both switches off, no crash mark): the release and the reclaim do nothing, and nothing is made or read', async () => {
-    initSessionHelper(() => {})
+  it('with no helper this run: the release and the reclaim do nothing, and nothing is made or read', async () => {
     expect(h.made).toHaveLength(0)
     h.savedState = { sessions: [{ id: 'abcdef0123456789abcdef01' }] }
     expect(await releaseHeldTerminalsForUpdate()).toBe(0)
@@ -416,7 +208,6 @@ describe('an app update on Windows (plan section B2)', () => {
   })
 
   it('with the helper on: the manager is told the tabs in the saved file, and the reclaim reaches it', async () => {
-    h.settings = { ...AGENTS_OFF, plainTerminalsThroughHelper: true }
     initSessionHelper(() => {})
     const m = h.made[0]
     // Ids as the file holds them; anything that is not an id is no tab.
@@ -431,7 +222,6 @@ describe('an app update on Windows (plan section B2)', () => {
   const toldOf = (m: (typeof h.made)[number]) => m.releaseForUpdate.mock.calls.map((c) => (c[0] === null ? null : [...(c[0] as ReadonlySet<string>)]))
 
   it('with no discard passed (Save, or an update with no tab open and so no dialog), the state of the saved file never reads as a discard: a cleared file, one that does not read and one with no tab in it are each an empty set (section B3, PR review)', async () => {
-    h.settings = { ...AGENTS_OFF, plainTerminalsThroughHelper: true }
     initSessionHelper(() => {})
     const m = h.made[0]
     // "Don't open" on the resume prompt cleared the file, and no tab was opened since.
@@ -445,7 +235,6 @@ describe('an app update on Windows (plan section B2)', () => {
   })
 
   it('"Close sessions" on the update dialog passes the discard: the manager is told no set at all, whatever the saved file holds, a remote left running in it too (section B3, PR review)', async () => {
-    h.settings = { ...AGENTS_OFF, plainTerminalsThroughHelper: true }
     initSessionHelper(() => {})
     const m = h.made[0]
     // With a remote left running, "Close sessions" writes a file with no tab
@@ -465,7 +254,6 @@ describe('an app update on Windows (plan section B2)', () => {
   it('the ends the manager sent are waited for before the update goes on, UPDATE_END_WAIT_MS at most (PR review)', async () => {
     vi.useFakeTimers()
     try {
-      h.settings = { ...AGENTS_OFF, plainTerminalsThroughHelper: true }
       initSessionHelper(() => {})
       h.savedState = { sessions: [] }
       let answered!: () => void
@@ -499,7 +287,6 @@ describe('a normal quit waits briefly for the holders', () => {
     const e = quitEvent()
     holdQuitForSessionHelper(e, () => { throw new Error('no exit expected') })
     expect(e.preventDefault).not.toHaveBeenCalled()
-    h.settings = { ...AGENTS_OFF, plainTerminalsThroughHelper: true }
     initSessionHelper(() => {})
     shutdownSessionHelper()
     holdQuitForSessionHelper(e, () => { throw new Error('no exit expected') })
@@ -507,7 +294,6 @@ describe('a normal quit waits briefly for the holders', () => {
   })
 
   it('held once until every holder answered, then the app exits; a second will-quit passes', async () => {
-    h.settings = { ...AGENTS_OFF, plainTerminalsThroughHelper: true }
     initSessionHelper(() => {})
     let answer!: () => void
     h.quitAnswer = new Promise<void>((r) => { answer = r })
@@ -529,7 +315,6 @@ describe('a normal quit waits briefly for the holders', () => {
   it('a holder that never answers holds the quit for QUIT_WAIT_MS at most', async () => {
     vi.useFakeTimers()
     try {
-      h.settings = { ...AGENTS_OFF, plainTerminalsThroughHelper: true }
       initSessionHelper(() => {})
       h.quitAnswer = new Promise<void>(() => { /* never */ })
       shutdownSessionHelper()
@@ -580,7 +365,6 @@ describe('a normal quit also waits, for a moment, for the terminals it killed to
   })
 
   it('with the helper\'s holders too: the app exits only when they and the terminal have answered', async () => {
-    h.settings = { ...AGENTS_OFF, plainTerminalsThroughHelper: true }
     initSessionHelper(() => {})
     let answer!: () => void
     h.quitAnswer = new Promise<void>((r) => { answer = r })
@@ -615,13 +399,13 @@ describe('a normal quit also waits, for a moment, for the terminals it killed to
 })
 
 describe('index.ts calls the wiring at the right moments', () => {
-  it('the tab note on every save, the switch on every settings save, the start before any tab, the end after every PTY', async () => {
+  it('the tab note on every save, no switch at a settings save, the start before any tab, the end after every PTY', async () => {
     const { readFileSync } = await vi.importActual<typeof import('fs')>('fs')
     const { resolve } = await vi.importActual<typeof import('path')>('path')
     const src = readFileSync(resolve(__dirname, '../../../src/main/index.ts'), 'utf8').replace(/\r\n/g, '\n')
     const save = src.indexOf("ipcMain.handle('session:save'")
     expect(src.indexOf('noteSessionHelperTabs(state)', save) - save).toBeLessThan(300)
-    expect(src).toContain("try { applySessionHelperSettings() } catch (err) { logError('[main] session helper settings apply failed:', err) }")
+    expect(src).not.toContain('applySessionHelperSettings')
     expect(src).toContain('helper: () => sessionHelperServiceState(),')
     const monitor = src.indexOf('setPtyIntegrityMonitor(ptyMonitor)')
     const init = src.indexOf('initSessionHelper(pushDiagnostics)')
@@ -650,7 +434,6 @@ describe("Claude Code sessions' hooks: the version of Claude Code the form of th
   const target = { helperPath: 'C:/h/aicc-helper.exe', store: 'C:/h/store', sid: 'ag0123456789abcdef0123456789abcd', launcher: 'git-bash' }
   type Claude = { claudeVersion?: () => string | null; useHelperHooks?: (id: string, t: unknown, onSwitched?: (back: () => boolean) => void, version?: string | null) => unknown }
   const claude = (): Claude => {
-    h.settings = { agentSessionsThroughHelper: true }
     initSessionHelper(() => {})
     return (h.made[0].deps.hooks as Record<string, Claude>).claude
   }
@@ -712,7 +495,6 @@ describe("Claude Code sessions' hooks: the version of Claude Code the form of th
   })
 
   it('Codex has no such question: its hooks go by its launch, not its settings file', () => {
-    h.settings = { agentSessionsThroughHelper: true }
     initSessionHelper(() => {})
     const codex = (h.made[0].deps.hooks as Record<string, Claude>).codex
     expect(codex.claudeVersion).toBeUndefined()
@@ -721,7 +503,6 @@ describe("Claude Code sessions' hooks: the version of Claude Code the form of th
 
 describe("Claude Code sessions' hooks through the holder (2.1.3-beta.8, plan section A4)", () => {
   it('the manager gets hooks for Claude Code sessions by their settings file and (2.1.3-beta.18) Codex sessions by their launch, each with the kinds its own package declares and wired to the session signals module', () => {
-    h.settings = { agentSessionsThroughHelper: true }
     initSessionHelper(() => {})
     const hooks = h.made[0].deps.hooks as Record<string, { taking: () => boolean; useHelperHooks?: (id: string, t: unknown) => unknown; kinds?: () => readonly string[] | undefined; byLaunch?: true; keptOnGateway?: true; event: (id: string, e: unknown) => void; ended: (id: string) => void }>
     expect(Object.keys(hooks).sort()).toEqual(['claude', 'codex'])
@@ -778,7 +559,6 @@ describe('the Conductor tools through the holder (2.1.3-beta.11, plan section B2
   const relay = { helperPath: 'C:/h/aicc-helper.exe', store: 'C:/h/store', sid: 'ag0123456789abcdef0123456789abcd' }
 
   it('the manager gets the tool functions for Claude Code and Codex: the tool host serves the streams while it is started; Claude Code switches its MCP config file, Codex its launch, through its package', () => {
-    h.settings = { agentSessionsThroughHelper: true }
     initSessionHelper(() => {})
     const tools = h.made[0].deps.tools as Record<string, Tools>
     expect(Object.keys(tools).sort()).toEqual(['claude', 'codex'])
@@ -816,7 +596,6 @@ describe("a held Codex session's screen reads (2.1.3-beta.14, plan section B2)",
   // 2.1.3-beta.31 (plan section 3.4): Claude Code's sessions
   // too, so a held tab's paste and canvas markers read its holder's screen.
   it("the manager gets the screen reads, with the title, for Claude Code's and Codex's sessions only", () => {
-    h.settings = { agentSessionsThroughHelper: true }
     initSessionHelper(() => {})
     expect(h.made[0].deps.screens).toEqual({ claude: true, codex: true })
   })
@@ -826,7 +605,6 @@ describe("a held Codex session's screen reads (2.1.3-beta.14, plan section B2)",
 // process, and its menu opens the installed app; a dev run has none to open.
 describe('the tray icon (2.1.3-beta.37)', () => {
   it('the manager gets this process for the tray icon, and the installed app to open only when packaged', async () => {
-    h.settings = { agentSessionsThroughHelper: true }
     initSessionHelper(() => {})
     expect(h.made[0].deps.tray).toEqual({ appPid: process.pid, open: null })
     const { app } = await import('electron')
@@ -845,7 +623,6 @@ describe('the tray icon (2.1.3-beta.37)', () => {
 
 describe('the take-over of a session an update kept running (2.1.3-beta.17, plan section B1)', () => {
   it('the manager is told to take over Claude Code\'s and Codex\'s kept sessions, reads the saved tabs from the saved file when asked, and only Claude Code\'s tool streams given back say the tool list changed', () => {
-    h.settings = { agentSessionsThroughHelper: true }
     initSessionHelper(() => {})
     const deps = h.made[0].deps as { takeOver?: unknown; savedTabs?: () => ReadonlySet<string>; tools: Record<string, { listsAgain?: boolean; serve: (id: string, link: unknown, opts?: { toolsChanged?: boolean }) => boolean }> }
     expect(deps.takeOver).toEqual({ claude: true, codex: true })
@@ -873,7 +650,6 @@ describe('the take-over of a session an update kept running (2.1.3-beta.17, plan
 
   // PARI42 PR 6 (the review's nit): "this CLI lists its tools again" was declared twice, here and on the package. One source: the package.
   it('whether a CLI lists its tools again is read from the provider package, not written here: a package that does not say so is not told', () => {
-    h.settings = { agentSessionsThroughHelper: true }
     initSessionHelper(() => {})
     const deps = h.made[0].deps as { tools: Record<string, { listsAgain?: boolean }> }
     h.providers = { claude: { remoteLaunch: {} }, codex: { remoteLaunch: { listsToolsAgain: true } } }

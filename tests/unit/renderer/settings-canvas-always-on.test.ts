@@ -30,7 +30,7 @@ const lastSaved = () => saved[saved.length - 1]
 
 /** The other migrations' guards, set, so a save in these tests is the Agent
  *  Canvas move's alone. */
-const OTHERS_DONE = { fontMigratedV2: true, gpuDefaultOnMigrated: true, agentHelperDefaultOnMigrated: true } as Partial<AppSettings>
+const OTHERS_DONE = { fontMigratedV2: true, gpuDefaultOnMigrated: true } as Partial<AppSettings>
 const tools = (s: unknown) => (s as { conductorTools?: Record<string, unknown> }).conductorTools ?? {}
 
 beforeEach(() => {
@@ -64,7 +64,7 @@ describe('the Agent Canvas switch is gone from the saved switches', () => {
     expect(Object.hasOwn(tools(lastSaved()), 'canvas')).toBe(false)
     expect(Object.hasOwn(tools(now()), 'canvas')).toBe(false)
     expect(tools(lastSaved()).claudeReview).toBe(false)
-    expect(lastSaved()).toMatchObject({ fontMigratedV2: true, gpuDefaultOnMigrated: true, agentHelperDefaultOnMigrated: true })
+    expect(lastSaved()).toMatchObject({ fontMigratedV2: true, gpuDefaultOnMigrated: true })
     // And a second start from what was saved has nothing left to do.
     const again = lastSaved()
     saved.length = 0

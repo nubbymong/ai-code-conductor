@@ -7,8 +7,8 @@
  * holder kept given back and served with `toolsChanged` (the CLI is told its
  * tool list may have changed) for a provider whose CLI lists its tools again.
  * A kept session of a provider with no take-over wired, one whose tab is not
- * among the saved sessions, a start that does not follow an update, the
- * agent sessions' setting off, a tab that starts a new CLI instead, a tab
+ * among the saved sessions, a start that does not follow an update, a tab
+ * that starts a new CLI instead, a tab
  * that does not take it over in time, a holder the start cannot reach, and a
  * quit: each ended, its record and what it left on disk removed. A tab asking
  * on another account (a Codex lease's, or the account a Claude Code launch
@@ -95,7 +95,7 @@ const claudeTab = (sessionId: string) => ({ sessionId, kind: 'claude' as const }
 const otherTab = (sessionId: string) => ({ sessionId, kind: 'codex' as const })
 const claudeSid = heldAgentSessionId(CLAUDE_TAB, 'claude')
 const otherSid = heldAgentSessionId(OTHER_TAB, 'codex')
-const ON_AGENTS = { atStartup: true, plain: false, agents: true }
+const ON = { atStartup: true }
 const SAVED = new Set([CLAUDE_TAB, OTHER_TAB])
 const SIZE = { cols: 120, rows: 30 }
 
@@ -158,7 +158,7 @@ function makeManager(o: { takeOver?: false | 'claude' | 'both'; waitMs?: number;
   return m
 }
 
-async function startedWith(m: SessionHelperManager, o = ON_AGENTS): Promise<SessionHelperManager> {
+async function startedWith(m: SessionHelperManager, o = ON): Promise<SessionHelperManager> {
   await m.start(o)
   await until(() => m.serviceState().state === 'ready', 'the helper to be ready')
   setSessionHelper(m)
@@ -307,13 +307,6 @@ describe('the count of agent sessions the update dialog shows: only one a restor
     await bothHeld(m)
     expect(count(m)).toEqual([])
   })
-
-  it('the agent sessions setting off: neither counts', async () => {
-    const m = await startedWith(makeManager({ takeOver: 'both' }), { atStartup: true, plain: true, agents: false })
-    spawnAgentPty(claudeTab(CLAUDE_TAB), SHELL, [], agentOpts())
-    await tick(30)
-    expect(count(m)).toEqual([])
-  })
 })
 
 describe('the next start after an update: a restored tab takes its kept session over (S16 steps 5 and 6)', () => {
@@ -324,7 +317,7 @@ describe('the next start after an update: a restored tab takes its kept session 
     const holdsBefore = helper.holds()
     logs.length = 0
     const m2 = makeManager()
-    void m2.start(ON_AGENTS)
+    void m2.start(ON)
     setSessionHelper(m2)
     // Synchronous: decided before any tab can start.
     expect(logs).toContain(`[session-helper] ${claudeSid}: the last run's update kept this claude session of tab ${CLAUDE_TAB} running (conversation ${CONV}, account profile-abcd1234-0a1b2c, hook folder none); it is kept for its tab to take over`)
@@ -519,7 +512,7 @@ describe('a start after an update that does not finish leaves the update\'s mark
     expect(markReason(), 'the update wrote its mark').toBe('update')
     logs.length = 0
     const m2 = makeManager()
-    void m2.start(ON_AGENTS)
+    void m2.start(ON)
     expect(logs).toContain(keptLine)
     expect(logs.some((l) => l.startsWith('[session-helper] the app was updated')), 'the start after the update reads as one').toBe(true)
     // Soft, so a run that loses the mark here goes on to show what the next start then does.
@@ -536,7 +529,7 @@ describe('a start after an update that does not finish leaves the update\'s mark
     logs.length = 0
     const holdsBefore = helper.holds()
     const m3 = makeManager()
-    void m3.start(ON_AGENTS)
+    void m3.start(ON)
     setSessionHelper(m3)
     expect(logs.some((l) => l.startsWith('[session-helper] the app did not quit normally')), 'read as the crash it was').toBe(true)
     expect(logs.some((l) => l.startsWith('[session-helper] the app was updated')), 'not as an update').toBe(false)
@@ -566,7 +559,7 @@ describe('a start after an update that does not finish leaves the update\'s mark
       expect(readFileSync(markerFile(), 'utf8'), 'the mark as the update left it while the start keeps what it kept').toBe(before)
       return keptAtStart(...a)
     }
-    void m2.start(ON_AGENTS)
+    void m2.start(ON)
     expect(markReason(), 'once it has kept it: the session waits for its tab').toBe('kept')
   })
 
@@ -580,7 +573,7 @@ describe('a start after an update that does not finish leaves the update\'s mark
     // mark are unchanged.
     const wait = holdTimersOf(60)
     try {
-      await (async () => { const m = makeManager({ waitMs: 60 }); await m.start(ON_AGENTS); setSessionHelper(m) })()
+      await (async () => { const m = makeManager({ waitMs: 60 }); await m.start(ON); setSessionHelper(m) })()
       expect(wait.armed(), 'the one kept session\'s take-over wait').toBe(1)
       expect(markReason()).toBe('kept')
       expect(hc.ended, 'not ended before its wait runs out').toBe(false)
@@ -588,13 +581,6 @@ describe('a start after an update that does not finish leaves the update\'s mark
       wait.release()
     }
     await until(() => hc.ended, 'the kept session to be ended')
-    expect(markReason()).toBeUndefined()
-  })
-
-  it('a start after an update that keeps nothing for a tab (the agent sessions\' setting off) writes the usual mark at once', async () => {
-    await updated()
-    const m = makeManager()
-    void m.start({ atStartup: true, plain: false, agents: false })
     expect(markReason()).toBeUndefined()
   })
 
@@ -612,7 +598,7 @@ describe('a start after an update that does not finish leaves the update\'s mark
     logs.length = 0
     const holdsBefore = helper.holds()
     const m3 = makeManager()
-    void m3.start(ON_AGENTS)
+    void m3.start(ON)
     setSessionHelper(m3)
     expect(logs.some((l) => l.startsWith('[session-helper] the app did not quit normally'))).toBe(true)
     expect(logs.some((l) => l.startsWith(`[session-helper] ${claudeSid}: the last run held this claude session of tab ${CLAUDE_TAB} when it did not quit`) && l.endsWith('it is kept for its tab to take over'))).toBe(true)
@@ -635,7 +621,7 @@ describe('a start after an update that does not finish leaves the update\'s mark
 
 describe('the next start after an update: a kept session no tab takes over is ended as before', () => {
   /** A start of a new run, made this run's manager. */
-  async function nextStart(m: SessionHelperManager, o = ON_AGENTS): Promise<void> {
+  async function nextStart(m: SessionHelperManager, o = ON): Promise<void> {
     await m.start(o)
     setSessionHelper(m)
   }
@@ -671,13 +657,6 @@ describe('the next start after an update: a kept session no tab takes over is en
     await until(() => hc.ended, 'the kept session to be ended')
   })
 
-  it('the agent sessions\' setting is off at the start', async () => {
-    const { hc } = await updated()
-    logs.length = 0
-    await nextStart(makeManager(), { atStartup: true, plain: false, agents: false })
-    await endedAtStart(hc, 'agent sessions do not go through the session helper now')
-  })
-
   it('no take-over is wired for the provider (the end at start, as before)', async () => {
     const { hc } = await updated()
     logs.length = 0
@@ -701,7 +680,7 @@ describe('the next start after an update: a kept session no tab takes over is en
   it('its tab starts a new CLI instead: the kept session is ended first, its record and files go, then the new CLI starts', async () => {
     const { hc } = await updated()
     const m2 = makeManager()
-    void m2.start(ON_AGENTS)
+    void m2.start(ON)
     setSessionHelper(m2)
     const holdsBefore = helper.holds()
     spawnAgentPty(claudeTab(CLAUDE_TAB), SHELL, [], agentOpts())
@@ -1156,21 +1135,6 @@ describe('a restored tab not on screen keeps the session an update kept for it u
     expect(removed.map((k) => k.sessionId).sort()).toEqual([CLAUDE_TAB, OTHER_TAB])
   })
 
-  it('the agent sessions\' switch off: the kept session is ended at the start as before, the restore and the show change nothing, and the shown tab starts the usual way', async () => {
-    const { hc } = await updated()
-    logs.length = 0
-    const m2 = makeManager()
-    await m2.start({ atStartup: true, plain: false, agents: false })
-    setSessionHelper(m2)
-    m2.restoredTabs?.([{ id: CLAUDE_TAB }])
-    m2.tabShown?.(CLAUDE_TAB)
-    await until(() => hc.ended, 'the kept session to be ended at the start')
-    expect(held).toEqual([])
-    expect(takeKeptSession(CLAUDE_TAB, 'claude', SIZE)).toBeNull()
-    spawnAgentPty(claudeTab(CLAUDE_TAB), SHELL, [], agentOpts())
-    await until(() => ptySpawn.mock.calls.length === 1, 'the usual start')
-  })
-
   it('the start holds what each session kept for its tab left naming the last run (its status line\'s address file), and nothing of one it ends', async () => {
     await keptAtNextStart({ takeOver: 'both' })
     expect(held.slice().sort((a, b) => a.sessionId.localeCompare(b.sessionId))).toEqual([
@@ -1387,7 +1351,7 @@ describe('B1d: a session kept for a restored tab not shown is served its tool ca
       return open(endpoint)
     }
     const m2 = makeManager({ serveMs: 0 })
-    void m2.start(ON_AGENTS)
+    void m2.start(ON)
     setSessionHelper(m2)
     m2.restoredTabs?.([{ id: CLAUDE_TAB, cwd: CWD }])
     await until(() => servedUnseen.length === 1, 'the bindings to be asked')
@@ -1663,17 +1627,5 @@ describe('B1e: a session kept for a restored tab not shown has its hook events t
     expect(hc.attached!.ackedCaps).not.toContain('hooks')
     expect(hc.waitingEvents).toHaveLength(1)
     expect(waitsForTakeOver(CLAUDE_TAB)).toBe(true)
-  })
-
-  it('the agent sessions\' switch off: nothing is kept, so nothing waits for a take-over and no hook event is taken early', async () => {
-    const { hc } = await updated()
-    const m2 = makeManager({ serveMs: 30 })
-    await m2.start({ atStartup: true, plain: false, agents: false })
-    setSessionHelper(m2)
-    m2.restoredTabs?.([{ id: CLAUDE_TAB, cwd: CWD }])
-    await until(() => hc.ended, 'the kept session to be ended at the start')
-    await tick(100)
-    expect(waitsForTakeOver(CLAUDE_TAB) ?? false).toBe(false)
-    expect(events).toEqual([])
   })
 })

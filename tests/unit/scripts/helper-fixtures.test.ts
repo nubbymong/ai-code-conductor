@@ -258,8 +258,9 @@ const LOCAL_FIELDS: Record<string, string[]> = {
   'term.detach': ['t', 'id'],
   'term.end': ['t', 'id'],
 }
-/** Fields a type may also carry: the Windows launch fields `line` and `conpty`. */
-const LOCAL_OPTIONAL: Record<string, string[]> = { 'term.launch': ['line', 'conpty'] }
+/** Fields a type may also carry: the Windows launch fields `line` and
+ *  `conpty`, and `usualEnd`, a plain terminal's end. */
+const LOCAL_OPTIONAL: Record<string, string[]> = { 'term.launch': ['line', 'conpty', 'usualEnd'] }
 const keysFit = (keys: string[], want: string[], may: string[]) =>
   new Set(keys).size === keys.length && keys.every((k) => want.includes(k) || may.includes(k)) && want.every((k) => keys.includes(k))
 
@@ -289,7 +290,8 @@ function refLaunch(v: any, os: Os): Answer {
     if (typeof value !== 'string') return bad
     if (chars(value) > L.env_value_chars) return big
     if (value.includes('\0')) return bad
-    if (folded.has(name.toUpperCase())) return bad
+    // Windows reads names without case; macOS and Linux do not.
+    if (os === 'windows' && folded.has(name.toUpperCase())) return bad
     folded.add(name.toUpperCase())
   }
   if (!isCells(v.cols) || !isCells(v.rows)) return bad
@@ -307,10 +309,12 @@ function refLaunch(v: any, os: Os): Answer {
     if (/\.(bat|cmd)$/i.test(v.argv[0].replace(/[. ]+$/, ''))) return bad
   }
   if ('conpty' in v && (v.conpty !== 'bundled' || os !== 'windows')) return bad
+  if ('usualEnd' in v && v.usualEnd !== true) return bad
   return {
     type: 'term.launch', id: v.id, argv: v.argv, cwd: v.cwd, env: entries, cols: v.cols, rows: v.rows,
     ...('line' in v ? { line: v.line } : {}),
     ...('conpty' in v ? { conpty: v.conpty } : {}),
+    ...('usualEnd' in v ? { usualEnd: true } : {}),
   }
 }
 

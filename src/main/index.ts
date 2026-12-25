@@ -120,7 +120,7 @@ import { registerHooksHandlers } from './ipc/hooks-handlers'
 import { registerServiceHealthHandlers } from './ipc/service-health-handlers'
 import { registerMachinesHandlers, getMachinesSource } from './ipc/machines-handlers'
 import { logMachines, registerRemoteMachinesHandlers } from './ipc/remote-machines-handlers'
-import { initSessionHelper, setClaudeVersionSource, applySessionHelperSettings, noteSessionHelperTabs, noteSessionHelperWindow, shutdownSessionHelper, holdQuitForSessionHelper, sessionHelperServiceState, sessionHelperKeptIds, sessionHelperKeptHookFolders, loadOrHelperRecords } from './session-helper/app-wiring'
+import { initSessionHelper, setClaudeVersionSource, noteSessionHelperTabs, noteSessionHelperWindow, shutdownSessionHelper, holdQuitForSessionHelper, sessionHelperServiceState, sessionHelperKeptIds, sessionHelperKeptHookFolders, loadOrHelperRecords } from './session-helper/app-wiring'
 import { endLeftoverConsoleHostsAtStart } from './console-host-leftovers'
 import { createServiceRegistry, createServiceStateLog, createServicesPublisher } from './services/service-registry'
 import { PtyIntegrityMonitor, setPtyIntegrityMonitor } from './services/pty-integrity-monitor'
@@ -1085,9 +1085,6 @@ if (!gotTheLock) {
         // 2.1.3-beta.4: the Tokenomics switch stops or starts its worker at
         // once, and the accounts left out apply to the next query.
         try { applyTokenomicsSettings() } catch (err) { logError('[main] tokenomics settings apply failed:', err) }
-        // 2.1.3-beta.6 and beta.7: both session helper switches (plain
-        // terminals, and agent sessions) apply to the next terminal at once.
-        try { applySessionHelperSettings() } catch (err) { logError('[main] session helper settings apply failed:', err) }
         // 2.1.3-beta.39: the Vision switch (or the master) turned off stops
         // Vision's browser, turned on starts it; a save that changes neither
         // does nothing (vision-switch.ts).
@@ -1287,7 +1284,7 @@ if (!gotTheLock) {
     const ptyMonitor = new PtyIntegrityMonitor({ say: logAt })
     setPtyIntegrityMonitor(ptyMonitor)
     // Before any tab can spawn (this callback runs through without a wait):
-    // with the setting on, terminals a crash left held are kept for their tabs.
+    // terminals a crash left held are kept for their tabs.
     // The version of Claude Code its tabs' hook entries follow (read at once from what the app has, never waited for).
     setClaudeVersionSource(peekClaudeCliVersion)
     try { initSessionHelper(pushDiagnostics) } catch (err) { logError('[main] session helper start failed:', err) }
@@ -1695,7 +1692,7 @@ if (!gotTheLock) {
     // hooks-disabled branch no supervisor was set, so the hooks row reads stopped.
     registerServiceHealthHandlers(serviceRegistry)
     // Machines page (2.1.3-beta.6, section C). The default source says the session
-    // helper is off and holds nothing; the helper work plugs the real one in with
+    // helper is starting and holds nothing; the helper work plugs the real one in with
     // setMachinesSource (./ipc/machines-handlers). Read per call, so a swap shows at once.
     registerMachinesHandlers(getMachinesSource, getWindow)
     // 2.1.3-beta.17 (plan section A2): Linux machines for remote sessions

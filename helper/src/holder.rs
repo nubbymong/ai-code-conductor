@@ -15,6 +15,10 @@
 //! `exit_code()` set has had every byte the terminal gave up within `DRAIN`
 //! (2 s) of the exit; output still coming after that is not waited for.
 //!
+//! A plain terminal's holder (`SpawnOptions::usual_end`, from 2.1.3-beta.44)
+//! ends it as it ends without the helper (`Pty::end_tree`): what that leaves
+//! running runs on, and on macOS and Linux its drain is `USUAL_DRAIN`.
+//!
 //! The hook queue (`HookQueue`, capability `hooks`) is the holder's too: the
 //! hook events of the session, numbered, waiting while no connection that
 //! takes them is attached. It belongs to the holder process, not to a
@@ -38,7 +42,7 @@ use std::collections::VecDeque;
 use std::io::{self, Read, Write};
 use std::panic::{self, AssertUnwindSafe};
 use std::sync::mpsc::{self, Receiver, SyncSender, TrySendError};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -56,6 +60,11 @@ pub const INPUT_QUEUE_FRAMES: usize = 64;
 
 /// How long the rest of the tree has after a hangup before it is killed.
 pub const END_GRACE: Duration = Duration::from_secs(2);
+
+/// The drain after a plain terminal's program exits on macOS and Linux, where
+/// a job that still holds the terminal keeps its output open: what node-pty
+/// gives it (`SpawnOptions::usual_end`).
+pub const USUAL_DRAIN: Duration = Duration::from_millis(200);
 
 /// How long the last output may take to drain once the first process exited.
 pub const DRAIN: Duration = Duration::from_secs(2);
@@ -196,6 +205,9 @@ struct Shared {
     /// a resize takes it with the terminal's lock held, and nothing takes
     /// the terminal's lock while it holds this one.
     screen: Mutex<Option<Screen>>,
+    /// Told when `State::output_ended` is set: the exit waits on it rather
+    /// than look every millisecond, which some systems stretch past ten.
+    drained: Condvar,
 }
 
 /// Feed one chunk of output to the screen. A panic in the parser is caught,
@@ -268,6 +280,8 @@ pub struct Holder {
     /// handle: a write the program does not read never holds `pty`.
     input: Mutex<SyncSender<Vec<u8>>>,
     pid: u32,
+    /// A plain terminal (`SpawnOptions::usual_end`).
+    usual_end: bool,
 }
 
 /// What `attach` hands the client: what it missed, then what comes next.
@@ -286,7 +300,7 @@ impl Holder {
     /// Start `argv` on a new terminal with the holder's own folder and
     /// environment, and hold it. `ring_bytes` is the size of the output ring.
     pub fn start(argv: &[String], size: PtySize, ring_bytes: usize) -> io::Result<Holder> {
-        Holder::start_with(&SpawnOptions { argv, cwd: None, env: None, size, line: None, conpty: Conpty::System, own_env: None }, ring_bytes)
+        Holder::start_with(&SpawnOptions { argv, cwd: None, env: None, size, line: None, conpty: Conpty::System, own_env: None, usual_end: false }, ring_bytes)
     }
 
     /// Start what `opts` names on a new terminal and hold it.
@@ -297,6 +311,7 @@ impl Holder {
         let shared = Arc::new(Shared {
             state: Mutex::new(State { ring: Ring::new(ring_bytes), terminal: None, exit_code: None, output_ended: false }),
             screen: Mutex::new(Some(Screen::new(opts.size))),
+            drained: Condvar::new(),
         });
         let pty = Arc::new(Mutex::new(pty));
         // The watch on the child's exit, made before any thread: one that
@@ -353,6 +368,7 @@ impl Holder {
             // The live channel stays open: it closes once the exit is known,
             // so a client never sees it close before the code is set.
             lock(&out_shared.state).output_ended = true;
+            out_shared.drained.notify_all();
         })?;
 
         // Exit: one wait that blocks until the child has exited
@@ -364,6 +380,7 @@ impl Holder {
         // to signal its session is made under, so an end on another thread
         // never signals an id the reap has just freed. A wait that fails is
         // reported as an exit (code -1), never waited on.
+        let drain = if opts.usual_end && cfg!(unix) { USUAL_DRAIN } else { DRAIN };
         let watch_shared = Arc::clone(&shared);
         let watch_pty = Arc::clone(&pty);
         thread::Builder::new().spawn(move || {
@@ -384,17 +401,14 @@ impl Holder {
                 p.close_output();
                 code
             };
-            let deadline = Instant::now() + DRAIN;
-            while !lock(&watch_shared.state).output_ended && Instant::now() < deadline {
-                thread::sleep(Duration::from_millis(10));
-            }
+            drop(watch_shared.drained.wait_timeout_while(lock(&watch_shared.state), drain, |s| !s.output_ended));
             let mut st = lock(&watch_shared.state);
             st.exit_code = Some(code);
             // Dropping the sender closes the live channel after the last chunk.
             st.terminal = None;
         })?;
 
-        Ok(Holder { shared, pty, input: Mutex::new(input), pid })
+        Ok(Holder { shared, pty, input: Mutex::new(input), pid, usual_end: opts.usual_end })
     }
 
     /// The child's process id.
@@ -512,12 +526,20 @@ impl Holder {
     }
 
     /// End the session: the whole tree, a hangup first and a kill after
-    /// `END_GRACE`. Returns the exit code once known (at most a few seconds).
+    /// `END_GRACE`; a plain terminal's as it ends without the helper
+    /// (`SpawnOptions::usual_end`). Returns the exit code once known (at most
+    /// a few seconds); None for a plain terminal's program that outlives its
+    /// hangup, which runs on.
     pub fn end(&self) -> Option<i32> {
-        {
+        let runs_on = {
             let mut p = lock(&self.pty);
             p.end_tree(END_GRACE);
             p.close_output();
+            // The usual end sends no kill: no exit is coming to wait for.
+            self.usual_end && matches!(p.try_wait(), Ok(None))
+        };
+        if runs_on {
+            return None;
         }
         self.wait_exit(END_GRACE + DRAIN + Duration::from_secs(2))
     }

@@ -159,7 +159,7 @@ describe('service registry: host kinds', () => {
   })
 
   it('the session helper row: its state, how many terminals it holds, and no restart', () => {
-    let state: 'off' | 'starting' | 'ready' | 'failed' = 'starting'
+    let state: 'starting' | 'ready' | 'failed' = 'starting'
     const reg = createServiceRegistry(sources({ helper: () => ({ state, held: 3, lastError: { message: 'copy did not match', ts: 7 } }) }))
     const read = () => reg.snapshot().services.find((x) => x.id === 'helper')!
     expect([read().state, read().heldSessions, read().lastError]).toEqual(['starting', 3, null])
@@ -167,8 +167,6 @@ describe('service registry: host kinds', () => {
     expect(read().state).toBe('listening')
     state = 'failed'
     expect([read().state, read().lastError]).toEqual(['crashed', { message: 'copy did not match', ts: 7 }])
-    state = 'off'
-    expect(read().state).toBe('stopped')
     expect(reg.restart('helper').ok).toBe(false)
   })
 

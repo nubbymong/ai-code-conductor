@@ -112,10 +112,10 @@
  *     named both programs. Readings run 46141007842 before it had the same
  *     presses reach both CLIs and was red on the harness only (the after-key
  *     check, and the Linux teardown; see closeAll).
- * HELD (2.1.3-beta.38, SMF38): with PASTE_E2E_HELD=1 the readings run with
- * agent sessions through the session helper on, past its one-time move (the
- * shared seed saves it off), so Claude Code's tab starts in a holder of this
- * run's store; the job runs it once per system (Linux: the xclip state).
+ * HELD (2.1.3-beta.38, SMF38): every tab is held by the session helper where
+ * the job put it beside out/main (2.1.3-beta.44). With PASTE_E2E_HELD=1 the
+ * readings also check that before any row, for Claude Code's tab, and read its
+ * rows alone; the job runs it once per system (Linux: the xclip state).
  * Before any row the tab's holder is found in the store (a record whose label
  * is the tab's id, as crash-keepers.spec.ts holdersOf finds one) with the app
  * attached to it and its Claude Code running, the holder itself running, and
@@ -235,16 +235,6 @@ function seedClaudeConfig(dir: string, projectDir: string): void {
   }, null, 2))
 }
 
-/** HELD: agent sessions through the session helper on, past its one-time
- *  move, over the settings the shared seed saved with the route off
- *  (helpers/electron-app.ts seedCleanConfig; crash-keepers.spec.ts seeds its
- *  route on the same way). */
-function seedHeld(dataDir: string): void {
-  const file = path.join(dataDir, 'resources', 'CONFIG', 'settings.json')
-  const saved = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>
-  fs.writeFileSync(file, JSON.stringify({ ...saved, agentSessionsThroughHelper: true, agentHelperDefaultOnMigrated: true }, null, 2))
-}
-
 /** The Codex account's config: the model stand-in on loopback, no retries, the project trusted. */
 function codexConfigToml(port: number, projectDir: string): string {
   return codexStandInConfig({
@@ -288,7 +278,6 @@ async function launch(name: string): Promise<{ claudeProject: string; codexProje
       const login = runCodexCli(dataDir, realm, ['login', '--with-api-key'], `${CODEX_FAKE_KEY}\n`)
       if (login.status !== 0) throw new Error(`the made-up key's sign-in failed (exit ${login.status}): ${login.stderr}`)
       seedClaudeConfig(path.join(dataDir, 'claude-config'), claudeProject)
-      if (HELD) seedHeld(dataDir)
     },
     env: (dataDir) => appEnv({
       PATH: [path.join(CODEX_PREFIX, 'bin'), CLAUDE_DIR, nodeDir, ...SYSTEM_PATH].join(':'),

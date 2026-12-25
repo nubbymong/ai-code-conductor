@@ -7035,6 +7035,16 @@
       "note": ""
     },
     {
+      "path": "tests/e2e/helper-not-started.spec.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.44 test (tests/e2e/helper-not-started.spec.ts): with a session helper that is missing, damaged or may not be run, a plain tab, an assistant's tab (the Codex stand-in) and its partner terminal each open the usual way and their tabs say they are not held; names Codex only to seed that account and configuration, and compares no provider (WP1.68)",
+      "note": "created by 2.1.3-beta.44"
+    },
+    {
       "path": "tests/e2e/helpers/boot-surfaces.ts",
       "predicates": [
         "P13"
@@ -14507,16 +14517,6 @@
       "disposition": "added",
       "evidence": "new 2.1.3-beta.24 test (tests/unit/renderer/held-terminal-lost.test.ts): a lost held terminal starts again once through its own Restart, on its own conversation, at most once a minute; a Codex tab, which main knows no target for, restarts with no picker as its own Restart does (WP1.2)",
       "note": "created by 2.1.3-beta.24"
-    },
-    {
-      "path": "tests/unit/renderer/held-terminal-tab.test.ts",
-      "predicates": [
-        "P13"
-      ],
-      "category": "TEST",
-      "disposition": "added",
-      "evidence": "2.1.3-beta.7 case in a 2.1.3-beta.6 test (tests/unit/renderer/held-terminal-tab.test.ts): the Claude Code and Codex sessions setting is off by default and its Settings note says what a crash and Windows do (WP1.68)",
-      "note": "created by 2.1.3-beta.6 (plan section B); reads the settings defaults and the Settings page source"
     },
     {
       "path": "tests/unit/renderer/hello-codex-usage-copy.test.ts",

@@ -171,17 +171,11 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   `hold`, `list` and `selftest`) the app hashes the copy and compares it with
   the installed file's SHA-256, taken at start; a mismatch is copied again
   once, and a second mismatch marks the helper failed and starts nothing
-  through it. A start with both helper settings off, no running mark and no
-  agent record makes no copy; when the per-user folder holds a version or
-  staging folder, the app runs the installed file itself once, for `list` (as
-  it runs `version`), and removes every version folder whose version no
-  listed holder names, with the staging folders. From 2.1.3-beta.19 that start
-  also runs when the per-user folder holds an empty kept folder or a store
-  holding no more than its lock, and, when the listing names no holder and no
-  running mark is there, it removes those two and then the per-user folder if
-  it is then empty; a record, a link or any other entry in either keeps both.
-  A listing that fails or does not read, or a settings file that cannot be
-  read, removes nothing (from 2.1.3-beta.15). A holder's hello must name the
+  through it. From 2.1.3-beta.44 the helper is always on: there is no setting
+  for it, every start makes the copy, and every terminal on this computer is
+  started through it (a tab that cannot be says so and runs the usual way).
+  Once it is up, the start removes every other version folder whose version no
+  holder listed or held reports. A holder's hello must name the
   nonce from its record, and the app writes nothing to the endpoint before
   that hello has been read. This catches a corrupted or swapped copy; like the
   remote case it does not stop the same user, who can already run any program
@@ -1000,6 +994,14 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   own test, and a test of each way of closing.
 - The holder also runs in the store folder, never the app's, so it keeps no
   folder of the app's open (protocol 15).
+- **A plain terminal's end (capability `usual-end`, from 2.1.3-beta.44).** Its
+  holder ends only what a terminal without the helper ends: a program with a
+  window or a console of its own (Windows), or one kept from a hangup (macOS,
+  Linux), runs on after the tab closes, after `exit` and after a quit, outside
+  any holder and listed by nothing in the app. The holder then removes its
+  record and its endpoint and exits. A Claude Code or Codex session keeps the
+  whole-tree end. The ask is a field of the app's own launch, behind the
+  capability, and the holder takes only `true`.
 - **Hook events through a holder (capability `hooks`, from 2.1.3-beta.8).**
   Any process of the same user can post a hook event to a holder
   (`aicc-helper hook`, or a `hook.event` of its own on the endpoint). That is
@@ -1108,8 +1110,8 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   `a_holder_from_before_tool_streams_is_sent_nothing`. An adversarial pass of
   it is owed to the security round before 2.1 stable.
 - **A held session's Conductor tools through its holder (from 2.1.3-beta.11,
-  behind the agent sessions' setting, off by default).** With the setting on,
-  a held Claude Code session's per-session MCP config file, and the launch of
+  on this computer for every held agent session from 2.1.3-beta.44).**
+  A held Claude Code session's per-session MCP config file, and the launch of
   a held session whose CLI names its tool servers in its launch flags, name a
   program to start as the session's `conductor` tool server: the helper copy,
   by its path, with `mcp --store <folder> --session <sid>`, in place of the

@@ -74,7 +74,7 @@ function makeManager(): SessionHelperManager {
   return m
 }
 async function startedWithAgents(m: SessionHelperManager): Promise<SessionHelperManager> {
-  const p = m.start({ atStartup: true, plain: false, agents: true })
+  const p = m.start({ atStartup: true })
   starts.push(p)
   await p
   await until(() => m.serviceState().state === 'ready', 'the helper to be ready')

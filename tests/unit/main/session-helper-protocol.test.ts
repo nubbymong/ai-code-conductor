@@ -69,6 +69,7 @@ import {
   PICTURE_TURN_MS,
   PICTURE_WRITER_MS,
   APP_CAP,
+  USUAL_END_CAP,
   CLIPBOARD_CAP,
   PASTE_CAP,
   SUDO_CAP,
@@ -352,11 +353,25 @@ describe('session helper protocol: records, listings and endpoints (section 15)'
     expect(checkLaunch({ ...spec, pathFirst: ['C:\\x'] }, 'windows')?.code).toBe('bad-field')
   })
 
-  it('names that differ only in case are refused on every OS (the app then starts the terminal the usual way)', () => {
+  it('names that differ only in case are one variable on Windows alone: only a launch for Windows is refused for them', () => {
     const spec = { argv: ['/bin/sh'], cwd: '/home/u', env: { http_proxy: 'a', HTTP_PROXY: 'b' }, cols: 80, rows: 24 }
-    expect(checkLaunch(spec, 'unix')?.code).toBe('bad-field')
+    expect(checkLaunch(spec, 'unix')).toBeNull()
     expect(checkLaunch({ ...spec, argv: ['C:\\Windows\\System32\\cmd.exe'], cwd: 'C:\\Users\\u' }, 'windows')?.code).toBe('bad-field')
     expect(checkLaunch({ ...spec, env: { PATH: '/bin' } }, 'unix')).toBeNull()
+  })
+
+  it('a refusal about a variable names no variable: the reason goes into the app\'s log', () => {
+    const spec = { argv: ['C:\\Windows\\System32\\cmd.exe'], cwd: 'C:\\Users\\u', cols: 80, rows: 24 }
+    const envs: Array<Record<string, string>> = [
+      { made_up_name: 'a', MADE_UP_NAME: 'b' },
+      { MADE_UP_NAME: 'a\0' },
+      { 'MADE_UP_NAME=': 'a' },
+    ]
+    for (const env of envs) {
+      const refused = checkLaunch({ ...spec, env }, 'windows')
+      expect(refused?.code).toBe('bad-field')
+      expect(refused?.why.toLowerCase()).not.toContain('made_up_name')
+    }
   })
 })
 
@@ -1006,7 +1021,7 @@ describe('session helper protocol: the session\'s picture (capability picture, h
 
   it('every system offers one list, its own capability at index 10, before sudo', () => {
     const first = ['core', 'local', HOOKS_CAP, MCP_CAP, 'away', SCREEN_CAP, TITLE_CAP, 'status', PASTE_CAP, APP_CAP]
-    const last = [SUDO_CAP, INBOX_CAP, 'health', 'usage', 'limits', 'hook-http', 'reading', 'conversation']
+    const last = [SUDO_CAP, INBOX_CAP, 'health', 'usage', 'limits', 'hook-http', 'reading', 'conversation', USUAL_END_CAP]
     const own = { linux: PICTURE_CAP, windows: PICTURE_CAP, macos: PICTURE_CAP }
     for (const system of ['linux', 'windows', 'macos'] as const) {
       expect(P.offered[system], system).toEqual([...first, own[system], ...last])

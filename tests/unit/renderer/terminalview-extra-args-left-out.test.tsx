@@ -343,9 +343,25 @@ describe('a conversation main could not find: a local Claude Code tab says so in
     expect((notes[0] as { action?: unknown }).action).toBeUndefined()
   })
 
-  it('a terminal-only tab listens for no such note', async () => {
-    await mounted({ shellOnly: true })
-    expect(usualPathCb).toBeUndefined()
+  it('the not-held line is a start note that waits behind another notice already up, in place of taking its place (2.1.3-beta.44)', async () => {
+    const line = 'Not held by the session helper: the session helper could not be set up.'
+    ANSWER = { started: true, extraArgsLeftOut: leftOutNote('--verbose --model=x'), notHeld: line }
+    await mounted({ extraArgs: '--verbose --model=x' })
+    expect(startNotes().map((n) => [n.text, (n as { behind?: boolean }).behind ?? false])).toEqual([[leftOutNote('--verbose --model=x'), false], [line, true]])
+    expect(startNotes()[1]).toMatchObject({ queue: true, untilSeen: true, origin: 'start:s-1' })
+  })
+
+  it('a terminal-only tab on this computer reads the channel for the not-held words alone', async () => {
+    await mounted({ shellOnly: true }, () => { act(() => { usualPathCb?.(NOTE); usualPathCb?.('opening-text-not-sent') }) })
+    expect(startNotes()).toEqual([])
+    expect(found()).toEqual([])
+  })
+
+  it.each([['a Claude Code tab', false], ['a terminal tab', true]])('the helper fails while %s waits for its start: the tab\'s toast says it, once (2.1.3-beta.44)', async (_which, shellOnly) => {
+    const sentence = 'Not held by the session helper: The session helper could not be set up. This tab runs the usual way and ends when the app closes.'
+    await mounted({ shellOnly }, () => { act(() => { usualPathCb?.(sentence) }) })
+    expect(startNotes()).toHaveLength(1)
+    expect(startNotes()[0]).toMatchObject({ text: sentence, behind: true, queue: true, untilSeen: true, origin: 'start:s-1' })
   })
 
   it('any other word on the channel is no conversation note on a local tab', async () => {

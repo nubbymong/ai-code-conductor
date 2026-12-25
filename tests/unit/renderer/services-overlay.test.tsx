@@ -95,7 +95,7 @@ const MACHINES = (): RemoteMachineView[] => [
 /** The Session helper row main pushes for each state of This computer's
  *  helper (service-registry.ts sessionHelperRow): the same source as the status. */
 function helperRow(state: MachineStatus['helper']['state'] = 'ready', lastError?: string): ServiceHealth {
-  const row = { ...createInitialHealth('helper', 'Session helper', 'helper'), state: state === 'ready' ? 'listening' : state === 'starting' ? 'starting' : state === 'off' ? 'stopped' : 'crashed' } as ServiceHealth
+  const row = { ...createInitialHealth('helper', 'Session helper', 'helper'), state: state === 'ready' ? 'listening' : state === 'starting' ? 'starting' : 'crashed' } as ServiceHealth
   if (row.state === 'crashed' && lastError) row.lastError = { message: lastError, ts: NOW - 1000 }
   return row
 }
@@ -247,11 +247,10 @@ describe('Simple, the default: This computer and each added machine, one card ea
     expect(parts(card(c, 'dev-lab-pi-0001').querySelector('[data-stats]'))).toEqual(['0 sessions', 'reachable'])
   })
 
-  it('every state v3 draws for This computer: healthy, starting, failed (D57\'s line and Start), off', async () => {
+  it('every state v3 draws for This computer: healthy, starting, failed (D57\'s line and Start)', async () => {
     const words: Array<[string, string, string]> = []
-    for (const s of ['ready', 'starting', 'failed', 'off'] as const) {
-      // Off carries main's sentence: no fold shows it, so the card holds no reason for it.
-      mockApi({ status: s === 'off' ? { ...status('off'), helper: { state: 'off', detail: 'The session helper is off in Settings.' } } : status(s), diag: diagWith(s, 'the row\'s own error') })
+    for (const s of ['ready', 'starting', 'failed'] as const) {
+      mockApi({ status: status(s), diag: diagWith(s, 'the row\'s own error') })
       const c = await render()
       const local = card(c, 'this-computer')
       words.push([text(local.querySelector('.svc-st')), local.getAttribute('data-tone') ?? '', text(local.querySelector('[data-reason]'))])
@@ -268,10 +267,9 @@ describe('Simple, the default: This computer and each added machine, one card ea
       container!.remove()
       root = null
     }
-    expect(words.map(([w, t]) => [w, t])).toEqual([['healthy', 'ok'], ['starting', 'busy'], ['failed', 'needs'], ['off', 'off']])
+    expect(words.map(([w, t]) => [w, t])).toEqual([['healthy', 'ok'], ['starting', 'busy'], ['failed', 'needs']])
     // D57's line for its code, then the data main gave; no reason on a state that does not need you.
     expect(words[2][2]).toBe(`${machineReasonText('helper-not-set-up')}, exit code 1`)
-    expect(words[3][2]).toBe('')
   })
 
   it('every state v3 draws for an added machine: healthy, unreachable (last seen, its reason as data, Reconnect), needs check', async () => {

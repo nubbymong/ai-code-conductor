@@ -86,6 +86,11 @@ pub struct SpawnOptions<'a> {
     pub line: Option<&'a str>,
     pub conpty: Conpty,
     pub own_env: Option<&'a [String]>,
+    /// The end a plain terminal asks for (launch field `usualEnd`, from
+    /// 2.1.3-beta.44): it ends as a closed terminal ends without the helper,
+    /// and what that leaves running runs on (`Pty::end_tree`). False: the
+    /// whole tree is ended, as for an assistant's session.
+    pub usual_end: bool,
 }
 
 /// The environment of a launch on the holder's own (`own_env`, the launch
@@ -227,7 +232,7 @@ mod tests {
     #[test]
     fn the_windows_fields_are_checked_again_before_a_start() {
         fn passes(argv: &[String], line: Option<&str>, conpty: Conpty) -> bool {
-            check_windows_fields(&SpawnOptions { argv, cwd: None, env: None, size: PtySize::default(), line, conpty, own_env: None }).is_ok()
+            check_windows_fields(&SpawnOptions { argv, cwd: None, env: None, size: PtySize::default(), line, conpty, own_env: None, usual_end: false }).is_ok()
         }
         let one = vec!["C:\\Windows\\System32\\cmd.exe".to_string()];
         let two = vec![one[0].clone(), "/c".to_string()];
@@ -236,7 +241,7 @@ mod tests {
         // folders in front of Path.
         let on_own = |folders: &[&str]| {
             let folders: Vec<String> = folders.iter().map(|f| f.to_string()).collect();
-            check_windows_fields(&SpawnOptions { argv: &two, cwd: None, env: None, size: PtySize::default(), line: None, conpty: Conpty::System, own_env: Some(folders.as_slice()) }).is_ok()
+            check_windows_fields(&SpawnOptions { argv: &two, cwd: None, env: None, size: PtySize::default(), line: None, conpty: Conpty::System, own_env: Some(folders.as_slice()), usual_end: false }).is_ok()
         };
         if cfg!(windows) {
             assert!(passes(&one, Some("cmd /c ver"), Conpty::Bundled));
@@ -311,7 +316,7 @@ mod tests {
     fn a_batch_file_is_known_by_its_name_as_windows_reads_it() {
         let with_line = |program: &str| {
             let argv = vec![program.to_string()];
-            check_windows_fields(&SpawnOptions { argv: &argv, cwd: None, env: None, size: PtySize::default(), line: Some("x"), conpty: Conpty::System, own_env: None }).is_ok()
+            check_windows_fields(&SpawnOptions { argv: &argv, cwd: None, env: None, size: PtySize::default(), line: Some("x"), conpty: Conpty::System, own_env: None, usual_end: false }).is_ok()
         };
         // Any case, and the trailing dots and spaces Windows drops from a name.
         for name in ["C:\\x\\a.bat", "C:\\x\\a.CMD", "C:\\x\\a.Bat", "C:\\x\\a.cmd.", "C:\\x\\a.bat . .", "\\\\?\\C:\\x\\a.cmd"] {

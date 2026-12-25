@@ -4,7 +4,7 @@ import { spawnPty, writePty, resizePty, killPty, holdsCodexLaunchLease, codexLau
 import type { CodexLaunch } from '../pty-manager'
 import { closeTab } from '../sessions/close-tab'
 import { beginCopy, copyGap, copyHolderSize, copyOf, copySize } from '../session-copy'
-import { partOf } from '../sessions/session-directory'
+import { currentRun, partOf } from '../sessions/session-directory'
 import { noteUserKeys } from '../sessions/run-input'
 import type { LaunchedRunPart } from '../providers/types'
 import { endLeftTmuxSession, endRemoteTmuxTab, forgetRemoteHelperTab, isRemoteHelperTab, machineSystems, noteRestoredRemoteTabs, pressRemoteTab, remoteHelperFlowState, remoteReachView, setRemoteReachSink } from '../remote-helper'
@@ -39,7 +39,8 @@ import { collectCommandSecrets } from '../command-secrets'
 import { bindSshToSavedConfig, argSecretAllowed, findSavedConfig } from '../spawn-credential-binding'
 import { logWarn } from '../debug-logger'
 import { IPC, ptyEarlierChannel, ptyReplayAtHolderSizeChannel } from '../../shared/ipc-channels'
-import { setHeldLinkNotice, setHeldTerminalLostNotice, setLinkRetryNotice, setReplayAtHolderSizeNotice, setReplayGapNotice, type HandReconnect } from '../session-helper/helper-pty'
+import { setHeldLinkNotice, setHeldTerminalLostNotice, setLinkRetryNotice, setNotHeldNotice, setReplayAtHolderSizeNotice, setReplayGapNotice, takeNotHeldNote, type HandReconnect } from '../session-helper/helper-pty'
+import { sendStartNote } from '../start-notes'
 import { heldTerminalForItsTab, keptForItsTab, keptTabClosed, keptTabShown, keptTabsComingBack, keptTabsRestored } from '../sessions/kept-launches'
 import { getPtyIntegrityMonitor } from '../services/pty-integrity-monitor'
 import type { PtyIntegrityReport } from '../../shared/service-health'
@@ -391,10 +392,10 @@ export const spawnOptionsSchema = z.object({
   ssh: sshSchema,
   shellOnly: z.boolean().optional(),
   // 2.1.3-beta.6: a Terminal only tab or a partner terminal (TerminalView), the
-  // only shell the session helper may carry when its setting is on. A sign-in
-  // tab, an install or update command tab and the first-run install terminal
-  // leave it out, so they always start straight under the app. It only chooses
-  // between two ways of starting the same local shell.
+  // only shells the session helper carries (always, from 2.1.3-beta.44). A
+  // sign-in tab, an install or update command tab and the first-run install
+  // terminal leave it out, so they always start straight under the app. It
+  // only chooses between two ways of starting the same local shell.
   plainTerminal: z.boolean().optional(),
   // Terminal-only launcher: a command the USER authored, typed into their own
   // shell on their own machine — running it IS the feature, so a charset guard
@@ -848,6 +849,18 @@ export function withExtraArgsLeftOut<R>(result: R, note: string | undefined): R 
 }
 
 /**
+ * 2.1.3-beta.44: a tab's start the session helper did not take says so in its
+ * answer, in the words of the line, for the tab to show. Only an answer that
+ * started something carries it.
+ */
+export function withNotHeld<R>(result: R, note: string | undefined): R | { started: true; notHeld: string } {
+  if (!note) return result
+  if (result === undefined || result === null) return { started: true as const, notHeld: note }
+  if (typeof result === 'object' && (result as { started?: unknown }).started === true) return { ...(result as object), notHeld: note } as R
+  return result
+}
+
+/**
  * 2.1.3-beta.38 (lane PICKM38; ADR-053, review fix): a start made while the
  * session helper kept a session for this tab (keptForItsTab) may have taken
  * that session over instead of launching a CLI: the CLI it runs is the one
@@ -919,6 +932,13 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     const win = getWindow()
     if (!win || win.isDestroyed()) return
     win.webContents.send(IPC.PTY_HELD_TERMINAL_LOST, sessionId)
+  })
+
+  // 2.1.3-beta.44: a start the session helper did not take, known only after its
+  // answer (the set-up failed while the tab waited): said in the tab's toast.
+  setNotHeldNotice((sessionId, sentence) => {
+    const win = getWindow()
+    if (win) sendStartNote(win, sessionId, sentence)
   })
 
   // 2.1.3-beta.34 (the approved "Restart session" mockup v2): a tab's own
@@ -1934,7 +1954,8 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
       // #849: a start on another account than the tab's last one is a mark, with a line of its own. Only one that
       // was made: a refused or superseded start leaves the tab's last one as it was.
       if ((result as { started?: boolean } | undefined)?.started !== false) noteTabStarted(sessionId)
-      return withKeptAtStart(withWithoutAppTools(withExtraArgsLeftOut(result, claim.spawnCalled ? claim.extraArgsLeftOut : undefined), claim.spawnCalled === true && claim.withoutAppTools === true), claim.spawnCalled === true && claim.keptAtStart === true)
+      const answer = withKeptAtStart(withWithoutAppTools(withExtraArgsLeftOut(result, claim.spawnCalled ? claim.extraArgsLeftOut : undefined), claim.spawnCalled === true && claim.withoutAppTools === true), claim.spawnCalled === true && claim.keptAtStart === true)
+      return withNotHeld(answer, claim.spawnCalled ? takeNotHeldNote(currentRun(sessionId)?.ptyProcess) : undefined)
     } catch (err) {
       noteStartFailed(inLog, claim.why ?? (claim.spawnCalled ? 'the start failed' : 'a step before the start failed'), err)
       throw err

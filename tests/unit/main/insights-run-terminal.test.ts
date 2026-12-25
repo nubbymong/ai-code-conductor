@@ -1,15 +1,13 @@
 // 2.1.3-beta.9, plan section B1: Insights' report terminal starts through
 // spawnRunPty (session-helper/manager.ts) instead of node-pty's spawn, under
 // the run's own id ('insights-' and the account's profile id, or
-// 'insights--default' for the global sign-in). With the agent sessions' switch off, and with no
-// session helper this run, spawnRunPty is node-pty's spawn with the very same
+// 'insights--default' for the global sign-in). With no session helper this run, spawnRunPty is node-pty's spawn with the very same
 // arguments, so everything the report does with its terminal is as before:
 // the same command, arguments and options, the Enter on the folder-trust
 // prompt, /insights once a prompt shows, /exit once report.html changes, each
-// at the same delay, and the kill at quit. The same holds with a session
-// helper running for plain terminals only (the agent sessions' switch off).
+// at the same delay, and the kill at quit.
 //
-// With the switch on (review), the report runs through a holder of the fake
+// With a session helper running (review), the report runs through a holder of the fake
 // session helper (session-helper-fake-holder.ts): the same writes at the same
 // delays reach Claude Code through it, a normal quit's kill ends the holder,
 // a start held past 20 s types nothing before Claude Code's first output (the
@@ -200,7 +198,7 @@ const helperLogs: string[] = []
 
 /** A session helper (the fake one) set up and ready for this run: agent
  *  sessions through it when `agents` is true, else plain terminals only. */
-async function helperOn(agents: boolean): Promise<FakeHelper> {
+async function helperOn(): Promise<FakeHelper> {
   const dir = join(tmpRoot, 'helper')
   mkdirSync(join(dir, 'install'), { recursive: true })
   const bundled = join(dir, 'install', 'aicc-helper.exe')
@@ -212,7 +210,7 @@ async function helperOn(agents: boolean): Promise<FakeHelper> {
     log: (l) => { helperLogs.push(l) },
   })
   helpers.push({ m, helper })
-  await m.start({ atStartup: true, plain: !agents, agents })
+  await m.start({ atStartup: true })
   await realUntil(() => m.serviceState().state === 'ready', 'the helper to be ready')
   setSessionHelper(m)
   return helper
@@ -407,36 +405,7 @@ describe('what the report types into its terminal, and when (fake clock)', () =>
   })
 })
 
-describe('with a session helper running for plain terminals only (the agent sessions\' switch off)', () => {
-  it('node-pty\'s spawn with that very command, arguments and options, and the report completes as before (review)', async () => {
-    const helper = await helperOn(false)
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] })
-    const { run, pty, profileId } = await reportRunning()
-    expect(spawnRunPty).toHaveBeenCalledTimes(1)
-    const [ctx, file, args, opts] = vi.mocked(spawnRunPty).mock.calls[0]
-    expect(ctx).toEqual({ runId: `insights-${profileId}`, kind: 'claude' })
-    expect(pty.file).toBe(file)
-    expect(pty.args).toBe(args)
-    expect(pty.opts).toBe(opts)
-    expect(helper.holds()).toBe(0)
-    // The prompt: /insights 1 s later; the report written: /exit; then Claude Code exits.
-    shows(pty, '\x1b[1mWelcome to Claude Code\x1b[0m\r\n\r\n> ')
-    const P = Date.now()
-    await vi.advanceTimersByTimeAsync(1000)
-    expect(pty.writes).toEqual([{ at: P + 1000, data: '/insights\r' }])
-    const later = new Date(statSync(reportOf(profileId)).mtimeMs + 60_000)
-    utimesSync(reportOf(profileId), later, later)
-    await vi.advanceTimersByTimeAsync(10_000)
-    expect(pty.writes.map((x) => x.data)).toEqual(['/insights\r', '/exit\r'])
-    pty.exit?.({ exitCode: 0 })
-    vi.useRealTimers()
-    await run
-    expect(insights.getCatalogue().runs.find((r) => r.profileId === profileId)?.status).toBe('complete')
-    expect(helper.holds()).toBe(0)
-  })
-})
-
-describe.runIf(onWindows)('with the agent sessions\' switch on: the report\'s terminal runs through a holder (review)', () => {
+describe.runIf(onWindows)('with a session helper running: the report\'s terminal runs through a holder (review)', () => {
   /** The trust prompt, then Claude Code's prompt, each split across chunks of
    *  different sizes, as in the node-pty case above: Enter 1 s after the trust
    *  prompt and every 1.5 s after (three at most), /insights 3 s after the prompt. */
@@ -467,7 +436,7 @@ describe.runIf(onWindows)('with the agent sessions\' switch on: the report\'s te
   }
 
   it('the same start under the run\'s id, the same writes at the same delays reaching Claude Code through the holder, and a normal quit\'s kill ending the holder', async () => {
-    const helper = await helperOn(true)
+    const helper = await helperOn()
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] })
     const { w, sid, profileId } = await reportThroughHelper()
     await realUntil(() => !!helper.holders.get(sid)?.attached, 'the report to attach')
@@ -486,7 +455,7 @@ describe.runIf(onWindows)('with the agent sessions\' switch on: the report\'s te
   })
 
   it('a start held past 20 s: nothing is typed before Claude Code\'s first output, then Enter and /insights come at their usual delays', async () => {
-    const helper = await helperOn(true)
+    const helper = await helperOn()
     const { open, held } = heldHold(helper)
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] })
     const { w, sid } = await reportThroughHelper()
@@ -506,7 +475,7 @@ describe.runIf(onWindows)('with the agent sessions\' switch on: the report\'s te
   })
 
   it('a start held past 20 s with no prompt seen: /insights 20 s after Claude Code\'s first output, not 20 s after the start call', async () => {
-    const helper = await helperOn(true)
+    const helper = await helperOn()
     const { open, held } = heldHold(helper)
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] })
     const { w, sid } = await reportThroughHelper()
@@ -528,7 +497,7 @@ describe.runIf(onWindows)('with the agent sessions\' switch on: the report\'s te
   })
 
   it('a start held 120 s: the report\'s 10 minutes count from Claude Code\'s first output, not from the start call (review)', async () => {
-    const helper = await helperOn(true)
+    const helper = await helperOn()
     const { open, held } = heldHold(helper)
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] })
     const { run, w, sid, profileId } = await reportThroughHelper()
@@ -559,7 +528,7 @@ describe.runIf(onWindows)('with the agent sessions\' switch on: the report\'s te
   })
 
   it('a start that never shows any output: the limit counts from the start call, so the run still ends (review)', async () => {
-    const helper = await helperOn(true)
+    const helper = await helperOn()
     const { open, held } = heldHold(helper)
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] })
     const { run, w, profileId } = await reportThroughHelper()
@@ -576,7 +545,7 @@ describe.runIf(onWindows)('with the agent sessions\' switch on: the report\'s te
   })
 
   it('on the fallback path (the holder refuses the launch): node-pty\'s output failing alone never ends the report, which still completes when report.html is written (review)', async () => {
-    const helper = await helperOn(true)
+    const helper = await helperOn()
     // A holder that launched already refuses the launch: the report starts node-pty's own way.
     helper.holdBusy = true
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] })
@@ -608,7 +577,7 @@ describe.runIf(onWindows)('with the agent sessions\' switch on: the report\'s te
   })
 
   it('its holder vanishes during the report: the run fails, and its error says the session helper lost the report\'s terminal', async () => {
-    const helper = await helperOn(true)
+    const helper = await helperOn()
     const { run, sid, profileId } = await reportThroughHelper()
     await realUntil(() => !!helper.holders.get(sid)?.attached, 'the report to attach')
     helper.holders.get(sid)!.vanish()
@@ -621,7 +590,7 @@ describe.runIf(onWindows)('with the agent sessions\' switch on: the report\'s te
   })
 
   it('the report is waited for by its start, however long the steps before its terminal take', async () => {
-    await helperOn(true)
+    await helperOn()
     // Longer than a poll's own 1 s, the same every time.
     h.beforeSpawn = new Promise<void>((r) => { realSetTimeout(r, 1500) })
     const { w } = await reportThroughHelper()

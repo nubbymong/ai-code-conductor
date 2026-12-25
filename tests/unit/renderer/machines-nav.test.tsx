@@ -243,7 +243,7 @@ describe('the surface sweep for the Machines page', () => {
     expect(`${tip.variants.primary.title} ${body}`).not.toMatch(/—/)
   })
 
-  it('the Feature Guide reference says what the page is, that it holds This computer and Other machines: the machines added for the remote preview, and that the helper is off by default', () => {
+  it('the Feature Guide reference says what the page is, that it holds This computer and Other machines: the machines added for the remote preview, and that the helper has no switch', () => {
     const section = APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'machines')!
     expect(section).toBeTruthy()
     expect(section.title).toBe('The Machines page')
@@ -259,16 +259,14 @@ describe('the surface sweep for the Machines page', () => {
     expect(section.body).toContain('The Machines page lists the Linux machines, Macs and Windows machines you added, and a machine you add is used at once. A machine\'s bar has Check, and Remove in its menu.')
     expect(section.body).not.toContain('Remote sessions off, with Turn on')
     expect(section.body).not.toContain('one machine, This computer')
-    expect(section.body).toContain('off by default')
-    // Where the settings are is said once, for both; then each setting by name.
-    expect(section.body).toContain('Two settings in Settings, General, under Terminal')
-    expect(section.body).toContain('The setting Plain terminals through the session helper carries Terminal only tabs and partner terminals')
+    // 2.1.3-beta.44: every terminal on this computer is held, and no setting says otherwise.
+    expect(section.body).toContain('Every terminal on this computer is held by the session helper')
+    expect(section.body).toContain('There is no switch for it.')
+    expect(section.body).not.toContain('under Terminal')
     for (const word of ['Re-attach', 'End', 'Run self-test', 'Refresh']) expect(section.body).toContain(word)
     // When it reads, and what an empty list means.
     expect(section.body).toContain('when you open it, when you switch back to its tab, when you press Refresh and after each action')
     expect(section.body).toContain('an empty list there does not mean none are held')
-    // The helper is switched on by the setting; it is not the setting.
-    expect(section.body).toContain('switches the session helper on')
     expect(section.body).not.toContain('The session helper is the setting')
     expect(section.body).not.toMatch(/—/)
   })

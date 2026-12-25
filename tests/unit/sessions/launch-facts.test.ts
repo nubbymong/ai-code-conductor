@@ -276,7 +276,7 @@ function secondAccount(): Record<string, unknown> {
 function helperManager(on: boolean): void {
   if (!on) { setSessionHelper(null); return }
   setSessionHelper({
-    routesAgents: () => true, routesPlain: () => true, endingFor: () => false, holdsFor: () => false,
+    holdsNew: () => true, endingFor: () => false, holdsFor: () => false,
     // As the real manager's track does for a terminal it takes as its own (session-helper-manager.test.ts pins that).
     spawnAgent: (ctx: { sessionId: string }, file: string) => { directory.sayLaunch(ctx.sessionId, { route: 'local-helper' }); return fakePty(file, HelperPty.prototype) },
     spawn: (ctx: { sessionId: string }, file: string) => { directory.sayLaunch(ctx.sessionId, { route: 'local-helper' }); return fakePty(file, HelperPty.prototype) },

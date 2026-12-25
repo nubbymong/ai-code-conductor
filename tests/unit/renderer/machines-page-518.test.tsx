@@ -39,25 +39,13 @@ beforeEach(() => {
 afterEach(() => unmount())
 
 describe('section 3.4, the spots of the page', () => {
-  it('This computer\'s helper state: one word on the card and at the top of the bar; Off has Open Settings; Failed one reason line', async () => {
-    const opened: unknown[] = []
-    const on = (e: Event) => opened.push((e as CustomEvent).detail)
-    window.addEventListener('app:openSettings', on)
-    install({ status: thisStatus({ state: 'off', detail: 'The session helper is off. Switch it on in Settings.', detailCode: 'helper-off' }) })
-    await mount(page())
-    await openThis()
-    expect(visible($('machines-state'))).toBe('Off')
-    expect(visible($('machines-bar-state'))).toBe('Off')
-    expect(visible($('machines-bar-problem'))).toBe('Open Settings')
-    await click($('machines-bar-open-settings'))
-    window.removeEventListener('app:openSettings', on)
-    expect(opened).toEqual([{ tab: 'general' }])
-    unmount()
+  it('This computer\'s helper state: one word on the card and at the top of the bar; Failed one reason line', async () => {
     install({ status: thisStatus({ state: 'failed', detail: 'The helper gave no version.', detailCode: 'helper-no-version' }) })
     await mount(page())
     await openThis()
+    expect(visible($('machines-state'))).toBe('Failed')
+    expect(visible($('machines-bar-state'))).toBe('Failed')
     expect(visible($('machines-bar-problem'))).toBe('The helper gave no version')
-    expect($('machines-bar-open-settings')).toBeNull()
   })
 
   it('Ready where the helper cannot outlive the app: Ready, and a Software row "Outlives the app: No"', async () => {
@@ -67,20 +55,6 @@ describe('section 3.4, the spots of the page', () => {
     expect(visible($('machines-bar-state'))).toBe('Ready')
     expect(visible($('machines-bar-outlives'))).toBe('Outlives the app No')
     expect($('machines-bar-problem')).toBeNull()
-  })
-
-  it('Off while it still holds terminals: Off; Running lists each, with End; no line', async () => {
-    install({ status: thisStatus({ state: 'off', stillHolds: { terminals: 2, runs: 0 } }, [heldSession({ id: 'a' }), heldSession({ id: 'b', label: 'logs' })]) })
-    await mount(page())
-    await openThis()
-    expect(visible($('machines-bar-state'))).toBe('Off')
-    expect($$('machines-bar-running-name').map((n) => visible(n))).toEqual(['build watcher', 'logs'])
-    for (const menu of $$('machines-bar-running-menu')) {
-      await click(menu)
-      expect($('machines-bar-running-menu-end')).toBeTruthy()
-      await click(menu)
-    }
-    expect($('machines-bar-problem-line')).toBeNull()
   })
 
   it('Reading, and a read that failed: Reading; Not read, one reason line, Refresh', async () => {
@@ -310,18 +284,18 @@ describe('section 3.4, main\'s texts and the words drawn in their place', () => 
       expect(visible($('machines-self-test-result'))).toMatch(words)
       unmount()
     }
-    install({ status: thisStatus({ state: 'off' }) })
+    install({ status: thisStatus({ state: 'not-installed' }) })
     await mount(page())
     await openThis()
     expect(visible($('machines-bar-self-test'))).toBe('Self-test Not available')
     expect($('machines-run-self-test')).toBeNull()
   })
 
-  it('an action\'s refusal, in the toast: No longer held, Already in a tab, No answer, Helper is off, Resumes in its own tab, Updating: re-attach after, Refused', async () => {
+  it('an action\'s refusal, in the toast: No longer held, Already in a tab, No answer, Resumes in its own tab, Updating: re-attach after, Refused', async () => {
     const f = install({ status: thisStatus({}, [heldSession({ attached: false, tabOpen: false })]) })
     await mount(page())
     await openThis()
-    const codes: MachineReasonCode[] = ['not-held', 'already-showing', 'no-answer', 'helper-off', 'resumes-in-tab', 'app-updating', 'refused']
+    const codes: MachineReasonCode[] = ['not-held', 'already-showing', 'no-answer', 'resumes-in-tab', 'app-updating', 'refused']
     for (const code of codes) {
       f.machines.reattach.mockImplementationOnce(async () => ({ ok: false, message: 'a sentence main once drew whole.', messageCode: code }))
       await click(await pick($('machines-bar-running-menu'), 'reattach'))

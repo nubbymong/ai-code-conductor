@@ -59,7 +59,7 @@ const ACCOUNT_A = 'profile-abcd1234-0a1b2c'
 const ACCOUNT_B = 'profile-bcde2345-1b2c3d'
 const claudeSid = heldAgentSessionId(CLAUDE_TAB, 'claude')
 const otherSid = heldAgentSessionId(OTHER_TAB, OTHER)
-const ON_AGENTS = { atStartup: true, plain: false, agents: true }
+const ON = { atStartup: true }
 
 let dir: string
 let bundled: string
@@ -105,7 +105,7 @@ function makeManager(o: { takeOver?: 'both' | 'claude' | false; root?: string } 
   return m
 }
 
-async function startedWith(m: SessionHelperManager, o = ON_AGENTS): Promise<SessionHelperManager> {
+async function startedWith(m: SessionHelperManager, o = ON): Promise<SessionHelperManager> {
   await m.start(o)
   await until(() => m.serviceState().state === 'ready', 'the helper to be ready')
   setSessionHelper(m)
@@ -380,15 +380,6 @@ describe('the record of a held agent session, from its launch (2.1.3-beta.38)', 
     expect(readKept(claudeSid)).toMatchObject({ session: claudeSid, label: CLAUDE_TAB, conversation: CONV })
   })
 
-  it('the agent sessions switched off removes it; on again writes it again', async () => {
-    const m = await startedWith(makeManager())
-    await claudeLaunched()
-    m.setRouting({ plain: false, agents: false })
-    expect(existsSync(keptFile(claudeSid))).toBe(false)
-    m.setRouting({ plain: false, agents: true })
-    await until(() => existsSync(keptFile(claudeSid)), 'the record again')
-  })
-
   it('a session that is not keepable has none: its provider\'s take-over not wired, its tools not through its holder, a run of the app\'s own', async () => {
     await startedWith(makeManager({ takeOver: 'claude' }))
     spawnAgentPty({ sessionId: OTHER_TAB, kind: OTHER }, SHELL, [], agentOpts())
@@ -401,13 +392,6 @@ describe('the record of a held agent session, from its launch (2.1.3-beta.38)', 
     await settled()
     expect(keptOnDisk()).toEqual([])
     expect(writes).toEqual([])
-  })
-
-  it('the agent sessions\' setting off: the session starts the usual way, with no record', async () => {
-    await startedWith(makeManager(), { atStartup: true, plain: true, agents: false })
-    spawnAgentPty({ sessionId: CLAUDE_TAB, kind: 'claude' }, SHELL, [], agentOpts())
-    await settled()
-    expect(keptOnDisk()).toEqual([])
   })
 })
 

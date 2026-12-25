@@ -47,6 +47,7 @@ const CODE_FILE = /\.(?:ts|tsx|mts|cts|js|mjs|cjs)$/
 
 /** Files that may hand mkdtemp or mkdir a hard-coded temp root, each with its reason. */
 const ALLOWED: Record<string, string> = {
+  'tests/live/plain-terminal-limits.live.ts': 'the session helper it starts listens on unix sockets under its folder, whose path is limited (104 characters on macOS), where the temp folder is long, so the folder is under /tmp there; the file runs on the CI legs only, and removes the folder it made',
   'tests/unit/remote-helper/tmux-reattach-sh.test.ts': 'a tmux socket is a unix socket whose path is limited (104 characters on macOS), and the worker temp folder alone is 93 characters there, so its folder is under /tmp; the file runs on the CI legs only, and every row removes the folder it made',
 }
 

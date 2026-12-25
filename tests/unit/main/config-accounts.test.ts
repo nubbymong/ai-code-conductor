@@ -82,7 +82,7 @@ describe('R1: start on A, switch to B, kill, Don\'t open, a listing of This comp
     // Don't open: a save of no tabs (and the saved tabs' file cleared).
     noteSavedSessions({ sessions: [], activeSessionId: null, savedAt: clock })
     // An Accounts listing of This computer: the tab's entry goes.
-    noteThisComputerListing({ helper: { state: 'off' }, sessions: [] })
+    noteThisComputerListing({ helper: { state: 'ready' }, sessions: [] })
     expect(sessionAccountEntries(), 'the clean-up really ran').toEqual([])
     expect(configAccountEntries()).toEqual([{ configId: X, providerId: PROFILES, accountId: B }])
   })

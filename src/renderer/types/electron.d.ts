@@ -373,7 +373,7 @@ export interface ElectronAPI {
        *  kept a session for this tab may have taken it over, so the CLI it
        *  runs is not the one the launch resolved (`keptAtStart`): the window
        *  records no CLI version for that run. */
-    }) => Promise<void | { started: false } | ({ started: false } & import('../../shared/providers').SpawnRefused) | { started: true; carry?: import('../../shared/providers').ConversationCarryNotice; launched?: { codexPreset?: import('../../shared/types').CodexPermissionsPreset; cliVersion?: string }; extraArgsLeftOut?: string; withoutAppTools?: boolean; keptAtStart?: boolean }>
+    }) => Promise<void | { started: false } | ({ started: false } & import('../../shared/providers').SpawnRefused) | { started: true; carry?: import('../../shared/providers').ConversationCarryNotice; launched?: { codexPreset?: import('../../shared/types').CodexPermissionsPreset; cliVersion?: string }; extraArgsLeftOut?: string; withoutAppTools?: boolean; keptAtStart?: boolean; notHeld?: string }>
     write: (sessionId: string, data: string) => void
     /** 2.1.3-beta.10 (#333): a command bar prompt button's text for the agent
      *  in a session's main pane. Main types it by one rule for every session

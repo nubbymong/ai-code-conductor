@@ -406,8 +406,8 @@ fn bytes(count: usize, seed: u8) -> Vec<u8> {
 fn the_files_an_event_named_are_listed_and_read() {
     let _serial = one_at_a_time();
     let mut s = served("named", Some(word_named()));
-    assert_eq!(s.app.client.hello.caps.last().map(String::as_str), Some("conversation"), "offered last");
-    assert_eq!(HOLDER_CAPS.last().copied(), Some("conversation"));
+    assert_eq!(s.app.client.hello.caps.iter().rev().nth(1).map(String::as_str), Some("conversation"), "offered, before `usual-end`");
+    assert_eq!(HOLDER_CAPS.iter().rev().nth(1).copied(), Some("conversation"));
     let main = s.work.put("c/main.jsonl", b"{\"one\":1}\n");
     let agent = s.work.put("c/agent.jsonl", b"{\"agent\":true}\n{\"agent\":2}\n");
     s.work.put("c/never.jsonl", b"no event names this one\n");

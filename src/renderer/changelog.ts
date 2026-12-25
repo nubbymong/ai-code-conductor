@@ -56,6 +56,7 @@ export const changelog: ChangelogEntry[] = [
       { type: 'improvement', description: 'Right-click a group\'s name for its menu; double-click it to rename.' },
       { type: 'improvement', description: 'The Canvas buttons on your tabs now share one read.' },
       { type: 'improvement', description: 'Switch account asks first when work is still running or a question is open.' },
+      { type: 'improvement', description: 'Every terminal is kept by the session helper, plain ones too. The two switches for it are gone.' },
       { type: 'fix', description: 'The canvas list no longer says a canvas could not be read when it was only never annotated.' },
     ],
   },

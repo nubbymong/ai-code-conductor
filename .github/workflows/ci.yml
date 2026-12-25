@@ -85,7 +85,7 @@ on:
         required: false
         default: false
       snap_e2e:
-        description: 'Run the Snap end-to-end check (snap-e2e) on the Windows runner: the built app, its Snap button and the helper''s capture mode on the runner''s own desktop, plus one capture from a basic-user token, then the Account usage page''s layout check, the window''s motion check, the tab toast layout check, the sidebar refresh shots, the Services usage shots, the Sentinel shots, the Logs shots, the title bar statuses shots, the command button shots, the config editor shots, the Cloud Agents page check, the sidebar group drag check, the hang record check, the crash keepers check, the session restore check, the first launch after an update check, the upgrade Codex question check, the stamped-ahead release notes check and the Codex right press check in the same built app, and, in a job of its own (back-after-update), the check that every tab is back after an update; the readings are uploaded'
+        description: 'Run the Snap end-to-end check (snap-e2e) on the Windows runner: the built app, its Snap button and the helper''s capture mode on the runner''s own desktop, plus one capture from a basic-user token, then the Account usage page''s layout check, the window''s motion check, the tab toast layout check, the sidebar refresh shots, the Services usage shots, the Sentinel shots, the Logs shots, the title bar statuses shots, the command button shots, the config editor shots, the Cloud Agents page check, the sidebar group drag check, the hang record check, the crash keepers check, the helper not-started check, the session restore check, the first launch after an update check, the upgrade Codex question check, the stamped-ahead release notes check and the Codex right press check in the same built app, and, in a job of its own (back-after-update), the check that every tab is back after an update; the readings are uploaded'
         type: boolean
         required: false
         default: false
@@ -2629,6 +2629,24 @@ jobs:
           REPORT: ${{ runner.temp }}/snap-e2e/crash-keepers-report.json
         run: node scripts/ci/playwright-no-retry.mjs "$REPORT"
 
+      # 2.1.3-beta.44: every terminal is held by the session helper. With the
+      # helper missing, damaged or not allowed to run, each still opens and its
+      # tab says so. It breaks the copy put beside out/main above and puts it back.
+      - name: Run the helper not-started check
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ runner.temp }}/snap-e2e/not-started-report.json
+          NOT_STARTED_RESULTS: ${{ runner.temp }}/snap-e2e/not-started-results
+        run: npx playwright test tests/e2e/helper-not-started.spec.ts --retries=0 --workers=1 --reporter=list,json --output "$NOT_STARTED_RESULTS"
+
+      - name: Fail a helper not-started run Playwright retried or reported flaky
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          REPORT: ${{ runner.temp }}/snap-e2e/not-started-report.json
+        run: node scripts/ci/playwright-no-retry.mjs "$REPORT"
+
       # 2.1.3-beta.42, WAIT42 PR 7 (every session back behind one cover): the
       # restore after a hard crash, a corrupt file recovered from its mirror,
       # one with no mirror, and the update's way (a set saved for an update by
@@ -3568,13 +3586,12 @@ jobs:
           PREFIX: ${{ runner.temp }}/paste-claude
         run: node tests/integration/claude-conformance-ci.mjs bin "$PREFIX" "$CLAUDE_PACKAGE"
 
-      # 2.1.3-beta.38 (RECP3 PR 3, the local default): agent sessions on this
-      # computer go through the session helper by default, so the held paste
-      # runs and the crash resume check's route-on and nothing-saved tests
-      # need the helper where the unpackaged app reads it (beside out/main:
+      # Every terminal on this computer is held by the session helper
+      # (2.1.3-beta.44), so the paste runs and the crash resume check need the
+      # helper where the unpackaged app reads it (beside out/main:
       # app.getAppPath(), install.ts bundledHelperPath), as the Snap e2e job
-      # puts it there. Built before the paste runs (SMF38), so the held runs
-      # find it; the runs with the route off never start it. A helper step
+      # puts it there. Built before the paste runs (SMF38), so every run finds
+      # it. A helper step
       # that fails skips no direct paste run: each of those waits on the setup
       # steps before the helper's (steps.claudebin; on Linux the removal of
       # both programs, steps.noclip), not on success(), so a red helper build
@@ -3605,6 +3622,24 @@ jobs:
           mkdir -p out/main/helper/target/release
           cp helper/target/release/aicc-helper out/main/helper/target/release/aicc-helper
 
+      - name: Run the helper not-started check
+        if: ${{ !cancelled() && (runner.os == 'macOS' || runner.os == 'Linux') }}
+        shell: bash
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ runner.temp }}/paste-e2e/not-started-report.json
+          NOT_STARTED_RESULTS: ${{ runner.temp }}/paste-e2e/not-started-results
+        run: |
+          under=()
+          if [ "$RUNNER_OS" = Linux ]; then under=(xvfb-run -a --server-args="-screen 0 1920x1080x24"); fi
+          "${under[@]}" npx playwright test tests/e2e/helper-not-started.spec.ts --retries=0 --workers=1 --reporter=list,json --output "$NOT_STARTED_RESULTS"
+
+      - name: Fail a helper not-started run Playwright retried or reported flaky
+        if: ${{ !cancelled() && (runner.os == 'macOS' || runner.os == 'Linux') }}
+        shell: bash
+        env:
+          REPORT: ${{ runner.temp }}/paste-e2e/not-started-report.json
+        run: node scripts/ci/playwright-no-retry.mjs "$REPORT"
+
       - name: Run the paste end-to-end check (macOS)
         if: ${{ runner.os == 'macOS' && !cancelled() && steps.claudebin.outcome == 'success' }}
         shell: bash
@@ -3624,8 +3659,8 @@ jobs:
         run: node scripts/ci/playwright-no-retry.mjs "$REPORT"
 
       # 2.1.3-beta.38 (SMF38): the readings once more with Claude Code's tab
-      # in a holder of the session helper (PASTE_E2E_HELD: the route on, the
-      # tab's holder checked first, Claude Code's rows alone), whatever the
+      # in a holder of the session helper (PASTE_E2E_HELD: Claude Code's
+      # tab's holder checked first, its rows alone), whatever the
       # run before it answered. Readings only.
       - name: Run the paste end-to-end check, held (macOS)
         if: ${{ runner.os == 'macOS' && inputs.paste_e2e == 'readings' && !cancelled() }}
@@ -3744,9 +3779,9 @@ jobs:
         run: node scripts/ci/playwright-no-retry.mjs "$REPORT"
 
       # 2.1.3-beta.38, crash recovery phase 3, the guard on macOS and Linux
-      # (no take-over is built there), with agent sessions through the helper
-      # off, on, and with nothing saved (RECP3 PR 3: the default, where each
-      # tab's session is first seen in a keeper): two tabs resumed and shown,
+      # (no take-over is built there), with nothing saved, with the off an
+      # earlier build saved (not read), and with no helper beside the app:
+      # two tabs resumed and shown,
       # the app killed with SIGKILL, the next start's Resume sessions window
       # offers each tab, and each comes back on its own account. Its own output
       # folder, so it clears no paste run's files.
@@ -8589,5 +8624,75 @@ jobs:
         with:
           name: window-screen-${{ matrix.os }}
           path: ${{ runner.temp }}/window-screen
+          if-no-files-found: warn
+          retention-days: 14
+
+  # A plain terminal through the session helper against the usual way, read on each system (docs/ci-notes.md, "plain-terminal-limits: a plain terminal through the session helper, read both ways").
+  plain-terminal-limits:
+    name: Plain terminal limits (${{ matrix.os }})
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.helper == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        if: runner.os != 'Windows'
+        with:
+          python-version: '3.12'
+
+      - name: Install Python setuptools
+        if: runner.os != 'Windows'
+        run: pip install setuptools
+
+      - name: Install the pinned Rust toolchain
+        shell: bash
+        working-directory: helper
+        run: rustup show active-toolchain || rustup toolchain install
+
+      - name: Build the helper (release)
+        working-directory: helper
+        run: cargo build --locked --release --bin aicc-helper
+
+      - name: Check the helper imports no C runtime
+        if: runner.os == 'Windows'
+        run: node scripts/check-pe-imports.mjs helper/target/release/aicc-helper.exe
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Rebuild node-pty
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          node scripts/node-pty-close-on-exec.mjs
+          node -e "require('@electron/rebuild').rebuild({ buildPath: process.cwd(), electronVersion: require('./node_modules/electron/package.json').version, onlyModules: ['node-pty'] }).then(() => console.log('rebuild done')).catch((e) => { console.error(e); process.exit(1) })"
+
+      - name: Read a plain terminal both ways
+        shell: bash
+        env:
+          AICC_HELPER_BIN: helper/target/release/aicc-helper${{ runner.os == 'Windows' && '.exe' || '' }}
+          LIMITS_OUT: ${{ runner.temp }}/limits
+        run: node scripts/ci/run-live-check.mjs tests/live/plain-terminal-limits.live.ts "$RUNNER_TEMP"
+
+      - name: Upload the readings
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: plain-terminal-limits-${{ matrix.os }}
+          path: ${{ runner.temp }}/limits
           if-no-files-found: warn
           retention-days: 14

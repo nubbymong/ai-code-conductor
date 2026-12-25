@@ -144,7 +144,7 @@ describe.skipIf(!LIVE)('the real Codex from npm, held by the session helper (Win
         },
       },
     })
-    await manager.start({ atStartup: true, plain: false, agents: true })
+    await manager.start({ atStartup: true })
     await until(() => manager!.serviceState().state === 'ready', () => `the helper to be ready:\n${logged.join('\n')}`, 120_000)
     setSessionHelper(manager)
 

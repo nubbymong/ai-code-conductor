@@ -90,7 +90,7 @@ beforeEach(() => {
   ;(window as any).matchMedia = (query: string) => ({ matches: reduced && query.includes('prefers-reduced-motion'), media: query, addEventListener: () => {}, removeEventListener: () => {} })
   S.sessions = [{ id: 's1', createdAt: 1 }, { id: 's2', createdAt: 1 }]
   useSessionStore.setState({ sessions: S.sessions } as never)
-  usePasteHintStore.setState({ hints: {}, notices: {}, held: {} })
+  usePasteHintStore.setState({ hints: {}, notices: {}, held: {}, queued: {} })
   _resetCanvasDecisionNoticesForTest()
   delete (window as any).electronAPI
   container = document.createElement('div')
@@ -599,6 +599,110 @@ describe('a canvas decision that did not reach the agent is the toast of its tab
     await act(async () => { await useCanvasDecisionNoticeStore.getState().refresh('s1') })
     expect(toastEl().hasAttribute('data-swap')).toBe(false)
     expect(text()).toBe('Review 1 not delivered')
+  })
+})
+
+// 2.1.3-beta.44: a start's note with a time gives way to a canvas decision
+// that is there, as it does to a notice of the tab's that needs an answer
+// (pasteHintStore waitsBehind), and comes on show after it with its time whole.
+describe('a start\'s note and a canvas decision not delivered', () => {
+  const NOTE = {
+    text: 'Not held by the session helper: the session helper could not be set up. This tab runs the usual way and ends when the app closes.',
+    raw: true, tone: 'info' as const, ms: 7000, origin: 'start:s1', queue: true, behind: true, untilSeen: true,
+  }
+  const note = () => act(() => { st().notify('s1', NOTE) })
+  /** Main's record changes and is read again, and the toast's swap ends. */
+  const record = async (list: unknown[], now: unknown[]) => {
+    list.splice(0, list.length, ...now)
+    await act(async () => { await useCanvasDecisionNoticeStore.getState().refresh('s1') })
+    tick(TOAST_HALF_MS)
+  }
+  /** The note is on show with its 7 s still to run. */
+  const shownWithItsTimeWhole = () => {
+    expect(text()).toBe('Not held')
+    tick(6000)
+    expect(st().notices.s1).toBeDefined()
+    tick(1000)
+    expect(st().notices.s1).toBeUndefined()
+  }
+
+  it('the decision first, then the note: the decision stays, and the note comes after it', async () => {
+    const list: unknown[] = [BUSY]
+    canvasApi(list)
+    render()
+    await settle()
+    note()
+    tick(TOAST_HALF_MS)
+    expect(text()).toBe('Review 1 not delivered')
+    tick(60_000)
+    expect(text()).toBe('Review 1 not delivered')
+    await record(list, [])
+    shownWithItsTimeWhole()
+  })
+
+  it('the note first, being read, then the decision: the note comes back after it', async () => {
+    const list: unknown[] = []
+    canvasApi(list)
+    render()
+    await settle()
+    note()
+    tick(TOAST_HALF_MS)
+    expect(text()).toBe('Not held')
+    tick(3000)
+    await record(list, [BUSY])
+    expect(text()).toBe('Review 1 not delivered')
+    tick(60_000)
+    expect(text()).toBe('Review 1 not delivered')
+    await record(list, [])
+    shownWithItsTimeWhole()
+  })
+
+  it('Send again on the decision over it: "Review 1 sent", then the note', async () => {
+    const list: unknown[] = [BUSY]
+    canvasApi(list, { decisionSendAgain: vi.fn(async () => { list.length = 0; return { sent: true } }) })
+    render()
+    await settle()
+    note()
+    tick(TOAST_HALF_MS)
+    expect(text()).toBe('Review 1 not delivered')
+    await act(async () => { q('tab-toast-action')!.click(); for (let i = 0; i < 8; i++) await Promise.resolve() })
+    tick(TOAST_HALF_MS)
+    expect(text()).toBe('Review 1 sent')
+    tick(3200)
+    tick(TOAST_HALF_MS)
+    shownWithItsTimeWhole()
+  })
+
+  it('the pointer on the decision and away again starts no time for the note under it', async () => {
+    const list: unknown[] = [BUSY]
+    canvasApi(list)
+    render()
+    await settle()
+    note()
+    tick(TOAST_HALF_MS)
+    expect(text()).toBe('Review 1 not delivered')
+    act(() => { toastEl().dispatchEvent(new MouseEvent('pointerover', { bubbles: true })) })
+    act(() => { toastEl().dispatchEvent(new MouseEvent('pointerout', { bubbles: true })) })
+    tick(60_000)
+    await record(list, [])
+    shownWithItsTimeWhole()
+  })
+
+  it('the decision gone and the note drawn, the pointer over it and away: the note leaves', async () => {
+    const list: unknown[] = []
+    canvasApi(list)
+    render()
+    await settle()
+    note()
+    tick(TOAST_HALF_MS)
+    await record(list, [BUSY])
+    expect(text()).toBe('Review 1 not delivered')
+    await record(list, [])
+    expect(text()).toBe('Not held')
+    act(() => { toastEl().dispatchEvent(new MouseEvent('pointerover', { bubbles: true })) })
+    act(() => { toastEl().dispatchEvent(new MouseEvent('pointerout', { bubbles: true })) })
+    tick(2200)
+    expect(st().notices.s1).toBeUndefined()
   })
 })
 

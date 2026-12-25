@@ -181,14 +181,12 @@ export function seedCleanConfig(dataDir: string): void {
   // does not cover every test (the seed below reads as an upgrade). Codex's
   // on/off itself is not saved here; a spec that needs Codex on saves its
   // own on/off over this file.
-  // agentSessionsThroughHelper off past its one-time move
-  // (agentHelperDefaultOnMigrated): from 2.1.3-beta.38 agent sessions go
-  // through the session helper by default, which most specs neither build
-  // nor read; a spec that needs the route on, or the default itself, saves
-  // its own over this file (crash-keepers.spec.ts).
+  // Every terminal is held by the session helper (2.1.3-beta.44). A run with
+  // no helper beside out/main starts each one the usual way, and its tab says
+  // it is not held in its note.
   fs.writeFileSync(
     path.join(config, 'settings.json'),
-    JSON.stringify({ loggingConsentSeen: true, loggingConsentVersion: 2, localMachineName: 'e2e-host', codexAnswered: true, agentSessionsThroughHelper: false, agentHelperDefaultOnMigrated: true }, null, 2),
+    JSON.stringify({ loggingConsentSeen: true, loggingConsentVersion: 2, localMachineName: 'e2e-host', codexAnswered: true }, null, 2),
   )
   // setupVersion MUST exactly equal the build's __APP_VERSION__ (= package
   // version): App.tsx gates the Claude CLI-setup wizard on

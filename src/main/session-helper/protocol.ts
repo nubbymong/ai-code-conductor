@@ -35,6 +35,9 @@ export const READING_DONE = 'reading.done'
 export const READING_WAIT_MS = 75_000
 /** The one path the port takes, and the header its token goes in (helper/src/hook_http.rs). */
 export const HOOK_HTTP_PATH = '/event'
+/** Section 15, from 2.1.3-beta.44: a holder that offers it takes `usualEnd` in a launch, so a plain terminal ends as it does
+ *  without the helper. The app reads it from the hello and need not ack it. */
+export const USUAL_END_CAP = 'usual-end'
 /** The kinds a holder takes from that port (helper/src/hook_http.rs). */
 export const HOOK_HTTP_KINDS: readonly string[] = Object.freeze(['PreToolUse', 'PostToolUse'])
 export const HOOK_HTTP_TOKEN_HEADER = 'X-CCC-Hook-Token'
@@ -1211,6 +1214,13 @@ export interface LaunchSpec {
    * `pathFirst`; it runs in the launch's folder.
    */
   reading?: { argv: string[]; env: Record<string, string>; line?: string }
+  /**
+   * A plain terminal (`term.launch` `usualEnd`, 2.1.3-beta.44): it ends as it
+   * ends without the helper, and what that leaves running runs on. Only a
+   * holder that offers `usual-end` takes it; with an older one the terminal
+   * starts the usual way.
+   */
+  usualEnd?: true
 }
 
 /** The most folders a launch may put in front of Path (`pathFirst`; the
@@ -1274,8 +1284,10 @@ export function checkLaunch(spec: LaunchSpec, os: HelperOs): { code: 'bad-field'
     if (typeof value !== 'string') return bad('a variable value that is not text')
     if (chars(value) > LAUNCH_LIMITS.envValueChars) return big('a variable value over 32767 characters')
     if (value.includes('\0')) return bad('a variable value with a NUL character')
+    // Windows reads names without case, so two that differ only in case are
+    // one variable there; macOS and Linux have both (the helper's env_of).
     const upper = name.toUpperCase()
-    if (folded.has(upper)) return bad(`two variable names that differ only in case (${name})`)
+    if (os === 'windows' && folded.has(upper)) return bad('two variable names that differ only in case')
     folded.add(upper)
   }
   if (!isCells(spec.cols) || !isCells(spec.rows)) return bad('a terminal size out of range')

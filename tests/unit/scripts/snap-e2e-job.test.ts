@@ -459,10 +459,10 @@ describe('ci.yml: the Snap e2e dispatch\'s clipboard paste part', () => {
   // held group puts the build the spec is handed (SNAP_E2E_HELPER) there for
   // itself, and takes away only what it put, after its holders are ended, so
   // every check after it meets the job as before.
-  it('runs GATE C4 held: the route on, the tab in a holder of the run\'s store, the helper put beside out/main and taken away after', () => {
+  it('runs GATE C4 held: the tab in a holder of the run\'s store, the helper put beside out/main and taken away after', () => {
     const spec = read(SPEC)
     const c4 = spec.slice(spec.indexOf('for (const held of [false, true] as const) {'))
-    expect(spec).toContain('agentSessionsThroughHelper: true, agentHelperDefaultOnMigrated: true')
+    expect(spec).not.toMatch(/ThroughHelper|agentHelperDefaultOnMigrated/)
     expect(spec).toContain("const APP_HELPER = path.resolve(__dirname, '../../out/main/helper/target/release/aicc-helper.exe')")
     expect(spec).toContain("path.join(dataDir, 'helper', 'store')")
     expect(spec).toContain('r.label === sid')
@@ -766,7 +766,7 @@ describe('ci.yml: the Snap e2e dispatch also runs the Services usage spec', () =
     expect(out.startsWith(`${String(step('Run the Snap end-to-end check').env?.SNAP_E2E_OUT)}/`)).toBe(true)
     const spec = read(SERVICES_SPEC)
     expect(spec).toContain('process.env.SERVICES_E2E_OUT')
-    for (const file of ['services-sentinel-v4-readings.json', 'services-simple.png', 'services-simple-light.png', 'services-advanced.png', 'services-advanced-light.png', 'services-in-titlebar.png', 'services-short.png', 'services-short-end.png', 'services-helper-off.png']) expect(spec, file).toContain(`'${file}'`)
+    for (const file of ['services-sentinel-v4-readings.json', 'services-simple.png', 'services-simple-light.png', 'services-advanced.png', 'services-advanced-light.png', 'services-in-titlebar.png', 'services-short.png', 'services-short-end.png', 'services-helper-failed.png']) expect(spec, file).toContain(`'${file}'`)
   })
 
   it('fails the job when its report shows a retried, flaky or failed test, and uploads that report', () => {

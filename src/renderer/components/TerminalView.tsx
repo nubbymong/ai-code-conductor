@@ -54,6 +54,7 @@ import { focusUnlessSplash } from '../lib/splash-hold'
 import { sayConversationNotFound } from '../lib/conversationNotFoundToast'
 import { readResumeNotFoundNote } from '../../shared/resume-not-found'
 import { OPENING_TEXT_NOT_SENT_NOTE } from '../../shared/opening-text-note'
+import { NOT_HELD_LEAD } from '../../shared/not-held-note'
 import { listenForHeldLinks } from '../utils/heldLink'
 import { keptLinkEndsExit, listenForKeptLinks } from '../utils/keptLink'
 import { listenForReach } from '../stores/reachStore'
@@ -263,9 +264,11 @@ const startNoteOrigin = (ptyId: string): string => `start:${ptyId}`
  * on its title. Raised with the tab's run, so a Restart of the tab resolves
  * it; it waits behind another start note up (queue), and its time starts
  * once the tab is on show and the sessions column is on screen (untilSeen),
- * as the bar it replaces stayed until it was read.
+ * as the bar it replaces stayed until it was read. `behind`: it also waits
+ * behind another giver's notice already up (the last run's hang, with its Copy
+ * report), in place of taking its place (2.1.3-beta.44, the not-held line).
  */
-function sayStartNote(ptyId: string, sentence: string): void {
+function sayStartNote(ptyId: string, sentence: string, behind = false): void {
   const line = terminalNoteLine(sentence)
   if (!line) return
   const tabId = parentOfPartnerPtyId(ptyId) ?? ptyId
@@ -280,6 +283,7 @@ function sayStartNote(ptyId: string, sentence: string): void {
     run: tabRunStamp(tab),
     queue: true,
     untilSeen: true,
+    ...(behind ? { behind: true } : {}),
   })
 }
 
@@ -1821,8 +1825,14 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
                 // turn behind the first.
                 const leftOut = !nothingStarted && result && typeof result === 'object' && 'extraArgsLeftOut' in result && typeof result.extraArgsLeftOut === 'string'
                   ? terminalNoteLine(result.extraArgsLeftOut) : ''
+                // 2.1.3-beta.44: a start the session helper did not take
+                // says so here too: written into the terminal it would be
+                // erased by the new terminal's first screen.
+                const notHeld = !nothingStarted && result && typeof result === 'object' && 'notHeld' in result && typeof result.notHeld === 'string'
+                  ? terminalNoteLine(result.notHeld) : ''
                 if (startNote) sayStartNote(sessionId, startNote)
                 if (leftOut) sayStartNote(sessionId, leftOut)
+                if (notHeld) sayStartNote(sessionId, notHeld, true)
                 // 2.1.3-beta.35: a start main
                 // could not give its token files (the batch of owner-only
                 // files failed) went without the app's hooks and tools: the
@@ -2357,9 +2367,14 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       // key's state and action (lib/routeStateToast.ts), the sentence on the
       // toast's title (2.1.3-beta.38, the remote cutover, ADR-046; the older
       // usual-path start it also named was deleted in 2.1.3-beta.40).
-      if ((ssh || !shellOnly) && typeof window.electronAPI.pty.onUsualPathNote === 'function') {
+      // 2.1.3-beta.44: every terminal listens, a terminal-only one too, for a
+      // start the session helper did not take whose answer had already gone.
+      if (typeof window.electronAPI.pty.onUsualPathNote === 'function') {
         unsubUsualPathNote = window.electronAPI.pty.onUsualPathNote(sessionId, (note) => {
           if (disposed) return
+          if (note.startsWith(NOT_HELD_LEAD)) { sayStartNote(sessionId, note, true); return }
+          // A terminal-only tab on this computer is told nothing else here.
+          if (shellOnly && !ssh) return
           // A tab is told two things on this channel in exact words (main: start-notes.ts): the conversation it was asked to resume is nowhere (two words: whether the resume list can start; a tab on this computer from providers/claude/local-launch.ts, a tab on a machine since 2.1.3-beta.42 from remote-helper/index.ts), or it started without its opening text (a tab on this computer). Any other text on a tab on this computer is no note.
           const word = readResumeNotFoundNote(note)
           if (word) { sayConversationNotFound(sessionId, word); return }

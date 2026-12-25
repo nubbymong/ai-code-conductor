@@ -523,7 +523,7 @@ async function heldRun(id: string, holderSid: string, keys: Omit<Keys, 'runs'>, 
   try {
     await until(() => now()?.attached != null && now()?.launch != null, `${id}'s holder to be attached and launched`)
   } catch (err) {
-    throw new Error(`${(err as Error).message}; holders ${[...helper.holders.keys()].join(',')}; wanted ${holderSid}; node-pty ${h.runs.map((r) => r.file).join(',')}; routes ${manager.routesPlain()} ${manager.routesAgents()}; state ${manager.serviceState().state}; log ${managerLog.slice(-4).join(' | ').slice(0, 600)}; told ${JSON.stringify(h.sent.filter(([c]) => c.endsWith(id)).slice(-3)).slice(0, 300)}`)
+    throw new Error(`${(err as Error).message}; holders ${[...helper.holders.keys()].join(',')}; wanted ${holderSid}; node-pty ${h.runs.map((r) => r.file).join(',')}; holds new ${manager.holdsNew()}; state ${manager.serviceState().state}; log ${managerLog.slice(-4).join(' | ').slice(0, 600)}; told ${JSON.stringify(h.sent.filter(([c]) => c.endsWith(id)).slice(-3)).slice(0, 300)}`)
   }
   return runOf(id, now()!, keys)
 }
@@ -1040,7 +1040,7 @@ describe('the session helper on this computer: the real manager', () => {
       hooks: { [DEFAULT_PROVIDER_ID]: { taking: () => true, useHelperHooks: () => 'switched', event: () => {}, ended: (id: string) => { endHelperHooks(id) } } },
     } as never)
     handWindowsPaths(manager)
-    await manager.start({ atStartup: true, plain: true, agents: true })
+    await manager.start({ atStartup: true })
     await until(() => manager.serviceState().state === 'ready', 'the helper to be ready')
     setSessionHelper(manager)
   })

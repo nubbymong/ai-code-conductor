@@ -330,6 +330,9 @@ export class FakeHolder {
   endedAway = false
   /** What its hello offers. */
   caps: string[] = ['core', 'local', 'hooks', 'mcp']
+  /** A holder of this version offers `usual-end` after `caps` (2.1.3-beta.44);
+   *  false stands for an older one, which refuses the field. */
+  offersUsualEnd = true
   /** PARI42 PR 8/9: what `limits.read` answers (null: a type it does not know), and how many `reading.run` it took. */
   limitsAnswer: (() => Json) | null = null
   readingRuns = 0
@@ -526,7 +529,7 @@ export class FakeHolder {
     const [app, mine] = duplexPair()
     const conn = new FakeConn(this, mine)
     this.conns.add(conn)
-    const hello = { proto: [1], helper: { version: this.helperVersion }, os: 'windows', arch: 'x86_64', caps: this.caps, session: { sid: this.sid, state: this.launch ? 'live' : 'new' } }
+    const hello = { proto: [1], helper: { version: this.helperVersion }, os: 'windows', arch: 'x86_64', caps: this.offersUsualEnd ? [...this.caps, 'usual-end'] : this.caps, session: { sid: this.sid, state: this.launch ? 'live' : 'new' } }
     mine.write(`AICC-HELLO ${this.nonce} ${JSON.stringify(hello)}\n`)
     const reader = new FrameReader('app_to_helper')
     mine.on('data', (chunk: Buffer) => {
@@ -645,6 +648,7 @@ export class FakeHolder {
         if (refusal) return err(refusal.code, refusal.text)
         const asked = 'wayland' in m
         if (asked && (m.wayland !== true || !this.caps.includes('wayland'))) return err('bad-field', 'wayland')
+        if ('usualEnd' in m && (!this.offersUsualEnd || m.usualEnd !== true)) return err('bad-field', 'usualEnd')
         // Lane MACP41: `pictures` is read from helper 0.5.0 on, by a holder that offers `picture`.
         if ('pictures' in m && (!this.caps.includes('picture') || !['programs', 'programs-path', 'clipboard'].includes(String(m.pictures)))) return err('bad-field', 'pictures')
         const env = (m.env && typeof m.env === 'object' ? m.env : {}) as Record<string, unknown>
@@ -935,6 +939,8 @@ export class FakeHelper {
   awayClock: (() => number) | null = null
   /** What the hello of each holder `hold` starts from now on offers. */
   holderCaps: string[] = ['core', 'local', 'hooks', 'mcp']
+  /** False: the holders `hold` starts from now on are from before `usual-end`. */
+  holderUsualEnd = true
   /** Each frame of typed input any holder's program gets, with its holder. */
   onTyped: ((h: FakeHolder, bytes: Buffer) => void) | null = null
   /** 2.1.3-beta.34: runs when any holder `hold` starts takes a launch, before its answer (the moment its program starts). */
@@ -972,6 +978,7 @@ export class FakeHelper {
       }
       if (this.holdBusy) h.launch = { t: 'term.launch' }
       h.caps = [...this.holderCaps]
+      h.offersUsualEnd = this.holderUsualEnd
       h.noHalfClose = this.noHalfClose
       h.onTyped = (b) => this.onTyped?.(h, b)
       h.onLaunch = () => this.onLaunch?.(h)

@@ -1927,7 +1927,10 @@ handle list that names only its standard error pipe, and on macOS and Linux it
 closes every descriptor from 3 up as it starts. `--hook-port` (from helper
 0.6.0, ADR-061), given only for a session on the app's own computer, lets the
 holder open the tool events port when asked (below), and `--detach` passes it
-on; without it the holder opens no port.
+on; without it the holder opens no port. `--announce` (from 2.1.3-beta.44),
+which `--detach` gives the holder it starts, has the holder write the line
+`AICC-READY` on stderr once its record is written, so `--detach` waits for
+that line rather than for its next look at the record.
 
 The holder runs in a new session (Unix `setsid`). On Windows it runs as a
 detached process outside the app's job when that job lets a process leave it;
@@ -2225,10 +2228,8 @@ the hello proves it: the app connects, and the hello must carry the record's
 exit recorded first is never written over, and each write of `attached` says
 what is true at that moment.
 
-The helper never removes the store's lock file, `<store>/.lock`; from
-2.1.3-beta.19 the app removes it, with the store, at a start with both helper
-settings off when the store holds nothing else (below). It is held with the
-OS's own file lock while a holder checks for a live holder of its session and
+The helper never removes the store's lock file, `<store>/.lock`; it is held
+with the OS's own file lock while a holder checks for a live holder of its session and
 writes its record, while list mode removes a stale record, and while a holder
 removes its own. So of two holders started for one session at the same moment
 one finds the other's record and live endpoint and exits, and list mode never
@@ -2270,16 +2271,9 @@ rule either: a crashed holder's socket there is refused or missing, and both
 are stale. A missing store lists nothing and is not made. An until-ended
 holder's record is listed with its `lifetime`.
 The app uses list mode at start-up, to attach every held terminal again, and
-for the Machines page. From 2.1.3-beta.15 it also runs it once at a start with
-both helper settings off, no running mark and no agent record, when the
-helper's per-user folder holds a version or staging folder: from the install
-folder (a one-shot run, so no copy is made), and every version folder no
-listed record's `helper` names goes, with the staging folders; a listing that
-fails or does not read removes nothing. From 2.1.3-beta.19 that start also runs
-when the per-user folder holds an empty kept folder or a store holding no more
-than its lock, and, when the listing names no holder and no running mark is
-there, it removes those two and then the per-user folder if it is then empty;
-a record, a link or any other entry in either keeps both.
+for the Machines page. From 2.1.3-beta.44 the helper is always on: every
+start copies it, and once it is up removes every other version folder whose
+version no listed or held record's `helper` names.
 
 **Reading one field (from 2.1.3-beta.19).** `aicc-helper field --file <path
 under home> --key <dotted key>` (macOS and Linux; on Windows it prints
@@ -2334,8 +2328,9 @@ after `health`, last (the usage read, below), and from helper 0.5.0
 below), and from helper 0.6.0 (2.1.3-beta.43) the same with `hook-http` after
 `limits` (the tool events port, below), and from helper 0.6.0 too the same
 with `reading` after `hook-http` (the limits reading, below), and from helper
-0.7.0 (2.1.3-beta.44) the same with `conversation` after `reading`, last (the
-conversation files, below),
+0.7.0 (2.1.3-beta.44) the same with `conversation` after `reading` (the
+conversation files, below), and from 2.1.3-beta.44 the same with `usual-end`
+after `conversation`, last (the usual end, below),
 `session.state` is `new` before a launch and `live`
 after. `app` is only offered: it says the holder takes `appPid` in a
 launch and in an attach (below), and an ack of it allows nothing more.
@@ -2358,7 +2353,8 @@ with or without `local`, the holder's report, and `usage`, with or without
 `local`, the usage read, and `limits`, with or without `local`, the limits
 read, and `hook-http`, beside `local`, the tool events port, and `reading`,
 beside `local`, the limits reading, and `conversation`, beside `local`, the
-session's conversation files (all below). A
+session's conversation files (all below). `usual-end` is only offered: it
+says the holder takes `usualEnd` in a launch, and the app need not ack it. A
 first frame that is raw, or JSON off channel 0, gets `bad-frame`; another type
 `unknown-type`, another version `proto-mismatch`, anything else `bad-field`;
 then the holder closes the connection. With no `hello.ack` in 10 s it sends
@@ -2395,11 +2391,11 @@ the last column of section 8's table):
 
 | Type | Reply | Fields and rules |
 | --- | --- | --- |
-| `term.launch` | `term.launched` `{re, pid}`, and `wayland` for a launch that asked for it (from 2.1.3-beta.25) | `{id, argv, cwd, env, cols, rows}`, `hookKinds` if wanted (from 2.1.3-beta.18), `appPid` if wanted (from 2.1.3-beta.24), on Windows `line` and `conpty` if wanted, on Linux `wayland` if wanted (from 2.1.3-beta.25), `inbox` if wanted (from 2.1.3-beta.31), `reading` if wanted (from helper 0.6.0; the limits reading), and `conversation` if wanted (from helper 0.7.0) (below); once per holder, then `busy`; a program that does not start gets `io`, and a later launch may try again; while the session is ending, `not-found` |
+| `term.launch` | `term.launched` `{re, pid}`, and `wayland` for a launch that asked for it (from 2.1.3-beta.25) | `{id, argv, cwd, env, cols, rows}`, `hookKinds` if wanted (from 2.1.3-beta.18), `appPid` if wanted (from 2.1.3-beta.24), on Windows `line` and `conpty` if wanted, on Linux `wayland` if wanted (from 2.1.3-beta.25), `inbox` if wanted (from 2.1.3-beta.31), `reading` if wanted (from helper 0.6.0; the limits reading), `conversation` if wanted (from helper 0.7.0), and `usualEnd` if wanted (from 2.1.3-beta.44; the usual end) (below); once per holder, then `busy`; a program that does not start gets `io`, and a later launch may try again; while the session is ending, `not-found` |
 | `term.attach` | `term.attached` `{re, from, ring_start, ring_end, truncated, running, code?}` | `{id, from}`, `appPid` if wanted (from 2.1.3-beta.24, below); then the output from `from` on channel 1, then live output; before a launch, or while the session is ending, `not-found` |
 | `term.resize` | `term.resized` `{re}` | `{id, cols, rows}`; only the attached connection, else `not-connected` |
 | `term.detach` | `term.detached` `{re}` | `{id}`; only the attached connection, else `not-connected`; the holder then closes the connection and the session keeps running |
-| `term.end` | `term.ended` `{re, code?}` | `{id}`; ends the session's whole process tree, removes the record and the endpoint, and the holder exits; a `term.end` from another connection while the session is ending gets its own `term.ended`; from 2.1.3-beta.42 the record is removed before any `term.ended` or `term.exit` is sent, waiting for the store's lock up to 5 s and then removing it without the lock |
+| `term.end` | `term.ended` `{re, code?}` | `{id}`; ends the session's whole process tree (a launch with `usualEnd`: the usual end, below; `code` is then left out if the program still runs), removes the record and the endpoint, and the holder exits; a `term.end` from another connection while the session is ending gets its own `term.ended`; from 2.1.3-beta.42 the record is removed before any `term.ended` or `term.exit` is sent, waiting for the store's lock up to 5 s and then removing it without the lock |
 | `term.exit` | none | `{code}`, from the holder to the attached connection, once: after the program's last output, and also when another connection ended the session, which then closes this one |
 | `hook.event` | `hook.taken` `{re, seq, offer?}` | `{id, kind, payload, spent?}`; only on a connection that acked `hooks`, attached or not; while the session is ending, `not-found` (hook events, below); `spent` and `offer` from 2.1.3-beta.31 (hook events and the session's inbox, below) |
 | `event` | none | `{seq, kind, payload, lost?, spent?, held?, refused?}`, from the holder to the attached connection, only if that connection acked `hooks`; the last three from 2.1.3-beta.31, only if it acked `inbox` too (hook events, below) |
@@ -2439,7 +2435,9 @@ stream messages carry no id: a refusal of one has no `re`.
   is added, except `TERM=xterm-256color` on macOS and Linux when `env` has no
   `TERM`. It has at most 1024 entries; a name is 1 to 255 characters with no
   `=` or NUL character, a value at most 32767 characters with no NUL
-  character, and two names that differ only in case are refused on every OS.
+  character. On Windows, where a name is read without case, two names that
+  differ only in case are refused; on macOS and Linux they are two variables
+  (from 2.1.3-beta.44; an earlier holder refuses them on every OS).
   `cols` and `rows` are whole numbers from 1 to 1000.
 - **Launch on Windows: `line` and `conpty`.** A launch may carry two more
   fields, on Windows only; on macOS and Linux either is `bad-field`, and a
@@ -2619,6 +2617,19 @@ stream messages carry no id: a refusal of one has no `re`.
   to reach it. The holder stays, so the app can read the last output and the
   exit code: it waits up to 2 s for the output that is still coming before it
   reports the exit.
+- **The usual end (capability `usual-end`, from 2.1.3-beta.44).** A launch with
+  `usualEnd: true` (the only value; otherwise the field is left out) is a plain
+  terminal's. It ends as the app's own terminal would without the helper, not
+  by the tree rule above. On Windows the job ends nothing when it closes and
+  lets a process leave it; ending closes the pseudoconsole, which ends what is
+  attached to that console, and a process with a window or a console of its
+  own runs on. The console is closed when the program exits on its own too, so
+  a process still attached to it ends then. On macOS and Linux ending sends
+  hangup to the first process only, as a closed terminal does, and no kill: a
+  process kept from a hangup (`nohup`), or in another session, runs on. A
+  holder that is itself ended takes what a closed terminal would: on Windows
+  what is attached to its console, on macOS and Linux what the system's
+  hangup reaches.
 - **The away clock.** With no connection attached, the holder ends its session
   after `away` seconds, counted from its start, from each detach and from each
   attached connection that drops. An attach stops the clock. The clock and an
@@ -2664,7 +2675,8 @@ of section 8 (R7) is a separate capability that also carries
 holder instead of the hooks gateway. A holder from 2.1.3-beta.8 offers `hooks`
 in its hello. The app acks `["core","local","hooks"]` only on the connections
 of a Claude Code session, or (from 2.1.3-beta.18) a Codex session, it started
-through the holder (the agent sessions' setting, off by default), and only
+through the holder (on this computer, every such session it holds, from
+2.1.3-beta.44), and only
 when the hello offers `hooks`; every other connection acks `["core","local"]`
 and is never sent a hook event. For such a Claude Code session, while the
 hooks gateway is on and listening, the app switches the session's settings
@@ -3012,8 +3024,7 @@ through its holder to the app, so the Conductor tools no longer depend on a
 port of one app run. These are the three messages section 8 names for R8, on
 a holder's own endpoint. A holder from 2.1.3-beta.10 offers `mcp` in its
 hello. From 2.1.3-beta.11 the app acks it and names the relay to a held
-session's CLI, behind the agent sessions' setting ("What the app wires",
-below). The holder only numbers a stream
+session's CLI ("What the app wires", below). The holder only numbers a stream
 and passes its messages on: it reads no message, and runs, opens and writes
 nothing for one. Fixtures: the `mcp` part of `helper/fixtures/local.json`, and
 for kept streams (capability `away`, from 2.1.3-beta.12, the tool half of
@@ -3104,8 +3115,9 @@ protocol change 9) its `away` part.
   acked `away`, which is kept (below); it is not told itself, and no tool
   message follows its last word, as no hook event does. A holder that ends
   tells no one: each relay reads the end of its connection.
-- **What the app wires (2.1.3-beta.11).** With the agent sessions' setting
-  on (it is off by default), each connection of a held agent session acks
+- **What the app wires (2.1.3-beta.11).** Each connection of a held agent
+  session (on this computer, from 2.1.3-beta.44, every one the helper can
+  hold) acks
   `mcp`, and the session's CLI is given the relay as its `conductor` tool
   server: the helper copy's path, then `mcp --store <folder> --session
   <sid>`. A Claude Code session's per-session MCP config file is switched to
@@ -4106,7 +4118,7 @@ tests: `helper/tests/reading.rs`. The app's side: the provider package's
 `limitsReading` and `src/main/remote-helper/machine-limits.ts`.
 
 **The conversation files (capability `conversation`, from helper 0.7.0,
-2.1.3-beta.44).** A holder offers `conversation` last, on every system. A
+2.1.3-beta.44).** A holder offers `conversation` on every system. A
 connection that acks it beside `local` may list and read the conversation
 files of its own session; no helper mode acks it, and a connection that did not
 gets `unknown-type` and a close. A holder from before 0.7.0 does not offer it

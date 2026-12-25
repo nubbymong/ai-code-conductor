@@ -1440,7 +1440,7 @@ describe('an app update on Windows, the whole round (plan section B2)', () => {
       })
       self = m
       made.push(m)
-      starts.push(m.start({ atStartup: true, plain: true }))
+      starts.push(m.start({ atStartup: true }))
       return m
     }
     /** The app exits for the installer (app.exit): no quit, so nothing more

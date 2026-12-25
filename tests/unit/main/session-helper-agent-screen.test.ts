@@ -1,4 +1,4 @@
-// 2.1.3-beta.14 B2: with the agent sessions' setting on, a
+// 2.1.3-beta.14 B2: a
 // held agent session of a provider the manager is given in deps.screens
 // (app-wiring.ts gives Codex's) asks on its connections for the holder's
 // screen reads and the screen's title, and its terminal hands out the read
@@ -52,7 +52,7 @@ const SHELL = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe'
 const agentOpts = () => ({ name: 'xterm-256color', cols: 120, rows: 30, cwd: CWD, env: { Path: 'C:\\Windows' }, useConpty: true })
 const codexTab = (sessionId: string) => ({ sessionId, kind: 'codex' as const })
 const claudeTab = (sessionId: string) => ({ sessionId, kind: 'claude' as const })
-const ON_AGENTS = { atStartup: true, plain: false, agents: true }
+const ON = { atStartup: true }
 
 const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms))
 async function until(cond: () => boolean, what: string, ms = 3000): Promise<void> {
@@ -89,7 +89,7 @@ function makeManager(over: Partial<ConstructorParameters<typeof SessionHelperMan
 }
 
 async function startedWith(m: SessionHelperManager): Promise<SessionHelperManager> {
-  await m.start(ON_AGENTS)
+  await m.start(ON)
   await until(() => m.serviceState().state === 'ready', 'the helper to be ready')
   setSessionHelper(m)
   return m
