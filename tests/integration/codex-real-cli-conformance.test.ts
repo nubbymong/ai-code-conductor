@@ -121,7 +121,7 @@ import { execFileSync } from 'node:child_process'
 import { Terminal } from '@xterm/headless'
 import { spawn as spawnPty, type IPty } from 'node-pty'
 import { howItStands, startTerminal } from './codex-conformance-terminal'
-import { readXtermScreen, readCodexScreen, createCodexTitleWatch, codexComposerDraft, codexTextTyped, codexPromptKeeps, codexSandboxScreen, CODEX_SANDBOX_SCREEN_WORDS, CODEX_MXC_FAILURE_WORDS, codexCommandTyped, codexFooterReading, codexFooterModels, codexModelLine, codexBackgroundTerminals, CODEX_MODEL_LINE_MIN_VERSION, codexDialogShown, codexListShown, type ScreenLine } from '../../src/shared/codex-screen'
+import { readXtermScreen, readCodexScreen, createCodexTitleWatch, codexComposerDraft, codexTextTyped, codexPromptKeeps, codexSandboxScreen, CODEX_SANDBOX_SCREEN_WORDS, CODEX_MXC_FAILURE_WORDS, codexCommandTyped, codexFooterReading, codexFooterModels, codexModelLine, codexBackgroundTerminals, CODEX_MODEL_LINE_MIN_VERSION, codexDialogShown, codexListShown, codexPromptBoxText, type ScreenLine } from '../../src/shared/codex-screen'
 import { pasteShown, pasteParts } from '../helpers/codex-paste-shown'
 import { wholeJsonLines } from '../helpers/whole-json-lines'
 import { codexLeadingFlags, codexDenyProfileArgs, codexWindowsSandboxArgs, codexConductorToolFlags, codexLoopbackToolEntries, codexRelayEntries, codexDaemonAutoStartOffArgs, CODEX_DAEMON_AUTO_START_OFF } from '../../src/main/providers/codex/session-flags'
@@ -129,6 +129,7 @@ import { codexHookConfigArgs, codexHookCommand, CODEX_HOOK_SCRIPT, CODEX_HOOK_WR
 import { routeAttentionEvent } from '../../src/main/attention-source'
 import { questionScreenKey, questionScreenOutput, forgetQuestionWatch } from '../../src/main/question-watch'
 import type { HookEvent } from '../../src/shared/hook-types'
+import type { PromptButtonResult } from '../../src/shared/types'
 import { createToolStandIn, type ToolStandInEvent } from './codex-tool-stand-in'
 import { askCodexMxcInBackground } from '../../src/main/providers/codex/index'
 import { codexMxcReadingFor } from '../../src/main/providers/codex/discovery'
@@ -1229,6 +1230,8 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
   let startedOn = ''
   /** The words this block's Codex starts with: a tab's leading flags, and the daemon entry. */
   let f6Args: string[] = []
+  /** TYPE44: told once each chunk of output has been drawn, while a door's call is watched. */
+  let onScreen: (() => void) | null = null
 
   const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
   const settled = () => new Promise<boolean>((r) => { if (!term) { r(false); return } term.write('', () => r(true)) })
@@ -1344,7 +1347,7 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
     term.onData((d) => { child?.write(d) })
     child = startTerminal(spawnPty, file, argv, { name: 'xterm-256color', cols: F6_COLS, rows: F6_ROWS, cwd: dirs.work, env, ...mode.options })
     titles = createCodexTitleWatch()
-    child.onData((d) => { term?.write(d); titles.feed(d) })
+    child.onData((d) => { term?.write(d, () => onScreen?.()); titles.feed(d) })
     child.onExit(({ exitCode }) => { exited = exitCode })
     note(`F6 setup: ${mode.id} ConPTY on ${OS_TAG}; ${F6_COLS}x${F6_ROWS}; model stand-in on 127.0.0.1:${port}`)
     // The screens Codex may show before its composer (probe P11's rules).
@@ -1508,8 +1511,56 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
     await rawReading('c: emoji in a bracketed paste', 'ann-paste-emoji-1', `${PASTE_START}${text}${PASTE_END}`, text)
   }, F6_CASE_MS)
 
+  /** TYPE44: the screen's rows as a watched call keeps them. */
+  const keptRows = (): string[] => screen().map((l) => l.text).filter((t) => t.trim() !== '').slice(-14)
+  /** The screens kept of one watched call: the first ones and the latest. */
+  const SCREENS_KEPT = 60
+  /** TYPE44: one call of a door of the app, and, where its answer is not sent, what it did: the rows just before its
+   *  first write, each different screen drawn after it with the time since that write, the writes, the door's own
+   *  lines, and at the answer the rows, the draft and box text the app reads, whether it reads a list and the window
+   *  title. All read at the answer, before anything waits for the turn; no wait is added and nothing is tried twice. */
+  async function watched<T>(what: string, sent: (r: T) => boolean, call: (deps: ComposerSubmitDeps) => Promise<T>): Promise<T> {
+    const deps = doorDeps()
+    const began = Date.now()
+    let wroteAt: number | null = null
+    let rowsBefore: string[] = []
+    let last = ''
+    const screens: Array<{ ms: number; rows: string[] }> = []
+    const writes: Array<{ ms: number; data: string }> = []
+    const lines: string[] = []
+    onScreen = () => {
+      if (wroteAt === null) return
+      const rows = keptRows()
+      const seen = rows.join(LF)
+      if (seen === last) return
+      last = seen
+      screens.push({ ms: Date.now() - wroteAt, rows })
+      if (screens.length > SCREENS_KEPT) screens.splice(SCREENS_KEPT / 2, 1)
+    }
+    try {
+      const result = await call({
+        ...deps,
+        write: (d) => {
+          if (wroteAt === null) { rowsBefore = keptRows(); last = rowsBefore.join(LF); wroteAt = Date.now() }
+          writes.push({ ms: Date.now() - wroteAt, data: d.slice(0, 200) })
+          deps.write(d)
+        },
+        log: (msg, tag) => { lines.push(msg); deps.log?.(msg, tag) },
+      })
+      if (!sent(result)) {
+        const at = screen()
+        record({
+          case: `not sent: ${what}`, result, msToWrite: wroteAt === null ? null : wroteAt - began, msToAnswer: wroteAt === null ? null : Date.now() - wroteAt,
+          writes, rowsBefore, screens, rows: keptRows(), draft: codexComposerDraft(at, null), box: codexPromptBoxText(at, null),
+          list: codexListShown(at, null), title, log: lines,
+        })
+      }
+      return result
+    } finally { onScreen = null }
+  }
+
   /** The app's own prompt door into this Codex: submitToCodexComposer with `paste`. */
-  const door = (text: string): Promise<ComposerSubmitResult> => submitToCodexComposer(text, doorDeps(), { readyWaitMs: 20_000, paste: true })
+  const door = (text: string): Promise<ComposerSubmitResult> => watched<ComposerSubmitResult>('the prompt door', (r) => r.delivered, (deps) => submitToCodexComposer(text, deps, { readyWaitMs: 20_000, paste: true }))
   function doorDeps(): ComposerSubmitDeps {
     return {
       readScreen: () => screen(),
@@ -1525,8 +1576,8 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
     }
   }
   /** A prompt button's Send, through the package's own member, which hands a command line to the composer as one. */
-  const button = (text: string) => codexDoorMembers({ has: () => true, submit: (_id, t, o) => submitToCodexComposer(t, doorDeps(), o) })
-    .prompt('f6', text, { readyWaitMs: 20_000, maxCodePoints: 4_000, enterDelayMs: 0 }, {} as never)
+  const button = (text: string) => watched('a prompt button', (r: PromptButtonResult) => r.outcome === 'sent', (deps) => codexDoorMembers({ has: () => true, submit: (_id, t, o) => submitToCodexComposer(t, deps, o) })
+    .prompt('f6', text, { readyWaitMs: 20_000, maxCodePoints: 4_000, enterDelayMs: 0 }, {} as never))
 
   it('the start was on a file the app merged (ADR-068): the user\'s key binding left out whole, its other setting brought', () => {
     expect(startedOn).toContain('project_doc_max_bytes = 65536')
