@@ -166,6 +166,23 @@
       ],
       "min": 0.7
     },
+    "tab": {
+      "parts": [
+        {
+          "file": "src/renderer/components/Sidebar.tsx",
+          "testid": "running-list"
+        },
+        {
+          "file": "src/renderer/components/SessionStatusStrip.tsx",
+          "testid": "strip-account-pill"
+        },
+        {
+          "map": "status-strip.effort.pill"
+        }
+      ],
+      "min": 0,
+      "max": 1
+    },
     "whole": {
       "parts": [
         {
@@ -521,10 +538,7 @@
       "title": "The same line for Codex",
       "says": "A Codex session has the same strip, with what Codex reports: its own account, context and limits.",
       "words": "codex other assistant gpt",
-      "view": [
-        "strip",
-        "whole"
-      ],
+      "view": ["tab"],
       "rest": "after",
       "cut": true,
       "shows": [
@@ -573,10 +587,7 @@
       "title": "A plain terminal",
       "says": "A plain terminal has no model and no limits, so its strip shows neither.",
       "words": "terminal shell plain",
-      "view": [
-        "strip",
-        "whole"
-      ],
+      "view": ["tab"],
       "rest": "after",
       "cut": true,
       "acts": [
