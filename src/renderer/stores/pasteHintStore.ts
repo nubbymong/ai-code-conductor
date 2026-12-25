@@ -107,12 +107,18 @@ interface PasteHintState {
   /** The tab's toast drew the notice `key`: an `untilSeen` one's time starts
    *  (once). */
   seen: (sessionId: string, key: number) => void
+  /** The notice `key` on show is not the one the tab's toast draws (a canvas
+   *  decision not delivered has its place, waitsBehind): its time stops, and
+   *  seen() gives it the whole of it once it is drawn. */
+  cover: (sessionId: string, key: number) => void
 }
 
 let lastKey = 0
 const timers = new Map<string, ReturnType<typeof setTimeout>>()
 /** The `untilSeen` notices whose time has started. */
 const seenKeys = new Set<number>()
+/** The notices a canvas decision covers (cover()), until they are drawn. */
+const coveredKeys = new Set<number>()
 
 function stopTimer(sessionId: string): void {
   const t = timers.get(sessionId)
@@ -128,9 +134,10 @@ function without<T>(map: Record<string, T>, id: string): Record<string, T> {
 }
 
 /** 2.1.3-beta.44: a start's note with a time never covers a notice that needs
- *  an answer, whichever of the two came first. From one giver, the newer word
- *  is the answer and takes its place. */
-function waitsBehind(note: TabNotice, answer: TabNotice | undefined): boolean {
+ *  an answer, whichever of the two came first; the tab's canvas decision not
+ *  delivered is one too (components/TabToast.tsx). From one giver, the newer
+ *  word is the answer and takes its place. */
+export function waitsBehind(note: TabNotice, answer: TabNotice | undefined): boolean {
   return !!answer && answer.ms === null && !!note.queue && note.ms !== null
     && (note.origin === undefined || note.origin !== answer.origin)
 }
@@ -181,8 +188,10 @@ export const usePasteHintStore = create<PasteHintState>((set, get) => {
       const held = get().held[sessionId]
       const line = () => get().queued[sessionId] ?? []
       // A start note up when a notice that needs an answer arrives goes to the
-      // head of the line, and the answer is on show at once.
-      if (up && waitsBehind(up, notice)) {
+      // head of the line, and the answer is on show at once. So does one a
+      // canvas decision covers when another giver speaks: it is not read yet.
+      const unread = !!up && coveredKeys.has(up.key) && up.origin !== notice.origin && !(notice.queue && up.queue)
+      if (up && (unread || waitsBehind(up, notice))) {
         set((s) => ({ queued: { ...s.queued, [sessionId]: [up, ...line()] } }))
       } else if (waitsBehind(notice, held) || (up && ((notice.queue && up.queue) || (notice.behind && up.origin !== notice.origin)))) {
         // A start note while such a notice waits, or while another note is up,
@@ -235,17 +244,25 @@ export const usePasteHintStore = create<PasteHintState>((set, get) => {
     hold: (sessionId) => stopTimer(sessionId),
     release: (sessionId) => {
       const shown = get().notices[sessionId]
-      if (!shown || shown.ms === null) return
+      if (!shown || shown.ms === null || coveredKeys.has(shown.key)) return
       if (shown.untilSeen) seenKeys.add(shown.key)
       stopTimer(sessionId)
       startTimer(sessionId, shown.key, TOAST_LEAVE_MS)
     },
     seen: (sessionId, key) => {
       const shown = get().notices[sessionId]
-      if (!shown || shown.key !== key || !shown.untilSeen || shown.ms === null || seenKeys.has(key)) return
+      if (!shown || shown.key !== key || shown.ms === null) return
+      // One that was covered starts its time again, whole.
+      if (!coveredKeys.delete(key) && (!shown.untilSeen || seenKeys.has(key))) return
       seenKeys.add(key)
       stopTimer(sessionId)
       startTimer(sessionId, key, shown.ms)
+    },
+    cover: (sessionId, key) => {
+      if (get().notices[sessionId]?.key !== key) return
+      coveredKeys.add(key)
+      seenKeys.delete(key)
+      stopTimer(sessionId)
     },
   }
 })

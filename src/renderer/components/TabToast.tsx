@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { usePasteHintStore, type TabNotice } from '../stores/pasteHintStore'
+import { usePasteHintStore, waitsBehind, type TabNotice } from '../stores/pasteHintStore'
 import { useSessionStore, type Session } from '../stores/sessionStore'
 import { useSurfaceOnScreen } from '../stores/paneOcclusionStore'
 import { DotsButton, ItemMenu, menuRule, type MenuEntry } from './ui/ItemMenu'
@@ -252,11 +252,15 @@ export const TOAST_LIP_PX = 29
 
 /** The notice the tab's toast draws now: the store's (unless raised in a run
  *  of the tab that has since restarted: a Disconnected the tab's Restart
- *  answered is over), else its canvas decision not delivered. */
-function useTabNotice(sessionId: string, stamp: string): { shown: TabNotice | null; notice: DrawnNotice | null } {
+ *  answered is over), else its canvas decision not delivered. A start's note
+ *  with a time gives way to that decision (waitsBehind): `covered` is its
+ *  key, and it comes on show after the decision. */
+function useTabNotice(sessionId: string, stamp: string): { shown: TabNotice | null; notice: DrawnNotice | null; covered: number | null } {
   const shown = usePasteHintStore((s) => s.notices[sessionId] ?? null)
   const decision = useDecisionNotice(sessionId, useCanvasDecisionNotices(sessionId))
-  return { shown, notice: (shown && !runHolds(shown.run, stamp) ? null : shown) ?? decision }
+  const live = shown && !runHolds(shown.run, stamp) ? null : shown
+  const covered = live && decision && waitsBehind(live, decision) ? live.key : null
+  return { shown, notice: covered === null ? live ?? decision : decision, covered }
 }
 
 /**
@@ -326,7 +330,7 @@ export function tabToastBand(sessionId: string): { left: number; right: number; 
  *  puts that tab's notice in place without a rise. */
 export function TabToast({ sessionId }: { sessionId: string }) {
   const stamp = useSessionStore((s) => tabRunStamp(s.sessions.find((x) => x.id === sessionId)))
-  const { shown, notice } = useTabNotice(sessionId, stamp)
+  const { shown, notice, covered } = useTabNotice(sessionId, stamp)
   // What the lip shows: the notice on show, or the last one while it falls.
   const [drawn, setDrawn] = useState<DrawnNotice | null>(notice)
   const [open, setOpen] = useState(notice !== null)
@@ -389,8 +393,9 @@ export function TabToast({ sessionId }: { sessionId: string }) {
   // is shown (TabOnScreen), and a note drawn there is not seen.
   const onScreen = useSurfaceOnScreen()
   useEffect(() => {
-    if (onScreen && drawn && shown && drawn.key === shown.key) usePasteHintStore.getState().seen(sessionId, drawn.key)
-  }, [onScreen, drawn, shown, sessionId])
+    if (covered !== null) usePasteHintStore.getState().cover(sessionId, covered)
+    else if (onScreen && drawn && shown && drawn.key === shown.key) usePasteHintStore.getState().seen(sessionId, drawn.key)
+  }, [onScreen, drawn, shown, covered, sessionId])
 
   // The notice on show changed.
   useEffect(() => {
