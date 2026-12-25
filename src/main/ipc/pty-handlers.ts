@@ -1733,9 +1733,10 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
       // laundered the same model-chosen path through a different file (second
       // pass, 2026-08-15). Only the configured directory may become a served root.
 
-      // A config's New conversation each time, on this computer: every refusal
-      // is behind, so from here the start begins one as any such start does,
-      // for what is told of it too. A session the helper kept for the tab is
+      // A config's New conversation each time, on this computer: the door's own
+      // checks are behind, so from here the start begins one as any such start
+      // does, for what is told of it too. A start refused after this lets go of
+      // nothing: the drop is at the adoption. A session the helper kept for the tab is
       // taken over by its own record, with its conversation, whatever this
       // says, so its saved conversation stays on the start and on the labels.
       const startsNewHere = !options?.ssh && startsWhenStarted(resolvedOptions)

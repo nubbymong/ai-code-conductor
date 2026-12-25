@@ -65,6 +65,7 @@ export function onFreshStart(drop: FreshStartDrop): void {
  * copy of its config runs) leaves nothing for a later plain Restart to carry
  * on with: the user asked not to carry that conversation on. Only `true`
  * counts (startsFresh). It can only remove a resume, never add one.
+ * Its other caller is the adoption in pty-manager.ts, once a process runs.
  */
 export function dropResumeAtFreshStart(sessionId: string, options: object | null | undefined): void {
   if (!options || !startsFresh(options)) return
