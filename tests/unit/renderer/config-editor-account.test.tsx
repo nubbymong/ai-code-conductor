@@ -18,6 +18,9 @@ import { composeRendererProviders } from '../../../src/renderer/providers'
 import { tryGetRendererProvider } from '../../../src/renderer/providers/core'
 import { PROVIDER_IDS } from '../../../src/shared/providers'
 import { useProviderAccountsStore } from '../../../src/renderer/stores/providerAccountsStore'
+import { useRegistryStore } from '../../../src/renderer/stores/registryStore'
+import { withServedRows } from '../../../src/shared/model-registry'
+import servedJson from '../../../resources/model-registry-where-served.json'
 import { mountEditor, stubBridge, resetStores, savedConfig, buildBox, BUILD_BOX, type Mounted } from '../../helpers/config-editor'
 import { snapshot, work, personal, local, old, parked, gone } from './accounts-snapshot-harness'
 
@@ -179,5 +182,44 @@ describe('ACCOUNT: on a machine', () => {
     n.type('field-name', 'ops'); n.press(`machine-${BUILD_BOX.did}`)
     expect(n.ux('account-confirm')).toBeNull()
     expect(n.state('field-account')).toBeNull()
+  })
+})
+
+// 2.1.3-beta.44: the Model menu offers what the account chosen here is served.
+describe('ACCOUNT: the models of the account', () => {
+  const MARKED = servedJson.models[0]
+  const only = { ids: [MARKED.id], whole: false }
+  const HERE = PROVIDER_IDS.find((id) => tryGetRendererProvider(id)?.configForm?.hasAccount === false)!
+  const before = useRegistryStore.getState().registry
+  beforeEach(() => { useRegistryStore.setState({ registry: withServedRows(before, servedJson as never) }) })
+  afterEach(() => { act(() => { useRegistryStore.setState({ registry: before }) }) })
+  /** Whether the Model menu, its fold opened, holds the marked model. */
+  const offers = (n: Mounted) => {
+    n.press('field-model')
+    const more = document.querySelector<HTMLButtonElement>('[data-testid="model-menu-more"]')
+    if (more && !document.querySelector('[data-testid="model-menu-more-list"]')) act(() => { more.click() })
+    const seen = (document.querySelector('[data-testid="model-menu"]')?.textContent ?? '').includes(MARKED.label)
+    n.press('field-model')
+    return seen
+  }
+
+  it('with an account field, offers the models of the account chosen: one its whole list lacks is left out until another account is chosen', async () => {
+    open([as({ ...work, servedModels: { ids: ['gpt-5.5'], whole: true } }), as(personal)])
+    const n = await mount()
+    n.type('field-name', 'api-server'); n.type('field-folder', 'C:\\proj')
+    const lacked = () => { n.press('field-model'); const t = document.querySelector('[data-testid="model-menu"]')!.textContent ?? ''; n.press('field-model'); return t.includes('GPT-5.2') }
+    expect(lacked()).toBe(false)
+    n.press('field-account'); pick('acc-personal')
+    expect(lacked()).toBe(true)
+  })
+
+  it('with no account field, offers a model offered only where served when the account the config last ran on is served it', async () => {
+    const holder = (servedModels: typeof only | undefined) => ({ ...work, providerId: HERE, legacyId: 'profile-1', servedModels })
+    for (const [served, seen] of [[only, true], [undefined, false]] as const) {
+      useProviderAccountsStore.setState({ snapshot: snapshot({ accounts: [holder(served)], externalDefaults: [] }), loaded: true })
+      const n = await mountEditor({ initial: savedConfig({ provider: HERE, profileId: 'profile-1' }), initialProvider: HERE })
+      expect(offers(n), String(seen)).toBe(seen)
+      n.unmount()
+    }
   })
 })

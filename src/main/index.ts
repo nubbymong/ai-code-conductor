@@ -41,7 +41,7 @@ import {
 } from './canvas/ccc-ux-protocol'
 
 import { startStatuslineWatcher, healGlobalStatusline } from './session-signals/status-file'
-import { setTranscriptPathSink, setStatuslineUsageSink } from './session-signals/status'
+import { setTranscriptPathSink, setStatuslineUsageSink, setStatuslineModelSink } from './session-signals/status'
 import { recordLiveUsageForSession, setClaudeAccountDataAllowed, setClaudeSignInProblem, setClaudeSignInProblems, setLiveUsageTranscriptProfile, setLiveUsageSessionReports, setProviderUsageSource, startAccountUsageChecker, stopAccountUsageChecker } from './usage/account-usage'
 import { pruneRemovedAccountsUsage, setUsageCheckerTurnHook, setUsageRepairBuild } from './usage/account-usage'
 import { throwawayExpiryTurn, type ThrowawayExpiryDeps, type ThrowawayRegistryAccount } from './throwaway-expiry'
@@ -113,7 +113,7 @@ import { registerLegacyVersionHandlers } from './ipc/legacy-version-handlers'
 import { registerMemoryHandlers } from './ipc/memory-handlers'
 import { initTokenomics, shutdownTokenomics, getTokenomicsSupervisor, noteTokenomicsSessionAccount, applyTokenomicsSettings, isTokenomicsAsleep } from './tokenomics/tokenomics-service'
 import { createTranscriptAttribution, profileOfTranscript, type TkProfileFolders } from './tokenomics/tk-attribution'
-import { getClaudeProfileId, sessionsOnProfile } from './claude-account-identity'
+import { getClaudeProfileId, sessionsOnProfile, sessionAccountProfile } from './claude-account-identity'
 import { registerTokenomics2Handlers } from './ipc/tokenomics2-handlers'
 import { registerGitHubHandlers } from './ipc/github-handlers'
 import { registerHooksHandlers } from './ipc/hooks-handlers'
@@ -130,7 +130,8 @@ import { registerCodexReviewHandlers } from './ipc/codex-review-handlers'
 import { registerExeHandlers, stopAllCapturedRuns } from './ipc/exe-handlers'
 import { registerRegistryHandlers } from './ipc/registry-handlers'
 import { sentinelModelDataChanged } from './sentinel/index'
-import { refreshModelRegistry } from './model-registry-service'
+import { refreshModelRegistry, getRegistry as modelRegistry } from './model-registry-service'
+import { whereServedModelOf } from '../shared/model-registry'
 import { startSentinel } from './ipc/sentinel-handlers'
 import { registerChannelHandlers } from './ipc/channel-handlers'
 import { registerWatchdogHandlers } from './ipc/watchdog-handlers'
@@ -1795,6 +1796,12 @@ if (!gotTheLock) {
     // an SSH tab's figure (no local profile) is filed under the profile with
     // that email.
     setStatuslineUsageSink((sid, buckets, hasCredits, transcriptPath, accountEmail) => recordLiveUsageForSession(sid, buckets, hasCredits, transcriptPath, Date.now(), accountEmail))
+    // 2.1.3-beta.44: a session that runs a model marked "only where served" shows its account is served it.
+    setStatuslineModelSink((sid, model) => {
+      const served = whereServedModelOf(modelRegistry(), model)
+      const profile = served ? sessionAccountProfile(sid) : undefined
+      if (served && profile) getAccountsService()?.noteModelRan(profile, served)
+    })
     // A session launched without the app's status line
     // reports no figure, so the page fetches its account as before.
     setLiveUsageSessionReports((sid) => !sessionLaunchedWithoutAppStatusLine(sid))

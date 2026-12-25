@@ -22,6 +22,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { useConfigStore, type TerminalConfig } from '../stores/configStore'
 import { useRegistryStore } from '../stores/registryStore'
+import { useProviderAccountsStore } from '../stores/providerAccountsStore'
+import { registryForAccount } from '../../shared/model-registry'
+import { sessionServedModels } from '../utils/accountChip'
 import { useSettingsStore } from '../stores/settingsStore'
 import { useHostAccountsStore } from '../stores/hostAccountsStore'
 import { forgetConfigAccount } from '../stores/configAccountsStore'
@@ -183,6 +186,12 @@ export default function ConfigEditor({ onConfirm, onCancel, initial, liveSession
     return s ? { ...s, neverStarted: true } : null
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [d, registry, gate, account.accountId, account.machineAccountId])
+  // 2.1.3-beta.44: the Model menu offers what the account chosen here is served. A harness with no account field here:
+  // the account the config last ran on, else (on this computer) its default.
+  const served = useProviderAccountsStore((s) => {
+    if (accountProvider) return s.snapshot?.accounts.find((a) => a.id === (account.accountId || account.machineShownId))?.servedModels
+    return record ? sessionServedModels(d.harness as ProviderId, record, s.snapshot) : undefined
+  })
 
   const openMachines = (detail: OpenMachinesDetail) => {
     onCancel()
@@ -381,7 +390,7 @@ export default function ConfigEditor({ onConfirm, onCancel, initial, liveSession
                 onAction={openAccounts}
               />
 
-              {rows.has('field-model') && <ModelEffortFields d={d} update={update} registry={registry} record={record} />}
+              {rows.has('field-model') && <ModelEffortFields d={d} update={update} registry={registryForAccount(registry, served)} record={record} />}
 
               <MoreSection
                 id="config-editor-groups"

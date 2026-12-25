@@ -236,6 +236,13 @@ export function setStatuslineUsageSink(sink: StatuslineUsageSink): void {
   statuslineUsageSink = sink
 }
 
+// 2.1.3-beta.44: the model each session says it runs, for what its account is
+// served (accounts-service noteModelRan). A sink, as the two above are.
+let modelRanSink: ((sessionId: string, model: string) => void) | null = null
+export function setStatuslineModelSink(sink: (sessionId: string, model: string) => void): void {
+  modelRanSink = sink
+}
+
 /** How the fan-out reads a payload's usage. */
 export interface DeliverStatusOptions {
   /** The bars are this computer's own reading of the account, not the
@@ -328,6 +335,9 @@ export function deliverStatus(data: StatuslineData, getWindow: (() => BrowserWin
   // initSentinel: sentinelObserve is a no-op when the observer is not yet set.
   const rawModel = data.modelId ?? data.model
   if (typeof rawModel === 'string' && rawModel) {
+    if (data.sessionId && modelRanSink) {
+      try { modelRanSink(data.sessionId, rawModel) } catch { /* sink must not break fan-out */ }
+    }
     try { sentinelObserve({ kind: 'model', value: rawModel, source: 'statusline' }) } catch { /* must not break fan-out */ }
   }
 }
