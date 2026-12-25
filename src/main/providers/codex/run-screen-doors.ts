@@ -73,10 +73,12 @@ const COMMAND_LINE = new RegExp(`${CODEX_COMMAND_NAME.source}(?: [^\\r\\n]*)?$`)
 const commandLine = (text: string): { command?: true } => (COMMAND_LINE.test(text) ? { command: true } : {})
 
 /** #853, #851: what a text does while a turn runs. A plain message goes into
- *  it, as a Claude Code session takes one. A "/" line Codex does not run in
- *  a turn waits for no turn: it gets the ready prompt or is not sent. */
+ *  it, as a Claude Code session takes one, whatever its first sign: a folder
+ *  path is one (CODEX_COMMAND_NAME says what a command is). A command Codex
+ *  does not run in a turn waits for no turn: it gets the ready prompt or is
+ *  not sent. */
 function turnRule(text: string): { whileWorking?: 'take'; command?: true } {
-  if (!text.trimStart().startsWith('/')) return { whileWorking: 'take' }
+  if (!CODEX_COMMAND_NAME.test(text.trimStart())) return { whileWorking: 'take' }
   return codexControlLine(text) === 'take' ? { whileWorking: 'take', command: true } : {}
 }
 
