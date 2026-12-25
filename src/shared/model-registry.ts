@@ -1022,10 +1022,11 @@ export function registryForAccount(registry: ModelRegistry, served: ServedModels
   }
 }
 
-/** The id of the marked model a running session's model name is, or null. */
+/** The id of the marked model a running session's model name is, or null: its id or an alias of it, as written or with a
+ *  date or a context size after it (isDatedOrBracketedForm). A name a pattern would place on a row is not that model. */
 export function whereServedModelOf(registry: ModelRegistry, name: string): string | null {
-  const { id, known } = resolveModelInfo(registry, name)
-  return known && registry.models.some((m) => m.id === id && m.onlyWhereServed) ? id : null
+  const is = (own: string): boolean => name === own || isDatedOrBracketedForm(name, own)
+  return registry.models.find((m) => m.onlyWhereServed && (is(m.id) || (Array.isArray(m.aliases) && m.aliases.some(is))))?.id ?? null
 }
 
 // ── The Codex models from the installed Codex's own list ──
