@@ -398,6 +398,19 @@ describe('bounds', () => {
   })
 })
 
+describe('the bound of one machine, with more than one file', () => {
+  it('reads no further file of a machine once its copies are full', async () => {
+    const mc = createMachineConversations(deps({ machineMax: 100 }))
+    const t = watch(mc, 'tab1')
+    t.machine.put(1, said('x'.repeat(120)))
+    t.machine.put(2, said('y'))
+    await t.turn()
+    expect(t.machine.asked.filter((a) => a.startsWith('read 2'))).toEqual([])
+    expect(copies()).toHaveLength(1)
+    expect(mc.full('tab1')).toBe(true)
+  })
+})
+
 describe('a machine left out, ticked again, removed', () => {
   it('stops asking and leaves no file and no window of it, and touches no other machine', async () => {
     const mc = createMachineConversations(deps())

@@ -148,11 +148,11 @@ describe('the worker and the copies of machines', () => {
   let stop: (() => void) | null = null
   afterEach(() => { stop?.(); stop = null })
 
-  function copy(did: string, format: TranscriptFormat, text: string): string {
+  async function copy(did: string, format: TranscriptFormat, text: string): Promise<string> {
     const root = copiesRoot(path.join(tmp, 'data'))
     const id = copyId(did, format, Buffer.from(text.slice(0, 80)))
     const file = copyName(id, 0, format)
-    writeCopyMeta(root, did, id, { file, format, accountKey: '', taken: text.length, rev: 0, skipping: false })
+    await writeCopyMeta(root, did, id, { file, format, accountKey: '', taken: text.length, rev: 0, skipping: false })
     fs.writeFileSync(copyPath(root, did, file), text)
     return copyPath(root, did, file)
   }
@@ -183,8 +183,8 @@ describe('the worker and the copies of machines', () => {
   }
 
   it('reads them under their machine, a message here and there once', async () => {
-    copy(DID_A, 'claude-jsonl', usage(1) + usage(2))
-    copy(DID_B, 'codex-rollout', rollout)
+    await copy(DID_A, 'claude-jsonl', usage(1) + usage(2))
+    await copy(DID_B, 'codex-rollout', rollout)
     const total = await start()
     // Message 1 once, message 2 of machine A, and machine B's one turn.
     expect(await total()).toBeCloseTo(15, 5)
@@ -192,8 +192,8 @@ describe('the worker and the copies of machines', () => {
 
   it('reads a copy written while it is open, and forgets a machine left out', async () => {
     const root = copiesRoot(path.join(tmp, 'data'))
-    const file = copy(DID_A, 'claude-jsonl', usage(2))
-    copy(DID_B, 'claude-jsonl', usage(3))
+    const file = await copy(DID_A, 'claude-jsonl', usage(2))
+    await copy(DID_B, 'claude-jsonl', usage(3))
     const cbs = new Map<string, (event: string, filename: string | null) => void>()
     const total = await start(cbs)
     expect(await total()).toBeCloseTo(15, 5)
@@ -201,7 +201,7 @@ describe('the worker and the copies of machines', () => {
     cbs.get(root)!('change', path.relative(root, file))
     await tick(150)
     expect(await total()).toBeCloseTo(20, 5)
-    forgetMachineCopies(root, DID_A, true)
+    await forgetMachineCopies(root, DID_A, true)
     cbs.get(root)!('rename', `usage.forget-${DID_A}`)
     await tick(200)
     expect(await total()).toBeCloseTo(10, 5)

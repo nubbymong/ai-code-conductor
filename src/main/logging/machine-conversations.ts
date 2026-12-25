@@ -17,7 +17,7 @@
  *
  * No default export (project convention).
  */
-import { appendFileSync, mkdirSync, rmSync, statSync } from 'fs'
+import { appendFile, mkdir, rm, stat } from 'fs/promises'
 import { dirname } from 'path'
 import type { ConversationEntry, ConversationFiles } from '../session-helper/protocol'
 import { CONVERSATION_READ_MAX } from '../session-helper/protocol'
@@ -160,8 +160,11 @@ export function createMachineConversations(deps: MachineConversationsDeps) {
     deps.changed(t.appId)
   }
 
-  /** Append the whole lines a machine gave to the copy, as words or as numbers, and tell Transcripts of words. */
-  function keep(t: Tab, kind: ConversationEntry['kind'], path: string, lines: Buffer): void {
+  /** Append the whole lines a machine gave to the copy, as words or as numbers, and tell Transcripts of words. Says how many bytes
+   *  the copy grew by. */
+  async function keep(t: Tab, kind: ConversationEntry['kind'], path: string, lines: Buffer): Promise<number> {
+    await mkdir(dirname(path), { recursive: true, mode: 0o700 })
+    // The switches are read after that wait, so they are the ones in force as the bytes are handed over.
     const words = kind === 'conversation' && follow(t)
     const key = keyOf(t)
     let out: Buffer | string = lines
@@ -178,16 +181,18 @@ export function createMachineConversations(deps: MachineConversationsDeps) {
       }
       out = kept.length ? `${kept.join('\n')}\n` : ''
     }
-    if (!out.length) return
-    mkdirSync(dirname(path), { recursive: true, mode: 0o700 })
-    appendFileSync(path, out, { mode: 0o600 })
-    if (said) tell(t, path)
+    if (!out.length) return 0
+    await appendFile(path, out, { mode: 0o600 })
+    if (said) await tell(t, path)
+    return Buffer.byteLength(out)
   }
 
   /** Transcripts is told of a tab's run and of the copy it now writes, as a spawn and a binder tell it of a local one. */
-  function tell(t: Tab, path: string): void {
+  async function tell(t: Tab, path: string): Promise<void> {
+    const file = await stat(path, { bigint: true })
+    // Asked after that wait: the tab may have ended, its machine been left out or its words switched off meanwhile.
     const transcripts = deps.transcripts()
-    if (!transcripts) return
+    if (!transcripts || t.over || leftOut(t.did) || !wordsOn(t)) return
     if (!t.run) {
       transcripts.runStart({
         sessionId: t.appId, configId: t.configId, configLabel: t.configLabel, projectCwd: t.cwd, profileId: t.profileId,
@@ -196,16 +201,15 @@ export function createMachineConversations(deps: MachineConversationsDeps) {
       t.run = true
     }
     if (t.bound === path) return
-    const file = statSync(path, { bigint: true })
     transcripts.bindTranscript(t.appId, path, 'exact', undefined, t.format, `${file.dev}:${file.ino}`)
     t.bound = path
   }
 
-  /** Take what one listed file has that its copy has not. */
-  async function take(t: Tab, files: ConversationFiles, gen: number, entry: ConversationEntry): Promise<void> {
+  /** Take what one listed file has that its copy has not; `held` is what the machine's copies hold, counted on as they grow. */
+  async function take(t: Tab, files: ConversationFiles, gen: number, entry: ConversationEntry, held: { bytes: number }): Promise<void> {
     const base = root()
     let id = t.ids.get(entry.n)
-    let meta: CopyMeta | null = id ? readCopyMeta(base, t.did, id) : null
+    let meta: CopyMeta | null = id ? await readCopyMeta(base, t.did, id) : null
     if (!id || (meta && entry.size < meta.taken)) {
       const head = (await files.read({ gen, n: entry.n, from: 0, max: HEAD_BYTES })).bytes
       const line = head.indexOf(10)
@@ -213,12 +217,12 @@ export function createMachineConversations(deps: MachineConversationsDeps) {
       if (t.over || leftOut(t.did) || !head.length || (line < 0 && entry.size < HEAD_BYTES)) return
       id = copyId(t.did, t.format, line < 0 ? head : head.subarray(0, line))
       t.ids.set(entry.n, id)
-      meta = readCopyMeta(base, t.did, id)
+      meta = await readCopyMeta(base, t.did, id)
     }
     meta ??= { file: copyName(id, 0, t.format), format: t.format, accountKey: t.accountKey, taken: 0, rev: 0, skipping: false }
     if (entry.size < meta.taken) {
       // Shorter or replaced there: taken again from its start, under a new name.
-      rmSync(copyPath(base, t.did, meta.file), { force: true })
+      await rm(copyPath(base, t.did, meta.file), { force: true })
       meta = { ...meta, file: copyName(id, meta.rev + 1, t.format), rev: meta.rev + 1, taken: 0, skipping: false }
     }
     const end = Math.min(entry.size, copyMax)
@@ -236,7 +240,7 @@ export function createMachineConversations(deps: MachineConversationsDeps) {
         meta.skipping = line < 0
       }
       const whole = chunk.lastIndexOf(10) + 1
-      if (whole) keep(t, entry.kind, copyPath(base, t.did, meta.file), chunk.subarray(0, whole))
+      if (whole) held.bytes += await keep(t, entry.kind, copyPath(base, t.did, meta.file), chunk.subarray(0, whole))
       meta.taken += whole
       pending = chunk.subarray(whole)
       if (pending.length > COPY_LINE_MAX_BYTES) {
@@ -244,12 +248,12 @@ export function createMachineConversations(deps: MachineConversationsDeps) {
         pending = NOTHING
         meta.skipping = true
       }
-      writeCopyMeta(base, t.did, id, meta)
-      if (machineBytes(base, t.did) >= machineMax) return full(t)
+      await writeCopyMeta(base, t.did, id, meta)
+      if (held.bytes >= machineMax) return full(t)
     }
     if (entry.size > copyMax && meta.taken + pending.length >= copyMax) {
       // Nothing more of this file is asked for: the line the bound falls in is let go.
-      writeCopyMeta(base, t.did, id, { ...meta, taken: copyMax })
+      await writeCopyMeta(base, t.did, id, { ...meta, taken: copyMax })
       full(t)
     }
   }
@@ -258,15 +262,17 @@ export function createMachineConversations(deps: MachineConversationsDeps) {
     t.queued = false
     if (t.over || leftOut(t.did)) return
     if (!follow(t) && !deps.usageOn()) return
-    if (machineBytes(root(), t.did) >= machineMax) return full(t)
+    const held = { bytes: await machineBytes(root(), t.did) }
+    if (held.bytes >= machineMax) return full(t)
     const files = deps.files(t.appId)
     if (!files) return
     const listing = await files.list()
     // Oldest first, so the conversation written last is the one Transcripts is on.
     for (const entry of [...listing.entries].sort((a, b) => a.time - b.time || a.n - b.n)) {
       if (t.over || leftOut(t.did)) return
+      if (held.bytes >= machineMax) return full(t)
       if (entry.kind !== 'conversation' && !deps.usageOn()) continue
-      await take(t, files, listing.gen, entry)
+      await take(t, files, listing.gen, entry, held)
     }
   }
 
@@ -327,7 +333,7 @@ export function createMachineConversations(deps: MachineConversationsDeps) {
       for (const did of fresh) {
         for (const t of ofMachine(did)) { endRun(t, 'exited'); t.ids.clear() }
         await chains.get(did)
-        forgetMachineCopies(root(), did, true)
+        await forgetMachineCopies(root(), did, true)
       }
       if (fresh.length) await deps.transcripts()?.query('delete-machine', {})
     },
@@ -336,7 +342,7 @@ export function createMachineConversations(deps: MachineConversationsDeps) {
     async removed(did: string): Promise<void> {
       for (const t of ofMachine(did)) { t.over = true; endRun(t, 'exited'); tabs.delete(t.appId) }
       await chains.get(did)
-      forgetMachineCopies(root(), did, false)
+      await forgetMachineCopies(root(), did, false)
     },
 
     /** The tab's copy, or its machine's copies, reached their bound. */

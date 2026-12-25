@@ -49,11 +49,11 @@ function boot() {
 }
 
 /** A copy of machine `did` holding `text`, as machine-conversations.ts leaves it. */
-function copy(did: string, text: string): string {
+async function copy(did: string, text: string): Promise<string> {
   const root = copiesRoot(dir)
   const id = copyId(did, 'claude-jsonl', Buffer.from(text))
   const file = copyName(id, 0, 'claude-jsonl')
-  writeCopyMeta(root, did, id, { file, format: 'claude-jsonl', accountKey: '', taken: Buffer.byteLength(text), rev: 0, skipping: false })
+  await writeCopyMeta(root, did, id, { file, format: 'claude-jsonl', accountKey: '', taken: Buffer.byteLength(text), rev: 0, skipping: false })
   writeFileSync(copyPath(root, did, file), text)
   return copyPath(root, did, file)
 }
@@ -73,10 +73,10 @@ const conversations = () => rows<{ convId: number; machineId: string | null; pro
 const local = () => { const p = join(dir, '11111111-2222-4333-8444-555555555555.jsonl'); writeFileSync(p, said('user', 'here words') + said('assistant', 'here reply', 1)); return p }
 
 /** One conversation here and one on each of two machines, all in folders of the same name. */
-function three() {
+async function three() {
   const h = boot()
-  const a = copy(DID_A, said('user', 'alpha words') + said('assistant', 'alpha reply', 2))
-  const b = copy(DID_B, said('user', 'bravo words') + said('assistant', 'bravo reply', 3))
+  const a = await copy(DID_A, said('user', 'alpha words') + said('assistant', 'alpha reply', 2))
+  const b = await copy(DID_B, said('user', 'bravo words') + said('assistant', 'bravo reply', 3))
   run(h, 'here', local())
   run(h, 'on-a', a, DID_A)
   run(h, 'on-b', b, DID_B)
@@ -84,15 +84,15 @@ function three() {
 }
 
 describe('conversations of other machines', () => {
-  it('stand under their machine, in a project of that machine alone', () => {
-    three()
+  it('stand under their machine, in a project of that machine alone', async () => {
+    await three()
     const got = conversations()
     expect(got.map((c) => c.machineId)).toEqual([null, DID_A, DID_B])
     expect(new Set(got.map((c) => c.projectKey)).size).toBe(3)
   })
 
-  it('deleting one cuts its copy to its numbers and leaves the others whole', () => {
-    const { h, a, b } = three()
+  it('deleting one cuts its copy to its numbers and leaves the others whole', async () => {
+    const { h, a, b } = await three()
     const id = conversations()[1].convId
     expect(h.query('delete-conversation', { conversationId: id })).toEqual([expect.objectContaining({ deleted: true })])
     expect(readFileSync(a, 'utf8')).not.toContain('alpha')
@@ -100,22 +100,22 @@ describe('conversations of other machines', () => {
     expect(readFileSync(b, 'utf8')).toContain('bravo words')
   })
 
-  it('delete all and Keep for cut the copies of what they delete', () => {
-    const { h, a, b } = three()
+  it('delete all and Keep for cut the copies of what they delete', async () => {
+    const { h, a, b } = await three()
     h.query('clear-all')
     for (const p of [a, b]) expect(readFileSync(p, 'utf8')).not.toContain('words')
   })
 
-  it('a machine left out takes its rows alone, while open and at the next open', () => {
-    const { h } = three()
-    forgetMachineCopies(copiesRoot(dir), DID_A, true)
+  it('a machine left out takes its rows alone, while open and at the next open', async () => {
+    const { h } = await three()
+    await forgetMachineCopies(copiesRoot(dir), DID_A, true)
     h.query('delete-machine')
     expect(conversations().map((c) => c.machineId)).toEqual([null, DID_B])
     expect(rows<{ content: string }>("SELECT content FROM messages WHERE content LIKE '%alpha%'")).toEqual([])
     expect(rows('SELECT 1 AS x FROM runs WHERE machineId = \'' + DID_A + '\'')).toEqual([])
     expect(readdirSync(copiesRoot(dir)).filter((n) => n.startsWith('transcripts.'))).toEqual([])
     h.worker.stop()
-    forgetMachineCopies(copiesRoot(dir), DID_B, true)
+    await forgetMachineCopies(copiesRoot(dir), DID_B, true)
     boot()
     expect(conversations().map((c) => c.machineId)).toEqual([null])
   })

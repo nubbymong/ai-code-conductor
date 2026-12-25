@@ -3,7 +3,8 @@
  * (2.1.3-beta.44): where they lie, what is beside each, how one is cut to its
  * numbers, and how a machine's copies and rows are let go of.
  * machine-conversations.ts writes them; the two workers read them as they read
- * any transcript file.
+ * any transcript file (what only they do is in machine-copies-worker.ts).
+ * Nothing here waits for the drive: the main process calls it.
  *
  *   <data>/machine-conversations/<machine id>/<id>.copy.json
  *   <data>/machine-conversations/<machine id>/[rollout-]<uuid>.jsonl
@@ -14,11 +15,10 @@
  * No default export (project convention).
  */
 import { createHash } from 'crypto'
-import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from 'fs'
+import { mkdir, readdir, readFile, rm, stat, writeFile } from 'fs/promises'
 import { join } from 'path'
-import { atomicWriteFileSync } from '../atomic-write'
+import { atomicWriteFileDurable } from '../atomic-write'
 import { USAGE_LINE_OF, type TranscriptFormat } from '../tokenomics/tk-parse'
-import { codexConversationKey } from '../../shared/codex-conversation-key'
 
 export const COPIES_DIR = 'machine-conversations'
 /** The most of one file of a machine that is taken: what a carry of a conversation on this computer stops at (carried-journals.ts
@@ -32,10 +32,10 @@ export const COPY_LINE_MAX_BYTES = 16 * 1024 * 1024
 export const copiesRoot = (dataDir: string): string => join(dataDir, COPIES_DIR)
 
 /** The id the Machines page gave a machine (remote-helper/scripts.ts DID_RE). */
-const DID_RE = /^[0-9a-f]{32}$/
+export const DID_RE = /^[0-9a-f]{32}$/
 const COPY_RE = /^(rollout-)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.jsonl$/
-const META_END = '.copy.json'
-const KEEP_MODE = { file: 0o600, dir: 0o700 }
+export const META_END = '.copy.json'
+export const KEEP_MODE = { file: 0o600, dir: 0o700 }
 
 /** What is beside a copy. `taken`: how many bytes of the machine's file have been taken in; a copy cut to its numbers is shorter
  *  than that and is never fetched again for it. */
@@ -69,43 +69,32 @@ export function copyPath(root: string, did: string, file: string): string {
   return join(root, did, file)
 }
 
-export function readCopyMeta(root: string, did: string, id: string): CopyMeta | null {
-  if (!DID_RE.test(did)) return null
+/** What is beside a copy, from its text; null for anything else. */
+export function metaOf(text: string): CopyMeta | null {
   try {
-    const m = JSON.parse(readFileSync(join(root, did, `${id}${META_END}`), 'utf8')) as CopyMeta
+    const m = JSON.parse(text) as CopyMeta
     const whole = (n: unknown): boolean => Number.isSafeInteger(n) && (n as number) >= 0
     if (!m || !COPY_RE.test(m.file) || !(m.format in USAGE_LINE_OF) || typeof m.accountKey !== 'string' || !whole(m.taken) || !whole(m.rev)) return null
     return m
   } catch { return null }
 }
 
-export function writeCopyMeta(root: string, did: string, id: string, meta: CopyMeta): void {
-  mkdirSync(join(root, did), { recursive: true, mode: KEEP_MODE.dir })
-  atomicWriteFileSync(join(root, did, `${id}${META_END}`), JSON.stringify(meta))
+export async function readCopyMeta(root: string, did: string, id: string): Promise<CopyMeta | null> {
+  if (!DID_RE.test(did)) return null
+  try { return metaOf(await readFile(join(root, did, `${id}${META_END}`), 'utf8')) } catch { return null }
 }
 
-const names = (dir: string): string[] => { try { return readdirSync(dir) } catch { return [] } }
-const machineDirs = (root: string): string[] => names(root).filter((n) => DID_RE.test(n))
-
-/** Every copy there is, with what is beside it. */
-export function listCopies(root: string): Array<{ did: string; path: string; meta: CopyMeta }> {
-  const out: Array<{ did: string; path: string; meta: CopyMeta }> = []
-  for (const did of machineDirs(root)) {
-    for (const name of names(join(root, did))) {
-      if (!name.endsWith(META_END)) continue
-      const meta = readCopyMeta(root, did, name.slice(0, -META_END.length))
-      if (meta) out.push({ did, path: join(root, did, meta.file), meta })
-    }
-  }
-  return out
+export async function writeCopyMeta(root: string, did: string, id: string, meta: CopyMeta): Promise<void> {
+  await mkdir(join(root, did), { recursive: true, mode: KEEP_MODE.dir })
+  await atomicWriteFileDurable(join(root, did, `${id}${META_END}`), JSON.stringify(meta))
 }
 
 /** The bytes one machine's copies hold now. */
-export function machineBytes(root: string, did: string): number {
+export async function machineBytes(root: string, did: string): Promise<number> {
   if (!DID_RE.test(did)) return 0
   let total = 0
-  for (const name of names(join(root, did))) {
-    try { total += statSync(join(root, did, name)).size } catch { /* gone */ }
+  for (const name of await readdir(join(root, did)).catch((): string[] => [])) {
+    total += await stat(join(root, did, name)).then((s) => s.size, () => 0)
   }
   return total
 }
@@ -121,50 +110,15 @@ export function numbersOf(text: string, format: TranscriptFormat, keep: (line: s
   return out.length ? `${out.join('\n')}\n` : ''
 }
 
-/** Cut the copies of the conversations `keys` (codexConversationKey of a copy's name), or every copy, to their numbers, in place.
- *  What is written beside one while it is read is read again. */
-export function cutCopies(root: string, keys: ReadonlySet<string> | null): number {
-  let cut = 0
-  for (const { path, meta } of listCopies(root)) {
-    if (keys && !keys.has(codexConversationKey(meta.file))) continue
-    const next = `${path}.cut`
-    try {
-      for (let pass = 0; pass < 4; pass++) {
-        const before = readFileSync(path)
-        writeFileSync(next, numbersOf(before.toString('utf8'), meta.format), { mode: KEEP_MODE.file })
-        if (statSync(path).size !== before.length) continue
-        renameSync(next, path)
-        cut++
-        break
-      }
-    } catch { /* no file yet, or held: nothing of this one is cut */ }
-    finally { try { unlinkSync(next) } catch { /* renamed, or never made */ } }
-  }
-  return cut
-}
-
 /** The two stores that hold rows of a machine; each takes its own note. */
 export type MachineStore = 'transcripts' | 'usage'
+export const forgetLead = (store: MachineStore): string => `${store}.forget-`
 
 /** A machine's copies go now; with `rows`, each store is told to delete its rows of it the next time it looks. */
-export function forgetMachineCopies(root: string, did: string, rows: boolean): void {
+export async function forgetMachineCopies(root: string, did: string, rows: boolean): Promise<void> {
   if (!DID_RE.test(did)) return
-  rmSync(join(root, did), { recursive: true, force: true, maxRetries: 3 })
+  await rm(join(root, did), { recursive: true, force: true, maxRetries: 3 })
   if (!rows) return
-  mkdirSync(root, { recursive: true, mode: KEEP_MODE.dir })
-  for (const store of ['transcripts', 'usage'] satisfies MachineStore[]) writeFileSync(join(root, `${store}.forget-${did}`), '', { mode: KEEP_MODE.file })
-}
-
-/** The machines `store` has been told to forget: `drop` deletes its rows of one, and the note goes once it has. */
-export function takeForgotten(root: string, store: MachineStore, drop: (did: string) => void): number {
-  const lead = `${store}.forget-`
-  let done = 0
-  for (const name of names(root)) {
-    const did = name.startsWith(lead) ? name.slice(lead.length) : ''
-    if (!DID_RE.test(did)) continue
-    drop(did)
-    try { unlinkSync(join(root, name)) } catch { /* taken again: deleting nothing is nothing */ }
-    done++
-  }
-  return done
+  await mkdir(root, { recursive: true, mode: KEEP_MODE.dir })
+  for (const store of ['transcripts', 'usage'] satisfies MachineStore[]) await writeFile(join(root, `${forgetLead(store)}${did}`), '', { mode: KEEP_MODE.file })
 }
