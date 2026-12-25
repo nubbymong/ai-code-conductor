@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "d98b73217bba10e8e3525df25e6331ac3b6b9430e37ab8475692ed09638964e5",
-  "manifestHead": "13809ec2f56e37ef39de68329f561c956cb893f1",
+  "manifestPathDigest": "09e4e9834dd4b189ca7b6b6e196018bc0265ff9c2c8990472cfba78d05e710ed",
+  "manifestHead": "0fbbaa88d065315e8a510b593b27a5ffb40c27fd",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -14370,6 +14370,16 @@
       "note": "",
       "resolved": true,
       "resolvedEvidence": "2.1.3-beta.38, the approved Agent tools page (WP1.58, WP1.33): the work landed; this file is deleted with the Conductor MCP page; its cases moved to tests/unit/renderer/agent-tools-page.test.tsx: the five cards are rows (\"four rows in order: Vision, Agent Canvas, the two review tools; each name is visible text\" since 2.1.3-beta.40, and \"has no Bundled label and no count\"), the no Sentinel badge case (\"names no Sentinel finding tagged for this page\"), and the page is the same with the tool server down (\"with the tool server down it is the same page\"); the port line and the list of tools a stopped server takes down went with the page; host screenshots was a row of its own in 2.1.3-beta.39 and is deleted with its tool in 2.1.3-beta.40 (\"no Host screenshots row, and a saved hostTransfer stays in the file, shown by no row, through another switch's press\"), pinned in tests/unit/renderer/agent-tools-page.test.tsx"
+    },
+    {
+      "path": "tests/unit/renderer/config-editor-account.test.tsx",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.44 (UNI44): the config editor's Model menu offers what the chosen account is served, each list saying which program's account it is (WP1.68); tests/unit/renderer/config-editor-account.test.tsx",
+      "note": "P13: a served list's program name only; no Codex behaviour is exercised"
     },
     {
       "path": "tests/unit/renderer/config-editor-index-row-this-computer.test.ts",
