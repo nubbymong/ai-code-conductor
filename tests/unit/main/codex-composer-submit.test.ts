@@ -43,6 +43,7 @@ import {
   type ComposerSubmitDeps,
 } from '../../../src/main/providers/codex/composer-submit'
 import { codexComposerDraft, codexPickerShown, type ScreenLine } from '../../../src/shared/codex-screen'
+import { STATUS_PANEL_ROWS } from '../../helpers/codex-status-panel'
 import { codexDoorMembers } from '../../../src/main/providers/codex/run-screen-doors'
 import { pasteClipboardIntoCodexComposer } from '../../../src/main/providers/codex/session-screen'
 
@@ -1824,5 +1825,24 @@ describe('a prompt button or retry text that is one of Codex\'s commands', () =>
     const s = sim({ popup: COMMANDS, prompt: { kind: 'approval', from: 0, to: Number.POSITIVE_INFINITY } })
     expect(await send(s, '/status')).toMatchObject({ outcome: 'not-sent' })
     expect(s.writes).toEqual([])
+  })
+})
+
+// 2.1.3-beta.44: a panel Codex opens over its composer (/status in 0.180.0) takes the keys: a text waits for it to close.
+describe('a panel of Codex\'s own over the composer', () => {
+  const PANEL = STATUS_PANEL_ROWS.map(plain)
+
+  it('open: nothing typed, and the wait says a list is on its screen', async () => {
+    const s = sim()
+    expect(await submitToCodexComposer(MARKER, { ...s.deps, readScreen: () => PANEL }, { readyWaitMs: 1_000, explain: true })).toEqual({ delivered: false, reason: 'busy-timeout', why: 'list' })
+    expect(s.writes).toEqual([])
+  })
+
+  it('closed again: the text goes on by itself', async () => {
+    const s = sim()
+    const readScreen = (): ScreenLine[] => (s.deps.now() < 3_000 ? PANEL : s.deps.readScreen())
+    expect(await submitToCodexComposer(MARKER, { ...s.deps, readScreen }, { readyWaitMs: 10_000 })).toEqual({ delivered: true })
+    expect(s.writes.map((w) => w.data)).toEqual([MARKER, ENTER])
+    expect(s.writes[0].at).toBeGreaterThanOrEqual(3_000)
   })
 })
