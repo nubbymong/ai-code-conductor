@@ -361,7 +361,7 @@ export function AccountDetails({ item, data, now, theme, actions, nameOf, onMenu
     sessions: item.sessions,
     here: { signedIn: signedInHere(item, now), words: signIn.text },
     data: data.machines,
-    ...(ticked ? { ticked } : {}),
+    ...(token?.entry ? { token: token.entry } : {}),
   })
   const [machineNotice, setMachineNotice] = useState<MachineRefusal | null>(null)
   useOnChange(() => { setMachineNotice(null) }, [item.key])

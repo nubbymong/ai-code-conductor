@@ -370,6 +370,9 @@ export const SETUP_TOKEN_MAKE_TITLE = 'One approval in your browser signs in Cla
 export const approveInBrowser = (email: string | null): string => (email ? `Approve in your browser as ${email}` : 'Approve in your browser')
 export const SETUP_TOKEN_NO_KEY_STORE = 'No key store on this computer'
 export const validUntil = (date: string): string => `Valid until ${date}`
+/** What the row says of a token no start takes. */
+export const tokenLapsed = (stands: 'ended' | 'other-account' | 'unreadable', date: string): string =>
+  stands === 'ended' ? `Ended on ${date}` : stands === 'other-account' ? 'Made for another account' : 'Could not be read on this computer'
 export const SETUP_TOKEN_KEPT_TITLE = 'Kept in this computer\'s own key store'
 export const SETUP_TOKEN_KEPT = 'Kept encrypted on this computer, never saved on a machine.'
 export const SETUP_TOKEN_UNCHECKED = 'Not checked'

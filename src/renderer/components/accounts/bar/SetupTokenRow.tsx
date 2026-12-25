@@ -2,7 +2,7 @@
 // its two windows. Main makes and keeps the token: no answer to this window carries it. Copy asks main to put it on the
 // clipboard while the window that shows a new one is open.
 import React, { useCallback, useEffect, useRef, useState } from 'react'
-import type { SetupTokenEntry, SetupTokensState } from '../../../../shared/setup-token'
+import type { SetupTokenHeld, SetupTokensState } from '../../../../shared/setup-token'
 import { useFocusTrap } from '../../../hooks/useFocusTrap'
 import { useOnChange } from '../../../stores/paneOcclusionStore'
 import { LineButton } from '../../rows/RowParts'
@@ -12,12 +12,12 @@ import { FormRow, MUTED } from '../usage-parts'
 import {
   approveInBrowser, DELETE_TOKEN_ASK, noLongerSignsIn, SETUP_TOKEN, SETUP_TOKEN_KEPT, SETUP_TOKEN_KEPT_TITLE,
   SETUP_TOKEN_MAKE_TITLE, SETUP_TOKEN_NO_KEY_STORE, SETUP_TOKEN_REFUSALS, SETUP_TOKEN_UNCHECKED, SETUP_TOKEN_WHY, setupTokenFor,
-  SHOWN_ONLY_NOW, validUntil,
+  SHOWN_ONLY_NOW, tokenLapsed, validUntil,
 } from '../words'
 
 /** One account's setup token, as the row and the Machines ticks draw it. */
 export interface SetupTokenView {
-  entry: SetupTokenEntry | undefined
+  entry: SetupTokenHeld | undefined
   keyStore: SetupTokensState['keyStore']
   waiting: boolean
   /** Why the last Make kept nothing. */
@@ -119,9 +119,9 @@ export function SetupTokenRow({ token, name, email, machines }: { token: SetupTo
             : <span className={LINE} style={{ color: MUTED }} data-testid="setup-token-what">{SETUP_TOKEN_NO_KEY_STORE}</span>)}
           {entry && !waiting && (
             <>
-              <span className={`${LINE} basis-full truncate`} title={SETUP_TOKEN_KEPT_TITLE} data-testid="setup-token-valid">{validUntil(dayOf(entry.until))}</span>
+              <span className={`${LINE} basis-full truncate`} title={SETUP_TOKEN_KEPT_TITLE} data-testid="setup-token-valid">{entry.stands === 'ok' ? validUntil(dayOf(entry.until)) : tokenLapsed(entry.stands, dayOf(entry.until))}</span>
               <span className="basis-full text-[11px] leading-4" style={{ color: MUTED }} data-testid="setup-token-kept">{SETUP_TOKEN_KEPT}</span>
-              {entry.check === 'unchecked' && <span className={`${LINE} basis-full`} style={{ color: MUTED }} data-testid="setup-token-unchecked">{SETUP_TOKEN_UNCHECKED}</span>}
+              {entry.stands === 'ok' && entry.check === 'unchecked' && <span className={`${LINE} basis-full`} style={{ color: MUTED }} data-testid="setup-token-unchecked">{SETUP_TOKEN_UNCHECKED}</span>}
               <LineButton onClick={token.make} testId="setup-token-replace">Replace</LineButton>
               <LineButton onClick={() => setAsking(true)} testId="setup-token-delete">Delete</LineButton>
             </>

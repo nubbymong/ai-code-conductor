@@ -20,6 +20,7 @@ import type { AccountRunningSession } from '../../../shared/account-views'
 import type { HostMachineAccounts } from '../../../shared/host-accounts'
 import type { ProviderId } from '../../../shared/providers'
 import type { RemoteMachineView } from '../../../shared/remote-machines'
+import type { SetupTokenStanding } from '../../../shared/setup-token'
 import { hostEarlierInstall, hostElsewhere, machineLabel } from '../../utils/hostAccounts'
 import { adoptOn, IN_THE_MACS_KEYCHAIN, sessionsWord, signInOn, SIGNING_IN, THIS_COMPUTER, USES_THE_TOKEN } from './words'
 
@@ -86,10 +87,11 @@ export function accountMachines(input: {
   sessions: readonly AccountRunningSession[]
   here: { signedIn: boolean; words: string }
   data: AccountMachinesData | undefined
-  /** 2.1.3-beta.44: the machines ticked for the account's setup token. Given (a token there is), every machine is a row. */
-  ticked?: ReadonlySet<string>
+  /** 2.1.3-beta.44: the account's setup token. Given (a token there is), every machine is a row; its ticked machines say they
+   *  use it only where a start would take it now. */
+  token?: { machines: readonly string[]; stands: SetupTokenStanding }
 }): AccountMachines {
-  const { providerId, accountId, sessions, here, data, ticked } = input
+  const { providerId, accountId, sessions, here, data, token } = input
   const rows: MachineRow[] = []
   const offers: MachineOffer[] = []
   const hereSessions = sessions.filter((s) => !s.machineId && !s.overSsh).length
@@ -124,7 +126,8 @@ export function accountMachines(input: {
     }
   }
   let all = [...rows, ...later]
-  if (ticked) {
+  if (token) {
+    const ticked = new Set(token.stands === 'ok' ? token.machines : [])
     const found = new Map(all.map((r) => [r.did, r]))
     all = [...all.filter((r) => r.did === null), ...(data?.machines ?? []).map((m): MachineRow => {
       const row = found.get(m.did) ?? { did: m.did, name: machineLabel(m), end: inKeychain(m.did) ? IN_THE_MACS_KEYCHAIN : ACCOUNT_STATE_WORDS[stateOn(data?.reads[providerId]?.[m.did], accountId)].label, signedIn: false, kind: 'other' }

@@ -986,6 +986,12 @@ account when two or more are signed in or ticked on that machine.
   read it too.
 - Remote Control and the claude.ai connectors do not work in a session that
   uses the token.
+- A config with an **After connecting** command or a container does not take
+  the token, and neither does a session an older version left under tmux. Those
+  use the sign-in on the machine.
+- The row says so when no start takes the token: **Ended on** its date, **Made
+  for another account** when the account now has another address, or **Could
+  not be read on this computer**. **Replace** makes a new one.
 - **Delete** removes it from this computer. The token itself stays valid until
   its date.
 - A computer with no key store of its own makes none.
