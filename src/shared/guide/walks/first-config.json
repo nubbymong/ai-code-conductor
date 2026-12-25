@@ -605,7 +605,12 @@
         },
         {
           "file": "src/renderer/components/strip/ModelEffortControls.tsx",
-          "testid": "strip-model"
+          "testid": "strip-model",
+          "with": [
+            {
+              "map": "status-strip.effort.pill"
+            }
+          ]
         },
         {
           "map": "tab-strip.session-tab.tab",

@@ -79,3 +79,10 @@ describe('assistants: the last step says what the line holds', () => {
     expect(step('assistants', 'Under a Claude Code session').says).toBe('The same line under a Claude Code session: its own account, context, model and effort.')
   })
 })
+
+// The sentence names the model and the effort: one ring goes round both.
+describe('your first config: the running session', () => {
+  it('rings the model and the effort as one', () => {
+    expect(rings(step('first-config', 'Your session is running'))).toContainEqual(['strip-model', 'status-strip.effort.pill'])
+  })
+})
