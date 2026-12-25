@@ -11,8 +11,9 @@ export interface ClaudeFirstSignInPorts {
   status(env: Record<string, string>): Promise<{ authenticated: boolean }>
   /** `claude auth login`, ready for a terminal; null where Claude Code cannot be started. */
   loginCommand(env: Record<string, string>): Promise<FirstSignInCommand | null>
-  /** This computer's login becomes the app's first account (first-run-accounts.ts). */
-  capture(): void
+  /** This computer's login becomes the app's first account (first-run-accounts.ts). Answers the account that is there
+   *  now, or null where the app has none. */
+  capture(): { email: string } | null
 }
 
 /** `env` without the variables named, in whatever spelling. */
@@ -35,7 +36,10 @@ export function claudeFirstSignIn(ports: ClaudeFirstSignInPorts, ambient: readon
         // The CLI's own answer decides, however its terminal ended.
         if (!(await ports.status(env)).authenticated) return ended === 'stopped' ? 'given-up' : 'failed'
       }
-      ports.capture()
+      if (!ports.capture()) {
+        logWarn('[account-auth] first sign-in: signed in, but the app has no account to show for it')
+        return 'failed'
+      }
       logInfo('[account-auth] first sign-in: this computer is signed in to Claude Code')
       return 'signed-in'
     } catch (err) {
