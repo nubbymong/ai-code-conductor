@@ -30,7 +30,7 @@
  * holds no terminal master (its /proc/<pid>/fd read before the kill; not
  * made, and said so, when no browser is listed in time); each resume list
  * the tabs that can start opened (both, but on a Mac only the primary
- * account's: the app refuses the other, and its log line is read), and the
+ * account's: the app refuses the other, and that tab says why), and the
  * CLI stand-in under it, with the route off, is gone within 10 s of the
  * kill, before the next start; with the route on or nothing saved, the
  * session helper holds each tab's session, and off Windows a holder keeps
@@ -256,6 +256,19 @@ async function showEach(page: Page, ids: string[]): Promise<void> {
     await click(page.locator(`[data-session-id="${id}"]`), `session-tab-${id}`, () => expect(page.locator(`[data-terminal-session="${id}"] .xterm`)).toHaveCount(1, { timeout: 30_000 }))
   }
 }
+
+/** Keeps what main writes into a tab from now on. A start the app refuses says why there, in the tab; the app's log
+ *  holds only the kind of the error (log-marks.ts errorKind). Called before the tab starts. */
+async function hearTab(page: Page, id: string): Promise<void> {
+  await page.evaluate((tab) => {
+    const w = window as unknown as { heardTabs?: Record<string, string>; electronAPI: { pty: { onData: (id: string, cb: (data: string) => void) => () => void } } }
+    const heard = (w.heardTabs ??= {})
+    heard[tab] = ''
+    w.electronAPI.pty.onData(tab, (data) => { heard[tab] = (heard[tab] + data).slice(-20_000) })
+  }, id)
+}
+const heardFrom = (page: Page, id: string): Promise<string> =>
+  page.evaluate((tab) => (window as unknown as { heardTabs?: Record<string, string> }).heardTabs?.[tab] ?? '', id)
 
 /** Resume the seeded tabs and show each. */
 async function resumeAndShow(page: Page): Promise<void> {
@@ -493,13 +506,13 @@ function holderAbove(dataDir: string, pid: number, all: Proc[]): { holder: numbe
  * tab starts: the app refuses any other Claude account there
  * (MAC_NON_PRIMARY_REFUSAL in src/main/account-profiles.ts), so tab B, on the
  * second account, never opens a terminal or a resume list on macOS (runs
- * 49206284391, 49207503671 and 49214423493; its log line says so). Account A is
+ * 49206284391, 49207503671 and 49214423493; the tab says so). Account A is
  * the primary one seeded.
  */
 const TABS_THAT_START = process.platform === 'darwin' ? [TAB_A] : [TAB_A, TAB_B]
-/** The app's refusal of a Claude account other than the primary one on a Mac, as its log line carries it (the pin in paste-e2e-job.test.ts holds it to the app's text). */
+/** The app's refusal of a Claude account other than the primary one on a Mac, as the tab itself says it (the pin in paste-e2e-job.test.ts holds it to the app's text). */
 const MAC_REFUSAL = 'On a Mac, only your normal Claude sign-in can be used'
-/** How long the Mac check waits for tab B's refusal in the app's log. It ends as soon as the line is there (55 ms after tab B was shown in run 49214423493). */
+/** How long the Mac check waits for tab B to say its refusal. It ends as soon as the line is there (55 ms after tab B was shown in run 49214423493). */
 const REFUSAL_WAIT_MS = 15_000
 /** How long the wait for each tab's resume list may last. It ends as soon as every tab has one with its CLI stand-in under it; the test's own limit is 240 s. */
 const RESUME_LIST_WAIT_MS = 45_000
@@ -733,6 +746,7 @@ test.describe('A crash offers each tab resumed (macOS, Linux)', () => {
         })
         noteStart(ctx.app)
         current.ctx = ctx
+        if (process.platform === 'darwin') await hearTab(ctx.page, TAB_B)
         await resumeAndShow(ctx.page)
         if (route === 'default') {
           // Nothing saved: the session helper holds each tab's session that
@@ -747,7 +761,7 @@ test.describe('A crash offers each tab resumed (macOS, Linux)', () => {
           expect(holders.map((h) => [h.tab, alive(h.holderPid)])).toEqual(startable.map((t) => [t, true]))
           if (process.platform === 'darwin') {
             // Tab B starts a moment after tab A is held: its refusal, then no holder for it.
-            await until('tab B\'s start refused by the Mac\'s own rule', 30_000, () => appLog(ctx.dataDir).split('\n').some((l) => l.includes(TAB_B) && l.includes('On a Mac, only your normal Claude sign-in')))
+            await until('tab B\'s start refused by the Mac\'s own rule', 30_000, async () => (await heardFrom(ctx.page, TAB_B)).includes(MAC_REFUSAL))
             expect(storeRecords(ctx.dataDir).some((r) => r.label === TAB_B), 'a holder for the tab the Mac refuses').toBe(false)
           }
         }
@@ -785,14 +799,14 @@ test.describe('A crash offers each tab resumed (macOS, Linux)', () => {
         record(`resume-list-timeline-${tag}`, { tabsThatStart: TABS_THAT_START, msAfterWaitBegan: waited.seen, missing: waited.missing })
         if (waited.missing.length > 0) await recordNoResumeList(ctx, tag, waited.missing)
         expect.soft(waited.missing, `each tab that can start opened its resume list, with its CLI stand-in under it, within ${RESUME_LIST_WAIT_MS / 1000} s`).toEqual([])
-        // On a Mac the other tab is refused, and the app's log says so: one list there is the app's rule seen.
+        // On a Mac the other tab is refused, and the tab says so: one list there is the app's rule seen.
         // The refusal comes after tab B is shown, behind the project-settings
         // gate, so the check waits for its line and ends the moment it is there.
         if (process.platform === 'darwin') {
           const refusalWaitBegan = Date.now()
-          const refused = await until(`tab ${TAB_B}'s refusal in the app's log`, REFUSAL_WAIT_MS, () => appLog(ctx.dataDir).split('\n').some((l) => l.includes(`session ${TAB_B}`) && l.includes(MAC_REFUSAL)) || null).then(() => true, () => false)
+          const refused = await until(`tab ${TAB_B} to say its refusal`, REFUSAL_WAIT_MS, async () => (await heardFrom(ctx.page, TAB_B)).includes(MAC_REFUSAL) || null).then(() => true, () => false)
           record(`tab-b-refused-${tag}`, { refused, msWaited: Date.now() - refusalWaitBegan })
-          expect.soft(refused, `the app's log says tab ${TAB_B}'s start was refused: ${MAC_REFUSAL}`).toBe(true)
+          expect.soft(refused, `tab ${TAB_B} says its start was refused: ${MAC_REFUSAL}`).toBe(true)
         }
         kill(pidOf(ctx.app))
         // After SIGKILL, and before the next start: what is still running 10 s later.

@@ -397,7 +397,7 @@ describe('ci.yml: the Paste e2e job also runs the crash resume check', () => {
   // list from each tab that can start, and reads the refusal for the one that
   // cannot, so one list on a Mac is the app's rule seen, not a list that did
   // not come and not a wait that ended by its timeout.
-  it('expects a resume list from each tab the app lets start, and on a Mac reads the other tab\'s refusal in the log', () => {
+  it('expects a resume list from each tab the app lets start, and on a Mac reads the other tab\'s refusal in that tab', () => {
     const spec = read(CRASH_SPEC)
     expect(spec).toContain("const TABS_THAT_START = process.platform === 'darwin' ? [TAB_A] : [TAB_A, TAB_B]")
     expect(spec).toContain('await waitForResumeLists(ctx.dataDir, TABS_THAT_START)')
