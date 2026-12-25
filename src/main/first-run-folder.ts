@@ -48,9 +48,9 @@ export interface FirstRunMovePorts {
   folderRefusal(dir: string): string | null
   /** Makes `dir` this user's alone, making it if it is not there; false when that could not be done. */
   makePrivate(dir: string): Promise<boolean>
-  /** Records `to` as the data folder, the resources folder being the one inside it. True when both are saved; false
-   *  only when nothing was changed (a half saved record is put back by the caller first). */
-  record(to: string): boolean | Promise<boolean>
+  /** Records `to` as the data folder, the resources folder being the one inside it: both or neither (a half saved
+   *  record is put back by the caller). Its answer is not read: isRecorded says what was saved. */
+  record(to: string): unknown
   /** Whether `to` is the recorded data folder now. The old folder is taken away only while it is, and a recorded
    *  folder is never copied over. */
   isRecorded(to: string): boolean
@@ -503,10 +503,9 @@ export async function moveFirstRunFolder(from: string, to: string, ports: FirstR
     return no('changed', said(err))
   }
 
-  let saved = false
-  try { saved = await ports.record(to) } catch { saved = false }
-  // What is recorded decides, whatever the answer was: a copy the app now points at is never taken away.
-  if (!saved && !ports.isRecorded(to)) { await undo(); return no('record-failed') }
+  try { await ports.record(to) } catch { /* what is recorded decides */ }
+  // A copy the app now points at is never taken away, and an old folder only while the app points at the new one.
+  if (!ports.isRecorded(to)) { await undo(); return no('record-failed') }
   await ports.checkpoint?.('recorded')
   return { moved: true, left: await takeOldAway(from, to, mark, ports, false) }
 }
