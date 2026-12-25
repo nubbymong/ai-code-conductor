@@ -31,7 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The left panel has groups only, and your sections show as groups in the same order. Right-click a group's name for its menu, double-click it to rename; its small arrow points down while the list is open. In Saved, a group stays until you delete it, also when it is empty.
 - The session helper keeps your terminals on this computer, plain ones too (one run as administrator opens as before), and its two switches are gone. On Windows, a plain terminal that 2.1.3-beta.43 opened without the helper still ends once, with this update; from the next update on, Keep running keeps your plain terminals too. A session running on the earlier session helper is not stopped or restarted by the new one.
 - Ask Conductor shows when your question is waiting and lets you cancel it, and keeps your last five questions that were not sent.
-- Each account offers the models it is served.
+- The Model menu and the config editor follow the account: a Codex account is offered only the models on its own list, once the app has read it, and Anthropic's Mythos models show for a Claude account once a session on it has answered with one.
 - A Codex session you are not looking at shows its own model and level on its card.
 - Sentinel now checks the versions on your machines too.
 - On a Mac, the app tells you once what it needs before macOS asks. For a Mac you added that runs macOS 26 or later, the Machines page says beforehand what macOS may ask before a paste, and where the setting is.
@@ -40,7 +40,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A conversation that is not copied says why in its Transcripts pane.
 - The config editor checks the host and user name when you save.
 - The app asks for your Claude usage under its own name, AI Dev Conductor.
-- The Canvas buttons on your tabs now share one read.
 
 ### Fixed
 - A prompt that starts with a folder path such as /home/me/notes is no longer lost on its way into Codex.
@@ -48,7 +47,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - On Codex, an open panel such as /status is no longer read as text at your prompt.
 - A terminal whose width gets out of step is put right by the app. If that does not do it, the tab says so, and Restart puts it right.
 - The app no longer starts the session helper's program again and again while it is open.
-- A quoted notice in your own message is not taken for a real one, in screen reader mode too.
+- On Claude Code, the Session Watchdog no longer takes a usage limit, server error or safeguard notice quoted in your own message for a real one, in screen reader mode too.
 - A throwaway account now works all of its last day and goes inactive at midnight after it.
 - A machine no longer stays shown as Checking after the check is over, which could leave a session under Left running with nothing to press.
 - A user name with an apostrophe or brackets now works on a machine you added.
