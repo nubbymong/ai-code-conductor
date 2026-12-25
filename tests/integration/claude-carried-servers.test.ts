@@ -65,12 +65,13 @@ describe.skipIf(!LIVE)('a server that goes with an account change, in the real C
       for (const d of [from, to, inside, outside]) fs.mkdirSync(d, { recursive: true })
       const git = spawnSync('git', ['init', '--quiet', repo], { encoding: 'utf8', windowsHide: true, timeout: RUN_MS })
       expect(git.status, git.stderr).toBe(0)
-      // A server that answers nothing: `mcp list` names it whatever its connection says.
+      // A server that answers nothing: `mcp list` names it whatever its connection says. Its command is the plain word
+      // `node`: the runner's own node may stand under a home, which the suite's guard refuses in an argument.
       const noop = path.join(root, 'noop.cjs')
       fs.writeFileSync(noop, '\n')
 
       for (const [scope, name] of [['user', 'every-folder'], ['local', 'this-folder']]) {
-        const added = cli(root, from, inside, ['mcp', 'add', '--scope', scope, name, '--', process.execPath, noop])
+        const added = cli(root, from, inside, ['mcp', 'add', '--scope', scope, name, '--', 'node', noop])
         expect(added.exit, added.out).toBe(0)
       }
       const before = cli(root, to, inside, ['mcp', 'list'])
