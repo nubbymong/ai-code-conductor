@@ -42,7 +42,7 @@ use std::collections::VecDeque;
 use std::io::{self, Read, Write};
 use std::panic::{self, AssertUnwindSafe};
 use std::sync::mpsc::{self, Receiver, SyncSender, TrySendError};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -204,6 +204,9 @@ struct Shared {
     /// a resize takes it with the terminal's lock held, and nothing takes
     /// the terminal's lock while it holds this one.
     screen: Mutex<Option<Screen>>,
+    /// Told when `State::output_ended` is set: the exit waits on it rather
+    /// than look every millisecond, which some systems stretch past ten.
+    drained: Condvar,
 }
 
 /// Feed one chunk of output to the screen. A panic in the parser is caught,
@@ -307,6 +310,7 @@ impl Holder {
         let shared = Arc::new(Shared {
             state: Mutex::new(State { ring: Ring::new(ring_bytes), terminal: None, exit_code: None, output_ended: false }),
             screen: Mutex::new(Some(Screen::new(opts.size))),
+            drained: Condvar::new(),
         });
         let pty = Arc::new(Mutex::new(pty));
         // The watch on the child's exit, made before any thread: one that
@@ -363,6 +367,7 @@ impl Holder {
             // The live channel stays open: it closes once the exit is known,
             // so a client never sees it close before the code is set.
             lock(&out_shared.state).output_ended = true;
+            out_shared.drained.notify_all();
         })?;
 
         // Exit: one wait that blocks until the child has exited
@@ -395,10 +400,7 @@ impl Holder {
                 p.close_output();
                 code
             };
-            let deadline = Instant::now() + drain;
-            while !lock(&watch_shared.state).output_ended && Instant::now() < deadline {
-                thread::sleep(Duration::from_millis(1));
-            }
+            drop(watch_shared.drained.wait_timeout_while(lock(&watch_shared.state), drain, |s| !s.output_ended));
             let mut st = lock(&watch_shared.state);
             st.exit_code = Some(code);
             // Dropping the sender closes the live channel after the last chunk.

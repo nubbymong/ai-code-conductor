@@ -400,7 +400,7 @@ fn end_children_with_selftest() {
 }
 
 fn cmd_hold(args: &[String]) -> ExitCode {
-    let a = match Args::parse(args, &["--store", "--session", "--label", "--away", "--ring-bytes"], &["--detach", "--until-ended", "--hook-port"]) {
+    let a = match Args::parse(args, &["--store", "--session", "--label", "--away", "--ring-bytes"], &["--detach", "--until-ended", "--hook-port", "--announce"]) {
         Ok(a) => a,
         Err(e) => return usage(&e),
     };
@@ -444,7 +444,7 @@ fn cmd_hold(args: &[String]) -> ExitCode {
     // but its standard error (`detach.rs`).
     #[cfg(unix)]
     detach::close_inherited_descriptors();
-    let opts = Options { store: store_dir, sid, label, lifetime, ring_bytes, hook_port };
+    let opts = Options { store: store_dir, sid, label, lifetime, ring_bytes, hook_port, announce: a.flag("--announce") };
     match serve::run(opts) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) if serve::already_running(&e) => {
@@ -493,6 +493,7 @@ fn detached(store_dir: &Path, sid: &str, label: &str, lifetime: Lifetime, ring_b
     if hook_port {
         again.push("--hook-port".to_string());
     }
+    again.push("--announce".to_string());
     // No other thread of this process starts a child while this runs, as
     // `spawn_detached` needs on Windows: the reader below starts after it.
     let started = match detach::spawn_detached(&exe, &again, &store_dir) {
@@ -507,10 +508,25 @@ fn detached(store_dir: &Path, sid: &str, label: &str, lifetime: Lifetime, ring_b
     let mut child = started.child;
     // What the holder says before it is ready: why it failed, if it does.
     let (said_tx, said) = mpsc::channel();
+    // Sent when the holder says its record is written: the wait below ends
+    // then, without waiting for its next look.
+    let (ready_tx, ready) = mpsc::channel();
     if let Some(stderr) = child.stderr.take() {
         let read = std::thread::Builder::new().spawn(move || {
             let mut text = Vec::new();
-            let _ = stderr.take(MAX_HOLDER_MESSAGE).read_to_end(&mut text);
+            let mut stderr = stderr.take(MAX_HOLDER_MESSAGE);
+            let mut some = [0u8; 512];
+            let mut told = false;
+            loop {
+                match stderr.read(&mut some) {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => text.extend_from_slice(&some[..n]),
+                }
+                if !told && text.windows(serve::READY_LINE.len()).any(|w| w == serve::READY_LINE) {
+                    told = true;
+                    let _ = ready_tx.send(());
+                }
+            }
             let _ = said_tx.send(text);
         });
         // Without a reader the failure is still reported, only without the
@@ -556,7 +572,12 @@ fn detached(store_dir: &Path, sid: &str, label: &str, lifetime: Lifetime, ring_b
                 return if status.code() == Some(i32::from(EXIT_ALREADY_RUNNING)) { ExitCode::from(EXIT_ALREADY_RUNNING) } else { ExitCode::from(1) };
             }
         }
-        std::thread::sleep(if wait_began.elapsed() < DETACH_POLL_SLOW_AFTER { DETACH_POLL } else { DETACH_POLL_SLOW });
+        let look = if wait_began.elapsed() < DETACH_POLL_SLOW_AFTER { DETACH_POLL } else { DETACH_POLL_SLOW };
+        // With nothing left to tell (no reader, or the holder's pipe has
+        // ended) the wait is a plain one.
+        if let Err(mpsc::RecvTimeoutError::Disconnected) = ready.recv_timeout(look) {
+            std::thread::sleep(look);
+        }
     }
     // The wait is over, and what the line below says is read now: the last
     // gap (from the start of the last check to here) counts like the others

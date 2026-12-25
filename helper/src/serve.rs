@@ -517,7 +517,14 @@ pub struct Options {
     /// ADR-061): it may open a loopback port for the session's tool events
     /// when asked (`hook.listen`).
     pub hook_port: bool,
+    /// `hold --announce`: write `READY_LINE` on standard error once the
+    /// record is written, for the start that waits for it.
+    pub announce: bool,
 }
+
+/// What a holder started with `--announce` writes on standard error once its
+/// record is written.
+pub const READY_LINE: &[u8] = b"AICC-READY\n";
 
 /// Whether a holder nobody is attached to, and that is not launching, ends
 /// now (protocol section 15). `away_for` is how long nobody has been
@@ -3777,6 +3784,10 @@ pub fn run(opts: Options) -> io::Result<()> {
     };
     store::write(&opts.store, &record)?;
     drop(store_lock);
+    if opts.announce {
+        // Whoever waited may be gone already: the holder runs on either way.
+        let _ = io::Write::write_all(&mut io::stderr(), READY_LINE);
+    }
     // The holder's own figures (`health.rs`), from its record's start.
     let meter = health::Meter::new(record.started);
     // The session's picture folder, from the store's full path: the holder
