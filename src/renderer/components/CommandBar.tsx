@@ -57,7 +57,7 @@ import { usePasteHintStore, type TabNoticeInput } from '../stores/pasteHintStore
 import type { PromptButtonResult, SubmitNotDeliveredReason, SubmitNotSentWhy } from '../../shared/types'
 import { claudeNotReadyWhyOf, type ClaudeNotReadyWhy } from '../../shared/claude-screen'
 import { BROADCAST_SIDES, broadcastTargets, broadcastTargetsOn, broadcastPrompt, broadcastNote, loneMissName, broadcastBlocker, oneOffBroadcastBlocker, isBroadcastButton, liveBroadcastPick, savedBroadcastSide, tallyBroadcast, announcementText, leftOutOf, missedCount, resendIdsOf, submitNotSentWhyOf, waitingName, newBroadcast, type Broadcast, type BroadcastSide, type BroadcastTally } from '../lib/commandBroadcast'
-import { IN_THE_WAY_WORDS, PARTNER_NOT_TYPED, TOAST_MS, TOAST_WORDS, partnerNotTyped, sentWithout, waitingFor } from '../lib/tab-toast-words'
+import { IN_THE_WAY_WORDS, NOT_SENT_WORDS, PARTNER_NOT_TYPED, TOAST_MS, TOAST_WORDS, partnerNotTyped, sentWithout, waitingFor } from '../lib/tab-toast-words'
 import { partnerFor, placeApplies, tabIsFar, PLACE_WORDS } from '../lib/command-place'
 import { SHOWS_IN_WORDS } from '../lib/shows-in-words'
 import { configListOf, showsInConfig } from '../../shared/command-shows-in'
@@ -79,21 +79,6 @@ function legibleSectionColor(color: string | null | undefined, theme: 'dark' | '
  *  Codex form links use; App validates the tab and switches view (ADR-018 D11). */
 export function openSettingsTab(tab: string): void {
   window.dispatchEvent(new CustomEvent('app:openSettings', { detail: { tab } }))
-}
-
-/** #333: why a prompt button's prompt was not sent, as a state and a few
- *  words (the owner's rule: no explanatory
- *  sentence), each naming only what was read. `prompt-on-screen` alone is a
- *  question or a picker on the screen; `refused-text` is main refusing the
- *  text itself (empty, over the channel's cap, or holding a control character
- *  the app does not type); `session-gone` is any session's. */
-const PROMPT_NOT_SENT: Record<SubmitNotDeliveredReason, string> = {
-  'busy-timeout': 'Not sent: session busy',
-  'prompt-on-screen': IN_THE_WAY_WORDS.question,
-  'too-tall': 'Not sent: text too tall',
-  'not-drawn': 'Not sent: check the prompt',
-  'refused-text': TOAST_WORDS.textRefused,
-  'session-gone': 'Not sent: session not running',
 }
 
 /** 2.1.3-beta.32, lane L18: a Claude Code session's refusal
@@ -144,7 +129,7 @@ function promptButtonNote(result: PromptButtonResult, name: string): string | nu
     const inTheWay = result.reason === 'busy-timeout' ? submitNotSentWhyOf(result) : null
     if (inTheWay) return SUBMIT_NOT_SENT[inTheWay](name)
     const why = result.reason === 'prompt-on-screen' ? claudeNotReadyWhyOf((result as { why?: unknown }).why) : null
-    return why ? CLAUDE_PROMPT_NOT_UP[why] : PROMPT_NOT_SENT[result.reason] ?? PROMPT_NOT_SENT['session-gone']
+    return why ? CLAUDE_PROMPT_NOT_UP[why] : NOT_SENT_WORDS[result.reason] ?? NOT_SENT_WORDS['session-gone']
   }
   const leftOut = leftOutOf(result)
   if (leftOut > 0) return sentWithout(leftOut)

@@ -391,6 +391,7 @@ export const IPC = {
   // A), or a question not delivered and why.
   ASK_CONDUCTOR_HAND_OFF: 'askConductor:handOff', // renderer -> main: { sessionId, question } -> SubmitTextResult
   ASK_CONDUCTOR_NOTICE: 'askConductor:notice',    // push: main -> renderer: AskConductorNotice
+  ASK_CONDUCTOR_CANCEL: 'askConductor:cancel',    // renderer -> main: { sessionId, question } -> boolean (a waiting question taken back)
   // 2.1.3-beta.34 (the approved "Ask Conductor with mods" v2): the window's
   // newest app state for Ask Conductor (shared/ask-app-state.ts), kept by
   // main for the Conductor MCP server's read-only app_state tool; main keeps

@@ -540,7 +540,7 @@ export function TabToast({ sessionId }: { sessionId: string }) {
           onDismiss={() => {
             setMenuOpen(false)
             if (drawn.decision) dismissDecision(sessionId, drawn.decision)
-            else usePasteHintStore.getState().dismiss(sessionId, drawn.key)
+            else { usePasteHintStore.getState().dismiss(sessionId, drawn.key); drawn.onDismiss?.() }
             // The menu that held the focus is gone with the notice: the
             // keyboard goes back to the pane the tab shows (its partner
             // shell when that is up), never to the page.

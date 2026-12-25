@@ -960,10 +960,15 @@ export type PromptButtonResult =
  *  `removed` counts the characters taken out of a question before it was
  *  typed, because the prompt would have dropped them (question 6, default
  *  A); `not-delivered` says the question was not sent and why, and the dock
- *  keeps the question. */
+ *  keeps the question; `waiting` says it waits for the assistant (with
+ *  `cancel` where it can still be taken back), and `sent` that a question
+ *  once told as waiting went. `question`: which question it is about, where
+ *  main knows the session is Ask Conductor's. */
 export type AskConductorNotice =
-  | { sessionId: string; kind: 'removed'; count: number }
-  | { sessionId: string; kind: 'not-delivered'; reason: SubmitNotDeliveredReason; typed?: true }
+  | { sessionId: string; kind: 'removed'; count: number; question?: string }
+  | { sessionId: string; kind: 'not-delivered'; reason: SubmitNotDeliveredReason; typed?: true; question?: string }
+  | { sessionId: string; kind: 'waiting'; question: string; cancel?: true }
+  | { sessionId: string; kind: 'sent'; question: string }
 
 /** A queued Agent Canvas marker the submit primitive could not deliver
  *  (P4.1), or a Claude Code marker dropped untyped

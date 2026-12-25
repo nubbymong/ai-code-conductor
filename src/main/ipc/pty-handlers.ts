@@ -10,7 +10,7 @@ import { partOf } from '../sessions/session-directory'
 import { noteUserKeys } from '../sessions/run-input'
 import type { LaunchedRunPart } from '../providers/types'
 import { endLeftTmuxSession, endRemoteTmuxTab, forgetRemoteHelperTab, isRemoteHelperTab, machineSystems, noteRestoredRemoteTabs, pressRemoteTab, remoteHelperFlowState, remoteReachView, setRemoteReachSink } from '../remote-helper'
-import { handOffAskQuestion, submitCliCommand, submitPrompt, type PromptButtonMode } from '../session-input'
+import { handOffAskQuestion, cancelAskQuestion, submitCliCommand, submitPrompt, type PromptButtonMode } from '../session-input'
 import { ensureHelpWorkspace, helpWorkspaceDir, prepareHelpWorkspaceAhead } from '../help-workspace'
 import { startWorkOffThreadOnly } from '../start-off-thread'
 import { askModAhead, askModForLaunch } from '../ask-conductor/ask-mod'
@@ -1004,6 +1004,13 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     const win = getWindow()
     if (!win || win.isDestroyed()) return { delivered: false, reason: 'session-gone' }
     return handOffAskQuestion(win, parsed.data.sessionId, parsed.data.question)
+  })
+
+  // 2.1.3-beta.44: a question still waiting for its prompt is taken back; the app's window only.
+  ipcMain.handle(IPC.ASK_CONDUCTOR_CANCEL, (e, args: unknown): boolean => {
+    if (!fromApp(e)) return false
+    const parsed = askHandOffSchema.safeParse(args)
+    return parsed.success ? cancelAskQuestion(parsed.data.sessionId, parsed.data.question) : false
   })
 
   // 2.1.3-beta.34 (the approved "Ask Conductor with mods" v2): the window's

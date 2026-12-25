@@ -5,7 +5,7 @@ import { useAccountGateStore } from '../stores/accountGateStore'
 import { clearSpawned } from '../ptyTracker'
 import { ASK_CLAUDE_OFF, askConductorProviderNow, askProviderIsOn, askTabProviderOff, isAskConductorBlocked } from './askConductorGate'
 import { ASK_HELP_FOLDER_FAILED, type AskConductorProvider } from '../../shared/ask-conductor-provider'
-import { TOAST_WORDS } from './tab-toast-words'
+import { NOT_SENT_WORDS, TOAST_WORDS, waitingFor } from './tab-toast-words'
 import type { AskConductorNotice, CodexOptions, SubmitNotDeliveredReason } from '../../shared/types'
 import { unavailableAssistantOf } from '../../shared/providers/ids'
 
@@ -152,39 +152,98 @@ function askProviderFields(provider: AskConductorProvider): Pick<Session, 'provi
 
 // -- The notice lines (P4.3) --------------------------------------------------
 
-/** A notice as the dock shows it. `starting`: main had no running Ask session
- *  for the question while the tab was open and not ended, so the session was
- *  still starting, not closed (review RASK-5). */
-export type ShownAskNotice = AskConductorNotice & { starting?: true }
+/** A notice as the dock shows it, without the question it is about.
+ *  `starting`: main had no running Ask session for the question while the tab
+ *  was open and not ended, so the session was still starting, not closed
+ *  (review RASK-5). */
+export type ShownAskNotice = WithoutQuestion<Exclude<AskConductorNotice, { kind: 'sent' }>> & { starting?: true }
+type WithoutQuestion<N> = N extends unknown ? Omit<N, 'question'> : never
+
+/** A question and the Ask session it was handed to. */
+export interface AskKept { sessionId: string; question: string }
+/** An earlier question there is still something to say of. */
+interface AskHeld { kept: AskKept; notice: ShownAskNotice }
+/** How many questions are kept at once: the one on show and those behind it. */
+const ASK_KEPT_MAX = 5
 
 /**
  * Ask Conductor's one-line notices, drawn in the dock (AskConductorDock), and
- * the question they are about.
+ * the questions they are about. The one place a question's state is kept: it
+ * waits (the notice `waiting`), it was not sent (`not-delivered`), or it went
+ * (nothing is said of it). The card, the rail's tooltip and the Ask tab's
+ * notice all read it through shownAsk.
  *
- * Main raises them (askConductor:notice) when it hands a question to Codex's
- * prompt: `removed`, the characters taken out first because the prompt would
- * have dropped them (question 6, default A); `not-delivered`, the question was
- * not sent, and why. The dock then KEEPS the question -- it is held here, the
- * last one handed to the Ask session, in memory only and never saved -- so the
- * user can send it again or copy it instead of losing it.
+ * Main raises the notices (askConductor:notice) when it hands a question to a
+ * prompt. A question not sent is KEPT, in memory only and never saved, so the
+ * user can send it again or copy it instead of losing it; a second one does
+ * not replace it but waits its turn behind it.
  */
 interface AskNoticeState {
   /** The last question handed to an Ask session. */
-  kept: { sessionId: string; question: string } | null
-  /** The notice on show, or none. */
+  kept: AskKept | null
+  /** What there is to say of it, or nothing. */
   notice: ShownAskNotice | null
+  /** A removal note the waiting line stands over, shown again once the question went. */
+  under: ShownAskNotice | null
+  /** Earlier questions still waiting or not sent, oldest first. */
+  behind: AskHeld[]
   keep: (sessionId: string, question: string) => void
-  show: (notice: ShownAskNotice) => void
+  /** `question`: the one the notice is about, where that is not the last. */
+  show: (notice: ShownAskNotice, question?: string) => void
+  /** A question went. */
+  sent: (sessionId: string, question: string) => void
+  /** A question was taken back. */
+  drop: (sessionId: string, question: string) => void
+  /** Done with the one on show. */
   dismiss: () => void
 }
-export const useAskNoticeStore = create<AskNoticeState>((set) => ({
+
+const sameAsk = (k: AskKept | null, sessionId: string, question: string): boolean => k?.sessionId === sessionId && k.question === question
+
+/** The question on show and what is said of it: one that waits first (it can
+ *  be taken back), else the last one's note, else the oldest not sent. */
+export function shownAsk(s: Pick<AskNoticeState, 'kept' | 'notice' | 'behind'>): { kept: AskKept | null; notice: ShownAskNotice | null } {
+  const last = s.notice ? { kept: s.kept, notice: s.notice } : null
+  const waits = last?.notice.kind === 'waiting' ? undefined : s.behind.find((h) => h.notice.kind === 'waiting')
+  return waits ?? last ?? s.behind[0] ?? { kept: s.kept, notice: null }
+}
+
+export const useAskNoticeStore = create<AskNoticeState>((set, get) => ({
   kept: null,
   notice: null,
-  // A new question replaces the last one, and what was said about the last
-  // one no longer applies to it.
-  keep: (sessionId, question) => set({ kept: { sessionId, question }, notice: null }),
-  show: (notice) => set({ notice }),
-  dismiss: () => set({ notice: null }),
+  under: null,
+  behind: [],
+  // A new question takes the front. What was said about the last one no longer
+  // applies to it; one still waiting or not sent goes behind.
+  keep: (sessionId, question) => set((s) => {
+    let behind = s.behind.filter((h) => !sameAsk(h.kept, sessionId, question))
+    if (s.kept && s.notice && s.notice.kind !== 'removed' && !sameAsk(s.kept, sessionId, question)) behind = [...behind, { kept: s.kept, notice: s.notice }].slice(1 - ASK_KEPT_MAX)
+    return { kept: { sessionId, question }, notice: null, under: null, behind }
+  }),
+  show: (notice, question) => {
+    const s = get()
+    if (question !== undefined && !sameAsk(s.kept, notice.sessionId, question)) {
+      const at = s.behind.findIndex((h) => sameAsk(h.kept, notice.sessionId, question))
+      // A removal note about an earlier question is not shown.
+      if (notice.kind === 'removed') return
+      if (at >= 0) { set({ behind: s.behind.map((h, i) => (i === at ? { kept: h.kept, notice } : h)) }); return }
+      s.keep(notice.sessionId, question)
+    }
+    set((now) => ({ notice, under: notice.kind !== 'waiting' ? null : now.notice?.kind === 'removed' ? now.notice : now.under }))
+  },
+  sent: (sessionId, question) => set((s) => {
+    if (sameAsk(s.kept, sessionId, question)) return s.notice?.kind === 'waiting' ? { notice: s.under, under: null } : {}
+    return { behind: s.behind.filter((h) => !sameAsk(h.kept, sessionId, question)) }
+  }),
+  drop: (sessionId, question) => set((s) => ({
+    ...(sameAsk(s.kept, sessionId, question) ? { notice: null, under: null } : {}),
+    behind: s.behind.filter((h) => !sameAsk(h.kept, sessionId, question)),
+  })),
+  dismiss: () => set((s) => {
+    const on = shownAsk(s).notice
+    if (!on) return {}
+    return on === s.notice ? { notice: null, under: null } : { behind: s.behind.filter((h) => h.notice !== on) }
+  }),
 }))
 
 /** Why a question was not sent, in words true of either assistant. */
@@ -206,12 +265,16 @@ export function parseAskNotice(raw: unknown): AskConductorNotice | null {
   if (!raw || typeof raw !== 'object') return null
   const n = raw as Record<string, unknown>
   if (typeof n.sessionId !== 'string' || !n.sessionId) return null
+  const question = typeof n.question === 'string' && n.question ? n.question : undefined
+  const about = question ? { question } : {}
   if (n.kind === 'removed' && typeof n.count === 'number' && Number.isInteger(n.count) && n.count > 0) {
-    return { sessionId: n.sessionId, kind: 'removed', count: n.count }
+    return { sessionId: n.sessionId, kind: 'removed', count: n.count, ...about }
   }
   if (n.kind === 'not-delivered' && isNotDeliveredReason(n.reason)) {
-    return { sessionId: n.sessionId, kind: 'not-delivered', reason: n.reason, ...(n.typed === true ? { typed: true } : {}) }
+    return { sessionId: n.sessionId, kind: 'not-delivered', reason: n.reason, ...(n.typed === true ? { typed: true } : {}), ...about }
   }
+  if (n.kind === 'waiting' && question) return { sessionId: n.sessionId, kind: 'waiting', question, ...(n.cancel === true ? { cancel: true } : {}) }
+  if (n.kind === 'sent' && question) return { sessionId: n.sessionId, kind: 'sent', question }
   return null
 }
 
@@ -219,8 +282,9 @@ export function parseAskNotice(raw: unknown): AskConductorNotice | null {
  *  (review RASK-5): it is kept, and Send again then reaches the session. */
 const STILL_STARTING = 'the Ask session was still starting. Send it again in a moment.'
 
-/** The line the dock shows for a notice. */
-export function askNoticeText(notice: ShownAskNotice): string {
+/** The line the dock shows for a notice. `assistant`: the name of the one a waiting question waits for. */
+export function askNoticeText(notice: ShownAskNotice, assistant = 'the assistant'): string {
+  if (notice.kind === 'waiting') return waitingFor(assistant)
   if (notice.kind === 'removed') {
     return `Codex cannot take emoji or some rare characters typed into its prompt; ${notice.count} removed from your question.`
   }
@@ -229,11 +293,21 @@ export function askNoticeText(notice: ShownAskNotice): string {
   return `Your question was not sent: ${notice.starting === true && notice.reason === 'session-gone' ? STILL_STARTING : NOT_DELIVERED[notice.reason]}`
 }
 
+/** The few words the Ask tab's notice gives a question not sent. */
+export function askNoticeShort(notice: ShownAskNotice & { kind: 'not-delivered' }): string {
+  if (notice.typed === true) return TOAST_WORDS.mayBeSent
+  if (notice.starting === true && notice.reason === 'session-gone') return TOAST_WORDS.stillStarting
+  return notice.reason === 'prompt-on-screen' ? TOAST_WORDS.promptNotReady : NOT_SENT_WORDS[notice.reason]
+}
+
 /** Raise a notice for the dock (main's, through the listener below, or a
  *  hand-off's own answer). */
 export function showAskNotice(raw: unknown): void {
   const notice = parseAskNotice(raw)
-  if (notice) useAskNoticeStore.getState().show(notice)
+  if (!notice) return
+  if (notice.kind === 'sent') { useAskNoticeStore.getState().sent(notice.sessionId, notice.question); return }
+  const { question, ...shown } = notice
+  useAskNoticeStore.getState().show(shown, question)
 }
 
 let stopNotices: (() => void) | null = null
@@ -252,7 +326,21 @@ export function listenForAskNotices(): void {
 export function _resetAskNoticesForTest(): void {
   stopNotices?.()
   stopNotices = null
-  useAskNoticeStore.setState({ kept: null, notice: null })
+  lastHandOff.clear()
+  useAskNoticeStore.setState({ kept: null, notice: null, under: null, behind: [] })
+}
+
+/** The last hand-off of each question, by session and text. An answer of an
+ *  earlier one, or of one taken back, says nothing more about it. */
+const lastHandOff = new Map<string, number>()
+let handOffCount = 0
+const askKey = (sessionId: string, question: string): string => `${sessionId}\n${question}`
+
+/** Take back a question that waits: main types nothing for it from now on. */
+export function cancelAsk(sessionId: string, question: string): void {
+  lastHandOff.delete(askKey(sessionId, question))
+  useAskNoticeStore.getState().drop(sessionId, question)
+  void window.electronAPI?.askConductor?.cancel?.({ sessionId, question })?.catch(() => {})
 }
 
 /**
@@ -267,7 +355,11 @@ export function _resetAskNoticesForTest(): void {
  */
 function handQuestionToRunning(id: string, question: string): void {
   useAskNoticeStore.getState().keep(id, question)
+  const own = ++handOffCount
+  lastHandOff.set(askKey(id, question), own)
   const notDelivered = (reason: SubmitNotDeliveredReason, mainAnswered = false, typed = false): void => {
+    // Taken back, or handed over again since. One already written still says so.
+    if (!typed && lastHandOff.get(askKey(id, question)) !== own) return
     useAskNoticeStore.getState().keep(id, question)
     // Main answered that it has no such running session while the tab is
     // open and has not ended: its process is still starting (a second click,
@@ -285,7 +377,7 @@ function handQuestionToRunning(id: string, question: string): void {
   void Promise.resolve()
     .then(() => handOff({ sessionId: id, question }))
     .then((answer) => {
-      if (answer?.delivered === true) return
+      if (answer?.delivered === true) { useAskNoticeStore.getState().sent(id, question); return }
       const said = (answer as { reason?: unknown } | null | undefined)?.reason
       notDelivered(isNotDeliveredReason(said) ? said : 'session-gone', isNotDeliveredReason(said), (answer as { typed?: unknown } | null | undefined)?.typed === true)
     })
