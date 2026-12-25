@@ -1188,9 +1188,9 @@ confirm it (see *Sign-in recovery* below).
   restarts there and carries on in the same conversation, which CCC copies
   into that account's folder. When the conversation cannot come along whole,
   the tab's toast says **Conversation not carried**; point at it for why.
-  While a session works, or keeps background work running, a switch asks
-  first (Claude Code and Codex alike): **Wait for it**, **Switch now** or
-  **Cancel**.
+  While a session works, keeps background work running, or has its
+  assistant's question open, a switch asks first (Claude Code and Codex
+  alike): **Wait for it**, **Switch now** or **Cancel**.
 - **Status line.** A Codex session's status line shows its account, model and
   effort, tokens, lines changed (counted from Codex's edits), duration (the
   conversation's running time, carried on across restarts) and its 5-hour and
@@ -1789,8 +1789,8 @@ the arrow keys walk every item, including one that cannot be used now (it
 says why on a line under it); **Home** and **End** jump; **Enter** or
 **Space** presses; **Escape** or **Tab** closes the menu and gives the keys
 back to what opened it. On a row with a right-click menu, the menu key or **Shift+F10** opens it.
-An item with **›** at its end opens its own menu beside it (Switch account's
-accounts): **Right** opens it, **Left** or **Escape** goes back.
+An item with **›** at its end opens its own menu beside it (**Colour** on a
+command bar section, for one): **Right** opens it, **Left** or **Escape** goes back.
 An item that asks something before it acts ends in **…**; **End**,
 **Delete** and **Remove** are red.
 
