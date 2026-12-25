@@ -112,10 +112,10 @@ if (POSIX) describe('the carryservers script on a real sh and awk', () => {
     return { h, account, repo, folder: `${repo}/sub` }
   }
 
-  function run(h: string, folder: string, from = '-', to = TARGET): Answer {
+  function run(h: string, folder: string, from = '-', to = TARGET, first = ''): Answer {
     const n = nonce()
     const r = spawnSync('/bin/sh', ['-c', scriptText('carryservers'), 'aicc', n, DID, INSTALL, from, to, FILE], {
-      cwd: h, env: { HOME: h, PATH: process.env.PATH || '/usr/bin:/bin' }, input: `${folder}\n${CARRY_SERVERS_AWK}`, encoding: 'utf8', timeout: 30_000,
+      cwd: h, env: { HOME: h, PATH: `${first ? `${first}:` : ''}${process.env.PATH || '/usr/bin:/bin'}` }, input: `${folder}\n${CARRY_SERVERS_AWK}`, encoding: 'utf8', timeout: 30_000,
     })
     const said = `exit ${r.status}\n--- stdout\n${r.stdout}\n--- stderr\n${r.stderr}`
     expect(`${r.stdout}${r.stderr}`).not.toContain(SECRET)
@@ -179,6 +179,24 @@ if (POSIX) describe('the carryservers script on a real sh and awk', () => {
     const into = run(h, folder)
     expect(namesOf(into.lines, 'added'), into.said).toEqual(['here'])
     expect(Object.keys((read(path.join(account, FILE)) as { mcpServers: object }).mcpServers).sort()).toEqual(['here', 'odd'])
+  })
+
+  it('answers changed, and writes nothing, when the account\'s file is taken away or made while it merges', () => {
+    const awk = spawnSync('/bin/sh', ['-c', 'command -v awk'], { encoding: 'utf8' }).stdout.trim()
+    expect(awk).toMatch(/^\//)
+    for (const [had, act] of [[true, 'rm -f -- "$T"'], [false, 'echo "{}" > "$T"']] as const) {
+      const { h, account, repo, folder } = home()
+      const target = path.join(account, FILE)
+      fs.writeFileSync(path.join(h, FILE), JSON.stringify(sourceOf(repo)))
+      if (had) fs.writeFileSync(target, JSON.stringify(targetOf(repo)))
+      // An awk of the test's own first on the path: it does the other thing just before the merge runs.
+      const bin = path.join(h, 'bin')
+      fs.mkdirSync(bin)
+      fs.writeFileSync(path.join(bin, 'awk'), `#!/bin/sh\nT='${target}'\ncase "$*" in *p.awk*) ${act};; esac\nexec '${awk}' "$@"\n`, { mode: 0o755 })
+      const r = run(h, folder, '-', TARGET, bin)
+      expect(r.lines.slice(-2), r.said).toEqual(['carried changed', 'end ok'])
+      expect(fs.existsSync(target) ? fs.readFileSync(target, 'utf8') : null).toBe(had ? null : '{}\n')
+    }
   })
 
   it('leaves alone a file that is not JSON, a link, an account folder that is not marked, and refuses values of another shape', () => {
