@@ -1,0 +1,348 @@
+"""Packs each recorded walk, one feature and one theme, into one file for the Feature Guide's page.
+
+The recorder's pictures become one chain of layers: a layer is a whole picture of the window (a plate) or the part that
+changed since the state before (a patch), AVIF at twice the window's size. Every pixel is cut from a recorded picture.
+A step's pictures are "the layers up to number k".
+
+    python pack.py <recording folder> --out <folder>      one <feature>-<theme>.pack for each steps.json found
+    python pack.py --self-test                            packs two made-up pictures and reads them back
+
+A pack: the eight bytes AICCGPK1, the length of the header as four bytes (little end first), the header as JSON in
+UTF-8, then each picture's bytes in the order the header names them. unpack.cjs lays it out.
+"""
+import argparse
+import hashlib
+import io
+import json
+import os
+import re
+import struct
+import sys
+import tempfile
+
+import numpy as np
+from PIL import Image
+
+MAGIC = b'AICCGPK1'
+QUALITY, QUALITY_PLATE, SUBSAMPLING = 46, 40, '4:4:4'
+# A cell, in picture pixels; a change is looked for in blocks of half a cell, averaged, so that the noise of the two
+# kinds of capture goes and a real change stays.
+CELL = 16
+# A still against stills is read finely, anything with a frame coarsely.
+T_STILL, T_FRAME = 7, 10
+# Frames kept of one act: the large changes are left out, and at most this many small ones (typing).
+SMALL_FRAMES = 14
+# The acts whose motion the page plays; a resting pointer and a wait for nothing film only what moves by itself.
+MOVING = ('press', 'right-press', 'type', 'key', 'drag', 'scroll')
+FRAME_RE = re.compile(r'-f\d+\.webp$')
+
+
+class Chain:
+    """The layers of one walk as they are laid one over the other."""
+
+    def __init__(self, folder):
+        self.folder = folder
+        self.images, self.index, self.layers, self.bytes = [], {}, [], []
+        self.prev = self.prev4 = self.prev_name = None
+        self.dirty = []
+        self.snaps = []
+        self.size = None
+
+    def load(self, name):
+        if not re.match(r'^[\w.-]+\.webp$', name):
+            raise ValueError('a picture of another folder: %r' % name)
+        a = np.asarray(Image.open(os.path.join(self.folder, name)).convert('RGB'))
+        if self.size is None:
+            self.size = (a.shape[1], a.shape[0])
+        if (a.shape[1], a.shape[0]) != self.size:
+            raise ValueError('%s is not the size of the first picture' % name)
+        return a
+
+    def down(self, a):
+        w, h = self.size
+        return a[:h // 8 * 8, :w // 8 * 8].astype(np.float32).reshape(h // 8, 8, w // 8, 8, 3).mean(axis=(1, 3))
+
+    def rects(self, a4, b4, threshold):
+        d = np.abs(a4 - b4).max(axis=2) > threshold
+        h, w = d.shape
+        p = np.zeros(((h + 1) // 2 * 2, (w + 1) // 2 * 2), dtype=bool)
+        p[:h, :w] = d
+        cells = p.reshape(p.shape[0] // 2, 2, p.shape[1] // 2, 2).any(axis=(1, 3))
+        out = []
+        cut(cells, 0, cells.shape[0], 0, cells.shape[1], 4, out)
+        width, height = self.size
+        res = []
+        for x0, y0, x1, y1 in out:
+            x0, y0 = max(0, x0 - 8), max(0, y0 - 8)
+            x1, y1 = min(width, x1 + 8), min(height, y1 + 8)
+            if y1 >= height // CELL * CELL:
+                y1 = height
+            if x1 >= width // CELL * CELL:
+                x1 = width
+            res.append([x0, y0, x1, y1])
+        return merge(res)
+
+    def area(self, rects):
+        return sum((r[2] - r[0]) * (r[3] - r[1]) for r in rects) / float(self.size[0] * self.size[1])
+
+    def encode(self, a, box):
+        x0, y0, x1, y1 = box
+        crop = Image.fromarray(a[y0:y1, x0:x1])
+        whole = (x1 - x0) * (y1 - y0) > 0.5 * self.size[0] * self.size[1]
+        q = QUALITY_PLATE if whole else QUALITY
+        key = hashlib.sha1(crop.tobytes() + str((crop.size, q, SUBSAMPLING)).encode('ascii')).hexdigest()[:20]
+        if key not in self.index:
+            out = io.BytesIO()
+            crop.save(out, 'AVIF', quality=q, speed=4 if whole else 6, subsampling=SUBSAMPLING)
+            self.index[key] = len(self.images)
+            self.images.append({'name': key + '.avif', 'bytes': out.tell()})
+            self.bytes.append(out.getvalue())
+        return self.index[key]
+
+    def add_layer(self, a, box, plate=False):
+        x0, y0, x1, y1 = box
+        layer = {'i': self.encode(a, box), 'x': x0 / 2, 'y': y0 / 2, 'w': (x1 - x0) / 2, 'h': (y1 - y0) / 2}
+        if plate:
+            layer['plate'] = 1
+        self.layers.append(layer)
+
+    def plate(self, a):
+        self.add_layer(a, (0, 0) + self.size, plate=True)
+        self.prev, self.prev4 = a, self.down(a)
+
+    def lay(self, a, rects):
+        if not rects:
+            return
+        comp = self.prev.copy()
+        for r in rects:
+            self.add_layer(a, r)
+            comp[r[1]:r[3], r[0]:r[2]] = a[r[1]:r[3], r[0]:r[2]]
+        self.prev, self.prev4 = comp, self.down(comp)
+
+    def state(self, name):
+        """Adds what `name` changes against the state before; the number of layers after it."""
+        if name == self.prev_name:
+            return len(self.layers)
+        a = self.load(name)
+        frame = bool(FRAME_RE.search(name))
+        if self.prev is None:
+            self.plate(a)
+        else:
+            a4 = self.down(a)
+            if frame:
+                rects = self.rects(self.prev4, a4, T_FRAME)
+            else:
+                rects = merge(self.rects(self.prev4, a4, T_FRAME if self.dirty else T_STILL) + self.dirty)
+            if self.area(rects) <= 0.5:
+                self.lay(a, rects)
+                self.dirty = merge(self.dirty + rects) if frame else []
+            else:
+                self.screen_back(a, a4, frame)
+        self.prev_name = name
+        return len(self.layers)
+
+    def screen_back(self, a, a4, frame):
+        """A large change: a screen seen before is taken back where it is nearly that again, else a new plate."""
+        for snap in reversed(self.snaps):
+            rects = merge(self.rects(snap['d4'], a4, T_FRAME) + snap['dirty'])
+            if self.area(rects) < 0.2:
+                self.layers.extend([dict(l) for l in self.layers[snap['start']:snap['end']]])
+                self.prev, self.prev4 = snap['img'], snap['d4']
+                self.lay(a, rects)
+                self.dirty = rects if frame else []
+                return
+        start = max(k for k, l in enumerate(self.layers) if l.get('plate'))
+        self.snaps.append({'start': start, 'end': len(self.layers), 'img': self.prev, 'd4': self.prev4, 'dirty': list(self.dirty)})
+        del self.snaps[:-3]
+        self.plate(a)
+        self.dirty = [[0, 0] + list(self.size)] if frame else []
+
+    def frames(self, frames):
+        """Of one act's frames, the ones that are kept, as states."""
+        sizes, p4 = [], self.prev4
+        for f in frames:
+            c4 = self.down(self.load(f['file']))
+            sizes.append(self.area(self.rects(p4, c4, T_FRAME)))
+            p4 = c4
+        small = [k for k, s in enumerate(sizes) if s <= 0.10]
+        if len(small) > SMALL_FRAMES:
+            step = len(small) / float(SMALL_FRAMES)
+            small = sorted(set([small[int(k * step)] for k in range(SMALL_FRAMES)] + [small[-1]]))
+        kept = []
+        for k in small:
+            before = len(self.layers)
+            end = self.state(frames[k]['file'])
+            if end != before:
+                kept.append({'ms': frames[k]['ms'], 'end': end})
+        return kept
+
+
+def gaps(v):
+    """The longest run of False between Trues: (length, start)."""
+    best, run, start, seen = (0, 0), 0, 0, False
+    for i, x in enumerate(v):
+        if x:
+            if seen and run > best[0]:
+                best = (run, start)
+            run, seen = 0, True
+        else:
+            if run == 0:
+                start = i
+            run += 1
+    return best
+
+
+def cut(m, y0, y1, x0, x1, gap, out):
+    """The changed cells as rectangles, cut apart where a gap of `gap` cells or more crosses them."""
+    sub = m[y0:y1, x0:x1]
+    if not sub.any():
+        return
+    r, c = np.where(sub.any(axis=1))[0], np.where(sub.any(axis=0))[0]
+    y0, y1, x0, x1 = y0 + r[0], y0 + r[-1] + 1, x0 + c[0], x0 + c[-1] + 1
+    sub = m[y0:y1, x0:x1]
+    gr, gc = gaps(sub.any(axis=1)), gaps(sub.any(axis=0))
+    if max(gr[0], gc[0]) < gap:
+        out.append([int(x0) * CELL, int(y0) * CELL, int(x1) * CELL, int(y1) * CELL])
+    elif gr[0] >= gc[0]:
+        cut(m, y0, y0 + gr[1], x0, x1, gap, out)
+        cut(m, y0 + gr[1] + gr[0], y1, x0, x1, gap, out)
+    else:
+        cut(m, y0, y1, x0, x0 + gc[1], gap, out)
+        cut(m, y0, y1, x0 + gc[1] + gc[0], x1, gap, out)
+
+
+def merge(rects):
+    """Rectangles that overlap, joined."""
+    res = [list(r) for r in rects]
+    while True:
+        for i in range(len(res)):
+            for j in range(i + 1, len(res)):
+                a, b = res[i], res[j]
+                if a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]:
+                    res[i] = [min(a[0], b[0]), min(a[1], b[1]), max(a[2], b[2]), max(a[3], b[3])]
+                    del res[j]
+                    break
+            else:
+                continue
+            break
+        else:
+            return res
+
+
+def pick(source, keys):
+    return {k: source[k] for k in keys if k in source}
+
+
+def pack_walk(folder):
+    """One feature and theme: the folder of its steps.json. Gives the header and the pictures' bytes."""
+    with open(os.path.join(folder, 'steps.json'), encoding='utf-8') as f:
+        record = json.load(f)
+    chain = Chain(folder)
+    steps = []
+    for s in record['steps']:
+        step = pick(s, ['n', 'title', 'says', 'words', 'view', 'cut', 'rest'])
+        step['acts'] = []
+        for act in s['acts']:
+            out = pick(act, ['do', 'text', 'key', 'by', 'aim', 'point', 'toPoint', 'lit', 'tells'])
+            moves = act['do'] in MOVING or act.get('expected')
+            if act.get('target'):
+                out['target'] = pick(act['target'], ['id', 'file', 'name', 'box'])
+            out['before'] = chain.state(act['before'])
+            if act.get('over'):
+                out['over'] = chain.state(act['over'])
+            out['frames'] = chain.frames(act.get('frames') or []) if moves else []
+            out['after'] = chain.state(act['after'])
+            step['acts'].append(out)
+        step['shows'] = [pick(t, ['id', 'file', 'name', 'box', 'boxBefore', 'in', 'view']) for t in s.get('shows') or []]
+        step['after'] = chain.state(s['after'])
+        steps.append(step)
+    header = {
+        'v': 1, 'feature': record['feature'], 'theme': record['theme'], 'name': record['name'], 'build': record.get('build'),
+        'window': pick(record['window'], ['width', 'height']), 'views': record['views'],
+        'images': chain.images, 'layers': chain.layers, 'steps': steps,
+    }
+    return header, chain.bytes
+
+
+def pack_bytes(header, pictures):
+    head = json.dumps(header, ensure_ascii=False, sort_keys=True, separators=(',', ':')).encode('utf-8')
+    return b''.join([MAGIC, struct.pack('<I', len(head)), head] + pictures)
+
+
+def walks_of(folder):
+    """Every folder under a recording that holds a walk's steps.json."""
+    return sorted(root for root, _, files in os.walk(folder) if 'steps.json' in files)
+
+
+def pack_all(source, out):
+    os.makedirs(out, exist_ok=True)
+    total = 0
+    for folder in walks_of(source):
+        header, pictures = pack_walk(folder)
+        data = pack_bytes(header, pictures)
+        name = '%s-%s.pack' % (header['feature'], header['theme'])
+        if not re.match(r'^[a-z0-9-]+-(dark|light)\.pack$', name):
+            raise ValueError('a walk with a name no pack takes: %r' % name)
+        with open(os.path.join(out, name), 'wb') as f:
+            f.write(data)
+        total += len(data)
+        steps = len(header['steps'])
+        print('%-32s %2d steps %3d layers %3d pictures %7.0f KB (%.0f KB a step)'
+              % (name, steps, len(header['layers']), len(header['images']), len(data) / 1024, len(data) / 1024 / max(1, steps)))
+    print('%d pack(s), %.0f KB' % (len(walks_of(source)), total / 1024))
+
+
+def self_test():
+    """Two made-up pictures, packed and read back: one plate, then one patch over what changed."""
+    with tempfile.TemporaryDirectory() as folder:
+        walk = os.path.join(folder, 'made-up', 'dark')
+        os.makedirs(walk)
+        first = np.zeros((192, 320, 3), dtype=np.uint8) + 40
+        first[20:60, 20:120] = (200, 120, 60)
+        second = first.copy()
+        second[128:160, 224:288] = (60, 200, 120)
+        for name, a in (('01-1-before.webp', first), ('01-after.webp', second)):
+            Image.fromarray(a).save(os.path.join(walk, name), 'WEBP', lossless=True)
+        act = {'do': 'press', 'before': '01-1-before.webp', 'after': '01-after.webp', 'frames': [], 'target': {'name': 'Launch', 'box': [1, 2, 3, 4], 'anchor': {}}}
+        step = {'n': 1, 'title': 'Launch it', 'says': 'Launch starts it.', 'view': ['all'], 'acts': [act], 'shows': [], 'after': '01-after.webp'}
+        with open(os.path.join(walk, 'steps.json'), 'w', encoding='utf-8') as f:
+            json.dump({'feature': 'made-up', 'theme': 'dark', 'name': 'Made up', 'build': '0.0.0', 'window': {'width': 160, 'height': 96, 'scale': 2},
+                       'views': {'all': {'b': [0, 0, 160, 96]}}, 'steps': [step], 'toMap': []}, f)
+        out = os.path.join(folder, 'packs')
+        pack_all(folder, out)
+        with open(os.path.join(out, 'made-up-dark.pack'), 'rb') as f:
+            data = f.read()
+    assert data[:8] == MAGIC
+    length = struct.unpack('<I', data[8:12])[0]
+    header = json.loads(data[12:12 + length].decode('utf-8'))
+    assert len(data) == 12 + length + sum(i['bytes'] for i in header['images'])
+    assert [l.get('plate') for l in header['layers']] == [1, None], header['layers']
+    plate, patch = header['layers']
+    assert (plate['x'], plate['y'], plate['w'], plate['h']) == (0, 0, 160, 96)
+    assert patch['x'] <= 112 and patch['y'] <= 64 and patch['x'] + patch['w'] >= 144 and patch['y'] + patch['h'] >= 80 and patch['w'] < 80, patch
+    act = header['steps'][0]['acts'][0]
+    assert (act['before'], act['after'], header['steps'][0]['after']) == (1, 2, 2), act
+    assert act['target'] == {'name': 'Launch', 'box': [1, 2, 3, 4]}
+    at = 12 + length
+    for image in header['images']:
+        picture = Image.open(io.BytesIO(data[at:at + image['bytes']]))
+        assert picture.format == 'AVIF'
+        at += image['bytes']
+    print('self-test: ok')
+
+
+def main(argv):
+    ap = argparse.ArgumentParser(description='Pack the recorded walks of the Feature Guide.')
+    ap.add_argument('recording', nargs='?')
+    ap.add_argument('--out', default='guide-packs')
+    ap.add_argument('--self-test', action='store_true')
+    args = ap.parse_args(argv)
+    if args.self_test:
+        return self_test()
+    if not args.recording:
+        ap.error('name the recording folder')
+    pack_all(args.recording, args.out)
+
+
+if __name__ == '__main__':
+    main(sys.argv[1:])

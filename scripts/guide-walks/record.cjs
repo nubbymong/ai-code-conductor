@@ -446,7 +446,8 @@ async function recordAct(ctx, act, step, dir, stem, picture, write) {
   const before = await cam.still()
   const base = await cam.quick()
   const hashFrame = await framesHash(page, step.varies)
-  const record = { do: act.do, ...(act.text ? { text: act.text } : {}), ...(act.key ? { key: act.key } : {}), ...(act.by ? { by: act.by } : {}), ...(act.aim ? { aim: act.aim } : {}), target, ...(act.to ? { to: await describe(page, act.to) } : {}), before: picture(`${stem}-before.webp`, before) }
+  // `expected`: the act waited for something, so what moved while it did is its own.
+  const record = { do: act.do, ...(act.text ? { text: act.text } : {}), ...(act.key ? { key: act.key } : {}), ...(act.by ? { by: act.by } : {}), ...(act.aim ? { aim: act.aim } : {}), ...(act.expect ? { expected: true } : {}), target, ...(act.to ? { to: await describe(page, act.to) } : {}), before: picture(`${stem}-before.webp`, before) }
   point(record, act)
   if (move && act.do !== 'rest') await overPart(ctx, act, one, move, record, stem, picture, hashFrame)
   const action = act.do === 'rest' && move ? move : go
@@ -659,8 +660,11 @@ async function judgeBoxes(ctx, walk, steps, views, dir) {
     const faults = boxes.faultsOf(step, views)
     const view = boxes.pickView(step.view, views)
     if (view) {
-      const flat = await flatShare(ctx.page, path.join(dir, boxes.restPicture(step)), view)
-      step.flat = Math.round(flat * 1000) / 1000
+      const picture = boxes.restPicture(step)
+      const flat = await flatShare(ctx.page, path.join(dir, picture), view)
+      // What the page shows when the step stands still, for the sheets.
+      const rings = boxes.ringsOf(step).map((t) => (boxes.restsOn(step) !== 'after' && t.boxBefore) || t.box).filter(Boolean)
+      step.atRest = { picture, view: view.name, size: Math.round(view.s * 100) / 100, box: boxes.shown(view).box, rings, flat: Math.round(flat * 1000) / 1000 }
       if (flat > boxes.FLAT_MOST) faults.push(`the picture at rest is ${Math.round(flat * 100)} % one colour`)
     }
     for (const f of faults) wrong.push(`step ${step.n} "${step.title}": ${f}`)

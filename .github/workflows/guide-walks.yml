@@ -291,3 +291,66 @@ jobs:
           path: guide-again
           if-no-files-found: warn
           retention-days: 7
+
+  # Each feature and theme packed into one file (pack.py), laid out as the build
+  # will lay it (unpack.cjs), and a sheet of each feature to look at. A walk
+  # that failed leaves the others to be packed.
+  pack:
+    name: Pack the recordings and make the sheets
+    needs: [build, record]
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.12'
+
+      - name: Install the packer's wheels
+        run: |
+          python -m pip install --require-hashes --only-binary=:all: -r scripts/guide-walks/requirements.txt
+
+      - name: Check the packer on two made-up pictures
+        run: python -B scripts/guide-walks/pack.py --self-test
+
+      - name: Take the recordings
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: guide-rec-*
+          path: guide-rec
+          merge-multiple: true
+
+      - name: Pack each feature and theme
+        run: python -B scripts/guide-walks/pack.py guide-rec --out guide-packs
+
+      - name: Make the sheets
+        run: python -B scripts/guide-walks/sheets.py guide-rec --out guide-sheets
+
+      - name: Lay the packs out, as the build will
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          packs=(guide-packs/*.pack)
+          test "${#packs[@]}" -gt 0
+          node scripts/guide-walks/unpack.cjs "${packs[@]}" --pictures unpacked/pictures --text unpacked/text
+
+      - name: Upload the packs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: guide-packs
+          path: guide-packs
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload the sheets
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: guide-sheets
+          path: guide-sheets
+          if-no-files-found: error
+          retention-days: 7
