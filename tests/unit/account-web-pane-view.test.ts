@@ -2,6 +2,7 @@
 // silently (same lesson as the artifacts-window tests: partition, sandbox,
 // nav guards and teardown live in side-effecting code no pure test covers).
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import * as vm from 'node:vm'
 
 const createdViews: { opts: any; view: any }[] = []
 const openedExternal: string[] = []
@@ -726,5 +727,119 @@ describe('the saved end of a claude.ai session', () => {
     expect(followed).toEqual([])
     closeAccountPane('sess-end')
     expect(followed).toEqual(['profile-end1'])
+  })
+})
+
+/** A screen reader or Voice Access presses a link with no key and no mouse:
+ *  the page gets a trusted click and the view's input events say nothing. */
+describe('the account view: a press with no key and no mouse', () => {
+  const OFF = 'https://example.com/paper'
+  const flush = () => new Promise((r) => setTimeout(r, 0))
+
+  /** The view's own isolated world: one document, with the clock its clicks are timed on. */
+  function world(view: any) {
+    const clock = { now: 1_000 }
+    let listeners: Array<(e: { isTrusted: boolean }) => void> = []
+    const fresh = () => {
+      listeners = []
+      const ctx: any = { performance: { now: () => clock.now }, addEventListener: (type: string, fn: any) => { if (type === 'click') listeners.push(fn) } }
+      ctx.window = ctx
+      return vm.createContext(ctx)
+    }
+    let ctx = fresh()
+    view.webContents.executeJavaScriptInIsolatedWorld = vi.fn(async (_world: number, sources: Array<{ code: string }>) => vm.runInContext(sources[0].code, ctx))
+    return {
+      clock,
+      newDocument: () => { ctx = fresh(); view.webContents.handlers['dom-ready']?.() },
+      click: (isTrusted = true) => listeners.forEach((fn) => fn({ isTrusted })),
+      watchers: () => listeners.length,
+    }
+  }
+
+  /** A signed-in view, so an off-site link goes to the user's browser. */
+  async function signedIn(session: string, profile: string) {
+    const win = new FakeParentWindow()
+    fakeSession(webPartitionForProfile(profile)).cookies.get.mockResolvedValue([{ name: 'sessionKey', expirationDate: 4102444800 }])
+    openAccountPane(win as never, session, profile, BOUNDS)
+    await flush(); await flush()
+    const view = createdViews[createdViews.length - 1].view
+    const page = world(view)
+    view.webContents.handlers['dom-ready']?.()
+    await flush()
+    const press = async (url = OFF) => {
+      view.webContents.handlers['will-navigate']({ preventDefault: vi.fn(), isMainFrame: true }, url)
+      await flush(); await flush()
+    }
+    return { view, page, press }
+  }
+
+  it('opens the link a trusted click pressed, once', async () => {
+    const a = await signedIn('sess-a11y', 'profile-ally1')
+    a.page.click()
+    await a.press()
+    expect(openedExternal).toEqual([OFF])
+    await a.press('https://example.com/second')
+    expect(openedExternal).toEqual([OFF])
+    closeAccountPane('sess-a11y')
+  })
+
+  it('follows a popup of the service the same way', async () => {
+    const a = await signedIn('sess-a11y-pop', 'profile-ally2')
+    a.view.webContents.loadURL.mockClear()
+    a.page.click()
+    a.view.webContents.handlers.__open({ url: 'https://claude.ai/new', referrer: { url: 'https://claude.ai/artifacts' } })
+    await flush(); await flush()
+    expect(a.view.webContents.loadURL).toHaveBeenCalledWith('https://claude.ai/new')
+    closeAccountPane('sess-a11y-pop')
+  })
+
+  it('a click a script of the page made opens nothing', async () => {
+    const a = await signedIn('sess-a11y-script', 'profile-ally3')
+    a.page.click(false)
+    await a.press()
+    expect(openedExternal).toEqual([])
+    closeAccountPane('sess-a11y-script')
+  })
+
+  it('a trusted click of long ago opens nothing', async () => {
+    const a = await signedIn('sess-a11y-old', 'profile-ally4')
+    a.page.click()
+    a.page.clock.now += 5_000
+    await a.press()
+    expect(openedExternal).toEqual([])
+    closeAccountPane('sess-a11y-old')
+  })
+
+  it('a trusted click in another view does not open this one\'s link', async () => {
+    const a = await signedIn('sess-a11y-one', 'profile-ally5')
+    const b = await signedIn('sess-a11y-two', 'profile-ally6')
+    b.page.click()
+    await a.press()
+    expect(openedExternal).toEqual([])
+    closeAccountPane('sess-a11y-one')
+    closeAccountPane('sess-a11y-two')
+  })
+
+  it('a trusted click that a key typed into the page caused opens nothing', async () => {
+    const a = await signedIn('sess-a11y-key', 'profile-ally7')
+    a.view.webContents.handlers['before-input-event']({ preventDefault() {} }, { type: 'keyDown', key: 'Enter' })
+    a.page.click()
+    await a.press()
+    expect(openedExternal).toEqual([])
+    closeAccountPane('sess-a11y-key')
+  })
+
+  it('watches each document once', async () => {
+    const a = await signedIn('sess-a11y-doc', 'profile-ally8')
+    a.view.webContents.handlers['dom-ready']()
+    await flush()
+    expect(a.page.watchers()).toBe(1)
+    a.page.newDocument()
+    await flush()
+    expect(a.page.watchers()).toBe(1)
+    a.page.click()
+    await a.press()
+    expect(openedExternal).toEqual([OFF])
+    closeAccountPane('sess-a11y-doc')
   })
 })
