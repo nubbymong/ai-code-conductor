@@ -1099,7 +1099,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Transcripts of your machines',
         title: 'Conversations from your machines',
-        body: 'Conversations on your other machines are in Transcripts and Tokenomics. To leave a machine out, turn off **Transcripts and usage** on the Machines page.',
+        body: 'The conversations of your tabs on other machines are in Transcripts and Tokenomics. To leave a machine out, turn off **Transcripts and usage** on the Machines page.',
         actionLabel: 'Open Machines',
         actionTarget: 'machines',
       },
