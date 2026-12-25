@@ -176,19 +176,24 @@ describe('a save that is refused leaves the disk as it was', () => {
   })
 })
 
-/** A saved value that is not a full path, where it leads from the folder the
- *  app was started in, and a folder of the app's that may be there. */
-const READ = {
+/** A saved value that is not a full path and where it leads from the folder
+ *  the app was started in: the folder `join` with a name of the app's read
+ *  there. A third entry is a start in another folder than `from`. */
+const READ: Record<'win32' | 'darwin' | 'linux', { from: string; values: ReadonlyArray<readonly [string, string, string?]> }> = {
   win32: { from: 'C:\\ccc-app', values: [
     ['old-data', 'C:\\ccc-app\\old-data'],
     ['.\\old-data', 'C:\\ccc-app\\old-data'],
     ['\\old-data', 'C:\\old-data'],
     ['/old-data', 'C:\\old-data'],
     ['C:old-data', 'C:\\ccc-app\\old-data'],
+    // A drive with no folder leads to the drive's root, from anywhere.
+    ['C:', 'C:\\'],
+    ['D:', 'D:\\', 'D:\\apps\\ccc-app'],
+    ['D:', 'D:\\'],
   ] },
   darwin: { from: '/ccc-app', values: [['old-data', '/ccc-app/old-data'], ['../old-data', '/old-data'], ['~/old-data', '/ccc-app/~/old-data']] },
   linux: { from: '/ccc-app', values: [['old-data', '/ccc-app/old-data'], ['./old-data', '/ccc-app/old-data'], ['~/old-data', '/ccc-app/~/old-data']] },
-} as const
+}
 
 const SETTINGS = [
   { name: 'DataDirectory', get: 'getDataDirectory', ours: ['sessions', 'config', 'debug', 'logs', 'transcripts.db', 'logs.db', 'tokenomics.db'] },
@@ -210,8 +215,8 @@ describe('a saved folder that is not a full path, read on each system', () => {
     vi.restoreAllMocks()
   })
 
-  async function start(platform: keyof typeof READ) {
-    vi.spyOn(process, 'cwd').mockReturnValue(READ[platform].from)
+  async function start(platform: keyof typeof READ, from = READ[platform].from) {
+    vi.spyOn(process, 'cwd').mockReturnValue(from)
     return load(platform)
   }
 
@@ -220,12 +225,14 @@ describe('a saved folder that is not a full path, read on each system', () => {
 
     for (const setting of SETTINGS) {
       it(`${platform} ${setting.name}: read where it leads when the app's own data is there, and saved as that full path`, async () => {
-        for (const [value, leadsTo] of READ[platform].values) {
+        for (const [value, leadsTo, from] of READ[platform].values) {
           for (const mine of setting.ours) {
             h.saves.length = 0
             h.saved = { [setting.name]: value }
             h.there = new Set([rules.join(leadsTo, mine)])
-            const paths = await start(platform)
+            const paths = await start(platform, from)
+            // The table's folder is the one the joined name is read in.
+            expect(rules.resolve(rules.join(value, mine)), `${value} ${mine}`).toBe(rules.join(leadsTo, mine))
             expect(paths[setting.get](), `${value} ${mine}`).toBe(leadsTo)
             expect(h.saves, `${value} ${mine}`).toEqual([[setting.name, leadsTo]])
             expect(paths.savedFoldersNotUsed()).toEqual([])
@@ -235,12 +242,12 @@ describe('a saved folder that is not a full path, read on each system', () => {
 
       it(`${platform} ${setting.name}: not used and not written over when nothing of the app's is there; the default is taken and said`, async () => {
         const nothingSaved = (await start(platform))[setting.get]()
-        for (const [value, leadsTo] of READ[platform].values) {
+        for (const [value, leadsTo, from] of READ[platform].values) {
           h.saves.length = 0
           h.saved = { [setting.name]: value }
           // Something is there, but nothing of the app's.
           h.there = new Set([leadsTo, rules.join(leadsTo, 'resources'), rules.join(leadsTo, 'notes.txt')])
-          const paths = await start(platform)
+          const paths = await start(platform, from)
           expect(paths[setting.get](), value).toBe(nothingSaved)
           expect(h.saves, value).toEqual([])
           expect(paths.savedFoldersNotUsed(), value).toEqual([{ setting: setting.name, using: nothingSaved }])
