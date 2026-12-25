@@ -79,7 +79,6 @@ export function claudeAccountName(profileId: string | undefined): string {
  */
 export interface SwitchChoiceRequest {
   sessionId: string
-  /** The account the tab is on, and the one it would switch to, by name. */
   /** The account it would switch to, by its profile id (undefined: the
    *  default account): the question's dot is looked up by it, since two
    *  accounts can share a name. */
