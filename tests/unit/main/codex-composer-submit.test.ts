@@ -43,6 +43,7 @@ import {
   type ComposerSubmitDeps,
 } from '../../../src/main/providers/codex/composer-submit'
 import { codexComposerDraft, codexPickerShown, type ScreenLine } from '../../../src/shared/codex-screen'
+import { codexDoorMembers } from '../../../src/main/providers/codex/run-screen-doors'
 import { pasteClipboardIntoCodexComposer } from '../../../src/main/providers/codex/session-screen'
 
 const P = String.fromCharCode(0x203a)
@@ -138,6 +139,10 @@ interface SimOptions {
   plainInPieces?: boolean
   /** Ctrl+U changes nothing. */
   ctrlUIgnored?: boolean
+  /** Codex's slash popup: while the composer holds only a command's name, its
+   *  rows stand where the footer does (tui-slash-popup.txt), the names that
+   *  start so, or "no matches". */
+  popup?: readonly string[]
 }
 
 /** Codex 0.172.0's model picker rows as that recording draws them (the list
@@ -231,6 +236,10 @@ function sim(opts: SimOptions = {}) {
     if (kind === 'trust157') return [plain('  Folder access'), plain('  /private/var/folders/demo/work'), plain('  Trust this folder? Codex can read, edit, and run files here, subject to your permission settings. Folder settings'), plain('  can run code automatically, even without a model request. Continue only if you trust these files. Your trust'), plain('  decision will be saved.'), plain(`${P} 1. Trust and continue`), plain('  2. Quit'), plain(`  enter continue ${DOT} esc quit`)]
     if (kind === 'offer') return [...head, plain('  Meet GPT-6 Sol'), plain(''), plain('  Our latest Sol is more intelligent and more efficient so your usage limits go further.'), plain(''), plain(`${P} 1. Try new model`), plain('  2. Use existing model'), plain(''), plain(`  enter/esc confirm ${DOT} ctrl+c quit`)]
     const rule = opts.borders ? [plain(String.fromCharCode(0x2500).repeat(cols))] : []
+    if (opts.popup && /^\/[^\s/]*$/.test(composer)) {
+      const names = opts.popup.filter((n) => n.startsWith(composer))
+      return [...head, ...composerRows(), plain(''), ...(names.length > 0 ? names.map((n) => plain(`  ${n}  a command of Codex's own`)) : [plain('  no matches')])]
+    }
     return [...head, ...(busy() ? [plain('\u2022 Working (2s \u2022 esc to interrupt)')] : []), ...rule, ...composerRows().map(narrowed), ...rule, footer]
   }
 
@@ -1757,5 +1766,63 @@ describe('a turn with a goal that only the title shows', () => {
     expect(result).toMatchObject({ delivered: false, reason: 'busy-timeout' })
     expect(run.writes.filter((w) => w.includes('carry'))).toEqual([])
     expect(run.writes.filter((w) => w === '/').length).toBeLessThanOrEqual(2)
+  })
+})
+
+/** A text that is a slash and a name is Codex's own command whoever types it,
+ *  and its popup stands where the footer does: a prompt button's Send, an
+ *  Announce and the Watchdog's retry hand it to the composer as one. */
+describe('a prompt button or retry text that is one of Codex\'s commands', () => {
+  const COMMANDS = ['/status', '/statusline', '/review', '/compact', '/model']
+  const doorOver = (s: ReturnType<typeof sim>, seen: Array<boolean | undefined> = []) => codexDoorMembers({
+    has: () => true,
+    submit: (_id, text, opts) => { seen.push(opts.command); return submitToCodexComposer(text, s.deps, opts) },
+  })
+  const send = (s: ReturnType<typeof sim>, text: string, seen?: Array<boolean | undefined>) =>
+    doorOver(s, seen).prompt('t', text, { readyWaitMs: 10_000, maxCodePoints: 4_000, enterDelayMs: 0 }, {} as never)
+
+  it('a prompt button sends a bare command: confirmed under its popup, one Enter', async () => {
+    for (const text of ['/status', '/review', '/compact']) {
+      const s = sim({ popup: COMMANDS })
+      expect(await send(s, text), text).toEqual({ outcome: 'sent' })
+      expect(s.submitted, text).toEqual([text])
+      expect(s.writes.map((w) => w.data), text).toEqual([text, ENTER])
+    }
+  })
+
+  it('the Watchdog\'s retry sends it too', async () => {
+    const s = sim({ popup: COMMANDS })
+    const r = await doorOver(s).retry('t', '/status', { readyWaitMs: 10_000, readyBy: 10_000 })
+    expect(r).toMatchObject({ delivered: true })
+    expect(s.submitted).toEqual(['/status'])
+  })
+
+  it('a command with words after it, wrapped in a narrow pane, is sent', async () => {
+    const s = sim({ popup: COMMANDS, cols: 30 })
+    expect(await send(s, '/review the last commit of this branch please')).toEqual({ outcome: 'sent' })
+    expect(s.submitted).toEqual(['/review the last commit of this branch please'])
+  })
+
+  it('a slash and a name Codex has no command for ("no matches"), or a folder at the root, is sent as before', async () => {
+    for (const text of ['/nosuchthing', '/tmp']) {
+      const s = sim({ popup: COMMANDS })
+      expect(await send(s, text), text).toEqual({ outcome: 'sent' })
+      expect(s.submitted, text).toEqual([text])
+    }
+  })
+
+  it('a path, two lines and a slash with a space are text, not commands', async () => {
+    for (const text of ['/home/user/notes.txt', '/review this\nand that', '/ notes', ' /status', 'see /status']) {
+      const seen: Array<boolean | undefined> = []
+      const s = sim({ popup: COMMANDS })
+      await send(s, text, seen)
+      expect(seen, JSON.stringify(text)).toEqual([undefined])
+    }
+  })
+
+  it('a command waits for a question to be answered: nothing is typed into it', async () => {
+    const s = sim({ popup: COMMANDS, prompt: { kind: 'approval', from: 0, to: Number.POSITIVE_INFINITY } })
+    expect(await send(s, '/status')).toMatchObject({ outcome: 'not-sent' })
+    expect(s.writes).toEqual([])
   })
 })
