@@ -56,7 +56,7 @@ the two share one home folder (3.4). Each claim holds from its step in 2.1.
 | Budgets per connection; consent per target with a hash of the agreed list | app, helper | R6 |
 | Payloads filtered; host paths and CLI session ids typed remote-only; remote resume runs on the host | app | R6 (status), R7 (events) |
 | A session's identity comes from its connection alone | app | R6, kept through R8 and after |
-| One closed named edit outside `~/.aicc`, and the app's own marked skill folders in a CLI's skills folder (protocol 1, `homeskills`); no CLI token or app secret on the host and no forwarded port | helper; app | R7; R8 |
+| One closed named edit outside `~/.aicc`, the app's own marked skill folders in a CLI's skills folder (protocol 1, `homeskills`) and, from 2.1.3-beta.44, what `carryservers` adds to the machine user's own settings file when a tab switches to the machine's own sign-in: MCP servers by name, with the start folder's approvals of its own server file, never replacing an entry there (protocol 1). What `account`, `signout` and `journals` also write outside it is named in the header of `remote-helper/scripts.ts`. No CLI token or app secret on the host and no forwarded port | helper; app | R7; R8 |
 | The helper opens no TCP or UDP socket (one exception, on the app's own computer only: the tool events port, 3.13) | dependency review; build checks; seccomp on Linux | R5 (checks, helper dark), R6 (shipped roles), R9 (holder) |
 | Nothing typed into a shell; no tmux; the terminal is not parsed | app | R3 (setup), R9 (no tmux), R10 (launch), R11 (sudo, no parsing) |
 | sudo release rules (3.7); shared homes found from the host side (3.4) | app, helper | R11 |

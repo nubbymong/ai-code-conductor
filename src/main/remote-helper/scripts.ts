@@ -87,9 +87,13 @@
  * CLI's own sign-out changes, (2.1.3-beta.33) the
  * copies `journals` makes in `~/.claude/projects/<project folder>/`: one
  * conversation's `subagents/`, under the id a switched session goes on
- * under, never replacing a file there, and (2.1.3-beta.44) the app's marked
- * skill folders that `homeskills` places in, and takes out of, a CLI's
- * `skills` folder.
+ * under, never replacing a file there, and, from 2.1.3-beta.44, the app's
+ * marked skill folders that `homeskills` places in, and takes out of, a CLI's
+ * `skills` folder, and what `carryservers` adds to the machine user's own
+ * settings file when a tab switches to the machine's own sign-in: MCP servers
+ * by name, with the start folder's approvals of its own server file, never
+ * replacing an entry there (the new file is staged beside that one and moved
+ * over it).
  */
 import { APP_PTY_ID_RE, HELPER_FOLDER_RE, NONCE_RE, SHA256_RE, SID_RE } from '../session-helper/protocol'
 import { REVIEW_DIFF_MAX_BYTES } from '../review-diff'

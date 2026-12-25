@@ -106,6 +106,27 @@ probe (ADR) must confirm. R5 fixtures fix field types, lengths and refusals.
   off in the app, and in a container before its removal script. A Windows host
   runs the script's twin by the same rules, a junction told from its own
   attributes.
+- **MCP servers at an account change** (2.1.3-beta.44, the fixed
+  `carryservers` script). For a CLI that keeps MCP servers in each sign-in's
+  own settings file (Claude Code: `.claude.json`), it runs before a tab's
+  program starts on another sign-in than the one it last ran on there; not for
+  a start that only attaches, a sign-in tab or a tab in a container. Its values
+  besides the device's ids are the sign-in it comes from and the one it goes to
+  (`ACCOUNT_SOURCE_RE`: a profile id, or `-`, the machine's own) and the
+  settings file's name (`PLAIN_NAME_RE`); it is given the folder the next start
+  runs in as well. It reads two files of that name, one for each sign-in: the
+  machine's own is in the home folder, an account's in its folder under
+  `~/.aicc/accounts/`, marked this install's. To the file of the sign-in the
+  tab goes to it adds what that one lacks by name: the servers of the top level
+  and of the start folder's entry, and that folder's approvals of its own
+  server file. Nothing there is replaced, another folder's entry is left alone
+  and the app's own old entries are not carried. It prints words and the
+  servers' names (hex of each name's JSON string), never an entry. The new file
+  is staged beside the target and moved over it only while the target is as it
+  was read (`carried changed` when it is not). A link or a folder at the target,
+  a file over 4 MiB or one that is not JSON is left as it is, and a carry that
+  could not be made stops no start. A Windows host runs the script's twin by
+  the same rules.
 - **Accounts signed in on the machine** (2.1.3-beta.20 section 3, Sign in
   on this machine). Each account of the app signed in there has a folder of
   its own, `~/.aicc/accounts/<profile id>/` (0700; beside the device
