@@ -786,7 +786,8 @@ function setUpTkDb(sqlite: Database.Database, opts: TkDbOpenOptions): TkDb {
       const accountKey = stamped === TK_ACCOUNT_NOT_RECORDED && e.provider === 'claude' ? sessionAccount(sessionId) : stamped
       const day = dayOf(e.ts)
       const bucket = bucketOf(e.ts)
-      const row = { ...e, sessionId, day, configId, projectDir: e.cwd, accountKey, machine }
+      // A machine's row alone is given its id: a local one with none keeps none, so the insert refuses it.
+      const row = { ...e, ...(machine ? { sessionId } : {}), day, configId, projectDir: e.cwd, accountKey, machine }
       let info = turns.insert(row)
       if (info.changes === 0 && machine === '' && holdsMachineRows) {
         // Held for a machine and met in this computer's own files: the machine's row goes, and this one is stored as any new one.
