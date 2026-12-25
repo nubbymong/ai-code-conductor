@@ -62,8 +62,10 @@ probe (ADR) must confirm. R5 fixtures fix field types, lengths and refusals.
   `src/main/remote-helper/scripts.ts`; the script's own `case` judges every name
   before anything is made or moved, `bad-plugin-name`). Each folder is made 0700
   and checked private one by one (`plugin-folder-not-private`), each file moved
-  with `mv -f` over the one a Restart of the tab left, and nothing is deleted:
-  the plugin folder goes with the session's folder, by `unsession` or `sweep`.
+  with `mv -f` over the one a Restart of the tab left. A skill file an earlier
+  start of the tab placed there and this one is not given is removed, and
+  nothing else is deleted: the plugin folder goes with the session's folder, by
+  `unsession` or `sweep`.
   A name whose file is not a plain file of the session folder
   (`plugin-file-missing`), a folder where a file goes (`file-is-a-folder`) and a
   session folder that is not there or not private (`no-session-folder`,
@@ -83,6 +85,27 @@ probe (ADR) must confirm. R5 fixtures fix field types, lengths and refusals.
   `oauthAccount.emailAddress`); its one string is the tab's account label
   after the app's display gate, and a read with no answer leaves the tab
   with no label and never fails the start.
+- **Skills in a CLI's own folder** (2.1.3-beta.44, the fixed `homeskills`
+  script). A CLI that lists skills only from its own folder in the home
+  (Codex: `.codex`) is given the app's skills there, at each launch of its tab,
+  after `files`. Its two values besides the session's own are that folder's
+  name (`CLI_HOME_RE`) and the comma list of the skill files to place, among
+  the session's files (`sk-canvas.md`, `sk-plan.md`, `sk-vision.md`), or `-`
+  for none (`SKILL_FILES_RE`). Each named file goes to
+  `skills/<name>/SKILL.md` there, beside the mark file
+  `.ai-code-conductor-skill` (the session's `sk-mark`), and a folder carrying
+  the mark whose skill is not named is taken away. It writes only a folder it
+  makes itself or one that carries the mark: a folder of that name without the
+  mark (`own skill`), a link at one (`linked skill`), and a linked CLI or
+  skills folder (`skills linked`) are left as they are and said, and a folder
+  of the app's that could not be removed says `left skill`. Taking away removes
+  the skill file, then the mark, then the folder only if that left it empty.
+  With `-` the script takes away only and needs neither the app's folder nor a
+  session: it runs that way at a launch with the CLI's skills switched off,
+  after the removal script at a machine's Remove, at a Check while that CLI is
+  off in the app, and in a container before its removal script. A Windows host
+  runs the script's twin by the same rules, a junction told from its own
+  attributes.
 - **Accounts signed in on the machine** (2.1.3-beta.20 section 3, Sign in
   on this machine). Each account of the app signed in there has a folder of
   its own, `~/.aicc/accounts/<profile id>/` (0700; beside the device
