@@ -3,8 +3,9 @@
 // a file. Nothing here writes to the log: the log is a file of the folder being moved. The caller says what came of it.
 //
 // The rules, in order: a folder that holds anything else is refused; the new folder is made this user's alone before
-// anything is put in it; every file is copied and checked by size and hash; only then is the folder recorded; only
-// then is the old one taken away, one entry at a time. Anything that fails leaves everything where it was.
+// anything is put in it; every file is copied, flushed to the disk and checked by size and hash; only then is the folder
+// recorded; only then is the old one taken away, one entry at a time, a file only against its copy. Anything that fails
+// leaves everything where it was.
 //
 // LINKS ARE NEVER FOLLOWED. An account's home holds folder links (junctions on Windows) into the person's real home
 // and second names of the files there. Every entry is looked at with lstat first. A link the app makes is not read and
@@ -192,11 +193,39 @@ async function readMark(to: string): Promise<Mark | null> {
   }
 }
 
+/** Has the system write what it still holds of `file` to the disk. Windows flushes only through a handle that may
+ *  write, which a read-only file refuses, so there that mark is lifted for the moment. */
+async function flush(file: string): Promise<void> {
+  const windows = process.platform === 'win32'
+  const mode = windows ? (await fs.stat(file)).mode & 0o777 : 0
+  const readOnly = windows && !(mode & 0o200)
+  if (readOnly) await fs.chmod(file, 0o600)
+  const handle = await fs.open(file, windows ? 'r+' : 'r')
+  try { await handle.sync() } finally { await handle.close() }
+  if (readOnly) await fs.chmod(file, mode)
+}
+
+/** The same for a folder's list of names, where the system allows it: Windows and some file systems do not. */
+async function flushFolder(dir: string): Promise<void> {
+  if (process.platform === 'win32') return
+  const handle = await fs.open(dir, 'r').catch(() => null)
+  if (!handle) return
+  try {
+    await handle.sync()
+  } catch (err) {
+    if (!['EINVAL', 'ENOTSUP', 'EPERM', 'EBADF', 'EISDIR'].includes((err as NodeJS.ErrnoException).code ?? '')) throw err
+  } finally {
+    await handle.close()
+  }
+}
+
 async function writeMark(to: string, mark: Mark): Promise<void> {
   const tmp = path.join(to, MARK_TMP)
   await fs.rm(tmp, { force: true })
   await fs.writeFile(tmp, JSON.stringify(mark), { flag: 'wx', mode: 0o600 })
+  await flush(tmp)
   await fs.rename(tmp, path.join(to, FIRST_RUN_MOVE_MARK))
+  await flushFolder(to)
 }
 
 /** Takes the app's own unfinished copy out of `to`: the files and folders the note lists, and the note. */
@@ -254,8 +283,9 @@ async function targetState(from: string, to: string, platform: NodeJS.Platform):
 }
 
 /** The old folder taken away, only once the new one is recorded: each entry the note lists, a link as a link and a folder
- *  only when nothing is left in it. Then the account homes are linked again in the new place. */
-async function takeOldAway(from: string, to: string, mark: Mark, ports: FirstRunMovePorts): Promise<string[]> {
+ *  only when nothing is left in it. Then the account homes are linked again in the new place. `resumed`: this start did
+ *  not check the copies itself, so each is compared by its content here too. */
+async function takeOldAway(from: string, to: string, mark: Mark, ports: FirstRunMovePorts, resumed: boolean): Promise<string[]> {
   const left: string[] = []
   // A note that cannot be rewritten does not matter: what decides is the record itself (isRecorded).
   await writeMark(to, { ...mark, state: 'recorded' }).catch(() => {})
@@ -285,9 +315,11 @@ async function takeOldAway(from: string, to: string, mark: Mark, ports: FirstRun
   }
   for (const file of mark.files) {
     await take(file.rel, async (full, st) => {
-      // Unchanged since it was checked, and still in the new place: else it stays.
-      const there = await lstatOrNull(path.join(to, file.rel))
-      if (!st.isFile() || !there?.isFile() || String(st.size) !== file.size || String(st.mtimeNs) !== file.mtime) return false
+      // The old file goes only if it is unchanged and its copy is a plain file of the noted size, else it stays.
+      const copy = path.join(to, file.rel)
+      const there = (await underPlainFolders(to, file.rel)) ? await lstatOrNull(copy) : null
+      if (!st.isFile() || !there?.isFile() || String(st.size) !== file.size || String(there.size) !== file.size || String(st.mtimeNs) !== file.mtime) return false
+      if (resumed && (await digest(full)) !== (await digest(copy))) return false
       await fs.unlink(full)
       return true
     })
@@ -328,7 +360,7 @@ export async function moveFirstRunFolder(from: string, to: string, ports: FirstR
   const target = await targetState(from, to, platform).catch((): Target => ({ is: 'unusable' }))
   if (target.is === 'ours') {
     // Recorded already: only the taking away is left, whatever has become of the old folder.
-    if (ports.isRecorded(to)) return { moved: true, left: await takeOldAway(from, to, target.mark, ports) }
+    if (ports.isRecorded(to)) return { moved: true, left: await takeOldAway(from, to, target.mark, ports, true) }
     // Noted as recorded and no longer so: nothing of either folder is touched.
     if (target.mark.state === 'recorded') return no('not-empty')
   }
@@ -375,6 +407,7 @@ export async function moveFirstRunFolder(from: string, to: string, ports: FirstR
       await copy(source, dest)
       const st = await fs.lstat(source)
       await fs.utimes(dest, st.atime, st.mtime).catch(() => {})
+      await flush(dest)
     }
     // Each folder's own rights, once it is filled.
     if (platform !== 'win32') for (const dir of found.dirs) await fs.chmod(path.join(to, dir.rel), dir.mode)
@@ -396,6 +429,8 @@ export async function moveFirstRunFolder(from: string, to: string, ports: FirstR
     }
     const again = await look(from, ports.links, platform)
     if ('unknown' in again || JSON.stringify(again) !== JSON.stringify(found)) { await undo(); return no('changed') }
+    // Each folder's names, and the new folder's own where this run made it, on the disk before the record.
+    for (const dir of [...deepestFirst(found.dirs).map((rel) => path.join(to, rel)), to, ...(made ? [path.dirname(to)] : [])]) await flushFolder(dir)
   } catch (err) {
     await undo()
     return no('changed', said(err))
@@ -406,5 +441,5 @@ export async function moveFirstRunFolder(from: string, to: string, ports: FirstR
   // What is recorded decides, whatever the answer was: a copy the app now points at is never taken away.
   if (!saved && !ports.isRecorded(to)) { await undo(); return no('record-failed') }
   await ports.checkpoint?.('recorded')
-  return { moved: true, left: await takeOldAway(from, to, mark, ports) }
+  return { moved: true, left: await takeOldAway(from, to, mark, ports, false) }
 }
