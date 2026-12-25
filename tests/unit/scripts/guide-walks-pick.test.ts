@@ -14,9 +14,10 @@ import { GUIDE_GROUPS, GUIDE_NAMES, GUIDE_WALKS, STILL_TO_COME } from '../../../
 
 const REPO = resolve(__dirname, '..', '..', '..')
 const req = createRequire(join(REPO, 'scripts', 'guide-walks', 'lib', 'pick.cjs'))
-const { lists, pick } = req('./pick.cjs') as {
+const { lists, pick, matrix } = req('./pick.cjs') as {
   lists: (dir?: string) => { all: string[]; whole: string[] }
   pick: (ref: unknown, dir?: string) => string[]
+  matrix: (walks: string[]) => { include: { shard: string; walks: string }[] }
 }
 
 describe('the walk files', () => {
@@ -44,6 +45,21 @@ describe('the walk files', () => {
     const order: string[] = GUIDE_GROUPS.map((g) => g.id)
     const groups = GUIDE_NAMES.map((n) => order.indexOf(GUIDE_WALKS[n].group))
     expect(groups).toEqual([...groups].sort((a, b) => a - b))
+  })
+})
+
+describe('how a run shares the walks among its runners', () => {
+  it('all 32: eight runners of at most four, and the two machine walks on a ninth of their own', () => {
+    const { include } = matrix([...GUIDE_NAMES])
+    expect(include.map((r) => r.shard)).toEqual(['1', '2', '3', '4', '5', '6', '7', '8', 'machines'])
+    expect(include.at(-1)!.walks).toBe('machines,remote-sessions')
+    for (const r of include.slice(0, -1)) expect(r.walks.split(',').length).toBeLessThanOrEqual(4)
+    expect(include.flatMap((r) => r.walks.split(',')).sort()).toEqual([...GUIDE_NAMES].sort())
+  })
+
+  it('one walk takes one runner', () => {
+    expect(matrix(['canvas'])).toEqual({ include: [{ shard: '1', walks: 'canvas' }] })
+    expect(matrix(['machines'])).toEqual({ include: [{ shard: 'machines', walks: 'machines' }] })
   })
 })
 
