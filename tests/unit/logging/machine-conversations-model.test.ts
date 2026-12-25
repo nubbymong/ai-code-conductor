@@ -13,8 +13,12 @@
  *   e. after a machine is left out, nothing of its words is on the drive; after Remove and the next start, no folder of it.
  *
  * A machine whose clock is behind may lose what was said within that lag after the switches came on or everything was deleted,
- * and the sequences do not ask for that; one whose clock is ahead has had a turn read before the steps begin. Left out of the sequences after a Delete all: any step that writes a file bringing earlier words along (a second file written
- * on going back, a fork, a file rewritten). The assistant writes such a file later, and it is taken as on this computer.
+ * and the sequences do not ask for that; one whose clock is ahead has had a turn read before the steps begin. Neither do they
+ * ask for what is said in a conversation that tabs of two configs have had, one with its own switch off, or in its forks.
+ * A file rewritten keeps a record without a time of its own with the record it followed.
+ * Left out of the sequences after a Delete all: any step that writes a file bringing earlier words along (a second file
+ * written on going back, a fork, a file rewritten). The assistant writes such a file later, and it is taken as on this
+ * computer.
  *
  * MACHINE_MODEL_RUNS=3000 runs more seeds; MACHINE_MODEL_SEED=n runs that one alone.
  */
@@ -171,7 +175,7 @@ function seeded(seed: number): () => number {
   }
 }
 
-interface Word { text: string; status: 'never' | 'may' | 'must'; decided: boolean; fresh: boolean; lastOn: number; at: number; holders: Set<number> }
+interface Word { text: string; status: 'never' | 'may' | 'must'; decided: boolean; fresh: boolean; lastOn: number; at: number; holders: Set<number>; conv: string; byConfig: boolean }
 interface Usage { id: string; status: 'may' | 'must'; decided: boolean; holders: Set<number> }
 interface Line { text: string; words: Word[]; usage?: Usage }
 /** A file on the machine. `begin`: when its conversation's first record was written, by this computer's clock. */
@@ -204,6 +208,10 @@ class World {
   serviceUp = true
   mc: any
   sessions: Session[] = []
+  /** Every tab there has been. */
+  everyone: Session[] = []
+  mixed = new Set<string>()
+  forks: Array<[string, string]> = []
   files: MFile[] = []
   words: Word[] = []
   usage: Usage[] = []
@@ -234,6 +242,16 @@ class World {
     return this.settings.loggingEnabled !== false && !this.settings.loggingOffProviders?.includes('claude') && !this.configOff.has(cfg)
   }
   private wordsOn(cfg: string): boolean { return this.switchesOn(cfg) && this.serviceUp && !this.left }
+  private switchesBesidesConfig(): boolean { return this.settings.loggingEnabled !== false && !this.settings.loggingOffProviders?.includes('claude') }
+  /** A conversation that tabs of two configs have had, one with its own switch off: what is said in it goes by the one switch
+   *  or the other, and the sequences ask for neither. */
+  private twoConfigs(): void {
+    const had = new Map<string, Set<string>>()
+    for (const s of this.everyone) for (const f of s.files) had.set(f.conv, (had.get(f.conv) ?? new Set<string>()).add(s.cfg))
+    for (const [conv, cfgs] of had) if (cfgs.size > 1 && [...cfgs].some((c) => this.configOff.has(c))) this.mixed.add(conv)
+    for (const [from, to] of this.forks) if (this.mixed.has(from)) this.mixed.add(to)
+    for (const w of this.words) if (this.mixed.has(w.conv) && (w.status === 'must' || w.byConfig)) w.status = 'may'
+  }
   private offSet(): Set<string> {
     const off = new Set<string>([...this.configOff])
     if (this.settings.loggingEnabled === false) off.add('all')
@@ -309,7 +327,7 @@ class World {
 
   private newWord(s: Session, f: MFile): Word {
     const on = this.wordsOn(s.cfg)
-    const w: Word = { text: `zq${this.seed}w${this.made++}qz`, status: on ? 'may' : 'never', decided: false, fresh: !s.quiet && s.startedAt >= this.lastOn, lastOn: this.lastOn, at: this.clock, holders: new Set([f.key]) }
+    const w: Word = { text: `zq${this.seed}w${this.made++}qz`, status: on ? 'may' : 'never', decided: false, fresh: !s.quiet && s.startedAt >= this.lastOn, lastOn: this.lastOn, at: this.clock, holders: new Set([f.key]), conv: f.conv, byConfig: !on && this.serviceUp && !this.left && this.switchesBesidesConfig() }
     if (!on) this.tainted.add(f.conv)
     this.words.push(w)
     return w
@@ -440,6 +458,7 @@ class World {
     const s: Session = { appId: `tab${this.sessions.length + 1}-${this.made++}`, cfg: this.pick(CONFIGS), files: [], conv: null, connected: true, attached: false, pending: false, startedAt: this.clock, quiet: false, signals: null }
     if (this.files.length && this.chance(0.3)) { s.conv = this.pick(this.files); s.files.push(s.conv) }
     this.sessions.push(s)
+    this.everyone.push(s)
     this.watch(s, 'launch')
     return s
   }
@@ -460,6 +479,7 @@ class World {
     f.lines = this.copyLines(from.lines, f, this.chance(0.5), { forkedFrom: { sessionId: from.conv } })
     f.time = this.clock + this.lead
     if (this.tainted.has(from.conv)) this.tainted.add(f.conv)
+    this.forks.push([from.conv, f.conv])
     s.conv = f
     s.files.push(f)
   }
@@ -487,6 +507,8 @@ class World {
     const head = this.newWord(s, f)
     const line = this.record({ type: 'user', timestamp: this.stamp(), sessionId: f.conv, message: { role: 'user', content: head.text } }, [head])
     const tail = longer ? [...f.lines] : f.lines.slice(f.lines.length - this.int(Math.ceil(f.lines.length / 2)))
+    // A record without a time of its own stays with the one it followed.
+    while (tail.length && !JSON.parse(tail[0].text).timestamp) tail.shift()
     f.lines = [line, ...tail]
     if (longer) while (sizeOf(f) <= had) f.lines.splice(1, 0, this.record({ type: 'mode', mode: 'x'.repeat(200) }, []))
     else while (sizeOf(f) >= had && f.lines.length > 1) f.lines.pop()
@@ -622,6 +644,7 @@ class World {
 
   /** What does not hold now, each with its rule. */
   check(): string[] {
+    this.twoConfigs()
     const all = mem.filesUnder(DATA)
     const holding = (text: string): number => all.filter(([, data]) => data.includes(text)).length
     const copies = all.filter(([name]) => name.startsWith('machine-conversations/') && name.endsWith('.jsonl'))
