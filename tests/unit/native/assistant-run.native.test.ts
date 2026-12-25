@@ -98,4 +98,23 @@ describe('a real terminal and a real child', () => {
     expect(h.ends).toEqual(['stopped'])
     expect(assistantRunUnderWay()).toBe(false)
   }, 120_000)
+
+  // On Windows the tree is ended by taskkill /T /F, which no program can ignore: the case above holds it there.
+  it.skipIf(platform === 'win32')('a child that ignores the first signals is ended by force, and Stop is told no sooner', async () => {
+    const h = heard()
+    const p = ports('stubborn', `
+      const { spawn } = require('node:child_process')
+      const deaf = "process.on('SIGTERM', () => {}); process.on('SIGHUP', () => {}); process.stdout.write('ready'); setInterval(() => {}, 1000)"
+      const child = spawn(process.execPath, ['-e', deaf], { stdio: ['ignore', 'pipe', 'ignore'] })
+      child.stdout.once('data', () => { process.stdout.write('pids ' + process.pid + ' ' + child.pid + '\\n') })
+      setInterval(() => {}, 1000)
+    `)
+    startAssistantRun(REQUEST, h.listener, p)
+    const [, , child] = await h.until(/pids (\d+) (\d+)/)
+    expect(alive(Number(child))).toBe(true)
+    stopAssistantRun()
+    expect(await h.ended).toBe('stopped')
+    // Ended by then: only the system's own tidying of it is left.
+    await vi.waitFor(() => { expect(alive(Number(child))).toBe(false) }, { timeout: 1_000, interval: 20 })
+  }, 120_000)
 })

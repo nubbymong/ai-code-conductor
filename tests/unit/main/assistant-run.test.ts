@@ -14,7 +14,7 @@ vi.mock('../../../src/main/debug-logger', () => ({
 // Never a real terminal: every case hands its own.
 vi.mock('node-pty', () => ({ spawn: () => { throw new Error('no real terminal in this file') } }))
 
-const { startAssistantRun, stopAssistantRun, assistantRunUnderWay, installerCommand, _resetAssistantRunForTest, STOPPED_WAIT_MS } = await import('../../../src/main/assistant-run')
+const { startAssistantRun, stopAssistantRun, assistantRunUnderWay, installerCommand, endTree, _resetAssistantRunForTest, STOPPED_WAIT_MS } = await import('../../../src/main/assistant-run')
 type Ports = import('../../../src/main/assistant-run').AssistantRunPorts
 type Command = import('../../../src/main/assistant-run').RunCommand
 type Recipe = import('../../../src/main/providers/core').InstallRecipe
@@ -30,11 +30,13 @@ const REQUEST = { providerId: ID, recipeId: 'tool-npm-install', method: 'package
 const ENV = { SystemRoot: 'C:\\Windows', PATH: 'C:\\tools', HOME: '/home/u', SHELL: '/bin/bash' }
 
 /** Stand-ins: one terminal at a time, what it was told, and what the looks for the program answer (`found`, or
- *  `looked`: what each look reads of the version, or that it fails). */
-function world(o: { platform?: NodeJS.Platform; recipes?: Recipe[]; found?: boolean[]; looked?: Array<Record<string, unknown> | Error> } = {}) {
+ *  `looked`: what each look reads of the version, or that it fails). `lingering`: the tree takes until `treeGone`. */
+function world(o: { platform?: NodeJS.Platform; recipes?: Recipe[]; found?: boolean[]; looked?: Array<Record<string, unknown> | Error>; lingering?: boolean } = {}) {
+  let treeGone: () => void = () => {}
+  const gone = o.lingering ? new Promise<void>((resolve) => { treeGone = resolve }) : Promise.resolve()
   const found = [...(o.found ?? [true])]
   const looked = [...(o.looked ?? [])]
-  const seen = { commands: [] as Command[], answers: [] as string[], ends: 0, looks: 0, order: [] as string[], startedAtLook: [] as number[] }
+  const seen = { commands: [] as Command[], answers: [] as string[], ends: 0, atOnce: [] as boolean[], looks: 0, order: [] as string[], startedAtLook: [] as number[] }
   let data: (d: string) => void = () => {}
   let exit: () => void = () => {}
   const ports: Ports = {
@@ -58,7 +60,7 @@ function world(o: { platform?: NodeJS.Platform; recipes?: Recipe[]; found?: bool
       : undefined),
     open: (command) => {
       seen.commands.push(command)
-      return { onData: (l) => { data = l }, onExit: (l) => { exit = l }, answer: (t) => { seen.answers.push(t) }, end: () => { seen.ends++ } }
+      return { onData: (l) => { data = l }, onExit: (l) => { exit = l }, answer: (t) => { seen.answers.push(t) }, end: (now) => { seen.ends++; seen.atOnce.push(!!now); return gone } }
     },
     refreshPath: async () => { seen.order.push('refresh') },
     addToPath: async () => { seen.order.push('add') },
@@ -66,7 +68,7 @@ function world(o: { platform?: NodeJS.Platform; recipes?: Recipe[]; found?: bool
   const lines: string[] = []
   const ends: string[] = []
   const listener = { line: (t: string) => { lines.push(t) }, ended: (e: string) => { ends.push(e) } }
-  return { ports, seen, lines, ends, listener, say: (d: string) => data(d), end: () => exit() }
+  return { ports, seen, lines, ends, listener, say: (d: string) => data(d), end: () => exit(), treeGone: () => treeGone() }
 }
 const settled = async (): Promise<void> => { for (let i = 0; i < 10; i++) await Promise.resolve() }
 
@@ -196,6 +198,51 @@ describe('an update', () => {
   })
 })
 
+describe('ending a tree on macOS and Linux', () => {
+  // The signals are stand-ins: nothing on this computer is signalled.
+  const proc = { pid: 4242, kill: () => {}, onExit: () => {} } as never
+  const gone = (): never => { throw Object.assign(new Error('no such group'), { code: 'ESRCH' }) }
+  const signals = (answer: (signal: unknown) => void) => {
+    const sent: unknown[] = []
+    vi.spyOn(process, 'kill').mockImplementation(((pid: number, signal: unknown) => { expect(pid).toBe(-4242); if (signal !== 0) sent.push(signal); answer(signal); return true }) as never)
+    return sent
+  }
+  const watched = (now?: boolean) => {
+    const state = { done: false }
+    void endTree(proc, 'linux', now).then(() => { state.done = true })
+    return state
+  }
+  afterEach(() => { vi.restoreAllMocks() })
+
+  it('SIGTERM to the group, SIGKILL for what is still there after two seconds, and resolved only then', async () => {
+    vi.useFakeTimers()
+    const sent = signals(() => {})
+    const state = watched()
+    await vi.advanceTimersByTimeAsync(1_900)
+    expect([sent, state.done]).toEqual([['SIGTERM'], false])
+    await vi.advanceTimersByTimeAsync(300)
+    expect([sent, state.done]).toEqual([['SIGTERM', 'SIGKILL'], true])
+  })
+
+  it('resolved as soon as the group is gone, with nothing forced', async () => {
+    vi.useFakeTimers()
+    let there = true
+    const sent = signals((signal) => { if (signal === 0 && !there) gone() })
+    const state = watched()
+    await vi.advanceTimersByTimeAsync(300)
+    there = false
+    await vi.advanceTimersByTimeAsync(200)
+    expect([sent, state.done]).toEqual([['SIGTERM'], true])
+  })
+
+  it('at once: SIGKILL and nothing else', async () => {
+    const sent = signals(() => {})
+    const state = watched(true)
+    await settled()
+    expect([sent, state.done]).toEqual([['SIGKILL'], true])
+  })
+})
+
 describe('how it ends', () => {
   it('one run at a time: a second start is refused, while it runs and while the program is looked for', async () => {
     const w = world()
@@ -261,6 +308,31 @@ describe('how it ends', () => {
     await settled()
     expect([w.seen.ends, w.ends, w.seen.looks]).toEqual([1, ['stopped'], 0])
     expect(assistantRunUnderWay()).toBe(false)
+  })
+
+  it('Stop is told, and the next run may start, only once the whole tree is gone', async () => {
+    const w = world({ lingering: true })
+    startAssistantRun(REQUEST, w.listener, w.ports)
+    stopAssistantRun()
+    w.end()
+    await settled()
+    expect([w.ends, assistantRunUnderWay()]).toEqual([[], true])
+    w.treeGone()
+    await settled()
+    expect([w.ends, assistantRunUnderWay()]).toEqual([['stopped'], false])
+  })
+
+  it('at quit the forced end goes out at once, after a Stop and without one', () => {
+    const after = world({ lingering: true })
+    startAssistantRun(REQUEST, after.listener, after.ports)
+    stopAssistantRun()
+    stopAssistantRun(true)
+    expect(after.seen.atOnce).toEqual([false, true])
+    _resetAssistantRunForTest()
+    const without = world({ lingering: true })
+    startAssistantRun(REQUEST, without.listener, without.ports)
+    stopAssistantRun(true)
+    expect(without.seen.atOnce).toEqual([true])
   })
 
   it('a stopped terminal that never reports its end does not hold the next run', () => {
