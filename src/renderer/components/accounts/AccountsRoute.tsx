@@ -27,8 +27,9 @@ export interface AccountsRouteProps {
  *  Sign in again hands over to Add account. */
 export function AccountsDialogs({ dialog, closeDialog, openDialog }: {
   dialog: AccountsDialog | null
-  /** Closes the dialog named, or any dialog with none named. */
-  closeDialog: (which?: AccountsDialog) => void
+  /** Closes the dialog named, or any dialog with none named. `signedIn`:
+   *  "Sign in again" ended signed in as its account. */
+  closeDialog: (which?: AccountsDialog, signedIn?: boolean) => void
   openDialog: (d: AccountsDialog) => void
 }) {
   const snapshot = useProviderAccountsStore((s) => s.snapshot)
@@ -54,7 +55,7 @@ export function AccountsDialogs({ dialog, closeDialog, openDialog }: {
         account={account}
         name={accountDisplayName(snapshot, account)}
         nameInSentence={accountNameInSentence(snapshot, account)}
-        onClose={() => closeDialog(dialog)}
+        onClose={(signedIn) => closeDialog(dialog, signedIn)}
         onNewAccount={(initialMethod) => openDialog({ kind: 'add', providerId: account.providerId, initialMethod })}
         onSeparate={(resume) => openDialog({ kind: 'add', providerId: account.providerId, resume })}
       />

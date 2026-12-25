@@ -39,13 +39,6 @@ vi.mock('../../../src/renderer/hooks/useLaunchConfig', async (importOriginal) =>
   restartLaunchRefusal: () => refusal.next,
 }))
 
-// The provider's own "Sign in again" dialog, as a button that closes it.
-vi.mock('../../../src/renderer/components/accounts/AccountsRoute', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../../src/renderer/components/accounts/AccountsRoute')>()),
-  AccountsDialogs: ({ dialog, closeDialog }: { dialog: { accountId?: string }; closeDialog: () => void }) =>
-    React.createElement('button', { 'data-testid': 'sign-in-again-stub', 'data-account': dialog.accountId, onClick: () => closeDialog() }),
-}))
-
 const saveMock = vi.fn(async () => true)
 const touched: string[] = []
 const fetchOneMock = vi.fn(async () => null)
@@ -68,6 +61,7 @@ const { switchOrigin, noteSwitchOrigin, forgetSwitchOrigin } = await import('../
 const { useLaunchAckStore } = await import('../../../src/renderer/stores/launchAckStore')
 const { default: SessionContextMenu } = await import('../../../src/renderer/components/sidebar/SessionContextMenu')
 const { SwitchMenuHost } = await import('../../../src/renderer/components/switch-account/SwitchMenu')
+const { default: HostSignInNotice } = await import('../../../src/renderer/components/HostSignInNotice')
 const { useSwitchMenuStore, openSwitchMenu } = await import('../../../src/renderer/components/switch-account/switchMenuStore')
 const { useHostAccountsStore, resetHostAccountsStore } = await import('../../../src/renderer/stores/hostAccountsStore')
 const { composeRendererProviders } = await import('../../../src/renderer/providers')
@@ -396,38 +390,111 @@ describe('the sidebar\'s right-click Switch Account lists them too', () => {
     expect(byTest('switch-list')).toBeNull()
   })
 
-  it('a signed-out account has Sign in, which opens the provider\'s own sign-in; the tab goes on only once that ends signed in', async () => {
-    const signedOut = (state: 'signed-out' | 'signed-in') => {
-      const snap = snapshot()
-      return { ...snap, accounts: snap.accounts.map((a) => (a.id === personal.id ? { ...a, lastKnownAuthState: state } : a)) }
-    }
-    const byTest = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`)
-    const settle = async () => { for (let k = 0; k < 8; k++) await act(async () => { await Promise.resolve() }) }
+})
+
+// The provider's own "Sign in again" dialog, the real one: it says how the
+// sign-in ended, and only that decides. Main answers the sign-in first and
+// publishes the snapshot after it (provider-accounts-handlers: setImmediate).
+describe('Sign in from the list for a Codex account, through its own dialog', () => {
+  let container: HTMLDivElement
+  let root: Root
+  let answer: (r: unknown) => void
+  const byTest = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`)
+  const settle = async () => { for (let k = 0; k < 8; k++) await act(async () => { await Promise.resolve() }) }
+  const press = async (id: string) => {
+    expect(byTest(id), id).not.toBeNull()
+    await act(async () => { byTest(id)!.click() })
+    await settle()
+  }
+  const personalReads = (state: 'signed-out' | 'signed-in') => {
+    const snap = snapshot()
+    useProviderAccountsStore.setState({ snapshot: { ...snap, accounts: snap.accounts.map((a) => (a.id === personal.id ? { ...a, lastKnownAuthState: state } : a)) }, loaded: true })
+  }
+  const api = () => (window as any).electronAPI
+  const before = (globalThis as any).window.electronAPI.providerAccounts
+  const signInAgain = vi.fn()
+  const cancelSignIn = vi.fn()
+  const account = () => useSessionStore.getState().getSession('sess-x')?.providerAccountId
+
+  beforeAll(() => { composeRendererProviders() })
+  beforeEach(async () => {
+    signInAgain.mockReset().mockImplementation(() => new Promise((r) => { answer = r }))
+    cancelSignIn.mockReset().mockResolvedValue({ ok: true })
+    api().providerAccounts = { signInAgain, cancelSignIn, onSignInOutput: () => () => {}, completeSetup: vi.fn() }
     resetHostAccountsStore()
-    useProviderAccountsStore.setState({ snapshot: signedOut('signed-out'), loaded: true })
     useSwitchMenuStore.getState().close()
+    personalReads('signed-out')
     useSessionStore.setState({ sessions: [codexSession()], activeSessionId: 'sess-x' })
-    await act(async () => { root.render(React.createElement(SwitchMenuHost, { notice: null })) })
-    const pickSignIn = async () => {
-      await act(async () => { useSwitchMenuStore.getState().close() })
-      await act(async () => { openSwitchMenu('sess-x', 'strip', null, false) })
-      await settle()
-      expect(byTest(`switch-row-${personal.id}`)?.getAttribute('data-action')).toBe('sign-in')
-      const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 1000)
-      try { await act(async () => { byTest(`switch-row-${personal.id}`)!.click() }) } finally { clock.mockRestore() }
-      expect(byTest('sign-in-again-stub')?.getAttribute('data-account')).toBe(personal.id)
-      expect(byTest('switch-list')).toBeNull()
-    }
-    // Closed with the account still signed out: nothing changes.
-    await pickSignIn()
-    await act(async () => { byTest('sign-in-again-stub')!.click() })
-    expect(useHostAccountsStore.getState().runs).toEqual([])
+    container = document.createElement('div')
+    document.body.appendChild(container)
+    root = createRoot(container)
+    await act(async () => { root.render(React.createElement(HostSignInNotice)) })
+    await act(async () => { openSwitchMenu('sess-x', 'strip', null, false) })
+    await settle()
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 1000)
+    try { await press(`switch-row-${personal.id}`) } finally { clock.mockRestore() }
+    expect(byTest('switch-list')).toBeNull()
+  })
+  /** "The same account as before", then Sign in: main's sign-in runs. */
+  const signInAsBefore = async () => {
+    await press('sign-in-again-same')
+    await press('sign-in-again-continue')
+    expect(signInAgain).toHaveBeenCalledTimes(1)
+  }
+  afterEach(() => { act(() => { root.unmount() }); container.remove(); api().providerAccounts = before })
+
+  it('signed in: the tab goes on to the account as the dialog says so, before the snapshot does', async () => {
+    await signInAsBefore()
+    expect(useHostAccountsStore.getState().waiting).toMatchObject([{ sessionId: 'sess-x', did: '', profileId: personal.id, mode: 'pick' }])
+    await act(async () => { answer({ ok: true, state: 'signed-in' }) })
+    await settle()
+    expect(byTest('sign-in-again-dialog')).toBeNull()
+    expect(account()).toBe(personal.id)
+    expect(killSessionPtyMock).toHaveBeenCalledTimes(1)
     expect(useHostAccountsStore.getState().waiting).toEqual([])
-    // Closed once it is signed in: the tab is to go on to that account.
-    await pickSignIn()
-    useProviderAccountsStore.setState({ snapshot: signedOut('signed-in'), loaded: true })
-    await act(async () => { byTest('sign-in-again-stub')!.click() })
-    expect(useHostAccountsStore.getState().runs).toMatchObject([{ sessionId: 'sess-x', profileId: personal.id, mode: 'pick' }])
-    expect(byTest('sign-in-again-stub')).toBeNull()
+    await act(async () => { personalReads('signed-in') })
+    await settle()
+    expect(killSessionPtyMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('a cancel never switches, also when the account turns signed in meanwhile', async () => {
+    await signInAsBefore()
+    cancelSignIn.mockImplementation(async () => { personalReads('signed-in'); answer({ ok: true, state: 'signed-in' }); return { ok: true } })
+    await press('sign-in-again-cancel')
+    expect(byTest('sign-in-again-dialog')).toBeNull()
+    expect(account()).toBe(work.id)
+    expect(killSessionPtyMock).not.toHaveBeenCalled()
+    expect(useHostAccountsStore.getState().waiting).toEqual([])
+    expect(useHostAccountsStore.getState().runs).toEqual([])
+  })
+
+  it('a sign-in that fails, then closed: nothing changes', async () => {
+    await signInAsBefore()
+    await act(async () => { answer({ ok: false, code: 'failed', message: 'No.' }) })
+    await settle()
+    await act(async () => { personalReads('signed-in') })
+    await press('sign-in-again-cancel')
+    expect(account()).toBe(work.id)
+    expect(useHostAccountsStore.getState().waiting).toEqual([])
+  })
+
+  it('signed in as someone else: the dialog for the new account stays up, and the tab goes on to nothing', async () => {
+    await signInAsBefore()
+    await act(async () => { answer({ ok: true, state: 'signed-in', separateAccountId: 'acc-sep' }) })
+    await settle()
+    expect(byTest('sign-in-again-dialog')).toBeNull()
+    expect(byTest('add-account-dialog')).not.toBeNull()
+    expect(account()).toBe(work.id)
+    expect(useHostAccountsStore.getState().waiting).toEqual([])
+  })
+
+  it('"A different account": Add account takes over, and the wait for this one is given up', async () => {
+    api().providerAccounts.beginSetup = vi.fn(async () => ({ ok: false, code: 'failed', message: 'No.' }))
+    await press('sign-in-again-different')
+    await press('sign-in-again-continue')
+    expect(byTest('add-account-dialog')).not.toBeNull()
+    expect(signInAgain).not.toHaveBeenCalled()
+    expect(useHostAccountsStore.getState().waiting).toEqual([])
+    expect(account()).toBe(work.id)
   })
 })

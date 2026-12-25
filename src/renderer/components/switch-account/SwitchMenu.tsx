@@ -17,7 +17,6 @@
 import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { useSessionBesidesFigures } from '../../lib/sessionsOn'
 import { useHostAccountsStore, type HostNotice } from '../../stores/hostAccountsStore'
-import { useProviderAccountsStore } from '../../stores/providerAccountsStore'
 import { useRestartSession } from '../../hooks/useRestartSession'
 import { useReauthAccount } from '../../hooks/useReauthAccount'
 import { trackUsage } from '../../stores/tipsStore'
@@ -101,11 +100,9 @@ export function SwitchMenuHost({ notice }: { notice: HostNotice | null }) {
       {again && (
         <AccountsDialogs
           dialog={again}
-          closeDialog={(which) => {
-            if (which !== undefined && which !== again) return
-            setAgain(null)
-            const account = useProviderAccountsStore.getState().snapshot?.accounts.find((a) => again.kind === 'sign-in-again' && a.id === again.accountId)
-            ended(again, account?.lastKnownAuthState === 'signed-in')
+          closeDialog={(which, signedIn) => {
+            ended(which, signedIn === true)
+            setAgain((cur) => (which === undefined || cur === which ? null : cur))
           }}
           // Handed over to Add account: the sign-in it was opened for is given up.
           openDialog={(next) => { ended(again, false); setAgain(next) }}
