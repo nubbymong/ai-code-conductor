@@ -166,6 +166,9 @@ export interface RemoteHelperDeps {
    *  MINOR-5: as this computer's own sign-in of it uses). Absent, or a field
    *  left out: none is named, and the method is the CLI's default. */
   profileSignIn?: (profileId: string) => { email?: string; method?: string }
+  /** 2.1.3-beta.44: the account's setup token for machine `did` and the address this computer chose it for, or null where the
+   *  machine is not ticked for it (setup-token.ts forStart). Absent: no start takes one. */
+  setupTokenFor?: (profileId: string, did: string) => Promise<{ token: string; email: string } | null>
   /** The clock of the owner of the tries (reach.ts) and of the view it tells the window (reach-push.ts). Absent: the system's. A seam for tests, which move a fake one by hand. */
   reachClock?: ReachClock
   /**
@@ -1658,6 +1661,13 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
     namedAccount = profileId
     const folder = accounts && profileId ? accountLaunchFolder(accounts, m, profileId) : undefined
     const plan = folder ? launchOn(folder) : launchOn()
+    // 2.1.3-beta.44: a ticked machine's start takes the account's setup token. Not where a command of the config's runs first
+    // (it would be in that command's environment, and on some shells in a file of its own), nor a start that attaches under tmux.
+    const setup = tmuxName === undefined && !options.ssh?.postCommand?.trim() ? remote.setupToken : undefined
+    const setupTokenFor = d.setupTokenFor
+    const tokenOf = setup && setupTokenFor && profileId
+      ? { setupToken: async () => { const t = await setupTokenFor(profileId, m.did); return t ? { name: setup.envVar, value: t.token, clears: setup.clears(), email: t.email } : null } }
+      : {}
     // 2.1.3-beta.42 (PARI42 PR 4, D4): whether this start carries anything to carry on with (an id, or the CLI's own list), by the
     // package's own rule asked with the options the launch itself got (the plan's: its `reconnect` is the ssh option or `resumes`), so the
     // decision cannot drift from the arguments: a start meant to carry on that carries nothing begins a new conversation, never the
@@ -1666,7 +1676,7 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
     let account: RemoteTabAccount | undefined
     if (accounts && profileId && folder) {
       const own = launchOn()
-      account = { profileId, via: accounts, signIn: false, own: { plan: own, spec: own.spec }, ...ownNameLaunch(folder, launchOn), notice: (n) => sendNotice(win, n), aliases: accountAliasesOf(settings) }
+      account = { profileId, via: accounts, signIn: false, ...tokenOf, own: { plan: own, spec: own.spec }, ...ownNameLaunch(folder, launchOn), notice: (n) => sendNotice(win, n), aliases: accountAliasesOf(settings) }
     }
     // 2.1.3-beta.44: what the session says is copied here, filed under the machine; nothing for a launch that names no files.
     const format = plan.first.conversationFiles?.format

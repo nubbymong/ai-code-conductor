@@ -436,6 +436,8 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
         const email = listProfiles().find((p) => p.id === id)?.accountEmail || undefined
         return { ...(email ? { email } : {}), method: getAuthMethod(id) }
       },
+      // 2.1.3-beta.44: a ticked machine's start takes the account's setup token.
+      setupTokenFor: async (profileId, did) => await appSetupTokens()?.forStart(profileId, did) ?? null,
     })
     // 2.1.3-beta.21: a remote tab's codex_review runs on
     // its machine: its record, the read of the change there and the run there.
