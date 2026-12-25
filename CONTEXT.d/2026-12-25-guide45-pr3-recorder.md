@@ -21,9 +21,9 @@ A recording is started by pushing to a branch named `guide-walks/<walk>` or
 `guide-walks/all`. Its pictures are run artifacts and are never committed.
 
 **Six walks** are recorded: `session-marks`, `first-config`, `canvas`,
-`command-buttons`, `status-line`, `transcripts`. The status line walk hides the
-sidebar and leaves changed lines and duration off the strip, so each limit
-shows when it resets.
+`command-buttons`, `status-line`, `transcripts`. The status line walk leaves
+changed lines and duration off the strip, and hides the sidebar until its Codex
+and plain terminal steps, so each limit shows when it resets.
 
 **ADR-009 note.** Touches a workflow that only reads, holds no secret and
 publishes nothing but run artifacts; a recorder that refuses to run anywhere
