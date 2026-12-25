@@ -92,6 +92,7 @@ vi.mock('../../../src/main/provider-accounts', () => ({
 const { registerPtyHandlers } = await import('../../../src/main/ipc/pty-handlers')
 const { createAppSessionDurability } = await import('../../../src/main/app-session-durability')
 const { _resetConfigLaunchClaimsForTest, _claimedSessionCountForTest } = await import('../../../src/main/launch-one-at-a-time')
+const { forgetMacNoticesForTest } = await import('../../../src/main/mac-permission')
 const { partnerSshOf } = await import('../../../src/shared/multi-spawn-rule')
 registerPtyHandlers(() => ({} as never))
 const spawn = handlers.get('pty:spawn')!
@@ -128,6 +129,7 @@ beforeEach(() => {
   state.prepGate = null
   configsOnDisk = null
   _resetConfigLaunchClaimsForTest()
+  forgetMacNoticesForTest()
 })
 
 describe('M1: a session restored at this start keeps its right to run', () => {

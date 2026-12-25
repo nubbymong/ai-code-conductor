@@ -166,6 +166,19 @@ describe('a start in a folder macOS guards', () => {
     expect(h.ptys).toHaveLength(0)
   })
 
+  it('on a Mac, the notice comes after the connection is checked against the saved config', async () => {
+    const end = start(S(8))
+    await tick()
+    expect(h.told).toHaveLength(1)
+    const no = await start(S(8), { cwd: os.tmpdir(), configId: 'nope', shellOnly: false, ssh: { host: 'box.lan', port: 22, username: 'builder', remotePath: '~' } }).catch((e: Error) => e)
+    expect(String(no)).toContain('SSH spawn refused')
+    expect(h.told.map((t) => t.what)).toEqual(['/Users/sam/Documents/app'])
+    expect(isSessionLiveOrStarting(S(8))).toBe(true)
+    await answerAll()
+    await end
+    expect(h.ptys).toHaveLength(1)
+  })
+
   it('a folder macOS does not guard starts at once', async () => {
     await start(S(6), { cwd: os.tmpdir() })
     expect(h.told).toEqual([])
