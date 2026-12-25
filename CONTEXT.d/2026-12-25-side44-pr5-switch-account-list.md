@@ -15,13 +15,18 @@ warning change.
   work runs or a question is open, and what happens to the conversation. An
   idle tab is asked about the conversation only. Presses are ignored for 400 ms
   after the content changes, after a door is pressed, and after the list goes
-  from under a press.
+  from under a press. A press outside the list or its panel closes it (the
+  panel's Cancel) and reaches nothing under it, by the menus' one rule. Work
+  that starts again while the panel is open brings its part back.
 - A waiting switch shows on its row and on the status line. When the work ends
   while the panel is open, its part about the work goes.
 - After a sign-in started from the list, the session goes on to that account by
   itself. A cancelled or failed sign-in changes nothing; for a sign-in made in
   a provider's own dialog, only how the dialog says it ended decides. While it
-  runs, the status line and the row show where the tab is going.
+  runs, the status line and the row show where the tab is going. Choosing Sign
+  in takes the place of any choice before it. A message or a question waits
+  behind that dialog, and a sign-in tab closed with nothing signed in ends the
+  wait at once.
 - A Linux account page closed for its key store, with no sign-in kept on it,
   offers Start again. A page with a sign-in on record is unchanged.
 
