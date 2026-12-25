@@ -1,4 +1,4 @@
-// 2.1.3-beta.14 B2: with the agent sessions' setting on, a
+// 2.1.3-beta.14 B2: a
 // held agent session of a provider the manager is given in deps.screens
 // (app-wiring.ts gives Codex's) asks on its connections for the holder's
 // screen reads and the screen's title, and its terminal hands out the read

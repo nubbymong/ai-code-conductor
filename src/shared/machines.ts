@@ -147,8 +147,8 @@ export const MACHINES_NO_ANSWER = 'The session helper did not answer.'
 /**
  * 2.1.3-beta.32 (plan D55): This computer's tools reading, by a
  * call of its own (machines:tools), never part of status. Main runs the tools
- * mode of the helper file bundled with the app, whatever the helper's switch
- * or state, and answers from its last reading while that is under
+ * mode of the helper file bundled with the app, whatever the helper's state,
+ * and answers from its last reading while that is under
  * THIS_COMPUTER_TOOLS_FRESH_MS old; a refresh always reads again. Where the
  * file is missing, or its mode fails or runs out of time, there are no stamps
  * and the bar's row reads Not read.

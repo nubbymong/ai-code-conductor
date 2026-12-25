@@ -7,8 +7,8 @@
  * holder kept given back and served with `toolsChanged` (the CLI is told its
  * tool list may have changed) for a provider whose CLI lists its tools again.
  * A kept session of a provider with no take-over wired, one whose tab is not
- * among the saved sessions, a start that does not follow an update, the
- * agent sessions' setting off, a tab that starts a new CLI instead, a tab
+ * among the saved sessions, a start that does not follow an update, a tab
+ * that starts a new CLI instead, a tab
  * that does not take it over in time, a holder the start cannot reach, and a
  * quit: each ended, its record and what it left on disk removed. A tab asking
  * on another account (a Codex lease's, or the account a Claude Code launch

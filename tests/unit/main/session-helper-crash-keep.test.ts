@@ -7,8 +7,8 @@
  * launch, on the account it ran on. No limit is armed for it (its tab comes
  * back at once; the renderer restores it with nothing asked). The ones still
  * ended, each with its reason logged and its tab offered resumed: its holder
- * is gone; its provider has no take-over; the agent sessions' setting is off
- * now; not on Windows; its tab is not among the saved tabs, judged only when
+ * is gone; its provider has no take-over; not on Windows; its tab is not
+ * among the saved tabs, judged only when
  * the saved file reads. When it is missing or does not read, the records
  * decide, and the session load answers their tab entries (tabsFromRecords).
  *

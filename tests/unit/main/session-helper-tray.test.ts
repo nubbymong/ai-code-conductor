@@ -1,6 +1,6 @@
 /**
  * The helper's tray icon, the app's side (2.1.3-beta.37, lane TRAY37). On
- * Windows, once the helper is ready with either setting on, the manager runs
+ * Windows, once the helper is ready, the manager runs
  * `aicc-helper tray` from the checked helper copy, once a run, naming the
  * store, this app's process and the installed app the tray's menu opens (none
  * in a dev run). At a normal quit, once the quit's terminals have ended, it
@@ -10,10 +10,10 @@
  * same. The tray reads the app's running mark beside the store by the name the
  * manager writes it, and only its "update" reason as a start that keeps the
  * held agent sessions (helper/src/tray.rs MARK, next_start). No tray on macOS
- * or Linux, with both settings off, or with no `tray` given: the manager's
+ * or Linux, or with no `tray` given: the manager's
  * other tests give none, and run exactly as before.
  *
- * 2.1.3-beta.38 (RECP3 PR 3): the start names `--agents` while agent sessions
+ * 2.1.3-beta.38 (RECP3 PR 3): the start names `--agents`, as agent sessions
  * go through the helper (the tray's first notice, once per store); the
  * running mark says `"window":"unresponsive"` while the window's page does
  * not answer (noteWindowStall), only on a mark this run wrote and never
