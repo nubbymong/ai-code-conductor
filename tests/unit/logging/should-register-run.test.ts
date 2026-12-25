@@ -9,7 +9,7 @@ import { shouldRegisterRun, providerIndexingOff } from '../../../src/main/loggin
 // Register a run iff ALL hold:
 //   - provider claude or codex           (P3.12: a local Codex session too; NOT other)
 //   - NOT shellOnly                      (plain shells + add-account /login)
-//   - NOT the SSH spawn path             (no local transcript to tail)
+//   - the same answer for a tab on another machine (2.1.3-beta.44: its copy is read here)
 //   - per-config loggingEnabled !== false  (DEFAULT-TRUE)
 //   - global  loggingEnabled !== false     (DEFAULT-TRUE)
 // ---------------------------------------------------------------------------
@@ -29,13 +29,22 @@ describe('shouldRegisterRun', () => {
     expect(shouldRegisterRun({ provider: 'claude', shellOnly: true }, {})).toBe(false)
   })
 
-  it('does NOT register the SSH spawn path', () => {
-    expect(
-      shouldRegisterRun(
-        { provider: 'claude', ssh: { host: 'h', port: 22, username: 'u', remotePath: '/' } },
-        {},
-      ),
-    ).toBe(false)
+  it('2.1.3-beta.44: every switch answers the same for a tab on another machine as for one here', () => {
+    const seen = { loggingConsentSeen: true, loggingConsentVersion: 2 }
+    const ssh = { host: 'h', port: 22, username: 'u', remotePath: '/' }
+    const cases: Array<[Parameters<typeof shouldRegisterRun>[0], Parameters<typeof shouldRegisterRun>[1]]> = [
+      [{ provider: 'claude' }, {}],
+      [{ provider: 'claude' }, { loggingEnabled: false }],
+      [{ provider: 'claude' }, { loggingOffProviders: ['claude'] }],
+      [{ provider: 'claude', loggingEnabled: false }, {}],
+      [{ provider: 'claude', shellOnly: true }, {}],
+      [{ provider: 'claude', isAsk: true }, {}],
+      [{ provider: 'codex' }, {}],
+      [{ provider: 'codex' }, seen],
+      [{ provider: 'codex' }, { ...seen, loggingOffProviders: ['codex'] }],
+    ]
+    for (const [opts, settings] of cases) expect(shouldRegisterRun({ ...opts, ssh }, settings), JSON.stringify([opts, settings])).toBe(shouldRegisterRun(opts, settings))
+    expect(shouldRegisterRun({ provider: 'claude', ssh }, {})).toBe(true)
   })
 
   it('P3.12: registers a local Codex session on defaults, under the same gates as Claude', () => {
@@ -45,7 +54,6 @@ describe('shouldRegisterRun', () => {
     expect(shouldRegisterRun({ provider: 'codex' }, { ...seen, loggingEnabled: false })).toBe(false)
     expect(shouldRegisterRun({ provider: 'codex', shellOnly: true }, seen)).toBe(false)
     expect(shouldRegisterRun({ provider: 'codex', isAsk: true }, seen)).toBe(false)
-    expect(shouldRegisterRun({ provider: 'codex', ssh: { host: 'h' } }, seen)).toBe(false)
   })
 
   it('P3.12 round 2 (W9): a Codex session only once the notice naming Codex\'s indexing was seen; a Claude session keeps its rule', () => {
