@@ -93,6 +93,55 @@ function readFolderSetting(valueName: 'DataDirectory' | 'ResourcesDirectory'): s
   }
 }
 
+type FolderSetting = 'DataDirectory' | 'ResourcesDirectory'
+
+/** What the app itself makes in each of its folders: a saved folder that holds
+ *  one of them is the app's. Not `resources` for the data folder, which a
+ *  program's own folder holds too. */
+const OWN_NAMES: Record<FolderSetting, readonly string[]> = {
+  DataDirectory: ['sessions', 'config', 'debug', 'logs', 'transcripts.db', 'logs.db', 'tokenomics.db'],
+  ResourcesDirectory: ['CONFIG', 'insights', 'screenshots', 'scripts', 'status'],
+}
+
+/** A saved folder this start did not use, and the folder used in its place. */
+export interface SavedFolderNotUsed { setting: FolderSetting; using: string }
+const notUsed: SavedFolderNotUsed[] = []
+
+/** The saved folders this start did not use, for what the start says. */
+export function savedFoldersNotUsed(): readonly SavedFolderNotUsed[] {
+  return notUsed
+}
+
+/**
+ * A saved folder as this start reads it. A full path is used as saved. One that
+ * is not (an earlier installer saved what was typed) is read where it leads
+ * today when the app's own data is there, and that full path is saved in its
+ * place; otherwise it is not used (`use` null) and left as it was saved.
+ * `settle` runs once the folder is cached, with the folder used: saving and
+ * logging both ask for it.
+ */
+function readSaved(setting: FolderSetting, saved: string | null, maySave: boolean): { use: string | null; settle: (using: string) => void } {
+  if (!saved || !folderUnusable(saved)) return { use: saved || null, settle: () => {} }
+  const rules = process.platform === 'win32' ? path.win32 : path.posix
+  const leadsTo = rules.resolve(saved)
+  if (OWN_NAMES[setting].some((name) => fs.existsSync(rules.join(leadsTo, name)))) {
+    return {
+      use: leadsTo,
+      settle: () => {
+        const kept = maySave && writeRegistry(setting, leadsTo)
+        logInfo(`[setup] ${setting} was not saved as a full path; read where it leads, ${kept ? 'and saved as that' : 'not saved'}: ${leadsTo}`)
+      },
+    }
+  }
+  return {
+    use: null,
+    settle: (using) => {
+      notUsed.push({ setting, using })
+      logInfo(`[setup] ${setting} was not saved as a full path and nothing of the app's is there; using: ${using}`)
+    },
+  }
+}
+
 /** What the start says, before it stops, when the registry did not answer
  *  for the data or resources folder. */
 export const DATA_FOLDERS_NO_ANSWER = 'The Windows registry did not answer when asked where your data is. Nothing was changed. Start the app again.'
@@ -168,13 +217,16 @@ export function getDataDirectory(): string {
   // registry that did not answer throws (readFolderSetting): no folder is
   // cached, and isSetupComplete throws rather than answer "not set".
   const regVal = readFolderSetting('DataDirectory')
-  const folder = regVal || getDefaultDataDir()
+  // A run that uses a dev folder changes nothing that is saved (maySave).
+  const saved = readSaved('DataDirectory', regVal, !devFolder)
+  const folder = saved.use ?? getDefaultDataDir()
   cachedDataDir = devFolder ? path.join(folder, 'dev') : folder
   if (regVal || devFolder) dataDirFromRegistry = true
   // Logged only once the folder is cached: the logger asks for this folder on
   // its first line, and would otherwise ask again from inside this call.
+  saved.settle(folder)
   if (root === null) logInfo(`[setup] CCC_${source}_DATA_DIR ignored: it is not a full path`)
-  logInfo(`[setup] Data directory ${devFolder ? 'for this run, a dev folder' : regVal ? 'from registry' : 'default'}: ${cachedDataDir}`)
+  logInfo(`[setup] Data directory ${devFolder ? 'for this run, a dev folder' : saved.use ? 'from registry' : 'default'}: ${cachedDataDir}`)
   return cachedDataDir
 }
 
@@ -248,15 +300,10 @@ export function getResourcesDirectory(): string {
 
   // As DataDirectory: a registry that did not answer throws, never the
   // fallback below.
-  const regVal = readFolderSetting('ResourcesDirectory')
-  if (regVal) {
-    cachedResourcesDir = regVal
-    logInfo(`[setup] Resources directory from registry: ${cachedResourcesDir}`)
-    return cachedResourcesDir
-  }
-
-  cachedResourcesDir = path.join(getDataDirectory(), 'resources')
-  logInfo(`[setup] Resources directory fallback: ${cachedResourcesDir}`)
+  const saved = readSaved('ResourcesDirectory', readFolderSetting('ResourcesDirectory'), true)
+  cachedResourcesDir = saved.use ?? path.join(getDataDirectory(), 'resources')
+  saved.settle(cachedResourcesDir)
+  logInfo(`[setup] Resources directory ${saved.use ? 'from registry' : 'fallback'}: ${cachedResourcesDir}`)
   return cachedResourcesDir
 }
 
