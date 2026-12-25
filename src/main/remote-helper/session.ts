@@ -2726,6 +2726,8 @@ export class RemoteDriver implements HelperPtyDriver {
         // was on (no host read was made at this start).
         this.signals?.started('attach')
         this.signals?.runFacts(this.current.plan?.via.runFacts?.(this.o.machine, 'attach'))
+        // The session runs on: the sign-in the tab's account names, which a later start on another one carries from.
+        noteSignInRan(this.o.appPtyId, { did: this.o.machine.did, folder: this.o.account.profileId })
         return { record: kept, attach: true }
       }
     }
