@@ -1174,7 +1174,6 @@ export function sshConfigReader(execFileFn: SshGExec, sshPath: () => string, env
         resolve(null)
       }
     })
-    // A user ssh refuses on its command line is named in the app's own file here too (ssh-user-file.ts).
     const withFile = async () => {
       const userFile = await sshUserFileFor(t, version)
       try { return await ask(userFile) } finally { await userFile?.remove() }

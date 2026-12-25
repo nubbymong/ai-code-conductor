@@ -147,19 +147,14 @@ export function parseSshVersion(text: string): [number, number] | null {
 const atLeast = (v: [number, number] | null, major: number, minor: number): boolean =>
   !!v && (v[0] > major || (v[0] === major && v[1] >= minor))
 
-/** What the app says where the ssh on this computer refuses a user name even
- *  from a configuration file: OpenSSH 10.0, which checks it there too. */
+/** OpenSSH 10.0 checks a name from a configuration file too. */
 export const USER_SSH_10_REFUSED = 'the ssh on this computer (OpenSSH 10.0) refuses this user name even from a configuration file, so this account cannot be reached through it; an ssh before or after 10.0 can reach it'
 
-/** What the app says of a name ssh refuses on its command line that holds a
- *  character the app does not write in a configuration file (ssh-user-file.ts
- *  userFileTakes). */
+/** A refused name with a character the app does not write in a file (ssh-user-file.ts userFileTakes). */
 export const USER_SSH_REFUSED = 'the ssh on this computer refuses this user name on its command line, and it holds a character the app does not write in a configuration file (a % or a ${ among them), so this account cannot be reached through it'
 
-/** Why the ssh on this computer (its `major.minor`, or null where `ssh -V`
- *  gave none) cannot take this target's user name, or null when it can: a
- *  name it refuses on its command line (ssh-user-file.ts userNeedsFile) goes
- *  in a configuration file, which every release but 10.0 takes. */
+/** Why the ssh on this computer (null: `ssh -V` gave no version) cannot take this target's
+ *  user name, or null: a name it refuses on its command line goes in a file (ssh-user-file.ts). */
 export function sshUserProblem(user: string, version: [number, number] | null): string | null {
   if (!userNeedsFile(user, version)) return null
   if (version && version[0] === 10 && version[1] === 0) return USER_SSH_10_REFUSED
@@ -232,8 +227,7 @@ export interface ExecArgvOptions {
    *  one argument whatever it holds; the app never opens or reads the file.
    *  Absent: the user's own keys and agent, as before. */
   keyFile?: string
-  /** The app's own configuration file that names the user (ssh-user-file.ts),
-   *  for a name ssh refuses on its command line: given with -F, and no -l. */
+  /** The app's own file that names the user (ssh-user-file.ts): given with -F, and no -l. */
   userFile?: string
 }
 
@@ -288,7 +282,6 @@ export function checkExecTarget(target: SshTarget, opts: Pick<ExecArgvOptions, '
 
 export function execArgv(target: SshTarget, opts: ExecArgvOptions, command: string): string[] {
   checkExecTarget(target, opts)
-  // A name ssh refuses on its command line never goes there.
   if (opts.userFile === undefined && userNeedsFile(target.user, opts.version)) throw new Error('The machine cannot be reached through the session helper: its user name is not given to ssh on its command line.')
   const args = ['-a', '-x', '-T', '-e', 'none']
   if (opts.userFile !== undefined) args.push('-F', opts.userFile)
@@ -892,7 +885,6 @@ export async function runScript(
   // The target (and its key file) is checked (throws) before its saved password is read.
   checkExecTarget(target, { version, ...(keyFile !== undefined ? { keyFile } : {}) })
   const { lease, keyNote, keyMissed } = await signInFor(runner, target, version, { ...(opts.firstConnection ? { firstConnection: true } : {}), ...(opts.ownPassword ? { ownPassword: true } : {}) })
-  // The file that names a user ssh refuses on its command line, for this ssh only.
   let userFile: SshUserFile | null
   try {
     userFile = await sshUserFileFor(target, version)

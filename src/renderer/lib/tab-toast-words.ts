@@ -40,9 +40,7 @@ export const TOAST_WORDS = {
   /** 2.1.3-beta.44: an Ask Conductor question not sent, as the Ask tab says it: no one screen word is read for a question. */
   promptNotReady: 'Not sent: prompt not ready',
   stillStarting: 'Not sent: still starting',
-  /** Takes back a question that waits for its assistant. */
   cancel: 'Cancel',
-  /** A Cancel that came after the question was sent. */
   alreadySent: 'Already sent',
   more: 'More',
   copyLine: 'Copy line',

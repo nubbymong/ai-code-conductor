@@ -158,14 +158,13 @@ async function execEnd(deps: Pick<EndDeps, 'runner' | 'timeoutMs'>, target: SshT
   const { runner } = deps
   let args: string[]
   let lease: Awaited<ReturnType<NonNullable<SshRunner['signIn']>['lease']>> = null
-  // The file that names a user ssh refuses on its command line, for this ssh only.
   let userFile: SshUserFile | null = null
   try {
     const version = await runner.version()
     const keyFile = keyFileOf(runner, target)
-    // The address the helper path takes, before any sign-in: checkExecTarget
-    // throws for one it refuses (a space in the host, say), so no press reaches
-    // the sign-in and nothing runs.
+    // The address the helper path takes, before any sign-in: execArgv throws
+    // for one it refuses (a space in the host, say), so no press reaches the
+    // sign-in and nothing runs.
     checkExecTarget(target, { version, ...(keyFile !== undefined ? { keyFile } : {}) })
     // The user's own press, as Add's is (machines.ts add): its ssh may ask
     // them for a key's passphrase in the sign-in dialog, and a saved password

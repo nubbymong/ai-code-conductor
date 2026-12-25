@@ -110,11 +110,11 @@ interface RendererSSHOptions {
 // host/username are fused into `${username}@${host}` and handed to ssh as
 // argv[0]. ssh parses any argv entry beginning with `-` as an OPTION, so a
 // leading dash (e.g. `-oProxyCommand=...`) is an argument-injection primitive.
-// The host is charset-gated here by SSH_HOST_RE (shared/remote-names.ts) --
-// no leading `-`, no whitespace -- which the config editor reads too, and the
+// The host is charset-gated here (SSH_HOST_RE) -- no leading `-`, no whitespace -- and the
 // session helper's ssh (remote-helper/ssh-exec.ts) re-asserts the same as a
-// sink-side backstop (#265). Its first character excludes a leading dash and
-// whitespace; the rest keeps IPv6 (`[::1]`) and an internal `-`.
+// sink-side backstop (#265).
+// `[^-\s]` first char excludes a leading dash and whitespace; `\S*` keeps
+// IPv6 (`[::1]`) and internal `-`.
 //
 // 2.1.3-beta.30 (lane L7 part 2f; the owner's rule of 6 Dec 2026: any legal
 // Windows account name and folder works): the user name takes the shared
@@ -1386,9 +1386,8 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     const profileReadCouldMatter = startWritesSpawnFolders && restoredStart && profileReadPending() && !keptForItsTab(sessionId)
     const wouldGoDirect = profileReadCouldMatter ? claudeStartWouldGoDirect() : false
     const holdForProfileRead = wouldGoDirect === true || (wouldGoDirect === undefined && holdForClaudeLookup)
-    // On a Mac, a start waits, as a prepared spawn, while the app says once
-    // before macOS asks: a tab on this computer in a folder macOS guards, or
-    // a tab on a machine on the local network.
+    // On a Mac, a start waits, as a prepared spawn, for the notice said once before macOS asks
+    // about its guarded folder, or about the local network its machine is on.
     const macNotice = options?.ssh ? beforeLocalNetwork(options.ssh.host, win) : beforeFolder(options?.cwd, win)
     const preparation = codexSession || askSpawn || holdForStartSteps || holdForScripts || holdForClaudeLookup || holdForGsudo || holdForSpawnFolders || holdForProfileRead || macNotice ? beginSpawnPreparation(win, sessionId, launchProvider) : null
     // PR-level ADR-009 round 1 (B1): once that preparation is cancelled or

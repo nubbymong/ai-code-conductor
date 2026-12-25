@@ -67,11 +67,8 @@ export function codexModelPick(command: string): { model: string | null; level: 
   return line ? { model: line[1] ?? null, level: line[2] ?? null } : null
 }
 
-/** A text that is one line, a slash and a name is Codex's own command, whoever
- *  types it, and its popup stands where the footer does: it is confirmed as
- *  the app's Codex commands are (codexCommandTyped), and as a text where Codex
- *  draws no popup for it (words after the name, or a name it has no command
- *  for). A path such as /home/... holds another slash and is no name. */
+/** One line, a slash and a name is Codex's own command, whoever types it: it is confirmed under its popup
+ *  (codexCommandTyped), or as a text where none is drawn. A path such as /home/... holds another slash. */
 const COMMAND_LINE = /^\/[A-Za-z][A-Za-z0-9_-]*(?: [^\r\n]*)?$/
 const commandLine = (text: string): { command?: true } => (COMMAND_LINE.test(text) ? { command: true } : {})
 

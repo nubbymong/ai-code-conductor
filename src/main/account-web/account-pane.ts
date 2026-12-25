@@ -384,8 +384,7 @@ function noteMouseRelease(entry: PaneEntry, button: string | null): void {
   entry.inputAt = inputClock()
 }
 
-/** True where the view had a key, a mouse button or a tap within the window:
- *  what it lets out is then decided by that input alone. */
+/** A key, a mouse button or a tap within the window: what the view lets out is then that input's to decide. */
 function hadInput(entry: PaneEntry): boolean {
   return entry.osInputAt !== null && inputClock() - entry.osInputAt <= USER_INPUT_WINDOW_MS
 }
@@ -428,8 +427,7 @@ export const FOCUSED_CONTROL_PROBE = `(() => {
   }
 })()`
 
-/** `code` run in the app's own world of the view, bounded by the input
- *  window: undefined on any failure or a late answer. */
+/** `code` run in the app's own world of the view: undefined on a failure or an answer past the input window. */
 async function readInOwnWorld(wc: WebContentsView['webContents'], code: string): Promise<unknown> {
   let timer: ReturnType<typeof setTimeout> | undefined
   try {
@@ -445,14 +443,10 @@ async function readInOwnWorld(wc: WebContentsView['webContents'], code: string):
   }
 }
 
-/** Whether the key just pressed in the view landed on a link or a button.
- *  False for anything but a plain yes. */
 const keyLandedOnControl = async (wc: WebContentsView['webContents']): Promise<boolean> =>
   (await readInOwnWorld(wc, FOCUSED_CONTROL_PROBE)) === true
 
-/** Whether the page was given a fresh trusted click that no key and no mouse
- *  came with (click-watch.ts): it lets one hand-off through, as a mouse press
- *  does. */
+/** A fresh trusted click that no key and no mouse came with (click-watch.ts) lets one hand-off through. */
 async function pressedWithoutInput(entry: PaneEntry): Promise<boolean> {
   const age = await readInOwnWorld(entry.view.webContents, CLICK_TAKE)
   return typeof age === 'number' && age >= 0 && age <= USER_INPUT_WINDOW_MS && !hadInput(entry)

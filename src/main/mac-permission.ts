@@ -14,29 +14,19 @@ import { logWarn } from './debug-logger'
 
 export type MacKind = 'screen' | 'folder' | 'network'
 
-/** The Screen Recording pane of System Settings. */
 export const SCREEN_RECORDING_SETTINGS_URL = 'x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture'
-/** The Files and Folders pane. */
 export const FILES_SETTINGS_URL = 'x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders'
 
-/** What Snap says when the permission is not granted. */
 export const SCREEN_RECORDING_NEEDED_MESSAGE =
   'Snap needs permission to record your screen, and this app does not have it yet. Open System Settings, Privacy and Security, Screen Recording, switch on AI Code Conductor, then quit and reopen the app and press Snap again.'
-/** What Snap says when an administrator's policy blocks the permission. */
 export const SCREEN_RECORDING_RESTRICTED_MESSAGE =
   'Snap cannot record your screen because a policy on this Mac blocks it. Ask whoever manages this Mac to allow Screen Recording for AI Code Conductor.'
 export const FOLDER_BEFORE_MESSAGE = 'macOS may ask whether AI Code Conductor can open this folder. Choose Allow so that a session can work in it.'
 export const FOLDER_REFUSED_MESSAGE = 'AI Code Conductor cannot open this folder. In System Settings, Privacy and Security, Files and Folders, switch it on for AI Code Conductor.'
 export const NETWORK_BEFORE_MESSAGE = 'macOS may ask whether AI Code Conductor can use your local network. Choose Allow to reach a machine on it.'
 
-interface KindWords {
-  /** Said before macOS asks; none where macOS's own question stands alone. */
-  before?: { title: string; message: string }
-  /** Said once macOS has refused; none where its answer cannot be read. */
-  refused?: { title: string; message: string; settings: string }
-  /** Where a policy blocks it, so there is nothing to switch on. */
-  restricted?: string
-}
+/* Said before macOS asks, once it has refused (none where its answer cannot be read), and where a policy blocks it. */
+interface KindWords { before?: { title: string; message: string }; refused?: { title: string; message: string; settings: string }; restricted?: string }
 
 const KINDS: Record<MacKind, KindWords> = {
   screen: {
@@ -52,40 +42,26 @@ const KINDS: Record<MacKind, KindWords> = {
 
 export interface MacPermissionDeps {
   platform: NodeJS.Platform
-  /** The system's answer: 'granted', 'denied', 'not-determined', 'restricted' or 'unknown'. */
+  /** 'granted', 'denied', 'not-determined', 'restricted' or 'unknown'. */
   status: () => string | Promise<string>
-  /** Shows the notice said before macOS asks. */
   tell?: (message: string, title: string) => Promise<void>
-  /** Shows `message` and asks whether to open System Settings; true when the user chose to. When
-   *  `canOpen` is false there is nothing to open and the message is shown with an OK only. */
+  /** True when the user chose to open System Settings; with `canOpen` false it only says `message`. */
   ask?: (message: string, canOpen: boolean, title: string) => Promise<boolean>
-  /** Opens the pane of System Settings. */
   open?: (url: string) => Promise<void> | void
   /** Makes one small request so macOS asks its own question, or lists the app. */
   prompt: () => Promise<void>
-  /** Waits `ms` before the permission is read again after the request, so macOS can show its own
-   *  prompt first. Defaults to a real timer; tests pass one that returns at once. */
+  /** The wait after the request, so macOS can show its own prompt; a real timer by default. */
   settle?: (ms: number) => Promise<void>
 }
 
-/** How long to wait after the request before reading the permission again. */
 export const PROMPT_SETTLE_MS = 500
-
-function defaultSettle(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms))
-}
+const defaultSettle = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
 
 const errorName = (err: unknown): string => (err instanceof Error ? err.name : 'error')
 
-/**
- * Whether the app may go on. True off macOS, and on macOS when the system says
- * it is granted, has not been asked yet, or cannot say (a failed read must not
- * stop what may well work). A kind with a notice says it before macOS asks and
- * reads again. Screen Recording, which has none, makes one request on a denial
- * (so the app is in macOS's list and macOS can prompt if it never has) and
- * reads again. A refusal that stands gets the message and the page of System
- * Settings. Never throws: a dialog that fails to show is logged.
- */
+/** Whether the app may go on: false only on a refusal that stands, which gets the message and
+ *  the page of System Settings. A kind with no notice makes one request on a denial first, so
+ *  the app is in macOS's list. A failed read stops nothing, and it never throws. */
 export async function macAllowed(kind: MacKind, deps: MacPermissionDeps): Promise<boolean> {
   if (deps.platform !== 'darwin') return true
   const { before, refused, restricted } = KINDS[kind]
@@ -120,17 +96,14 @@ export async function macAllowed(kind: MacKind, deps: MacPermissionDeps): Promis
   return false
 }
 
-/** Whether Snap may start a capture (macAllowed, Screen Recording). */
 export const screenCaptureAllowed = (deps: MacPermissionDeps): Promise<boolean> => macAllowed('screen', deps)
 
-/** The app's notice, on the app window when there is one. */
 export async function macNotice(win: BrowserWindow | null, title: string, detail: string, buttons: string[]): Promise<number> {
   const options = { type: 'info' as const, message: title, detail, buttons, defaultId: 0, cancelId: buttons.length - 1, noLink: true }
   const parent = win && !win.isDestroyed() ? win : null
   return (parent ? await dialog.showMessageBox(parent, options) : await dialog.showMessageBox(options)).response
 }
 
-/** The system behind a kind's dialogs: the message, and System Settings. */
 export function macDialogs(win: BrowserWindow | null): Required<Pick<MacPermissionDeps, 'ask' | 'open'>> {
   return {
     ask: async (message, canOpen, title) => (await macNotice(win, title, message, canOpen ? ['Open System Settings', 'Not now'] : ['OK'])) === 0 && canOpen,
@@ -138,8 +111,7 @@ export function macDialogs(win: BrowserWindow | null): Required<Pick<MacPermissi
   }
 }
 
-/** Whether `dir` is in a place macOS guards: the Desktop, Documents and
- *  Downloads folders of `home`, and any disk under /Volumes. */
+/** A place macOS guards: Desktop, Documents and Downloads of `home`, and any disk under /Volumes. */
 export function guardedFolder(dir: string, home: string): boolean {
   if (!dir) return false
   const full = path.posix.resolve(dir === '~' || dir.startsWith('~/') ? home + dir.slice(1) : dir).toLowerCase()
@@ -150,8 +122,7 @@ export function guardedFolder(dir: string, home: string): boolean {
   })
 }
 
-/** Whether `host` is a machine on the local network, as far as its name says:
- *  a private or link address, a `.local` name or a name with no dot. */
+/** On the local network by its name: a private or link address, a `.local` name or a name with no dot. */
 export function localNetworkHost(host: string): boolean {
   const h = host.trim().toLowerCase().replace(/^\[|\]$/g, '')
   if (isIPv4(h)) {
@@ -163,10 +134,7 @@ export function localNetworkHost(host: string): boolean {
   return h.endsWith('.local') || !h.includes('.')
 }
 
-/* Which notices have been said, so each is said once: a small file of its own,
- * and memory where it cannot be written. macOS keeps its answers for each Mac
- * and each user, so the mark belongs beside this installation and not in the
- * data folder, which can move. */
+// Each notice is said once. macOS keeps its answers for each Mac and each user, so the mark stays beside this installation, not in the movable data folder.
 const saidNow = new Set<MacKind>()
 let refusedFolderShown = false
 const marksFile = (): string => path.join(app.getPath('userData'), 'mac-notices.json')
@@ -196,7 +164,7 @@ async function noteSaid(kind: MacKind): Promise<void> {
 /* The notice on the screen, by kind: starts that come together share it, and only it. */
 const showing = new Map<MacKind, Promise<void>>()
 
-/** Whether a kind's notice is still to be seen through: not said yet, or on the screen. */
+/** Not said yet, or still on the screen. */
 async function noticeDue(kind: MacKind): Promise<boolean> {
   const said = await wasSaid(kind)
   return showing.has(kind) || !said
@@ -210,7 +178,6 @@ function sayOnce(kind: MacKind, win: BrowserWindow | null, title: string, messag
   return showing.get(kind) ?? Promise.resolve()
 }
 
-/** How long a start waits for its folder to open before it goes ahead. */
 const FOLDER_OPEN_BOUND_MS = 5_000
 
 /** Opens `full`, which is when macOS asks, and answers as macOS did. */
@@ -228,9 +195,8 @@ function opensFolder(full: string): Promise<string> {
   })
 }
 
-/** Before the app works in `dir` on this computer. On a Mac, and for a folder
- *  macOS guards: says so the first time, then opens the folder; a refusal says
- *  Refused, once a run. Null where there is nothing to wait for. */
+/** Before the app works in a guarded folder on a Mac: the notice once, then the folder is
+ *  opened; a refusal says Refused, once a run. Null where there is nothing to wait for. */
 export function beforeFolder(dir: string | undefined, win: BrowserWindow | null): Promise<void> | null {
   if (process.platform !== 'darwin' || typeof dir !== 'string' || !guardedFolder(dir, os.homedir())) return null
   const full = dir === '~' || dir.startsWith('~/') ? os.homedir() + dir.slice(1) : dir
@@ -249,10 +215,8 @@ export function beforeFolder(dir: string | undefined, win: BrowserWindow | null)
   }).then(() => {})
 }
 
-/** Before the app reaches `host` at the user's own press. On a Mac, and for a
- *  machine on the local network: says so the first time. macOS's answer for
- *  the local network cannot be read, so nothing is said after it. Null where
- *  there is nothing to wait for. */
+/** Before the user's own press reaches a machine on the local network from a Mac: the notice
+ *  once. macOS's answer cannot be read, so nothing is said after it. Null as above. */
 export function beforeLocalNetwork(host: unknown, win: BrowserWindow | null): Promise<void> | null {
   if (process.platform !== 'darwin' || typeof host !== 'string' || !localNetworkHost(host)) return null
   return macAllowed('network', {
@@ -263,7 +227,6 @@ export function beforeLocalNetwork(host: unknown, win: BrowserWindow | null): Pr
   }).then(() => {})
 }
 
-/** For tests: forget what was said in this run (the file stays). */
 export function forgetMacNoticesForTest(): void {
   saidNow.clear()
   refusedFolderShown = false

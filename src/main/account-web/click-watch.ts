@@ -1,9 +1,6 @@
 /**
- * click-watch.ts: a click the account view's page was given with no key and no
- * mouse press before it, as a screen reader or Voice Access presses a link.
- * The browser marks such a click trusted; one a script makes it does not. Both
- * scripts run in the app's own isolated world, so no script of the page reads
- * or changes what they hold.
+ * A click with no key and no mouse before it, as a screen reader presses a link: the browser
+ * marks it trusted, one a script makes not. Both scripts run in the app's own isolated world.
  */
 
 /** Keeps when the document last had a trusted click. Installed once a document. */

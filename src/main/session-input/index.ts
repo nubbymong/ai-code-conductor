@@ -786,7 +786,6 @@ export const ASK_READY_WAIT_MS = 300_000
 /** 2.1.3-beta.43: how long an Ask question refused for want of a prompt (Claude Code is still starting) is pressed again, once a second. */
 export const ASK_STARTING_WAIT_MS = 20_000
 
-/** 2.1.3-beta.44: how long a question handed to an ask member may take before the dock is told it is waiting. */
 export const ASK_WAITING_SAID_MS = 1_500
 
 /** One of Ask Conductor's notice lines, to the dock (askConductor:notice). */
@@ -814,9 +813,7 @@ function sendAskNotice(win: BrowserWindow, notice: AskConductorNotice): void {
  * session-input-ownership.test.ts holds it to the PTY manager. A launch made
  * to start from a conversation's text takes this door too: only an Ask
  * session's notices name the question, and only it is told of a wait.
- *
- * A question that takes longer than ASK_WAITING_SAID_MS is told to the dock as
- * waiting, and can be taken back (cancelAskQuestion).
+ * One longer than ASK_WAITING_SAID_MS is told as waiting and can be taken back.
  */
 export function askQuestion(win: BrowserWindow, sessionId: string, question: string): Promise<SubmitTextResult> {
   return oneAsk(sessionId, question, (wanted) => askByMember(win, sessionId, question, wanted))
@@ -879,8 +876,7 @@ function oneAsk(sessionId: string, question: string, go: (wanted: () => boolean)
   return own.answer
 }
 
-/** A question still waiting is taken back (askConductor:cancel): nothing is typed for it from now on. False where none waits. A
- *  question already written stays written, and its own answer says so. */
+/** A waiting question is taken back (askConductor:cancel): nothing more is typed for it. False where none waits. */
 export function cancelAskQuestion(sessionId: string, question: string): boolean {
   const held = asking.get(`${sessionId}\n${question}`)
   if (!held || held.cancelled) return false
@@ -890,7 +886,6 @@ export function cancelAskQuestion(sessionId: string, question: string): boolean 
 
 const isAsk = (sessionId: string): boolean => port().isAskSession(sessionId) || isAskConductorSession(sessionId)
 
-/** One Ask question on its way: the process it was asked of, its answer, and whether it was taken back. */
 interface AskInFlight { run: IPty | undefined; cancelled: boolean; answer: Promise<SubmitTextResult> }
 const asking = new Map<string, AskInFlight>()
 

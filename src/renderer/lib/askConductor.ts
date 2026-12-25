@@ -152,36 +152,25 @@ function askProviderFields(provider: AskConductorProvider): Pick<Session, 'provi
 
 // -- The notice lines (P4.3) --------------------------------------------------
 
-/** A notice as the dock shows it, without the question it is about.
- *  `starting`: main had no running Ask session for the question while the tab
- *  was open and not ended, so the session was still starting, not closed
- *  (review RASK-5). `went`: a Cancel came after the question was sent. */
+/** A notice as the dock shows it, without its question. `starting`: main had no running session while the
+ *  tab was open, so it was still starting (review RASK-5). `went`: a Cancel came after the question was sent. */
 export type ShownAskNotice = (WithoutQuestion<Exclude<AskConductorNotice, { kind: 'sent' }>> & { starting?: true }) | { sessionId: string; kind: 'went' }
 type WithoutQuestion<N> = N extends unknown ? Omit<N, 'question'> : never
 
-/** A question and the Ask session it was handed to. */
 export interface AskKept { sessionId: string; question: string }
-/** An earlier question there is still something to say of. */
 interface AskHeld { kept: AskKept; notice: ShownAskNotice }
 /** How many questions not sent are kept at once: the one on show and those behind it. */
 const ASK_KEPT_MAX = 5
 
 /**
- * Ask Conductor's one-line notices, drawn in the dock (AskConductorDock), and
- * the questions they are about. The one place a question's state is kept: it
- * waits (the notice `waiting`), it was not sent (`not-delivered`), or it went
- * (nothing is said of it). The card, the rail's tooltip and the Ask tab's
- * notice all read it through shownAsk.
- *
- * Main raises the notices (askConductor:notice) when it hands a question to a
- * prompt. A question not sent is KEPT, in memory only and never saved, so the
- * user can send it again or copy it instead of losing it; a second one does
- * not replace it but waits its turn behind it.
+ * Ask Conductor's notices and the questions they are about, the one place a question's state is kept:
+ * it waits, it was not sent, or it went (nothing is said). The card, the rail and the Ask tab's notice
+ * read it through shownAsk. A question not sent is KEPT, in memory only, to send again or copy; a
+ * second one waits its turn behind it.
  */
 interface AskNoticeState {
-  /** The last question handed to an Ask session. */
+  /** The last question handed over, and what there is to say of it. */
   kept: AskKept | null
-  /** What there is to say of it, or nothing. */
   notice: ShownAskNotice | null
   /** A removal note the waiting line stands over, shown again once the question went. */
   under: ShownAskNotice | null
@@ -190,18 +179,14 @@ interface AskNoticeState {
   keep: (sessionId: string, question: string) => void
   /** `question`: the one the notice is about, where that is not the last. */
   show: (notice: ShownAskNotice, question?: string) => void
-  /** A question went. */
   sent: (sessionId: string, question: string) => void
-  /** A question was taken back. */
   drop: (sessionId: string, question: string) => void
-  /** Done with the one on show. */
   dismiss: () => void
 }
 
 const sameAsk = (k: AskKept | null, sessionId: string, question: string): boolean => k?.sessionId === sessionId && k.question === question
 
-/** The question on show and what is said of it: one that waits first (it can
- *  be taken back), else the last one's note, else the oldest not sent. */
+/** The question on show: one that waits first (it can be taken back), else the last one's note, else the oldest not sent. */
 export function shownAsk(s: Pick<AskNoticeState, 'kept' | 'notice' | 'behind'>): { kept: AskKept | null; notice: ShownAskNotice | null } {
   const last = s.notice ? { kept: s.kept, notice: s.notice } : null
   const waits = last?.notice.kind === 'waiting' ? undefined : s.behind.find((h) => h.notice.kind === 'waiting')
@@ -222,8 +207,7 @@ export const useAskNoticeStore = create<AskNoticeState>((set, get) => ({
   notice: null,
   under: null,
   behind: [],
-  // A new question takes the front. What was said about the last one no longer
-  // applies to it; one still waiting or not sent goes behind.
+  // A new question takes the front; the last one, still waiting or not sent, goes behind.
   keep: (sessionId, question) => set((s) => {
     const held = sameAsk(s.kept, sessionId, question) ? s.notice : s.behind.find((h) => sameAsk(h.kept, sessionId, question))?.notice
     // The same question asked again while it waits: its line, and Cancel, stay.
@@ -307,7 +291,6 @@ export function askNoticeText(notice: ShownAskNotice, assistant = 'the assistant
   return `Your question was not sent: ${notice.starting === true && notice.reason === 'session-gone' ? STILL_STARTING : NOT_DELIVERED[notice.reason]}`
 }
 
-/** The few words the Ask tab's notice gives a question not sent. */
 export function askNoticeShort(notice: ShownAskNotice & { kind: 'not-delivered' | 'went' }): string {
   if (notice.kind === 'went') return TOAST_WORDS.alreadySent
   if (notice.typed === true) return TOAST_WORDS.mayBeSent
@@ -347,15 +330,13 @@ export function _resetAskNoticesForTest(): void {
   useAskNoticeStore.setState({ kept: null, notice: null, under: null, behind: [] })
 }
 
-/** The last hand-off of each question, by session and text. An answer of an
- *  earlier one, or of one taken back, says nothing more about it. */
+/** The last hand-off of each question: an answer of an earlier one, or of one taken back, says nothing more. */
 const lastHandOff = new Map<string, number>()
 let handOffCount = 0
 const askKey = (sessionId: string, question: string): string => `${sessionId}\n${question}`
 /** Questions taken back with no word yet on whether they went. */
 const takenBack = new Set<string>()
 
-/** A question went: said, where it was taken back too late. */
 function saidSent(sessionId: string, question: string): void {
   if (takenBack.delete(askKey(sessionId, question))) useAskNoticeStore.getState().show({ sessionId, kind: 'went' }, question)
   else useAskNoticeStore.getState().sent(sessionId, question)

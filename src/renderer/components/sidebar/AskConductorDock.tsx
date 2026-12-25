@@ -84,7 +84,6 @@ export default function AskConductorDock({ collapsed, onOpened, isActive, onShow
   const dismissNotice = useAskNoticeStore((s) => s.dismiss)
   React.useEffect(() => { listenForAskNotices() }, [])
   const keptForNotice = notice?.kind === 'not-delivered' && kept && kept.sessionId === notice.sessionId ? kept.question : null
-  // A question waiting for its assistant: one line, and Cancel where it can still be taken back.
   const waiting = notice?.kind === 'waiting'
   const canCancel = notice?.kind === 'waiting' && notice.cancel === true
   const noticeLine = notice ? askNoticeText(notice, waiting && askSession?.id === notice.sessionId ? waitingName([askSession], [askSession.id]) : undefined) : null
