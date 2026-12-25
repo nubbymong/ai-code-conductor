@@ -398,8 +398,12 @@ describe('words and numbers', () => {
     await mc.settingsSaved()
     t.machine.more(1, said('after the switch'))
     await t.turn()
+    // A later turn is kept no more than the first: the tab keeps none until it is started again.
+    t.machine.more(1, said('a turn later'))
+    await t.turn()
     expect(holding('heron')).toEqual([])
     expect(holding('after the switch')).toEqual([])
+    expect(holding('a turn later')).toEqual([])
     expect(copyText()).toContain('before')
     expect(copyText()).toContain('"m1"')
     expect(runs).toHaveLength(1)
