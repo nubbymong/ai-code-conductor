@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-25T22:15:07.766Z",
-  "head": "9df4d3abaf804838ed14ef7b43bdb913f10238a9",
-  "tree": "a6ac930cc6209bebeccdf2c3368f9461da0cf03f",
+  "generatedAt": "2026-12-25T23:04:12.270Z",
+  "head": "0526c2545985cb33210332d82042e52307ad4ea0",
+  "tree": "10310686ce314ca36670a3af9910096380a54886",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 6658,
-  "excludedFileCount": 1229,
-  "scannedFileCount": 5429,
+  "trackedFileCount": 6729,
+  "excludedFileCount": 1230,
+  "scannedFileCount": 5499,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -140,8 +140,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1475,
-  "pathDigest": "584be823878524723c7bdde0bdb03047fd1180a1e4d21457b8c0d6670415ddac",
+  "matchedPathCount": 1482,
+  "pathDigest": "b532862710f52bc816b331ef491b084a04f56b4a12fac377bf748fb33341bd1f",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -1465,7 +1465,17 @@
         "P04",
         "P14"
       ],
-      "lineCount": 17
+      "lineCount": 20
+    },
+    {
+      "path": "scripts/readme-shots/stage/fake-guide-codex.js",
+      "predicates": [
+        "P01",
+        "P04",
+        "P10",
+        "P14"
+      ],
+      "lineCount": 28
     },
     {
       "path": "scripts/readme-shots/stage/launch.js",
@@ -1483,7 +1493,7 @@
         "P07",
         "P14"
       ],
-      "lineCount": 70
+      "lineCount": 72
     },
     {
       "path": "scripts/readme-shots/stage/stage-root.js",
@@ -4297,6 +4307,34 @@
         "P14"
       ],
       "lineCount": 1
+    },
+    {
+      "path": "src/shared/guide/walks/assistants.json",
+      "predicates": [
+        "P14"
+      ],
+      "lineCount": 1
+    },
+    {
+      "path": "src/shared/guide/walks/first-config.json",
+      "predicates": [
+        "P14"
+      ],
+      "lineCount": 4
+    },
+    {
+      "path": "src/shared/guide/walks/status-line.json",
+      "predicates": [
+        "P14"
+      ],
+      "lineCount": 4
+    },
+    {
+      "path": "src/shared/guide/walks/tokenomics.json",
+      "predicates": [
+        "P14"
+      ],
+      "lineCount": 2
     },
     {
       "path": "src/shared/host-accounts.ts",
@@ -7943,7 +7981,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 2
+      "lineCount": 3
     },
     {
       "path": "tests/unit/meta/mcp-test-ports.test.ts",
@@ -11240,6 +11278,15 @@
       "lineCount": 41
     },
     {
+      "path": "tests/unit/scripts/fake-guide-codex.test.ts",
+      "predicates": [
+        "P01",
+        "P04",
+        "P13"
+      ],
+      "lineCount": 36
+    },
+    {
       "path": "tests/unit/scripts/helper-probe-p3-p6.test.ts",
       "predicates": [
         "P13"
@@ -11353,6 +11400,13 @@
         "P13"
       ],
       "lineCount": 176
+    },
+    {
+      "path": "tests/unit/scripts/walk-files.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 1
     },
     {
       "path": "tests/unit/scripts/whole-json-lines.test.ts",
