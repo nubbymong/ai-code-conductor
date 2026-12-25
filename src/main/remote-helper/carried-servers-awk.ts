@@ -10,9 +10,10 @@
 // folder's approvals of its own server file; what the new account has is never
 // changed, another folder's entry is left alone, the app's own entries are not
 // carried. The new account's file keeps its every byte (but a byte order mark at
-// its head): only what it lacks is put in, after the `{` or `[` that opens the
-// place it goes. Both files are checked against the whole grammar of JSON before
-// anything is read from them: one that is not JSON answers `unreadable`.
+// its head), and it ends with a line end: only what it lacks is put in, after the
+// `{` or `[` that opens the place it goes. Both files are checked against the
+// whole grammar of JSON before anything is read from them: one that is not JSON
+// answers `unreadable`.
 //
 // Read with: `SRC` and `DST` the two files (DST a copy of the target), `AICC_OUT`
 // the merged file, `AICC_REPORT` the lines the script reads (`state ok`,
