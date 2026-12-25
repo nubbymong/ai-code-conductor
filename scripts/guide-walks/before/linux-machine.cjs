@@ -5,7 +5,8 @@
 // The machine is a WSL 1 Linux on the runner, so it shares the runner's own
 // network: an ssh server on the loopback, named in the runner's hosts file by a
 // name reserved for examples, with an account of its own outside /home. The key
-// is made in the run, in the runner's own ssh folder. node and the two stand-ins
+// is made in the run and put in the ssh folder of each walk's own home, which is
+// the home the app is started with. node and the two stand-ins
 // are put there as claude and codex (linux-assistants.sh). What is fetched is
 // listed with its SHA-256 (linux-packages.json) and every file is checked before
 // anything runs. Anywhere but a hosted runner it does nothing at all.
@@ -117,11 +118,8 @@ async function install(d, fetched) {
   fs.copyFileSync(path.join(__dirname, 'linux-statusline.js'), path.join(from, 'stand-ins', 'linux-statusline.js'))
   fs.writeFileSync(path.join(from, 'linux-assistants.sh'), forLinux(fs.readFileSync(path.join(__dirname, 'linux-assistants.sh'), 'utf8')))
 
-  // The key is the runner account's own default one, so the app is given no key file to name.
-  const sshDir = path.join(os.userInfo().homedir, '.ssh')
-  const key = path.join(sshDir, 'id_ed25519')
-  if (fs.existsSync(key)) throw new Error('this account has a key of that name already: nothing of it is touched and no machine is made')
-  fs.mkdirSync(sshDir, { recursive: true })
+  const key = path.join(d.work, 'id_ed25519')
+  fs.rmSync(key, { force: true })
   d.run('ssh-keygen.exe', ['-q', '-t', 'ed25519', '-N', '', '-C', 'guide-walk', '-f', key])
   fs.copyFileSync(`${key}.pub`, path.join(from, 'key.pub'))
 
@@ -146,10 +144,22 @@ async function hold(d, port) {
   }
 }
 
+/** The run's key as the default key of `home`, readable by this account alone: ssh takes no other. */
+function giveKey(d, home) {
+  const folder = path.join(home, '.ssh')
+  const key = path.join(folder, 'id_ed25519')
+  fs.mkdirSync(folder, { recursive: true })
+  fs.copyFileSync(path.join(d.work, 'id_ed25519'), key)
+  fs.copyFileSync(path.join(d.work, 'id_ed25519.pub'), `${key}.pub`)
+  d.run('icacls.exe', [key, '/inheritance:r', '/grant:r', `${d.env.USERNAME}:F`, '/grant:r', '*S-1-5-18:F'])
+}
+
 /**
  * The machine, ready for one walk in one theme: made if this runner has none
- * yet, its account anew, its server answering, and the runner's ssh having never
- * met it, so the app's first meeting with it is the first.
+ * yet, its account anew, its server answering, and the walk's home holding the
+ * key and no memory of the machine, so the app's first meeting with it is the
+ * first. It is then asked who it is with the ssh and the environment the app
+ * will be started with.
  */
 async function bringUp(given, deps = {}) {
   const d = { platform: process.platform, env: process.env, exists: fs.existsSync, download: curl, run: runOne, work: path.join(process.env.RUNNER_TEMP || os.tmpdir(), 'guide-linux'), ...deps }
@@ -166,10 +176,22 @@ async function bringUp(given, deps = {}) {
   const theme = given.theme === 'light' ? 'light' : 'dark'
   process.stdout.write(inside(d, ['reset', toLinuxPath(path.join(d.work, 'in')), theme]))
   await hold(d, made.port)
-  const said = d.run('ssh.exe', ['-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=accept-new', '-o', 'ConnectTimeout=30', '-p', String(made.port), `${USER}@${NAME}`, 'uname -n; command -v claude codex; claude --version; codex --version; pwd']).trim()
+  giveKey(d, given.stage.HOME)
+  // Its own list of met machines, so the walk's home has none when the app starts.
+  const met = path.join(d.work, 'check_known_hosts')
+  fs.rmSync(met, { force: true })
+  // No key named: ssh takes the default one of the home it is given, as the app's own ssh must.
+  const ask = ['-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=accept-new', '-o', `UserKnownHostsFile=${met}`, '-o', 'ConnectTimeout=30', '-p', String(made.port), `${USER}@${NAME}`, 'uname -n; command -v claude codex; claude --version; codex --version; pwd']
+  let said
+  try {
+    said = d.run('ssh.exe', ask, { env: given.env }).trim()
+  } catch (err) {
+    // What ssh looked for, for the run's log.
+    try { d.run('ssh.exe', ['-v', ...ask], { env: given.env }) } catch { /* the first failure is the one told */ }
+    throw err
+  }
   console.log(`  the machine answers:\n${said.split('\n').map((l) => `    ${l.trim()}`).join('\n')}`)
   if (said.split('\n')[0].trim() !== HOSTNAME) throw new Error(`the machine calls itself ${said.split('\n')[0].trim()}, not ${HOSTNAME}`)
-  d.run('ssh-keygen.exe', ['-R', made.port === 22 ? NAME : `[${NAME}]:${made.port}`])
   return { name: NAME, user: USER, port: made.port }
 }
 
