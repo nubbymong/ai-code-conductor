@@ -236,6 +236,9 @@ export interface RendererProviderDescriptor {
    *  session works while it is above none. Absent: its events say it, and the
    *  screen only lowers a count of a turn that has ended. */
   readonly runningFromScreenOnly?: true
+  /** 2.1.3-beta.44: what the harness calls a shell it keeps running, one of
+   *  them; the card's count says it so. Absent: a shell. */
+  readonly shellCalled?: string
   /** 2.1.3-beta.44: what the harness's screen says of the session and the app
    *  keeps on its record (its footer's model, level and mode), read for every
    *  open tab (stores/activeStore.ts readTabScreen): the patch for the record,

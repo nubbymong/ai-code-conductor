@@ -1,7 +1,8 @@
 import React, { useRef } from 'react'
 import { useSessionStore, type Session } from '../../stores/sessionStore'
 import { CARD_ALERTS, CardHarnessPill, CardStatePill, harnessName, rgbChannels, useHarnessFit, useSinceLabel, useWatchdogLeft } from './Badges'
-import { cardConnOf, cardStateOf, cardWorking } from './cardState'
+import { cardConnOf, cardRunOf, cardStateOf, cardWorking } from './cardState'
+import { tryGetRendererProvider } from '../../providers/core'
 import { containerNameOf } from './transportBadge'
 import { isAsleep, useSleepStore } from '../../stores/sleepStore'
 import { useActiveStore } from '../../stores/activeStore'
@@ -178,6 +179,7 @@ export default function SessionRow({ session, isActive, needsAttention, isRenami
   // An assistant this version does not have: the card says so, and shows no reading of a session of it.
   const missing = unavailableAssistantOf(session)
   const plain = shell || missing !== undefined
+  const run = plain ? undefined : cardRunOf(running, tryGetRendererProvider(provider)?.shellCalled)
 
   // The machine, by its own name (L5's machineLabel), never a session's or a
   // config's: the machine record this session runs on once the machines are
@@ -325,7 +327,7 @@ export default function SessionRow({ session, isActive, needsAttention, isRenami
                 its note that a start left the saved arguments out, here too. */}
             <ExtraArgsRowMark marks={argMarks} />
           </span>
-          <CardStatePill conn={conn} state={state} time={stateTime} container={containerNameOf(session.sshConfig)} agent={harnessName(harness)} link={link} />
+          <CardStatePill conn={conn} state={state} time={stateTime} container={containerNameOf(session.sshConfig)} agent={harnessName(harness)} link={link} run={run} />
         </span>
 
         <span className="cd-mach meta" title={machineTitle} data-testid="card-machine">

@@ -764,6 +764,13 @@ input[type="range"] {
 .st-v { display: inline-flex; align-items: center; gap: 4px; height: 100%; padding: 0 8px 0 6px; }
 .st-ico { flex: none; display: block; width: 10px; height: 10px; }
 .st-ico-play { width: 8px; height: 10px; }
+/* 2.1.3-beta.44: how many things the session runs: after the play mark, and on a card that needs you a quiet grey
+   part before the bell. Its hover is one short line of the app's own. */
+.st-run-n { display: block; line-height: 14px; font-variant-numeric: tabular-nums; }
+.st-run { display: inline-flex; align-items: center; gap: 3px; padding: 0 6px; color: color-mix(in srgb, var(--text-secondary) calc(100% - var(--quiet) * var(--k-ink-dim)), var(--surface-panel)); background-color: color-mix(in srgb, var(--idle-ink) calc(12% - var(--quiet) * 5%), var(--chip)); font-variant-numeric: tabular-nums; }
+.st-run .st-run-i { width: 6.5px; height: 8px; color: color-mix(in srgb, var(--idle-ink) calc(100% - var(--quiet) * var(--k-ink-dim)), var(--surface-panel)); }
+.st-hov { position: fixed; z-index: 60; pointer-events: none; padding: 2px 8px; border-radius: 4px; font-size: 11px; line-height: 16.5px; white-space: nowrap; color: var(--color-text); background: var(--color-surface1); border: 1px solid var(--color-surface2); box-shadow: 0 4px 6px -1px rgb(0 0 0 / .1), 0 2px 4px -2px rgb(0 0 0 / .1); animation: st-v-in 100ms; }
+@media (prefers-reduced-motion: reduce) { .st-hov { animation: none; } }
 /* Needs you: the one solid mark. It beats three times (.tab-toast-beat). */
 .st-pill[data-state="waiting"] .st-mark { color: var(--need-ink); background-color: var(--need-fill); }
 /* 2.1.3-beta.33 (lane V1; the "Notices and dialogs" mockup v1): while its

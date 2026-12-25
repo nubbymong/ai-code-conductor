@@ -202,3 +202,11 @@ describe('what runs, read off the screen', () => {
     expect(running('a')).toBeUndefined()
   })
 })
+
+describe('what an assistant calls what it keeps running', () => {
+  it('Codex calls a shell a background terminal, and Claude Code a shell', async () => {
+    const { tryGetRendererProvider } = await import('../../../src/renderer/providers/core')
+    expect(tryGetRendererProvider('codex')?.shellCalled).toBe('background terminal')
+    expect(tryGetRendererProvider('claude')?.shellCalled).toBeUndefined()
+  })
+})

@@ -356,6 +356,7 @@ export const codexDescriptor: RendererProviderDescriptor = {
   // count, and its footer is where it says its model, level and Plan mode (2.1.3-beta.44: every open tab is read).
   backgroundTasksOnScreen: codexRunningOnScreen,
   runningFromScreenOnly: true,
+  shellCalled: 'background terminal',
   footerShown: (lines, sessionId, record) => codexFooterPatch(lines as ScreenLine[], sessionId, record as Session),
   // #854: Codex draws its own screen and keeps its own selection. A plain right
   // press on a selection copies it (0.156.0 on); with nothing selected it pastes
