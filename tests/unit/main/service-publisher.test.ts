@@ -81,7 +81,6 @@ describe('what the window is told about services', () => {
     ['the session helper card saying why it is down', (w) => { w.rows.helper = { state: 'crashed', lastError: { message: 'no helper', ts: 1 } } }],
     ['a session going quiet (the sleeping moon)', (w) => { w.sessions[0].silent = true }],
     ['a quiet session with monitors (no moon)', (w) => { w.sessions[0].hasMonitors = true }],
-    ['sub-flows running behind a turn (the working mark)', (w) => { w.sessions[1].hasSubflows = true }],
     ['a freeze (Slow)', (w) => { w.freezes.push({ at: 10, ms: 30_000, kind: 'main', report: 'r' }) }],
     ['a cause the week raised', (w) => { w.state.raise = ['disk'] }],
     ['the week read whole', (w) => { w.state.weekRead = true }],

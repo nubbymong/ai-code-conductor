@@ -6,7 +6,6 @@ import { tryGetRendererProvider } from '../providers/core'
 import { readSessionScreen } from '../components/terminal/screenRegistry'
 import { quietScreenRead } from '../components/terminal/hiddenOutputQueue'
 import { DEFAULT_PROVIDER_ID } from '../../shared/providers/ids'
-import type { DiagnosticsSnapshot } from '../../shared/service-health'
 import type { HookEventSignal, RunningCount } from '../../shared/hook-types'
 
 /**
@@ -31,16 +30,14 @@ import type { HookEventSignal, RunningCount } from '../../shared/hook-types'
  *    run, and its mark with it.
  *  - THE TURN ENDS IT AT ONCE, from the hook events the window is told of
  *    (shared/hook-types.ts HookEventSignal; no screen is read): the main
- *    agent's Stop or StopFailure makes its session idle, unless its sub-flows
- *    run, and for TURN_END_GRACE_MS what the terminal still draws does not
- *    make it working. Under a sub-flow flag the end is kept, and taken when the
- *    flag goes, unless a prompt or a tool of the main agent came since (a
- *    background agent that ends wakes the main one, whose own turn is over
- *    before the Watchdog has looked again). An agent heard running (from its
- *    SubagentStart to its own end) holds a Stop of a card that is on the same
- *    way; one not heard of for AGENT_LOST_MS is forgotten, as its end may have
- *    been lost. With no flag and no such agent the one check takes the end;
- *    the flag going keeps the agents heard in the last CHECK_EVERY_MS. A
+ *    agent's Stop or StopFailure makes its session idle, and for
+ *    TURN_END_GRACE_MS what the terminal still draws does not make it working.
+ *    Where the end lists nothing of what runs (an assistant or a version that
+ *    sends no list), an agent heard running (from its SubagentStart to its own
+ *    end) holds a Stop of a card that is on: the end is kept, unless a prompt
+ *    or a tool of the main agent came since, and the one check takes it once no
+ *    agent holds it; one not heard of for AGENT_LOST_MS is forgotten, as its
+ *    end may have been lost. A
  *    UserPromptSubmit or a PreToolUse makes it working again at once. The hold
  *    is a short time, not "until the next event": a turn can start with no
  *    event heard (hooks switched off, a lost link), and its output must still
@@ -57,13 +54,6 @@ import type { HookEventSignal, RunningCount } from '../../shared/hook-types'
  *  - ATTENTION outranks it, and it is for agent sessions only (either
  *    assistant since P3.10; never a plain shell): both enforced where the bar
  *    renders (SessionRow), not here -- this store only answers "is it working".
- *  - SUB-FLOWS hold it (2.1.3-beta.32 D52): a session
- *    whose main turn has ended while its background agents or workflows run
- *    redraws their rows only once a minute past the hour, and a row can be
- *    quiet for longer. The Watchdog flags such a session (`hasSubflows`, read
- *    from those rows at its scans); `subflowIds` carries the flag from the
- *    health push, and SessionRow shows the working mark for either set. It
- *    rides the Watchdog, as sleep does, so it needs the Watchdog on.
  *  - WHAT IS RUNNING holds it (2.1.3-beta.44): a turn's end and an agent's
  *    end say how many agents, shells and watchers are still at work (main's
  *    one reading, shared/hook-types.ts), and a session with any is working
@@ -107,14 +97,12 @@ const AGENT_END_EVENTS: ReadonlySet<string> = new Set(['SubagentStop', ...TURN_E
 interface ActiveState {
   /** Session ids that are working: their PTY output moved within the last IDLE_AFTER_MS. */
   activeIds: Set<string>
-  /** Session ids the Watchdog reports with running sub-flows (D52, #562). */
-  subflowIds: Set<string>
   /** By session: what it is running, by kind. A session with an entry is
    *  working; no entry when nothing runs, or while its tab is not live. */
   running: Readonly<Record<string, RunningCount>>
 }
 
-export const useActiveStore = create<ActiveState>(() => ({ activeIds: new Set<string>(), subflowIds: new Set<string>(), running: {} }))
+export const useActiveStore = create<ActiveState>(() => ({ activeIds: new Set<string>(), running: {} }))
 
 const NOTHING: RunningCount = Object.freeze({ agents: 0, shells: 0, watchers: 0 })
 /** How many things a count holds. */
@@ -137,9 +125,9 @@ const graceUntil = new Map<string, number>()
 // Per session (epoch ms): until then, output does not start the mark, as it
 // may be the echo of a key the user sent. See noteUserInput.
 const typedUntil = new Map<string, number>()
-// Sessions whose main agent's turn ended while agents or workflows held the
-// mark: the end is taken when the sub-flow flag goes, or by the check once nothing holds it.
-const endedUnderFlows = new Set<string>()
+// Sessions whose main agent's turn ended while agents heard running held the
+// mark: the check takes the end once no agent holds it.
+const endedUnderAgents = new Set<string>()
 // Per session: the agents heard running, by agent id, epoch ms of their last event.
 const agentsHeard = new Map<string, Map<string, number>>()
 // Per session: what its last turn's end, or an agent's end after it, said is still running.
@@ -193,23 +181,6 @@ function setsEqual(a: Set<string>, b: Set<string>): boolean {
   if (a.size !== b.size) return false
   for (const id of a) if (!b.has(id)) return false
   return true
-}
-
-/** Take the sub-flow flag from a Watchdog snapshot (D52, #562). A session
- *  absent from it has no watcher, so no flag. Sets state only on a change. */
-export function applyWatchdogSubflows(sessions: ReadonlyArray<{ sessionId: string; hasSubflows?: boolean }>): void {
-  const next = new Set<string>()
-  for (const s of sessions) if (s.hasSubflows === true) next.add(s.sessionId)
-  const was = useActiveStore.getState().subflowIds
-  if (setsEqual(was, next)) return
-  const now = Date.now()
-  const gone = [...was].filter((id) => !next.has(id))
-  // The flag going says nothing its scan saw runs behind the turn any more, so a turn that ended under it has
-  // ended now. An agent heard in the last CHECK_EVERY_MS may be newer than the scan: the mark stays for it
-  // (stamped before the flag is taken away), and the check takes the end.
-  for (const id of gone) if (agentRunning(id, now, CHECK_EVERY_MS) && endedUnderFlows.has(id)) stampWork(id, now, !lastOutputAt.has(id))
-  useActiveStore.setState({ subflowIds: next })
-  for (const id of gone) if (endedUnderFlows.has(id) && !agentRunning(id, now, CHECK_EVERY_MS)) endTurn(id)
 }
 
 /** Write the set the cards read, when it changed, and drop the check with the
@@ -323,14 +294,14 @@ function lowerByScreen(): void {
 }
 
 /** Set the one check: for when the next working session is due, or CHECK_EVERY_MS
- *  on while a turn's end is kept. A check already set stays unless this is sooner. */
+ *  on while a turn's end is kept or a count may be lowered. A check already set stays unless this is sooner. */
 function armCheck(): void {
   const lowering = mayLower()
   if (lastOutputAt.size === 0 && !lowering) return
   let due = Infinity
   for (const at of lastOutputAt.values()) due = Math.min(due, at + IDLE_AFTER_MS)
   const now = Date.now()
-  const at = now + Math.max(CHECK_EVERY_MS, endedUnderFlows.size > 0 || lowering ? 0 : due - now)
+  const at = now + Math.max(CHECK_EVERY_MS, endedUnderAgents.size > 0 || lowering ? 0 : due - now)
   if (checkTimer !== null) { if (at >= checkAt) return; clearTimeout(checkTimer) }
   checkAt = at
   checkTimer = setTimeout(checkIdle, at - now)
@@ -340,10 +311,9 @@ function checkIdle(): void {
   checkTimer = null
   const now = Date.now()
   for (const [id, at] of lastOutputAt) if (now - at >= IDLE_AFTER_MS) lastOutputAt.delete(id)
-  // A kept end is taken here once no flag and no agent holds it (never at the agent's own end: the main agent
-  // that end wakes says so a moment later), and goes with a mark that silence ended.
-  const flagged = useActiveStore.getState().subflowIds
-  for (const id of endedUnderFlows) if (!flagged.has(id) && (!lastOutputAt.has(id) || !agentRunning(id, now))) endTurn(id)
+  // A kept end is taken here once no agent holds it (never at the agent's own end: the main agent that end wakes
+  // says so a moment later), and goes with a mark that silence ended.
+  for (const id of endedUnderAgents) if (!lastOutputAt.has(id) || !agentRunning(id, now)) endTurn(id)
   lowerByScreen()
   publishWorking()
   armCheck()
@@ -367,7 +337,7 @@ function isOpening(id: string, now: number): boolean {
 /** A restart ends the run a tab was on, with its mark and what was heard of it. */
 function dropRun(id: string): void {
   notYetDrawn.add(id)
-  endedUnderFlows.delete(id)
+  endedUnderAgents.delete(id)
   agentsHeard.delete(id)
   forgetRunning(id)
   publishRunning()
@@ -397,10 +367,10 @@ function noteAgent(id: string, e: HookEventSignal, now: number): void {
   agents.set(e.agentId, now)
 }
 
-/** Whether an agent of the session runs still. One not heard of for `within` is forgotten, as lost. */
-function agentRunning(id: string, now: number, within: number = AGENT_LOST_MS): boolean {
+/** Whether an agent of the session runs still. One not heard of for AGENT_LOST_MS is forgotten, as lost. */
+function agentRunning(id: string, now: number): boolean {
   const agents = agentsHeard.get(id)
-  for (const [agent, at] of agents ?? []) if (now - at >= within) agents?.delete(agent)
+  for (const [agent, at] of agents ?? []) if (now - at >= AGENT_LOST_MS) agents?.delete(agent)
   return !!agents?.size
 }
 
@@ -412,16 +382,16 @@ function noteTurnEvent(e: HookEventSignal): void {
   noteAgent(id, e, now)
   if (TURN_ON_EVENTS.has(e.event)) {
     // A subagent's tool is work, and says nothing of the main agent's turn.
-    if (!e.agentId) { endedUnderFlows.delete(id); turnEnded.delete(id) }
+    if (!e.agentId) { endedUnderAgents.delete(id); turnEnded.delete(id) }
     stampWork(id, now, !lastOutputAt.has(id))
     return
   }
   noteRunning(id, e)
-  // A subagent's Stop is not the turn's end, and a turn whose sub-flows or agents run goes on.
+  // A subagent's Stop is not the turn's end, and a turn whose agents run goes on.
   if (!TURN_END_EVENTS.has(e.event) || e.agentId) return
   // An agent holds only a card that is on: an end kept for one that is off could end later work.
-  if (useActiveStore.getState().subflowIds.has(id) || (lastOutputAt.has(id) && agentRunning(id, now))) {
-    endedUnderFlows.add(id)
+  if (lastOutputAt.has(id) && agentRunning(id, now)) {
+    endedUnderAgents.add(id)
     armCheck() // the check set already can be far off
     return
   }
@@ -430,7 +400,7 @@ function noteTurnEvent(e: HookEventSignal): void {
 
 /** A session's turn is over: idle now, and the redraw that follows is not work. */
 function endTurn(id: string): void {
-  endedUnderFlows.delete(id)
+  endedUnderAgents.delete(id)
   holdOutput(id, TURN_END_GRACE_MS)
   if (lastOutputAt.delete(id)) publishWorking()
 }
@@ -463,7 +433,7 @@ function reconcile(ids: readonly string[]): void {
       lastOutputAt.delete(id)
       graceUntil.delete(id)
       typedUntil.delete(id)
-      endedUnderFlows.delete(id)
+      endedUnderAgents.delete(id)
       agentsHeard.delete(id)
       notYetDrawn.delete(id)
       openingUntil.delete(id)
@@ -478,7 +448,6 @@ function reconcile(ids: readonly string[]): void {
 // same shape as setupSleepListeners.
 let started = false
 let sessionUnsub: (() => void) | null = null
-let healthUnsub: (() => void) | null = null
 let hooksUnsub: (() => void) | null = null
 let linkUnsub: (() => void) | null = null
 let reachUnsub: (() => void) | null = null
@@ -526,18 +495,6 @@ export function setupActiveListeners(): () => void {
   const hooks = window.electronAPI?.hooks
   if (typeof hooks?.onEvent === 'function') hooksUnsub = hooks.onEvent(noteTurnEvent)
 
-  // D52 (#562): the Watchdog's sub-flow flag, from the same health push the
-  // sleep store reads, seeded once from the current snapshot (pushes are
-  // flip-driven, as setupSleepListeners says).
-  const health = window.electronAPI?.serviceHealth
-  if (health) {
-    const apply = (snap: DiagnosticsSnapshot | null | undefined) => applyWatchdogSubflows(snap?.watchdog?.sessions ?? [])
-    healthUnsub = health.onUpdate(apply)
-    void health.get().then(apply).catch(() => {
-      /* main gone mid-teardown */
-    })
-  }
-
   return teardownActiveListeners
 }
 
@@ -545,7 +502,6 @@ export function setupActiveListeners(): () => void {
 export function teardownActiveListeners(): void {
   if (checkTimer !== null) { clearTimeout(checkTimer); checkTimer = null }
   if (sessionUnsub) { try { sessionUnsub() } catch { /* ignore */ } sessionUnsub = null }
-  if (healthUnsub) { try { healthUnsub() } catch { /* ignore */ } healthUnsub = null }
   if (hooksUnsub) { try { hooksUnsub() } catch { /* ignore */ } hooksUnsub = null }
   if (linkUnsub) { try { linkUnsub() } catch { /* ignore */ } linkUnsub = null }
   if (reachUnsub) { try { reachUnsub() } catch { /* ignore */ } reachUnsub = null }
@@ -555,7 +511,7 @@ export function teardownActiveListeners(): void {
   lastOutputAt.clear()
   graceUntil.clear()
   typedUntil.clear()
-  endedUnderFlows.clear()
+  endedUnderAgents.clear()
   agentsHeard.clear()
   notYetDrawn.clear()
   openingUntil.clear()
@@ -564,5 +520,5 @@ export function teardownActiveListeners(): void {
   saidLess.clear()
   lastIdsKey = ''
   started = false
-  useActiveStore.setState({ activeIds: new Set<string>(), subflowIds: new Set<string>(), running: {} })
+  useActiveStore.setState({ activeIds: new Set<string>(), running: {} })
 }

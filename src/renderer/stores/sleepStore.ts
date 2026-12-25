@@ -18,10 +18,9 @@ import type { DiagnosticsSnapshot } from '../../shared/service-health'
  *  - MONITOR sessions never sleep (RC8): a session advertising active
  *    monitors in its mode footer is quiet between triggers by design; the
  *    Watchdog flags it (`hasMonitors`) and the moon skips it.
- *  - SUB-FLOW sessions never sleep (2.1.3-beta.32 D52):
- *    while background task rows under the prompt are counting up (a time
- *    changed in the last 120 s), the Watchdog flags it (`hasSubflows`) and
- *    the moon skips it, though its main turn has ended.
+ *  - SESSIONS WITH WORK RUNNING never sleep (2.1.3-beta.44): agents, shells
+ *    or watchers still at work after a turn's end (stores/activeStore.ts
+ *    `running`; `isAsleep` takes it).
  *  - ATTENTION always outranks the moon (enforced where the moon renders:
  *    `isAsleep` takes needsAttention). A session that stalled WITH a question
  *    shows attention, never sleep.
@@ -42,7 +41,7 @@ interface SleepState {
   /** Bumped when a dismiss grace window elapses, so subscribers re-derive. */
   graceTick: number
   applyWatchdogSessions: (
-    sessions: ReadonlyArray<{ sessionId: string; silent: boolean; idleMs: number; hasMonitors?: boolean; hasSubflows?: boolean }>,
+    sessions: ReadonlyArray<{ sessionId: string; silent: boolean; idleMs: number; hasMonitors?: boolean }>,
     now?: number,
   ) => void
   noteAttentionDismissed: (sessionId: string, now?: number) => void
@@ -79,8 +78,7 @@ export const useSleepStore = create<SleepState>((set, get) => ({
       // Monitor sessions are quiet between triggers BY DESIGN (RC8): the
       // Watchdog flags them from the "· N monitors ·" mode footer, and the
       // moon skips them even though they are silent by the output clock.
-      // Sessions whose sub-flows run (D52, #562) are skipped the same way.
-      if (!s.silent || s.hasMonitors === true || s.hasSubflows === true) continue
+      if (!s.silent || s.hasMonitors === true) continue
       // Keep the original start across pushes; derive it from idleMs on the
       // flip so "asleep 6m" is honest even when the flip push arrived late.
       next[s.sessionId] = prev[s.sessionId] ?? now - Math.max(0, s.idleMs)

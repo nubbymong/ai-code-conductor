@@ -25,7 +25,7 @@ import { cardStateOf, cardWorking } from '../components/sidebar/cardState'
 
 /** What the list is read from, besides the sessions themselves. */
 export interface AtWorkReads {
-  /** Working by its output and its turn, sub-flows running or things running (stores/activeStore.ts: activeIds, subflowIds and running). */
+  /** Working by its output and its turn, or things running (stores/activeStore.ts: activeIds and running). */
   moving: ReadonlySet<string>
   /** Sessions with something running, which never read as asleep (stores/activeStore.ts `running`). */
   running?: ReadonlySet<string>
@@ -64,7 +64,7 @@ export function setupSessionsAtWorkPush(): () => void {
     const active = useActiveStore.getState()
     const sleep = useSleepStore.getState()
     const running = new Set<string>(Object.keys(active.running))
-    const moving = new Set<string>([...active.activeIds, ...active.subflowIds, ...running])
+    const moving = new Set<string>([...active.activeIds, ...running])
     const ids = sessionsAtWorkOf(useSessionStore.getState().sessions, { moving, running, silentSince: sleep.silentSince, dismissedAt: sleep.attentionDismissedAt }, Date.now())
     // Newline joins: a session id never holds one, so two lists never meet on one key.
     const key = [...ids].sort().join('\n')

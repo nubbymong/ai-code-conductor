@@ -192,7 +192,7 @@ describe('no composer, no screen', () => {
 
 describe('the warnings\' one reader (signOf), for a Codex tab', () => {
   const codexTab = { provider: 'codex' as const }
-  const NONE = { title: null, moving: false, subflow: false }
+  const NONE = { title: null, moving: false }
 
   it('says the background terminals as it says Claude Code\'s background tasks', () => {
     const sign = signOf(codexTab, { ...NONE, lines: screen(idle(2)) })

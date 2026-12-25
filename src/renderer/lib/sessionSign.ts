@@ -11,8 +11,7 @@
  * asked of the harness's descriptor (turnOnScreen, backgroundTasksOnScreen),
  * never of a provider id:
  *   working    the turn on the screen where the screen reads; output moving
- *              where it does not (no view, a batch xterm has not parsed);
- *              the Watchdog's sub-flow flag when the screen reads no count
+ *              where it does not (no view, a batch xterm has not parsed)
  *   background what the session is running (stores/activeStore.ts running:
  *              agents, shells and watchers, 2.1.3-beta.44), else the
  *              descriptor's count off the screen (Claude Code's footer, Codex's
@@ -51,8 +50,6 @@ export interface SignReads {
   /** The activity store counts it working (stores/activeStore.ts): output in about the last minute, ended sooner
    *  where its turn's end is heard. */
   moving: boolean
-  /** The Watchdog flags it as running sub-flows. */
-  subflow: boolean
   /** How many things the activity store holds it to be running; 0 or absent: none is known there. */
   running?: number
 }
@@ -93,10 +90,7 @@ export function signOf(tab: SignTab, reads: SignReads): SessionSign {
   const turn = tryGetRendererProvider(provider)?.turnOnScreen
   const held = reads.running ?? 0
   const background = held > 0 ? held : lines ? backgroundTasksOnScreen(provider, lines as readonly ScreenLine[]) : 0
-  let working = lines && turn ? turn(lines, reads.title) === true : reads.moving
-  // A session whose turn ended while its background agents run redraws only rarely; the Watchdog says so, and the
-  // footer's count (read above) is the better word where it is drawn.
-  if (!working && reads.subflow && background === 0) working = true
+  const working = lines && turn ? turn(lines, reads.title) === true : reads.moving
   return { kind: 'live', working, background, screen: lines !== null }
 }
 
@@ -113,15 +107,14 @@ export interface SignReadOptions {
 
 /** The sign of one open tab now. While the tab's link is not up (stores/tabLinkStore.ts: re-attaching to a kept
  *  session, restarting, or off), its terminal shows what it last drew, not what its session does now: nothing of the
- *  screen is read (no turn, no count, nor the Watchdog's flag, read off the same session), only output moving, and
- *  the last sign is not kept. */
+ *  screen is read (no turn, no count), only output moving, and the last sign is not kept. */
 export function readSign(tab: SignTab & { id: string }, opts: SignReadOptions = {}): SessionSign {
   if (tab.shellOnly || tab.transient || tab.neverStarted) return NONE
   if (tab.ptyExited) return ENDED
   const active = useActiveStore.getState()
   const moving = active.activeIds.has(tab.id)
   const running = runningTotal(active.running[tab.id])
-  if (useTabLinkStore.getState().links[tab.id]) return signOf(tab, { lines: null, title: null, moving, subflow: false })
+  if (useTabLinkStore.getState().links[tab.id]) return signOf(tab, { lines: null, title: null, moving })
   const prev = opts.prev
   // The screen and the title are read in ONE quiet scope: the terminal's title reader asks for a screen read too
   // (components/TerminalView.tsx), so a title read outside it wrote a hidden tab's queued output and opened its live
@@ -129,6 +122,6 @@ export function readSign(tab: SignTab & { id: string }, opts: SignReadOptions = 
   return quietScreenRead(() => {
     const lines = opts.lines !== undefined ? opts.lines : readSessionScreen(tab.id)
     if ((!lines || lines.length === 0) && prev?.kind === 'live' && prev.screen) return running > 0 && running !== prev.background ? { ...prev, background: running } : prev
-    return signOf(tab, { lines, title: readSessionTitle(tab.id), moving, subflow: active.subflowIds.has(tab.id), running })
+    return signOf(tab, { lines, title: readSessionTitle(tab.id), moving, running })
   })
 }

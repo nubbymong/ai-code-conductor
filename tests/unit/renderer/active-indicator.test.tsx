@@ -20,11 +20,13 @@
  *    nothing is taken from a working session that attaches again. A restart
  *    ends the run and its mark.
  *  - THE TURN: the main agent's Stop or StopFailure makes the session idle at
- *    once, unless its sub-flows or a heard agent run (from its SubagentStart to
- *    its end, or until it is not heard of for eleven minutes: a command of an
- *    agent can run for ten with no event): then the end is kept, for the
- *    flag or the one check to take. What is drawn in the next moments does not
- *    make it working; a prompt sent or a tool about to run does, at once.
+ *    once, unless a heard agent runs (from its SubagentStart to its end, or
+ *    until it is not heard of for eleven minutes: a command of an agent can
+ *    run for ten with no event): then the end is kept, for the one check to
+ *    take. What is drawn in the next moments does not make it working; a
+ *    prompt sent or a tool about to run does, at once. These ends list nothing
+ *    of what runs (tests/unit/renderer/what-is-running.test.ts holds those
+ *    that do).
  *  - Subscriptions reconcile against the live session list (new subscribed,
  *    gone unsubscribed + stamp cleared); setup is idempotent.
  *  - In SessionRow: Claude sessions only, and ATTENTION and SLEEP both suppress
@@ -62,7 +64,7 @@ const onDataMock = vi.fn((sessionId: string, cb: (d: string) => void) => {
 })
 
 const {
-  useActiveStore, setupActiveListeners, teardownActiveListeners, noteActivityGrace, noteUserInput, applyWatchdogSubflows, lastPrintedAt,
+  useActiveStore, setupActiveListeners, teardownActiveListeners, noteActivityGrace, noteUserInput, lastPrintedAt,
   IDLE_AFTER_MS, CHECK_EVERY_MS, ACTIVITY_GRACE_MS, TURN_END_GRACE_MS, OPENING_GRACE_MS, AGENT_LOST_MS,
 } = await import('../../../src/renderer/stores/activeStore')
 const { useTabLinkStore, noteStartIssued, noteStartAnswered } = await import('../../../src/renderer/stores/tabLinkStore')
@@ -496,64 +498,36 @@ describe('activeStore — the end of a turn', () => {
     expect(isWorking('cl')).toBe(true)
   })
 
-  it('with sub-flows running, the end of the turn ends nothing', () => {
-    applyWatchdogSubflows([{ sessionId: 'cl', hasSubflows: true }])
+  // A background agent's end wakes the main agent, whose own turn ends while the
+  // agent is still heard as running: what is done in between decides the end.
+  it.each(['UserPromptSubmit', 'PreToolUse'])('%s after a kept end takes the end back', (event) => {
     emit('cl')
-    hook('cl', 'Stop')
-    expect(isWorking('cl')).toBe(true)
-    vi.advanceTimersByTime(1000)
-    emit('cl')                           // t=1s: the terminal draws on
-    vi.advanceTimersByTime(64_500)       // t=65.5s: none of the checks up to the one at 60 s took the end
-    expect(isWorking('cl')).toBe(true)
-  })
-
-  // A background agent's end wakes the main agent, whose own turn ends before
-  // the Watchdog has looked again: the flag is still up at its Stop.
-  it.each(['Stop', 'StopFailure'])('%s under a sub-flow flag ends the mark when the flag goes, with no wait for silence', (event) => {
-    applyWatchdogSubflows([{ sessionId: 'cl', hasSubflows: true }])
-    emit('cl')
-    hook('cl', event)
-    expect(isWorking('cl')).toBe(true)
-    vi.advanceTimersByTime(5_000)
-    applyWatchdogSubflows([])
-    expect(isWorking('cl')).toBe(false)
-    expect(vi.getTimerCount()).toBe(0)
-    emit('cl')                           // the prompt, drawn back
-    expect(isWorking('cl')).toBe(false)
-  })
-
-  it.each(['UserPromptSubmit', 'PreToolUse'])('%s after such an end: the flag going ends nothing', (event) => {
-    applyWatchdogSubflows([{ sessionId: 'cl', hasSubflows: true }])
-    emit('cl')
+    hook('cl', 'SubagentStart', 'a1')
     hook('cl', 'Stop')
     hook('cl', event)
-    applyWatchdogSubflows([])
+    hook('cl', 'SubagentStop', 'a1')
+    vi.advanceTimersByTime(CHECK_EVERY_MS * 2)
     expect(isWorking('cl')).toBe(true)
   })
 
-  it('a tool in a subagent after such an end does not take the end back', () => {
-    applyWatchdogSubflows([{ sessionId: 'cl', hasSubflows: true }])
+  it('a tool in a subagent after a kept end does not take the end back', () => {
     emit('cl')
+    hook('cl', 'SubagentStart', 'a1')
     hook('cl', 'Stop')
-    hook('cl', 'PreToolUse', 'agent-1')
-    applyWatchdogSubflows([])
+    hook('cl', 'PreToolUse', 'a1')
+    hook('cl', 'SubagentStop', 'a1')
+    vi.advanceTimersByTime(CHECK_EVERY_MS)
     expect(isWorking('cl')).toBe(false)
-  })
-
-  it('the flag going in the middle of a turn ends nothing', () => {
-    applyWatchdogSubflows([{ sessionId: 'cl', hasSubflows: true }])
-    emit('cl')
-    applyWatchdogSubflows([])
-    expect(isWorking('cl')).toBe(true)
   })
 
   it('a session that is removed forgets the end it was waiting on', () => {
-    applyWatchdogSubflows([{ sessionId: 'cl', hasSubflows: true }])
+    emit('cl')
+    hook('cl', 'SubagentStart', 'a1')
     hook('cl', 'Stop')
     useSessionStore.setState({ sessions: TABS.filter((t) => t.id !== 'cl') as any })
     useSessionStore.setState({ sessions: TABS as any })
     hook('cl', 'PreToolUse', 'agent-1')  // work, with no prompt of the main agent
-    applyWatchdogSubflows([])
+    vi.advanceTimersByTime(CHECK_EVERY_MS * 2)
     expect(isWorking('cl')).toBe(true)
   })
 
@@ -756,57 +730,6 @@ describe('activeStore — the end of a turn', () => {
     for (let t = 0; t < ELEVEN_MINUTES; t += 60_000) { vi.advanceTimersByTime(60_000); emit('cl') }
     expect(seen.flips).toEqual([])
     seen.stop()
-  })
-
-  it('the flag going after such an end takes it, and forgets the agents under it', () => {
-    emit('cl')
-    hook('cl', 'SubagentStart', 'a1')
-    hook('cl', 'Stop')
-    applyWatchdogSubflows([{ sessionId: 'cl', hasSubflows: true }])
-    vi.advanceTimersByTime(CHECK_EVERY_MS)
-    applyWatchdogSubflows([])            // no SubagentStop was heard
-    expect(isWorking('cl')).toBe(false)
-    vi.advanceTimersByTime(TURN_END_GRACE_MS)
-    emit('cl')
-    hook('cl', 'Stop')
-    expect(isWorking('cl')).toBe(false)
-  })
-
-  // An agent can start after the Watchdog read the screen: the flag going must not forget it.
-  it('an agent heard just before the flag goes outlives it: no flip, and its own end is followed by the check', () => {
-    emit('cl')
-    const seen = recordFlips('cl')
-    applyWatchdogSubflows([{ sessionId: 'cl', hasSubflows: true }])
-    hook('cl', 'Stop')
-    vi.advanceTimersByTime(20_000)
-    hook('cl', 'SubagentStart', 'a2')
-    vi.advanceTimersByTime(1_000)
-    applyWatchdogSubflows([])
-    hook('cl', 'PreToolUse', 'a2')
-    expect(seen.flips).toEqual([])
-    hook('cl', 'SubagentStop', 'a2')
-    vi.advanceTimersByTime(CHECK_EVERY_MS)
-    expect(isWorking('cl')).toBe(false)
-    seen.stop()
-  })
-
-  it('the card a flag alone held stays on for such an agent, with no flip', () => {
-    const cardOn = (): boolean => useActiveStore.getState().activeIds.has('cl') || useActiveStore.getState().subflowIds.has('cl')
-    emit('cl')
-    applyWatchdogSubflows([{ sessionId: 'cl', hasSubflows: true }])
-    hook('cl', 'Stop')
-    vi.advanceTimersByTime(100_000)      // quiet past the silence window: the flag alone holds the card
-    expect(isWorking('cl')).toBe(false)
-    hook('cl', 'SubagentStart', 'a2')
-    let off = 0
-    const stop = useActiveStore.subscribe(() => { if (!cardOn()) off++ })
-    applyWatchdogSubflows([])
-    expect(off).toBe(0)
-    expect(cardOn()).toBe(true)
-    hook('cl', 'SubagentStop', 'a2')
-    vi.advanceTimersByTime(CHECK_EVERY_MS)
-    expect(cardOn()).toBe(false)
-    stop()
   })
 
   it('a session that is removed forgets its agents', () => {

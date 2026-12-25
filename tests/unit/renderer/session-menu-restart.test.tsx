@@ -74,7 +74,7 @@ beforeEach(() => {
   ;(window as any).electronAPI = { update: { check: () => Promise.resolve(false), onAvailable: () => () => {}, getVersion: () => Promise.resolve('') }, pty: { kill, write: vi.fn() }, machines: { remote: { restartProgram, list: async () => [], accounts: async () => ({}) } } }
   useRestartFlowStore.setState({ warning: {}, told: {}, updating: {}, ending: {} })
   useTabLinkStore.setState({ links: {} } as never)
-  useActiveStore.setState({ activeIds: new Set(), subflowIds: new Set() } as never)
+  useActiveStore.setState({ activeIds: new Set(), running: {} } as never)
 })
 afterEach(async () => {
   for (const { root, host } of roots) { await act(async () => { root.unmount() }); host.remove() }

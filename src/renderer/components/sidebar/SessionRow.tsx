@@ -154,9 +154,9 @@ export default function SessionRow({ session, isActive, needsAttention, isRenami
   // turn's end, ends it): the inverse of the moon. A still state
   // (#555, plan 2.1.3-beta.32 D12): the mark holds; nothing loops. Precedence
   // ATTENTION > ACTIVE > SLEEP > idle. Agent sessions only, like the moon.
-  // Lane L13, D52: a session whose sub-flows still run counts
-  // as working too.
-  const outputMoving = useActiveStore((s) => s.activeIds.has(session.id) || s.subflowIds.has(session.id) || s.running[session.id] !== undefined)
+  // 2.1.3-beta.44: a session with agents, shells or watchers still running
+  // counts as working too.
+  const outputMoving = useActiveStore((s) => s.activeIds.has(session.id) || s.running[session.id] !== undefined)
   const working = cardWorking({ agent: isAgentSession, outputMoving, asleep, needsAttention: needsAttention || session.needsAttention === true })
   const state = cardStateOf(session, { needsAttention, working, asleep })
   const conn = cardConnOf(session)
