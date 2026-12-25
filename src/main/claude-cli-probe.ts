@@ -625,7 +625,9 @@ async function runProbe(): Promise<ClaudeCliProbe> {
   if (asked.interactive || loginShellNamesProgram(asked)) {
     const file = asked.files[0]
     const how = asked.interactive ? '-lic' : '-lc'
-    logInfo(`[setup] Claude CLI found: ${file ?? 'by name only, with no path to run'} (${shell} ${how} "command -v claude")`)
+    // `line`, as the other found line: the log's own list of what it hands on counts both.
+    const line = file ?? 'by name only, with no path to run'
+    logInfo(`[setup] Claude CLI found: ${line} (${shell} ${how} "command -v claude")`)
     return withLoginShellAnswer({ installed: true, ...(file ? { path: file } : {}), probe: `${shell} ${how} 'command -v claude'` }, file ? { found: file } : 'none')
   }
   // The login shell named none: its plain "not found", or no answer to go by.
