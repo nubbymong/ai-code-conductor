@@ -310,11 +310,11 @@ export function InUsePill({ n, label, title, testId }: { n: number; label: strin
 }
 
 /** A form row of the bar: an 11 px quiet label in a 72 px track, then its value. */
-export function FormRow({ label, labelTitle, htmlFor, input, testId, children }: { label: React.ReactNode; labelTitle?: string; htmlFor?: string; input?: boolean; testId?: string; children: React.ReactNode }) {
+export function FormRow({ label, labelTitle, htmlFor, input, wrap, testId, children }: { label: React.ReactNode; labelTitle?: string; htmlFor?: string; input?: boolean; wrap?: boolean; testId?: string; children: React.ReactNode }) {
   const Label = htmlFor ? 'label' : 'span'
   return (
     <div className={`grid grid-cols-[72px_minmax(0,1fr)] gap-x-3 items-start ${input ? 'mb-1' : ''}`} data-testid={testId}>
-      <Label htmlFor={htmlFor} title={labelTitle} className={`${input ? 'pt-1.5' : 'pt-1'} text-[11px] leading-5 truncate`} style={{ color: 'var(--text-muted)' }}>{label}</Label>
+      <Label htmlFor={htmlFor} title={labelTitle} className={`${input ? 'pt-1.5' : 'pt-1'} text-[11px] leading-5 ${wrap ? '' : 'truncate'}`} style={{ color: 'var(--text-muted)' }}>{label}</Label>
       <div className={`flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0 ${input ? 'min-h-8' : 'min-h-7 py-0.5'} text-[12px] leading-5`} style={{ color: 'var(--text-secondary)' }}>
         {children}
       </div>

@@ -235,7 +235,7 @@ export function RemoteBar({ name, address, needsCheck, setup, setupHeadingRef, l
         <FormRow label={W.address} testId="machines-bar-address">
           <span className="min-w-0 truncate font-mono text-[11px]" title={address} data-copy="data">{address}</span>
         </FormRow>
-        <FormRow label={W.transcripts} testId="machines-bar-transcripts-row">
+        <FormRow label={W.transcripts} wrap testId="machines-bar-transcripts-row">
           <ToggleSwitch label={W.transcripts} state={read ? 'on' : 'off'} onToggle={() => onRead(!read)} testId="machines-bar-transcripts" />
         </FormRow>
       </RightBarSection>
