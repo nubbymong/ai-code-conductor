@@ -18,6 +18,8 @@ const { useActiveStore, setupActiveListeners, teardownActiveListeners, readShown
   await import('../../../src/renderer/stores/activeStore')
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
 const { useTabLinkStore } = await import('../../../src/renderer/stores/tabLinkStore')
+const { useReachStore } = await import('../../../src/renderer/stores/reachStore')
+const { EMPTY_REACH_VIEW } = await import('../../../src/shared/reach-view')
 const { useSleepStore } = await import('../../../src/renderer/stores/sleepStore')
 const { registerScreenReader } = await import('../../../src/renderer/components/terminal/screenRegistry')
 composeRendererProviders()
@@ -70,6 +72,7 @@ beforeEach(() => {
   vi.useFakeTimers()
   vi.setSystemTime(1_000_000)
   useTabLinkStore.setState({ links: {}, nothing: {} })
+  useReachStore.setState({ view: EMPTY_REACH_VIEW })
   useSleepStore.setState({ silentSince: {}, attentionDismissedAt: {}, graceTick: 0 })
 })
 afterEach(() => {
@@ -164,6 +167,35 @@ describe('the tab on show', () => {
     readShownTab('a')
     expect(footer('a')?.model).toBe('gpt-6-astra')
     expect(readsOf('a')).toBe(2)
+  })
+})
+
+describe('a read that got no screen loses nothing', () => {
+  it('the tab on show is read again as its status line calls, until a screen is there', () => {
+    open(['a'])
+    print('a')
+    readShownTab('a')
+    expect(footer('a')).toBeUndefined()
+    screens.set('a', codex('gpt-6-astra', 'high'))
+    readShownTab('a')
+    expect(footer('a')?.model).toBe('gpt-6-astra')
+  })
+
+  it.each([
+    ['its link is up again', () => useTabLinkStore.getState().set('a', 'off'), () => useTabLinkStore.getState().set('a', null)],
+    ['its machine is reached again', () => useReachStore.setState({ view: { ...EMPTY_REACH_VIEW, waiting: ['a'] } }), () => useReachStore.setState({ view: EMPTY_REACH_VIEW })],
+  ])('a hidden tab is read once %s, with no more output', (_when, away, back) => {
+    open(['a'])
+    print('a', codex('gpt-5.5', 'medium', 2))
+    vi.advanceTimersByTime(HIDDEN_READ_MS)
+    expect(running('a')).toEqual({ agents: 0, shells: 2, watchers: 0 })
+    away()
+    print('a', codex('gpt-6-astra', 'high', 0))
+    vi.advanceTimersByTime(HIDDEN_READ_MS * 6)
+    back()
+    vi.advanceTimersByTime(HIDDEN_READ_MS)
+    expect(footer('a')?.model).toBe('gpt-6-astra')
+    expect(running('a')).toBeUndefined()
   })
 })
 
