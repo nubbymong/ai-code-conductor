@@ -1871,7 +1871,7 @@ describe('a panel of Codex\'s own over the composer', () => {
 // (firstKeyAlone). Codex takes the space off again as it sends.
 describe('a text that starts with a folder path, when Codex takes its first key alone', () => {
   const LIST = ['/model', '/status', '/review']
-  const PATHS = ['/p11/notes the folder, not a command', '//demo/share is a folder', '/ demo/notes is a folder', '/demo.d/notes holds them']
+  const PATHS = ['/p11/notes the folder, not a command', '//demo/share is a folder', '/ demo/notes is a folder', '/demo.d/notes holds them', '/p11/my notes are here']
   const codex = () => sim({ popup: LIST, firstKeyAlone: '/model' })
   const doorOver = (s: ReturnType<typeof sim>) => codexDoorMembers({ has: () => true, submit: (_id, text, opts) => submitToCodexComposer(text, s.deps, opts) })
   const press = (s: ReturnType<typeof sim>, text: string) => doorOver(s).prompt('t', text, { readyWaitMs: 10_000, maxCodePoints: 4_000, enterDelayMs: 0 }, {} as never)
@@ -1906,7 +1906,7 @@ describe('a text that starts with a folder path, when Codex takes its first key 
   })
 
   it('a command, a slash and a name alone, and a Windows path are typed as written', async () => {
-    for (const text of ['/status', '/review the last commit', '/nosuchthing', '/tmp', 'C:/demo/notes is a folder', 'read /p11/notes']) {
+    for (const text of ['/status', '/review the last commit', '/status page is wrong', '/nosuchthing', '/tmp', 'C:/demo/notes is a folder', 'read /p11/notes']) {
       // Through the retry door: a button's text that does not start with "/" goes
       // in "/" first (#880), which this composer does not model.
       const s = sim({ popup: LIST })

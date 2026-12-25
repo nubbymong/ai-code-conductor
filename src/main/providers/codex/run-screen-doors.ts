@@ -12,7 +12,7 @@
 // fakes of them.
 import type { RunScreenClipboardResult, RunScreenTyping, SessionRunScreen } from '../types'
 import type { PromptButtonResult, SubmitNotSentWhy, SubmitTextResult } from '../../../shared/types'
-import { CODEX_PERSISTENT_LEVEL, codexPromptKeeps } from '../../../shared/codex-screen'
+import { CODEX_COMMAND_NAME, CODEX_PERSISTENT_LEVEL, codexPromptKeeps } from '../../../shared/codex-screen'
 import { logInfo } from '../../debug-logger'
 import { CODEX_EFFORTS } from '../../sanitize-restored-spawn-options'
 import type { ComposerSubmitOptions, ComposerSubmitResult } from './composer-submit'
@@ -69,7 +69,7 @@ export function codexModelPick(command: string): { model: string | null; level: 
 
 /** One line, a slash and a name is Codex's own command, whoever types it: it is confirmed under its popup
  *  (codexCommandTyped), or as a text where none is drawn. A path such as /home/... holds another slash. */
-const COMMAND_LINE = /^\/[A-Za-z][A-Za-z0-9_-]*(?: [^\r\n]*)?$/
+const COMMAND_LINE = new RegExp(`${CODEX_COMMAND_NAME.source}(?: [^\\r\\n]*)?$`)
 const commandLine = (text: string): { command?: true } => (COMMAND_LINE.test(text) ? { command: true } : {})
 
 /** #853, #851: what a text does while a turn runs. A plain message goes into

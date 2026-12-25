@@ -1017,6 +1017,11 @@ export function codexCommandTyped(lines: ScreenLine[] | null | undefined, comman
   return at.box ? at.box.wrapped.length === 0 : at.shown.slice(at.i + 1).every((l) => POPUP_ROW_RE.test(l.text))
 }
 
+/** A command's name as a text's first word: "/", a letter, then letters,
+ *  digits, "_" or "-", ended by white space or the end of the text. Every
+ *  command of Codex's own has such a name; a folder path does not. */
+export const CODEX_COMMAND_NAME = /^\/[A-Za-z][A-Za-z0-9_-]*(?=\s|$)/
+
 /** P3.15 round 1 (F8): whether the screen shows `text` typed at the composer,
  *  over the composer row and the rows Codex wraps it onto in a narrow pane
  *  (each indented under the text), with nothing in the way: no blocking

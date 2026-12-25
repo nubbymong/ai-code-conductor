@@ -74,7 +74,7 @@
 // the rest, shown whole, is sent without them and the answer counts them
 // (`leftOut`), as plan D24 has it.
 import {
-  readCodexScreen, codexTextTyped, codexCommandTyped, codexComposerRows, codexSentCount, codexComposerDraft, isWideLetter,
+  readCodexScreen, codexTextTyped, codexCommandTyped, codexComposerRows, codexSentCount, codexComposerDraft, isWideLetter, CODEX_COMMAND_NAME,
   codexPromptBoxText, codexPromptKeeps, codexPickerShown, codexTitleBusy, codexTurnRowShown, codexListShown, codexComposerWithoutFooter, codexFootedReads,
   type CodexConfirmOptions, type CodexFooterModels, type ScreenLine,
 } from '../../../shared/codex-screen'
@@ -667,7 +667,14 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
   // what is written between its marks, and what every step below reads.
   const paste = opts.paste === true && submitTextRefusal(text, { paste: true }) === null && needsBracketedPaste(text)
   if (!paste && submitTextRefusal(text)) return notDelivered('refused-text')
-  const body = paste ? pasteBody(text) : text
+  // 2.1.3-beta.44: Codex can take more than its paste burst's 8 ms between
+  // the first key of a write and the next (paste_burst.rs). A "/" then stands
+  // in the box alone, the command list opens, and the next "/" takes the
+  // list's first command, that "/" gone: a folder path is never sent. A text
+  // that starts with "/" and whose first word is no command's name therefore
+  // goes after one space: no list opens, and Codex trims the space as it sends.
+  const spaced = text.startsWith('/') && !CODEX_COMMAND_NAME.test(text) ? ' ' : ''
+  const body = spaced + (paste ? pasteBody(text) : text)
   const codePoints = [...body].length
   const folded = codePoints > SUBMIT_EXACT_MAX_CODE_POINTS
   // #864: past that length the text goes as one paste too: a plain write of it
