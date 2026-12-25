@@ -40,7 +40,7 @@ vi.mock('electron', () => ({
   BrowserWindow: { fromWebContents: () => null, getAllWindows: () => [] },
   app: { getPath: () => os.tmpdir() },
 }))
-vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn(), logDebug: vi.fn() }))
+vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn() }))
 
 /** The virtual clock, in seconds since the check began. */
 const clock = vi.hoisted(() => ({ t: 0 }))

@@ -105,6 +105,7 @@ vi.mock('../../../src/renderer/stores/sshCloseStore', () => ({ forgetSessionBrow
 vi.mock('../../../src/renderer/ptyTracker', () => ({
   hasSpawned: () => true,
   markSpawned: () => {},
+  markTakenOver: () => {},
   clearSpawned: () => {},
   killSessionPty: () => {},
 }))
@@ -124,7 +125,6 @@ vi.mock('../../../src/renderer/stores/pasteHintStore', () => {
   const st = { show: () => {} }
   return { usePasteHintStore: Object.assign((sel: any) => sel(st), { getState: () => st }) }
 })
-vi.mock('../../../src/renderer/utils/inputDiagnostics', () => ({ installInputDiagnostics: () => () => {}, describeBytes: () => '' }))
 vi.mock('../../../src/renderer/components/terminal', () => ({ ScrollToBottomButton: () => null }))
 vi.mock('../../../src/renderer/hooks/useStatuslineSubscription', () => ({ useStatuslineSubscription: () => {} }))
 vi.mock('../../../src/renderer/hooks/useEffortSubscription', () => ({ useEffortSubscription: () => {} }))
@@ -148,7 +148,6 @@ const report = vi.fn()
     onExit: vi.fn(() => () => {}),
   },
   ptyIntegrity: { report },
-  inputDebug: { enabled: vi.fn(async () => false), log: vi.fn() },
   clipboard: { readText: vi.fn(async () => '') },
   ssh: { onSessionInfo: vi.fn(() => () => {}), onFlowState: vi.fn(() => () => {}) },
 }
@@ -235,6 +234,13 @@ describe('TerminalView integrity report: one generation per mount (N8)', () => {
     expect(typeof r[0].generation).toBe('string')
     expect(r[0].generation).toMatch(/^[A-Za-z0-9_-]{1,64}$/)
     expect(r[1].generation).toBe(r[0].generation)
+  })
+
+  it('a report carries the count, the width, the mount and the session, and nothing main does not read (#849)', async () => {
+    const cb = await mount('a')
+    deliver(cb, 'x'.repeat(100))
+    const r = reports().filter((x) => x.sessionId === 's-1')
+    expect(Object.keys(r[0]).sort()).toEqual(['bytesReceived', 'cols', 'generation', 'sessionId'])
   })
 
   it('a re-key of the same session (no respawn) reports a new generation, its count from 0', async () => {

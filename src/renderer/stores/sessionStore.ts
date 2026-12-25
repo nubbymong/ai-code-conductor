@@ -12,6 +12,7 @@ import { forgetSwitchOrigin } from '../utils/switchOrigin'
 import { reorderWithinScope, type DropPlace } from '../utils/reorderWithinScope'
 import { useConfigStore } from './configStore'
 import { sidebarSessionOrder } from '../lib/sessionOrder'
+import { sameStatusValue } from '../lib/sameValue'
 
 export type SessionStatus = 'idle' | 'working' | 'complete' | 'error' | 'disconnected'
 
@@ -90,6 +91,8 @@ export interface Session {
   partnerElevated?: boolean     // Run partner terminal as admin (requires gsudo)
   sshConfig?: SSHConfig
   contextPercent?: number
+  /** 2.1.3-beta.43 (#877): restored from a set saved for an app update in which this tab's card showed a status (SavedSession.hadStatus). */
+  hadStatus?: boolean
   needsAttention?: boolean
   /** #861: what the mark is up for is a question nobody has answered yet, not a
    *  finished turn waiting for its next prompt: looking at the tab leaves it. */
@@ -110,6 +113,13 @@ export interface Session {
   modelName?: string
   // Codex: reasoning effort label (e.g. "xhigh"). Always undefined for Claude sessions.
   reasoningEffort?: string
+  /** #881: while the level read is a mode in its place (Codex's Persistent),
+   *  the conversation's level outside it, from its record (the statusline's).
+   *  Goes with the run, which reads it again. */
+  reasoningEffortBefore?: string
+  /** #881: the conversation the levels before Persistent are of
+   *  (`reasoningEffortBefore` and the footer's `before`). Goes with the run. */
+  levelConversation?: string
   /** CXF38 (2.1.3-beta.38): the last reading of Codex's own footer on this
    *  run (its model, its level, its Plan mode), written by the status strip
    *  while the tab is shown and only when it changed; it holds while no
@@ -129,7 +139,6 @@ export interface Session {
    *  (components/terminal/autoCompactLevel.ts). Cleared by a Restart; never
    *  persisted. */
   autoCompactBounds?: AutoCompactBounds
-  outputTokens?: number
   totalDurationMs?: number
   rateLimitCurrent?: number
   rateLimitCurrentResets?: string
@@ -262,6 +271,9 @@ export interface Session {
    *  (settleOwnStart), and cleared when a PTY starts (markLive). Ephemeral,
    *  like ptyExited: not persisted. */
   neverStarted?: boolean
+  /** A saved entry naming an assistant this version does not have, as it was read (2.1.3-beta.43): written back so, with only what this
+   *  version can change over it (buildSessionState). */
+  savedAsRead?: import('../types/electron').SavedSession
   /** 2.1.3-beta.24: how many times the partner
    *  terminal's own view was mounted again on its own, without the tab's
    *  (part of its key, PartnerTerminalPane): a partner terminal whose held
@@ -427,41 +439,6 @@ interface SessionState {
   reorderSessions: (scopeIds: ReadonlySet<string> | undefined, dragId: string, targetId: string, place: DropPlace) => boolean
 }
 
-/** An object made by a literal or Object.create(null): no class, no Date. */
-function isPlainObject(o: object): boolean {
-  const proto = Object.getPrototypeOf(o)
-  return proto === Object.prototype || proto === null
-}
-
-/**
- * Equality for updateSession's no-op guard. A statusline
- * tick carries `usageBuckets` and `rateLimitExtra` as objects deserialised
- * afresh from IPC, so `!==` called every tick a change and replaced the
- * sessions array, re-rendering every usage bar in the window from every
- * session's ticks. Plain arrays and objects are compared by value; anything
- * else (functions, class instances, Dates) only by identity, as before. Past
- * depth 6 a value counts as changed, so a deep payload is never skipped and a
- * cyclic one cannot recurse forever.
- */
-export function sameStatusValue(a: unknown, b: unknown, depth = 0): boolean {
-  if (a === b) return true
-  if (depth > 6 || a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return false
-  if (Array.isArray(a) || Array.isArray(b)) {
-    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false
-    for (let i = 0; i < a.length; i++) if (!sameStatusValue(a[i], b[i], depth + 1)) return false
-    return true
-  }
-  if (!isPlainObject(a) || !isPlainObject(b)) return false
-  const ak = Object.keys(a)
-  const bk = Object.keys(b)
-  if (ak.length !== bk.length) return false
-  for (const k of ak) {
-    if (!Object.prototype.hasOwnProperty.call(b, k)) return false
-    if (!sameStatusValue((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k], depth + 1)) return false
-  }
-  return true
-}
-
 /**
  * The tab that takes over when the open one closes: its neighbour in the tab
  * strip, which follows the sidebar's order (lib/sessionOrder.ts; 2.1.3-beta.33
@@ -528,8 +505,15 @@ export const useSessionStore = create<SessionState>((set, get) => ({
         }
       }
       if (!changed) return state
+      // A tick carries values that changed beside ones that did not: a value equal to the record's keeps the record's own
+      // object (a rights or a codexFooter delivered again), so a reader that holds one is not told that it changed.
+      const next = { ...current, ...updates } as unknown as Record<string, unknown>
+      for (const k in updates) {
+        const was = (current as unknown as Record<string, unknown>)[k]
+        if (sameStatusValue(was, next[k])) next[k] = was
+      }
       const sessions = state.sessions.slice()
-      sessions[idx] = { ...current, ...updates }
+      sessions[idx] = next as unknown as Session
       return { sessions }
     }),
 
@@ -539,9 +523,9 @@ export const useSessionStore = create<SessionState>((set, get) => ({
 
   setRestoring: (restoring) => set({ isRestoring: restoring }),
 
-  // P3.5 (the C item "Resume replaces the tab list"): the resume prompt does
-  // not block the app, so tabs launched while it was open are running when
-  // the restore lands. They stay, after the restored ones, and a restored tab
+  // P3.5 (the C item "Resume replaces the tab list"): tabs can be open when the
+  // restore lands (the live tabs brought back after a crash, under the Resume
+  // sessions window). They stay, after the restored ones, and a restored tab
   // whose id is already open is not added again: the live one stays as it is.
   // The restored active tab is focused, else the one focused already.
   // 2.1.3-beta.38 (fix round 1): `order`, the saved order of a restore in two
@@ -616,6 +600,8 @@ export const NEW_RUN_CLEARED = {
   // CXF38 (2.1.3-beta.38): the last run's reported level and its footer
   // reading were that run's; the Model pill and the card read them.
   reasoningEffort: undefined,
+  reasoningEffortBefore: undefined,
+  levelConversation: undefined,
   codexFooter: undefined,
   // P3.8 round 4 (L1): the preset the last Codex run launched with was
   // that run's; the new run's spawn reports its own.
@@ -641,10 +627,11 @@ export const NEW_RUN_CLEARED = {
   // TerminalView clears it at its pre-spawn check, once the launch passes
   // the Multi Spawn rule and before the PTY starts (and it is set again if
   // main then starts nothing). A Restart pressed while the partner view
-  // is shown remounts a main view that is hidden, and a hidden view starts
-  // only when it is shown, so clearing it here would count a tab as running
-  // that nothing had started. (A restart's record carries it from the
-  // live one.)
+  // is shown remounts a main view that is hidden. It starts at once behind
+  // the partner terminal (#877), except one whose start would ask the user
+  // something, which starts only when it is shown: clearing it here would
+  // count such a tab as running that nothing had started. (A restart's record
+  // carries it from the live one.)
   // #85: the wheel->tmux-scrollback translation is armed off this flag,
   // and a restart re-runs SSH connect, auth and remote setup before
   // anything decides whether tmux is in play this time. Left set, the
@@ -666,7 +653,6 @@ export const NEW_RUN_CLEARED = {
   // here, and the new run may compact at another level).
   autoCompactLevel: undefined,
   autoCompactBounds: undefined,
-  outputTokens: undefined,
   totalDurationMs: undefined,
   rateLimitCurrent: undefined,
   rateLimitCurrentResets: undefined,
@@ -782,7 +768,7 @@ export const STRUCTURAL_SESSION_FIELDS = [
  * because updateSession spreads a fresh session object only when a field's
  * VALUE changed — a telemetry-only patch leaves these references intact.
  */
-export function structuralSessionsEqual(a: Session[], b: Session[]): boolean {
+export function structuralSessionsEqual(a: readonly Session[], b: readonly Session[]): boolean {
   if (a === b) return true
   if (a.length !== b.length) return false
   for (let i = 0; i < a.length; i++) {

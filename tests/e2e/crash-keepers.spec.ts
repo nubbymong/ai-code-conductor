@@ -15,15 +15,15 @@
  *
  * - both holders are the same processes, still running, each tab takes its
  *   session over with no new CLI (the fake CLI's log has no second start),
- *   each on its account, and no Resume prompt is shown;
+ *   each on its account, and no Resume sessions window is shown;
  * - the same with the saved file (and its .bak) deleted: the session load
  *   answers both tabs from the records;
  * - one holder ended beside a live one: the live one is taken over, the
- *   prompt offers the other alone.
+ *   window offers the other alone.
  *
  * On macOS and Linux (the dispatched Paste e2e job), the guard, with agent
  * sessions through the helper off and on: two tabs resumed and shown, the
- * app killed with SIGKILL, the next start's Resume prompt offers each tab,
+ * app killed with SIGKILL, the next start's Resume sessions window offers each tab,
  * and each comes back on its own account after Resume. And a terminal closes
  * with the app (2.1.3-beta.38, #791), three soft checks, each recorded before
  * any fails the test: on Linux, the vision browser the app starts at boot
@@ -69,6 +69,7 @@ import { test, expect, _electron as electron, type ElectronApplication, type Loc
 import { launchIsolatedApp, closeIsolatedApp, type IsolatedApp } from './helpers/electron-app'
 import { isolatedLaunchEnv } from './helpers/isolated-env'
 import { clickKept, stripColour } from './helpers/launch-stall'
+import { appLog, jsonIn, readJson, sessionLines, tookOver } from './helpers/kept-sessions'
 import { hostPipeIo, hostSweepIo, identityOf, readPipeHolders, readSweepRows, runSweep, sameProcess, startIdentity, type HeldStart, type Identity } from './helpers/leftover-sweep'
 import { resolveCdpPort } from '../../src/shared/cdp-ports'
 
@@ -106,16 +107,8 @@ async function until<T>(what: string, ms: number, get: () => T | null | undefine
   }
 }
 
-const readJson = (file: string): Record<string, unknown> | null => { try { return JSON.parse(fs.readFileSync(file, 'utf8')) } catch { return null } }
-const jsonIn = (dir: string): Array<Record<string, unknown>> => {
-  let names: string[] = []
-  try { names = fs.readdirSync(dir).filter((n) => n.endsWith('.json')) } catch { return [] }
-  return names.map((n) => readJson(path.join(dir, n))).filter((r): r is Record<string, unknown> => r !== null)
-}
 const keptRecords = (dataDir: string) => jsonIn(path.join(dataDir, 'helper', 'kept'))
 const storeRecords = (dataDir: string) => jsonIn(path.join(dataDir, 'helper', 'store'))
-const appLog = (dataDir: string): string => { try { return fs.readFileSync(path.join(dataDir, 'debug', 'app.log'), 'utf8') } catch { return '' } }
-const sessionLines = (dataDir: string): string[] => appLog(dataDir).split('\n').filter((l) => l.includes('[session-helper]')).slice(-200)
 const alive = (pid: number): boolean => { try { process.kill(pid, 0); return true } catch { return false } }
 
 /** The fake CLI's starts, from its log (one JSON object a line). */
@@ -134,7 +127,7 @@ function kill(pid: number | undefined): void {
 }
 const pidOf = (app: ElectronApplication | undefined): number | undefined => { try { return app?.process().pid } catch { return undefined } }
 
-/** A start at the same data folder (after a crash), with a user data folder of its own as a relaunch has. No key is pressed, so the Resume prompt, if any, stays. */
+/** A start at the same data folder (after a crash), with a user data folder of its own as a relaunch has. No key is pressed, so the Resume sessions window, if any, stays. */
 async function launchAt(dataDir: string, tag: string, env: Record<string, string | undefined>): Promise<{ app: ElectronApplication; page: Page }> {
   const app = await electron.launch({
     args: [APP_PATH, `--user-data-dir=${path.join(dataDir, `electron-userdata-${tag}`)}`],
@@ -220,7 +213,7 @@ function standInBin(dataDir: string): string {
   return bin
 }
 
-const resumePrompt = (page: Page) => page.getByRole('dialog', { name: /Resume previous sessions/i })
+const resumePrompt = (page: Page) => page.getByRole('dialog', { name: /Resume sessions/i })
 
 /** What the window shows when a step does not come: its text (raced, so a page that does not answer says so) and a screenshot, kept in OUT. */
 async function screenOf(page: Page, tag: string): Promise<string> {
@@ -342,7 +335,7 @@ async function holdersOf(dataDir: string, tabs: readonly string[], ms: number): 
   }
 }
 
-const tookOver = (dataDir: string, tab: string) => sessionLines(dataDir).some((l) => l.includes(`tab ${tab} takes over the claude session`))
+const claudeTookOver = (dataDir: string, tab: string) => tookOver(dataDir, tab, 'claude')
 
 let current: { ctx?: IsolatedApp; next?: { app: ElectronApplication; page: Page }; holders: number[] } = { holders: [] }
 
@@ -647,7 +640,7 @@ test.describe('Sessions outlive the app: a crash keeps and takes back (Windows)'
       current.next = await launchAt(run.dataDir, 'next', run.env)
       // Restored at once, with nothing asked: no prompt, both tabs there. 2.1.3-beta.42 (#825): each takes its session back behind the Restoring
       // cover without being shown (the app starts them, the front one first), so the take-overs are read BEFORE any tab is clicked.
-      await until('both take-overs, with no tab shown', 90_000, () => tookOver(run.dataDir, TAB_A) && tookOver(run.dataDir, TAB_B))
+      await until('both take-overs, with no tab shown', 90_000, () => claudeTookOver(run.dataDir, TAB_A) && claudeTookOver(run.dataDir, TAB_B))
       await showEach(current.next.page, [TAB_A, TAB_B])
       await expect(resumePrompt(current.next.page)).toHaveCount(0)
       await expect(current.next.page.getByTestId('restoring-overlay')).toHaveCount(0, { timeout: 30_000 })
@@ -672,7 +665,7 @@ test.describe('Sessions outlive the app: a crash keeps and takes back (Windows)'
       const config = path.join(run.dataDir, 'resources', 'CONFIG')
       for (const f of ['session-state.json', 'session-state.json.bak']) fs.rmSync(path.join(config, f), { force: true })
       current.next = await launchAt(run.dataDir, 'next', run.env)
-      await until('both take-overs, with no tab shown', 90_000, () => tookOver(run.dataDir, TAB_A) && tookOver(run.dataDir, TAB_B))
+      await until('both take-overs, with no tab shown', 90_000, () => claudeTookOver(run.dataDir, TAB_A) && claudeTookOver(run.dataDir, TAB_B))
       await showEach(current.next.page, [TAB_A, TAB_B])
       const lines = sessionLines(run.dataDir)
       record('saved-file-deleted', { lines: lines.slice(-40), cliStarts: cliStarts(run.log).length })
@@ -703,13 +696,13 @@ test.describe('Sessions outlive the app: a crash keeps and takes back (Windows)'
       await expect(prompt).toBeVisible({ timeout: 60_000 })
       await expect(prompt).toContainText(LABEL[gone.tab])
       await expect(prompt).not.toContainText(LABEL[live.tab])
-      await until('the live one\'s take-over, before the prompt is answered', 90_000, () => tookOver(run.dataDir, live.tab))
+      await until('the live one\'s take-over, before the prompt is answered', 90_000, () => claudeTookOver(run.dataDir, live.tab))
       // Don't open ends no live session: the live tab is still there.
       await click(current.next.page.getByTestId('resume-sessions-dont-open'), 'resume-sessions-dont-open', () => expect(prompt).toHaveCount(0, { timeout: 15_000 }))
       await showEach(current.next.page, [live.tab])
       record('one-ended', { live: live.tab, ended: gone.tab, lines: sessionLines(run.dataDir).slice(-40) })
       expect(alive(live.holderPid)).toBe(true)
-      expect(tookOver(run.dataDir, gone.tab)).toBe(false)
+      expect(claudeTookOver(run.dataDir, gone.tab)).toBe(false)
       await expect(current.next.page.locator(`[data-session-id="${gone.tab}"]`)).toHaveCount(0)
     } catch (e) {
       throw withHelperState(e)

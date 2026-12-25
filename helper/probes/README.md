@@ -213,6 +213,25 @@ script's header, written before measuring.
   after-reply on both ConPTYs; run 1 of its short-prompt launch, whose footer
   wraps onto two rows, is its wrapped-after-reply on both ConPTYs
   (2.1.3-beta.19 section 4).
+- **A sent message (2.1.3-beta.43).** `claude-sent`, and `claude-sent-ax` with
+  the screen reader mode (a program's `env`), record how Claude Code draws a
+  message you sent: typed over two paragraphs, pasted, and above an API error
+  the stand-in answers to a message that says `p19 error 429` or
+  `p19 error 529`. The 429 has a launch of its own: a message that got no
+  answer goes again with the next request, so a 429 asked for after a 529 is
+  answered as the 529 again. `claude-sent-sub` asks for the same limit signed
+  in with a made-up subscription token (no API key; every other network address
+  closed to it), where the stand-in also answers the headers Claude Code reads a
+  subscription's limit from. The stand-in reads every message since the model's
+  last answer: on a session's first turn Claude Code puts a message of its own
+  after the typed one. Record only; the Watchdog's mask and send gate are built
+  on these rows. Recorded in CI run 51484706369 on Linux, macOS and Windows
+  (both ConPTYs), Claude Code 2.1.328: under a sent message the limit is a
+  flush-left API error row under a blank one (API key), an `error:` row with a
+  screen reader, and on a subscription a row with the result marker directly
+  under the message; no indented row without a marker directly under a sent
+  message. The indented two-row warning-sign notice ("Usage limit reached", then
+  "Continuing automatically") stands under the input box.
 - **The console hosts, on Windows.** After each program's end its console
   hosts are counted 1, 2, 5, 10, 30 and 60 s after node-pty reported the exit,
   before anything of that run is stopped, while the next run goes on.

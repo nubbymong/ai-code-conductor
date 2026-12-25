@@ -287,9 +287,9 @@ export interface SavedSession {
    * (session-resume-enrich.ts). At the next start the tab takes its
    * conversation record for this same conversation whatever the save time
    * says, once the transcript is there (session-restore-newest.ts). The
-   * renderer never sets or reads it, but it does send it back: while the
-   * resume prompt is unanswered, every save of the tab list hands back,
-   * untouched, the saved set the prompt offers (session-persistence.ts
+   * renderer never sets or reads it, but it does send it back: while the Resume
+   * sessions window is unanswered, every save of the tab list hands back,
+   * untouched, the saved set the window offers (session-persistence.ts
    * buildSessionState). So session:save must keep it, never strip it.
    */
   pendingResumeUuid?: string
@@ -300,6 +300,9 @@ export interface SavedSession {
   launchedCodexPreset?: CodexPermissionsPreset
   /** #847: and the version of the CLI that run was started with, so a kept session is typed to as it was started. */
   launchedCliVersion?: string
+  /** 2.1.3-beta.43 (#877): set in the set saved for an app update (markSavedForUpdate) for a tab whose card showed a status: the start after the
+   *  update waits for it again before the tab counts as back. */
+  hadStatus?: boolean
   /** #852: yes where the app gave this tab full access, or its conversation
    *  may have had it, where the harness's resumed conversations can keep it
    *  (the renderer provider's conversationRights). */
@@ -364,6 +367,9 @@ export interface DetachedRemote {
   mux: 'tmux' | 'psmux' | 'helper'
   /** With mux 'helper': the device id of the machine whose helper keeps it. */
   did?: string
+  /** 2.1.3-beta.43: on a card of a tab whose assistant this version does not have, the id the tab named. Such a card is offered under its
+   *  own config only, while that config names the same one; never by its destination alone (another config there may be another assistant's). */
+  assistant?: string
   /** Remote Claude account (oauthAccount.emailAddress), when known. Descriptor. */
   accountEmail?: string
   /** Display label at detach time (customName || config label). */
@@ -412,7 +418,7 @@ export interface SessionState {
   conversationRunningTimes?: Array<{ id: string; ms: number; until: number; gaps?: Array<{ from: number; to: number }>; gapMs?: number }>
   /** Written only by Save sessions on the update dialog,
    *  with the version that saved it. A start of a NEWER version reopens such
-   *  a set with no resume prompt and no account question
+   *  a set with no Resume sessions window and no account question
    *  (session-persistence.ts restoreOfferAtStart); the start that reads it
    *  writes the set back without it at once (dropUpdateMarkOnDisk), so a
    *  later start asks as before. Main round-trips it untouched, as it does
@@ -501,6 +507,9 @@ export interface StatuslineData {
   // Codex: reasoning effort label (e.g. "xhigh"), surfaced alongside model in the
   // ContextBar. Always undefined for Claude sessions.
   reasoningEffort?: string
+  /** #881: while `reasoningEffort` is a mode that takes the level's place (Codex's Persistent), the level of the
+   *  conversation's last turn outside it, from its record. */
+  reasoningEffortBefore?: string
   // Claude: live reasoning effort from the statusline payload (effort.level),
   // reflects mid-session /effort changes. Maps to session.effortLevel.
   effortLevel?: string
@@ -614,9 +623,10 @@ export interface StatuslineData {
   /** 2.1.3-beta.34 (lane NS, review findings 1 and 3): the conversation a
    *  status of a tab on another machine is from (Claude Code's `session_id`
    *  there: through the session helper, in its own UUID shape, and on the usual
-   *  SSH path, from the status line shims), which carries no transcript path.
-   *  Only the name pickup's key for one conversation (sessionNamePickup.ts);
-   *  never a route. */
+   *  SSH path, from the status line shims), which carries no transcript path;
+   *  and (#881) the conversation a Codex session's status is of, here or there.
+   *  A key for one conversation only (sessionNamePickup.ts, and the level
+   *  before Persistent); never a route. */
   conversationId?: string
   /** 2.1.3-beta.35 (CXSB, Part 3): the sandbox screen the session's program
    *  shows, set by main alone from its own reading of the run's screen (the
@@ -905,16 +915,17 @@ export type SubmitTextResult = { delivered: true } | { delivered: false; reason:
 
 /** 2.1.3-beta.42 (#853): what was in the way of a text that was not sent, for
  *  a caller with a rule for a running turn: the CLI was working, something
- *  was already typed at its prompt, it was still starting, or its screen did
- *  not read. A question on screen is said by the reason (`prompt-on-screen`). */
-export type SubmitNotSentWhy = 'working' | 'text-at-prompt' | 'starting' | 'unreadable'
+ *  was already typed at its prompt, it was still starting, a list of its own
+ *  was open, or its prompt was not on screen (#880). A question on screen is
+ *  said by the reason (`prompt-on-screen`). */
+export type SubmitNotSentWhy = 'working' | 'text-at-prompt' | 'starting' | 'list' | 'no-prompt'
 
 /** 2.1.3-beta.25 plan phase 3, widened in 2.1.3-beta.42 (#847, #853): a
  *  control line of the CLI's own that the window asks main to type
  *  (pty:submitCommand): Compact, /model with or without a pick,
  *  /permissions. Main asks the session's package which lines it has
  *  (controlLine) and types no other text. */
-export type CliBarCommand = '/compact' | '/model' | `/model ${string}` | '/permissions' | `/permissions ${string}`
+export type CliBarCommand = '/compact' | '/model' | `/model ${string}` | '/permissions' | `/permissions ${string}` | '/persistent'
 
 /** 2.1.3-beta.25 plan phase 3, fix round 1: why main could not type a Codex
  *  Plan mode launch's /plan (pty:planModeNote), here or on another machine
@@ -1010,11 +1021,20 @@ export interface ClaudeMarkerAsk {
  *  that is not well formed, which no later read can change. */
 export interface ClaudeMarkerAnswer {
   requestId: string
+  /** A 'read' only (#882): auto mode's "Run anyway?" box stands above the prompt. */
+  aboveComposer?: boolean
   ok: boolean
   reason?: string
-  /** A 'read' only: the image placeholders the prompt shows, when `ok` (the
-   *  prompt box was found). A count, never the prompt's text. */
+  /** A 'read' only: the image placeholders the prompt shows, when the
+   *  prompt box was found. A count, never the prompt's text. */
   images?: number
+  /** A 'read' only (#880): the app may type here, though `ok` is false: the
+   *  prompt's rows do not all read as Claude Code's (readClaudeForTyping). */
+  takes?: boolean
+  /** A 'read' only (#880): the prompt holds unsent text. */
+  draft?: boolean
+  /** A 'probe' not ok (#880): a running turn is what holds the line. */
+  turn?: boolean
 }
 
 /** Whether a session's launch had the Agent Canvas and vision skills in its

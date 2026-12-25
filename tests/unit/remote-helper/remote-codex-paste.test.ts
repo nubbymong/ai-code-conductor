@@ -28,7 +28,7 @@ import * as os from 'os'
 import * as path from 'path'
 
 vi.mock('../../../src/main/config-manager', () => ({ readConfig: () => ({}) }))
-vi.mock('../../../src/main/debug-logger', () => ({ logInfo: () => {}, logWarn: () => {}, logError: () => {}, logDebug: () => {} }))
+vi.mock('../../../src/main/debug-logger', () => ({ logInfo: () => {}, logWarn: () => {}, logError: () => {} }))
 vi.mock('../../../src/main/hooks/index', () => ({ getGateway: () => null }))
 vi.mock('../../../src/main/session-signals/hooks', () => ({ onHookEvent: () => () => {} }))
 
@@ -38,8 +38,9 @@ import { codexRemoteLaunch } from '../../../src/main/providers/codex/remote-laun
 import { openCodexScreen, feedCodexScreen, resizeCodexScreen, closeCodexScreen, hasCodexScreen, submitCodexText, submitCodexClipboard, _resetCodexScreensForTest } from '../../../src/main/providers/codex/session-screen'
 import { forgetRemoteHelperTab, remoteHelperPty, remoteTabPaste, setRemoteHelperDeps } from '../../../src/main/remote-helper'
 import { PICTURE_OLD_HOLDER, remoteSessionId, type RemoteHelperPty } from '../../../src/main/remote-helper/session'
-import { HELPER_CODEX_NO_PLACEHOLDER_NOTE, HELPER_NO_PLACEHOLDER_NOTE, HELPER_NO_READER_NOTES, helperPasteRoute, type RoutePicture } from '../../../src/main/paste/helper-route'
+import { HELPER_CODEX_NO_PLACEHOLDER_NOTE, HELPER_NO_READER_NOTES, helperPasteRoute, type RoutePicture } from '../../../src/main/paste/helper-route'
 import { PASTE_SENTENCE } from '../../../src/shared/clipboard-paste'
+import { PICTURE_ROWS } from '../../../src/shared/picture-words'
 import type { RemoteMachineRecord, RemoteMachines } from '../../../src/main/remote-helper/machines'
 import type { SSHOptions } from '../../../src/main/ssh-options'
 import { FakeHolder } from '../main/session-helper-fake-holder'
@@ -67,6 +68,11 @@ const GLYPH = String.fromCharCode(0x203a)
 const DOT = String.fromCharCode(0xb7)
 const CTRL_U = String.fromCharCode(0x15)
 const CTRL_V = String.fromCharCode(0x16)
+const BACKSPACE = String.fromCharCode(0x7f)
+const PASTE_MARKS = new RegExp(`${String.fromCharCode(27)}\\[20[01]~`, 'g')
+const TURN_ENTER = `${String.fromCharCode(27)}[3~\r`
+/** The keys a picture press and its sentence write: the one way into a turn types the "/", Backspace with the sentence as one paste, then Delete with Enter. */
+const PASTE_KEYS = [CTRL_V, '/', `${BACKSPACE}${String.fromCharCode(27)}[200~ ${PASTE_SENTENCE}${String.fromCharCode(27)}[201~`, TURN_ENTER]
 /** A picture on this computer's clipboard: its PNG bytes (the route sends them as they are). */
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4])
 const picture = (bytes: Buffer): RoutePicture => ({ isEmpty: () => false, toPNG: () => bytes, toJPEG: () => Buffer.from('jpeg') }) as unknown as RoutePicture
@@ -135,7 +141,8 @@ function drawCodex(holder: FakeHolder, model = 'gpt-5.5'): { submitted: string[]
   let images = 0
   holder.onTyped = (bytes) => {
     const s = bytes.toString('utf8')
-    if (s === '\r') { if (composer) codex.submitted.push(composer); composer = '' }
+    if (s === '\r' || s === TURN_ENTER) { if (composer) codex.submitted.push(composer); composer = '' }
+    else if (s.startsWith(BACKSPACE)) composer = composer.slice(0, -1) + s.slice(1).replace(PASTE_MARKS, '')
     else if (s === CTRL_U) composer = ''
     else if (s === CTRL_V) { if (!codex.socketHeld && holder.pictures.length > 0) composer += `[Image #${++images}]` }
     else composer += s
@@ -216,8 +223,8 @@ describe('a Codex tab on a Linux machine reads its pictures from the session\'s 
     const answer = await route(PNG).paste(id, { press: { ...press.press, sessionId: id } })
     expect(answer).toEqual({ outcome: 'sent' })
     expect(holder.pictures.map((p) => p.bytes)).toEqual([PNG])
-    await until('the Enter', () => holder.input.length >= 3)
-    expect(holder.input.map((b) => b.toString('utf8'))).toEqual([CTRL_V, ` ${PASTE_SENTENCE}`, '\r'])
+    await until('the Enter', () => holder.input.length >= PASTE_KEYS.length)
+    expect(holder.input.map((b) => b.toString('utf8'))).toEqual(PASTE_KEYS)
     await until('the turn', () => codex.submitted.length > 0)
     expect(codex.submitted[0].startsWith('[Image #1]')).toBe(true)
     pty.kill()
@@ -255,7 +262,7 @@ describe('a Codex tab on a Linux machine reads its pictures from the session\'s 
     expect(launchOf(holder)).not.toHaveProperty('wayland')
     expect(launchOf(holder)).not.toHaveProperty('pictures')
     const answer = await route(PNG).paste(id, { press: { ...press.press, sessionId: id } })
-    expect(answer).toEqual({ outcome: 'not-pasted', reason: 'not-available', note: `Image paste is not available in this tab: ${PICTURE_OLD_HOLDER}.` })
+    expect(answer).toEqual({ outcome: 'not-pasted', reason: 'old-holder', note: `Image paste is not available in this tab: ${PICTURE_OLD_HOLDER}.` })
     expect(holder.pictures).toEqual([])
     expect(holder.input).toEqual([])
     pty.kill()
@@ -309,7 +316,7 @@ describe('a Codex tab on a Linux machine reads its pictures from the session\'s 
     const pty = remoteHelperPty(win, id, { ssh: SSH_TAB, ...CODEX }, 100, 30) as unknown as RemoteHelperPty
     await until('the launch', () => holder.launch !== null && holder.attached !== null)
     const answer = await route(PNG, 600).paste(id, { press: { ...press.press, sessionId: id } })
-    expect(answer).toEqual({ outcome: 'not-pasted', reason: 'no-placeholder', note: HELPER_NO_PLACEHOLDER_NOTE })
+    expect(answer).toEqual({ outcome: 'not-pasted', reason: 'no-placeholder', note: PICTURE_ROWS['no-placeholder'].noteThere })
     expect(holder.pictures).toHaveLength(1)
     expect(holder.input.map((b) => b.toString('utf8'))).toEqual([CTRL_V])
     expect(codex.submitted).toEqual([])
@@ -354,8 +361,8 @@ describe('a Codex tab whose run took the offer of a newer model (#506)', () => {
     const answer = await route(PNG, 3_000).paste(id, { press: { ...press.press, sessionId: id } })
     expect(answer).not.toEqual({ outcome: 'not-pasted', reason: 'no-placeholder', note: HELPER_CODEX_NO_PLACEHOLDER_NOTE })
     expect(answer).toEqual({ outcome: 'sent' })
-    await until('the Enter', () => holder.input.length >= 3)
-    expect(holder.input.map((b) => b.toString('utf8'))).toEqual([CTRL_V, ` ${PASTE_SENTENCE}`, '\r'])
+    await until('the Enter', () => holder.input.length >= PASTE_KEYS.length)
+    expect(holder.input.map((b) => b.toString('utf8'))).toEqual(PASTE_KEYS)
     await until('the turn', () => codex.submitted.length > 0)
     expect(codex.submitted[0].startsWith('[Image #1]')).toBe(true)
     pty.kill()
@@ -407,8 +414,8 @@ describe('an attach to a session kept for a Codex tab reads nothing: the holder\
     holder.input.length = 0
     const answer = await route(PNG).paste('codex-paste-kept', { press: { ...press.press, sessionId: 'codex-paste-kept' } })
     expect(answer).toEqual({ outcome: 'sent' })
-    await until('the Enter', () => holder.input.length >= 3)
-    expect(holder.input.map((b) => b.toString('utf8'))).toEqual([CTRL_V, ` ${PASTE_SENTENCE}`, '\r'])
+    await until('the Enter', () => holder.input.length >= PASTE_KEYS.length)
+    expect(holder.input.map((b) => b.toString('utf8'))).toEqual(PASTE_KEYS)
     second.kill()
     await until('let go again', () => holder.attached === null)
   })
@@ -428,7 +435,7 @@ describe('an attach to a session kept for a Codex tab reads nothing: the holder\
     const { holder, second } = await keptAttach('codex-paste-kept-none', BEFORE)
     holder.input.length = 0
     const answer = await route(PNG).paste('codex-paste-kept-none', { press: { ...press.press, sessionId: 'codex-paste-kept-none' } })
-    expect(answer).toEqual({ outcome: 'not-pasted', reason: 'not-available', note: `Image paste is not available in this tab: ${PICTURE_OLD_HOLDER}.` })
+    expect(answer).toEqual({ outcome: 'not-pasted', reason: 'old-holder', note: `Image paste is not available in this tab: ${PICTURE_OLD_HOLDER}.` })
     expect(holder.pictures).toHaveLength(0)
     expect(holder.input).toEqual([])
     second.kill()
@@ -586,7 +593,7 @@ describe('a Codex tab on a Windows machine reads its pictures from that machine\
     expect(tab.standIn).toBe(false)
     expect(tab.notAvailable).toBe(notAvailable)
     const { r, typed } = winRoute(PNG)
-    expect(await r.paste(id, { press: { ...press.press, sessionId: id } })).toEqual({ outcome: 'not-pasted', reason: 'not-available', note: notAvailable })
+    expect(await r.paste(id, { press: { ...press.press, sessionId: id } })).toEqual({ outcome: 'not-pasted', reason: 'old-holder', note: notAvailable })
     expect(holder.pictures).toEqual([])
     expect(typed).toEqual([])
     pty.kill()

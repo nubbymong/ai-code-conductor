@@ -23,11 +23,10 @@
 // back the heartbeat the last run left ('previous'), and noticeOf
 // (hang-notice.ts) turns that into the next start's notice (lastHang, the
 // diagnostics snapshot's hang). While it runs, every line of freezes.jsonl
-// and freeze-counts.jsonl goes through it (appendLine): one writer per file.
+// goes through it (appendLine): one writer per file.
 //
 // What stays betas only: the stack capture (a stable build never loads
-// node:inspector: stackOffReason), and the sync-call counts (sync-call-counts.ts,
-// flushSyncCounts). What stays off in every test run: all of it; an
+// node:inspector: stackOffReason). What stays off in every test run: all of it; an
 // end-to-end run with CCC_E2E_WATCHDOG=1 exactly runs it, with the stack
 // capture off (Playwright holds its own inspector session to main). A frame
 // names a function and its script's base name and line, never a folder or a
@@ -50,9 +49,9 @@ import { logInfo } from './debug-logger'
 import { attachHangLabel, driveOf, HANG_LABEL, HANG_LABEL_BYTES, hangLateDrives, hangLogDriveStuck, hangStuckDrives, setQuittingFlag } from './main-thread-ops'
 import { FS_SYNC } from './main-thread-timing'
 import { noticeOf } from './hang-notice'
-import { COUNTS_FILE, setSyncCountsOn, takeSyncCountsLine, type HourlyExtras } from './sync-call-counts'
 import type { HangNotice } from '../shared/service-health'
 import type { PcLoad } from './freeze-record'
+import { cleanLogHead } from './log-clean'
 
 /** How often the main thread moves the beat. */
 export const BEAT_MS = 250
@@ -64,8 +63,6 @@ export const HANG_IO_WORKER_SOURCE: string = ioSource
 
 /** The heartbeat's file, beside the app's run record (app-run.json). */
 export const HEARTBEAT_FILE = 'hang-heartbeat.json'
-/** How often the sync-call counts are written (betas). */
-export const COUNTS_EVERY_MS = 3_600_000
 
 /** A capture as the freeze record takes it. */
 export interface StackCapture {
@@ -131,12 +128,10 @@ interface WorkerLike {
 
 let worker: WorkerLike | null = null
 let beatTimer: ReturnType<typeof setInterval> | null = null
-let countsTimer: ReturnType<typeof setInterval> | null = null
 let latest: StackCapture | null = null
 let state: WatchdogState = 'off'
 let shared: Int32Array | null = null
 let hang: HangNotice | null = null
-let appVersion = ''
 let log: (m: string) => void = (m) => logInfo(m)
 let stateAsks = 0
 const stateWaits = new Map<number, (v: unknown) => void>()
@@ -239,7 +234,6 @@ export function startFreezeWatchdog(opts: FreezeWatchdogOptions): boolean {
   if (worker) return true
   const env = opts.env ?? process.env
   if (opts.log) log = opts.log
-  appVersion = String(opts.version ?? '')
   const stackOff = stackOffReason(opts.version, env)
   const why = watchdogOffReason(opts.version, env)
   if (why) { state = { off: stackOff ?? why }; return false }
@@ -260,7 +254,6 @@ export function startFreezeWatchdog(opts: FreezeWatchdogOptions): boolean {
   shared = beat
   attachHangLabel(sab)
   state = stackOff ? { off: stackOff } : 'on'
-  setSyncCountsOn(isPrereleaseVersion(opts.version))
   worker.unref()
   worker.on('message', (m: unknown) => {
     const c = readCapture(m)
@@ -270,7 +263,7 @@ export function startFreezeWatchdog(opts: FreezeWatchdogOptions): boolean {
       state = { unavailable: String(a.reason ?? 'unknown').slice(0, MAX_TEXT) }
       log(`[freeze] the stack watchdog cannot capture: ${state.unavailable}`)
     } else if (a.kind === 'said' && typeof a.text === 'string') {
-      log(a.text.slice(0, 300))
+      log(cleanLogHead(a.text, 300))
     } else if (a.kind === 'previous') {
       const n = noticeOf(a.heartbeat, now())
       if (!n) return
@@ -292,7 +285,7 @@ export function startFreezeWatchdog(opts: FreezeWatchdogOptions): boolean {
   })
   worker.on('error', (e: unknown) => {
     state = { unavailable: 'the worker failed' }
-    log(`[freeze] the watchdog's worker failed: ${String((e as Error)?.message ?? e).slice(0, MAX_TEXT)}`)
+    log(`[freeze] the watchdog's worker failed: ${cleanLogHead(String((e as Error)?.message ?? e), MAX_TEXT)}`)
   })
   worker.on('exit', () => {
     worker = null
@@ -303,10 +296,6 @@ export function startFreezeWatchdog(opts: FreezeWatchdogOptions): boolean {
   })
   beatTimer = setInterval(() => { Atomics.add(beat, HANG_LABEL.beat, 1) }, BEAT_MS)
   beatTimer.unref?.()
-  if (isPrereleaseVersion(opts.version)) {
-    countsTimer = setInterval(() => { flushSyncCounts(true) }, COUNTS_EVERY_MS)
-    countsTimer.unref?.()
-  }
   if (opts.onQuit) {
     const quitLog = opts.quitLog
     try { opts.onQuit(() => { quitGuard(quitLog ? { log: quitLog } : {}) }) } catch { /* no quit event to hang it on */ }
@@ -314,36 +303,13 @@ export function startFreezeWatchdog(opts: FreezeWatchdogOptions): boolean {
   return true
 }
 
-/** Hand one line to the watchdog's writer, for `file` in the log folder
- *  ('freezes.jsonl' or 'freeze-counts.jsonl'): true when it took it (one
- *  thread writes and rotates each file); false when the watchdog does not
- *  run, and the caller writes it as before. */
-export function appendLine(file: 'freezes.jsonl' | 'freeze-counts.jsonl', line: string): boolean {
+/** Hand one line to the watchdog's writer, for `file` in the log folder:
+ *  true when it took it (one thread writes and rotates the file); false when
+ *  the watchdog does not run, and the caller writes it as before. */
+export function appendLine(file: 'freezes.jsonl', line: string): boolean {
   const w = worker
   if (!w?.postMessage) return false
   try { w.postMessage({ kind: 'append', file, line }); return true } catch { return false }
-}
-
-/** What the hourly line adds from outside (2.1.3-beta.40: the app's
- *  processes and the window's minutes, hourly-processes.ts), asked on the
- *  hourly flush only. */
-let hourlyExtras: (() => HourlyExtras | null) | null = null
-export function setHourlyExtras(fn: (() => HourlyExtras | null) | null): void {
-  hourlyExtras = fn
-}
-
-/** The sync-call counts since the last write, as one line of
- *  freeze-counts.jsonl (betas; once an hour, at the quit, after a recorded
- *  stall). `hourly`: the hour's own flush, which also reads the app's
- *  processes and the window's minutes (once an hour, never at a stall or the
- *  quit); a source that throws leaves them out and the line is written. */
-export function flushSyncCounts(hourly = false): void {
-  let extras: HourlyExtras | undefined
-  if (hourly && hourlyExtras) {
-    try { extras = hourlyExtras() ?? undefined } catch { extras = undefined }
-  }
-  const line = takeSyncCountsLine(appVersion, Date.now(), extras)
-  if (line) appendLine(COUNTS_FILE as 'freeze-counts.jsonl', line)
 }
 
 /** What the watchdog's worker says of the span from `fromMs` to `toMs`
@@ -428,14 +394,11 @@ export function watchdogState(): WatchdogState {
   return state
 }
 
-/** Stop it (the app is quitting): the quitting flag, the counts written, and
+/** Stop it (the app is quitting): the quitting flag, and
  *  the worker told (it writes the heartbeat's quit mark). The worker and the
  *  beat go on to the process's end, so a quit that itself holds is seen. */
 export function stopFreezeWatchdog(): void {
   setQuittingFlag()
-  if (countsTimer) clearInterval(countsTimer)
-  countsTimer = null
-  try { flushSyncCounts() } catch { /* never stops the quit */ }
   try { worker?.postMessage?.('quit') } catch { /* gone */ }
 }
 
@@ -466,8 +429,6 @@ export function stickDriveForTest(file: string): void {
 export function _stopFreezeWatchdogForTest(): void {
   if (beatTimer) clearInterval(beatTimer)
   beatTimer = null
-  if (countsTimer) clearInterval(countsTimer)
-  countsTimer = null
   const w = worker
   worker = null
   if (w) {
@@ -478,7 +439,6 @@ export function _stopFreezeWatchdogForTest(): void {
   shared = null
   latest = null
   hang = null
-  hourlyExtras = null
   state = 'off'
   log = (m) => logInfo(m)
   stateWaits.clear()

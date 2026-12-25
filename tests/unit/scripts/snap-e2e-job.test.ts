@@ -132,6 +132,13 @@ describe('ci.yml: the Snap e2e job only reads, runs Playwright once per test, an
   // continue-on-error is a key of the step, never text of its command: a
   // red or retried Playwright run, or the step that fails the job on one,
   // with that key set leaves the job green.
+  it('2.1.3-beta.43: the start measure reads the build under test alone: no earlier commit is fetched or built', () => {
+    const run = step('Measure the start and the first open of the canvas')
+    expect(Object.keys(run.env ?? {}).sort()).toEqual(['PLAYWRIGHT_JSON_OUTPUT_NAME', 'START_MEASURE_OUT', 'START_RESULTS'])
+    expect(job.steps.filter((s) => /git (fetch|worktree)|electron-vite build/.test(String(s.run ?? '')))).toEqual([])
+    expect(names().indexOf('Build the app')).toBeLessThan(names().indexOf(String(run.name)))
+  })
+
   it('has no step that continues on error, so a red check or a red no-retry check fails the job', () => {
     for (const s of job.steps) expect(s['continue-on-error'], String(s.name ?? s.uses)).toBeUndefined()
   })
@@ -238,11 +245,12 @@ describe('ci.yml: the Snap e2e job only reads, runs Playwright once per test, an
     expect({ hooks: accounts.hooks, tests: accounts.tests, own: accounts.own }, 'the Accounts spec: two hooks and three tests, all at the config\'s timeout').toEqual({ hooks: 2, tests: 3, own: [] })
     expect(accounts.ms / MIN).toBe(2.5)
     const motion = slots('tests/e2e/window-motion.spec.ts')
-    expect({ hooks: motion.hooks, tests: motion.tests, own: motion.own }, 'the motion spec: its start hook, then its three tests (the third, 2.1.3-beta.42, the waiting part\'s loops, bound 120 s); its close hook takes the config\'s').toEqual({ hooks: 2, tests: 3, own: [150_000, 180_000, 180_000, 120_000] })
-    expect(motion.ms / MIN).toBe(11)
+    expect({ hooks: motion.hooks, tests: motion.tests, own: motion.own }, 'the motion spec: its start hook, then its three tests (the third, 2.1.3-beta.42, the waiting part\'s loops, bound 120 s); its close hook takes the config\'s').toEqual({ hooks: 2, tests: 3, own: [150_000, 180_000, 270_000, 120_000] })
+    // 2.1.3-beta.43 (#860): the second test waits for a quiet tab's working chip to go, so its bound is 270 s, where it was 180.
+    expect(motion.ms / MIN).toBe(12.5)
     const toast = slots('tests/e2e/tab-toast.spec.ts')
-    expect({ hooks: toast.hooks, tests: toast.tests, own: toast.own }, 'the toast spec: its start hook, then its six tests, three of them with a bound of their own; its close hook takes the config\'s').toEqual({ hooks: 2, tests: 6, own: [150_000, 60_000, 60_000, 60_000] })
-    expect(toast.ms / MIN).toBe(7.5)
+    expect({ hooks: toast.hooks, tests: toast.tests, own: toast.own }, 'the toast spec: its start hook, then its seven tests, four of them with a bound of their own; its close hook takes the config\'s').toEqual({ hooks: 2, tests: 7, own: [150_000, 60_000, 60_000, 60_000, 60_000] })
+    expect(toast.ms / MIN).toBe(8.5)
     const sidebar = slots('tests/e2e/sidebar-refresh.spec.ts')
     // 2.1.3-beta.33 lane SB: three more shots of the sidebar v8 (Saved, the
     // search and the compact view), each at the config timeout.
@@ -257,9 +265,10 @@ describe('ci.yml: the Snap e2e job only reads, runs Playwright once per test, an
     // of Freezes today), each with a bound of its own: 8 min, where it was 6; then a third, the lost-session
     // part's shots in each state (dark and light, at 1600 and 1280) with a bound of 90 s: 9.5 min; then (third review round) a
     // ninth, the same part on a folded bar, bound 90 s too: 11 min; then (QUITTIME40, 2.1.3-beta.40) a tenth, the user's Close all in a second
-    // app with the first closed by the e2e quit, bound 120 s: 13 min.
-    expect({ hooks: services.hooks, tests: services.tests, own: services.own }, 'the Services usage spec: its start hook, then its ten tests, six with a bound of their own; its close hook takes the config\'s').toEqual({ hooks: 2, tests: 10, own: [150_000, 60_000, 60_000, 60_000, 90_000, 90_000, 120_000] })
-    expect(services.ms / MIN).toBe(13)
+    // app with the first closed by the e2e quit, bound 120 s: 13 min. 2.1.3-beta.43 (#850) adds two, Slow with two added
+    // machines and a note with a reason, each bound 60 s: 15 min.
+    expect({ hooks: services.hooks, tests: services.tests, own: services.own }, 'the Services usage spec: its start hook, then its twelve tests, eight with a bound of their own; its close hook takes the config\'s').toEqual({ hooks: 2, tests: 12, own: [150_000, 60_000, 60_000, 60_000, 60_000, 60_000, 90_000, 90_000, 120_000] })
+    expect(services.ms / MIN).toBe(15)
     // 2.1.3-beta.36 lane SVS: the Sentinel shots, its start hook bound and
     // five tests at the config timeout.
     const sentinel = slots('tests/e2e/sentinel-v4.spec.ts')
@@ -331,10 +340,11 @@ describe('ci.yml: the Snap e2e job only reads, runs Playwright once per test, an
     expect({ hooks: splash.hooks, tests: splash.tests, own: splash.own }, 'the forced splash spec: one test with a bound of its own, and no hooks').toEqual({ hooks: 0, tests: 1, own: [90_000] })
     expect(splash.ms / MIN).toBe(1.5)
     // 2.1.3-beta.42, WAIT42 PR 7: the session restore check, which no job ran before: its start hook (120 s) and close hook (60 s), and four tests of 90 s
-    // (the hard crash's restore, a corrupt file recovered from its mirror, one with no mirror, and the update's way).
+    // (the hard crash's restore, a corrupt file recovered from its mirror, one with no mirror, and the update's way); 2.1.3-beta.43 (WAIT42 PR 8) adds a
+    // fifth of 90 s, a choice of some in the Resume sessions window.
     const sessionRestore = slots('tests/e2e/session-restore.spec.ts')
-    expect({ hooks: sessionRestore.hooks, tests: sessionRestore.tests, own: sessionRestore.own }, 'the session restore spec: its start hook, its close hook and four tests, each with a bound of its own').toEqual({ hooks: 2, tests: 4, own: [120_000, 60_000, 90_000, 90_000, 90_000, 90_000] })
-    expect(sessionRestore.ms / MIN).toBe(9)
+    expect({ hooks: sessionRestore.hooks, tests: sessionRestore.tests, own: sessionRestore.own }, 'the session restore spec: its start hook, its close hook and five tests, each with a bound of its own').toEqual({ hooks: 2, tests: 5, own: [120_000, 60_000, 90_000, 90_000, 90_000, 90_000, 90_000] })
+    expect(sessionRestore.ms / MIN).toBe(10.5)
     // 2.1.3-beta.42, WAIT42 PR 7: the first launch after an update, which no job ran either: its start hook, its close hook and five tests, none with a
     // bound of its own.
     const firstLaunch = slots('tests/e2e/first-launch-whats-new.spec.ts')
@@ -389,12 +399,17 @@ describe('ci.yml: the Snap e2e job only reads, runs Playwright once per test, an
     expect({ hooks: rightPress.hooks, tests: rightPress.tests, own: rightPress.own }, 'the Codex right press spec: both hooks and its two tests, each with a bound of its own').toEqual({ hooks: 2, tests: 2, own: [150_000, 60_000, 90_000, 90_000] })
     expect(rightPress.ms / MIN).toBe(6.5)
 
-    const checks = accounts.ms + motion.ms + toast.ms + sidebar.ms + services.ms + sentinel.ms + logs.ms + commandButtons.ms + cloudAgents.ms + groupDrag.ms + hangRecord.ms + crashKeepers.ms + configEditor.ms + statuses.ms + agentTools.ms + strip.ms + splash.ms + sessionRestore.ms + firstLaunch.ms + upgradeQuestion.ms + stampedAhead.ms + rightPress.ms
-    expect(checks / MIN).toBe(208.5)
+    // 2.1.3-beta.43: the start measure, one test with a bound of its own (600 s) and no hooks.
+    const startMeasure = slots('tests/e2e/start-measure.spec.ts')
+    expect({ hooks: startMeasure.hooks, tests: startMeasure.tests, own: startMeasure.own }, 'the start measure spec: one test with a bound of its own, and no hooks').toEqual({ hooks: 0, tests: 1, own: [600_000] })
+    expect(startMeasure.ms / MIN).toBe(10)
+
+    const checks = accounts.ms + motion.ms + toast.ms + sidebar.ms + services.ms + sentinel.ms + logs.ms + commandButtons.ms + cloudAgents.ms + groupDrag.ms + hangRecord.ms + crashKeepers.ms + configEditor.ms + statuses.ms + agentTools.ms + strip.ms + splash.ms + sessionRestore.ms + firstLaunch.ms + upgradeQuestion.ms + stampedAhead.ms + rightPress.ms + startMeasure.ms
+    expect(checks / MIN).toBe(224.5)
     expect(minutes('')).toBe(Math.ceil((build + checks) / MIN))
     expect(minutes('probe')).toBe(Math.ceil((build + pw2 + 2 * pw1 + checks) / MIN))
     expect(minutes('gate')).toBe(Math.ceil((build + gate + checks) / MIN))
-    expect([minutes(''), minutes('probe'), minutes('gate')]).toEqual([254, 286, 301])
+    expect([minutes(''), minutes('probe'), minutes('gate')]).toEqual([270, 302, 317])
     for (const s of job.steps) expect((s as { 'timeout-minutes'?: unknown })['timeout-minutes'], String(s.name)).toBeUndefined()
   })
 })
@@ -541,6 +556,15 @@ describe('ci.yml: the Snap e2e dispatch also runs the window motion spec', () =>
     expect(out, 'MOTION_E2E_OUT is not set').not.toBe('')
     expect(out.startsWith(`${String(step('Run the Snap end-to-end check').env?.SNAP_E2E_OUT)}/`)).toBe(true)
     expect(read(MOTION_SPEC)).toContain('process.env.MOTION_E2E_OUT')
+  })
+
+  // 2.1.3-beta.43 (#860): the chip leaves a quiet tab only after IDLE_AFTER_MS, so the spec's wait for that must be longer.
+  it('waits for a quiet tab\'s working chip to go for longer than the app keeps it', () => {
+    const ms = (re: RegExp, file: string) => Number(re.exec(read(file))?.[1]?.replace(/_/g, ''))
+    const kept = ms(/export const IDLE_AFTER_MS = (\d[\d_]*)/, 'src/renderer/stores/activeStore.ts')
+    const waited = ms(/\[data-testid="working-badge"\]`\)\)\.toHaveCount\(0, \{ timeout: (\d[\d_]*) \}\)/, MOTION_SPEC)
+    expect(kept).toBeGreaterThan(0)
+    expect(waited).toBeGreaterThan(kept)
   })
 
   it('fails the job when its report shows a retried, flaky or failed test, and uploads that report', () => {
@@ -741,7 +765,7 @@ describe('ci.yml: the Snap e2e dispatch also runs the Services usage spec', () =
     expect(out.startsWith(`${String(step('Run the Snap end-to-end check').env?.SNAP_E2E_OUT)}/`)).toBe(true)
     const spec = read(SERVICES_SPEC)
     expect(spec).toContain('process.env.SERVICES_E2E_OUT')
-    for (const file of ['services-sentinel-v4-readings.json', 'services-simple.png', 'services-app-usage.png', 'services-machine-usage.png', 'services-in-titlebar.png', 'services-short.png', 'services-short-end.png', 'services-chevron-off.png']) expect(spec, file).toContain(`'${file}'`)
+    for (const file of ['services-sentinel-v4-readings.json', 'services-simple.png', 'services-simple-light.png', 'services-advanced.png', 'services-advanced-light.png', 'services-in-titlebar.png', 'services-short.png', 'services-short-end.png', 'services-helper-off.png']) expect(spec, file).toContain(`'${file}'`)
   })
 
   it('fails the job when its report shows a retried, flaky or failed test, and uploads that report', () => {
@@ -1390,9 +1414,9 @@ describe('ci.yml: the Snap e2e dispatch also runs the first launch after an upda
     expect(names().indexOf(CHECK)).toBeLessThan(names().indexOf('Upload the readings and the report'))
   })
 
-  it('is named in the text of the dispatch input that starts it, and the spec reads the prompt before the notes', () => {
+  it('is named in the text of the dispatch input that starts it, and the spec reads the Resume sessions window before the notes', () => {
     expect(String(ci.on.workflow_dispatch.inputs.snap_e2e.description)).toContain('the first launch after an update check')
-    expect(read(SPEC_FILE)).toContain("test('the resume prompt comes first and the notes wait behind it")
+    expect(read(SPEC_FILE)).toContain("test('the Resume sessions window comes first and the notes wait behind it")
   })
 })
 

@@ -238,6 +238,39 @@ const ptyWrite = (sessionId: string, data: string): Promise<void> => page().eval
   api.pty.write(sessionId, data)
 }, { sessionId, data })
 
+/** Keeps the columns main was last given for each tab, from here on: each start's (pty:spawn) and each resize. */
+const recordSizes = (): Promise<void> => ctx!.app.evaluate(({ ipcMain }) => {
+  const last: Record<string, number> = {}
+  ;(globalThis as Record<string, unknown>).__givenCols = last
+  ipcMain.on('pty:resize', (_e, id: string, cols: number) => { last[id] = cols })
+  // A start's size is in its options: the handler main registered is called on, unchanged.
+  const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, (e: unknown, ...args: unknown[]) => unknown> })._invokeHandlers
+  const spawn = handlers.get('pty:spawn')
+  if (!spawn) throw new Error('main has no pty:spawn handler to read a start\'s size from')
+  handlers.set('pty:spawn', (e, ...args) => {
+    const [id, options] = args as [string, { cols?: number } | undefined]
+    if (options?.cols) last[id] = options.cols
+    return spawn(e, ...args)
+  })
+})
+/** The columns each of the four tabs has been given, the hidden ones too. */
+const givenCols = async (): Promise<number[]> => {
+  const last = await ctx!.app.evaluate(() => ({ ...((globalThis as Record<string, unknown>).__givenCols as Record<string, number>) }))
+  return TABS.map((t) => last[t.id] ?? 0)
+}
+/** Waits until none of these tabs has had output for `ms`: a resized console repaints, and a repaint ends a re-attaching state. */
+const quiet = (ids: string[], ms: number): Promise<void> => page().evaluate(({ ids, ms }) => new Promise<void>((done) => {
+  const api = (window as unknown as { electronAPI: { pty: { onData: (id: string, cb: () => void) => () => void } } }).electronAPI
+  let timer = 0
+  const offs: Array<() => void> = []
+  const wait = (): void => {
+    window.clearTimeout(timer)
+    timer = window.setTimeout(() => { offs.forEach((off) => off()); done() }, ms)
+  }
+  for (const id of ids) offs.push(api.pty.onData(id, wait))
+  wait()
+}), { ids, ms })
+
 /** Each card's harness pill: what of it is shown, and its model's words. */
 const fits = (): Promise<Record<string, string | null>> => page().evaluate((ids) => {
   const got: Record<string, string | null> = {}
@@ -295,8 +328,10 @@ test.describe('The sidebar, beside mockup v8', () => {
     const area = await ctx.app.evaluate(({ screen }) => screen.getPrimaryDisplay().workArea)
     const win = await ctx.app.browserWindow(ctx.page)
     await win.evaluate((w, b) => { w.setBounds(b); w.show() }, { x: area.x, y: area.y, width: Math.min(1280, area.width), height: Math.min(720, area.height) })
-    const prompt = ctx.page.getByRole('dialog', { name: /Resume previous sessions/i })
+    const prompt = ctx.page.getByRole('dialog', { name: /Resume sessions/i })
     await expect(prompt).toBeVisible({ timeout: 30_000 })
+    // Before the tabs start, so that each start's width is kept too.
+    await recordSizes()
     await prompt.getByRole('button', { name: 'Resume' }).click()
     await ctx.page.locator('[data-testid="panel-tab-running"]').click()
     await expect(ctx.page.locator('.session-card')).toHaveCount(TABS.length, { timeout: 45_000 })
@@ -426,6 +461,8 @@ test.describe('The sidebar, beside mockup v8', () => {
 
   test('a narrow sidebar: the pill beside the longest account gives up its effort, and at the floor the account goes (v7: Harness and model, as room shrinks; frame w200)', async () => {
     const before = await fits()
+    const colsBefore = await givenCols()
+    expect(colsBefore.filter((c) => c > 0), JSON.stringify(colsBefore)).toHaveLength(TABS.length)
     const handle = page().getByTestId('sidebar-resize-handle')
     const box = (await handle.boundingBox())!
     const at = { x: box.x + box.width / 2, y: 300 }
@@ -501,6 +538,11 @@ test.describe('The sidebar, beside mockup v8', () => {
     // Back to the default width for the shots after (the edge's double-click).
     await handle.dispatchEvent('dblclick')
     await expect.poll(() => aside().evaluate((el) => (el as HTMLElement).style.width), { timeout: 10_000 }).toBe('256px')
+    // Each terminal's columns follow the sidebar, the hidden tabs' a second
+    // after the width has held (terminalSize.ts): the tests after start once
+    // every tab has the default sidebar's width again, one column of
+    // rounding aside.
+    await expect.poll(async () => (await givenCols()).map((c, i) => Math.abs(c - colsBefore[i]) <= 1), { message: `every tab has its width again (was ${colsBefore.join(', ')})`, timeout: 15_000 }).toEqual(TABS.map(() => true))
   })
 
   test('the tab headers: the open tab lit, the needs-you mark, the others low (v7 frames tw and tn); then two re-attaching, and attached', async () => {
@@ -525,6 +567,10 @@ test.describe('The sidebar, beside mockup v8', () => {
     const lamp = page().getByTestId('session-header-lamp')
     await card(SHOWN).click()
     await expect(card(SHOWN)).toHaveAttribute('aria-current', 'true')
+    // A resized console repaints, and the first output is what ends the state
+    // set here. A tab whose helper is updating takes no resize to its program,
+    // so in the app no repaint comes to it.
+    await quiet([SHOWN, LONG], 750)
     for (const id of [SHOWN, LONG]) await send('remote:helperUpdate', { sessionId: id, state: 'updating' })
     for (const id of [SHOWN, LONG]) {
       await expect(shell(id)).toHaveAttribute('data-link', 'attaching', { timeout: 15_000 })
@@ -630,6 +676,9 @@ test.describe('The sidebar, beside mockup v8', () => {
       await page().waitForTimeout(500)
       await page().locator('.tab-strip').first().screenshot({ path: path.join(OUT, name), animations: 'disabled' })
     }
+    // What More tabs holds is counted on the row's own measure, a frame after the tabs are in the row (TabBar.tsx), so
+    // the open tab can be marked before the count is there: the reading below waits for it.
+    await expect(page().getByTestId('tab-over')).not.toHaveAttribute('data-off', /.*/)
     const wide = await readPages()
     record('page-tabs', wide)
     expect(wide.pinned).toEqual([true, true, false])

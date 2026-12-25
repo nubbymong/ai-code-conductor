@@ -107,7 +107,7 @@ vi.mock('../../../src/main/first-start-warmup', () => ({
 vi.mock('../../../src/main/claude-headless', () => ({ spawnClaudeHeadless: vi.fn() }))
 vi.mock('../../../src/main/help-workspace', () => ({ ensureHelpWorkspace: () => null }))
 vi.mock('../../../src/main/update-watcher', () => ({ getInstallPath: () => '', getProjectRootPath: () => '' }))
-vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn(), logDebug: vi.fn() }))
+vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn() }))
 vi.mock('../../../src/main/data-paths', () => ({
   getDataDirectory: () => nodeOs.tmpdir(), getResourcesDirectory: () => nodeOs.tmpdir(),
   setDataDirectory: vi.fn(), setResourcesDirectory: vi.fn(), isDataDirFromRegistry: () => true,

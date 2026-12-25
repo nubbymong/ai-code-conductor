@@ -186,16 +186,15 @@ export interface HeldToolLaunch {
   env: Readonly<Record<string, string | undefined>>
 }
 
-/** What a provider's heldToolLaunch answers: the launch's arguments in their
- *  relay form (the same shape it was given), or why the launch keeps its
- *  loopback route. `no-tools`: the launch names none of the app's loopback
+/** What a provider's heldToolLaunch answers: the launch's argument list in its
+ *  relay form, or why the launch keeps its loopback route. `no-tools`: the
+ *  launch names none of the app's loopback
  *  entries for this session (the built-in tools are off, or the server was not
  *  started when it was built). `unsafe-path`: a path the relay needs cannot
  *  ride the launch exactly. `cmd-line`: the launch is a cmd.exe line, or
- *  hands its arguments to one, and the relay's cannot pass that line's
- *  quoting rule. */
+ *  hands its arguments to one, which the relay's never go on. */
 export type HeldToolLaunchAnswer =
-  | { args: string[] | string }
+  | { args: string[] }
   | { refused: 'no-tools' | 'unsafe-path' | 'cmd-line' }
 
 /** 2.1.3-beta.18 section 2: what a remote launch is
@@ -241,6 +240,11 @@ export interface RemoteLaunchOptions {
    *  CLI runs on the host's own sign-in (a config with no account, or one
    *  the host's own sign-in is). */
   readonly configDir?: string
+  /** #862: the same folder under the name the CLI is given as its config
+   *  folder, where that is not `configDir` (a link inside it, on a Linux
+   *  machine: RemoteAccounts.configLink). A package puts it in its config
+   *  variable; every read of the folder the app makes stays on `configDir`. */
+  readonly cliConfigDir?: string
   /** 2.1.3-beta.20 section 3.1.4: a sign-in tab. The launch runs the CLI's
    *  own sign-in in `configDir` instead of a session, for the account of
    *  `email` when this computer knows it, by the account's own sign-in
@@ -442,6 +446,13 @@ export interface RemoteAccounts {
   /** The variable that names the CLI's config folder: the sign-out sets it
    *  to the account's folder. */
   readonly configVar: string
+  /** #862: on a Linux machine, the name of a link the `account` script makes
+   *  inside an account's folder, to the folder itself, and the CLI is given
+   *  the folder by (host-accounts.ts accountConfigLink). Claude Code takes
+   *  what is under a `.claude` folder as its own; a path with none that leads
+   *  through a link into `~/.claude` makes it ask the user before it writes.
+   *  Absent: the CLI is given the folder itself. */
+  readonly configLink?: string
   /** The CLI's own sign-out (section 3.1.8): a program name and its words. */
   readonly signOut: { readonly program: string; readonly args: readonly string[] }
   /** The package's settings part (ADR-068), the same object, where an added account takes the user's own settings on a
@@ -549,6 +560,22 @@ export interface LaunchedRunPart { cliVersion?: string }
 export interface RemoteRunFacts {
   readonly cliVersion?: string | null
   readonly rights?: RunRightsReport
+}
+
+/** 2.1.3-beta.43 (PARI42 PR 9, scope 5.6 and 5.8): the one run by which a machine renews the saved copy of its limits: the
+ *  session's own program, sign-in folder and variables, with fixed arguments. The session helper is given it in the launch and runs
+ *  it itself, with no argument from any later message and no output kept. */
+export interface RemoteLimitsReading {
+  program: string
+  args: string[]
+  env: Record<string, string>
+  /** The oldest version of the CLI on the machine that answers it; the session's own status says which one is there. */
+  minimumVersion: string
+  /** The CLI's version as its status payload says it (the kept fields of one status); null: it says none. A field of the status
+   *  the machine posts, not of the strip's: main reads it for this run alone. */
+  versionOf(status: Readonly<Record<string, unknown>>): string | null
+  /** True while this computer's own reads of the service the run asks are paused by a rate limit: nothing is run then. Absent: never. */
+  paused?(): Promise<boolean>
 }
 
 /** A provider's launch of a session on another machine through the session
@@ -660,6 +687,9 @@ export interface ProviderRemoteLaunch {
    *  limits and the account it belongs to, in the shape the helper's limits read takes (`limits.read`, and the field name
    *  `usageLimits` of an older holder): the same file as the account field's. Absent: the CLI keeps none, and nothing asks. */
   limitsCopyFile?(options: RemoteLaunchOptions, machine: RemoteLaunchMachine): string | null
+  /** 2.1.3-beta.43 (PARI42 PR 9, scope 5.8): how the CLI renews that copy by itself, for a session's launch. Null for a start that
+   *  has none (a sign-in). Absent: the CLI has no such run, and its saved copy is only read. */
+  limitsReading?(options: RemoteLaunchOptions, machine: RemoteLaunchMachine, helper: RemoteHelperCommands): RemoteLimitsReading | null
   /** 2.1.3-beta.42 (PARI42 PR 8, D15): the field of the CLI's sign-in file on the machine whose value is one of two words,
    *  `apiKey` or `account`, read at each start by an installed helper that knows the name. Absent or null: not read. */
   signInMethodField?(options: RemoteLaunchOptions, machine: RemoteLaunchMachine): RemoteHostField | null
@@ -818,7 +848,7 @@ export interface LifecycleCore {
   accountOf(sessionId: string): { readonly provider: ProviderId; readonly id: string | null } | null
   codexRunWriters(codexRun: IPty): { write: (data: string) => void; writeColourAnswer: (bytes: string) => void }
   bindCodexLease(sessionId: string, lease: AccountLease): void
-  bindCodexPane(binding: { sessionId: string; codexRun: IPty; runScreen: SessionRunScreen | undefined; cols: number; rows: number; write: (data: string) => void; writeColourAnswer: (bytes: string) => void }): { filter(data: string): string }
+  bindCodexPane(binding: { sessionId: string; codexRun: IPty; runScreen: SessionRunScreen | undefined; cols: number; rows: number; write: (data: string) => void; writeColourAnswer: (bytes: string) => void; version?: string | null }): { filter(data: string): string }
   /** B1e: a gateway token the kill before a take-over
    *  kept for a session served while its tab was not shown is settled:
    *  `replaced` when the take-over wrote its own over it. */
@@ -886,6 +916,9 @@ export interface LocalLaunchStarted {
    *  neither, and the manager reads the folder it gave. */
   readonly launchCwd?: string
   readonly conversation?: string | null
+  /** Whether anything this start gave the run can report a move to another conversation (read from what was written
+   *  for the run, not from a setting). Read only for a provider the transcript binder records; absent: nothing. */
+  readonly reportsMoves?: boolean
   /** The launch line the manager types into that shell after its short wait, while the run is still the registered
    *  one (absent: the program was started directly, and nothing is typed). */
   readonly typedLine?: string
@@ -954,6 +987,8 @@ export interface ProviderLocalLaunch {
 export interface KeptRunStart {
   readonly since: number
   readonly full?: true
+  /** The Codex version the run was started with. */
+  readonly version?: string
 }
 
 /** A kept session as the session helper's record gives it to a take-over
@@ -1035,6 +1070,9 @@ export interface ProviderLifecycle<Bind = unknown> {
   unbind(sessionId: string, core: LifecycleCore): void
   /** What it knows of the session, for its release by an app update. */
   describe(sessionId: string, core: LifecycleCore): LifecycleFacts
+  /** A take-over's answer to LocalLaunchStarted.reportsMoves, asked right after takeOver: the kept run's. Absent:
+   *  nothing. */
+  keptRunReportsMoves?(sessionId: string): boolean
   // S2.7: what pty-manager.ts and the launch bindings ask of the provider's own
   // run part, tab facts and records, each by a neutral name; a provider that
   // keeps none of them has none of these. pty-manager.ts's exports whose body
@@ -1172,9 +1210,10 @@ export interface TelemetrySource {
   /** Codex (P3.10): the session's own hook reported `rolloutPath` as the
    *  conversation it is on. The watcher claims it exactly (it checks the
    *  path is a rollout inside its realm whose session_meta names the id in
-   *  its name), or confirms the claim it has. Returns what it claimed, or
-   *  null when the path is refused. */
-  noteExactRollout?(rolloutPath: string): { id: string; cwd: string } | null
+   *  its name), or confirms the claim it has. Returns what it claimed,
+   *  `not-the-users` for a rollout the user did not start (#878), or null
+   *  when the path is refused. */
+  noteExactRollout?(rolloutPath: string): { id: string; cwd: string } | 'not-the-users' | null
   /** Codex (P3.10): another session's hook proved `rolloutPath` is that
    *  session's conversation: a claim of it here that was only inferred is
    *  let go, and claiming goes on. True when a claim was let go. */
@@ -1249,6 +1288,17 @@ export interface AttentionHookTraits {
    *  question on the screen does not let type: a prompt then answers every
    *  question, a sub-agent's too. */
   readonly promptIsAlwaysTheUsers?: boolean
+  /** Whether a prompt event's text is one the CLI made itself (a task or an
+   *  agent reporting back), not its user's words (#882). */
+  readonly promptIsItsOwn?: (text: string) => boolean
+}
+
+/** 2.1.3-beta.43 (ADR-061): see SessionProvider.heldToolPost. `refusal`
+ *  answers why one launch's tool events stay commands, a short sentence for
+ *  the app's log with no address, token or path in it, or null when they may
+ *  go by http. It only reads files. */
+export interface HeldToolPost {
+  refusal(launch: { settingsPath: string; cwd: string; env: Readonly<Record<string, string>>; version: string | null }): Promise<string | null>
 }
 
 export interface SessionProvider {
@@ -1343,6 +1393,10 @@ export interface SessionProvider {
    *  letters and digits) of at most 64 characters, none twice. Absent, a
    *  session switched by its launch keeps its hooks as they are. */
   readonly heldHookKinds?: readonly string[]
+  /** Optional -- Claude only (2.1.3-beta.43, ADR-061): a CLI that can send a
+   *  held session's two tool events to its holder by http, with no process
+   *  started for them. Absent: every hook of its held sessions is a command. */
+  readonly heldToolPost?: HeldToolPost
   /** Optional -- #855: the tools by which the CLI asks the user a question and
    *  waits for the answer, as its hook events name them (Codex:
    *  request_user_input). The start of such a call raises Needs you
@@ -1495,6 +1549,8 @@ export interface ScreenQuestionReading {
   unhooked?: true
   /** The CLI's composer is on the screen. */
   composer?: true
+  /** A question drawn above the composer, which it leaves free, told by no hook (#882). */
+  aboveComposer?: true
 }
 
 /** WP2 PR 4, P4.1: main's own pane of a session's run (bounded, headless, fed
@@ -1530,9 +1586,11 @@ export interface SessionRunScreen {
    *  a pane, by the stricter check for a screen a remote machine drew (the
    *  footer naming one of `models`, where known); `sandbox` (2.1.3-beta.35,
    *  CXSB), where the run's sandbox states go (the tab's window): absent,
-   *  nowhere. A package that reads no screen of its own does nothing with
-   *  it. */
-  open(sessionId: string, opts: { cols: number; rows: number; write: (data: string) => void; current: () => boolean; clamp: (data: string, state: { residual: string }) => string; held?: () => (() => Promise<HeldScreenRows>) | undefined; remote?: { read: () => Promise<HeldScreenRows>; models: () => RunFooterModels | null; system?: 'windows' | 'posix'; sandbox?: (state: SessionSandboxState | null) => void } }): void
+   *  nowhere. `startedVersion`: the CLI version the run was started with, where
+   *  known; for a run launched on another machine it is the version that
+   *  machine's last Check read, and none for one only attached to. A package
+   *  that reads no screen of its own does nothing with it. */
+  open(sessionId: string, opts: { cols: number; rows: number; write: (data: string) => void; current: () => boolean; clamp: (data: string, state: { residual: string }) => string; held?: () => (() => Promise<HeldScreenRows>) | undefined; remote?: { read: () => Promise<HeldScreenRows>; models: () => RunFooterModels | null; system?: 'windows' | 'posix'; sandbox?: (state: SessionSandboxState | null) => void }; startedVersion?: () => string | null | undefined }): void
   /** The run's output, as its terminal receives it. */
   feed(sessionId: string, data: string): void
   /** Keep the pane at the real pane's size (a holder keeps its own). */
@@ -1572,10 +1630,6 @@ export interface SessionRunScreen {
    *  'idle' only at the ready prompt; null for any other text, which is not
    *  typed. Absent: the package has none of its own to type this way. */
   controlLine?(command: string): 'take' | 'idle' | null
-  /** 2.1.3-beta.42 (#847): what the run's own record says it may do, told as it is read (main's reading of the record here,
-   *  or the helper's on another machine): the rule that types text reads the turn's Plan mode from it where the screen does
-   *  not say it. Absent: the package needs no such word. */
-  noteRights?(sessionId: string, rights: RunRightsReport): void
   /** ADR-032 (plan 2.1.3-beta.21 phase 2): the CLI's own clipboard image
    *  paste on the package's own screen reading, after anything already in
    *  flight for the run (the door member `clipboard` says what it does).
@@ -1607,8 +1661,9 @@ export interface SessionRunScreen {
    *  caller named one. A rule that reads the screen answers whether it was
    *  delivered, waiting up to `readyWaitMs`; a rule that holds the line for
    *  later answers nothing and tells the canvas itself. */
-  marker?(sessionId: string, line: string, opts: { readyWaitMs: number; canvasId?: string }, typing: RunScreenTyping): void | Promise<SubmitTextResult>
-  /** Ask Conductor's question (askQuestion, handOffAskQuestion), for a
+  marker?(sessionId: string, line: string, opts: { readyWaitMs: number; canvasId?: string; onWaiting?: () => void }, typing: RunScreenTyping): void | Promise<SubmitTextResult>
+  /** Ask Conductor's question (askQuestion, handOffAskQuestion; a provider
+   *  without it takes a live tab's through `prompt`), for a
    *  session that launched as Ask, waiting up to `readyWaitMs` for the
    *  ready, empty composer; `removed` is told how many characters were taken
    *  out first, when any were, because the prompt would drop them. Logs the

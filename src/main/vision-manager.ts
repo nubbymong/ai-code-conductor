@@ -35,6 +35,7 @@ import {
 } from './vision-browser-owner'
 import type { GlobalVisionConfig } from '../shared/types'
 import { visionPageGoneWords } from '../shared/agent-tools'
+import { cleanLogHead } from './log-clean'
 
 export { VisionPortHeldError, VisionStartCancelledError }
 
@@ -1462,7 +1463,7 @@ async function startThroughHelper(executable: string, args: string[], headless: 
   const helperArgs = ['start', ...(headless ? ['--hide'] : []), '--cwd', path.win32.dirname(executable), '--', executable, ...args]
   return new Promise((resolve, reject) => {
     const startedNothing = (why: string) => {
-      logInfo(`[vision] The session helper could not start the vision browser (${why.slice(0, 300)}); it is started directly`)
+      logInfo(`[vision] The session helper could not start the vision browser (${cleanLogHead(why, 300)}); it is started directly`)
       resolve(null)
     }
     // The helper never ran, so Node's message ("Command failed: <helper> start
@@ -1472,7 +1473,7 @@ async function startThroughHelper(executable: string, args: string[], headless: 
       resolve(null)
     }
     const noAnswer = (why: string) => {
-      logInfo(`[vision] The session helper did not say whether it started the vision browser (${why.slice(0, 300)}); it is not started again, and the next launch ends it if it runs`)
+      logInfo(`[vision] The session helper did not say whether it started the vision browser (${cleanLogHead(why, 300)}); it is not started again, and the next launch ends it if it runs`)
       reject(new Error('the session helper did not say whether it started the vision browser; vision was not started'))
     }
     try {
@@ -1653,7 +1654,8 @@ async function runStart(mine: number, browser: 'chrome' | 'edge', debugPort: num
   const args = buildBrowserLaunchArgs(debugPort, profileDir, headless, url)
 
   const command = `"${executable}" ${args.join(' ')}`
-  logInfo(`[vision] Launching browser: ${command}`)
+  // The program, its port and its own profile folder, never the address it opens.
+  logInfo(`[vision] Launching browser: "${executable}" --remote-debugging-port=${debugPort} --user-data-dir=${profileDir}`)
   // Windows: through the session helper when it can, so the browser keeps
   // none of the app's handles; it is then tracked by pid and creation time.
   const started = await startThroughHelper(executable, args, headless)

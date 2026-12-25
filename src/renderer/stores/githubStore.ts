@@ -18,6 +18,7 @@ import {
   GITHUB_CONFIG_UNREADABLE,
 } from '../../shared/github-constants'
 import { effectiveToggleMap, resolveAiUsageTargetId } from '../../shared/github-features'
+import { DEFAULT_PANEL_WIDTH } from '../lib/githubPanelWidth'
 import { useSettingsStore } from './settingsStore'
 import { trackUsage } from './tipsStore'
 
@@ -102,8 +103,6 @@ interface GitHubStoreState {
   loadAiUsage: (force?: boolean) => Promise<void>
   handleAiUsageUpdate: (payload: AiUsagePayload) => void
 }
-
-const DEFAULT_PANEL_WIDTH = 340
 
 // Serializes toggle writes: each action re-reads state AFTER the previous
 // write's loadConfig() so rapid UI clicks cannot read-modify-write from the

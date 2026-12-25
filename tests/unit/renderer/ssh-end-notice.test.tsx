@@ -442,7 +442,9 @@ describe('the End notice is above every other dialog', () => {
     const app = fs.readFileSync(path.resolve(__dirname, '../../../src/renderer/App.tsx'), 'utf8')
     const noticeAt = app.indexOf('<SshEndNoticeDialog />')
     expect(noticeAt).toBeGreaterThan(app.indexOf('<SshCloseDialog />'))
-    expect(noticeAt).toBeGreaterThan(app.indexOf('<CloseDialog'))
+    const closeAt = app.indexOf('<KeepRunningDialog')
+    expect(closeAt).toBeGreaterThan(0)
+    expect(noticeAt).toBeGreaterThan(closeAt)
   })
 
   it('over an open SSH close dialog: it takes the focus and the keys, Escape closes only the notice, and focus goes back', async () => {

@@ -100,6 +100,7 @@ vi.mock('../../../src/renderer/stores/sshCloseStore', () => ({ forgetSessionBrow
 vi.mock('../../../src/renderer/ptyTracker', () => ({
   hasSpawned: (id: string) => H.spawned.has(id),
   markSpawned: (id: string) => { H.spawned.add(id); const t = ++H.counter.last; H.tokens.set(id, t); return t },
+  markTakenOver: () => {},
   isCurrentSpawn: (id: string, t: number | undefined) => H.spawned.has(id) && t !== undefined && H.tokens.get(id) === t,
   clearSpawned: (id: string) => { H.spawned.delete(id); H.tokens.delete(id) },
   currentSpawnToken: (id: string) => H.tokens.get(id),
@@ -120,7 +121,6 @@ vi.mock('../../../src/renderer/stores/pasteHintStore', () => {
   const st = { show: () => {} }
   return { usePasteHintStore: Object.assign((sel: any) => sel(st), { getState: () => st }) }
 })
-vi.mock('../../../src/renderer/utils/inputDiagnostics', () => ({ installInputDiagnostics: () => () => {}, describeBytes: () => '' }))
 vi.mock('../../../src/renderer/components/terminal', () => ({ ScrollToBottomButton: () => null }))
 vi.mock('../../../src/renderer/hooks/useStatuslineSubscription', () => ({ useStatuslineSubscription: () => {} }))
 vi.mock('../../../src/renderer/hooks/useEffortSubscription', () => ({ useEffortSubscription: () => {} }))
@@ -139,7 +139,6 @@ let sendData: ((data: string) => void) | null = null
     onData: vi.fn((_id: string, cb: (data: string) => void) => { sendData = cb; return () => { if (sendData === cb) sendData = null } }),
     onExit: vi.fn(() => () => {}),
   },
-  inputDebug: { enabled: vi.fn(async () => false), log: vi.fn() },
   clipboard: { readText: vi.fn(async () => '') },
   ssh: { onSessionInfo: vi.fn(() => () => {}), onFlowState: vi.fn(() => () => {}) },
 }

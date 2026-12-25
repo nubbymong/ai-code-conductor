@@ -71,11 +71,10 @@ const h = vi.hoisted(() => {
       const io = (): void => { if (rec.failWith) throw Object.assign(new Error('broken pipe'), { code: rec.failWith }) }
       rec.handle = {
         pid: state.nextPid++, cols: 80, rows: 24, process: file,
-        // H3: the debug capture's listener, added after the adoption, known by what it calls (a launch may add another
-        // before it: the second provider's watch of a bundled console on Windows). H1: the first listener, the output
-        // route's, the last statement of a launch before its adoption, after its claims.
+        // H1: the first listener is the output route's, the last statement of a launch before its adoption, after its
+        // claims. A launch may add another after it (the second provider's watch of a bundled console on Windows).
         onData: (cb: (d: string) => void) => {
-          state.maybeThrow(String(cb).includes('isDebugModeEnabled') ? 'debug onData' : dataCbs.length === 0 ? 'output onData' : 'onData')
+          state.maybeThrow(dataCbs.length === 0 ? 'output onData' : 'onData')
           dataCbs.push(cb)
           return { dispose() {} }
         },
@@ -174,7 +173,7 @@ vi.mock('../../../src/main/hooks', async (importOriginal) => ({
   getGateway: () => ({ status: () => ({ enabled: true, listening: true, port: 51234 }), registerSession: () => '0f8b6a2c-1d3e-4f50-9a61-7b2c3d4e5f60', unregisterSession: () => h.fx('gatewayUnregister') }),
   isExactBindSourceActive: () => true,
 }))
-vi.mock('../../../src/main/hooks/session-hooks-writer', () => ({ injectHooks: () => {} }))
+vi.mock('../../../src/main/hooks/session-hooks-writer', () => ({ injectHooks: () => true }))
 vi.mock('../../../src/main/hooks/per-session-settings', () => ({
   writeLocalSessionSettings: () => { h.onSettingsWrite?.(); h.fx('writeLocalSessionSettings'); return path.join(h.root, 'settings.json') },
   writeLocalSessionMcpConfig: () => path.join(h.root, 'mcp.json'),
@@ -457,10 +456,10 @@ describe('H4: a write or resize error ends the run through the release table', (
 describe('H3: a launch that throws after its process was adopted ends that process and the session', () => {
   /** The statements between the adoption and the exit point that can throw, by the tab kinds that reach each. */
   const AT: Record<Kind | More, string[]> = {
-    agent: ['onExit', 'noteLaunchProvider', 'guardSessionPty', 'updateSessionMeta', 'startWatchdog', 'bindLoggingRun', 'registerRun', 'debug onData', 'markPtySessionAlive'],
-    terminal: ['onExit', 'guardSessionPty', 'updateSessionMeta', 'bindLoggingRun', 'debug onData', 'markPtySessionAlive'],
+    agent: ['onExit', 'noteLaunchProvider', 'guardSessionPty', 'updateSessionMeta', 'startWatchdog', 'bindLoggingRun', 'registerRun', 'markPtySessionAlive'],
+    terminal: ['onExit', 'guardSessionPty', 'updateSessionMeta', 'bindLoggingRun', 'markPtySessionAlive'],
     // The second provider's tab: its own log binder (off here), not the transcript binder's run.
-    second: ['onExit', 'noteLaunchProvider', 'guardSessionPty', 'updateSessionMeta', 'startWatchdog', 'bindLoggingRun', 'debug onData', 'markPtySessionAlive'],
+    second: ['onExit', 'noteLaunchProvider', 'guardSessionPty', 'updateSessionMeta', 'startWatchdog', 'bindLoggingRun', 'markPtySessionAlive'],
   }
   // A held row (S2.9) is handed no call (its walk lets go of what a tab holds under it): not in these journals.
   const CALLED = RELEASE_ROWS.filter((r) => !('held' in r && r.held))

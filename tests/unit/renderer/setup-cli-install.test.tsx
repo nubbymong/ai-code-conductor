@@ -69,7 +69,9 @@ const windowApi = { close: vi.fn(), minimize: vi.fn(), maximize: vi.fn(), isMaxi
 const writeText = vi.fn(async () => undefined)
 Object.defineProperty(globalThis.navigator, 'clipboard', { value: { writeText }, configurable: true })
 
-vi.mock('@xterm/xterm', () => ({ Terminal: class { cols = 80; rows = 24; loadAddon() {} open() {} write() {} writeln() {} onData() {} dispose() {} focus() {} } }))
+/** What the screen's terminals were written. */
+const written = vi.hoisted(() => [] as string[])
+vi.mock('@xterm/xterm', () => ({ Terminal: class { cols = 80; rows = 24; loadAddon() {} open() {} write(text: string) { written.push(text) } writeln() {} onData() {} dispose() {} focus() {} } }))
 vi.mock('@xterm/addon-fit', () => ({ FitAddon: class { fit() {} } }))
 
 // The terminal opens once its container has a size, which jsdom never gives.
@@ -98,6 +100,7 @@ beforeEach(() => {
   providerAccounts.installRecipes.mockResolvedValue(RECIPES)
   exits.clear()
   order.length = 0
+  written.length = 0
   ;(globalThis as any).ResizeObserver = class { observe() {} disconnect() {} }
   ;(globalThis as any).requestAnimationFrame = (cb: (t: number) => void) => setTimeout(() => cb(0), 0)
   ;(window as unknown as { electronPlatform?: string }).electronPlatform = 'win32'
@@ -199,6 +202,17 @@ describe('first-run setup: installing Claude Code from the setup screen', () => 
     expect(setup.spawnCliSetup).toHaveBeenCalledTimes(1)
   })
 
+  it.each([[0, 'Claude CLI setup complete. Click Done to continue.'], [-1, 'The setup terminal ended with code -1. Click Done to continue.']] as const)(
+    'the setup terminal ending with %i says so, and only a clean end is called complete (#870)', async (code, said) => {
+      setup.probeCli.mockResolvedValue({ installed: true, path: 'C:\\Users\\u\\.local\\bin\\claude.exe', probe: 'PATH walk' })
+      await renderMissing()
+      await act(async () => { exits.get('__cli_setup__')!(code) })
+      expect(written.join('')).toContain(said)
+      expect(written.join('').includes('setup complete')).toBe(code === 0)
+      // The button those words name is the one the screen shows.
+      expect(byTest('setup-cli-finish')!.textContent).toBe('Done')
+    })
+
   it('when it ends and Claude Code is still not found, the screen says so with the exit code and what to do; Check again and Back stay', async () => {
     await renderMissing()
     const id = await startInstall(NPM)
@@ -214,10 +228,24 @@ describe('first-run setup: installing Claude Code from the setup screen', () => 
     const probes = setup.probeCli.mock.calls.length
     await click('setup-cli-install-retry')
     expect(setup.probeCli.mock.calls.length).toBe(probes + 1)
-    // An ended command is not killed on the way out.
-    await click('setup-cli-install-back')
+    // Its id is let go of on the way out, ended or not: main keeps a copy of what its terminal was sent (#848).
     expect(pty.kill).not.toHaveBeenCalled()
+    await click('setup-cli-install-back')
+    expect(pty.kill.mock.calls).toEqual([[id]])
     expect(byTest('setup-cli-missing')).not.toBeNull()
+  })
+
+  it('the command ends with Claude Code found: setup goes on, and the ended terminal\'s id is let go of, once', async () => {
+    await renderMissing()
+    const id = await startInstall(NATIVE)
+    setup.probeCli.mockResolvedValue({ installed: true, path: 'C:\\Users\\u\\.local\\bin\\claude.exe', probe: 'PATH walk' })
+    await act(async () => { exits.get(id)!(0) })
+    await settle()
+    expect(byTest('setup-cli-install')).toBeNull()
+    expect(pty.kill.mock.calls).toEqual([[id]])
+    await act(async () => { root.unmount() })
+    expect(pty.kill.mock.calls).toEqual([[id]])
+    root = createRoot(container)
   })
 
   it('a command that ends with code 0 is not said to have failed', async () => {
@@ -272,12 +300,13 @@ describe('first-run setup: installing Claude Code from the setup screen', () => 
     expect(byTest('setup-cli-install-retry')).toBeNull()
     expect(byTest('setup-cli-install-stop')).toBeNull()
     expect(setup.spawnCliSetup).not.toHaveBeenCalled()
-    // The install ends: setup checks again by itself and goes on, nothing stopped.
+    // The install ends: setup checks again by itself and goes on, nothing stopped before it ended.
+    expect(pty.kill).not.toHaveBeenCalled()
     await act(async () => { exits.get(id)!(0) })
     await settle()
     expect(byTest('setup-cli-install')).toBeNull()
     expect(setup.spawnCliSetup).toHaveBeenCalledTimes(1)
-    expect(pty.kill).not.toHaveBeenCalled()
+    expect(pty.kill.mock.calls).toEqual([[id]])
   })
 
   it('Windows: the screen says the installer can be quiet, that setup checks again by itself when it ends, when to press Check again, and that Back stops the install; never "press Back" at a prompt', async () => {

@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { EventEmitter } from 'node:events'
-import { sliceChangelog, fetchChangelog, CHANGELOG_DEADLINE_MS } from '../../src/main/sentinel/sentinel-changelog'
+import { sliceChangelog, fetchChangelog, CHANGELOG_DEADLINE_MS, CHANGELOG_MAX_BYTES } from '../../src/main/sentinel/sentinel-changelog'
+import { logInfo } from '../../src/main/debug-logger'
 
 const md = `# Changelog\n\n## 2.1.0\n- Hooks now require matcher-wrapped arrays\n\n## 2.0.14\n- Fix foo\n\n## 2.0.13\n- Old entry\n`
 
@@ -19,101 +19,97 @@ describe('sliceChangelog', () => {
   })
 })
 
-// PR 4 (owner answers, the Sentinel chase): the changelog request against a
-// faked `https` module (no network). `trickle`: a reply that sends a little
-// every few seconds and never ends (each chunk resets a socket's idle timer).
-// `cutShort`: a 200 reply whose connection closes before its end. `sync`: the
-// answer arrives before the request call returns (Node never does this; the
-// read must not depend on it). `resumed` and `closed` record whether a reply
-// was drained or its connection closed.
-type FakeRes = EventEmitter & { statusCode: number; resume: () => void; setEncoding: (e: string) => void; destroy: () => void }
-const httpsMock = vi.hoisted(() => ({ status: 200, chunks: [] as string[], trickle: false, cutShort: false, sync: false, error: null as null | Error, requests: [] as Array<Record<string, unknown>>, timers: [] as Array<ReturnType<typeof setInterval>>, resumed: 0, closed: 0 }))
-vi.mock('https', () => ({
-  request: (opts: Record<string, unknown>, onRes: (res: FakeRes) => void) => {
-    httpsMock.requests.push(opts)
-    const req = new EventEmitter() as EventEmitter & { end: () => void; destroy: (e?: Error) => void; destroyed: boolean }
-    req.destroyed = false
-    let res: FakeRes | null = null
-    req.destroy = (e?: Error) => {
-      if (req.destroyed) return
-      req.destroyed = true
-      httpsMock.closed++
-      for (const t of httpsMock.timers) clearInterval(t)
-      if (e) req.emit('error', e)
-      if (res) res.emit('close')
-      req.emit('close')
-    }
-    const answer = () => {
-      if (httpsMock.error) { req.emit('error', httpsMock.error); req.emit('close'); return }
-      res = Object.assign(new EventEmitter(), { statusCode: httpsMock.status, resume: () => { httpsMock.resumed++ }, setEncoding: () => {}, destroy: () => req.destroy() })
-      onRes(res)
-      if (httpsMock.trickle) { httpsMock.timers.push(setInterval(() => { if (!req.destroyed) res!.emit('data', '- one more line\n') }, 5000)); return }
-      for (const c of httpsMock.chunks) { if (req.destroyed) return; res.emit('data', c) }
-      if (req.destroyed) return
-      if (httpsMock.cutShort) { res.emit('close'); req.emit('close'); return }
-      res.emit('end'); res.emit('close'); req.emit('close')
-    }
-    req.end = () => { if (!httpsMock.sync) queueMicrotask(answer) }
-    if (httpsMock.sync) answer()
-    return req
-  },
-}))
+// #844: the changelog is read through the one reader for the pages of
+// Anthropic that Sentinel reads (public-text-read.ts), here with a stand-in
+// for fetch: each answer in turn (the last repeats), every ask recorded. No
+// network, and no other way out either.
+vi.mock('https', () => ({ request: () => { throw new Error('the changelog is not read this way') } }))
+vi.mock('../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn() }))
+
+type Init = Parameters<Parameters<typeof fetchChangelog>[1] & object>[1]
+function net(...answers: Array<() => Response | Promise<Response>>) {
+  const calls: Array<{ url: string; init: Init }> = []
+  vi.stubGlobal('fetch', async (url: string, init: Init) => {
+    calls.push({ url, init })
+    return answers[Math.min(calls.length, answers.length) - 1]()
+  })
+  return calls
+}
+const reply = (body: string, headers: Record<string, string> = {}) => () => new Response(body, { status: 200, headers })
+const said = () => vi.mocked(logInfo).mock.calls.map((c) => String(c[0])).join('\n')
 afterEach(() => {
-  for (const t of httpsMock.timers) clearInterval(t)
   vi.useRealTimers()
-  Object.assign(httpsMock, { status: 200, chunks: [], trickle: false, cutShort: false, sync: false, error: null, requests: [], timers: [], resumed: 0, closed: 0 })
+  vi.unstubAllGlobals()
+  vi.mocked(logInfo).mockClear()
 })
 
 describe('fetchChangelog: only the changelog itself, within a deadline (PR 4, the Sentinel chase)', () => {
-  it('200: the changelog text, from the one place it is read [host]', async () => {
-    httpsMock.chunks = [md.slice(0, 20), md.slice(20)]
+  it('200: the changelog text, from the one place it is read, with no credentials [host]', async () => {
+    const calls = net(reply(md))
     expect(await fetchChangelog()).toBe(md)
-    expect(httpsMock.requests[0]).toMatchObject({ hostname: 'raw.githubusercontent.com', path: '/anthropics/claude-code/main/CHANGELOG.md', method: 'GET' })
+    expect(calls.map((c) => c.url)).toEqual(['https://raw.githubusercontent.com/anthropics/claude-code/main/CHANGELOG.md'])
+    expect(calls[0].init).toMatchObject({ redirect: 'manual', credentials: 'omit' })
+    expect(calls[0].init.headers['user-agent']).toBe('ai-code-conductor-sentinel')
   })
 
-  it('any other answer (a proxy refusing, a limit, a server error, a redirect) is "could not be read", never notes to analyse [host]', async () => {
+  it('any other answer (a proxy refusing, a limit, a server error, a redirect elsewhere) is "could not be read", never notes to analyse [host]', async () => {
     for (const status of [301, 403, 404, 407, 429, 500, 503]) {
-      httpsMock.status = status
-      httpsMock.chunks = ['<html><body>Access denied by proxy</body></html>']
+      net(() => new Response('<html><body>Access denied by proxy</body></html>', { status }))
       expect(await fetchChangelog(), String(status)).toBeNull()
+      expect(said()).toContain(`changelog could not be read: ${status < 400 ? 'a redirect with no address' : `HTTP ${status}`}`)
     }
+    for (const to of ['https://example.com/anthropics/claude-code/main/CHANGELOG.md', '/someone-else/claude-code/main/CHANGELOG.md']) {
+      const calls = net(() => new Response(null, { status: 302, headers: { location: to } }), reply(md))
+      expect(await fetchChangelog(), to).toBeNull()
+      expect(calls, to).toHaveLength(1)
+    }
+    expect(said()).not.toContain('Access denied')
+  })
+
+  it('any other answer closes its connection at once; its body is not read on with no deadline [host]', async () => {
+    let closed = 0
+    net(() => new Response(new ReadableStream({
+      start(c) { c.enqueue(new TextEncoder().encode('<html><body>Proxy authentication required</body></html>')) },
+      cancel() { closed++ },
+    }), { status: 407 }))
+    expect(await fetchChangelog()).toBeNull()
+    expect(closed).toBe(1)
+  })
+
+  it('the file as it is today fits several times over [host]', async () => {
+    const grown = 'x'.repeat(4 * 1024 * 1024)
+    net(reply(grown))
+    expect(await fetchChangelog()).toBe(grown)
+    expect(CHANGELOG_MAX_BYTES).toBe(8 * 1024 * 1024)
+    net(reply(md, { 'content-length': String(CHANGELOG_MAX_BYTES + 1) }))
+    expect(await fetchChangelog()).toBeNull()
   })
 
   it('a reply that keeps trickling in is given up at the deadline, not waited on forever [host]', async () => {
     vi.useFakeTimers()
-    httpsMock.trickle = true
+    let timer: ReturnType<typeof setInterval> | undefined
+    net(() => new Response(new ReadableStream({
+      start(c) { timer = setInterval(() => c.enqueue(new TextEncoder().encode('- one more line\n')), 5000) },
+      cancel() { clearInterval(timer) },
+    }), { status: 200 }))
     const p = fetchChangelog()
     await vi.advanceTimersByTimeAsync(CHANGELOG_DEADLINE_MS + 1)
     expect(await Promise.race([p, Promise.resolve('still waiting')])).toBeNull()
     expect(CHANGELOG_DEADLINE_MS).toBeLessThanOrEqual(30_000)
+    clearInterval(timer)
   })
 
   it('no network: null [host]', async () => {
-    httpsMock.error = new Error('getaddrinfo ENOTFOUND raw.githubusercontent.com')
+    net(async () => { throw new TypeError('fetch failed') })
     expect(await fetchChangelog()).toBeNull()
-  })
-
-  it('any other answer closes its connection at once; its body is not read on with no deadline [host]', async () => {
-    httpsMock.status = 407
-    httpsMock.chunks = ['<html><body>Proxy authentication required</body></html>']
-    expect(await fetchChangelog()).toBeNull()
-    expect(httpsMock.closed).toBe(1)
-    expect(httpsMock.resumed).toBe(0)
   })
 
   it('a 200 reply cut off before its end is "could not be read", never part of the text [host]', async () => {
-    vi.useFakeTimers()
-    httpsMock.chunks = ['## 2.1.0\n- Hooks now req']
-    httpsMock.cutShort = true
-    const p = fetchChangelog()
-    await vi.advanceTimersByTimeAsync(1)
-    expect(await Promise.race([p, Promise.resolve('still waiting')])).toBeNull()
-  })
-
-  it('an answer that arrives before the request call returns is still read in full [host]', async () => {
-    httpsMock.sync = true
-    httpsMock.chunks = [md]
-    expect(await fetchChangelog()).toBe(md)
+    net(() => new Response(new ReadableStream({
+      start(c) { c.enqueue(new TextEncoder().encode('## 2.1.0\n- Hooks now req')) },
+      pull(c) { c.error(new TypeError('terminated')) },
+    }), { status: 200 }))
+    expect(await fetchChangelog()).toBeNull()
   })
 })
 

@@ -55,6 +55,9 @@ vi.mock('electron', () => ({
   session: { fromPartition: vi.fn(() => ({ cookies: { set: vi.fn() }, clearStorageData: vi.fn() })) },
 }))
 vi.mock('../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logError: vi.fn() }))
+/** The accounts whose saved session end was brought up to the live one. */
+const followed: string[] = []
+vi.mock('../../src/main/account-web/web-session-expiry', () => ({ refreshClaudeWebExpiry: async (id: string) => { followed.push(id) } }))
 
 const { openArtifacts, ARTIFACTS_URL } = await import('../../src/main/account-web/artifacts')
 const { webPartitionForProfile } = await import('../../src/shared/account-web-session')
@@ -98,6 +101,14 @@ describe('every window on an account partition blocks downloads', () => {
 })
 
 describe('the artifacts window', () => {
+  it("brings the saved end of the account's session up to the live one as it closes", () => {
+    followed.length = 0
+    openArtifacts('profile-ends1')
+    expect(followed).toEqual([])
+    created[0].win.close()
+    expect(followed).toEqual(['profile-ends1'])
+  })
+
   it('opens on THAT ACCOUNT’S partition — never a shared one', () => {
     openArtifacts('profile-p1a')
     openArtifacts('profile-p1b')

@@ -124,6 +124,7 @@ vi.mock('../../../src/renderer/stores/sshCloseStore', () => ({ forgetSessionBrow
 vi.mock('../../../src/renderer/ptyTracker', () => ({
   hasSpawned: (id: string) => H.spawned.has(id),
   markSpawned: (id: string) => { H.spawned.add(id); const t = ++H.counter.last; H.tokens.set(id, t); return t },
+  markTakenOver: () => {},
   isCurrentSpawn: (id: string, t: number | undefined) => H.spawned.has(id) && t !== undefined && H.tokens.get(id) === t,
   clearSpawned: (id: string) => { H.spawned.delete(id); H.tokens.delete(id) },
   killSessionPty: () => {},
@@ -143,7 +144,6 @@ vi.mock('../../../src/renderer/stores/pasteHintStore', () => {
   const st = { show: () => {} }
   return { usePasteHintStore: Object.assign((sel: any) => sel(st), { getState: () => st }) }
 })
-vi.mock('../../../src/renderer/utils/inputDiagnostics', () => ({ installInputDiagnostics: () => () => {}, describeBytes: () => '' }))
 vi.mock('../../../src/renderer/components/terminal', () => ({ ScrollToBottomButton: () => null }))
 vi.mock('../../../src/renderer/hooks/useStatuslineSubscription', () => ({ useStatuslineSubscription: () => {} }))
 vi.mock('../../../src/renderer/hooks/useEffortSubscription', () => ({ useEffortSubscription: () => {} }))
@@ -168,13 +168,15 @@ const spawn = vi.fn((_id: string, _opts: Record<string, unknown>) => Promise.res
     onExit: vi.fn(() => () => {}),
   },
   ptyIntegrity: { report: vi.fn() },
-  inputDebug: { enabled: vi.fn(async () => false), log: vi.fn() },
   clipboard: { readText: vi.fn(async () => '') },
   ssh: { onSessionInfo: vi.fn(() => () => {}), onFlowState: vi.fn(() => () => {}) },
 }
 
+/** The pane's laid-out size, under the test's control. */
+const pane = { width: 800, height: 600 }
 Element.prototype.getBoundingClientRect = function () {
-  return { width: 800, height: 600, top: 0, left: 0, right: 800, bottom: 600, x: 0, y: 0, toJSON() { return {} } } as DOMRect
+  const { width, height } = pane
+  return { width, height, top: 0, left: 0, right: width, bottom: height, x: 0, y: 0, toJSON() { return {} } } as DOMRect
 }
 /** The pane's ResizeObserver callbacks, so a test can say the pane changed size. */
 const observers: Array<() => void> = []
@@ -217,6 +219,8 @@ const buildCodex = async () => {
 }
 /** The pane changed size: the view's debounced fit and resize. */
 const paneResized = async (cols: number, rows: number) => {
+  pane.width = cols * 8
+  pane.height = rows * 20
   H.fit.cols = cols
   H.fit.rows = rows
   await act(async () => {
@@ -238,6 +242,8 @@ beforeEach(() => {
   H.aligners.length = 0
   H.fit.cols = 103
   H.fit.rows = 27
+  pane.width = 800
+  pane.height = 600
   H.MockTerminal.last = null
   observers.length = 0
   dataListeners.clear()

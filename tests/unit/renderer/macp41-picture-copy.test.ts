@@ -24,10 +24,9 @@ const lines = (entry?.changes ?? []).map((c) => c.description)
 const warnings = entry?.warnings ?? []
 
 describe('the 2.1.3-beta.42 changelog entry for a picture into a tab on another machine', () => {
-  it('is the top entry, above beta.40 (beta.41 went out without this lane, as a small release of its own)', () => {
+  it('is above beta.40 (beta.41 went out without this lane, as a small release of its own)', () => {
     expect(entry).toBeDefined()
-    expect(changelog[0].version).toBe('2.1.3-beta.42')
-    expect(changelog.findIndex((e) => e.version === '2.1.3-beta.40')).toBeGreaterThan(0)
+    expect(changelog.findIndex((e) => e.version === '2.1.3-beta.40')).toBeGreaterThan(changelog.indexOf(entry))
   })
 
   it('warns that a Mac takes pictures now and how far a whole paste there was tried, what an old holder says, and the workaround', () => {
@@ -100,10 +99,10 @@ describe('the known issues, the guide, the tip, the README and the log say the s
     expect(m).toContain('on a Mac you added the session helper puts the picture on that Mac\'s clipboard for that Mac only')
   })
 
-  it('the tip says a Mac is taken, and from when', () => {
+  it('the tip says a picture reaches another machine too', () => {
     const t = TIPS_LIBRARY.find((x) => x.id === 'tip.paste-image')!
-    expect(t.variants.primary.body).toContain('A Mac you added is taken too, from 2.1.3-beta.42')
-    expect(t.variants.primary.body).toContain('over the tab\'s own connection')
+    // 2.1.3-beta.43 (the tips): every system an added machine runs is taken, so the tip names none.
+    expect(t.variants.primary.body).toContain('It works on a session on another machine as well.')
   })
 
   it('the user guide and the README say what is kept on disk, true for all three systems', () => {

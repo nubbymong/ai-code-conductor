@@ -44,9 +44,9 @@ vi.mock('../../../src/main/hooks/per-session-settings', () => ({
   removeLocalSessionStatusUrl: () => {},
   getLocalSessionStatusUrlPath: () => '/nonexistent/status.url',
   writeLocalSessionStatusUrl: () => '/nonexistent/status.url',
-  noteKeptLaunchStatusLine: () => {},
+  noteKeptLaunchStatusLine: () => {}, sessionLaunchedWithoutAppStatusLine: () => false, sessionHooksDisabled: () => false,
 }))
-vi.mock('../../../src/main/debug-logger', () => ({ logInfo: () => {}, logWarn: () => {}, logError: () => {}, logDebug: () => {} }))
+vi.mock('../../../src/main/debug-logger', () => ({ logInfo: () => {}, logWarn: () => {}, logError: () => {} }))
 vi.mock('../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => '', getDataDirectory: () => '' }))
 vi.mock('../../../src/main/config-manager', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/main/config-manager')>()),

@@ -18,7 +18,7 @@ const h = vi.hoisted(() => ({ resources: '', logs: [] as string[] }))
 vi.mock('../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => h.resources }))
 vi.mock('../../../src/main/debug-logger', () => ({
   logInfo: (...a: unknown[]) => { h.logs.push(a.map(String).join(' ')) },
-  logWarn: () => {}, logError: () => {}, logDebug: () => {},
+  logWarn: () => {}, logError: () => {},
 }))
 // A plain write in place of the owner-only one (only this test's folders).
 vi.mock('../../../src/main/account-profiles', async () => {
@@ -255,6 +255,27 @@ describe('the start-up sweep knows the program form of the hook mode too', () =>
       const f = put(SID, body)
       expect(cleanupStaleHookEntries(new Set())).toBe(0)
       expect(cleanupStaleMcpConfigs(new Set())).toBe(0)
+      expect(read(f)).toEqual(body)
+    })
+  })
+
+  // 2.1.3-beta.43 (ADR-061): a held session whose tool events are posted to
+  // its holder's port has http entries beside the command ones.
+  describe('a file whose two tool events are posted to the holder\'s port', () => {
+    const posted = (holderOf: string): Record<string, unknown[]> => buildHelperHooksBlock(
+      { helperPath: HELPER, store: STORE, sid: heldAgentSessionId(holderOf, 'claude'), launcher: 'git-bash', post: { port: 50123, token: 'ab'.repeat(32) } }, FROM)!
+
+    it('is this install\'s by its command entries, and goes', () => {
+      expect(JSON.stringify(posted(SID).PreToolUse)).toContain('"type":"http"')
+      const f = put(SID, { hooks: posted(SID) })
+      expect(cleanupStaleHookEntries(new Set())).toBe(1)
+      expect(fs.existsSync(f)).toBe(false)
+    })
+
+    it('is not this install\'s when the command entries are another session\'s: the file stays as it is', () => {
+      const body = { hooks: posted(OTHER) }
+      const f = put(SID, body)
+      expect(cleanupStaleHookEntries(new Set())).toBe(0)
       expect(read(f)).toEqual(body)
     })
   })

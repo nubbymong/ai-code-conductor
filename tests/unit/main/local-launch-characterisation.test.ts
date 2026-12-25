@@ -102,7 +102,7 @@ vi.mock('../../../src/main/debug-logger', () => {
   // 2.1.3-beta.35 (CXSB): the launch's one line naming the Windows sandbox it
   // chose is not recorded here (see askDocSized).
   const keep = (line: string): void => { if (/Codex|Ask |took over|kept for this tab|claude_review|codex_review|canvas/.test(line) && !/: Windows sandbox /.test(line)) rec('log', line) }
-  return { logInfo: keep, logWarn: keep, logError: keep, logDebug: () => {} }
+  return { logInfo: keep, logWarn: keep, logError: keep }
 })
 vi.mock('../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => h.resources, getDataDirectory: () => h.resources, registerSetupHandlers: () => {}, writeCliSetupPty: () => {} }))
 vi.mock('../../../src/main/logging/logging-service', () => ({ getLogSupervisor: () => null, getTranscriptBinder: () => null }))
@@ -137,7 +137,7 @@ vi.mock('../../../src/main/hooks/per-session-settings', () => ({
   removeLocalSessionStatusUrl: (sid: string) => { rec('remove status-url file', sid) },
   getLocalSessionStatusUrlPath: (sid: string) => path.join(h.root, 'status-url', `${sid}.url`),
   writeLocalSessionStatusUrl: (sid: string, url: string) => { rec('write status-url file', { sid, url }) },
-  noteKeptLaunchStatusLine: (sid: string) => { rec('noteKeptLaunchStatusLine', sid) },
+  noteKeptLaunchStatusLine: (sid: string) => { rec('noteKeptLaunchStatusLine', sid) }, sessionLaunchedWithoutAppStatusLine: () => false, sessionHooksDisabled: () => false,
 }))
 vi.mock('../../../src/main/claude-account-identity', () => ({
   captureClaudeAccount: (sid: string, profile?: string) => { rec('captureClaudeAccount', { sid, profile: profile ?? null }) },

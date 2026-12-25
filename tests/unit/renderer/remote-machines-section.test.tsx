@@ -278,6 +278,16 @@ describe('another machine\'s bar', () => {
     expect(visible($('machines-bar-seen'))).toMatch(/^Last seen \S/)
   })
 
+  it('a helper version that is not known reads Not read, quiet, as the rows beside it do, never an empty row', async () => {
+    install({ remote: remoteState([{ ...DOWN, helperVersion: '', claudeVersion: undefined, codexVersion: undefined }]) })
+    await mount(page())
+    await click(card(DOWN.did))
+    expect(visible($('machines-bar-helper'))).toBe('Helper Not read')
+    const value = $('machines-bar-helper')!.querySelector<HTMLElement>('[data-reason="code"]')!
+    expect(value.textContent).toBe('Not read')
+    expect(value.style.color).toBe('var(--text-muted)')
+  })
+
   it('Needs Check at the top with its reason and Check; Check from the bar toasts Checked, or its reason', async () => {
     const f = install({ remote: remoteState([CHECK]) })
     await mount(page())

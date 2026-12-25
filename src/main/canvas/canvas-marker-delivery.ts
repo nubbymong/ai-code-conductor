@@ -52,6 +52,11 @@
 // Claude Code marker whose line is typed in an SSH Persistent tab through the
 // session helper, and whose Enter still goes as that tab lets go of its
 // session, is not told then: it is sent, or told once its Enter did not go.
+// A marker whose write is on its way then (a Codex session's, waiting for
+// Codex's prompt) is told by its own late answer, which comes within one read
+// of the session's end: not delivered, or failed, is told once, as the session
+// gone; delivered tells nothing, because the note arrived. Nothing is said for
+// it at the end itself, so "not sent" is never shown for a note that was sent.
 //
 // 2.1.3-beta.31 (plan section 3.4, D6, D9): every
 // decision filed here goes first into the app's record of it
@@ -84,11 +89,6 @@
 // record keeps each one, with its reason):
 //  - the markers the queue drops, the oldest first, when more than
 //    MARKER_QUEUE_MAX wait (fix round 1: written again at the next Stop);
-//  - a marker whose write answers later (a Codex session's, waiting for
-//    Codex's prompt) and has not answered when its session ends:
-//    forgetCanvasMarkers clears its awaiting record before that answer
-//    arrives, so the not delivered answer that follows (the session gone,
-//    once the run's screen is closed) tells no canvas;
 //  - a marker filed with no canvas named (only direct callers;
 //    canvas:agentMarker always names one), wherever it is dropped.
 
@@ -126,12 +126,18 @@ export interface CanvasMarkerWiring {
    *  Claude Code marker claude-marker-typing.ts dropped untyped (its run
    *  ended, its session's markers cleared, or refused; never one still held
    *  past its bound, 2.1.3-beta.37) or that
-   *  had no run to go to, or one the queue still held when its session ended
-   *  or restarted. Never called for a delivered or typed one, except a Claude
-   *  Code marker whose type request was already sent when its session's
+   *  had no run to go to, one the queue still held when its session ended
+   *  or restarted, or one whose write was on its way then and answered not
+   *  delivered, or failed. Never called for a delivered or typed one, except
+   *  a Claude Code marker whose type request was already sent when its session's
    *  markers were cleared: it is told at the clear and may still be typed
    *  (see the header). */
   onUndelivered?: (u: CanvasMarkerUndelivered) => void
+  /** #880: a marker to be written again at the session's next Stop, so its tab says it waits. */
+  onWaiting?: (sessionId: string, line: string, canvasId: string) => void
+  /** #880: a marker that will not be written and that no canvas is told of (the agent pulled it, or its session ended
+   *  while it waited for a Stop): its tab takes the waiting word away. */
+  onOver?: (sessionId: string, line: string, canvasId: string) => void
   /**
    * 2.1.3-beta.37 (recheck round 4): whether the app holds a run for the
    * session now (its PTY). Optional. Given, a main-agent hook event counts as
@@ -144,6 +150,14 @@ export interface CanvasMarkerWiring {
 }
 
 let queue: CanvasMarkerQueue | null = null
+
+/** The wiring's onOver, for a marker's end that neither the queue nor the typing chain says. */
+let overHeard: CanvasMarkerWiring['onOver']
+
+function sayOver(sessionId: string, line: string, canvasId: string | undefined): void {
+  if (!canvasId) return
+  try { overHeard?.(sessionId, line, canvasId) } catch { /* the window is gone */ }
+}
 
 /** 2.1.3-beta.31 (plan D9): per session, the markers whose write answered
  *  not delivered while the session lived (the other provider's composer
@@ -261,8 +275,9 @@ let stopResumed: (() => void) | null = null
 /** The marker writes still awaiting an answer, per session. The canvas a
  *  marker was filed on travels with its own write (ADR-009 round 1: never
  *  looked up by the line, which two canvases of one session can share); this
- *  only says the session has not ended since, so a late answer for a session
- *  that ended tells no canvas. Each entry goes with its answer. */
+ *  only says the session has not ended since. A late answer for a session
+ *  that ended says so itself: see writeThrough. Each entry goes with its
+ *  answer. */
 const awaiting = new Map<string, Set<object>>()
 
 /**
@@ -283,6 +298,8 @@ function writeThrough(wiring: CanvasMarkerWiring, sessionId: string, line: strin
     const may = door.claimHere(sessionId, key)
     if (may !== 'go') {
       logInfo(`[canvas-marker] ${sessionId}: a marker is not written again: ${may === 'done' ? 'it was delivered' : 'a write of it is on its way, or it waits for the user (its session ended)'}`)
+      // #880: one delivered already waits no longer. A write on its way says its own end.
+      if (may === 'done') sayOver(sessionId, line, canvasId)
       return
     }
   }
@@ -310,7 +327,9 @@ function writeThrough(wiring: CanvasMarkerWiring, sessionId: string, line: strin
     if (current && current.size === 0) awaiting.delete(sessionId)
     return held
   }
-  void (answer as Promise<SubmitTextResult>).then(
+  // A promise that fails is read as the answer the Codex door gives for an error of its own, so one road tells it: a
+  // forgotten note's canvas, and a live session's canvas and record.
+  void (answer as Promise<SubmitTextResult>).catch((): SubmitTextResult => ({ delivered: false, reason: 'session-gone' })).then(
     (result) => {
       const stillHeld = settle()
       if (!result || result.delivered !== false) {
@@ -343,8 +362,15 @@ function writeThrough(wiring: CanvasMarkerWiring, sessionId: string, line: strin
       // 2.1.3-beta.37 (recheck MINOR): one handed to the user is theirs now.
       const writtenAgain = notNow ? waits : !HANDED_TO_USER.has(reason)
       if (stillHeld && writtenAgain) writeAgainLater(sessionId, line, canvasId)
-      if (!canvasId || !stillHeld) {
-        logWarn(`[canvas-marker] a marker for ${sessionId} was not delivered (${reason}); ${canvasId ? 'the session ended or its markers were cleared since' : 'no canvas was named for it'}, so no canvas is told`)
+      if (!stillHeld) {
+        // Its session ended, or its markers were cleared, while it waited: this
+        // answer is the one thing left that knows it did not arrive.
+        logInfo(`[canvas-marker] a marker for ${sessionId} was not delivered (${reason}) after its session ended or its markers were cleared`)
+        tellForgotten(wiring, sessionId, line, canvasId)
+        return
+      }
+      if (!canvasId) {
+        logWarn(`[canvas-marker] a marker for ${sessionId} was not delivered (${reason}); no canvas was named for it, so no canvas is told`)
         return
       }
       if (waits) {
@@ -354,22 +380,20 @@ function writeThrough(wiring: CanvasMarkerWiring, sessionId: string, line: strin
         // yourself", and a hand-typed copy plus the Stop's write reached the
         // agent twice.
         logInfo(`[canvas-marker] a marker for ${sessionId} waits for the session's next Stop (${reason}); no canvas is told it was not sent`)
+        try { wiring.onWaiting?.(sessionId, line, canvasId) } catch { /* the window is gone */ }
         return
       }
       logInfo(`[canvas-marker] a marker for ${sessionId} was not delivered (${reason}${reason !== result.reason ? `, answered ${result.reason} after it was typed` : ''})`)
       try { wiring.onUndelivered?.({ sessionId, canvasId, line, reason }) } catch { /* the window is gone */ }
     },
-    () => {
-      settle()
-      try { door?.release(sessionId, key) } catch { /* the record's own */ }
-    },
   )
 }
 
-/** A marker the queue still held when its session ended or restarted: told
- *  to its canvas as not sent (the session gone), as the chain tells one of
- *  its own. A marker with no canvas named (only direct callers;
- *  canvas:agentMarker always names one) tells no canvas. */
+/** A marker the queue still held, or whose write was still on its way, when its
+ *  session ended or restarted: told to its canvas as not sent (the session
+ *  gone), as the chain tells one of its own. A marker with no canvas named
+ *  (only direct callers; canvas:agentMarker always names one) tells no
+ *  canvas. */
 function tellForgotten(wiring: CanvasMarkerWiring, sessionId: string, line: string, canvasId: string | undefined): void {
   if (!canvasId) {
     logWarn(`[canvas-marker] ${sessionId}: no canvas was named for a marker held when its session ended, so no canvas is told`)
@@ -389,6 +413,7 @@ function runHeld(wiring: CanvasMarkerWiring, sessionId: string): boolean {
 /** Wire the queue to the PTY and the hook stream. Called once, at boot. */
 export function startCanvasMarkerQueue(wiring: CanvasMarkerWiring): void {
   if (queue) return
+  overHeard = wiring.onOver
   queue = new CanvasMarkerQueue({
     write: (sessionId, line, canvasId) => writeThrough(wiring, sessionId, line, canvasId),
     forgotten: (sessionId, line, canvasId) => tellForgotten(wiring, sessionId, line, canvasId),
@@ -435,7 +460,10 @@ export function startCanvasMarkerQueue(wiring: CanvasMarkerWiring): void {
         const list = again.get(sessionId)
         again.delete(sessionId)
         for (const m of list ?? []) {
-          if (noLongerOwed(sessionId, m.line, m.canvasId)) continue
+          if (noLongerOwed(sessionId, m.line, m.canvasId)) {
+            sayOver(sessionId, m.line, m.canvasId)
+            continue
+          }
           queue?.deliver(sessionId, m.line, m.canvasId)
         }
       }
@@ -503,12 +531,17 @@ export function sendDecisionAgain(sessionId: string, key: string): boolean {
  *  marker given back to it takes the markers behind it along
  *  (canvas-marker-queue.ts, holdAgain). So the prompt's are told first, at
  *  once and in the order handed in (the one waiting for its Enter first), then
- *  the queue's, in the order held. Idempotent: a second call finds
- *  nothing. */
+ *  the queue's, in the order held. A marker whose write is on its way is in
+ *  neither: its late answer tells it (writeThrough), after these. Where the
+ *  queue holds a copy of that line too (filed or sent again over an open
+ *  turn), both are told; the window folds the two into one. Idempotent:
+ *  a second call finds nothing. */
 export function forgetCanvasMarkers(sessionId: string): void {
   forgetClaudeMarkers(sessionId)
   queue?.forget(sessionId)
   awaiting.delete(sessionId)
+  // #880: one that waited for a Stop is in neither the queue nor the chain, so nothing else says it waits no longer.
+  for (const m of again.get(sessionId) ?? []) sayOver(sessionId, m.line, m.canvasId)
   again.delete(sessionId)
   // 2.1.3-beta.37: the next run is heard once it sends a hook event itself.
   heard.delete(sessionId)
@@ -521,6 +554,7 @@ export function forgetCanvasMarkers(sessionId: string): void {
 /** Test seam. */
 export function _resetCanvasMarkerQueueForTest(): void {
   queue = null
+  overHeard = undefined
   stopResumed?.()
   stopResumed = null
   awaiting.clear()

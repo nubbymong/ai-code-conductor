@@ -238,7 +238,8 @@ describe('opening a container', () => {
     await opened()
     for (const c of scene.boxCalls) {
       expect(c.container).toEqual({ engine: 'docker', id: ID, sudo: 'plain' })
-      expect(c.command).toMatch(/^docker exec -i [0-9a-f]{64} \/bin\/sh -c '[^']*' aicc [0-9a-f]{32} [0-9a-f]{32} [0-9a-f]{32}( [^ ]*)*$/)
+      // The first contact's script is on the input (2.1.3-beta.43); every other's is in the command.
+      expect(c.command).toMatch(c.script === 'probe' ? /^docker exec -i [0-9a-f]{64} \/bin\/sh -s( [0-9a-f]{32}){3}$/ : /^docker exec -i [0-9a-f]{64} \/bin\/sh -c '[^']*' aicc [0-9a-f]{32} [0-9a-f]{32} [0-9a-f]{32}( [^ ]*)*$/)
       expect(c.command).not.toContain('maps-dev')
       expect(c.command).not.toContain('maps-img')
       expect(c.values.join(' ')).not.toContain('maps-img')

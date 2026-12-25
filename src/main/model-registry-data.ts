@@ -27,7 +27,8 @@
 //  - THE RULE: a file never changes what a name the build already places
 //    resolves to, beyond the names that are a new model's own. A shipped
 //    model's patterns, aliases and family are always the bundled file's (the
-//    file's are left out; its label, prices and other fields are used), and
+//    file's are left out; its label, prices and other fields are used, but
+//    for `pickable` and `articleExempt`, see mergeModelData), and
 //    a name is tried against the shipped entries, in the bundled file's
 //    order, before a model only the file has (mergeModelData here, matchEntry
 //    in model-registry.ts). So a model the file adds is its exact id and its
@@ -465,6 +466,11 @@ function joinByValue<T extends { value: string }>(file: readonly T[], bundled: r
  *  - Whether a model the bundled file carries is offered in a picker is the
  *    bundled file's to say (`pickable`), so the file cannot hide one, nor
  *    offer the catch-all entry that is not a model.
+ *  - Whether it is carried beside the list copy on purpose is the bundled
+ *    file's to say too (`articleExempt`): that copy ships in the same build,
+ *    so a file written for another build can neither raise a "possibly
+ *    retired" notice for it nor hide one. A model only the file has takes
+ *    the file's.
  *  - A model the bundled file does not carry is marked as added from the
  *    model data (`provenance`, as an overlay entry is): the model list
  *    shipped with this build cannot name it, so it is never reported as
@@ -482,11 +488,13 @@ export function mergeModelData(bundled: ModelRegistry, data: ModelRegistry | nul
   const fetched = new Set(data.models.map((m) => m.id))
   const added = (m: ModelEntry): OverlayModelEntry => ({ ...m, provenance: { addedBy: 'model-data', date } })
   const corrected = (m: ModelEntry, base: ModelEntry): ModelEntry => {
-    const { pickable: _theirs, aliases: _names, ...rest } = m
-    void _theirs; void _names
+    const { pickable: _theirs, aliases: _names, articleExempt: _mark, ...rest } = m
+    void _theirs; void _names; void _mark
     const kept: ModelEntry = { ...rest, patterns: base.patterns, family: base.family }
     if (base.aliases !== undefined) kept.aliases = base.aliases
-    return base.pickable === undefined ? kept : { ...kept, pickable: base.pickable }
+    if (base.pickable !== undefined) kept.pickable = base.pickable
+    if (base.articleExempt !== undefined) kept.articleExempt = base.articleExempt
+    return kept
   }
   const otherLevels: Record<string, EffortLevelSpec[]> = { ...(bundled.providerEffortLevels ?? {}) }
   for (const [provider, levels] of Object.entries(data.providerEffortLevels ?? {})) {

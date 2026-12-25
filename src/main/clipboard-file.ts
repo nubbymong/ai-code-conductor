@@ -1,6 +1,6 @@
 import { clipboard } from 'electron'
 import { fileURLToPath } from 'url'
-import { PASTE_COPIED_IMAGE_MAX_BYTES } from '../shared/clipboard-paste'
+import { PASTE_COPIED_IMAGE_MAX_BYTES } from '../shared/picture-words'
 
 // Reading copied FILE references off the clipboard (Unit 5 W1 / BUG-8).
 // A bitmap read sees only bitmaps, so an image FILE copied in Explorer or

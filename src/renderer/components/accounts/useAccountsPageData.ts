@@ -34,7 +34,7 @@ import type { AccountUsage, UsageRefreshResult } from '../../../shared/usage-typ
 import { useClaudeOff } from '../../lib/claudeOff'
 import { usesCodex } from '../../onboarding/provider-choice'
 import { useSettingsStore } from '../../stores/settingsStore'
-import { useSessionStore } from '../../stores/sessionStore'
+import { useSessionsBesidesFigures } from '../../lib/sessionsOn'
 import { useAccountProfilesStore } from '../../stores/accountProfilesStore'
 import { useCodexWebStore } from '../../stores/codexWebStore'
 import { useHostAccountsStore } from '../../stores/hostAccountsStore'
@@ -182,7 +182,7 @@ export function useAccountsPageData(): AccountsPageSource {
   const signInOpenTarget = useSettingsStore((s) => s.settings.signInOpenTarget)
   const snapshot = useProviderAccountsStore((s) => s.snapshot)
   const streamedAccounts = useMemo(() => selectProviderAccounts(snapshot, STREAMED_PROVIDER), [snapshot])
-  const sessions = useSessionStore((s) => s.sessions)
+  const sessions = useSessionsBesidesFigures()
   const codexWeb = useCodexWebStore((s) => s.byAccount)
   const codexWebSigningIn = useCodexWebStore((s) => s.signingIn)
 

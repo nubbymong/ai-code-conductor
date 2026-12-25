@@ -12,7 +12,7 @@
  *   2. Channel selection (stable / beta / dev)
  *   3. Version bump — gated by scripts/release-gate.mjs (#375/#385): the
  *      milestone named after the new version must have no open issues (bar
- *      `excluded`) and the model registry must match Anthropic's article
+ *      `excluded`) and the model registry must cover the copy of Anthropic's model list
  *   4. Update changelog.ts version + date of the newest entry, regenerate CHANGELOG.md
  *   5. Typecheck + unit tests + build smoke test
  *   6. Git commit + tag + push
@@ -369,9 +369,10 @@ console.log('  │    new features were added this release      │')
 console.log('  │  □ Added trackUsage() calls for new features │')
 console.log('  │  □ Updated changelog.ts with release notes   │')
 console.log('  │  □ Tested new features visually in dev mode  │')
-console.log('  │  □ Re-read the Claude Code model config      │')
-console.log('  │    article; refresh resources/claude-code-   │')
-console.log('  │    model-configuration.json if it moved      │')
+console.log("  │  □ Re-read Anthropic's Model deprecations    │")
+console.log('  │    page; refresh resources/claude-code-      │')
+console.log('  │    model-configuration.json if its Model     │')
+console.log('  │    status table moved (docs/versioning.md)   │')
 console.log('  │    (#385) — the release gate below checks it │')
 console.log('  │                                              │')
 console.log('  └─────────────────────────────────────────────┘')
@@ -477,7 +478,7 @@ if (NO_BUMP) {
 // --- Release gate (#375, #385) — BEFORE anything is written ---
 // Refuses the cut while the milestone titled `version` has open issues without
 // the `excluded` label, or while resources/model-registry.json lacks a model
-// Anthropic's Claude Code model configuration article lists. Runs here, before
+// of the shipped copy of Anthropic's model list. Runs here, before
 // package.json / changelog are touched, so a refused cut leaves the tree clean.
 // There is deliberately NO --skip flag: release.yml runs the same gate on every
 // dispatch, so a local bypass would only move the refusal to CI.
@@ -490,7 +491,7 @@ try {
 } catch {
   fail(`RELEASE GATE REFUSED v${version} — see the FAIL lines above.\n      ` +
     'Merge their fixes (label "in-beta"), close or move the open milestone issues (or have the owner label them "excluded"),\n      ' +
-    'and align resources/model-registry.json with the Claude Code model configuration article.')
+    'and align resources/model-registry.json with resources/claude-code-model-configuration.json.')
 }
 
 if (!NO_BUMP) {

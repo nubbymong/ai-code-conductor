@@ -245,8 +245,9 @@ describe('ssh exec: what a host prints', () => {
     expect(sshFailure({ code: 3, stderr: '', timedOut: false })).toBeNull()
   })
 
-  // 2.1.3-beta.31 (lane L18): Windows' cmd.exe, as a machine's ssh shell, ends the sh probe's command
-  // with ssh exit 255 after ssh connected (run 47769726818), which sshFailure words as no connection.
+  // 2.1.3-beta.31 (lane L18): a 255 need not be ssh's own. Windows' cmd.exe, as a machine's ssh shell,
+  // ended the sh probe's command so up to 2.1.3-beta.42 (run 47769726818), after ssh had connected,
+  // and sshFailure words such an end as no connection.
   it('an unexplained 255: ssh ended with 255 by itself and said none of the reasons sshFailure names', () => {
     for (const stderr of ['', "'/bin/sh' is not recognized as an internal or external command,\r\noperable program or batch file.\r\n", 'kex_exchange_identification: read: Connection reset by peer\r\n']) {
       expect(sshEndUnexplained({ code: 255, stderr, timedOut: false }), stderr).toBe(true)

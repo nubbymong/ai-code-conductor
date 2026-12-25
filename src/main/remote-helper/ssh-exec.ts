@@ -10,11 +10,13 @@
  * never the app's own. A fixed option the local ssh's `ssh -V` does not know
  * is left out (each one names the version that brought it).
  *
- * On a POSIX machine the command is always `/bin/sh -c '<script>' aicc
+ * On a POSIX machine the command is `/bin/sh -c '<script>' aicc
  * <values...>`: ssh joins its words into one string the host's login shell
  * parses, so the script text holds no single quote, backslash or line end
  * (scripts.ts checks it), and every value is checked against its own small
- * alphabet before ssh starts. On a Windows machine (2.1.3-beta.30, plan C1,
+ * alphabet before ssh starts. The first contact's is `/bin/sh -s <values...>`
+ * with the script on the input (scripts.ts), as the ssh shell there may be
+ * cmd.exe. On a Windows machine (2.1.3-beta.30, plan C1,
  * step L5.7) it is `powershell.exe ... -EncodedCommand <base64>`, the same
  * text under every ssh shell there, with the values checked the same way
  * and written into the script (scripts-windows.ts); the machine's flavour
@@ -69,12 +71,13 @@ import type { ChildProcess, SpawnOptions } from 'child_process'
 import { randomBytes } from 'crypto'
 import { Duplex } from 'stream'
 import type { ScriptName } from './scripts'
-import { hostScriptCommand, type ScriptHost, type ScriptStatusReading } from './host-scripts'
+import { execInputHead, hostScriptCommand, type ScriptHost, type ScriptStatusReading } from './host-scripts'
 import { statusLineOf, type StatusCarrier } from './scripts-windows'
 import { ASKPASS_MIN_SSH, type LeaseOptions, type SignInLease, type SshSignIn } from './askpass'
 import { REMOTE_USER_MAX, REMOTE_USER_RULE, remoteUserNameProblem } from '../../shared/remote-names'
 import { REMOTE_KEY_FILE_MAX } from '../../shared/remote-machines'
 import { isFinalReach, type ReachState, type SignInMissed } from '../../shared/machine-reach'
+import { cleanLogHead } from '../log-clean'
 
 /** A host as a saved SSH config names it: its name or address, port and user. */
 export interface SshTarget {
@@ -404,7 +407,7 @@ export const SSH_NOT_STARTED = 'ssh could not be started on this computer (is Op
  *  nothing else (no environment, no command line), on one line, bounded. It
  *  tells a blocked ssh.exe from a missing one. */
 export function notStartedLogLine(host: string, error: string): string {
-  return `[remote-helper] ${host}: ssh could not be started on this computer: ${error.replace(/\s+/g, ' ').trim().slice(0, 300)}`
+  return `[remote-helper] ${host}: ssh could not be started on this computer: ${cleanLogHead(error.replace(/\s+/g, ' ').trim(), 300)}`
 }
 
 /** The most standard output a one-shot exec keeps; more ends it. */
@@ -704,12 +707,17 @@ export const SSH_OWN_CONFIG = 'ssh on this computer stopped at one of its own co
  * reasons sshFailure names (it started, did not run out of time, and no
  * password question was cancelled), which sshFailure words SSH_NOT_CONNECTED.
  * ssh's 255 is not always its own: a remote command's exit status of 255 is
- * passed on as it is, and Windows' cmd.exe, as a machine's ssh shell, ends
- * the sh probe's command with 255 after ssh connected and signed in (run
- * 47769726818, both Windows legs: the sshd log starts the session and closes
- * it 34 ms later, and Add said ssh could not connect). Add's and Check's
+ * passed on as it is. Windows' cmd.exe, as a machine's ssh shell, ended the
+ * sh probe's command so up to 2.1.3-beta.42, while the probe's text was in it
+ * (run 47769726818, both Windows legs: the sshd log starts the session and
+ * closes it 34 ms later, and Add said ssh could not connect); with the text
+ * on the input it ends with 1. What still comes here: a 255 the machine's own
+ * side gives, and an ssh that ends with words sshFailure does not name (a
+ * connection closed or reset) or with none (LogLevel QUIET). Add's and Check's
  * probe (machines.ts provision) ask the other system's question then, before
- * anything is said; every other step words it as before.
+ * anything is said, but for the lines ssh prints only before any session, and a
+ * lost connection's line where nothing shows that anything ran there (nothing
+ * on standard output, no shell's words); every other step words it as before.
  */
 export function sshEndUnexplained(r: Pick<ExecResult, 'code' | 'stderr' | 'timedOut' | 'notStarted' | 'signInNote' | 'signInCancelled'>): boolean {
   return r.code === 255 && sshFailure(r) === SSH_NOT_CONNECTED
@@ -978,7 +986,8 @@ export async function runScript(
     // 2.1.3-beta.39 (containers under machines): the engine's sudo password line comes first on a
     // container exec's input (host-scripts.ts ScriptContainer), where sudo reads it; never any other exec's.
     // 2.1.3-beta.39 (PR 4): a container exec from a Windows machine reads the fixed script's text first (host-scripts.ts stdinHead), in the same place.
-    const first = stdinHead ?? (opts.host?.container?.sudo === 'stdin' ? opts.host.container.sudoLine?.() : undefined)
+    // 2.1.3-beta.43: the first contact's text goes there too, after the password's line where there is one (execInputHead).
+    const first = execInputHead(stdinHead, opts.host)
     const input = first ? (opts.stdin ? Buffer.concat([first, opts.stdin]) : first) : opts.stdin
     // An exec held open for its answer (openWhen, no input of its own) keeps its standard input open after the first line.
     if (opts.openWhen && !opts.stdin) { if (first) child.stdin?.write(first) }
@@ -1225,7 +1234,7 @@ export async function openScriptStream(
   try {
     child = runner.spawn(runner.sshPath(), args, signInSpawnOptions(runner.env(), lease))
     // 2.1.3-beta.39: a container exec behind the engine's sudo reads its password line first (runScript's).
-    const first = stdinHead ?? (host?.container?.sudo === 'stdin' ? host.container.sudoLine?.() : undefined)
+    const first = execInputHead(stdinHead, host)
     if (first) child.stdin?.write(first)
   } catch (e) {
     lease?.end({ code: null, stderr: '' })

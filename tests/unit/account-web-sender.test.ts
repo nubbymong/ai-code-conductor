@@ -32,8 +32,7 @@ vi.mock('../../src/main/debug-logger', () => ({
   logInfo: (...a: unknown[]) => { logs.lines.push(a.map(String).join(' ')) },
   logWarn: (...a: unknown[]) => { logs.lines.push(a.map(String).join(' ')) },
   logError: (...a: unknown[]) => { logs.lines.push(a.map(String).join(' ')) },
-  logDebug: () => {}, logTrace: () => {}, setVerboseMode: () => {}, isVerboseMode: () => false, setVerboseBaseline: () => {},
-  setTraceMode: () => {}, isTraceMode: () => false, installGlobalErrorHandlers: () => {}, closeDebugLogger: () => {},
+  installGlobalErrorHandlers: () => {}, closeDebugLogger: () => {},
 }))
 vi.mock('../../src/main/data-paths', () => ({ getDataDirectory: () => 'C:/fake/data' }))
 
@@ -91,6 +90,9 @@ vi.mock('../../src/main/account-web/account-pane', () => ({
   setAccountPaneVisible: acted.setAccountPaneVisible,
 }))
 vi.mock('../../src/main/account-profiles', () => ({ listProfiles: acted.listProfiles }))
+/** Whether the computer's key store answers (browser-store/door.ts). */
+const door = vi.hoisted(() => ({ open: true, during: null as null | (() => void) }))
+vi.mock('../../src/main/browser-store/door', () => ({ openKeyStore: async () => { door.during?.(); return door.open ? 'open' : 'refused' }, keyDoorOpen: () => door.open }))
 vi.mock('../../src/main/webview-manager', () => ({ closeWebview: acted.closeWebview }))
 
 const { registerAccountWebHandlers } = await import('../../src/main/ipc/account-web-handlers')
@@ -139,6 +141,8 @@ beforeEach(() => {
   for (const fn of Object.values(acted)) fn.mockClear()
   logs.lines.length = 0
   destroyed = false
+  door.open = true
+  door.during = null
   current = win
   registerAccountWebHandlers(() => current as never)
 })
@@ -325,5 +329,28 @@ describe('the handlers are wired to the app window', () => {
     expect(def).toBeGreaterThan(-1)
     expect(src.slice(def + 'const getWindow'.length, at)).not.toMatch(/\bgetWindow\s*=[^=>]/)
     expect(src).toMatch(/^let mainWindow\b/m)
+  })
+})
+
+describe('the key store is asked before a sign-in window opens', () => {
+  it('a sign-in and the artifacts window are refused when it gives no key', async () => {
+    door.open = false
+    for (const ch of [IPC.ACCOUNT_WEB_SIGN_IN, IPC.ACCOUNT_WEB_OPEN_ARTIFACTS]) {
+      expect(await call(ch, APP), ch).toEqual({ ok: false, error: "This computer's key store did not answer, so the page stays closed." })
+    }
+    expect(acted.runSignIn).not.toHaveBeenCalled()
+    expect(acted.openArtifacts).not.toHaveBeenCalled()
+  })
+
+  it('looks at the account again after the wait: one removed while the question stood gets no sign-in window', async () => {
+    door.during = () => { acted.listProfiles.mockReturnValueOnce([]) }
+    expect(await call(IPC.ACCOUNT_WEB_SIGN_IN, APP)).toEqual({ ok: false, error: 'unknown account' })
+    expect(acted.runSignIn).not.toHaveBeenCalled()
+  })
+
+  it('looks at the account again after the wait: one removed while the question stood gets no artifacts window', async () => {
+    door.during = () => { acted.listProfiles.mockReturnValueOnce([]) }
+    expect(await call(IPC.ACCOUNT_WEB_OPEN_ARTIFACTS, APP)).toEqual({ ok: false, error: 'unknown account' })
+    expect(acted.openArtifacts).not.toHaveBeenCalled()
   })
 })

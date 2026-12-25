@@ -53,6 +53,29 @@ instance of it. You can run many sessions from the same config.
   a resume prompt) and **Go to tab**. Nothing waits for an answer: close when you are
   ready. A close asks each session on this computer to exit and stops what still
   runs after 5 seconds.
+- **Open the app again** and **Resume sessions** lists your saved sessions, each
+  with its machine, all ticked. Sessions a machine keeps running are under
+  **Running**, the others under **Saved**. Untick one to leave it out, then
+  **Resume**: the rest come back together behind one **Restoring** cover. A
+  Running one you leave out stays running and stands under **Left running**. A
+  Saved one you leave out is not opened and nothing of it is deleted: a
+  conversation of this computer is on the **Transcripts** page (while Indexing
+  is on), one of another machine stays on that machine (start its config and
+  type `/resume` there), and a Terminal only one stays closed. **Don't open**
+  opens none; nothing is ended or deleted. After an update where you chose
+  **Keep running**, they come back with nothing asked.
+- **Long tabs** (from 2.1.3-beta.43). A terminal keeps its newest 1,000 lines on
+  screen, and scrolling to the top draws the earlier ones from a copy kept in
+  memory only. A tab you leave gives back the graphics memory its terminal used
+  straight away, and a tab you are not looking at takes the window's new width
+  by itself.
+- **Read when you open it** (from 2.1.3-beta.43). The Agent Canvas, its drawing
+  library and the browser pane load the first time you open them, and saved
+  drawings are read then too.
+- **In the background** (from 2.1.3-beta.43), the app tells the window about
+  Services only when something shown there changes, reads each account's
+  identity file once for each change however many sessions use it, and on
+  Windows asks the registry for each of its keys once at start.
 - **Pages open in one page tab** (from 2.1.3-beta.40). A page from the left rail
   (Tokenomics, Transcripts, Memory, Settings and the others) opens in the page tab, at
   the right end of the tab strip after your sessions, and the next page you open
@@ -74,9 +97,9 @@ instance of it. You can run many sessions from the same config.
   `/resume` while the first tab's Claude Code has ended on it, the tab you
   opened it in keeps it and the first tab comes back on the resume list. A tab
   that would resume a conversation another tab's Claude Code is still running
-  on starts a new conversation instead. CCC sees a `/resume` only while
-  indexing is on, which is the default; with it off, a saved tab list
-  that already holds two tabs on one conversation is still put right at the
+  on starts a new conversation instead. CCC sees a `/resume` through the
+  HTTP Hooks Gateway or its own status line, with indexing on or off; a saved
+  tab list that already holds two tabs on one conversation is put right at the
   start.
 - **The header bar** (below the tabs) shows the active session's name, working
   directory, and — if the repo is wired to GitHub — the repo + connection state.
@@ -519,26 +542,46 @@ Hidden, whatever you chose before.
 
 ### The Services overlay
 
-Click the **Services** pill in the title bar. **Simple** gives each of the
-app's services one row (its state, and **Restart** where it can restart on
-its own) and the session helper on each machine a card: This computer, then
-every machine you added, with its sessions and the CPU and memory its helper
-reports. **Advanced** opens them all, with each helper's last half hour,
-PTY integrity, the Session Watchdog and the event log; on a beta it also lists
-*Freezes today* and *This week* (see below). The overlay opens in the view you chose last.
+Click the **Services** pill in the title bar. There is one card for each
+machine, with everything that runs there: **This computer** first, then every
+machine you added. **Simple** shows each card's head: its state and, in one
+line, its sessions and the CPU and memory in use there. A service or a machine
+that needs you shows why, and the button that mends it. **Advanced** opens every card:
+on This computer, the **AICC app** (its total, then main, window and GPU), its
+**Helper**, your **Sessions**, and the app's services beside them; on another
+machine, its **Helper** and its **Sessions**. The figures are read once, as the
+page opens (a machine whose link comes back while it is open is read then, and
+**Check now** reads a card again), never in the background; the app's own
+figures are also noted once a minute, in the `[minute]` line. CPU is a share of
+one core, over up to the last minute for the app and 0.4 s for a machine; a
+dash is a figure that could not be read
+(a session on a helper older than 0.4.0 shows a line of dashes until its tab
+restarts, and one with no tab open in this window until you open its tab).
+Sessions stand in the sidebar's order, each with its colour, and a partner
+terminal follows its tab. This computer's card ends with one line, *This week*
+(see **Freezes** below). The overlay opens in the view you chose last. In a
+short window the cards scroll under its head.
 
-In **Advanced**, a card's line of figures starts with **Helper**: those are
-its session helper's own. The chevron after **App**, or after a machine's
-name, reads where the CPU and memory go, once, when you press it; nothing
-reads usage in the background. The app's read gives the **AICC app**'s total,
-then main (the main process and its services), window and GPU. A machine's
-gives its **Helper**, then **Sessions**: their total and one line per session,
-named and coloured as in the sidebar. CPU is a share of one core over the
-0.4 s of the read; a dash is a figure that could not be read (a session on a
-helper older than 0.4.0 shows a line of dashes until its tab restarts, and one
-with no tab open in this window until you open its tab). Press
-the chevron again to close it; opening it again reads again. When the window
-is short, the sections scroll under the overlay's head.
+What the services do (starts, failures with their reason, restarts, a helper's
+reports gone or back) is written to `app.log`. Each line says what it is about,
+naming a tab by a short id and its config, machine and account by their names,
+never by an address, and ends with the part of the app that wrote it.
+**Open logs folder**, at the top of the overlay, opens its folder.
+
+Once a minute `app.log` also gets one line that starts with `[minute]`: each of
+the app's processes (main, window, `gpu` for the graphics process, and its
+background workers) with its private memory, its working set and its processor
+use since the line before; the number of sessions, agents and workflows; whether
+the window was in front, behind or hidden; after `since:`, what happened in that
+minute (a paste with its size, a compaction, a page or the canvas opened, an
+account switch, a sign-in or sign-out, the displays changing, the computer
+locked or unlocked, the window hidden or shown); and how long the reading itself
+took. On macOS and Linux private memory is given for main only; a dash stands
+for a figure that is not given. To find why memory grew, read only the
+`[minute]` lines, see which process's first figure steps up and stays up, and
+read `since:` on the lines where it steps. Each machine's session helper gets
+one line a minute too, and after a time without a link one line with what the
+helper measured meanwhile.
 
 - **A card that needs you** says why. A failed helper on this computer has
   **Start**, and Services in the title bar reads **Down** in red; a machine
@@ -546,13 +589,14 @@ is short, the sections scroll under the overlay's head.
   also shows the machine (**Reconnecting**, **Unreachable**, **Disconnected** on This computer, or **Not
   reporting**) and the session, with **Reconnect** when it is unreachable (it
   leaves a tab whose link is up alone); with more than one machine lost, one part says how many (*2 machines*);
-  with no tab open, only its card says so. Services in the title bar says
+  with no tab open, only its card says so. A machine that cannot be reached
+  keeps the figures it last read, under the time they were read. Services in the title bar says
   **Down**, **Degraded** or **Fallback** only after 10 seconds. A session
   helper that keeps tabs for you after the app closes says **Kept** and their
-  names on This computer's card (a count, with the names in its fold, beyond
-  three).
+  names on This computer's card (a count beyond three, with the names listed
+  under Sessions in Advanced).
 - **A card's menu** has **Open machine**, which shows that machine on the
-  Machines page, **Show log** and **Copy report**.
+  Machines page. It also has **Copy report**.
 - **A server that could not start** says why (for example *Port 19333 is in
   use*), and the MCP server has **Relaunch**, which starts it again without
   restarting the app.
@@ -562,19 +606,16 @@ is short, the sections scroll under the overlay's head.
   app started, if it still runs, and starts it again, except while Vision or
   Agent tools is off, when it says *Vision is off* or *Agent tools are off*
   (turning either off stops the browser, and turning it back on starts nothing: the next vision call does);
-  Stop ends it for this run. One that failed says Not started or Not stopped, and the reason shows
-  when you point at that note. The row's **Browser** figure reads *Idle* until an
+  Stop ends it for this run. One that failed says Not started or Not stopped, with the reason under
+  those words in the note. The row's **Browser** figure reads *Idle* until an
   agent first uses a vision tool: the browser starts then (that call waits for
   it, up to 30 seconds) and ends 15 minutes after the last vision call, once no
   session that holds a page in it is working; while it starts the row draws a
   moving line. A browser you started with Start stays until Stop, until Vision
-  or Agent tools go off, or until the app quits. The event log lists its starts with their port, a start that failed
-  and why, Relaunch and a stop, and, under This computer, the session
-  helper's own: starting, ready, failed or not installed with the reason, and
-  off.
+  or Agent tools go off, or until the app quits.
 - **Freezes.** The app records each freeze, its main process held for 2 s or
   more or its window not answering, as one line in `freezes.jsonl` beside
-  `app.log` (**Open logs**, in the overlay's menu). An error box waiting for
+  `app.log` (**Open logs folder**, at the top of the overlay). An error box waiting for
   you is not a freeze. A watcher of its own writes a freeze down while it
   lasts (2 s in, then every 30 s, with the file the app was reading or writing
   and its drive) and checks every 5 s that each drive the app keeps its files
@@ -582,25 +623,26 @@ is short, the sections scroll under the overlay's head.
   record. When the app was ended during one, the next start says **Not
   responding** with how long and from when (for example *Not responding 9 min
   from 01:54. F: did not answer.*) on the tab you are in, with **Copy
-  report**. On every build, Advanced lists today's under *Freezes today* (time,
-  length, what was in flight; with nothing in flight, **App**, **PC busy** or
-  **Not tracked** says whose it was; **Copy report** in its header copies the freezes listed), and a freeze that is slow now (20 s or
-  more, or three of 5 s or more within 10 minutes) makes **Services** in the
-  title bar say **Slow**, never a toast; press it to open *Freezes today*. On
-  a beta, `freeze-counts.jsonl` counts each hour's file calls by file name and drive,
-  the programs the app started, each of its processes' CPU and memory by kind,
-  and the minutes the window was hidden, unfocused and in front. *This week*,
-  under *Freezes today*, groups the last seven days by cause: how many times
-  each came and how long it held the app, **New** on a cause the week before
-  did not have, and **Copy** for the rows. A cause the version you are
-  running has had 3 times or for 60 s in the week, or a background process of
-  the app over 5 percent of a core for six hours in a row in this version,
-  makes **Services** in the title bar say **Slow**, once for each cause until
-  its row in *This week* has been shown (opening **Services** in Simple does
-  not show it); press it to open Advanced at *This week*, at that row, marked
-  with an amber dot. Freezes of an older version are listed there and never
-  make it say **Slow**. A stable build also shows the next start's **Not
-  responding**, and has no *This week*.
+  report**. On every build, This computer's card in Advanced ends with one
+  line, *This week*: **Times**,
+  the freezes of the last seven days, and **Length**, how long they held the
+  app, in amber when there was any (both are empty while the files are read,
+  and a dash if they could not be). Its **Copy** gives the week by cause (what
+  was in flight and where it was called from, how many times, how long, and
+  **New** on a cause the week before did not have), then each of today's freezes
+  with its report; with nothing in flight, **App**, **PC busy** or **Not
+  tracked** says whose a freeze was. A freeze that is slow now (20 s or more, or
+  three of 5 s or more within 10 minutes) makes **Services** in the title bar
+  say **Slow**, never a toast; press it to open Advanced at that line. On a
+  beta, the week's causes also list a background process of the app over 5
+  percent of a core for six hours in a row, counted since the app started. A
+  cause the version you are running has had 3 times or for 60 s in the week, or
+  such a process in this version, makes **Services** in the title bar say
+  **Slow**, once for each cause until the line
+  has been on show (opening **Services** in Simple does not show it); press it
+  to open Advanced at that line. Freezes of an older version are counted and
+  never make it say **Slow**. A stable build also shows the next start's **Not
+  responding**.
 
 ### The tray icon (Windows)
 
@@ -682,7 +724,8 @@ runs, are neither counted nor ended there. The icon goes by itself once the app 
   disk (the picture is on that machine's clipboard until something else is copied there).
 - **Claude Code on Windows.** A Claude Code tab starts without PowerShell
   when Claude Code is the native install, and opens faster. What your
-  PowerShell profile sets in the environment still applies; for anything
+  PowerShell profile sets in the environment still applies (on an account you
+  added, not what decides which account signs in: see Accounts); for anything
   else it sets up, turn on **Settings, General, Terminal, Start in
   PowerShell** and restart the tab.
 
@@ -696,8 +739,10 @@ runs, are neither counted nor ended there. The icon goes by itself once the app 
   **Remote** (another machine) above its buttons, and press **Enter** or
   **Send**: it goes at once to that side. **Choose sessions** opens
   **Send announcement to**, on that side, to pick the sessions by hand. Each
-  session takes it as it takes a prompt button's text, so a busy one can
-  decline it, and the tab you sent from says how many sessions it reached.
+  session takes it as it takes a prompt button's text: not while a question or
+  a list is open in it, or while text of your own waits unsent at its prompt.
+  The tab you sent from says how many sessions it reached, or how many it did
+  not; where it missed just one, it names it.
   What you write stays in the box, in every tab, until it is sent. With
   **Prompt buttons** set to **Type it only** (Settings, Custom Commands),
   Announce types it into each session for you to send.
@@ -778,9 +823,11 @@ field; other options, such as `--verbose`, `--add-dir=docs` or
   and the hooks of your user, project and local settings files, so neither
   would keep out what it names.
 - A prompt button, **Type it only** and **Announce** go into a Claude Code
-  session only while its prompt box is on the screen. While Claude Code asks
+  session only while its prompt is on the screen. While Claude Code asks
   a question of its own, such as that warning, nothing is typed, and the
-  tab's toast says why.
+  tab's toast says why. A button that sends its prompt, and **Announce**,
+  also type nothing while the prompt holds text you have not sent; **Type it
+  only** adds beside it.
 
 The Feature Guide's known issues say which of these were started with the
 real Claude Code, and on which machines.
@@ -857,17 +904,24 @@ and its details ask for a better one.
 
 **What that isolation is, exactly.** It keeps the *logins* apart. Each account
 has its own home folder, and a session launched as that account runs in it: its
-own stored login, its own settings copy, its own Anthropic profile store. Three
-things make sure that is the account the session actually signs in as:
+own stored login, its own settings copy, its own Anthropic profile store. On an
+account you added, three things make sure the session actually signs in as that
+account:
 
 - the settings copy CCC writes into each account leaves out anything that
   decides *which* account signs in — a key or token, a command that fetches
   one, a login pin, a provider switch, an endpoint that sends the credential
   somewhere else. Your own shared `settings.json` keeps all of it; only the
-  per-account copy is trimmed;
+  per-account copy is trimmed. A session on an account you added starts from
+  that copy, on this computer as on another machine; on this computer the first
+  account, the one this computer itself is signed in to, also takes your own
+  settings file as it stands, as Claude Code does outside the app;
 - those same variables are dropped from the environment CCC starts the session
-  with, so a stale `ANTHROPIC_API_KEY` in your shell does not win over the
-  account's login. Your own shell is untouched;
+  with, so a stale `ANTHROPIC_API_KEY` that CCC itself was started with does not
+  win over the account's login. On an account you added, one your shell or
+  PowerShell profile sets on this computer does not win either; on the first
+  account your profile applies, as it does outside the app. Your own shell is
+  untouched;
 - a project's own settings files (`.claude/settings.json` and
   `settings.local.json` in the folder the session starts in) are checked
   before the session starts, and **if they carry one of those settings the
@@ -1133,8 +1187,12 @@ confirm it (see *Sign-in recovery* below).
   session on another machine, either opens Codex's own model and effort
   picker. **Compact** types only while Codex waits at an empty prompt; a
   **Model** or **Effort** pick is typed while Codex works too, and one made
-  during a turn counts from the next turn (on Windows a line that holds a digit
-  waits for the turn to end; in Plan mode, Codex takes a message when its turn ends). Each says why when it cannot. On a session that is
+  during a turn counts from the next turn (on Windows with a Codex older than
+  0.174.0 a line that holds a digit waits for the turn to end; in Plan mode, Codex takes a message when its turn ends). Each says why when it cannot. Where Codex lists its
+  Persistent mode for the model, **Effort** ends with **Persistent** under a
+  line: press it to turn the mode on, and press it again to turn it off and go
+  back to the level before it (to Codex's own choice where the app knows none).
+  On a session that is
   not running, both list *Default* first,
   and a pick is saved for the session's next start.
 - **Switch account.** With two or more Codex accounts, the account pill at the
@@ -1452,7 +1510,7 @@ Linux), then `npm install -g @anthropic-ai/claude-code`.
   sandbox. Do not run CCC as administrator. The Feature Guide's known issues
   say how to remove an administrator sandbox.
 - **On the Auto preset, Codex refuses the app's own tools** other than the canvas
-  snapshot and review: the Agent Canvas render and its other tools, Vision, the
+  snapshot, review and inbox: the Agent Canvas render and its other tools, Vision, the
   push to the in-app browser and the Claude review.
   Auto starts Codex with no prompts, so it cannot ask before them. Use
   *Standard*, where Codex asks before each one, or *Unrestricted*.
@@ -1849,8 +1907,3 @@ until the system clears it.
   `%LOCALAPPDATA%\Claude Command Center`) — the installer reads the existing
   path from the registry and never moves your data. A dev build uses a `dev`
   sub-folder under whichever data root applies.
-- **Configs, accounts and sessions look missing after a start (Windows):** if
-  the full path of the data or resources folder holds a character other than a
-  plain English letter, a digit or ordinary punctuation (an accented letter in
-  your Windows user name, for example), CCC does not find that folder. The
-  workaround is under *Known issues and workarounds* in the Feature Guide.

@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef } from 'react'
-import { useSessionStore, type Session } from '../stores/sessionStore'
+import type { Session } from '../stores/sessionStore'
+import { useSessionBesidesFigures, useSessionsBesidesFigures } from '../lib/sessionsOn'
 import { useAccountProfilesStore } from '../stores/accountProfilesStore'
 import { useProviderAccountsStore } from '../stores/providerAccountsStore'
 import { useHostAccountsStore } from '../stores/hostAccountsStore'
 import { useLatestHelperCards } from './services/latestHelperCards'
 import { useSwitchList } from './switch-account/useSwitchList'
 import { accountTabs } from './accounts/useAccountsPageData'
-import { askSessionIsLive } from '../lib/askConductor'
+import { askSessionIsLive, findAskSession } from '../lib/askConductor'
 import { askAppStateKey, buildAskAppState } from '../lib/askAppState'
 
 declare const __APP_VERSION__: string
@@ -26,7 +27,7 @@ export const ASK_ACCOUNTS_REREAD_MS = 60_000
  *  marked as Ask Conductor on Claude Code (ask-conductor/ask-sessions.ts), so
  *  the state handed for any other is never read. */
 export function liveLocalAsk(sessions: readonly Session[]): Session | undefined {
-  const ask = sessions.find((s) => s.kind === 'ask')
+  const ask = findAskSession(sessions)
   return ask && askSessionIsLive(ask) && !ask.sshConfig ? ask : undefined
 }
 
@@ -38,7 +39,7 @@ export function liveLocalAsk(sessions: readonly Session[]): Session | undefined 
  * is read and nothing is sent.
  */
 export function AskAppStatePublisher() {
-  const ask = useSessionStore((s) => liveLocalAsk(s.sessions))
+  const ask = useSessionBesidesFigures(liveLocalAsk)
   return ask ? <Publisher ask={ask} /> : null
 }
 
@@ -49,7 +50,7 @@ function Publisher({ ask }: { ask: Session }) {
   // a second run of them beside it (latestHelperCards.ts).
   const cards = useLatestHelperCards((s) => s.cards) ?? NO_CARDS
   const list = useSwitchList(ask)
-  const sessions = useSessionStore((s) => s.sessions)
+  const sessions = useSessionsBesidesFigures()
   const machines = useHostAccountsStore((s) => s.machines)
   const profiles = useAccountProfilesStore((s) => s.profiles)
   const snapshot = useProviderAccountsStore((s) => s.snapshot)

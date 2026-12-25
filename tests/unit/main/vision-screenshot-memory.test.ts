@@ -43,7 +43,7 @@ vi.mock('../../../src/main/data-paths', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/main/data-paths')>()),
   getResourcesDirectory: () => h.resources,
 }))
-vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn(), logDebug: vi.fn() }))
+vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn() }))
 
 const { _setCdpForTest, VisionManager } = await import('../../../src/main/vision-manager')
 const { visionScreenshotResult } = await import('../../../src/main/conductor-mcp-server')

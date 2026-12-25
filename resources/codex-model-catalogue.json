@@ -1,8 +1,8 @@
 {
   "$comment": [
     "Expected model set for the Codex half of the MODEL REGISTRY guard (completion plan P3.8, row 39): the models the",
-    "supported Codex CLI itself lists in its model picker, as Claude's half uses the Claude Code model configuration",
-    "article (resources/claude-code-model-configuration.json).",
+    "supported Codex CLI itself lists in its model picker, as Claude's half uses the copy of Anthropic's model list",
+    "(resources/claude-code-model-configuration.json).",
     "Source: the models catalogue bundled in the Codex CLI binary (codex-rs models.json), read from the binary's bytes,",
     "never by running it; every model whose visibility is \"list\", in the catalogue's priority order, with its",
     "display_name. `codex debug models` renders the same catalogue. Hidden entries (visibility \"hide\": migrated,",
@@ -13,7 +13,7 @@
     "pickable model of the codex family, with that model's supported_reasoning_levels as its `efforts`",
     "(tests/unit/codex-model-registry.test.ts pins it), so that fallback offers these models; a model a later Codex",
     "adds needs no row. Read by src/main/sentinel/sentinel-models.ts, which, when no list was read, reports a Codex",
-    "model the registry offers that this list no longer names. Sentinel reports a stale snapshot after 90 days.",
+    "model the registry offers that this list no longer names. The release gate warns when fetchedAt is over 90 days old.",
     "The list is the union over the supported CLI versions (cliVersions): a model stays while a supported version lists it.",
     "gpt-5.2 is listed by 0.153.4 only; 0.155.1 no longer lists it (it still accepts `-m gpt-5.2` at launch). It is kept",
     "while 0.153.4 is supported; whether to drop it is the owner's call (completion plan section 10). P3.9's live read",

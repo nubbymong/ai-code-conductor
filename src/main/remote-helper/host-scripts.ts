@@ -11,13 +11,14 @@
  *
  * Pure: no files, no Electron.
  */
-import { CONTAINER_ID_RE, ENGINE_PATH_HEAD, ENGINE_PATH_WORDS, scriptCommand, scriptText, type ScriptName } from './scripts'
+import { CONTAINER_ID_RE, ENGINE_PATH_HEAD, ENGINE_PATH_WORDS, scriptCommand, scriptOnInput, scriptText, type ScriptName } from './scripts'
 import { hasWindowsScript, windowsContainerExecCommand, windowsContainerExecValues, windowsForm, windowsScriptCommand, WINDOWS_LATER, type StatusCarrier } from './scripts-windows'
 import { hostFlavour, type HostFlavour, type WindowsOuterShell } from './host-flavour'
 
 /**
  * 2.1.3-beta.39 (containers under machines): an exec that runs INSIDE a container of the machine, through
- * the container engine's own exec: `[sudo ]<engine> exec -i <id> /bin/sh -c '<script>' aicc <values>`. The
+ * the container engine's own exec: `[sudo ]<engine> exec -i <id> /bin/sh -c '<script>' aicc <values>` (the
+ * first contact's: `/bin/sh -s <values>`, its text on the input, execInputHead). The
  * fixed scripts are the same ones, unchanged: only the way in differs. `id` is the container's id, 64
  * lower-case hex, which the machine's own engine gave at this start (container.ts); never a name, so no
  * text of a config or an entry is ever part of the command. `sudo` is how the machine runs its engine:
@@ -91,6 +92,18 @@ export type ScriptStatusReading =
   | { readonly kind: 'windows'; readonly nonce: string; readonly carrier: StatusCarrier }
 
 /**
+ * What an exec writes on its input before anything else: the saved sudo password's line, for a container run under the engine's
+ * `stdin` way (the machine's own shell takes it, SUDO_STDIN_HEAD), and then the script's text where the script goes on the input
+ * (`stdinHead`: the first contact's, or a container run from a Windows machine). In that order only: the script's line first would
+ * leave the password's line for the container's shell. Never logged.
+ */
+export function execInputHead(stdinHead: Buffer | undefined, host?: ScriptHost): Buffer | undefined {
+  const line = host?.container?.sudo === 'stdin' ? host.container.sudoLine?.() : undefined
+  if (line && stdinHead) return Buffer.concat([line, stdinHead])
+  return line ?? stdinHead
+}
+
+/**
  * The command ssh runs for `name` on `host`, and how its end status is read.
  * `values` are the nonce, the device id and the install id, then the
  * script's own, for either table. Throws, before ssh starts, when a value
@@ -117,7 +130,11 @@ export function hostScriptCommand(name: ScriptName, values: readonly string[], h
       }
     }
     const command = scriptCommand(name, values)
-    return { command: host?.container ? containerExecCommand(host.container, command) : command, status: { kind: 'posix' } }
+    return {
+      command: host?.container ? containerExecCommand(host.container, command) : command,
+      status: { kind: 'posix' },
+      ...(scriptOnInput(name) ? { stdinHead: Buffer.from(`${scriptText(name)}\n`, 'ascii') } : {}),
+    }
   }
   if (host?.container) throw new Error('remote-helper container exec: a container\'s own record is a POSIX one, which carries the Windows machine in via; the Windows table has no container of its own')
   if (!hasWindowsScript(name)) throw new Error(`remote-helper script ${name} has no Windows script in this build (${(WINDOWS_LATER as Record<string, string>)[name] ?? 'unknown'})`)

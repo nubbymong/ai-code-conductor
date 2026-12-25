@@ -25,7 +25,6 @@ import { resolve } from 'node:path'
 import { changelog } from '../../../src/renderer/changelog'
 import { APP_KNOWLEDGE_SECTIONS } from '../../../src/shared/app-knowledge'
 import { TIPS_LIBRARY } from '../../../src/renderer/tips-library'
-import { closeDialogText, SAVE_SESSIONS_LEAD, type CloseDialogTab } from '../../../src/renderer/utils/closeDialogText'
 import { shouldPredetermineRestoredAccount } from '../../../src/renderer/utils/sessionLaunch'
 
 const ROOT = resolve(__dirname, '../../..')
@@ -62,7 +61,7 @@ describe('the 2.1.3-beta.28 changelog entry', () => {
     expect(w).toContain('answer the resume prompt within five minutes of this version opening, and each tab\'s account question within five minutes of that tab first showing, or those sessions are ended')
     expect(w).toContain('From the update you make from this version on, Save sessions reopens your tabs by itself, with nothing asked.')
     // The same words the Feature Guide holds, and the five minutes the session helper keeps.
-    expect(flat(section('machines'))).toContain('(an update made while the resume prompt was still unanswered, or an update from 2.1.3-beta.27 or earlier), a kept session whose tab is not restored within five minutes of the new version opening is ended')
+    expect(flat(section('machines'))).toContain('(an update made while that window was still unanswered, or an update from 2.1.3-beta.27 or earlier), a kept session whose tab is not restored within five minutes of the new version opening is ended')
     expect(read('src/main/session-helper/manager.ts')).toContain('const KEPT_TAKE_OVER_WAIT_MS = 5 * 60_000')
     // The limit starts again when the tab is first shown, while its launch may
     // wait at its account question (manager.ts tabShown), and the Feature Guide says so.
@@ -117,43 +116,14 @@ describe('the 2.1.3-beta.28 changelog entry', () => {
     for (const x of warnings) expect(x).not.toContain('Account usage')
   })
 
-  it('names the dialogs\' lines as the app words them, for each kind of tab', () => {
-    let n = 0
-    const id = () => `tab-${++n}`
-    const tabs: CloseDialogTab[] = [
-      { id: id(), sessionType: 'local' },
-      { id: id(), sessionType: 'local' },
-      { id: id(), sessionType: 'local', shellOnly: true },
-      { id: id(), sessionType: 'ssh', sshConfig: {} },
-      { id: id(), sessionType: 'ssh', sshConfig: { detachable: false } },
-      { id: id(), sessionType: 'local', neverStarted: true },
-      { id: id(), sessionType: 'local', shellOnly: true, transient: true },
-    ]
-    const update = closeDialogText('update', tabs, { agents: 1, terminals: 0 })
-    expect(update.lead).toBe(SAVE_SESSIONS_LEAD)
-    expect(SAVE_SESSIONS_LEAD).toBe('With Save sessions:')
-    expect(update.lines).toEqual([
-      '1 keeps running through the update and comes back in its tab.',
-      '1 SSH session keeps running on its host and reconnects.',
-      '1 restarts and picks up its conversation.',
-      '1 SSH session restarts.',
-      '1 terminal restarts as a new terminal.',
-      '1 tab that has not started comes back as it is.',
-      '1 tab the app opened to sign in on a machine you added, or to install or update a program, closes and does not come back.',
-    ])
-    // Seven tabs: Close sessions ends all but the SSH Persistent one (it keeps running on its host) and the one that has not started.
-    expect(update.close).toBe('Close sessions ends 5 and closes every tab; the SSH session keeps running on its host.')
+  // The text those lines were built from lived in a dialog no screen showed; it went with that dialog in 2.1.3-beta.43 (FLT43 PR 7).
+  // What beta.28's own entry said stands.
+  it('keeps what its entry said of the dialogs\' lines, for each kind of tab', () => {
     const dialogs = line('The close and update dialogs now say what each button does')
     expect(dialogs).toContain('Under With Save sessions, the update dialog says how many keep running through the update and come back in the same tabs, how many SSH sessions keep running on their hosts and reconnect, how many restart and pick up their conversations, how many SSH sessions restart, and how many terminals restart as new terminals.')
     expect(dialogs).toContain('A tab that has not started (it reads Not started) comes back as it is')
     expect(dialogs).toContain('a tab the app opened to sign in on a machine you added, or to install or update a program, closes and does not come back')
-    // The quit dialog has no line for sessions that keep running through an update, and says the next launch.
-    const quit = closeDialogText('close', tabs, { agents: 0, terminals: 0 })
-    expect(quit.lines).toContain('2 stop now and pick up their conversations at the next launch.')
-    expect(quit.lines.some((l) => l.includes('keep running through the update'))).toBe(false)
     expect(dialogs).toContain('The quit dialog does the same for the next launch.')
-    // The old words are gone, and the fix line says what Close sessions leaves.
-    expect(read('src/renderer/components/CloseDialog.tsx')).not.toContain('close them and they are gone')
     expect(line('The close and update dialogs said that sessions you close are gone.')).toContain('An SSH Persistent session keeps running on its host when you choose Close sessions, and the dialog now says so.')
     expect(entry.changes.find((c) => c.description.startsWith('The close and update dialogs said'))!.type).toBe('fix')
   })
@@ -248,19 +218,16 @@ describe('the surfaces beside the entry say what the merged beta does', () => {
     expect(read('docs/USER_GUIDE.md')).toContain('Escape closes the details.')
   })
 
-  it('the tip on Resuming sessions says an update with Save sessions asks nothing, as the setting\'s own help does', () => {
+  it('the tip on Resuming sessions says an update with Keep running asks nothing, as the setting\'s own help does', () => {
     const tip = TIPS_LIBRARY.find((t) => JSON.stringify(t.variants).includes('Resuming sessions'))!
     // 2.1.3-beta.32 (lane L10): the update dialog's buttons are Keep running and Close all (lane L15)
-    expect(JSON.stringify(tip.variants)).toContain('After an app update where you chose **Keep running**, nothing is asked: each session keeps the account it was on.')
-    expect(read('src/renderer/components/SettingsPage.tsx')).toContain('After an app update where you chose Save sessions, you are not asked: each session keeps the account it was on.')
+    expect(JSON.stringify(tip.variants)).toContain('after an update with Keep running it never asks.')
+    expect(read('src/renderer/components/SettingsPage.tsx')).toContain('After an app update where you chose Keep running, you are not asked: each session keeps the account it was on.')
   })
 
   it('every surface that says an update with Save sessions asks nothing says an update from beta.27 or earlier still asks once', () => {
+    // 2.1.3-beta.43 (the tips): the accounts tip says what holds from here on; the pages below keep the older case.
     const once = 'An update from 2.1.3-beta.27 or earlier still asks, once, as opening the app again does.'
-    const accountsTip = TIPS_LIBRARY.find((t) => JSON.stringify(t.variants).includes('Resuming sessions'))!
-    expect(accountsTip.variants.primary.body).toContain(`each session keeps the account it was on. ${once}`)
-    const updateTip = TIPS_LIBRARY.find((t) => t.id === 'tip.update-keeps-terminals')!
-    expect(updateTip.variants.primary.body).toContain(`however long those pages stay open. ${once}`)
     expect(read('src/renderer/training-steps.ts')).toContain(`the tab shows the same session again, however long those pages stay open. ${once.slice(0, -1)}',`)
     expect(read('README.md')).toContain(`even a tab you open later. ${once}`)
     expect(flat(section('accounts'))).toContain('An update from 2.1.3-beta.27 or earlier still asks, once, as opening the app again does.')
@@ -269,7 +236,7 @@ describe('the surfaces beside the entry say what the merged beta does', () => {
   it('the README keeps both hand-merged lines: the update restore and the rate limit countdown', () => {
     const readme = read('README.md')
     // 2.1.3-beta.32 (lane L10): the update dialog's buttons are Keep running and Close all (lane L15)
-    expect(readme).toContain('On Windows they do survive an app update when you choose Keep running: the new version reopens your tabs with nothing asked (no resume prompt, no account picker), and each restored tab takes over the same running session, with no resume, even a tab you open later.')
+    expect(readme).toContain('On Windows they do survive an app update when you choose Keep running: the new version reopens your tabs with nothing asked (no Resume sessions window, no account picker), and each restored tab takes over the same running session, with no resume, even a tab you open later.')
     // 2.1.3-beta.31 (lane L11 fix round 1): the dashboard has no Usage
     // heading; the countdown is a line under the page's contexts.
     // beta31-release-copy.test.ts pins the new sentence.

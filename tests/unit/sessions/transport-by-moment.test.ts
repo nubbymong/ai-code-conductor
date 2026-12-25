@@ -259,6 +259,11 @@ const NONE: Reading = { tabsOn: 0, paste: false, screen: false, runs: false, hel
 function nothing(keptOn: string | null, held: boolean): Reading {
   return { tabsOn: 0, paste: false, screen: false, runs: false, helperTab: true, flow: { state: S, ...(keptOn ? { kept: { did: keptOn } } : {}), nothing: true }, stores: { openTabs: false, startedThroughHelper: true, heldAs: held } }
 }
+/** A wait says so beside it (#877): it has started nothing and refused nothing, so the window does not mark the tab refused. */
+function waits(keptOn: string | null, held: boolean): Reading {
+  const r = nothing(keptOn, held)
+  return { ...r, flow: { ...r.flow!, waits: true } }
+}
 
 const T1_CLOSE = (id: string): void => { closeTab(id); forgetRemoteHelperTab(id) }
 const T1_RESTART = (id: string): void => { killPty(id, { reason: 'restart' }); forgetRemoteHelperTab(id, true) }
@@ -425,7 +430,7 @@ describe('the transport facts by moment (today\'s answers, by hand)', () => {
         const keptOn = KEEPS[k][ho] ? firstDid : null
         expect(start(id, k, ho, 'wait'), 'a wait is no helper terminal').toBeUndefined()
         const did = machine!.did
-        expect(read(id, did)).toEqual(nothing(keptOn, HELD[k][ho]))
+        expect(read(id, did)).toEqual(waits(keptOn, HELD[k][ho]))
         killPty(id)
         expect(read(id, did)).toEqual(killed(k, ho))
         T1_CLOSE(id)
@@ -448,7 +453,7 @@ describe('the transport facts by moment (today\'s answers, by hand)', () => {
       const id = idFor('wait', k, 'neither')
       start(id, k, 'neither', 'wait')
       const did = machine!.did
-      expect(read(id, did)).toEqual(nothing(null, false))
+      expect(read(id, did)).toEqual(waits(null, false))
       T1_CLOSE(id)
       expect(read(id, did)).toEqual(NONE)
     })

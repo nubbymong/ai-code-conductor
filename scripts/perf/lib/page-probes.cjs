@@ -16,12 +16,13 @@
  * The app window: one more listener on each stream of the preload bridge (window.electronAPI) the
  * probes count. Services health pushes (serviceHealth.onUpdate: count, and the size of each as JSON
  * text), status-line updates (statusline.onUpdate, per session) and terminal data (pty.onData, per
- * session in `sessionIds`: calls and characters). Installed once per page; a later call adds the
- * sessions it has not seen. Returns what is counted.
+ * session in `sessionIds`: calls and characters, and in `gaps` how many calls came within 1, 4 and
+ * 17 ms of the one before in their session: parts of one piece of output come close together).
+ * Installed once per page; a later call adds the sessions it has not seen. Returns what is counted.
  */
 function installBridgeProbe(win, sessionIds) {
   const api = win.electronAPI || {}
-  const p = win.__cccPerfBridge || (win.__cccPerfBridge = { installedAt: Date.now(), health: { n: 0, chars: 0, max: 0 }, status: { n: 0, bySession: {} }, data: {}, on: {} })
+  const p = win.__cccPerfBridge || (win.__cccPerfBridge = { installedAt: Date.now(), health: { n: 0, chars: 0, max: 0 }, status: { n: 0, bySession: {} }, data: {}, gaps: {}, on: {} })
   if (!p.on.health && api.serviceHealth && typeof api.serviceHealth.onUpdate === 'function') {
     api.serviceHealth.onUpdate((snap) => {
       let c = 0
@@ -44,7 +45,15 @@ function installBridgeProbe(win, sessionIds) {
     for (const id of sessionIds || []) {
       if (typeof id !== 'string' || p.data[id]) continue
       const s = (p.data[id] = { n: 0, chars: 0 })
+      const g = (p.gaps[id] = { under1: 0, under4: 0, under17: 0 })
+      let at = null
       api.pty.onData(id, (data) => {
+        const now = (win.performance || Date).now()
+        const since = at === null ? Infinity : now - at
+        at = now
+        if (since < 17) g.under17++
+        if (since < 4) g.under4++
+        if (since < 1) g.under1++
         s.n++
         s.chars += typeof data === 'string' ? data.length : (data && data.byteLength) || 0
       })
@@ -106,10 +115,12 @@ function readPageProbes(win) {
   const p = win.__cccPerfBridge
   const r = win.__cccReact
   const data = {}
+  const gaps = {}
   if (p) for (const [id, s] of Object.entries(p.data)) data[id] = { n: s.n, chars: s.chars }
+  if (p) for (const [id, g] of Object.entries(p.gaps)) gaps[id] = { ...g }
   return {
     t: Date.now(),
-    bridge: p ? { installedAt: p.installedAt, health: { ...p.health }, status: { n: p.status.n, bySession: { ...p.status.bySession } }, data } : null,
+    bridge: p ? { installedAt: p.installedAt, health: { ...p.health }, status: { n: p.status.n, bySession: { ...p.status.bySession } }, data, gaps } : null,
     react: r ? { ...r } : null,
   }
 }
@@ -117,9 +128,10 @@ function readPageProbes(win) {
 /**
  * Main, over its inspector: what it does, counted from outside. g.__cccPerfMain holds the counts;
  * installed once. Three counters, none of which changes what a call does, returns or throws:
- *  - `.claude.json` reads: a wrapper round fs.readFileSync that counts the reads of any
- *    `.claude.json` (the account identity poll reads a profile's whole file there when it moved),
- *    their bytes and the time the read took (not the parse after it: the CPU profile has that).
+ *  - `.claude.json` reads: wrappers round fs.readFileSync and fs.promises.readFile that count the
+ *    reads of any `.claude.json` (the account identity poll reads a profile's whole file when it
+ *    moved: off the thread since 2.1.3-beta.43, `offThread` of the reads), their bytes and the time
+ *    the synchronous ones held the thread (not the parse after it: the CPU profile has that).
  *  - every file call, by file name (OPT40 PR 1): the synchronous forms (they hold main's thread:
  *    their time is kept), the callback forms and the promises' forms of the fs functions below.
  *    All 31 synchronous forms the app times itself (main-thread-timing.ts FS_SYNC) are wrapped, and
@@ -144,7 +156,7 @@ function installMainProbe(fsMod, g, clock, electron) {
   const MESSAGE_KINDS = 300
   const c = {
     installedAt: Date.now(),
-    claudeJson: { reads: 0, bytes: 0, ms: 0 },
+    claudeJson: { reads: 0, bytes: 0, ms: 0, offThread: 0 },
     files: { calls: 0, sync: 0, async: 0, promise: 0, syncMs: 0, byName: {}, fd: 0, fdByName: {} },
     messages: { total: 0, byChannel: {}, wrapped: 0 },
   }
@@ -238,6 +250,19 @@ function installMainProbe(fsMod, g, clock, electron) {
     c.claudeJson.ms += now() - t
     c.claudeJson.bytes += (out && out.length) || 0
     return out
+  }
+  const promiseRead = fsMod.promises && fsMod.promises.readFile
+  if (typeof promiseRead === 'function') {
+    fsMod.promises.readFile = keep(function readFileCounted(file, ...rest) {
+      const out = promiseRead.call(this, file, ...rest)
+      if (typeof file !== 'string' || !IDENTITY.test(file)) return out
+      return out.then((read) => {
+        c.claudeJson.reads++
+        c.claudeJson.offThread++
+        c.claudeJson.bytes += (read && read.length) || 0
+        return read
+      })
+    }, promiseRead)
   }
   // The 31 synchronous forms main-thread-timing.ts FS_SYNC times (24 by a path, 7 on a descriptor), and the callback and promise forms of them.
   const SYNC = ['readFileSync', 'writeFileSync', 'appendFileSync', 'statSync', 'lstatSync', 'existsSync', 'openSync', 'readdirSync', 'accessSync', 'mkdirSync', 'unlinkSync', 'renameSync', 'copyFileSync', 'rmSync', 'readlinkSync', 'realpathSync', 'opendirSync', 'truncateSync', 'utimesSync', 'chmodSync', 'cpSync', 'mkdtempSync', 'rmdirSync', 'symlinkSync']

@@ -1,30 +1,33 @@
 // Sentinel model-registry check (#385).
 //
-// The owner's rule: the model options we offer follow Anthropic's Claude Code
-// model configuration support article, and the list must be GUARDED so a model
-// Anthropic retired never stays selectable and a new one is not missed.
+// The owner's rule: the model options we offer follow what Anthropic lists, and
+// the list must be GUARDED so a model Anthropic retired never stays selectable
+// and a new one is not missed. Since #844 the list is the model status table of
+// the model deprecations page (sentinel-model-article.ts).
 //
 // This is the runtime half. The release-gate half (scripts/release-gate.mjs)
-// refuses to cut a build whose registry disagrees with the shipped snapshot;
-// this one watches an INSTALLED build, where the article can move underneath a
-// registry that is frozen in the package.
+// refuses to cut a build whose registry disagrees with the shipped copy of that
+// list; this one watches an INSTALLED build, where the page can move underneath
+// a registry that is frozen in the package.
 //
-// Two modes, because the snapshot alone cannot answer the owner's question
-// (review S1). The snapshot and the registry ship together and the gate
-// guarantees the registry covers it at cut time, so "Anthropic added a model"
-// is empty by construction from the snapshot. That arm therefore reads the LIVE
-// article when the network allows:
+// Two modes, because the shipped copy alone cannot answer the owner's question
+// (review S1). The copy and the registry ship together and the gate guarantees
+// the registry covers it at cut time, so "Anthropic added a model" is empty by
+// construction from the copy. That arm therefore reads the LIVE page when the
+// network allows:
 //
-//   live      article fetched and parsed -> "Anthropic lists X, we don't offer it"
-//   snapshot  offline/unreadable         -> compare against the frozen snapshot
-//             and let the staleness note carry the uncertainty
+//   live      page read and parsed -> "Anthropic lists X, we don't offer it"
+//   snapshot  offline/unreadable   -> compare against the shipped copy; the
+//             Models line says the page could not be read (index.ts)
 //
 // Every finding says which mode produced it, so a user is never shown a claim
-// about "currently" that came from a file baked in months ago.
+// about "currently" that came from a file baked in months ago. No finding is
+// raised about the age of the shipped copy (#844): a user can do nothing about
+// it; the release gate says it to the person cutting a release.
 //
-// The RETIRED arm always uses the snapshot: it is human-verified, whereas a
-// thin HTML parse that silently stops matching would otherwise accuse every
-// model we ship of having been retired.
+// The RETIRED arm always uses the shipped copy: it is human-verified, whereas a
+// page that silently stops matching would otherwise accuse every model we ship
+// of having been retired.
 import { evaluateModelCoverage, evaluateCodexModelCoverage, isOverlaySourced, withInstalledCodexModels, type ModelRegistry, type ExpectedModelSet } from '../../shared/model-registry'
 import type { SentinelFinding } from '../../shared/sentinel-types'
 import expectedJson from '../../../resources/claude-code-model-configuration.json'
@@ -33,46 +36,34 @@ import codexExpectedJson from '../../../resources/codex-model-catalogue.json'
 export const EXPECTED_MODEL_SET = expectedJson as unknown as ExpectedModelSet
 
 /** The models the supported Codex CLI lists in its own model picker, shipped
- *  with this build (P3.8, row 39): the Codex half's reference, as the article
- *  snapshot is the Claude half's. `cliVersions` names the CLIs it was read from;
+ *  with this build (P3.8, row 39): the Codex half's reference, as the copy
+ *  of Anthropic's list is the Claude half's. `cliVersions` names the CLIs it was read from;
  *  a model's own `cliVersions`, when it has one, names the ones that list it. */
 export type CodexExpectedModelSet = ExpectedModelSet & { cliVersions?: string[] }
 export const CODEX_EXPECTED_MODEL_SET = codexExpectedJson as unknown as CodexExpectedModelSet
 
-/** How old the article snapshot may get before we say so. */
-export const FIXTURE_STALE_DAYS = 90
-
-/** The fewest model ids a read of the article may yield and still count as
- *  read (sentinel-model-article.ts re-exports it for its parse). Fewer means
- *  the page was restyled past the parse, not that Anthropic dropped models,
- *  so such a read is never live and closes nothing (O8). */
+/** The fewest model ids a read of the model page may yield and still count as
+ *  read (sentinel-model-article.ts re-exports it for its read). Fewer means
+ *  the page changed, not that Anthropic dropped models, so such a read is
+ *  never live and closes nothing (O8). */
 export const MIN_PLAUSIBLE_IDS = 3
 
 /** The ids of the findings raised when a model check throws (each half's). */
 export const MODEL_CHECK_FAILED_ID = 'models:check-failed'
 export const CODEX_MODEL_CHECK_FAILED_ID = 'models:codex-check-failed'
 
-const DAY_MS = 24 * 60 * 60 * 1000
-
 export type CoverageMode = 'live' | 'snapshot'
 
-export function fixtureAgeDays(fetchedAt: string | undefined, now: number): number | null {
-  if (!fetchedAt) return null
-  const t = Date.parse(fetchedAt)
-  if (!Number.isFinite(t)) return null
-  return Math.floor((now - t) / DAY_MS)
-}
-
 /**
- * Compare the live (baseline + overlay) registry against what the article
- * offers.
+ * Compare the live (baseline + overlay) registry against what the model page
+ * lists.
  *
  * Pure — mirrors minVersionFindings(): the caller fetches and upserts. Finding
  * ids are stable and prefixed `models:` so a dismissed finding stays dismissed
  * and a repeat run never duplicates.
  *
- * @param liveIds ids read from the article just now, or null when it could not
- *                be read (offline). Null selects snapshot mode.
+ * @param liveIds ids read from the page just now, or null when it could not be
+ *                read. Null selects snapshot mode.
  *
  * Severities are deliberately not `high`: neither arm breaks a running session,
  * and `high` would light the alarm dot on every launch for a model the owner
@@ -85,7 +76,7 @@ export function modelCoverageFindings(
   liveIds: string[] | null = null,
 ): SentinelFinding[] {
   const out: SentinelFinding[] = []
-  const source = expected?.source ?? 'the Claude Code model configuration article'
+  const source = expected?.source ?? 'the model deprecations page'
   const snapshotResult = evaluateModelCoverage(registry, expected)
 
   // A torn/empty snapshot fails closed in evaluateModelCoverage. Report that
@@ -104,22 +95,22 @@ export function modelCoverageFindings(
     return out
   }
 
-  // ── "Anthropic offers it, we don't" — live when we could read the article.
+  // ── "Anthropic offers it, we don't" — live when we could read the page.
   const mode: CoverageMode = liveIds && liveIds.length ? 'live' : 'snapshot'
   const addedResult = mode === 'live'
     ? evaluateModelCoverage(registry, { ...expected, models: liveIds!.map((id) => ({ id })) })
     : snapshotResult
   const provenance = mode === 'live'
     ? `read online from ${source}`
-    : `from the model list shipped with this build (${expected?.fetchedAt ?? 'undated'}) — the article could not be read`
+    : `from the model list shipped with this build (${expected?.fetchedAt ?? 'undated'}) — the model page could not be read`
 
   for (const m of addedResult.missing) {
     out.push({
       id: `models:missing:${m.id}`,
       kind: 'compat',
       severity: 'warn',
-      title: `Claude Code offers ${m.label ?? m.id}, but it is not in the model picker`,
-      evidence: `${m.id} is listed by the Claude Code model configuration (${provenance}); resources/model-registry.json has no entry covering it.`,
+      title: `Anthropic lists ${m.label ?? m.id}, but it is not in the model picker`,
+      evidence: `${m.id} is a current Claude model (${provenance}); resources/model-registry.json has no entry covering it.`,
       affectedFeature: 'sessions',
       badgeText: `New model: ${m.label ?? m.id}`,
       status: 'open',
@@ -127,31 +118,16 @@ export function modelCoverageFindings(
     })
   }
 
-  // ── "We offer it, the article doesn't" — always the human-verified snapshot.
+  // ── "We offer it, the list doesn't" — always the human-verified shipped copy.
   for (const m of snapshotResult.extra) {
     out.push({
       id: `models:retired:${m.id}`,
       kind: 'compat',
       severity: 'warn',
-      title: `${m.label ?? m.id} is still selectable but Anthropic no longer lists it`,
+      title: `${m.label ?? m.id} is still selectable but Anthropic no longer lists it as current`,
       evidence: `resources/model-registry.json carries ${m.id}; the model list shipped with this build (${expected?.fetchedAt ?? 'undated'}) does not — retired or renamed?`,
       affectedFeature: 'sessions',
       badgeText: `Possibly retired: ${m.label ?? m.id}`,
-      status: 'open',
-      createdAt: now,
-    })
-  }
-
-  // ── The snapshot itself going stale. Only meaningful when we had to rely on
-  //    it: a successful live read has just answered the question first-hand.
-  const age = fixtureAgeDays(expected?.fetchedAt, now)
-  if (mode === 'snapshot' && age !== null && age > FIXTURE_STALE_DAYS) {
-    out.push({
-      id: `models:fixture-stale:${expected?.fetchedAt}`,
-      kind: 'info',
-      severity: 'info',
-      title: 'The published model list has not been re-checked in a while',
-      evidence: `resources/claude-code-model-configuration.json was fetched ${age} days ago (${expected?.fetchedAt}), and the live article could not be read to confirm it. Re-read ${source} and refresh it.`,
       status: 'open',
       createdAt: now,
     })
@@ -177,9 +153,8 @@ export function modelCoverageFindings(
  *   snapshot  no live list (Codex not proven, a version this app cannot use,
  *             or a read that failed): the registry alone is the picker, and
  *             it is compared with the list shipped with this build, whose
- *             every finding names it and its date, and which says when it is
- *             older than FIXTURE_STALE_DAYS. A Codex model the registry still
- *             offers that the list no longer names is said.
+ *             every finding names it and its date. A Codex model the registry
+ *             still offers that the list no longer names is said.
  *
  * Neither mode says that a listed model is missing from the registry:
  * the picker takes Codex's models from the installed Codex
@@ -294,21 +269,6 @@ export function codexModelCoverageFindings(
       createdAt: now,
     })
   }
-  // The shipped list going stale matters only when it was relied on: a live
-  // read has just answered the question first-hand.
-  const age = fixtureAgeDays(expected?.fetchedAt, now)
-  if (!liveList && age !== null && age > FIXTURE_STALE_DAYS) {
-    out.push({
-      id: `models:codex-list-stale:${expected?.fetchedAt}`,
-      kind: 'info',
-      severity: 'info',
-      title: 'The Codex model list has not been re-checked in a while',
-      evidence: `resources/codex-model-catalogue.json was read ${age} days ago (${expected?.fetchedAt}). Read the model catalogue of the supported Codex CLI again and refresh it.`,
-      provider: 'codex',
-      status: 'open',
-      createdAt: now,
-    })
-  }
   return out
 }
 
@@ -343,22 +303,30 @@ export function modelCheckFailedFinding(message: string, now: number = Date.now(
 // false (the registry covers it, the picker no longer offers it, or a live
 // read says otherwise), never because an offline run did not repeat it, so it
 // does not come and go with the network. A finding that comes from the list
-// shipped with this build alone (unreadable, stale, and the Claude half's
-// retired arm) closes once a completed check no longer raises it: that list
-// is fixed for a build, so it cannot flap. Codex's "not in the model picker"
-// is raised by no build, and closes at once.
+// shipped with this build alone (unreadable, and the Claude half's retired
+// arm) closes once a completed check no longer raises it: that list is fixed
+// for a build, so it cannot flap. Codex's "not in the model picker" is raised
+// by no build, and closes at once; so are the notices about a list's age
+// (retiredModelNoticeIds, closed at start and after each completed check,
+// which is where one the user unmuted goes).
 
 const MISSING = 'models:missing:'
 const RETIRED = 'models:retired:'
 const FIXTURE_UNREADABLE = 'models:fixture-unreadable'
-const FIXTURE_STALE = 'models:fixture-stale:'
 const CODEX_MISSING = 'models:codex-missing:'
 const CODEX_DUPLICATE = 'models:codex-duplicate:'
 const CODEX_RETIRED = 'models:codex-retired:'
 const CODEX_LIST_UNREADABLE = 'models:codex-list-unreadable'
-const CODEX_LIST_STALE = 'models:codex-list-stale:'
+/** #844: notices an earlier build raised about a shipped list's age. No build
+ *  raises them now: a user could do nothing about them. */
+const LIST_AGE_NOTICES = ['models:fixture-stale:', 'models:codex-list-stale:']
 
 type FindingLike = Pick<SentinelFinding, 'id' | 'status'>
+
+/** The open notices about a list's age, which no build raises now. */
+export function retiredModelNoticeIds(findings: readonly FindingLike[]): string[] {
+  return findings.filter((f) => f.status === 'open' && LIST_AGE_NOTICES.some((p) => f.id.startsWith(p))).map((f) => f.id)
+}
 
 /** The ids after `prefix` of the open findings that carry it. */
 function openModelIds(findings: readonly FindingLike[], prefix: string): string[] {
@@ -369,7 +337,7 @@ function openModelIds(findings: readonly FindingLike[], prefix: string): string[
  * The open `models:missing:<id>` findings that an entry of `registry` now
  * covers (registryIdCovers, the check's own rule): the model is in the picker,
  * so "it is not in the model picker" is false. Needs the registry only, not the
- * article, so the caller runs it BEFORE the article read (up to 10 s): the
+ * model page, so the caller runs it BEFORE the page's read (up to 10 s): the
  * first start of a build that added a model, and a Re-run, close its notice at
  * once.
  */
@@ -383,16 +351,15 @@ export function registryCoveredModelFindingIds(findings: readonly FindingLike[],
 /**
  * After a COMPLETED check of the Claude half: the open model findings it no
  * longer stands behind. `current` is what the run raised; `liveIds` the
- * article ids it read (null: snapshot mode).
+ * ids it read from the model page (null: snapshot mode).
  *
  *  - models:missing:<id>  the registry covers <id> now; or, in live mode only,
- *                         the article no longer lists <id> and neither does
- *                         the snapshot shipped with this build (an id the
- *                         article dropped before the app ever added it).
+ *                         the page no longer lists <id> as current and the
+ *                         list shipped with this build does not hold it (an
+ *                         id dropped before the app ever added it).
  *  - models:retired:<id>  not raised again, by a run that compared (a run that
  *                         found the snapshot unreadable never reached that arm).
  *  - models:fixture-unreadable, models:check-failed  not raised again.
- *  - models:fixture-stale:<date>  the snapshot shipped now has another date.
  */
 export function staleModelFindingIds(
   findings: readonly FindingLike[],
@@ -413,7 +380,6 @@ export function staleModelFindingIds(
     }
     if (id.startsWith(RETIRED)) return compared
     if (id === FIXTURE_UNREADABLE || id === MODEL_CHECK_FAILED_ID) return true
-    if (id.startsWith(FIXTURE_STALE)) return id.slice(FIXTURE_STALE.length) !== String(expected?.fetchedAt)
     return false
   }
   return findings.filter((f) => f.status === 'open' && !raised.has(f.id) && stale(f.id)).map((f) => f.id)
@@ -434,7 +400,6 @@ export function staleModelFindingIds(
  *                                 list was read and names <id> (that version
  *                                 offers it).
  *  - models:codex-list-unreadable, models:codex-check-failed  not raised again.
- *  - models:codex-list-stale:<date>  the shipped list now has another date.
  */
 export function staleCodexModelFindingIds(
   findings: readonly FindingLike[],
@@ -465,7 +430,6 @@ export function staleCodexModelFindingIds(
       return !covered.has(model) || overlay.has(model) || (liveIds !== null && liveIds.has(model))
     }
     if (id === CODEX_LIST_UNREADABLE || id === CODEX_MODEL_CHECK_FAILED_ID) return true
-    if (id.startsWith(CODEX_LIST_STALE)) return id.slice(CODEX_LIST_STALE.length) !== String(expected?.fetchedAt)
     return false
   }
   return findings.filter((f) => f.status === 'open' && !raised.has(f.id) && stale(f.id)).map((f) => f.id)

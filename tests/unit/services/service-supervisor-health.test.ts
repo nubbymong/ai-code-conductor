@@ -1,6 +1,7 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { ServiceSupervisor } from '../../../src/main/services/service-supervisor'
 import { FakeChildTransport } from '../../../src/main/services/service-transport'
+import { logError, logWarn } from '../../../src/main/debug-logger'
 
 function makeSup(emit: (channel: string, payload: unknown) => void = () => {}) {
   const t = new FakeChildTransport()
@@ -100,29 +101,26 @@ describe('ServiceSupervisor health', () => {
     t.emitToParent({ type: 'event', entry: { sessionId: sid, event: 'PostToolUse', summary: 'Glob', payload: {}, ts: 1 } as never })
     expect(seen).toEqual(['PostToolUse'])
   })
-  it('appends a log entry from the child to the diagnostics log ring', () => {
+  it('writes a log entry from the child as a line of the app log', () => {
     const { sup, t } = makeSup()
     sup.start()
-    t.emitToParent({ type: 'log', entry: { ts: 1, serviceId: 'hooks', level: 'warn', code: 'x', message: 'hi' } })
-    expect(sup.getDiagnosticsSnapshot().log.some((l) => l.code === 'x')).toBe(true)
+    t.emitToParent({ type: 'log', entry: { level: 'warn', code: 'x', message: 'hi' } })
+    expect(vi.mocked(logWarn)).toHaveBeenCalledWith('[hooks] hi')
   })
-  it('pushes SERVICE_HEALTH_UPDATE with a snapshot on a bound transition', () => {
-    const emitted: Array<{ channel: string; payload: unknown }> = []
-    const { sup, t } = makeSup((c, p) => emitted.push({ channel: c, payload: p }))
+  it('says SERVICE_HEALTH_UPDATE on a bound transition, with the picture to read saying listening', () => {
+    const emitted: Array<{ channel: string; state: string }> = []
+    const { sup, t } = makeSup((c) => emitted.push({ channel: c, state: sup.getDiagnosticsSnapshot().services[0].state }))
     sup.start()
     emitted.length = 0   // drop the 'starting' push from onChildSpawned; assert the bound push
     t.emitToParent({ type: 'bound', port: 19430, pid: 4242 })
-    const upd = emitted.find((e) => e.channel === 'serviceHealth:update')
-    expect(upd).toBeDefined()
-    const snap = upd!.payload as import('../../../src/shared/service-health').DiagnosticsSnapshot
-    expect(snap.services[0].state).toBe('listening')
+    expect(emitted.find((e) => e.channel === 'serviceHealth:update')?.state).toBe('listening')
   })
   it('pushes SERVICE_HEALTH_UPDATE when a forwarded child log lands', () => {
     const emitted: Array<{ channel: string; payload: unknown }> = []
     const { sup, t } = makeSup((c, p) => emitted.push({ channel: c, payload: p }))
     sup.start()
     emitted.length = 0
-    t.emitToParent({ type: 'log', entry: { ts: 1, serviceId: 'hooks', level: 'info', code: 'child-stop', message: 'stop' } })
+    t.emitToParent({ type: 'log', entry: { level: 'info', code: 'child-stop', message: 'stop' } })
     expect(emitted.some((e) => e.channel === 'serviceHealth:update')).toBe(true)
   })
   it('bind-failed marks crashed + kills the child to escalate (restart proven in the lifecycle suite)', () => {
@@ -132,7 +130,7 @@ describe('ServiceSupervisor health', () => {
     const h = sup.getDiagnosticsSnapshot().services[0]
     expect(h.state).toBe('crashed')
     expect(h.lastError?.message).toContain('bind-failed')
-    expect(sup.getDiagnosticsSnapshot().log.some((l) => l.code === 'bind-failed')).toBe(true)
+    expect(vi.mocked(logError)).toHaveBeenCalledWith('[hooks] hooks child failed to bind: bind-failed after N attempts')
     expect(t.killed).toBe(true)   // escalates by killing the child -> exit-driven restart path
   })
 })

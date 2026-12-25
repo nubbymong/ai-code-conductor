@@ -34,7 +34,7 @@ vi.mock('../../../../src/main/ipc/setup-handlers', () => ({
 // The picker's node lookup on macOS and Linux, answered without starting anything.
 vi.mock('child_process', async (importOriginal) => {
   const actual = await importOriginal<typeof import('child_process')>()
-  return { ...actual, execFile: vi.fn((_f: unknown, _a: unknown, _o: unknown, cb: (err: Error | null, stdout: string, stderr: string) => void) => { cb(null, '/usr/local/bin/node\n', ''); return { stdin: { end: () => {} } } }) }
+  return { ...actual, execFile: vi.fn((_f: unknown, a: string[], _o: unknown, cb: (err: Error | null, stdout: string, stderr: string) => void) => { cb(null, String(a[2]).startsWith('which ') ? '/usr/local/bin/node\n' : '__CCC_LOGIN_PATH_BEGIN__/usr/local/bin/node__CCC_LOGIN_PATH_NEXT__/usr/local/bin__CCC_LOGIN_PATH_END__', ''); return { stdin: { end: () => {} } } }), spawn: vi.fn(() => { throw new Error('no real process in this test') }) }
 })
 // The picker's node lookup on Windows: one fixed node.exe answers as a file.
 vi.mock('fs', async (importOriginal) => {
@@ -277,14 +277,12 @@ describe('a launch the session helper holds (its tool server as the helper\'s re
     expect(answer.args.lastIndexOf('-c')).toBe(keyAt(answer.args))
   })
 
-  it('the npm launcher\'s one cmd.exe line: rewritten with the key kept once', () => {
+  it('a cmd.exe line (a batch launcher that is not npm\'s) is not rewritten: it goes as built, with the key once', () => {
     ;(globalThis as { __dasPort?: number }).__dasPort = 19333
     withWin32(() => {
       const b = buildCodexSpawn({ sessionId: SID, realmLaunch: { ...linuxLaunch, executable: SHIM, env: winEnv }, codexOptions: PLAIN })
-      const answer = codexHeldToolLaunch(SID, { file: b.cmd, args: b.commandLine!, env: b.env }, RELAY, 'win32') as { args: string }
-      expect(typeof answer.args).toBe('string')
-      expect(answer.args).toContain('mcp_servers.conductor.command=')
-      expect(answer.args.split(` -c ${KEY}`)).toHaveLength(2)
+      expect(codexHeldToolLaunch(SID, { file: b.cmd, args: b.commandLine!, env: b.env }, RELAY, 'win32')).toEqual({ refused: 'cmd-line' })
+      expect(b.commandLine!.split(` -c ${KEY}`)).toHaveLength(2)
     })
   })
 })
@@ -414,7 +412,7 @@ describe('CXSB: every route carries the chosen sandbox right after the leading f
     }
   })
 
-  it('a held launch: the relay rewrite keeps the entry, on an argument list and on the cmd.exe line', () => {
+  it('a held launch keeps the entry: the relay rewrite on an argument list, and a cmd.exe line as built', () => {
     ;(globalThis as { __dasPort?: number }).__dasPort = 19333
     const RELAY = { helperPath: 'C:\\aicc\\helper\\0.1.0-0123456789ab\\aicc-helper.exe', store: 'C:\\aicc\\helper\\store', sid: 'ag0123456789abcdef0123456789abcd' }
     withWin32(() => {
@@ -422,9 +420,8 @@ describe('CXSB: every route carries the chosen sandbox right after the leading f
       const a = codexHeldToolLaunch(SID, { file: direct.cmd, args: direct.args, env: direct.env }, RELAY, 'win32') as { args: string[] }
       entryAt(a.args)
       const line = buildCodexSpawn({ sessionId: SID, realmLaunch: { ...linuxLaunch, executable: SHIM, env: winEnv }, codexOptions: PLAIN, codexSandbox: WIN })
-      const b = codexHeldToolLaunch(SID, { file: line.cmd, args: line.commandLine!, env: line.env }, RELAY, 'win32') as { args: string }
-      expect(typeof b.args).toBe('string')
-      expect(b.args.split(` -c ${ENTRY}`)).toHaveLength(2)
+      expect(codexHeldToolLaunch(SID, { file: line.cmd, args: line.commandLine!, env: line.env }, RELAY, 'win32')).toEqual({ refused: 'cmd-line' })
+      expect(line.commandLine!.split(` -c ${ENTRY}`)).toHaveLength(2)
     })
   })
 
@@ -538,7 +535,6 @@ for (const at of [ROUTES.legacyFrom.first, ROUTES.legacyFrom.lastWithout]) {
 const NOT_SUBJECT = [
   { what: 'a -c the user types into a config\'s extra arguments', why: 'the user\'s own words; shared/extra-args.ts codexExtraArgsProblem refuses -c, --config, --enable, --disable and -p/--profile there before the launch, so none reaches a line' },
   { what: 'git\'s -c in scripts/lib/codex-resume-picker-lib.js (GIT_WORKTREE_ARGS)', why: 'an option of git, not of Codex' },
-  { what: 'the shell\'s -c in src/main/providers/codex/process-env.ts', why: 'an option of the login shell that reads PATH, not of Codex' },
 ]
 const READ_ROLES = ['override-flag', 'profile-flag', 'profile-name', 'layer-order', 'user-file-writes', 'hook-trust-key', 'user-config-ignored']
 const LEGACY_ROLES = ['legacy-fields', 'embedded-exclusion', 'embedded-warning', 'hook-trust-write', 'settings-write-target', 'no-daemon-flag']
@@ -794,10 +790,9 @@ describe('the read: the route of each -c key the app sets, at four Codex version
 // launch gives any more each fail here. The list only shrinks: a key that
 // moves leaves it in the same commit. Not its subject (the read's
 // notSubject): the user's own words, which stay last and untouched; git's
-// -c (scripts/lib/codex-resume-picker-lib.js); the shell's -c
-// (process-env.ts). A second, small check fails a new quoted '-c' or
-// '--config' anywhere else in the provider's source, and holds each file's
-// count of them exactly as recorded.
+// -c (scripts/lib/codex-resume-picker-lib.js). A second, small check fails a
+// new quoted '-c' or '--config' anywhere else in the provider's source, and
+// holds each file's count of them exactly as recorded.
 // ---------------------------------------------------------------------------
 const { codexRemoteArgs } = await import('../../../../src/main/providers/codex/remote-launch')
 const { codexCommandLine, codexReviewArgs, codexReviewCommandLine } = await import('../../../../src/main/providers/codex/cli-runner')
@@ -895,16 +890,14 @@ function launchKindEntries(): Record<string, string[]> {
     // space, an accent and an apostrophe (a multi-line TOML literal carries it).
     const sid = 'ag0123456789abcdef0123456789abcd'
     const posixRelay = { helperPath: '/home/u/.ai-code-conductor/helper/0.1.0-0123456789ab/aicc-helper', store: '/home/u/.ai-code-conductor/helper/store', sid }
-    const winRelay = { helperPath: 'C:\\aicc\\helper\\0.1.0-0123456789ab\\aicc-helper.exe', store: 'C:\\aicc\\helper\\store', sid }
     const oddRelay = { helperPath: `${ODD_HOME}\\AppData\\Local\\aicc\\helper\\aicc-helper.exe`, store: `${ODD_HOME}\\AppData\\Local\\aicc\\store`, sid }
     const r1 = codexHeldToolLaunch(SID, { file: direct.cmd, args: direct.args, env: direct.env }, posixRelay, 'linux') as { args: string[] }
-    const r2 = codexHeldToolLaunch(SID, { file: viaCmd.cmd, args: viaCmd.commandLine!, env: viaCmd.env }, winRelay, 'win32') as { args: string }
     const r3 = codexHeldToolLaunch(SID, { file: winDirect.cmd, args: winDirect.args, env: winDirect.env }, oddRelay, 'win32') as { args: string[] }
     expect(r3.args).toContain(`mcp_servers.conductor.command='''${oddRelay.helperPath}'''`)
     // The resume list, held: node runs its script, which hands the flags on.
     const r4 = codexHeldToolLaunch(SID, { file: resumeList.cmd, args: resumeList.args, env: resumeList.env }, posixRelay, 'linux') as { args: string[] }
     expect(r1.args.some((a) => a.startsWith('hooks.')), 'a held session\'s relay line keeps the hooks').toBe(true)
-    const relay = [...appEntries(r1.args, USER_WORDS), ...appEntries(cmdLineWords(r2.args), USER_WORDS), ...appEntries(r3.args, USER_WORDS), ...appEntries(r4.args, USER_WORDS)]
+    const relay = [...appEntries(r1.args, USER_WORDS), ...appEntries(r3.args, USER_WORDS), ...appEntries(r4.args, USER_WORDS)]
     // A session on another machine: a Linux one, and a Windows one whose
     // account folder has a space, an accent and an apostrophe.
     const remoteOpts = (co: CodexOptions) => ({ codexOptions: co, reconnect: false, cwd: '/home/dev/proj', settings: null, tools: true })
@@ -1011,24 +1004,22 @@ describe('the scan: every launch kind\'s -c entries against the closed list the 
     }
   })
 
-  it('names what is not its subject: the user\'s words, git\'s -c and the shell\'s -c', () => {
+  it('names what is not its subject: the user\'s words and git\'s -c', () => {
     expect(NOT_SUBJECT.map((n) => n.what)).toEqual([
       'a -c the user types into a config\'s extra arguments',
       'git\'s -c in scripts/lib/codex-resume-picker-lib.js (GIT_WORKTREE_ARGS)',
-      'the shell\'s -c in src/main/providers/codex/process-env.ts',
     ])
     expect(fs.readFileSync(path.resolve(__dirname, '../../../../scripts/lib/codex-resume-picker-lib.js'), 'utf8')).toMatch(/GIT_WORKTREE_ARGS = Object\.freeze\(\['--no-pager', '-c', 'core\.fsmonitor=false'/)
-    expect(fs.readFileSync(path.resolve(__dirname, '../../../../src/main/providers/codex/process-env.ts'), 'utf8')).toMatch(/execFile\(shell, \['-l', '-c', /)
   })
 
   it('no new quoted \'-c\' or \'--config\' in the provider\'s source outside the files the list names, and each file\'s count is as recorded', () => {
-    // The files that build or read the app's -c entries, and the shell's -c
-    // (process-env.ts, not the scan's subject). Each count is exact: a drop
-    // shrinks this list in the same commit, so a count cannot fall and later
-    // grow back unseen.
+    // The files that build or read the app's -c entries. Each count is exact:
+    // a drop shrinks this list in the same commit, so a count cannot fall and
+    // later grow back unseen.
     const ALLOWED: Record<string, number> = {
-      'agent-run.ts': 1, 'cli-runner.ts': 17, 'held-tool-launch.ts': 3, 'hooks.ts': 1,
-      'process-env.ts': 1, 'session-flags.ts': 16, 'spawn.ts': 2,
+      // cli-runner.ts: one of them reads its own constants' -c to give Codex's flag instead (codexExecFlags).
+      'agent-run.ts': 1, 'cli-runner.ts': 18, 'held-tool-launch.ts': 3, 'hooks.ts': 1,
+      'session-flags.ts': 16, 'spawn.ts': 2,
     }
     const dir = path.resolve(__dirname, '../../../../src/main/providers/codex')
     const found: Record<string, number> = {}

@@ -273,7 +273,7 @@ describe('config-manager', () => {
       expect(data).not.toHaveProperty('agentTeamRuns')
     })
 
-    it('includes the excalidraw key so draw-mode drawings persist and restore', () => {
+    it('leaves the excalidraw key to be read when a canvas is first opened, and still reads it by name', () => {
       mockedFs.existsSync.mockReturnValue(true)
       mockedFs.readdirSync.mockReturnValue(['excalidraw.json'] as any)
       const scene = { bySessionId: { s1: { drawings: [{ id: 'd1', name: 'Untitled 1' }], activeDrawingId: 'd1' } } }
@@ -282,8 +282,8 @@ describe('config-manager', () => {
         return 'null'
       })
       const { data } = loadAllConfig()
-      expect(data).toHaveProperty('excalidraw')
-      expect(data.excalidraw).toEqual(scene)
+      expect(data).not.toHaveProperty('excalidraw')
+      expect(readConfig('excalidraw')).toEqual(scene)
     })
 
     it('survives a null entry in configs.json instead of rejecting the whole load', () => {

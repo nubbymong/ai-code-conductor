@@ -10,6 +10,7 @@ import {
   evaluateMilestone,
   evaluateModels,
   evaluateCodexModels,
+  MODEL_LIST_STALE_DAYS,
   formatReport,
   registryIdCovers,
   repoFromUrl,
@@ -1151,13 +1152,47 @@ describe('release-gate plumbing', () => {
   })
 })
 
+// #844: no installed copy says how old its model list is, so the gate says it
+// to the person cutting a release.
+describe('release-gate: the age of a copied model list (#844)', () => {
+  const DAY = 24 * 60 * 60 * 1000
+  const gate = async (nowMs: number, over: Record<string, unknown> = {}) => {
+    const listAll = fakeGitHub([{ number: 7, title: '2.1.0-beta.17' }], {}).listAll
+    const r = await runGate({ version: '2.1.0-beta.17', repo: 'o/r', listAll, registry: REGISTRY_OK, expected: EXPECTED, codexExpected: CODEX_EXPECTED, ...MAC_OK, now: nowMs, log: silent, ...over })
+    return { code: r.exitCode, warnings: r.lines.filter((l) => /^\s*WARN\s+the (Claude|Codex) model list/.test(l)) }
+  }
+  const after = (date: string, days: number) => Date.parse(date) + days * DAY
+
+  it(`says nothing for a list read within ${MODEL_LIST_STALE_DAYS} days`, async () => {
+    expect(MODEL_LIST_STALE_DAYS).toBe(90)
+    expect(await gate(after(CODEX_EXPECTED.fetchedAt, 0), { expected: { ...EXPECTED, fetchedAt: '2026-09-29' } })).toEqual({ code: EXIT_OK, warnings: [] })
+    expect((await gate(after(EXPECTED.fetchedAt, 90), { codexExpected: { ...CODEX_EXPECTED, fetchedAt: EXPECTED.fetchedAt } })).warnings).toEqual([])
+  })
+
+  it('warns, and does not refuse, when a list is older: which one, its age and date, and what to do', async () => {
+    const r = await gate(after(EXPECTED.fetchedAt, 91), { codexExpected: { ...CODEX_EXPECTED, fetchedAt: EXPECTED.fetchedAt } })
+    expect(r.code).toBe(EXIT_OK)
+    expect(r.warnings).toEqual([
+      `  WARN  the Claude model list was last read 91 days ago (${EXPECTED.fetchedAt}): read the source again and refresh resources/claude-code-model-configuration.json (its $comment says how)`,
+      `  WARN  the Codex model list was last read 91 days ago (${EXPECTED.fetchedAt}): read the Codex CLI's model catalogue again and refresh resources/codex-model-catalogue.json`,
+    ])
+  })
+
+  it('warns for a list with no date it can read', async () => {
+    const r = await gate(after(CODEX_EXPECTED.fetchedAt, 0), { expected: { ...EXPECTED, fetchedAt: 'soon' } })
+    expect(r.code).toBe(EXIT_OK)
+    expect(r.warnings).toHaveLength(1)
+    expect(r.warnings[0]).toContain('the Claude model list has no date (fetchedAt)')
+  })
+})
+
 // ── the real fixture and the real registry ─────────────────────────
 describe('release-gate shipped fixture', () => {
   const expected = JSON.parse(readFileSync(DEFAULT_EXPECTED_PATH, 'utf-8'))
   const registry = JSON.parse(readFileSync(DEFAULT_REGISTRY_PATH, 'utf-8'))
 
   it('the fixture is well-formed: source, fetch date, and unique claude-* ids', () => {
-    expect(expected.source).toMatch(/^https:\/\/support\.claude\.com\//)
+    expect(expected.source).toMatch(/^https:\/\/platform\.claude\.com\/docs\//)
     expect(expected.fetchedAt).toMatch(/^\d{4}-\d{2}-\d{2}$/)
     const ids = expected.models.map((m: { id: string }) => m.id)
     expect(ids.length).toBeGreaterThan(0)

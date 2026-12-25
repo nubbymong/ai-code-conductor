@@ -4,11 +4,15 @@
 // judges it; docs/agent-conventions.md ("Feature map") says how to add to it;
 // ADR-065 says why it is shaped so.
 import { ACCOUNTS_FEATURES } from './accounts'
+import { APP_FEATURES } from './app'
+import { BROWSER_FEATURES } from './browser'
 import { LAYERS } from './layers'
 import { MACHINES_FEATURES } from './machines'
+import { SERVICES_FEATURES } from './services'
 import { SETTINGS_FEATURES } from './settings'
 import { STRIP_FEATURES } from './strip'
 import { TAB_STRIP_FEATURES } from './tab-strip'
+import { TERMINAL_FEATURES } from './terminal'
 import { WAITING_FEATURES } from './waiting'
 import type { MapLayer } from './types'
 
@@ -19,6 +23,10 @@ export const FEATURE_MAP: readonly MapLayer[] = [
   { ...LAYERS[3], features: MACHINES_FEATURES },
   { ...LAYERS[4], features: ACCOUNTS_FEATURES },
   { ...LAYERS[5], features: STRIP_FEATURES },
+  { ...LAYERS[6], features: TERMINAL_FEATURES },
+  { ...LAYERS[7], features: SERVICES_FEATURES },
+  { ...LAYERS[8], features: APP_FEATURES },
+  { ...LAYERS[9], features: BROWSER_FEATURES },
 ]
 
 /** What is not on the map yet. Every other list (menus, settings, pages,
@@ -78,7 +86,7 @@ export const NOT_YET: { readonly elements: Readonly<Record<string, number>> } = 
     'src/renderer/components/CommandBar.tsx': 18,
     'src/renderer/components/CommandDialog.tsx': 31,
     'src/renderer/components/ConductorHealthPill.tsx': 1,
-    'src/renderer/components/ConductorServicesPanel.tsx': 8,
+    'src/renderer/components/ConductorServicesPanel.tsx': 6,
     'src/renderer/components/config-editor/AccountField.tsx': 3,
     'src/renderer/components/config-editor/groups.tsx': 14,
     'src/renderer/components/config-editor/MachineField.tsx': 7,
@@ -88,7 +96,6 @@ export const NOT_YET: { readonly elements: Readonly<Record<string, number>> } = 
     'src/renderer/components/ConfigHydrationNotice.tsx': 2,
     'src/renderer/components/ConfigLoadFailedNotice.tsx': 2,
     'src/renderer/components/DateField.tsx': 4,
-    'src/renderer/components/DebugPanel.tsx': 3,
     'src/renderer/components/EarlierAgents.tsx': 3,
     'src/renderer/components/ErrorBoundary.tsx': 1,
     'src/renderer/components/ExcalidrawModal.tsx': 1,
@@ -127,7 +134,7 @@ export const NOT_YET: { readonly elements: Readonly<Record<string, number>> } = 
     'src/renderer/components/insights/CodexRunConfirm.tsx': 4,
     'src/renderer/components/insights/CrossAccountReport.tsx': 4,
     'src/renderer/components/InsightsPage.tsx': 13,
-    'src/renderer/components/KeepRunningDialog.tsx': 8,
+    'src/renderer/components/KeepRunningDialog.tsx': 3,
     'src/renderer/components/KpiSidebar.tsx': 3,
     'src/renderer/components/LaunchAckConfirm.tsx': 3,
     'src/renderer/components/logs/ChatTranscriptView.tsx': 5,
@@ -172,15 +179,13 @@ export const NOT_YET: { readonly elements: Readonly<Record<string, number>> } = 
     'src/renderer/components/RemoteRestartControl.tsx': 2,
     'src/renderer/components/RemoteSignInDialog.tsx': 2,
     'src/renderer/components/RestartControl.tsx': 6,
-    'src/renderer/components/ResumeSessionsPrompt.tsx': 4,
     'src/renderer/components/RightBar.tsx': 2,
     'src/renderer/components/rows/RowParts.tsx': 2,
     'src/renderer/components/ScreenshotButton.tsx': 2,
     'src/renderer/components/sentinel/HarnessMark.tsx': 1,
     'src/renderer/components/sentinel/SentinelDot.tsx': 2,
     'src/renderer/components/sentinel/SentinelPanel.tsx': 25,
-    'src/renderer/components/services/ServicesParts.tsx': 25,
-    'src/renderer/components/services/UsageBlock.tsx': 3,
+    'src/renderer/components/services/ServicesParts.tsx': 8,
     'src/renderer/components/session/SessionGitHubConfig.tsx': 5,
     'src/renderer/components/SessionHeader.tsx': 15,
     'src/renderer/components/SessionStatusStrip.tsx': 9,
@@ -195,7 +200,7 @@ export const NOT_YET: { readonly elements: Readonly<Record<string, number>> } = 
     'src/renderer/components/settings/CustomCommandsTab.tsx': 9,
     'src/renderer/components/settings/LogsSettings.tsx': 5,
     'src/renderer/components/settings/TokenomicsSettings.tsx': 2,
-    'src/renderer/components/SettingsPage.tsx': 43,
+    'src/renderer/components/SettingsPage.tsx': 42,
     'src/renderer/components/SettingsRange.tsx': 1,
     'src/renderer/components/SetupDialog.tsx': 3,
     'src/renderer/components/sidebar/AskConductorDock.tsx': 15,
@@ -221,7 +226,7 @@ export const NOT_YET: { readonly elements: Readonly<Record<string, number>> } = 
     'src/renderer/components/statuses/StatusFlyout.tsx': 2,
     'src/renderer/components/statuses/StatusPill.tsx': 1,
     'src/renderer/components/statuses/StatusPin.tsx': 1,
-    'src/renderer/components/strip/ModelEffortControls.tsx': 4,
+    'src/renderer/components/strip/ModelEffortControls.tsx': 3,
     'src/renderer/components/strip/stripParts.tsx': 1,
     'src/renderer/components/switch-account/SwitchAccountDialog.tsx': 5,
     'src/renderer/components/switch-account/SwitchRows.tsx': 3,

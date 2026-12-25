@@ -7,7 +7,11 @@
  * holds no single quote, backslash or line end (checked when this module
  * loads), and every value is checked against its own alphabet here, before
  * ssh starts. No value a host reported is put on a command line: every path
- * is built from `$HOME` in the script.
+ * is built from `$HOME` in the script. The one exception is the first contact
+ * (`probe`), which may meet any ssh shell: it runs as `/bin/sh -s <values...>`
+ * with the script's text as the first line of the exec's input, so that
+ * cmd.exe, which would run the pieces of a `-c` text as commands of its own,
+ * is given nothing of it (2.1.3-beta.43).
  *
  * Every script first checks, before it writes, runs or deletes anything:
  * the device id's shape; that `$HOME` is an absolute real folder (not a link,
@@ -502,6 +506,10 @@ export const ACCOUNT_SETTINGS_RE = /^(keep|0|[1-9][0-9]{0,6})$/
  *  the new one, `-` for no file, `any` for a file that is the app's own
  *  copy. A file that is not that one is left, and the script says so. */
 export const ACCOUNT_SETTINGS_HELD_RE = /^(any|-|[0-9a-f]{64})$/
+/** #862: `account`'s name for the link an account's folder holds to itself
+ *  (RemoteAccounts.configLink), a plain name that starts with a dot, or `-`
+ *  for none. */
+export const ACCOUNT_CONFIG_LINK_RE = /^(-|\.[a-z][a-z0-9-]{0,31})$/
 /** The marker line an account folder holds: the profile id and the install
  *  that made it (2.1.3-beta.20 fix round, MAJOR-1: two computers of one user
  *  may sign in on the same host login; each touches only its own folders). */
@@ -808,6 +816,8 @@ interface ScriptSpec {
   /** The values after N, D and I, each with its pattern. */
   values: ReadonlyArray<{ name: string; re: RegExp }>
   text: string
+  /** The text goes on the exec's input, as its first line, not in the command (scriptCommand): the first contact, before the app knows what the machine's ssh shell is. */
+  onInput?: true
 }
 
 const FOLDER = { name: 'helper folder', re: HELPER_FOLDER_RE }
@@ -815,7 +825,9 @@ const HASH = { name: 'expected hash', re: SHA256_RE }
 const SESSION = { name: 'session id', re: SID_RE }
 
 const SPECS = {
-  /** What the host is (section 1, step 1's part of R3's probe): its OS and
+  /** The first contact with a machine, so it closes its input before anything
+   *  else: no program it starts reads or waits on it. What the host is
+   *  (section 1, step 1's part of R3's probe): its OS and
    *  architecture, home, user, login shell, the exec's PATH and LANG, and
    *  where `claude` is: on the exec's PATH, and on the PATH of the user's
    *  login shell started interactive (`-il`), P6's fallback (ADR-030), when
@@ -827,7 +839,9 @@ const SPECS = {
    *  its own probe (scripts-windows.ts). */
   probe: {
     values: [],
+    onInput: true,
     text: join([
+      'exec </dev/null',
       'N=$1; D=$2; I=$3',
       ...CHECKS,
       'r os "$(uname -s)"',
@@ -1323,6 +1337,10 @@ const SPECS = {
    *  changed`. A link, a folder, or a file no tool here hashes is never the
    *  file read; with `any` a link there is replaced, never written through.
    *  Its sign-in files are the CLI's own, never written.
+   *  Its second name `C` (`-`: none; #862, Linux): a link in the folder to
+   *  itself, made where nothing stands under that name, and answered
+   *  `config-link ok`, `taken` (something else is there, left as it is) or
+   *  `failed` (no link could be made); neither of the last two stops the run.
    *  The app names only its own accounts' profile ids here, so a folder with
    *  the marker of the builds before the install id was in it is this
    *  computer's: its marker is rewritten (`adopted old`). One with another
@@ -1331,9 +1349,9 @@ const SPECS = {
    *  computer's folder from an earlier install whose id was lost): then only
    *  its marker is rewritten (`adopted elsewhere`), and nothing else changes. */
   account: {
-    values: [{ name: 'profile id', re: ACCOUNT_PROFILE_RE }, { name: 'mode', re: /^(make|refresh|adopt)$/ }, { name: 'home config folder', re: PLAIN_NAME_RE }, { name: 'linked folders', re: PLAIN_NAMES_RE }, { name: 'linked files', re: PLAIN_NAMES_RE }, { name: 'settings file name', re: PLAIN_NAME_RE }, { name: 'settings copy', re: ACCOUNT_SETTINGS_RE }, { name: 'settings held', re: ACCOUNT_SETTINGS_HELD_RE }],
+    values: [{ name: 'profile id', re: ACCOUNT_PROFILE_RE }, { name: 'mode', re: /^(make|refresh|adopt)$/ }, { name: 'home config folder', re: PLAIN_NAME_RE }, { name: 'linked folders', re: PLAIN_NAMES_RE }, { name: 'linked files', re: PLAIN_NAMES_RE }, { name: 'settings file name', re: PLAIN_NAME_RE }, { name: 'settings copy', re: ACCOUNT_SETTINGS_RE }, { name: 'settings held', re: ACCOUNT_SETTINGS_HELD_RE }, { name: 'config link name', re: ACCOUNT_CONFIG_LINK_RE }],
     text: join([
-      'N=$1; D=$2; I=$3; P=$4; M=$5; R=$6; L=$7; E=$8; T=$9; S=${10}; V=${11}',
+      'N=$1; D=$2; I=$3; P=$4; M=$5; R=$6; L=$7; E=$8; T=$9; S=${10}; V=${11}; C=${12}',
       ...CHECKS,
       ...EXISTING,
       ...ACCOUNT_MARK,
@@ -1344,6 +1362,8 @@ const SPECS = {
       `case "$S" in keep) ;; *${NOT_DIGIT}*|"") no bad-size;; esac`,
       'case "$R" in */*|.|..|"") no bad-home-folder;; esac',
       'case "$T" in */*|.*|"") no bad-settings-name;; esac',
+      'case "$C" in -|.?*) ;; *) no bad-config-link;; esac',
+      'case "$C" in */*|..) no bad-config-link;; esac',
       'B=$HOME/.aicc/accounts; Q=$B/$P; G=$HOME/$R',
       'if [ ! -e "$B" ] && [ ! -L "$B" ]; then [ "$M" = make ] || { r gone yes; r end ok; exit 0; }; mkdir "$B" || no cannot-make-accounts-folder; fi',
       'pv "$B" || no accounts-folder-not-private',
@@ -1357,6 +1377,10 @@ const SPECS = {
       'for n in "$@"; do case "$n" in */*|.|..|"") no bad-link-name;; esac; [ -e "$G/$n" ] || [ -L "$G/$n" ] || mkdir "$G/$n" || no cannot-make-shared-folder; lk "$n"; done',
       'IFS=,; set -- $E; IFS=$o',
       'for n in "$@"; do case "$n" in */*|.|..|"") no bad-link-name;; esac; lk "$n"; done',
+      // #862: the folder's second name, a link to itself. Made only where nothing stands under that name; whatever else
+      // is there is left as it is, and neither that nor a link that cannot be made stops the start: the app is told
+      // (`config-link`), and the CLI is then given the folder by its own name. Nothing of the account moves.
+      'if [ "$C" != - ]; then K=$Q/$C; cl=taken; if [ ! -e "$K" ] && [ ! -L "$K" ]; then ln -s . "$K" 2>/dev/null; cl=failed; fi; if [ -L "$K" ] && [ "$(readlink "$K")" = . ]; then cl=ok; fi; r config-link $cl; fi',
       // `hz <file>`: its hash, in a shell of its own (HASH_OF_P sets `$P`, the account's id here, and the positionals).
       'hz() ( P=$1', ...HASH_OF_P, 'echo "$x" )',
       'was() { [ "$V" = any ] && return 0; [ -L "$1" ] && return 1; [ -e "$1" ] || { [ "$V" = - ]; return; }; [ -f "$1" ] && [ "$(hz "$1")" = "$V" ]; }',
@@ -1617,10 +1641,17 @@ export function scriptText(name: ScriptName): string {
   return SPECS[name].text
 }
 
+/** Whether `name`'s text goes on the exec's input, and not in its command (ScriptSpec.onInput). */
+export function scriptOnInput(name: ScriptName): boolean {
+  const spec: ScriptSpec = SPECS[name]
+  return spec.onInput === true
+}
+
 /**
- * The command ssh runs for `name`: `/bin/sh -c '<script>' aicc <values>`.
- * `values` are the nonce, the device id and the install id, then the
- * script's own. Throws, naming the value, when one breaks its pattern.
+ * The command ssh runs for `name`: `/bin/sh -c '<script>' aicc <values>`, or,
+ * for a script whose text goes on the input (scriptOnInput), `/bin/sh -s
+ * <values>`. `values` are the nonce, the device id and the install id, then
+ * the script's own. Throws, naming the value, when one breaks its pattern.
  */
 export function scriptCommand(name: ScriptName, values: readonly string[]): string {
   const spec: ScriptSpec = SPECS[name]
@@ -1629,7 +1660,7 @@ export function scriptCommand(name: ScriptName, values: readonly string[]): stri
   values.forEach((v, i) => {
     if (typeof v !== 'string' || !all[i].re.test(v)) throw new Error(`remote-helper script ${name}: the ${all[i].name} is not one the session helper takes`)
   })
-  return `/bin/sh -c '${spec.text}' aicc ${values.join(' ')}`
+  return scriptOnInput(name) ? `/bin/sh -s ${values.join(' ')}` : `/bin/sh -c '${spec.text}' aicc ${values.join(' ')}`
 }
 
 /** A holder's label from an app session id: the id itself when it can be one,

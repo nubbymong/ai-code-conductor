@@ -59,6 +59,7 @@
 // is never held here for good.
 
 import { logInfo, logWarn } from '../debug-logger'
+import { markerRefOf } from '../../shared/canvas-marker-line'
 
 /** How long the hook stream may stay silent while a marker is held, before it
  *  is flushed without a `Stop` (one that may never come). Counted from the
@@ -87,6 +88,12 @@ export const MARKER_FALLBACK_FLUSH_MS = 120_000
 
 /** Nothing sane queues this many; the cap stops a stuck session growing. */
 export const MARKER_QUEUE_MAX = 32
+
+/** A dropped marker as the log names it: its kind and length, never its words. */
+function droppedMarker(dropped: { line: string }): string {
+  const ref = markerRefOf(dropped.line)
+  return `${ref?.reviewId ? 'a review' : ref?.verdict ? 'an approval' : 'another'} marker of ${dropped.line.length} characters`
+}
 
 export interface MarkerQueueDeps {
   /** Deliver one line to the session's agent, with the canvas it was filed on
@@ -122,9 +129,11 @@ interface SessionState {
    *  open (a PreToolUse seen, its PostToolUse not yet). Back to 0 at Stop and
    *  at SessionStart. */
   agentCallsOpen: number
-  /** The turn last read closed by a Stop: the next event that opens it is
-   *  logged (one line, for the owner's app.log). */
+  /** The turn last read closed by a Stop: what opens it next is remembered. */
   closedByStop: boolean
+  /** What opened the turn again after that Stop, until a decision waits for
+   *  the turn (the app.log then says it, once) or the turn closes. */
+  reopenedBy: { event: string; withAgentId: boolean } | null
 }
 
 /** What the queue reads of a hook event besides its name. Both are lifted
@@ -186,7 +195,7 @@ export class CanvasMarkerQueue {
   private state(sessionId: string): SessionState {
     let s = this.sessions.get(sessionId)
     if (!s) {
-      s = { turnOpen: false, pending: [], cancelFallback: null, agentCallsOpen: 0, closedByStop: false }
+      s = { turnOpen: false, pending: [], cancelFallback: null, agentCallsOpen: 0, closedByStop: false, reopenedBy: null }
       this.sessions.set(sessionId, s)
     }
     return s
@@ -206,6 +215,7 @@ export class CanvasMarkerQueue {
       this.write(sessionId, line, canvasId)
       return 'sent'
     }
+    this.sayReopened(sessionId, s)
     // COLLAPSE an identical pending line (adversarial review, 2026-09-01).
     //
     // The cap below drops the OLDEST, which is the right call for a queue of
@@ -232,13 +242,23 @@ export class CanvasMarkerQueue {
       // the canvas, and an unbounded queue on a wedged session is worse than a
       // dropped stale line. Loud, because it should never happen.
       const dropped = s.pending.shift()
-      logWarn(`[canvas-marker] queue full for ${sessionId} -- dropped the oldest marker: ${dropped?.line}`)
+      logWarn(`[canvas-marker] queue full for ${sessionId} -- dropped the oldest: ${dropped ? droppedMarker(dropped) : 'none'}`)
       if (dropped) this.tellOverflowed(sessionId, dropped)
     }
     s.pending.push({ line, ...(canvasId !== undefined ? { canvasId } : {}) })
     logInfo(`[canvas-marker] agent turn is open for ${sessionId} — queued marker (${s.pending.length} pending)`)
     this.armFallback(sessionId, s)
     return 'queued'
+  }
+
+  /** A decision now waits for a turn that opened again after a Stop: the
+   *  app.log shows what opened it, the event's name and whether it carried an
+   *  agent id, nothing of its payload. */
+  private sayReopened(sessionId: string, s: SessionState): void {
+    const by = s.reopenedBy
+    if (!by) return
+    s.reopenedBy = null
+    logInfo(`[canvas-marker] the agent turn for ${sessionId} reads open again after a Stop, on ${by.event} (${by.withAgentId ? 'with' : 'no'} agent id)`)
   }
 
   /** One marker the cap dropped, told to `overflowed` (never throws). */
@@ -276,11 +296,12 @@ export class CanvasMarkerQueue {
   holdAgain(sessionId: string, line: string, canvasId?: string): boolean {
     const s = this.sessions.get(sessionId)
     if (!s || !s.turnOpen) return false
+    this.sayReopened(sessionId, s)
     const at = s.pending.findIndex((p) => !p.heldAgain)
     s.pending.splice(at === -1 ? s.pending.length : at, 0, { line, ...(canvasId !== undefined ? { canvasId } : {}), heldAgain: true })
     if (s.pending.length > MARKER_QUEUE_MAX) {
       const dropped = s.pending.shift()
-      logWarn(`[canvas-marker] queue full for ${sessionId} -- dropped the oldest marker: ${dropped?.line}`)
+      logWarn(`[canvas-marker] queue full for ${sessionId} -- dropped the oldest: ${dropped ? droppedMarker(dropped) : 'none'}`)
       if (dropped) this.tellOverflowed(sessionId, dropped)
     }
     logInfo(`[canvas-marker] agent turn is open for ${sessionId}, so a marker handed on is held again (${s.pending.length} pending)`)
@@ -307,6 +328,7 @@ export class CanvasMarkerQueue {
       s.turnOpen = false
       s.agentCallsOpen = 0
       s.closedByStop = true
+      s.reopenedBy = null
       this.flush(sessionId)
       return
     }
@@ -319,6 +341,7 @@ export class CanvasMarkerQueue {
       s.turnOpen = false
       s.agentCallsOpen = 0
       s.closedByStop = false
+      s.reopenedBy = null
       this.flush(sessionId)
       return
     }
@@ -339,10 +362,8 @@ export class CanvasMarkerQueue {
       s.turnOpen = true
       if (s.closedByStop) {
         s.closedByStop = false
-        // The event's name and whether it carried an agent id, nothing of its
-        // payload: if a decision is held again, the app.log shows what opened
-        // the turn it waited for.
-        logInfo(`[canvas-marker] the agent turn for ${sessionId} reads open again after a Stop, on ${event} (${fromAgent ? 'with' : 'no'} agent id)`)
+        // Said only if a decision comes to wait for this turn (sayReopened).
+        s.reopenedBy = { event, withAgentId: fromAgent }
       }
     }
     // The turn just showed it is alive, so the fallback starts again from now.
@@ -441,6 +462,7 @@ export class CanvasMarkerQueue {
       // agent calls go with it. A lost PostToolUse would otherwise keep a
       // later agent's events counting as the main turn's with no end.
       live.agentCallsOpen = 0
+      live.reopenedBy = null
       this.flush(sessionId)
     }, MARKER_FALLBACK_FLUSH_MS)
     s.cancelFallback = cancel

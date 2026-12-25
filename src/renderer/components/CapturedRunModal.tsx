@@ -94,7 +94,7 @@ export default function CapturedRunModal({ runId, label, command, exePath, start
     return () => { offData(); offExit() }
   }, [runId])
 
-  // Follow the tail, the way DebugPanel does.
+  // Follow the tail.
   useEffect(() => {
     const el = scrollRef.current
     if (el) el.scrollTop = el.scrollHeight

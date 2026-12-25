@@ -11,16 +11,17 @@ import type { DetachedRemote } from '../../shared/types'
 import type { Session } from '../stores/sessionStore'
 import type { TerminalConfig } from '../stores/configStore'
 import { detachedDestinationAgrees, effectiveRuntimeOf, normalizeSshPort } from '../../shared/detached-destination'
+import { unavailableAssistantOf, unknownAssistantOf } from '../../shared/providers/ids'
 
 /** The Session fields buildDetachedRemote reads — a narrow view so this module
  *  never depends on the full store record. */
 export type DetachableSession = Pick<
   Session,
   'id' | 'configId' | 'sessionType' | 'sshConfig' | 'sshRemoteAccount' | 'customName' | 'label'
-> & Partial<Pick<Session, 'remoteVia' | 'remoteDid' | 'resumeUuid' | 'resumeCwd' | 'fullAccessGiven'>>
+> & Partial<Pick<Session, 'provider' | 'shellOnly' | 'remoteVia' | 'remoteDid' | 'resumeUuid' | 'resumeCwd' | 'fullAccessGiven'>>
 
 /** The TerminalConfig fields the match logic reads. */
-export type LaunchableConfig = Pick<TerminalConfig, 'id' | 'sessionType' | 'sshConfig'>
+export type LaunchableConfig = Pick<TerminalConfig, 'id' | 'sessionType' | 'sshConfig'> & Partial<Pick<TerminalConfig, 'provider' | 'shellOnly'>>
 
 /**
  * Build a registry entry from a session being LEFT RUNNING, or null when the
@@ -55,6 +56,7 @@ export function buildDetachedRemote(session: DetachableSession | undefined | nul
     accountEmail: session.sshRemoteAccount,
     label: session.customName?.trim() || session.label,
     detachedAt: now,
+    ...(unavailableAssistantOf(session) === undefined ? {} : { assistant: session.provider }),
     ...(session.fullAccessGiven === undefined ? {} : { fullAccessGiven: session.fullAccessGiven }),
     ...(carries ? { resumeUuid: session.resumeUuid, resumeCwd: session.resumeCwd } : {}),
   }
@@ -80,11 +82,15 @@ export function matchDetachedRemotes(entries: DetachedRemote[], config: Launchab
   if (config.sessionType !== 'ssh') return []
   const ssh = config.sshConfig
   if (!ssh) return []
+  // An entry of an assistant this version does not have is its own config id's alone, and only while that config names the same one.
+  const theirs = (e: DetachedRemote) => unknownAssistantOf(e.assistant)
   const byConfig = config.id
-    ? entries.filter((e) => e.configId === config.id && detachedDestinationAgrees(e, ssh))
+    ? entries.filter((e) => e.configId === config.id && (theirs(e) === undefined || theirs(e) === unavailableAssistantOf(config)) && detachedDestinationAgrees(e, ssh))
     : []
   if (byConfig.length > 0) return byConfig
-  return entries.filter((e) => detachedDestinationAgrees(e, ssh))
+  // Such a config takes only cards of its own config id: by destination it would take another config's session, and it can start none.
+  if (unavailableAssistantOf(config) !== undefined) return []
+  return entries.filter((e) => theirs(e) === undefined && detachedDestinationAgrees(e, ssh))
 }
 
 /**

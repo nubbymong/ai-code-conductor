@@ -452,6 +452,8 @@ type Slots = { -readonly [K in Exclude<keyof SessionRecord, 'ending'>]: SessionR
   spawnPart: RunPart | null
   /** S2.7: the tab's slot: each provider's bounded tab facts, by the fact's name. */
   tab: Map<ProviderId, Map<string, unknown>> | null
+  /** When the tab's account was last written (setAccount), by the directory's clock; 0: never on this record. */
+  accountAt: number
   /** S2.7, second part: the indexed run, and the order it was first held in (set again it keeps its place, as the
    *  map it replaces kept a key's; let go of and held again it is the newest); the not-indexed mark. */
   indexed: IndexedRun | null; indexedOrder: number
@@ -462,6 +464,9 @@ type Slots = { -readonly [K in Exclude<keyof SessionRecord, 'ending'>]: SessionR
   account: TabAccount | null; closed: boolean
   /** S2.8: the tab's transport part (transportPartOf), opaque here; it keeps the record (settle). */
   transport: object | null
+  /** #848: the copy of what the window was sent for this tab (session-copy.ts), opaque here; it keeps the record
+   *  (settle), so it outlives the program's exit and goes at the tab's close (release table row earlierOutput). */
+  earlier: object | null
 }
 type RunSlots = { -readonly [K in keyof Run]: Run[K] }
 
@@ -475,7 +480,7 @@ let underWay: { readonly id: string; readonly own: LaunchOwnFacts; readonly said
 function slots(id: string): Slots {
   let r = records.get(id)
   if (!r) {
-    r = { id, live: false, starting: null, run: null, restartMark: 0, launchProvider: null, ending: new Set(), awaitedEnd: null, keysOpen: false, runOrder: 0, startOrder: 0, seqs: 0, spawnSeq: null, keys: new Map(), spawnPart: null, tab: null, indexed: null, indexedOrder: 0, notIndexed: null, account: null, closed: false, transport: null }
+    r = { id, live: false, starting: null, run: null, restartMark: 0, launchProvider: null, ending: new Set(), awaitedEnd: null, keysOpen: false, runOrder: 0, startOrder: 0, seqs: 0, spawnSeq: null, keys: new Map(), spawnPart: null, tab: null, indexed: null, indexedOrder: 0, notIndexed: null, account: null, accountAt: 0, closed: false, transport: null, earlier: null }
     records.set(id, r)
   }
   return r
@@ -487,7 +492,7 @@ function slots(id: string): Slots {
  *  it, and is never current again (isCurrent). */
 function settle(r: Slots): void {
   if (r.live || r.starting || r.run || r.restartMark !== 0 || r.launchProvider || r.ending.size > 0 || r.awaitedEnd) return
-  if (r.spawnPart || r.transport || (r.tab?.size ?? 0) > 0) return
+  if (r.spawnPart || r.transport || r.earlier || (r.tab?.size ?? 0) > 0) return
   if (r.indexed || r.notIndexed || r.account) return
   if (records.get(r.id) === r) records.delete(r.id)
 }
@@ -1017,6 +1022,7 @@ export function setAccount(id: string, account: TabAccount | null): void {
   const r = records.get(id)
   if (!r || r.closed) return
   r.account = account
+  r.accountAt = ++clock
   if (account === null) settle(r)
 }
 
@@ -1027,6 +1033,12 @@ export function setAccount(id: string, account: TabAccount | null): void {
 export function setRunAccount(id: string, accountId: string | undefined): void {
   const provider = records.get(id)?.run?.agent
   if (provider) setAccount(id, accountId ? { provider, id: accountId } : null)
+}
+
+/** When the tab's account was last written, as a number that only ever grows: a later one than before says it has
+ *  been written since, even where it was written as the same account or as none (the app log, log-facts.ts). */
+export function accountWrittenAt(id: string): number {
+  return records.get(id)?.accountAt ?? 0
 }
 
 /** The account the tab runs on, or null: kept from the session's end to the
@@ -1119,6 +1131,24 @@ export function dropTransportPart(id: string): void {
 export function transportParts(): Array<[string, object]> {
   const out: Array<[string, object]> = []
   for (const r of records.values()) if (r.transport) out.push([r.id, r.transport])
+  return out
+}
+
+/** #848: the tab's copy of what the window was sent (session-copy.ts), or null. */
+export function earlierOf(id: string): object | null { return records.get(id)?.earlier ?? null }
+/** #848: a spawn's copy, begun empty (it replaces the tab's earlier one). */
+export function setEarlier(id: string, copy: object): void { slots(id).earlier = copy }
+/** #848: the tab's copy goes (its close), and with it the record, when nothing else holds it. */
+export function dropEarlier(id: string): void {
+  const r = records.get(id)
+  if (!r?.earlier) return
+  r.earlier = null
+  settle(r)
+}
+/** #848: every tab's copy, for the bound on all of them together. */
+export function earlierAll(): object[] {
+  const out: object[] = []
+  for (const r of records.values()) if (r.earlier) out.push(r.earlier)
   return out
 }
 

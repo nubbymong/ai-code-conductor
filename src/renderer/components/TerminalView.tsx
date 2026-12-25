@@ -1,10 +1,19 @@
 import React, { useEffect, useRef, useState } from 'react'
 import '@xterm/xterm/css/xterm.css'
-import { Terminal, type ILinkProvider } from '@xterm/xterm'
+import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
-import { WebLinksAddon } from '@xterm/addon-web-links'
 import { WebglAddon } from '@xterm/addon-webgl'
-import { decorateTerminalLinks, createLinkHoverControl, createMarkedLinkHandler, markedLinkShownText, openTerminalLink, type LinkHoverControl } from './terminal/terminalLinks'
+import { createLinkHoverControl, openTerminalLink, type LinkHoverControl } from './terminal/terminalLinks'
+import { installTerminalLinks, terminalLooks } from './terminal/terminalLooks'
+import { createEarlierReader, type EarlierReader, type ReaderTerminal } from './terminal/terminalReader'
+import { openReaderPane, topRowOf, type ReaderPane } from './terminal/readerPane'
+import { EARLIER_NOT_HELD } from '../../shared/earlier-output'
+import { watchPersonScroll } from './terminal/personScroll'
+import { WAIT_APPEAR_MS } from './ui/Waiting'
+import { toggleAltPane } from '../stores/altPane'
+import { sessionCapabilities, transcriptsNotRead } from '../lib/session-capabilities'
+import { tabMachine, type WhereTab } from '../utils/tabWhere'
+import { stripSpoofableText } from '../../shared/safe-text'
 import { openHostTabLink, sayLinkNotOpened } from '../utils/hostSignIn'
 import { installWebglWithRecovery, createAtlasResync, type WebglHandle } from './terminal/terminalWebgl'
 import { onFontsReady, terminalFontReady, terminalFontSpecs, waitForTerminalFont, type CancelFontWait } from './terminal/terminalFont'
@@ -13,6 +22,7 @@ import { atlasCoordinator } from './terminal/atlasCoordinator'
 import { createHiddenOutputQueue, type HiddenOutputQueue } from './terminal/hiddenOutputQueue'
 import { consoleRepaintApplies, createConsoleRepaintAligner, type ConsoleRepaintAligner } from './terminal/consoleRepaint'
 import { keepLineSelection } from './terminal/lineSelectionKeep'
+import { keepLinesAtWidth } from './terminal/lineStorage'
 import {
   createStaleGlyphRepainter,
   shouldRepaintOnOutput,
@@ -23,6 +33,7 @@ import {
   type StaleGlyphRepainter,
 } from './terminal/staleGlyphRepaint'
 import { useSessionStore } from '../stores/sessionStore'
+import { useSessionBesidesFigures } from '../lib/sessionsOn'
 import { useRestartSession, restartPartnerNow, restartSessionNow } from '../hooks/useRestartSession'
 import { useSandboxNotice } from '../hooks/useSandboxNotice'
 import { persistLastUsedAccount, persistSessionProviderAccount } from '../session-persistence'
@@ -30,10 +41,10 @@ import { useAccountProfilesStore } from '../stores/accountProfilesStore'
 import { useAccountGateStore, GATE_CANCELLED } from '../stores/accountGateStore'
 import { GATE_NOT_NOW, NOT_NOW_LINE } from '../utils/accountGateAnswers'
 import { forgetSessionBrowserProfile } from '../stores/sshCloseStore'
-import { hasSpawned, markSpawned, clearSpawned, killSessionPty, isCurrentSpawn } from '../ptyTracker'
+import { hasSpawned, markSpawned, markTakenOver, clearSpawned, killSessionPty, isCurrentSpawn } from '../ptyTracker'
 import { spentCommand } from '../utils/commandTerminal'
 import { markKeptByHelper, noteHelperHold } from '../utils/keptByHelper'
-import { noteStartCarried } from '../stores/hostAccountsStore'
+import { noteStartCarried, useHostAccountsStore } from '../stores/hostAccountsStore'
 import { remoteSpawnAccount } from '../utils/hostProviderAccounts'
 import { listenForSpawnEnd, reportSpawnEnd } from '../utils/spawnEndNotice'
 import { forgetLostExit, listenForLostTerminals, takeLostExit } from '../utils/heldTerminalLost'
@@ -62,6 +73,7 @@ import { createSpawnExitHold, processExitLine, type SpawnExitHold, type SpawnOut
 import { useProviderAccountsStore, providerView, accountDisplayName } from '../stores/providerAccountsStore'
 import { useLaunchAckStore, consumeLaunchAcknowledgement } from '../stores/launchAckStore'
 import { stripCursorSequences } from '../utils/terminalFormatting'
+import { markTextPaste } from '../utils/logMarks'
 import { isControlReportOnly, resolveContextMenuIntent, contextMenuClickRow, mouseDownKeepsSelection, blindPasteNeedsMenu, sanitizeClipboardForPaste, sanitizePasteIntoTerminal, isMouseTracking, isOrdinaryEditable, programPress, pressIsTheApps, hasHighlight, watchProgramCopy, PROGRAM_COPY_WAIT_MS, selectKey, pressGoesToProgram, type ProgramPress, type PressScreen } from '../utils/terminalInput'
 import { tryGetRendererProvider } from '../providers/core'
 import { readProgramCopy, programCopyAllowed, isProgramCopyKey } from '../../shared/program-clipboard'
@@ -75,13 +87,13 @@ import { readContextPercent, stripTerminalControls, terminalTextIsStatusSource }
 import { planModeNote } from '../lib/codexComposer'
 import { createGeometryResync, type GeometryResync } from './terminal/geometryResync'
 import { createTmuxWheelScroll, registerTmuxWheelScroll, type TmuxWheelScroll } from './terminal/tmuxWheelScroll'
+import { createWheelReports } from './terminal/wheelReports'
 import { useSettingsStore, DEFAULT_TERMINAL_SETTINGS, gpuRenderingEnabled } from '../stores/settingsStore'
 import { usePasteHintStore } from '../stores/pasteHintStore'
 import { tabRunStamp, sessionRunStamp } from './TabToast'
 import { sayConversationResumed } from '../utils/conversationResumed'
 import { LAUNCH_NOTE_MS, TOAST_WORDS, TOAST_MS, COPY_NOT_TAKEN_WHY } from '../lib/tab-toast-words'
 import { sayStartedWithoutAppTools, startedWithoutAppTools } from '../utils/startedWithoutAppTools'
-import { installInputDiagnostics, describeBytes } from '../utils/inputDiagnostics'
 import { ScrollToBottomButton } from './terminal'
 import { useStatuslineSubscription } from '../hooks/useStatuslineSubscription'
 import { useEffortSubscription } from '../hooks/useEffortSubscription'
@@ -104,7 +116,8 @@ import { reconcileRefusedMultiSpawn } from '../utils/refusedMultiSpawn'
 import { isConfigLaunchBlocked, useLaunchGateSettings, restartLaunchRefusal } from '../hooks/useLaunchConfig'
 import { useConfigStore } from '../stores/configStore'
 import { generateId } from '../utils/id'
-import { useTerminalSizeWaitStore, noteShownSize, lastShownSize } from './terminal/coveredPane'
+import { useTerminalSizeWaitStore, useStartNowStore } from './terminal/coveredPane'
+import { terminalSize } from './terminal/terminalSize'
 import { isFrontCovered } from '../stores/restoreCoverStore'
 
 // Re-export for consumers
@@ -115,6 +128,8 @@ export { killSessionPty } from '../ptyTracker'
  *  frame or two; the cap bounds a pane whose effect never runs, which then
  *  fits as before. */
 const FIT_WAIT_FOR_RENDERER_FRAMES = 30
+/** How long the earlier lines wait for a frame to be drawn before looking again (a window not drawn gets none). */
+const EARLIER_FRAME_WAIT_MS = 250
 
 /** Plan 2.1.3-beta.32 D53: how each provider's CLI breaks a
  *  long line itself (fact F15; lib/smartCopy.ts), the one table every copy
@@ -275,6 +290,15 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
   const attentionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const attentionAckedRef = useRef(false)
   const [isScrolledUp, setIsScrolledUp] = useState(false)
+  // #848: the earlier lines (terminal/terminalReader.ts), and whether they are on view and at their top.
+  const earlierRef = useRef<EarlierReader | null>(null)
+  const readerPaneRef = useRef<ReaderPane | null>(null)
+  /** Said again after the earlier lines or the live terminal were laid out again. */
+  const earlierSaidRef = useRef<(() => void) | null>(null)
+  type EarlierRow = { top: number; left: number; width: number; height: number }
+  const [earlierView, setEarlierView] = useState<{ shown: boolean; row: EarlierRow | null; top: (EarlierRow & { conversation: boolean }) | null }>({ shown: false, row: null, top: null })
+  /** The terminal on view: the earlier lines while they are, else the tab's own. */
+  const viewedTerm = (): Terminal | null => (earlierRef.current?.shown() as unknown as Terminal | null) ?? terminalRef.current
   // 2.1.3-beta.32 (lane L15): this terminal's link while it is not live (re-attaching, restarting, off).
   const link = useTabLinkStore((s) => s.links[sessionId])
   const reducedMotion = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -337,9 +361,6 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
   // for the flush when it is shown below. The init effect's own closures use
   // that run's queue directly.
   const hiddenOutputRef = useRef<HiddenOutputQueue | null>(null)
-  // Whether #145 input diagnostics are on, readable from the init effect's
-  // long-lived onData closure.
-  const inputDiagRef = useRef(false)
   // #21: the http/https link under the cursor, owned by a LinkHoverControl
   // (terminalLinks.ts) rather than xterm's own decorations: xterm clears and
   // re-asks the hovered link on every viewport re-render, which strobed the
@@ -410,7 +431,8 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
     repainterRef.current?.strongIfStale(ACTIVATION_MAX_STALE_MS)
   }, [isActive])
   const updateSession = useSessionStore((s) => s.updateSession)
-  const session = useSessionStore((s) => s.sessions.find((sess) => sess.id === sessionId))
+  // Without the figures: a status tick does not draw this tab's view (the bar under it reads its own record).
+  const session = useSessionBesidesFigures((list) => list.find((sess) => sess.id === sessionId))
   // item 5 (resume cascade): the overlay's "no host" Retry re-spawns the whole
   // session (a dead PTY can't be recovered by re-writing the claude command).
   // #86: the partner shell of an SSH session connects to the host too, and has
@@ -501,8 +523,11 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       // helperOnlyNotStarted and the others), a KEPT tab's among them, which
       // has no route note. It is a refusal for the tab's own header dot; a
       // partner terminal's is not its tab's. Read from the push only: the
-      // catch-up answer (below) may be an earlier start's.
-      if (msg.nothing === true && parentOfPartnerPtyId(sessionId) === null) useTabLinkStore.getState().noteNothing(sessionId, msg.unreached === true ? 'unreached' : 'refused')
+      // catch-up answer (below) may be an earlier start's. #877: a start that
+      // waits for its machine's helper update (`waits`) has started nothing and
+      // been refused nothing; the update's end says how it ended
+      // (utils/helperUpdate.ts).
+      if (msg.nothing === true && msg.waits !== true && parentOfPartnerPtyId(sessionId) === null) useTabLinkStore.getState().noteNothing(sessionId, msg.unreached === true ? 'unreached' : 'refused')
       // 2.1.3-beta.42 (REACH41 PR 4): a kept tab's start launched on its conversation (main's one push of it, never its catch-up answer): the tab's own toast says so.
       if (msg.resumed === true && parentOfPartnerPtyId(sessionId) === null) sayConversationResumed(sessionId)
       // 2.1.3-beta.42 (PR 3): a tab that waited for its machine attached after all, or its refusal is a later one: the earlier reading goes.
@@ -660,24 +685,6 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
   }, [isActive, terminalReady])
 
 
-  // Input diagnostics (#145), opt-in via CCC_INPUT_DEBUG=1. Active session only,
-  // so one dictation run yields one readable trace rather than N interleaved
-  // copies. Answers what an external tool ACTUALLY sends — see
-  // inputDiagnostics.ts for why measuring had to replace reasoning here.
-  useEffect(() => {
-    if (!isActive || !terminalReady) return
-    const container = xtermContainerRef.current
-    if (!container) return
-    let dispose: (() => void) | null = null
-    let cancelled = false
-    void window.electronAPI.inputDebug.enabled().then((on) => {
-      if (!on || cancelled) return
-      inputDiagRef.current = true
-      dispose = installInputDiagnostics(container, (line) => window.electronAPI.inputDebug.log(`[${sessionId}] ${line}`))
-    }).catch(() => { /* diagnostics are never load-bearing */ })
-    return () => { cancelled = true; inputDiagRef.current = false; dispose?.() }
-  }, [isActive, terminalReady, sessionId])
-
   useEffect(() => {
     if (!terminalReady) return
     const term = terminalRef.current
@@ -694,6 +701,12 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         // Keep the light-mode contrast floor in lockstep with the theme flip
         // (see constructor): on in light, off in dark.
         live.options.minimumContrastRatio = document.documentElement.getAttribute('data-theme') === 'light' ? 4.5 : 1
+        // The earlier lines on view change with it.
+        const over = earlierRef.current?.shown() as unknown as Terminal | null | undefined
+        if (over) {
+          over.options.theme = live.options.theme
+          over.options.minimumContrastRatio = live.options.minimumContrastRatio
+        }
         try {
           live.refresh(0, live.rows - 1)
         } catch {
@@ -763,7 +776,8 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
 
     let term: Terminal | null = null
     let fitAddon: FitAddon | null = null
-    let resizeObserver: ResizeObserver | null = null
+    /** #848: takes this terminal out of the rule of terminal sizes. */
+    let unregisterSize: (() => void) | null = null
     let unsubData: (() => void) | null = null
     let unsubExit: (() => void) | null = null
     let unsubSpawnEnd: (() => void) | null = null
@@ -862,6 +876,18 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
     let fontSettleTimer: ReturnType<typeof setTimeout> | null = null
     let cancelLiveFontWait: CancelFontWait | null = null
     let lastWheelAt = Number.NEGATIVE_INFINITY
+    // #848: the tab's earlier lines, asked for and drawn when the user scrolls near the top (terminal/terminalReader.ts).
+    let earlier: EarlierReader | null = null
+    let unsubEarlier: (() => void) | null = null
+    let buttonHeld = false
+    let releaseWaiters: Array<() => void> = []
+    const onButtonDown = (): void => { buttonHeld = true }
+    const onButtonUp = (): void => {
+      buttonHeld = false
+      for (const done of releaseWaiters.splice(0)) done()
+    }
+    /** The earlier lines on view, over the tab's terminal, or null. */
+    const overTerm = (): Terminal | null => (earlier?.shown() as unknown as Terminal | null) ?? null
 
     // PTY-integrity instrumentation (scoped to this session's mount; resets on
     // sessionId change because the effect re-runs). The generation names this
@@ -870,19 +896,16 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
     // these counts again from 0, and main restarts its count for the session
     // when the generation changes.
     const integrityGeneration = generateId()
-    let bytesReceived = 0, bytesWritten = 0, strippedBytes = 0, ptyResizeCount = 0
-    let lastSentCols: number | null = null, lastSentRows: number | null = null
+    let bytesReceived = 0
     // 2.1.3-beta.15, plan section C8 (planned for beta.14): a restored terminal
-    // whose tab did not reach its holder's size is told that size and the
+    // whose tab is at another size than its holder is told that size and the
     // length of its next chunk, its replay (replayAt). That chunk is written
-    // with the terminal at the holder's size, and the terminal is fitted to
-    // the tab once xterm has parsed it (replayFitOwed until then: no other
-    // fit runs, and no size goes to main).
+    // with the terminal at the holder's size, and the terminal takes the rule's
+    // size once xterm has parsed it (terminalSize.drawAt: no other size goes to
+    // main until then).
     let replayAt: ReplayAtHolderSize | null = null
-    let replayFitOwed = false
     let unsubReplayAt: (() => void) | null = null
     let reportTimer: ReturnType<typeof setTimeout> | null = null
-    let resizeDebounce: ReturnType<typeof setTimeout> | null = null
     // Post-resume settle nudge (resume terminal corruption). A `claude --resume`
     // replays the whole prior transcript in one giant burst; on ConPTY that can
     // leave Claude's TUI and xterm disagreeing about geometry/viewport by a row,
@@ -908,11 +931,11 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       if (reportTimer) return
       reportTimer = setTimeout(() => {
         reportTimer = null
+        const size = terminalSize.sent(sessionId)
         window.electronAPI.ptyIntegrity?.report({
           sessionId,
-          bytesReceived, bytesWritten, strippedBytes,
-          cols: lastSentCols ?? 0, rows: lastSentRows ?? 0,
-          resizeCount: ptyResizeCount,
+          bytesReceived,
+          cols: size?.cols ?? 0,
           generation: integrityGeneration,
         })
       }, 1000)
@@ -924,8 +947,10 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
     // run, so the line is lost instead.
     const writeAppLine = (line: string) => {
       try {
+        hiddenOutput?.noteWrite()
         if (consoleRepaint) consoleRepaint.write(`${line}\r\n`)
         else term?.writeln(line)
+        earlier?.ownLine(line)
       } catch (err) { console.warn('[TerminalView] xterm refused a line', err) }
     }
 
@@ -943,8 +968,8 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
     // its Restart's own kill clears it, so a view mounted
     // before that adopts instead of starting a second time.
     const markExited = (line: string | null, keepTracker = false) => {
-      // Queued output comes before the line that ends it.
-      hiddenOutput?.flush()
+      // Queued output, and a replay that waits, come before the line that ends it.
+      hiddenOutput?.drain()
       if (line) writeAppLine(`\r\n\x1b[90m${line}\x1b[0m`)
       useSessionStore.getState().updateSession(sessionId, { ptyExited: true })
       if (!keepTracker) clearSpawned(sessionId)
@@ -1027,57 +1052,12 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       }
 
       const ts = useSettingsStore.getState().settings.terminal || DEFAULT_TERMINAL_SETTINGS
-      // The same options the font wait loaded its faces from (terminalFont.ts),
-      // and the ones a committed change sets on the live terminal (lane TFONT,
-      // terminal/liveTerminalFont.ts).
-      const font = terminalLiveFontOptions(ts)
-
-      // Claude's TUI draws its own input cursor as a coloured cell at
-      // the prompt position, and leaves xterm's real cursor wherever
-      // its last write landed -- usually somewhere off-screen for the
-      // user. So in Claude sessions we hide xterm's cursor entirely
-      // (theme paints it in the background colour, plus a CSS class
-      // hides any focused-row cursor span). The user still sees
-      // Claude's own input cursor; only the redundant xterm one is
-      // suppressed. Shell sessions keep the normal visible cursor.
-      const liveTheme = getTerminalTheme(ts.background)
-      const termTheme = shellOnly
-        ? liveTheme
-        : { ...liveTheme, cursor: liveTheme.background, cursorAccent: liveTheme.background }
       if (!shellOnly) {
         container.classList.add('claude-session')
       }
 
-      term = new Terminal({
-        theme: termTheme,
-        fontFamily: font.fontFamily,
-        fontSize: font.fontSize,
-        // Default 450, a variable-font instance (see TERMINAL_FONT_WEIGHT_DEFAULT).
-        fontWeight: font.fontWeight as import('@xterm/xterm').FontWeight,
-        fontWeightBold: font.fontWeightBold as import('@xterm/xterm').FontWeight,
-        lineHeight: font.lineHeight,
-        cursorBlink: ts.cursorBlink ?? true,
-        cursorStyle: ts.cursorStyle || 'bar',
-        // 1px is a HiDPI hairline that reads as "no caret"; 2px is a visible bar.
-        cursorWidth: 2,
-        // Shell terminals show a hollow caret when unfocused so the input point
-        // stays visible after focus shifts to the sidebar/config/input bar.
-        // Claude/TUI sessions keep the caret fully hidden (they draw their own).
-        cursorInactiveStyle: shellOnly ? 'outline' : 'none',
-        // One constant with the session helper's replay budget (helper-pty.ts).
-        scrollback: TERMINAL_SCROLLBACK_LINES,
-        allowTransparency: true,
-        // Light mode only: enforce a minimum contrast ratio so Claude's dim,
-        // dark-theme-tuned greys (e.g. "Shell cwd was reset") stay readable on
-        // the light terminal background. xterm darkens only text that fails the
-        // ratio; the background and already-readable colours are untouched.
-        // 1 (off) in dark mode, where Claude's colours already contrast well, so
-        // dark rendering is unchanged. Kept in lockstep on theme flips below.
-        minimumContrastRatio: document.documentElement.getAttribute('data-theme') === 'light' ? 4.5 : 1,
-        // macOS: Option+drag selects over a program tracking the mouse, as
-        // Shift+drag does elsewhere (TerminalContextMenu names the key).
-        macOptionClickForcesSelection: true,
-      })
+      // One function gives the options of the tab's terminal and of its earlier lines' (terminal/terminalLooks.ts).
+      term = new Terminal(terminalLooks({ ts, shellOnly: !!shellOnly, scrollback: TERMINAL_SCROLLBACK_LINES }))
       // #854 (ADR-069): every terminal takes a program's write to the clipboard
       // (OSC 52) by the one rule; a right press the program acts on counts a
       // written one as the sign of a copy. Handled here: a query is answered
@@ -1090,6 +1070,9 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       // gives it to the program: xterm's onKey, which hears no chord the app
       // claims for itself and none it sends nothing for.
       term.onKey?.(({ domEvent }) => { if (isProgramCopyKey(domEvent, copyKeys)) noteGesture() })
+      // #848: after a change of width the lines are held at that width, every
+      // kind of tab's alike (terminal/lineStorage.ts).
+      keepLinesAtWidth(term)
       // A local Codex session runs on the console host the
       // app ships (main's bundled-conpty.ts), not the one built into Windows.
       consoleRepaint = consoleRepaintApplies({ platform: window.electronPlatform, shipsOwnConsole: provider === 'codex' && !shellOnly })
@@ -1098,17 +1081,6 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
 
       fitAddon = new FitAddon()
       term.loadAddon(fitAddon)
-      // #21: WebLinksAddon detects http/https URLs (wrapped-line + wide-char
-      // aware) but registers them with xterm-owned hover decorations, which
-      // xterm strobes at render cadence (it clears + re-asks the hovered link
-      // on every viewport re-render). The addon has no decorations option and
-      // its matcher is not exported, so wrap registerLinkProvider for the
-      // duration of loadAddon and pass each produced link set through
-      // decorateTerminalLinks: BOTH decorations off (underline: the #562
-      // selection flicker; pointerCursor: the 2026-09-02 hover flicker),
-      // activation routed to the one door below (the addon's default
-      // window.open is denied), and hover/leave feeding the LinkHoverControl, which
-      // owns the hand cursor + Copy-link URI. Restored immediately after.
       // Hand cursor + hovered-URI state live OUTSIDE xterm (hover-flicker fix,
       // 2026-09-02): xterm's leave/re-hover churn on every viewport re-render
       // routes through this control, whose debounced leave keeps both stable.
@@ -1122,41 +1094,11 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       // this computer included, in the default browser's private window, both
       // https only; every other tab's link through main's terminal-link channel,
       // which checks the address again). A link that did not open is said in the
-      // tab's toast (sayLinkNotOpened), never in silence.
+      // tab's toast (sayLinkNotOpened), never in silence. The earlier lines'
+      // terminal opens its links by the same door (terminal/terminalLooks.ts).
       const openLink = (uri: string) => { openTerminalLink(uri, (href) => openHostTabLink(sessionId, href), () => sayLinkNotOpened(sessionId)) }
-      // Links a program marks itself (OSC 8, as Claude Code's sign-in address
-      // is: fact F11) come to xterm's linkHandler option, for every tab kind.
-      // With none set, xterm asked its own confirm question and opened a
-      // window the app refuses. The hover feeds the same record as a found
-      // link's, so "Copy link address" copies the marked link's real target.
-      const linkTerm = term
-      term.options.linkHandler = createMarkedLinkHandler({
-        open: openLink,
-        refused: () => sayLinkNotOpened(sessionId),
-        onHover: (uri) => linkHover.hover(uri),
-        onLeave: () => linkHover.leave(),
-        shownText: (range) => markedLinkShownText(linkTerm.buffer.active, range, linkTerm.cols),
-      })
-      const originalRegister = term.registerLinkProvider.bind(term)
-      ;(term as unknown as { registerLinkProvider: (p: ILinkProvider) => { dispose(): void } }).registerLinkProvider = (
-        provider: ILinkProvider,
-      ) => {
-        const wrapped: ILinkProvider = {
-          provideLinks: (y, cb) =>
-            provider.provideLinks(y, (links) =>
-              cb(
-                decorateTerminalLinks(links, {
-                  open: openLink,
-                  onHover: (uri) => linkHover.hover(uri),
-                  onLeave: () => linkHover.leave(),
-                }),
-              ),
-            ),
-        }
-        return originalRegister(wrapped)
-      }
-      term.loadAddon(new WebLinksAddon())
-      ;(term as unknown as { registerLinkProvider: typeof originalRegister }).registerLinkProvider = originalRegister
+      const links = (t: Terminal): void => installTerminalLinks(t, { open: openLink, refused: () => sayLinkNotOpened(sessionId), hover: linkHover })
+      links(term)
 
       // #85: claim the wheel BEFORE xterm's own listener decides what to do
       // with it. In an SSH/tmux session xterm is on the alternate screen with
@@ -1164,13 +1106,21 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       // cursor Up/Down to the PTY -- i.e. every notch typed an arrow key at
       // claude. Returning false from this handler stops xterm processing the
       // event at all; the controller has already written the tmux scroll key.
-      // Returns true (xterm's normal path, untouched) in every other session.
+      // Returns true (xterm's normal path, untouched) in every other session,
+      // but one (#874): over a program that tracks the mouse, a tab whose
+      // assistant states how far its screen moves is sent the reports the
+      // terminal's own scroll is worth (terminal/wheelReports.ts).
+      const wheelReports = createWheelReports(
+        term,
+        !shellOnly && provider ? tryGetRendererProvider(provider)?.wheelScroll : undefined,
+        () => useSessionStore.getState().sessions.find((s) => s.id === sessionId)?.launchedCliVersion,
+      )
       term.attachCustomWheelEventHandler((event) => {
         // isMouseTracking: when the remote app has asked for mouse reports (CC's
         // clickable questions, a remote TUI) the wheel is ITS input, so the
         // controller declines and xterm forwards the report as usual.
         const tracking = isMouseTracking(term as unknown as { modes?: { mouseTrackingMode?: string } })
-        if (!tmuxWheelRef.current.handleWheel(event, tracking)) return true
+        if (!tmuxWheelRef.current.handleWheel(event, tracking)) return wheelReports(event)
         event.preventDefault()
         return false
       })
@@ -1267,15 +1217,13 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       // re-laying-out at reconfirmed geometry repairs that.
       geometryResync = createGeometryResync({
         getGeometry: () => ({ cols: term?.cols ?? 0, rows: term?.rows ?? 0 }),
-        resizePty: (c, r) => {
-          ptyResizeCount += 1
-          consoleRepaint?.noteResize()
-          try { window.electronAPI.pty.resize(sessionId, c, r) } catch { /* main gone */ }
+        resizePty: (c, r, nudge) => {
+          consoleRepaint?.noteResize(); earlier?.noteResize()
+          try { terminalSize.send(sessionId, c, r, nudge) } catch { /* main gone */ }
         },
         refresh: () => { try { term?.refresh(0, (term?.rows ?? 1) - 1) } catch { /* disposed */ } },
         settleStrong: () => repainter?.settleStrong(),
         isBusy: () => resumeNudgeShrunk,
-        onRestore: (c, r) => { lastSentCols = c; lastSentRows = r },
       })
       unregisterRepainter = registerRepainter(sessionId, {
         settleStrong: (quietMs, intervalMs) => repainter?.settleStrong(quietMs, intervalMs),
@@ -1338,6 +1286,118 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
 
       terminalRef.current = term
       fitAddonRef.current = fitAddon
+      // #848: the tab keeps 1,000 lines; scrolling near the top draws the earlier ones over it, from main's copy of what
+      // the tab was sent. Every kind of tab alike.
+      const live = term
+      const earlierToastId = parentOfPartnerPtyId(sessionId) ?? sessionId
+      const sayEarlier = (text: string, ms: number): void => usePasteHintStore.getState().notify(earlierToastId, { text, tone: 'info', ms, origin: 'earlier', behind: true })
+      /** Whether this tab has a conversation the earlier-lines row can offer. */
+      const hasConversation = (): boolean => {
+        if (shellOnly || useSettingsStore.getState().settings.loggingEnabled === false) return false
+        const tab = useSessionStore.getState().sessions.find((s) => s.id === sessionId)
+        return !!tab && !sessionCapabilities(tab).isAsk
+      }
+      /** The view's own state of the earlier lines, from the reader and where things are laid now. */
+      const sayView = (): void => {
+        const pane = readerPaneRef.current
+        const next = {
+          shown: reader.shown() !== null,
+          row: pane && reader.atRow() ? pane.topLine() : null,
+          top: reader.atLiveTop() && live.element ? { ...topRowOf(live.element, live.rows), conversation: hasConversation() } : null,
+        }
+        setEarlierView((was) => (JSON.stringify(was) === JSON.stringify(next) ? was : next))
+      }
+      const reader: EarlierReader = createEarlierReader({
+        live: live as unknown as ReaderTerminal,
+        liveParsed: () => new Promise<void>((done) => {
+          if (consoleRepaint) consoleRepaint.write('', done)
+          else live.write('', done)
+        }),
+        make: (scrollback) => new Terminal({
+          ...terminalLooks({ ts: useSettingsStore.getState().settings.terminal || DEFAULT_TERMINAL_SETTINGS, shellOnly: !!shellOnly, scrollback }),
+          cols: live.cols,
+          rows: live.rows,
+        }) as unknown as ReaderTerminal,
+        open: (t, whole) => {
+          const pane = openReaderPane({ reader: t as unknown as Terminal, live, container, whole, links, opened: () => hideClaudeCursorLayer() })
+          return {
+            show: () => {
+              pane.show()
+              readerPaneRef.current = pane
+              pane.webgl(isActiveRef.current && gpuRenderingEnabled(useSettingsStore.getState().settings.terminal || DEFAULT_TERMINAL_SETTINGS))
+            },
+            remove: () => {
+              pane.remove()
+              if (readerPaneRef.current === pane) readerPaneRef.current = null
+            },
+          }
+        },
+        request: (all) => window.electronAPI.pty.earlier?.(sessionId, all),
+        filter: (data) => (shellOnly ? data : stripCursorSequences(data)),
+        aligns: consoleRepaint !== null,
+        row: hasConversation,
+        now: () => Date.now(),
+        yield: () => new Promise<void>((done) => setTimeout(done, 0)),
+        // The next frame, once it is drawn: what follows is a task of its own, not part of the frame. A window that is
+        // not drawn gets none, so the wait is let go of after a short while.
+        frame: () => new Promise<void>((done) => {
+          const late = setTimeout(done, EARLIER_FRAME_WAIT_MS)
+          requestAnimationFrame(() => { clearTimeout(late); setTimeout(done, 0) })
+        }),
+        onScreen: () => isActiveRef.current && !disposed,
+        released: () => (buttonHeld ? new Promise<void>((done) => releaseWaiters.push(done)) : Promise.resolve()),
+        appearMs: WAIT_APPEAR_MS,
+        loading: (on) => {
+          if (on) sayEarlier(TOAST_WORDS.loading, 60_000)
+          else usePasteHintStore.getState().resolve(earlierToastId, 'earlier')
+        },
+        failed: () => sayEarlier(TOAST_WORDS.earlierNotRead, TOAST_MS.paste),
+        changed: () => sayView(),
+      })
+      earlier = reader
+      earlierRef.current = reader
+      earlierSaidRef.current = sayView
+      const unhear = window.electronAPI.pty.onEarlier?.(sessionId, (message) => reader.message(message))
+      // The earlier lines are asked for by the person alone, on their own terminal or over it (terminal/personScroll.ts).
+      const unwatch = watchPersonScroll(container, live, overTerm, () => reader.scrolled())
+      unsubEarlier = () => { unwatch(); unhear?.() }
+      container.addEventListener('mousedown', onButtonDown, true)
+      window.addEventListener('mouseup', onButtonUp, true)
+      window.addEventListener('blur', onButtonUp)
+      // A program that takes the whole screen gets the wheel itself: no earlier lines over it.
+      live.buffer.onBufferChange?.(() => { if (live.buffer.active.type === 'alternate') reader.close() })
+      // #848: from here the one rule of terminal sizes gives this terminal its size and tells main of it
+      // (terminal/terminalSize.ts); nothing in this view fits it or sizes its PTY by itself.
+      unregisterSize = terminalSize.add({
+        id: sessionId,
+        term,
+        fitAddon,
+        pane: container,
+        shown: () => isActiveRef.current,
+        renderer: () => (webglHandleRef.current?.isActive() ? 'webgl' : 'dom'),
+        settle: (then, replay) => { if (hiddenOutput) hiddenOutput.settle(then, replay); else then() },
+        before: () => {
+          earlier?.noteResize()
+          // ConPTY repaints the pane on resize: redraw output, not activity.
+          // Grace the pill so it doesn't flash (RC8); the main process arms
+          // the moon's grace in its own resize handler. (The resume-nudge and
+          // geometryResync sends deliberately skip this: they fire in
+          // already-streaming flows where the pill is lit anyway.)
+          noteActivityGrace(sessionId)
+          // The console's paint at the new size follows.
+          consoleRepaint?.noteResize()
+        },
+        after: () => {
+          reportIntegrity()
+          // The earlier lines take the tab's size too.
+          readerPaneRef.current?.place()
+          earlier?.sized(live.cols, live.rows)
+          earlierSaidRef.current?.()
+          // xterm recreates / resizes the cursor canvas after a resize;
+          // re-stamp the inline hide so the caret stays gone.
+          hideClaudeCursorLayer()
+        },
+      })
       // Tell the theme-observer effect the terminal is live now so it
       // can attach the MutationObserver — refs alone don't trigger
       // effects, this state flip does.
@@ -1402,26 +1462,12 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
           requestAnimationFrame(fitAndSpawn)
           return
         }
-        try { fitAddon.fit() } catch { /* ignore */ }
-        // Fitted behind a pane in front (it waited for a size and is not on
-        // screen): no WebGL renderer, so the fit is the DOM renderer's narrower
-        // one. It takes the size it last had on screen, when it had one, so it
-        // starts at the size the user comes back to (terminal/coveredPane.ts).
-        const waitedBehind = useTerminalSizeWaitStore.getState().waiting[sessionId] === true && !isActiveRef.current
-        const shownSize = waitedBehind ? lastShownSize(sessionId) : undefined
-        if (shownSize && (shownSize.cols !== term.cols || shownSize.rows !== term.rows)) {
-          try { term.resize(shownSize.cols, shownSize.rows) } catch { /* ignore */ }
-        }
-        // Fitted at its pane's size: it waits no more (terminal/coveredPane.ts).
+        // #848: fitted by the rule. A tab starting behind another pane takes
+        // the width it will be shown at, and its own pane's rows.
+        terminalSize.firstFit(sessionId, { adopted: hasSpawned(sessionId) })
+        // Fitted at its pane's size: it waits no more, and has nothing left to be started for (terminal/coveredPane.ts).
         useTerminalSizeWaitStore.getState().set(sessionId, false)
-        // Seed the integrity geometry from the initial (font-aware) fit so the
-        // first throttled report carries the real cols/rows instead of 0 — and
-        // so the ResizeObserver's "changed" guard has a correct baseline.
-        if (term.cols > 0 && term.rows > 0) {
-          lastSentCols = term.cols; lastSentRows = term.rows
-          if (isActiveRef.current) noteShownSize(sessionId, term.cols, term.rows)
-        }
-
+        useStartNowStore.getState().done(sessionId)
         if (!hasSpawned(sessionId) && !adoptedStartEnded) {
           // Shown and starting now (or asking which account
           // first): a session an update kept for this tab waits from here
@@ -1470,8 +1516,8 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
             }
             useSessionStore.getState().updateSession(sessionId, { neverStarted: undefined })
           }
-          const cols = term.cols
-          const rows = term.rows
+          /** The terminal this view starts its PTY at the size of. */
+          const fitted = term
           // Prefer the custom work name so a restored/pre-named session's log
           // carries the name from its first run (#119 rename → logs durability).
           const configLabel = session?.customName?.trim() || session?.label || 'default'
@@ -1696,6 +1742,12 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
             useTabLinkStore.getState().set(sessionId, linkAtStart(useTabLinkStore.getState().links[sessionId], reattaches))
             exitHold.begin()
             noteStartIssued(sessionId, spawnToken)
+            // #848: the size the terminal has now (the window may have moved
+            // while an account was asked about, and the tab been left: the rule
+            // gives it its width first); the rule keeps what was sent.
+            terminalSize.beforeStart(sessionId)
+            const { cols, rows } = fitted
+            terminalSize.spawned(sessionId, cols, rows)
             window.electronAPI.pty
               .spawn(sessionId, { cwd, cols, rows, ssh: sshWithReconnect, remoteVia: ssh && session?.remoteVia === 'helper' ? 'helper' : undefined, shellOnly, plainTerminal, ...(remoteAccountSignIn ? { remoteAccountSignIn } : {}), ...(localAccountSignIn ? { localAccountSignIn } : {}), elevated, terminalOptions, configId, configLabel, useResumePicker, ...(freshConversation ? { freshConversation: true } : {}), ...attachOnlyOption(attachOnlyMark, { keptOnMachine: !!ssh && session?.remoteVia === 'helper', shellOnly: !!shellOnly, signIn: !!remoteAccountSignIn || !!localAccountSignIn }), legacyVersion, effortLevel, permissionMode, extraArgs, disableAutoMemory, enableCodexReview, loggingEnabled, model, provider, codexOptions, profileId: resolvedProfileId, resume, askPrompt, ...(startFrom ? { startFrom: true } : {}), isAsk: session?.kind === 'ask', ...account, ...rights?.request })
               .then((result) => {
@@ -1789,6 +1841,13 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
                 // #852: a session that was kept launched nothing, so the tab keeps
                 // the preset, and the version, it had for that run.
                 if (provider === 'codex' && !shellOnly && !keptAtStart) updateSession(sessionId, { launchedCodexPreset: nothingStarted ? undefined : launchedPreset, ...(nothingStarted || !ssh ? { launchedCliVersion: ranVersion } : {}) })
+                // #877: a kept session launched nothing, so no resume replay is to be settled: it is not nudged to draw again.
+                if (keptAtStart) {
+                  resumeNudgesLeft = 0
+                  if (resumeNudgeTimer) { clearTimeout(resumeNudgeTimer); resumeNudgeTimer = null }
+                }
+                // #877: a session that runs on (kept here over an update, or kept on its machine) has its card as it was to come.
+                if (!nothingStarted && (keptAtStart || reattaches)) markTakenOver(sessionId)
                 settleOwnStart(nothingStarted ? 'nothing-started' : 'started', endText)
               }, (err: unknown) => {
                 // BUG-2: spawn was fire-and-forget, so a main-process throw (e.g.
@@ -1800,7 +1859,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
                 // Same rule as above for a torn-down view.
                 if (disposed) { noteStartAnswered(sessionId, spawnToken, false); endSpawnElsewhere(spawnToken, line); return }
                 console.error('[TerminalView] pty.spawn failed', err)
-                hiddenOutput?.flush()
+                hiddenOutput?.drain()
                 // Lane L15, second review round (MINOR): this start's link was
                 // set before the spawn (attaching, or restarting after the
                 // app's own Restart), and only an output or a start that
@@ -1919,16 +1978,6 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         // comes from PTY output; un-ack on real keystrokes. Provider sessions use
         // the hook-driven attention source (attention-source.ts) instead.
         if (shellOnly && !isControlReportOnly(data)) attentionAckedRef.current = false
-        // #145 diagnostics: record what actually leaves for the PTY. The write path
-        // is identical for shell and Claude sessions, so when the same dictation
-        // lands in PowerShell but not in Claude, this line is what proves whether
-        // the bytes handed to claude.exe were correct and complete. Control reports
-        // are skipped — they'd bury the real input.
-        if (inputDiagRef.current && !isControlReportOnly(data)) {
-          window.electronAPI.inputDebug.log(
-            `[${sessionId}] pty:write ${shellOnly ? 'shell' : 'claude'} ${describeBytes(data)}`,
-          )
-        }
         // Focus-report chunks (RC8): the TUI answers \x1b[I / \x1b[O with a
         // small redraw. Grace the working pill so a session click/switch does
         // not flash it — the exact-match twin of the main process's sleep-moon
@@ -1943,6 +1992,8 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         // not input and must not: they arrive while the user is still reading
         // scrollback and would yank the view back to the bottom.
         if (!isControlReportOnly(data)) {
+          // A key or a paste goes to the program and brings the live view back.
+          earlier?.close()
           const leaveCopyMode = tmuxWheelRef.current.exitPrefixForInput()
           if (leaveCopyMode) window.electronAPI.pty.write(sessionId, leaveCopyMode)
         }
@@ -2174,67 +2225,43 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       // covered.
       hiddenOutput = createHiddenOutputQueue({
         write: writeOutput,
+        // #848: xterm's word that it has parsed what it was given, without
+        // the follow and repaint work of output.
+        mark: (parsed) => {
+          if (consoleRepaint) consoleRepaint.write('', parsed)
+          else if (term) term.write('', parsed)
+          else parsed()
+        },
         isVisible: () => isActiveRef.current || useSessionStore.getState().activeSessionId === sessionId,
       })
       hiddenOutputRef.current = hiddenOutput
 
-      // Once the replay is parsed, the terminal is fitted
-      // to the tab and the tab's size goes to main, even when it is the size
-      // last sent: main sends the holder nothing until it hears it.
-      const fitAfterReplay = (): void => {
-        if (disposed || !fitAddon || !term) return
-        try { fitAddon.fit() } catch { /* ignore */ }
-        const cols = term.cols, rows = term.rows
-        if (cols > 0 && rows > 0) {
-          lastSentCols = cols
-          lastSentRows = rows
-          if (isActiveRef.current) noteShownSize(sessionId, cols, rows)
-          ptyResizeCount += 1
-          noteActivityGrace(sessionId)
-          // The console's paint at the tab's size follows.
-          consoleRepaint?.noteResize()
-          window.electronAPI.pty.resize(sessionId, cols, rows)
-          reportIntegrity()
-        }
-        hideClaudeCursorLayer()
-      }
       // The replay, written with the terminal at its holder's size, the size
-      // its console's output was made for; xterm rewraps it to the tab's size
-      // at the fit. Anything queued goes first, and output after it is
-      // written after it, so it is parsed after the fit.
+      // its console's output was made for; then the rule's size, which main is
+      // told even when it is the size last sent: main sends the holder nothing
+      // until it hears it. Anything queued goes first, and output after it is
+      // written after it.
       const writeAtHolderSize = (filtered: string, at: ReplayAtHolderSize): void => {
-        hiddenOutput?.flush()
-        replayFitOwed = true
-        let fitted = false
-        const fit = (): void => {
-          if (fitted) return
-          fitted = true
-          replayFitOwed = false
-          fitAfterReplay()
-        }
-        try {
-          term?.resize(at.cols, at.rows)
-          writeOutput(filtered, fit, true)
-        } catch (err) {
-          // xterm refused it (about 50 MB waiting to be parsed): the fit and
-          // the tab's size still follow.
-          console.warn('[TerminalView] xterm refused the replay at its holder\'s size', err)
-          fit()
-        }
+        terminalSize.drawAt(sessionId, at, (parsed) => {
+          hiddenOutput?.noteWrite()
+          writeOutput(filtered, parsed, true)
+        })
       }
       unsubReplayAt = window.electronAPI.pty.onReplayAtHolderSize?.(sessionId, (notice) => { replayAt = readReplayAtHolderSize(notice) }) ?? null
 
       unsubData = window.electronAPI.pty.onData(sessionId, (data) => {
         const filtered = shellOnly ? data : stripCursorSequences(data)
         bytesReceived += data.length
-        strippedBytes += data.length - filtered.length
-        bytesWritten += filtered.length
 
         // The notice names this chunk only: the next one, of its length.
         const at = replayAt
         replayAt = null
-        if (at && at.length === data.length) writeAtHolderSize(filtered, at)
-        else hiddenOutput?.push(filtered)
+        if (at && at.length === data.length) {
+          // #877: a screen written at its holder's size is a session taken over: nothing was launched, so no resume replay is to be settled.
+          resumeNudgesLeft = 0
+          writeAtHolderSize(filtered, at)
+        } else hiddenOutput?.push(filtered)
+        earlier?.output(data, at && at.length === data.length ? at : null)
 
         // Post-resume settle nudge: every chunk re-arms the timer; it fires only
         // once a burst has gone quiet for 600ms, and only while shots remain.
@@ -2261,10 +2288,9 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
             resumeNudgeSuppressUntil = Date.now() + 1500
             const c = term.cols, r = term.rows
             if (c > 0 && r > 2) {
-              ptyResizeCount += 2
               resumeNudgeShrunk = true
-              consoleRepaint?.noteResize()
-              window.electronAPI.pty.resize(sessionId, c, r - 1)
+              consoleRepaint?.noteResize(); earlier?.noteResize()
+              terminalSize.send(sessionId, c, r - 1, true)
               resumeNudgeRestoreTimer = setTimeout(() => {
                 resumeNudgeRestoreTimer = null
                 resumeNudgeShrunk = false
@@ -2273,10 +2299,8 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
                 // the 60ms shrink window, and restoring the stale capture would
                 // stomp it — PTY and xterm would disagree until the next resize.
                 const c2 = term.cols, r2 = term.rows
-                consoleRepaint?.noteResize()
-                window.electronAPI.pty.resize(sessionId, c2, r2)
-                lastSentCols = c2
-                lastSentRows = r2
+                consoleRepaint?.noteResize(); earlier?.noteResize()
+                terminalSize.send(sessionId, c2, r2)
                 try { term.refresh(0, r2 - 1) } catch { /* disposed mid-nudge */ }
                 reportIntegrity()
               }, 60)
@@ -2307,7 +2331,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       // down view saw end with nothing started: say it here, and end the session.
       unsubSpawnEnd = listenForSpawnEnd(sessionId, (line) => {
         adoptedStartEnded = true
-        hiddenOutput?.flush()
+        hiddenOutput?.drain()
         if (line) writeAppLine(line)
         markExited(null)
       })
@@ -2380,60 +2404,11 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         markExited(lost ? lost.line : keptLinkEndsExit(sessionId) ? null : processExitLine(exitCode))
       })
 
-      // The pane's fit, and its size to main when the fit changed it: the
-      // resize observer's, and a committed font change's (lane TFONT, below).
-      const refitToPane = (): void => {
-        // A hidden pane has nothing to fit, and one still
-        // waiting for its first fit would send xterm.js's 80x24 to main. It
-        // is fitted when it is shown (fitAndSpawn, and this observer again).
-        if (!paneHasSize()) return
-        if (disposed || !fitAddon || !term) return
-        // A replay is being written at its holder's size: its own fit
-        // follows it, at the tab's size then.
-        if (replayFitOwed) return
-        try {
-          fitAddon.fit()
-          const cols = term.cols, rows = term.rows
-          // Guard: only resize on a valid, CHANGED geometry (skip failed/no-op fits).
-          if (cols > 0 && rows > 0 && (cols !== lastSentCols || rows !== lastSentRows)) {
-            lastSentCols = cols
-            lastSentRows = rows
-            if (isActiveRef.current) noteShownSize(sessionId, cols, rows)
-            ptyResizeCount += 1
-            // ConPTY repaints the pane on resize — redraw output, not
-            // activity. Grace the pill so it doesn't flash (RC8); the main
-            // process arms the moon's grace in its own resize handler.
-            // (The resume-nudge and geometryResync resizes deliberately skip
-            // this: they fire in already-streaming flows where the pill is
-            // lit anyway, while the main-side grace still covers the moon.)
-            noteActivityGrace(sessionId)
-            consoleRepaint?.noteResize()
-            window.electronAPI.pty.resize(sessionId, cols, rows)
-            reportIntegrity()
-          }
-          // xterm recreates / resizes the cursor canvas after fit;
-          // re-stamp the inline hide so the caret stays gone.
-          hideClaudeCursorLayer()
-        } catch { /* ignore */ }
-      }
-
-      // Handle resize
-      resizeObserver = new ResizeObserver(() => {
-        // Trailing debounce: coalesce resize storms (a ConPTY-reflow aggravator)
-        // into a single fit + resize.
-        if (resizeDebounce) clearTimeout(resizeDebounce)
-        resizeDebounce = setTimeout(() => {
-          resizeDebounce = null
-          refitToPane()
-        }, 80)
-      })
-      resizeObserver.observe(container)
-
       // 2.1.3-beta.37 lane TFONT: a committed terminal font change reaches
       // this open terminal, a local, SSH or helper tab's alike (main routes
-      // the size, as it does the resize observer's). The options that changed
-      // are set on the live terminal, then ONE fit, and ONE size to main when
-      // the fit changed it. The terminal is kept, so its scrollback and its
+      // the size). The options that changed are set on the live terminal, then
+      // the rule fits the one on screen ONCE, and tells main ONE size when the
+      // fit changed it (terminalSize.refit). The terminal is kept, so its scrollback and its
       // cursor are: xterm measures and redraws at the new cell on the option
       // set itself, and its WebGL renderer takes the new font's glyph atlas
       // from its cache then; nothing clears the shared atlas
@@ -2445,18 +2420,23 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       //   terminal waits for its face (the capped font wait), so the cell measure and the
       //   glyph atlas see the real font.
       // - A pane with no size (a hidden tab) takes the options and sends no
-      //   size: its resize observer sends the new size when it is shown. A
-      //   terminal before its first fit only takes the options: that fit
-      //   measures the new cell, and the PTY starts at its size.
+      //   size: the rule gives it the new width after the one on screen, and
+      //   its rows when it is shown. A terminal before its first fit only takes
+      //   the options: that fit measures the new cell, and the PTY starts at
+      //   its size.
       const applyFontNow = (): void => {
         cancelLiveFontWait = null
         if (disposed || !term) return
         const next = terminalLiveFontOptions(useSettingsStore.getState().settings.terminal || DEFAULT_TERMINAL_SETTINGS)
         if (!setTerminalFontOptions(term.options as unknown as Record<string, unknown>, next)) return
+        // The earlier lines on view take the same font.
+        const over = overTerm()
+        if (over) setTerminalFontOptions(over.options as unknown as Record<string, unknown>, next)
         // xterm resized its canvases for the new cell: the caret stays hidden.
         hideClaudeCursorLayer()
-        if (lastSentCols === null) return
-        refitToPane()
+        terminalSize.refit(sessionId)
+        readerPaneRef.current?.place()
+        earlierSaidRef.current?.()
       }
       applyFontRef.current = () => {
         if (disposed) return
@@ -2482,10 +2462,13 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       // listener is on `document`, shared by every mounted TerminalView.
       disposeKeybindings = installTerminalKeybindings({
         term: {
-          // D53: smart copy, as on every copy path.
-          getSelection: () => (term ? copySelection(term, copyWrapOf(shellOnly, provider)) : ''),
-          paste: (text) => term?.paste(text),
-          clearSelection: () => term?.clearSelection(),
+          // D53: smart copy, from the terminal on view, as on every copy path.
+          getSelection: () => {
+            const t = overTerm() ?? term
+            return t ? copySelection(t, copyWrapOf(shellOnly, provider)) : ''
+          },
+          paste: (text) => { term?.paste(text); markTextPaste(text) },
+          clearSelection: () => (overTerm() ?? term)?.clearSelection(),
         },
         isActive: () => isActiveRef.current,
         // Main-process clipboard read: focus-independent and retried for Windows
@@ -2506,7 +2489,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
             const focused = document.activeElement
             return !!pane && !!focused && pane.contains(focused)
           },
-          press: (chord, focused) => reportImagePaste(sessionId, chord, focused),
+          press: (chord, focused) => { earlier?.close(); return reportImagePaste(sessionId, chord, focused) },
         },
       })
 
@@ -2544,11 +2527,16 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         e.stopPropagation()
         if (!term) return
         const at = ++presses
+        // #848: over the earlier lines a press is the app's: it copies a selection, else opens the menu, never a paste.
+        const over = overTerm()
+        const viewed = over ?? term
         // #854: the right press this menu came from, if one did.
         const pressed = e.button === 2 ? rightPressed : null
         rightPressed = null
         const classicMode = useSettingsStore.getState().settings.classicTerminalCopyPaste !== false
-        const { action, bracketedPaste } = resolveContextMenuIntent(term, classicMode, contextMenuClickRow(e, term), pressed ? pressed.shiftKey : e.shiftKey, pressed?.press ?? 'nothing', !!pressed && hasHighlight(pressed.screen.rows))
+        const { action, bracketedPaste } = over
+          ? { action: over.hasSelection() && !e.shiftKey ? 'copy' as const : 'menu' as const, bracketedPaste: false }
+          : resolveContextMenuIntent(term, classicMode, contextMenuClickRow(e, term), pressed ? pressed.shiftKey : e.shiftKey, pressed?.press ?? 'nothing', !!pressed && hasHighlight(pressed.screen.rows))
         // #854: the program's own press is the whole of this click.
         if (action === 'leave') return
         // #854: the menu only where the press did not copy. A later press, or a
@@ -2564,15 +2552,15 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         // with Shift held the menu opens with both.
         const linkUri = linkHoverRef.current?.current() ?? null
         if (linkUri && action !== 'copy') {
-          setCtxMenu({ x: e.clientX, y: e.clientY, from: container, hasSelection: !!term.getSelection(), linkUri })
+          setCtxMenu({ x: e.clientX, y: e.clientY, from: container, hasSelection: !!viewed.getSelection(), linkUri })
           return
         }
         if (action === 'copy') {
-          const sel = copySelection(term, copyWrapOf(shellOnly, provider))
+          const sel = copySelection(viewed, copyWrapOf(shellOnly, provider))
           if (sel) {
             try {
               await navigator.clipboard.writeText(sel)
-              term.clearSelection()
+              viewed.clearSelection()
             } catch {
               // clipboard write denied (insecure context / not focused)
             }
@@ -2598,10 +2586,11 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
             return
           }
           term.paste(text)
+          markTextPaste(text)
           return
         }
         // action === 'menu'
-        setCtxMenu({ x: e.clientX, y: e.clientY, from: container, hasSelection: !!term.getSelection() })
+        setCtxMenu({ x: e.clientX, y: e.clientY, from: container, hasSelection: !!viewed.getSelection() })
       }
       container.addEventListener('contextmenu', handleContextMenu, true)
 
@@ -2619,6 +2608,16 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       handleMenuMouseDown = (e: MouseEvent) => {
         if (!term) return
         presses += 1
+        const over = overTerm()
+        if (over) {
+          // #848: the program's own press is no part of a click on the earlier lines.
+          rightPressed = null
+          if (!mouseDownKeepsSelection(e, over)) return
+          e.preventDefault()
+          e.stopPropagation()
+          term.focus()
+          return
+        }
         const press = isMouseTracking(term) ? programPressNow(e) : 'nothing'
         rightPressed = press === 'nothing' ? null : { press, shiftKey: e.shiftKey, screen: pressScreen() }
         if (!pressIsTheApps(e, term, press) && !mouseDownKeepsSelection(e, term)) return
@@ -2635,7 +2634,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       // where it opens the app's menu). A copy key is read from xterm's onKey,
       // above.
       handleGestureDown = (e: MouseEvent) => {
-        if (!term || !term.element?.contains(e.target as Node) || !pressGoesToProgram(e, term, window.electronPlatform)) return
+        if (!term || overTerm() || !term.element?.contains(e.target as Node) || !pressGoesToProgram(e, term, window.electronPlatform)) return
         if (e.button === 2) noteGesture()
         window.addEventListener('mouseup', noteGesture, { capture: true, once: true })
       }
@@ -2694,14 +2693,13 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       if (parseTimer) clearTimeout(parseTimer)
       if (refreshTimer) clearTimeout(refreshTimer)
       if (reportTimer) clearTimeout(reportTimer)
-      if (resizeDebounce) clearTimeout(resizeDebounce)
       if (resumeNudgeTimer) clearTimeout(resumeNudgeTimer)
       if (resumeNudgeRestoreTimer) clearTimeout(resumeNudgeRestoreTimer)
-      if (resumeNudgeShrunk && lastSentCols && lastSentRows) {
+      if (resumeNudgeShrunk && term) {
         // Unmount raced the 60ms shrink→restore gap: the session's PTY outlives
-        // this view one row short — restore it best-effort with the last real
+        // this view one row short — restore it best-effort with the terminal's
         // geometry so a remount doesn't inherit a desynced terminal.
-        try { window.electronAPI.pty.resize(sessionId, lastSentCols, lastSentRows) } catch { /* main gone */ }
+        try { terminalSize.send(sessionId, term.cols, term.rows) } catch { /* main gone */ }
       }
       disposeKeybindings?.()
       linkHoverRef.current?.dispose()
@@ -2714,6 +2712,14 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       forgetRelease()
       if (handlePaste) container.removeEventListener('paste', handlePaste, true)
       if (handleWheel) container.removeEventListener('wheel', handleWheel)
+      // #848: the earlier lines go with the view.
+      earlier?.dispose()
+      if (earlierRef.current === earlier) earlierRef.current = earlierSaidRef.current = null
+      unsubEarlier?.()
+      container.removeEventListener('mousedown', onButtonDown, true)
+      window.removeEventListener('mouseup', onButtonUp, true)
+      window.removeEventListener('blur', onButtonUp)
+      releaseWaiters = []
       // #85: the next terminal for this session starts at the live bottom, so
       // a copy-mode belief left over from this one must not survive the swap.
       tmuxWheelRef.current.reset()
@@ -2722,7 +2728,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       geometryResync?.dispose()
       repainter?.dispose()
       if (repainterRef.current === repainter) repainterRef.current = null
-      resizeObserver?.disconnect()
+      unregisterSize?.()
       unsubData?.()
       unsubReplayAt?.()
       // Its queued output goes with the terminal.
@@ -2740,6 +2746,30 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
     }
   }, [sessionId])
 
+  // #848: the earlier lines keep their WebGL renderer only while the tab is on screen.
+  useEffect(() => {
+    readerPaneRef.current?.webgl(isActive && gpuRenderingEnabled(useSettingsStore.getState().settings.terminal || DEFAULT_TERMINAL_SETTINGS))
+  }, [isActive, earlierView.shown])
+
+  // #848: a tab shown again had no size while hidden: the earlier lines are laid over its terminal where it is now (and
+  // again after the frame that lays the tab out), and the reader is told, so what waited for the tab goes on.
+  useEffect(() => {
+    if (!isActive) return
+    const lay = (): void => { readerPaneRef.current?.place(); earlierSaidRef.current?.() }
+    lay()
+    // No frame is asked for before the terminal is built: there is nothing to lay, and no reader to tell.
+    const laid = earlierRef.current ? requestAnimationFrame(lay) : null
+    earlierRef.current?.shownAgain()
+    return () => { if (laid !== null) cancelAnimationFrame(laid) }
+  }, [isActive])
+
+  const machines = useHostAccountsStore((s) => s.machines)
+  /** Why the row at the top of the earlier lines is dim, or undefined. */
+  const earlierCaps = session ? sessionCapabilities(session) : undefined
+  const earlierDim = session && earlierCaps && !earlierCaps.canIndexLogs
+    ? transcriptsNotRead(stripSpoofableText(tabMachine(session as unknown as WhereTab, machines ?? []), 120), earlierCaps.remoteHost)
+    : undefined
+
   const needsAttention = session?.needsAttention ?? false
   const needsLogin = session?.needsLogin ?? false
 
@@ -2752,7 +2782,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
   // Copy (smart, D53), "Copy one line" and "Copy as shown" differ only in how
   // they read the selection.
   const ctxMenuCopyWith = async (read: (term: Terminal) => string) => {
-    const t = terminalRef.current
+    const t = viewedTerm()
     const sel = t ? read(t) : ''
     setCtxMenu(null)
     if (sel) {
@@ -2765,7 +2795,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
     // Re-read the ref AFTER the await: the session can be disposed mid-await,
     // which nulls terminalRef — pasting/clearing into a captured-but-disposed
     // Terminal would throw.
-    terminalRef.current?.clearSelection()
+    viewedTerm()?.clearSelection()
     terminalRef.current?.focus()
   }
   const ctxMenuCopy = () => ctxMenuCopyWith((t) => copySelection(t, copyWrapOf(shellOnly, provider)))
@@ -2781,6 +2811,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       usePasteHintStore.getState().show(sessionId, 'Nothing to paste — clipboard has no text')
     } else {
       term?.paste(text)
+      markTextPaste(text)
     }
     term?.focus()
   }
@@ -2852,9 +2883,46 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
           onRetry={sshRestart}
         />
       )}
-      {isScrolledUp && (
+      {earlierView.row && (
+        // #848: the row at the top of the earlier lines. A session whose transcripts this app does not read yet shows it
+        // dim, with the reason the Transcripts button gives.
+        <button
+          type="button"
+          data-testid="earlier-row"
+          className="absolute z-10 flex items-center justify-center text-xs text-overlay1 hover:text-text bg-surface0 border-b border-surface1 whitespace-nowrap overflow-hidden"
+          style={{ ...earlierView.row, opacity: earlierDim ? 0.5 : 1 }}
+          title={earlierDim ?? 'Open transcripts'}
+          onClick={() => toggleAltPane(sessionId, 'logs')}
+        >
+          Earlier in this conversation
+        </button>
+      )}
+      {earlierView.top && (
+        // #848: the live terminal's own top, when nothing older than it is held and earlier output is gone: the same
+        // row, or the line about it where there is no conversation to offer. At the right, over little of the text.
+        <div className="absolute z-10 flex justify-end pointer-events-none" style={{ top: earlierView.top.top, left: earlierView.top.left, width: earlierView.top.width, height: earlierView.top.height }}>
+          {earlierView.top.conversation ? (
+            <button
+              type="button"
+              data-testid="earlier-row"
+              className="pointer-events-auto px-2 flex items-center text-xs text-overlay1 hover:text-text bg-surface0 border-b border-surface1 whitespace-nowrap"
+              style={{ opacity: earlierDim ? 0.5 : 1 }}
+              title={earlierDim ?? 'Open transcripts'}
+              onClick={() => toggleAltPane(sessionId, 'logs')}
+            >
+              Earlier in this conversation
+            </button>
+          ) : (
+            <span data-testid="earlier-note" className="px-2 flex items-center text-xs text-overlay1 bg-surface0 border-b border-surface1 whitespace-nowrap overflow-hidden">
+              {EARLIER_NOT_HELD}
+            </span>
+          )}
+        </div>
+      )}
+      {(isScrolledUp || earlierView.shown) && (
         <ScrollToBottomButton
           onClick={() => {
+            earlierRef.current?.close()
             terminalRef.current?.scrollToBottom()
             isScrolledUpRef.current = false
             setIsScrolledUp(false)

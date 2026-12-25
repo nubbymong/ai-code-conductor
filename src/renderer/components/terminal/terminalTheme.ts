@@ -12,6 +12,7 @@ const FALLBACK_DARK = {
   background: TERMINAL_DEFAULT_COLORS.dark.background,
   foreground: TERMINAL_DEFAULT_COLORS.dark.foreground,
   surface2: '#1c2430',
+  selection: '#386ca9',
   red: '#f08a8a',
   green: '#7bd88f',
   yellow: '#ecc14e',
@@ -37,7 +38,8 @@ export function getTerminalTheme(userBackgroundOverride?: string) {
     foreground: readVar('--terminal-foreground', FALLBACK_DARK.foreground),
     cursor: readVar('--terminal-foreground', FALLBACK_DARK.foreground),
     cursorAccent: userBackgroundOverride || readVar('--surface-stage', FALLBACK_DARK.background),
-    selectionBackground: readVar('--surface-raised', FALLBACK_DARK.surface2),
+    // Its own token (2.1.3-beta.43): 3:1 against the terminal, and the text on it reads (token-contrast.test.ts).
+    selectionBackground: readVar('--terminal-selection', FALLBACK_DARK.selection),
     selectionForeground: readVar('--terminal-foreground', FALLBACK_DARK.foreground),
     black: readVar('--surface-raised', FALLBACK_DARK.surface2),
     red: readVar('--status-danger', FALLBACK_DARK.red),

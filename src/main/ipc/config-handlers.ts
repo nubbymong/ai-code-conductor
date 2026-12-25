@@ -3,11 +3,12 @@
  */
 
 import { ipcMain } from 'electron'
-import { loadAllConfig, saveConfig, migrateFromLocalStorage, isRendererConfigKey, readConfig } from '../config-manager'
+import { loadAllConfig, loadLazyConfig, isLazyConfigKey, saveConfig, migrateFromLocalStorage, isRendererConfigKey, readConfig } from '../config-manager'
 import { deleteCredential } from '../credential-store'
 import { isValidConfigsPayload, sshCredentialKeysToInvalidate } from '../config-save-guard'
 import { logInfo, logWarn } from '../debug-logger'
 import { refreshTokenomicsConfigs } from '../tokenomics/tokenomics-service'
+import { cleanLogHead } from '../log-clean'
 
 export interface ConfigHandlerHooks {
   /** Fired after the 'settings' config persists, so main-side services whose
@@ -30,6 +31,16 @@ export function registerConfigHandlers(hooks: ConfigHandlerHooks = {}): void {
     return loadAllConfig()
   })
 
+  // One key the bulk load leaves out, read when its feature is first opened.
+  // Only those keys: anything else is refused (failed, one warning).
+  ipcMain.handle('config:load', async (_event, key: unknown) => {
+    if (!isLazyConfigKey(key)) {
+      logWarn(`[config-handlers] config:load refused for key ${JSON.stringify(typeof key === 'string' ? cleanLogHead(key, 64) : typeof key)}`)
+      return { value: null, failed: true }
+    }
+    return loadLazyConfig(key)
+  })
+
   // Save a specific config key. `key` is a string from the renderer, not a
   // ConfigKey: the type annotation would be compile-time only, so it is checked
   // here against the renderer allowlist. An unregistered key and a secret key
@@ -37,7 +48,7 @@ export function registerConfigHandlers(hooks: ConfigHandlerHooks = {}): void {
   // writing conductor-secret.json or ssh-credentials.json.
   ipcMain.handle('config:save', async (_event, key: unknown, data: unknown) => {
     if (!isRendererConfigKey(key)) {
-      logWarn(`[config-handlers] config:save refused for key ${JSON.stringify(typeof key === 'string' ? key.slice(0, 64) : typeof key)}`)
+      logWarn(`[config-handlers] config:save refused for key ${JSON.stringify(typeof key === 'string' ? cleanLogHead(key, 64) : typeof key)}`)
       return false
     }
     // The 'configs' value gets two extra guards the other renderer keys don't

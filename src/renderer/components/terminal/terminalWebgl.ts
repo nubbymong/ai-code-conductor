@@ -88,7 +88,8 @@ export interface WebglHandle {
    * Detach WebGL and hand this terminal back to the DOM renderer. Idempotent,
    * and it also stops the context-loss recovery machinery -- without that, a
    * recreate already scheduled for the next frame would resurrect the context
-   * after the caller believed it gone.
+   * after the caller believed it gone. The graphics context is given back at
+   * once (releaseCanvases), not at the next collection of the window's memory.
    *
    * Detaching matters for two reasons that are easy to forget while looking at
    * one terminal. Chromium allows about 16 WebGL contexts per renderer and
@@ -141,6 +142,27 @@ export function createAtlasResync(
     if (!getHandle()?.isActive()) return
     clearOwnModel()
     refresh()
+  }
+}
+
+/** The canvases in the terminal's screen. */
+function screenCanvases(term: Terminal): HTMLCanvasElement[] {
+  return Array.from(term.element?.querySelectorAll<HTMLCanvasElement>('.xterm-screen canvas') ?? [])
+}
+
+/**
+ * #848: the addon's dispose takes its canvases out of the terminal and keeps the WebGL context, and the graphics
+ * process holds that context's memory until the window's memory is collected. So each canvas the addon took away loses
+ * its context here (its 2D link canvas has none to lose) and becomes 1 x 1. Only those: a canvas still in the terminal
+ * is not this addon's to touch.
+ */
+function releaseCanvases(taken: HTMLCanvasElement[]): void {
+  for (const canvas of taken) {
+    try {
+      canvas.getContext('webgl2')?.getExtension('WEBGL_lose_context')?.loseContext()
+      canvas.width = 1
+      canvas.height = 1
+    } catch { /* gone already */ }
   }
 }
 
@@ -263,13 +285,16 @@ export function installWebglWithRecovery(term: Terminal, opts: WebglRecoveryOpti
       return currentAddon !== null
     },
     dispose() {
+      // Set first: a context given back below is not a loss to recover from.
       detached = true
       const addon = currentAddon
       currentAddon = null
+      const canvases = addon ? screenCanvases(term) : []
       // Disposing the addon is what returns xterm to its DOM renderer. The
       // viewport it leaves behind is whatever WebGL last drew, so repaint --
       // the same thing the context-loss path does.
       try { addon?.dispose() } catch { /* already gone */ }
+      releaseCanvases(canvases.filter((canvas) => !canvas.parentNode))
       if (addon) forceDomRepaint()
     },
   }

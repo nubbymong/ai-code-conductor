@@ -69,8 +69,8 @@ export function packageOfAppDir(name) {
 /**
  * The native files the app loads, per module, each as the list of places
  * its own loader tries, in its order (paths under node_modules):
- * better-sqlite3 (lib/binding.js: its prebuild for the platform and
- * architecture, then build/Debug, then build/Release), node-pty
+ * better-sqlite3 (lib/binding.js: a compiled binary in build/Debug, then
+ * build/Release, then its prebuild for the platform and architecture), node-pty
  * (lib/utils.js loadNativeModule: build/Release, build/Debug, then
  * prebuilds/<platform>-<arch>, each beside lib/ and then inside it) and, on
  * Windows, node-screenshots (index.js: its own folder's file, then the
@@ -79,7 +79,7 @@ export function packageOfAppDir(name) {
 export function requiredModules(platform, arch) {
   const nodePty = (name) => ['build/Release', 'build/Debug', `prebuilds/${platform}-${arch}`].flatMap((d) => [`node-pty/${d}/${name}.node`, `node-pty/lib/${d}/${name}.node`])
   const out = [
-    { label: 'better-sqlite3', candidates: [`better-sqlite3/prebuilds/${platform}-${arch}.node`, 'better-sqlite3/build/Debug/better_sqlite3.node', 'better-sqlite3/build/Release/better_sqlite3.node'] },
+    { label: 'better-sqlite3', candidates: ['better-sqlite3/build/Debug/better_sqlite3.node', 'better-sqlite3/build/Release/better_sqlite3.node', `better-sqlite3/prebuilds/${platform}-${arch}.node`] },
   ]
   if (platform === 'win32') {
     out.push({ label: 'node-pty (conpty)', candidates: nodePty('conpty') })

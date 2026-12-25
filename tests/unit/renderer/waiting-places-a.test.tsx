@@ -79,16 +79,6 @@ describe('a dialog or a card with a press in it', () => {
     expect(wait.querySelector('output')!.className).toMatch(/\bsr-only\b/)
   })
 
-  it('the old card to resume sessions: Refresh draws the line along its own edge', async () => {
-    kit = startKit()
-    putApi()
-    const ResumeSessionsPrompt = (await import('../../../src/renderer/components/ResumeSessionsPrompt')).default
-    await kit.draw(<ResumeSessionsPrompt sessions={[{ id: 'a', label: 'one' }]} onResume={() => undefined} onDontOpen={() => undefined} onRefresh={() => new Promise<void>(() => undefined)} />)
-    await press(kit.q('button[aria-label="Refresh sessions"]'))
-    const wait = expectPart(kit.host, 'edge', 'Refreshing', 'resume-refresh-wait')
-    expect(wait.querySelector('output')!.className).toMatch(/\bsr-only\b/)
-  })
-
   it('a captured command: the column while it prints nothing yet, and the running word on the dialog\'s edge', async () => {
     kit = startKit()
     putApi()

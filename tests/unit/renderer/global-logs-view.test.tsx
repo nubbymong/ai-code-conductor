@@ -6,7 +6,7 @@
 // test, as the page's own reads are (groups, a group's page, the outline, the
 // search, a delete). The windowed transcript hook is a stand-in that records the
 // scope it was asked for.
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest'
 import React, { Activity } from 'react'
 import { createRoot } from 'react-dom/client'
 import { act } from 'react'
@@ -16,6 +16,17 @@ import { resolve } from 'node:path'
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
 const HOUR = 3_600_000
+// The file's clock starts at a fixed noon: the page names its days by the clock as it draws, so a run that crossed the machine's
+// midnight read 'Yesterday' for a row made here as today's. Only the date is moved, by one fixed step, so it runs on at the
+// real pace (the waiting parts go by it); a test that fakes the date of its own starts from here too.
+const RealDate = Date
+const TO_NOON = new RealDate(2026, 4, 15, 12, 0, 0).getTime() - RealDate.now()
+class NoonDate extends RealDate {
+  constructor(...args: any[]) { super(...((args.length ? args : [RealDate.now() + TO_NOON]) as [number])) }
+  static now(): number { return RealDate.now() + TO_NOON }
+}
+vi.stubGlobal('Date', NoonDate)
+afterAll(() => { vi.unstubAllGlobals() })
 const dayKey = (ts: number): string => {
   const d = new Date(ts)
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`

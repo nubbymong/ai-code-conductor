@@ -133,7 +133,7 @@ import { createReach, ReachLeft, systemAddresses, systemReachClock, type Reach, 
 import { launchFolderProblem, remoteFolderProblem } from '../../shared/remote-names'
 import { windowsShellName } from '../../shared/remote-machines'
 import type { ProviderId } from '../../shared/providers/ids'
-import type { PasteKey, ProviderRemoteLaunch, RemoteAccounts, RemoteHelperCommands, RemoteHostFile, RemoteHostRead, RemoteLaunch, RemoteLaunchOptions } from '../providers/types'
+import type { PasteKey, ProviderRemoteLaunch, RemoteAccounts, RemoteHelperCommands, RemoteHostFile, RemoteHostRead, RemoteLaunch, RemoteLaunchOptions, RemoteLimitsReading } from '../providers/types'
 import type { HostAccountNotice, HostLaunchRefusal } from '../../shared/host-accounts'
 import { accountBinding, accountSettingsMergeOf, accountSettingsText, machineAccounts, prepareAccountFolder, readMachineAccountsReach, stoppedAccountText, type HostProfile, type NotePress } from './host-accounts'
 import { accountSettingsFindings, accountSettingsLine, accountSettingsRefusalNews, type SettingsMerge } from '../account-settings'
@@ -250,8 +250,9 @@ const BIN_UNSAFE_RE = /[:'\\\u0000-\u001f\u007f]/
 
 /** Lane MACP41 (stage 2, issue 813; the design's section 5): why a tab whose launch asks for pictures has none, when its
  *  holder offers none of `picture`, `clipboard` and `wayland`: a holder kept from before the update (a new launch always
- *  gets the current helper). In the paste hint's words, after "Image paste is not available in this tab: "; the toast
- *  reads "start this tab again" as "restart tab". It names no system and no mechanism: a new system needs no new words.
+ *  gets the current helper). In the paste hint's words, after "Image paste is not available in this tab: "; the toast's
+ *  "restart tab" comes from the row `old-holder` (shared/picture-words.ts), never from this sentence. It names no system
+ *  and no mechanism: a new system needs no new words.
  *  Stage 4: a Windows holder from before beta.30 is told the same; the words of its own branch are gone. */
 export const PICTURE_OLD_HOLDER = 'the session helper holding this tab is from an earlier version of the app: start this tab again to paste pictures into it'
 
@@ -352,6 +353,9 @@ export interface RemoteLaunchPlan {
    *  provider's (the `files` exec) before the launch: the file a Windows machine's post-connect command runs from
    *  (postConnectFilesOf). Absent: none. */
   readonly ownFiles?: RemoteLaunch['files']
+  /** PARI42 PR 9: what the provider says of the run that renews the tab's saved limits (its line is in the spec): the oldest
+   *  version that answers it, and when not to run it. Absent: none is declared. */
+  readonly limitsReading?: RemoteLimitsReading
 }
 
 /**
@@ -2002,6 +2006,9 @@ export interface RemoteTabAccount {
   via: RemoteAccounts
   signIn: boolean
   own?: { plan: RemoteLaunchPlan; spec: LaunchSpec }
+  /** #862: the same launch with the account's folder under its own name, present where `plan` gives the CLI a second
+   *  name of it (a link the `account` script makes there): taken when the script did not give the folder that name. */
+  plain?: { plan: RemoteLaunchPlan; spec: LaunchSpec }
   /** The tab started nothing for its account: where the renderer is told. */
   notice?: (n: HostAccountNotice) => void
   /** Final review round 2 (F2-1): the app's account aliases (host-accounts.ts
@@ -2309,6 +2316,8 @@ export class RemoteDriver implements HelperPtyDriver {
    *  for a start that made no host read (an attach its account's read
    *  stopped from launching), never Ctrl+V unread. */
   imagePasteKey: PasteKey | undefined
+  /** The CLI version the session this driver launched was started with; one it only attached to says none. */
+  startedVersion: string | null | undefined
   /** Lane MACP41 (stage 2, issue 813): true exactly when this tab's launch names how its CLI reads a picture
    *  (`pictures`) and the holder its tab's own connection reached offers `picture`: `file.stored` then means the
    *  picture is where the CLI reads it, whatever the system. Read at each such connection, launch or attach. Stage 4:
@@ -2321,13 +2330,10 @@ export class RemoteDriver implements HelperPtyDriver {
   /** Lane MACP41 (stage 6): the tab's launch reads the clipboard itself (Codex) and its holder does not offer `picture`
    *  (a Linux holder kept from before): its socket serves a PNG only, so the paste route sends no JPEG there. */
   pngOnly = false
-  /** Why that holder serves this tab with none of `picture`, `clipboard` and `wayland` (a holder kept from before
-   *  the update), in the paste hint's words; undefined otherwise. By capability alone, never by system. */
-  pictureWhy: string | undefined
-  /** 2.1.3-beta.21: a take-over of a kept session reads no holder size first
-   *  (HelperPtyDriver): the tab's connection acks `screen` only for its
-   *  paste's placeholder read, and its replay is shown as before. */
-  readonly sizeFromHolder = false
+  /** Why that holder serves this tab with none of `picture`, `clipboard` and `wayland`: it was kept from before the
+   *  update (`old-holder`, the toast's row of that name), or the launch could not ask for the reader (`no-ask`);
+   *  undefined otherwise. By capability alone, never by system. */
+  pictureWhy: 'old-holder' | 'no-ask' | undefined
   /** The start prepare() made, for HelperPty's hold to take (once). */
   private prepared: { record: HolderRecord } | { error: Error } | undefined
   /** This tab's holder runs until it is ended, its own or one it attached to. */
@@ -2720,10 +2726,15 @@ export class RemoteDriver implements HelperPtyDriver {
     if (abandoned()) throw new NothingStartedError('the tab was closed while it started')
     const plan = this.current.plan
     const read = plan ? await this.launchWithReads(plan, sid) : undefined
-    const launch = read?.launch
+    let launch = read?.launch
     if (abandoned()) throw new NothingStartedError('the tab was closed while it started')
     // Its own folder's links and settings copy, before any holder starts.
-    if (read && this.o.account && !this.o.account.signIn && this.boundTo === 'folder' && !this.attachOnly) await this.refreshAccountFolder(this.o.account, read.files)
+    if (read && this.o.account && !this.o.account.signIn && this.boundTo === 'folder' && !this.attachOnly) {
+      const { plainName } = await this.refreshAccountFolder(this.o.account, read.files)
+      // #862: the launch on the folder's own name then, asked with the same reads.
+      const byOwn = plainName ? this.byOwnName(this.o.account) : undefined
+      if (byOwn) launch = this.launchFromReads(byOwn, read.files)
+    }
     const held = await this.startHolder(sid, label, abandoned)
     if (held.attach) {
       this.adopted = true
@@ -2733,7 +2744,9 @@ export class RemoteDriver implements HelperPtyDriver {
     // Launch or attach, now that the holder answered: which account the
     // tab's usage is filed under (session-signals/helper-status.ts noteHelperStart).
     this.signals?.started(held.attach ? 'attach' : 'launch')
-    this.signals?.runFacts(plan?.via.runFacts?.(this.o.machine, held.attach ? 'attach' : 'launch'))
+    const facts = plan?.via.runFacts?.(this.o.machine, held.attach ? 'attach' : 'launch')
+    if (facts?.cliVersion !== undefined) this.startedVersion = facts.cliVersion
+    this.signals?.runFacts(facts)
     if (launch) {
       this.signals?.launched(launch)
       // 2.1.3-beta.21: the key this start read for the CLI's image paste.
@@ -2816,7 +2829,13 @@ export class RemoteDriver implements HelperPtyDriver {
     if (conn.isClosed || !plan || !this.signals) return
     let file: string | null = null
     try { file = plan.via.limitsCopyFile?.(plan.options, this.o.machine) ?? null } catch { file = null }
-    const tab = limitsTabOf({ conn, did: this.o.machine.did, file, take: (report, at) => this.signals?.limits(report, at) })
+    // PARI42 PR 9: and, where the launch declared the line, the machine renews that copy itself when it is old (machine-limits.ts).
+    const run = plan.limitsReading
+    const signals = this.signals
+    const tab = limitsTabOf({
+      conn, did: this.o.machine.did, file, take: (report, at) => this.signals?.limits(report, at),
+      ...(run ? { reading: { minimumVersion: run.minimumVersion, ...(run.paused ? { paused: () => run.paused!() } : {}), facts: () => signals.facts(run.versionOf) } } : {}),
+    })
     if (tab) this.signals.limitsFrom(tab)
     else if (!conn.limits && file) this.readOlderHolderCopy(file)
   }
@@ -2894,7 +2913,7 @@ export class RemoteDriver implements HelperPtyDriver {
     // A launch that could not ask for the reader (its environment names a variable the holder sets) starts, with no picture.
     const noAsk = conn.picture && plan.first.pictures === 'clipboard' && namesHolderVariable('clipboard', plan.spec.env)
     if (noAsk) this.pictureReady = false
-    this.pictureWhy = this.pictureReady ? undefined : noAsk ? PICTURE_NO_ASK : PICTURE_OLD_HOLDER
+    this.pictureWhy = this.pictureReady ? undefined : noAsk ? 'no-ask' : 'old-holder'
     if (this.pictureWhy !== undefined && !said) this.o.log(`[remote-helper] ${this.o.appPtyId}: its holder on ${this.o.machine.host} offers no way to paste a picture; image paste in this tab is not available`)
   }
 
@@ -2939,6 +2958,12 @@ export class RemoteDriver implements HelperPtyDriver {
       this.failWith((err as Error).message, false, (err as { answered?: unknown }).answered === true, (err as { reach?: ReachState }).reach, (err as { missed?: SignInMissed }).missed)
     }
     const { files, signInMethod } = reads
+    return { launch: this.launchFromReads(plan, files), files, ...(signInMethod ? { signInMethod } : {}) }
+  }
+
+  /** The launch `plan` makes with the files a start read on the host, held to the program, arguments and variables its
+   *  spec was built from. Throws, saying why. */
+  private launchFromReads(plan: RemoteLaunchPlan, files: RemoteHostFile[]): RemoteLaunch {
     let launch: RemoteLaunch
     try {
       launch = plan.via.launch(plan.options, this.o.machine, plan.helper, files)
@@ -2952,7 +2977,15 @@ export class RemoteDriver implements HelperPtyDriver {
     if (launch.pictures !== plan.first.pictures) this.failWith('its provider\'s launch changed how its CLI reads a picture with what was read on the host', false, true)
     // 2.1.3-beta.25 phase 2: the holder takes the first launch's hook kinds (launchHooks).
     if (JSON.stringify(launch.hookKinds ?? null) !== JSON.stringify(plan.first.hookKinds ?? null)) this.failWith('its provider\'s launch changed the hook kinds of its CLI with what was read on the host', false, true)
-    return { launch, files, ...(signInMethod ? { signInMethod } : {}) }
+    return launch
+  }
+
+  /** #862: the account's folder did not take its second name on the machine, so this start is the launch on the folder's
+   *  own name (`RemoteTabAccount.plain`); its plan, or undefined where the start had no second name to give up. */
+  private byOwnName(a: RemoteTabAccount): RemoteLaunchPlan | undefined {
+    if (!a.plain) return undefined
+    this.current = { plan: a.plain.plan, spec: a.plain.spec }
+    return a.plain.plan
   }
 
   /**
@@ -3020,6 +3053,8 @@ export class RemoteDriver implements HelperPtyDriver {
         this.failWith(`the account's folder on ${m.host} carries another install's mark, and nothing of it was changed. Press Check on the Machines page: if the machine's card then says it may be this computer's own from an earlier install, choose Adopt on the machine's card, then Sign in on this machine again; if it is the app's on another computer, sign it in there from that computer`, true, true)
       }
       if (!made.ok) this.failWith(`the account's folder could not be made on ${m.host}: ${made.why}`, false, made.refused !== undefined, made.reach, made.missed)
+      // #862: the sign-in runs under the folder's own name where the folder did not take the second.
+      if (made.plainName) this.byOwnName(a)
       this.boundTo = 'folder'
       return null
     }
@@ -3041,7 +3076,7 @@ export class RemoteDriver implements HelperPtyDriver {
     this.accountsMissed = profiles !== null ? read.missed : undefined
     this.accountsAnswered = accounts.ok
     // MACP41 stage 9: a read that never reached the machine names the setting to check there, as a start's note does.
-    const bound = accountBinding(accounts, a.profileId, m, machineName(m), profiles, a.aliases, this.press(this.accountsAnswered), refusalPlaceOf(m, this.accountsUnreached, this.accountsMissed))
+    const bound = accountBinding(accounts, a.profileId, m, machineName(m), profiles, a.aliases, this.press(this.accountsAnswered), refusalPlaceOf(m, this.accountsUnreached, this.accountsMissed), this.accountsUnreached !== undefined && this.waitsOnOwner)
     if ('refused' in bound) return bound.refused
     if (bound.via === 'own') {
       // After the accounts read answered: the machine is there, this is the app's own decision.
@@ -3097,7 +3132,7 @@ export class RemoteDriver implements HelperPtyDriver {
    *  program's own file, composed with it and written only over what was
    *  read. A folder that went since the read, or one that does not take the
    *  refresh, fails the start. */
-  private async refreshAccountFolder(a: RemoteTabAccount, files: readonly RemoteHostFile[]): Promise<void> {
+  private async refreshAccountFolder(a: RemoteTabAccount, files: readonly RemoteHostFile[]): Promise<{ plainName: boolean }> {
     const m = this.o.machine
     const part = a.via.settings
     const own = part && !part.whole && this.settingsLeftOut ? accountSettingsMergeOf(a.via, m, a.profileId, files, this.settingsLeftOut) : null
@@ -3115,6 +3150,7 @@ export class RemoteDriver implements HelperPtyDriver {
     // The folder is gone, or the machine's script refused: the machine answered. No route and no answer did not.
     if (!done.ok) this.failWith(done.gone ? `its account's folder on ${m.host} is not there any more; sign it in there again from the Machines page` : done.why, false, done.gone === true || done.refused !== undefined, done.reach, done.missed)
     else if (part && own) this.noteOwnSettings(a, part.file, own.merge, done.settingsChanged === true)
+    return { plainName: done.ok && done.plainName === true }
   }
 
   /** What a start did with the account's own settings file on the machine: one log line by names, and the account's line
@@ -3504,7 +3540,7 @@ export class RemoteDriver implements HelperPtyDriver {
       // (a final answer) leaves the machine's own state to say what it needs.
       if (kept) this.stand(err instanceof GoneError ? 'ended' : null)
       this.why = (err as Error).message
-      this.reached(this.why, (err as { reach?: ReachState }).reach, (err as { missed?: SignInMissed }).missed)
+      this.reached(this.why, (err as { reach?: ReachState }).reach)
       throw err
     }
   }
@@ -3634,7 +3670,10 @@ export class RemoteDriver implements HelperPtyDriver {
         // screenRead); the title beside it, as HelperPty's read takes it.
         // 2.1.3-beta.25 phase 3 fix round 1: and for a provider whose run
         // screen types by reading it (RemoteLaunch.readsScreen).
-        ...(tabs && this.readsScreen() ? { screen: true, title: true } : {}),
+        // 2.1.3-beta.43 (#877): a take-over reads the screen for the holder's
+        // size, as one on this computer does (HelperPty runAdopt); the screen
+        // alone, so no other read is served for it.
+        ...(tabs && this.readsScreen() ? { screen: true, title: true } : tabs && this.adopted ? { screen: true } : {}),
         // 2.1.3-beta.26: the tab's own connection answers the
         // sudo asks of its post-connect command while its answer is still to give.
         ...(tabs && this.sudoLeft ? { sudo: true } : {}),
@@ -3748,6 +3787,10 @@ export class RemoteDriver implements HelperPtyDriver {
    *  home folder, cwdFallback). */
   onNote: ((text: string) => void) | undefined
 
+  /** A session stood at the holder for this link, whether or not it was ever said attached (HeldDriver.attachTaken). */
+  holderTookAttach = false
+  attachTaken(_sid: string): void { this.holderTookAttach = true }
+
   attachedChanged(_sid: string, attached: boolean): void {
     // The Machines page reads tabs and list mode, not attaches; a kept
     // session shown once may be ended from here only by End.
@@ -3849,8 +3892,8 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
     this.driver.onFirstAttach = () => this.running.fire()
     this.driver.onNote = (text) => this.data.fire(text)
     this.driver.onAnchorLost = (why) => this.anchorLost(why)
-    // Both launches a tab on an account may run are checked before anything starts.
-    for (const spec of [o.spec, ...(o.account?.own ? [o.account.own.spec] : [])]) {
+    // Every launch a tab on an account may run is checked before anything starts.
+    for (const spec of [o.spec, ...(o.account?.own ? [o.account.own.spec] : []), ...(o.account?.plain ? [o.account.plain.spec] : [])]) {
       const problem = checkLaunch(spec, hostHelperOs(o.machine))
       if (problem) throw new Error(`the launch cannot go through the session helper: ${problem.why}`)
     }
@@ -3951,7 +3994,11 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
     this.stepRunning = false
     // Closed, or ended, while the step ran: nothing of the container is read.
     if (this.early.killed) throw new NothingStartedError('the tab was closed while it started')
-    if (!step.everShown) throw new StepNotRun(end.exitCode)
+    if (!step.everRan) {
+      // Said by the app itself: the step's own start says why, and only on the tab.
+      this.o.log(`[remote-helper] ${this.o.appPtyId}: its post-connect command did not run on the machine; the tab ends with that start's exit status ${end.exitCode}`)
+      throw new StepNotRun(end.exitCode)
+    }
     this.o.log(stepEndLine(this.o.appPtyId, end.exitCode))
     if (end.exitCode !== 0) this.driver.stepFailure = { code: end.exitCode }
     return this.driver.prepare(this.sid, this.o.appPtyId, abandoned)
@@ -4084,6 +4131,8 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
   get attachedToKept(): boolean { return this.held?.attach === true }
   /** The tab showed its session at least once. */
   get everShown(): boolean { return this.driver.wasAttached }
+  /** Its session stood at the holder: shown, or its program ran and was over before the link said attached (a very short step). */
+  get everRan(): boolean { return this.driver.wasAttached || this.driver.holderTookAttach }
   /** This start's link dropped at least once (a kept tab's wait on the owner, or any tab's own attach again). */
   get linkDropped(): boolean { return this.driver.linkDropped || this.inner?.everLostLink === true }
   /** The tab is attached to its session now (the press says linked). */
@@ -4102,17 +4151,20 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
   /** Lane MACP41 (stage 6): the tab's CLI reads the clipboard itself (Codex) through a socket its holder, kept from
    *  before, made for it, which serves a PNG only; no JPEG is sent there. */
   get pasteByPngOnly(): boolean { return this.driver.pngOnly }
+  /** The holder is from before the update and takes no picture: a new start of the tab gives it one. */
+  get pasteOldHolder(): boolean { return this.driver.pictureWhy === 'old-holder' }
   /** Why image paste is not available in this tab (the paste hint's line), when its holder takes no picture; undefined
    *  otherwise. */
   get pasteNotAvailable(): string | undefined {
     // Lane MACP41: by what the holder offers (an old one: start the tab again), never by the system it runs on.
     const why = this.driver.pictureReady ? undefined : this.driver.pictureWhy
-    return why === undefined ? undefined : `Image paste is not available in this tab: ${why}.`
+    return why === undefined ? undefined : `Image paste is not available in this tab: ${why === 'no-ask' ? PICTURE_NO_ASK : PICTURE_OLD_HOLDER}.`
   }
   /** 2.1.3-beta.21 (ADR-032 row 14): the key for the CLI's image paste this
    *  start's launch gave, from the host's own keybindings file; undefined
    *  before the start read it, and for a launch that takes no image paste. */
   get imagePasteKey(): PasteKey | undefined { return this.driver.imagePasteKey }
+  get startedVersion(): string | null | undefined { return this.driver.startedVersion }
   /** 2.1.3-beta.21 (ADR-032): the holder's screen read, on the tab's own
    *  connection now, for the paste's placeholder: only while it is attached
    *  through a connection that acked `screen` and `title` (a CLI that reads

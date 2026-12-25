@@ -1,6 +1,7 @@
 import React from 'react'
 import { Session, useSessionStore } from '../stores/sessionStore'
 import { resolveIdentityColor, bucketLegacyColorToKey } from '../../shared/identity-colors'
+import { unavailableAssistantOf } from '../../shared/providers/ids'
 import { useResolvedTheme } from '../hooks/useThemeController'
 import { useRegionTypography } from '../hooks/useTypography'
 import { useAccountProfilesStore } from '../stores/accountProfilesStore'
@@ -35,7 +36,7 @@ import { useHelperTabHost } from '../hooks/useHelperTabHost'
 import { useProviderAccountChip, useSwitchAccountItems } from '../hooks/useAccountChip'
 import { canSwitchAccountForSession } from '../utils/sessionLaunch'
 import { sessionProviderAccount } from '../utils/accountChip'
-import { codexWebActionAccountId } from '../lib/claude-web-targets'
+import { codexWebActionAccountId, showClosedSignIn } from '../lib/claude-web-targets'
 import { useCodexWebStore } from '../stores/codexWebStore'
 import { useHeldLinkStore } from '../utils/heldLink'
 
@@ -345,7 +346,8 @@ function SshGroup({ session }: { session: Session }) {
       <CapLogo conn={kind === 'container' ? 'box' : persistent ? 'pssh' : 'ssh'} testId="ssh-connection-kind">
         {kind === 'container' ? <ContainerGlyph size={10} /> : <>{persistent && <CardGlyph name="link" />}<span>SSH</span></>}
       </CapLogo>
-      <CapPart name={machine} s={dotOf(link, nothing, { standing, machine: machineState })} title={`${machine}, ${address}`} testId="ssh-machine" />
+      {/* A tab that cannot open here runs nothing: the hollow ring of a refused start, whatever main says of its machine. */}
+      <CapPart name={machine} s={unavailableAssistantOf(session) === undefined ? dotOf(link, nothing, { standing, machine: machineState }) : 'off'} title={`${machine}, ${address}`} testId="ssh-machine" />
     </Cap>
   )
   // The persistent and container variants also answer to their legacy hooks
@@ -392,7 +394,7 @@ function LocalGroup({ session }: { session: Session }) {
         <CardGlyph name="here" />
         <span>Local</span>
       </CapLogo>
-      <CapPart name="This computer" s={dotOf(link, nothing)} title={name ? `This computer, ${name}` : 'This computer'} testId="local-machine" />
+      <CapPart name="This computer" s={unavailableAssistantOf(session) === undefined ? dotOf(link, nothing) : 'off'} title={name ? `This computer, ${name}` : 'This computer'} testId="local-machine" />
     </Cap>
   )
 }
@@ -510,6 +512,7 @@ function ClaudeGroup({ session, status, profileId, refresh }: {
     let error: string | null = null
     try {
       const r = await window.electronAPI.accountWeb.signIn(profileId)
+      showClosedSignIn(r, session.id, { profileId })
       if (!r.ok) error = r.error
       else if (r.state?.phase === 'failed') error = typeof r.state.error === 'string' && r.state.error ? r.state.error : SIGN_IN_DID_NOT_FINISH
     } catch {
@@ -611,7 +614,7 @@ function CodexGroup({ session }: { session: Session }) {
           testId="session-pill-chatgpt"
         >
           {web !== undefined && web !== 'active' && (
-            <CapAction label="Sign in" onPress={() => { void useCodexWebStore.getState().signIn(webId) }} testId="session-chatgpt-sign-in" />
+            <CapAction label="Sign in" onPress={() => { void useCodexWebStore.getState().signIn(webId).then((r) => showClosedSignIn(r, session.id, { accountId: webId })) }} testId="session-chatgpt-sign-in" />
           )}
         </CapPart>
       )}
@@ -921,8 +924,9 @@ function HeaderGroups({ session }: { session: Session }) {
           the session: one header serves every tab, so a Configure dialog
           left open closes when the tab changes or closes, and can never save
           one session's GitHub settings into another's (the review round,
-          MINOR 2; GitHubPanel cleared it on a session change before). */}
-      {!isAsk && <GitHubGroup key={session.id} session={session} />}
+          MINOR 2; GitHubPanel cleared it on a session change before). Nor on a
+          tab that cannot open here: it goes back as it was read. */}
+      {!isAsk && unavailableAssistantOf(session) === undefined && <GitHubGroup key={session.id} session={session} />}
     </span>
   )
 }

@@ -76,7 +76,6 @@ vi.mock('../../../src/main/debug-logger', () => ({
   logInfo: (m: unknown) => { h.logs.push(String(m)) },
   logError: (m: unknown) => { h.logs.push(String(m)) },
   logWarn: () => {},
-  logDebug: () => {},
 }))
 
 const { activeRepo, adoptRenamedRepoIfLive, checkGitHubRelease, RENAMED_REPO, PREVIOUS_REPO, REPO_ID, _resetActiveRepoForTest } = await import('../../../src/main/github-update')

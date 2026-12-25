@@ -13,7 +13,7 @@ import { CODEX_SETTINGS } from './settings'
 import { CODEX_LOCAL_LAUNCH } from './local-launch'
 import { CODEX_LIFECYCLE } from './lifecycle'
 import { resolveCodexBinary, resolveCodexBinaryAsync, buildCodexSpawn, CODEX_SPAWN_PART, codexHookDataDir, sweepStaleCodexPickFolders, warmNodeExeOnPosix } from './spawn'
-import { openCodexScreen, feedCodexScreen, resizeCodexScreen, closeCodexScreen, hasCodexScreen, submitCodexText, submitCodexClipboard, noteCodexRecordRights, readCodexQuestion, onCodexRun } from './session-screen'
+import { openCodexScreen, feedCodexScreen, resizeCodexScreen, closeCodexScreen, hasCodexScreen, submitCodexText, submitCodexClipboard, readCodexQuestion, onCodexRun } from './session-screen'
 import { CODEX_CLIPBOARD_PASTE } from './clipboard-paste'
 import { codexDoorMembers } from './run-screen-doors'
 import type { CodexScreenPrimitives } from './run-screen-doors'
@@ -92,7 +92,7 @@ export type { CodexAgentSandbox } from './agent-run'
 // WP2 PR 4, P4.7 (row 68): an Insights report's model run.
 export { createCodexInsightsOperations, CODEX_INSIGHTS_TIMEOUT_MS } from './insights-exec'
 export type { CodexDiscovery, CodexDiscoveryDeps, CodexExecutableIdentity, CodexExecutableCheck, CodexFileStat } from './discovery'
-export { codexLoginShellPath, codexOperationBaseEnv, extractMarkedPath, absolutePathEntries } from './process-env'
+export { codexOperationBaseEnv } from './process-env'
 export {
   CODEX_MIN_SUPPORTED_VERSION, CODEX_PINNED_CLI_VERSION, CODEX_MAX_TESTED_VERSION,
   parseCodexVersion, classifyCodexVersion, parseCodexLoginStatus,
@@ -164,7 +164,6 @@ const CODEX_RUN_SCREEN: SessionRunScreen = {
   feed: (sessionId, data) => feedCodexScreen(sessionId, data),
   resize: (sessionId, cols, rows) => resizeCodexScreen(sessionId, cols, rows),
   close: (sessionId) => closeCodexScreen(sessionId),
-  noteRights: (sessionId, rights) => noteCodexRecordRights(sessionId, rights),
   // #861: Codex asks about its folder before any hook, so its screen is read from a run's open.
   readQuestion: (sessionId) => readCodexQuestion(sessionId),
   onRun: (sink) => onCodexRun(sink),

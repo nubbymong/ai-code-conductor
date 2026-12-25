@@ -166,11 +166,15 @@ accumulate. Where a property is conditional, it says so.
   `contextIsolation: true`, `nodeIntegration: false`, and `sandbox: true`. All
   renderer↔main communication crosses a typed preload bridge.
 - **Credential storage — the OS credential store for the credentials the app owns.** Provider
-  OAuth credentials are held by the OS store. This is *not* a claim that no secret is ever
-  on disk: the app also mints local secrets (for example the loopback MCP token) that are
-  persisted in the resources directory and passed to child processes, because a spawned
-  session has to be able to read them. Those are local-trust values rather than account
-  credentials, and they are only as protected as the user's own file permissions.
+  sign-ins are not among them: Claude Code and Codex keep their own, in a file in the
+  account's own folder, except that on a Mac Claude Code keeps its own in the Keychain. This
+  is *not* a claim that no secret is ever on disk: the app also mints local secrets (for
+  example the loopback MCP token) that are persisted in the resources directory and passed
+  to child processes, because a spawned session has to be able to read them. Those are
+  local-trust values rather than account credentials, and they are only as protected as the
+  user's own file permissions. The built-in browser keeps its sign-ins encrypted with this
+  computer's own key store; a Linux computer with no key store has none to use, and they are
+  then protected only by a key built into the browser engine.
 - **IPC validation — enforced at the preload bridge.** Renderer↔main channels are typed
   and schema-validated. Data arriving over *other* paths is not uniformly held to the same
   standard, and hardening those paths is ongoing. Treat them as in scope for reports.

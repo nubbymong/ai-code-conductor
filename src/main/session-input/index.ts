@@ -2,8 +2,8 @@
 // 3's submit): the one door through which main types into a session on its
 // own initiative. Main decides here what goes in for the Watchdog's retry
 // (submitRetry), an Agent Canvas marker (submitMarker) and Ask
-// Conductor's question on Codex (askQuestion, handOffAskQuestion), and nowhere
-// else. A Claude Code marker is the one main does not type itself: the
+// Conductor's question (askQuestion for a launch, handOffAskQuestion for a
+// live tab), and nowhere else. A Claude Code marker is the one main does not type itself: the
 // Claude Code package hands it to canvas/claude-marker-typing.ts, which has
 // the renderer type it at main's request (in a tab through the session helper
 // on its machine the renderer types the line alone, and the package types its
@@ -106,6 +106,7 @@ import type { SubmitTextResult, AskConductorNotice, PromptButtonResult } from '.
 import { MARKER_FALLBACK_FLUSH_MS } from '../canvas/canvas-marker-queue'
 import { typeLaunchFirstCommand } from './first-command'
 import { logInfo } from '../debug-logger'
+import { isAskConductorSession } from '../ask-conductor/ask-sessions'
 import { PasteQueue } from '../paste-queue'
 import { hold } from '../sessions/release-table'
 import { runChunkedWrite, WRITE_CHUNK_SIZE, WRITE_CHUNK_DELAY } from '../pty-chunked-write'
@@ -130,7 +131,7 @@ export interface SessionInputPorts {
    *  read it), or null: a plain shell, or no session. Every door types
    *  through that provider's run screen, and only through it. */
   providerOf: (sessionId: string) => ProviderId | null
-  /** Whether the PTY manager recorded the session as an Ask Conductor launch whose later questions this module types (its codexAskSessions: today only a Codex session launched as Ask; a Claude Code Ask session is not recorded, so its hand-off takes nothing here, and a new provider's Ask launch must be recorded there before its ask member is reached). */
+  /** Whether the session's own provider recorded the run as an Ask Conductor launch, so that its later questions are typed here (today a Codex session launched as Ask). A launch pty:spawn marked counts too (ask-conductor/ask-sessions.ts). */
   isAskSession: (sessionId: string) => boolean
 }
 
@@ -471,7 +472,8 @@ function promptOutcomeWords(result: PromptButtonResult): string {
  * A press types only into the terminal process the session had when it was
  * pressed: none, or one replaced while the press waited, takes nothing
  * (`session-gone`). The same text pressed again for the session within
- * PROMPT_REPEAT_WINDOW_MS is dropped. A session's presses go one at a time in
+ * PROMPT_REPEAT_WINDOW_MS is dropped, unless the press before it was refused
+ * with nothing typed. A session's presses go one at a time in
  * the order pressed: a second waits for the first one's Enter (or its answer,
  * on Codex), and for a typed one's text to settle. A press in the first
  * 300 ms of a local Claude Code launch, while writePty holds writes for the
@@ -511,7 +513,9 @@ export function submitPrompt(sessionId: string, text: string, mode: PromptButton
   const go = (): Promise<PromptButtonResult> => typePrompt(sessionId, text, mode, pressedFor, waits, stillWanted)
   const next = (before ? before.then(go, go) : go()).then((result) => {
     press.waiting = false
-    if (Date.now() - press.at >= PROMPT_REPEAT_WINDOW_MS) forget()
+    // A refusal that typed nothing leaves nothing a new press could repeat.
+    const nothingWent = result.outcome === 'not-sent' && result.typed !== true
+    if (nothingWent || Date.now() - press.at >= PROMPT_REPEAT_WINDOW_MS) forget()
     logInfo(`[prompt-button] ${sessionId}: a prompt of ${chars} characters ${promptOutcomeWords(result)}`)
     return result
   })
@@ -683,7 +687,7 @@ export function pasteFromClipboard(sessionId: string, key: string, sentence: str
  * not delivered (the session gone), so its canvas is told; so does a session
  * whose provider has no marker member, with one log line, and nothing typed.
  */
-export function submitMarker(sessionId: string, line: string, canvasId?: string): void | Promise<SubmitTextResult> {
+export function submitMarker(sessionId: string, line: string, canvasId?: string, onWaiting?: () => void): void | Promise<SubmitTextResult> {
   const run = port().run(sessionId)
   if (!run) {
     logInfo(`[canvas-marker] ${sessionId}: no running session, so a marker was not typed`)
@@ -694,7 +698,7 @@ export function submitMarker(sessionId: string, line: string, canvasId?: string)
     notTaken(sessionId, 'a canvas marker')
     return Promise.resolve({ delivered: false, reason: 'session-gone' })
   }
-  return screen.marker(sessionId, line, { readyWaitMs: MARKER_FALLBACK_FLUSH_MS, ...(canvasId !== undefined ? { canvasId } : {}) }, typingFor(sessionId, run))
+  return screen.marker(sessionId, line, { readyWaitMs: MARKER_FALLBACK_FLUSH_MS, ...(canvasId !== undefined ? { canvasId } : {}), ...(onWaiting ? { onWaiting } : {}) }, typingFor(sessionId, run))
 }
 
 /**
@@ -776,6 +780,9 @@ function submitCommandBy(sessionId: string, command: string, what: string, opts:
  *  keeps it. */
 export const ASK_READY_WAIT_MS = 300_000
 
+/** 2.1.3-beta.43: how long an Ask question refused for want of a prompt (Claude Code is still starting) is pressed again, once a second. */
+export const ASK_STARTING_WAIT_MS = 20_000
+
 /** One of Ask Conductor's notice lines, to the dock (askConductor:notice). */
 function sendAskNotice(win: BrowserWindow, notice: AskConductorNotice): void {
   try { if (!win.isDestroyed()) win.webContents.send(IPC.ASK_CONDUCTOR_NOTICE, notice) } catch { /* the window is going */ }
@@ -814,20 +821,44 @@ export async function askQuestion(win: BrowserWindow, sessionId: string, questio
 }
 
 /**
- * WP2 PR 4, P4.3: a question for a LIVE Ask session on Codex
- * (askConductor:handOff), through the same door as the launch's. Only a
- * running session that launched as Ask, of a provider with an ask member
- * (2.1.3-beta.18 section 4: today Codex's), takes one; anything else is the
- * session gone, and nothing is typed (one log line for an Ask session whose
- * provider has no ask member).
+ * WP2 PR 4, P4.3: a question for a LIVE Ask session (askConductor:handOff), of either assistant since 2.1.3-beta.43. Only a running
+ * session that launched as Ask takes one; anything else is the session gone, and nothing is typed. A provider with an ask member takes it
+ * through the same door as the launch's (askQuestion). Any other takes it through its prompt member, as a prompt button's Send goes
+ * (submitPrompt: the text, then Enter as its own write, only while its prompt is up with nothing typed there), whatever "Type it only"
+ * says; the answer is that press's, in SubmitTextResult's words. A provider with neither takes nothing. While there is no prompt yet, the
+ * question is pressed again (pressAskQuestion), and the same one asked again meanwhile joins it.
  */
 export function handOffAskQuestion(win: BrowserWindow, sessionId: string, question: string): Promise<SubmitTextResult> {
-  if (!port().isAskSession(sessionId)) return Promise.resolve({ delivered: false, reason: 'session-gone' })
-  if (!screenOf(sessionId)?.ask) {
-    notTaken(sessionId, 'an Ask question')
-    return Promise.resolve({ delivered: false, reason: 'session-gone' })
+  if (!isAsk(sessionId)) return Promise.resolve({ delivered: false, reason: 'session-gone' })
+  if (screenOf(sessionId)?.ask) return askQuestion(win, sessionId, question)
+  const key = `${sessionId}\n${question}`
+  const pressing = askPresses.get(key) ?? pressAskQuestion(sessionId, question).finally(() => { askPresses.delete(key) })
+  askPresses.set(key, pressing)
+  // Dropped: the same question is already on its way.
+  return pressing.then((answer) => answer.outcome !== 'not-sent'
+    ? { delivered: true }
+    : { delivered: false, reason: answer.reason, ...(answer.typed ? { typed: answer.typed } : {}) })
+}
+
+const isAsk = (sessionId: string): boolean => port().isAskSession(sessionId) || isAskConductorSession(sessionId)
+
+/** Each Ask question being pressed, by session and text, so the same one is never typed twice. */
+const askPresses = new Map<string, Promise<PromptButtonResult>>()
+
+/** A prompt's refusal that says it is not up yet: no prompt box, or no screen to read. */
+const NOT_UP_YET: ReadonlySet<unknown> = new Set(['no-prompt-box', 'no-rows'])
+
+/** An Ask question by the prompt member, pressed again once a second while its prompt is not up yet
+ *  (ASK_STARTING_WAIT_MS), only into the same process of a session still Ask's. Only a press that typed nothing is repeated. */
+async function pressAskQuestion(sessionId: string, question: string): Promise<PromptButtonResult> {
+  const pressedFor = port().run(sessionId)
+  const until = Date.now() + ASK_STARTING_WAIT_MS
+  for (;;) {
+    const answer = await submitPrompt(sessionId, question, 'send')
+    if (answer.outcome !== 'not-sent' || answer.typed || !NOT_UP_YET.has((answer as { why?: unknown }).why) || Date.now() >= until) return answer
+    await wait(1_000)
+    if (port().run(sessionId) !== pressedFor || !isAsk(sessionId)) return { outcome: 'not-sent', reason: 'session-gone' }
   }
-  return askQuestion(win, sessionId, question)
 }
 
 // Per-session FIFO paste queues for channel envelopes (P3.1).

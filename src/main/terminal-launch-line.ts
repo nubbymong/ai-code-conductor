@@ -146,6 +146,47 @@ export function agentsRef(): string {
   return '${env:CCC_AGENTS}'
 }
 
+/**
+ * The variable that names, for a launch line typed into a session's shell, what
+ * that shell clears before it starts the program: the names the assistant's
+ * package lists as deciding who signs in, less the ones the session's
+ * environment holds (the app's own), and the variable itself. A shell or
+ * PowerShell profile runs after the session's environment is made, so the line
+ * takes out what a profile set. Set only for a session on an added account
+ * and for a sign-in tab ({@link leftOutValue}). App-owned: one inherited from
+ * the app's own environment is removed before every local session starts
+ * (buildClaudeLocalSpawn).
+ */
+export const LEFT_OUT_ENV = 'CCC_LEFT_OUT'
+
+/** A name the line can carry as one word. */
+const ENVIRONMENT_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/
+
+/** What {@link LEFT_OUT_ENV} holds for such a session: those of
+ *  `names` that `held` (the names its environment has) does not carry, in any
+ *  spelling on Windows, and the variable itself. Null when there is none. */
+export function leftOutValue(names: readonly string[], held: readonly string[], platform: NodeJS.Platform | string): string | null {
+  const spelled = (name: string): string => (platform === 'win32' ? name.toUpperCase() : name)
+  const app = new Set(held.map(spelled))
+  const left = names.filter((name) => ENVIRONMENT_NAME.test(name) && !app.has(spelled(name)))
+  return left.length === 0 ? null : [...left, LEFT_OUT_ENV].join(' ')
+}
+
+/** The statement a launch line runs before its program when the session's
+ *  environment holds {@link LEFT_OUT_ENV}: the shell removes each name it
+ *  lists. PowerShell's cmdlet is named with its module, as the line's folder
+ *  change is (PS_SET_LOCATION). The other shells are of the sh family
+ *  (shFamilyLoginShell), where `eval` reads the list as words of the statement,
+ *  so the shell's own field separator (IFS) has no part in it. Each statement
+ *  still runs, and takes nothing out, when the variable is gone or empty:
+ *  PowerShell's split then gives one empty word, which is passed over, and
+ *  `unset` always has the variable's own name. */
+export function leftOutStatement(isWindows: boolean): string {
+  return isWindows
+    ? `foreach ($n in -split $env:${LEFT_OUT_ENV}) { if ($n) { Microsoft.PowerShell.Management\\Remove-Item -LiteralPath "env:$n" -ErrorAction 0 } }; `
+    : `eval "unset ${LEFT_OUT_ENV} $${LEFT_OUT_ENV}" && `
+}
+
 /** The statement a Windows launch line that carries {@link agentsRef} starts
  *  with. Windows PowerShell 5.1, the session shell (localSessionShell),
  *  always passes a program's arguments this way and reads the line as an

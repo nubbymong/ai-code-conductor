@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import { IPC, ptyDataChannel, ptyExitChannel, ptyPlanModeNoteChannel, ptyReplayAtHolderSizeChannel, ptyUsualPathNoteChannel } from '../shared/ipc-channels'
+import { IPC, ptyDataChannel, ptyEarlierChannel, ptyExitChannel, ptyPlanModeNoteChannel, ptyReplayAtHolderSizeChannel, ptyUsualPathNoteChannel } from '../shared/ipc-channels'
 import { REMOTE_ROUTE_NOTE_MAX } from '../shared/remote-machines'
 import { USAGE_MACHINE_KEY_MAX } from '../shared/service-health'
 import { readHelperUpdateNotice } from '../shared/helper-update'
@@ -12,11 +12,13 @@ import type { HookEventSignal, HooksGatewayStatus } from '../shared/hook-types'
 import { PLAN_MODE_WHYS, type PlanModeWhy } from '../shared/types'
 import type { StatuslineData, SubmitTextResult, PromptButtonResult, CliBarCommand, AskConductorNotice, CanvasMarkerUndelivered, ClaudeMarkerAsk, ClaudeMarkerAnswer, CanvasSessionGuidance, AccountLogFolders, AccountLogFolderKind, AccountLogFolderOpenResult } from '../shared/types'
 import type { WebviewNavState } from '../shared/browser-url'
+import type { WindowMarkKind } from '../shared/log-marks'
 import type { PasteKeyPress, PasteKeyResult, SnapPasteAnswer } from '../shared/clipboard-paste'
-import type { UpdateKeepCounts, UpdateKeepTabs } from '../shared/update-keep'
+import type { UpdateKeepTabs } from '../shared/update-keep'
 import { appStepFrom, type AppStep } from '../shared/app-steps'
 import type { HandoverOutcome, HandoverTab } from '../shared/update-handover'
 import type { AccountPaneStateView, CodexWebSessionView, CodexWebSignInState } from '../shared/account-web-session'
+import type { KeptPage, KeyStoreState } from '../shared/browser-store'
 import type { ModelRegistry } from '../shared/model-registry'
 import type { SentinelProvider, SentinelStateSnapshot } from '../shared/sentinel-types'
 import type { AgentToolsInUse } from '../shared/agent-tools'
@@ -160,8 +162,8 @@ export interface ElectronAPI {
     on: (cb: (step: AppStep) => void) => () => void
     forget: () => void
   }
-  /** The window says it is ready (2.1.3-beta.42, WAIT42 PR 6): one boolean, one way, whether a restore of the sessions is under way. Only the
-   *  splash reads it; a value that is not a boolean is not sent. */
+  /** The window says it is ready (2.1.3-beta.42, WAIT42 PR 6): one boolean, one way, whether a restore of the sessions is under way. The splash
+   *  and the save of the browser's stores read it; a value that is not a boolean is not sent. */
   appReady: (restoring: boolean) => void
   /** The splash (WAIT42 PR 6): `gone` is true once main has said the splash's window is destroyed (a latch, never false again in this page);
    *  `onGone` calls back once at that word, at once when it has been said already, and hands back a way to stop listening. */
@@ -179,6 +181,7 @@ export interface ElectronAPI {
      *  `failedKeys` = files that exist but could not be read or parsed. Either
      *  means "latch writes off", never "fresh install". */
     loadAll: () => Promise<{ data: Record<string, unknown>; needsMigration: boolean; readFailed?: boolean; failedKeys?: string[] }>
+    load: (key: string) => Promise<{ value: unknown; failed: boolean }>
     save: (key: string, data: unknown) => Promise<boolean>
     migrateFromLocalStorage: (data: Record<string, unknown>) => Promise<boolean>
   }
@@ -252,6 +255,10 @@ export interface ElectronAPI {
     allowClose: () => void
     cancelClose: () => void
     isMaximized: () => Promise<boolean>
+    /** Answers once the window's size has settled: at once after a short quiet, or when a change of screen is over.
+     *  While the window's own screen is gone after a change it answers only at a user's input after a wait of some
+     *  seconds, with the size as it is (window-home.ts). */
+    settled: () => Promise<void>
     onMaximizedChanged: (callback: (maximized: boolean) => void) => () => void
     onCloseRequested: (callback: () => void) => () => void
   }
@@ -271,11 +278,6 @@ export interface ElectronAPI {
    *  session. No clipboard content and no path go to main. */
   paste: {
     imageKey: (press: PasteKeyPress) => Promise<PasteKeyResult>
-  }
-  /** Input diagnostics (#145), gated on CCC_INPUT_DEBUG=1 in the main process. */
-  inputDebug: {
-    enabled: () => Promise<boolean>
-    log: (line: string) => void
   }
   credentials: {
     save: (configId: string, password: string) => Promise<boolean>
@@ -373,10 +375,15 @@ export interface ElectronAPI {
     submitCommand: (args: { sessionId: string; command: CliBarCommand }) => Promise<SubmitTextResult>
     // No submitImage since 2.1.3-beta.22: pty:submitPrompt carries no image
     // path (ADR-032).
-    resize: (sessionId: string, cols: number, rows: number) => void
+    /** `nudge`: this size is one the window sends to make the program draw again (not the tab's own). */
+    resize: (sessionId: string, cols: number, rows: number, nudge?: boolean) => void
+    /** Asks main for a tab's earlier lines (#848); they come on `onEarlier` (shared/earlier-output.ts). The newest
+     *  part of them, or all with `all`. */
+    earlier: (sessionId: string, all?: boolean) => void
+    onEarlier: (sessionId: string, callback: (message: unknown) => void) => () => void
     /** P3.16a round 2 (Q5): `'restart'` when a Restart ends the process (its
      *  next one follows), so its exit is not the session's end. */
-    kill: (sessionId: string, reason?: 'restart') => void
+    kill: (sessionId: string, reason?: 'restart' | 'stop') => void
     /** The tabs Resume restored, and a tab shown and
      *  starting now: a session an update kept for a restored tab not on
      *  screen waits for that tab until it is shown (B1d: each restored tab
@@ -457,7 +464,7 @@ export interface ElectronAPI {
      *  session helper: `anchored`, its session is
      *  held by a connection kept open for it and ends with it; `noReattach`,
      *  an SSH Persistent tab its machine does not keep. */
-    onFlowState: (sessionId: string, callback: (msg: { state: string; info?: string; kept?: { did: string }; nothing?: true; unreached?: true; clear?: true; resumed?: true; running?: true; anchored?: true; noReattach?: true }) => void) => () => void
+    onFlowState: (sessionId: string, callback: (msg: { state: string; info?: string; kept?: { did: string }; nothing?: true; waits?: true; unreached?: true; clear?: true; resumed?: true; running?: true; anchored?: true; noReattach?: true }) => void) => () => void
     /** SSH tmux enhancement (items 8/9/10): subscribe to per-session
      *  persistence + remote-account descriptors pushed by main. */
     onSessionInfo: (sessionId: string, callback: (msg: { tmuxPersistent?: boolean; remoteAccount?: string }) => void) => () => void
@@ -505,11 +512,11 @@ export interface ElectronAPI {
     get: (sessionId: string) => Promise<{ email: string; colourKey: string } | null>
     onUpdate: (callback: (data: { sessionId: string; email: string; colourKey: string }) => void) => () => void
   }
+  /** #849: what only the window knows for the app log's minute line; one way, nothing answered. */
+  log: {
+    mark: (kind: WindowMarkKind, detail: number | string) => void
+  }
   debug: {
-    onDebug: (callback: (data: unknown) => void) => () => void
-    enable: () => Promise<boolean>
-    disable: () => Promise<boolean>
-    isEnabled: () => Promise<boolean>
     openFolder: () => Promise<string>
     /** WP2 PR 4 (P4.4): each provider account's log folders, by kind; never paths. */
     accountLogFolders: () => Promise<AccountLogFolders[]>
@@ -717,6 +724,8 @@ export interface ElectronAPI {
      *  or a Claude Code marker main dropped untyped, for the review it belongs
      *  to. */
     onAgentMarkerUndelivered: (cb: (e: CanvasMarkerUndelivered) => void) => () => void
+    /** #880: the session's canvas note waits for its running turn; `over`, it no longer does. */
+    onAgentMarkerWaiting: (cb: (word: { sessionId: string; line: string; canvasId?: string; over: boolean }) => void) => () => void
     /** 2.1.3-beta.31 (RC2): the session's canvas decisions that
      *  have not reached its agent; Send again; Dismiss after Copy; and the
      *  push after a change of that session's decisions. */
@@ -805,9 +814,9 @@ export interface ElectronAPI {
     getVersion: () => Promise<string>
     /** `discarded`: the user chose "Close sessions" on the update dialog. */
     installAndRestart: (choice?: { discarded?: boolean }) => Promise<boolean>
-    /** How many of these open local tabs, by kind, an
-     *  update now would keep running (the update dialog's counts). Counts only. */
-    sessionsKept: (tabs: UpdateKeepTabs) => Promise<UpdateKeepCounts>
+    /** Which of these open local tabs, by kind, an update now would keep
+     *  running (the update dialog's marks): ids of the ones asked, no others. */
+    sessionsKept: (tabs: UpdateKeepTabs) => Promise<UpdateKeepTabs>
     /** 2.1.3-beta.34 (lane UH): what came of each tab the
      *  restore after an update brought back. Ids, outcomes and reason keys only. */
     restoreOutcomes: (tabs: HandoverTab[]) => Promise<HandoverOutcome[]>
@@ -866,6 +875,8 @@ export interface ElectronAPI {
     openExternal: (url: string) => Promise<boolean>
     /** Emergency: destroy every WebContentsView. Used by the global Esc / "Close webview" pill. */
     closeAll: () => Promise<boolean>
+    /** Ask this computer's key store before a page is shown; answers how the door stands for it (KeyStoreState). */
+    askKeyStore: (page: KeptPage) => Promise<KeyStoreState>
     /**
      * Subscribe to "user pressed Esc inside a WebContentsView". Without
      * this, key events go to the embedded webContents and never reach
@@ -887,6 +898,7 @@ export interface ElectronAPI {
     load: () => Promise<unknown | null>
     clear: () => Promise<boolean>
     hasSaved: () => Promise<boolean>
+    offerStanding: () => Promise<unknown>
     gracefulExit: () => Promise<boolean>
   }
   notes: {
@@ -1345,6 +1357,7 @@ const electronAPI: ElectronAPI = {
   },
   config: {
     loadAll: () => ipcRenderer.invoke(IPC.CONFIG_LOAD_ALL),
+    load: (key) => ipcRenderer.invoke(IPC.CONFIG_LOAD, key),
     save: (key, data) => ipcRenderer.invoke(IPC.CONFIG_SAVE, key, data),
     migrateFromLocalStorage: (data) => ipcRenderer.invoke(IPC.CONFIG_MIGRATE, data),
   },
@@ -1399,6 +1412,7 @@ const electronAPI: ElectronAPI = {
     allowClose: () => ipcRenderer.send(IPC.WINDOW_ALLOW_CLOSE),
     cancelClose: () => ipcRenderer.send(IPC.WINDOW_CANCEL_CLOSE),
     isMaximized: () => ipcRenderer.invoke(IPC.WINDOW_IS_MAXIMIZED),
+    settled: () => ipcRenderer.invoke(IPC.WINDOW_SETTLED),
     onMaximizedChanged: (callback) => onChannel(IPC.WINDOW_MAXIMIZED_CHANGED, callback),
     onCloseRequested: (callback) => {
       const handler = () => callback()
@@ -1416,10 +1430,6 @@ const electronAPI: ElectronAPI = {
   paste: {
     imageKey: (press: PasteKeyPress) => ipcRenderer.invoke(IPC.PASTE_IMAGE_KEY, press),
   },
-  inputDebug: {
-    enabled: () => ipcRenderer.invoke(IPC.DEBUG_INPUT_ENABLED),
-    log: (line: string) => ipcRenderer.send(IPC.DEBUG_LOG_INPUT, line)
-  },
   // Deliberately no `load`: the renderer never needs a credential's VALUE --
   // main injects it into the shell's environment at spawn (ADR-018 security
   // notes). The plaintext read bridge had zero callers and was removed.
@@ -1434,9 +1444,11 @@ const electronAPI: ElectronAPI = {
       ipcRenderer.send(IPC.PTY_WRITE, sessionId, data),
     submitPrompt: (args: { sessionId: string; text: string }, onWaiting?: (drop: () => void) => void) => invokeSubmit<PromptButtonResult>(IPC.PTY_SUBMIT_PROMPT, args, onWaiting),
     submitCommand: (args: { sessionId: string; command: CliBarCommand }, onWaiting?: () => void) => invokeSubmit<SubmitTextResult>(IPC.PTY_SUBMIT_COMMAND, args, onWaiting),
-    resize: (sessionId, cols, rows) =>
-      ipcRenderer.send(IPC.PTY_RESIZE, sessionId, cols, rows),
-    kill: (sessionId, reason) => (reason === 'restart' ? ipcRenderer.send(IPC.PTY_KILL, sessionId, 'restart') : ipcRenderer.send(IPC.PTY_KILL, sessionId)),
+    resize: (sessionId, cols, rows, nudge) =>
+      (nudge ? ipcRenderer.send(IPC.PTY_RESIZE, sessionId, cols, rows, true) : ipcRenderer.send(IPC.PTY_RESIZE, sessionId, cols, rows)),
+    earlier: (sessionId, all) => ipcRenderer.send(IPC.PTY_EARLIER, sessionId, ...(all === true ? [true] : [])),
+    onEarlier: (sessionId, callback) => onChannel(ptyEarlierChannel(sessionId), callback),
+    kill: (sessionId, reason) => (reason === 'restart' || reason === 'stop' ? ipcRenderer.send(IPC.PTY_KILL, sessionId, reason) : ipcRenderer.send(IPC.PTY_KILL, sessionId)),
     tabsRestored: (tabs) => ipcRenderer.send(IPC.PTY_TABS_RESTORED, tabs),
     tabsComingBack: (sessionIds) => ipcRenderer.send(IPC.PTY_TABS_COMING_BACK, sessionIds),
     tabShown: (sessionId) => ipcRenderer.send(IPC.PTY_TAB_SHOWN, sessionId),
@@ -1486,7 +1498,7 @@ const electronAPI: ElectronAPI = {
       ipcRenderer.invoke(IPC.SSH_FLOW_SKIP, sessionId),
     getState: (sessionId: string) =>
       ipcRenderer.invoke(IPC.SSH_FLOW_GET_STATE, sessionId),
-    onFlowState: (sessionId: string, callback: (msg: { state: string; info?: string; kept?: { did: string }; nothing?: true; unreached?: true; clear?: true; resumed?: true; running?: true; anchored?: true; noReattach?: true }) => void) =>
+    onFlowState: (sessionId: string, callback: (msg: { state: string; info?: string; kept?: { did: string }; nothing?: true; waits?: true; unreached?: true; clear?: true; resumed?: true; running?: true; anchored?: true; noReattach?: true }) => void) =>
       onChannel(`${IPC.SSH_FLOW_STATE}:${sessionId}`, callback),
     onSessionInfo: (sessionId: string, callback: (msg: { tmuxPersistent?: boolean; remoteAccount?: string }) => void) =>
       onChannel(`${IPC.SSH_SESSION_INFO}:${sessionId}`, callback),
@@ -1520,11 +1532,10 @@ const electronAPI: ElectronAPI = {
     get: (sessionId) => ipcRenderer.invoke(IPC.ACCOUNT_IDENTITY_GET, { sessionId }),
     onUpdate: (callback) => onChannel<{ sessionId: string; email: string; colourKey: string }>(IPC.ACCOUNT_IDENTITY_UPDATE, callback),
   },
+  log: {
+    mark: (kind: WindowMarkKind, detail: number | string) => ipcRenderer.send(IPC.LOG_MARK, kind, detail),
+  },
   debug: {
-    onDebug: (callback: (data: unknown) => void) => onChannel(IPC.DEBUG_ON_DEBUG, callback),
-    enable: () => ipcRenderer.invoke(IPC.DEBUG_ENABLE),
-    disable: () => ipcRenderer.invoke(IPC.DEBUG_DISABLE),
-    isEnabled: () => ipcRenderer.invoke(IPC.DEBUG_IS_ENABLED),
     openFolder: () => ipcRenderer.invoke(IPC.DEBUG_OPEN_FOLDER),
     accountLogFolders: () => ipcRenderer.invoke(IPC.DEBUG_ACCOUNT_LOG_FOLDERS),
     openAccountLogFolder: (args: { accountId: string; folder: AccountLogFolderKind }) => ipcRenderer.invoke(IPC.DEBUG_OPEN_ACCOUNT_LOG_FOLDER, args)
@@ -1648,6 +1659,7 @@ const electronAPI: ElectronAPI = {
       ipcRenderer.invoke(IPC.CANVAS_VERSION_VERDICT, args),
     agentMarker: (args: { sessionId: string; canvasId: string; line: string; ref?: { reviewId: string } | { versionId: string; verdict: 'approved' } }) => ipcRenderer.invoke(IPC.CANVAS_AGENT_MARKER, args),
     onAgentMarkerUndelivered: (cb: (e: CanvasMarkerUndelivered) => void) => onChannel(IPC.CANVAS_AGENT_MARKER_UNDELIVERED, cb),
+    onAgentMarkerWaiting: (cb: (word: { sessionId: string; line: string; canvasId?: string; over: boolean }) => void) => onChannel(IPC.CANVAS_AGENT_MARKER_WAITING, cb),
     decisionNotices: (args: { sessionId: string }) => ipcRenderer.invoke(IPC.CANVAS_DECISION_NOTICES, args),
     decisionSendAgain: (args: { sessionId: string; key: string }) => ipcRenderer.invoke(IPC.CANVAS_DECISION_SEND_AGAIN, args),
     decisionDismiss: (args: { sessionId: string; key: string }) => ipcRenderer.invoke(IPC.CANVAS_DECISION_DISMISS, args),
@@ -1756,6 +1768,7 @@ const electronAPI: ElectronAPI = {
     navigate: (sessionId: string, url: string) => ipcRenderer.invoke(IPC.WEBVIEW_NAVIGATE, sessionId, url),
     openExternal: (url: string) => ipcRenderer.invoke(IPC.WEBVIEW_OPEN_EXTERNAL, url),
     closeAll: () => ipcRenderer.invoke(IPC.WEBVIEW_CLOSE_ALL),
+    askKeyStore: (page) => ipcRenderer.invoke(IPC.BROWSER_STORE_ASK, page),
     onEscapePressed: (handler: (sessionId: string) => void) =>
       onChannel(IPC.WEBVIEW_ESCAPE_PRESSED, handler),
     onNavigated: (handler: (state: WebviewNavState) => void) =>
@@ -1768,6 +1781,7 @@ const electronAPI: ElectronAPI = {
     load: () => ipcRenderer.invoke(IPC.SESSION_LOAD),
     clear: () => ipcRenderer.invoke(IPC.SESSION_CLEAR),
     hasSaved: () => ipcRenderer.invoke(IPC.SESSION_HAS_SAVED),
+    offerStanding: () => ipcRenderer.invoke(IPC.SESSION_OFFER_STANDING),
     gracefulExit: () => ipcRenderer.invoke(IPC.SESSION_GRACEFUL_EXIT)
   },
   insights: {

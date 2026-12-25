@@ -6,7 +6,7 @@
 // or a provider-specific IPC identifier.
 import type { ProviderId, CapabilityKey, CapabilityPlatform, ProviderCapabilities, ProviderInstallation, ScopedCapabilityKey } from '../../../shared/providers'
 import { resolveCapability } from '../../../shared/providers'
-import type { HostSignInWords } from '../../../shared/host-accounts'
+import { joinNames, type HostSignInWords } from '../../../shared/host-accounts'
 import type { ModelControl } from '../../../shared/providers/model-control'
 import type { ModeControl } from '../../../shared/providers/mode-control'
 import type { ModelRegistry } from '../../../shared/model-registry'
@@ -58,6 +58,49 @@ export interface ProviderRightPress {
   /** From this version, on these systems (process.platform), a plain right
    *  press with nothing selected pastes the clipboard. */
   readonly pastes?: { readonly from: string; readonly platforms: readonly string[] }
+}
+
+/** #874: how far a harness's own screen moves for one wheel report, while it
+ *  tracks the mouse, and from which of its versions that number of rows holds
+ *  (not the version that first draws the screen). One rule reads it
+ *  (components/terminal/wheelReports.ts): the terminal sends as many reports as
+ *  match the rows its own scroll would move for the same event. An older
+ *  version is left to the terminal's one report; a version the app has not read
+ *  is taken to move this far. */
+export interface ProviderWheelScroll {
+  readonly rowsPerReport: number
+  readonly from: string
+}
+
+/** #875: the settings of Settings, General, Terminal, one list, held by
+ *  tests/unit/architecture/terminal-feel.test.ts. A new one there goes on one of
+ *  these two. These act on a session's start or screen, and each assistant's
+ *  package answers for each. */
+export const ASSISTANT_TERMINAL_SETTINGS = ['classicTerminalCopyPaste', 'clickableQuestions', 'disableBackgroundTasks', 'startClaudeInPowerShell'] as const
+export type AssistantTerminalSetting = (typeof ASSISTANT_TERMINAL_SETTINGS)[number]
+/** These the app acts on itself, the same for every assistant's tabs; the font
+ *  ones are on Settings, Font (terminalFontSize is the older name of the size,
+ *  still saved beside it). */
+export const EVERY_TERMINAL_SETTINGS = [
+  'cursorStyle', 'cursorBlink', 'gpuRendering', 'fontFamily', 'fontSize', 'lineHeight', 'terminalFontSize',
+  'plainTerminalsThroughHelper', 'agentSessionsThroughHelper',
+] as const
+/** true: the switch reaches the assistant's sessions. Else what it does
+ *  instead, in a few words that follow its name. */
+export type TerminalSettingAnswer = true | { readonly instead: string }
+
+/** #875: the line under a Terminal switch: which assistants it reaches, then
+ *  what each other one does instead. '' where it reaches every one. */
+export function terminalSettingReach(assistants: readonly { readonly name: string; readonly answer: TerminalSettingAnswer }[]): string {
+  const reached: string[] = []
+  const others: string[] = []
+  for (const { name, answer } of assistants) {
+    if (answer === true) reached.push(name)
+    else others.push(`${name} ${answer.instead}.`)
+  }
+  if (others.length === 0) return ''
+  const only = reached.length ? [`${joinNames(reached)} only.`] : []
+  return [...only, ...others].join(' ')
 }
 
 export type SetupStepKind = 'detect' | 'install' | 'auth' | 'verify'
@@ -195,10 +238,18 @@ export interface RendererProviderDescriptor {
   /** #854: what the harness's own plain right press does (ProviderRightPress).
    *  Absent: it does neither, and the app's right click is as before. */
   readonly rightPress?: ProviderRightPress
+  /** #874: see ProviderWheelScroll. Absent: one report a wheel event, as the
+   *  terminal sends by itself. */
+  readonly wheelScroll?: ProviderWheelScroll
   /** #854 (ADR-069): the keys, held with Ctrl and in lowercase, that the harness
    *  copies on besides Ctrl+C. A copy it sends to the terminal
    *  is taken just after one (shared/program-clipboard.ts). */
   readonly copyKeys?: readonly string[]
+  /** #875: for each Terminal setting that acts on a session's start or screen,
+   *  whether it reaches this harness's sessions and, if not, what the harness
+   *  does instead. The Settings page says it under the switch where an
+   *  assistant in use is not reached. */
+  readonly terminalSettings: Readonly<Record<AssistantTerminalSetting, TerminalSettingAnswer>>
   /** 2.1.3-beta.38 (lane PICKM38, ADR-053): the harness's models and levels,
    *  and how a pick of either is applied: the status strip's Model and Effort
    *  controls (components/strip/ModelEffortControls.tsx) read this alone.

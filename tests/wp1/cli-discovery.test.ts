@@ -17,8 +17,9 @@ import { readFileSync } from 'node:fs'
 import { resolve as resolvePath } from 'node:path'
 import { makeCodexProcessListerSync } from '../../src/main/providers/codex/cli-runner'
 import { codexLeftoverPids, codexChainAlone, codexRecordRunMembers, CODEX_EXEC_EXIT_SETTLE_MS, CODEX_OBSERVE_AT_MS, CODEX_OBSERVE_MAX_READS, CODEX_OBSERVE_MAX_IN_FLIGHT, CODEX_OBSERVE_QUIET_READS } from '../../src/main/providers/codex'
+import { extractLoginShellPath } from '../../src/main/login-shell'
 import type { CodexRunMember } from '../../src/main/providers/codex'
-import { codexCommandLine, cliCommandLine, codexShellEnv, runCodexCli, discoverCodex, verifyCodexExecutable, codexCompatibilityAllowsUse, makeCodexKillTree, extractMarkedPath, CODEX_TREE_PRIME_MS, CODEX_PRIME_TABLE_TIMEOUT_MS, codexWrapperLinePids } from '../../src/main/providers/codex'
+import { codexCommandLine, cliCommandLine, codexShellEnv, runCodexCli, discoverCodex, verifyCodexExecutable, codexCompatibilityAllowsUse, makeCodexKillTree, CODEX_TREE_PRIME_MS, CODEX_PRIME_TABLE_TIMEOUT_MS, codexWrapperLinePids } from '../../src/main/providers/codex'
 import { codexChainPids, parseWindowsProcessTable, parsePosixProcessTable, parseLinuxStat, makeCodexProcessLister, CODEX_KILL_SETTLE_MS, CODEX_PROCESS_TABLE_TIMEOUT_MS, CODEX_TASKKILL_TIMEOUT_MS, CODEX_KILL_WORST_MS, flushPendingCodexKills, WINDOWS_PROCESS_QUERY } from '../../src/main/providers/codex'
 import type { CodexDiscoveryDeps, CodexRunResult, CodexRunDeps, CodexProcessEntry } from '../../src/main/providers/codex'
 import { createCodexReviewOperations, createCodexExecEventReader, parseCodexExecEvents, REVIEW_MAX_TEXT } from '../../src/main/providers/codex'
@@ -400,7 +401,7 @@ describe('the kill reaches only the run\'s own chain (a browser a sign-in opened
     const calls: Array<readonly string[]> = []
     const list = makeCodexProcessLister('darwin', undefined, { exists: (f) => f === '/bin/ps', execFile: (_f, args, _o, cb) => { calls.push(args); cb(null, '') } })
     void list!()
-    expect(calls[0]).toEqual(['-ww', '-A', '-o', 'pid=', '-o', 'ppid=', '-o', 'lstart=', '-o', 'comm='])
+    expect(calls[0]).toEqual(['-ww', '-A', '-o', 'pid=', '-o', 'ppid=', '-o', 'pgid=', '-o', 'lstart=', '-o', 'comm='])
   })
 
   const child = (pid = 10) => Object.assign(new EventEmitter(), { pid, exitCode: null as number | null, signalCode: null, kill: vi.fn() })
@@ -1152,7 +1153,7 @@ describe('the kill reaches only the run\'s own chain (a browser a sign-in opened
 
   it('parses /proc stat lines, a name with spaces and parentheses included', () => {
     const tail = 'S 100 7 7 0 -1 4194560 0 0 0 0 0 0 0 0 20 0 1 0 424242 1 2 3'
-    expect(parseLinuxStat(`123 (codex) ${tail}`)).toEqual({ pid: 123, ppid: 100, name: 'codex', created: 424242 })
+    expect(parseLinuxStat(`123 (codex) ${tail}`)).toEqual({ pid: 123, ppid: 100, name: 'codex', created: 424242, pgid: 7, session: 7 })
     expect(parseLinuxStat(`124 (a) (b c) ${tail}`)).toMatchObject({ pid: 124, ppid: 100, name: 'a) (b c' })
     expect(parseLinuxStat('garbage')).toBeNull()
     expect(parseLinuxStat('x (y) S z')).toBeNull()
@@ -1294,18 +1295,18 @@ describe('executable re-verification before use (WP1.49)', () => {
 })
 
 describe('the login-shell PATH (macOS/Linux)', () => {
-  const O = '__CCC_CODEX_PATH_BEGIN__'
-  const C = '__CCC_CODEX_PATH_END__'
+  const O = '__CCC_LOGIN_PATH_BEGIN__'
+  const C = '__CCC_LOGIN_PATH_END__'
   it('reads only what lies between the markers, whatever a profile prints around them', () => {
-    expect(extractMarkedPath(`banner\n${O}/opt/homebrew/bin:/usr/bin${C}bye\n`)).toBe('/opt/homebrew/bin:/usr/bin')
-    expect(extractMarkedPath(`${O}/usr/bin${C}\n`)).toBe('/usr/bin')
+    expect(extractLoginShellPath(`banner\n${O}/opt/homebrew/bin:/usr/bin${C}bye\n`)).toBe('/opt/homebrew/bin:/usr/bin')
+    expect(extractLoginShellPath(`${O}/usr/bin${C}\n`)).toBe('/usr/bin')
   })
   it('keeps absolute entries only, and refuses no marker, an unclosed one or a broken value', () => {
-    expect(extractMarkedPath(`${O}:.:/usr/bin::rel/bin${C}`)).toBe('/usr/bin')
-    expect(extractMarkedPath('/usr/bin')).toBeNull()
-    expect(extractMarkedPath(`${O}/usr/bin`)).toBeNull()
-    expect(extractMarkedPath(`${O}/usr/bin\n/x${C}`)).toBeNull()
-    expect(extractMarkedPath(`${O}.:rel${C}`)).toBeNull()
+    expect(extractLoginShellPath(`${O}:.:/usr/bin::rel/bin${C}`)).toBe('/usr/bin')
+    expect(extractLoginShellPath('/usr/bin')).toBeNull()
+    expect(extractLoginShellPath(`${O}/usr/bin`)).toBeNull()
+    expect(extractLoginShellPath(`${O}/usr/bin\n/x${C}`)).toBeNull()
+    expect(extractLoginShellPath(`${O}.:rel${C}`)).toBeNull()
   })
 })
 
@@ -3015,5 +3016,131 @@ describe('a tree stop and the quit: what they reach', () => {
     expect(at).toBeGreaterThan(0)
     const body = src.slice(at, src.indexOf('\n}\n', at))
     expect(body).toMatch(/makeCodexKillTree\([^\n]*makeCodexProcessListerSync\(platform, systemRoot\)\)/)
+  })
+})
+
+// 2.1.3-beta.43: a helper no read saw, or one that left the run's group, on macOS and Linux. The tables are
+// text, as `ps` and `/proc` give them; no process is started, listed or signalled.
+describe('POSIX leftovers: the process group in the table', () => {
+  const ROOT = 900
+  const start = Date.parse('Tue Sep 29 17:33:50 2026')
+  const window = { since: start, until: start + 10_000 }
+  /** `ps` rows: pid, parent, group, seconds after the run's start. */
+  const ps = (...rows: Array<[number, number, number, number]>) => parsePosixProcessTable(rows.map(([pid, ppid, pgid, secs]) => {
+    const t = new Date(start + secs * 1000).toString().split(' ')
+    return `${pid} ${ppid} ${pgid} ${t[0]} ${t[1]} ${String(Number(t[2])).padStart(2, ' ')} ${t[4]} ${t[3]} helper`
+  }).join('\n'))
+  /** A run observed with `during`, ended, then its leftovers step over `after`. */
+  async function endOfRun(platform: 'linux' | 'darwin', during: CodexProcessEntry[], after: CodexProcessEntry[], over = window) {
+    const groups: number[] = []
+    const pids: number[] = []
+    const lines: string[] = []
+    const spy = vi.spyOn(process, 'kill').mockImplementation((p) => { pids.push(p); return true })
+    try {
+      let table = during
+      const run = Object.assign(new EventEmitter(), { pid: ROOT, exitCode: null as number | null, signalCode: null, kill: vi.fn() })
+      const tree = makeCodexKillTree(platform, (() => { throw new Error('no spawn') }) as never, undefined, async () => table, null, (g) => { groups.push(g) }, (l) => { lines.push(l) })
+      tree.observe!(run as never, over.since)
+      await new Promise((r) => setTimeout(r, 0))
+      run.exitCode = 1
+      table = after
+      await tree.leftovers!(run as never, over)
+    } finally { spy.mockRestore() }
+    return { groups, pids, lines }
+  }
+  const during = ps([ROOT, 1, ROOT, 0], [901, ROOT, ROOT, 1], [903, ROOT, 903, 1])
+  const NOTHING = { groups: [], pids: [] }
+
+  it('the ps rows carry their group', () => {
+    expect(ps([20, 1, 19, 0])[0]).toMatchObject({ pid: 20, ppid: 1, pgid: 19, name: 'helper', created: start })
+  })
+
+  it('a helper in the group that no read saw: the group is signalled', async () => {
+    expect(await endOfRun('darwin', during, ps([902, 1, ROOT, 2]))).toMatchObject({ groups: [ROOT], pids: [] })
+  })
+
+  it('a recorded helper in a group of its own: ended by its own pid', async () => {
+    expect(await endOfRun('darwin', during, ps([903, 1, 903, 1]))).toMatchObject({ groups: [], pids: [903] })
+  })
+
+  it('the run\'s own number held again: nothing is signalled by group', async () => {
+    const got = await endOfRun('darwin', during, ps([ROOT, 1, ROOT, 5], [902, ROOT, ROOT, 5]))
+    expect(got).toMatchObject(NOTHING)
+    expect(got.lines).toHaveLength(1)
+  })
+
+  it.each([['after the run ended', 20], ['before it began', -60]])('a process of the group that started %s proves nothing', async (_what, secs) => {
+    expect(await endOfRun('darwin', during, ps([902, 1, ROOT, secs]))).toMatchObject(NOTHING)
+  })
+
+  it('a member\'s number held by another with another start time is not signalled', async () => {
+    expect(await endOfRun('darwin', during, ps([903, 1, 903, 30], [901, 1, ROOT, 30]))).toMatchObject(NOTHING)
+  })
+
+  it('another run\'s group is not touched', async () => {
+    expect(await endOfRun('darwin', during, ps([905, 1, 777, 2]))).toMatchObject(NOTHING)
+  })
+
+  it('a recorded member still in the group proves it, as before', async () => {
+    expect(await endOfRun('darwin', during, ps([901, 1, ROOT, 1]))).toMatchObject({ groups: [ROOT], pids: [] })
+  })
+
+  // A helper with pipes of its own holds none of the run's: the output closes and the run answers at once.
+  it.each(['linux', 'darwin'] as const)('%s: a helper with pipes of its own is ended by the same step, behind the run\'s answer, once', async (platform) => {
+    const groups: number[] = []
+    const run = Object.assign(new EventEmitter(), { pid: ROOT, exitCode: null as number | null, signalCode: null, kill: vi.fn(), stdout: new EventEmitter(), stderr: new EventEmitter(), stdin: null })
+    /** The read the end of the run makes, answered only when the test says so. */
+    let answer: ((t: CodexProcessEntry[]) => void) | null = null
+    const lister = () => (run.exitCode === null ? Promise.resolve([{ pid: ROOT, ppid: 1, pgid: ROOT, session: ROOT, name: 'codex', created: 100, startedAt: Date.now() }]) : new Promise<CodexProcessEntry[]>((res) => { answer = res }))
+    const tree = makeCodexKillTree(platform, (() => { throw new Error('no spawn') }) as never, undefined, lister, null, (g) => { groups.push(g) }, () => {})
+    const step = tree.leftovers!
+    let steps = 0
+    tree.leftovers = (c, w) => { steps++; return step(c, w) }
+    const answered = runCodexCli({ file: '/usr/bin/codex', args: ['exec'], verbatim: false, cwd: '/home/me/p' }, { env: {}, timeoutMs: 600_000, settleAfterExitMs: 2000, killScope: 'tree' }, { spawn: (() => run) as never, platform, killTree: tree })
+    await new Promise((r) => setTimeout(r, 5))
+    const started = Date.now()
+    run.exitCode = 1
+    run.emit('exit', 1, null)
+    run.emit('close', 1)
+    expect(await answered).toMatchObject({ exitCode: 1, timedOut: false })
+    expect(groups, 'answered before the step read the table').toEqual([])
+    await new Promise((r) => setTimeout(r, 5))
+    expect(answer, 'the step is reading').not.toBeNull()
+    // macOS reads a start as a time; Linux as ticks, with the time beside them.
+    answer!([{ pid: 902, ppid: 1, pgid: ROOT, session: ROOT, name: 'git', created: platform === 'linux' ? 200 : started, startedAt: started }])
+    await new Promise((r) => setTimeout(r, 5))
+    expect(groups).toEqual([ROOT])
+    run.emit('close', 1)
+    await new Promise((r) => setTimeout(r, 5))
+    expect(steps).toBe(1)
+  })
+
+  it('a run that keeps what it started (a sign-in) runs no step when its output closes, nor does any run on Windows', async () => {
+    for (const [platform, settleAfterExitMs] of [['linux', undefined], ['darwin', undefined], ['win32', 2000]] as const) {
+      const leftovers = vi.fn(async () => {})
+      const run = Object.assign(new EventEmitter(), { pid: ROOT, exitCode: null as number | null, signalCode: null, kill: vi.fn(), stdout: new EventEmitter(), stderr: new EventEmitter(), stdin: null })
+      const answered = runCodexCli({ file: 'codex', args: ['login'], verbatim: false, cwd: '.' }, { env: {}, timeoutMs: 600_000, ...(settleAfterExitMs === undefined ? {} : { settleAfterExitMs }) }, { spawn: (() => run) as never, platform, killTree: Object.assign(() => {}, { leftovers }) })
+      run.exitCode = 0
+      run.emit('exit', 0, null)
+      run.emit('close', 0)
+      expect(await answered, platform).toMatchObject({ exitCode: 0 })
+      expect(leftovers, platform).not.toHaveBeenCalled()
+    }
+  })
+
+  it('Linux: the ticks are turned into time by the uptime read with them, and the session is the run\'s too', async () => {
+    const UPTIME = 5_000
+    const now = Date.now()
+    const over = { since: now - 10_000, until: now }
+    /** A `/proc/<pid>/stat` line of a process started `ago` seconds ago. */
+    const stat = (pid: number, ppid: number, pgid: number, session: number, ago: number) => `${pid} (helper) S ${ppid} ${pgid} ${session} 0 -1 4194560 0 0 0 0 0 0 0 0 20 0 1 0 ${(UPTIME - ago) * 100} 1 2 3`
+    const table = async (...lines: string[]) => makeCodexProcessLister('linux', undefined, { readProc: () => lines.map((l) => parseLinuxStat(l)!), readUptime: () => UPTIME })!()
+    const [row] = await table(stat(902, 1, ROOT, ROOT, 5))
+    expect(row).toMatchObject({ pgid: ROOT, session: ROOT, created: (UPTIME - 5) * 100 })
+    expect(Math.abs(row.startedAt! - (now - 5_000))).toBeLessThan(1_000)
+    const ran = await table(stat(ROOT, 1, ROOT, ROOT, 9))
+    expect(await endOfRun('linux', ran, await table(stat(902, 1, ROOT, ROOT, 5)), over)).toMatchObject({ groups: [ROOT], pids: [] })
+    expect(await endOfRun('linux', ran, await table(stat(902, 1, ROOT, 555, 5)), over)).toMatchObject(NOTHING)
+    expect(await endOfRun('linux', ran, await table(stat(902, 1, ROOT, ROOT, 60)), over)).toMatchObject(NOTHING)
   })
 })

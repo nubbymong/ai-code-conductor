@@ -34,7 +34,7 @@ vi.mock('../../../src/renderer/stores/settingsStore', () => {
   return { useSettingsStore }
 })
 
-const { isAsleep, useSleepStore, ATTENTION_DISMISS_GRACE_MS } = await import('../../../src/renderer/stores/sleepStore')
+const { isAsleep, useSleepStore, ATTENTION_DISMISS_GRACE_MS, setupSleepListeners } = await import('../../../src/renderer/stores/sleepStore')
 const { default: SessionRow } = await import('../../../src/renderer/components/sidebar/SessionRow')
 import type { Session } from '../../../src/renderer/stores/sessionStore'
 
@@ -211,5 +211,28 @@ describe('SessionRow moon badge', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+})
+
+// #849: the Services page's lists of PTY integrity, the Watchdog and the event log go. The sidebar's moon still reads the
+// Watchdog part of the same snapshot, through the one subscription App wires.
+describe('the moon reads the Watchdog part of the pushed snapshot', () => {
+  it('a silent session pushed to the window sleeps, and one read at the start does', async () => {
+    resetSleepStore()
+    const snap = (sessions: Array<{ sessionId: string; silent: boolean; idleMs: number }>) =>
+      ({ capturedAt: 1, services: [], watchdog: { activeSessions: sessions.length, waitingSessions: 0, silentSessions: 0, throttle: { stallsLastMin: 0, tickMs: 5000 }, sessions } })
+    let push: ((s: unknown) => void) | null = null
+    ;(window as any).electronAPI = {
+      serviceHealth: {
+        onUpdate: (cb: (s: unknown) => void) => { push = cb; return () => {} },
+        get: async () => snap([{ sessionId: 'read-at-start', silent: true, idleMs: 120_000 }]),
+      },
+    }
+    const off = setupSleepListeners()
+    await act(async () => { await Promise.resolve() })
+    expect(Object.keys(useSleepStore.getState().silentSince)).toEqual(['read-at-start'])
+    act(() => { push!(snap([{ sessionId: 'pushed', silent: true, idleMs: 130_000 }])) })
+    expect(Object.keys(useSleepStore.getState().silentSince)).toEqual(['pushed'])
+    off()
   })
 })

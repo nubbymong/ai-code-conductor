@@ -251,10 +251,10 @@ describe('the Claude sign-in check and sign-out run only once their account\'s s
   it('each waits for the account\'s folder check, when its folders have no verdict yet, before it builds the account\'s environment', () => {
     expect(src).toMatch(/import \{[^}]*\bcheckProfileCredentialFolders\b[^}]*\} from '\.\.\/account-profiles'/)
     expect(src).toMatch(/import \{[^}]*\bprofileCredentialFoldersChecked\b[^}]*\} from '\.\.\/account-profiles'/)
-    for (const launchId of ['auth-status', 'auth-logout']) {
-      const at = src.indexOf(`launchId: '${launchId}'`)
+    for (const launchId of ['AUTH_STATUS_LAUNCH_ID', "'auth-logout'"]) {
+      const at = src.indexOf(`launchId: ${launchId}`)
       expect(at, launchId).toBeGreaterThan(-1)
-      expect(count(src, `launchId: '${launchId}'`), launchId).toBe(1)
+      expect(count(src, `launchId: ${launchId}`), launchId).toBe(1)
       const fn = src.lastIndexOf('async function ', at)
       expect(src.slice(fn, at), launchId).toMatch(/if \(!profileCredentialFoldersChecked\(profileId\)\) await checkProfileCredentialFolders\(profileId\)/)
     }

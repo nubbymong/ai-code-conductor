@@ -7,8 +7,7 @@
 // no supported way to get a working set of signed-in accounts into dev, and a dev
 // instance whose own profile homes had drifted (empty tokens, or a home whose
 // identity no longer matches `profiles.json`) could not be repaired from inside
-// dev: `restoreProfileHomeFromCanonical` reads dev's own canonical backup, which
-// drifts with it. Prod holds the only good copy.
+// dev: the app keeps no second copy of a sign-in. Prod holds the only good one.
 //
 // DIRECTION IS ONE-WAY AND ASSERTED. Prod is opened read-only and every write
 // target is checked to live under the dev data dir before it is touched — a bug
@@ -50,7 +49,6 @@ const PROFILE_FILES = [
   '.claude.json',
   join('.claude', '.credentials.json'),
   join('identity', '.claude.json'),
-  join('identity', '.credentials.json'),
 ]
 
 const DEV_PORT = 5173
@@ -119,7 +117,6 @@ function describe(root, id) {
     home: emailOf(join(home, '.claude.json')),
     canonical: emailOf(join(home, 'identity', '.claude.json')),
     cred: credState(join(home, '.claude', '.credentials.json')),
-    canonCred: credState(join(home, 'identity', '.credentials.json')),
   }
 }
 
@@ -127,10 +124,10 @@ function table(title, root, ids) {
   log(title)
   if (!ids.length) { log('  (none)'); return }
   const pad = (s, n) => String(s).padEnd(n)
-  log(`  ${pad('profile', 26)} ${pad('home', 26)} ${pad('canonical', 26)} ${pad('cred', 7)} canonCred`)
+  log(`  ${pad('profile', 26)} ${pad('home', 26)} ${pad('canonical', 26)} cred`)
   for (const id of ids) {
     const d = describe(root, id)
-    log(`  ${pad(d.id, 26)} ${pad(d.home, 26)} ${pad(d.canonical, 26)} ${pad(d.cred, 7)} ${d.canonCred}`)
+    log(`  ${pad(d.id, 26)} ${pad(d.home, 26)} ${pad(d.canonical, 26)} ${d.cred}`)
   }
 }
 

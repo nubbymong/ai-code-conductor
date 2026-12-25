@@ -78,7 +78,7 @@ vi.mock('electron', () => ({
 }))
 vi.mock('../../src/main/debug-logger', () => {
   const log = (...a: unknown[]) => { S.logs.push(a.map((x) => (typeof x === 'string' ? x : JSON.stringify(x))).join(' ')) }
-  return { logInfo: log, logWarn: log, logError: log, logDebug: log }
+  return { logInfo: log, logWarn: log, logError: log }
 })
 vi.mock('../../src/main/channel-storage', () => ({
   readJsonFile: (n: string, seed: () => unknown) => (S.disk[n] !== undefined ? JSON.parse(JSON.stringify(S.disk[n])) : seed()),

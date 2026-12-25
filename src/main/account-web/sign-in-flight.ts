@@ -17,6 +17,11 @@ export function registerSignInFlight(service: string, inFlight: () => boolean): 
   probes.set(service, inFlight)
 }
 
+/** True while any service's sign-in is in flight. */
+export function signInInFlight(): boolean {
+  return signInInFlightElsewhere('')
+}
+
 /** True while any OTHER service's sign-in is in flight. A probe that throws
  *  counts as in flight (fail closed: never two sign-ins at once). */
 export function signInInFlightElsewhere(service: string): boolean {

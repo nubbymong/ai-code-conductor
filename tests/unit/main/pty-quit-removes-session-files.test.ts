@@ -64,7 +64,7 @@ vi.mock('child_process', async (importOriginal) => {
     fork: refuse as unknown as typeof real.fork,
   }
 })
-vi.mock('../../../src/main/debug-logger', () => ({ logInfo: () => {}, logWarn: () => {}, logError: () => {}, logDebug: () => {} }))
+vi.mock('../../../src/main/debug-logger', () => ({ logInfo: () => {}, logWarn: () => {}, logError: () => {} }))
 vi.mock('../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => h.root, getDataDirectory: () => h.root, registerSetupHandlers: () => {}, writeCliSetupPty: () => {} }))
 vi.mock('../../../src/main/logging/logging-service', () => ({ getLogSupervisor: () => null, getTranscriptBinder: () => null }))
 vi.mock('../../../src/main/conductor-mcp-server', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../../src/main/conductor-mcp-server')>()), getConductorMcpPort: () => 0 }))
@@ -89,6 +89,7 @@ vi.mock('../../../src/main/hooks/per-session-settings', async () => {
   return {
     writeLocalSessionSettings: (sid: string) => { write(file(`ccc-status-${sid}.url`)); return write(file(`settings-${sid}.json`)) },
     writeLocalSessionMcpConfig: (sid: string) => write(file(`mcp-${sid}.json`)),
+    sessionLaunchedWithoutAppStatusLine: () => true,
     removeLocalSessionSettings: (sid: string) => remove(file(`settings-${sid}.json`)),
     removeLocalSessionMcpConfig: (sid: string) => remove(file(`mcp-${sid}.json`)),
     removeLocalSessionStatusUrl: (sid: string) => remove(file(`ccc-status-${sid}.url`)),

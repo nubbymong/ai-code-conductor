@@ -27,8 +27,11 @@ import { createClaudeAuthOperations } from './auth-operations'
 import type { ClaudeAuthPorts } from './auth-operations'
 import { CLAUDE_ENABLEMENT } from './enablement'
 import { claudeRemoteLaunch } from './remote-launch'
+import { CLAUDE_HELD_TOOL_POST } from './tool-post'
 import { CLAUDE_RUN_SCREEN } from './run-screen'
+import { classifyUserText } from '../../logging/transcript-normalizer'
 import { CLAUDE_CLIPBOARD_PASTE } from './clipboard-paste'
+import { CLAUDE_HOME_LEFTOVERS } from './home-leftovers'
 import { CLAUDE_PRICING } from './pricing'
 import { createClaudeUsageOperations } from './usage'
 import type { ClaudeUsagePorts } from './usage'
@@ -108,6 +111,10 @@ export class ClaudeProvider implements SessionProvider {
   /** 2.1.3-beta.18 section 4: how the session input
    *  module's doors type into a Claude Code session (run-screen.ts). */
   readonly runScreen = CLAUDE_RUN_SCREEN
+  /** #882: a task or an agent reporting back comes through the prompt hook too, and is not its user's prompt. */
+  readonly attentionHooks = Object.freeze({
+    promptIsItsOwn: (text: string): boolean => !['message', 'command'].includes(classifyUserText(text)),
+  })
   /** ADR-032 (row 14): Claude Code's own clipboard image paste, per OS, its
    *  key read from the account's keybindings (clipboard-paste.ts). */
   readonly clipboardPaste = CLAUDE_CLIPBOARD_PASTE
@@ -192,6 +199,8 @@ export class ClaudeProvider implements SessionProvider {
    *  holder takes with no `hookKinds` in its launch; its connections report
    *  these kinds only. */
   readonly heldHookKinds: readonly string[] = HELPER_HOOK_KINDS
+  /** 2.1.3-beta.43 (ADR-061): its two tool events may go to the holder by http (tool-post.ts). */
+  readonly heldToolPost = CLAUDE_HELD_TOOL_POST
   /** Its local launch: the start of a tab on this computer, in the shell the PTY manager prepared (local-launch.ts). */
   readonly localLaunch: ProviderLocalLaunch = CLAUDE_LOCAL_LAUNCH
 }
@@ -436,6 +445,8 @@ export function createClaudePackage(deps: ClaudePackageDeps = {}): ProviderPacka
       transportSettingsEnv: claudeTransportSettingsEnv,
     },
     settings: CLAUDE_SETTINGS,
+    // What an unfinished write of its own leaves in a home (home-leftovers.ts).
+    homeLeftovers: CLAUDE_HOME_LEFTOVERS,
     ...(deps.legacyAccountsIo ? { legacyAccounts: createClaudeLegacyAccountsPort(deps.legacyAccountsIo) } : {}),
     // A reviewer for Codex sessions: discovery, a review-only launch in the
     // reviewer account's profile home, and the adapter (commit 5b). Claude

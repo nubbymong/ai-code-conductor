@@ -152,7 +152,7 @@ vi.mock('../../../src/main/hooks', async (importOriginal) => ({
   }),
   isExactBindSourceActive: () => true,
 }))
-vi.mock('../../../src/main/hooks/session-hooks-writer', () => ({ injectHooks: () => {} }))
+vi.mock('../../../src/main/hooks/session-hooks-writer', () => ({ injectHooks: () => true }))
 vi.mock('../../../src/main/hooks/per-session-settings', async () => {
   const nodeFs = await import('node:fs')
   const nodePath = await import('node:path')
@@ -162,6 +162,7 @@ vi.mock('../../../src/main/hooks/per-session-settings', async () => {
   return {
     writeLocalSessionSettings: (sid: string) => { write(file(`ccc-status-${sid}.url`)); return write(file(`settings-${sid}.json`)) },
     writeLocalSessionMcpConfig: (sid: string) => write(file(`mcp-${sid}.json`)),
+    sessionLaunchedWithoutAppStatusLine: () => true,
     removeLocalSessionSettings: (sid: string) => remove(file(`settings-${sid}.json`), 'removeLocalSessionSettings'),
     removeLocalSessionMcpConfig: (sid: string) => remove(file(`mcp-${sid}.json`), 'removeLocalSessionMcpConfig'),
     removeLocalSessionStatusUrl: (sid: string) => remove(file(`ccc-status-${sid}.url`), 'removeLocalSessionStatusUrl'),
@@ -362,7 +363,7 @@ const ENDED = (services: 'endSession' | 'resetSession', o: { lease?: boolean } =
   'unbindLaunchProvider', ...(o.lease ? ['lease'] : []), 'resetSession', 'unbindLaunchTelemetry', 'unbindLaunchRegistrations', 'stopWatchdog',
   'clearClaudeAccount', 'stopWatchingAccountIdentity', 'teardownVisionSession', 'pty:exit',
 ]
-/** A kill's cleanup rows, as the pinned names show them (a close of a tab with no run: then the Services record ends). */
+/** A kill's cleanup rows, as the pinned names show them (a close of a tab with no run: then the terminal watch's record ends). */
 const KILL_CLEANUP = ['unbindLaunchProvider', 'resetSession', 'unbindLaunchTelemetry', 'unbindLaunchRegistrations', 'stopWatchdog']
 /** Recorded on the S2.5.1 tip (2fe2c4b14), before S2.5.2 changed a source line. A change here needs the reviewer's sign-off.
  *  S2.6 changed one kind of entry, by design (H2): a close whose exit is never reported ends the session at its grace when

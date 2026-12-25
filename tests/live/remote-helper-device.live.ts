@@ -133,7 +133,8 @@ import { POST_CONNECT_CLI_WRAPPER, RemoteHelperPty, remoteHelperCommands, remote
 import { HolderConnection, openHolderLinks } from '../../src/main/session-helper/connection'
 import { HelperHealthCollector } from '../../src/main/helper-health'
 import { createMachineUsageReader } from '../../src/main/helper-usage'
-import { PASTE_CHANNEL, PASTE_CHUNK_WAIT_MS, PASTE_PICTURE_MAX, PASTE_SESSION_MAX, encodeRawFrame, readRecord } from '../../src/main/session-helper/protocol'
+import { PASTE_CHANNEL, PASTE_CHUNK_WAIT_MS, PASTE_PICTURE_MAX, PASTE_SESSION_MAX, encodeJsonFrame, encodeRawFrame, readRecord } from '../../src/main/session-helper/protocol'
+import { askHookListen } from './hook-port'
 import { plainTerminalOf, remoteLaunchOf, type RemoteSignalDeps } from '../../src/main/remote-helper'
 import { CLAUDE_REMOTE_ACCOUNTS, claudeRemoteLaunch } from '../../src/main/providers/claude/remote-launch'
 import { PLUGIN_FLAT_NAMES, PLUGIN_TREE } from '../../src/main/canvas/canvas-plugin-text'
@@ -144,9 +145,11 @@ import { hostTools, legOf, legTarget } from './host-tools'
 import { listKept, untilEnded } from '../../src/main/remote-helper/kept'
 import { fieldAnswerOf, readHostForStart, type HostAccountRead } from '../../src/main/remote-helper/host-reads'
 import { readLimitsObject, type HelperLimitsReport } from '../../src/shared/helper-limits'
+import { _resetMachineLimitsForTest } from '../../src/main/remote-helper/machine-limits'
+import { windowShown } from '../../src/shared/usage-labels'
 import { drawnFromLimits } from './drawn-limits'
-import { holderLabel, scriptCommand } from '../../src/main/remote-helper/scripts'
-import { accountFolder, accountSettingsMergeOf, accountSettingsReadOf, prepareAccountFolder, readMachineAccounts, signOutListOnMachine, signOutOnMachine, userSettingsReadOf } from '../../src/main/remote-helper/host-accounts'
+import { holderLabel, scriptCommand, scriptText } from '../../src/main/remote-helper/scripts'
+import { accountFolder, accountLaunchFolder, accountSettingsMergeOf, accountSettingsReadOf, prepareAccountFolder, readMachineAccounts, signOutListOnMachine, signOutOnMachine, userSettingsReadOf } from '../../src/main/remote-helper/host-accounts'
 
 const need = (name: string): string => {
   const v = process.env[name]
@@ -571,6 +574,27 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
     expect(lines.filter((l) => /^[0-7]{3}$/.test(l))).toEqual(['700', '700', '700'])
   })
 
+  // 2.1.3-beta.43: the first contact's script goes on the exec's input (`sh -s`); before, its text was in the
+  // command. Both ways are run here in turn on this machine, three of each, and answer the same; the times are a reading.
+  it('the first contact answers with its script on the input as it did with the script in the command (both ways timed, a reading)', () => {
+    const ms: { before: number[]; now: number[] } = { before: [], now: [] }
+    const answers: { before: string[]; now: string[] } = { before: [], now: [] }
+    for (let k = 0; k < 3; k++) for (const way of ['before', 'now'] as const) {
+      const nonce = newNonce()
+      const values = [nonce, machine.did, machines.installId()]
+      const command = way === 'before' ? `/bin/sh -c '${scriptText('probe')}' aicc ${values.join(' ')}` : scriptCommand('probe', values)
+      const t = Date.now()
+      const r = sshRun(command, way === 'now' ? Buffer.from(`${scriptText('probe')}\n`, 'ascii') : undefined)
+      ms[way].push(Date.now() - t)
+      const res = readScriptResult(r.out, nonce)
+      expect(res?.ok, `${way}: ${r.out} ${r.err}`).toBe(true)
+      answers[way].push(['os', 'arch', 'home', 'user', 'shell', 'claude', 'il-claude', 'claude-version', 'il-claude-version'].map((key) => `${key}=${res?.values.get(key) ?? ''}`).join(' '))
+    }
+    expect(answers.now).toEqual(answers.before)
+    note('first-contact-times', ms)
+    console.log(`READING ${LEG.row.id} first-contact-times ${JSON.stringify(ms)}`)
+  }, 300_000)
+
   it('a Check passes again with nothing uploaded', async () => {
     const r = await machines.check(machine.did)
     note('check', r)
@@ -720,8 +744,9 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
       // helper's own figures and this session's, at helper 0.4.0 or later.
       const usage = await createMachineUsageReader({ links: openHolderLinks }).read(m.did)
       note('session-1-usage', usage)
-      console.log(`SVB machine usage over a real link (${LEG.row.id}, ${LEG.os} ${LEG.arch}): ${JSON.stringify({ helper: usage.helper, sessions: usage.sessions.map((x) => ({ cpu: x.cpu, mem: x.mem })), unread: usage.unread })}`)
-      expect(usage.unread, 'the helper built for this run gave no usage').toBe(0)
+      console.log(`SVB machine usage over a real link (${LEG.row.id}, ${LEG.os} ${LEG.arch}): ${JSON.stringify({ helper: usage.helper, sessions: usage.sessions.map((x) => ({ cpu: x.cpu, mem: x.mem })) })}`)
+      // A holder that gave no usage is listed with neither figure.
+      expect(usage.sessions.filter((x) => x.cpu === null && x.mem === null), 'the helper built for this run gave no usage').toEqual([])
       const own = usage.sessions.find((x) => x.session === plan.helper.sid)
       expect(own, 'this session is not in its machine\'s usage').toBeDefined()
       expect(own!.mem, 'no memory read for this session').toBeGreaterThan(0)
@@ -1967,6 +1992,150 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
     await untilHost('its folder to go', `test -e "${plan.helper.folder}" && echo there || echo gone`, 'gone')
   })
 
+  // PARI42 PR 9 (scope 5.11): the machine renews its own copy. A stand-in CLI: it answers the one usage run as Claude Code does (it
+  // reads a made-up sign-in of the run's own and writes the copy), and every other call is the fake CLI's. No real sign-in, and no
+  // usage address. The copy it renews is a made-up file of the run's own in the device folder, past its window's reset, so the app
+  // asks for the run by its own rule (machine-limits.ts) once the session's first 30 seconds are over and its status said a version.
+  it('the machine renews its own saved limits by the launch\'s one line: a made-up sign-in, once; a run that hangs ends with the session; on a Mac a Keychain only a post-connect command unlocked (PARI42 PR 9)', async () => {
+    const d = `${remoteFakeDir}/reading`
+    const file = `.aicc/${machine.did}/e2e-reading.json`
+    const uuid = '00000000-0000-4000-8000-000000000002'
+    const email = 'e2e@example.com'
+    const mac = LEG.os === 'Darwin'
+    const keychain = `${d}/reading.keychain-db`
+    const service = 'aicc-e2e-usage'
+    const password = randomBytes(12).toString('hex')
+    const fileToken = `made-up-file-${randomBytes(8).toString('hex')}`
+    const keychainToken = `made-up-keychain-${randomBytes(8).toString('hex')}`
+    const copyText = (fetched: number | '%s', percent: number, resetsAt: string) => JSON.stringify({
+      oauthAccount: { accountUuid: uuid, emailAddress: email },
+      cachedUsageUtilization: { fetchedAtMs: fetched, accountUuid: uuid, utilization: { limits: [{ group: 'session', kind: 'session', percent, resets_at: resetsAt, severity: 'normal' }] } },
+    }).replace('"%s"', '%s')
+    const script = [
+      '#!/bin/sh',
+      `d='${d}'`,
+      'if [ "$1" = -p ] && [ "$2" = /usage ]; then',
+      '  printf \'%s\\n\' "$*" >> "$d/args"',
+      `  if [ -f "$d/keychain" ]; then tok=$(security find-generic-password -s ${service} -w "$(cat "$d/keychain")" 2>/dev/null) || tok=locked`,
+      '  else tok=$(cat "$d/signin"); fi',
+      '  printf \'%s\\n\' "$tok" >> "$d/runs"',
+      '  if [ -f "$d/hang" ]; then sleep 300 & printf \'%s\' "$!" > "$d/child"; wait; fi',
+      '  [ "$tok" = locked ] && exit 1',
+      '  sleep 2',
+      `  printf '${copyText('%s', 5, '2030-03-17T17:46:40Z')}' "$(($(date +%s) * 1000))" > "$HOME/${file}.new" && mv "$HOME/${file}.new" "$HOME/${file}"`,
+      '  exit $?',
+      'fi',
+      `exec '${remoteFakeDir}/aicc-fake-cli' "$@"`,
+      '',
+    ].join('\n')
+    const made = sshRun(`umask 077 && mkdir -p '${d}' && cat > '${d}/claude' && chmod 700 '${d}/claude' && printf '%s' '${fileToken}' > '${d}/signin' && echo made`, Buffer.from(script))
+    expect(made.out.trim(), made.err).toBe('made')
+    /** The copy as it stands before a run: read an hour ago, its window reset half an hour ago. */
+    const seed = () => expect(sshRun(`umask 077 && printf '%s' '${copyText(Date.now() - 3_600_000, 80, new Date(Date.now() - 1_800_000).toISOString())}' > "$HOME/${file}" && echo made`).out.trim()).toBe('made')
+    const lines = (name: string) => sshRun(`cat '${d}/${name}' 2>/dev/null; true`).out.split('\n').filter(Boolean)
+    const m: RemoteMachineRecord = { ...machine, claudePath: `${d}/claude`, check: { at: Date.now(), ok: true } }
+    const via: typeof claudeRemoteLaunch = { ...claudeRemoteLaunch, limitsCopyFile: () => file }
+    const runArgs = claudeRemoteLaunch.limitsReading!({ reconnect: false, cwd: d, settings: null, tools: true }, m, remoteHelperCommands(m, remoteSessionId('e2e-reading')))!.args
+    /** The tab that is open, ended in the finally whatever failed: a holder left running would make the checks after this one red for
+     *  what they are not. */
+    const left: { tab?: { plan: RemoteLaunchPlan; pty: RemoteHelperPty } } = {}
+    const open = async (id: string, extra: { postCommand?: string } = {}) => {
+      seed()
+      // The clocks are kept by machine and folder; a new tab of the run starts them afresh, with no wait after a reset.
+      _resetMachineLimitsForTest({ random: () => 0 })
+      inUse = 1
+      const plan = remoteLaunchOf(via, m, { model: 'e2e-model', ssh: { host: target.host, port: target.port, username: target.user, remotePath: d, ...extra } }, null, () => true, remoteSessionId(id), 100, 30, true)
+      expect(plan.spec.reading?.argv.slice(-runArgs.length)).toEqual(runArgs)
+      const pty = new RemoteHelperPty({ appPtyId: id, machine: m, installId: machines.installId(), runner, spec: plan.spec, plan, signals, log: sessionLog })
+      left.tab = { plan, pty }
+      await until(`${id}: the copy of the limits`, () => got.limits.some((l) => l.id === id), 60_000)
+      // The session's status says its version, as Claude Code's does: a status always names its model too, and one with nothing to
+      // show is not read at all.
+      post(tabCommands(plan.helper.folder).status, { ...statusPayload('Reading', 1), version: '2.1.332' })
+      return { plan, pty }
+    }
+    const renewed = (id: string) => got.limits.some((l) => l.id === id && l.report.copy?.limits[0]?.percent === 5)
+    const reports = (id: string) => got.limits.filter((l) => l.id === id).map((l) => l.report)
+    /** What the strip draws of one of a tab's reports, each window as the strip reads it: `not-read` (Not read) past its reset with
+     *  no reading since, else its figure. */
+    const shown = async (id: string, report: HelperLimitsReport) =>
+      ((await drawnFromLimits(id, report, email)).usageBuckets as Array<Parameters<typeof windowShown>[0]>).map((b) => windowShown(b, Date.now()))
+    const notRead = [expect.objectContaining({ kind: 'not-read' })]
+    const close = async (t: { plan: RemoteLaunchPlan; pty: RemoteHelperPty }) => {
+      expect(await t.pty.end()).toEqual({ ok: true })
+      t.pty.kill()
+      await t.pty.ended
+      delete left.tab
+      inUse = 0
+      await untilHost('the reading tab\'s holder to end', `pgrep -f -- "--session [r]${t.plan.helper.sid.slice(1)}" | wc -l`, '0')
+    }
+    try {
+      // A sign-in in a file.
+      const one = await open('e2e-reading-file')
+      // Before the run: the window is past its reset.
+      expect(await shown('e2e-reading-file', reports('e2e-reading-file')[0])).toEqual(notRead)
+      await until('the run', () => lines('runs').length === 1, 150_000)
+      await until('the renewed figure', () => renewed('e2e-reading-file'), 60_000)
+      expect(await shown('e2e-reading-file', reports('e2e-reading-file').at(-1)!)).toEqual([{ kind: 'current', percent: 5 }])
+      expect(lines('runs')).toEqual([fileToken])
+      expect(lines('args')).toEqual([runArgs.join(' ')])
+      await close(one)
+
+      // A run that hangs is ended with the session, with what it started.
+      expect(sshRun(`touch '${d}/hang' && echo ok`).out.trim()).toBe('ok')
+      const hung = await open('e2e-reading-hang')
+      await until('the hanging run and its child', () => lines('child').length === 1, 150_000)
+      const child = Number(lines('child')[0])
+      expect(Number.isInteger(child) && child > 1).toBe(true)
+      expect(sshRun(`kill -0 ${child} && echo alive`).out.trim()).toBe('alive')
+      await close(hung)
+      await untilHost('the run\'s child to end with the session', `kill -0 ${child} 2>/dev/null && echo alive || echo gone`, 'gone')
+      expect(sshRun(`rm -f -- '${d}/hang' && echo ok`).out.trim()).toBe('ok')
+      note('reading-file', { runs: lines('runs').length })
+
+      if (mac) {
+        // A throwaway keychain of the run's own with a made-up sign-in, then locked: a new connection finds it locked.
+        const kc = sshRun(`security create-keychain -p '${password}' '${keychain}' && security set-keychain-settings '${keychain}' && security add-generic-password -A -a "$USER" -s ${service} -w '${keychainToken}' '${keychain}' && security lock-keychain '${keychain}' && printf '%s' '${keychain}' > '${d}/keychain' && rm -f -- '${d}/signin' && echo made`)
+        expect(kc.out.trim(), kc.err).toBe('made')
+        const unlock = `security unlock-keychain -p '${password}' '${keychain}' && echo ran >> '${d}/post-ran'`
+        const before = lines('runs').length
+        const unlocked = await open('e2e-reading-unlocked', { postCommand: unlock })
+        await until('the run after the post-connect command', () => lines('runs').length === before + 1, 150_000)
+        await until('the figure from the unlocked keychain', () => renewed('e2e-reading-unlocked'), 60_000)
+        expect(lines('runs').at(-1)).toBe(keychainToken)
+        expect(lines('post-ran')).toEqual(['ran'])
+        // Recorded only, as K5 was: the same run over a connection of its own, which unlocked nothing.
+        const over = sshRun(`'${d}/claude' -p /usage >/dev/null 2>&1; tail -n 1 '${d}/runs'`).out.trim()
+        note('reading-keychain-new-connection', { found: over === keychainToken ? 'unlocked' : over })
+        await close(unlocked)
+        // The control: the same tab without the command finds the keychain locked, and the copy is not renewed.
+        expect(sshRun(`security lock-keychain '${keychain}' && echo ok`).out.trim()).toBe('ok')
+        const sofar = lines('runs').length
+        const locked = await open('e2e-reading-locked')
+        await until('the run that finds it locked', () => lines('runs').length === sofar + 1, 150_000)
+        await new Promise((r) => setTimeout(r, 5_000))
+        expect(lines('runs').at(-1)).toBe('locked')
+        expect(renewed('e2e-reading-locked')).toBe(false)
+        expect(await shown('e2e-reading-locked', reports('e2e-reading-locked').at(-1)!)).toEqual(notRead)
+        await close(locked)
+        note('reading-keychain', { runs: lines('runs').length })
+      }
+    } finally {
+      if (left.tab) {
+        const still = left.tab.pty
+        const bounded = (p: Promise<unknown>) => Promise.race([p, new Promise((r) => setTimeout(r, 30_000))])
+        // Its own faults are caught: the one above is the one to see.
+        try { await bounded(still.end()) } catch { /* ended below */ }
+        try { still.kill(); await bounded(still.ended) } catch { /* the files go all the same */ }
+      }
+      inUse = 0
+      _resetMachineLimitsForTest()
+      if (mac) sshRun(`security delete-keychain '${keychain}' 2>/dev/null; true`)
+      if (/^\/[A-Za-z0-9._/-]+\/aicc-e2e\.[A-Za-z0-9]+\/reading$/.test(d)) sshRun(`rm -rf -- '${d}'`)
+      sshRun(`rm -f -- "$HOME/${file}" "$HOME/${file}.new"`)
+    }
+  }, 900_000)
+
   // 2.1.3-beta.19 section 1.2, the Rocky host line's finding 1: the holder's
   // tree ended on the host as a restart would (the holder and its CLI killed
   // at once). The tab's re-attach reaches the machine and its bridge finds no
@@ -2129,7 +2298,8 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
   // folders of the run's own (their sign-in files hold no real sign-in): the
   // folder made 0700 with the app's marker and its links into ~/.claude only;
   // one read of every sign-in through the helper's field mode, which never
-  // prints a token; a launch on it with the folder as the CLI's config folder;
+  // prints a token; a launch on it as the app launches, with the folder as the
+  // CLI's config folder, by the second name the app gives it on Linux (#862);
   // and Sign out removing its own folder only. The CLI's own sign-out may not
   // be there (the CI runner has no claude): the folder goes all the same.
   it('a stand-in account folder: made with links into ~/.claude only, read without its token, launched on as the CLI\'s config folder, and signed out alone (2.1.3-beta.20 section 3)', async () => {
@@ -2148,6 +2318,10 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
     const secret = `e2e-not-a-token-${tag}`
     try {
       for (const id of [a, b]) expect(await prepareAccountFolder(ctx, rec, via, id, 'make', 'keep'), id).toEqual({ ok: true, own: [] })
+      // #862: on Linux each folder has its second name, a link to itself; on a Mac there is nothing of that name.
+      for (const f of [folderA, folderB]) {
+        expect(sshRun(`if [ -L "${f}/.claude" ]; then readlink "${f}/.claude"; elif [ -e "${f}/.claude" ]; then echo other; else echo none; fi`).out.trim()).toBe(rec.os === 'Linux' ? '.' : 'none')
+      }
       const shape = sshRun(`${TOOLS.modeAndUid} "${folderA}" "$HOME/.aicc/accounts"; id -u; cat "${folderA}/.aicc-account"; for n in projects memory agents skills commands plugins CLAUDE.md; do readlink "${folderA}/$n"; done`).out.trim().split('\n')
       note('account-folder', shape)
       const uid = shape[2]
@@ -2170,17 +2344,20 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
       expect(sshRun(`ln -s /dev/null "${folderA}/settings.json" && echo made`).out.trim()).toBe('made')
       expect(await prepareAccountFolder(ctx, rec, via, a, 'refresh', '{"theme":"dark"}\n')).toEqual({ ok: true, own: [] })
       expect(sshRun(`test -L "${folderA}/settings.json" && echo link || cat "${folderA}/settings.json"`).out.trim()).toBe('{"theme":"dark"}')
-      // A launch on it: the fake CLI sees the folder as its config folder.
+      // A launch on it, its folder named as the app's own start names it: the fake CLI sees that as its config folder.
       if (remoteFakeDir) {
         const m: RemoteMachineRecord = { ...rec, claudePath: `${remoteFakeDir}/aicc-fake-cli`, check: { at: Date.now(), ok: true } }
-        const plan = remoteLaunchOf(claudeRemoteLaunch, m, { model: 'e2e-model' }, null, () => true, remoteSessionId('e2e-acct'), 100, 30, false, false, { configDir: folderA })
+        const named = accountLaunchFolder(via, m, a)
+        const given = named.cliConfigDir ?? named.configDir
+        expect(given).toBe(rec.os === 'Linux' ? `${folderA}/.claude` : folderA)
+        const plan = remoteLaunchOf(claudeRemoteLaunch, m, { model: 'e2e-model' }, null, () => true, remoteSessionId('e2e-acct'), 100, 30, false, false, named)
         const pty = new RemoteHelperPty({ appPtyId: 'e2e-acct', machine: m, installId: list.installId(), runner, spec: plan.spec, plan, log: sessionLog })
         let out = ''
         pty.onData((d) => { out += d })
         try {
           await until('the fake CLI\'s banner', () => out.includes('FAKE-CLI READY'))
           pty.write('env CLAUDE_CONFIG_DIR\r')
-          await until('its config folder', () => out.includes(`env CLAUDE_CONFIG_DIR=${folderA}`))
+          await until('its config folder', () => out.includes(`env CLAUDE_CONFIG_DIR=${given}`))
         } finally {
           pty.kill()
           await pty.ended
@@ -2547,6 +2724,44 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
       await runScript(runner, target, 'unsession', [un, rec.did, list.installId(), sid]).catch(() => undefined)
     }
     await untilHost('PH5\'s session folder to go', `test -e "${own.folder}" && echo there || echo gone`, 'gone')
+  })
+
+  // 2.1.3-beta.43 (ADR-061; helper protocol section 15, capability hook-http).
+  // The tool events port is for the app's own computer: a holder on this host
+  // is started by the app's script without --hook-port, so it refuses
+  // hook.listen and listens on no TCP port.
+  it('a holder on this host refuses hook.listen and opens no TCP port (2.1.3-beta.43, ADR-061)', async () => {
+    const list = current ?? machines
+    const rec = list.get(machine.did)!
+    const sid = remoteSessionId('e2e-port')
+    const values = (n: string, ...rest: string[]) => [n, rec.did, list.installId(), rec.helper.folder, rec.helper.sha256, ...rest]
+    const holdNonce = newNonce()
+    const held = await runScript(runner, target, 'hold', values(holdNonce, sid, holderLabel('e2e-port'), 'away'))
+    const line = afterHashLine(held.stdout, holdNonce).split(/\r?\n/).find((l) => l.startsWith('{'))
+    expect(line, held.stderr).toBeDefined()
+    const record = readRecord(JSON.parse(line!), 'unix')!
+    const pid = Number(record.pid)
+    expect(pid).toBeGreaterThan(1)
+    const bridgeNonce = newNonce()
+    const opened = await openScriptStream(runner, target, 'bridge', values(bridgeNonce, sid), bridgeNonce, 30_000)
+    try {
+      const asked = await askHookListen(opened.stream)
+      expect(asked.caps).toContain('hook-http')
+      expect(asked.answer).toMatchObject({ t: 'error', re: 2, code: 'bad-field' })
+      // The holder's own sockets, and how many of them are listening on TCP.
+      // The first number is the control: the listing does see its sockets.
+      const counted = sshRun(TOOLS.tcpListening(pid))
+      const [sockets, listening] = counted.out.trim().split('\n').map((n) => Number(n.trim()))
+      note('hook-port', { answer: asked.answer, sockets, listening })
+      expect(sockets, counted.err).toBeGreaterThan(0)
+      expect(listening).toBe(0)
+    } finally {
+      opened.stream.write(encodeJsonFrame({ t: 'term.end', id: 4 }))
+      await untilHost('the holder to end', `kill -0 ${pid} 2>/dev/null && echo there || echo gone`, 'gone')
+      opened.stream.destroy()
+      const un = newNonce()
+      await runScript(runner, target, 'unsession', [un, rec.did, list.installId(), sid]).catch(() => undefined)
+    }
   })
 
   it('Remove takes it away: nothing of the run is left under ~/.aicc, and no helper process', async () => {

@@ -265,12 +265,11 @@ function services(over: { restartable?: boolean; helperLead?: boolean; mcp?: boo
     ] : [
       { ...createInitialHealth('hooks', 'Hooks gateway', 'utility-process'), state: over.restartable === false ? 'stopped' : 'listening', port: 43909, pid: 4242, startedAt: NOW - 5_000_000 },
     ],
-    log: [],
     pty: { sessions: [], totals: { activeSessions: 0, bytesFromPty: 0, resizes: 0, desyncs: 0 }, recentEvents: [] },
     watchdog: { activeSessions: 0, waitingSessions: 0, silentSessions: 0, throttle: { stallsLastMin: 0, tickMs: 5000 }, sessions: [] },
   } as unknown as DiagnosticsSnapshot
   const helpers: HelperHealthSnapshot = {
-    capturedAt: NOW, since: NOW - 86_400_000, events: [],
+    capturedAt: NOW, since: NOW - 86_400_000,
     machines: [{ id: 'this-computer', holders: 1, answered: 1, older: 0, held: 1, cpu: 5, mem: 1, up: 1000, started: NOW - 1000, errors: 0, version: [0, 3, 0], readAt: NOW, history: { cpu: [], mem: [] }, linkedAt: NOW, lostAt: null }],
   } as unknown as HelperHealthSnapshot
   const state = over.helperLead ? 'failed' : 'ready'
@@ -577,7 +576,7 @@ const PINS: Pin[] = [
       state: 'open',
       open: async () => { services(); await draw(<ConductorServicesPanel open onClose={() => {}} />); await press(byTest('services-panel-menu')); return one('[data-item-menu]') },
       read: (m) => items(m),
-      lines: ['Copy report', 'Open logs'],
+      lines: ['Copy report'],
     }],
   },
   {
@@ -592,9 +591,9 @@ const PINS: Pin[] = [
         return one('[data-item-menu]')
       },
       read: (m: Element) => items(m),
-      lines: state === 'running' ? ['Restart', 'Show log', 'Copy report']
-        : state === 'stopped' ? ['Restart · off', 'Show log', 'Copy report']
-          : ['Restart · off', 'Start browser', 'Stop browser', 'Show log', 'Copy report'],
+      lines: state === 'running' ? ['Restart', 'Copy report']
+        : state === 'stopped' ? ['Restart · off', 'Copy report']
+          : ['Restart · off', 'Start browser', 'Stop browser', 'Copy report'],
     })),
   },
   {
@@ -608,9 +607,9 @@ const PINS: Pin[] = [
         return one('[data-item-menu]')
       },
       read: (m: Element) => items(m),
-      lines: state === 'ready' ? ['Check now', 'Open machine', 'Show log', 'Copy report']
-        : state === 'failed' ? ['Start', 'Open machine', 'Show log', 'Copy report']
-          : ['Check now', 'Show log', 'Copy report'],
+      lines: state === 'ready' ? ['Check now', 'Open machine', 'Copy report']
+        : state === 'failed' ? ['Start', 'Open machine', 'Copy report']
+          : ['Check now', 'Copy report'],
     })),
   },
   {

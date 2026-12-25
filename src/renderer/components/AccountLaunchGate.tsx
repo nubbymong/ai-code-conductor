@@ -61,7 +61,7 @@ const OWN_STATE = { gone: 'Account removed', inactive: 'Account inactive', none:
  *
  * This overlay was the third boot-time surface still outside pickBootGate, and
  * it failed the same way the other two did: a restore spawns its sessions as
- * soon as the resume prompt is answered, while the Multi Spawn startup page
+ * soon as the Resume sessions window is answered, while the Multi Spawn startup page
  * (deliberately LAST in the chain, since its counts come from what resumed) is
  * still on screen -- so the per-session account picker painted over a page the
  * user had not finished with. See utils/bootGates.ts.

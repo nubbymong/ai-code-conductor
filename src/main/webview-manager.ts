@@ -1,13 +1,17 @@
-import { app, BrowserWindow, WebContentsView, net, session } from 'electron'
+import { app, BrowserWindow, WebContentsView, net } from 'electron'
 import * as fs from 'fs'
 import * as path from 'path'
 import type { Session as ElectronSession } from 'electron'
 import { logInfo, logError } from './debug-logger'
+import { yieldRewriteOf } from './browser-store/rewrite-yield'
+import { forgetKeptKind, keptPartition, keptSession, keyDoorOpen, removeKeptStore } from './browser-store/door'
+import { webviewPartition } from '../shared/browser-store'
 import { IPC } from '../shared/ipc-channels'
 import { isAllowedBrowserUrl, isAllowedBrowserScheme, type WebviewNavState } from '../shared/browser-url'
 import { attachPaneView, detachPaneView } from './pane-slot'
 import { hold } from './sessions/release-table'
 import { isOpenTab } from './sessions/session-directory'
+import { cleanLogHead } from './log-clean'
 
 interface ManagedView {
   view: WebContentsView
@@ -107,7 +111,7 @@ function hardenPartitionSession(ses: ElectronSession): void {
       sesWithFlag.__cccDownloadsBlocked = true
       ses.on('will-download', (event, item) => {
         event.preventDefault()
-        logError(`[webview] blocked download: ${String(item?.getURL?.() ?? '').slice(0, 200)}`)
+        logError(`[webview] blocked download: ${cleanLogHead(String(item?.getURL?.() ?? ''), 200)}`)
       })
     }
   } catch (err) {
@@ -173,14 +177,14 @@ export async function openWebview(
   try {
     // Per-partition session so each webview has its own cookie jar +
     // cache, but shared across reloads of the same sessionId.
-    const partition = `persist:webview-${sessionId}`
-    hardenPartitionSession(session.fromPartition(partition))
+    const partition = webviewPartition(sessionId)
+    hardenPartitionSession(keptSession(partition))
     const view = new WebContentsView({
       webPreferences: {
         contextIsolation: true,
         nodeIntegration: false,
         sandbox: true,
-        partition,
+        ...keptPartition(partition),
         // Browser-style consecutive-dialog protection. Electron's default is
         // OFF, and every alert()/confirm()/prompt() from the page is a native
         // dialog parented to the MAIN window: a page that loops alert() blocks
@@ -203,7 +207,7 @@ export async function openWebview(
     const guardScheme = (label: string) => (event: { preventDefault: () => void }, target: string) => {
       if (!isAllowedBrowserScheme(target)) {
         event.preventDefault()
-        logError(`[webview] blocked ${label} to disallowed scheme: ${String(target).slice(0, 200)}`)
+        logError(`[webview] blocked ${label} to disallowed scheme: ${cleanLogHead(String(target), 200)}`)
       }
     }
     view.webContents.on('will-navigate', guardScheme('will-navigate'))
@@ -244,7 +248,7 @@ export async function openWebview(
       if (isAllowedBrowserScheme(openUrl)) {
         try { view.webContents.loadURL(new URL(openUrl).href) } catch { /* view gone */ }
       } else {
-        logError(`[webview] blocked window.open to disallowed scheme: ${String(openUrl).slice(0, 200)}`)
+        logError(`[webview] blocked window.open to disallowed scheme: ${cleanLogHead(String(openUrl), 200)}`)
       }
       return { action: 'deny' }
     })
@@ -454,9 +458,18 @@ export async function forgetWebviewProfile(sessionId: string): Promise<boolean> 
       logError(`[webview] view for ${sessionId} did not confirm destruction; clearing regardless`)
     }
   }
-  const partition = `persist:webview-${sessionId}`
+  const partition = webviewPartition(sessionId)
   try {
-    const ses = session.fromPartition(partition)
+    // No session of it can exist while the door has not opened: the store goes unopened.
+    if (!keyDoorOpen(partition)) {
+      await removeKeptStore(partition)
+      logInfo(`[webview] removed the browser profile of closed session ${sessionId}`)
+      return true
+    }
+    const ses = keptSession(partition)
+    // A save of this store under way stops first, so nothing comes back after.
+    const saving = yieldRewriteOf(ses)
+    if (saving) await saving
     // Storage first (cookies, localStorage, IndexedDB, service workers), then
     // the HTTP cache — a wipe that left the cache holds page content.
     await withClearTimeout(Promise.resolve(ses.clearStorageData()), 'clearStorageData')
@@ -469,6 +482,60 @@ export async function forgetWebviewProfile(sessionId: string): Promise<boolean> 
     logError(`[webview] could not clear profile for ${sessionId}: ${(err as Error)?.message ?? err}`)
     return false
   }
+}
+
+/**
+ * 2.1.3-beta.43 (FLT43 PR 6): the browser profiles of tabs that are gone. A
+ * close by the user removes a tab's profile (forgetWebviewProfile); a crash, or
+ * a tab not opened again, left it on disk for good. Run once as the browser's
+ * doors are made (ipc/webview-handlers.ts) and never waited on: each profile
+ * folder of ours under this install's own Partitions folder whose id the saved
+ * state does not hold, and no open pane uses, is removed. In the background:
+ * removePartitionDir, one tab's close, removes on the spot, which for many
+ * folders would hold the start up. Nothing is removed when the saved list
+ * cannot be known (`savedTabIds` answers null), and nothing is removed through
+ * a link. Account sign-ins have other prefixes and are never matched
+ * (account-web/orphan-partitions.ts says why they must not be). Answers how
+ * many went.
+ */
+export async function sweepLeftoverWebviewProfiles(savedTabIds: () => Promise<string[] | null>): Promise<number> {
+  let removed = 0
+  try {
+    // A dev run whose browser data could not be moved off the installed app's
+    // folder (index.ts) would sweep the installed app's profiles.
+    if (!app.isPackaged && app.getPath('sessionData') === app.getPath('userData')) return 0
+    const root = partitionsRoot()
+    if (!(await fs.promises.lstat(root)).isDirectory()) return 0
+    // The folders first, then the list: a profile made after this listing is
+    // never looked at, so a tab opened meanwhile keeps its own.
+    const names = await fs.promises.readdir(root)
+    const ids = await savedTabIds()
+    if (!ids) return 0
+    // Chromium writes a partition's folder name in lower case.
+    const kept = new Set(ids.map((id) => id.toLowerCase()))
+    const paneOpen = (id: string): boolean => [...views.keys()].some((open) => open.toLowerCase() === id.toLowerCase())
+    for (const name of names) {
+      if (!name.startsWith(WEBVIEW_PARTITION_PREFIX)) continue
+      const id = name.slice(WEBVIEW_PARTITION_PREFIX.length)
+      if (!SESSION_ID_RE.test(id) || kept.has(id.toLowerCase())) continue
+      const dir = path.join(root, name)
+      try {
+        // lstat: a link is not a folder here, so it is neither removed nor followed.
+        if (!(await fs.promises.lstat(dir)).isDirectory()) continue
+        // Looked at just before the folder goes: a pane can open while the folders before it are removed.
+        if (paneOpen(id)) continue
+        // Through the door, which opens nothing on a store while it is removed, and drops its record.
+        await removeKeptStore(webviewPartition(id))
+        removed++
+      } catch (err) {
+        logError(`[webview] a leftover browser profile could not be removed (${(err as NodeJS.ErrnoException)?.code ?? 'no code'})`)
+      }
+    }
+    if (removed > 0) logInfo(`[webview] removed ${removed} browser profile(s) of tabs that are gone`)
+  } catch {
+    // No Partitions folder, or it could not be listed: nothing to sweep.
+  }
+  return removed
 }
 
 /** Where Chromium keeps the `persist:` partition directories. */
@@ -491,6 +558,7 @@ function partitionDirExists(sessionId: string): boolean {
 function removePartitionDir(sessionId: string): void {
   try {
     fs.rmSync(path.join(partitionsRoot(), `${WEBVIEW_PARTITION_PREFIX}${sessionId}`), { recursive: true, force: true })
+    forgetKeptKind(webviewPartition(sessionId)).catch(() => { /* the record is read again against the folder */ })
   } catch {
     /* the clear is what matters; the directory is scaffolding */
   }

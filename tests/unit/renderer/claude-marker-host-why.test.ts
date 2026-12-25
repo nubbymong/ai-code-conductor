@@ -84,9 +84,16 @@ describe('a marker\'s probe and type on a screen that does not read ready and em
     expect(writes).toEqual([['s1', `${LINE}\r`]])
   })
 
+  // #880: the status strip's picks go into a running turn, as a broadcast does: Claude Code takes them there.
+  it('the status strip types its line while a turn runs, at the empty prompt; a marker still waits', () => {
+    screen = S.BUSY
+    expect(typeAtClaudePrompt('s1', '/model opus', deps())).toEqual({ typed: true })
+    expect(writes).toEqual([['s1', '/model opus\r']])
+  })
+
   it('the status strip\'s refusal keeps its own words, with no why', () => {
     screen = S.SHELL
-    expect(typeAtClaudePrompt('s1', '/compact\r', deps())).toEqual({ typed: false, reason: CLAUDE_NOT_AT_PROMPT })
+    expect(typeAtClaudePrompt('s1', '/compact', deps())).toEqual({ typed: false, reason: CLAUDE_NOT_AT_PROMPT })
   })
 })
 

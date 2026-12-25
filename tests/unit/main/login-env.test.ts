@@ -18,7 +18,7 @@ const spawnMock = vi.hoisted(() => vi.fn())
 const execFileMock = vi.hoisted(() => vi.fn())
 vi.mock('child_process', async (importOriginal) => ({ ...(await importOriginal<typeof import('child_process')>()), spawn: spawnMock, execFile: execFileMock }))
 const logInfo = vi.hoisted(() => vi.fn())
-vi.mock('../../../src/main/debug-logger', () => ({ logInfo, logWarn: logInfo, logError: logInfo, logDebug: logInfo }))
+vi.mock('../../../src/main/debug-logger', () => ({ logInfo, logWarn: logInfo, logError: logInfo }))
 
 import {
   POWERSHELL_PATH_UNKNOWN, PROFILE_FIRST_READ_WAIT_MS, PROFILE_NOT_READ_AT_START, PROFILE_NOT_READ_YET, PROFILE_READ_FAILED, PROFILE_READ_TIMED_OUT, PROFILE_READ_TIMEOUT_MS, PROFILE_READING_MAX_AGE_MS, PROFILE_RETRY_AFTER_FAILURE_MS,
@@ -147,6 +147,21 @@ describe('applying it to a direct start', () => {
   it('a removal by the profile removes the name, in any spelling', () => {
     const out = withProfileDifference({ ...source, https_proxy: 'x' }, { ...source, https_proxy: 'x' }, reading([ch('HTTPS_PROXY', null)]))
     expect(Object.keys(out).some((k) => k.toUpperCase() === 'HTTPS_PROXY')).toBe(false)
+  })
+
+  it('the names the caller leaves out are never taken from the profile, neither set nor removed, in any spelling; the rest applies', () => {
+    const launch = { ...source, ACCOUNT_DIR: 'C:\\profiles\\acct', Signs_In: 'the-app' }
+    const r = reading([ch('Sign_In_Key', SECRET), ch('SIGNS_IN', 'profile'), ch('ACCOUNT_DIR', null), ch('HTTPS_PROXY', 'http://proxy'), ch('NEWVAR', 'kept')])
+    const out = withProfileDifference(launch, { ...launch }, r, ['SIGN_IN_KEY', 'SIGNS_IN', 'ACCOUNT_DIR'])
+    expect(Object.keys(out).some((k) => k.toUpperCase() === 'SIGN_IN_KEY')).toBe(false)
+    expect(out.Signs_In).toBe('the-app')
+    expect(out.ACCOUNT_DIR).toBe('C:\\profiles\\acct')
+    expect(out.HTTPS_PROXY).toBe('http://proxy')
+    expect(out.NEWVAR).toBe('kept')
+    // With none left out, the profile's values apply as through PowerShell.
+    const all = withProfileDifference(launch, { ...launch }, r)
+    expect(all.Sign_In_Key).toBe(SECRET)
+    expect(all.SIGNS_IN).toBe('profile')
   })
 
   it('PATH: what the profile put in front and after goes around the start\'s own PATH; a PATH written anew is the profile\'s', () => {

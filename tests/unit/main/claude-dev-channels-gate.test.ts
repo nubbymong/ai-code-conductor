@@ -41,7 +41,7 @@ vi.mock('../../../src/main/providers', async () => {
   return { getProvider: () => ({ runScreen: CLAUDE_RUN_SCREEN }) }
 })
 vi.mock('../../../src/main/remote-helper', () => ({ isRemoteHelperTab: () => false, remoteTabScreen: () => undefined }))
-vi.mock('../../../src/main/debug-logger', () => ({ logInfo: () => {}, logWarn: () => {}, logError: () => {}, logDebug: () => {} }))
+vi.mock('../../../src/main/debug-logger', () => ({ logInfo: () => {}, logWarn: () => {}, logError: () => {} }))
 // The renderer half's own reader and write path are the app's; here the
 // sender below hands each its session's screen and records its writes.
 vi.mock('../../../src/renderer/components/terminal/screenRegistry', () => ({ readSessionScreen: () => null }))
@@ -170,6 +170,14 @@ describe('an Agent Canvas marker', () => {
       expect(writes).toEqual([])
     })
   }
+  // #880: the canvas note says that it waits for the turn: the holder's screen reading answers `turn`.
+  it('a held tab whose turn runs: not ready, and the answer says a turn runs', async () => {
+    const reader = holderMarkerReader(MARKER, {
+      leave: '', wholeWrites: true, live: () => true, write: () => {}, settled: async () => {},
+      heldScreen: async () => ({ cols: 120, rows: 40, cut: false, title: null, lines: S.BUSY }),
+    }, true)
+    expect(await reader.probe()).toMatchObject({ ok: false, turn: true })
+  })
   it('through the door: held while the warning shows, typed once the prompt is up', async () => {
     const id = fresh('marker')
     const run = startRun(id, S.DEV_CHANNELS_WARNING)

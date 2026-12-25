@@ -28,13 +28,13 @@ describe('codexTextTyped (round 1, F8)', () => {
     expect(codexTextTyped(wrapped, LINE)).toBe(true)
     expect(codexTextTyped(composerShows(`${GLYPH} ${LINE}`), LINE)).toBe(true)
   })
-  it('never while a turn runs, a prompt is up, the footer is not the last row, or for nothing', () => {
+  it('never while a turn runs, a prompt is up, or for nothing; a row under the footer is no reason (#880)', () => {
     const busy = [...wrapped.slice(0, 10), S.plain(String.fromCharCode(0x25e6) + ' Working (2s ' + String.fromCharCode(0x2022) + ' esc to interrupt)'), ...wrapped.slice(10)]
     expect(codexTextTyped(busy, LINE)).toBe(false)
     expect(codexTextTyped([S.plain('  Press enter to continue'), ...wrapped], LINE)).toBe(false)
     const footerFirst = wrapped.filter((l) => l.text.trim() !== '')
     const noFooterLast = [...footerFirst.slice(0, -1), footerFirst[footerFirst.length - 1], S.plain('  more under the footer')]
-    expect(codexTextTyped(noFooterLast, LINE)).toBe(false)
+    expect(codexTextTyped(noFooterLast, LINE)).toBe(true)
     expect(codexTextTyped(S.READY, '')).toBe(false)
     expect(codexTextTyped(null, LINE)).toBe(false)
   })

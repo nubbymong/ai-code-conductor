@@ -7,11 +7,11 @@
  * applies from then on; rows already attributed keep theirs. Both orders are covered, in the database and end to end in the
  * worker, and the moved rollups are shown to equal a rebuild from the events.
  */
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { it, expect, beforeEach, afterEach } from 'vitest'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
-import { openTkDb } from '../../../src/main/tokenomics/tk-db'
+import { accountOfKey, describeBothShapes, openShaped as openTkDb, workerDeps } from './tk-store-shapes'
 import { createTokenomicsWorker } from '../../../src/main/tokenomics/tokenomics-worker'
 import { FakeTkWorkerTransport } from '../../../src/main/tokenomics/tk-worker-transport'
 import type { FromTkWorker, ToTkWorker } from '../../../src/main/tokenomics/tk-worker-transport'
@@ -47,7 +47,7 @@ const rebuild = (db: Db) => { db.beginRollupRebuild(); for (let i = 0; i < 1000 
 const accountsOf = (db: Db, sessionId: string) => (db.raw.prepare('SELECT DISTINCT accountKey FROM tk_events WHERE sessionId = ?').all(sessionId) as Array<{ accountKey: string }>).map((r) => r.accountKey)
 const cost = (db: Db, filter: Record<string, unknown> = {}) => db.querySummary(PRICING, filter as any, T1 + 10 * DAY).kpis.lifeToDateCostUsd
 
-describe('recording a Claude session\'s account in the index (MP10)', () => {
+describeBothShapes('recording a Claude session\'s account in the index (MP10)', () => {
   let tmp: string
   let opened: Db[] = []
   const open = (p: string) => { const db = openTkDb(p); opened.push(db); return db }
@@ -135,7 +135,7 @@ describe('recording a Claude session\'s account in the index (MP10)', () => {
     expect(db.queryAccounts()).toEqual([{ provider: 'claude', accountKey: K }, { provider: 'codex', accountKey: '' }])
     // One ingested after the attribution does not take it either.
     db.insertEvents([{ ...xev(8), dedupKey: `x:${U1}:8`, sessionId: U1, accountKey: undefined }])
-    expect(db.raw.prepare('SELECT accountKey FROM tk_events WHERE dedupKey = ?').get(`x:${U1}:8`)).toEqual({ accountKey: '' })
+    expect(accountOfKey(db, `x:${U1}:8`)).toEqual({ accountKey: '' })
   })
 
   it('a stored attribution that is not a Claude account key stamps nothing', () => {
@@ -227,7 +227,7 @@ describe('recording a Claude session\'s account in the index (MP10)', () => {
     expect(again.setSessionAccount(U1, K, 2).recorded).toBe(false)
     expect(again.setSessionAccount(U1, K2, 3).recorded).toBe(true)
     again.insertEvents([cev(2, U1)])
-    expect(again.raw.prepare('SELECT accountKey FROM tk_events WHERE dedupKey = ?').get(cev(2, U1).dedupKey)).toEqual({ accountKey: K2 })
+    expect(accountOfKey(again, cev(2, U1).dedupKey)).toEqual({ accountKey: K2 })
   })
 })
 
@@ -242,7 +242,7 @@ function writeClaude(dir: string, id: string, lines: number, from = 0): string {
   return file
 }
 
-describe('the worker attributes a Claude session in either order (MP10)', () => {
+describeBothShapes('the worker attributes a Claude session in either order (MP10)', () => {
   let tmp: string
   let workers: Array<{ stop: () => void }> = []
   beforeEach(() => { tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'tkattrw-'))); workers = [] })
@@ -255,7 +255,7 @@ describe('the worker attributes a Claude session in either order (MP10)', () => 
     const fake = new FakeTkWorkerTransport()
     const msgs: FromTkWorker[] = []
     fake.onMessage((m) => msgs.push(m))
-    const w = createTokenomicsWorker(fake.asWorkerSide(), {})
+    const w = createTokenomicsWorker(fake.asWorkerSide(), workerDeps())
     workers.push(w)
     const claude = path.join(tmp, 'claude')
     fake.post({ type: 'open', dbPath: path.join(tmp, 'tk.db'), pricing: PRICING, configs: [], claudeProjectsDir: claude, codexSessionsDir: path.join(tmp, 'codex') })

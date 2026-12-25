@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 /**
  * The status strip's Compact, model and effort controls on a Claude session
- * type into Claude Code only at its ready, empty prompt: the terminal's live
- * screen, read by src/shared/claude-screen.ts. On any other screen (a turn
- * running, a question or picker up, text already typed, a view of the
+ * type into Claude Code's empty prompt, at rest or while a turn runs (#880):
+ * the terminal's live screen, read by src/shared/claude-screen.ts. On any
+ * other screen (a question or picker up, text already typed, a view of the
  * history, no terminal) they type nothing and the strip says why for a
  * moment. Each press types its line once.
  */
@@ -112,7 +112,7 @@ describe("Compact on a Claude session types only at Claude Code's ready prompt",
     showing('s1', S.READY)
     render()
     compact()
-    expect(writes()).toEqual([['s1', '/compact\n']])
+    expect(writes()).toEqual([['s1', '/compact\r']])
     expect(note()).toBeNull()
   })
 
@@ -126,7 +126,7 @@ describe("Compact on a Claude session types only at Claude Code's ready prompt",
       showing('s1', rows)
       render()
       compact()
-      expect(writes()).toEqual([['s1', '/compact\n']])
+      expect(writes()).toEqual([['s1', '/compact\r']])
       act(() => { vi.advanceTimersByTime(5_000) })
     }
   })
@@ -157,9 +157,21 @@ describe("Compact on a Claude session types only at Claude Code's ready prompt",
     expect(shown?.getAttribute('title')).toBe(shown?.textContent)
   })
 
-  it('compact types nothing during a turn, over typed text, over a view of the history, or with no terminal', () => {
+  // #880: a running turn is no reason: Claude Code takes a command typed then.
+  it('compact is typed while a turn runs, at the empty prompt', () => {
+    for (const rows of [S.BUSY, S.BUSY_NARROW]) {
+      write.mockClear()
+      showing('s1', rows)
+      render()
+      compact()
+      expect(writes()).toEqual([['s1', '/compact\r']])
+      expect(note()).toBeNull()
+      act(() => { vi.advanceTimersByTime(5_000) })
+    }
+  })
+
+  it('compact types nothing over typed text, over a view of the history, or with no terminal', () => {
     for (const [rows, said] of [
-      [S.BUSY, /busy/], [S.BUSY_NARROW, /busy/],
       [S.TYPED, /already typed/], [S.TYPED_FROM_SECOND_ROW, /already typed/], [S.TYPED_ONE_BEFORE_GHOST, /already typed/],
       [S.SCROLLED_BACK, /scrolled back/], [S.SCROLLED_BACK_UNDER_STATUS_BAR, /scrolled back/], [null, /not at its prompt/],
     ] as const) {
@@ -178,11 +190,11 @@ describe("Compact on a Claude session types only at Claude Code's ready prompt",
     render()
     compact()
     compact()
-    expect(writes()).toEqual([['s1', '/compact\n']])
+    expect(writes()).toEqual([['s1', '/compact\r']])
     expect(note()).toMatch(/just sent/)
     act(() => { vi.advanceTimersByTime(5_000) })
     compact()
-    expect(writes()).toEqual([['s1', '/compact\n'], ['s1', '/compact\n']])
+    expect(writes()).toEqual([['s1', '/compact\r'], ['s1', '/compact\r']])
   })
 
   it('types into the session the strip shows, by its own screen', () => {
@@ -191,11 +203,11 @@ describe("Compact on a Claude session types only at Claude Code's ready prompt",
     showing('s2', S.READY)
     render('s2')
     compact()
-    expect(writes()).toEqual([['s2', '/compact\n']])
+    expect(writes()).toEqual([['s2', '/compact\r']])
     render('s1')
     act(() => { vi.advanceTimersByTime(5_000) })
     compact()
-    expect(writes()).toEqual([['s2', '/compact\n']])
+    expect(writes()).toEqual([['s2', '/compact\r']])
   })
 
   it('the wait after a send holds only the session it was sent to', () => {
@@ -206,7 +218,7 @@ describe("Compact on a Claude session types only at Claude Code's ready prompt",
     compact()
     render('s1')
     compact()
-    expect(writes()).toEqual([['s2', '/compact\n'], ['s1', '/compact\n']])
+    expect(writes()).toEqual([['s2', '/compact\r'], ['s1', '/compact\r']])
     expect(note()).toBeNull()
   })
 })
@@ -224,7 +236,7 @@ describe("the model and effort pills on a Claude session type only at Claude Cod
     showing('s1', S.READY)
     render()
     pickModel()
-    expect(writes()).toEqual([['s1', '/model opus\n']])
+    expect(writes()).toEqual([['s1', '/model opus\r']])
     expect(note()).toBeNull()
   })
 
@@ -241,7 +253,7 @@ describe("the model and effort pills on a Claude session type only at Claude Cod
     showing('s1', S.READY)
     render()
     pickEffort()
-    expect(writes()).toEqual([['s1', '/effort high\n']])
+    expect(writes()).toEqual([['s1', '/effort high\r']])
     expect(sessionState.updateSession).toHaveBeenCalledWith('s1', { effortLevel: 'high' })
   })
 })

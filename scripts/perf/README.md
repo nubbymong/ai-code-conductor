@@ -197,8 +197,8 @@ and off when its value is out of range (never clamped); with no `load`, a CLI ru
 | Terminal data calls and KB per session per second (renderer), against PTY chunks per session per second (main) | One more `pty.onData` listener per running session; main's own counts from the Services snapshot's PTY block. Calls per chunk is 1 when every chunk main read reached the page as one call. |
 | React commits, fibers rendered per second and per commit | A stand-in for the React DevTools hook, put in before React starts (`Page.addScriptToEvaluateOnNewDocument`, then one reload of the page before Resume). Per commit it walks only what the commit re-rendered, as React DevTools does: a new fiber, or one whose component ran (React's PerformedWork flag); a subtree that bailed out is not walked. A walk that throws still counts its commit but none of its fibers, so the walks that threw are a row of their own, and while any did the fiber figures are no figure rather than a low one. |
 | Renderer script and task ms per second, style recalculations and layouts per second | `Performance.getMetrics` deltas (ScriptDuration, TaskDuration, RecalcStyleCount, LayoutCount) over the window. |
-| Main: account identity, the poll alone, `readEmailFromFile`, the Services publish (`pushDiagnostics`), the output path and the status line, ms per second | The main CPU profile at each N. Account identity is the `identity` row of `service-map.json`: the 5 s poll's recheck, and every read and parse of a `.claude.json`, the poll's and any other caller's (the Accounts page, usage, start-up). The poll alone is `recheckSessionIdentityAsync`'s inclusive time (its stat, then the read and parse when the file moved: the read runs in that frame once the stat resolves). `readEmailFromFile` and `pushDiagnostics` are their inclusive time, from any caller. |
-| Main: `.claude.json` reads per minute, KB and ms per read | A wrapper round main's `fs.readFileSync` that counts reads of any `.claude.json` (the read alone; the parse is in the profile). |
+| Main: account identity, the poll alone, `readEmailFromFile`, the Services publish (`pushDiagnostics`), the output path and the status line, ms per second | The main CPU profile at each N. Account identity is the `identity` row of `service-map.json`: the 5 s poll's recheck, and every read and parse of a `.claude.json`, the poll's and any other caller's (the Accounts page, usage, start-up). The poll alone is `recheckSessionIdentityAsync`'s inclusive time (its stat, then the parse when the file moved: both run in that frame as each await resolves; the read itself is off the thread since 2.1.3-beta.43). `readEmailFromFile` and `pushDiagnostics` are their inclusive time, from any caller. |
+| Main: `.claude.json` reads per minute, KB and ms per read | Wrappers round main's `fs.readFileSync` and `fs.promises.readFile` that count reads of any `.claude.json` (the read alone; the parse is in the profile). The ms are of the synchronous reads only: the account identity poll's read is off the thread since 2.1.3-beta.43. |
 | Renderer and GPU process CPU, focused and unfocused, and frames in 5 s | At N=8 busy: one window with the page focused, one unfocused, and after each 5 s of the browser's frame tracing (the window-motion e2e's categories), counting DrawFrame for the app window's renderer. A session-0 window never has the input focus, so the focused window emulates it (`Emulation.setFocusEmulationEnabled`), on a CDP session of its own held from before main focuses the window, through the settle and the measured window, to the end of the frame trace (the emulation lasts only while the session that set it is open, and no other session the harness opens touches it). The unfocused window: main blurs the window, and opens a small second window to take the focus when the page still says it has it. The report shows the page's own focus and motion mark for every window, at its start and end and as each frame trace starts and ends, and whether the hold held: yes only when the page still read focused as the hold was let go, else no and why (failed: it did not start; lost: the page read unfocused then; not read). A before and after whose focus differs are flagged, and so is a window whose hold did not hold in either build. |
 | reg.exe and other processes the app starts in its first 20 s, and process start to window shown | `--starts` cold starts (no session resumed): `watch-starts.ps1` listens before the launch (Win32_ProcessStartTrace, exact, an administrator's; else `__InstanceCreationEvent WITHIN 0.1`, which polls ten times a second and can miss a process shorter than that); main is polled every 50 ms from launch until a window shows, attached to as soon as its inspector answers; the app is checked on both ports straight after (the one attach checked after it is made, not before: the limits below). The start is the trace's own record of main's start (else main's uptime); the poll's resolution is reported, and a start whose first poll already found the window shown is a bound, not a time (the limits below). |
 
@@ -260,8 +260,8 @@ and give `report.cjs` both folders of a build for their spread.
 - The focus hold relies on Chromium keeping focus emulation on while the session that set it stays
   open, whatever other sessions come and go; this has not been watched on the VM yet. The focus
   table says yes only when the page still read focused as the hold was let go.
-- The page reload before Resume has not been watched on the VM yet; if the Resume prompt does not come
-  back, the run records it and stops that N.
+- The page reload before Resume has not been watched on the VM yet; if the Resume sessions window does
+  not come back, the run records it and stops that N.
 
 ## The restore reading (2.1.3-beta.42, WAIT42 PR 7)
 
@@ -304,7 +304,7 @@ gh workflow run ci.yml --ref <branch> -f perf_measure=true -f perf_quick=true   
 | Input | Does |
 | --- | --- |
 | `perf_measure` | Starts `perf-plan`, `perf-measure` and `perf-report`. |
-| `perf_builds` | The builds, in the order of the table: `2.1.2`, `2.1.3-beta.39`, `2.1.3-beta.41` (all pinned: 2.1.3-beta.41 is the build the restore reading is judged against) and `candidate` (this run's own installer: `windows_installer` in the same dispatch, or it refuses). Default `2.1.2,2.1.3-beta.39`. |
+| `perf_builds` | The builds, in the order of the table: any build `builds.json` pins (`2.1.2`, `2.1.3-beta.39`, `2.1.3-beta.41`, the build the restore reading is judged against, and `2.1.3-beta.42`) and `candidate` (this run's own installer: `windows_installer` in the same dispatch, or it refuses). Default `2.1.2,2.1.3-beta.39`. |
 | `perf_parts` | `probes` (1, 10 and 25 tabs, every build twice on one runner, about 29 minutes a run, so about 3 hours for three builds) and `day` (once for each build, about 2 h 15 on the runner). Default both. |
 | `perf_quick` | Both parts shortened to see the harness run. The table says it is not to be quoted. |
 
@@ -468,10 +468,10 @@ start (its own bookkeeping) is in no figure, and the real-CLI check of the progr
   count (the sampler's per-process I/O operations cover the whole process). A function taken from
   `fs` before the probe was put in (a destructured import at start-up) is not seen.
 - The day is one run: its figures have no spread. The probes' processor cells have two.
-- Hook events are sent as the build's own settings file says: 2.1.2 gets them as http POSTs, 2.1.3-beta.39
-  and the candidate, which hold a session through the session helper, as one start of the helper's hook
-  command each. The same 20 events a second at 10 tabs should reach both, but the second route costs a process
-  start for each, and no probes or day processor cell holds that cost (above): the probes send no hook events, and the day
+- Hook events are sent as the build's own settings file says: 2.1.2 gets them as http POSTs, and a build
+  that holds a session through the session helper as one start of the helper's hook command each, except that
+  from 2.1.3-beta.43 a Claude Code session's two tool events are POSTed to its holder on 127.0.0.1. The same
+  20 events a second at 10 tabs should reach both, but the command route costs a process start for each, and no probes or day processor cell holds that cost (above): the probes send no hook events, and the day
   reads the app's processor only through the sampler's 5 s readings. The hooks off/on pairs (above) are the reading
   that does hold it, for the whole machine. What is counted is the number of
   processes started and the commonest names ("Processes started an hour under the app", and the commonest
@@ -509,6 +509,10 @@ refused). It runs the probes' load at 1 and at 10 busy tabs and reads:
   each. A build without the part is said to have none, and that switch is not read; a switch that could not be put on is an
   error of its run, and the run goes on with the next.
 
+Each window also gives what reached it: the terminal output messages a second a tab and, of those, how many came within
+1, 4 and 17 ms of the one before (the parts of one piece of output come close together), and the console hosts of the
+tabs (`conhost.exe` or `OpenConsole.exe`): their private memory a tab and their processor.
+
 A switch counts only when it moves the window's and the GPU process's processor together by more than the two readings
 on either side of it differ, and by more than a point. The table at the top of the output puts the builds side by side
 at each count of tabs. Its processor figures compare only within one leg, like the probes'; its counts, the frames and
@@ -534,6 +538,27 @@ It is run from a dispatch, never by hand on a desktop:
 
     gh workflow run ci.yml --ref <branch> -f perf_measure=true -f perf_parts=drawing -f perf_builds=2.1.2,candidate -f windows_installer=true
     (add -f perf_quick=true to see that it runs: about 35 minutes for one build, and not to be quoted)
+
+## The parts of a piece (2.1.3-beta.43, DRAW43)
+
+`output-parts.cjs` answers one question: a program writes one piece of output in one write; in how many
+parts does a reader of its terminal get it, and how far apart? It runs the program (itself, `--write`: 30 pieces a second in
+the shapes of the stand-in CLI's busy chunks, each write's time kept) on a terminal held the two ways a tab's
+is, `node-pty` in the reading process (2.1.2's way) and the session helper (2.1.3's; its parts are the raw
+frames it sends on the terminal channel, one for each read it makes of its console), each on Windows' own
+console engine and on the bundled one. The app hands the frames that one read of the holder's link brought
+on as one output, so the table also counts outputs: the frames of one read as one. It holds, for each: parts
+a piece, the pieces that came in more than one part, parts a second, the time between the parts of a piece,
+the same four for outputs, the time from a write to its first part, and the time from a key to its echo while output flows and when it is quiet. It starts neither the app nor Electron, writes only
+inside `--work`, and prints no byte of the terminal as it came.
+
+```
+node scripts/perf/output-parts.cjs --work <new folder> --helper <aicc-helper.exe> [--seconds 20]
+```
+
+It is run by hand (it needs the built helper, and `--node-pty` to name a node-pty that has the bundled engine
+when the checkout's own has not). It compares ways of reading a terminal, not builds of the app: how many
+frames one read brings depends on how busy the reader is.
 
 ## Reading a closed page (2.1.3-beta.39, TK1)
 

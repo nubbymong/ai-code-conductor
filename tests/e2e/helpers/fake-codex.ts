@@ -31,7 +31,9 @@
  * Codex's TUI does (SGR reports) and draws one word in reverse video, its
  * selection; typing `unlit` and Enter redraws that row with nothing
  * selected, as Codex does once it has copied it, and says so on the next row.
- * It does not react to a mouse press itself.
+ * It does not react to a mouse press itself. Typing `plain` and Enter stops
+ * the tracking and prints numbered lines into the terminal's own history (#874,
+ * the wheel reading).
  * On Windows it sits behind the same npm-style `.cmd` shim (npm's cmd-shim
  * template), with node's absolute path where the template runs a bare `node`,
  * so it needs no node on the PATH it is given. That fake is a constant inside
@@ -73,6 +75,7 @@ function fakeScript(version: string, mouse: boolean): string {
     '    if (c.includes(String.fromCharCode(3))) return quit()',
     '    typed = (typed + c).slice(-64)',
     `    if (${mouse} && typed.includes('unlit' + String.fromCharCode(13))) { typed = ''; process.stdout.write(picked(false) + ESC + '[6;1H' + 'nothing picked now' + ESC + '[8;1H') }`,
+    `    if (${mouse} && typed.includes('plain' + String.fromCharCode(13))) { typed = ''; process.stdout.write(ESC + '[?1000l' + ESC + '[2J' + ESC + '[H' + Array.from({ length: 120 }, (_, i) => 'row ' + String(i + 1).padStart(3, '0')).join(CRLF)) }`,
     "    if (typed.includes('/exit' + String.fromCharCode(13))) quit()",
     '  })',
     "  process.stdin.on('end', quit)",

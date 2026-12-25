@@ -20,6 +20,10 @@
 // 2.1.3-beta.42 (#861) took it again for a change of behaviour: the launch asks
 // Claude Code for five more hook events (four, then PermissionDenied). Those
 // keys in the recorded hooks blocks are all that differed.
+// 2.1.3-beta.43 took it again for one more: a launch on an added account asks
+// for the user's part of its settings file as the account's copy takes it
+// (userPart), and a typed line on an added account clears what the environment
+// names (CCC_LEFT_OUT) before it starts Claude Code.
 //
 // What is recorded, for each case, in order: the program, arguments, folder
 // and the app's own environment names the terminal was started with (node-pty
@@ -119,7 +123,7 @@ vi.mock('../../../src/main/session-helper/manager', async (importOriginal) => {
 vi.mock('../../../src/main/debug-logger', () => {
   // The refusal to register the home folder for a review is read as the registration itself (reviewReading below), not as the line that says it.
   const keep = (line: string): void => { if (!/_review NOT registered/.test(line) && /\[pty|\[profiles|\[hooks|Claude|claude_review|canvas|took over|kept for this tab/.test(line)) rec('log', line) }
-  return { logInfo: keep, logWarn: keep, logError: keep, logDebug: () => {} }
+  return { logInfo: keep, logWarn: keep, logError: keep }
 })
 vi.mock('../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => h.resources, getDataDirectory: () => h.resources, registerSetupHandlers: () => {}, writeCliSetupPty: () => {} }))
 vi.mock('../../../src/main/logging/logging-service', () => ({ getLogSupervisor: () => null, getTranscriptBinder: () => null }))
@@ -149,7 +153,7 @@ vi.mock('../../../src/main/hooks/session-token-files', async (importOriginal) =>
 }))
 vi.mock('../../../src/main/hooks/per-session-settings', () => ({
   writeLocalSessionSettings: (sid: string, o: Rec) => {
-    rec('writeLocalSessionSettings', { sid, disableWorkflows: o.disableWorkflows, resourcesDir: o.resourcesDir ?? null, allowCanvasTools: o.allowCanvasTools })
+    rec('writeLocalSessionSettings', { sid, disableWorkflows: o.disableWorkflows, resourcesDir: o.resourcesDir ?? null, allowCanvasTools: o.allowCanvasTools, ...(o.accountSettings ? { userPart: 'as the account copy takes it' } : {}) })
     const file = path.join(h.root, 'sessions', `settings-${sid}.json`)
     if (h.settingsFileOk) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, '{}') }
     return file
@@ -167,7 +171,7 @@ vi.mock('../../../src/main/hooks/per-session-settings', () => ({
   getLocalSessionMcpConfigPath: (sid: string) => path.join(h.root, 'sessions', `mcp-${sid}.json`),
   writeLocalSessionStatusUrl: (sid: string, url: string) => { rec('write status-url file', { sid, url }) },
   noteKeptLaunchStatusLine: (sid: string) => { rec('noteKeptLaunchStatusLine', sid) },
-  sessionLaunchedWithoutAppStatusLine: () => false,
+  sessionLaunchedWithoutAppStatusLine: () => false, sessionHooksDisabled: () => false,
 }))
 vi.mock('../../../src/main/claude-account-identity', () => ({
   captureClaudeAccount: (sid: string, profile?: string) => { rec('captureClaudeAccount', { sid, profile: profile ?? null }) },
@@ -285,7 +289,8 @@ function normal(v: unknown, own: boolean = false): unknown {
     const out: Rec = {}
     for (const k of Object.keys(v).sort()) {
       if (own && AMBIENT[k] === (v as Rec)[k]) continue
-      out[k] = normal((v as Rec)[k], k === 'env' ? true : own)
+      // What an added account's typed line clears is its assistant's list (launch-line-left-out.test.ts): here, that it is named.
+      out[k] = own && k === 'CCC_LEFT_OUT' ? '<the names the line clears>' : normal((v as Rec)[k], k === 'env' ? true : own)
     }
     return out
   }

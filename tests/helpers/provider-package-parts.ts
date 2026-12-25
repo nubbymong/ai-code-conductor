@@ -66,7 +66,7 @@ const claudeLocalLaunch: ProviderLocalLaunch = Object.freeze({ start: (request, 
 const OPTIONAL_MEMBERS = [
   'partLease', 'takePartLease', 'holdLease', 'holdHooks', 'forgetHooks', 'gatewayTokenMinted', 'gatewayTokenDropped', 'holdsGatewayToken',
   'hookTranscript', 'hookEvent', 'unbindTelemetry', 'isAsk', 'dropAsk', 'keptConversation', 'keptConversationSource', 'contextRollout',
-  'conversationsOpenElsewhere', 'conversationHeldElsewhere', 'notIndexedKeys', 'factsForTest',
+  'conversationsOpenElsewhere', 'conversationHeldElsewhere', 'notIndexedKeys', 'factsForTest', 'keptRunReportsMoves',
   // S2.7, second part: the Claude Code run part's and tab slot's.
   'noteRunFolder', 'noteTranscript', 'openNotIndexedWindows', 'keepResumeTarget', 'resumeTarget', 'dropResumeTarget', 'takeResumeTarget',
 ] as const satisfies ReadonlyArray<keyof ProviderLifecycle>
@@ -97,7 +97,7 @@ function spawnPartOf(id: string): SpawnPartContract {
 }
 const PARTS: Record<string, Record<string, unknown>> = {
   codex: { localLaunch, lifecycle: lifecycleOf('codex'), spawnPart: spawnPartOf('codex') },
-  claude: { localLaunch: claudeLocalLaunch, lifecycle: lifecycleOf('claude'), spawnPart: spawnPartOf('claude') },
+  claude: { localLaunch: claudeLocalLaunch, lifecycle: lifecycleOf('claude'), spawnPart: spawnPartOf('claude'), recordedByTranscriptBinder: true },
 }
 
 /** The registry mock `mod`, with each package's parts on the provider it

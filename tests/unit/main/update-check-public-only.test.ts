@@ -133,7 +133,7 @@ vi.mock('electron', () => ({ app: { getVersion: () => '2.1.3-beta.39', getPath: 
 vi.mock('../../../src/main/config-manager', () => ({ readConfig: () => ({ updateChannel: 'beta' }) }))
 vi.mock('../../../src/main/registry', () => ({ readRegistry: () => null, writeRegistry: () => true }))
 vi.mock('../../../src/main/data-paths', () => ({ getDataDirectory: () => h.dataDir }))
-vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logError: vi.fn(), logWarn: vi.fn(), logDebug: vi.fn() }))
+vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logError: vi.fn(), logWarn: vi.fn() }))
 
 const { checkGitHubRelease, downloadGitHubRelease, InstallerIntegrityError } = await import('../../../src/main/github-update')
 const { logError } = await import('../../../src/main/debug-logger')

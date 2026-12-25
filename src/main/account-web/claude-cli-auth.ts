@@ -31,13 +31,14 @@ import { promisify } from 'node:util'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { logError, logInfo, logWarn } from '../debug-logger'
-import { gateManagedLaunch, peekGateVerdict } from '../managed-launch-diagnostics'
+import { AUTH_STATUS_LAUNCH_ID, gateManagedLaunch, peekGateVerdict } from '../managed-launch-diagnostics'
 import { getProfileConfigDir, getProfilesRoot, getPrimaryProfileId, withProfileHome, readProfilesStrict, removeProfileIdentityCredentials, checkProfileCredentialFolders, profileCredentialFoldersChecked, profileLaunchRefusal, MAC_NON_PRIMARY_REFUSAL, MAC_NOT_CHECKABLE, MANAGED_LAUNCH_REFUSAL } from '../account-profiles'
 import { acquireProfileConsumer, holdProfileForRun, pendingProfileRefresh } from '../profile-consumers'
 import { isProfileInUseByLiveSession, sessionsOnProfile } from '../claude-account-identity'
 import { DEFAULT_CLI_AUTH_METHOD, PROFILE_ID_RE, isCliAuthMethod, type CliAuthMethod } from '../../shared/account-web-session'
 import { windowsStartCommand } from '../windows-programs'
 import { CLAUDE_NOT_ON_PATH, findClaudeOnWindowsAsync, recentClaudeOnWindows } from '../claude-cli-probe'
+import { withLoginShellFolders } from '../login-shell'
 import { warmFirstStart, FIRST_START_CALLER_BOUND_MS } from '../first-start-warmup'
 import { quitHold } from '../quit-hold'
 import { claudeVersionRunEnv } from '../providers/review-support'
@@ -320,7 +321,7 @@ async function readClaudeCliAuthUncached(profileId: string, runner?: ClaudeCliAu
       // run, asynchronously) before the CLI first runs in its home, and the
       // environment below reads their verdict.
       if (!profileCredentialFoldersChecked(profileId)) await checkProfileCredentialFolders(profileId)
-      const env = Object.assign(withProfileHome({ ...process.env } as Record<string, string>, home, { launchId: 'auth-status', cwd: probeCwd, probe: true, projectGate }), process.platform === 'darwin' ? {} : { HOME: home })
+      const env = withLoginShellFolders(Object.assign(withProfileHome({ ...process.env } as Record<string, string>, home, { launchId: AUTH_STATUS_LAUNCH_ID, cwd: probeCwd, probe: true, projectGate }), process.platform === 'darwin' ? {} : { HOME: home }))
       if (runner) {
         // Once the before-quit teardown has run, the status is not read, on
         // any platform and for any program (quit-hold.ts): the account hold
@@ -522,7 +523,7 @@ async function runLogout(profileId: string, runner: ClaudeCliAuthRunner): Promis
     if (!profileCredentialFoldersChecked(profileId)) await checkProfileCredentialFolders(profileId)
     let env: Record<string, string>
     try {
-      env = Object.assign(withProfileHome({ ...process.env } as Record<string, string>, home, { launchId: 'auth-logout', cwd: runner.cwd, probe: true, projectGate }), process.platform === 'darwin' ? {} : { HOME: home })
+      env = withLoginShellFolders(Object.assign(withProfileHome({ ...process.env } as Record<string, string>, home, { launchId: 'auth-logout', cwd: runner.cwd, probe: true, projectGate }), process.platform === 'darwin' ? {} : { HOME: home }))
     } catch (e) {
       logWarn(`[account-web] profile ${profileId}: the CLI sign-out was refused -- ${(e as Error)?.message ?? String(e)}. Nothing was run.`)
       if (((e as Error)?.message ?? '').includes(MAC_NON_PRIMARY_REFUSAL)) return refusedLogout('mac-not-primary')

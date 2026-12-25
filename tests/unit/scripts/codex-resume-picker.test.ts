@@ -8,7 +8,7 @@ import { makeCodexRolloutNormalizer } from '../../../src/main/logging/codex-roll
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const lib = require('../../../scripts/lib/codex-resume-picker-lib.js') as {
   parseRollout: (text: string) => null | { id: string; cwd: string; model: string; effort?: string; label: string }
-  walkRollouts: (home: string, maxDays: number, cwd: string) => Array<{ id: string; cwd: string; model: string; effort?: string; label: string; mtime: number }>
+  walkRolloutsAsync: (home: string, maxDays: number, cwd: string) => Promise<Array<{ id: string; cwd: string; model: string; effort?: string; label: string }>>
   buildResumeArgs: (uuid: string | null, flags: string[]) => string[]
   shouldFallback: (resumeUuid: string | null, exitStatus: number | null | undefined) => boolean
   shouldUseShell: (cmd: string, platform: string) => boolean
@@ -103,7 +103,7 @@ describe('codex-resume-picker parseRollout', () => {
   })
 })
 
-describe('codex-resume-picker walkRollouts', () => {
+describe('codex-resume-picker walkRolloutsAsync', () => {
   let home: string
 
   beforeEach(() => {
@@ -125,21 +125,21 @@ describe('codex-resume-picker walkRollouts', () => {
     try { rmSync(home, { recursive: true, force: true }) } catch {}
   })
 
-  it('filters to matching cwd only', () => {
-    const out = lib.walkRollouts(home, 30, 'F:\\test\\fixture-cwd')
+  it('filters to matching cwd only', async () => {
+    const out = await lib.walkRolloutsAsync(home, 30, 'F:\\test\\fixture-cwd')
     expect(out).toHaveLength(2)
     for (const r of out) expect(r.cwd).toBe('F:\\test\\fixture-cwd')
   })
 
-  it('returns empty array when no rollouts match', () => {
-    const out = lib.walkRollouts(home, 30, 'F:\\unrelated\\cwd')
+  it('returns empty array when no rollouts match', async () => {
+    const out = await lib.walkRolloutsAsync(home, 30, 'F:\\unrelated\\cwd')
     expect(out).toHaveLength(0)
   })
 
-  it('returns empty array when sessions dir does not exist', () => {
+  it('returns empty array when sessions dir does not exist', async () => {
     const empty = mkdtempSync(join(tmpdir(), 'ccc-codex-empty-'))
     try {
-      const out = lib.walkRollouts(empty, 30, 'F:\\anything')
+      const out = await lib.walkRolloutsAsync(empty, 30, 'F:\\anything')
       expect(out).toHaveLength(0)
     } finally {
       rmSync(empty, { recursive: true, force: true })

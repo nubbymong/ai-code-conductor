@@ -26,7 +26,6 @@ vi.mock('../../../src/main/pty-manager', () => ({
   isSessionLiveOrStarting: () => false,
   isSessionWritable: () => false,
 }))
-vi.mock('../../../src/main/debug-capture', () => ({ logUserInput: vi.fn(), isDebugModeEnabled: () => false }))
 const logInfo = vi.hoisted(() => vi.fn())
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo, logWarn: vi.fn(), logError: vi.fn() }))
 vi.mock('../../../src/main/legacy-version-manager', () => ({ isVersionInstalled: () => true, installVersion: vi.fn() }))

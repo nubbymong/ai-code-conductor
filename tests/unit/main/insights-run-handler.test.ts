@@ -18,8 +18,7 @@ vi.mock('../../../src/main/debug-logger', () => ({
   logInfo: (...a: unknown[]) => { h.logs.push(a.map(String).join(' ')) },
   logWarn: (...a: unknown[]) => { h.logs.push(a.map(String).join(' ')) },
   logError: (...a: unknown[]) => { h.logs.push(a.map(String).join(' ')) },
-  logDebug: () => {}, logTrace: () => {}, setVerboseMode: () => {}, isVerboseMode: () => false, setVerboseBaseline: () => {},
-  setTraceMode: () => {}, isTraceMode: () => false, installGlobalErrorHandlers: () => {}, closeDebugLogger: () => {},
+  installGlobalErrorHandlers: () => {}, closeDebugLogger: () => {},
 }))
 vi.mock('electron', () => ({
   ipcMain: { handle: (ch: string, fn: (event: unknown, ...args: unknown[]) => unknown) => { h.handlers.set(ch, fn) } },

@@ -20,7 +20,7 @@
  *  3. the route's own preparation of the chunk (route.prepare), which runs
  *     only for a current process, as each one's side effects must;
  *  4. the PTY integrity count (PtyIntegrityMonitor.recordPtyData): what the
- *     tab is sent, so the Services page's byte gap compares like with like;
+ *     tab is sent, so the terminal watch's byte gap compares like with like;
  *  5. the Watchdog's feed (WatchdogManager.feedData, through the feed the PTY
  *     manager registers: setSessionOutputWatchdog), a no-op for a session
  *     whose Watchdog is not armed;
@@ -29,26 +29,29 @@
  *     provider seam, never chosen here by a provider's name; the package
  *     decides what a feed does: one that reads no screen does nothing, one
  *     that reads its holder's screen parses nothing);
- *  7. the send.
+ *  7. the copy of what is sent (session-copy.ts, which registers its feed
+ *     here: setSessionOutputCopy), the earlier lines a terminal no longer
+ *     keeps (#848). Every chunk sent is in it, main's own lines included;
+ *  8. the send.
  * With step 6, one call of the registered screen watch (question-watch.ts,
  * #861): a look at whether the session is watched; its read happens later.
  *
- * A feed's throw (step 5 or 6) is the feed's own: the chunk still reaches the
+ * A feed's throw (step 5, 6 or 7) is the feed's own: the chunk still reaches the
  * window. The bytes sent, their order and their timing are each caller's as
  * before; this module changes none of them.
  *
  * Batching (planning read item 6, second half) is not here yet: it waits for
  * the beta.32 baseline numbers. It lands inside emitSessionOutput and nowhere
- * else: step 7 becomes an append to a per-session queue held in this module,
+ * else: step 8 becomes an append to a per-session queue held in this module,
  * flushed on setImmediate for the tab on screen and on a 100-250 ms timer for
- * a hidden one, while steps 1-6 stay per chunk (main's own readers see each
+ * a hidden one, while steps 1-7 stay per chunk (main's own readers see each
  * chunk as it comes, and the SSH flow reads the returned chunk at once).
  * Because every send of the channel passes here, a session's chunks and
  * main's own lines keep their order inside that queue. What must flush the
  * session's queue first is a send on another per-session channel that the
  * renderer orders against this output: the exit, the replay-at-holder-size
  * notice (the renderer matches the next chunk by its length, so that chunk
- * goes alone), the usual-path and plan-mode notes, and the SSH flow state.
+ * goes alone) and the word that ends it, the usual-path and plan-mode notes, and the SSH flow state.
  */
 import { ptyDataChannel } from '../shared/ipc-channels'
 import { getPtyIntegrityMonitor } from './services/pty-integrity-monitor'
@@ -70,6 +73,14 @@ let watchdogFeed: SessionOutputWatchdogFeed | null = null
 /** Registered by question-watch.ts as it loads, so this module loads nothing
  *  more (#861): told of each chunk a session's terminal shows. */
 let screenWatch: ((sessionId: string) => void) | null = null
+
+/** Registered by session-copy.ts as it loads, so this module loads nothing
+ *  more (#848): the text of each chunk sent, in the order it is sent. */
+let outputCopy: ((sessionId: string, data: string) => void) | null = null
+
+export function setSessionOutputCopy(feed: ((sessionId: string, data: string) => void) | null): void {
+  outputCopy = feed
+}
 
 export function setSessionOutputScreenWatch(watch: ((sessionId: string) => void) | null): void {
   screenWatch = watch
@@ -166,6 +177,7 @@ export function emitSessionOutput(
     }
     try { screenWatch?.(sessionId) } catch { /* the watch's own; the chunk still goes */ }
   }
+  try { outputCopy?.(sessionId, data) } catch { /* the copy's own; the chunk still goes */ }
   win.webContents.send(ptyDataChannel(sessionId), data)
   return data
 }

@@ -189,6 +189,7 @@ vi.mock('../../../src/renderer/stores/sshCloseStore', () => ({ forgetSessionBrow
 vi.mock('../../../src/renderer/ptyTracker', () => ({
   hasSpawned: (id: string) => H.spawned.has(id),
   markSpawned: (id: string) => { H.spawned.add(id); const t = ++H.counter.last; H.tokens.set(id, t); return t },
+  markTakenOver: () => {},
   isCurrentSpawn: (id: string, t: number | undefined) => H.spawned.has(id) && t !== undefined && H.tokens.get(id) === t,
   clearSpawned: (id: string) => { H.spawned.delete(id); H.tokens.delete(id) },
   currentSpawnToken: (id: string) => H.tokens.get(id),
@@ -201,7 +202,7 @@ vi.mock('../../../src/renderer/components/TerminalContextMenu', () => ({ default
 // as Settings' save does in the app.
 vi.mock('../../../src/renderer/stores/settingsStore', async () => {
   const { create } = await import('zustand')
-  const useSettingsStore = create(() => ({ settings: { debugMode: false, terminal: { ...H.baseTerminal } } as any }))
+  const useSettingsStore = create(() => ({ settings: { inputBarMaxHeight: 400, terminal: { ...H.baseTerminal } } as any }))
   return {
     useSettingsStore,
     DEFAULT_TERMINAL_SETTINGS: { ...H.baseTerminal },
@@ -212,7 +213,6 @@ vi.mock('../../../src/renderer/stores/pasteHintStore', () => {
   const st = { show: () => {}, notify: () => {}, resolve: () => {} }
   return { usePasteHintStore: Object.assign((sel: any) => sel(st), { getState: () => st }) }
 })
-vi.mock('../../../src/renderer/utils/inputDiagnostics', () => ({ installInputDiagnostics: () => () => {}, describeBytes: () => '' }))
 vi.mock('../../../src/renderer/components/terminal', () => ({ ScrollToBottomButton: () => null }))
 vi.mock('../../../src/renderer/hooks/useStatuslineSubscription', () => ({ useStatuslineSubscription: () => {} }))
 vi.mock('../../../src/renderer/hooks/useEffortSubscription', () => ({ useEffortSubscription: () => {} }))
@@ -235,7 +235,6 @@ const dataListeners = new Map<string, (data: string) => void>()
     onData: vi.fn((id: string, cb: (data: string) => void) => { dataListeners.set(id, cb); return () => { if (dataListeners.get(id) === cb) dataListeners.delete(id) } }),
     onExit: vi.fn(() => () => {}),
   },
-  inputDebug: { enabled: vi.fn(async () => false), log: vi.fn() },
   clipboard: { readText: vi.fn(async () => '') },
   ssh: { onSessionInfo: vi.fn(() => () => {}), onFlowState: vi.fn(() => () => {}) },
 }
@@ -364,7 +363,7 @@ beforeEach(() => {
   H.rect.height = 540
   loadingFamily = null
   releaseLoad = null
-  ;(useSettingsStore as any).setState({ settings: { debugMode: false, terminal: { ...H.baseTerminal } } })
+  ;(useSettingsStore as any).setState({ settings: { inputBarMaxHeight: 400, terminal: { ...H.baseTerminal } } })
   container = document.createElement('div')
   document.body.appendChild(container)
   root = createRoot(container)
@@ -558,7 +557,7 @@ describe('a committed terminal font change reaches the terminals already open', 
 
   it('a change of another setting does nothing to an open terminal: no option set, no fit, no size', async () => {
     await startedOne()
-    commitOther({ debugMode: true })
+    commitOther({ inputBarMaxHeight: 401 })
     commit({ cursorBlink: false })
     await settle()
     expect(term().optionSets).toEqual([])

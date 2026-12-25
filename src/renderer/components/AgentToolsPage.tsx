@@ -39,7 +39,7 @@ import { HarnessPill } from './sidebar/Badges'
 import { REVIEW_TOOL_ROWS, reviewToolView, type ReviewToolKey } from './settings/CodeReviewTools'
 import { SpannerIcon } from '../page-tab-meta'
 import { useSettingsStore, DEFAULT_CONDUCTOR_TOOLS, writeConductorToolSwitch, type ConductorToolsSettings } from '../stores/settingsStore'
-import { useSessionStore } from '../stores/sessionStore'
+import { useSessionsBesidesFigures } from '../lib/sessionsOn'
 import { useHostAccountsStore } from '../stores/hostAccountsStore'
 import { useProviderAccountsStore } from '../stores/providerAccountsStore'
 import { machineLabel, sessionMachine, sshTarget } from '../utils/hostAccounts'
@@ -177,7 +177,7 @@ function StateWord({ id, word, muted }: { id: string; word: string; muted: boole
 
 export default function AgentToolsPage({ active = true, onClose }: { active?: boolean; onClose: () => void }) {
   const settings = useSettingsStore((s) => s.settings)
-  const sessions = useSessionStore((s) => s.sessions)
+  const sessions = useSessionsBesidesFigures()
   const machines = useHostAccountsStore((s) => s.machines)
   const machinesLoaded = useHostAccountsStore((s) => s.loaded)
   const snapshot = useProviderAccountsStore((s) => s.snapshot)

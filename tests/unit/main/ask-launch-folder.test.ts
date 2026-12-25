@@ -60,7 +60,7 @@ vi.mock('electron', () => ({
   safeStorage: { isEncryptionAvailable: () => false },
 }))
 vi.mock('../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => os.tmpdir(), getDataDirectory: () => os.tmpdir(), registerSetupHandlers: () => {}, writeCliSetupPty: () => {} }))
-vi.mock('../../../src/main/debug-logger', () => ({ logInfo: () => {}, logWarn: () => {}, logError: () => {}, logDebug: () => {} }))
+vi.mock('../../../src/main/debug-logger', () => ({ logInfo: () => {}, logWarn: () => {}, logError: () => {} }))
 // The Claude resume's own disk checks are upstream of what is under test: the
 // stub answers as the real helper does when the conversation's folder and
 // transcript exist (canvas-root-provenance.test.ts does the same).
@@ -75,7 +75,7 @@ vi.mock('../../../src/main/logging/transcript-discovery', async (importOriginal)
 vi.mock('../../../src/main/logging/logging-service', () => ({
   getLogSupervisor: () => null,
   // A Restart's self-captured conversation: the exact bind of the run it ends.
-  getTranscriptBinder: () => (h.captured ? { getExactResumeTarget: () => `/transcripts/${UUID}.jsonl`, getLatestTranscriptPath: () => `/transcripts/${UUID}.jsonl` } : null),
+  getTranscriptBinder: () => (h.captured ? { registerRun() {}, notifyTranscriptPath() {}, endRun() {}, getExactResumeTarget: () => `/transcripts/${UUID}.jsonl`, getLatestTranscriptPath: () => `/transcripts/${UUID}.jsonl` } : null),
 }))
 vi.mock('../../../src/main/conductor-mcp-server', () => ({ getConductorMcpPort: () => 0, registerCodexReviewSession: () => {}, registerClaudeReviewSession: () => {}, unregisterCodexReviewSession: () => {}, releaseMcpSessionProvider: () => {} }))
 vi.mock('../../../src/main/providers', async () => (await import('../../helpers/provider-package-parts')).withProviderPackageParts(await (() => ({

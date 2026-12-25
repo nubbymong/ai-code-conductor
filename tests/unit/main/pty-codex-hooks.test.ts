@@ -37,7 +37,7 @@ const h = vi.hoisted(() => ({
   prepareNull: false,
   disposed: [] as string[],
   hooksInstalled: true,
-  exactResult: null as null | { id: string; cwd: string },
+  exactResult: null as null | 'not-the-users' | { id: string; cwd: string },
   refuted: false,
   wdStarts: [] as Array<{ sid: string; info: Record<string, unknown> }>,
   wdFeeds: [] as string[],
@@ -46,6 +46,7 @@ const h = vi.hoisted(() => ({
   failTelemetry: false,
   failSpawn: false,
   warns: [] as string[],
+  infos: [] as string[],
   removedFiles: [] as string[],
   clearedAccounts: [] as string[],
 }))
@@ -80,6 +81,7 @@ vi.mock('electron', () => ({
 vi.mock('../../../src/main/debug-logger', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/main/debug-logger')>()),
   logWarn: (...a: unknown[]) => { h.warns.push(a.map(String).join(' ')) },
+  logInfo: (...a: unknown[]) => { h.infos.push(a.map(String).join(' ')) },
 }))
 // [host] The real logger kept above keeps its log inside the test's own folder, never
 // the installed app's (tests/helpers/test-data-dir.ts).
@@ -132,7 +134,7 @@ vi.mock('../../../src/main/hooks', () => ({
   }),
   isExactBindSourceActive: () => true,
 }))
-vi.mock('../../../src/main/hooks/session-hooks-writer', () => ({ injectHooks: () => {} }))
+vi.mock('../../../src/main/hooks/session-hooks-writer', () => ({ injectHooks: () => true }))
 vi.mock('../../../src/main/hooks/per-session-settings', () => ({
   writeLocalSessionSettings: () => '/nonexistent/settings.json',
   removeLocalSessionSettings: (sid: string) => { h.removedFiles.push(`settings:${sid}`) },
@@ -209,7 +211,7 @@ beforeEach(() => {
   exitAll()
   h.ptys = []; h.built = []; h.sources = []; h.registered = []; h.unregistered = []; h.prepared = []; h.disposed = []
   h.gatewayListening = true; h.hooksInstalled = true; h.exactResult = null; h.refuted = false; h.wdStarts = []; h.wdFeeds = []; h.failCapture = false
-  h.failBuild = false; h.failTelemetry = false; h.failSpawn = false; h.prepareNull = false; h.warns = []; h.removedFiles = []; h.clearedAccounts = []
+  h.failBuild = false; h.failTelemetry = false; h.failSpawn = false; h.prepareNull = false; h.infos = []; h.warns = []; h.removedFiles = []; h.clearedAccounts = []
 })
 
 describe('a Codex launch and its hooks (rows 43, 46, 47, 63)', () => {
@@ -465,6 +467,21 @@ describe('a hook\'s transcript path: the exact claim (P3.5, P3.6 limits)', () =>
     start(SID, 'a')
     noteCodexHookTranscript(SID, '/elsewhere/rollout.jsonl')
     expect(h.warns.filter((w) => w.includes(`Codex session ${SID}: a hook named a transcript`)).length).toBe(2)
+  })
+
+  it('#878: a transcript the user did not start (a sub-agent\'s) is handed to the watch once a launch, however its hooks alternate, and is no warning', () => {
+    start(SID, 'a')
+    const one = rollout('a', ID_A)
+    const two = rollout('a', ID_B)
+    h.exactResult = 'not-the-users'
+    for (const p of [one, two, one, two, one]) expect(noteCodexHookTranscript(SID, p)).toBe(true)
+    expect(source(SID).noteExactRollout).toHaveBeenCalledTimes(2)
+    expect(h.warns.filter((w) => w.includes('a hook named'))).toEqual([])
+    expect(h.infos.filter((w) => w.includes(`Codex session ${SID}: a hook named a transcript the user did not start`)).length).toBe(2)
+    // A new launch asks again.
+    start(SID, 'a')
+    noteCodexHookTranscript(SID, one)
+    expect(source(SID).noteExactRollout).toHaveBeenCalledTimes(1)
   })
 
   it('round 1 (Q3): a released claim\'s path is handed to the watch again when a hook names it again', () => {

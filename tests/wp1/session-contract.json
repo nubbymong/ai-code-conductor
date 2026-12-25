@@ -12,7 +12,8 @@
       "depthBySession",
       "toolDepthBySession",
       "mainTranscriptBySession",
-      "namesAgentsBySession"
+      "namesAgentsBySession",
+      "workBySession"
     ],
     "src/main/canvas/canvas-evidence.ts": [
       "lastCaptureAt"
@@ -54,7 +55,7 @@
       "captured",
       "remoteProfileBySession",
       "watched",
-      "lastMtimeMs"
+      "lastReadBySession"
     ],
     "src/main/attention-state.ts": [
       "idleMarks",
@@ -282,7 +283,8 @@
           "depthBySession",
           "toolDepthBySession",
           "mainTranscriptBySession",
-          "namesAgentsBySession"
+          "namesAgentsBySession",
+          "workBySession"
         ]
       }
     },
@@ -314,6 +316,10 @@
           "lastBySession"
         ]
       }
+    },
+    "earlierOutput": {
+      "holdIn": "src/main/session-copy.ts",
+      "stores": {}
     },
     "browserView": {
       "holdIn": "src/main/webview-manager.ts",

@@ -37,6 +37,8 @@ describe('codex rollout parsing', () => {
     const sl = withAllowance(mapped, allowance)
     expect(sl.sessionId).toBe('sid-test')
     expect(sl.model).toBe(meta.model)
+    // Which conversation it is of: a tab that moves to another (/resume) says so.
+    expect(sl.conversationId).toBe(meta.id)
     expect(sl.inputTokens).toBeGreaterThanOrEqual(0)
     expect(sl.rateLimitCurrent).toBe(1)
     expect(sl.rateLimitCurrentResets).toBe(new Date(1777544035 * 1000).toISOString())

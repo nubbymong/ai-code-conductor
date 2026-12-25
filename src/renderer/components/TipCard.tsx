@@ -151,7 +151,7 @@ export default function TipCard({ onClose, onNavigate, sidebarCollapsed }: Props
   // Escape closes -- window CAPTURE with explicit arbitration, deliberately
   // not `useDialogEscape`. That hook's innermost-wins reasoning assumes
   // dialogs mount inside each other in one commit; this card is long-lived
-  // and non-blocking, so a real dialog opened LATER (CloseDialog, the window
+  // and non-blocking, so a real dialog opened LATER (the close dialog, the window
   // picker) registers later and would LOSE Escape to a tip. The bubble phase
   // is not the answer either: xterm cancels Escape at its own textarea
   // (preventDefault + stopPropagation), so a bubble listener never hears the

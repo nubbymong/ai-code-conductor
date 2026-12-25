@@ -53,7 +53,7 @@ api.onNavigated = vi.fn(() => () => {})
 const acct = (window as any).electronAPI.accountWeb
 
 const { default: WebviewPane } = await import('../../../src/renderer/components/WebviewPane')
-const { default: ResumeSessionsPrompt } = await import('../../../src/renderer/components/ResumeSessionsPrompt')
+const { default: ResumeWindow } = await import('../../../src/renderer/components/ResumeWindow')
 const { useWebviewStore } = await import('../../../src/renderer/stores/webviewStore')
 const { useBrowserStore } = await import('../../../src/renderer/stores/browserStore')
 const { usePaneOcclusionStore } = await import('../../../src/renderer/stores/paneOcclusionStore')
@@ -436,41 +436,31 @@ describe('the claude.ai account view (artifacts) under a menu: the owner report'
   })
 })
 
-// The startup resume card is not a menu: the user may leave it up while they work. If it
-// held the menu flag it would freeze a pane that is already open as a still image, and a
-// pane opened meanwhile would park, a blank placeholder, until the card was answered.
-describe('a long-lived card is not a menu: the pane stays live beside the startup resume card', () => {
-  const renderWithCard = () => {
+// The Resume sessions window covers the whole shell (2.1.3-beta.43, #825): a native pane would paint over it, so it gives way while the
+// window is up, as under any dialog.
+describe('the Resume sessions window covers the shell: a pane under it gives way while it is up', () => {
+  const renderWithWindow = () => {
     act(() => {
       root.render(React.createElement(React.Fragment, null,
         React.createElement(WebviewPane, { sessionId: 's1', isActive: true } as never),
-        React.createElement(ResumeSessionsPrompt, { sessions: [{ id: 'a', label: 'Web App' }], onResume: () => {}, onDontOpen: () => {} } as never)))
+        React.createElement(ResumeWindow, { sessions: [{ id: 'a', label: 'Web App' }], standing: { answers: {}, done: true, slow: false }, onResume: () => {}, onDontOpen: () => {} } as never)))
     })
   }
 
-  it('a browser pane opened while the card is up opens and stays live: no hide, no photo', async () => {
+  it('a browser pane under the window is hidden while it is up', async () => {
     openPage()
-    renderWithCard()
+    renderWithWindow()
     await wait(30)
-    expect(container.querySelector('#resume-sessions-heading')).toBeTruthy()
-    expect(api.open).toHaveBeenCalledTimes(1)
-    expect(lastVisible()).toBe(true)
-    expect(visibles()).not.toContain(false)
-    expect(api.capture).not.toHaveBeenCalled()
-    expect(stillEl()).toBeNull()
-    const occlusion = usePaneOcclusionStore.getState()
-    expect([occlusion.menus, occlusion.overlays]).toEqual([0, 0])
+    expect(container.querySelector('#resume-window-title')).toBeTruthy()
+    expect(usePaneOcclusionStore.getState().overlays).toBe(1)
+    expect(visibles().at(-1) ?? false).toBe(false)
   })
 
-  it('the artifacts pane too: it opens beside the card and is never hidden for it', async () => {
+  it('the artifacts pane too', async () => {
     openArtifacts()
-    renderWithCard()
+    renderWithWindow()
     await wait(30)
-    expect(container.querySelector('#resume-sessions-heading')).toBeTruthy()
-    expect(acct.paneOpen).toHaveBeenCalledTimes(1)
-    expect(accountVisibles().at(-1)).toBe(true)
-    expect(accountVisibles()).not.toContain(false)
-    expect(acct.paneCapture).not.toHaveBeenCalled()
-    expect(stillEl()).toBeNull()
+    expect(container.querySelector('#resume-window-title')).toBeTruthy()
+    expect(accountVisibles().at(-1) ?? false).toBe(false)
   })
 })

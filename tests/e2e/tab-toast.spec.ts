@@ -25,6 +25,10 @@
  *   copied"), through the right-click's paste or its menu's Paste. The
  *   terminal, the strip and the command row are measured before it, while it
  *   is up and after it went (its own 5 s): none of them moves.
+ * - A broadcast one tab missed (#880): the first tab's stand-in draws
+ *   Claude Code's ready, empty prompt box, the second's draws none. The
+ *   broadcast is pressed in the first, a page is opened and closed, and both
+ *   tabs' toasts are read.
  * - A canvas decision not delivered: the app's decision record is seeded
  *   with a review for the second tab, which the app's start reads back as
  *   not delivered ("app restarted"). It keeps that reason once the tab's new
@@ -73,9 +77,11 @@ const TAB_1 = 'toast-e2e-1'
 const TAB_2 = 'toast-e2e-2'
 /** A tab on another machine (a Mac whose name resolves nowhere). */
 const TAB_3 = 'toast-e2e-3'
+/** The broadcast button. */
+const CAST = 'cbtoastcast'
 const MAC_HOST = 'mac-studio.invalid'
 const MAC_DID = 'e'.repeat(32)
-/** The sentence main gives the outcome `signed-out` (shared/clipboard-paste.ts PASTE_NOTES). */
+/** The sentence main gives the outcome `signed-out` (shared/picture-words.ts, the row's note). */
 const SIGNED_OUT_NOTE = 'Image paste needs this account signed in on that machine\'s own screen.'
 /** What main answers to machines:remote:state: one Mac nobody is signed into (and that sleeps when idle). */
 const macState = (): Record<string, unknown> => ({
@@ -110,10 +116,16 @@ function standInScript(): string {
     "if (argv.includes('--version') || argv.includes('-v')) { process.stdout.write('2.1.332 (Claude Code)' + String.fromCharCode(10)); process.exit(0) }",
     // A check the app runs through pipes (not a tab): answer nothing.
     'if (!process.stdin.isTTY) process.exit(0)',
-    "process.stdout.write('Tab toast stand-in: ready' + String.fromCharCode(13, 10))",
+    // Claude Code's ready prompt box with what was typed into it; in the folder that misses, no box.
+    "const box = !process.cwd().endsWith('work-miss')",
+    "const crlf = String.fromCharCode(13, 10), rule = () => String.fromCharCode(0x2500).repeat(process.stdout.columns || 80)",
+    "let draft = ''",
+    "const draw = () => process.stdout.write(String.fromCharCode(27) + '[2J' + String.fromCharCode(27) + '[H' + 'Tab toast stand-in: ready' + crlf + (box ? rule() + crlf + String.fromCharCode(0x276f) + ' ' + draft + crlf + rule() + crlf + '  ? for shortcuts' + crlf : ''))",
+    'draw()',
+    "process.stdout.on('resize', draw)",
     'if (process.stdin.setRawMode) process.stdin.setRawMode(true)',
     "process.stdin.setEncoding('utf8')",
-    "process.stdin.on('data', (c) => { if (c.includes(String.fromCharCode(3))) process.exit(0) })",
+    "process.stdin.on('data', (c) => { if (c.includes(String.fromCharCode(3))) process.exit(0); for (const ch of c.replace(new RegExp(String.fromCharCode(27) + '\\\\[[0-9;]*~', 'g'), '')) draft = ch === String.fromCharCode(13) ? '' : ch < ' ' ? draft : draft + ch; draw() })",
     "process.stdin.on('end', () => process.exit(0))",
     'setInterval(() => {}, 60000)',
     '',
@@ -139,9 +151,11 @@ function installStandIn(dir: string): string {
 function seed(dataDir: string): void {
   const work = path.join(dataDir, 'work')
   fs.mkdirSync(work, { recursive: true })
+  const missing = path.join(dataDir, 'work-miss')
+  fs.mkdirSync(missing, { recursive: true })
   const sessions = [
     ...[TAB_1, TAB_2].map((id, i) => ({
-      id, label: `Toast ${i + 1}`, workingDirectory: work, color: i === 0 ? '#89b4fa' : '#a6e3a1', sessionType: 'local', provider: 'claude',
+      id, label: `Toast ${i + 1}`, workingDirectory: i === 0 ? work : missing, color: i === 0 ? '#89b4fa' : '#a6e3a1', sessionType: 'local', provider: 'claude',
     })),
     {
       id: TAB_3, label: 'Toast 3', workingDirectory: '~/work', color: '#f9e2af', sessionType: 'ssh', provider: 'claude',
@@ -151,6 +165,8 @@ function seed(dataDir: string): void {
   const config = path.join(dataDir, 'resources', 'CONFIG')
   fs.mkdirSync(config, { recursive: true })
   fs.writeFileSync(path.join(config, 'session-state.json'), JSON.stringify({ sessions, activeSessionId: TAB_1, savedAt: Date.now() }, null, 2))
+  // With no scope a button shows in no config's bar, so the case could not press it.
+  fs.writeFileSync(path.join(config, 'commands.json'), JSON.stringify([{ id: CAST, label: 'Cast', kind: 'prompt', target: 'claude', prompt: 'toast broadcast', broadcast: true, color: '#89B4FA', scope: 'global', order: 0 }]))
   const canvas = path.join(dataDir, 'resources', 'canvas')
   fs.mkdirSync(canvas, { recursive: true })
   fs.writeFileSync(path.join(canvas, 'decision-inbox.json'), JSON.stringify({
@@ -247,7 +263,7 @@ test.describe('A tab\'s notice is its toast', () => {
     const area = await ctx.app.evaluate(({ screen }) => screen.getPrimaryDisplay().workArea)
     const win = await ctx.app.browserWindow(ctx.page)
     await win.evaluate((w, b) => { w.setBounds(b); w.show() }, { x: area.x, y: area.y, width: Math.min(1280, area.width), height: Math.min(720, area.height) })
-    const prompt = ctx.page.getByRole('dialog', { name: /Resume previous sessions/i })
+    const prompt = ctx.page.getByRole('dialog', { name: /Resume sessions/i })
     await expect(prompt).toBeVisible({ timeout: 30_000 })
     await prompt.getByRole('button', { name: 'Resume' }).click()
     await ctx.page.locator('[data-testid="panel-tab-running"]').click()
@@ -485,9 +501,10 @@ test.describe('A tab\'s notice is its toast', () => {
     record('machines-lit', { dark: tint })
     expect(tint).not.toBe('rgba(0, 0, 0, 0)')
     await page().mouse.move(5, 5)
-    // The words of the row stand clear of the light's edge.
-    const [edge, words] = [(await lit.boundingBox())!, (await lit.getByTestId('machines-bar-setup-name').boundingBox())!]
-    expect(words.x - edge.x).toBeGreaterThanOrEqual(6)
+    // The words of the row stand clear of the light's edge. Both are read in one look: the bar slides in (gh-panel-in,
+    // 12 px), so two looks would measure the slide with them.
+    const clear = await lit.evaluate((row) => row.querySelector('[data-testid="machines-bar-setup-name"]')!.getBoundingClientRect().x - row.getBoundingClientRect().x)
+    expect(clear).toBeGreaterThanOrEqual(6)
     await whole('tab-toast-machines-page.png')
     await theme('light')
     await whole('tab-toast-machines-page-light.png')
@@ -495,5 +512,25 @@ test.describe('A tab\'s notice is its toast', () => {
     await held.evaluate((el) => (el as Element).remove())
     // Its one run over: the row is as every other row, and nothing lights it again.
     await expect(page().locator('[data-testid="machines-bar-setup-row"][data-arrived]')).toHaveCount(0, { timeout: 10_000 })
+  })
+
+  test('a broadcast one tab missed: the pressed tab keeps its note across a page opened and closed, the missed tab says so with Send again (#880)', async () => {
+    test.setTimeout(60_000)
+    await showTab(TAB_1)
+    await page().locator(`[data-testid="command-chip"][data-command-id="${CAST}"]`).click()
+    await page().locator('[data-testid="broadcast-chooser-send"]').click()
+    // Another tab opened and closed while the sessions answer: the Machines page.
+    await page().locator('aside [data-tour="nav-machines"]').click()
+    await expect(page().locator('[data-testid="tab-pages"] [data-testid="page-tab"][data-page="machines"]')).toHaveAttribute('aria-current', 'page', { timeout: 15_000 })
+    await page().keyboard.press('Control+w')
+    await showTab(TAB_1)
+    // A send that missed a tab is counted by the miss: the other tab took it and this note names the one that did not (#888).
+    await expect(page().getByTestId('tab-toast-text')).toContainText('Not delivered to Toast 2', { timeout: 30_000 })
+    await expect(toastOpen()).toHaveCount(1)
+    record('broadcast-pressed', await page().getByTestId('tab-toast-text').innerText())
+    await showTab(TAB_2)
+    await expect(page().getByTestId('tab-toast-text')).toContainText('Not sent', { timeout: 15_000 })
+    await expect(page().getByTestId('tab-toast-action')).toHaveText('Send again')
+    record('broadcast-missed', await page().getByTestId('tab-toast-text').innerText())
   })
 })

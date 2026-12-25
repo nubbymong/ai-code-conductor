@@ -609,6 +609,14 @@ describe("this computer's own sign-in asks before it is signed out or archived",
     await click(one('accounts-bar-menu', rowOf(registryKey(1))))
     expect(inBody('accounts-bar-menu-sign-out')).toBeNull()
   })
+
+  // A sign-in that failed can leave a sign-in file behind that only the tool's
+  // own sign-out clears, and the account reads signed out meanwhile.
+  it('a signed-out account whose sign-in just failed offers Sign out', async () => {
+    const actions = await draw(withRegistry(troubleSeed(), 1, { signInFailed: true }))
+    await pickMenu(rowOf(registryKey(1)), 'sign-out')
+    expect(actions.signOut).toHaveBeenCalledWith(rk(1))
+  })
 })
 
 describe('the name, colour and links of a line’s account', () => {

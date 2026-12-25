@@ -2,8 +2,8 @@
  * 2.1.3-beta.42 (lane MACP41, stage 9, #814): where a machine whose record already knows its system refuses a connection, the
  * note of a tab that started nothing names the setting no Check can read and its place, as something to check. A machine whose
  * system is not known yet, a Linux machine and a refusal of another kind say the built words alone. A Check's answer names no
- * setting: the only surface that draws it is the Machines page's toast, one cut line that goes in 4 s and takes no hover, so a
- * setting named there reaches nobody. PURE: the real RemoteMachines and the real tab start over a fake ssh; nothing reaches a
+ * setting (the page draws it in a toast of one cut line that goes in 4 s and takes no hover); its record keeps how far the try
+ * got, so the machine's bar names it (lane MACP43: machines-owner-needs-check.test.tsx). PURE: the real RemoteMachines and the real tab start over a fake ssh; nothing reaches a
  * machine.
  */
 import { describe, it, expect, afterEach } from 'vitest'
@@ -140,6 +140,9 @@ describe('a tab on an account that started nothing because the machine refused t
   it('a tab its machine keeps, refused the sign-in: the setting is named once', async () => {
     const note = await noteOf(MAC, 'dev@mac.lan: Permission denied (publickey,password,keyboard-interactive).\r\n', { ...ON_AN_ACCOUNT, kind: 'until-ended' })
     expect(note.split(LOGIN)).toHaveLength(2)
+    // Lane MACP43: the next step once too, and no doubled full stop.
+    expect(note.split('Press Check on the Machines page')).toHaveLength(2)
+    expect(note).not.toContain('..')
   })
 })
 
@@ -308,6 +311,44 @@ describe('a Check of a machine that refused the connection', () => {
     expect(r.message?.endsWith(' did not pass its check: mac.lan could not be reached: it refused the connection.')).toBe(true)
     expect(r.message).not.toContain('Remote Login')
     expect(m.list()[0].check.detail).toBe('mac.lan could not be reached: it refused the connection.')
+    // Lane MACP43: how far it got is kept, closed, and the card is given it with its last Check.
+    expect(m.list()[0].check.reach).toEqual({ how: 'refused' })
+    expect(m.views(() => SHA)[0].lastCheck.reach).toEqual({ how: 'refused' })
+  })
+
+  // Lane MACP43: what the sign-in was not given is kept too, so a cancelled question names no setting on the page.
+  it.each([
+    ['a password question the user cancels', { typed: null }, 'not-given'],
+    ['a saved password the Mac refuses', { saved: 'not it' }, 'password'],
+  ] as const)('%s: the record says the sign-in was refused, and how', async (_name, ask, missed) => {
+    let down = false
+    const host: FakeHost = macHost(() => down)
+    const ssh = new FakeSsh(host)
+    const m = new RemoteMachines({ runner: ssh, store: memoryStore(), bundled: async () => ({ ok: true, helpers: [MAC_HELPER] }), readFile: async () => Buffer.alloc(4096, 7), inUse: () => 0, log: () => {} })
+    const q = await m.prepare(CONFIGS, 'cfg-mac')
+    if (!q.ok) throw new Error(q.message)
+    expect((await m.add(q.token)).ok).toBe(true)
+    down = true
+    const broker = askpass({ host: MAC.host, ...ask })
+    ssh.signIn = broker
+    host.signIn = async (c: ExecCall) => {
+      const token = c.env?.[ASKPASS_TOKEN_ENV]
+      if (token) await broker.answer(`AICC-ASKPASS 1 ${token} ${Buffer.from(`dev@${MAC.host}'s password: `, 'utf8').toString('hex')}`)
+      return ssh.children[ssh.calls.indexOf(c)].killed ? { code: 255 } : { code: 255, stderr: `dev@${MAC.host}: Permission denied (publickey,password).\r\n` }
+    }
+    expect((await m.check(m.list()[0].did)).ok).toBe(false)
+    expect(m.list()[0].check.reach).toEqual({ how: 'sign-in', missed })
+  })
+
+  // The record is a file: what it holds of a failed Check is read strictly.
+  it.each([
+    ['a state this build does not know: nothing is kept', { how: 'somewhere', missed: 'password' }, undefined],
+    ['a miss it does not know: the state alone', { how: 'sign-in', missed: 'somehow' }, { how: 'sign-in' }],
+  ])('a record with %s', (_name, reach, want) => {
+    const store = memoryStore()
+    store.value = { v: 1, installId: 'f'.repeat(32), machines: [{ ...MAC, check: { at: 1, ok: false, detail: 'refused.', reach } }] }
+    const m = new RemoteMachines({ runner: new FakeSsh(macHost(() => true)), store, bundled: async () => ({ ok: true, helpers: [MAC_HELPER] }), readFile: async () => Buffer.alloc(4096, 7), inUse: () => 0, log: () => {} })
+    expect(m.list()[0].check.reach).toEqual(want)
   })
 
   it('at Add, with no record yet, nothing is added to the words', async () => {

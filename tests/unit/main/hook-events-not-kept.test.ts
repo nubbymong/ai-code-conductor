@@ -23,7 +23,7 @@ import vm from 'node:vm'
 import { BrowserWindow, ipcMain } from 'electron'
 import type { HookEvent } from '../../../src/shared/hook-types'
 import { IPC } from '../../../src/shared/ipc-channels'
-import { logTrace, logWarn, logInfo } from '../../../src/main/debug-logger'
+import { logWarn, logInfo } from '../../../src/main/debug-logger'
 import { appKnowledgeMarkdown } from '../../../src/shared/app-knowledge'
 
 vi.mock('../../../src/main/config-manager', () => ({ readConfig: () => null }))
@@ -130,7 +130,7 @@ describe('memory: 25 sessions x 2,000 events of ~8 KB leave main holding under 2
   /** The suite's logger is a mock that records the arguments of every call (the
    *  gateway traces each event), and so does the status spy (the helper path reads
    *  it at each event) with each result it gave: that is the test's memory, not main's. */
-  const forgetLogCalls = () => { vi.mocked(logTrace).mockClear(); vi.mocked(logWarn).mockClear(); vi.mocked(logInfo).mockClear(); statusSpy.mockClear() }
+  const forgetLogCalls = () => { vi.mocked(logWarn).mockClear(); vi.mocked(logInfo).mockClear(); statusSpy.mockClear() }
   /** `drive(n)` takes n events for each session. A short run goes first, so what
    *  a first event costs once (compiled code, a regular expression's tables) is
    *  not read as what each event keeps. */

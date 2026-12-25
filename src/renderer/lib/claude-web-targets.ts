@@ -5,6 +5,7 @@ import { trackUsage } from '../stores/tipsStore'
 import { sshMappedProfileId } from '../utils/sessionLaunch'
 import { sessionProviderAccount } from '../utils/accountChip'
 import { isOpaqueId } from '../../shared/providers/ids'
+import { isClosedSentence } from '../../shared/browser-store'
 import type { ProviderId } from '../../shared/types'
 import type { AccountsSnapshot } from '../../shared/providers'
 
@@ -113,6 +114,24 @@ export function codexWebActionAccountId(
   return isOpaqueId(account.id, 'account') ? account.id : undefined
 }
 
+/** Whose web page a sign-in, or Open artifacts, was for: the account's own. */
+export type AccountPage = { profileId: string } | { accountId: string }
+
+/**
+ * A web sign-in or Open artifacts that found the page closed: the account's own
+ * page opens over the session, brought to the front, where the words and what
+ * can be done stand. One rule for every assistant's account. True when that was
+ * the answer and a session took it.
+ */
+export function showClosedSignIn(r: { ok: boolean; error?: string } | undefined, sessionId: string | null, page: AccountPage): boolean {
+  if (!r || r.ok || !isClosedSentence(r.error) || !sessionId) return false
+  useSessionStore.getState().setActiveSession(sessionId)
+  const panes = useWebviewStore.getState()
+  if ('accountId' in page) panes.openCodexAccountPane(sessionId, page.accountId)
+  else panes.openAccountPane(sessionId, page.profileId)
+  return true
+}
+
 /**
  * Open an account's artifacts per the global setting. 'window' (default) is
  * exactly today's IPC path; 'pane' hosts #475's claude.ai account surface in a
@@ -133,6 +152,6 @@ export function openArtifactsPerSetting(profileId: string, preferredSessionId?: 
   }
   void window.electronAPI.accountWeb
     ?.openArtifacts?.(profileId)
-    .then((r) => { if (r && !r.ok) alert(`Could not open artifacts for this account: ${r.error}`) })
+    .then((r) => { if (r && !r.ok && !showClosedSignIn(r, paneHostSession(preferredSessionId, true), { profileId })) alert(`Could not open artifacts for this account: ${r.error}`) })
     .catch(() => alert('Could not open artifacts — the app could not reach the account window.'))
 }

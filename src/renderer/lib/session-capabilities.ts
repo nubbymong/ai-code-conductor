@@ -20,6 +20,7 @@
  */
 import type { Session } from '../stores/sessionStore'
 import type { CommandPlace } from './command-place'
+import { unknownAssistantOf } from '../../shared/providers/ids'
 
 export type CommandTarget = 'claude' | 'partner'
 export type AgentId = 'claude' | 'codex'
@@ -86,11 +87,18 @@ export interface SessionCapabilities {
 
 const AGENT_NAMES: Record<AgentId, string> = { claude: 'Claude', codex: 'Codex' }
 
+/** Why a session on another machine shows nothing of its transcripts: its machine, not read. */
+export function transcriptsNotRead(machineName?: string, remoteHost?: string): string {
+  const where = machineName || remoteHost
+  return where ? `${where}: not read` : 'Not read'
+}
+
 export function sessionCapabilities(session: CapabilitySource | null | undefined, machineName?: string): SessionCapabilities {
   const provider: AgentId = session?.provider === 'codex' ? 'codex' : 'claude'
   const shellOnly = !!session?.shellOnly
   const ssh = session?.sessionType === 'ssh'
-  const agent: AgentId | null = shellOnly ? null : provider
+  // An assistant this version does not have is no agent of this version's: nothing is typed, offered or counted as one.
+  const agent: AgentId | null = shellOnly || unknownAssistantOf(session?.provider) !== undefined ? null : provider
   const logsEmptyReason: LogsEmptyReason | null = shellOnly ? 'shell-only' : ssh ? 'ssh' : null
   const mainRunsOn: 'local' | 'remote' = ssh ? 'remote' : 'local'
   // #86: the partner shell runs on the session's own machine, exactly as

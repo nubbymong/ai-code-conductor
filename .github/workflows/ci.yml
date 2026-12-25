@@ -20,6 +20,7 @@ on:
   # remote-helper-e2e when the dispatch names them (probe_p19, probe_p21,
   # snap_e2e, remote_helper_e2e; snap_e2e_paste adds the Snap spec's clipboard
   # paste part to snap-e2e), paste-e2e when paste_e2e names its part,
+  # terminal-memory and window-screen when terminal_memory is set (2.1.3-beta.43, lane MEM43),
   # remote-host-facts and remote-host-facts-linux when remote_host_facts is
   # set (plan 2.1.3-beta.30, step L7.1), and remote-host-facts-macos with them
   # (2.1.3-beta.42, lane REACH41, PR 1), vision-browser-probe when
@@ -84,7 +85,7 @@ on:
         required: false
         default: false
       snap_e2e:
-        description: 'Run the Snap end-to-end check (snap-e2e) on the Windows runner: the built app, its Snap button and the helper''s capture mode on the runner''s own desktop, plus one capture from a basic-user token, then the Account usage page''s layout check, the window''s motion check, the tab toast layout check, the sidebar refresh shots, the Services usage shots, the Sentinel shots, the Logs shots, the title bar statuses shots, the command button shots, the config editor shots, the Cloud Agents page check, the sidebar group drag check, the hang record check, the crash keepers check, the session restore check, the first launch after an update check, the upgrade Codex question check, the stamped-ahead release notes check and the Codex right press check in the same built app; the readings are uploaded'
+        description: 'Run the Snap end-to-end check (snap-e2e) on the Windows runner: the built app, its Snap button and the helper''s capture mode on the runner''s own desktop, plus one capture from a basic-user token, then the Account usage page''s layout check, the window''s motion check, the tab toast layout check, the sidebar refresh shots, the Services usage shots, the Sentinel shots, the Logs shots, the title bar statuses shots, the command button shots, the config editor shots, the Cloud Agents page check, the sidebar group drag check, the hang record check, the crash keepers check, the session restore check, the first launch after an update check, the upgrade Codex question check, the stamped-ahead release notes check and the Codex right press check in the same built app, and, in a job of its own (back-after-update), the check that every tab is back after an update; the readings are uploaded'
         type: boolean
         required: false
         default: false
@@ -148,6 +149,13 @@ on:
         type: boolean
         required: false
         default: false
+      # 2.1.3-beta.43, lane MEM43 (issue 848): the window's memory checks (the
+      # terminal-memory and window-screen jobs). Off unless a dispatch sets it.
+      terminal_memory:
+        description: 'Run the checks of issue 848 on windows-2025 and macos-15, with the built app: terminal-memory (full terminals widened and narrowed ten times; the typed-array bytes the window holds are judged; the same job judges how many WebGL contexts tab changes leave and what the graphics process holds) and window-screen (the order of the events a change of screen sends, and the window coming back to its own screen); every reading is uploaded'
+        type: boolean
+        required: false
+        default: false
       # 2.1.3-beta.40, OPT40 PR 1: the performance harness on GitHub-hosted
       # Windows runners (the perf-plan, perf-measure and perf-report jobs).
       perf_measure:
@@ -156,7 +164,7 @@ on:
         required: false
         default: false
       perf_builds:
-        description: 'With perf_measure: the builds to measure, in the order of the table, from 2.1.2, 2.1.3-beta.39, 2.1.3-beta.41 and candidate (this run''s own installer: needs windows_installer too)'
+        description: 'With perf_measure: the builds to measure, in the order of the table, from the builds pinned in scripts/perf/builds.json and candidate (this run''s own installer: needs windows_installer too)'
         type: string
         required: false
         default: '2.1.2,2.1.3-beta.39'
@@ -170,6 +178,13 @@ on:
         type: boolean
         required: false
         default: false
+      # (#871) GitHub allows a workflow 25 inputs, and this is the twenty-fifth: a new
+      # dispatch job needs an input it can share, or one taken away.
+      update_from:
+        description: 'Run the update-keeps-sessions job (Windows): the published version to install, one scripts/perf/builds.json pins. It is started with sessions, updates itself to the newest published release, and the sessions are read in that one.'
+        type: string
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -220,41 +235,7 @@ jobs:
       - name: Verify CHANGELOG.md matches changelog.ts
         run: node scripts/gen-changelog.js --check
 
-  # Desktop test gate (#309; ADR-028, rule 9). Headless CI can pass while the
-  # packaged app fails to run usefully on a real desktop (it has), so "was the
-  # built app actually exercised?" is a real acceptance gate. The owner set its
-  # level on 2026-11-14: desktop testing is at RELEASE level on beta and
-  # PRE-RELEASE on stable, not per PR.
-  #   - A PR into `beta` or a `release/*` line needs no label: this check
-  #     reports success and says so. The owner desktop-tests the RELEASED beta
-  #     build, and that test is an input to the stable promotion.
-  #   - A PR into `main` (the stable promotion, release/vX.Y.Z -> main) must
-  #     carry one of the labels, as every PR did before:
-  #       `desktop-tested`    a HUMAN opened and exercised the packaged app
-  #       `runtime-validated` AUTOMATED runtime validation passed (VM Playwright e2e)
-  #       `skip-desktop-test` nothing to exercise (docs/deps/CI/changelog-only)
-  # Direct pushes to `main` have no PR and are exempt by the event guard.
-  #
-  # The job's only `if` is event-scoped (`pull_request`), and that is the whole
-  # design: on every PR event it ALWAYS runs, then decides INSIDE, in
-  # scripts/ci/desktop-gate.mjs. Never turn the base branch or the labels into
-  # a job-level or step-level `if:`: a job skipped by its condition reports as
-  # passed, so a skip would wave a PR into main through.
-  #
-  # The script reads the pull request AS IT IS NOW from GitHub (its base branch
-  # and its labels). The event gives it the PR's number and nothing else, on
-  # purpose: a run started again by hand replays the event it began with, so a
-  # run that began on a `beta` base, or while `desktop-tested` was on the PR,
-  # would otherwise report green again after the PR was retargeted to `main`
-  # or lost the label. A pull request that cannot be read decides nothing: the
-  # check fails and says to re-run it.
-  #
-  # The decision is redone whenever its inputs change: `labeled` / `unlabeled`
-  # for the labels, `edited` for the base branch, so a PR cannot pass on a
-  # `beta` base and keep that green after being retargeted to `main`.
-  #
-  # The job only reads: the checkout (for the script) and the pull request.
-  # Keep the name exactly `Desktop test gate`: checks are known by name.
+  # Desktop test gate (#309): at release level on beta, pre-release on stable. docs/ci-notes.md, "desktop-gate: the Desktop test gate job".
   desktop-gate:
     name: Desktop test gate
     if: github.event_name == 'pull_request'
@@ -274,47 +255,7 @@ jobs:
         run: node scripts/ci/desktop-gate.mjs
 
   test:
-    # Gate the test matrix on a `ci-run` label for PRs.
-    # Rationale: this repo accumulates many WIP commits per PR (multi-phase v1.x
-    # branches sit open for weeks while P0..PN land). Running the full Win/macOS
-    # matrix on every push wastes minutes and creates red-X noise on intermediate
-    # commits. Apply the `ci-run` label when the PR is ready for a real CI gate
-    # (e.g. before requesting human review, before merge, or after a fix-loop).
-    # Direct pushes to `main` always run CI as the final pre-merge guard.
-    #
-    # A label change does not restart the tests (ADR-028, rule 6): on a
-    # `labeled` event the matrix runs only when the label added is `ci-run`
-    # itself, and on an `unlabeled` event never. Nor does an edit of the PR's
-    # title or description: on an `edited` event the matrix runs only when the
-    # base branch changed, because the merge under test is then another one.
-    # The results already reported for the commit stand. (The cheap always-on
-    # job, `changelog`, does run again on a label change or an
-    # edit, about a minute in all: a job skipped by its condition reports as
-    # passed under its own name, which would sit over an earlier red result
-    # for the same commit.)
-    #
-    # `Test (windows-2025)` and `Test (macos-latest)` are REQUIRED checks in
-    # the branch rulesets. Never gate this job (or the Windows jobs below) on
-    # the changed paths, here or with a workflow-level path filter: a job
-    # skipped as a whole never reports those names and the PR waits forever.
-    # The paths are read INSIDE the job ("Decide the scope" below), which then
-    # ends green.
-    #
-    # Windows is not in this matrix. Its suite took about 24 minutes in one job
-    # and set every PR's CI time, so it runs in parts, side by side, in the
-    # three jobs after this one, and the job among them named
-    # `Test (windows-2025)` reports the required check for all of them.
-    #
-    # A dispatch that sets `posix_tests` runs this job too, for a branch that
-    # has no pull request yet. Only that input starts it: every other dispatch
-    # leaves it out, as before. The suite really runs there: "Decide the scope"
-    # answers suite=true for any event but a pull request
-    # (scripts/ci/change-scope.mjs), so neither the suite, the native tests nor
-    # the build is skipped (the release/* DMG steps are for a pull request only:
-    # github.head_ref is empty on a dispatch). Nothing waits
-    # on this job or reads its result (`Test (windows-2025)` waits for the
-    # Windows jobs), and a release reuses only a push or pull request run
-    # (scripts/ci/reuse-green-ci.mjs REUSE_EVENTS), never a dispatch.
+    # The matrix runs only on a `ci-run` label, a push or a posix_tests dispatch. docs/ci-notes.md, "test: when the matrix runs".
     if: |
       github.event_name == 'push' ||
       (contains(github.event.pull_request.labels.*.name, 'ci-run') &&
@@ -384,10 +325,11 @@ jobs:
         if: steps.scope.outputs.suite != 'false'
         run: node node_modules/electron/install.js
 
-      # macOS and Linux rebuild node-pty and better-sqlite3 from source. Windows
-      # never does (why: the comment above test-windows-part). It is not in this
-      # matrix; the `runner.os != 'Windows'` guard is kept on purpose, so the
-      # step stays right if Windows ever rejoins it.
+      # macOS and Linux rebuild node-pty from source (better-sqlite3 goes to the
+      # same rebuild, which compiles nothing while its package ships a prebuild
+      # for the machine). Windows never rebuilds (why: the comment above
+      # test-windows-part). It is not in this matrix; the `runner.os != 'Windows'`
+      # guard is kept on purpose, so the step stays right if Windows rejoins it.
       - name: Rebuild native modules
         if: steps.scope.outputs.suite != 'false' && runner.os != 'Windows'
         shell: bash
@@ -421,9 +363,33 @@ jobs:
         if: steps.scope.outputs.suite != 'false'
         run: npm run test:unit:native
 
+      # What a login shell says (2.1.3-beta.43, lane FLT43), on a real fish with
+      # nvm.fish 3.1.0 (by its commit) and a real zsh or bash: the check is
+      # tests/live/posix-launch-path.live.ts, in a home folder of its own.
+      - name: Login shell check (fish and nvm.fish)
+        if: steps.scope.outputs.suite != 'false' && runner.os != 'Windows'
+        shell: bash
+        env:
+          CCC_NVM_FISH: ${{ runner.temp }}/nvm.fish
+        run: |
+          if [ "$RUNNER_OS" = macOS ]; then brew install fish; else sudo apt-get update -qq && sudo apt-get install -y -qq fish; fi
+          git clone -q https://github.com/jorgebucaran/nvm.fish "$CCC_NVM_FISH" && git -C "$CCC_NVM_FISH" checkout -q 0e0b21d0b4249ca2b5890d2a2d5b1a14256555eb
+          npx vitest run --config vitest.live.config.ts tests/live/posix-launch-path.live.ts --retry=0
+
       - name: Build
         if: steps.scope.outputs.suite != 'false'
         run: npm run build
+
+      # #872: the built app fetches no spelling dictionary, and what a plain
+      # Electron window fetches on this system is printed beside it.
+      - name: Spelling check fetches no dictionary
+        if: steps.scope.outputs.suite != 'false' && runner.os == 'Linux'
+        shell: bash
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          sudo apt-get update -q
+          sudo apt-get install -y -q xvfb
+          xvfb-run -a --server-args="-screen 0 1920x1080x24" npx playwright test tests/e2e/spell-dictionary.spec.ts --retries=0 --workers=1 --reporter=list
 
       # Beta-testing artifact pipeline.
       # When a PR's source branch starts with `release/` we also produce
@@ -474,6 +440,21 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      # 2.1.3-beta.43 (WEBS43): package, read each app's switches back, and on
+      # macOS carry made-up web sign-ins over an update from 2.1.3-beta.42.
+      - name: Package the app and read back its switches
+        if: steps.scope.outputs.suite != 'false' && runner.os != 'Windows' && (startsWith(github.head_ref, 'release/') || github.event_name == 'workflow_dispatch')
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: bash scripts/ci/package-and-read-back.sh
+
+      - name: Web sign-ins over an update from 2.1.3-beta.42
+        if: steps.scope.outputs.suite != 'false' && runner.os == 'macOS' && (startsWith(github.head_ref, 'release/') || github.event_name == 'workflow_dispatch')
+        timeout-minutes: 35
+        env:
+          WSU_NEW_APP: dist/mac-arm64/AI Code Conductor.app
+        run: npx playwright test tests/e2e/web-signin-update.spec.ts --retries=0 --reporter=list
+
       # The record a beta release reads to reuse this run instead of running the
       # suite again (ADR-028, rule 4; scripts/ci/reuse-green-ci.mjs): the LAST
       # step of the job is named after the git tree the job checked out, and it
@@ -492,62 +473,7 @@ jobs:
         shell: bash
         run: echo "The suite, the native tests and the build passed on this tree."
 
-  # Windows, in parts (2.1.3-beta.6). In one job the Windows suite took a
-  # median of 24 minutes (26 for the job, five runs on 2026-11-15 and 16) and
-  # set the CI time of every PR. The two jobs below run side by side, and a third,
-  # `test-windows`, named `Test (windows-2025)`, waits for them and reports the
-  # required check:
-  #   - test-windows-part: the unit suite in four parts (vitest --shard); the
-  #     four together are the whole suite, each file in one part. The few files
-  #     that start many Windows PowerShell processes are spread across the
-  #     parts by weight, and every other file goes where vitest's own hash
-  #     split puts it (vitest.config.ts, scripts/ci/shard-by-weight.mjs). The
-  #     count is `matrix.of`, the number of parts in `matrix.part` (a test
-  #     holds the two together): add a part to both to raise it. Each part's
-  #     summary lists its slowest files, which is where a weight that has
-  #     drifted shows.
-  #   - test-windows-build: the typecheck, the native tests and the build. On
-  #     a release/* branch the installer is made once, by
-  #     `release-windows-installer` (below), which this check never waits for.
-  # Each decides the scope itself ("Decide the scope"), as the Test jobs do,
-  # and starts on the same events. None of their names begins with `Test (`,
-  # so the release gate and the green-run reuse (TEST_JOB_RE) read only
-  # `Test (windows-2025)`, which stands for them. Both are matrix jobs so
-  # that, skipped as a whole on a label change or an edit, they report their
-  # names unexpanded and the results already in the PR's list stand.
-  #
-  # Both run on x64 (windows-2025) and on Windows on Arm (windows-11-arm),
-  # from 2.1.3-beta.30 (plan step L10.7): the installer carries
-  # an arm64 app, so the suite and the native tests run on that architecture
-  # too, on every pull request labelled ci-run, and `Test (windows-2025)`
-  # stands for both. A dispatch with `windows_tests` runs the two jobs (not
-  # the required check, which a dispatch never reports).
-  #
-  # Each job has a timeout: a part takes under 10 minutes and the build about
-  # 2, so 30 minutes (10 for the check, which takes seconds) stops a hung job
-  # long before GitHub's default of six hours. A part that times out fails
-  # the check.
-  #
-  # windows-2025 pinned (not -latest): the windows-2025-vs2026 image that
-  # windows-latest now redirects to ships ONLY Visual Studio 2026 ("18"), which
-  # @electron/node-gyp cannot use yet -> better-sqlite3 rebuild fails. Unpin
-  # once the electron toolchain supports VS 2026.
-  #
-  # No native rebuild on Windows, and so no VS Build Tools and no Python.
-  # node-pty and better-sqlite3 ship N-API prebuilt binaries
-  # (prebuilds/win32-x64, prebuilds/win32-arm64) that load unchanged under
-  # Electron (verified:
-  # test:unit:native loads SQLite under electron-as-node from the prebuild),
-  # so they are used as-is: `npm ci --ignore-scripts` builds nothing, and the
-  # installer is packaged with `--config.npmRebuild=false`. This drops a
-  # dependency on community.chocolatey.org, whose per-IP rate limiting (behind
-  # Cloudflare) intermittently blocks GitHub's SHARED runner IPs and failed the
-  # VS Build Tools install at random with "not valid XML". macOS and Linux
-  # still rebuild from source, in the test job.
-  #
-  # No git operation in these jobs needs the token (the scope reads local git,
-  # and the WP1 ledger fetch reads the public origin), so the checkouts do not
-  # leave it on disk while the PR's own code runs.
+  # The Windows suite runs in parts, side by side, with the build; `Test (windows-2025)` reports them. docs/ci-notes.md, "test-windows-part and test-windows-build: the Windows suite in parts".
   test-windows-part:
     if: |
       github.event_name == 'push' ||
@@ -683,6 +609,18 @@ jobs:
       - name: Build
         if: steps.scope.outputs.suite != 'false'
         run: npm run build
+
+      # #872, as in the Test job: here what Windows fetches.
+      - name: Spelling check fetches no dictionary
+        if: steps.scope.outputs.suite != 'false'
+        run: npx playwright test tests/e2e/spell-dictionary.spec.ts --retries=0 --workers=1 --reporter=list
+
+      # FLT43: folder names through this runner's own registry, written and read
+      # back by the app's code (tests/live/registry-names.live.ts). It writes to
+      # HKCU under a key of its own, so it runs nowhere but on a CI machine.
+      - name: Folder names read back from the registry
+        if: steps.scope.outputs.suite != 'false'
+        run: node scripts/ci/run-live-check.mjs tests/live/registry-names.live.ts
 
   # The Windows half of the beta-testing artifact pipeline (see the macOS half
   # in the test job), in two jobs of their own from 2.1.3-beta.17: on a pull
@@ -1123,7 +1061,7 @@ jobs:
       (github.event.action != 'edited' || github.event.changes.base.ref.from != '')
       || (github.event_name == 'workflow_dispatch' && inputs.windows_installer)
     runs-on: windows-2025
-    timeout-minutes: 30
+    timeout-minutes: 45
     permissions:
       contents: read
     steps:
@@ -1260,6 +1198,9 @@ jobs:
       - name: Verify the session helper is packaged (release/* branches only)
         run: npm run verify:helper
 
+      - name: Read back the packaged apps' switches
+        run: node scripts/ci/check-app-switches.mjs --stock node_modules/electron/dist/electron.exe "dist/win-unpacked/AI Code Conductor.exe" "dist/win-arm64-unpacked/AI Code Conductor.exe"
+
       # The two-architecture installer's size beside 2.1.3-beta.29's, the last
       # one-architecture one (plan question Q9: about double is accepted; fact
       # F23), and each app folder's.
@@ -1299,6 +1240,12 @@ jobs:
           path: app-files/windows-app-files.json
           if-no-files-found: error
           retention-days: 14
+
+      # 2.1.3-beta.43 (WEBS43): made-up web sign-ins over an update from 2.1.3-beta.42 to this installer.
+      - name: Web sign-ins over an update from 2.1.3-beta.42
+        env:
+          WSU_NEW_DIR: dist
+        run: npx playwright test tests/e2e/web-signin-update.spec.ts --retries=0 --reporter=list
 
   # 2.1.3-beta.30 (plan step L10.5, choice C13): the release/*
   # test installer installed silently on x64 and on Windows on Arm, and checked
@@ -1805,6 +1752,51 @@ jobs:
         if: ${{ !cancelled() }}
         run: node tests/integration/codex-conformance-ci.mjs own-home check "${{ runner.temp }}/own-codex-home.txt"
 
+      # 2.1.3-beta.43 (#876): with this leg's Codex, installed by npm, a session
+      # the app launches runs through the session helper's holder and a tool of
+      # the app answers it through the holder's relay
+      # (tests/integration/codex-npm-kept.test.ts). Windows only: the launcher
+      # it is about is npm's codex.cmd. The helper is built from this commit. These
+      # steps come after the leg's own checks, so a failure here hides none of
+      # them, and check the runner's own home again after their run.
+      - name: Build the session helper for the held npm Codex check
+        id: kept_helper
+        if: ${{ !cancelled() && runner.os == 'Windows' && matrix.cli == 'pinned' }}
+        shell: bash
+        working-directory: helper
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          cargo build --locked --bin aicc-helper
+
+      - name: "The real Codex from npm, held by the session helper: the app's tools go through the relay"
+        if: ${{ !cancelled() && steps.kept_helper.outcome == 'success' }}
+        env:
+          CCC_CODEX_NPM_KEPT_BIN: ${{ steps.bin.outputs.bin }}
+          CCC_CODEX_NPM_KEPT_VERSION: ${{ steps.ver.outputs.version }}
+          CCC_CODEX_NPM_KEPT_HELPER: helper/target/debug/aicc-helper.exe
+        run: npx vitest run tests/integration/codex-npm-kept.test.ts
+
+      - name: The held npm Codex check did not touch the runner's own Codex home
+        if: ${{ !cancelled() && steps.kept_helper.outcome == 'success' }}
+        run: node tests/integration/codex-conformance-ci.mjs own-home check "${{ runner.temp }}/own-codex-home.txt"
+
+      # 2.1.3-beta.43, helpers left by a run, a reading: after a run that fails at once,
+      # through the app's own runner, what stays running by npm's codex.cmd and
+      # by the native program the package holds, 40 runs each
+      # (tests/integration/codex-fast-failures.test.ts). The model is a refusing
+      # stand-in on a loopback port that is the run's proxy too; no account.
+      - name: "A fast-failing Codex run: what stays running, by the npm route and the direct one"
+        id: fast_failures
+        if: ${{ !cancelled() && runner.os == 'Windows' && matrix.cli == 'pinned' }}
+        env:
+          CCC_CODEX_FAST_BIN: ${{ steps.bin.outputs.bin }}
+          CCC_CODEX_FAST_VERSION: ${{ steps.ver.outputs.version }}
+        run: npx vitest run tests/integration/codex-fast-failures.test.ts
+
+      - name: The fast-failure reading did not touch the runner's own Codex home
+        if: ${{ !cancelled() && steps.fast_failures.outcome != 'skipped' }}
+        run: node tests/integration/codex-conformance-ci.mjs own-home check "${{ runner.temp }}/own-codex-home.txt"
+
       # 2.1.3-beta.42 (#854): the app leaves a right click to a Codex that acts
       # on the press itself (src/renderer/utils/terminalInput.ts). What it says
       # Codex does is proven here: select a word, press the right button, and
@@ -1842,6 +1834,18 @@ jobs:
       - name: The right press check did not touch the runner's own Codex home
         if: ${{ !cancelled() && steps.press_bin.outcome == 'success' }}
         run: node tests/integration/codex-conformance-ci.mjs own-home check "${{ runner.temp }}/own-codex-home.txt"
+
+      # FLT43: how this leg's Codex writes its sign-in file when the file or its
+      # folder is in each state (tests/live/codex-sign-in-file.live.mjs; a made-up
+      # key, no account). It comes after the checks of the runner's own Codex
+      # home: its last case uses the default home.
+      - name: "The Codex sign-in file: the real CLI, a made-up key"
+        if: ${{ !cancelled() && runner.os == 'Windows' && matrix.cli != 'rc' && steps.bin.outcome == 'success' }}
+        env:
+          CCC_CODEX_CONFORMANCE_BIN: ${{ steps.bin.outputs.bin }}
+          CCC_CODEX_CONFORMANCE_VERSION: ${{ steps.ver.outputs.version }}
+          CCC_CODEX_CONFORMANCE_OUT: ${{ runner.temp }}/codex-conformance
+        run: node tests/live/codex-sign-in-file.live.mjs
 
       - name: Upload the help captures and the run report
         if: always()
@@ -2055,196 +2059,12 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
-  # Snap on Windows, end to end (plan 2.1.3-beta.16, section A1).
-  # The built app runs on the GitHub Windows runner's own
-  # desktop (the test machine has nobody signed in, so it cannot), with the
-  # helper built here and handed to the app through its test-only helper path
-  # (the app runs from out/main, where the path beside a packaged app is not):
-  # tests/e2e/snap-windows.spec.ts presses Snap and reads what it does. Before
-  # it, one run of the helper's capture mode from a `runas /trustlevel:0x20000`
-  # token (scripts/ci/snap-basic-user.mjs). On this runner that token has the
-  # Administrators group for deny only but keeps a High mandatory level (run
-  # 45273010875: "CAPTURES, but the token was not read as a basic user's"), so
-  # a capture from a session that is not elevated is still unread here.
-  #
-  # Playwright runs with --retries=0 (playwright.config.ts sets one retry for
-  # the VM's full run; it must not apply here), and the step after it fails the
-  # job when the report shows a test that was retried or reported flaky
-  # (scripts/ci/playwright-no-retry.mjs). A red run is answered by its cause,
-  # never by a retry, a longer timer or a looser bound.
-  #
-  # Each `playwright test` run clears its output folder when it starts
-  # (test-results unless --output names another), so the Snap run keeps
-  # test-results and the Accounts and motion runs each write theirs under the
-  # uploaded folder: a later run never deletes the failure files of an
-  # earlier one before the upload takes them.
-  #
-  # It runs ONLY on a dispatch that names it (`snap_e2e`), never on a pull
-  # request or a push. It is section evidence, like a test-machine line: it is
-  # not one of the checks a PR waits for, not in release.yml and not read by
-  # scripts/release-gate.mjs. It only reads: no secret, read-only permissions,
-  # the actions pinned by commit. What is uploaded as snap-e2e-<os> is the
-  # readings, Playwright's report, its pictures of the app's own windows and
-  # D12's pictures of the Snap menu's box (cut from the runner's own screen),
-  # then the Accounts layout check's report and the window motion check's
-  # report and readings, each with its own Playwright files (the Accounts
-  # check writes no readings), then the tab toast check's and the sidebar
-  # refresh's readings and shots (sidebar-refresh/: sidebar-cards.png,
-  # sidebar-narrow.png, tab-headers.png, quick-start.png), then the Services
-  # usage shots and readings (services-v4/: services-simple.png,
-  # services-app-usage.png, services-machine-usage.png,
-  # services-in-titlebar.png, services-short.png, services-short-end.png,
-  # services-chevron-off.png), then the Sentinel shots, the Logs shots
-  # (logs-page/: logs-list.png, logs-dates.png, logs-search.png, logs-outline.png, settings-logs.png), the title bar statuses
-  # shots (title-bar-statuses/: statuses-rest-, statuses-flyout-,
-  # statuses-pinned-, statuses-provider- and statuses-sentinel-<width>.png,
-  # title-bar-statuses-1600.png), the command button
-  # shots (command-buttons/), then the Cloud Agents page check's report (no
-  # readings), then the sidebar group drag check's readings and its shot
-  # (group-drag/: group-drag-readings.json, group-dragged.png), then the hang
-  # record's readings and its shot (hang-record/: hang-record-readings.json,
-  # hang-notice.png).
-  # tests/unit/scripts/snap-e2e-job.test.ts evaluates its condition.
-  #
-  # The spec's second part (plan 2.1.3-beta.18, section 7.5)
-  # opens a Codex tab in an app of its own: Codex 0.157.1, the version the
-  # test machine's readings used (probe P19, beta.17 C9), installed from npm
-  # into a prefix and a cache of its own with scripts off, as the Probe P19 job
-  # installs it, and put first on the app's PATH, so the app finds the npm
-  # shim as it finds a user's npm install. Its model is a stand-in on a
-  # loopback port (probe P11's) and its config names one tool server that
-  # cannot start, so Codex shows its warning count.
-  #
-  # The clipboard image paste (plan 2.1.3-beta.21 phase 2; ADR-032): with
-  # snap_e2e_paste set, Claude Code 2.1.332 is installed as well, from its
-  # platform package with scripts off into a prefix of its own (as the
-  # claude-conformance job installs it), and the spec's part three runs:
-  # `probe` (PW2, then PW1 for Codex and for Claude Code) or `gate` (C2 on
-  # the clipboard route and C4, eight presses each under the load grader;
-  # until 2.1.3-beta.22 also C2 on the path route behind the test switch, its
-  # control, which went with the route: ADR-032). The
-  # job's timeout is set from the press count times each test's bound plus
-  # the build, and every beforeAll, afterAll and test counts: Playwright gives
-  # each its own slot at the project timeout (30 s, playwright.config.ts)
-  # unless the spec sets one. 45 minutes for the build and parts one and two;
-  # `probe` adds PW2 (a 60 s start, its 120 s test and its close at 30 s:
-  # 3.5 min) and two PW1 groups, each its start (3.5 min), its one test's
-  # bound (9 min) and its close (2 min), 14.5 min, so 45 + 3.5 + 2 x 14.5 =
-  # 77.5; `gate` adds two groups, each its start (3.5 min), 8 presses of 70 s
-  # (9.3 min) and its close (2 min), so 45 + 2 x 14.8, which was rounded up
-  # to 75 (95 with the path route's third group). The Accounts layout check
-  # (two hooks and three tests, each at the config's 30 s: 2.5 min) and the
-  # window motion check (a start hook bound 150 s, two tests bound 180 s and
-  # a close hook at 30 s: 9 min; its third test, 120 s, is counted further
-  # down) were not in that sum; each adds its slots,
-  # 11.5 min together, so 57, 89 and 87 (45, 77.5 and 74.7, each plus 11.5,
-  # rounded up). Raised for those slots, never to answer
-  # a red run. The tab toast check (a start hook bound 150 s, five tests, two
-  # bound 60 s, and a close hook at 30 s: 6.5 min) and the sidebar refresh
-  # shots (a start hook bound 150 s, four tests and a close hook at 30 s:
-  # 5 min) add theirs the same way, 18 then 23 min of checks, so 68, 101 and
-  # 98. The sidebar v8 shots (2.1.3-beta.33 lane SB: Saved, the search and
-  # the compact view, three more tests at 30 s) make the sidebar spec 6.5
-  # min and the checks 24.5, so 70, 102 and 100. The gate's Codex press 1 is
-  # its conversation's first turn, which may wait for its running stage too
-  # (2.1.3-beta.34 lane FL, THE FIRST TURN in the spec: 120 s and 20 s more),
-  # so the gate is 102. The Services usage shots (2.1.3-beta.36 lane SVB: a
-  # start hook bound 150 s, five tests, one bound 60 s, and a close hook at
-  # 30 s: 6 min) make the checks 30.5, so 76, 108 and 108. The Sentinel
-  # shots (2.1.3-beta.36 lane SVS: a start hook bound 150 s, five tests and a
-  # close hook at 30 s: 5.5 min) make the checks 36, so 81, 114 and 113.
-  # The command button shots (2.1.3-beta.36, Command buttons v1 PR 2: a
-  # start hook bound 150 s, three tests and a close hook at 30 s: 4.5 min)
-  # make the checks 40.5, so 86, 118 and 118. The Cloud Agents page check
-  # (2.1.3-beta.37: two hooks and three tests at 30 s: 2.5 min) makes the
-  # checks 43, so 88, 121 and 120. The hang record check (2.1.3-beta.37, crash
-  # recovery phase 1: a start hook bound 150 s, five tests bound 60 s, 180 s,
-  # 300 s, 120 s and 180 s, and a close hook at 30 s: 17 min) makes the
-  # checks 60, so 105, 138 and 137. The sidebar group drag check
-  # (2.1.3-beta.37 lane DR37, run before the hang record check: a start hook
-  # bound 150 s, two tests and a close hook at 30 s: 4 min) makes the checks
-  # 64, so 109, 142 and 141 (45 + 64; 45 + 3.5 + 29 + 64 = 141.5, rounded
-  # up; 45 + 32 + 64). The crash keepers check (2.1.3-beta.38, crash recovery
-  # phase 3: three Windows tests bound 480 s each, each with its 150 s wait
-  # after the crash, and the macOS and Linux test bound 240 s, skipped here
-  # but counted: 28 min) makes the checks 92, so 137, 170 and 169 (45 + 92;
-  # 45 + 3.5 + 29 + 92 = 169.5, rounded up; 45 + 32 + 92). The command button
-  # spec's notes list test (2.1.3-beta.38, a fourth test at 30 s: 0.5 min)
-  # makes the checks 92.5, so 138, 170 and 170 (45 + 92.5 = 137.5, rounded
-  # up; 45 + 3.5 + 29 + 92.5; 45 + 32 + 92.5 = 169.5, rounded up). GATE C4
-  # held (2.1.3-beta.38, SMF38: a new leg, not a red run's answer): `gate`
-  # runs C4 a second time with Claude Code's tab in a holder of the session
-  # helper, its own start (3.5 min), 8 presses of 70 s (9.3 min) and its
-  # close (2 min), 14.8 min, so `gate` is 185 (45 + 46.8 + 92.5 = 184.3,
-  # rounded up). The config editor check (2.1.3-beta.39, CFG39 PR 1: a start
-  # hook bound 150 s, seven tests, one bound 180 s, and a close hook at 30 s:
-  # 9 min) makes the checks 101.5, so 147, 179 and 194 (45 + 101.5 = 146.5,
-  # rounded up; 45 + 3.5 + 29 + 101.5 = 179; 45 + 46.8 + 101.5 = 193.3,
-  # rounded up). The Orchestration preview page check (2.1.3-beta.39, the
-  # Cloud Agents spec rewritten: a start hook bound 150 s, a third test bound
-  # 120 s, and two more tests and a close hook at 30 s: 6 min, where it was 2.5)
-  # makes the checks 105, so 150, 183 and 197 (45 + 105; 45 + 3.5 + 29 + 105 =
-  # 182.5, rounded up; 45 + 46.8 + 105 = 196.8, rounded up). The Services spec's two
-  # Slow shots (2.1.3-beta.40, lane STAT40: two tests, each bound 60 s) make the
-  # checks 107, so 152, 185 and 199 (45 + 107; 45 + 3.5 + 29 + 107 = 184.5, rounded
-  # up; 45 + 46.8 + 107 = 198.8, rounded up). Its lost-session part shots (a test
-  # bound 90 s: 1.5 min) make the checks 108.5, so 154, 186 and 201 (45 + 108.5 =
-  # 153.5, rounded up; 45 + 3.5 + 29 + 108.5 = 186; 45 + 46.8 + 108.5 = 200.3,
-  # rounded up). The Logs shots (2.1.3-beta.40, LOGS40 PR 1: a start hook
-  # bound 150 s, three tests and a close hook at 30 s: 4.5 min) make the checks 113, so
-  # 158, 191 and 205 (45 + 113; 45 + 3.5 + 29 + 113 = 190.5, rounded up; 45 + 46.8 +
-  # 113 = 204.8, rounded up). The Services spec's same lost-session part on a folded bar
-  # (2.1.3-beta.40, STAT40 PR 2: a ninth test, bound 90 s: 1.5 min) makes the checks 114.5,
-  # so 160, 192 and 207 (45 + 114.5 = 159.5, rounded up; 45 + 3.5 + 29 + 114.5 = 192;
-  # 45 + 46.8 + 114.5 = 206.3, rounded up). Three specs the job runs had not been
-  # counted (2.1.3-beta.40, the merge check of the title bar statuses fold): the title
-  # bar statuses shots (a start hook bound 150 s, and eight tests and a close hook at
-  # the describe's 90 s: 16 min), the Agent tools page shots (a start hook bound 180 s,
-  # a close hook and five tests bound 120 s: 15 min) and the strip layout check at 1280
-  # (seven slots with a bound of their own, four at the config's 30 s: 10 min). They
-  # make the checks 155.5, so 201, 233 and 248 (45 + 155.5 = 200.5, rounded up;
-  # 45 + 3.5 + 29 + 155.5 = 233; 45 + 46.8 + 155.5 = 247.3, rounded up). The title bar
-  # statuses spec's setup page and Settings row (2.1.3-beta.40, STAT40 PR 3: two more
-  # tests, one bound 240 s for the second start of the app and one 120 s, so ten tests
-  # and nine slots at the describe's 90 s: 22 min, not 16) make the checks 161.5, so
-  # 207, 239 and 254 (45 + 161.5 = 206.5, rounded up; 45 + 3.5 + 29 + 161.5 = 239;
-  # 45 + 46.8 + 161.5 = 253.3, rounded up). The Logs spec's fourth test (2.1.3-beta.40, LOGS40
-  # PR 4: the Settings Logs group and its Keep for dialog, at 30 s: 0.5 min) makes the checks 162,
-  # so 207, 240 and 254 (45 + 162 = 207; 45 + 3.5 + 29 + 162 = 239.5, rounded up; 45 + 46.8 +
-  # 162 = 253.8, rounded up). The Services spec's tenth test (2.1.3-beta.40, QUITTIME40:
-  # the user's Close all in a second app, bound 120 s: 2 min) makes the checks 164, so
-  # 209, 242 and 256 (45 + 164 = 209; 45 + 3.5 + 29 + 164 = 241.5, rounded up; 45 + 46.8 +
-  # 164 = 255.8, rounded up). The window motion spec's third test (2.1.3-beta.42, WAIT42
-  # PR 3: the waiting part's two loops, bound 120 s: 2 min) makes the checks 166, so
-  # 211, 244 and 258 (45 + 166 = 211; 45 + 3.5 + 29 + 166 = 243.5, rounded up; 45 + 46.8 +
-  # 166 = 257.8, rounded up). The Logs spec's fifth test (2.1.3-beta.42, WAIT42 PR 4: a job's busy
-  # reaches main while its 50 s call runs, in an app of its own, bound 180 s: 3 min) makes the checks 169,
-  # so 214, 247 and 261 (45 + 169 = 214; 45 + 3.5 + 29 + 169 = 246.5, rounded up; 45 + 46.8 + 169 =
-  # 260.8, rounded up). The sidebar spec's second describe (2.1.3-beta.42, REACH41 PR 7: the Left running
-  # group in an app of its own, a start hook of 150 s, three tests and a close hook at the config's) takes its
-  # slots from 6.5 min to 11, so the checks are 175 min, and 220, 253 and 267 (45 + 175 = 220; 45 + 3.5 + 29 +
-  # 175 = 252.5, rounded up; 45 + 46.8 + 175 = 266.8, rounded up). The tab toast spec's sixth test (2.1.3-beta.42, MACP41 stage 9:
-  # Nobody signed in there, its Open Machines and the page it opens, bound 60 s: 1 min) makes the checks 176, so 221, 254 and 268
-  # (45 + 176 = 221; 45 + 3.5 + 29 + 176 = 253.5, rounded up; 45 + 46.8 + 176 = 267.8, rounded up).
-  # The session restore check (2.1.3-beta.42, WAIT42 PR 7: it ran in no job before; a start hook bound 120 s, a close hook
-  # bound 60 s and four tests bound 90 s, the fourth the update's way: 9 min) makes the checks 185, so 230, 263 and 277 (45 +
-  # 185 = 230; 45 + 3.5 + 29 + 185 = 262.5, rounded up; 45 + 46.8 + 185 = 276.8, rounded up). The first launch check
-  # (2.1.3-beta.42, WAIT42 PR 7: it ran in no job either; a start hook, a close hook and five tests, each at the config's 30 s:
-  # 3.5 min) makes the checks 188.5, so 234, 266 and 281 (45 + 188.5 = 233.5, rounded up; 45 + 3.5 + 29 + 188.5 = 266; 45 +
-  # 46.8 + 188.5 = 280.3, rounded up). The two other specs of an update that read the new order of its start-up pages
-  # (2.1.3-beta.42, WAIT42 PR 7; neither ran in a job before): the upgrade's Codex question (three groups, each a start hook,
-  # a close hook and a test bound 120 s: 9 min) and the stamped-ahead release notes (a start hook bound 120 s, a close hook
-  # and four tests: 4.5 min) make the checks 202, so 247, 280 and 294 (45 + 202 = 247; 45 + 3.5 + 29 + 202 = 279.5, rounded
-  # up; 45 + 46.8 + 202 = 293.8, rounded up). The Codex right press check (2.1.3-beta.42, #854: a start hook of 150 s, two tests
-  # of 90 s each and a close hook of 60 s: 6.5 min) makes the checks 208.5, so 254, 286 and 301 (45 + 208.5 = 253.5, rounded up;
-  # 45 + 3.5 + 29 + 208.5 = 286; 45 + 46.8 + 208.5 = 300.3, rounded up).
-  # tests/unit/scripts/snap-e2e-job.test.ts reads these figures from the
-  # specs.
+  # Snap on Windows end to end, and the page checks after it; only on a `snap_e2e` dispatch. docs/ci-notes.md, "snap-e2e: Snap on Windows end to end, and the checks the job runs".
   snap-e2e:
     if: github.event_name == 'workflow_dispatch' && inputs.snap_e2e == true
     name: Snap e2e (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: ${{ inputs.snap_e2e_paste == 'gate' && 301 || inputs.snap_e2e_paste == 'probe' && 286 || 254 }}
+    timeout-minutes: ${{ inputs.snap_e2e_paste == 'gate' && 317 || inputs.snap_e2e_paste == 'probe' && 302 || 270 }}
     permissions:
       contents: read
     strategy:
@@ -2509,13 +2329,13 @@ jobs:
           REPORT: ${{ runner.temp }}/snap-e2e/sidebar-refresh-report.json
         run: node scripts/ci/playwright-no-retry.mjs "$REPORT"
 
-      # 2.1.3-beta.36 lane SVB: the Services overlay's usage reads, beside the
-      # approved Services and Sentinel mockup v4, in the same built app, dark,
-      # at 1600 by 1000 and 1280 by 720: Simple, the app's own read (real),
-      # This computer's read, the short window's scroll and fade, and the
-      # chevron off. Each shot asserted on what it must show before it is
-      # taken. Same rules: retries off, and a retried or flaky test fails the
-      # job.
+      # 2.1.3-beta.36 lane SVB, rebuilt for 2.1.3-beta.43 (#850, the approved
+      # Services v2): the Services page, one card for each machine, in the same
+      # built app, at 1600 by 1000, 1280 by 720 and 1100 and 1500 px wide: both
+      # views in both themes, the app's own read (real), this computer's read,
+      # the short window's scroll and fade with added machines, and the helper
+      # off. Each shot asserted on what it must show before it is taken. Same
+      # rules: retries off, and a retried or flaky test fails the job.
       - name: Run the Services usage shots
         if: ${{ !cancelled() }}
         shell: bash
@@ -2793,7 +2613,7 @@ jobs:
         run: node scripts/ci/playwright-no-retry.mjs "$REPORT"
 
       # 2.1.3-beta.42, WAIT42 PR 7: the first launch after an update, in the
-      # built app: the resume prompt first, then the release notes and the
+      # built app: the Resume sessions window first, then the release notes and the
       # pages after them, one surface at a time. No job ran this spec before.
       # Same rules: retries off, and a retried or flaky test fails the job.
       - name: Run the first launch check
@@ -2888,6 +2708,24 @@ jobs:
           REPORT: ${{ runner.temp }}/snap-e2e/codex-right-press-report.json
         run: node scripts/ci/playwright-no-retry.mjs "$REPORT"
 
+      # 2.1.3-beta.43: what a start of this build costs and what the first open of the canvas costs (tests/e2e/start-measure.spec.ts);
+      # the table is in the run's summary. Both steps run whatever the checks above said, so a red one of them never loses it.
+      - name: Measure the start and the first open of the canvas
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ runner.temp }}/snap-e2e/start-measure-report.json
+          START_MEASURE_OUT: ${{ runner.temp }}/snap-e2e/start-measure
+          START_RESULTS: ${{ runner.temp }}/snap-e2e/start-measure-results
+        run: npx playwright test tests/e2e/start-measure.spec.ts --retries=0 --workers=1 --reporter=list,json --output "$START_RESULTS"
+
+      - name: Fail a start measure run Playwright retried or reported flaky
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          REPORT: ${{ runner.temp }}/snap-e2e/start-measure-report.json
+        run: node scripts/ci/playwright-no-retry.mjs "$REPORT"
+
       # 2.1.3-beta.40 (lane QSTALL40, issue 808, round 2): the dumps were looked
       # at only when something else had failed the job, so a close that crashed
       # the app passed when the tree kill ended it (an abort at Node's teardown,
@@ -2939,6 +2777,392 @@ jobs:
           path: |
             ${{ runner.temp }}/snap-e2e
             test-results
+          if-no-files-found: warn
+          retention-days: 30
+
+  # 2.1.3-beta.43, #877: after an update every tab is as it would be after a
+  # click. The built app on the Windows runner: three Claude Code tabs held by
+  # the session helper on the fake CLI, each with a status, one then left alone
+  # for a minute; the app updates through its own Update button (the release
+  # check refused, a Windows program that does nothing as the installer) and
+  # starts again in a narrower window. With no click: no tab is kept behind the
+  # cover, no CLI is started again, each session is told its tab's width, each
+  # card shows its status, and showing the tabs afterwards sends no size. The
+  # steps to update and start again are tests/e2e/helpers/as-an-update.ts, for
+  # later update checks. Windows only: macOS and Linux end their held sessions
+  # at an update. A screen wider than the runner's own, so the two window
+  # widths differ. Retries off; a retried or flaky test fails the job.
+  #
+  # It runs ONLY on a dispatch that names `snap_e2e`, as a job of its own so
+  # that it needs none of that job's hours: never on a pull request or a push,
+  # not one of the checks a PR waits for, not in release.yml and not read by
+  # scripts/release-gate.mjs. No secret, read-only permissions, the actions
+  # pinned by commit. tests/unit/scripts/back-after-update-job.test.ts.
+  back-after-update:
+    if: github.event_name == 'workflow_dispatch' && inputs.snap_e2e == true
+    name: Back after update (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025]
+    env:
+      CARGO_TERM_COLOR: never
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Install the pinned Rust toolchain
+        shell: bash
+        working-directory: helper
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustc --version
+          cargo --version
+
+      - name: Build the helper and the fake CLI (release)
+        shell: bash
+        working-directory: helper
+        run: cargo build --locked --release --bin aicc-helper --bin aicc-fake-cli
+
+      # The same import check as the Helper job's: the program the app runs here
+      # carries its own C runtime and delay-loads the window-manager DLLs.
+      - name: Check the helper carries its own C runtime
+        run: node scripts/check-pe-imports.mjs helper/target/release/aicc-helper.exe
+
+      # Wider than the wider of the two windows: the runner's own is 1024x768.
+      - name: Set the screen to 1920 x 1080
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force
+          Add-Type -AssemblyName System.Windows.Forms
+          $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          Write-Output "screen: $($bounds.Width) x $($bounds.Height)"
+          if ($bounds.Width -ne 1920 -or $bounds.Height -ne 1080) { throw "the screen is $($bounds.Width) x $($bounds.Height), not 1920 x 1080" }
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Install Electron binary
+        run: node node_modules/electron/install.js
+
+      - name: Build the app
+        run: npm run build
+
+      # The unpackaged app reads its session helper beside out/main.
+      - name: Put the session helper beside the built app
+        shell: bash
+        run: |
+          mkdir -p out/main/helper/target/release
+          cp helper/target/release/aicc-helper.exe out/main/helper/target/release/aicc-helper.exe
+
+      - name: Run the back after update check
+        shell: bash
+        env:
+          BACK_E2E_OUT: ${{ runner.temp }}/back-after-update
+          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ runner.temp }}/back-after-update/playwright-report.json
+          BACK_RESULTS: ${{ runner.temp }}/back-after-update-results
+        run: npx playwright test tests/e2e/back-after-update.spec.ts --retries=0 --workers=1 --reporter=list,json --output "$BACK_RESULTS"
+
+      - name: Fail a run Playwright retried or reported flaky
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          REPORT: ${{ runner.temp }}/back-after-update/playwright-report.json
+        run: node scripts/ci/playwright-no-retry.mjs "$REPORT"
+
+      - name: Upload the readings and the report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: back-after-update-${{ matrix.os }}
+          path: ${{ runner.temp }}/back-after-update
+          if-no-files-found: warn
+          retention-days: 30
+
+  # The update with sessions running (2.1.3-beta.43, #871). A PUBLISHED version
+  # (update_from, pinned in scripts/perf/builds.json) is installed on the runner,
+  # sessions are started in it with the real Codex and Claude Code against model
+  # stand-ins on loopback, it takes itself to whatever is published now (it asks
+  # GitHub itself, downloads and starts Setup as it does for a user; the spec
+  # presses Setup's buttons), and the sessions are read in the new version.
+  # Two legs: Codex as npm installs it (codex.cmd), and the codex.exe of the same
+  # version alone on Path. A dispatch that names update_from only: it is evidence,
+  # not a check a pull request or the release waits for.
+  update-keeps-sessions:
+    if: github.event_name == 'workflow_dispatch' && inputs.update_from != ''
+    name: Update keeps sessions (windows-2025, ${{ matrix.leg }})
+    runs-on: windows-2025
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        leg: [npm, exe]
+    env:
+      FROM: ${{ inputs.update_from }}
+      CODEX_VERSION: '0.179.0'
+      CLAUDE_VERSION: '2.1.351'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Set the screen to 1920 x 1080
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      # What the installed app will update itself to, read before anything is
+      # installed, and the pinned sums against the releases' own CHECKSUMS.txt.
+      - name: Read what is published and check the pins
+        id: published
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" > "$RUNNER_TEMP/releases.json"
+          node scripts/ci/update-target.cjs expect --from "$FROM" --releases "$RUNNER_TEMP/releases.json" | tee "$RUNNER_TEMP/target.txt"
+          expect="$(sed -n 's/^expect=//p' "$RUNNER_TEMP/target.txt")"
+          gh release download "v$FROM" -R "$GITHUB_REPOSITORY" -p CHECKSUMS.txt -D "$RUNNER_TEMP/sums-from"
+          node scripts/ci/update-target.cjs checksums --version "$FROM" --file "$RUNNER_TEMP/sums-from/CHECKSUMS.txt"
+          if node -e "process.exit(require('./scripts/perf/builds.json').builds[process.argv[1]] ? 0 : 1)" "$expect"; then
+            gh release download "v$expect" -R "$GITHUB_REPOSITORY" -p CHECKSUMS.txt -D "$RUNNER_TEMP/sums-expect"
+            node scripts/ci/update-target.cjs checksums --version "$expect" --file "$RUNNER_TEMP/sums-expect/CHECKSUMS.txt"
+          fi
+
+      - name: Get the old installer
+        id: installer
+        shell: bash
+        run: node scripts/perf/ci-measure.cjs get --build "$FROM" --dir "$RUNNER_TEMP/old-installer"
+
+      - name: Install the old version
+        id: old
+        shell: bash
+        env:
+          INSTALLER: ${{ steps.installer.outputs.installer }}
+        run: node scripts/perf/ci-measure.cjs install --build "$FROM" --installer "$INSTALLER"
+
+      - name: Install Codex into its own prefix
+        id: codex
+        shell: bash
+        env:
+          PREFIX: ${{ runner.temp }}/uks-codex
+          NPM_CACHE: ${{ runner.temp }}/npm-uks-codex-cache
+          LEG: ${{ matrix.leg }}
+        run: |
+          set -euo pipefail
+          npm install --global --prefix "$PREFIX" --ignore-scripts --cache "$NPM_CACHE" --no-audit --no-fund "@openai/codex@$CODEX_VERSION"
+          root="$(cygpath -u "$PREFIX")"
+          if [ "$LEG" = exe ]; then
+            exe="$(find "$root/node_modules/@openai" -maxdepth 9 -type f -name codex.exe | head -n 1)"
+            [ -n "$exe" ] || { echo "::error::the npm platform package holds no codex.exe"; exit 1; }
+            dir="$(dirname "$exe")"
+          else
+            [ -f "$root/codex.cmd" ] || { echo "::error::npm made no codex.cmd"; exit 1; }
+            dir="$root"
+          fi
+          echo "dir=$(cygpath -w "$dir")" >> "$GITHUB_OUTPUT"
+
+      - name: Resolve this runner's Claude Code package
+        id: claudepkg
+        run: node tests/integration/claude-conformance-ci.mjs package
+
+      - name: Install Claude Code into its own prefix
+        shell: bash
+        env:
+          PREFIX: ${{ runner.temp }}/uks-claude
+          NPM_CACHE: ${{ runner.temp }}/npm-uks-claude-cache
+          CLAUDE_PACKAGE: ${{ steps.claudepkg.outputs.package }}
+        run: npm install --global --prefix "$PREFIX" --ignore-scripts --cache "$NPM_CACHE" --no-audit --no-fund "$CLAUDE_PACKAGE@$CLAUDE_VERSION"
+
+      - name: Locate the installed Claude Code
+        id: claude
+        shell: bash
+        env:
+          PREFIX: ${{ runner.temp }}/uks-claude
+          CLAUDE_PACKAGE: ${{ steps.claudepkg.outputs.package }}
+        run: node tests/integration/claude-conformance-ci.mjs bin "$PREFIX" "$CLAUDE_PACKAGE"
+
+      # On the user's Path too, not only the job's: the app Setup starts may not
+      # get the job's environment.
+      - name: Put the two CLIs on the user's Path
+        shell: pwsh
+        env:
+          CODEX_DIR: ${{ steps.codex.outputs.dir }}
+          CLAUDE_DIR: ${{ steps.claude.outputs.dir }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $user = [Environment]::GetEnvironmentVariable('Path', 'User')
+          [Environment]::SetEnvironmentVariable('Path', "$env:CODEX_DIR;$env:CLAUDE_DIR;$user", 'User')
+
+      - name: Run the update check
+        shell: bash
+        env:
+          UKS_FROM: ${{ inputs.update_from }}
+          UKS_OLD_EXE: ${{ steps.old.outputs.exe }}
+          UKS_EXPECT: ${{ steps.published.outputs.expect }}
+          UKS_INSTALLER: ${{ steps.published.outputs.installer }}
+          UKS_LEG: ${{ matrix.leg }}
+          UKS_CODEX_DIR: ${{ steps.codex.outputs.dir }}
+          UKS_CLAUDE_DIR: ${{ steps.claude.outputs.dir }}
+          UKS_OUT: ${{ runner.temp }}/update-keeps-sessions
+          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ runner.temp }}/update-keeps-sessions/playwright-report.json
+          UKS_RESULTS: ${{ runner.temp }}/update-keeps-sessions-results
+        run: npx playwright test tests/e2e/update-keeps-sessions.spec.ts --retries=0 --workers=1 --reporter=list,json --output "$UKS_RESULTS"
+
+      - name: Fail a run Playwright retried or reported flaky
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          REPORT: ${{ runner.temp }}/update-keeps-sessions/playwright-report.json
+        run: node scripts/ci/playwright-no-retry.mjs "$REPORT"
+
+      - name: Upload the readings and the report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: update-keeps-sessions-${{ matrix.leg }}
+          path: ${{ runner.temp }}/update-keeps-sessions
+          if-no-files-found: warn
+          retention-days: 30
+
+  # The window's memory after a terminal is widened and narrowed (2.1.3-beta.43,
+  # lane MEM43, issue 848). The built app with twelve plain terminals, each filled
+  # past what it keeps; the typed-array bytes of the window
+  # (Runtime.getHeapUsage's backingStorageSize, after two forced collections) are
+  # read settled at the narrow width, after one round of wide and narrow, and
+  # after ten. It fails where the window holds more than 15 per cent of what the
+  # old wide lines would take (tests/e2e/terminal-memory.spec.ts says how; the
+  # guard every run has is tests/unit/renderer/terminal-line-storage.test.ts).
+  # It also reads the earlier lines of a full tab back and judges the page's
+  # long tasks while they are drawn.
+  # tests/e2e/terminal-graphics.spec.ts runs in it too: with 1, 6 and 12
+  # terminals it reads the WebGL contexts made, alive and not lost and the
+  # graphics process's memory as the tabs are changed, and fails where more than
+  # one context is not lost, the graphics process grows with the rounds, or a
+  # tab shown again does not draw its text.
+  #
+  # It runs ONLY on a dispatch that names it (`terminal_memory`), never on a pull
+  # request or a push: not one of the checks a PR waits for, not in release.yml
+  # and not read by scripts/release-gate.mjs. It only reads: no secret, read-only
+  # permissions, the actions pinned by commit. Plain terminals need no session
+  # helper, so nothing is built in Rust. Playwright runs with retries off, and a
+  # retried or flaky test fails the job. The readings are uploaded as
+  # terminal-memory-<os>. The job timeout: about 10 minutes of install, native
+  # rebuild and build, then the two specs (their own bounds: 41 and 19 minutes at
+  # most).
+  # tests/unit/scripts/terminal-memory-job.test.ts reads it.
+  terminal-memory:
+    if: github.event_name == 'workflow_dispatch' && inputs.terminal_memory == true
+    name: Terminal memory (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 75
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, macos-15]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        if: runner.os == 'macOS'
+        with:
+          python-version: '3.12'
+
+      - name: Install Python setuptools
+        if: runner.os == 'macOS'
+        run: pip install setuptools
+
+      # A screen as wide as the wide width: the runner's own is 1024x768.
+      - name: Set the screen to 1920 x 1080
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force
+          Add-Type -AssemblyName System.Windows.Forms
+          $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          Write-Output "screen: $($bounds.Width) x $($bounds.Height)"
+          if ($bounds.Width -ne 1920 -or $bounds.Height -ne 1080) { throw "the screen is $($bounds.Width) x $($bounds.Height), not 1920 x 1080" }
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Install Electron binary
+        run: node node_modules/electron/install.js
+
+      # As the macOS Test job does: node-pty built for Electron, and
+      # better-sqlite3 through the same rebuild, which compiles nothing while
+      # its package ships a prebuild. Windows uses the prebuilt binaries.
+      - name: Rebuild native modules
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          node scripts/node-pty-close-on-exec.mjs
+          node -e "
+          const { rebuild } = require('@electron/rebuild');
+          rebuild({
+            buildPath: process.cwd(),
+            electronVersion: require('./node_modules/electron/package.json').version,
+            onlyModules: ['node-pty', 'better-sqlite3']
+          }).then(() => console.log('rebuild done')).catch(e => { console.error(e); process.exit(1) })
+          "
+
+      - name: Build the app
+        run: npm run build
+
+      - name: Run the terminal memory check
+        shell: bash
+        env:
+          MEMORY_E2E_OUT: ${{ runner.temp }}/terminal-memory
+          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ runner.temp }}/terminal-memory/playwright-report.json
+        run: npx playwright test tests/e2e/terminal-memory.spec.ts tests/e2e/terminal-graphics.spec.ts --retries=0 --workers=1 --reporter=list,json
+
+      - name: Fail a run Playwright retried or reported flaky
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          REPORT: ${{ runner.temp }}/terminal-memory/playwright-report.json
+        run: node scripts/ci/playwright-no-retry.mjs "$REPORT"
+
+      - name: Upload the readings and the report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: terminal-memory-${{ matrix.os }}
+          path: ${{ runner.temp }}/terminal-memory
           if-no-files-found: warn
           retention-days: 30
 
@@ -3039,49 +3263,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
-  # 2.1.3-beta.40 (OPT40 PR 1, the proof in CI): the performance harness
-  # (scripts/perf) on GitHub-hosted Windows runners, side by side for the
-  # published 2.1.2, the published 2.1.3-beta.39 and this run's own installer
-  # (`candidate`, only with `windows_installer` in the same dispatch). Three
-  # jobs, all on a dispatch that names `perf_measure` and on nothing else:
-  #   - perf-plan: which legs (scripts/perf/ci-measure.cjs plan): ONE probes
-  #     leg for every build, one day leg for each and, when named, one drawing
-  #     leg for every build, from the dispatch's `perf_builds` and `perf_parts`;
-  #   - perf-measure: each leg on its own windows-2025 runner. The published
-  #     installers are downloaded from this repository's own releases and
-  #     refused, with nothing run, unless their SHA-256 is the one pinned in
-  #     scripts/perf/builds.json (checked after the download and again just
-  #     before the installer runs). The probes leg runs every build in turn on
-  #     the SAME runner (the same build has read up to 30 % apart between
-  #     dispatches, so a processor figure compares only with the other builds
-  #     of the same probes leg), 1, 10 and 25 tabs, and the whole round twice
-  #     (A B C A B C): each run installs the build, measures it on a staging
-  #     root of its own and uninstalls it (about 30 minutes a run, about 3
-  #     hours for three builds, limited to 255 minutes); the day legs run ten
-  #     tabs for two hours once each (about 2 h 15). The drawing part, only
-  #     when `perf_parts` names it, is one leg for every build like the
-  #     probes: what draws the window at 1 and 10 working tabs, as it is and
-  #     with one suspect taken away at a time (about an hour a build). Their
-  #     busy windows also count how often the window draws (a 20 second trace
-  #     after each), which is the section of the table that holds a build to
-  #     2.1.2.
-  #     `perf_quick` shortens each part so the harness can be seen to run;
-  #     its table is marked as not to be quoted;
-  #   - perf-report: the table, one column per build in the order given
-  #     (scripts/perf/report.cjs --builds): the app's processor at rest and
-  #     with 10 and 25 working tabs, its memory after the start and after the
-  #     day, the MB an hour from minute 30 to the end, the log lines and file
-  #     calls an hour. Printed in the job summary and uploaded.
-  # The runner draws terminals without a graphics card (the harness stages the
-  # app with its DOM terminal), so the window's figures compare builds and are
-  # not a desktop's. Section evidence only: not one of the checks a PR waits
-  # for, not in release.yml, not read by scripts/release-gate.mjs. It only
-  # reads: read-only permissions, no secret, the actions pinned by commit, and
-  # nothing is published. The harness opens its own debug ports on the runner
-  # (9333 and 9229, on loopback) for the app it started, and runs only where
-  # scripts/perf/lib/guard.cjs allows it (a GitHub-hosted runner, with the
-  # opt-in the harness sets). tests/unit/scripts/perf-measure-job.test.ts
-  # evaluates the conditions.
+  # The performance harness (scripts/perf), only on a `perf_measure` dispatch. docs/ci-notes.md, "perf-plan, perf-measure and perf-report: the performance harness".
   perf-plan:
     if: github.event_name == 'workflow_dispatch' && inputs.perf_measure == true
     name: Perf measure plan
@@ -3253,58 +3435,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
-  # The clipboard image paste on macOS and Linux app machines (plan
-  # 2.1.3-beta.21 phase 3, 3.2 and 3.3; ADR-032), on the
-  # GitHub macOS and Ubuntu runners: the built app (out/main, not packaged)
-  # with real Claude Code 2.1.332 and Codex 0.157.1 against probe P11's model
-  # stand-in on a loopback port (tests/e2e/paste-unix.spec.ts). `probe` runs
-  # probes PM1 and PM2 (macOS) and PL1 (Linux); `readings` runs the app's own
-  # route into each CLI, every press asserted. The two CLIs are installed as
-  # snap-e2e installs them: Codex from npm, Claude Code from its platform
-  # package, each with scripts off into a prefix and a cache of its own.
-  # node-pty and better-sqlite3 are rebuilt for Electron as the Test job
-  # rebuilds them on these systems.
-  #
-  # Linux runs under Xvfb (X11; Wayland is not measured here, and is written
-  # down as not measured). Claude Code reads the clipboard there by running
-  # xclip or wl-paste, so the spec runs once per state of the two: neither
-  # (both removed first), xclip, then wl-clipboard alone (which, under X11,
-  # probe PL1 read does not serve Claude Code); each run is its own
-  # Playwright run with PASTE_E2E_LINUX_TOOLS naming the state, and the next
-  # state's run goes on whatever the last one answered. Unprivileged user
-  # namespaces are allowed on the runner (Ubuntu 24.04's AppArmor restricts
-  # them), so the app starts with Chromium's namespace sandbox on, every
-  # process of it the runner user's. Not the setuid helper: run 46141007842
-  # left each Linux run waiting out Playwright's 30 s worker teardown after
-  # the app was stopped, and a process the root-owned helper starts is one
-  # the runner user cannot stop.
-  #
-  # Playwright runs with --retries=0, and the step after each run fails the
-  # job when its report shows a test retried or reported flaky
-  # (scripts/ci/playwright-no-retry.mjs). A red run is answered by its cause,
-  # never by a retry, a longer timer or a looser bound. The timeout is set
-  # from the presses: about 10 minutes of build and installs; macOS about 12
-  # for either part; Linux, three states, each two tabs' start (4 min) and
-  # its presses (about 4 min for `probe`; for `readings` 9 with xclip and
-  # 3 without): 60 and 50 minutes. The crash resume check (2.1.3-beta.38,
-  # crash recovery phase 3: two tabs resumed, the app killed with SIGKILL,
-  # each tab offered at the next start and resumed on its own account; two
-  # tests, agent sessions through the helper off and on, each bound 240 s)
-  # adds 8: 68 and 58. Never raised to answer a red run. (The 80 and 70 now
-  # set add RECP3 PR 3's third crash test and the helper's release build.)
-  # The held readings (2.1.3-beta.38, SMF38: a new leg, not a red run's
-  # answer) run once more on each system with Claude Code's tab in a holder
-  # of the session helper, Claude Code's rows alone, readings only: on
-  # Linux in the xclip state, one tab's start (2 min) and its three presses
-  # (about 5): 7 more, so readings is 77.
-  #
-  # It runs ONLY on a dispatch that names it (`paste_e2e`, `probe` or
-  # `readings`), never on a pull request or a push. It is section evidence:
-  # not one of the checks a PR waits for, not in release.yml and not read by
-  # scripts/release-gate.mjs. It only reads: no secret, read-only
-  # permissions, the actions pinned by commit. What is uploaded as
-  # paste-e2e-<os> is the readings and Playwright's reports.
-  # tests/unit/scripts/paste-e2e-job.test.ts evaluates its condition.
+  # The clipboard image paste on macOS and Linux app machines, only on a `paste_e2e` dispatch. docs/ci-notes.md, "paste-e2e: the clipboard image paste on macOS and Linux".
   paste-e2e:
     if: github.event_name == 'workflow_dispatch' && (inputs.paste_e2e == 'probe' || inputs.paste_e2e == 'readings')
     name: Paste e2e (${{ matrix.os }})
@@ -3578,8 +3709,8 @@ jobs:
       # (no take-over is built there), with agent sessions through the helper
       # off, on, and with nothing saved (RECP3 PR 3: the default, where each
       # tab's session is first seen in a keeper): two tabs resumed and shown,
-      # the app killed with SIGKILL, the next start's Resume prompt offers
-      # each tab, and each comes back on its own account. Its own output
+      # the app killed with SIGKILL, the next start's Resume sessions window
+      # offers each tab, and each comes back on its own account. Its own output
       # folder, so it clears no paste run's files.
       - name: Run the crash resume check
         if: ${{ !cancelled() }}
@@ -3610,44 +3741,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
-  # Real-CLI conformance for Claude Code. It runs only when
-  # asked: a dispatch with `claude_rc_version`, which the daily upstream CLI watch
-  # (upstream-cli-watch.yml) does when a newer Claude Code is published. There is
-  # no PR or push leg: nothing a PR changes can change what the published CLI
-  # prints, and Claude Code ships almost daily.
-  #
-  # Two legs per OS: the app's own floor (CLAUDE_MIN_MANAGED_CLI_VERSION, read
-  # from the code), which shows the checks themselves hold on a version they
-  # were written against, and the dispatched version, the one being asked about.
-  # Each runs the CLI with no sign-in, no network request of ours and no secret,
-  # in a fresh, empty CLAUDE_CONFIG_DIR, and checks (tests/integration/
-  # claude-cli-conformance.test.ts, which reads the help through
-  # claude-conformance-lib.mjs):
-  #   1. the install answers `claude --version` with the version asked for, the
-  #      app's own reader (parseClaudeVersion) reads it, and the managed-launch
-  #      floor check (claudeManagedCliCompatibility) accepts it;
-  #   2. `claude --help` still lists every switch of the reviewer's constant
-  #      command line (CLAUDE_REVIEW_ARGS), and --output-format still offers json;
-  #   3. --permission-mode still offers every mode the launch picker writes;
-  #   4. `claude auth --help` lists login, logout and status, and `claude auth
-  #      login --help` lists the three sign-in methods and --email;
-  #   5. the Ask Conductor mod (the test file's header says how);
-  #   6. the sign-in guard: whether Claude Code's own browser launch runs
-  #      BROWSER in the app's form (a program, one switch, the link last),
-  #      against a recorder in a scratch Claude folder: `claude auth login
-  #      --claudeai` is started, ended after a bounded few seconds, and never
-  #      completed (no sign-in, the folder removed).
-  # Not driven here, because each needs a sign-in, a model call or a live
-  # session: the hooks run against a real Claude (tests/integration/hooks/
-  # real-claude.test.ts), the statusline and transcript shapes, and the
-  # authority census (scripts/gen-claude-authority-manifest.mjs), a maintainer
-  # tool that compares with one pinned Windows binary byte for byte.
-  #
-  # The CLI is installed from its PLATFORM package (`@anthropic-ai/claude-code-
-  # <os>-<arch>`: the native binary, no install script, no bin), with
-  # --ignore-scripts, into a prefix of its own: nothing of Anthropic's or
-  # anyone's runs at install time. The job holds no secrets, and every
-  # third-party action is pinned by commit.
+  # Real-CLI conformance for Claude Code, only on a `claude_rc_version` dispatch. docs/ci-notes.md, "claude-conformance: real-CLI conformance for Claude Code".
   claude-conformance:
     if: github.event_name == 'workflow_dispatch' && inputs.claude_rc_version != ''
     name: Claude Code CLI ${{ matrix.cli }} (${{ matrix.os }})
@@ -3721,13 +3815,52 @@ jobs:
 
       # #861: Needs you from the real CLI's own hooks, through the app's gateway
       # and its rule: a permission question of the main agent, Esc at one, and
-      # one of a background agent. Windows only: it drives a pseudo-terminal
-      # with node-pty's prebuilt binaries, with no rebuild.
-      - name: A permission question holds Needs you until it is answered
+      # one of a background agent. And the lines the app types: the status
+      # line's model and effort picks, and a long line sent as a prompt button's.
+      # Windows only: it drives a pseudo-terminal with node-pty's prebuilt
+      # binaries, with no rebuild.
+      - name: Needs you holds until answered, and lines the app types run
         if: matrix.os == 'windows-2025'
         env:
           CCC_CLAUDE_CONFORMANCE_BIN: ${{ steps.bin.outputs.bin }}
         run: npx vitest run tests/integration/claude-question-attention.test.ts
+
+      # #862: an account's folder on a Linux machine, as the app's own script
+      # makes it, and whether the real CLI asks the user about its own saved
+      # results there. A loopback model stand-in, no sign-in. Linux only: it
+      # runs the script with /bin/sh.
+      - name: An agent works with its saved results in an account's folder without asking the user
+        if: matrix.os == 'ubuntu-latest'
+        env:
+          CCC_CLAUDE_CONFORMANCE_BIN: ${{ steps.bin.outputs.bin }}
+        run: npx vitest run tests/integration/claude-account-folder.test.ts
+
+      # ADR-061: how the real CLI sends an http hook, and whether a session's program
+      # ends when its holder is killed hard. docs/ci-notes.md, "claude-conformance: real-CLI conformance for Claude Code".
+      - name: Install the pinned Rust toolchain
+        if: ${{ !cancelled() && steps.bin.outcome == 'success' }}
+        shell: bash
+        working-directory: helper
+        run: rustup show active-toolchain || rustup toolchain install
+
+      - name: Build the helper and the stand-in CLI
+        if: ${{ !cancelled() && steps.bin.outcome == 'success' }}
+        shell: bash
+        working-directory: helper
+        run: cargo build --locked --release --bin aicc-helper --bin aicc-fake-cli
+
+      # The same import check as the Helper job's (scripts/check-pe-imports.mjs).
+      - name: The Windows helper carries its own C runtime
+        if: matrix.os == 'windows-2025'
+        run: node scripts/check-pe-imports.mjs helper/target/release/aicc-helper.exe
+
+      - name: An http hook as the CLI sends it, and a program ending with its holder
+        if: ${{ !cancelled() && steps.bin.outcome == 'success' }}
+        env:
+          CCC_CLAUDE_CONFORMANCE_BIN: ${{ steps.bin.outputs.bin }}
+          CCC_HOLDER_BIN: ${{ github.workspace }}/helper/target/release/aicc-helper${{ matrix.os == 'windows-2025' && '.exe' || '' }}
+          CCC_FAKE_CLI_BIN: ${{ github.workspace }}/helper/target/release/aicc-fake-cli${{ matrix.os == 'windows-2025' && '.exe' || '' }}
+        run: npx vitest run tests/integration/claude-cli-http-hooks.test.ts
 
   # QWARN40: the quit types no answer to Claude Code's own question about
   # background work, against the real CLI. With a background shell, a Monitor, a
@@ -4463,102 +4596,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
-  # Remote helper device check (plan 2.1.3-beta.17, section A2, rule 35).
-  # The app's own remote-helper code (src/main/remote-helper/,
-  # no Electron) under Node, against an ephemeral localhost sshd on this runner
-  # (as the Remote helper e2e jobs make it): no host and no secret. It builds the static Linux
-  # helper (with its bridge mode) and aicc-fake-cli here, writes the helper's
-  # manifest with the installer's own script, gives the account an rc file that prints a
-  # line and sets a variable and a `claude` on PATH that only an interactive
-  # login shell sees, then runs tests/live/remote-helper-device.live.ts once,
-  # with retries off: Add (upload, hash equal, self-test), another install's
-  # Remove refused, a session holding the fake CLI (bytes in, output out, the
-  # rc variable), a resize, the ssh child killed and a re-attach with the
-  # replay; from 2.1.3-beta.18 (section 3.2) a tab's status line, hook events
-  # and tool calls, posted on the host by the helper's status, hook and relay
-  # modes as its session files name them, reaching the app's side once each,
-  # and again after the ssh child is killed (what was posted in the cut
-  # arrives once it is back), and two tabs at once each getting only its own;
-  # the end, Remove, nothing left under ~/.aicc. From 2.1.3-beta.21 (plan
-  # phase 6) it then runs tests/live/remote-review.live.ts:
-  # probes PV1 and PV2 against the stand-in Codex the rc step puts on the login
-  # PATH (helper/probes/pv-codex-stand-in.cjs; its header says why not the real
-  # Codex), the gate they decide (the app build's record of a PASS by
-  # architecture, never a file on the host), and one codex_review asked by
-  # REAL Claude Code 2.1.332 (the one install below) in a tab through the
-  # session helper, which probe P11's model stand-in answers with its one
-  # scripted tool_use turn (plan block 6.3's CI line): it runs on the
-  # machine, the tool result Claude Code got carries a footer that names it,
-  # and no review process starts on this runner's app side. Then (plan
-  # 2.1.3-beta.21 block 5.3's CI line, ADR-032) it runs
-  # tests/live/remote-paste.live.ts with REAL Claude Code 2.1.332, installed
-  # here from its platform package with scripts off into a prefix of its own
-  # (as the claude-conformance job installs it), pointed at probe P11's model
-  # stand-in on this runner's loopback: a helper tab's Alt+V and Snap send a
-  # PNG by file.put, the CLI's own Ctrl+V reads it through the clipboard
-  # stand-in, and the turn carries the picture, compared by its decoded RGBA
-  # (helper/probes/png-rgba.cjs). The rc step's interactive login shell reads
-  # the model stand-in's address from an env file that each of the two checks
-  # writes and removes. From 2.1.3-beta.25 (plan phase 5;
-  # ADR-032 R4) the paste check also runs a REAL Codex 0.157.1 tab through
-  # the helper, installed here into a prefix of its own (as the paste-e2e job
-  # installs it) and named to the check by path, never put on the login PATH
-  # except between the swap and restore steps on a `real-ci` entry (the
-  # review check's stand-in Codex stays there): its launch asks for the
-  # session's data-control socket, Codex reads the picture through it, and
-  # the turn on /v1/responses carries the picture by its decoded RGBA. Then
-  # it runs tests/live/remote-restart.live.ts on the key
-  # sshd: Restart Claude Code on its machine, keeping the conversation, with
-  # the same real Claude Code (its step's comment says what it cannot
-  # reach). Last, for ADR-030 P3 on a clean-up host, it runs
-  # tests/live/remote-logind.live.ts against a third sshd whose logins are
-  # logind sessions, on a logind that ends a login's processes at its end
-  # (its step's comment says what it cannot reach).
-  #
-  # It runs ONLY on a dispatch that names it (`remote_helper_e2e`), never on a
-  # pull request or a push. It is section evidence, like a test-machine line:
-  # not one of the checks a PR waits for, not in release.yml and not read by
-  # scripts/release-gate.mjs. It only reads: no secret, read-only permissions,
-  # the actions pinned by commit. What each leg uploads (remote-helper-e2e-<leg>)
-  # is the two programs it built and the helper's manifest (a host line from a test
-  # PC runs the same file with them), the readings, and from 2.1.3-beta.37 the
-  # readings of an app start whose Escape press did not answer, the
-  # launch-stall-*.json files that tests/e2e/helpers/launch-stall.ts writes into
-  # the app check's Playwright folder, test-results. The app check is each job's
-  # one Playwright run, so no later run clears that folder before the upload.
-  # Those files by name and nothing else of the folder: the artifact is public,
-  # and the rest of test-results is whatever Playwright writes there. Its page
-  # snapshots (error-context.md) hold each input's value, a password field's
-  # too, and the saved password case types the run's throwaway password into
-  # the Add panel; a trace or a screenshot, if the config ever turned one on,
-  # would hold the same. A list of what to leave out is safe only until the next
-  # setting nobody thought of; a list of what to keep is safe whatever
-  # Playwright writes. tests/unit/scripts/remote-helper-e2e-job.test.ts
-  # evaluates its condition.
-  #
-  # From 2.1.3-beta.29 (plan section 5.7) it is a matrix,
-  # one leg per Linux host system, each leg's entry naming its runner, the
-  # helper's Rust target, its dev folder under helper/target and its row of the
-  # helper table (src/main/remote-helper/manifest.ts HOST_HELPER_ROWS); its
-  # legs run side by side and none stops another (fail-fast off). Every step
-  # is the one leg's as before, with the target and the folder taken from the
-  # entry, and each leg uploads as remote-helper-e2e-<leg>. The entry's
-  # review_codex says how its review check runs: `stand-in` as above, or
-  # `real-ci`: the real Codex 0.157.1 the job installed, put on the login
-  # PATH by a step after the device check's verdict and taken off by one
-  # after the review check's verdict, whatever it was, so the paste check and
-  # every later check see the stand-in there as on linux-x64, meant to answer
-  # probe P11's model stand-in on this runner's loopback from a Codex home of
-  # the run's own signed in with a made-up key on standard input
-  # (tests/live/remote-review.live.ts, header). No entry runs it: on its
-  # first run (47323438162, linux-arm64) Codex 0.157.1 did not take its
-  # endpoint from OPENAI_BASE_URL (plan fact F12), so every entry runs the
-  # stand-in, the arm64 review proof stays closed, and the mode and its two
-  # steps stay for a later leg (helper/probes/README.md). Each leg
-  # first runs tests/live/remote-no-cli.live.ts, before the rc step puts any
-  # CLI on the login PATH: a machine with no assistant CLI on it, added and
-  # Checked; the entry's no_cli says what its row gives it (`not-checked`,
-  # today's rule, on both Linux legs: the control).
+  # The remote helper device check against a localhost sshd, only on a `remote_helper_e2e` dispatch. docs/ci-notes.md, "remote-helper-e2e: the remote helper device check".
   remote-helper-e2e:
     if: github.event_name == 'workflow_dispatch' && inputs.remote_helper_e2e == true
     name: Remote helper e2e (${{ matrix.leg }})
@@ -5446,12 +5484,13 @@ jobs:
       # the runner has them, and a stub login shell for any other kind), run by the real shells
       # as the helper's launch starts them (post-connect-login-shells-real.test.ts, a host
       # quarantine file, run here on CI only).
+      # The Linux legs, which install fish, run the picture folder's PATH step on each real login shell too (picture-bin-real-shell.test.ts).
       - name: Run the machine step's real-shell rows on this runner's sh family (lane CPC39)
         if: ${{ !cancelled() }}
         shell: bash
         env:
           REMOTE_HELPER_OUT: ${{ runner.temp }}/remote-helper-e2e
-        run: npx vitest run tests/unit/remote-helper/machine-step-real-shell.test.ts tests/unit/remote-helper/post-connect-login-shells-real.test.ts --retry=0 --reporter=default --reporter=json --outputFile.json="$REMOTE_HELPER_OUT/vitest-machine-step-real-shell.json"
+        run: npx vitest run tests/unit/remote-helper/machine-step-real-shell.test.ts tests/unit/remote-helper/post-connect-login-shells-real.test.ts tests/unit/remote-helper/picture-bin-real-shell.test.ts --retry=0 --reporter=default --reporter=json --outputFile.json="$REMOTE_HELPER_OUT/vitest-machine-step-real-shell.json"
 
       - name: Fail the machine step real-shell rows when no test ran, or one did not pass
         if: ${{ !cancelled() }}
@@ -5651,64 +5690,7 @@ jobs:
           retention-days: 14
 
 
-  # 2.1.3-beta.29 (plan section 5.7, step L5.6):
-  # the Mac host legs, beside the Linux ones above, on the same dispatch-only
-  # condition, none of the required checks and needed by no job. Two entries,
-  # each run natively: macos-arm64 on GitHub's own Apple silicon runner (its
-  # row of the helper table, darwin-arm64), and macos-x64 on its Intel
-  # runner, macos-15-intel (darwin-x64; plan step L5.10, fact F4). The job's
-  # first part needs nothing of the helper's own Mac build: the account's
-  # login shell set to zsh with the rc files a Mac account with Homebrew and
-  # Node has, and an sshd on the loopback address with a throwaway host key
-  # and client key (plan decision D11), started with the entry's sshd_prefix
-  # in front. It is tried with UsePAM yes (as a Mac runs its own), then UsePAM
-  # no (as the Linux job runs it), then the system's own Remote Login, and the
-  # kind that answered is recorded each time (plan fact F5). On the macos-arm64
-  # entry only, Claude Code 2.1.332 and Codex 0.157.1 go into prefixes of their
-  # own as on Linux (fact F7), and the keychain readings of plan section 5.9 are
-  # taken (fact F9, for decision D12): a throwaway keychain whose password is
-  # made in the step, masked, and given to `security` on standard input only;
-  # made-up values that are not shaped like any real key; real Claude Code
-  # running one print-mode turn per reading over the job's own sshd against
-  # P11's model stand-in, through a front that records which credential each
-  # request carried, with every other address sent to a dead loopback port
-  # (tests/live/remote-keychain.live.ts, header); and K6, what Codex's sign-in
-  # status says over ssh from a made-up sign-in file in a throwaway home of
-  # its own. A step that always runs deletes the keychain and puts the
-  # account's search list back. Not on this job, each for its reason: the
-  # review check (unproven on a Mac by design, plan decision D14), the paste
-  # check (its stand-in is Linux only), the sudo check (it needs Docker), the
-  # logind check (not a macOS thing) and the no-CLI check (both vendors ship
-  # macOS builds). The second part (plan step L5.8), on every entry: the
-  # pinned toolchain, the helper and the fake CLI built for the entry's target
-  # and signed ad hoc (the helper as the Helper job's macOS build makes it,
-  # its signature read with codesign -dv and kept, the last reading of K5), the
-  # manifest as for the installer, tmux (from Homebrew on macos-arm64; on
-  # macos-x64 the tmux release Homebrew ships, built from pinned source and
-  # kept in the Actions cache, as Homebrew has no Intel bottles for tmux's
-  # chain any more), and a `claude` (the fake
-  # CLI) and the stand-in Codex on the login PATH, with ~/.zshrc reading the
-  # env file a check writes, as the Linux job's rc step puts them; then the
-  # device check (tests/live/remote-helper-device.live.ts,
-  # #519's list: add and check, a session, a dropped connection back, kept
-  # through a quit, a post-connect command, the partner terminal, remove, and
-  # nothing left) and the folder check (tests/live/remote-mac-folder.live.ts,
-  # plan decision D13: an extended attribute on ~/.aicc, and an access list it
-  # could hide; fact F11). Each runs whenever the job was not cancelled, also
-  # after a red keychain reading, and each has its own verdict step. Then, on
-  # the macos-arm64 entry only (the one that installs Claude Code 2.1.332),
-  # the restart check (plan step L5.9; tests/live/remote-restart.live.ts):
-  # a real Claude Code tab there, restarted on its machine
-  # keeping its conversation, against P11's model stand-in with a made-up
-  # key (no keychain), with its own verdict step. Then, on that entry too
-  # (plan 2.1.3-beta.30, steps L7.6 and L7.9): a password-only sshd and a
-  # throwaway account it signs in; the real app through #519's E1 to E8 and a
-  # saved password (tests/e2e/remote-app-machine.spec.ts, as the Linux job's
-  # linux-x64 entry runs it), the password kept through the Keychain, in a
-  # keychain of the run's that a step made the account's default and a step
-  # that always runs takes away again (lane L7 part 2c); and the password
-  # check (tests/live/remote-password.live.ts, the direct proof of the app's
-  # askpass on macOS, step L4.1), each with its own verdict step.
+  # The Mac host legs beside the Linux ones, on the same dispatch-only condition. docs/ci-notes.md, "remote-helper-e2e-macos: the Mac host legs".
   remote-helper-e2e-macos:
     if: github.event_name == 'workflow_dispatch' && inputs.remote_helper_e2e == true
     name: Remote helper e2e (${{ matrix.leg }})
@@ -6471,49 +6453,7 @@ jobs:
           sudo rm -rf /Users/aiccnodesk 2>/dev/null || true
           dscl . -read /Users/aiccnodesk >/dev/null 2>&1 && echo "::warning::the second account is still there" || echo "the second account is gone"
 
-      # Plan 2.1.3-beta.30, steps L7.6 and L7.9, on
-      # the macos-arm64 entry only, after every module check: the real app on
-      # this runner as the app machine, built here and run under Playwright's
-      # Electron, the runner its own other machine over the job's key sshd
-      # (tests/e2e/remote-app-machine.spec.ts: #519's E1 to E8 through the
-      # Machines page and the app's own tabs), then a saved password, as the
-      # Linux job's linux-x64 entry runs them. The password is saved through
-      # the app's own door into Electron's storage, whose key the app keeps in
-      # the Keychain: a keychain of the run's, unlocked, the account's default
-      # as a signed-in user's login keychain is, and the only one it searches
-      # (lane L7 part 2c; the step before the check makes it). The app is quit
-      # and started again, and that next start adds, checks and opens the
-      # password sshd's machine, each ssh signed in by the app's askpass with
-      # the password it read back through the Keychain. The readings name the
-      # Keychain item the app used (its service and account, never its
-      # secret). The unpackaged app reads the entry's helper, its manifest and
-      # its own helper beside out/main, where the build step puts them, each
-      # keeping its ad hoc signature. Then the password check
-      # (tests/live/remote-password.live.ts) as the Linux job runs it, the
-      # direct proof of the app's askpass on macOS (step L4.1). Both sign in to
-      # a second sshd on 127.0.0.1:2223 that takes a password and no key
-      # (UsePAM yes, as a Mac runs its own), its host key known here
-      # (ssh-keyscan), made by the step below. It signs in a throwaway account
-      # of the run's (REMOTE_APP_PASSWORD_USER, REMOTE_PASSWORD_USER), made
-      # here with dscl: the runner's own account holds a secure token, so its
-      # password is not set without the old one (dscl: eDSAuthFailed). Its
-      # login PATH gets the fake CLI as claude, as the runner's does, so its
-      # Check finds one (second dispatch: "Neither ... was found"). That
-      # account's password is a new random one of the run's, masked, kept in a
-      # 0600 file whose path, never the password, the two checks are given,
-      # and set with dscl reading its commands from standard input (never an
-      # argument), or, if that is not taken, by passwd answered by expect from
-      # the file; the step signs in with it once (an askpass that reads the
-      # file) before the checks, or fails, and says which way set it. A key
-      # with a passphrase, allowed by the key sshd and reached through an
-      # ~/.ssh/config alias that offers that key only, is made as on Linux.
-      # The account and the key come after every module check, which do not
-      # expect them; the app check, as on Linux, runs after them. What these
-      # cannot reach, as on Linux: the app's dialog itself (the checks answer
-      # in its place), a host that offers keyboard-interactive sign-in only,
-      # and a packaged app (the release dry run): the Keychain item here is
-      # made and read by the npm Electron under Playwright, never by the
-      # signed app in a user's own login keychain.
+      # The real app over this runner's sshd, then a saved password, with a password sshd and a throwaway account. docs/ci-notes.md, "remote-helper-e2e-macos: the real app and a saved password".
       - name: Provision a password sshd beside it on the Mac (macos-arm64 entry)
         if: ${{ !cancelled() && matrix.leg == 'macos-arm64' }}
         shell: bash
@@ -6699,9 +6639,9 @@ jobs:
           echo "its search list now:"
           security list-keychains -d user
 
-      # The check below runs under Node (vitest) and runs after the build step has rebuilt node-pty and better-sqlite3 for Electron's ABI,
-      # so it must load neither: a later import of either would fail it with an
-      # ABI error that reads as a product bug. The pin test walks the live
+      # The check below runs under Node (vitest) and runs after the build step has rebuilt node-pty for Electron's ABI,
+      # so it must load neither node-pty nor better-sqlite3: a later import of either could fail it with a load
+      # error that reads as a product bug. The pin test walks the live
       # file's imports and fails first.
       - name: "Run the password sign-in check on the machine"
         if: ${{ !cancelled() && matrix.leg == 'macos-arm64' }}
@@ -6961,41 +6901,7 @@ jobs:
           ACCOUNT_REAL_VERSION: '2.1.332'
         run: node tests/live/windows-host-accounts.mjs
 
-      # Step L7.3: the Windows legs' own live file. It proves the leg (each
-      # account by key, the host's architecture answer), the Windows host
-      # tools of tests/live/host-tools.ts over ssh in the C1 wrapper, and the
-      # leg's row. Steps L7.4 and L7.8 (lane L7 part 2b): #519's scenarios
-      # through the app's own remote-helper code under Node, one round per
-      # outer ssh shell (the machine's OpenSSH DefaultShell switched by the
-      # file, put back after), with the job's helper build and node-pty's
-      # console files as the row's bundle (its manifest written by the
-      # packaging's own writer inside the file); on windows-x64 also the
-      # accounts of fact F16 and the administrator. Its readings name the
-      # rounds each scenario passed, and each scenario no round runs yet.
-      # PowerShell 7 rather than bash: a bash step puts Git's own ssh first
-      # on PATH, and the legs are about the system's OpenSSH client.
-      #
-      # Watched (beta.36): on 10 and 12 Dec the hosted runner lost contact with
-      # the server four times in this step, two legs each, and each time no job
-      # log was kept. The step takes 5 to 10 min when well, so it ends at 20
-      # min while the runner still lives and its log is kept. A watcher, a
-      # second PowerShell 7 started at the step's start, prints one block each
-      # 60 s: the memory in use, the CPU load, the 10 processes that used the
-      # most CPU since the last block and the 10 with the largest working set
-      # (name, id, parent id, CPU seconds, MB), and how many of each process
-      # the file starts are running. It ends with the step (a stop file, the
-      # step's PowerShell gone, or 1230 s at most). Its own failure never
-      # changes the step's result, which is the live file's exit code as before.
-      # The step waits 30 s for the watcher's end block, so that block's three
-      # CIM reads wait 5 s each (15 s at most, after the 5 s between its looks),
-      # where a start or tick block's wait 20 s each: on a stuck WMI the end
-      # block would otherwise be cut off in exactly the case it is for.
-      # First, once (lane HOSTKILL), the runner's own ancestry: from the step's
-      # PowerShell up, each process's name, id and whether it is alive, the
-      # line ending at a parent id that names no process ("gone") or names one
-      # made after its child ("reused": the id passed on). The live file's tree
-      # walk once took a process by such an id (run 48991976750), so a next
-      # loss can be read against what the runner's own chain was.
+      # The Windows legs' own live file, watched by a second PowerShell that prints the runner's load. docs/ci-notes.md, "remote-helper-e2e-windows: the Windows host live file".
       - name: Run the Windows host live file
         if: ${{ !cancelled() }}
         shell: pwsh
@@ -7415,6 +7321,17 @@ jobs:
             Copy-Item -Path (Join-Path $logs '*') -Destination $to -Force
           }
 
+      # FLT43: a plain terminal in which the user typed ssh, closed at the
+      # password prompt: how long node-pty's close holds the main thread
+      # (tests/live/plain-terminal-close.live.ts), against the password-only port.
+      - name: Time a plain terminal's close at ssh's password prompt (windows-x64 entry)
+        if: ${{ !cancelled() && matrix.leg == 'windows-x64' }}
+        shell: pwsh
+        env:
+          REMOTE_HELPER_HOSTS: ${{ runner.temp }}/remote-helper-e2e/windows-hosts.json
+          REMOTE_HELPER_OUT: ${{ runner.temp }}/remote-helper-e2e
+        run: node scripts/ci/run-live-check.mjs tests/live/plain-terminal-close.live.ts $env:REMOTE_HELPER_OUT
+
       - name: List the set-up readings in the leg's summary
         if: always()
         shell: pwsh
@@ -7493,52 +7410,7 @@ jobs:
           retention-days: 14
 
 
-  # The Rust session helper (helper/; ADR-029, ADR-030). The installers carry
-  # its release build (release.yml builds it, and so do the release/* packaging
-  # steps above), and the app runs plain terminals through it only when the
-  # setting is on. This job is NOT a required check and nothing waits on it.
-  # It builds and tests the helper on the three OSes it runs on, and uploads
-  # the Windows build. On Windows it also fails if the release build imports a
-  # C runtime DLL (scripts/check-pe-imports.mjs). From 2.1.3-beta.30 (plan
-  # L3.5) a fourth leg runs on GitHub's Windows on Arm runner (windows-11-arm):
-  # it builds and tests the helper natively (fact F12), checks the release
-  # build's imports for the arm64 machine type and uploads it as
-  # helper-windows-arm64; each Windows leg's machine type and upload name come
-  # from the matrix (`machine`, `artifact`). On Linux it also builds a
-  # static helper, checks it is static and uploads it (helper-linux-musl):
-  # from 2.1.3-beta.17 the Windows installer carries that file for Linux
-  # machines, built by release.yml's helper-linux job with these same steps,
-  # and a VM or dev package takes it from this artifact (the arm64 file, from
-  # 2.1.3-beta.19, comes from the helper-linux-arm64 job below). Probe P7
-  # (helper/probes/p7-windows-survival.ps1) is answered (2026-11-15, ADR-030);
-  # its script rides in the artifact as the record of how, and it drives
-  # commands this build no longer has, so running it again needs a
-  # 2.1.3-beta.5 helper-windows artifact.
-  #
-  # Its job condition is the Test jobs' event rule and one dispatch case, nothing
-  # else: it starts on a push, on a dispatch that names it (the `helper` input;
-  # github.event.inputs gives each input as a string, so it is compared with
-  # 'true'), and on a pull request except for a label change other than `ci-run`
-  # and an edit that is not a base change, which change no code and would only
-  # rebuild four runners (the `ci-run` label is kept so the run that replaces
-  # an in-flight one in the same group still builds). The paths are never part
-  # of it. The dispatch case lets a helper/ section be built and tested on its
-  # pushed branch before its pull request opens (plan 2.1.3-beta.12, C1).
-  #
-  # It decides INSIDE the job, exactly as the Test jobs do (change-scope.mjs):
-  # on the events that start it, the job starts on all four runners, scripts/ci/helper-scope.mjs says
-  # whether a helper path (or this workflow) changed, and every step after it
-  # carries `steps.scope.outputs.helper != 'false'` - only the literal 'false'
-  # skips. A job-level path filter is never used here. The Test (os) jobs above
-  # are not touched by it, and its name does not begin with `Test (`, so the
-  # release gate and the green-run reuse (TEST_JOB_RE) never read it.
-  #
-  # Cargo.lock: until it is committed the job cannot build with --locked. It
-  # then generates one, uploads it as the `helper-cargo-lock` artifact (from the
-  # Linux job) and FAILS, saying to commit it. Once it is committed, every build
-  # and test runs with --locked.
-  #
-  # Actions are pinned by commit (threat model 3.10); the comment names the tag.
+  # The Rust session helper: build and tests on three OSes, not a required check. docs/ci-notes.md, "helper: the Rust session helper job".
   helper:
     name: Helper (${{ matrix.os }})
     if: |
@@ -7635,18 +7507,29 @@ jobs:
             exit 1
           fi
 
-      # No network code anywhere in the helper (threat model 3.10): its transport
-      # is a local socket or pipe only.
+      # No network code in the helper but one file (threat model 3.10, ADR-061):
+      # its transport is a local socket or pipe, and src/hook_http.rs, the
+      # loopback listener for a session's tool events, with its test. The
+      # second and third checks hold that file to 127.0.0.1: no other address,
+      # no name looked up, no connection made, no datagram socket.
       - name: No networking in the helper source
         if: steps.scope.outputs.helper != 'false' && steps.lock.outputs.present == 'true'
         shell: bash
         working-directory: helper
         run: |
-          if grep -rnE 'std::net|TcpStream|TcpListener|UdpSocket|ToSocketAddrs' src tests; then
+          if grep -rnE 'std::net|TcpStream|TcpListener|UdpSocket|ToSocketAddrs' src tests | grep -vE '^(src|tests)/hook_http\.rs:'; then
             echo "::error::networking types found in the helper source"
             exit 1
           fi
-          echo "no networking types in src/ or tests/"
+          if sed 's/127\.0\.0\.1//g' src/hook_http.rs | grep -nE 'UdpSocket|ToSocketAddrs|to_socket_addrs|Ipv6Addr|UNSPECIFIED|BROADCAST|Ipv4Addr::(new|from)|SocketAddr(V4|V6)?::|(^|[^A-Za-z_])connect(_timeout)?[[:space:]]*\(|localhost|([0-9]{1,3}\.){3}[0-9]{1,3}|"[^"]*:[0-9]+"|\[[0-9]{1,3}(u8)?,'; then
+            echo "::error::src/hook_http.rs names another address, looks a name up, connects or sends datagrams"
+            exit 1
+          fi
+          if grep -nE '(^|[^A-Za-z_])bind[[:space:]]*\(' src/hook_http.rs | grep -vF 'bind((Ipv4Addr::LOCALHOST, 0))'; then
+            echo "::error::src/hook_http.rs may listen on 127.0.0.1 only, on a port the system picks"
+            exit 1
+          fi
+          echo "no networking in src/ or tests/ but the loopback listener in src/hook_http.rs"
 
       - name: Build
         if: steps.scope.outputs.helper != 'false' && steps.lock.outputs.present == 'true'
@@ -8575,3 +8458,98 @@ jobs:
 
       - name: Print the PR's numbers - fails only if pty-manager.ts grows past its cap
         run: node scripts/ci/pr-numbers.mjs
+
+  # 2.1.3-beta.43, lane MEM43 (#848), pull request 3: the window's own screen,
+  # in the built app. It changes the screen's resolution on the Windows runner
+  # (and moves the pointer), so the spec runs only here: it skips itself unless
+  # WINDOW_SCREEN_CI is set. It only reads the repository. It is none of the
+  # required checks and no other job needs it.
+  window-screen:
+    if: github.event_name == 'workflow_dispatch' && inputs.terminal_memory == true
+    name: Window screen (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, macos-15]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        if: runner.os == 'macOS'
+        with:
+          python-version: '3.12'
+
+      - name: Install Python setuptools
+        if: runner.os == 'macOS'
+        run: pip install setuptools
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Install Electron binary
+        run: node node_modules/electron/install.js
+
+      - name: Rebuild native modules
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          node scripts/node-pty-close-on-exec.mjs
+          node -e "
+          const { rebuild } = require('@electron/rebuild');
+          rebuild({
+            buildPath: process.cwd(),
+            electronVersion: require('./node_modules/electron/package.json').version,
+            onlyModules: ['node-pty', 'better-sqlite3']
+          }).then(() => console.log('rebuild done')).catch(e => { console.error(e); process.exit(1) })
+          "
+
+      - name: Build the app
+        run: npm run build
+
+      # The runner's screen starts at a size the check knows; a runner that
+      # cannot be set to it fails here, not in a reading.
+      - name: Set the screen to 1920 x 1080
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force | Out-Null
+          Add-Type -AssemblyName System.Windows.Forms
+          $size = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          Write-Output "screen: $($size.Width) x $($size.Height)"
+          if ($size.Width -ne 1920 -or $size.Height -ne 1080) { exit 1 }
+
+      - name: Run the window screen check
+        shell: bash
+        env:
+          WINDOW_SCREEN_CI: '1'
+          WINDOW_SCREEN_OUT: ${{ runner.temp }}/window-screen
+          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ runner.temp }}/window-screen/playwright-report.json
+        run: npx playwright test tests/e2e/window-screen.spec.ts --retries=0 --workers=1 --reporter=list,json
+
+      - name: Fail a run Playwright retried or reported flaky
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          REPORT: ${{ runner.temp }}/window-screen/playwright-report.json
+        run: node scripts/ci/playwright-no-retry.mjs "$REPORT"
+
+      - name: Upload the readings
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: window-screen-${{ matrix.os }}
+          path: ${{ runner.temp }}/window-screen
+          if-no-files-found: warn
+          retention-days: 14

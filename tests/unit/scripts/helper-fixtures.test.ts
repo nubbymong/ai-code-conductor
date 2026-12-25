@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest'
+import { READING_CAP, READING_DONE, READING_RUN, READING_WAIT_MS } from '../../../src/main/session-helper/protocol'
 import { readFileSync } from 'fs'
 import { resolve } from 'path'
 
@@ -545,5 +546,76 @@ describe('helper fixtures: the local transport (section 15)', () => {
     const fields = /const FIELDS: \[&str; (\d+)\] = \[([^\]]*)\];/.exec(src('helper/src/store.rs'))
     expect(fields, 'FIELDS in store.rs').not.toBeNull()
     expect([...fields![2].matchAll(/"([a-z]+)"/g)].map((m) => m[1])).toEqual(local.record_fields)
+  })
+})
+
+// ── the tool events port (`hook-http`, ADR-061, section 15) ─────────────────
+describe('helper fixtures: the tool events port', () => {
+  const H = local.hook_listen
+  const N = limits.hook_http
+  const section = text('docs/remote/helper-protocol.md').replace(/\s+/g, ' ')
+
+  /** From the document: exactly `t` and an even `id`, each once (JSON.parse keeps the last of a name given twice, so the text is read for one). */
+  const takes = (json: string): boolean => {
+    const v = JSON.parse(json) as Record<string, unknown>
+    const names = [...json.matchAll(/"([a-z]+)":/g)].map((m) => m[1])
+    return new Set(names).size === names.length && Object.keys(v).sort().join() === 'id,t' && v.t === H.listen && isId(v.id)
+  }
+
+  it('the requests a holder takes or refuses, and its reply', () => {
+    for (const c of H.requests.valid) expect(takes(c.json), c.name).toBe(true)
+    for (const c of H.requests.invalid) {
+      expect(takes(c.json), c.name).toBe(false)
+      expect(c.code, c.name).toBe('bad-field')
+    }
+    const reply = JSON.parse(H.reply.json)
+    expect(Object.keys(reply)).toEqual(['t', 're', 'port', 'token'])
+    expect(reply).toEqual({ t: H.listening, re: H.reply.re, port: H.reply.port, token: H.reply.token })
+    expect(reply.token).toMatch(new RegExp(`^[0-9a-f]{${2 * N.token_bytes}}$`))
+  })
+
+  it('limits.json holds the numbers section 15 states and the helper source holds', () => {
+    expect(H.cap).toBe(N.cap)
+    for (const sentence of ['32 random bytes as 64 hex digits', 'The head is at most 8 KiB', 'the body at most 4 MiB', 'At most 32 connections and 8 MiB of bodies at once', 'The whole request has 2 s']) {
+      expect(section).toContain(sentence)
+    }
+    const listener = text('helper/src/hook_http.rs')
+    const num = (file: string, name: string): number => {
+      const m = new RegExp(`const ${name}: \\w+ = ([0-9_ *]+);`).exec(file)
+      if (!m) throw new Error(`${name} not found`)
+      return m[1].split('*').reduce((acc, part) => acc * Number(part.trim().replace(/_/g, '')), 1)
+    }
+    expect(num(listener, 'TOKEN_BYTES')).toBe(N.token_bytes)
+    expect(num(listener, 'HEAD_MAX')).toBe(N.head_bytes)
+    expect(listener).toContain('pub const BODY_MAX: usize = crate::hook::MAX_STDIN;')
+    expect(num(text('helper/src/hook.rs'), 'MAX_STDIN')).toBe(N.body_bytes)
+    expect(num(listener, 'BODIES_MAX')).toBe(N.bodies_bytes)
+    expect(num(listener, 'CONNECTIONS_MAX')).toBe(N.connections)
+    expect(listener).toContain(`pub const DEADLINE: Duration = Duration::from_secs(${N.request_secs});`)
+    expect(listener).toContain(`pub const KINDS: [&str; 2] = [${H.kinds.map((k: string) => `"${k}"`).join(', ')}];`)
+    expect(listener).toContain(`pub const TOKEN_HEADER: &str = "${H.header.toLowerCase()}";`)
+    expect(listener).toContain(`pub const PATH: &str = "${H.path}";`)
+  })
+})
+
+// ── the limits reading (`reading`, PARI42 PR 9, section 15) ────────────────
+describe('helper fixtures: the limits reading', () => {
+  const R = local.reading
+  const section = text('docs/remote/helper-protocol.md').replace(/\s+/g, ' ')
+
+  it('the app uses the names the fixtures give', () => {
+    expect([READING_CAP, READING_RUN, READING_DONE]).toEqual([R.cap, R.run, R.done])
+    expect(READING_WAIT_MS).toBeGreaterThan(R.limit_ms)
+  })
+
+  it('the requests a holder takes carry nothing but the type and the id; its reply carries the exit code', () => {
+    for (const c of R.requests.valid) expect(Object.keys(JSON.parse(c.json)).sort(), c.name).toEqual(['id', 't'])
+    const reply = JSON.parse(R.reply.json)
+    expect(reply).toEqual({ t: R.done, re: R.reply.re, code: R.reply.code })
+  })
+
+  it('section 15 states the limit the holder holds', () => {
+    expect(section).toContain('The limits reading')
+    expect(text('helper/src/reading.rs')).toContain(`pub const LIMIT_RELEASE: Duration = Duration::from_secs(${R.limit_ms / 1000});`)
   })
 })

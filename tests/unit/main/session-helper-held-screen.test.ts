@@ -34,7 +34,6 @@ import { tmpdir } from 'os'
 import path from 'path'
 import { HolderConnection } from '../../../src/main/session-helper/connection'
 import { HelperPty, type HelperPtyDriver, type RedrawWay } from '../../../src/main/session-helper/helper-pty'
-import { TERMINAL_SCROLLBACK_LINES } from '../../../src/shared/terminal-scrollback'
 import { heldSessionId, type HolderRecord } from '../../../src/main/session-helper/protocol'
 import { FakeHolder } from './session-helper-fake-holder'
 
@@ -60,9 +59,9 @@ const consoleLines = (from: number, to: number) => Array.from({ length: to - fro
 const atLastRow = (rows: number) => '\n'.repeat(rows - 1)
 
 interface Row { text: string; wrapped: boolean }
-/** Every row of the normal screen's buffer after `stream`, in a terminal 103 by 27 that keeps what a tab keeps. */
+/** Every row of the normal screen's buffer after `stream`, in a terminal 103 by 27 with scrollback enough for all of it. */
 async function rowsAfter(stream: string): Promise<Row[]> {
-  const term = new Terminal({ cols: 103, rows: 27, scrollback: TERMINAL_SCROLLBACK_LINES, allowProposedApi: true })
+  const term = new Terminal({ cols: 103, rows: 27, scrollback: 100_000, allowProposedApi: true })
   try {
     await new Promise<void>((res) => term.write(stream, res))
     const b = term.buffer.normal
@@ -160,8 +159,8 @@ describe('end to end: a take-over after a gap, its console and its shell modelle
 
   /**
    * A holder at 103 by 27 whose ring no longer holds its first 5000 bytes and
-   * ends with that console's lines 6000 to 10000 and its prompt; a tab whose
-   * first size is 93 by 27 (the DOM renderer's cell) takes it over.
+   * ends with that console's lines 6000 to 10000 and its prompt; a tab at that
+   * size takes it over (a tab starts at its pane's own width, 2.1.3-beta.43).
    */
   function takeOver(redraw?: RedrawWay) {
     const store = fs.mkdtempSync(path.join(tmpdir(), 'aicc-held-screen-'))
@@ -213,7 +212,7 @@ describe('end to end: a take-over after a gap, its console and its shell modelle
     const p = new HelperPty({
       sid: h.sid,
       label: app,
-      spec: { argv: ['C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe'], cwd: 'C:\\Users\\user', env: { Path: 'C:\\Windows' }, cols: 93, rows: 27 },
+      spec: { argv: ['C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe'], cwd: 'C:\\Users\\user', env: { Path: 'C:\\Windows' }, cols: 103, rows: 27 },
       adopt: h.record(),
       driver,
       ...(redraw ? { redraw } : {}),
@@ -224,13 +223,12 @@ describe('end to end: a take-over after a gap, its console and its shell modelle
     return { h, p, seen, sizes, unexpected, done }
   }
 
-  /** The take-over to its end: the tab reaches 103 by 27, the redraw goes and is answered, then a command is typed; what the tab was shown. */
+  /** The take-over to its end: the redraw goes and is answered, then a command is typed; what the tab was shown. */
   async function restoreAndType(redraw: RedrawWay | undefined, resizes: number): Promise<{ text: string; sizes: Array<{ cols: unknown; rows: unknown }>; unexpected: string[] }> {
     const t = takeOver(redraw)
     try {
       await settle(() => t.p.isAttached, 'the attach')
       for (let i = 0; i < 100; i++) await new Promise<void>((res) => setImmediate(res))
-      t.p.resize(103, 27)
       await settle(() => t.sizes.length >= 1 && t.seen.length >= 2, 'the piece and the first repaint')
       await vi.advanceTimersByTimeAsync(1000)
       await settle(() => t.sizes.length >= resizes, 'the redraw')
@@ -247,18 +245,18 @@ describe('end to end: a take-over after a gap, its console and its shell modelle
     }
   }
 
-  const kept = Array.from({ length: 10000 - 6678 + 1 }, (_, i) => ({ text: `long ${6678 + i} ${'y'.repeat(250)}`, rows: 3 }))
+  /** The lines after the first screen: where the console's cursor was at the first byte is not known (#848: nothing is
+   *  cut here, and the cursor is not moved), so that screen can have a row out of its place. */
+  const kept = Array.from({ length: 10000 - 6030 + 1 }, (_, i) => ({ text: `long ${6030 + i} ${'y'.repeat(250)}`, rows: 3 }))
 
-  it("with the redraw at the same size (the console built into Windows): one resize, at 103x27; the notice is the first row and line 6678 the second, every kept line whole on its 3 rows with none missing, and the typed command on the prompt's row", onFakeClock(async () => {
+  it("with the redraw at the same size (the console built into Windows): one resize, at 103x27; the notice is the first row, every line after the first screen whole on its 3 rows with none missing, and the typed command on the prompt's row", onFakeClock(async () => {
     const r = await restoreAndType('same-size', 1)
     expect(r.unexpected).toEqual([])
     expect(r.sizes).toEqual([{ cols: 103, rows: 27 }])
     vi.useRealTimers()
     const rows = await rowsAfter(r.text)
     expect(rows[0].text).toBe(NOTICE)
-    expect(rows[1].text).toBe(`long 6678 ${'y'.repeat(93)}`)
-    expect(linesOf(rows)).toEqual([
-      { text: NOTICE, rows: 1 },
+    expect(linesOf(rows).slice(-(kept.length + 3))).toEqual([
       ...kept,
       { text: `${PROMPT} "w " + (1*7)`, rows: 1 },
       { text: 'w 7', rows: 1 },

@@ -71,7 +71,7 @@
 // so the remote-helper-e2e job runs it under plain Node against a real host
 // (tests/live/remote-paste.live.ts).
 import type { NativeImage } from 'electron'
-import { notPasted, notSeenNote, PASTE_MAY_BE_SENT_WHY, PASTE_NOTES, PASTE_SENTENCE, type PasteKeyPress, type PasteKeyResult, type PasteNotPastedReason } from '../../shared/clipboard-paste'
+import { notPasted, PASTE_SENTENCE, type PasteKeyPress, type PasteKeyResult, type PasteNotPastedReason } from '../../shared/clipboard-paste'
 import type { ClipboardPasteDoorResult } from '../session-input'
 import type { PasteKey } from '../providers/types'
 import { PASTE_PICTURE_MAX, PICTURE_NO_READER_WHYS, type PictureNoReaderWhy } from '../session-helper/protocol'
@@ -95,6 +95,8 @@ export interface HelperTabPaste {
    *  tab, as the paste hint says it, when the tab knows; absent: the paste
    *  module's own "not available yet". */
   readonly notAvailable?: string
+  /** The tab's holder is from before the update: a new start of the tab gives it pictures. */
+  readonly oldHolder?: boolean
   /** The key its launch gave for the CLI's image paste, or none. */
   readonly key: PasteKey | undefined
   /** The picture into the tab's session folder there (file.put). `press`
@@ -139,21 +141,6 @@ export const MACHINE_BUSY_WAIT_MS = 10_000
 /** The JPEG quality of a picture whose PNG is over file.put's 20 MiB. */
 export const HELPER_JPEG_QUALITY = 90
 
-/** The paste hint's lines this route adds (ADR-032 decision 6: reported, never
- *  typed). The paste module's own (PASTE_NOTES) say the picture is on this
- *  computer's clipboard, which after a helper tab's Alt+V of a copied image
- *  file it is not: these name the session's machine instead. */
-export const HELPER_TOO_LARGE_NOTE = `Image too large to send to the session's machine (max ${PASTE_PICTURE_MAX / (1024 * 1024)} MB).`
-export const HELPER_NOT_CONNECTED_NOTE = 'This tab is not connected to its machine right now, so nothing was pasted. Try again once it is back.'
-export const HELPER_NOT_SENT_NOTE = 'The picture could not be sent to the session\'s machine, so nothing was pasted.'
-export const HELPER_NO_PLACEHOLDER_NOTE = 'The picture was sent to the session\'s machine, but the session did not show it. Press Alt+V in the session to paste it.'
-/** 2.1.3-beta.31 (lane L7f): the route's line for a picture
- *  the app cannot tell was not shown (its prompt may have been sent, or could
- *  not be read; shared/clipboard-paste.ts notSeenNote), naming the session's
- *  machine as this route's lines do. */
-export const HELPER_MAY_BE_SENT_NOTE = 'The picture is on the session\'s machine, and it may already be at the session\'s prompt or sent with it: check the prompt or the conversation for [Image #N]. If it is not there, press Alt+V in the session to paste it.'
-export const HELPER_NO_KEY_NOTE = 'The picture was sent to the session\'s machine. Press Claude Code\'s image paste key in the session to paste it.'
-export const HELPER_BUSY_NOTE = 'The session was busy, so nothing was pasted. Press Alt+V in the session to try again.'
 /** 2.1.3-beta.25 plan phase 5: a Codex session's placeholder did not show within
  *  the door's wait (CLIPBOARD_PLACEHOLDER_WAIT_MS, 10 s): the socket was held
  *  by a command Codex runs, or Codex was not ready to take the key. */
@@ -173,27 +160,18 @@ const NOT_AVAILABLE_IN_TAB = 'Image paste is not available in this tab: '
 
 const noteOf = (reason: PasteNotPastedReason, note: string): PasteKeyResult => ({ outcome: 'not-pasted', reason, note })
 
-/** The door's answer as the press's, with this route's own hint where the
- *  paste module's names this computer's clipboard. */
+/** A reason's answer as a tab on another machine says it. */
+const there = (reason: PasteNotPastedReason): PasteKeyResult => notPasted(reason, undefined, true)
+
+/** The door's answer as the press's, in the sentences of a tab on another machine. */
 function fromHelperDoor(result: ClipboardPasteDoorResult, pngOnly: boolean): PasteKeyResult {
   // Lane MACP41: the link changed before the key went: nothing was pressed (the same words as a refused put).
-  if (result.outcome === 'not-connected') return noteOf('not-written', HELPER_NOT_CONNECTED_NOTE)
+  if (result.outcome === 'not-connected') return there('not-connected')
   const r = fromDoor(result)
   if (r.outcome !== 'not-pasted') return r
-  switch (r.reason) {
-    // 2.1.3-beta.31 (plan S28): with why the holder's screen showed no prompt;
-    // lane L7f: a prompt that may have been sent, or that could not be read,
-    // says the picture may already be there (notSeenNote).
-    case 'no-placeholder': {
-      const why = result.outcome === 'no-placeholder' ? result.why : undefined
-      // A prompt the door could not read at the end of the wait: the picture may be there, whichever the tab's route (its own line asks for another Alt+V).
-      if (why === PASTE_MAY_BE_SENT_WHY) return { outcome: 'not-pasted', reason: 'no-placeholder', note: HELPER_MAY_BE_SENT_NOTE, why }
-      return noteOf('no-placeholder', pngOnly ? HELPER_CODEX_NO_PLACEHOLDER_NOTE : notSeenNote(HELPER_NO_PLACEHOLDER_NOTE, HELPER_MAY_BE_SENT_NOTE, why))
-    }
-    case 'no-key': return noteOf('no-key', HELPER_NO_KEY_NOTE)
-    case 'busy': return noteOf('busy', HELPER_BUSY_NOTE)
-    default: return r
-  }
+  if (r.reason === 'no-placeholder' && pngOnly) return noteOf('no-placeholder', HELPER_CODEX_NO_PLACEHOLDER_NOTE)
+  // 2.1.3-beta.31 (plan S28): with why the key did not reach the prompt, when the door said.
+  return notPasted(r.reason, result.outcome === 'no-placeholder' ? result.why : undefined, true)
 }
 
 /** The bytes file.put takes for `picture`: its PNG, or its JPEG when the PNG
@@ -217,7 +195,7 @@ function encoded(picture: RoutePicture, pngOnly: boolean): { bytes: Buffer; kind
 /** Not available in `tab`: why, when the tab says (a Codex session whose
  *  launch got no data-control socket), else the paste module's own line. */
 function notAvailable(tab: HelperTabPaste): PasteKeyResult {
-  return typeof tab.notAvailable === 'string' && tab.notAvailable !== '' ? noteOf('not-available', tab.notAvailable) : notPasted('not-available')
+  return typeof tab.notAvailable === 'string' && tab.notAvailable !== '' ? noteOf(tab.oldHolder ? 'old-holder' : 'not-available', tab.notAvailable) : notPasted('not-available')
 }
 
 /** The protocol code of a refusal, or 'error'. */
@@ -230,20 +208,19 @@ function refused(err: unknown, kind: 'png' | 'jpg'): { result: PasteKeyResult; c
   const code = codeOf(err)
   switch (code) {
     // Lane MACP41 (helper 0.5.0): the closed answers of a holder that offers `picture`, each its own row.
-    case 'signed-out': return { result: noteOf('signed-out', PASTE_NOTES['signed-out']), code }
+    case 'signed-out': return { result: there('signed-out'), code }
     case 'no-reader': {
       const why = err && typeof err === 'object' ? (err as { why?: unknown }).why : undefined
       const known = PICTURE_NO_READER_WHYS.find((w) => w === why)
       return { result: known ? noteOf('not-available', `${NOT_AVAILABLE_IN_TAB}${HELPER_NO_READER_NOTES[known]}.`) : notPasted('not-available'), code: known ? `no-reader ${known}` : code }
     }
     // A holder that does not take the type: a JPEG is only sent when the PNG was over the cap.
-    case 'wrong-type': return { result: kind === 'jpg' ? noteOf('too-large', HELPER_TOO_LARGE_NOTE) : noteOf('not-written', HELPER_NOT_SENT_NOTE), code }
-    case 'not-connected': return { result: noteOf('not-written', HELPER_NOT_CONNECTED_NOTE), code }
+    case 'wrong-type': return { result: there(kind === 'jpg' ? 'too-large-to-send' : 'not-written'), code }
+    case 'not-connected': return { result: there('not-connected'), code }
     // A holder from before 2.1.3-beta.21, which offers no `paste`.
     case 'unknown-type': return { result: notPasted('not-available'), code }
-    case 'too-large': return { result: noteOf('too-large', HELPER_TOO_LARGE_NOTE), code }
-    case 'io': return { result: noteOf('not-written', HELPER_NOT_SENT_NOTE), code }
-    default: return { result: noteOf('not-written', HELPER_NOT_SENT_NOTE), code: /^[a-z-]{1,24}$/.test(code) ? code : 'error' }
+    case 'too-large': return { result: there('too-large-to-send'), code }
+    default: return { result: there('not-written'), code: /^[a-z-]{1,24}$/.test(code) ? code : 'error' }
   }
 }
 
@@ -271,8 +248,8 @@ export function helperPasteRoute(deps: HelperRouteDeps): RemotePasteRoute {
     if (!key) return notPasted('not-available')
     const pngOnly = tab.pngOnly === true
     const bytes = encoded(picture, pngOnly)
-    if (bytes === null) return noteOf('not-written', HELPER_NOT_SENT_NOTE)
-    if (bytes === 'too-large') return noteOf('too-large', HELPER_TOO_LARGE_NOTE)
+    if (bytes === null) return there('not-written')
+    if (bytes === 'too-large') return there('too-large-to-send')
     const now = deps.now ?? Date.now
     const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)))
     const started = now()
@@ -287,7 +264,7 @@ export function helperPasteRoute(deps: HelperRouteDeps): RemotePasteRoute {
         if (codeOf(err) === 'busy') {
           if (now() - started >= MACHINE_BUSY_WAIT_MS) {
             deps.log?.(`[paste] ${sessionId}: the machine's turn for a picture stayed taken for ${MACHINE_BUSY_WAIT_MS / 1000} s`)
-            return noteOf('machine-busy', PASTE_NOTES['machine-busy'])
+            return there('machine-busy')
           }
           waited = true
           await sleep(MACHINE_BUSY_RETRY_MS)
@@ -310,7 +287,7 @@ export function helperPasteRoute(deps: HelperRouteDeps): RemotePasteRoute {
     if (key.bytes === null) {
       press?.settle()
       press?.done()
-      return noteOf('no-key', HELPER_NO_KEY_NOTE)
+      return there('no-key')
     }
     let answer: ClipboardPasteDoorResult | null
     try {

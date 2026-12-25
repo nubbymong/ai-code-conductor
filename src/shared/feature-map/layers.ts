@@ -1,6 +1,7 @@
 // The layers of the feature map (2.1.3-beta.42, lane FMAP): an id, the name a
-// reader sees and a few words saying where on screen it is. The one file the
-// app's own code may import from the map (the tip card names a tip's layer).
+// reader sees and a few words saying where on screen it is. The app's own code
+// may import two files of the map and no other: this one (the tip card names a
+// tip's layer) and writers.ts (the logger names the feature that wrote a line).
 export const LAYERS = [
   { id: 'tab-strip', name: 'Tab strip', where: 'the strip of tabs above the terminal, with the page tab at its right end' },
   { id: 'settings', name: 'Settings', where: 'the Settings page, a group of switches under each tab' },
@@ -8,6 +9,10 @@ export const LAYERS = [
   { id: 'machines', name: 'Machines', where: 'the Machines page: a card for each machine, and the bar that opens on it' },
   { id: 'accounts', name: 'Accounts', where: 'the Accounts page: a card for each account, and the bar that opens on it' },
   { id: 'status-strip', name: 'Status strip', where: "the strip under a session's terminal: its account, mode, model and meters" },
+  { id: 'terminal', name: 'Terminal', where: "a session's terminal, where its program's text is" },
+  { id: 'services', name: 'Services', where: 'the overlay under the Services pill in the title bar' },
+  { id: 'app', name: 'App', where: 'behind the screens; the app log, in Settings, General, App log' },
+  { id: 'browser', name: 'Browser', where: "the built-in browser, in the place of a session's terminal" },
 ] as const
 
 export type LayerId = (typeof LAYERS)[number]['id']

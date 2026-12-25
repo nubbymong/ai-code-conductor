@@ -39,7 +39,6 @@ vi.mock('../../../src/renderer/stores/accountProfilesStore', () => {
 
 if (typeof window !== 'undefined') {
   (window as any).electronAPI = {
-    debug: { isEnabled: vi.fn().mockResolvedValue(false) },
     accountProfiles: { globalEmail: vi.fn().mockResolvedValue(null) },
     // General now holds the Logs group, which reads the index's size when it is shown.
     logs2: { storage: vi.fn().mockResolvedValue({ bytes: 0, conversations: 0, older: { 365: 0, 90: 0, 30: 0 } }), onNewMessages: vi.fn().mockReturnValue(() => {}) },

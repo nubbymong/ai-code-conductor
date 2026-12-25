@@ -23,7 +23,7 @@ import * as os from 'os'
 import * as path from 'path'
 
 vi.mock('../../../src/main/config-manager', () => ({ readConfig: () => ({}) }))
-vi.mock('../../../src/main/debug-logger', () => ({ logInfo: () => {}, logWarn: () => {}, logError: () => {}, logDebug: () => {} }))
+vi.mock('../../../src/main/debug-logger', () => ({ logInfo: () => {}, logWarn: () => {}, logError: () => {} }))
 vi.mock('../../../src/main/hooks/index', () => ({ getGateway: () => null }))
 vi.mock('../../../src/main/session-signals/hooks', () => ({ onHookEvent: () => () => {} }))
 
@@ -56,8 +56,10 @@ const DOT = String.fromCharCode(0xb7)
 const CTRL_U = String.fromCharCode(0x15)
 
 /** Codex's real run screen, as its package hands it to core. */
+/** The version each open of the screen was told its run started with, read when asked. */
+const started: Array<() => string | null | undefined> = []
 const runScreen = {
-  open: (sessionId, o) => openCodexScreen(sessionId, o),
+  open: (sessionId, o) => { started.push(() => o.startedVersion?.()); openCodexScreen(sessionId, o) },
   feed: (sessionId, data) => feedCodexScreen(sessionId, data),
   resize: (sessionId, cols, rows) => resizeCodexScreen(sessionId, cols, rows),
   close: (sessionId) => closeCodexScreen(sessionId),
@@ -170,6 +172,8 @@ describe('a Codex tab on another machine reads its holder\'s screen there to typ
     const pty = remoteHelperPty(win, id, { ssh: SSH_TAB, ...CODEX }, 100, 30) as unknown as RemoteHelperPty
     await until('the launch', () => holder.launch !== null && holder.attached !== null)
     expect(holder.attached!.ackedCaps).toEqual(expect.arrayContaining(['screen', 'title']))
+    // The version of the Codex this launch started, as the machine's Check read it.
+    await until('the version', () => started.at(-1)?.() === MACHINE.codex!.version)
     // The run screen reads the holder's screen there.
     const reads = holder.screenReads
     const shot = await readCodexScreenOnce(id)
@@ -199,6 +203,8 @@ describe('a Codex tab on another machine reads its holder\'s screen there to typ
     const second = remoteHelperPty(win, id, { ssh: PERSISTENT, remoteVia: 'helper', ...CODEX }, 100, 30) as unknown as RemoteHelperPty
     await until('attached again', () => holder.attached !== null)
     expect(second.attachedToKept).toBe(true)
+    // What a kept session was started as is not known to this attach.
+    expect(started.at(-1)?.() ?? null).toBeNull()
     expect(holder.attached!.ackedCaps).toEqual(expect.arrayContaining(['screen', 'title']))
     const reads = holder.screenReads
     expect(await submitCodexText(id, PROMPT, { readyWaitMs: 5_000 })).toEqual({ delivered: true })
@@ -209,21 +215,22 @@ describe('a Codex tab on another machine reads its holder\'s screen there to typ
     await until('let go again', () => holder.attached === null)
   })
 
-  it('once its status line has reported the run\'s model, a footer that names another model than the tab\'s: nothing is typed (the stricter check, over the real driver)', async () => {
+  it('once its status line has reported the run\'s model, a footer that names another model than the tab\'s is no reason: the composer is typed into (#880, over the real driver)', async () => {
     const id = 'codex-screen-other-model'
     forgetRemoteHelperTab(id)
     const holder = holderFor(id)
     const statuses: unknown[] = []
     plugIn({ signals: { ...SIGNALS, status: (_sid: string, line: unknown) => { statuses.push(line) } } as never })
     host(holder)
-    drawCodex(holder, 'gpt-4o-mini')
+    const codex = drawCodex(holder, 'gpt-4o-mini')
     const pty = remoteHelperPty(win, id, { ssh: SSH_TAB, ...CODEX }, 100, 30) as unknown as RemoteHelperPty
     await until('the launch', () => holder.launch !== null && holder.attached !== null && holder.attached.ackedCaps.includes('status'))
     holder.attached!.sendJson({ t: 'status', seq: 1, payload: { model: 'gpt-5.5' } })
     await until('the status line', () => statuses.length === 1)
-    expect(await submitCodexText(id, PROMPT, { readyWaitMs: 800 })).toEqual({ delivered: false, reason: 'busy-timeout' })
+    expect(await submitCodexText(id, PROMPT, { readyWaitMs: 5_000 })).toEqual({ delivered: true })
     expect(holder.screenReads).toBeGreaterThan(0)
-    expect(holder.input).toEqual([])
+    await until('the Enter', () => codex.submitted.length > 0)
+    expect(codex.submitted).toEqual([PROMPT])
     pty.kill()
     await until('the holder to end', () => holder.ended)
   })
@@ -344,7 +351,7 @@ describe('a Codex tab whose run took the offer of a newer model (#506)', () => {
     await until('the holder to end', () => holder.ended)
   })
 
-  it('once Codex reports the run\'s model, the footer naming it reads ready, and another model types nothing', async () => {
+  it('once Codex reports the run\'s model, the footer naming it reads ready, and another model is no reason either (#880)', async () => {
     const id = 'codex-screen-offered-reported'
     forgetRemoteHelperTab(id)
     const holder = holderFor(id)
@@ -364,9 +371,9 @@ describe('a Codex tab whose run took the offer of a newer model (#506)', () => {
     // A footer on a model neither the config nor the status line names.
     const drawn = holder.screenDrawn!
     holder.screenDrawn = () => drawn().map((l) => (l.text.includes(OFFERED) ? { ...l, text: l.text.replace(OFFERED, 'gpt-4o-mini') } : l))
-    const typed = holder.input.length
-    expect(await submitCodexText(id, PROMPT, { readyWaitMs: 800 })).toEqual({ delivered: false, reason: 'busy-timeout' })
-    expect(holder.input).toHaveLength(typed)
+    expect(await submitCodexText(id, PROMPT, { readyWaitMs: 5_000 })).toEqual({ delivered: true })
+    await until('the second Enter', () => codex.submitted.length > 1)
+    expect(codex.submitted).toEqual([PROMPT, PROMPT])
     pty.kill()
     await until('the holder to end', () => holder.ended)
   })

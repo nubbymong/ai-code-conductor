@@ -10,7 +10,7 @@ vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi
 vi.mock('../../../src/main/hooks/index', () => ({ getGateway: () => null }))
 
 const screen = await import('../../../src/main/providers/codex/session-screen')
-const { TAKE_BACK_KEY } = await import('../../../src/main/providers/codex/composer-submit')
+const { TAKE_BACK_KEY, TAKE_BACK_JOIN_KEY, TURN_ENTER, PASTE_START, PASTE_END } = await import('../../../src/main/providers/codex/composer-submit')
 // The PTY manager hands the pane the Watchdog's CSI clamp (the package imports
 // no watchdog module), so the tests do too.
 const { clampAnsiChunk } = await import('../../../src/main/watchdog/watchdog-manager')
@@ -214,6 +214,29 @@ describe('the clipboard paste\'s log line', () => {
     expect(lines).toHaveLength(1)
     expect(lines[0]).toMatch(new RegExp(`^\\[codex-paste\\] ${SID}: the clipboard's image pasted \\(a press in the terminal: nothing more typed\\); the rule read `))
     expect(lines[0]).not.toMatch(/picture/)
+  })
+
+  // Snap's press: what came of it is the one line under the paste tag; the line that times the typing has its own.
+  it('a press with a sentence: the first and only line under the paste tag is what came of it', async () => {
+    const { logInfo } = await import('../../../src/main/debug-logger')
+    vi.mocked(logInfo).mockClear()
+    let composer = ''
+    screen.openCodexScreen(SID, {
+      cols: 100, rows: 30, current: () => true, clamp: clampAnsiChunk,
+      write: (data) => {
+        if (data === '\u001bv') composer += '[Image #1] '
+        else if (data === TURN_ENTER) composer = ''
+        else if (data.startsWith(TAKE_BACK_JOIN_KEY)) composer = composer.slice(0, -1) + data.slice(1).replace(PASTE_START, '').replace(PASTE_END, '')
+        else composer += data
+        setTimeout(() => screen.feedCodexScreen(SID, composer ? draw(`${P} ${composer}`) : READY), 20)
+      },
+    })
+    screen.feedCodexScreen(SID, READY)
+    await new Promise((r) => setTimeout(r, 30))
+    expect(await screen.submitCodexClipboard(SID, '\u001bv', 'please view it', { readyWaitMs: 5_000, placeholderWaitMs: 5_000 })).toEqual({ outcome: 'sent' })
+    const lines = vi.mocked(logInfo).mock.calls.map((c) => String(c[0])).filter((l) => l.includes(SID))
+    expect(lines.filter((l) => l.startsWith('[codex-paste]'))).toEqual([expect.stringContaining(`${SID}: the clipboard's image pasted and sent; `)])
+    expect(lines.filter((l) => l.startsWith(`[codex-typed] ${SID}: typed, the "/" first: `))).toHaveLength(1)
   })
 })
 

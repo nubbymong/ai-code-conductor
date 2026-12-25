@@ -12,7 +12,7 @@ import {
 } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
-import { mkdirSecure, copyCredentialFile, atomicWriteSecure, _setRootsForTest } from '../../src/main/account-profiles'
+import { mkdirSecure, atomicWriteSecure, upsertProfile, setPrimaryProfile, syncPrimaryCredentialsWithGlobal, _setRootsForTest } from '../../src/main/account-profiles'
 
 const IS_WIN = process.platform === 'win32'
 
@@ -70,22 +70,30 @@ describe('credential directory + copy hardening', () => {
     expect(() => lstatSync(join(managedRoot))).not.toThrow()
   })
 
-  it('copyCredentialFile does NOT write a token through a link planted at the destination', () => {
-    const claudeDir = join(base, 'account-profiles', 'p1', '.claude')
+  it('a sign-in write does NOT go through a link planted at the destination', () => {
+    const id = 'profile-mabc123-a1b2c3'
+    const claudeDir = join(base, 'account-profiles', id, '.claude')
     mkdirSecure(claudeDir)
     const dest = join(claudeDir, '.credentials.json')
     const sink = join(attacker, 'loot.json')
     writeFileSync(sink, 'SINK-ORIGINAL')
     if (!plantFileLink(sink, dest)) return
-    const src = join(base, 'canonical.credentials.json')
-    writeFileSync(src, '{"claudeAiOauth":{"accessToken":"SECRET-TOKEN"}}')
+    // The app's one write of a sign-in into a profile from outside it: this
+    // computer's own, brought to the primary account when it is the newer one.
+    const email = '{"oauthAccount":{"emailAddress":"a@example.com"}}'
+    upsertProfile({ id, name: '', accountEmail: 'a@example.com', createdAt: 1 })
+    setPrimaryProfile(id)
+    writeFileSync(join(base, 'account-profiles', id, '.claude.json'), email)
+    writeFileSync(join(base, '.claude.json'), email)
+    mkdirSync(join(base, '.claude'), { recursive: true })
+    writeFileSync(join(base, '.claude', '.credentials.json'), '{"claudeAiOauth":{"accessToken":"SECRET-TOKEN","expiresAt":1}}')
 
-    copyCredentialFile(src, dest)
+    expect(syncPrimaryCredentialsWithGlobal()).toBe('global->profile')
 
     // The attacker's file is untouched — the write went to a fresh inode.
     expect(readFileSync(sink, 'utf-8')).toBe('SINK-ORIGINAL')
-    // The destination is a real file carrying the copied credential, not a link.
-    expect(readFileSync(dest, 'utf-8')).toBe('{"claudeAiOauth":{"accessToken":"SECRET-TOKEN"}}')
+    // The destination is a real file carrying the written credential, not a link.
+    expect(readFileSync(dest, 'utf-8')).toBe('{"claudeAiOauth":{"accessToken":"SECRET-TOKEN","expiresAt":1}}')
     expect(lstatSync(dest).isSymbolicLink()).toBe(false)
   })
 

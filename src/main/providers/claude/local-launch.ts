@@ -9,14 +9,13 @@ import { ensureCanvasPlugin } from '../../canvas/canvas-plugin'
 import { getGateway } from '../../hooks'
 import { injectHooks } from '../../hooks/session-hooks-writer'
 import { peekClaudeCliVersion } from '../../claude-cli-version'
-import { writeLocalSessionMcpConfig, writeLocalSessionSettings } from '../../hooks/per-session-settings'
+import { sessionLaunchedWithoutAppStatusLine, writeLocalSessionMcpConfig, writeLocalSessionSettings } from '../../hooks/per-session-settings'
 import { takeKey } from '../../sessions/session-directory'
 import { resumableTarget } from '../../restart-resume-target'
 import { resumeUnlessFresh } from '../../fresh-conversation'
-import { getTranscriptBinder } from '../../logging/logging-service'
 import { ensureCompanionDir, nodeFsCompanionDeps } from '../../logging/companion-dir'
 import { claudeProjectDirName } from '../../logging/transcript-discovery'
-import { AGENTS_ENV, agentsEnvValue, agentsRef, askPromptEnvValue, fitOpeningText, startsAsExe } from '../../terminal-launch-line'
+import { AGENTS_ENV, LEFT_OUT_ENV, agentsEnvValue, agentsRef, askPromptEnvValue, fitOpeningText, leftOutValue, startsAsExe } from '../../terminal-launch-line'
 import { SESSION_NAME_ENV, launchSessionName, sessionNameEnvValue } from '../../session-name-launch'
 import { isHomeOrAncestor } from '../../path-utils'
 import { describePathForLog } from '../../../shared/safe-text'
@@ -25,6 +24,8 @@ import { OPENING_TEXT_NOT_SENT_NOTE } from '../../../shared/opening-text-note'
 import type { LocalLaunchCore, LocalLaunchRequest, LocalLaunchShellOptions, LocalLaunchStarted, ProviderLocalLaunch } from '../types'
 import { claudeAgentsObject, claudeLaunchProgram, modelFlag, pickerNodeFor, quoteArgForShell, recoverOrphanResumeLaunch, resolveConfiguredFolderResume, resolveResumeLaunch, resumeNotFoundWord, type PickerAnswer, type ResolveResumeLaunchDeps } from '../../spawn-claude-command'
 import { claudeDirectStart, claudeShellLine, claudeShellLineTextRoom, claudeStartWay } from '../../claude-direct-launch'
+import { CLAUDE_SETTINGS, claudeAuthorityEnvVariables } from './managed-launch'
+import { getPrimaryProfileId } from '../../account-profiles'
 
 /** The id of the harness this start belongs to: a launch that names another provider is not resumed here. */
 const OWN_ID = 'claude'
@@ -90,15 +91,7 @@ export function startClaudeLocalLaunch(localLaunch: LocalLaunchRequest, core: Lo
   const persistedTarget = options?.resume
   const selfCapturedTarget = resumeTargetTaken(sessionId)
   const effectiveTarget = resumableTarget(sessionId, resumeUnlessFresh(options, persistedTarget ?? selfCapturedTarget)) // never a conversation another live tab is on
-  // FIX 3: `discoveryOn` (binder present == logging on) gates ONLY the
-  // self-captured path — that path's target ORIGINATES from the binder, so
-  // without it there is nothing to capture. The app-relaunch path uses the
-  // PERSISTED options.resume + on-disk file checks and needs no binder, so
-  // logging-off users still get exact-resume on relaunch. (When the target
-  // is self-captured the binder is inherently present anyway.)
-  const usingPersisted = !!persistedTarget
-  const discoveryOn = usingPersisted || !!getTranscriptBinder()
-  if (effectiveTarget && (options?.provider ?? OWN_ID) === OWN_ID && discoveryOn) {
+  if (effectiveTarget && (options?.provider ?? OWN_ID) === OWN_ID) {
     // FIX 1 + FIX 2: the cwd/path existence gate lives in the pure, tested
     // resolveResumeLaunch() helper. It stats the RAW captured cwd directly
     // (no homedir-fallback resolver), so a DELETED worktree → null → fall
@@ -263,6 +256,15 @@ export function startClaudeLocalLaunch(localLaunch: LocalLaunchRequest, core: Lo
   // An opening text on a line cmd.exe reads (Claude Code is not an .exe; a resume and the resume list carry none) is cut to
   // the room the rest of that line leaves, which is known once the options are built; the shell holds the text from its start.
   const fitsText = os.platform() === 'win32' && !startWay.direct && !startsAsExe(cmd) && !listAsked && !resumeUuid && finalSpawnEnv.CCC_ASK_PROMPT !== undefined
+  // The one account fact of this start, asked here once for the three places below that differ by account: whether it
+  // runs on an account the person added. This computer's own account (the primary, named by the tab or taken because it
+  // names none) keeps the person's own settings file and shell files as they stand, as Claude Code has them outside the
+  // app. Where the account list does not read there is no primary to name, so every account is an added one.
+  const addedAccount = resolvedProfileId !== undefined && resolvedProfileId !== getPrimaryProfileId()
+  // On an added account, a shell's own files run after this environment is made, so the typed line clears what decides
+  // who signs in (leftOutValue); a direct start leaves the profile's such names out instead (claudeDirectStart).
+  const leftOut = addedAccount && !startWay.direct ? leftOutValue(claudeAuthorityEnvVariables(), Object.keys(finalSpawnEnv), os.platform()) : null
+  if (leftOut !== null) finalSpawnEnv[LEFT_OUT_ENV] = leftOut
   // The shell now, its line typed below, as before; a direct start (#556) and a start whose text is cut once its options are built.
   const shellPty = startWay.direct || fitsText ? null : startClaudePty(spawnCmd, spawnArgs, finalSpawnEnv)
 
@@ -298,6 +300,11 @@ export function startClaudeLocalLaunch(localLaunch: LocalLaunchRequest, core: Lo
   // The user's extra CLI args are placed LAST, after the app's own options
   // (below, after --plugin-dir).
 
+  // What this run is given that can report a move to another conversation, read from what was written for it: the
+  // Hooks Gateway's hooks in its settings file, or the app's status line there; only where the file is passed.
+  let hooksGiven = false
+  let reportsMoves = false
+
   // P7.7.2: seed a per-session settings file for hooks/statusLine
   // overrides. P7.7.3: also seed a per-session MCP config file
   // (--mcp-config), because claude.exe ignores mcpServers in --settings
@@ -327,6 +334,8 @@ export function startClaudeLocalLaunch(localLaunch: LocalLaunchRequest, core: Lo
       // transcript lost 11 minutes to one). Additive allow only — a user
       // deny still wins under Claude's permission semantics.
       allowCanvasTools: conductorOn,
+      // An added account: the user's part is what that account's copy takes (session-settings.ts).
+      accountSettings: addedAccount ? CLAUDE_SETTINGS : undefined,
     }), () => releaseRunFiles(sessionId))
     // injectHooks rewrites the per-session settings file to point Claude's
     // hook events at our local gateway, which drives the session attention
@@ -340,7 +349,7 @@ export function startClaudeLocalLaunch(localLaunch: LocalLaunchRequest, core: Lo
         const secret = takeKey(sessionId, 'gatewayToken', () => gw.registerSession(sessionId), () => releaseRunToken(sessionId))
         // P3.10 round 1 (B1): this token is a Claude launch's.
         noteGatewayToken(sessionId, false)
-        injectHooks({ sessionId, settingsPath: sesPath, port: gwStatus.port, secret, cwd: claudeCwd, claudeVersion: peekClaudeCliVersion() })
+        hooksGiven = injectHooks({ sessionId, settingsPath: sesPath, port: gwStatus.port, secret, cwd: claudeCwd, claudeVersion: peekClaudeCliVersion() })
       } catch (err) {
         logError(`[pty] Failed to inject hooks for ${sessionId}: ${(err as Error)?.message ?? err}`)
       }
@@ -351,6 +360,7 @@ export function startClaudeLocalLaunch(localLaunch: LocalLaunchRequest, core: Lo
     // path. Omit the flag instead so the session still launches on defaults.
     if (fs.existsSync(sesPath)) {
       extraFlags += ` --settings ${quoteArgForShell(sesPath, os.platform() === 'win32')}`
+      reportsMoves = hooksGiven || !sessionLaunchedWithoutAppStatusLine(sessionId)
     } else {
       logWarn(`[pty] per-session settings not written for ${sessionId}; launching without --settings`)
     }
@@ -422,7 +432,7 @@ export function startClaudeLocalLaunch(localLaunch: LocalLaunchRequest, core: Lo
     // doubling escaped U+0027 only, and this value is concatenated
     // straight into the same launch line the quoting fix hardened.
     agentsFlag = ` --agents ${quoteArgForShell(agentsJson, os.platform() === 'win32')}`
-    logInfo(`[pty] Agents flag for ${sessionId}: ${agentsFlag.slice(0, 200)}...`)
+    logInfo(`[pty] Agents for ${sessionId}: ${agentTemplates.length} given on the command line (${agentsFlag.length} characters)`)
   }
 
   // The launch (claude-direct-launch.ts). #556, a direct start: Claude Code
@@ -438,6 +448,8 @@ export function startClaudeLocalLaunch(localLaunch: LocalLaunchRequest, core: Lo
         way: startWay, env: finalSpawnEnv, claudeBin: cmd, extraFlags, userArgs, agents: agentTemplates, name: sessionName, sessionId,
         useResumePicker: listAsked, pickerScript, pickerAnswer: listAnswer, resumeUuid,
         askGit: askCeiling ? (env) => askGitEnvironment(env, askCeiling, os.platform()) : null,
+        // On an added account, the profile does not set what decides who signs in.
+        leftOut: addedAccount ? claudeAuthorityEnvVariables() : [],
       })
       ptyProcess = startClaudePty(direct.file, direct.args, direct.env)
     } else {
@@ -467,7 +479,7 @@ export function startClaudeLocalLaunch(localLaunch: LocalLaunchRequest, core: Lo
   // conversation). macOS and Linux: the session's shell finds node itself and says so in the terminal when it cannot.
   const notFound = resumeTargetDropped && listAnswer ? resumeNotFoundWord({ asked: listAsked, answer: listAnswer }) : null
   if (notFound) tell(notFound)
-  return { ptyProcess, launchedAt: claudeLaunchedAt, launchCwd: effectiveLaunchCwd, conversation: resumeUuidForBind, typedLine }
+  return { ptyProcess, launchedAt: claudeLaunchedAt, launchCwd: effectiveLaunchCwd, conversation: resumeUuidForBind, reportsMoves, typedLine }
 }
 
 /** Claude Code's local launch group (SessionProvider.localLaunch). */

@@ -1,5 +1,5 @@
 import React, { useRef } from 'react'
-import { Session } from '../../stores/sessionStore'
+import { useSessionStore, type Session } from '../../stores/sessionStore'
 import { CARD_ALERTS, CardHarnessPill, CardStatePill, harnessName, rgbChannels, useHarnessFit, useSinceLabel, useWatchdogLeft } from './Badges'
 import { cardConnOf, cardStateOf, cardWorking } from './cardState'
 import { containerNameOf } from './transportBadge'
@@ -21,6 +21,7 @@ import { shortModelName } from '../../lib/claude-cli-options'
 import { codexModelShown } from '../../../shared/model-registry'
 import { codexModelSources } from '../../lib/codexComposer'
 import { meterWidth } from '../../lib/meterWidth'
+import { unavailableAssistantMessage, unavailableAssistantOf } from '../../../shared/providers/ids'
 
 interface SessionRowProps {
   session: Session
@@ -113,13 +114,15 @@ function meterClass(pct: number): string {
  */
 export default function SessionRow({ session, isActive, needsAttention, isRenaming, renameValue, renameRef, onRenameChange, onRenameFinish, onRenameCancel, onClick, onContextMenu, isSelected, isFocused, ordinal, draggable, onDragStart, onDragOver, onDragLeave, onDrop, onDragEnd, dropLine, dim }: SessionRowProps) {
   const theme = useResolvedTheme()
+  // The card's one figure, read from its own record: the sidebar's list is not told of a status tick (lib/sessionsOn.ts).
+  const contextPercent = useSessionStore((s) => (s.sessions.find((x) => x.id === session.id) ?? session).contextPercent)
   const identity = identityOf(session, theme)
   // The share used, the one the status strip shows: the tokens over Claude
   // Code's auto-compact level where the session has one below its window,
   // else over the window (statusContextReading). The card's
   // percentage, its meter and the meter's colour all read it, so the card
   // reads 64% where the strip reads "258k / 400k (1.0m)" and 64%.
-  const pct = session.contextPercent ?? 0
+  const pct = contextPercent ?? 0
   // The share as shown, a whole percent. The share itself is unrounded (the
   // tokens over the level or the window), so the meter's
   // colour reads the shown figure: 69.6 shows as 70% in the 70% colour, as
@@ -170,6 +173,9 @@ export default function SessionRow({ session, isActive, needsAttention, isRenami
   const argMarks = isClaudeCodeTab(session) ? claudeTabArgMarks(session, window.electronPlatform) : null
   const harness = session.shellOnly ? 'shell' : provider
   const shell = session.shellOnly === true
+  // An assistant this version does not have: the card says so, and shows no reading of a session of it.
+  const missing = unavailableAssistantOf(session)
+  const plain = shell || missing !== undefined
 
   // The machine, by its own name (L5's machineLabel), never a session's or a
   // config's: the machine record this session runs on once the machines are
@@ -288,6 +294,7 @@ export default function SessionRow({ session, isActive, needsAttention, isRenami
       className={`session-card w-full text-left${isFocused ? ' card-focus' : ''}`}
       style={{ ['--sc' as string]: rgbChannels(identity) } as React.CSSProperties}
       data-kind={harness}
+      title={missing !== undefined ? unavailableAssistantMessage(missing) : undefined}
       data-state={state}
       data-link={link}
       data-attention={attention ? 'true' : undefined}
@@ -328,17 +335,17 @@ export default function SessionRow({ session, isActive, needsAttention, isRenami
             usage draws the empty track until the first statusline tick. The fill
             moves by the whole percent the figure shows (meterWidth), so a status
             line that leaves the figure alone leaves the width alone. */}
-        {!shell && (
+        {!plain && (
           <span className="cd-bar" data-testid="card-line2">
             <span className="cd-track" data-testid="context-meter-row">
               <span className={`meter-fill ${meterClass(shownPct)}`} style={{ width: meterWidth(pct) }} data-testid="context-meter-fill" />
             </span>
-            <span className="cd-pct meta" data-testid="card-percent">{session.contextPercent != null ? `${shownPct}%` : ''}</span>
+            <span className="cd-pct meta" data-testid="card-percent">{contextPercent != null ? `${shownPct}%` : ''}</span>
           </span>
         )}
 
         {/* The account, when it is known (an email, or a registry account). */}
-        {!shell && accountName && (
+        {!plain && accountName && (
           <span className="cd-acct" data-testid="card-line3">
             {accountDot && (
               <span data-testid="account-dot" className="cd-acct-dot" style={{ backgroundColor: accountDot }} role="img" aria-label={`Account: ${accountName}`} title={accountTitle} />
@@ -348,7 +355,7 @@ export default function SessionRow({ session, isActive, needsAttention, isRenami
         )}
 
         <span className="cd-model">
-          <CardHarnessPill harness={harness} model={shell ? undefined : model} effort={effort} fast={fast} fit={fit.fit} room={fit.room} snap={fit.snap} pillRef={pillRef} />
+          <CardHarnessPill harness={harness} model={plain ? undefined : model} effort={plain ? undefined : effort} fast={fast} fit={fit.fit} room={fit.room} snap={fit.snap} pillRef={pillRef} />
         </span>
       </span>
       {dropLine && (

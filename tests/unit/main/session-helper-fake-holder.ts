@@ -245,6 +245,8 @@ export class FakeConn {
   }
 }
 
+export type ListenAnswer = { port: number; token: string } | { code: string; text: string } | 'silent'
+
 export class FakeHolder {
   readonly nonce = hex(16)
   readonly endpoint: string
@@ -285,6 +287,8 @@ export class FakeHolder {
   busies = 0
   /** Answers term.attach; false leaves it unanswered. */
   answerAttach = true
+  /** Set: the program ends with this status right behind the next attach's reply and replay. */
+  endsBehindAttach: number | null = null
   /** Its session is ending (its away clock ran out just as an attach came):
    *  term.attach is answered `not-found`. */
   endingNow = false
@@ -302,6 +306,10 @@ export class FakeHolder {
   pongDelayMs = 0
   /** Runs when a launch arrives, before its answer. */
   onLaunch: (() => void) | null = null
+  /** 2.1.3-beta.43 (ADR-061): what a hook.listen is answered with: the made-up
+   *  address, an error frame, or nothing at all; and how often it was asked. */
+  listenAnswer: ListenAnswer = { port: 50123, token: 'cd'.repeat(32) }
+  listenAsked = 0
   /** 2.1.3-beta.26: each launch is refused
    *  with the next of these first, as a holder whose program could not start
    *  answers one (`io`, and a later launch may try again, section 15). */
@@ -322,6 +330,10 @@ export class FakeHolder {
   endedAway = false
   /** What its hello offers. */
   caps: string[] = ['core', 'local', 'hooks', 'mcp']
+  /** PARI42 PR 8/9: what `limits.read` answers (null: a type it does not know), and how many `reading.run` it took. */
+  limitsAnswer: (() => Json) | null = null
+  readingRuns = 0
+  private statusSeq = 0
   /** 2.1.3-beta.31: the session's canvas decisions it keeps, by key. */
   readonly inbox = new Map<string, { line: string; state: 'held' | 'offered' | 'handed'; offers: number }>()
   /** 2.1.3-beta.31: set, every inbox frame is refused with this code. */
@@ -602,6 +614,26 @@ export class FakeHolder {
         else pong()
         return
       }
+      case 'limits.read': {
+        if (!conn.ackedCaps.includes('limits') || !this.limitsAnswer) return err('unknown-type', 'limits.read')
+        conn.sendJson({ t: 'limits.report', re, ...this.limitsAnswer() })
+        return
+      }
+      case 'reading.run': {
+        if (!conn.ackedCaps.includes('reading')) return err('unknown-type', 'reading.run')
+        this.readingRuns++
+        conn.sendJson({ t: 'reading.done', re, code: 0 })
+        return
+      }
+      case 'hook.listen': {
+        this.listenAsked++
+        if (!conn.ackedCaps.includes('hook-http')) return err('unknown-type', 'hook.listen')
+        const a = this.listenAnswer
+        if (a === 'silent') return
+        if ('code' in a) return err(a.code, a.text)
+        conn.sendJson({ t: 'hook.listening', re, port: a.port, token: a.token })
+        return
+      }
       case 'term.launch': {
         if (this.dropOnLaunch) {
           this.dropOnLaunch = false
@@ -659,6 +691,12 @@ export class FakeHolder {
           return
         }
         conn.sendRaw(replay)
+        // A short program that ends right behind the reply and its replay: the app reads its exit with the attach still unfinished.
+        if (this.endsBehindAttach !== null) {
+          const code = this.endsBehindAttach
+          this.endsBehindAttach = null
+          this.exitChild(code)
+        }
         // Waiting hook events go after the reply and its replay.
         if (conn.ackedCaps.includes('hooks')) for (const e of this.waitingEvents.splice(0)) conn.sendJson(e)
         return
@@ -767,6 +805,11 @@ export class FakeHolder {
       default:
         err('unknown-type', String(m.t))
     }
+  }
+
+  /** A status the CLI posted, handed to the attached connection. */
+  statusEvent(payload: Json): void {
+    this.attached?.sendJson({ t: 'status', seq: ++this.statusSeq, payload })
   }
 
   /**
@@ -896,6 +939,8 @@ export class FakeHelper {
   onTyped: ((h: FakeHolder, bytes: Buffer) => void) | null = null
   /** 2.1.3-beta.34: runs when any holder `hold` starts takes a launch, before its answer (the moment its program starts). */
   onLaunch: ((h: FakeHolder) => void) | null = null
+  /** What each holder it starts answers a hook.listen with (FakeHolder.listenAnswer). */
+  listenAnswer: ListenAnswer | null = null
   /** B1f: the holders `hold` starts from now on are on Windows named pipes (FakeHolder.noHalfClose). */
   noHalfClose = false
 
@@ -930,6 +975,7 @@ export class FakeHelper {
       h.noHalfClose = this.noHalfClose
       h.onTyped = (b) => this.onTyped?.(h, b)
       h.onLaunch = () => this.onLaunch?.(h)
+      if (this.listenAnswer) h.listenAnswer = this.listenAnswer
       h.writeRecord()
       this.holders.set(sid, h)
       this.made.push(h)

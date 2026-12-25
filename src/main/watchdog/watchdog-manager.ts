@@ -627,7 +627,7 @@ export class WatchdogManager {
       send: (text: string) => this.sendRetry(sessionId, text),
       now: () => this.now(),
       log: (level, msg) => {
-        const line = `[watchdog:${sessionId}] ${msg}`
+        const line = `[watchdog] ${sessionId}: ${msg}`
         if (level === 'error') logError(line)
         else if (level === 'warn') logWarn(line)
         else logInfo(line)
@@ -686,10 +686,10 @@ export class WatchdogManager {
     void answer.then(
       (result) => {
         if (result.delivered) return
-        if (dropped) logInfo(`[watchdog:${sessionId}] the retry was dropped untyped: the incident it was sent for is over`)
-        else logWarn(`[watchdog:${sessionId}] the retry was not delivered (${result.reason})`)
+        if (dropped) logInfo(`[watchdog] ${sessionId}: the retry was dropped untyped: the incident it was sent for is over`)
+        else logWarn(`[watchdog] ${sessionId}: the retry was not delivered (${result.reason})`)
       },
-      (err: unknown) => { logWarn(`[watchdog:${sessionId}] the retry was not delivered: ${(err as Error)?.message ?? err}`) },
+      (err: unknown) => { logWarn(`[watchdog] ${sessionId}: the retry was not delivered: ${(err as Error)?.message ?? err}`) },
     )
   }
 
@@ -982,7 +982,7 @@ export class WatchdogManager {
     health.eventsTotal = this.eventsTotal
     health.mainLoopStallsLastMin = this.lastStalls
     health.lastHeartbeatAt = now
-    return { capturedAt: now, services: [health], log: [] }
+    return { capturedAt: now, services: [health] }
   }
 
   /** Restart hook for the services view. Per-session watchdogs re-arm at the

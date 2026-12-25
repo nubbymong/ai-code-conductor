@@ -19,6 +19,17 @@ import type { ForkedTranscriptsWorker } from '../../../src/main/logging/fork-tra
 import { FakeTranscriptsWorkerTransport } from '../../../src/main/logging/log-worker-transport'
 import type { FromTranscriptsWorker } from '../../../src/main/logging/log-worker-transport'
 import { IPC } from '../../../src/shared/ipc-channels'
+import { logError, logInfo, logWarn } from '../../../src/main/debug-logger'
+
+/** The app log's lines as written (the suite's stand-in logger), each with its level, oldest first (#849: what the
+ *  service says is a line of the log, one an event; a change of state alone is the state line's, not the supervisor's). */
+const said: Array<[level: string, line: string]> = []
+beforeEach(() => {
+  said.length = 0
+  for (const [f, level] of [[logInfo, 'info'], [logWarn, 'warn'], [logError, 'error']] as const) {
+    vi.mocked(f).mockImplementation((...a: unknown[]) => { said.push([level, a.map(String).join(' ')]) })
+  }
+})
 
 type Anything = { type: string; [k: string]: unknown }
 interface Kid { t: FakeTranscriptsWorkerTransport; exit: () => void; kills: number }
@@ -33,10 +44,11 @@ function make(opts: { bufferCapBytes?: number; maxRestarts?: number } = {}) {
     kids.push(kid)
     return { transport: t, kill: () => { kid.kills++ }, onExit: (cb: () => void) => { kid.exit = cb }, pid: () => 4242 }
   })
-  const sup = new LogSupervisor({
+  const sup: LogSupervisor = new LogSupervisor({
     forkChild: fork,
     dbPath: '/tmp/fake-transcripts.db',
-    emit: (channel, payload) => emitted.push({ channel, payload }),
+    // The supervisor says only that its row changed (null): the row as it is at that moment is what a listener gets.
+    emit: (channel, payload) => emitted.push({ channel, payload: channel === IPC.SERVICE_HEALTH_UPDATE ? sup.getDiagnosticsSnapshot() : payload }),
     now: () => Date.now() + skew,
     ...opts,
   })
@@ -209,9 +221,9 @@ describe('LogSupervisor: asking a process that may not answer', () => {
       h.ready()
       h.pass(40_000)
       h.pass(60_000)
-      expect(h.sup.getDiagnosticsSnapshot().log.filter((l) => l.code === 'not-answering')).toHaveLength(1)
+      expect(said.filter((s) => s[1].startsWith('[logs] transcripts worker has not answered since '))).toHaveLength(1)
       h.say(A_PONG)
-      expect(h.sup.getDiagnosticsSnapshot().log.some((l) => l.code === 'answering')).toBe(true)
+      expect(h.state()).toBe('listening')   // answering again is the state line's (index.ts)
     })
   })
 
@@ -523,7 +535,7 @@ describe('LogSupervisor: asking a process that may not answer', () => {
       for (let i = 0; i < 6; i++) h.sup.runStart(meta(`s${i}`))
       expect(h.row()).toMatchObject({ state: 'not-answering', pid: 4242 })
       expect(h.row().dropsTotal).toBeGreaterThanOrEqual(1)
-      expect(h.sup.getDiagnosticsSnapshot().log.some((l) => l.code === 'buffer-overflow')).toBe(true)
+      expect(said.some((s) => s[0] === 'warn' && s[1].startsWith('[logs] while-down buffer exceeded 600B: dropped '))).toBe(true)
     })
   })
 
@@ -591,7 +603,7 @@ describe('LogSupervisor: asking a process that may not answer', () => {
       h.say(A_PONG, old)
       h.say({ type: 'log', entry: { level: 'info', message: 'late' } }, old)
       expect(h.state()).toBe('restarting')
-      expect(h.sup.getDiagnosticsSnapshot().log.some((l) => l.message === 'late')).toBe(false)
+      expect(said.some((s) => s[1] === '[logs] late')).toBe(false)
     })
 
     it('the old process\'s late pong is not the new process\'s life', () => {

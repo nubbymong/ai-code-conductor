@@ -2,7 +2,7 @@ import * as path from 'path'
 import * as fs from 'fs'
 import { homedir } from 'os'
 import { devDataRoot, fullLocalAppData, runsFromAppArchive } from './dev-data-root'
-import { readRegistry, writeRegistry, RegistryTimeoutError } from './registry'
+import { readRegistry, writeRegistry, RegistryUnreadableError } from './registry'
 import { logInfo } from './debug-logger'
 
 // Default data dir. Uses os.homedir() (not Electron's app.getPath('home')) so
@@ -62,13 +62,14 @@ let cachedDataDir: string | null = null
 let cachedResourcesDir: string | null = null
 let dataDirFromRegistry = false // true if DataDirectory was found in registry
 
-// A folder read the registry did not answer, on its second and longer try
-// too (registry.ts readRegistry): kept for this run, and thrown again at
+// A folder read that is not known (no answer, or a value that could not be read
+// exactly) on its second and longer try too (registry.ts readRegistry): kept
+// for this run, and thrown again at
 // every later ask without asking reg.exe again. Never read as "not set":
 // for DataDirectory that is the default folder and first-run setup over a
 // user whose data is elsewhere, for ResourcesDirectory CONFIG in another
 // folder. The start stops on it with a short error (dataFoldersUnreadable).
-let folderReadFailure: RegistryTimeoutError | null = null
+let folderReadFailure: RegistryUnreadableError | null = null
 
 // True while a folder read waits on reg.exe. A log line written then (registry.ts
 // writes one for a call that did not answer, or was slow) makes the logger look
@@ -84,7 +85,7 @@ function readFolderSetting(valueName: 'DataDirectory' | 'ResourcesDirectory'): s
   try {
     return readRegistry(valueName)
   } catch (err) {
-    if (err instanceof RegistryTimeoutError) folderReadFailure = err
+    if (err instanceof RegistryUnreadableError) folderReadFailure = err
     throw err
   } finally {
     folderReadBusy = false
@@ -105,7 +106,7 @@ export function dataFoldersUnreadable(): string | null {
     getDataDirectory()
     getResourcesDirectory()
   } catch (err) {
-    if (err instanceof RegistryTimeoutError) return DATA_FOLDERS_NO_ANSWER
+    if (err instanceof RegistryUnreadableError) return DATA_FOLDERS_NO_ANSWER
   }
   return null
 }
@@ -226,7 +227,7 @@ export function getResourcesDirectory(): string {
   if (cachedResourcesDir) return cachedResourcesDir
 
   // The dev or end-to-end root (devOrE2eRoot, as getDataDirectory): resources
-  // live under it, so CONFIG/, screenshots/, skills/ etc. are all isolated
+  // live under it, so CONFIG/, screenshots/ etc. are all isolated
   // from prod. A root that is ignored is ignored here too.
   const { root, source, devFolder } = devOrE2eRoot()
   if (root) {
@@ -350,7 +351,6 @@ export function setResourcesDirectory(resourcesDir: string): boolean {
   try {
     fs.mkdirSync(path.join(resourcesDir, 'insights'), { recursive: true })
     fs.mkdirSync(path.join(resourcesDir, 'screenshots'), { recursive: true })
-    fs.mkdirSync(path.join(resourcesDir, 'skills'), { recursive: true })
     fs.mkdirSync(path.join(resourcesDir, 'scripts'), { recursive: true })
     fs.mkdirSync(path.join(resourcesDir, 'status'), { recursive: true })
 

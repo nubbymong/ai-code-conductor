@@ -52,7 +52,7 @@ export type { HookEventSignal, HooksGatewayStatus } from '../../shared/hook-type
 import type { AccountPaneStateView, CodexWebSessionView, CodexWebSignInState } from '../../shared/account-web-session'
 import type { ModelRegistry } from '../../shared/model-registry'
 import type { PasteKeyPress, PasteKeyResult, SnapPasteAnswer } from '../../shared/clipboard-paste'
-import type { UpdateKeepCounts, UpdateKeepTabs } from '../../shared/update-keep'
+import type { UpdateKeepTabs } from '../../shared/update-keep'
 import type { AppStep } from '../../shared/app-steps'
 import type { HandoverOutcome, HandoverTab } from '../../shared/update-handover'
 export type { ModelRegistry } from '../../shared/model-registry'
@@ -180,6 +180,9 @@ export interface ElectronAPI {
   }
   config: {
     loadAll: () => Promise<{ data: Record<string, unknown>; needsMigration: boolean; readFailed?: boolean; failedKeys?: string[] }>
+    /** A key the bulk load leaves out, read when its feature is first opened;
+     *  `failed` means the file could not be read or parsed. */
+    load: (key: string) => Promise<{ value: unknown; failed: boolean }>
     save: (key: string, data: unknown) => Promise<boolean>
     migrateFromLocalStorage: (data: Record<string, unknown>) => Promise<boolean>
   }
@@ -234,6 +237,10 @@ export interface ElectronAPI {
     allowClose: () => void
     cancelClose: () => void
     isMaximized: () => Promise<boolean>
+    /** Answers once the window's size has settled: at once after a short quiet, or when a change of screen is over.
+     *  While the window's own screen is gone after a change it answers only at a user's input after a wait of some
+     *  seconds, with the size as it is (window-home.ts). */
+    settled: () => Promise<void>
     onMaximizedChanged: (callback: (maximized: boolean) => void) => () => void
     onCloseRequested: (callback: () => void) => () => void
   }
@@ -253,11 +260,6 @@ export interface ElectronAPI {
    *  session. No clipboard content and no path go to main. */
   paste: {
     imageKey: (press: PasteKeyPress) => Promise<PasteKeyResult>
-  }
-  /** Input diagnostics (#145), gated on CCC_INPUT_DEBUG=1 in the main process. */
-  inputDebug: {
-    enabled: () => Promise<boolean>
-    log: (line: string) => void
   }
   credentials: {
     save: (configId: string, password: string) => Promise<boolean>
@@ -390,10 +392,15 @@ export interface ElectronAPI {
     submitCommand: (args: { sessionId: string; command: import('../../shared/types').CliBarCommand }, onWaiting?: () => void) => Promise<import('../../shared/types').SubmitTextResult>
     // No submitImage since 2.1.3-beta.22: pty:submitPrompt carries no image
     // path (ADR-032).
-    resize: (sessionId: string, cols: number, rows: number) => void
+    /** `nudge`: this size is one the window sends to make the program draw again (not the tab's own). */
+    resize: (sessionId: string, cols: number, rows: number, nudge?: boolean) => void
+    /** Asks main for a tab's earlier lines (#848); they come on `onEarlier` (shared/earlier-output.ts). The newest
+     *  part of them, or all with `all`. */
+    earlier: (sessionId: string, all?: boolean) => void
+    onEarlier: (sessionId: string, callback: (message: unknown) => void) => () => void
     /** P3.16a round 2 (Q5): `'restart'` when a Restart ends the process (its
      *  next one follows), so its exit is not the session's end. */
-    kill: (sessionId: string, reason?: 'restart') => void
+    kill: (sessionId: string, reason?: 'restart' | 'stop') => void
     /** The tabs Resume restored, and a tab shown and
      *  starting now: a session an update kept for a restored tab not on
      *  screen waits for that tab until it is shown (B1d: each restored tab
@@ -455,7 +462,7 @@ export interface ElectronAPI {
     launchClaude: (sessionId: string) => Promise<void | import('../../shared/providers').ProviderLaunchRefused>
     skip: (sessionId: string) => Promise<void>
     getState: (sessionId: string) => Promise<{ state: string; info?: string; kept?: { did: string }; nothing?: true; unreached?: true; clear?: true; anchored?: true; noReattach?: true }>
-    onFlowState: (sessionId: string, callback: (msg: { state: string; info?: string; kept?: { did: string }; nothing?: true; unreached?: true; clear?: true; resumed?: true; running?: true; anchored?: true; noReattach?: true }) => void) => () => void
+    onFlowState: (sessionId: string, callback: (msg: { state: string; info?: string; kept?: { did: string }; nothing?: true; waits?: true; unreached?: true; clear?: true; resumed?: true; running?: true; anchored?: true; noReattach?: true }) => void) => () => void
     onSessionInfo: (sessionId: string, callback: (msg: { tmuxPersistent?: boolean; remoteAccount?: string }) => void) => () => void
     /** END a remote session. A bare id for a LIVE one (main holds its spawn
      *  target); `{ sessionId, configId }` for a DETACHED one, which main
@@ -495,11 +502,11 @@ export interface ElectronAPI {
     get: (sessionId: string) => Promise<{ email: string; colourKey: string } | null>
     onUpdate: (callback: (data: { sessionId: string; email: string; colourKey: string }) => void) => () => void
   }
+  /** #849: what only the window knows for the app log's minute line; one way, nothing answered. */
+  log: {
+    mark: (kind: import('../../shared/log-marks').WindowMarkKind, detail: number | string) => void
+  }
   debug: {
-    onDebug: (callback: (data: any) => void) => () => void
-    enable: () => Promise<boolean>
-    disable: () => Promise<boolean>
-    isEnabled: () => Promise<boolean>
     openFolder: () => Promise<string>
     /** WP2 PR 4 (P4.4): each provider account's log folders, by kind; never paths. */
     accountLogFolders: () => Promise<AccountLogFolders[]>
@@ -742,6 +749,7 @@ export interface ElectronAPI {
      *  or a Claude Code marker main dropped untyped, for the review it belongs
      *  to. */
     onAgentMarkerUndelivered: (cb: (e: CanvasMarkerUndelivered) => void) => () => void
+    onAgentMarkerWaiting: (cb: (word: { sessionId: string; line: string; canvasId?: string; over: boolean }) => void) => () => void
     /** 2.1.3-beta.31 (RC2): the session's canvas decisions that
      *  have not reached its agent (checked by parseDecisionNotices before use);
      *  Send again; Dismiss after Copy; and the push after a change. */
@@ -823,9 +831,9 @@ export interface ElectronAPI {
     getVersion: () => Promise<string | null>
     /** `discarded`: the user chose "Close sessions" on the update dialog. */
     installAndRestart: (choice?: { discarded?: boolean }) => Promise<boolean>
-    /** How many of these open local tabs, by kind, an
-     *  update now would keep running (the update dialog's counts). Counts only. */
-    sessionsKept: (tabs: UpdateKeepTabs) => Promise<UpdateKeepCounts>
+    /** Which of these open local tabs, by kind, an update now would keep
+     *  running (the update dialog's marks): ids of the ones asked, no others. */
+    sessionsKept: (tabs: UpdateKeepTabs) => Promise<UpdateKeepTabs>
     /** 2.1.3-beta.34 (lane UH): what came of each tab the
      *  restore after an update brought back. Ids, outcomes and reason keys only. */
     restoreOutcomes: (tabs: HandoverTab[]) => Promise<HandoverOutcome[]>
@@ -893,6 +901,8 @@ export interface ElectronAPI {
     /** Hand an http/https URL to the OS browser (main re-validates). */
     openExternal: (url: string) => Promise<boolean>
     closeAll: () => Promise<boolean>
+    /** Ask this computer's key store before a page is shown; answers how the door stands for it (KeyStoreState). */
+    askKeyStore: (page: import('../../shared/browser-store').KeptPage) => Promise<import('../../shared/browser-store').KeyStoreState>
     onEscapePressed: (handler: (sessionId: string) => void) => () => void
     /** Navigation state from the session's view: real URL, title, history flags, loading. */
     onNavigated: (handler: (state: { sessionId: string; url: string; title: string; canGoBack: boolean; canGoForward: boolean; loading: boolean }) => void) => () => void
@@ -904,6 +914,8 @@ export interface ElectronAPI {
     load: () => Promise<SessionState | null>
     clear: () => Promise<boolean>
     hasSaved: () => Promise<boolean>
+    /** 2.1.3-beta.43 (#825): whether each saved session its machine keeps is still held (shared/offer-standing.ts reads the answer). */
+    offerStanding: () => Promise<unknown>
     gracefulExit: () => Promise<boolean>
   }
   insights: {

@@ -17,7 +17,8 @@ interface CodexWebState {
   /** The last failure to show for an account, verbatim from main. */
   errors: Record<string, string | null>
   refresh: (accountId: string) => Promise<void>
-  signIn: (accountId: string) => Promise<void>
+  /** Main's answer, for the caller that shows a closed page; undefined when nothing ran. */
+  signIn: (accountId: string) => Promise<{ ok: boolean; error?: string } | undefined>
   cancel: (accountId: string) => Promise<void>
   signOut: (accountId: string) => Promise<void>
   /** Pick up a sign-in main is running (after a renderer reload) and follow
@@ -54,6 +55,7 @@ export const useCodexWebStore = create<CodexWebState>((set, get) => ({
       const r = await api.signIn(accountId)
       if (!r.ok) setError(accountId, r.error)
       else if (r.state.phase === 'failed') setError(accountId, r.state.error ?? 'The sign-in did not finish.')
+      return r
     } catch {
       setError(accountId, 'The sign-in could not start. Try again.')
     } finally {

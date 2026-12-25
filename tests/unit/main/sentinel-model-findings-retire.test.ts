@@ -35,7 +35,7 @@ vi.mock('electron', () => ({
   BrowserWindow: { fromWebContents: () => null, getAllWindows: () => [] },
   app: { getPath: () => os.tmpdir() },
 }))
-vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn(), logDebug: vi.fn() }))
+vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn() }))
 
 // Claude Code on; every other provider off, so nothing of it runs.
 const ON = new Set(['claude'])
@@ -95,7 +95,7 @@ let liveIds: string[] = []
 beforeEach(async () => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), PREFIX))
   const { parseArticleModelIds } = await import('../../../src/main/sentinel/sentinel-model-article')
-  liveIds = parseArticleModelIds(fs.readFileSync(path.join(__dirname, '..', '..', 'fixtures', 'model-article', 'claude-code-model-configuration.trimmed.html'), 'utf8'))
+  liveIds = parseArticleModelIds(fs.readFileSync(path.join(__dirname, '..', '..', 'fixtures', 'model-article', 'model-deprecations.trimmed.md'), 'utf8'))
   article.ids = liveIds
   article.hold = null
   article.calls = 0
@@ -217,7 +217,8 @@ describe('a notice whose model the registry does not cover (O8)', () => {
     const s = await sentinel([notice('claude-opus-6')])
     await s.sentinelStartupCheck()
     const f = snap(s).findings.find((x) => x.id === 'models:missing:claude-opus-6')!
-    expect(f.evidence).toContain(`read online from ${ARTICLE}`)
+    const { MODEL_ARTICLE_URL } = await import('../../../src/main/sentinel/sentinel-model-article')
+    expect(f.evidence).toContain(`read online from ${MODEL_ARTICLE_URL}`)
     expect(f.evidence).not.toContain('just now')
     expect(f.createdAt).toBe(Date.parse('2026-10-05T09:00:00Z'))
     const saved = JSON.parse(fs.readFileSync(path.join(dir, 'sentinel', 'sentinel-state.json'), 'utf-8')).findings as Array<{ id: string; evidence: string }>

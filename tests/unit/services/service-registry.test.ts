@@ -1,8 +1,8 @@
 // The one service registry (src/main/services/service-registry.ts): one row
 // per service, each on the host it really runs on, and a restart routed to
 // whatever owns the row. The supervisors themselves are faked here; their own
-// suites cover what each puts on its row. The merged log tail, the PTY block
-// and the stall stamp are in diagnostics-merge.test.ts.
+// suites cover what each puts on its row. The stall stamp, and what a
+// snapshot does not carry, are in diagnostics-merge.test.ts.
 import { describe, it, expect, vi } from 'vitest'
 import { createServiceRegistry, mcpServerRow } from '../../../src/main/services/service-registry'
 import type { ServiceRegistrySources, SupervisedService, WatchdogService } from '../../../src/main/services/service-registry'
@@ -11,7 +11,6 @@ import type {
   DiagnosticsSnapshot,
   ServiceHealth,
   ServiceHost,
-  ServiceLogEntry,
   ServiceState,
   WatchdogMonitorSnapshot,
 } from '../../../src/shared/service-health'
@@ -22,9 +21,9 @@ function row(id: string, label: string, host: ServiceHost, state: ServiceState =
   return { ...createInitialHealth(id, label, host), state }
 }
 
-/** A supervisor as the registry sees one: its row, its log tail, its restart. */
-function supervised(r: ServiceHealth, log: ServiceLogEntry[] = []) {
-  const snap: DiagnosticsSnapshot = { capturedAt: 1, services: [r], log }
+/** A supervisor as the registry sees one: its row and its restart. */
+function supervised(r: ServiceHealth) {
+  const snap: DiagnosticsSnapshot = { capturedAt: 1, services: [r] }
   const sup = {
     getDiagnosticsSnapshot: vi.fn(() => snap),
     manualRestart: vi.fn((id: string) => ({ ok: true, reason: `${r.id} restarted as ${id}` })),
@@ -41,7 +40,7 @@ const MON: WatchdogMonitorSnapshot = {
 function watchdog(r: ServiceHealth = row('watchdog', 'Watchdog', 'in-process')) {
   const wd = {
     getMonitorSnapshot: vi.fn(() => MON),
-    getDiagnosticsSnapshot: vi.fn((_mon?: WatchdogMonitorSnapshot): DiagnosticsSnapshot => ({ capturedAt: 1, services: [r], log: [] })),
+    getDiagnosticsSnapshot: vi.fn((_mon?: WatchdogMonitorSnapshot): DiagnosticsSnapshot => ({ capturedAt: 1, services: [r] })),
     manualRestart: vi.fn((id: string) => ({ ok: true, reason: `watchdog restarted as ${id}` })),
   }
   return wd satisfies WatchdogService
@@ -246,41 +245,6 @@ describe('service registry: the MCP server row comes from the server\'s own stat
   })
 })
 
-// 2.1.3-beta.38: the MCP server row and the Session helper row answered an
-// empty log; each now carries its owner's own (the keeper's, the helper
-// manager's), merged into the one tail with the supervised rows' lines.
-describe('service registry: the MCP server and Session helper rows carry their owners\' logs', () => {
-  const mcpLine: ServiceLogEntry = { ts: 30, serviceId: 'mcp', level: 'info', code: 'started', message: 'on port 19333' }
-  const helperLine: ServiceLogEntry = { ts: 20, serviceId: 'helper', level: 'info', code: 'helper-state', message: 'ready' }
-  const hooksLine: ServiceLogEntry = { ts: 10, serviceId: 'hooks', level: 'info', code: 'bound', message: 'bound :19334 pid=1' }
-
-  it('each line arrives in the one tail, oldest first, beside the supervised rows\' lines', () => {
-    const s = createServiceRegistry(sources({
-      hooks: () => supervised(row('hooks', 'Hooks gateway', 'utility-process'), [hooksLine]),
-      mcp: () => ({ running: true, port: 19333, log: [mcpLine] }),
-      helper: () => ({ state: 'ready', held: 0, lastError: null, log: [helperLine] }),
-    })).snapshot()
-    expect(s.log).toEqual([hooksLine, helperLine, mcpLine])
-  })
-
-  it('an owner with no log yet adds no line', () => {
-    const s = createServiceRegistry(sources({ mcp: () => ({ running: true, port: 19333 }), helper: () => ({ state: 'off', held: 0, lastError: null }) })).snapshot()
-    expect(s.log).toEqual([])
-  })
-
-  it('a source that throws reads crashed with its reason, and the other row\'s log still arrives', () => {
-    const boom = (): never => { throw new Error('boom') }
-    const mcpDown = createServiceRegistry(sources({ mcp: boom, helper: () => ({ state: 'ready', held: 0, lastError: null, log: [helperLine] }), now: () => 99 })).snapshot()
-    expect(mcpDown.services.find((x) => x.id === 'mcp')).toMatchObject({ state: 'crashed', lastError: { message: 'row could not be read: boom', ts: 99 } })
-    expect(mcpDown.services.map((x) => x.id)).toEqual(ROW_ORDER)
-    expect(mcpDown.log).toEqual([helperLine])
-    const helperDown = createServiceRegistry(sources({ mcp: () => ({ running: true, port: 19333, log: [mcpLine] }), helper: boom, now: () => 99 })).snapshot()
-    expect(helperDown.services.find((x) => x.id === 'helper')).toMatchObject({ state: 'crashed', lastError: { message: 'row could not be read: boom', ts: 99 } })
-    expect(helperDown.services.map((x) => x.id)).toEqual(ROW_ORDER)
-    expect(helperDown.log).toEqual([mcpLine])
-  })
-})
-
 // One source that throws must not take the snapshot down with it: the pill,
 // the panel and the sleep indicator all read the one snapshot.
 describe('service registry: a source that cannot be read', () => {
@@ -332,13 +296,6 @@ describe('service registry: a source that cannot be read', () => {
     bad = false
     const r = reg.snapshot().services[0]
     expect([r.state, r.lastError]).toEqual(['listening', null])
-  })
-
-  it('a PTY source that throws leaves the PTY block out and says so in the log; every row still arrives', () => {
-    const s = running({ pty: boom }).snapshot()
-    expect(s.services.map((x) => [x.id, x.state])).toEqual(ROW_ORDER.map((id) => [id, 'listening']))
-    expect('pty' in s).toBe(false)
-    expect(s.log).toEqual([{ ts: 4321, serviceId: 'pty', level: 'error', code: 'pty-read-failed', message: 'PTY integrity could not be read: boom' }])
   })
 })
 
@@ -430,7 +387,7 @@ describe('service registry: restart goes to whatever owns the row', () => {
 // 2.1.3-beta.34 (freeze tracking): today's freezes ride the same snapshot,
 // on betas only (main's source gives none on a stable build).
 describe('service registry: today\'s freezes', () => {
-  const F = { at: 1_000, ms: 6_000, kind: 'main' as const, what: 'ipc session:save', report: 'r' }
+  const F = { at: 1_000, ms: 6_000, kind: 'main' as const, report: 'r' }
   it('a list is carried as it is; none, an empty one or a source that throws leaves it out, and the rows still arrive', () => {
     expect(createServiceRegistry(sources({ freezes: () => [F] })).snapshot().freezes).toEqual([F])
     expect('freezes' in createServiceRegistry(sources()).snapshot()).toBe(false)
@@ -464,6 +421,15 @@ describe('service registry: the week', () => {
     const thrown = createServiceRegistry(sources({ week: () => { throw new Error('x') } })).snapshot()
     expect('week' in thrown || 'raise' in thrown).toBe(false)
     expect(thrown.services.length).toBe(createServiceRegistry(sources()).snapshot().services.length)
+  })
+
+  it('the week\'s total rides beside the rows, with none of them too; null when it could not be read, absent while it is read', () => {
+    const quiet = createServiceRegistry(sources({ week: () => ({ week: [], raise: [], total: { times: 0, ms: 0 } }) })).snapshot()
+    expect(quiet.weekTotal).toEqual({ times: 0, ms: 0 })
+    expect('week' in quiet).toBe(false)
+    expect(createServiceRegistry(sources({ week: () => ({ week: [row('a')], raise: [], total: null }) })).snapshot().weekTotal).toBeNull()
+    expect('weekTotal' in createServiceRegistry(sources({ week: () => ({ week: [row('a')], raise: [] }) })).snapshot()).toBe(false)
+    expect('weekTotal' in createServiceRegistry(sources({ week: () => null })).snapshot()).toBe(false)
   })
 
   it('no more than 8 rows and 8 raised causes leave, whatever the source sends', () => {

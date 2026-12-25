@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react'
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
-import { buildLogTheme } from '../lib/terminal-theme'
+import { getTerminalTheme } from './terminal/terminalTheme'
 import {
   DialogOverlay,
   DialogPanel,
@@ -114,7 +114,7 @@ function useEmbeddedTerminal(
   useEffect(() => {
     if (!sessionId) return
     const term = new Terminal({
-      theme: buildLogTheme(),
+      theme: getTerminalTheme(),
       fontSize: 13,
       fontFamily: "'Cascadia Code', 'Consolas', monospace",
       cursorBlink: true,
@@ -321,9 +321,12 @@ export default function SetupDialog({ onComplete, initialStep }: Props) {
         setPtySpawned(true)
       })
     },
-    exit: (term) => {
+    exit: (term, code) => {
       setPtyExited(true)
-      term.write('\r\n\x1b[32mClaude CLI setup complete. Click Finish to continue.\x1b[0m\r\n')
+      // Only a clean end is called complete: one that ended with an error (a start that did not connect says why just above, #870) says its code.
+      term.write(code === 0
+        ? '\r\n\x1b[32mClaude CLI setup complete. Click Done to continue.\x1b[0m\r\n'
+        : `\r\n\x1b[90mThe setup terminal ended with code ${code}. Click Done to continue.\x1b[0m\r\n`)
     },
   })
 
@@ -374,11 +377,14 @@ export default function SetupDialog({ onComplete, initialStep }: Props) {
       if (id) installEnded(id, code)
     },
   })
-  // Leaving setup while the command runs stops it.
-  useEffect(() => () => {
-    const cur = installRef.current
-    if (cur && !cur.ended) window.electronAPI.pty.kill(cur.id)
-  }, [])
+  // Leaving an install, however it was left (Back, Stop it and continue, Claude Code found, Skip to Codex, setup
+  // closed), lets go of its terminal's id in main: a command still running is stopped, and what main keeps for the id
+  // (the copy of what its terminal was sent, #848) goes with it.
+  const installId = install?.id
+  useEffect(() => {
+    if (!installId) return
+    return () => { window.electronAPI.pty.kill(installId) }
+  }, [installId])
 
   const runInstall = (recipe: RunnableRecipe) => {
     if (installRef.current) return
@@ -388,8 +394,6 @@ export default function SetupDialog({ onComplete, initialStep }: Props) {
   // Back from the install: a command still running is stopped, then setup
   // checks again (the user may have installed it anyway).
   const leaveInstall = () => {
-    const cur = installRef.current
-    if (cur && !cur.ended) window.electronAPI.pty.kill(cur.id)
     setInstall(null)
     void probeCli()
   }
@@ -429,7 +433,6 @@ export default function SetupDialog({ onComplete, initialStep }: Props) {
   const stopAndContinue = () => {
     const cur = installRef.current
     if (!cur || !cur.foundWhileRunning || cur.checking) return
-    if (!cur.ended) window.electronAPI.pty.kill(cur.id)
     setInstall(null)
   }
 
@@ -440,8 +443,9 @@ export default function SetupDialog({ onComplete, initialStep }: Props) {
   // window's own Close in each screen's top bar (WindowDragStrip) runs this
   // too, so the two ways out do the same thing.
   const handleExit = () => {
+    // Said here too: a window that closes runs no effect's end.
     const cur = installRef.current
-    if (cur && !cur.ended) window.electronAPI.pty.kill(cur.id)
+    if (cur) window.electronAPI.pty.kill(cur.id)
     // Also before the terminal has started: a start still being prepared in
     // main (its first start, ADR-025) then starts nothing.
     void window.electronAPI.setup.killCliSetup()
@@ -565,8 +569,7 @@ export default function SetupDialog({ onComplete, initialStep }: Props) {
   // does the first-run screen of a new computer pointed at an existing
   // resources folder, which is an upgrader too.
   const handleCodexOnly = () => {
-    const cur = installRef.current
-    if (cur && !cur.ended) window.electronAPI.pty.kill(cur.id)
+    setInstall(null)
     noteClaudeMissingAtSetup()
     onComplete({ codexOnly: true })
   }
@@ -913,7 +916,7 @@ export default function SetupDialog({ onComplete, initialStep }: Props) {
               Data Directory
             </label>
             <p className="text-xs mb-2" style={{ color: 'var(--text-muted)' }}>
-              Internal app data: session configs, logs, debug captures
+              Internal app data: session configs and logs
             </p>
             <div className="flex gap-2">
               <input
@@ -936,7 +939,7 @@ export default function SetupDialog({ onComplete, initialStep }: Props) {
               Resources Directory
             </label>
             <p className="text-xs mb-2" style={{ color: 'var(--text-muted)' }}>
-              Shared resources: insights, screenshots, skills, scripts
+              Shared resources: insights, screenshots, scripts
             </p>
             <div className="flex gap-2">
               <input

@@ -1,6 +1,10 @@
 import * as fs from 'fs'
 import * as path from 'path'
 import { getDataDirectory } from './data-paths'
+import { LOG_RECORD_MAX, cleanLogText, cleanLogValue } from './log-clean'
+import { lineFacts, type AboutLine } from './log-facts'
+import { currentLineScope } from './log-scope'
+import { featureOfTag } from '../shared/feature-map/writers'
 
 // Lazy-initialized: can't call getDataDirectory() at module load time
 let LOG_DIR: string | null = null
@@ -20,11 +24,6 @@ function getLogFilePath(): string {
   return LOG_FILE
 }
 const MAX_LOG_SIZE = 10 * 1024 * 1024 // 10MB
-// Bounds a single formatted record (round-1 adversarial finding, MINOR): a
-// single huge logError() call used to write past MAX_LOG_SIZE in one shot
-// before the running-total check ever ran. Generous enough for a real stack
-// trace; small enough that no single call can blow the rotation budget.
-const MAX_RECORD_BYTES = 256 * 1024 // 256KB
 
 let logStream: fs.WriteStream | null = null
 // Bytes written to `logStream` since it was opened, seeded from the on-disk
@@ -45,45 +44,8 @@ let streamBytes = 0
 // in-process byte counter authoritative: rotation is a deterministic
 // consequence of OUR OWN decision, never a re-read of a racing stat.
 let mustRotate = false
-let verboseMode = false
-// Sticky channel-level baseline (beta builds default verbose ON). Kept separate
-// from the debug toggle so turning debug mode off can't silence beta verbose
-// logging (setVerboseMode ORs with it).
-let verboseBaseline = false
-let traceMode = false
-
-/** Set the verbose baseline (beta builds enable this at boot). Never lowered by
- *  the debug-mode toggle. */
-export function setVerboseBaseline(enabled: boolean): void {
-  verboseBaseline = enabled
-  verboseMode = verboseMode || enabled
-}
-
-export function setVerboseMode(enabled: boolean): void {
-  verboseMode = enabled || verboseBaseline
-}
-
-export function isVerboseMode(): boolean {
-  return verboseMode
-}
-
-/** Trace = the highest-volume, per-event diagnostics (e.g. every hook request).
- *  Gated SEPARATELY from verbose so beta-default verbose logging does NOT enable
- *  the hot per-tool-call logs -- that keeps verbose-on-beta perf-neutral. Opt-in
- *  only (not enabled by the channel baseline). */
-export function setTraceMode(enabled: boolean): void {
-  traceMode = enabled
-}
-
-export function isTraceMode(): boolean {
-  return traceMode
-}
-
 function ensureLogDir() {
-  const dir = getLogDirPath()
-  if (!fs.existsSync(dir)) {
-    fs.mkdirSync(dir, { recursive: true })
-  }
+  fs.mkdirSync(getLogDirPath(), { recursive: true })
 }
 
 // Renames logFile -> .1, cascading any existing .1/.2 up to .3 (oldest
@@ -188,20 +150,15 @@ function getStream(): fs.WriteStream | null {
 }
 
 /**
- * One log record is one physical line: `[<iso>] [<LEVEL>] <message>\n`.
+ * One log record is one physical line, `[<iso>] [<LEVEL>] <message>`, with a
+ * stack indented under it. A CR or LF anywhere inside the message is written as
+ * the two characters \r or \n: a value that could end the record early could
+ * write the next line itself, with a time, a level and a tag of its choosing. A
+ * stack's own breaks are kept and every line of it is indented, so none of them
+ * can pass for a record.
  *
- * So a CR or LF anywhere INSIDE `message` ends the record early and everything
- * after it becomes a line the value's author fully controls -- including a
- * fabricated timestamp, level and subsystem tag. Plenty of values interpolated
- * into log lines here are remote-influenced (a transcript path off an SSH
- * sentinel, a hook body field), and forging `[ERROR] [ssh] ...` records is a
- * cheap way to mislead whoever reads the log after an incident. Flooding evicts
- * genuine history through rotation for the same reason.
- *
- * Escaped at the SINK rather than at each caller: the callers are many, several
- * are on hot paths, and one that forgets is invisible until someone reads the
- * log. A stack trace's own newlines are preserved -- those are ours and a reader
- * needs them -- by escaping each arg before the multi-line Error case is joined.
+ * Every record is cleaned here (log-clean.ts) before it is written or printed:
+ * one that cannot be cleaned is not written, only that there was one.
  */
 function stripRecordBreaks(s: string): string {
   return s.includes('\n') || s.includes('\r')
@@ -209,19 +166,47 @@ function stripRecordBreaks(s: string): string {
     : s
 }
 
+function objectText(value: object | null): string {
+  try { return JSON.stringify(value, cleanLogValue) ?? String(value) } catch { return String(value) }
+}
+
+/** What a line is about (log-facts.ts), read from its text once the secrets are out of it. A fact that cannot be
+ *  read is left out, and the line is written as it stands. */
+function aboutLine(said: string): AboutLine {
+  try {
+    const tag = /^\[([^\]\r\n]{1,40})\]/.exec(said)?.[1]
+    const about = lineFacts(said, { tag, scope: currentLineScope(), clean: cleanLogText })
+    // The last field: the feature whose tag the line begins with.
+    const feature = tag === undefined ? undefined : featureOfTag(tag)
+    return feature ? { ...about, fields: about.fields ? `${about.fields} feature=${feature}` : `feature=${feature}` } : about
+  } catch {
+    return { text: said, fields: '', rename: (under) => under }
+  }
+}
+
 function formatMessage(level: string, ...args: unknown[]): string {
-  const timestamp = new Date().toISOString()
-  const message = args.map(arg => {
-    if (arg instanceof Error) {
-      // Our own stack — keep it readable across lines.
-      return `${stripRecordBreaks(arg.message)}\n${arg.stack}`
-    }
-    if (typeof arg === 'object') {
-      try { return stripRecordBreaks(JSON.stringify(arg)) } catch { return stripRecordBreaks(String(arg)) }
-    }
-    return stripRecordBreaks(String(arg))
-  }).join(' ')
-  return `[${timestamp}] [${level}] ${message}\n`
+  const head = `[${new Date().toISOString()}] [${level}] `
+  try {
+    const stacks: string[] = []
+    const said = args.map((arg) => {
+      if (arg instanceof Error) {
+        if (arg.stack) stacks.push(arg.stack)
+        return arg.message
+      }
+      return typeof arg === 'object' ? objectText(arg) : String(arg)
+    }).join(' ')
+    let about: AboutLine = { text: '', fields: '', rename: (under) => under }
+    const cleaned = cleanLogText(said, LOG_RECORD_MAX, (text) => (about = aboutLine(text)).text)
+    // " | " is where the fields begin, so a text holds none of its own.
+    const message = stripRecordBreaks(cleaned).replace(/ \|(?= )/g, ' /')
+    // What stands under the line is cut, cleaned and named as the line is.
+    const stack = stacks.length ? cleanLogText(stacks.join('\n'), Math.max(1024, LOG_RECORD_MAX - message.length), about.rename) : ''
+    const under = stack ? stack.split(/\r\n|\r|\n/).map((line) => `    ${line}\n`).join('') : ''
+    return `${head}${message}${about.fields ? ` | ${about.fields}` : ''}\n${under}`
+  } catch {
+    const tag = typeof args[0] === 'string' ? /^\[[\w:.-]{1,40}\]/.exec(args[0])?.[0] : undefined
+    return `${head}${tag ? `${tag} ` : ''}[line not written: could not be cleaned]\n`
+  }
 }
 
 /**
@@ -236,17 +221,8 @@ function formatMessage(level: string, ...args: unknown[]): string {
 function writeToLog(formatted: string): void {
   const stream = getStream()
   if (!stream) return
-  let toWrite = formatted
-  if (Buffer.byteLength(toWrite) > MAX_RECORD_BYTES) {
-    // A single absurdly large record (round-1 adversarial finding, MINOR)
-    // must never itself exceed the rotation budget -- truncate before it
-    // ever reaches stream.write(), not after.
-    const marker = '...[truncated]\n'
-    const budget = MAX_RECORD_BYTES - Buffer.byteLength(marker)
-    toWrite = Buffer.from(toWrite, 'utf8').subarray(0, budget).toString('utf8') + marker
-  }
-  stream.write(toWrite)
-  streamBytes += Buffer.byteLength(toWrite)
+  stream.write(formatted)
+  streamBytes += Buffer.byteLength(formatted)
   if (streamBytes >= MAX_LOG_SIZE) {
     mustRotate = true
     stream.end()
@@ -254,35 +230,40 @@ function writeToLog(formatted: string): void {
   }
 }
 
-/** Only writes when verbose/debug mode is enabled */
-export function logDebug(...args: unknown[]): void {
-  if (!verboseMode) return
-  writeToLog(formatMessage('DEBUG', ...args))
+/** Prints a record's own cleaned text, without the time and level the console never carried. A broken
+ *  stdout pipe must never escape as a thrown exception from inside a logging call (#487 audit): the file
+ *  line has landed by then. */
+function printRecord(print: (line: string) => void, level: string, record: string): void {
+  try { print(record.slice(record.indexOf(`[${level}] `) + level.length + 3, -1)) } catch { /* stdout gone */ }
 }
 
-/** Per-event hot-path diagnostics (every hook request, etc.). Writes ONLY in
- *  trace mode -- early-returns under plain verbose/beta so it costs nothing on
- *  the hot path unless explicitly opted in. */
-export function logTrace(...args: unknown[]): void {
-  if (!traceMode) return
-  writeToLog(formatMessage('TRACE', ...args))
+function say(level: string, print: (line: string) => void, args: unknown[]): void {
+  const record = formatMessage(level, ...args)
+  writeToLog(record)
+  printRecord(print, level, record)
 }
 
 export function logInfo(...args: unknown[]): void {
-  writeToLog(formatMessage('INFO', ...args))
-  // A broken stdout pipe must never escape as a thrown exception from inside a
-  // logging call (#487 audit): the file line above already landed.
-  try { console.log(...args) } catch { /* stdout gone */ }
+  say('INFO', console.log, args)
 }
 
 export function logWarn(...args: unknown[]): void {
-  writeToLog(formatMessage('WARN', ...args))
-  try { console.warn(...args) } catch { /* stderr gone */ }
+  say('WARN', console.warn, args)
 }
 
 export function logError(...args: unknown[]): void {
-  writeToLog(formatMessage('ERROR', ...args))
-  try { console.error(...args) } catch { /* stderr gone */ }
+  say('ERROR', console.error, args)
+}
+
+/** A record appended to app.log at once, for the two lines after which the stream never drains: a fatal
+ *  error, and the quit. Returns the record. */
+export function writeLogNow(level: 'INFO' | 'ERROR', ...args: unknown[]): string {
+  const record = formatMessage(level, ...args)
+  try {
+    ensureLogDir()
+    fs.appendFileSync(getLogFilePath(), record)
+  } catch { /* the line never stops the end */ }
+  return record
 }
 
 export function getLogDir(): string {
@@ -354,7 +335,9 @@ export function installGlobalErrorHandlers(): void {
         } catch { /* never let the handler throw */ }
         return
       }
-      logError('Uncaught exception:', err)
+      // Fatal: the stream writes when the event loop turns, and after this throw it never does.
+      const record = writeLogNow('ERROR', 'Uncaught exception:', err)
+      printRecord(console.error, 'ERROR', record)
       // For other errors, still throw to crash properly
       throw err
     } finally {
@@ -375,14 +358,4 @@ export function installGlobalErrorHandlers(): void {
     }
     logError('Unhandled rejection:', reason)
   })
-}
-
-/**
- * P8.18: redact accountEmail from a statusline payload before logging.
- * The email survives in tokenomics.json (its purpose) but doesn't need
- * to appear in app.log where it would be harder to scrub.
- */
-export function redactStatuslinePayload<T extends { accountEmail?: string }>(payload: T): T {
-  if (typeof payload?.accountEmail !== 'string') return payload
-  return { ...payload, accountEmail: '<redacted>' }
 }

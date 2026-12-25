@@ -155,23 +155,23 @@ describe('pushAccountIdentity — runAccount backfill wiring (T11)', () => {
     expect(mockRunAccount).not.toHaveBeenCalled()
   })
 
-  it('calls runAccount again on a /login re-check (recheckAll path)', () => {
+  it('calls runAccount again on a /login re-check (the poll path)', () => {
     // Simulate initial capture then a /login that changes the account.
     fs.writeFileSync(path.join(tmp, '.claude.json'), JSON.stringify({ oauthAccount: { emailAddress: 'first@me.com' } }))
     captureClaudeAccount('s1', undefined)
     pushAccountIdentity('s1')
     expect(mockRunAccount).toHaveBeenCalledWith('s1', 'first@me.com')
 
-    // Overwrite the identity file with a new email and trigger push again (as recheckAll does).
-    // bySession is updated by recheckSessionIdentity before pushAccountIdentity is called in recheckAll.
+    // Overwrite the identity file with a new email and trigger push again (as the poll does).
+    // bySession is updated by recheckSessionIdentityAsync before pushAccountIdentity is called in the poll.
     // We force that update manually via the exported map path — set bySession directly via a re-capture
-    // bypassing the first-capture guard by calling recheckSessionIdentity.
+    // bypassing the first-capture guard by calling recheckSessionIdentityAsync.
     mockRunAccount.mockClear()
-    // recheckSessionIdentity updates bySession and returns the new email; pushAccountIdentity is then called.
+    // recheckSessionIdentityAsync updates bySession and returns the new email; pushAccountIdentity is then called.
     // Simulate this by writing a new identity and calling pushAccountIdentity after updating the map via
-    // captureClaudeAccount with the drift-bypass (recheckSessionIdentity does bySession.set directly).
-    // The simplest observable path: import recheckSessionIdentity and drive it.
-    // But to avoid pulling in the full sync poll into this unit test, we just verify the second
+    // captureClaudeAccount with the drift-bypass (recheckSessionIdentityAsync does bySession.set directly).
+    // The simplest observable path: import recheckSessionIdentityAsync and drive it.
+    // But to avoid pulling in the full poll into this unit test, we just verify the second
     // pushAccountIdentity call (after a manual bySession update) also backfills.
     // Force update via the same trick the async poll uses: call captureClaudeAccount is drift-immune,
     // so instead call pushAccountIdentity directly with a known-captured session to verify the wiring.

@@ -78,6 +78,7 @@ import type { LifecycleCore, LifecycleTakeOver, ProviderLifecycle, SessionProvid
 import { getGateway } from '../hooks'
 import { removeLocalSessionSettings, removeLocalSessionMcpConfig, removeLocalSessionStatusUrl, getLocalSessionStatusUrlPath, writeLocalSessionStatusUrl } from '../hooks/per-session-settings'
 import { forgetSessionTokenFiles, giveBackSessionTokenFiles } from '../hooks/session-token-files'
+import { removeStatusFile, showKeptStatus } from '../session-signals/status-file'
 import { logInfo, logError, logWarn } from '../debug-logger'
 import { readConfig } from '../config-manager'
 import { resolveCwd } from '../path-utils'
@@ -96,6 +97,7 @@ import { forgetCodexSessionGuidance } from '../canvas/codex-guidance'
 import { tryGetProvider } from '../providers'
 import { launchKeptForUpdate, setKeptLaunchBindings, takeKeptSession, type KeptLaunch, type KeptLaunchFacts, type KeptUnseen } from './kept-launches'
 import { HelperPty } from '../session-helper/helper-pty'
+import { watchKeptScreen } from '../question-watch'
 import { getSessionMeta } from '../session-registry'
 import { accountOf, awaitedEndOf, currentRun, dropTabFact, indexedOf, isCurrentProcess, isLive, launchProviderOf, notIndexedOf, partOf, partsOf, pendingStart, processEndOf, restartPending, runFolders, setAccount, setIndexed, setLaunchProvider, setNotIndexed, setTabFact, spawnPartOf, tabFact, tabFacts, tabPartsOf, takeKey, takeTabFact, type Run } from './session-directory'
 // B1e: pty-manager.ts's hook transcript route asks it, through this module (its one import of the kept-session seam).
@@ -174,6 +176,8 @@ export interface CodexPaneBinding {
   write: (data: string) => void
   /** Writes one colour answer into codexRun: pty-manager.ts's. */
   writeColourAnswer: (bytes: string) => void
+  /** The Codex version the run was started with; not known: absent or null. */
+  version?: string | null
 }
 
 /** A launch's logging run, from the launch. The answers that compare a
@@ -201,8 +205,6 @@ export interface LoggingRunBinding {
 export interface LoggingRun {
   /** The log service the run is registered with; null when it is not indexed. */
   logSup: ReturnType<typeof getLogSupervisor> | null
-  /** A local Codex run, whose transcript the Codex log binder binds. */
-  codexLocalRun: boolean
 }
 
 /**
@@ -289,9 +291,9 @@ export function bindCodexLease(sessionId: string, lease: AccountLease): void {
  * output.
  */
 export function bindCodexPane(binding: CodexPaneBinding): ColorQueryResponder {
-  const { sessionId, codexRun, runScreen, cols, rows, write, writeColourAnswer } = binding
+  const { sessionId, codexRun, runScreen, cols, rows, write, writeColourAnswer, version } = binding
   const held = codexRun instanceof HelperPty ? { held: () => codexRun.screenRead } : {}
-  if (codexRun && runScreen) runScreen.open(sessionId, { cols, rows, write, current: () => isCurrentProcess(sessionId, codexRun), clamp: clampAnsiChunk, ...held })
+  if (codexRun && runScreen) runScreen.open(sessionId, { cols, rows, write, current: () => isCurrentProcess(sessionId, codexRun), clamp: clampAnsiChunk, startedVersion: () => version, ...held })
   // Codex's colour query (OSC 10/11 `?`), answered here in main the moment
   // the PTY emits it and kept from the renderer, so xterm.js does not answer
   // it a second time (terminal-query-responder.ts). Codex waits 100 ms for
@@ -388,7 +390,7 @@ export function bindLoggingRun(binding: LoggingRunBinding): LoggingRun {
     // configured resolvedCwd) — not the bare resolvedCwd.
     projectCwd: effectiveLaunchCwd,
     // accountEmail is typically undefined here: identity is captured asynchronously
-    // AFTER spawn (recheckSessionIdentity / startWatchingAccountIdentity wired in
+    // AFTER spawn (recheckSessionIdentityAsync / startWatchingAccountIdentity wired in
     // Claude Code's lifecycle bind). The run row therefore stamps a null email; configId and
     // profileId ARE stamped correctly at spawn. runAccount() back-fills the email
     // once the identity poll resolves (wired in a later task).
@@ -401,11 +403,10 @@ export function bindLoggingRun(binding: LoggingRunBinding): LoggingRun {
   })
   // P3.12 (row 31): a local Codex run's transcript is the rollout its own
   // watcher claims (the Codex log binder, told by the Codex lifecycle bind's onRollout), bound
-  // from here on; Claude's discovery after this, in pty-manager.ts (its heuristic scan of
-  // ~/.claude/projects, its resume-bind) is Claude's alone.
-  const codexLocalRun = codexRunProvider
-  if (codexLocalRun) getCodexLogBinder()?.startRun(sessionId, !!logSup)
-  return { logSup, codexLocalRun }
+  // from here on; the transcript binder, which pty-manager.ts tells after this, is told only of
+  // a run whose conversations it records (SessionProvider.recordedByTranscriptBinder).
+  if (codexRunProvider) getCodexLogBinder()?.startRun(sessionId, !!logSup)
+  return { logSup }
 }
 
 /** A restored tab's launch, which a take-over replaces (2.1.3-beta.17, S16
@@ -427,6 +428,8 @@ export interface KeptSessionTakenOver {
   launchCwd: string
   /** The conversation it is on, or null. */
   conversation: string | null
+  /** Whether anything the kept run was given can report a move to another conversation (its package's answer). */
+  reportsMoves: boolean
   /** The account profile it runs on; undefined for the default account. */
   profileId: string | undefined
   /** The moment its not-indexed windows open from: when the update let go
@@ -514,10 +517,14 @@ export function takeOverKeptLaunch(b: KeptTakeOverBinding): KeptSessionTakenOver
   // now, not at the blanks' ten minutes. A
   // start's mark of having gone without its files is kept: its tab says so.
   giveBackSessionTokenFiles(b.sessionId)
+  // #871: it may stand at a question no event of this run will tell of: its screen is read for one.
+  watchKeptScreen(b.sessionId)
   // 2.1.3-beta.38: worded by the keep it took over, as the session helper's own take-over line is (manager.ts takeOverKept).
   logInfo(`[pty] ${b.sessionId}: took over the session ${taken.afterCrash ? 'the last run held when it did not quit' : 'the last update kept running'}, with no launch (conversation ${kept.conversation ?? 'none'})`)
   const now = Date.now()
-  return { ptyProcess: proc, launchCwd, conversation: kept.conversation, profileId, since: kept.at > 0 ? Math.min(kept.at, now) : now }
+  // #877: its card as it was, with no click and no new status; nothing once this process is no longer the tab's own.
+  void showKeptStatus(b.sessionId, b.win, () => isCurrentProcess(b.sessionId, proc))
+  return { ptyProcess: proc, launchCwd, conversation: kept.conversation, reportsMoves: lifecycle.keptRunReportsMoves?.(b.sessionId) === true, profileId, since: kept.at > 0 ? Math.min(kept.at, now) : now }
 }
 
 /** Sessions kept for a restored tab not shown yet that serveKeptLaunchUnseen
@@ -1042,9 +1049,9 @@ export function describeLaunch(sessionId: string): KeptLaunchFacts {
 /**
  * What a kept session left on disk, removed once it is no longer kept (S16
  * step 4): the next start ended it, the update did not start, or a quit or a
- * new start of its tab came first. Its three per-session files, as its exit
- * would have removed them, and its hook folder, which its provider removes
- * only from its own hook root. And its resume list's pick
+ * new start of its tab came first. Its three per-session files and its status
+ * file (#877), as its exit would have removed them, and its hook folder, which
+ * its provider removes only from its own hook root. And its resume list's pick
  * folder, which its provider removes only while it is still the one made.
  * It gives back no token files set aside: its tab's start shares the session's
  * id and may be going on as a fresh launch.
@@ -1053,6 +1060,7 @@ export function removeKeptLaunchFiles(kept: KeptLaunch): void {
   removeLocalSessionSettings(kept.sessionId)
   removeLocalSessionMcpConfig(kept.sessionId)
   removeLocalSessionStatusUrl(kept.sessionId)
+  removeStatusFile(kept.sessionId)
   if (kept.hookFolder) {
     try { tryGetProvider(kept.provider)?.removeSessionHookFolder?.(kept.hookFolder) } catch (err) { logWarn(`[pty] ${kept.sessionId}: the hook folder an update kept could not be removed: ${(err as Error)?.message ?? err}`) }
   }

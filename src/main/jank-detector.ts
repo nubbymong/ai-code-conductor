@@ -89,11 +89,22 @@ export interface StallSeen {
 }
 
 const listeners = new Set<(s: StallSeen) => void>()
+/** Listeners with a floor of their own, under the [jank] line's. */
+const lower = new Set<{ floorMs: number; fn: (s: StallSeen) => void }>()
 
 /** `fn` hears every stall the detector logs; the returned function stops it. */
 export function onStall(fn: (s: StallSeen) => void): () => void {
   listeners.add(fn)
   return () => { listeners.delete(fn) }
+}
+
+/** `fn` hears every stall of `floorMs` or more, those too short for the [jank]
+ *  line included (the freeze record, while it marks a change of screen); the
+ *  returned function stops it. */
+export function onStallFrom(floorMs: number, fn: (s: StallSeen) => void): () => void {
+  const entry = { floorMs, fn }
+  lower.add(entry)
+  return () => { lower.delete(entry) }
 }
 
 let timer: ReturnType<typeof setTimeout> | null = null
@@ -109,13 +120,15 @@ export function startJankDetector(now: () => number = () => performance.now(), c
     const t = now()
     const gap = t - last
     const cpuNow = cpu()
-    if (gap > INTERVAL_MS * STALL_FACTOR) {
+    const logged = gap > INTERVAL_MS * STALL_FACTOR
+    const under = [...lower].filter((l) => gap >= l.floorMs)
+    if (logged || under.length > 0) {
       const report = stallReport(last, t)
       const label = jankLabel(last, gap, report, before)
       reportIfStalled(gap, INTERVAL_MS, (m) => logInfo(m), label)
       const seen: StallSeen = { since: last, until: t, gapMs: Math.round(gap), report, before, label }
       if (cpuNow !== null && lastCpu !== null) seen.mainCpuMs = Math.max(0, Math.round(cpuNow - lastCpu))
-      for (const fn of listeners) {
+      for (const fn of [...(logged ? listeners : []), ...under.map((l) => l.fn)]) {
         try { fn(seen) } catch { /* a listener never stops the detector */ }
       }
     }
@@ -134,4 +147,5 @@ export function _stopJankDetectorForTest(): void {
   if (timer) clearTimeout(timer)
   timer = null
   listeners.clear()
+  lower.clear()
 }

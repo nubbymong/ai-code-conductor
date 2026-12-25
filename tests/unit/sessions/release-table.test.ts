@@ -42,7 +42,7 @@ const GONE_ORDER: Array<[string, string]> = [
   ['sessionKeys', 'session-end-tail'], ['exitNotice', 'session-end-tail'],
   ['lease', 'gone-tail'], ['runEnded', 'gone-tail'], ['quitWait', 'gone-tail'],
   // S2.9: the tab's browser view, a held row (webview-manager.ts registers it), between the close of the run and the tab's account.
-  ['closeRun', 'tab-close'], ['browserView', 'tab-close'], ['closedMark', 'tab-close'],
+  ['closeRun', 'tab-close'], ['browserView', 'tab-close'], ['earlierOutput', 'tab-close'], ['closedMark', 'tab-close'],
 ]
 /** S2.9: the held rows, which no walk calls (a walk lets go of their holdings). */
 const HELD = new Set<string>(RELEASE_ROWS.filter((r) => 'held' in r && r.held).map((r) => r.row))
@@ -267,7 +267,7 @@ describe('keys (S2.6 H1): six session-end rows are keyed, claimed before the acq
       ['credentialSync', 'session-end-tail', ['accountWatch']],
     ])
     expect([...new Set(keyedRows.flatMap(([, , keys]) => keys as string[]))], 'the keys, in the rows\' order').toEqual([...RUN_KEYS])
-    // Nothing else is keyed: vision, the canvas link, a pending name, the Services record and review usage stay at the session's end.
+    // Nothing else is keyed: vision, the canvas link, a pending name, the terminal watch's record and review usage stay at the session's end.
     for (const row of ['vision', 'canvasLink', 'sessionName', 'servicesRecord', 'reviewUsage', 'reviewSession']) {
       expect(RELEASE_ROWS.find((r) => r.row === row) && 'keys' in RELEASE_ROWS.find((r) => r.row === row)!, `${row} is not keyed`).toBe(false)
     }

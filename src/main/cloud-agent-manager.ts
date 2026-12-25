@@ -12,6 +12,7 @@ import * as fs from 'fs'
 import * as path from 'path'
 import { createReadFailureLatch, loadConfigLatched, saveConfigLatched, mergeById } from './persist-latch'
 import { logInfo, logWarn, logError } from './debug-logger'
+import { cleanLogHead, optionNames } from './log-clean'
 import { LEGACY_PIN_NOT_USED } from '../shared/legacy-version'
 import { getProfileConfigDir, getPrimaryProfileId, setupProfileLinks, listProfiles, isValidProfileId, startProfileStepsPending, startProfileStepsSettled, profileCredentialFoldersChecked, checkProfileCredentialFolders, inactiveAccountRefusal, launchRefusalText, MANAGED_LAUNCH_REFUSAL } from './account-profiles'
 import { withProfileHome } from './pty-manager'
@@ -520,8 +521,8 @@ export async function dispatchAgent(params: DispatchAgentParams): Promise<CloudA
   }
 
   activeProcesses.set(agent.id, child)
-  logInfo(`[cloud-agent] Dispatched agent ${agent.id} (${agent.name}) pid=${child.pid} profile=${resolvedProfileId ?? '(default/global)'} account=${accountEmail ?? '(none)'}`)
-  logInfo(`[cloud-agent] Started: ${start.file} ${start.args.join(' ')}`)
+  logInfo(`[cloud-agent] Dispatched agent ${agent.id} (${agent.name}) pid=${child.pid} profile=${resolvedProfileId ?? '(default/global)'}`)
+  logInfo(`[cloud-agent] Started: ${start.file} ${optionNames(start.args)}`)
   logInfo(`[cloud-agent] CWD: ${params.projectPath}, prompt length: ${params.description.length}`)
 
   const cleanupTmpFile = (): void => cleanupTmpFileFor(tmpFile)
@@ -545,7 +546,7 @@ export async function dispatchAgent(params: DispatchAgentParams): Promise<CloudA
   child.stderr?.on('data', (data: Buffer) => {
     const chunk = data.toString()
     const shown = stderrLines.push(chunk)
-    logInfo(`[cloud-agent] ${agent.id} stderr: ${chunk.length} bytes${shown ? `: ${shown.slice(0, 200)}` : ' (an unfinished line, logged with the next read)'}`)
+    logInfo(`[cloud-agent] ${agent.id} stderr: ${chunk.length} bytes${shown ? `: ${cleanLogHead(shown, 200)}` : ' (an unfinished line, logged with the next read)'}`)
     const agentRef = agents.find(a => a.id === agent.id)
     if (agentRef) {
       if (agentRef.output.length < MAX_OUTPUT_BYTES) {
@@ -557,7 +558,7 @@ export async function dispatchAgent(params: DispatchAgentParams): Promise<CloudA
 
   child.on('close', (code) => {
     const lastLine = stderrLines.flush()
-    if (lastLine) logInfo(`[cloud-agent] ${agent.id} stderr (its last line): ${lastLine.slice(0, 200)}`)
+    if (lastLine) logInfo(`[cloud-agent] ${agent.id} stderr (its last line): ${cleanLogHead(lastLine, 200)}`)
     releaseProfile()
     cleanupTmpFile()
     activeProcesses.delete(agent.id)

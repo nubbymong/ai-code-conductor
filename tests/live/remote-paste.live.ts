@@ -84,9 +84,10 @@ import { readBundledHostHelper, type BundledHostHelper } from '../../src/main/re
 import { hostActions, legOf, windowsCommand, windowsTools } from './host-tools'
 import { helperPasteRoute, type HelperTabPaste, type RoutePicture } from '../../src/main/paste/helper-route'
 import { claudePromptImages, readClaudeScreen } from '../../src/shared/claude-screen'
-import { PASTE_NOTES, PASTE_SENTENCE, SNAP_RECTANGLE_SENTENCE } from '../../src/shared/clipboard-paste'
+import { PASTE_SENTENCE, SNAP_RECTANGLE_SENTENCE, notPasted } from '../../src/shared/clipboard-paste'
 import { codexRemoteLaunch } from '../../src/main/providers/codex/remote-launch'
 import { openCodexScreen, feedCodexScreen, closeCodexScreen, submitCodexClipboard, readCodexScreenOnce } from '../../src/main/providers/codex/session-screen'
+import { PASTE_END, PASTE_START, TAKE_BACK_JOIN_KEY, TURN_ENTER } from '../../src/main/providers/codex/composer-submit'
 import { CODEX_HOOK_EVENTS } from '../../src/main/providers/codex/hooks'
 import { readCodexScreen, codexFooterModels, codexTitleBusy, createCodexTitleWatch } from '../../src/shared/codex-screen'
 import { codexImagePlaceholderShown } from '../../src/shared/codex-image-screen'
@@ -592,7 +593,11 @@ async function expectTook(tab: Tab, label: string, p: Paste, picture: Buffer, se
     if (tab.reading) { try { note(`${tab.id}-${label}-reading`, await tab.reading()) } catch (e) { note(`${tab.id}-${label}-reading`, `(not read: ${(e as Error).message})`) } }
   }
   expect(p.result, `${tab.id} ${label}`).toEqual({ outcome: 'sent' })
-  expect(p.typed, `${tab.id} ${label}: the key once, then the sentence and Enter`).toEqual([KEY, ` ${sentence}`, '\r'])
+  // #880: a Codex tab's text goes by the turn rule: "/", then a Backspace and the text as one paste, then Delete and Enter.
+  const keys = tab.assistant === 'codex'
+    ? [KEY, '/', `${TAKE_BACK_JOIN_KEY}${PASTE_START} ${sentence}${PASTE_END}`, TURN_ENTER]
+    : [KEY, ` ${sentence}`, '\r']
+  expect(p.typed, `${tab.id} ${label}: the key once, then the sentence and Enter`).toEqual(keys)
   expect(p.keyWritten, `${tab.id} ${label}: the key was written`).toBe(true)
   expect(p.placeholder, `${tab.id} ${label}: the assistant showed its placeholder in the prompt after the key`).toBe(true)
   const ref = rgba(picture)
@@ -875,7 +880,7 @@ describe('a picture into a Claude Code tab, a Codex tab and two tabs at once, th
           })
           const result = await route.paste(id, { press: { sessionId: id, chord: 'image', focused: false } })
           note('no-desktop-result', result)
-          expect(result).toEqual({ outcome: 'not-pasted', reason: 'signed-out', note: PASTE_NOTES['signed-out'] })
+          expect(result).toEqual(notPasted('signed-out', undefined, true))
           expect(typed, 'nothing was typed for a picture that was not taken').toEqual([])
         } finally {
           pty.kill()

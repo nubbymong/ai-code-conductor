@@ -33,6 +33,10 @@ export const CODEX_PINNED_CLI_VERSION = '0.155.1'
  *  docs/wp1/evidence/codex-tested-range-2026-11-19.md). */
 export const CODEX_MAX_TESTED_VERSION = '0.177.1'
 
+/** From this release Codex holds a question back, as it holds an approval, for a second after a key at its prompt
+ *  (delayed_user_input, codex-rs/tui; read at the release tags). */
+export const CODEX_HOLDS_QUESTIONS_MIN_VERSION = '0.174.0'
+
 /** CXSB (2.1.3-beta.35): the first release the app chooses Codex's MXC
  *  sandbox on (Windows only, and only where this machine's own check of
  *  that program passed). Codex's documented one-command MXC check is for
@@ -40,6 +44,10 @@ export const CODEX_MAX_TESTED_VERSION = '0.177.1'
  *  `codex sandbox uninstall` first exists there too (cli/src/
  *  sandbox_uninstall.rs, rust-v0.162.0; absent at rust-v0.160.0). */
 export const CODEX_MXC_MIN_VERSION = '0.162.0'
+
+/** #879: the first release that warns that `-c` is deprecated for a session's effort and approver
+ *  (utils/cli/src/conversation_flag.rs at rust-v0.179.0). */
+export const CODEX_C_WARNING_FROM = '0.179.0'
 
 /** Whether `version` is `min` or later (a prerelease of `min` is earlier). */
 export function codexVersionAtLeast(version: string | null | undefined, min: string): boolean {

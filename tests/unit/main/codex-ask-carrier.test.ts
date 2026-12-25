@@ -51,7 +51,7 @@ vi.mock('electron', () => ({
   protocol: { registerSchemesAsPrivileged: () => {}, handle: () => {} },
   safeStorage: { isEncryptionAvailable: () => false },
 }))
-vi.mock('../../../src/main/debug-logger', () => ({ logInfo: (m: string) => { h.infos.push(m) }, logWarn: (m: string) => { h.infos.push(m) }, logError: () => {}, logDebug: () => {} }))
+vi.mock('../../../src/main/debug-logger', () => ({ logInfo: (m: string) => { h.infos.push(m) }, logWarn: (m: string) => { h.infos.push(m) }, logError: () => {} }))
 vi.mock('../../../src/main/logging/logging-service', () => ({ getLogSupervisor: () => null, getTranscriptBinder: () => null }))
 vi.mock('../../../src/main/conductor-mcp-server', () => ({ getConductorMcpPort: () => 0, registerCodexReviewSession: () => {}, registerClaudeReviewSession: () => {}, unregisterCodexReviewSession: () => {}, releaseMcpSessionProvider: () => {} }))
 // Since 2.1.3-beta.18 section 4 the Ask door reaches the run screen through
@@ -430,13 +430,11 @@ describe('end to end with the real pane: never typed into Codex\'s trust prompt'
   const PASTE_FROM = '\x1b[200~'
   const PASTE_TO = '\x1b[201~'
   const DELETE_KEY = '\x1b[3~'
-  // Whether a turn may run that the screen does not show is a fact of the
-  // system the session's Codex runs on: each case states it (read as the
-  // session's screen opens), whatever system runs the test.
-  it.each([
-    ['where no turn can go unseen: the text, then its Enter', 'linux', [QUESTION, '\r']],
-    ['where a turn may go unseen: typed with the turn\'s care', 'darwin', ['/', `\x7f${PASTE_FROM}${QUESTION}${PASTE_TO}`, `${DELETE_KEY}\r`]],
-  ] as const)('[host] the question waits through the trust prompt and is typed at the ready composer, %s', async (_name, system, writes) => {
+  // #880: a text that may go into a turn is typed as into one at a ready prompt
+  // on every system. Each case states its system (read as the session's screen
+  // opens), whatever system runs the test.
+  const writes = ['/', `\x7f${PASTE_FROM}${QUESTION}${PASTE_TO}`, `${DELETE_KEY}\r`]
+  it.each(['linux', 'darwin'] as const)('[host] the question waits through the trust prompt and is typed at the ready composer, with the turn\'s care (%s)', async (system) => {
     h.provider = {
       ...fakeProvider(),
       runScreen: { open: screen.openCodexScreen, feed: screen.feedCodexScreen, resize: screen.resizeCodexScreen, close: screen.closeCodexScreen, has: screen.hasCodexScreen, submit: screen.submitCodexText },

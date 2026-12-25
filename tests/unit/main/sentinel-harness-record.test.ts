@@ -27,7 +27,7 @@ vi.mock('electron', () => ({
   BrowserWindow: { getAllWindows: () => [], fromWebContents: () => null },
   app: { getPath: () => os.tmpdir() },
 }))
-vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn(), logDebug: vi.fn() }))
+vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn() }))
 const reruns = vi.hoisted(() => ({ calls: [] as unknown[][] }))
 vi.mock('../../../src/main/sentinel/index', async (orig) => ({
   ...(await orig<typeof import('../../../src/main/sentinel/index')>()),
@@ -93,6 +93,13 @@ describe('a stored record keeps only its own fields', () => {
     expect(Object.keys(st.snapshot().harnesses ?? {}).sort()).toEqual([...SENTINEL_PROVIDERS].sort())
     // Nothing the record does not name reaches the state push.
     expect(JSON.stringify(st.snapshot())).not.toMatch(/NOT-KEPT|somewhere/)
+  })
+
+  // #844: a record says its model list could not be read only as `true`.
+  it('keeps that the model list could not be read, and only as true', async () => {
+    const st = await stateFrom({ ...OLDER, harnesses: { [CC]: { modelsUnread: true }, [OTHER]: { modelsUnread: 'yes' } } })
+    expect(st.harness(CC)!.modelsUnread).toBe(true)
+    expect('modelsUnread' in st.harness(OTHER)!).toBe(false)
   })
 
   it('a record that is not an object is no record', async () => {

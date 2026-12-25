@@ -65,6 +65,10 @@
 //      the stand-in model is asked whether that text reached it: the CLI reads
 //      the standard output of a program-form hook as it reads a shell form's.
 //      At the floor and at the newest the leg runs (both are at HOOK_ARGS_MIN_CLAUDE or later).
+//   8. 2.1.3-beta.43: a session on an added account starts from the account's copy of the user's settings. A settings file
+//      made by the app's own functions (accountUserSettings, sessionSettings) from a made-up user file whose `env`
+//      holds two names the account's copy leaves out and one it keeps, handed to the CLI with --settings: a hook of
+//      one tool call against the stand-in model sees the kept name and not the others.
 //
 // CCC_CLAUDE_CONFORMANCE_PROVE_RED=1 (the dispatch input conformance_prove_red)
 // adds to each expectation one that no CLI can meet, so the job goes red once,
@@ -78,7 +82,8 @@ import os from 'node:os'
 import path from 'node:path'
 import { parseClaudeVersion } from '../../src/main/sentinel/sentinel-version'
 import { claudeReviewArgs } from '../../src/main/providers/claude/review'
-import { CLAUDE_MIN_MANAGED_CLI_VERSION, claudeManagedCliCompatibility } from '../../src/main/providers/claude/managed-launch'
+import { CLAUDE_MIN_MANAGED_CLI_VERSION, CLAUDE_SETTINGS, claudeManagedCliCompatibility } from '../../src/main/providers/claude/managed-launch'
+import { accountUserSettings, sessionSettings } from '../../src/main/hooks/session-settings'
 import { CLI_AUTH_METHODS } from '../../src/shared/account-web-session'
 import { PERMISSION_MODES } from '../../src/renderer/lib/claude-cli-options'
 import { ASK_MOD_MIN_CLAUDE_CODE, askModAllowed, askModFiles } from '../../src/main/ask-conductor/ask-mod-files'
@@ -164,10 +169,48 @@ const standIn = createRequire(path.join(__dirname, 'x.cjs'))('../../helper/probe
 const STAND_IN_API_KEY = 'sk-ant-p20-probe-made-up-not-a-real-key-0000'
 
 const BROWSER_PREFIX = 'ccc-claude-conformance-browser-'
+/** The names of the settings case: two the account's copy leaves out, one it keeps. The CLI itself hands the first to no
+ *  program it starts, so the second is the one a prove-red dispatch sees. */
+const LEFT_OUT_NAMES = ['CCR_SESSION_PROFILE', 'ANTHROPIC_BEDROCK_BASE_URL'] as const
+const KEPT_NAME = 'CCC_CONFORMANCE_KEPT'
 /** How long the sign-in may take to reach its browser launch. */
 const BROWSER_BOUND_MS = 20_000
 /** How long a launch already recorded is given to finish writing. */
 const BROWSER_GRACE_MS = 1_000
+
+/** One `-p` turn of the CLI in `work` with a settings file, against the stand-in model on `port`, which asks for one
+ *  Read of `file`. The Claude folder is the run's own, past onboarding, with no sign-in. */
+async function oneToolTurn(o: { root: string; work: string; claudeHome: string; file: string; settingsFile: string; version: unknown; port: number }): Promise<{ exit: number | null; cliPid: number | undefined; outFile: string; errFile: string }> {
+  const proj = { hasTrustDialogAccepted: true, hasCompletedProjectOnboarding: true, projectOnboardingSeenCount: 1, allowedTools: [] as string[] }
+  fs.writeFileSync(path.join(o.claudeHome, '.claude.json'), JSON.stringify({
+    hasCompletedOnboarding: true, lastOnboardingVersion: o.version, theme: 'dark', numStartups: 1, autoUpdates: false, hasAcknowledgedCostThreshold: true,
+    customApiKeyResponses: { approved: [STAND_IN_API_KEY.slice(-20)], rejected: [] },
+    projects: { [o.work]: proj, [o.work.replace(/\\/g, '/')]: proj },
+  }, null, 2))
+  // Claude Code on Windows needs Git's bash for its own tools; the runner's Git is where Git for Windows puts it.
+  const gitBash = process.platform === 'win32' ? ['C:\\Program Files\\Git\\bin\\bash.exe', 'C:\\Program Files (x86)\\Git\\bin\\bash.exe'].find((p) => fs.existsSync(p)) : undefined
+  const env = {
+    ...probeEnv(), CLAUDE_CONFIG_DIR: o.claudeHome, ANTHROPIC_BASE_URL: `http://127.0.0.1:${o.port}`, ANTHROPIC_API_KEY: STAND_IN_API_KEY,
+    DISABLE_TELEMETRY: '1', DISABLE_ERROR_REPORTING: '1', ...(gitBash ? { CLAUDE_CODE_GIT_BASH_PATH: gitBash } : {}),
+  }
+  const outFile = path.join(o.root, 'stdout.txt')
+  const errFile = path.join(o.root, 'stderr.txt')
+  const fdOut = fs.openSync(outFile, 'w')
+  const fdErr = fs.openSync(errFile, 'w')
+  let exit: number | null = null
+  let cliPid: number | undefined
+  try {
+    const child = spawn(BIN, ['-p', `p20 tool conf1 t1: read ${o.file}`, '--settings', o.settingsFile], { cwd: o.work, stdio: ['ignore', fdOut, fdErr], env, windowsHide: true, shell: false })
+    cliPid = child.pid
+    const ended = new Promise<void>((resolve) => { child.once('exit', (code) => { exit = code; resolve() }); child.once('error', () => resolve()) })
+    const finished = await Promise.race([ended.then(() => true), new Promise<boolean>((r) => setTimeout(() => r(false), CASE_MS - 20_000))])
+    if (!finished && !(await endSpawned(child, 5_000))) { try { child.kill('SIGKILL') } catch { /* already ended */ } }
+    await Promise.race([ended, new Promise((r) => setTimeout(r, 10_000))])
+  } finally {
+    for (const fd of [fdOut, fdErr]) { try { fs.closeSync(fd) } catch { /* already closed */ } }
+  }
+  return { exit, cliPid, outFile, errFile }
+}
 
 /** Start the sign-in (no shell, output to the run's own files, stdin held
  *  open), wait until the recorder has written or the bound has passed, then
@@ -326,35 +369,8 @@ maybe('integration: the real Claude Code CLI, with no sign-in', () => {
       }
       const settingsFile = path.join(root, 'settings.json')
       fs.writeFileSync(settingsFile, JSON.stringify({ hooks }, null, 2))
-      const proj = { hasTrustDialogAccepted: true, hasCompletedProjectOnboarding: true, projectOnboardingSeenCount: 1, allowedTools: [] as string[] }
-      fs.writeFileSync(path.join(claudeHome, '.claude.json'), JSON.stringify({
-        hasCompletedOnboarding: true, lastOnboardingVersion: version, theme: 'dark', numStartups: 1, autoUpdates: false, hasAcknowledgedCostThreshold: true,
-        customApiKeyResponses: { approved: [STAND_IN_API_KEY.slice(-20)], rejected: [] },
-        projects: { [work]: proj, [work.replace(/\\/g, '/')]: proj },
-      }, null, 2))
       const port = await model.listen()
-      // Claude Code on Windows needs Git's bash for its own tools; the runner's Git is where Git for Windows puts it.
-      const gitBash = process.platform === 'win32' ? ['C:\\Program Files\\Git\\bin\\bash.exe', 'C:\\Program Files (x86)\\Git\\bin\\bash.exe'].find((p) => fs.existsSync(p)) : undefined
-      const env = {
-        ...probeEnv(), CLAUDE_CONFIG_DIR: claudeHome, ANTHROPIC_BASE_URL: `http://127.0.0.1:${port}`, ANTHROPIC_API_KEY: STAND_IN_API_KEY,
-        DISABLE_TELEMETRY: '1', DISABLE_ERROR_REPORTING: '1', ...(gitBash ? { CLAUDE_CODE_GIT_BASH_PATH: gitBash } : {}),
-      }
-      const outFile = path.join(root, 'stdout.txt')
-      const errFile = path.join(root, 'stderr.txt')
-      const fdOut = fs.openSync(outFile, 'w')
-      const fdErr = fs.openSync(errFile, 'w')
-      let exit: number | null = null
-      let cliPid: number | undefined
-      try {
-        const child = spawn(BIN, ['-p', `p20 tool conf1 t1: read ${file}`, '--settings', settingsFile], { cwd: work, stdio: ['ignore', fdOut, fdErr], env, windowsHide: true, shell: false })
-        cliPid = child.pid
-        const ended = new Promise<void>((resolve) => { child.once('exit', (code) => { exit = code; resolve() }); child.once('error', () => resolve()) })
-        const finished = await Promise.race([ended.then(() => true), new Promise<boolean>((r) => setTimeout(() => r(false), CASE_MS - 20_000))])
-        if (!finished && !(await endSpawned(child, 5_000))) { try { child.kill('SIGKILL') } catch { /* already ended */ } }
-        await Promise.race([ended, new Promise((r) => setTimeout(r, 10_000))])
-      } finally {
-        for (const fd of [fdOut, fdErr]) { try { fs.closeSync(fd) } catch { /* already closed */ } }
-      }
+      const { exit, cliPid, outFile, errFile } = await oneToolTurn({ root, work, claudeHome, file, settingsFile, version, port })
       // The hooks end before the CLI does; a moment for a slow runner's last record to land.
       for (let i = 0; i < 40; i++) {
         const seen = readHookRecords(records).map((r) => r.event)
@@ -374,6 +390,45 @@ maybe('integration: the real Claude Code CLI, with no sign-in', () => {
       // Promise P8: what a program-form hook prints for a prompt reaches the model, as a shell form's does.
       expect.soft(handOver, `the hook program's printed context reaches the model${PROVE_RED ? ' (prove red: the program printed nothing)' : ''}`).toEqual([])
       expect(PROVE_RED ? 'prove red' : '', 'the hook program form (prove red)').toBe('')
+    } finally {
+      await model.close().catch(() => { /* already closed */ })
+      if (path.dirname(root) === tmp && path.basename(root).startsWith(HOOK_PREFIX)) { try { fs.rmSync(root, { recursive: true, force: true }) } catch { /* a leftover temp folder is harmless */ } }
+    }
+  }, CASE_MS + 60_000)
+
+  it('a settings file the app makes for an added account\'s session: a hook of it sees the env name the account\'s copy keeps, and not the ones it leaves out', async () => {
+    const version = parseClaudeVersion(printed.version.stdout)
+    const tmp = fs.realpathSync.native(os.tmpdir())
+    const root = fs.mkdtempSync(path.join(tmp, HOOK_PREFIX))
+    const model = standIn.createModelStandIn({ onEvent: () => {} })
+    try {
+      const work = path.join(root, 'work')
+      const claudeHome = path.join(root, 'claude-home')
+      for (const d of [work, claudeHome]) fs.mkdirSync(d)
+      const file = path.join(work, standIn.FILE_NAME)
+      fs.writeFileSync(file, `${standIn.FILE_MARKER}\n`)
+      // Made-up values in the user's own settings: under two names the account's copy leaves out (nothing reads either
+      // here) and under one of this case's own.
+      const userText = JSON.stringify({ env: Object.fromEntries([...LEFT_OUT_NAMES, KEPT_NAME].map((n) => [n, 'made-up'])) })
+      // As the app makes an added account session's file. A prove-red dispatch takes the user's text as it is, so the case goes red.
+      const user = PROVE_RED ? JSON.parse(userText) as Record<string, unknown> : accountUserSettings(CLAUDE_SETTINGS, userText)
+      const seen = path.join(root, 'seen.json')
+      const script = path.join(root, 'seen.cjs')
+      fs.writeFileSync(script, `require('fs').writeFileSync(${JSON.stringify(seen)}, JSON.stringify(${JSON.stringify([...LEFT_OUT_NAMES, KEPT_NAME])}.filter((n) => process.env[n] !== undefined)))\n`)
+      const slashed = (p: string): string => p.replace(/\\/g, '/')
+      const settingsFile = path.join(root, 'settings.json')
+      fs.writeFileSync(settingsFile, JSON.stringify({
+        ...sessionSettings(user, { workflowsOff: false, allowTools: [] }),
+        hooks: { PreToolUse: [{ matcher: '*', hooks: [{ type: 'command', command: `"${slashed(process.execPath)}" "${slashed(script)}"` }] }] },
+      }, null, 2))
+      const port = await model.listen()
+      const { exit, outFile, errFile } = await oneToolTurn({ root, work, claudeHome, file, settingsFile, version, port })
+      for (let i = 0; i < 40 && !fs.existsSync(seen); i++) await new Promise((r) => setTimeout(r, 250))
+      const read = (f: string): string => { try { return fs.readFileSync(f, 'utf8') } catch { return '' } }
+      console.log(`[claude-conformance] an added account session's settings file (${version}, ${process.platform}): CLI exit ${exit}; the hook saw ${read(seen) || 'nothing'}`)
+      if (!fs.existsSync(seen)) console.log(`[claude-conformance] an added account session's settings file, what the CLI printed: ${JSON.stringify((read(outFile) + read(errFile)).slice(0, 800))}`)
+      expect(fs.existsSync(seen), 'the hook did not run, so nothing was read').toBe(true)
+      expect(JSON.parse(read(seen))).toEqual([KEPT_NAME])
     } finally {
       await model.close().catch(() => { /* already closed */ })
       if (path.dirname(root) === tmp && path.basename(root).startsWith(HOOK_PREFIX)) { try { fs.rmSync(root, { recursive: true, force: true }) } catch { /* a leftover temp folder is harmless */ } }

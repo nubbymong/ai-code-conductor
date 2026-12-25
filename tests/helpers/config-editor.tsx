@@ -50,7 +50,6 @@ export function stubBridge(over: { picked?: string | null } = {}): Bridge {
     saveContainer: vi.fn().mockResolvedValue({ ok: true }),
   }
   ;(window as unknown as Record<string, unknown>).electronAPI = {
-    debug: { isEnabled: vi.fn().mockResolvedValue(false) },
     dialog: { openFolder: b.openFolder },
     credentials: { save: b.credentialsSave, delete: b.credentialsDelete },
     // `accounts` answers a read: a store read with nothing to await leaves its in-flight guard set (the real bridge always has one).

@@ -12,11 +12,14 @@ import { sentinelObserve } from '../sentinel/index'
 import { isBackgroundContext } from '../background-context'
 import { logWarn } from '../debug-logger'
 import { hold } from '../sessions/release-table'
+import { dropTabFact, launchProviderOf, setTabFact, tabFact } from '../sessions/session-directory'
 import { EXTRA_USAGE_OFF, helperFrameBuckets } from '../usage/remote-tab-usage'
 import { windowsAgainstHeld, windowsDrawn } from '../usage/reset-agreement'
-import { withWindowTime } from '../../shared/usage-labels'
+import { bucketPastReset, withWindowTime } from '../../shared/usage-labels'
+import { PROVIDER_IDS, type ProviderId } from '../../shared/providers/ids'
 import type { RateLimitExtra, StatuslineData } from '../../shared/types'
 import type { UsageBucket } from '../../shared/usage-types'
+import { cleanLogHead } from '../log-clean'
 
 /**
  * The usage one status line carries for its account:
@@ -137,6 +140,58 @@ export function withLocalWindowsDrawn(data: StatuslineData, now: number): Status
   return { ...data, usageBuckets: out as StatuslineData['usageBuckets'], ...extra }
 }
 
+// #877: the last status a local tab's card was given, a fact of the tab in the session directory. The status line posts it to the app and writes its
+// file only when that fails, so a session an update keeps has no file of its own: what is held here is written there as the session is let go of
+// (status-file.ts cleanupStatusFile), and read back at its take-over.
+const LAST_STATUS = 'lastStatus'
+const LAST_STATUS_TABS = 512
+
+const holderOfLast = (id: string): ProviderId | undefined => PROVIDER_IDS.find((p) => tabFact(id, p, LAST_STATUS) !== undefined)
+
+/** A status merged over what the tab was last given, each set of windows with the time it was read. */
+function rememberStatus(data: StatuslineData, now: number): void {
+  const id = data.sessionId
+  const provider = id ? launchProviderOf(id) : null
+  if (!id || !provider) return
+  const windows = data.rateLimitCurrent !== undefined || data.rateLimitWeekly !== undefined || data.usageBuckets !== undefined
+  setTabFact(id, provider, LAST_STATUS, {
+    ...(tabFact(id, provider, LAST_STATUS) as StatuslineData | undefined),
+    ...data,
+    ...(windows ? { rateLimitsAt: data.rateLimitsAt ?? now } : {}),
+    ...(data.rateLimitExtra ? { rateLimitExtraAt: data.rateLimitExtraAt ?? now } : {}),
+  }, LAST_STATUS_TABS)
+}
+
+/** The tab's last status, let go of; undefined when it holds none. */
+export function takeLastStatus(id: string): StatuslineData | undefined {
+  const provider = holderOfLast(id)
+  if (!provider) return undefined
+  const last = tabFact(id, provider, LAST_STATUS) as StatuslineData
+  dropTabFact(id, provider, LAST_STATUS)
+  return last
+}
+
+/**
+ * A status from before an update, as the tab's card shows it again: no window past its reset, and no name or transcript, which were of the run that
+ * said them. To the window alone: nothing is filed from it, an account's usage comes from the account's own reading. `file`: what the status file
+ * held, whose `timestamp` is when the status line wrote one it wrote itself. Nothing when a newer status has reached the tab since its take-over.
+ */
+export function showStatusAgain(data: StatuslineData, file: Record<string, unknown>, win: BrowserWindow): void {
+  if (holderOfLast(data.sessionId)) return
+  const now = Date.now()
+  const wrote = typeof file.timestamp === 'number' ? file.timestamp : now
+  const shown: StatuslineData = { ...data }
+  delete shown.sessionName
+  delete shown.transcriptPath
+  if (shown.rateLimitCurrent !== undefined || shown.rateLimitWeekly !== undefined || shown.usageBuckets !== undefined) shown.rateLimitsAt ??= wrote
+  if (shown.rateLimitExtra) shown.rateLimitExtraAt = typeof file.rateLimitExtraAt === 'number' ? file.rateLimitExtraAt : wrote
+  if (bucketPastReset({ resetsAt: shown.rateLimitCurrentResets ?? '' }, now)) { delete shown.rateLimitCurrent; delete shown.rateLimitCurrentResets }
+  if (bucketPastReset({ resetsAt: shown.rateLimitWeeklyResets ?? '' }, now)) { delete shown.rateLimitWeekly; delete shown.rateLimitWeeklyResets }
+  if (shown.usageBuckets) shown.usageBuckets = (shown.usageBuckets as UsageBucket[]).filter((b) => !bucketPastReset(b, now)) as StatuslineData['usageBuckets']
+  rememberStatus(shown, now)
+  if (!win.isDestroyed()) win.webContents.send('statusline:update', decorateStatuslineWithColour(shown))
+}
+
 /** The two steps before the sinks, whose throw is logged once per run, not
  *  on every tick. */
 type GuardedStep = 'window send' | 'provider step'
@@ -148,7 +203,7 @@ function noteStepThrew(step: GuardedStep, error: unknown): void {
   throwLogged.add(step)
   try {
     const why = error instanceof Error ? error.message : String(error)
-    logWarn(`[status-fan-out] The ${step} threw; the rest of the fan-out still ran (logged once per run): ${why.slice(0, 200)}`)
+    logWarn(`[status-fan-out] The ${step} threw; the rest of the fan-out still ran (logged once per run): ${cleanLogHead(why, 200)}`)
   } catch { /* the log must not break fan-out */ }
 }
 
@@ -226,6 +281,7 @@ export function deliverStatus(data: StatuslineData, getWindow: (() => BrowserWin
   if (!opts.usageIsThisComputers) {
     const now = Date.now()
     forDisplay = withLocalWindowsDrawn(withKeptRead(forDisplay, now), now)
+    rememberStatus(forDisplay, now)
   }
   // The window send and the provider's step are guarded as the three sinks
   // below are, each on its own: a window torn down between

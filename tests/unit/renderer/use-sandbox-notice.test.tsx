@@ -106,7 +106,8 @@ describe('useSandboxNotice', () => {
     act(() => { vi.advanceTimersByTime(3 * SANDBOX_MINUTE_MS) })
     expect(hintText(shown()!.hint!)).toBe('3 min')
     shown()!.action!.run()
-    expect(kill).toHaveBeenCalledWith('s1')
+    // Its own reason: the tab stays, so what is kept for its tab stays with it.
+    expect(kill).toHaveBeenCalledWith('s1', 'stop')
     setState(undefined)
     expect(shown()).toBeUndefined()
     expect(usePasteHintStore.getState().held.s1).toBeUndefined()

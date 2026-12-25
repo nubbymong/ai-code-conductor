@@ -101,11 +101,14 @@
  * Linux row whose file is not there, so nothing of it can be sent), asked
  * again for Windows and added, the door row on that record, then Remove.
  * Lane L18 (beta.31) makes its cmd.exe row pass (it was marked expected to
- * fail: the sh probe's ssh ends with 255 there, which Add read as no
+ * fail: the sh probe's ssh ended with 255 there, which Add read as no
  * connection), and each 4b row first reads what the sh probe's ssh gives
  * under its shell (the reading `<row>-sh-probe`, and a READING line in the
- * job's log): 255 and none of the lines sshFailure names under cmd.exe,
- * another exit under PowerShell.
+ * job's log). 2.1.3-beta.43: the probe's text goes on the input, so under
+ * cmd.exe as under PowerShell nothing of it is run as a command: the one
+ * program not found is /bin/sh itself and ssh ends with no 255. Beside it
+ * each row reads the probe's time sent that way and sent with its text in
+ * the command, as before (`<row>-sh-probe-times`).
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { spawn, spawnSync, type SpawnSyncReturns } from 'child_process'
@@ -115,15 +118,18 @@ import * as os from 'os'
 import * as path from 'path'
 import { hostActions, readWindowsAnswer, windowsCommand, windowsLegOf, windowsTools } from './host-tools'
 import { drawnFromLimits } from './drawn-limits'
+import { askHookListen } from './hook-port'
 import { readHostForStart, readLimitsCopyOnHost } from '../../src/main/remote-helper/host-reads'
 import { accountFolder, accountSettingsMergeOf, accountSettingsReadOf, prepareAccountFolder, signOutOnMachine, userSettingsReadOf } from '../../src/main/remote-helper/host-accounts'
 import { CODEX_REMOTE_ACCOUNTS } from '../../src/main/providers/codex/remote-launch'
 import type { RemoteLaunchPlan } from '../../src/main/remote-helper/session'
 import type { HelperLimitsReport } from '../../src/shared/helper-limits'
+import { _resetMachineLimitsForTest } from '../../src/main/remote-helper/machine-limits'
 import { checkTarget } from './never-hosts'
-import { RemoteMachines, type MachineStore, type RemoteMachineRecord } from '../../src/main/remote-helper/machines'
+import { RemoteMachines, launchHash, scriptHostOf, type MachineStore, type RemoteMachineRecord } from '../../src/main/remote-helper/machines'
 import { reasonDataText } from '../../src/shared/machine-reason-words'
-import { newNonce, nodeSshRunner, runScript, sshEndUnexplained, sshFailure, sshUserProblem, USER_SSH_REFUSED, type ExecResult } from '../../src/main/remote-helper/ssh-exec'
+import { newNonce, nodeSshRunner, openScriptStream, runScript, sshEndUnexplained, sshFailure, sshUserProblem, USER_SSH_REFUSED, type ExecResult } from '../../src/main/remote-helper/ssh-exec'
+import { scriptCommand, scriptText } from '../../src/main/remote-helper/scripts'
 import { RemoteHelperPty, machineStepLaunchSpec, remoteHelperCommands, remoteSessionId, stepPtyId } from '../../src/main/remote-helper/session'
 import { machineSystems, plainTerminalLaunchOf, remoteLaunchOf, setRemoteHelperDeps, type RemoteHelperDeps } from '../../src/main/remote-helper'
 import { configFolderRefusal, machineSystemsOfCards, withResolvedRemoteOs } from '../../src/shared/remote-os'
@@ -520,6 +526,29 @@ async function shProbeReading(name: string, a: Account): Promise<ExecResult> {
   note(`${name}-sh-probe`, reading)
   console.log(`READING ${LEG.id} ${name}-sh-probe ${JSON.stringify(reading)}`)
   return r
+}
+
+/**
+ * 2.1.3-beta.43: the sh probe's exec as it is sent now (`sh -s`, its text on the input) and as it was
+ * sent before (its text in the command), three of each in turn with the same ssh options, so the two
+ * times are this machine's and this link's. A reading only.
+ */
+function shProbeTimes(name: string, a: Account): void {
+  const values = [newNonce(), newNonce(), newNonce()]
+  const ways = {
+    before: { command: `/bin/sh -c '${scriptText('probe')}' aicc ${values.join(' ')}`, input: Buffer.alloc(0) },
+    now: { command: scriptCommand('probe', values), input: Buffer.from(`${scriptText('probe')}\n`, 'ascii') },
+  }
+  const ms: { before: number[]; now: number[] } = { before: [], now: [] }
+  const ends: { before: Array<number | null>; now: Array<number | null> } = { before: [], now: [] }
+  for (let k = 0; k < 3; k++) for (const way of ['before', 'now'] as const) {
+    const t = Date.now()
+    const r = spawnSync(hosts.ssh || 'ssh', onHostArgs(a, ways[way].command), { input: ways[way].input, timeout: 60_000, windowsHide: true })
+    ms[way].push(Date.now() - t)
+    ends[way].push(r.status)
+  }
+  note(`${name}-sh-probe-times`, { ms, ends })
+  console.log(`READING ${LEG.id} ${name}-sh-probe-times ${JSON.stringify({ ms, ends })}`)
 }
 
 /**
@@ -1352,6 +1381,120 @@ async function limitsCopyOn(r: Round): Promise<void> {
   }
 }
 
+// ---------------------------------------------------------------- the machine renews its own limits (PARI42 PR 9, scope 5.11)
+
+/** A command-file install there: a stand-in claude.cmd answers the one usage run (a made-up sign-in of the run's own; the copy it
+ *  renews is a file of the run's own in the profile, past its window's reset, so the app asks for the run by its own rule) and runs
+ *  the fake CLI for every other call. A run that hangs is ended with the session, with what it started. No real sign-in and no
+ *  usage address. */
+async function readingOn(r: Round): Promise<void> {
+  const dir = `${r.m.home}\\aicc-e2e-usage`
+  const file = 'aicc-e2e-reading.json'
+  const copyPath = `${r.m.home}\\${file}`
+  const uuid = '00000000-0000-4000-8000-000000000002'
+  const token = `made-up-${newNonce()}`
+  const actions = hostActions({ os: 'Windows' } as Parameters<typeof hostActions>[0])
+  const copyText = (fetched: number | '__MS__', percent: number, resetsAt: string) => JSON.stringify({
+    oauthAccount: { accountUuid: uuid, emailAddress: 'e2e@example.com' },
+    cachedUsageUtilization: { fetchedAtMs: fetched, accountUuid: uuid, utilization: { limits: [{ group: 'session', kind: 'session', percent, resets_at: resetsAt, severity: 'normal' }] } },
+  })
+  const cmdFile = [
+    '@echo off',
+    'if "%~1"=="-p" if "%~2"=="/usage" goto usage',
+    `"${fakeCli}" %*`,
+    'exit /b %errorlevel%',
+    ':usage',
+    'echo %*>>"%~dp0args.txt"',
+    'powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0usage.ps1"',
+    'exit /b %errorlevel%',
+    '',
+  ].join('\r\n')
+  const script = [
+    '$d = Split-Path -Parent $MyInvocation.MyCommand.Path',
+    "$tok = [IO.File]::ReadAllText([IO.Path]::Combine($d, 'signin.txt')).Trim()",
+    "[IO.File]::AppendAllText([IO.Path]::Combine($d, 'runs.txt'), $tok + [Environment]::NewLine)",
+    "if ([IO.File]::Exists([IO.Path]::Combine($d, 'hang.txt'))) {",
+    "  $p = Start-Process -PassThru -NoNewWindow -FilePath ping.exe -ArgumentList '-n','300','127.0.0.1'",
+    "  [IO.File]::WriteAllText([IO.Path]::Combine($d, 'child.txt'), [string]$p.Id)",
+    '  $p.WaitForExit()',
+    '}',
+    '$ms = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()',
+    `$copy = ${psLiteral(copyText('__MS__', 5, '2030-03-17T17:46:40Z'))}.Replace('"__MS__"', [string]$ms)`,
+    `[IO.File]::WriteAllText(${psLiteral(copyPath)}, $copy)`,
+    '',
+  ].join('\r\n')
+  const put = (p: string, text: string) => {
+    const made = onHost(r.a, [actions.putFile(p, '', text).command])
+    expect(made.out.toString('utf8'), made.err).toContain('PUT-OK')
+  }
+  const lines = (name: string): string[] => {
+    const read = onHost(r.a, [`$t = ''; try { $t = [IO.File]::ReadAllText(${psLiteral(`${dir}\\${name}`)}) } catch { }; [Console]::Out.Write($t)`])
+    return read.out.toString('utf8').split(/\r?\n/).filter((l) => l !== '')
+  }
+  const alive = (pid: number): string => onHost(r.a, [`if (Get-Process -Id ${pid} -ErrorAction SilentlyContinue) { [Console]::Out.Write('alive') } else { [Console]::Out.Write('gone') }`]).out.toString('utf8')
+  const made = onHost(r.a, [`$null = [IO.Directory]::CreateDirectory(${psLiteral(dir)})`])
+  expect(made.status, made.err).toBe(0)
+  const m: RemoteMachineRecord = { ...r.m, claudePath: `${dir}\\claude.cmd`, check: { at: Date.now(), ok: true } }
+  const via: typeof claudeRemoteLaunch = { ...claudeRemoteLaunch, limitsCopyFile: () => file }
+  /** The tab that is open, closed in the finally whatever failed: a holder left there would make the checks after this one red for
+   *  what they are not. */
+  const left: { tab?: { id: string; t: Tab } } = {}
+  const openTab = async (id: string) => {
+    put(copyPath, copyText(Date.now() - 3_600_000, 80, new Date(Date.now() - 1_800_000).toISOString()))
+    // The clocks are kept by machine and folder; a new tab of the run starts them afresh, with no wait after a reset.
+    _resetMachineLimitsForTest({ random: () => 0 })
+    const route = helperRoute(routeOf(m, r.a, { shellOnly: false, persistent: false }))
+    const plan = remoteLaunchOf(via, m, { model: 'e2e-model' }, null, () => true, remoteSessionId(id), 200, 30, true)
+    expect(plan.spec.reading?.line).toContain('/usage')
+    inUse = 1
+    const t = watch(new RemoteHelperPty({ appPtyId: id, machine: m, installId: r.machines.installId(), runner, spec: plan.spec, plan, signals, log, kind: route.kind, ...(route.anchored ? { anchored: true } : {}) }))
+    left.tab = { id, t }
+    await until(`${id}: the copy of the limits`, () => got.limits.some((l) => l.id === id))
+    // The session's status says its version, as Claude Code's does: a status always names its model too, and one with nothing to
+    // show is not read at all.
+    post(r, sessionFiles(r, plan.helper.folder).status, { version: '2.1.332', model: { id: 'e2e-model-1', display_name: 'E2E Model 1' } })
+    return { plan, t }
+  }
+  const shut = async (o: Awaited<ReturnType<typeof openTab>>, id: string) => {
+    await closeTab(o.t, id)
+    delete left.tab
+    await untilHost(`${id}'s holder to end`, () => processesWith(o.plan.helper.sid), (v) => v.length === 0)
+  }
+  try {
+    put(`${dir}\\claude.cmd`, cmdFile)
+    put(`${dir}\\usage.ps1`, script)
+    put(`${dir}\\signin.txt`, token)
+    const id = `e2e-${r.name}-reading`
+    const one = await openTab(id)
+    await untilHost('the run', () => lines('runs.txt'), (v) => v.length === 1, 150_000)
+    await until('the renewed figure', () => got.limits.some((l) => l.id === id && l.report.copy?.limits[0]?.percent === 5), 60_000)
+    expect(lines('runs.txt')).toEqual([token])
+    expect(lines('args.txt')[0]).toContain('/usage')
+    // The holder quotes every argument of a command file's line: the empty value is there as `""`, after its flag.
+    expect(lines('args.txt')[0]).toContain('"--setting-sources" ""')
+    await shut(one, id)
+    note(`${r.name}-reading`, { args: lines('args.txt')[0] })
+
+    put(`${dir}\\hang.txt`, '1')
+    const id2 = `e2e-${r.name}-reading-hang`
+    const hung = await openTab(id2)
+    const childLines = await untilHost('the hanging run and its child', () => lines('child.txt'), (v) => v.length === 1, 150_000)
+    const child = Number(childLines[0])
+    expect(Number.isInteger(child) && child > 4).toBe(true)
+    expect(alive(child)).toBe('alive')
+    await shut(hung, id2)
+    await untilHost('the run\'s child to end with the session', () => alive(child), (v) => v === 'gone')
+  } finally {
+    if (left.tab) {
+      // Its own fault is caught: the one above is the one to see.
+      try { await closeTab(left.tab.t, left.tab.id) } catch { /* the files go all the same */ }
+    }
+    inUse = 0
+    _resetMachineLimitsForTest()
+    onHost(r.a, [`if ([IO.Directory]::Exists(${psLiteral(dir)})) { [IO.Directory]::Delete(${psLiteral(dir)}, $true) }`, actions.removeFromHome(file)])
+  }
+}
+
 // ---------------------------------------------------------------- E8, E11 and a project folder (lane L7 part 2b's fix round)
 
 type StatusLine = Parameters<RemoteSignalDeps['status']>[1]
@@ -1519,6 +1662,8 @@ async function parityOn(r: Round): Promise<void> {
     post(r, cmd.hook('Stop'), { hook_event_name: 'Stop', session_id: 'not-this-tab', transcript_path: 'C:\\Users\\someone\\t.jsonl', prompt: 'never kept', stop_hook_active: false })
     await until('the hook event', () => eventsOf(id).length === 1)
     expect([eventsOf(id)[0].kind, eventsOf(id)[0].payload]).toEqual(['Stop', { hook_event_name: 'Stop', session_id: 'not-this-tab', transcript_path: 'C:\\Users\\someone\\t.jsonl' }])
+    // 2.1.3-beta.43 (ADR-061): this tab's holder refuses the tool events port.
+    seen.hookPort = await noHookPortOn(r, m, remoteSessionId(id))
     // The names the program sees (C11): each of the required set, set.
     // Read before the tool call, so a tool call that fails leaves them read.
     const names: Record<string, string> = {}
@@ -1605,6 +1750,42 @@ function holderFamilyOf(r: Round, m: RemoteMachineRecord, sid: string): string[]
   const under = onHost(account('administrator'), TOOLS.tree(Number(rec!.pid)))
   expect(under.status, under.err).toBe(0)
   return TOOLS.readTree(under.out, Number(rec!.pid)).map((p) => p.name.toLowerCase())
+}
+
+/** 2.1.3-beta.43 (ADR-061): a holder on this machine was started without
+ *  --hook-port, so over a second connection of the check's own it refuses
+ *  hook.listen, and its process listens on no TCP port. */
+async function noHookPortOn(r: Round, m: RemoteMachineRecord, sid: string): Promise<unknown> {
+  const nonce = newNonce()
+  const values = [nonce, m.did, r.machines.installId(), m.helper.folder, launchHash(m), sid]
+  const opened = await openScriptStream(runner, { host: hosts.host, port: hosts.port, user: r.a.user }, 'bridge', values, nonce, 30_000, scriptHostOf(m))
+  let answer: Record<string, unknown>
+  try {
+    const asked = await askHookListen(opened.stream)
+    expect(asked.caps).toContain('hook-http')
+    answer = asked.answer
+    expect(answer).toMatchObject({ t: 'error', re: 2, code: 'bad-field' })
+  } finally {
+    opened.stream.destroy()
+  }
+  const recText = onHost(r.a, TOOLS.text([`${deviceOf(m).dev}\\store\\${sid}.json`]))
+  expect(recText.status, recText.err).toBe(0)
+  const rec = JSON.parse([...TOOLS.readText(recText.out).values()][0] ?? 'null') as { pid?: unknown } | null
+  const pid = Number(rec?.pid)
+  expect(Number.isInteger(pid) && pid > 0, JSON.stringify(rec)).toBe(true)
+  // netstat prints one line for each TCP port and the process that holds it.
+  // The count of all listening ones is the control: the listing was read.
+  const read = onHost(account('administrator'), [
+    '$all = @(netstat.exe -ano | Where-Object { $_ -match \'\\sLISTENING\\s\' })',
+    `$own = @($all | Where-Object { $_ -match '\\sLISTENING\\s+${pid}\\s*$' })`,
+    "[Console]::Out.WriteLine('AICC-LISTEN ' + $all.Count + ' ' + $own.Count)",
+  ])
+  expect(read.status, read.err).toBe(0)
+  const counts = /AICC-LISTEN (\d+) (\d+)/.exec(read.out.toString('utf8'))
+  expect(counts, read.out.toString('utf8')).not.toBeNull()
+  expect(Number(counts![1])).toBeGreaterThan(0)
+  expect(Number(counts![2])).toBe(0)
+  return { code: answer.code, listening: Number(counts![2]) }
 }
 
 /** E11: the scrollback reading (plan C6): the fake CLI's flood of 200 lines
@@ -1966,6 +2147,9 @@ describe('a Windows machine as a host (plan 2.1.3-beta.30, section 5)', () => {
           it(`the machine's copy of the limits under ${SHELLS[shell].name}: a made-up file read by the field mode and by the holder's limits read over a tab's connection, and followed to the drawn fields`, async () => {
             await limitsCopyOn(round())
           }, 300_000)
+          it(`the machine renews its own saved limits under ${SHELLS[shell].name}, a command-file install: a made-up sign-in, once; a run that hangs ends with the session (PARI42 PR 9)`, async () => {
+            await readingOn(round())
+          }, 600_000)
           it(`a stand-in Codex home's own settings reach an account folder there under ${SHELLS[shell].name}, written only over the file that was read (2.1.3-beta.42, #846)`, async () => {
             await codexSettingsOn(round())
           }, 300_000)
@@ -1995,15 +2179,17 @@ describe('a Windows machine as a host (plan 2.1.3-beta.30, section 5)', () => {
       describe('4b. Add from a config made in the New Session dialog, which names no Remote OS', () => {
         const askedAgainRow = async (name: string, shell: ShellId): Promise<void> => {
           setDefaultShell(SHELLS[shell].path)
-          // Lane L18: the first question's sh probe, read on its own first. Under cmd.exe its
-          // ssh ends with 255 and none of the lines sshFailure names (ssh-exec.ts
-          // sshEndUnexplained), which Add read as no connection before; under PowerShell it ends
-          // with another exit.
+          // Lane L18: the first question's sh probe, read on its own first. 2.1.3-beta.43: nothing of
+          // its text is in the command, so under either shell the one program not found is /bin/sh
+          // itself (under cmd.exe, whose words for a path name no program, none is named), and ssh
+          // ends with that shell's exit, never its own 255 (before, cmd.exe ran pieces of the text).
           const sh = await shProbeReading(name, account('standard'))
-          if (shell === 'cmd') {
-            expect(sh.code, sh.stderr).toBe(255)
-            expect(sshEndUnexplained(sh), sh.stderr).toBe(true)
-          } else expect(sh.code, sh.stderr).not.toBe(255)
+          const unfound = [...`${sh.stdout}\n${sh.stderr}`.matchAll(/'([^']*)' is not recognized/g)].map((m) => m[1])
+          expect(unfound.filter((w) => w !== '/bin/sh'), sh.stderr).toEqual([])
+          expect(sh.code, sh.stderr).not.toBe(0)
+          expect(sh.code, sh.stderr).not.toBe(255)
+          expect(sshEndUnexplained(sh), sh.stderr).toBe(false)
+          shProbeTimes(name, account('standard'))
           const r = await addAskedAgainOn(name, account('standard'), shell)
           try {
             doorRowOn(r)
@@ -2015,13 +2201,13 @@ describe('a Windows machine as a host (plan 2.1.3-beta.30, section 5)', () => {
           await askedAgainRow('dialog-powershell', 'powershell')
         }, 420_000)
         // Under cmd.exe (the ssh shell Windows OpenSSH has when none is set) the first, sh,
-        // probe's ssh ends with 255 and none of the lines sshFailure names. Before lane L18,
-        // machines.ts read that as ssh not reaching the machine: Add said "<host> could not be
-        // reached: ssh could not connect to it." and the question was never asked again (run
-        // 47769726818, both Windows legs; the reading dialog-cmd-add-first), so this row was
-        // marked expected to fail. Now the Windows probe runs next, with the same sign-in, and
-        // this row must pass.
-        it('under cmd.exe: the sh probe\'s ssh ends with 255, the machine is found to be Windows all the same, the question is asked again with the Windows files and that answer adds it; the spawn door\'s row on its record; then Remove', async () => {
+        // probe's ssh ended with 255 and none of the lines sshFailure names while its text was in
+        // the command. Before lane L18, machines.ts read that as ssh not reaching the machine: Add
+        // said "<host> could not be reached: ssh could not connect to it." and the question was
+        // never asked again (run 47769726818, both Windows legs; the reading dialog-cmd-add-first),
+        // so this row was marked expected to fail. From 2.1.3-beta.43 the text goes on the input and
+        // cmd.exe only finds no /bin/sh; the Windows probe runs next.
+        it('under cmd.exe: the sh probe finds no /bin/sh and runs nothing else, the machine is found to be Windows, the question is asked again with the Windows files and that answer adds it; the spawn door\'s row on its record; then Remove', async () => {
           await askedAgainRow('dialog-cmd', 'cmd')
         }, 420_000)
       })

@@ -5,6 +5,8 @@ import { stripAnsiForSentinel } from './ansi-strip'
 import type { AccountLease } from './providers/core'
 import { isProviderId, type RealmOwnership, type ProviderId, type ProjectGateResult } from '../shared/providers'
 import { spawnAgentPty, spawnPlainPty, whenHeldKnown } from './session-helper/manager'
+import { sayStartFailure } from './pty-start-failure'
+import { errorKind } from './log-marks'
 import type { SSHOptions } from './ssh-options'
 import { remoteHelperPty } from './remote-helper'
 import { exitAllCounted, type QuitProgress } from './sessions/quit-count'
@@ -12,7 +14,6 @@ import { setSessionInputPorts, askQuestion as typeAskQuestion, closeRunScreens, 
 
 import * as os from 'os'
 
-import { logPtyOutput, isDebugModeEnabled } from './debug-capture'
 import { openNotIndexedWindow, closeNotIndexedWindow, releaseNotIndexedWindow, keepNotIndexedWindow } from './logging/indexing-gaps'
 import { codexFolderKey } from './logging/codex-folder-key'
 import { getLogSupervisor, getTranscriptBinder } from './logging/logging-service'
@@ -23,7 +24,8 @@ import { captureResumeTarget, noteKillForResume } from './restart-resume-target'
 import { resumeUnlessFresh, onFreshStart } from './fresh-conversation'
 import { buildResumeTranscriptPath, quoteArgForShell, expandResumeTargetCwd } from './spawn-claude-command'
 import { forgetSessionName } from './logging/session-name-sidecar'
-import { logInfo, logDebug, logError, logWarn } from './debug-logger'
+import { logInfo, logError, logWarn } from './debug-logger'
+import { forRun } from './log-scope'
 import { checkDeployedScript } from './script-folders'
 import { bundledConptyFailed, BUNDLED_EARLY_EXIT_MS } from './bundled-conpty'
 import { guardPtyIo, PTY_IO_FAILED_GRACE_MS, PTY_IO_FAILED_TEXT } from './pty-input-guard'
@@ -513,9 +515,13 @@ export async function endAgentRunsInFolder(folder: string, timeoutMs: number): P
   // The runs' folders are on their processes' end records in the session directory (plan S2.5.2), each until its exit.
   const runs = runFolders().filter((end) => end.folder !== null && sameFolderForEnding(end.folder, folder))
   for (const end of runs) {
-    if (end.sessionId !== null && currentRun(end.sessionId)?.ptyProcess === end.proc) {
-      logInfo(`[pty] Session ${end.sessionId} runs in the help folder; it is ended before the folder is rebuilt`)
-      endRun(end.sessionId, 'folder')
+    const run = end.sessionId === null ? null : currentRun(end.sessionId)
+    if (end.sessionId !== null && run?.ptyProcess === end.proc) {
+      const id = end.sessionId
+      forRun(run, () => {
+        logInfo(`[pty] Session ${id} runs in the help folder; it is ended before the folder is rebuilt`)
+        endRun(id, 'folder')
+      })
     }
   }
   if (runs.length === 0) return true
@@ -795,15 +801,13 @@ export const REMOVED_ACCOUNT_REFUSAL = 'This session\'s Claude account is no lon
  * here (the branch consumes it later, once), and its cwd is expanded exactly
  * as `resolveResumeLaunch` will expand it, so the gate and the launch spell
  * the same directory. Mirrors the branch's own conditions: a Claude provider,
- * not a plain shell, and a target that either was persisted or has a
- * transcript binder to have come from.
+ * not a plain shell, and a target.
  */
 function managedLaunchGateDirs(sessionId: string, resolvedCwd: string, options: SpawnPtyOptions | undefined): string[] {
   const dirs = [resolvedCwd]
   if (options?.shellOnly || options?.ssh || (options?.provider ?? 'claude') !== 'claude') return dirs
   const target = resumeUnlessFresh(options, options?.resume ?? resumeTargetOf(sessionId)) // a new conversation gates no target folder
   if (!target?.cwd) return dirs
-  if (!options?.resume && !getTranscriptBinder()) return dirs
   const resumeCwd = expandResumeTargetCwd(target.cwd, os.homedir())
   if (resumeCwd !== resolvedCwd) dirs.push(resumeCwd)
   return dirs
@@ -1034,8 +1038,8 @@ function localLaunchFor(options: SpawnPtyOptions | undefined): LocalLaunch | nul
  * A launch that is refused never reaches spawnPtyResolved, which is where a
  * Restart's mark is cleared for every launch that does (the session directory's). So a
  * refused one clears it here: no process follows the one the Restart ended,
- * and that process's exit is the session's end on the Services page, with
- * its event, and not a count started again.
+ * and that process's exit is the session's end for the terminal watch, and
+ * not a count started again.
  *
  * When that exit came first it took the mark, and started the count again
  * for the launch that was to follow. The refusal then finds no mark, and
@@ -1193,7 +1197,7 @@ function deferSpawnUntil<T>(
       const reentry = carriedResume && !nextOptions.resume ? { ...nextOptions, resume: carriedResume } : nextOptions
       spawnPtyResolved(win, sessionId, reentry, wait?.parkedEnd, localLaunchForSpawn(sessionId, reentry), failed)
     } catch (err) {
-      logError(`[profiles] session ${sessionId}: the spawn after the wait failed: ${(err as Error)?.message ?? err}`)
+      logError(`[profiles] session ${sessionId}: the spawn after the wait failed (${errorKind(err)})`)
       dropSpawnClaims(sessionId) // S2.6 H1: a failure before the adoption leaves no claim (none after it: adopted)
       failWithoutPty(wait, err)
     } finally {
@@ -1210,7 +1214,7 @@ function deferSpawnUntil<T>(
     if (cancelled) return
     const wait = pendingStart(sessionId)
     clearPendingStart(sessionId)
-    logError(`[profiles] session ${sessionId}: the wait before the spawn failed: ${(err as Error)?.message ?? err}`)
+    logError(`[profiles] session ${sessionId}: the wait before the spawn failed (${errorKind(err)})`)
     try {
       if (win.isDestroyed()) { if (wait?.parkedEnd) finishParkedEnd(wait.parkedEnd) }
       else failWithoutPty(wait, err)
@@ -1503,6 +1507,7 @@ function spawnPtyResolved(
   // deterministic resume-bind at the registerRun site below can see it). Null
   // unless the Claude branch resolved an exact-resume launch.
   let resumeUuidForBind: string | null = null
+  let reportsMoves = false // the run's own answer: can anything it was given report a move? (transcript-binder.ts)
   let resolvedProfileId: string | undefined = undefined
   // A sign-in tab on this computer whose Claude Code line was built (the
   // shell-only branch below): the provider it
@@ -1547,7 +1552,7 @@ function spawnPtyResolved(
     // 2.1.3-beta.40 (lane LEG39, PR 6): the old SSH path that stood here is deleted.
     ptyProcess = remoteHelperPty(win, sessionId, options, cols, rows)
   } else if (localLaunch && (takenOver = takeOverKeptLaunch({ win, sessionId, launch: localLaunch, resolvedCwd, cols, rows, codexLaunch: options?.codexLaunch, profileId: options?.profileId, isAsk: options?.isAsk === true }))) {
-    ({ ptyProcess, launchCwd: effectiveLaunchCwd, conversation: resumeUuidForBind, profileId: resolvedProfileId, since: claudeLaunchedAt } = takenOver); codexLaunchedAt = claudeLaunchedAt
+    ({ ptyProcess, launchCwd: effectiveLaunchCwd, conversation: resumeUuidForBind, reportsMoves, profileId: resolvedProfileId, since: claudeLaunchedAt } = takenOver); codexLaunchedAt = claudeLaunchedAt
     sayLaunch(sessionId, { route: 'local-helper', designatedWorktree: launchWorktree(resolvedCwd, sessionId) }) // S2.8: the helper hands its kept session back
     if (options?.provider === undefined) options = { ...options, provider: localLaunch.id } // as the Claude Code branch does: its options name the provider looked up
   } else if (localLaunch?.local) {
@@ -1831,14 +1836,13 @@ function spawnPtyResolved(
     let localStarted: pty.IPty | undefined
     try {
     if (shellOnly) {
-      logInfo(`[pty-manager] Launching shell-only PTY: ${spawnCmd} ${spawnArgs.join(' ')} cwd=${describePathForLog(resolvedCwd)}${options?.elevated ? ' (elevated)' : ''}`)
+      logInfo(`[pty-manager] Launching shell-only PTY: ${spawnCmd} (${spawnArgs.length} arguments) cwd=${describePathForLog(resolvedCwd)}${options?.elevated ? ' (elevated)' : ''}`)
 
       // A sign-in tab's line (signInTab above), built BEFORE the shell starts
       // and only under the account's own home (local-sign-in-tab.ts
       // localSignInLine), so a line that cannot be built starts nothing.
-      const signInLine = signInTab
-        ? localSignInLine({ sessionId, home, platform: os.platform(), cwd: resolvedCwd, claudeBin: () => resolveClaudeForPty().cmd })
-        : null
+      const signIn = signInTab ? localSignInLine({ sessionId, home, platform: os.platform(), cwd: resolvedCwd, claudeBin: () => resolveClaudeForPty().cmd, held: Object.keys(finalSpawnEnv), provider: signInProvider }) : null
+      const signInLine = signIn?.line ?? null
       signInPtyProvider = signInLine !== null ? signInProvider : null
 
       ptyProcess = spawnPlainPty({ sessionId, elevated: (options?.elevated ?? options?.terminalOptions?.elevated) === true, plain: options?.plainTerminal === true }, spawnCmd, spawnArgs, {
@@ -1846,7 +1850,7 @@ function spawnPtyResolved(
         cols,
         rows,
         cwd: resolvedCwd,
-        env: finalSpawnEnv,
+        env: { ...finalSpawnEnv, ...signIn?.env },
         useConpty: true
       })
       localStarted = ptyProcess
@@ -1897,7 +1901,7 @@ function spawnPtyResolved(
           const startLine = signInLine !== null ? signInLine : launchLine
           if (startLine && !held) {
             if (signInLine !== null) logInfo(`[pty-manager] sign-in tab ${sessionId}: starting Claude Code so the account can sign in`)
-            else logInfo(`[pty-manager] shell-only first-run command for ${sessionId}: ${launchLine}`)
+            else logInfo(`[pty-manager] shell-only first-run command typed for ${sessionId} (${launchLine.length} characters)`)
             ptyProcess.write(startLine + '\r')
           }
           releaseLaunchHold()
@@ -1920,6 +1924,7 @@ function spawnPtyResolved(
       claudeLaunchedAt = started.launchedAt
       effectiveLaunchCwd = started.launchCwd ?? effectiveLaunchCwd
       resumeUuidForBind = started.conversation ?? null
+      reportsMoves = started.reportsMoves === true
       if (started.typedLine !== undefined) {
         const escapedCmd = started.typedLine
         launchWriteScheduled = true
@@ -2014,7 +2019,7 @@ function spawnPtyResolved(
       })
     }
 
-    const { logSup, codexLocalRun } = bindLoggingRun({
+    const { logSup } = bindLoggingRun({
       sessionId, options, localLaunch, effectiveLaunchCwd, resumeUuidForBind, resolvedProfileId, codexLaunchedAt, claudeLaunchedAt,
       runProvider: (options?.provider ?? 'claude') === 'codex' ? 'codex' : 'claude',
       codexRunProvider: !options?.ssh && !options?.shellOnly && (options?.provider ?? 'claude') === 'codex',
@@ -2023,16 +2028,16 @@ function spawnPtyResolved(
     })
     // The session's end ends its logging run (finishSession's loggingRun row).
     run.logSup = logSup
-    // Logs v2 (Task 8): arm the heuristic transcript-discovery fallback for this run.
-    // The exact sources (hooks + statusline) bind first; if neither has bound ~20s
-    // later, the binder scans ~/.claude/projects for the newest matching JSONL.
-    // Gated on logSup (the consolidated shouldRegisterRun decision) + a known cwd,
-    // and on a Claude run (P3.12: a Codex run is registered too, and has its own).
-    if (logSup && effectiveLaunchCwd && !codexLocalRun) {
-      // FIX 4: register with the effective launch cwd so the 20s heuristic
-      // fallback scans the folder Claude ran in (the resume override when active).
+    // Logs v2 (Task 8): a local run of an assistant whose conversations the binder
+    // records tells it the run started, Logging on or off: its key keeps an older
+    // run's late end from ending this one's, and a known conversation is bound at
+    // once. Only a run the log service indexes (logSup, shouldRegisterRun) is
+    // searched: hooks and status line first, else the folder's newest ~20s later.
+    if (localLaunch?.provider.recordedByTranscriptBinder && effectiveLaunchCwd) {
+      // FIX 4: the effective launch cwd (the resume override when active), the
+      // folder the conversation runs in.
       const binder = getTranscriptBinder()
-      takeKey(sessionId, 'binderRun', () => binder?.registerRun(sessionId, effectiveLaunchCwd, Date.now()), () => endBinderRun(sessionId))
+      takeKey(sessionId, 'binderRun', () => binder?.registerRun(sessionId, logSup ? effectiveLaunchCwd : null, Date.now(), reportsMoves), () => endBinderRun(sessionId))
       // Part A: DETERMINISTIC RESUME-BIND. When an exact-resume applied we already
       // know the conversation's uuid + the real launch cwd, so we can bind that
       // exact transcript IMMEDIATELY — no waiting for the hooks/statusline exact
@@ -2043,19 +2048,11 @@ function spawnPtyResolved(
       if (binder && resumeUuidForBind) {
         const resumePath = buildResumeTranscriptPath(effectiveLaunchCwd, resumeUuidForBind)
         if (resumePath) {
-          logInfo(`[binder] resume-bind sid=${sessionId} path=${resumePath}`)
-          binder.notifyTranscriptPath(sessionId, resumePath)
+          logInfo(`[binder] resume-bind sid=${sessionId} conversation=${resumeUuidForBind}`)
+          binder.notifyTranscriptPath(sessionId, resumePath, 'launch')
         }
       }
     }
-
-    // Debug capture only — the transcripts worker tails Claude's own transcript
-    // files, so PTY bytes are no longer recorded for logging.
-    ptyProcess.onData((data) => {
-      if (isDebugModeEnabled()) {
-        logPtyOutput(sessionId, data)
-      }
-    })
 
     // A PTY IS RUNNING FOR THIS ID, marked last (the canvas ownership lease reads this fact, not the metadata map).
     markPtySessionAlive(sessionId)
@@ -2095,6 +2092,7 @@ function runExited(run: Run, exitCode: number): void {
   const pendingWait = current ? undefined : pendingStart(sessionId)
   const weAreCurrent = current ? current.ptyProcess === run.ptyProcess : !pendingWait
   if (weAreCurrent) {
+    sayStartFailure(run.ptyProcess, (chunk) => emitSessionOutput(run.window, sessionId, chunk, MAIN_LINE)) // #870: why it did not start, before its exit
     finishSession(run, exitCode)
     return
   }
@@ -2300,7 +2298,7 @@ const SESSION_END_ROWS: SessionEndCalls<SessionEnd> = {
   sessionKeys: ({ id }) => closeSessionKeys(id),
   exitNotice: ({ id, run, exitCode }) => {
     if (run.window.isDestroyed()) {
-      logDebug(`[pty] Window already destroyed, skipping exit notification for ${id}`)
+      logInfo(`[pty] Window already destroyed, skipping exit notification for ${id}`)
       return
     }
     run.window.webContents.send(`pty:exit:${id}`, exitCode)
@@ -2327,7 +2325,8 @@ function letGoOfParkedKeys(parked: ParkedEnd): void {
  *  end of the run whose exit was parked, once. */
 function finishParkedEnd(parked: ParkedEnd): void {
   for (const run of parked.later?.splice(0) ?? []) letGoOfRunKeys(run)
-  finishSession(parked.run, parked.exitCode)
+  // #849: the parked run's work, inside the start that did not land.
+  forRun(parked.run, () => finishSession(parked.run, parked.exitCode))
 }
 
 /** P3.16a round 2 (Q5): a session a Restart killed whose next process has not
@@ -2369,7 +2368,8 @@ export function killPty(sessionId: string, opts: KillPtyOptions = {}): void {
       waiting.window.webContents.send(`pty:exit:${sessionId}`, -1)
     }
   }
-  endRun(sessionId, opts.reason ?? 'replaced')
+  // #849: a run's end is that run's work, often inside a newer start's.
+  forRun(currentRun(sessionId), () => endRun(sessionId, opts.reason ?? 'replaced'))
 }
 
 /** Why a run ends (plan 2.4). Only `close` and `restart` change what happens; `replaced` covers every kill with no reason (a
@@ -2406,7 +2406,7 @@ const RUN_END_ROWS: RunEndCalls<RunEnd> = {
     dropRun(id, 'ending')
     confirmEndAtGrace(run) // S2.6 H2: its session ends at the grace when its exit is never reported and it is gone
   },
-  // P3.16a round 2 (Q5): a close with no process left to report its end ends the Services record now.
+  // P3.16a round 2 (Q5): a close with no process left to report its end ends the terminal watch's record now.
   integrityEnd: ({ id, why, run }) => { if (!run && why === 'close') getPtyIntegrityMonitor()?.endSession(id) },
 }
 

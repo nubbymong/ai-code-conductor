@@ -344,6 +344,26 @@ describe('Left running — a tmux card', () => {
 
 /* ── right-click ──────────────────────────────────────────────────────────── */
 
+describe('Left running — a card paired with a config of an assistant this version does not have', () => {
+  it.each([['ready'], ['unreachable']] as const)('a press opens and tries nothing, and the menu offers Remove alone (its machine %s)', async (state) => {
+    const did = '0123456789abcdef0123456789abcdef'
+    useConfigStore.setState({ configs: [cfg({ provider: 'futureai' })] })
+    useDetachedRemotesStore.setState({ entries: [entry({ mux: 'helper', did, assistant: 'futureai' })] })
+    await mount()
+    await act(async () => { applyReachView({ ...EMPTY_REACH_VIEW, machines: state === 'ready' ? [] : [{ did, state, how: 'silent', since: 1 }] }) })
+    expect(cards()[0].dataset.state).toBe(state)
+    expect(cards()[0].dataset.pairing).toBe('paired')
+    await click(cards()[0])
+    expect(addSession).not.toHaveBeenCalled()
+    expect(reconnectHeld).not.toHaveBeenCalled()
+    expect(useDetachedRemotesStore.getState().entries).toHaveLength(1)
+    await rightClick(cards()[0])
+    expect(q('[data-testid="left-running-menu-open"]')).toBeNull()
+    expect(q('[data-testid="left-running-menu-try"]')).toBeNull()
+    expect(q('[data-testid="left-running-menu-remove"]')).toBeTruthy()
+  })
+})
+
 describe('Left running — context menu', () => {
   it('right-click opens Open + Remove', async () => {
     useDetachedRemotesStore.setState({ entries: [entry()] })

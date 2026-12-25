@@ -4,7 +4,8 @@
 //  - the grouping is pure: Tab is the window, GPU the GPU, the rest main;
 //  - CPU from cumulativeCPUUsage at two points over the time between them,
 //    never percentCPUUsage; memory the newer working set, in bytes;
-//  - a process seen at only one point counts for memory, not CPU;
+//  - memory is the newer reading's alone; a process that is gone by then counts for nothing,
+//    and one that is new counts for memory, not CPU;
 //  - one read is exactly two calls of the metrics, USAGE_READ_GAP_MS apart,
 //    reads asked together share one, and no timer is left after.
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
@@ -30,7 +31,14 @@ describe('the grouping', () => {
       main: { cpu: 150, mem: (310_000 + 60_000) * 1024 },
       window: { cpu: 1000, mem: 210_000 * 1024 },
       gpu: { cpu: 200, mem: 110_000 * 1024 },
+      started: null,
     })
+  })
+
+  it('carries when the app\'s main process started, in whole ms; anything that is not a time of the clock reads null', () => {
+    const a = [m(1, 'Browser', 1, 1)]
+    expect(groupAppUsage(a, a, 400, 1, 1_765_000_000_123.7).started).toBe(1_765_000_000_124)
+    for (const none of [null, 0, -5, Number.NaN, Number.POSITIVE_INFINITY]) expect(groupAppUsage(a, a, 400, 1, none as number | null).started).toBeNull()
   })
 
   it('percentCPUUsage is never read', () => {
@@ -41,12 +49,21 @@ describe('the grouping', () => {
     expect(groupAppUsage([m(1, 'Browser', undefined, 1)], [m(1, 'Browser', undefined, 1, 50)], 400, 1).main.cpu).toBeNull()
   })
 
-  it('a process seen at one point only counts for memory, not CPU', () => {
+  it('memory is the newer reading\'s alone: a process that is gone counts for nothing, a new one for memory and not CPU', () => {
     const first = [m(1, 'Browser', 1, 100), m(9, 'Tab', 5, 40)]
     const second = [m(1, 'Browser', 1.004, 100), m(8, 'Tab', 7, 60)]
     const got = groupAppUsage(first, second, 400, 1)
-    // 8 came, 9 went: the window's memory is both, its CPU none of them.
-    expect(got.window).toEqual({ cpu: null, mem: (60 + 40) * 1024 })
+    // 8 came, 9 went: the window holds what 8 holds, and no CPU of either is known.
+    expect(got.window).toEqual({ cpu: null, mem: 60 * 1024 })
+    expect(got.main.cpu).toBe(100)
+  })
+
+  it('a process id used again by a new process is not the same process: memory, and no CPU of the two', () => {
+    // The first reading may be up to a minute old: an id can pass to another process of the same kind in that time.
+    const first = [{ ...m(1, 'Browser', 1, 100), creationTime: 1_000 }, { ...m(5, 'Tab', 3, 40), creationTime: 2_000 }]
+    const second = [{ ...m(1, 'Browser', 1.004, 100), creationTime: 1_000 }, { ...m(5, 'Tab', 9, 60), creationTime: 3_000 }]
+    const got = groupAppUsage(first, second, 400, 1)
+    expect(got.window).toEqual({ cpu: null, mem: 60 * 1024 })
     expect(got.main.cpu).toBe(100)
   })
 
@@ -78,6 +95,7 @@ describe('a read', () => {
     expect(metrics).toHaveBeenCalledTimes(2)
     expect(got.main).toEqual({ cpu: 100, mem: 102_400 })
     expect(got.at).toBe(9)
+    expect(got.started).toBeNull()
     expect(vi.getTimerCount()).toBe(0)
   })
 
@@ -96,5 +114,61 @@ describe('a read', () => {
     await p3
     expect(metrics).toHaveBeenCalledTimes(4)
     expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('a page closed since the minute reading is not counted: it would be, at up to a minute old', async () => {
+    const recent = { metrics: [m(1, 'Browser', 1, 100), m(2, 'Tab', 3, 660_000), m(7, 'Tab', 1, 500_000)], at: 0 }
+    const metrics = vi.fn(() => [m(1, 'Browser', 1.3, 100), m(2, 'Tab', 3.6, 660_000)])
+    const r = createAppUsageReader({ metrics, now: () => 9, clock: () => 30_000, recent: () => recent })
+    const got = await r.read()
+    expect(metrics).toHaveBeenCalledTimes(1)
+    expect(got.window.mem).toBe(660_000 * 1024)
+  })
+
+  it('a minute reading under 60 s old is its first point: one reading more, at once; an older or a brand new one is not', async () => {
+    let t = 30_000
+    const recent = { metrics: [m(1, 'Browser', 1, 100)], at: 0 }
+    const metrics = vi.fn(() => [m(1, 'Browser', 4, 100)])
+    const r = createAppUsageReader({ metrics, now: () => 9, clock: () => t, recent: () => recent })
+    const got = await r.read()
+    expect(metrics).toHaveBeenCalledTimes(1)
+    expect(got.main).toEqual({ cpu: 1_000, mem: 102_400 })
+    // 60 s old, or younger than the gap between two readings of its own: two readings, as without it.
+    for (const at of [60_000, USAGE_READ_GAP_MS - 1]) {
+      metrics.mockClear()
+      t = at
+      const p = r.read()
+      await vi.advanceTimersByTimeAsync(USAGE_READ_GAP_MS)
+      await p
+      expect(metrics).toHaveBeenCalledTimes(2)
+    }
+    expect(vi.getTimerCount()).toBe(0)
+  })
+})
+
+describe('the start time', () => {
+  beforeEach(() => { vi.useFakeTimers() })
+  afterEach(() => { vi.useRealTimers() })
+
+  it('a read carries the time the reader was given, read at each read', async () => {
+    let at = 1_765_000_000_000
+    const r = createAppUsageReader({ metrics: () => [], now: () => 1, clock: () => 0, started: () => at })
+    const p = r.read()
+    await vi.advanceTimersByTimeAsync(USAGE_READ_GAP_MS)
+    expect((await p).started).toBe(1_765_000_000_000)
+    at += 5
+    const q = r.read()
+    await vi.advanceTimersByTimeAsync(USAGE_READ_GAP_MS)
+    expect((await q).started).toBe(1_765_000_000_005)
+  })
+
+  it('a read that takes the minute reading as its first point carries it too', async () => {
+    const recent = { metrics: [m(1, 'Browser', 1, 100)], at: 0 }
+    const metrics = vi.fn(() => [m(1, 'Browser', 1.3, 100)])
+    const r = createAppUsageReader({ metrics, now: () => 9, clock: () => 30_000, recent: () => recent, started: () => 1_765_000_000_000 })
+    const got = await r.read()
+    // One reading of its own: it came by the minute reading.
+    expect(metrics).toHaveBeenCalledTimes(1)
+    expect(got.started).toBe(1_765_000_000_000)
   })
 })

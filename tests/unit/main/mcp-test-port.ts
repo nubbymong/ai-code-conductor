@@ -17,6 +17,7 @@ export const MCP_TEST_PORT_RANGES = {
   'agent-tools-in-use': 30000,
   'ask-app-state-tool': 22000,
   'canvas-always-on': 24000,
+  'codex-npm-kept': 19000,
   'conductor-mcp-canvas-reopen-wiring': 31000,
   'conductor-mcp-codex-browser': 27000,
   'conductor-mcp-ended-session': 25000,
@@ -26,6 +27,7 @@ export const MCP_TEST_PORT_RANGES = {
   'conductor-mcp-sse-timeout': 29000,
   'conductor-mcp-token-epoch': 26000,
   'conductor-mcp-update-refusal-log': 28000,
+  'log-scope': 18000,
 } as const
 
 export type McpTestFile = keyof typeof MCP_TEST_PORT_RANGES

@@ -36,7 +36,7 @@ vi.mock('node-pty', () => ({
   },
 }))
 vi.mock('../../../src/main/claude-headless', () => ({ spawnClaudeHeadless: async () => ({ code: 1, stdout: '', stderr: '' }) }))
-vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn(), logDebug: vi.fn() }))
+vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn() }))
 
 import { insightsTerminalEnv, runInsights } from '../../../src/main/insights-runner'
 

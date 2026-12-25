@@ -163,6 +163,70 @@ describe('the first-start warm-up (ADR-025)', () => {
     expect(await w.warm(EXE, ENV)).toEqual({ outcome: 'skipped', reason: 'already-warm' })
   })
 
+  // A drive that does not answer holds the read of the file, not only the program's start: the one bound goes round
+  // both, and the caller goes on without the warm-up, which starts nothing afterwards.
+  it.each([
+    ['its real path', { realpath: () => new Promise<string>(() => { /* a drive that does not answer */ }) }],
+    ['its file details', { stat: () => new Promise<Stat>(() => { /* a drive that does not answer */ }) }],
+  ] as Array<[string, Partial<FirstStartWarmupDeps>]>)('a read of %s that never answers holds the caller no longer than the bound', async (_what, over) => {
+    vi.useFakeTimers()
+    const f = fakeDeps(over)
+    let settled: unknown = null
+    void createFirstStartWarmup(f.deps).warm(EXE, ENV).then((r) => { settled = r })
+    await vi.advanceTimersByTimeAsync(FIRST_START_CALLER_BOUND_MS - 1)
+    expect(settled).toBeNull()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(settled).toEqual({ outcome: 'gave-up' })
+    expect(f.requests).toHaveLength(0)
+    expect(f.logs).toContain(`[first-start] claude.exe had not answered in ${FIRST_START_CALLER_BOUND_MS} ms; going on without it`)
+  })
+
+  it('a slow read and then a run that never answers hold the caller no longer than the one bound, counted from the call', async () => {
+    vi.useFakeTimers()
+    const f = fakeDeps({ realpath: () => new Promise<string>((r) => { setTimeout(() => r(REAL), 12_000) }) })
+    let settled: unknown = null
+    void createFirstStartWarmup(f.deps).warm(EXE, ENV).then((r) => { settled = r })
+    await vi.advanceTimersByTimeAsync(FIRST_START_CALLER_BOUND_MS - 1)
+    // The read answered after 12 s and the run was started; what is left of the caller's bound is one second.
+    expect(f.requests).toHaveLength(1)
+    expect(settled).toBeNull()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(settled).toEqual({ outcome: 'gave-up' })
+  })
+
+  it('gives the program an empty PATH when the caller\'s environment names none, and leaves a PATH of any spelling as it is', async () => {
+    const f = fakeDeps()
+    const w = createFirstStartWarmup(f.deps)
+    const a = w.warm(EXE, () => ({ env: { SystemRoot: 'C:\\Windows' } }))
+    await vi.waitFor(() => expect(f.requests).toHaveLength(1))
+    expect({ ...f.requests[0].env }).toEqual({ SystemRoot: 'C:\\Windows', PATH: '' })
+    f.answers[0].resolve(ok)
+    await a
+    f.setStat({ mtimeMs: 9 })
+    const b = w.warm(EXE, () => ({ env: { Path: 'C:\\Windows\\System32' } }))
+    await vi.waitFor(() => expect(f.requests).toHaveLength(2))
+    expect({ ...f.requests[1].env }).toEqual({ Path: 'C:\\Windows\\System32' })
+    f.answers[1].resolve(ok)
+    await b
+  })
+
+  it('refuses a program whose path has a second colon, as given or as resolved', async () => {
+    const started: string[] = []
+    const answering = (over: Partial<FirstStartWarmupDeps> = {}) => createFirstStartWarmup(fakeDeps({
+      startWorker: (req) => { started.push(req.file); return { result: Promise.resolve(ok), stop: () => {} } },
+      ...over,
+    }).deps)
+    // As given: the path is refused before anything of it is read from the disk.
+    const realpath = vi.fn(async (p: string) => p)
+    for (const p of ['C:\\x\\claude.exe:other.exe', '\\\\host\\share\\a:b\\claude.exe']) {
+      expect(await answering({ realpath }).warm(p, ENV), p).toEqual({ outcome: 'skipped', reason: 'refused-path' })
+    }
+    expect(realpath).not.toHaveBeenCalled()
+    const linked = answering({ realpath: async () => 'C:\\x\\y.exe:z.exe' })
+    expect(await linked.warm(EXE, ENV)).toEqual({ outcome: 'skipped', reason: 'refused-path' })
+    expect(started).toEqual([])
+  })
+
   it('a timed-out start resolves with timedOut, and a start that failed resolves with its error and is tried again next time', async () => {
     const f = fakeDeps()
     const w = createFirstStartWarmup(f.deps)
@@ -236,6 +300,20 @@ describe('the first-start warm-up (ADR-025)', () => {
     f.answers[0].resolve(ok)
     await p
     expect(dispose).toHaveBeenCalledTimes(1)
+  })
+
+  it('a finished worker leaves the set: the quit stops only the one still running', async () => {
+    const f = fakeDeps()
+    const w = createFirstStartWarmup(f.deps)
+    const first = w.warm(EXE, ENV)
+    await vi.waitFor(() => expect(f.requests).toHaveLength(1))
+    f.answers[0].resolve(ok)
+    await first
+    f.setStat({ mtimeMs: 5 })
+    void w.warm(EXE, ENV)
+    await vi.waitFor(() => expect(f.requests).toHaveLength(2))
+    w.stopAll()
+    expect(f.stops).toEqual([1])
   })
 
   it('at quit every worker still running is stopped', async () => {
@@ -404,7 +482,10 @@ describe('who can start a first-start warm-up', () => {
     }
   })
   it('no IPC channel, preload or renderer file names it', () => {
-    for (const f of walk(join(ROOT, 'src')).filter((x) => /^src\/(preload|renderer|shared)\//.test(x))) {
+    // writers.ts names the log tag 'first-start' among the writers of the app log's lines: a word in a list,
+    // no door to the warm-up.
+    const LOG_TAGS = 'src/shared/feature-map/writers.ts'
+    for (const f of walk(join(ROOT, 'src')).filter((x) => /^src\/(preload|renderer|shared)\//.test(x) && x !== LOG_TAGS)) {
       expect(readFileSync(join(ROOT, f), 'utf8'), f).not.toMatch(/first-?start|warmFirstStart/i)
     }
   })

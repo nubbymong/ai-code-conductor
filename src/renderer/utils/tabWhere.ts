@@ -8,7 +8,7 @@ import { machineLabel, sessionMachine, type HostMachineRef } from './hostAccount
 import type { CloseDialogTab } from './closeDialogText'
 import type { IdentityColorKey } from '../../shared/identity-colors'
 import { PROVIDER_NAMES } from '../provider-names'
-import { DEFAULT_PROVIDER_ID, type ProviderId } from '../../shared/providers/ids'
+import { DEFAULT_PROVIDER_ID, unknownAssistantName, unknownAssistantOf, type ProviderId } from '../../shared/providers/ids'
 
 /** The words these helpers give: this computer, and a plain terminal. */
 export const TAB_WHERE_WORDS = Object.freeze({
@@ -35,18 +35,21 @@ export function tabHarness(t: WhereTab): ChipHarness {
   return t.shellOnly ? { kind: 'terminal' } : { kind: 'cli', provider: t.provider ?? DEFAULT_PROVIDER_ID }
 }
 
-/** The harness as words (its title and label). */
+/** The harness as words (its title and label). An assistant this version does not have keeps its own name, as on its card: never one this version has. */
 export function harnessName(h: ChipHarness): string {
-  return h.kind === 'terminal' ? TAB_WHERE_WORDS.terminal : PROVIDER_NAMES[h.provider] ?? PROVIDER_NAMES[DEFAULT_PROVIDER_ID]
+  if (h.kind === 'terminal') return TAB_WHERE_WORDS.terminal
+  const unknown = unknownAssistantOf(h.provider)
+  return unknown !== undefined ? unknownAssistantName(unknown) : PROVIDER_NAMES[h.provider] ?? PROVIDER_NAMES[DEFAULT_PROVIDER_ID]
 }
 
 /** The machine a tab runs on, by the machine's own name (carry-notes: never
  *  a session's or a config's): Local; else the added machine's name, as
  *  every surface names it (machineLabel: its host's own name, or the one the
  *  user gave it); else, for a machine not added, the address its SSH config
- *  reaches. */
-export function tabMachine(t: WhereTab, machines: readonly HostMachineRef[]): string {
-  if (t.sessionType === 'local') return TAB_WHERE_WORDS.local
+ *  reaches. `here`: what this computer is called where a caller says it
+ *  otherwise (a session chip says This computer). */
+export function tabMachine(t: WhereTab, machines: readonly HostMachineRef[], here: string = TAB_WHERE_WORDS.local): string {
+  if (t.sessionType === 'local') return here
   const ssh = t.sshConfig
   const m = ssh?.host ? sessionMachine({ ...(t.remoteDid ? { remoteDid: t.remoteDid } : {}), sshConfig: { host: ssh.host, port: ssh.port ?? 22, username: ssh.username ?? '' } }, machines) : undefined
   return (m ? machineLabel(m) : '') || ssh?.host?.trim() || 'SSH'

@@ -26,7 +26,7 @@
  * dropped (any status names it); the empty-conversation guard dropped; the
  * machine of the id not checked; an id of another shape kept from the status.
  */
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
@@ -190,6 +190,27 @@ beforeEach(() => {
 afterEach(() => {
   setRemoteHelperDeps(null)
   fs.rmSync(store, { recursive: true, force: true })
+})
+
+// #881: the window keeps a tab's level before Persistent per conversation, so
+// a status says which one it is of: by the hook events' id where the package's
+// status line names none.
+describe('a package whose status line names no conversation', () => {
+  it('each status carries the conversation the tab\'s events named, once one has', async () => {
+    registerProvider({ ...provider, remoteLaunch: { ...claudeRemoteLaunch, conversationOfStatus: undefined } } as unknown as SessionProvider)
+    const seen: Array<string | undefined> = []
+    const spy = vi.spyOn(signals, 'status').mockImplementation((_id, line) => { seen.push((line as { conversationId?: string }).conversationId) })
+    const id = 'cs-named-by-events'
+    forgetRemoteHelperTab(id)
+    const tab = await started(id)
+    await status(tab.holder, statusOf(undefined, { input: 100 }))
+    tab.holder.hookEvent('UserPromptSubmit', { hook_event_name: 'UserPromptSubmit', session_id: TWO })
+    await until('its conversation', () => remoteTabConversation(id) === TWO)
+    await status(tab.holder, statusOf(undefined, { input: 200 }))
+    expect(seen).toEqual([undefined, TWO])
+    spy.mockRestore()
+    await closed(id, tab)
+  })
 })
 
 describe('a tab whose hook events named no conversation', () => {

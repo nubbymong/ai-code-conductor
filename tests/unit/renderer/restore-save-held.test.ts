@@ -12,6 +12,7 @@ import vm from 'node:vm'
 import { transformSync } from 'esbuild'
 import type { SavedSession, SessionState } from '../../../src/shared/types'
 import { IDENTITY_COLOR_KEYS } from '../../../src/shared/identity-colors'
+import { unavailableAssistantOf } from '../../../src/shared/providers/ids'
 
 /** A write of the restored set that never answers. */
 const save = vi.fn((_state: SessionState) => new Promise<boolean>(() => {}))
@@ -72,8 +73,7 @@ describe('a restore whose write does not answer', () => {
       // The front tab starts by itself; the others are back once the run started them.
       read: (id) => (id === 'a' || started.includes(id) ? 'ready' : 'pending'),
       start: (id) => { started.push(id) },
-      frontSize: () => ({ cols: 100, rows: 30 }),
-      sameShape: () => true,
+      sized: () => true,
       machineOf: () => null,
       wouldAsk: () => null,
       watch: () => () => {},
@@ -81,7 +81,7 @@ describe('a restore whose write does not answer', () => {
     const restoreUnsettledRef = { current: true }
     const setRestoreRunOn = vi.fn()
     const runRestored = run<(...a: unknown[]) => void>(namedArrow('runRestored'), {
-      useSessionStore, restoreRunner: runner, setRestoreRunOn, stopHearing: vi.fn(), reportUpdateHandover: vi.fn(), reportCrashRestore: vi.fn(),
+      useSessionStore, restoreRunner: runner, setRestoreRunOn, unavailableAssistantOf, stopHearing: vi.fn(), reportUpdateHandover: vi.fn(), reportCrashRestore: vi.fn(),
     })
     const resumeSaved = run<(s: SessionState, afterUpdate: boolean) => Promise<boolean>>(namedArrow('resumeSaved'), {
       restoreSavedSessions: persistence.restoreSavedSessions,

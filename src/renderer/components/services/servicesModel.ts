@@ -6,14 +6,14 @@
  * The approved mockup is Services v3 (canvas 3a630ec365a28249cda4d8c6, review
  * R3; R1 and R2 notes): a Simple view with one line per service and one card
  * per machine's session helper, and an Advanced switch that opens every item
- * and adds a column with PTY integrity, the Watchdog's list and the event
- * log. Every state is one word, every action one to three words;
+ * and adds a column with today's freezes and the week's causes. Every state is
+ * one word, every action one to three words;
  * a reason line is data (the words main or the system gave) or one of
  * D57's lines (src/shared/machine-reason-words.ts).
  */
 import { SERVICE_ID, HELPER_HEALTH_RECONNECT_MS, HELPER_HEALTH_THIS_COMPUTER, VISION_BROWSER_WORD, VISION_BROWSER_HINT } from '../../../shared/service-health'
 import type {
-  AppUsage, HelperHealthEvent, HelperHealthMachine, MachineUsage, UsageFigure, HelperHealthSnapshot, ServiceHealth, ServiceId, ServiceLogEntry,
+  AppUsage, HelperHealthMachine, MachineUsage, UsageFigure, HelperHealthSnapshot, ServiceHealth, ServiceId,
 } from '../../../shared/service-health'
 import type { HeldSession, HelperState, MachineStatus } from '../../../shared/machines'
 import { machineShownName } from '../../../shared/container-rows'
@@ -58,14 +58,6 @@ export function memText(bytes: number): string {
   return `${Math.max(0, Math.round(mb))} MB`
 }
 
-/** A count of bytes, short: "512", "21.7K", "48.2M". */
-export function bytesText(n: number): string {
-  if (!Number.isFinite(n) || n < 1000) return String(Math.max(0, Math.round(Number.isFinite(n) ? n : 0)))
-  if (n < 1e6) return `${(n / 1e3).toFixed(1)}K`
-  if (n < 1e9) return `${(n / 1e6).toFixed(1)}M`
-  return `${(n / 1e9).toFixed(1)}G`
-}
-
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const two = (n: number) => String(n).padStart(2, '0')
 
@@ -75,15 +67,7 @@ export function clockText(ms: number): string {
   return `${two(d.getHours())}:${two(d.getMinutes())}`
 }
 
-/** A freeze's length: tenths under 10 s ("8.8s"), then as spanText ("12s",
- *  "1m"); rounded first, so 9.96 s reads "10s" as 10 s does. 2.1.3-beta.34
- *  freeze tracking. */
-export function freezeLengthText(ms: number): string {
-  const tenths = Math.round(Math.max(0, ms) / 100) / 10
-  return tenths < 10 ? `${tenths.toFixed(1)}s` : spanText(tenths)
-}
-
-/** A length in the week's table (2.1.3-beta.40): tenths under 10 s, whole seconds under a
+/** A length of the week's (2.1.3-beta.40): tenths under 10 s, whole seconds under a
  *  minute, minutes and seconds under an hour, then hours: "5.9s", "56s", "2m 58s", "7h". */
 export function weekLengthText(ms: number): string {
   const tenths = Math.round(Math.max(0, ms) / 100) / 10
@@ -98,14 +82,14 @@ export function weekLengthText(ms: number): string {
   return spanText(sec)
 }
 
-/** What Copy puts on the clipboard for the week: one line a row (cause, times, length, and New
- *  when it is), a tab between the cells, and nothing else. */
-export function weekCopyText(rows: ReadonlyArray<{ cause: string; times: number; ms: number; isNew?: boolean }>): string {
-  return rows.map((r) => [r.cause, String(r.times), weekLengthText(r.ms), ...(r.isNew ? ['New'] : [])].join('\t')).join('\n')
+/** What the week's Copy starts with: one line a row (cause, times, length, New when it
+ *  is, and since when for a background process), a tab between the cells, and nothing else. */
+export function weekCopyText(rows: ReadonlyArray<{ cause: string; times: number; ms: number; isNew?: boolean; sinceStart?: boolean }>): string {
+  return rows.map((r) => [r.cause, String(r.times), weekLengthText(r.ms), ...(r.isNew ? ['New'] : []), ...(r.sinceStart ? ['since the app started'] : [])].join('\t')).join('\n')
 }
 
-/** What Copy report puts on the clipboard for Freezes today: the reports of the freezes listed, newest
- *  first as the list shows them, a blank line between, and nothing else. */
+/** What the week's Copy carries after the rows: the report of each of today's freezes, newest
+ *  first, a blank line between, and nothing else. */
 export function freezesCopyText(freezes: ReadonlyArray<{ report: string }>): string {
   return [...freezes].reverse().map((f) => f.report).filter((r) => typeof r === 'string' && r !== '').join('\n\n')
 }
@@ -215,7 +199,7 @@ export function serviceFigures(s: ServiceHealth, now: number): Figure[] {
   // The MCP server row also says where Vision's browser is (2.1.3-beta.42, #787): a word, still, with no
   // tone of its own: Idle is a normal state, not a fault, and a row that is down says why in its reason.
   if (s.id === SERVICE_ID.mcp && s.browser !== undefined) {
-    out.push({ k: 'Browser', v: VISION_BROWSER_WORD[s.browser], title: VISION_BROWSER_HINT[s.browser] })
+    out.push({ k: 'Browser', v: VISION_BROWSER_WORD[s.browser], title: VISION_BROWSER_HINT[s.browser], wide: true })
   }
   const m = s.measured
   if (m) {
@@ -281,8 +265,8 @@ export interface HelperCardModel {
    *  "No report" where a helper runs. */
   report: HelperFigures | null
   /** Of its holders, those that gave no report (a helper before 0.3.0, a
-   *  silent one): the figures are theirs without these, so the card marks
-   *  them beside the figures. */
+   *  silent one): the report's figures are theirs without these (Copy report
+   *  says how many). */
   unreported: number
   /** A helper runs there (the app has a connection to one of its holders). */
   running: boolean
@@ -345,7 +329,8 @@ function versionText(v: [number, number, number] | null | undefined): string | n
  *  needs-you state with no action of its own: the figures say why). */
 const NOT_REPORTING: ItemState = { tone: 'needs', word: 'not reporting' }
 
-function figuresOf(m: HelperHealthMachine | undefined, capturedAt: number): HelperFigures | null {
+/** A helper's figures from its report; null when none of its holders answered. */
+export function figuresOf(m: HelperHealthMachine | undefined, capturedAt: number): HelperFigures | null {
   if (!m || m.answered === 0) return null
   return {
     cpu: m.cpu !== null ? cpuText(m.cpu) : null,
@@ -441,17 +426,41 @@ export interface EndedTabSession {
   sshConfig?: { host: string; port: number; username: string }
 }
 
+/** A tab for another machine that started: what endedTabsByMachine and isTabOn both count. */
+const startedSshTab = (s: EndedTabSession): boolean => s.sessionType === 'ssh' && s.neverStarted !== true
+
 /** Each added machine's tabs still open in the app whose process has ended
  *  (a link given up on ends its tab; so does a CLI that finished), by the
  *  machine's device id. A tab that never started is not one. */
 export function endedTabsByMachine(sessions: readonly EndedTabSession[], machines: readonly RemoteMachineView[]): Map<string, number> {
   const out = new Map<string, number>()
   for (const s of sessions) {
-    if (s.sessionType !== 'ssh' || s.ptyExited !== true || s.neverStarted === true) continue
+    if (!startedSshTab(s) || s.ptyExited !== true) continue
     const m = sessionMachine(s, machines)
     if (m) out.set(m.did, (out.get(m.did) ?? 0) + 1)
   }
   return out
+}
+
+/** What the app has on each machine, as both readers of the cards know it. */
+export interface MachineHere {
+  status: MachineStatus | null
+  sessions: readonly EndedTabSession[]
+  machines: readonly RemoteMachineView[]
+}
+
+/** A tab the app still has open on an added machine, ended or not; one that never started is not one. */
+export function isTabOn(s: EndedTabSession, did: string, machines: readonly RemoteMachineView[]): boolean {
+  return startedSshTab(s) && sessionMachine(s, machines)?.did === did
+}
+
+/** Is this machine away? The one case in which what was kept of it is drawn: a card with a link is not; one without is
+ *  when it needs the user or is on its way back, or while the app still has a session there (this computer: one its
+ *  helper's status names; an added machine: a tab still open there, ended or not). */
+export function machineAway(c: Pick<HelperCardModel, 'key' | 'remote' | 'state' | 'running'>, here: MachineHere): boolean {
+  if (c.running) return false
+  if (c.state.tone === 'needs' || c.state.tone === 'busy') return true
+  return c.remote ? here.sessions.some((s) => isTabOn(s, c.key, here.machines)) : (here.status?.sessions?.length ?? 0) > 0
 }
 
 /** How many of the tabs a helper keeps the card names (more are counted), how long a name is, and how
@@ -507,16 +516,14 @@ export function tabMachineKey(session: MachineTabSession, machines: readonly Rem
 
 /** The machines whose helper stopped reporting (2.1.3-beta.40): it holds
  *  sessions the app is linked to, none of its holders is an older helper that
- *  never offered a report, none answers now, and the last thing main noted of
- *  it is that its reports went (helper-health.ts noteEvents: 'no-report', not
- *  followed by 'report-back'). A first read that has not come is not that. */
+ *  never offered a report, none answers now, and main had a report of it
+ *  earlier this run (HelperHealthMachine.stoppedReporting). A first read that
+ *  has not come is not that. */
 export function silentMachines(snap: HelperHealthSnapshot | null): Set<string> {
   const out = new Set<string>()
   if (!snap) return out
-  const last = new Map<string, HelperHealthEvent['kind']>()
-  for (const e of snap.events) last.set(e.machine, e.kind)
   for (const m of snap.machines) {
-    if (m.holders > 0 && m.holders !== m.older && m.answered === 0 && last.get(m.id) === 'no-report') out.add(m.id)
+    if (m.holders > 0 && m.holders !== m.older && m.answered === 0 && m.stoppedReporting) out.add(m.id)
   }
   return out
 }
@@ -687,60 +694,20 @@ export function sparkPaths(values: ReadonlyArray<number | null>): { line: string
   return { line, area }
 }
 
-// ── The event log ──────────────────────────────────────────────────────────
-
-export interface LogLine {
-  ts: number
-  /** The item it belongs to: 'svc:<id>' or 'helper:<machine>'. */
-  item: string
-  level: 'info' | 'warn' | 'error'
-  code: string
-  message: string
-}
+// ── The items' keys ──────────────────────────────────────────────────────
 
 /** The item key of a service and of a machine's helper. */
 export const serviceKey = (id: string) => `svc:${id}`
 export const helperKey = (machine: string) => `helper:${machine}`
 
-function heldText(n: number): string {
-  return n === 1 ? '1 session held' : `${n} sessions held`
-}
-
-/** The registry's log and the helpers' events as one list, newest first. A
- *  helper event names its machine by the card's own name; one whose machine
- *  has no card is left out. The Session helper row's lines belong to This
- *  computer's card. */
-export function logLines(log: readonly ServiceLogEntry[], events: readonly HelperHealthEvent[], names: ReadonlyMap<string, string>): LogLine[] {
-  const out: LogLine[] = []
-  for (const e of log) {
-    out.push({
-      ts: e.ts,
-      item: e.serviceId === SERVICE_ID.helper ? helperKey(HELPER_HEALTH_THIS_COMPUTER) : serviceKey(e.serviceId),
-      level: e.level === 'warn' || e.level === 'error' ? e.level : 'info',
-      code: reasonDataText(e.code),
-      message: reasonDataText(e.message),
-    })
-  }
-  for (const e of events) {
-    const name = names.get(e.machine)
-    if (!name) continue
-    const message = e.kind === 'first-report' ? `${name}: first report, ${heldText(e.held)}`
-      : e.kind === 'report-back' ? `${name}: report back, ${heldText(e.held)}`
-      : `${name}: no report`
-    out.push({ ts: e.ts, item: helperKey(e.machine), level: e.kind === 'no-report' ? 'warn' : 'info', code: 'helper-report', message })
-  }
-  return out.sort((a, b) => b.ts - a.ts)
-}
-
-// ── Usage, read only when it is opened (2.1.3-beta.36, lane SVB) ───────────
+// ── Usage, read once as the page opens (2.1.3-beta.36, lane SVB) ───────────
 //
-// The approved Services and Sentinel v4 (canvas 2db7e0ab91292cecba6c3577): in
-// Advanced, the App head's chevron opens the app's own read, and a machine
-// card's chevron opens that machine's. A read is split into groups, each with
-// its own label, CPU and memory: the app's one group (the AICC app, then its
-// main, window and GPU processes), a machine's two (its helper, then the
-// sessions it holds, one line each). No machine total. Before the answer the
-// groups stand with no figure; a figure that was not read is a dash.
+// The approved Services v2 (2.1.3-beta.43, #850): each card reads its usage once
+// as the page opens, in both views, and again on Check now. A read is split into
+// groups, each with its own label, CPU and memory: the app's one group (the AICC
+// app, then its main, window and GPU processes), a machine's two (its helper,
+// then the sessions it holds, one line each). Before the answer the groups stand
+// with no figure; a figure that was not read is a dash. A card's sum is cardSum's.
 
 /** One line of a usage group: its first is the group's own (its label and
  *  total), then its parts or its sessions. */
@@ -762,8 +729,18 @@ export interface UsageGroupModel {
   rows: UsageRowModel[]
 }
 
-/** A session a machine's read names: its sidebar name and colour. */
-export interface UsageName { name: string; color?: string }
+/** A session a machine's read names: its sidebar name and colour, and its
+ *  place in the sidebar's list (`rank`; absent: no open tab names it). */
+export interface UsageName { name: string; color?: string; rank?: number }
+
+/** Where a terminal's line stands: its tab's place in the sidebar's list
+ *  (`order`, by tab id), its partner terminal right after it. Undefined where
+ *  no open tab names it. */
+export function terminalRank(id: string, order: ReadonlyMap<string, number>): number | undefined {
+  const tab = parentOfPartnerPtyId(id) ?? id
+  const at = order.get(tab)
+  return at === undefined ? undefined : at * 2 + (tab === id ? 0 : 1)
+}
 
 /** The part of a tab a terminal's name is made of. */
 export interface NamedTab { id: string; label: string; customName?: string }
@@ -774,8 +751,7 @@ export interface NamedTab { id: string; label: string; customName?: string }
  * partner terminal (multi-spawn-rule partnerPtyIdOf) that name and
  * "terminal"; this computer's partner of a tab on another machine (Command
  * buttons v1) adds where it runs, This computer. Null where no open tab has
- * that id or it has no name. The Usage lines and the PTY integrity list both
- * use it, so one terminal has one name.
+ * that id or it has no name. The Usage lines name each terminal by it.
  */
 export function terminalName<T extends NamedTab>(id: string, tabs: readonly T[]): { name: string; tab: T } | null {
   const place = partnerPlaceOfPtyId(id)
@@ -848,10 +824,17 @@ export function appUsageGroups(u: AppUsage | null): UsageGroupModel[] {
   }]
 }
 
+/** The sessions' lines in the sidebar's order, those no open tab names last
+ *  (each half in the order it came). */
+function ranked(lines: Array<{ rank?: number; row: UsageRowModel }>): UsageRowModel[] {
+  const at = (x: { rank?: number }) => x.rank ?? Number.MAX_SAFE_INTEGER
+  return lines.sort((a, b) => at(a) - at(b)).map((x) => x.row)
+}
+
 /**
  * A machine's read: the helper (its holders' own processes), then the
  * sessions (their total, then one line each, by the name `nameOf` gives, in
- * the order main read them). `missing` are sessions the app has open there
+ * the sidebar's order). `missing` are sessions the app has open there
  * that no holder answered for (no link): each a line of dashes. `u` null:
  * the read is under way, the two groups with no figure, and the sessions the
  * app already knows there (`known`) each a line with no figure, so the block
@@ -864,18 +847,85 @@ export function machineUsageGroups(
   missing: readonly UsageName[] = [],
   known: readonly UsageName[] = [],
 ): UsageGroupModel[] {
-  const sessions: UsageRowModel[] = []
+  const lines: Array<{ rank?: number; row: UsageRowModel }> = []
   if (u) {
     u.sessions.forEach((s, i) => {
       const n = nameOf(s.session)
-      sessions.push(row(`s${i}`, 'session', n?.name ?? 'Session', n?.name ?? 'Session', { cpu: s.cpu, mem: s.mem }, n?.color))
+      lines.push({ rank: n?.rank, row: row(`s${i}`, 'session', n?.name ?? 'Session', n?.name ?? 'Session', { cpu: s.cpu, mem: s.mem }, n?.color) })
     })
-    missing.forEach((n, i) => sessions.push(row(`m${i}`, 'session', n.name, n.name, { cpu: null, mem: null }, n.color)))
+    missing.forEach((n, i) => lines.push({ rank: n.rank, row: row(`m${i}`, 'session', n.name, n.name, { cpu: null, mem: null }, n.color) }))
   } else {
-    known.forEach((n, i) => sessions.push(row(`s${i}`, 'session', n.name, n.name, undefined, n.color)))
+    known.forEach((n, i) => lines.push({ rank: n.rank, row: row(`s${i}`, 'session', n.name, n.name, undefined, n.color) }))
   }
+  const sessions = ranked(lines)
   return [
     { key: 'helper', label: 'Helper', rows: [row('total', 'total', 'Helper', 'The session helper process', u ? u.helper : undefined)] },
     { key: 'sessions', label: 'Sessions', rows: [row('total', 'total', 'Sessions', 'Sessions the helper holds', u ? addUsage(u.sessions) : undefined), ...sessions] },
   ]
+}
+
+// ── One card for each machine (2.1.3-beta.43, #850) ────────────────────────
+//
+// The approved Services v2: a machine's card holds all that runs there, and the
+// head says how everything stands.
+
+/** The services' word as a whole (lib/services-reading.ts worstService's reading, passed in: that file reads this one). */
+export interface ServicesSaid { tone: 'green' | 'amber' | 'red' | 'grey'; word: string | null }
+
+export interface PageStanding {
+  /** How everything stands: a pill's tone and word. */
+  state: ItemState
+  services: number
+  machines: number
+  sessions: number
+}
+
+/** The services' words that need the user; the others they can say are on their way. */
+const SERVICES_NEED: readonly string[] = ['down', 'degraded', 'fallback', 'not answering']
+
+/** How the whole page stands: what needs the user first, then what is on its way; within one of the two a service before
+ *  a card, then the first card on the page. "all running" only when every service and every card is well or off by
+ *  choice. Null before the services are read. `services` is how many rows the page has. */
+export function pageStanding(said: ServicesSaid, services: number, cards: readonly HelperCardModel[]): PageStanding | null {
+  if (services === 0) return null
+  const word = said.word ? said.word.toLowerCase() : null
+  const needs = word !== null && SERVICES_NEED.includes(word)
+  const state: ItemState = (needs ? { tone: 'needs', word } : cards.find((c) => c.state.tone === 'needs')?.state)
+    ?? (word !== null && !needs ? { tone: 'busy', word } : cards.find((c) => c.state.tone === 'busy')?.state)
+    // Grey with rows read: every one is switched off.
+    ?? (said.tone === 'grey' ? { tone: 'off', word: 'off' } : { tone: 'ok', word: 'all running' })
+  return { state, services, machines: cards.length, sessions: cards.reduce((n, c) => n + c.sessions, 0) }
+}
+
+/** What one reading of a card's figures answered: the app's own (this computer's card only) and the machine's. */
+export interface CardRead {
+  app: AppUsage | null
+  machine: MachineUsage | null
+}
+
+/** A card's line: what the machine spends on the app's work. Null: not said (nothing read yet, or a machine with no link,
+ *  whose last figures are old and the line has no time to say so). */
+export interface CardSum { cpu: string | null; mem: string | null; noReport: number }
+
+/** The sum of a card's blocks: the app (this computer), the helper and the sessions. What was not read is left out, and
+ *  of the sessions the line counts, those the read did not answer with both figures are said beside it ("n no report"),
+ *  never more than the line counts. A part missing with no such words makes its figure a dash, so no sum looks whole
+ *  when it is not: the app's own (without its largest part the sum would mislead) and a running helper's. */
+export function cardSum(c: Pick<HelperCardModel, 'remote' | 'running' | 'sessions'>, read: CardRead | null): CardSum {
+  if (!read) return { cpu: null, mem: null, noReport: 0 }
+  // With no link the machine's part of the last reading is old: it stays in its blocks, under their read time.
+  const machine = c.running ? read.machine : null
+  const noReport = machine ? Math.max(0, c.sessions - machine.sessions.filter((s) => s.cpu !== null && s.mem !== null).length) : 0
+  // A linked helper not read yet says nothing: the app alone would look like the whole of it.
+  if ((c.remote || c.running) && !machine) return { cpu: null, mem: null, noReport }
+  // Nothing of it read and its sessions said to have given no figure: the words say it, with no dashes beside them.
+  if (c.remote && noReport > 0 && !machine!.helper.cpu && machine!.helper.mem === null && machine!.sessions.every((s) => s.cpu === null && s.mem === null)) return { cpu: null, mem: null, noReport }
+  const app = c.remote ? null : addUsage([read.app?.main, read.app?.window, read.app?.gpu])
+  const total = addUsage([app, machine?.helper, ...(machine?.sessions ?? [])])
+  const gap = (key: 'cpu' | 'mem') => total[key] === null || (app !== null && app[key] === null) || (noReport === 0 && machine !== null && machine.helper[key] === null)
+  return {
+    cpu: gap('cpu') ? '-' : cpuText(total.cpu!),
+    mem: gap('mem') ? '-' : memText(total.mem!),
+    noReport,
+  }
 }

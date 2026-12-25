@@ -155,11 +155,6 @@ class Queries extends Reader {
   /** Queries taken out. */
   count = 0
 
-  constructor() {
-    // The width counts rows, which nothing here reads.
-    super(80)
-  }
-
   /** Where to hold the text from: the start of a sequence not ended yet that may still be a query, else its end. One that cannot be one is let go of. */
   holdFrom(): number {
     const seq = this.seq

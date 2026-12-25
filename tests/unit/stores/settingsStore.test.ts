@@ -10,7 +10,6 @@ describe('settingsStore', () => {
     it('has expected defaults', () => {
       expect(DEFAULT_SETTINGS.defaultWorkingDirectory).toBe('')
       expect(DEFAULT_SETTINGS.terminalFontSize).toBe(13)
-      expect(DEFAULT_SETTINGS.debugMode).toBe(false)
     })
 
     it('localMachineName defaults to empty string', () => {
@@ -65,12 +64,10 @@ describe('settingsStore', () => {
       useSettingsStore.getState().hydrate({
         defaultWorkingDirectory: 'C:\\custom',
         terminalFontSize: 18,
-        debugMode: true,
       })
       const s = useSettingsStore.getState().settings
       expect(s.defaultWorkingDirectory).toBe('C:\\custom')
       expect(s.terminalFontSize).toBe(18)
-      expect(s.debugMode).toBe(true)
     })
   })
 

@@ -24,7 +24,6 @@ vi.mock('../../../../src/main/conductor-tools-switch', () => ({
 }))
 
 import { CodexProvider } from '../../../../src/main/providers/codex'
-import { codexCmdExeTarget, CMD_EXE_LINE_MAX } from '../../../../src/main/providers/codex/spawn'
 import { codexHeldToolLaunch, codexRelayEntries } from '../../../../src/main/providers/codex/held-tool-launch'
 import type { HeldToolRelay } from '../../../../src/main/providers/types'
 import { flatBuild } from '../../../helpers/flat-launch'
@@ -97,9 +96,8 @@ describe('a held Codex launch in its relay form (2.1.3-beta.11, plan section B2)
     expect(codexHeldToolLaunch(SID, { file: p.cmd, args: p.args, env: p.env }, POSIX_RELAY, 'linux')).toEqual({ args: replaced(p.args, codexRelayEntries(POSIX_RELAY)) })
   })
 
-  // Lane L7 part 2f: a TOML multi-line literal string, which holds no double
-  // quote (an npm shim's cmd.exe line refuses one); a basic string only for
-  // a path with three single quotes in a row or one at either end.
+  // Lane L7 part 2f: a TOML multi-line literal string, and a basic string only
+  // for a path with three single quotes in a row or one at either end.
   it('a path that holds a single quote goes as a TOML multi-line literal string, and the input list is never changed', () => {
     const b = built('C:\\bin\\codex.exe', 'win32', 'standard')
     const before = [...b.args]
@@ -111,49 +109,21 @@ describe('a held Codex launch in its relay form (2.1.3-beta.11, plan section B2)
     expect((codexHeldToolLaunch(SID, { file: b.cmd, args: b.args, env: b.env }, three, 'win32') as { args: string[] }).args).toContain(`mcp_servers.conductor.command=${JSON.stringify(three.helperPath)}`)
   })
 
-  it('the one-line cmd.exe form (an npm launcher): rewritten only when the quoting rule carries the relay, built by that same rule, and declined otherwise', () => {
+  // #876: an npm or pnpm install is started as node with the package's entry
+  // (codex-npm-kept.test.ts). Only another batch launcher is a cmd.exe line,
+  // which the relay's arguments are never put on.
+  it('a launch that is a cmd.exe line, or a resume list that hands its flags to one, keeps the loopback route', () => {
     const b = built('C:\\npm\\codex.cmd', 'win32', 'standard')
     expect(b.commandLine).toBeDefined()
     const launch = { file: b.cmd, args: b.commandLine!, env: b.env }
-    // The installed app's folder has spaces: the rule refuses them, so the line is not touched.
-    expect(codexHeldToolLaunch(SID, launch, WIN_RELAY, 'win32')).toEqual({ refused: 'cmd-line' })
-    // A folder with none: the same line, the relay in the loopback entries' place.
-    const flags = b.commandLine!.slice('/d /v:off /s /c ""C:\\npm\\codex.cmd" '.length, -1).split(' ')
-    const line = codexCmdExeTarget('C:\\npm\\codex.cmd', replaced(flags, codexRelayEntries(PLAIN_RELAY)), b.env).commandLine
-    expect(codexHeldToolLaunch(SID, launch, PLAIN_RELAY, 'win32')).toEqual({ args: line })
-    expect(line).toContain(`mcp_servers.conductor.command='${PLAIN_RELAY.helperPath}'`)
-    expect(line).not.toContain('mcp_servers.conductor.url=')
-    // Each cmd.exe character the rule refuses keeps the loopback route.
-    for (const c of ['(', ')', '%', '!', '&', '^']) {
-      expect(codexHeldToolLaunch(SID, launch, { ...PLAIN_RELAY, store: `C:\\aicc${c}x\\store` }, 'win32'), c).toEqual({ refused: 'cmd-line' })
+    for (const relay of [WIN_RELAY, PLAIN_RELAY]) expect(codexHeldToolLaunch(SID, launch, relay, 'win32')).toEqual({ refused: 'cmd-line' })
+    // As spawn.ts builds the list's launch: node, the script, then the flags.
+    const picker = ['C:\\res\\scripts\\codex-resume-picker.js', ...built('C:\\bin\\codex.exe', 'win32', 'standard').args]
+    for (const name of ['CCC_CODEX_EXECUTABLE', 'ccc_codex_executable']) {
+      // Any spelling of the variable is the same one on Windows.
+      const env = { ...b.env, [name]: 'C:\\npm\\codex.cmd' }
+      expect(codexHeldToolLaunch(SID, { file: 'C:\\node\\node.exe', args: picker, env }, PLAIN_RELAY, 'win32'), name).toEqual({ refused: 'cmd-line' })
     }
-    // A line over cmd.exe's limit keeps it too.
-    const long = { ...PLAIN_RELAY, store: `C:\\${'s'.repeat(CMD_EXE_LINE_MAX)}` }
-    expect(codexHeldToolLaunch(SID, launch, long, 'win32')).toEqual({ refused: 'cmd-line' })
-    // A line not of that rule's making is not read.
-    expect(codexHeldToolLaunch(SID, { ...launch, args: `${b.commandLine!} ` }, PLAIN_RELAY, 'win32')).toEqual({ refused: 'cmd-line' })
-    expect(codexHeldToolLaunch(SID, { ...launch, args: b.commandLine!.replace('/v:off', '/v:on') }, PLAIN_RELAY, 'win32')).toEqual({ refused: 'cmd-line' })
-    expect(codexHeldToolLaunch(SID, launch, PLAIN_RELAY, 'linux')).toEqual({ refused: 'cmd-line' })
-  })
-
-  // 2.1.3-beta.42 (#852): what the list adds to a conversation it resumes is part of that line.
-  it('the resume list\'s line is measured with the words it adds to a resumed conversation', () => {
-    const b = built('C:\\bin\\codex.exe', 'win32', 'standard')
-    const picker = ['C:\\res\\scripts\\codex-resume-picker.js', ...b.args]
-    const launch = (words: string[]) => ({ file: 'C:\\node\\node.exe', args: picker, env: { ...b.env, CCC_CODEX_EXECUTABLE: 'C:\\npm\\codex.cmd', CCC_CODEX_RESUME_WORDS: JSON.stringify(words) } })
-    expect(codexHeldToolLaunch(SID, launch([]), PLAIN_RELAY, 'win32')).toHaveProperty('args')
-    expect(codexHeldToolLaunch(SID, launch(['x'.repeat(CMD_EXE_LINE_MAX)]), PLAIN_RELAY, 'win32')).toEqual({ refused: 'cmd-line' })
-  })
-
-  it('the resume list: its flags handed to an npm launcher are rewritten only when that line\'s rule carries them; handed to codex.exe, as a list', () => {
-    const b = built('C:\\bin\\codex.exe', 'win32', 'standard')
-    // As spawn.ts builds the picker's launch: node, the script, then the flags.
-    const picker = ['C:\\res\\scripts\\codex-resume-picker.js', ...b.args]
-    const viaNpm = { ...b.env, CCC_CODEX_EXECUTABLE: 'C:\\npm\\codex.cmd' }
-    expect(codexHeldToolLaunch(SID, { file: 'C:\\node\\node.exe', args: picker, env: viaNpm }, WIN_RELAY, 'win32')).toEqual({ refused: 'cmd-line' })
-    // Any spelling of the variable is the same one on Windows.
-    expect(codexHeldToolLaunch(SID, { file: 'C:\\node\\node.exe', args: picker, env: { ...b.env, ccc_codex_executable: 'C:\\npm\\codex.cmd' } }, WIN_RELAY, 'win32')).toEqual({ refused: 'cmd-line' })
-    expect(codexHeldToolLaunch(SID, { file: 'C:\\node\\node.exe', args: picker, env: viaNpm }, PLAIN_RELAY, 'win32')).toEqual({ args: replaced(picker, codexRelayEntries(PLAIN_RELAY)) })
     const viaExe = { ...b.env, CCC_CODEX_EXECUTABLE: 'C:\\bin\\codex.exe' }
     expect(codexHeldToolLaunch(SID, { file: 'C:\\node\\node.exe', args: picker, env: viaExe }, WIN_RELAY, 'win32')).toEqual({ args: replaced(picker, codexRelayEntries(WIN_RELAY)) })
   })

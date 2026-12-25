@@ -58,7 +58,7 @@ vi.mock('electron', () => ({
   protocol: { registerSchemesAsPrivileged: () => {}, handle: () => {} },
   safeStorage: { isEncryptionAvailable: () => false },
 }))
-vi.mock('../../../src/main/debug-logger', () => ({ logInfo: () => {}, logWarn: () => {}, logError: () => {}, logDebug: () => {} }))
+vi.mock('../../../src/main/debug-logger', () => ({ logInfo: () => {}, logWarn: () => {}, logError: () => {} }))
 vi.mock('../../../src/main/logging/logging-service', () => ({ getLogSupervisor: () => null, getTranscriptBinder: () => null }))
 vi.mock('../../../src/main/conductor-mcp-server', () => ({
   getConductorMcpPort: () => 0, registerCodexReviewSession: () => {}, registerClaudeReviewSession: () => {}, unregisterCodexReviewSession: () => {}, releaseMcpSessionProvider: () => {},
@@ -316,7 +316,12 @@ describe('a canvas marker into a Claude Code session waits for its ready, empty 
 
   it("the app's wiring hands each marker's canvas on to the session input module's submitMarker", () => {
     const src = fs.readFileSync(path.join(process.cwd(), 'src', 'main', 'index.ts'), 'utf8')
-    expect(src).toMatch(/write:\s*\(sessionId,\s*line,\s*canvasId\)\s*=>\s*submitMarker\(sessionId,\s*line,\s*canvasId\)/)
+    // #880: with the word to the tab, where the door holds the line for a running turn, and the word taken back once
+    // that line was typed or dropped, or its write failed.
+    expect(src).toMatch(/const sayNote = \([^)]*\): void => \{[\s\S]{0,200}?IPC\.CANVAS_AGENT_MARKER_WAITING,\s*\{\s*sessionId,\s*line,\s*canvasId,\s*over\s*\}/)
+    expect(src).toMatch(/write:\s*\(sessionId,\s*line,\s*canvasId\)\s*=>\s*\{\s*const tell = \(over\?: boolean\): void => sayNote\(sessionId,\s*line,\s*canvasId,\s*over === true\)\s*\n\s*const answer = submitMarker\(sessionId,\s*line,\s*canvasId,\s*tell\)\s*\n\s*if \(answer\) void answer\.then\(\(\) => tell\(true\),\s*\(\) => tell\(true\)\)/)
+    expect(src).toMatch(/onWaiting:\s*\(sessionId,\s*line,\s*canvasId\)\s*=>\s*sayNote\(sessionId,\s*line,\s*canvasId,\s*false\)/)
+    expect(src).toMatch(/onOver:\s*\(sessionId,\s*line,\s*canvasId\)\s*=>\s*sayNote\(sessionId,\s*line,\s*canvasId,\s*true\)/)
   })
 
   it('a session with no run takes nothing', async () => {
@@ -327,8 +332,8 @@ describe('a canvas marker into a Claude Code session waits for its ready, empty 
   })
 })
 
-/** A screen the reader does not recognise: Claude Code's ready, empty prompt
- *  with one footer row drawn one column in (it holds, fail closed). */
+/** Claude Code's ready, empty prompt with one footer row drawn one column in:
+ *  a row the reader does not know, which holds nothing back (#880). */
 const READY_FOOTER_ONE_COLUMN_IN: S.Row[] = (() => {
   const rows = [...S.READY]
   rows[rows.length - 6] = S.plain(` ${String.fromCharCode(0x26a0)} 1 MCP server failed`)
@@ -341,7 +346,7 @@ describe('a Claude Code marker: one ended untyped is told to its canvas as not s
   // empty. 2.1.3-beta.37: it is not told as not sent either (the app's record
   // says it waits: the describe at the end of this file).
   it('held past the bound on a screen the reader does not recognise: nothing told, still held, and typed once the prompt reads ready', async () => {
-    screen = READY_FOOTER_ONE_COLUMN_IN
+    screen = S.SHELL
     expect(delivery.deliverCanvasMarker(SID, MARKER, CANVAS_A)).toBe('sent')
     await vi.advanceTimersByTimeAsync(MARKER_FALLBACK_FLUSH_MS + 5_000)
     expect(told).toEqual([])
@@ -367,8 +372,16 @@ describe('a Claude Code marker: one ended untyped is told to its canvas as not s
     expect(told).toEqual([])
   })
 
-  it('dropped when its run ends: told once (the session gone), and never typed into the next run', async () => {
+  it('a row under the box the reader does not know: typed at once', async () => {
     screen = READY_FOOTER_ONE_COLUMN_IN
+    expect(delivery.deliverCanvasMarker(SID, MARKER, CANVAS_A)).toBe('sent')
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(typedMarkers()).toEqual([`${MARKER}\r`])
+    expect(told).toEqual([])
+  })
+
+  it('dropped when its run ends: told once (the session gone), and never typed into the next run', async () => {
+    screen = S.SHELL
     expect(delivery.deliverCanvasMarker(SID, MARKER, CANVAS_A)).toBe('sent')
     await vi.advanceTimersByTimeAsync(5_000)
     expect(told).toEqual([])

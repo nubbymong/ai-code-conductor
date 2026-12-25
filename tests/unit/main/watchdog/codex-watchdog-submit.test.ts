@@ -126,7 +126,7 @@ const limitScreen = (composer: string) => render(['', ...LIMIT, '', composer, ''
 const EMPTY_COMPOSER = `${P} ${DIM('Ask Codex to do anything')}`
 const WORKING = '\u2022 Working (1s \u2022 esc to interrupt)'
 const MARKER = `Review #3 ${EM} 5 notes ${DOT} canvas_review R3`
-const SENT = '[watchdog:cx] Sending retry after rate limit reset (attempt 1).'
+const SENT = '[watchdog] cx: Sending retry after rate limit reset (attempt 1).'
 
 describe('WatchdogManager: a Codex session\'s retry, by the Codex composer rule', () => {
   beforeEach(() => {
@@ -190,7 +190,7 @@ describe('WatchdogManager: a Codex session\'s retry, by the Codex composer rule'
     setup()
     await untilSent()
     expect(h.submits).toHaveLength(1)
-    expect(h.warns).toContain('[watchdog:cx] the retry was not delivered (prompt-on-screen)')
+    expect(h.warns).toContain('[watchdog] cx: the retry was not delivered (prompt-on-screen)')
     // Well inside the Watchdog's 30 s resend cooldown: nothing typed, nothing sent again.
     await run(20_000)
     expect(h.writes).toEqual([])
@@ -202,7 +202,7 @@ describe('WatchdogManager: a Codex session\'s retry, by the Codex composer rule'
     expect(screen.hasCodexScreen('cx')).toBe(false)
     setup()
     await untilSent()
-    expect(h.warns).toContain('[watchdog:cx] the retry was not delivered (session-gone)')
+    expect(h.warns).toContain('[watchdog] cx: the retry was not delivered (session-gone)')
     expect(h.writes).toEqual([])
   })
 
@@ -315,7 +315,7 @@ describe('WatchdogManager: a Codex session\'s retry, by the Codex composer rule'
       await run(15_000)
       expect(codex.sent).toEqual(['continue'])
       expect(codex.composer).toBe('continue and mine')
-      expect(h.warns).toContain('[watchdog:cx] the retry was not delivered (not-drawn)')
+      expect(h.warns).toContain('[watchdog] cx: the retry was not delivered (not-drawn)')
       expect(h.writes).toEqual([])
     })
 
@@ -337,7 +337,7 @@ describe('WatchdogManager: a Codex session\'s retry, by the Codex composer rule'
       expect(codex.submitted).toEqual([MARKER])
       expect(codex.sent).toEqual([MARKER, '\r'])
       expect(mgr.getStates()[0].status).toBe('monitoring')
-      expect(h.infos).toContain('[watchdog:cx] the retry was dropped untyped: the incident it was sent for is over')
+      expect(h.infos).toContain('[watchdog] cx: the retry was dropped untyped: the incident it was sent for is over')
       expect(h.writes).toEqual([])
     })
 
@@ -358,7 +358,7 @@ describe('WatchdogManager: a Codex session\'s retry, by the Codex composer rule'
       await expect(marker).resolves.toEqual({ delivered: false, reason: 'not-drawn' })
       expect(codex.sent).toEqual([`${PASTE_START}${LONG}${PASTE_END}`, TAKE_BACK_KEY])
       expect(mgr.getStates()[0].status).toBe('waiting')
-      expect(h.warns).toContain('[watchdog:cx] the retry was not delivered (busy-timeout)')
+      expect(h.warns).toContain('[watchdog] cx: the retry was not delivered (busy-timeout)')
       expect(h.writes).toEqual([])
     })
   })

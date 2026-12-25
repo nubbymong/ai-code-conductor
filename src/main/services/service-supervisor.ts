@@ -3,15 +3,16 @@
  *
  * Its child's lifecycle (fork, exit, backoff, restart budget, desired state,
  * manual restart, shutdown) is the one Supervisor's (./supervisor.ts). What is
- * kept here is the hooks service's own: its health row and log ring, the
+ * kept here is the hooks service's own: its health row, the
  * messages its child sends, the long-lived proxy, and what "out of budget"
  * means for hooks (fail open to the in-process gateway).
  */
 import { HooksGatewayProxy } from './hooks-gateway-proxy'
 import { Supervisor } from './supervisor'
-import { createInitialHealth, computeThroughput, SERVICE_ID, SERVICE_LABEL, SERVICE_LOG_CAP } from '../../shared/service-health'
+import { createInitialHealth, computeThroughput, SERVICE_ID, SERVICE_LABEL } from '../../shared/service-health'
 import { IPC } from '../../shared/ipc-channels'
-import type { ServiceHealth, ServiceLogEntry, DiagnosticsSnapshot, ThroughputSample } from '../../shared/service-health'
+import { logAt, type LogLevelWord } from '../log-at'
+import type { ServiceHealth, DiagnosticsSnapshot, ThroughputSample } from '../../shared/service-health'
 import type { ChildTransport, FromChildMessage } from './service-transport'
 
 export interface ForkedChild {
@@ -46,7 +47,6 @@ export class ServiceSupervisor {
   // computeThroughput. Reset to null on respawn so a restart's counter reset
   // can't read as a negative/huge rate.
   private prevThroughput: ThroughputSample | null = null
-  private log: ServiceLogEntry[] = []
   private child: ForkedChild | null = null
   private proxy: HooksGatewayProxy | null = null
   private sup: Supervisor<ForkedChild>
@@ -69,29 +69,30 @@ export class ServiceSupervisor {
       onExhausted: () => this.activateFallback(),
       onRestartCount: (restarts) => { this.health = { ...this.health, restartCount: restarts } },
       onBudgetRestored: () => {
-        this.appendLog('info', 'budget-restored', 'hooks child stable; restart budget restored')
+        this.said('info', 'hooks child stable; restart budget restored')
         this.pushHealth()
       },
     })
   }
 
   getDiagnosticsSnapshot(): DiagnosticsSnapshot {
-    return { capturedAt: this.now(), services: [{ ...this.health }], log: [...this.log] }
+    return { capturedAt: this.now(), services: [{ ...this.health }] }
   }
 
   getProxy(): HooksGatewayProxy | null { return this.proxy }
 
-  private appendLog(level: ServiceLogEntry['level'], code: string, message: string): void {
-    this.log.push({ ts: this.now(), serviceId: SERVICE_ID.hooks, level, code, message })
-    if (this.log.length > SERVICE_LOG_CAP) this.log.splice(0, this.log.length - SERVICE_LOG_CAP)
+  /** An event the state line cannot say (a port, a reason): one [hooks] line. An event that only changes the state (a
+   *  child forked, turned on or off, crashed) is said by "[services] hooks: a -> b" alone. */
+  private said(level: LogLevelWord, message: string): void {
+    logAt(level, `[hooks] ${message}`)
   }
 
-  // Push the live diagnostics snapshot to the renderer. Called after every
-  // health mutation (and after a forwarded child log lands) so the health pill +
-  // services console reflect reality without polling. Guarded: the window may be
-  // gone during teardown.
+  // Says the row changed, after every health mutation (and after a forwarded
+  // child log lands). The app's one publisher builds the picture and decides
+  // whether the window hears it (services/service-registry.ts), so nothing is
+  // built here. Guarded: the window may be gone during teardown.
   private pushHealth(): void {
-    try { this.opts.emit(IPC.SERVICE_HEALTH_UPDATE, this.getDiagnosticsSnapshot()) } catch { /* window gone */ }
+    try { this.opts.emit(IPC.SERVICE_HEALTH_UPDATE, null) } catch { /* window gone */ }
   }
 
   // The supervisor owns the SINGLE transport subscription (ChildTransport.onMessage
@@ -124,7 +125,7 @@ export class ServiceSupervisor {
         // NO_CHILD clears it on every exit and respawn, so a replacement starts over.
         startedAt: this.health.startedAt ?? this.now(),
       }
-      this.appendLog('info', 'bound', `bound :${m.port} pid=${m.pid}`)
+      this.said('info', `bound :${m.port} pid=${m.pid}`)
       this.pushHealth()
     } else if (m.type === 'health') {
       // A replaced child's last heartbeat, still draining out of its pipe, is
@@ -145,25 +146,24 @@ export class ServiceSupervisor {
       }
       this.pushHealth()
     } else if (m.type === 'log') {
-      this.log.push(m.entry)
-      if (this.log.length > SERVICE_LOG_CAP) this.log.splice(0, this.log.length - SERVICE_LOG_CAP)
+      logAt(m.entry.level, `[hooks] ${m.entry.message}`)
       this.pushHealth()
     } else if (m.type === 'bind-failed') {
       // A replaced child's late bind failure is not the current child's. It is
       // logged; the current child is neither shown as crashed nor killed.
       if (from !== this.child) {
-        this.appendLog('info', 'bind-failed-replaced', `a replaced hooks child failed to bind: ${m.error}`)
+        this.said('info', `a replaced hooks child failed to bind: ${m.error}`)
         this.pushHealth()
         return
       }
       if (this.sup.isWanted()) {
         this.health = { ...this.health, state: 'crashed', lastError: { message: m.error, ts: this.now() } }
-        this.appendLog('error', 'bind-failed', `hooks child failed to bind: ${m.error}`)
+        this.said('error', `hooks child failed to bind: ${m.error}`)
       } else {
         // Turned off since this child was told to start (B8): nothing is
         // wanted bound, so this is not a failure to show. It stays stopped,
         // with no error left on the card.
-        this.appendLog('info', 'bind-failed-while-off', `hooks child failed to bind while turned off: ${m.error}`)
+        this.said('info', `hooks child failed to bind while turned off: ${m.error}`)
       }
       this.pushHealth()
       // Escalate like an exit: the child is alive but useless. Kill it so the normal
@@ -201,7 +201,6 @@ export class ServiceSupervisor {
     if (!on) {
       this.sup.setWanted(false)
       this.health = { ...this.health, state: 'stopped' }
-      this.appendLog('info', 'disabled', 'hooks gateway turned off')
       this.pushHealth()
       return false
     }
@@ -211,7 +210,6 @@ export class ServiceSupervisor {
     // supervisor's backoff then brings the next one up; nothing is thrown at
     // the Settings toggle).
     this.health = { ...this.health, state: 'starting' }
-    this.appendLog('info', 'enabled', 'hooks gateway turned on')
     this.turningOn = true
     const forked = this.sup.setWanted(true)
     this.turningOn = false
@@ -232,7 +230,7 @@ export class ServiceSupervisor {
     if (this.proxy?.isInProcessFallback()) return { ok: false, reason: 'fallback' } // live revert deferred (spec §7)
     // Turned off in Settings (B8): a restart must not turn it back on.
     if (!this.sup.isWanted()) return { ok: false, reason: 'disabled' }
-    this.appendLog('info', 'manual-restart', 'manual restart requested')
+    this.said('info', 'manual restart requested')
     // Clean slate + kill + fork; the spawn path rebinds the long-lived proxy,
     // replays secrets, starts. A fork that fails is shown as crashed and the
     // supervisor's backoff forks the next.
@@ -269,7 +267,6 @@ export class ServiceSupervisor {
     const restart = this.sup.getRestarts() > 0 && !this.turningOn
     // The new child has bound nothing yet, so the one before it is not shown.
     this.health = { ...this.health, ...NO_CHILD, state: restart ? 'restarting' : 'starting' }
-    this.appendLog('info', 'child-up', `hooks child forked (${this.turningOn ? 'turned on' : `restart ${this.sup.getRestarts()}`})`)
     this.pushHealth()
     void this.proxy.start()
   }
@@ -281,7 +278,7 @@ export class ServiceSupervisor {
     // uptime and no stalls (its restart count, last error and event count stay).
     if (!this.sup.isWanted()) {
       this.health = { ...this.health, ...NO_CHILD, state: 'stopped' }
-      this.appendLog('info', 'exited-while-off', 'hooks child exited while turned off; not restarted')
+      this.said('info', 'hooks child exited while turned off; not restarted')
       this.pushHealth()
       return
     }
@@ -289,17 +286,16 @@ export class ServiceSupervisor {
       // The fork itself failed (a restart, or turned on again): shown as a
       // crash with the reason; the supervisor's backoff tries the next one.
       this.health = { ...this.health, ...NO_CHILD, state: 'crashed', lastError: { message: `fork failed: ${forkError.message}`, ts: this.now() } }
-      this.appendLog('error', 'fork-failed', `hooks child could not be forked: ${forkError.message}`)
+      this.said('error', `hooks child could not be forked: ${forkError.message}`)
     } else {
       this.health = { ...this.health, ...NO_CHILD, state: 'crashed', lastError: { message: 'child exited', ts: this.now() } }
-      this.appendLog('error', 'crashed', 'hooks child exited unexpectedly')
     }
     this.pushHealth()
   }
 
   /** Tear down the child path and run the gateway in-process (proxy.failOpen). */
   private activateFallback(): void {
-    this.appendLog('warn', 'fallback', 'falling open to in-process gateway')
+    this.said('warn', 'falling open to in-process gateway')
     this.child?.kill()   // free the port BEFORE the in-process gateway binds (mutual exclusion)
     // The child is gone: its process id, its uptime and its event-loop stalls
     // are not the in-process gateway's, so the row stops showing them.

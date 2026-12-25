@@ -154,9 +154,9 @@ describe('the tray icon on Windows', () => {
     expect(t.platforms).toEqual(['win32'])
     const body = t.variants.primary.body
     expect(body).toContain('icon sits in the notification area by the clock')
-    expect(body).toContain('**Green**')
-    expect(body).toContain('**Amber**')
-    expect(body).toContain('**Red**')
+    expect(body).toContain('Green means running')
+    expect(body).toContain('amber means')
+    expect(body).toContain('red means')
     // The menu's items, as the helper names them. From 2.1.3-beta.38 the
     // product's name in them is the build's (helper/build.rs reads
     // package.json's build.productName), so the tip names that product.
@@ -166,34 +166,30 @@ describe('the tray icon on Windows', () => {
     expect(tray).toContain('pub const END_ALL_ITEM: &str = "End all sessions";')
     const product = JSON.parse(source('package.json')).build.productName as string
     expect(product).toBe('AI Code Conductor')
-    expect(body).toContain(`**Open ${product}**`)
-    expect(body).toContain('**End all sessions**, which asks first')
+    expect(body).toContain(`**${product}** icon`)
+    expect(body).toContain('to end all sessions, which asks first')
   })
 
   it('is on the Machines card and in the README', () => {
-    expect(card('machines')).toContain('an **AI Code Conductor** icon in the notification area stays when the app stops answering or closes')
-    expect(source('README.md')).toContain('an icon in the notification area stays when the app stops answering or closes')
+    // After an ordinary quit the icon goes with the app: it stays only while sessions are held (helper/src/tray.rs).
+    expect(card('machines')).toContain('an **AI Code Conductor** icon in the notification area stays while sessions are held after the app closes')
+    expect(source('README.md')).toContain('an icon in the notification area stays while sessions are held after the app closes')
   })
 })
 
 describe('a sign-in link in a private window', () => {
   it('has a tip that says to close the browser\'s other private windows, and the Normal window word', () => {
     const body = tip('tip.sign-in-private-window')!.variants.primary.body
-    expect(body).toContain('goes to a **private window** of your default browser')
-    expect(body).toContain('**close the others first**')
+    expect(body).toContain('go to a **private window** of your default browser')
+    expect(body).toContain('Close your other private windows first')
     expect(source('src/renderer/components/accounts/words.ts')).toContain('export const NORMAL_WINDOW_WORD = \'Normal window\'')
-    expect(body).toContain('**Normal window**')
+    expect(body).toContain('Normal window')
   })
 
-  it('says, in the tip, the two sign-ins that open elsewhere', () => {
-    // src/main/account-web/sign-in-link.ts: a Claude account's own address
-    // from a sign-in tab on another machine takes that account's window in
-    // the app, unless SSO or an account this computer does not hold; and the
-    // Feature Guide's known issue for the browser sign-in the CLI opens itself.
+  it('says, in the tip, that not every sign-in link opens there', () => {
+    // src/main/account-web/sign-in-link.ts: two sign-ins open elsewhere; the Feature Guide names them, the tip says "Most".
     const body = tip('tip.sign-in-private-window')!.variants.primary.body
-    expect(body).toContain('In a sign-in tab on another machine, a Claude account\'s own sign-in link opens in that account\'s own window in the app, when this computer holds the account and it does not sign in with SSO.')
-    expect(body).toContain('browser sign-in on this computer opens your normal browser on Windows and macOS, because')
-    expect(body).toContain('the device sign-in\'s address, clicked in **Accounts**, opens in a private window.')
+    expect(body).toContain('Most sign-in links the app opens go to a **private window**')
   })
 
   it('is in the README\'s Account isolation row, with the account window exception', () => {
@@ -232,14 +228,14 @@ describe('the lines brought up to date', () => {
   })
 
   it('a newer version raises no finding by itself: the Sentinel tip and card', () => {
-    expect(tip('tip.sentinel')!.variants.primary.body).toContain('A newer version raises no warning by itself: the analysis of its release notes says whether it breaks anything.')
+    expect(tip('tip.sentinel')!.variants.primary.body).toContain('a new version raises no warning by itself')
     expect(card('sentinel')).toContain('a version newer than the app was tested with raises no finding by itself')
   })
 
   it('where a Terminal only SSH tab opens: the tip, and the guide on every system', () => {
     const body = tip('tip.terminal-only-ssh')!.variants.primary.body
     // 2.1.3-beta.39: there is one way, so the tip no longer tells the old route's first.
-    expect(body).toContain('It goes through the session helper on its machine, in the config\'s folder there (your home folder when that folder is not on the machine). Its **After connecting** command, if it has one, runs first in the machine\'s login shell, before any prompt, so nothing is typed and nothing is asked')
+    expect(body).toContain('A **Terminal only** config on a machine runs its After connecting command first and leaves you at the shell when it ends.')
     expect(body).not.toContain('types it for you at the first shell prompt')
     expect(knowledge).not.toContain('With the remote sessions preview on (Windows; see The Machines page)')
     expect(knowledge).not.toContain('(Windows; see The Machines page), a Terminal only tab')
@@ -250,7 +246,7 @@ describe('the lines brought up to date', () => {
   it('a throwaway account becomes inactive on its day, with the exceptions: the tip', () => {
     // src/main/throwaway-expiry.ts: never the primary or the last active
     // account of its store, and a running session is left alone.
-    expect(tip('tip.accounts-throwaway')!.variants.primary.body).toContain('on the day it says **Free plan** and becomes inactive (never the primary or your last active account; a running session runs on); make it active again in its details and it stays active.')
+    expect(tip('tip.accounts-throwaway')!.variants.primary.body).toContain('on that day the account turns inactive, unless it is your primary or your last active one.')
   })
 
   it('the freeze the app never comes back from and Compact view: the README', () => {

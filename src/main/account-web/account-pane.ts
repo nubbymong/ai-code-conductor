@@ -67,9 +67,11 @@ import { clearCodexWebSession } from './codex-web-session'
 import { readAccountEmail, readServiceAccountEmail } from './account-email-read'
 import { claudeWebStoreIsNewer, getWebSession, NEWER_WEB_STORE_REASON, saveWebSession, removeWebSession } from './session-store'
 import { clearWebSession, isClaudeWebClearing, WEB_SESSION_CLEARING_REASON } from './sign-in'
+import { refreshClaudeWebExpiry } from './web-session-expiry'
 import { getCodexWebSession, saveCodexWebSession, removeCodexWebSession } from './codex-web-store'
 import { attachPaneView, detachPaneView } from '../pane-slot'
 import { flushPartitionCookies } from './flush-cookies'
+import { keptPartition, keptSession } from '../browser-store/door'
 
 /** Where the account surface starts: the account's artifacts. claude.ai
  *  redirects an unauthenticated visit to its login page by itself. */
@@ -178,6 +180,8 @@ interface PaneService {
   /** A record is only made with a valid email (Codex: fail closed). */
   emailRequired: boolean
   stored: (ownerId: string) => StoredRecord | undefined
+  /** A service whose saved session end follows the live one brings it up as a view closes. */
+  followExpiry?: (ownerId: string) => void
   /** Write the record; `false` means it was not written. */
   save: (ownerId: string, email: string | null, expiresAt: number | null, prior: StoredRecord | undefined) => boolean | void
   remove: (ownerId: string) => boolean | void
@@ -211,6 +215,7 @@ const CLAUDE_PANE: PaneService = {
   readEmail: (view) => readAccountEmail(view.webContents as never),
   emailRequired: false,
   stored: (id) => getWebSession(id),
+  followExpiry: (id) => { void refreshClaudeWebExpiry(id) },
   save: (id, email, expiresAt, prior) => saveWebSession({
     profileId: id,
     accountEmail: email,
@@ -573,6 +578,15 @@ function viewIsOnService(entry: PaneEntry): boolean {
   }
 }
 
+/** The view has committed no page yet: its address is empty. */
+function viewHasNoPage(entry: PaneEntry): boolean {
+  try {
+    return entry.view.webContents.getURL() === ''
+  } catch {
+    return false
+  }
+}
+
 /** Same grace the in-app sign-in window gives the email read: the session
  *  cookie lands mid-redirect, before the document is back on the service, and
  *  the origin-gated read answers null until it is. */
@@ -612,7 +626,7 @@ async function recordSession(entry: PaneEntry, expiresAt: number | null): Promis
     if (entry.closed) return
     let still: boolean
     try {
-      const ses = electronSession.fromPartition(entry.svc.partition(entry.ownerId))
+      const ses = keptSession(entry.svc.partition(entry.ownerId))
       still = await entry.svc.recheck(ses)
     } catch {
       return
@@ -691,7 +705,7 @@ async function refreshAuthed(sessionId: string): Promise<void> {
   const seq = ++entry.authSeq
   let auth: { hasSessionCookie: boolean; expiresAt: number | null }
   try {
-    const ses = electronSession.fromPartition(entry.svc.partition(entry.ownerId))
+    const ses = keptSession(entry.svc.partition(entry.ownerId))
     auth = await entry.svc.readAuth(ses)
   } catch {
     // A read we could not complete leaves the cookie state UNKNOWN, not "as it
@@ -717,7 +731,11 @@ async function refreshAuthed(sessionId: string): Promise<void> {
   // reads the last-committed service URL at the edge and only goes off-site on
   // the later commit. `!viewIsOnService` alone terminates (once back on the
   // service it stops firing), so there is no loop.
-  if (hasSessionCookie && !viewIsOnService(entry)) {
+  // #817: not while the view has committed no page. Its address is empty then,
+  // which also reads as off the service, and each cookie that came with the
+  // first page loaded the start page again, so it stayed blank. An empty view
+  // shows nothing, and the first commit reads the sign-in again.
+  if (hasSessionCookie && !viewIsOnService(entry) && !viewHasNoPage(entry)) {
     loadQuietly(entry.view.webContents, entry.svc.startUrl, 'the return to the start page')
   }
   const stored = entry.svc.stored(entry.ownerId)
@@ -828,7 +846,7 @@ function openPane(
   let unsubscribe: (() => void) | null = null
   let forgetGrant: (() => void) | null = null
   try {
-    const ses = electronSession.fromPartition(partition)
+    const ses = keptSession(partition)
     // The same plain-Chrome UA the in-app sign-in sets: the service's
     // bot-detection flags an "Electron" token.
     try { ses.setUserAgent(toChromeUserAgent(ses.getUserAgent())) } catch { /* non-fatal */ }
@@ -860,7 +878,7 @@ function openPane(
 
     const view = new WebContentsView({
       webPreferences: {
-        partition,
+        ...keptPartition(partition),
         sandbox: true,
         contextIsolation: true,
         nodeIntegration: false,
@@ -1079,6 +1097,7 @@ export function closeAccountPane(sessionId: string, reason?: string): boolean {
   if (entry.refreshTimer) { clearTimeout(entry.refreshTimer); entry.refreshTimer = null }
   entry.unsubscribeCookies()
   entry.forgetGrant()
+  entry.svc.followExpiry?.(entry.ownerId)
   const parent = entry.attachedTo
   try {
     if (!parent.isDestroyed()) detachPaneView(parent, entry.view)

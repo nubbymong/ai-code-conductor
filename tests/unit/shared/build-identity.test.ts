@@ -93,8 +93,8 @@ describe('formatBuildIdentity (#384)', () => {
 /**
  * The update channel in effect. A beta build used the
  * stable channel until the first-run Review page saved beta, and kept it on an
- * install that never shows that page. Main's updater, the verbose logging
- * baseline and the renderer's settings all use this one rule.
+ * install that never shows that page. Main's updater and the renderer's
+ * settings both use this one rule.
  */
 describe('effectiveUpdateChannel', () => {
   const BETA = '2.1.3-beta.22'

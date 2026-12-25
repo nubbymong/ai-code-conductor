@@ -12,7 +12,7 @@ import * as os from 'os'
 import * as path from 'path'
 
 vi.mock('../../../src/main/debug-logger', () => ({
-  logInfo: () => {}, logError: () => {}, logDebug: () => {}, logWarn: () => {},
+  logInfo: () => {}, logError: () => {}, logWarn: () => {},
 }))
 vi.mock('../../../src/main/claude-cli-version', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/main/claude-cli-version')>()),

@@ -25,8 +25,9 @@ import { STEPS, ONBOARDING_VERSION } from '../../../src/renderer/onboarding/step
 import { isolatedLaunchEnv } from './isolated-env'
 import { closeBootSurfaces } from './boot-surfaces'
 import { localEvidenceScrub, scrubEvidence } from './launch-evidence'
-import { listRunning, listRunningNow, noEndLines, quitApp, quitHoldLines, QUIT_LINE, readAppEnd, taskkillPids, treeKillMayEndRoot, visionBrowsersUnder, watchClose, type EndedChild, type QuitReading, type Running } from './app-end'
-import { appLogFromQuit } from './quit-reading'
+import { listRunning, listRunningNow, noEndLines, quitApp, quitHoldLines, QUIT_LINE, readAppEnd, taskkillPids, treeKillMayEndRoot, visionBrowsersUnder, waitAppGone, watchClose, type EndedChild, type QuitReading, type Running } from './app-end'
+import { alive } from './running-app'
+import { appLogFromQuit, quitOwnPart, quitOwnPartLine } from './quit-reading'
 import {
   appLogTail, appProcesses, bounded, countFrames, FRAME_WINDOW_MS, installPageWatch, KEY_SLACK_MS, LaunchStallError, LONG_TASK_WINDOW_MS,
   pressOrRead, PROBE_KEY, PROBE_KEY_CODE, readMainState, readPageState, READING_LIMIT_MS, sendDevtoolsKey, sendNativeKey, settleStall,
@@ -435,21 +436,52 @@ export async function launchIsolatedApp(opts?: {
  *  account reads these. `log.fromQuit` is false when the app never wrote 'App quitting...' (it was ended by the tree kill). */
 export interface AppClosed {
   quit: QuitReading
-  log: { fromQuit: boolean; lines: string[] }
+  /** `ownPartMs`, only for a close given `endWaitMs`: how long the app's own part of its quit took by this log (quit-reading.ts quitOwnPart), null
+   *  when not read. */
+  log: { fromQuit: boolean; lines: string[]; ownPartMs?: number | null }
+}
+
+/**
+ * End the app as a crash ends it, with no quit, for a spec that then starts it again on the same folder or writes its files: its tree is ended
+ * as closeIsolatedApp ends it, and waited for until it is gone (app-end.ts waitAppGone). Throws, naming what still runs, when it is not.
+ */
+export async function endAppHard(a: Pick<IsolatedApp, 'app' | 'dataDir'>): Promise<void> {
+  let child: EndedChild
+  try {
+    child = a.app.process()
+  } catch {
+    return // no process to end
+  }
+  const watch = watchClose(child)
+  const since = startedAbout(a.dataDir)
+  const named = killProcessTree(child.pid, since, treeKillMayEndRoot(child))
+  try {
+    a.app.process().kill('SIGKILL') // the root by its own handle too, should the tree kill have missed it
+  } catch {
+    /* already gone */
+  }
+  // Linux and macOS: the group kill names no id, so the group itself is waited for.
+  const reached = process.platform === 'win32' ? named : child.pid === undefined ? [] : [-child.pid]
+  const paths = localEvidenceScrub(a.dataDir, REPO_ROOT)
+  await waitAppGone({ child, watch, reached, alive, since, scrub: (s) => scrubEvidence(s, paths) })
 }
 
 /** `keepDataDir`: the app ends as any does, with its readings, and its data dir stays: for a spec that starts the app again on the same folder
- *  and removes it itself (upgrade-migration.spec.ts). */
-export async function closeIsolatedApp(a: (Pick<IsolatedApp, 'app' | 'dataDir'> & Partial<IsolatedApp>) | undefined, opts: { keepDataDir?: boolean } = {}): Promise<AppClosed | undefined> {
+ *  and removes it itself (upgrade-migration.spec.ts). `endWaitMs`: the close judges the app's own part by its log, so the app's end is waited for this
+ *  long after the second quit, and the part and the end after it are printed (services-sentinel-v4.spec.ts). Not for a close in a hook: the hook's
+ *  30 s do not hold it. */
+export async function closeIsolatedApp(a: (Pick<IsolatedApp, 'app' | 'dataDir'> & Partial<IsolatedApp>) | undefined, opts: { keepDataDir?: boolean; endWaitMs?: number } = {}): Promise<AppClosed | undefined> {
   if (!a) return undefined
   // A graceful close can hang indefinitely when the test left a live PTY session
   // running (the shell keeps the app alive), which blows the afterAll hook
   // timeout and fails an otherwise-passing run. So it is bounded, then killed.
   let pid: number | undefined
   let child: EndedChild | undefined
+  let exitAt: number | null = null
   try {
     child = a.app.process()
     pid = child.pid
+    a.app.process().once('exit', () => { exitAt = Date.now() })
   } catch {
     /* process already gone */
   }
@@ -458,6 +490,7 @@ export async function closeIsolatedApp(a: (Pick<IsolatedApp, 'app' | 'dataDir'> 
   // a tab is open, so a close of such an app sat out its 5 s and ended in the tree kill with no 'App quitting...'. The first quit goes through evaluate,
   // the second through app.close() (the coordinator lets a second quit through); the two waits are the 5 s it always had.
   let quit: QuitReading = { how: 'already ended', ms: 0 }
+  const firstQuitAt = Date.now()
   if (child && watch) {
     try {
       quit = await quitApp({
@@ -465,6 +498,7 @@ export async function closeIsolatedApp(a: (Pick<IsolatedApp, 'app' | 'dataDir'> 
         watch,
         firstQuit: () => a.app.evaluate(({ app }) => { setTimeout(() => app.quit(), 0) }),
         secondQuit: () => a.app.close(),
+        endWaitMs: opts.endWaitMs,
         say: (line) => console.warn(line),
       })
     } catch {
@@ -492,10 +526,17 @@ export async function closeIsolatedApp(a: (Pick<IsolatedApp, 'app' | 'dataDir'> 
   }
   // The app's log from its quit on, while the data dir is there: 'App quitting...' and the teardown's lines after it say the quit ran.
   let log: AppClosed['log'] = { fromQuit: false, lines: [] }
+  let part: ReturnType<typeof quitOwnPart> = null
   try {
-    log = appLogFromQuit(fs.readFileSync(path.join(a.dataDir, 'debug', 'app.log'), 'utf8'), (s) => scrubEvidence(s, scrub))
+    const text = fs.readFileSync(path.join(a.dataDir, 'debug', 'app.log'), 'utf8')
+    log = appLogFromQuit(text, (s) => scrubEvidence(s, scrub))
+    part = quitOwnPart(text)
   } catch {
     /* no log to read: the quit's reading stands alone */
+  }
+  if (opts.endWaitMs !== undefined) {
+    log.ownPartMs = part ? part.to - part.from : null
+    console.warn(quitOwnPartLine(part, { firstQuitAt, exitAt, how: quit.how }))
   }
   // What the will-quit hold did, at every close (app-end.ts quitHoldLines): that it ended because the terminals had, or at its bound, is in the run's log.
   for (const line of quitHoldLines(quitLines.get(a.app)?.lines() ?? null, log)) console.warn(scrubEvidence(line, scrub))

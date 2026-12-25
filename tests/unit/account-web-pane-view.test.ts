@@ -86,6 +86,9 @@ vi.mock('electron', () => ({
   session: { fromPartition: (p: string) => fakeSession(p) },
 }))
 vi.mock('../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logError: vi.fn() }))
+/** The accounts whose saved session end was brought up to the live one. */
+const followed: string[] = []
+vi.mock('../../src/main/account-web/web-session-expiry', () => ({ refreshClaudeWebExpiry: async (id: string) => { followed.push(id) } }))
 import * as logErrorOf from '../../src/main/debug-logger'
 
 /** In-memory session-store file so recording is observable without disk. */
@@ -99,6 +102,7 @@ vi.mock('../../src/main/channel-storage', () => ({
 
 const {
   openAccountPane,
+  openCodexAccountPane,
   closeAccountPane,
   closeAccountPanesForProfile,
   closeAllAccountPanes,
@@ -308,6 +312,44 @@ describe('the account view', () => {
     await flush(); await flush()
     expect(view.webContents.loadURL).toHaveBeenCalledWith('https://claude.ai/artifacts')
     closeAccountPane('sess-midnav')
+  })
+
+  // #817: before its first page is committed the view's address is empty, which reads as off its
+  // service, so every cookie that came with that page loaded the start page again.
+  it('a view that has committed no page yet is not sent to its start page again by the cookies that page brings (#817)', async () => {
+    const win = new FakeParentWindow()
+    fakeSession(webPartitionForProfile('profile-blank1')).cookies.get.mockResolvedValue([{ name: 'sessionKey', expirationDate: 4102444800 }])
+    openAccountPane(win as never, 'sess-blank', 'profile-blank1', BOUNDS)
+    const ses = partitions[webPartitionForProfile('profile-blank1')]
+    const view = createdViews[0].view
+    view.webContents.currentUrl = ''
+    const flush = () => new Promise((r) => setTimeout(r, 0))
+    await flush(); await flush()
+    ses.cookies.listeners[0](null, { name: 'sessionKey' })
+    ses.cookies.listeners[0](null, { name: 'sessionKey' })
+    await flush(); await flush()
+    expect(view.webContents.loadURL.mock.calls.map((c: unknown[]) => c[0])).toEqual(['https://claude.ai/artifacts'])
+    closeAccountPane('sess-blank')
+  })
+
+  it('a first committed page that is off the service is still sent back', async () => {
+    vi.useFakeTimers()
+    try {
+      const win = new FakeParentWindow()
+      fakeSession(webPartitionForProfile('profile-first1')).cookies.get.mockResolvedValue([{ name: 'sessionKey', expirationDate: 4102444800 }])
+      openAccountPane(win as never, 'sess-first', 'profile-first1', BOUNDS)
+      const view = createdViews[0].view
+      view.webContents.currentUrl = ''
+      await vi.advanceTimersByTimeAsync(0)
+      view.webContents.loadURL.mockClear()
+      view.webContents.currentUrl = 'https://evil.example/landing'
+      view.webContents.handlers['did-navigate']()
+      await vi.advanceTimersByTimeAsync(250)
+      expect(view.webContents.loadURL).toHaveBeenCalledWith('https://claude.ai/artifacts')
+      closeAccountPane('sess-first')
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('guards the MAIN frame only — a cross-origin sub-frame (Turnstile/Stripe) is left to same-origin policy, never handed to the OS', async () => {
@@ -668,5 +710,21 @@ describe('a load that was replaced is not logged as an error', () => {
     expect(loadLines()).toEqual(['[account-pane] the account view could not load claude.ai (ERR_CONNECTION_REFUSED -102)'])
     closeAccountPane('sess-first2')
     FakeWebContentsViewLoad.next = original
+  })
+})
+
+// 2.1.3-beta.43 (lane WEBS43): a status read asks the key store nothing, so the
+// record of a claude.ai session's end is brought up while the door is open.
+describe('the saved end of a claude.ai session', () => {
+  it("follows the live one when the account's page closes; another assistant's page has no such record", () => {
+    followed.length = 0
+    const win = new FakeParentWindow()
+    openAccountPane(win as never, 'sess-end', 'profile-end1', BOUNDS)
+    openCodexAccountPane(win as never, 'sess-cdx', `acct-${'b'.repeat(32)}`, BOUNDS)
+    expect(followed).toEqual([])
+    closeAccountPane('sess-cdx')
+    expect(followed).toEqual([])
+    closeAccountPane('sess-end')
+    expect(followed).toEqual(['profile-end1'])
   })
 })

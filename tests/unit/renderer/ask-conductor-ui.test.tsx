@@ -34,6 +34,7 @@ const { default: AskConductorDock } = await import('../../../src/renderer/compon
 const { useSettingsStore, DEFAULT_SETTINGS } = await import('../../../src/renderer/stores/settingsStore')
 const { useTipsStore } = await import('../../../src/renderer/stores/tipsStore')
 const askConductor = await import('../../../src/renderer/lib/askConductor')
+const { usePasteHintStore } = await import('../../../src/renderer/stores/pasteHintStore')
 const { default: SessionHeader } = await import('../../../src/renderer/components/SessionHeader')
 const { shouldUseResumePicker } = await import('../../../src/renderer/utils/resumePicker')
 import type { Session } from '../../../src/renderer/stores/sessionStore'
@@ -135,6 +136,8 @@ describe('the Ask Conductor dock row (P4.3)', () => {
     noticeCb = null
     askConductor._resetAskNoticesForTest()
     askConductor._resetAskLaunchForTest()
+    handOff.mockReset()
+    handOff.mockResolvedValue({ delivered: true })
     ;(globalThis as any).window.electronAPI = {
       pty: { kill: vi.fn(), write: vi.fn() },
       help: { workspace: () => Promise.resolve('C:/res/help') },
@@ -213,15 +216,14 @@ describe('the Ask Conductor dock row (P4.3)', () => {
     useSessionStore.setState({ sessions: [{ id: 'ask', kind: 'ask', label: 'Ask Conductor', workingDirectory: 'C:/res/help', model: '', color: '', status: 'idle', createdAt: 1, sessionType: 'local', provider: 'claude' } as never] })
     renderDock()
     await act(async () => { await askConductor.launchAskConductor('how do I hide tips?') })
-    const write = (globalThis as any).window.electronAPI.pty.write as ReturnType<typeof vi.fn>
-    write.mockClear()
+    handOff.mockClear()
     act(() => { noticeCb!({ sessionId: 'ask', kind: 'not-delivered', reason: 'prompt-on-screen' }) })
-    expect(q('sidebar-ask-notice-line')!.textContent).toBe('Your question was not sent: the assistant was showing a question of its own (such as folder trust, an approval, or a warning it shows when it starts), so nothing was typed. Answer it in the Ask tab first.')
+    expect(q('sidebar-ask-notice-line')!.textContent).toBe('Your question was not sent: the prompt was not ready, so nothing was typed. In the Ask tab, answer any question on the screen and send or clear any text at the prompt first.')
     // 2.1.3-beta.31 (#544 L16.4): this Ask tab runs on Claude Code, whose prompt gate gives this reason too.
     expect(q('sidebar-ask-notice-line')!.textContent).not.toMatch(/codex/i)
     expect(q('sidebar-ask-notice-question')!.textContent).toBe('"how do I hide tips?"')
     await act(async () => { (q('sidebar-ask-notice-send') as HTMLButtonElement).click() })
-    expect(write).toHaveBeenCalledWith('ask', 'how do I hide tips?\r')
+    expect(handOff).toHaveBeenCalledWith({ sessionId: 'ask', question: 'how do I hide tips?' })
     expect(q('sidebar-ask-notice')).toBeNull()
   })
 
@@ -277,6 +279,55 @@ describe('the Ask Conductor dock row (P4.3)', () => {
     renderDock(true)
     act(() => { noticeCb!({ sessionId: 'ask', kind: 'removed', count: 1 }) })
     expect(q('sidebar-ask-pill')!.getAttribute('title')).toContain('1 removed from your question.')
+  })
+
+  // 2.1.3-beta.43: with no card to say it, the Ask tab's own notice does.
+  describe('a question not sent, while the Ask card cannot be seen', () => {
+    const tab = () => usePasteHintStore.getState().notices['ask']
+    const show = (on: boolean) => useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS, showAskConductor: on } })
+    const refused = (typed?: true) => act(() => { noticeCb!({ sessionId: 'ask', kind: 'not-delivered', reason: 'prompt-on-screen', ...(typed ? { typed } : {}) }) })
+    const ask = async (collapsed: boolean) => {
+      useSessionStore.setState({ sessions: [{ id: 'ask', kind: 'ask', label: 'Ask Conductor', workingDirectory: 'C:/res/help', model: '', color: '', status: 'idle', createdAt: 1, sessionType: 'local', provider: 'claude' } as never] })
+      renderDock(collapsed)
+      await act(async () => { await askConductor.launchAskConductor('how do I hide tips?'); for (let i = 0; i < 5; i++) await Promise.resolve() })
+      handOff.mockClear()
+    }
+    beforeEach(() => { usePasteHintStore.setState({ hints: {}, notices: {}, held: {}, queued: {} }) })
+
+    it.each([
+      ['Show Ask Conductor off', false, false],
+      ['the sidebar collapsed', true, true],
+    ])('%s: the tab says it, keeps the question to copy, and Send again hands it over', async (_what, showAsk, collapsed) => {
+      show(showAsk)
+      await ask(collapsed)
+      refused()
+      expect(tab()).toMatchObject({ text: 'Question not sent', tone: 'needs', ms: null, copy: 'how do I hide tips?' })
+      expect(tab().title).toContain('Your question was not sent: the prompt was not ready')
+      expect(tab().action!.label).toBe('Send again')
+      await act(async () => { tab().action!.run(); for (let i = 0; i < 5; i++) await Promise.resolve() })
+      expect(handOff).toHaveBeenCalledWith({ sessionId: 'ask', question: 'how do I hide tips?' })
+      expect(tab()).toBeUndefined()
+    })
+
+    it('a question that may already be there says so and offers no Send again', async () => {
+      show(false)
+      await ask(false)
+      refused(true)
+      expect(tab()).toMatchObject({ text: 'May already be sent', copy: 'how do I hide tips?' })
+      expect(tab().action).toBeUndefined()
+    })
+
+    it('never both at once: nothing in the tab while the card shows it, and the tab\'s goes when the card is back', async () => {
+      await ask(false)
+      refused()
+      expect(q('sidebar-ask-notice-line')).not.toBeNull()
+      expect(tab()).toBeUndefined()
+      renderDock(true)
+      expect(tab()).toMatchObject({ text: 'Question not sent' })
+      renderDock(false)
+      expect(q('sidebar-ask-notice-line')).not.toBeNull()
+      expect(tab()).toBeUndefined()
+    })
   })
 })
 

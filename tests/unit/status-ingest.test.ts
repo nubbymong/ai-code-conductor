@@ -26,7 +26,7 @@ vi.mock('../../src/main/config-manager', () => ({
   saveConfig: () => true,
 }))
 vi.mock('../../src/main/debug-logger', () => ({
-  logInfo: vi.fn(), logError: vi.fn(), logDebug: vi.fn(), logWarn: vi.fn(),
+  logInfo: vi.fn(), logError: vi.fn(), logWarn: vi.fn(),
 }))
 vi.mock('../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => '/res', registerSetupHandlers: () => {} }))
 vi.mock('../../src/main/providers/codex/mcp-config', () => ({ removeConductorVisionFromCodexConfig: () => {} }))

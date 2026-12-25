@@ -53,7 +53,7 @@ const crashed = (): DiagnosticsSnapshot => ({
   ...listening(),
   services: [{ ...createInitialHealth('hooks', 'Hooks gateway', 'utility-process'), state: 'crashed' }, ...listening().services.slice(1)],
 })
-const HELPERS: HelperHealthSnapshot = { capturedAt: NOW, since: NOW - 86_400_000, machines: [], events: [] }
+const HELPERS: HelperHealthSnapshot = { capturedAt: NOW, since: NOW - 86_400_000, machines: [] }
 const STATUS = { id: 'this-computer', name: 'This computer', helper: { state: 'ready', version: '0.3.0' }, sessions: [], system: { kind: 'windows', name: 'Windows 11', arch: 'x86-64' } } as MachineStatus
 const BUILD_BOX = { did: 'did-build', name: 'dev@build-box:22', target: 'dev@build-box:22', label: 'build-box', kind: 'ubuntu', reachable: true, checked: true } as unknown as RemoteMachineView
 const TAB = { id: 't1', label: 'demo-session', workingDirectory: 'C:\\work', model: 'x', color: '#fff', status: 'idle', createdAt: 1, sessionType: 'ssh', sshConfig: { host: 'build-box', port: 22, username: 'dev' }, remoteDid: 'did-build' } as any

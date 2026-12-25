@@ -89,7 +89,7 @@ export const DEFAULT_WATCHDOG_SETTINGS: WatchdogSettings = {
 // CSS zoom on that group's outer wrapper, compounding on global so it stays
 // relative (e.g. Status bars set below 1.0 stay smaller than the rest as the
 // whole UI scales up). Terminal font is NOT governed here (see TerminalSettings).
-export type UiFontFamily = 'system' | 'inter' | 'serif' | 'mono'
+export type UiFontFamily = 'system' | 'inter' | 'mono'
 export type TypographyRegionKey = 'status' | 'sidebar' | 'header' | 'panels'
 
 export interface RegionTypography {
@@ -206,7 +206,6 @@ export interface AppSettings {
   defaultWorkingDirectory: string
   terminalFontSize: number
   terminal: TerminalSettings
-  debugMode: boolean
   keyboardShortcuts: Record<string, string>
   inputBarMaxHeight: number
   /** @deprecated The fly-out it pinned open retired with the two-mode
@@ -383,7 +382,7 @@ export interface AppSettings {
    *  and any other value read Simple. */
   servicesView?: 'simple' | 'advanced'
   /** 2.1.3-beta.40 (FRZ40 PR 4): the repeated causes the Services part of the title bar has said
-   *  Slow for and whose row of This week has been drawn (2.1.3-beta.42, #827: Services open in
+   *  Slow for and that the week line has since shown (2.1.3-beta.42, #827: Services open in
    *  Advanced; opening it in Simple sees none), kept so a restart does not say them again. A cause is
    *  dropped when it leaves the week's raise, so a return says Slow again (lib/week-raise.ts
    *  seenOf and nextSeen). Absent = none seen. */
@@ -573,7 +572,6 @@ export const DEFAULT_SETTINGS: AppSettings = {
   defaultWorkingDirectory: '',
   terminalFontSize: 13,
   terminal: { ...DEFAULT_TERMINAL_SETTINGS },
-  debugMode: false,
   keyboardShortcuts: { ...DEFAULT_SHORTCUTS },
   inputBarMaxHeight: 400,
   configPanelPinned: false,
@@ -770,9 +768,11 @@ export const useSettingsStore = create<SettingsState>((set) => ({
   isLoaded: false,
 
   hydrate: (settings, options) => {
+    // The Verbose switch is gone: what a settings file saved for it is left out here, so the next save writes none.
+    const { debugMode: _gone, ...saved } = settings as AppSettings & { debugMode?: unknown }
     const merged: AppSettings = {
       ...DEFAULT_SETTINGS,
-      ...settings,
+      ...saved,
       // The channel main's updater uses (the saved choice, or
       // else this build's own channel), so the title bar chip, the footer pill,
       // Settings and the Review page show it from the first screen. It never

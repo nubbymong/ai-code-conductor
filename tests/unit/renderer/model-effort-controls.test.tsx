@@ -74,18 +74,18 @@ const press = (value: string) => {
 }
 
 /** Today's sends, byte for byte, in the menu's order: the 5 alias rows, the
- *  18 pinned versions (the Opus, Fable, Sonnet and Haiku groups), the 6
- *  effort levels. */
+ *  17 pinned versions (the Opus, Fable, Sonnet and Haiku groups), the 6
+ *  effort levels. #844: less Sonnet 4.5, which is retired and no longer
+ *  offered. */
 const TODAY_SENT: ReadonlyArray<readonly [string, string]> = [
-  ['opus', '/model opus\n'], ['opus[1m]', '/model opus[1m]\n'], ['fable', '/model fable\n'], ['sonnet', '/model sonnet\n'], ['haiku', '/model haiku\n'],
-  ['claude-opus-5-6', '/model claude-opus-5-6\n'], ['claude-opus-5-5', '/model claude-opus-5-5\n'], ['claude-opus-5', '/model claude-opus-5\n'], ['claude-opus-4-8-fast', '/model claude-opus-4-8-fast\n'],
-  ['claude-opus-4-8', '/model claude-opus-4-8\n'], ['claude-opus-4-7', '/model claude-opus-4-7\n'], ['claude-opus-4-6', '/model claude-opus-4-6\n'],
-  ['claude-opus-4-5', '/model claude-opus-4-5\n'],
-  ['claude-fable-5-2', '/model claude-fable-5-2\n'], ['claude-fable-5-1', '/model claude-fable-5-1\n'], ['claude-fable-5', '/model claude-fable-5\n'],
-  ['claude-sonnet-5-6', '/model claude-sonnet-5-6\n'], ['claude-sonnet-5-5', '/model claude-sonnet-5-5\n'], ['claude-sonnet-5', '/model claude-sonnet-5\n'], ['claude-sonnet-4-6', '/model claude-sonnet-4-6\n'],
-  ['claude-sonnet-4-5', '/model claude-sonnet-4-5\n'],
-  ['claude-haiku-5-5', '/model claude-haiku-5-5\n'], ['claude-haiku-4-5', '/model claude-haiku-4-5\n'],
-  ['low', '/effort low\n'], ['medium', '/effort medium\n'], ['high', '/effort high\n'], ['xhigh', '/effort xhigh\n'], ['max', '/effort max\n'], ['ultracode', '/effort ultracode\n'],
+  ['opus', '/model opus'], ['opus[1m]', '/model opus[1m]'], ['fable', '/model fable'], ['sonnet', '/model sonnet'], ['haiku', '/model haiku'],
+  ['claude-opus-5-6', '/model claude-opus-5-6'], ['claude-opus-5-5', '/model claude-opus-5-5'], ['claude-opus-5', '/model claude-opus-5'], ['claude-opus-4-8-fast', '/model claude-opus-4-8-fast'],
+  ['claude-opus-4-8', '/model claude-opus-4-8'], ['claude-opus-4-7', '/model claude-opus-4-7'], ['claude-opus-4-6', '/model claude-opus-4-6'],
+  ['claude-opus-4-5', '/model claude-opus-4-5'],
+  ['claude-fable-5-2', '/model claude-fable-5-2'], ['claude-fable-5-1', '/model claude-fable-5-1'], ['claude-fable-5', '/model claude-fable-5'],
+  ['claude-sonnet-5-6', '/model claude-sonnet-5-6'], ['claude-sonnet-5-5', '/model claude-sonnet-5-5'], ['claude-sonnet-5', '/model claude-sonnet-5'], ['claude-sonnet-4-6', '/model claude-sonnet-4-6'],
+  ['claude-haiku-5-5', '/model claude-haiku-5-5'], ['claude-haiku-4-5', '/model claude-haiku-4-5'],
+  ['low', '/effort low'], ['medium', '/effort medium'], ['high', '/effort high'], ['xhigh', '/effort xhigh'], ['max', '/effort max'], ['ultracode', '/effort ultracode'],
 ]
 const EFFORTS = new Set(['low', 'medium', 'high', 'xhigh', 'max', 'ultracode'])
 
@@ -109,7 +109,7 @@ afterEach(() => {
 })
 
 describe('Claude Code on the Model and Effort controls (test B)', () => {
-  it('Model: the 5 alias rows, each with the version it runs, then More versions holding the 18 pinned; Effort: the levels the model runs', () => {
+  it('Model: the 5 alias rows, each with the version it runs, then More versions holding the 17 pinned; Effort: the levels the model runs', () => {
     sessionState.sessions = [claude({ model: 'claude-opus-4-5', modelName: 'Opus 4.5' })]
     render()
     expect(button('Model')!.textContent).toBe('Opus 4.5')
@@ -119,7 +119,7 @@ describe('Claude Code on the Model and Effort controls (test B)', () => {
       'Opus 5.6', 'Opus 1M 5.6', 'Fable 5.2', 'Sonnet 5.6', 'Haiku 5.5', 'More versions',
       '> Opus 5.6', '> Opus 5.5', '> Opus 5', '> Opus 4.8 Fast', '> Opus 4.8', '> Opus 4.7', '> Opus 4.6', '> Opus 4.5 on',
       '> Fable 5.2', '> Fable 5.1', '> Fable 5',
-      '> Sonnet 5.6', '> Sonnet 5.5', '> Sonnet 5', '> Sonnet 4.6', '> Sonnet 4.5',
+      '> Sonnet 5.6', '> Sonnet 5.5', '> Sonnet 5', '> Sonnet 4.6',
       '> Haiku 5.5', '> Haiku 4.5',
     ])
     act(() => { button('Model')!.click() })
@@ -143,8 +143,27 @@ describe('Claude Code on the Model and Effort controls (test B)', () => {
     typed.answer = { typed: false, reason: 'Claude Code is busy with a turn, so nothing was sent.' }
     render()
     press('high')
-    expect(typed.lines).toEqual([['s1', '/effort high\n']])
+    expect(typed.lines).toEqual([['s1', '/effort high']])
     expect(sessionState.updateSession).not.toHaveBeenCalled()
+  })
+})
+
+// #844: a model the picker no longer offers (Sonnet 4.5, retired). A session
+// on it is read by its label and ticks no row; its levels are what they were.
+describe('a session on a model the picker no longer offers', () => {
+  it.each([
+    ['Sonnet 4.5', 'claude-sonnet-4-5'],
+    [undefined, 'claude-sonnet-4-5-20250929'],
+  ])('%s (%s) reads by its label, has no row and ticks none', (modelName, model) => {
+    sessionState.sessions = [claude({ model, modelName })]
+    render()
+    expect(button('Model')!.textContent).toBe('Sonnet 4.5')
+    act(() => { button('Model')!.click() })
+    act(() => { document.querySelector<HTMLButtonElement>('[data-testid="model-menu-more"]')!.click() })
+    expect(rows()).toContain('> Sonnet 4.6')
+    expect(rows().filter((r) => r.includes('Sonnet 4.5') || r.endsWith(' on'))).toEqual([])
+    expect(button('Effort')!.getAttribute('aria-disabled')).toBe('true')
+    expect(typed.lines).toEqual([])
   })
 })
 
@@ -433,6 +452,24 @@ describe('the two menus are pure functions of the rows, the levels and the readi
     expect(rowsOf(effortMenu(levels, now({ level: DEFAULT_CHOICE, byDefault: true }), () => {}))).toEqual(['Default on', 'Low', 'High'])
   })
 
+  it('a mode of the harness stands under a line, with its hover, ticked while the reading is on it (#881)', () => {
+    const levels = [{ id: 'l', label: 'Low' }, { id: 'p', label: 'Stay', mode: true as const, tip: 'Stays on.' }]
+    const on: any[] = effortMenu(levels, now({ level: 'p' }), () => {})
+    expect(on.map((e) => (e.kind === 'rule' ? '---' : [e.label, e.tick ? 'on' : null, e.hover ?? null].filter(Boolean).join(' ')))).toEqual(['Low', '---', 'Stay on Stays on.'])
+    const pick = vi.fn()
+    ;(effortMenu(levels, now({ level: 'l' }), pick) as any[])[2].run()
+    expect(pick.mock.calls).toEqual([['p']])
+  })
+
+  it('a level read that the menu does not hold has a row of its own, by its name, ticked; its press picks nothing (#881)', () => {
+    const levels = [{ id: 'l', label: 'Low' }, { id: 'p', label: 'Stay', mode: true as const }]
+    const pick = vi.fn()
+    const es: any[] = effortMenu(levels, now({ level: 'brandnew' }), pick)
+    expect(es.map((e) => (e.kind === 'rule' ? '---' : [e.label, e.tick ? 'on' : null].filter(Boolean).join(' ')))).toEqual(['Low', 'brandnew on', '---', 'Stay'])
+    es[1].run()
+    expect(pick).not.toHaveBeenCalled()
+  })
+
   it('every label is a row\'s or one of the menus\' own words: no sentence, no group heading, no digit', () => {
     const all = [...modelMenu(rows, now({ byDefault: true }), () => {}), ...effortMenu([{ id: 'l', label: 'Low' }], now({ byDefault: true }), () => {})]
     expect(all.every((e: any) => e.kind === undefined && e.digit === undefined && !e.why)).toBe(true)
@@ -459,4 +496,29 @@ describe('the shared control and the member\'s types name no harness and no mode
       for (const id of modelIds) expect(new RegExp(`['"\`/ ]${id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}['"\` ]`).test(text), `${file} names ${id}`).toBe(false)
     })
   }
+})
+
+// 2.1.3-beta.43: Claude Code takes an Enter as a key only in a read under 64 characters, so a line typed into a live
+// session is held under that with its Enter; a pick saved for the next start types nothing and keeps the value's own cap.
+describe('how long a picked value may be', () => {
+  const registry = registryJson as never
+  const value = (n: number) => 'x'.repeat(n)
+
+  it('a pick for the next start takes 64 characters', async () => {
+    const { claudeModelControl } = await import('../../../src/renderer/providers/claude/model-control')
+    const draft = claude({ neverStarted: true }) as never
+    expect(claudeModelControl.applyModel(registry, draft, value(64))).toEqual({ kind: 'nextStart', save: { model: value(64) } })
+    expect(claudeModelControl.applyModel(registry, draft, value(65))).toMatchObject({ kind: 'refused' })
+  })
+
+  it.each([
+    ['applyModel', '/model ', 55],
+    ['applyLevel', '/effort ', 54],
+  ] as const)('a live pick (%s) is typed up to the longest its line with the Enter takes, and refused past it', async (pick, command, longest) => {
+    const { claudeModelControl } = await import('../../../src/renderer/providers/claude/model-control')
+    const live = claude() as never
+    expect(`${command}${value(longest)}\r`.length).toBe(63)
+    expect(claudeModelControl[pick](registry, live, value(longest))).toMatchObject({ kind: 'line', line: `${command}${value(longest)}` })
+    expect(claudeModelControl[pick](registry, live, value(longest + 1))).toEqual({ kind: 'refused', why: NOT_OFFERED })
+  })
 })

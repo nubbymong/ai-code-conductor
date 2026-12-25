@@ -98,7 +98,7 @@ import { describe, it, expect, vi } from 'vitest'
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'fs'
 import { resolve } from 'path'
 import { Terminal } from '@xterm/headless'
-import { readXtermScreen, readCodexScreen, codexTitleBusy, codexFooterModels, type CodexFooterModels, type ScreenLine } from '../../../src/shared/codex-screen'
+import { readXtermScreen, readCodexScreen, codexTitleBusy, codexFooterModels, type CodexFooterModels, type ScreenLine, codexFooterReading } from '../../../src/shared/codex-screen'
 import { readClaudeScreen } from '../../../src/shared/claude-screen'
 
 // The clamp lives in the Watchdog's manager; these keep its imports inert.
@@ -589,12 +589,13 @@ describe('the screen corpus (helper/fixtures/screens)', () => {
       expect(TERRA).toEqual(['windows-bundled', 'windows-system'].flatMap((s) => ['after-reply', 'ready', 'wrapped-after-reply'].map((st) => `codex172-${s}-${st}`)))
     })
 
-    it.each(TERRA)('%s: one footer row names GPT-6.1 Terra; it reads ready and empty with no list and with the id, and not with a list that lacks it', async (name) => {
+    it.each(TERRA)('%s: one footer row names GPT-6.1 Terra; it reads ready and empty with no list and with the id; a list that lacks it reads no footer and types all the same (#880)', async (name) => {
       const { screens, title } = await rowsOf(name)
       const lines = screens[screens.length - 1].lines
       expect(lines.filter((l) => TERRA_FOOTER.test(l.text)).map((l) => l.text.slice(0, 21))).toEqual([`  GPT-6.1 Terra low ${String.fromCharCode(0xb7)}`])
       for (const models of LISTS) expect(readCodexScreen(lines, models, { title: title ?? null }), String(models?.listed ?? null)).toEqual({ screen: 'ready', text: '' })
-      expect(readCodexScreen(lines, WITHOUT, { title: title ?? null })).toEqual({ screen: 'no-prompt', text: '' })
+      expect(readCodexScreen(lines, WITHOUT, { title: title ?? null })).toEqual({ screen: 'ready', text: '' })
+      expect(codexFooterReading(lines, WITHOUT)).toBeNull()
     }, 30_000)
   })
 

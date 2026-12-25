@@ -78,6 +78,9 @@ const h = vi.hoisted(() => ({
   hold: null as null | ((info: { read: boolean; nth: number }) => Promise<void> | undefined),
   /** The lines logWarn was given. */
   warns: [] as string[],
+  /** How many turns a stat from 'fs/promises' is held before it is made: a real
+   *  one is answered by Node's thread pool, after any number of turns. */
+  statTurns: 0,
 }))
 
 const DOMAIN = 'TESTDOM'
@@ -140,6 +143,15 @@ vi.mock('node:child_process', async (importOriginal) => {
   return { ...real, ...stubs, default: { ...real, ...stubs } }
 })
 
+vi.mock('fs/promises', async (importOriginal) => {
+  const real = await importOriginal<typeof import('fs/promises')>()
+  const stat = (async (...args: Parameters<typeof real.stat>) => {
+    for (let i = h.statTurns; i > 0; i--) await new Promise<void>((r) => setImmediate(r))
+    return real.stat(...args)
+  }) as typeof real.stat
+  return { ...real, stat, default: { ...real, stat } }
+})
+
 vi.mock('../../../src/main/debug-logger', async (importOriginal) => {
   const real = await importOriginal<typeof import('../../../src/main/debug-logger')>()
   return { ...real, logWarn: (m: string) => { h.warns.push(m) }, logInfo: () => {}, logError: () => {} }
@@ -151,7 +163,8 @@ vi.mock('../../../src/main/ipc/setup-handlers', () => ({
 }))
 
 import {
-  hardenDirAclWindows, hardenCredentialDir, forgetHardenedDir, atomicWriteSecure, copyCredentialFile,
+  hardenDirAclWindows, hardenCredentialDir, forgetHardenedDir, atomicWriteSecure,
+  upsertProfile, setPrimaryProfile, syncPrimaryCredentialsWithGlobal, _setRootsForTest,
   _icaclsCallsForTest, _resetAclStateForTest, REPROOF_FAILED_LOG,
 } from '../../../src/main/account-profiles'
 import { writeConfig, ensureConfigDir, getConfigDir, proveConfigDirOffThread } from '../../../src/main/config-manager'
@@ -218,6 +231,7 @@ beforeEach(() => {
   h.hold = null
   h.warns.length = 0
   h.onCall = null
+  h.statTurns = 0
   root = fs.mkdtempSync(path.join(os.tmpdir(), 'ccc-acl-memo-'))
   // The ten minutes are counted on performance.now(); the system clock (Date)
   // is faked beside it so a case can set it apart from the time that passed.
@@ -504,13 +518,29 @@ describe.runIf(process.platform === 'win32')('a write into a remembered folder t
     expect(started(() => expect(hardenDirAclWindows(dir)).toBe(true)), 'after a write that failed').toBe(1)
   })
 
-  it('a credential file copy that fails forgets its folder', () => {
+  it('a sign-in write that fails forgets its folder', () => {
     learnPair()
-    const { dir } = remembered('credentials')
-    const src = path.join(root, 'source.json')
-    fs.writeFileSync(src, '{}')
-    expect(() => copyCredentialFile(src, taken(dir, '.credentials.json'))).toThrow()
-    expect(started(() => expect(hardenDirAclWindows(dir)).toBe(true))).toBe(1)
+    // The app's one write of a sign-in into a profile from outside it: this
+    // computer's own, brought to the primary account when it is the newer one.
+    const id = 'profile-mabc123-a1b2c3'
+    const own = path.join(root, 'own', '.claude')
+    const email = '{"oauthAccount":{"emailAddress":"a@example.com"}}'
+    _setRootsForTest({ resourcesDir: root, sharedRoot: own })
+    try {
+      fs.mkdirSync(path.join(root, 'account-profiles', id), { recursive: true })
+      fs.mkdirSync(own, { recursive: true })
+      upsertProfile({ id, name: '', accountEmail: 'a@example.com', createdAt: 1 })
+      setPrimaryProfile(id)
+      fs.writeFileSync(path.join(root, 'account-profiles', id, '.claude.json'), email)
+      fs.writeFileSync(path.join(root, 'own', '.claude.json'), email)
+      fs.writeFileSync(path.join(own, '.credentials.json'), '{"claudeAiOauth":{"expiresAt":1}}')
+      const { dir } = remembered(path.join('account-profiles', id, '.claude'))
+      taken(dir, '.credentials.json')
+      expect(syncPrimaryCredentialsWithGlobal()).toBe('none')
+      expect(started(() => expect(hardenDirAclWindows(dir)).toBe(true))).toBe(1)
+    } finally {
+      _setRootsForTest(null)
+    }
   })
 
   /** The app's CONFIG folder, made and remembered as owner-only. */
@@ -698,9 +728,12 @@ describe.runIf(process.platform === 'win32')('a write to CONFIG meets a proof ma
     h.folders.set(keyOf(dir), f)
     resetCounts()
 
-    proveConfigDirOffThread()
+    // A busy machine answers the look for the folder late: the case waits for the
+    // proof itself, never for a number of turns.
+    h.statTurns = 200
+    const proof = proveConfigDirOffThread()
     expect(onMainThread(), 'the call itself starts nothing on this thread').toBe(0)
-    await settle()
+    await proof
     expect(onMainThread()).toBe(0)
     expect(h.asyncReads, 'the read, and the read that proves what the write made').toBe(2)
     expect(f.entries, 'a folder that was not owner-only is made so').toEqual(ownerOnly())
@@ -714,8 +747,8 @@ describe.runIf(process.platform === 'win32')('a write to CONFIG meets a proof ma
     learnPair()
     resetCounts()
     fs.rmSync(getConfigDir(), { recursive: true, force: true })
-    proveConfigDirOffThread()
-    await settle()
+    h.statTurns = 200
+    await proveConfigDirOffThread()
     expect(h.calls).toEqual([])
   })
 

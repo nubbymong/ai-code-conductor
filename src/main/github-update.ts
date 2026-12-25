@@ -535,8 +535,7 @@ function readSystemVersion(): string | null {
 /**
  * The update channel in effect: the saved choice, or else the running build's
  * channel (effectiveUpdateChannel). A beta or rc build with
- * no saved choice checks the beta channel from its first check. The verbose
- * logging baseline at start (index.ts) reads this too.
+ * no saved choice checks the beta channel from its first check.
  */
 export function getUpdateChannel(): UpdateChannel {
   let settings: SavedUpdateChannel | null = null

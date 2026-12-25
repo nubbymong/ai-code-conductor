@@ -41,7 +41,6 @@ vi.mock('../../../src/main/session-input', () => ({
 }))
 vi.mock('../../../src/main/help-workspace', () => ({ ensureHelpWorkspace: vi.fn(), helpWorkspaceDir: (dir: string) => `${dir}/help` }))
 vi.mock('../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => 'C:/res' }))
-vi.mock('../../../src/main/debug-capture', () => ({ logUserInput: vi.fn(), isDebugModeEnabled: () => true }))
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn() }))
 vi.mock('../../../src/main/legacy-version-manager', () => ({ isVersionInstalled: () => true, installVersion: vi.fn() }))
 vi.mock('../../../src/main/services/pty-integrity-monitor', () => ({ getPtyIntegrityMonitor: () => null }))
@@ -62,7 +61,7 @@ vi.mock('../../../src/main/provider-launch-gate', () => ({ providerLaunchRefusal
 const { IPC } = await import('../../../src/shared/ipc-channels')
 const { registerPtyHandlers, promptButtonModeIn, PROMPT_BUTTON_MAX_CHARS } = await import('../../../src/main/ipc/pty-handlers')
 const sessionInput = await import('../../../src/main/session-input')
-const debugCapture = await import('../../../src/main/debug-capture')
+const logger = await import('../../../src/main/debug-logger')
 const ptyManager = await import('../../../src/main/pty-manager')
 const { adoptRun } = await import('../../../src/main/sessions/session-directory')
 const { userKeysOf } = await import('../../../src/main/sessions/run-input')
@@ -80,7 +79,7 @@ beforeEach(() => {
   h.settings = null
   h.readThrows = false
   vi.mocked(sessionInput.submitPrompt).mockClear()
-  vi.mocked(debugCapture.logUserInput).mockClear()
+  for (const write of [logger.logInfo, logger.logWarn, logger.logError]) vi.mocked(write).mockClear()
   vi.mocked(ptyManager.writePty).mockClear()
 })
 
@@ -94,8 +93,8 @@ describe('pty:submitPrompt', () => {
     expect(await submit(fromApp, { sessionId: SID, text: 'explain this\nfile' })).toEqual({ outcome: 'sent' })
     expect(h.prompts).toEqual([{ sessionId: SID, text: 'explain this\nfile', mode: 'send' }])
     expect(ptyManager.writePty).not.toHaveBeenCalled()
-    // Debug capture is on in this file, and still the prompt's text is not captured.
-    expect(debugCapture.logUserInput).not.toHaveBeenCalled()
+    const said = [logger.logInfo, logger.logWarn, logger.logError].flatMap((write) => vi.mocked(write).mock.calls)
+    expect(JSON.stringify(said)).not.toContain('explain this')
   })
 
   it('[host] another sender, or a frame inside the window: nothing handed over', async () => {

@@ -8,13 +8,14 @@
  * the tab's account, let go of, and the tab marked closed (closedMark, in the
  * session directory).
  *
- * ONE caller: the pty:kill handler, for a close (ipc/pty-handlers.ts; T1
- * stays there, after this). A Restart's kill stays killPty with `restart`,
+ * ONE caller: the pty:kill handler, for a close or the sandbox setup's Stop
+ * (ipc/pty-handlers.ts; T1 stays there, after this). A Restart's kill stays killPty with `restart`,
  * and no sweep reaches here (killAllPty, gracefulExitAllPty, a quit's forced
  * kill, the update install): a sweep ends runs, never a tab.
  *
  * Names no provider.
  */
+import { forTabClose } from '../log-scope'
 import { killPty } from '../pty-manager'
 import { walkTabClose, type TabCloseCalls } from './release-table'
 import { markTabClosed } from './session-directory'
@@ -24,7 +25,9 @@ const TAB_CLOSE_ROWS: TabCloseCalls = {
   closedMark: (id) => markTabClosed(id),
 }
 
-/** The tab `sessionId` is closed: its run ends as a close, then what the tab holds goes. */
-export function closeTab(sessionId: string): void {
-  walkTabClose(TAB_CLOSE_ROWS, sessionId)
+/** The tab `sessionId` is closed: its run ends as a close, then what the tab holds goes. With `tabStays` (the sandbox
+ *  setup's Stop) what belongs with a tab still on screen is left. */
+export function closeTab(sessionId: string, tabStays = false): void {
+  // #849: the app log keeps each run's account, then, of a tab that is gone, nothing more.
+  forTabClose(sessionId, () => walkTabClose(TAB_CLOSE_ROWS, sessionId, tabStays), tabStays)
 }

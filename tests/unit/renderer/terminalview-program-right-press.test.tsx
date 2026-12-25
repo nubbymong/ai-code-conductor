@@ -4,7 +4,8 @@
  * acts on its own right press. terminal-input.test.ts proves the rule and the
  * signs of a copy; this file mounts the REAL TerminalView (xterm and IPC
  * mocked, the real provider packages composed) and proves the glue: what
- * reaches the program, what the app copies, and when its menu opens. After the
+ * reaches the program, what the app copies, and when its menu opens (and, at the
+ * end, what one wheel notch gives it, #874). After the
  * mount the clock is the test's own (setTimeout and performance.now faked), so
  * no assertion rests on how long a computer takes.
  */
@@ -78,6 +79,8 @@ const H = vi.hoisted(() => {
       el.appendChild(xterm)
       this.element = xterm
       this.screen = screen
+      // As the real xterm while the program tracks the mouse: the custom handler first, then one report.
+      xterm.addEventListener('wheel', (e) => { if (this.wheel?.(e) !== false) this.dataOut?.('\u001b[<65;1;1M') })
       // As the real xterm gives a key to the program (onKey): not Ctrl+Insert,
       // nor a Ctrl+Shift chord (xterm-keys-given-to-program.test.ts).
       xterm.addEventListener('keydown', (e) => {
@@ -90,10 +93,16 @@ const H = vi.hoisted(() => {
     onKey(cb: (e: { key: string; domEvent: KeyboardEvent }) => void) { this.keyOut = cb; return { dispose() {} } }
     loadAddon() {}
     dataOut: ((data: string) => void) | null = null
-    onData(cb: (data: string) => void) { this.dataOut = cb; return { dispose() {} } }
+    onData(cb: (data: string) => void) {
+      const before = this.dataOut
+      this.dataOut = before ? (data) => { before(data); cb(data) } : cb
+      return { dispose: () => { this.dataOut = before } }
+    }
+    input(data: string) { this.dataOut?.(data) }
+    wheel: ((e: Event) => boolean) | null = null
     onScroll() { return { dispose() {} } }
     attachCustomKeyEventHandler() {}
-    attachCustomWheelEventHandler() {}
+    attachCustomWheelEventHandler(cb: (e: Event) => boolean) { this.wheel = cb }
     registerLinkProvider() { return { dispose() {} } }
     refresh() {}
     paste(text: string) { this.pasted.push(text) }
@@ -160,6 +169,7 @@ vi.mock('../../../src/renderer/stores/sshCloseStore', () => ({ forgetSessionBrow
 vi.mock('../../../src/renderer/ptyTracker', () => ({
   hasSpawned: () => true,
   markSpawned: () => {},
+  markTakenOver: () => {},
   clearSpawned: () => {},
   killSessionPty: () => {},
 }))
@@ -184,7 +194,6 @@ vi.mock('../../../src/renderer/stores/pasteHintStore', () => {
   const st = { show: () => {}, notify: (id: string, notice: unknown) => { H.state.notices.push([id, notice]) } }
   return { usePasteHintStore: Object.assign((sel: any) => sel(st), { getState: () => st }) }
 })
-vi.mock('../../../src/renderer/utils/inputDiagnostics', () => ({ installInputDiagnostics: () => () => {}, describeBytes: () => '' }))
 vi.mock('../../../src/renderer/components/terminal', () => ({ ScrollToBottomButton: () => null }))
 vi.mock('../../../src/renderer/hooks/useStatuslineSubscription', () => ({ useStatuslineSubscription: () => {} }))
 vi.mock('../../../src/renderer/hooks/useEffortSubscription', () => ({ useEffortSubscription: () => {} }))
@@ -203,7 +212,6 @@ vi.mock('../../../src/renderer/hooks/useCursorLayerVisibility', () => ({ useCurs
     onData: vi.fn(() => () => {}),
     onExit: vi.fn(() => () => {}),
   },
-  inputDebug: { enabled: vi.fn(async () => false), log: vi.fn() },
   clipboard: { readText: vi.fn(async () => 'hello'), writeProgramCopy: vi.fn(async () => true) },
   ssh: { onSessionInfo: vi.fn(() => () => {}), onFlowState: vi.fn(() => () => {}) },
 }
@@ -777,7 +785,6 @@ describe('a copy a program sends to the terminal', () => {
 
   it('what is copied goes to no log', async () => {
     const consoles = (['log', 'info', 'warn', 'error', 'debug'] as const).map((level) => vi.spyOn(console, level).mockImplementation(() => {}))
-    vi.mocked((window as any).electronAPI.inputDebug.log).mockClear()
     try {
       const term = await mount({ ssh: true })
       await click(term)
@@ -785,7 +792,7 @@ describe('a copy a program sends to the terminal', () => {
       await pass(2001)
       await copies(term, 'a second secret, dropped')
       expect(written()).toHaveBeenCalledTimes(1)
-      const logged = JSON.stringify([...consoles.map((c) => c.mock.calls), vi.mocked((window as any).electronAPI.inputDebug.log).mock.calls])
+      const logged = JSON.stringify(consoles.map((c) => c.mock.calls))
       expect(logged).not.toContain('secret')
     } finally {
       consoles.forEach((c) => c.mockRestore())
@@ -896,5 +903,42 @@ describe('a copy a program sends to the terminal', () => {
     expect(written()).toHaveBeenCalledTimes(1)
     expect(hinted()).toEqual([])
     expect(H.sessionState.sessions[0]).not.toMatchObject({ programCopyHinted: true })
+  })
+})
+
+// #874: the wheel over a program that tracks the mouse. The view's part is which tab is given what its assistant states
+// (components/terminal/wheelReports.ts counts; wheel-reports-xterm.test.ts runs it through the real xterm). The screen here
+// is 480 px high over 24 rows: a notch is 2.5 rows, so two are 5.
+describe('the wheel in a tab whose program tracks the mouse', () => {
+  const notch = (term: any, over: WheelEventInit = {}) => {
+    const event = new WheelEvent('wheel', { deltaY: 100, bubbles: true, cancelable: true, ...over })
+    Object.defineProperty(event, 'wheelDeltaY', { value: -120 })
+    term.screen.dispatchEvent(event)
+  }
+  /** The reports two notches give the program, as main is asked to write them. */
+  const twoNotches = async (tab: Tab, over: WheelEventInit = {}): Promise<number> => {
+    const term = await mount(tab)
+    const write = (window as any).electronAPI.pty.write
+    write.mockClear()
+    notch(term, over)
+    notch(term, over)
+    return write.mock.calls.map((c: string[]) => c[1]).join('').split('\u001b[<65;').length - 1
+  }
+
+  it('a Codex tab is given the terminal\'s own distance', async () => {
+    expect(await twoNotches({ version: '0.179.0' })).toBe(5)
+  })
+
+  it('a Codex tab on another machine, whose version is not read, the same', async () => {
+    expect(await twoNotches({ ssh: true })).toBe(5)
+  })
+
+  it.each<[string, Tab, WheelEventInit]>([
+    ['a Claude Code tab', { provider: 'claude', version: '2.1.356' }, {}],
+    ['a plain or partner terminal, whatever its assistant', { shellOnly: true, version: '0.179.0' }, {}],
+    ['a Codex that moves three rows a report itself', { version: '0.161.0' }, {}],
+    ['a Codex tab with Shift held', { version: '0.179.0' }, { shiftKey: true }],
+  ])('%s: one report a notch, as before', async (_what, tab, over) => {
+    expect(await twoNotches(tab, over)).toBe(2)
   })
 })

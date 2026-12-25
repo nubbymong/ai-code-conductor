@@ -5,8 +5,8 @@
  * The worker's lifecycle (fork, exit, backoff, restart budget and its recovery,
  * manual restart, shutdown) is the one Supervisor's
  * (src/main/services/supervisor.ts), shared with the hooks and usage-index
- * services. What is kept here is the logging service's own: its health row and
- * log ring (createInitialHealth, appendLog, pushHealth via
+ * services. What is kept here is the logging service's own: its health row
+ * (createInitialHealth, pushHealth via
  * emit(SERVICE_HEALTH_UPDATE)), the worker's messages, the query layer and the
  * while-down buffer.
  *
@@ -41,12 +41,14 @@
  *
  * No default export (project convention).
  */
-import { createInitialHealth, computeThroughput, SERVICE_ID, SERVICE_LABEL, SERVICE_LOG_CAP } from '../../shared/service-health'
+import { createInitialHealth, computeThroughput, SERVICE_ID, SERVICE_LABEL } from '../../shared/service-health'
 import { IPC } from '../../shared/ipc-channels'
+import { logError } from '../debug-logger'
+import { logAt, type LogLevelWord } from '../log-at'
 import { isKeepDays, type KeepDays } from '../../shared/logs-retention'
 import { Supervisor } from '../services/supervisor'
 import { WORKER_OPEN_LIMIT_MS, WORKER_JOB_LIMIT_MS, HOLD_FOR_TEST_JOB, HOLD_FOR_TEST_MAX_MS } from './log-worker-transport'
-import type { ServiceHealth, ServiceLogEntry, DiagnosticsSnapshot, ThroughputSample } from '../../shared/service-health'
+import type { ServiceHealth, DiagnosticsSnapshot, ThroughputSample } from '../../shared/service-health'
 import type { ForkedTranscriptsWorker } from './fork-transcripts-worker'
 import type { ToTranscriptsWorker, FromTranscriptsWorker } from './log-worker-transport'
 
@@ -66,6 +68,8 @@ export interface LogSupervisorOptions {
 
 const DEFAULT_BUFFER_CAP_BYTES = 8 * 1024 * 1024
 const DEFAULT_QUERY_TIMEOUT_MS = 15_000
+/** A line of the worker's that names its own tag keeps it; one that names none is this service's. */
+const OWN_TAG = /^\[[^\]\r\n]{1,40}\]/
 // A rough byte estimate for the tiny lifecycle posts (run-start/run-end/
 // run-account/transcript-bind) so they count toward the buffer cap without an
 // expensive serialize. All buffered v2 messages are lifecycle-sized.
@@ -120,7 +124,6 @@ export class LogSupervisor {
   // Last (eventsTotal, ts) sample throughput was computed against. eventsTotal
   // here maps onto the worker's messagesTotal ingest counter. Reset on respawn.
   private prevThroughput: ThroughputSample | null = null
-  private log: ServiceLogEntry[] = []
   private worker: ForkedTranscriptsWorker | null = null
   private sup: Supervisor<ForkedTranscriptsWorker>
 
@@ -187,14 +190,14 @@ export class LogSupervisor {
       onExhausted: () => this.degradePermanently(),
       onRestartCount: (restarts) => { this.health = { ...this.health, restartCount: restarts } },
       onBudgetRestored: () => {
-        this.appendLog('info', 'budget-restored', 'transcripts worker stable; restart budget restored')
+        this.said('info', 'transcripts worker stable; restart budget restored')
         this.pushHealth()
       },
     })
   }
 
   getDiagnosticsSnapshot(): DiagnosticsSnapshot {
-    return { capturedAt: this.now(), services: [{ ...this.health, pid: this.workerPid() }], log: [...this.log] }
+    return { capturedAt: this.now(), services: [{ ...this.health, pid: this.workerPid() }] }
   }
 
   /** The worker's OS pid as it is now. A utility process has none until it has
@@ -211,16 +214,18 @@ export class LogSupervisor {
     }
   }
 
-  private appendLog(level: ServiceLogEntry['level'], code: string, message: string): void {
-    this.log.push({ ts: this.now(), serviceId: SERVICE_ID.logging, level, code, message })
-    if (this.log.length > SERVICE_LOG_CAP) this.log.splice(0, this.log.length - SERVICE_LOG_CAP)
+  /** An event the state line cannot say (a reason, a number, a time): one [logs] line. An event that only changes the
+   *  state (a worker forked, ready, answering again, crashed) is said by "[services] logging: a -> b" alone. */
+  private said(level: LogLevelWord, message: string): void {
+    logAt(level, `[logs] ${message}`)
   }
 
-  // Push the live snapshot to the renderer after every health mutation so the
-  // Conductor services pill reflects reality without polling. Guarded: the window
-  // may be gone during teardown.
+  // Says the row changed, after every health mutation. The app's one publisher
+  // builds the picture and decides whether the window hears it
+  // (services/service-registry.ts), so nothing is built here. Guarded: the
+  // window may be gone during teardown.
   private pushHealth(): void {
-    try { this.opts.emit(IPC.SERVICE_HEALTH_UPDATE, this.getDiagnosticsSnapshot()) } catch { /* window gone */ }
+    try { this.opts.emit(IPC.SERVICE_HEALTH_UPDATE, null) } catch { /* window gone */ }
   }
 
   private isListening(): boolean {
@@ -253,7 +258,6 @@ export class LogSupervisor {
       startedAt: null,
       state: this.restartingByUser || this.sup.getRestarts() > 0 ? 'restarting' : 'starting',
     }
-    this.appendLog('info', 'worker-up', `transcripts worker forked (restart ${this.sup.getRestarts()})`)
     // A fresh process has been told nothing and has said nothing: the ask starts here, with the opening's own limit.
     this.followSent = false
     this.retentionSent = null
@@ -321,7 +325,6 @@ export class LogSupervisor {
           host: 'utility-process',
           startedAt: this.now(),   // this worker's: each ready starts the uptime over
         }
-        this.appendLog('info', 'ready', 'transcripts worker ready (DB open)')
         this.flushBuffer()
         // A worker starts not following: only an on view is said again. After the
         // replay, so its catch-up pass reads the tails the replay just bound.
@@ -350,7 +353,8 @@ export class LogSupervisor {
         return
       }
       case 'log': {
-        this.appendLog(m.entry.level, 'worker', m.entry.message)
+        const message = String(m.entry.message)
+        logAt(m.entry.level, OWN_TAG.test(message) ? message : `[logs] ${message}`)
         this.pushHealth()
         return
       }
@@ -385,7 +389,7 @@ export class LogSupervisor {
         }
         // Un-correlated error: surface it on the pill (visible, never silent).
         this.health = { ...this.health, lastError: { message: m.message, ts: this.now() } }
-        this.appendLog('error', 'worker-error', m.message)
+        logError(`[logs] transcripts worker: ${m.message}`)
         this.pushHealth()
         return
       }
@@ -524,7 +528,7 @@ export class LogSupervisor {
         state: this.health.state === 'not-answering' ? 'not-answering' : 'degraded',
         dropsTotal: this.health.dropsTotal + dropped,
       }
-      this.appendLog('warn', 'buffer-overflow',
+      this.said('warn',
         `while-down buffer exceeded ${cap}B: dropped ${dropped} oldest message(s)`)
       this.pushHealth()
     }
@@ -608,7 +612,6 @@ export class LogSupervisor {
     const to = this.silentFrom ?? 'listening'
     this.silentFrom = null
     this.health = { ...this.withoutSilence(), state: to }
-    this.appendLog('info', 'answering', 'transcripts worker is answering again')
     if (to === 'listening') {
       this.flushBuffer()
       if (this.follow !== this.followSent) this.postFollow(this.follow)
@@ -630,7 +633,7 @@ export class LogSupervisor {
     this.firstPingAt = null
     this.lastPingAt = this.now() // pings go on every period from here, so a slow process can come back
     this.health = { ...this.health, state: 'not-answering', silentSince: since }
-    this.appendLog('error', 'not-answering', `transcripts worker has not answered since ${new Date(since).toISOString()}`)
+    this.said('error', `transcripts worker has not answered since ${new Date(since).toISOString()}`)
     this.rejectAllPending('transcripts worker is not answering')
     this.pushHealth()
   }
@@ -783,10 +786,9 @@ export class LogSupervisor {
     if (forkError) {
       // The fork itself failed (a restart): shown as a crash with the reason.
       this.health = { ...this.withoutSilence(), pid: null, startedAt: null, state: 'crashed', lastError: { message: `fork failed: ${forkError.message}`, ts: this.now() } }
-      this.appendLog('error', 'fork-failed', `transcripts worker could not be forked: ${forkError.message}`)
+      this.said('error', `transcripts worker could not be forked: ${forkError.message}`)
     } else {
       this.health = { ...this.withoutSilence(), pid: null, startedAt: null, state: 'crashed', lastError: { message: 'worker exited', ts: this.now() } }
-      this.appendLog('error', 'crashed', 'transcripts worker exited unexpectedly')
     }
     // Reject every in-flight query so no caller hangs on a dead worker.
     this.rejectAllPending('transcripts worker exited')
@@ -803,7 +805,7 @@ export class LogSupervisor {
   private degradePermanently(): void {
     this.stopAsking()
     this.restartingByUser = false
-    this.appendLog('error', 'degraded',
+    this.said('error',
       `transcripts worker failed to recover after ${this.sup.getRestarts()} restarts; indexing degraded (runs will not be recorded)`)
     this.health = { ...this.withoutSilence(), host: 'utility-process', state: 'degraded', restartCount: this.sup.getRestarts(), pid: null, startedAt: null }
     // Free the dead worker; there is nothing to fall back to.
@@ -825,7 +827,7 @@ export class LogSupervisor {
   manualRestart(serviceId: string): { ok: boolean; reason?: string } {
     if (serviceId !== SERVICE_ID.logging) return { ok: false, reason: 'unknown-service' }
     if (this.sup.isShuttingDown()) return { ok: false, reason: 'shutting-down' }
-    this.appendLog('info', 'manual-restart', 'manual restart requested')
+    this.said('info', 'manual restart requested')
     // What waited on the old process fails at once, its ask ends, and the row reads restarting from this press to ready
     // (not the starting of a first start, and not a crash's restart count). The old process's late words and exit are
     // already nobody's: its words fail the `from` check, its exit the supervisor's.

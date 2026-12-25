@@ -24,6 +24,8 @@ export const STATES = {
   'left-out': { word: 'left out', means: 'a saved argument was left out of the start' },
   'not-started': { word: 'did not start', means: 'the newest session of the account was refused before it started' },
   'started-unchecked': { word: 'started unchecked', means: 'the newest session of the account started with something not checked' },
+  'ticked': { word: 'ticked', means: 'chosen: the press brings it back' },
+  'unticked': { word: 'not ticked', means: 'left out of the press' },
 } as const satisfies Readonly<Record<string, { word: string; means: string }>>
 
 export type StateId = keyof typeof STATES

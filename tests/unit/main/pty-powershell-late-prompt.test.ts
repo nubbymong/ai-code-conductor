@@ -58,7 +58,7 @@ vi.mock('electron', () => ({
 vi.mock('../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => h.res, getDataDirectory: () => os.tmpdir(), registerSetupHandlers: () => {}, writeCliSetupPty: () => {} }))
 vi.mock('../../../src/main/debug-logger', () => {
   const sink = (...a: unknown[]) => { h.logs.push(a.map(String).join(' ')) }
-  return { logInfo: sink, logWarn: sink, logError: sink, logDebug: sink }
+  return { logInfo: sink, logWarn: sink, logError: sink }
 })
 vi.mock('../../../src/main/spawn-claude-command', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../../src/main/spawn-claude-command')>()
@@ -90,7 +90,7 @@ vi.mock('../../../src/main/canvas/canvas-plugin', () => ({ ensureCanvasPlugin: (
 vi.mock('../../../src/main/hooks', () => ({ getGateway: () => null, isExactBindSourceActive: () => true }))
 vi.mock('../../../src/main/hooks/session-hooks-writer', () => ({ injectHooks: () => {} }))
 vi.mock('../../../src/main/hooks/per-session-settings', () => ({
-  writeLocalSessionSettings: () => h.files.settings, removeLocalSessionSettings: () => {},
+  writeLocalSessionSettings: () => h.files.settings, sessionLaunchedWithoutAppStatusLine: () => true, removeLocalSessionSettings: () => {},
   writeLocalSessionMcpConfig: () => h.files.mcp, removeLocalSessionMcpConfig: () => {}, removeLocalSessionStatusUrl: () => {},
 }))
 vi.mock('../../../src/main/claude-account-identity', () => ({

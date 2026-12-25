@@ -76,7 +76,7 @@ vi.mock('child_process', async (importOriginal) => {
   }
 })
 vi.mock('../../../src/main/debug-logger', () => ({
-  logInfo: () => {}, logError: () => {}, logDebug: () => {},
+  logInfo: () => {}, logError: () => {},
   logWarn: (...a: unknown[]) => { h.warns.push(a.map(String).join(' ')) },
 }))
 vi.mock('../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => h.res, getDataDirectory: () => h.res, registerSetupHandlers: () => {}, writeCliSetupPty: () => {} }))

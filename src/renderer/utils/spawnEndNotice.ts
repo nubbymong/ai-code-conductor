@@ -16,11 +16,13 @@
 // launch started nothing, whose config now runs elsewhere and is not a Multi
 // Spawn config) is such a start too, and is said the same way.
 //
-// The new view may not be listening yet: a view whose pane is hidden (the
-// partner pane showing) starts only when it is first shown. So a report
-// nobody hears is KEPT, one per session (a newer one replaces it), and handed
-// to the view when it starts listening; a session that goes (closed, or a
-// Restart that starts it afresh) drops it (forgetSpawnEnd, from ptyTracker).
+// The new view may not be listening yet: a view listens once its pane has a
+// size, and a hidden one (the partner pane showing) that was not asked to
+// start now (components/terminal/coveredPane.ts useStartNowStore) has none
+// until it is first shown. So a report nobody hears is KEPT, one per session
+// (a newer one replaces it), and handed to the view when it starts listening;
+// a session that goes (closed, or a Restart that starts it afresh) drops it
+// (forgetSpawnEnd, from ptyTracker).
 
 type Listener = (line: string | null) => void
 

@@ -12,7 +12,10 @@ vi.mock('../../../src/main/ipc/channel-handlers', () => ({ pushAttention: vi.fn(
 vi.mock('../../../src/main/session-signals/hooks', () => ({ onHookEvent: () => () => {} }))
 
 const { routeAttentionEvent, startAttentionSource, _resetAttentionSourceForTest } = await import('../../../src/main/attention-source')
-const { questionScreenKey, QUESTION_READ_DELAY_MS } = await import('../../../src/main/question-watch')
+const { questionScreenKey, watchKeptScreen, watchQuestionScreen, QUESTION_READ_DELAY_MS } = await import('../../../src/main/question-watch')
+const { openSession, markTabClosed } = await import('../../../src/main/sessions/session-directory')
+const { pendingQuestions } = await import('../../../src/main/attention-state')
+const { pushAttention } = await import('../../../src/main/ipc/channel-handlers')
 const { emitSessionOutput } = await import('../../../src/main/session-output')
 const { walkCleanup } = await import('../../../src/main/sessions/release-table')
 const { ClaudeProvider } = await import('../../../src/main/providers/claude')
@@ -671,8 +674,13 @@ describe('each package reads its own screen', () => {
     }
     expect(await read(APPROVAL)).toEqual({ shows: 'question' })
     expect(await read(COMPOSER)).toEqual({ shows: 'none', composer: true })
+    // A reply that quotes the words of a question, over a prompt that takes keys: the composer is on screen.
+    expect(await read(['  Would you like to run the following command?', '', ...COMPOSER])).toEqual({ shows: 'question', composer: true })
+    // #880: a prompt row with no footer under it is no composer to go by here either.
+    expect(await read(['  Would you like to run the following command?', '', COMPOSER[0]])).toEqual({ shows: 'question' })
     expect(await read(FOLDER)).toEqual({ shows: 'question', unhooked: true })
-    expect(await read([...COMPOSER, '  a row under it', '  and another'])).toEqual({ shows: null, composer: true })
+    // #880: a composer on its footer is a composer, whatever stands under the footer: no question.
+    expect(await read([...COMPOSER, '  a row under it', '  and another'])).toEqual({ shows: 'none', composer: true })
     expect(await read(['just some text'])).toEqual({ shows: null })
     screen.close(SID)
     expect(await screen.readQuestion!(SID)).toBeNull()
@@ -705,6 +713,9 @@ describe('each package reads its own screen', () => {
       expect(await screen.readQuestion!(SID)).toEqual({ shows: 'none', composer: true })
       answer = { ok: false, reason: 'not at the prompt (why: blocking-words (20 rows read, 0 under the prompt box))' }
       expect(await screen.readQuestion!(SID)).toEqual({ shows: 'question' })
+      // Rows under the prompt box tell that one is drawn (#871), so the words are a draft's or a hint's.
+      answer = { ok: false, reason: 'not at the prompt (why: blocking-words (20 rows read, 2 under the prompt box))' }
+      expect(await screen.readQuestion!(SID)).toEqual({ shows: 'question', composer: true })
       answer = { ok: false, reason: 'not at the prompt (why: no-prompt-box (20 rows read, 0 under the prompt box))' }
       expect(await screen.readQuestion!(SID)).toEqual({ shows: null })
       answer = { ok: false, reason: 'not at the prompt (why: no-rows (0 rows read, 0 under the prompt box))' }
@@ -745,6 +756,46 @@ describe('the app\'s wiring', () => {
     expect(reads, 'nothing more is read after the composer, keys or not').toBe(n)
     codex.runScreen.close(SID)
   })
+
+  // Codex draws its start screen (its header, then "loading", the folder or what it resumes) before its questions, and
+  // the screen under it is no composer yet: the run's start stays watched until a composer is seen.
+  const G = String.fromCharCode(0x203a)
+  const D = String.fromCharCode(0xb7)
+  const DIM = (words: string): string => `${G} \x1b[2m${words}\x1b[22m`
+  const header = (second: string): string[] => ['', '  >_ OpenAI Codex (v0.179.0)', `     ${second}`, '', '', DIM('Ask Codex to do anything'), '', '  ? for shortcuts']
+  const START: Array<[string, string[]]> = [
+    ['"loading"', header('loading')],
+    ['the folder, its placeholder dim', header('~\\demo')],
+    [`"Resuming session${String.fromCharCode(0x2026)}"`, header(`Resuming session${String.fromCharCode(0x2026)}`)],
+    ['"Waiting for startup"', ['  >_ OpenAI Codex (v0.179.0)', '     loading', '', `${G} first line`, '', `  Waiting for startup  ${D} esc cancel`]],
+  ]
+  // "Resume paused goal?": Codex centres it over the prompt and its footer (72 columns at most, here from column 29 of 130).
+  const goal = ['Resume paused goal?', 'Goal: keep the change small', '', `${G} 1. Resume goal   Mark it active and continue when idle`, '  2. Leave paused  Keep it paused; use /goal resume later', '', `enter select ${D} esc back`]
+  const ASKS: Array<[string, string[]]> = [
+    ['the folder question', ['  Folder access', '  /work/project', `${G} 1. Open restricted`, '  2. Quit', `  enter continue ${D} esc back`]],
+    ['"Resume paused goal?"', [...goal.map((row) => (row ? ' '.repeat(29) + row : '')), '', DIM('Ask Codex to do anything'), '', `  gpt-6-astra medium ${D} /work/project`]],
+  ]
+  it.each(START.flatMap(([start, rows]) => ASKS.map(([ask, question]) => [start, ask, rows, question] as const)))(
+    'the start screen %s shown for longer than the read delay, then %s: Needs you comes', async (_start, _ask, rows, question) => {
+      const codex = new CodexProvider()
+      let mark = false
+      startAttentionSource({
+        assistantOf: () => codex,
+        push: (_s, on) => { mark = on },
+        readScreen: async (id) => codex.runScreen.readQuestion!(id),
+        screenRuns: (sink) => codex.runScreen.onRun!(sink),
+      })
+      const show = async (lines: readonly string[]): Promise<void> => {
+        emitSessionOutput(win, SID, '\x1b[2J\x1b[H' + lines.join('\r\n'), { screen: codex.runScreen })
+        await later(2_000)
+      }
+      codex.runScreen.open(SID, { cols: 130, rows: 30, write: () => {}, current: () => true, clamp: (d) => d })
+      await show(rows)
+      expect(mark, 'the start screen alone raises nothing').toBe(false)
+      await show(question)
+      expect(mark).toBe(true)
+      codex.runScreen.close(SID)
+    })
 
   it('a new run is still read at its output while its screen gives no reading', async () => {
     let reads = 0
@@ -791,5 +842,492 @@ describe('the way round the guide gives for a mark with no question on the scree
     const known = APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'known-issues')!.body
     expect(known).toContain('Workaround: with no question on the screen, type a letter in the tab and delete it; the mark goes a few seconds later.')
     expect(known).not.toMatch(/left arrow/i)
+  })
+})
+
+describe('the reads in a row that gave no screen', () => {
+  it('are counted again from a reading that says something of the question', async () => {
+    const replies: Array<ScreenQuestionReading | null> = [...Array<null>(9).fill(null), Q, ...Array<null>(9).fill(null), GONE]
+    let reads = 0
+    watchQuestionScreen(SID, { read: async () => { reads++; return replies.shift() ?? null }, asOf: () => 0, unseen: () => false, apply: () => 'again' })
+    for (let i = 0; i < 60; i++) await drawn()
+    // Nine that gave nothing, one that said something, nine more, one more, and then ten before it is left alone.
+    expect([reads, replies.length]).toEqual([30, 0])
+  })
+})
+
+// #871: a session this app did not start (taken over after an update or a crash, or attached to on another machine) may
+// stand at a question that no event of this run will tell of. Its screen is read for one.
+describe.each(ASSISTANTS)('a session this app did not start: %s', (_name, facts, turn) => {
+  const closed = (): void => { walkCleanup(new Proxy({}, { get: () => () => {} }) as never, SID) }
+  function kept() {
+    let reading: ScreenQuestionReading | null = null
+    let reads = 0
+    let mark = false
+    let raised = 0
+    let slow = 0
+    let runs: (sessionId: string, open: boolean) => void = () => {}
+    const opts = {
+      assistantOf: () => facts,
+      push: (_s: string, on: boolean) => { if (on) raised++; mark = on },
+      readScreen: async () => {
+        reads++
+        const seen = reading
+        if (slow) await new Promise((r) => setTimeout(r, slow))
+        return seen
+      },
+      screenRuns: (sink: (sessionId: string, open: boolean) => void) => { runs = sink },
+      setTimer: () => 0 as unknown as ReturnType<typeof setTimeout>,
+      clearTimer: () => {},
+    }
+    // What an earlier case held for this tab is let go of, so each case stands on its own holds.
+    closed()
+    openSession(SID)
+    startAttentionSource(opts)
+    return {
+      send: (...events: HookEvent[]) => { for (const e of events) routeAttentionEvent(e, opts) },
+      shows: (r: ScreenQuestionReading | null) => { reading = r },
+      takes: (ms: number) => { slow = ms },
+      run: (open: boolean) => runs(SID, open),
+      reads: () => reads,
+      marked: () => mark,
+      raised: () => raised,
+      key: () => questionScreenKey(SID, '\r'),
+    }
+  }
+  const call = (event: string): HookEvent => ev(event, { tool: 'Bash', call: 'c1', turn })
+  const asked = (): HookEvent[] => [call('PreToolUse'), ev('PermissionRequest', { tool: 'Bash', turn })]
+
+  it('a question on its screen raises Needs you once; the screen alone ends it, not a hook event', async () => {
+    const s = kept()
+    s.shows(Q)
+    watchKeptScreen(SID)
+    await drawn()
+    await drawn()
+    await drawn()
+    expect(s.marked()).toBe(true)
+    expect(s.raised()).toBe(1)
+    // Events of the run, none of them of this question.
+    s.send(ev('PreToolUse', { tool: 'Bash', call: 'c9', turn }), ev('PostToolUse', { tool: 'Bash', call: 'c9', turn }), ev('Stop', { turn }))
+    expect(s.marked()).toBe(true)
+    s.shows(GONE)
+    s.key()
+    await drawn()
+    expect(s.marked()).toBe(false)
+  })
+
+  it('the same question told by an event its holder queued is kept once, whichever of the two comes first', async () => {
+    for (const eventFirst of [true, false]) {
+      const s = kept()
+      s.shows(Q)
+      if (eventFirst) s.send(...asked())
+      watchKeptScreen(SID)
+      await drawn()
+      if (!eventFirst) s.send(...asked())
+      await drawn()
+      expect(s.marked(), String(eventFirst)).toBe(true)
+      // One question, the event's: none is left beside it from the screen.
+      expect(pendingQuestions.get(SID)?.map((q) => q.kind), String(eventFirst)).toEqual(['approval'])
+      // The mark is sent once where the event tells of it first; where the screen does, the event sends the same state again.
+      expect(s.raised(), String(eventFirst)).toBe(eventFirst ? 1 : 2)
+      _resetAttentionSourceForTest()
+    }
+  })
+
+  it('a tab closed while its screen still says nothing leaves no watch', async () => {
+    const s = kept()
+    s.shows(NEITHER)
+    watchKeptScreen(SID)
+    await drawn()
+    expect(s.reads()).toBe(1)
+    closed()
+    s.shows(Q)
+    await drawn()
+    s.key()
+    await drawn()
+    expect([s.reads(), s.marked()]).toEqual([1, false])
+  })
+
+  it('a tab closed while the question is up leaves no watch and no mark', async () => {
+    const s = kept()
+    s.shows(Q)
+    watchKeptScreen(SID)
+    await drawn()
+    expect(s.marked()).toBe(true)
+    closed()
+    expect(pushAttention).toHaveBeenLastCalledWith(SID, false)
+    expect(pendingQuestions.has(SID)).toBe(false)
+    const n = s.reads()
+    await drawn()
+    s.key()
+    await drawn()
+    expect(s.reads()).toBe(n)
+  })
+
+  it('a tab closed before its screen is asked for gets no watch', async () => {
+    const s = kept()
+    markTabClosed(SID)
+    s.shows(Q)
+    watchKeptScreen(SID)
+    await drawn()
+    expect([s.reads(), s.marked()]).toEqual([0, false])
+  })
+
+  it('a session that draws nothing after it is asked for is read all the same', async () => {
+    const s = kept()
+    s.shows(Q)
+    watchKeptScreen(SID)
+    await later()
+    expect([s.reads(), s.marked()]).toEqual([1, true])
+  })
+
+  it('at its prompt it is read once and left alone', async () => {
+    const s = kept()
+    s.shows(GONE)
+    watchKeptScreen(SID)
+    await drawn()
+    s.key()
+    await drawn()
+    await drawn()
+    expect([s.reads(), s.marked()]).toEqual([1, false])
+  })
+
+  it.each([['says nothing', NEITHER], ['gives no reading', null]] as const)('a screen that %s raises nothing, and is read a few times and then left alone', async (_how, reading) => {
+    const s = kept()
+    s.shows(reading)
+    watchKeptScreen(SID)
+    for (let i = 0; i < 40; i++) await drawn()
+    expect([s.reads(), s.marked()]).toEqual([10, false])
+  })
+
+  // A Codex take-over and a tab that attaches both open the run's screen first, and only then ask for it to be read as kept.
+  it('a run\'s own start watch, opened before, gives way to it', async () => {
+    const s = kept()
+    s.shows(Q)
+    s.run(true)
+    watchKeptScreen(SID)
+    await drawn()
+    await drawn()
+    expect([s.marked(), s.raised()]).toEqual([true, 1])
+    s.run(false)
+    expect(s.marked()).toBe(false)
+  })
+
+  it('a session this app starts is not touched: a question on a new run\'s screen is still its hooks\' to tell', async () => {
+    const s = kept()
+    s.shows(Q)
+    s.run(true)
+    await drawn()
+    await drawn()
+    expect(s.marked()).toBe(false)
+    s.run(false)
+  })
+
+  // However the session draws, its screen is not read for as long as nobody is there: a reading that says neither counts, and a
+  // question the screen has shown waits for a key or an event.
+  const forty = async (): Promise<void> => { for (let i = 0; i < 40; i++) await drawn() }
+
+  it('after its screen raised a question, a screen that says neither is read only when a key asks, ten times at most', async () => {
+    const s = kept()
+    s.shows(Q)
+    watchKeptScreen(SID)
+    await drawn()
+    s.shows(NEITHER)
+    await forty()
+    expect([s.reads(), s.marked()], 'nothing can have ended it').toEqual([1, true])
+    s.key()
+    await forty()
+    expect([s.reads(), s.marked()]).toEqual([11, true])
+  })
+
+  it('with a hook\'s question open, a screen that says neither is read as in any session: ten times, then left alone', async () => {
+    for (const eventFirst of [true, false]) {
+      const s = kept()
+      s.shows(NEITHER)
+      if (eventFirst) s.send(...asked())
+      watchKeptScreen(SID)
+      if (!eventFirst) s.send(...asked())
+      await forty()
+      expect([s.reads(), s.marked()], String(eventFirst)).toEqual([10, true])
+      _resetAttentionSourceForTest()
+    }
+  })
+
+  it('a question that stands on its screen is read once, until a key or an event', async () => {
+    const s = kept()
+    s.shows(Q)
+    watchKeptScreen(SID)
+    await forty()
+    expect([s.reads(), s.marked()]).toEqual([1, true])
+    s.send(call('PostToolUse'))
+    await forty()
+    expect([s.reads(), s.marked()]).toEqual([2, true])
+    s.key()
+    await later(3_000)
+    await forty()
+    expect([s.reads(), s.marked()]).toEqual([3, true])
+  })
+
+  it('a mark its screen raised goes once the question does, after reads that gave no screen', async () => {
+    const s = kept()
+    s.shows(Q)
+    watchKeptScreen(SID)
+    await drawn()
+    s.shows(null)
+    for (let i = 0; i < 12; i++) await drawn()
+    s.shows(GONE)
+    for (let i = 0; i < 10; i++) await drawn()
+    s.send(call('PostToolUse'))
+    await drawn()
+    expect(s.marked()).toBe(false)
+  })
+
+  it('once a hook has told of a question, the screen raises none of its own: not from a reading asked before the answer, nor later', async () => {
+    for (const eventFirst of [true, false]) {
+      const s = kept()
+      s.takes(300)
+      s.shows(Q)
+      if (eventFirst) s.send(...asked())
+      watchKeptScreen(SID)
+      draw()
+      await later(QUESTION_READ_DELAY_MS)
+      expect(s.reads(), String(eventFirst)).toBe(1)
+      if (!eventFirst) s.send(...asked())
+      s.send(call('PostToolUse'))
+      expect(s.marked(), String(eventFirst)).toBe(false)
+      await later()
+      await drawn()
+      expect([s.marked(), pendingQuestions.has(SID)], String(eventFirst)).toEqual([false, false])
+      _resetAttentionSourceForTest()
+    }
+  })
+
+  // A holder that comes late over a slow link can hand over the request and its answer in one go, before the next reading.
+  it('an event that tells of the question takes the screen\'s place at once: its answer ends the mark, whatever is read next', async () => {
+    const s = kept()
+    s.shows(Q)
+    watchKeptScreen(SID)
+    await drawn()
+    expect(s.marked()).toBe(true)
+    s.shows(NEITHER)
+    s.send(...asked(), call('PostToolUse'))
+    await drawn()
+    expect([s.marked(), pendingQuestions.has(SID)]).toEqual([false, false])
+  })
+
+  it('an event reads the screen for a mark of the screen\'s own, drawn before the event or after it', async () => {
+    const s = kept()
+    s.shows(Q)
+    watchKeptScreen(SID)
+    await drawn()
+    s.shows(GONE)
+    // The event ends nothing by itself, and no more is drawn after it.
+    s.send(ev('Stop', { turn }))
+    expect(s.marked()).toBe(true)
+    await later()
+    expect(s.marked()).toBe(false)
+  })
+})
+
+// #871: the same, through each package's own reading of a screen. A reply that only quotes the words of a question, above a
+// prompt that takes keys, is no question: the CLI's own questions take its prompt's place.
+describe('a session this app did not start, its screen read by its package', () => {
+  const G = String.fromCharCode(0x203a)
+  const D = String.fromCharCode(0xb7)
+  const BULLET = String.fromCharCode(0x2022)
+  const CODEX_FOOTER = `  gpt-6-astra medium ${D} /work/project`
+  const codexReply = (quoted: string): string[] => [`${G} what did you do`, '', `${BULLET} Here is what I found.`, quoted, '', `${G} Explain this codebase`, '', CODEX_FOOTER]
+  /** Each phrase the typing rule reads as a question, as a row of a reply. */
+  const CODEX_PHRASES = [
+    '  Do you trust the contents of this directory?',
+    '  Trust this folder?',
+    '  Press enter to continue',
+    '  Press enter to confirm or esc to go back',
+    '  Would you like to run the following command?',
+    '  Would you like to send input to the existing terminal?',
+    '  Do you want to approve network access?',
+    '  Would you like to grant these permissions?',
+    '  Would you like to make the following edits?',
+    '  The deploy step needs your approval before it runs.',
+    '  Hooks need review',
+    '  1 hook needs review before it can run',
+    '  Press t to trust all',
+    '  Enable full access?',
+    '  Question 1/1 (1 unanswered)',
+    '  enter to submit answer',
+    '  Submit with unanswered questions?',
+    '  Allow the conductor MCP server to run tool "canvas_render"?',
+    '  Set up the Codex agent sandbox',
+    '  1. Try new model',
+  ]
+  const CODEX_COMMAND_APPROVAL = [`${G} remove the stale file`, '', `${BULLET} I will run the command.`, '', '  Would you like to run the following command?', '', '  $ rm stale.txt', '', `${G} 1. Yes, proceed (y)`, '  2. No, and tell Codex what to do differently (esc)', '', '  Press enter to confirm or esc to cancel']
+  const CODEX_TOOL_APPROVAL = [`${G} use the canvas`, '', `${BULLET} Calling conductor.canvas_render({"note":"x"})`, '  Field 1/1', '  Allow the conductor MCP server to run tool "canvas_render"?', `  ${G} 1. Allow                   Run the tool and continue.`, '    4. Cancel                  Cancel this tool call', '  enter to submit | esc to cancel']
+  const POINTER = String.fromCharCode(0x276f)
+  const CLAUDE_PHRASES = [
+    '  Is this a project you created or one you trust?',
+    '  Yes, I trust this folder',
+    '  No, continue without these permissions',
+    '  Do you trust the files in this folder?',
+    '  No, and tell Claude what to do differently',
+    '  WARNING: Loading development channels',
+    '  I am using this for local development',
+    '  Enter to confirm',
+    '  Esc to cancel',
+    '  Do you want to proceed?',
+    `  ${POINTER} 1. Yes`,
+  ]
+
+  function kept(facts: AttentionFacts, read: () => Promise<ScreenQuestionReading | null>) {
+    let reads = 0
+    let mark = false
+    let raised = 0
+    walkCleanup(new Proxy({}, { get: () => () => {} }) as never, SID)
+    openSession(SID)
+    startAttentionSource({
+      assistantOf: () => facts,
+      push: (_s, on) => { if (on) raised++; mark = on },
+      readScreen: async () => { reads++; return read() },
+      setTimer: () => 0 as unknown as ReturnType<typeof setTimeout>,
+      clearTimer: () => {},
+    })
+    return { seen: (): [reads: number, marked: boolean, raised: number] => [reads, mark, raised], key: () => questionScreenKey(SID, '\r') }
+  }
+
+  /** A Codex run's own screen, fed by its output as the app feeds it. */
+  function codex() {
+    const provider = new CodexProvider()
+    const screen = provider.runScreen
+    screen.onRun!(() => {})
+    screen.open(SID, { cols: 130, rows: 30, write: () => {}, current: () => true, clamp: (d) => d })
+    return {
+      ...kept(provider, () => screen.readQuestion!(SID)),
+      show: async (rows: string[]): Promise<void> => { emitSessionOutput(win, SID, '\x1b[2J\x1b[H' + rows.join('\r\n'), { screen }); await later() },
+      end: () => screen.close(SID),
+    }
+  }
+
+  /** Claude Code's screen, as its holder keeps it. */
+  function claude() {
+    const provider = new ClaudeProvider()
+    let rows = screens.READY
+    return {
+      ...kept(provider, () => provider.runScreen!.readQuestion!(SID, async () => ({ cols: 120, rows: rows.length, cut: false, title: null, lines: rows }))),
+      show: async (next: typeof rows): Promise<void> => { rows = next; await drawn() },
+    }
+  }
+
+  it.each(CODEX_PHRASES)('Codex: an answer that quotes "%s" above a ready prompt raises nothing and is read once', async (phrase) => {
+    const s = codex()
+    await s.show(codexReply(phrase))
+    watchKeptScreen(SID)
+    await s.show(codexReply(phrase))
+    s.key()
+    await s.show(codexReply(phrase))
+    expect(s.seen()).toEqual([1, false, 0])
+    s.end()
+  })
+
+  // A resumed conversation can be taken over while its tool servers start: the start-up row stands above the composer.
+  it('Codex: an answer that quotes the words of a question above its start-up row raises nothing', async () => {
+    const s = codex()
+    const phrase = '  The deploy step needs your approval before it runs.'
+    const starting = [`${G} what did you do`, '', `${BULLET} Here is what I found.`, phrase, '', `${BULLET} Starting MCP servers (0/2)`, '', `${G} Explain this codebase`, '', CODEX_FOOTER]
+    await s.show(starting)
+    watchKeptScreen(SID)
+    await s.show(starting)
+    await s.show(codexReply(phrase))
+    expect(s.seen().slice(1)).toEqual([false, 0])
+    s.end()
+  })
+
+  // Taken over at Codex's folder question: once it is answered the tool servers start, for longer than the reads allow.
+  it('Codex: the folder question answered, its mark ends at the start-up row, however long the tool servers take', async () => {
+    const s = codex()
+    await s.show(['  Folder access', '  /work/project', `${G} 1. Open restricted`, '  2. Quit', `  enter continue ${D} esc back`])
+    watchKeptScreen(SID)
+    await later()
+    expect(s.seen().slice(1)).toEqual([true, 1])
+    s.key()
+    for (let i = 0; i < 12; i++) await s.show([`${BULLET} Starting MCP servers (0/2)`, '', `${G} Explain this codebase`, '', CODEX_FOOTER])
+    await s.show(codexReply('Done.'))
+    expect(s.seen().slice(1)).toEqual([false, 1])
+    s.end()
+  })
+
+  it.each([
+    ['a turn runs', [`${BULLET} Working (3s ${D} esc to interrupt)`, '', `${G} Explain this codebase`, '', CODEX_FOOTER]],
+    ['a draft is wrapped onto two rows', [`${G} a long draft that the pane`, '  wraps onto a second row', '', CODEX_FOOTER]],
+  ])('Codex: a quoted phrase above the composer while %s raises nothing', async (_when, under) => {
+    const s = codex()
+    const reply = [`${G} what did you do`, '', `${BULLET} Here is what I found.`, '  The deploy step needs your approval before it runs.', '', ...under]
+    await s.show(reply)
+    watchKeptScreen(SID)
+    await s.show(reply)
+    expect(s.seen().slice(1)).toEqual([false, 0])
+    s.end()
+  })
+
+  it.each(CLAUDE_PHRASES)('Claude Code: an answer that quotes "%s" above a ready prompt raises nothing and is read once', async (phrase) => {
+    const s = claude()
+    const reply = [screens.plain(`${BULLET} Here is what I found.`), screens.plain(phrase), screens.plain(''), ...screens.READY]
+    await s.show(reply)
+    watchKeptScreen(SID)
+    await s.show(reply)
+    s.key()
+    await s.show(reply)
+    expect(s.seen()).toEqual([1, false, 0])
+  })
+
+  it.each(['press Enter to confirm', 'Esc to cancel'])('Claude Code: a draft left at its prompt that holds "%s" raises nothing: the prompt is on the screen', async (draft) => {
+    const s = claude()
+    const left = screens.READY.map((row) => (row.text === POINTER ? screens.plain(`${POINTER} ${draft}`) : row))
+    await s.show(left)
+    watchKeptScreen(SID)
+    await s.show(left)
+    expect(s.seen().slice(1)).toEqual([false, 0])
+  })
+
+  it('Claude Code: a draft with such words and no row under its box raises nothing', async () => {
+    const s = claude()
+    const box = screens.READY.findIndex((row) => row.text === POINTER)
+    const left = [...screens.READY.slice(0, box), screens.plain(`${POINTER} press Enter to confirm`), screens.READY[box + 1]]
+    await s.show(left)
+    watchKeptScreen(SID)
+    await s.show(left)
+    expect(s.seen().slice(1)).toEqual([false, 0])
+  })
+
+  it.each([['vim\'s normal mode', screens.VIM_NORMAL], ['a footer too tall to read as one', screens.TALL_TAIL]])('Claude Code: a permission answered onto a prompt box in %s ends Needs you', async (_what, after) => {
+    const s = claude()
+    await s.show(screens.TOOL_QUESTION)
+    watchKeptScreen(SID)
+    await later()
+    expect(s.seen().slice(1)).toEqual([true, 1])
+    s.key()
+    await s.show(after)
+    expect(s.seen().slice(1)).toEqual([false, 1])
+  })
+
+  it.each([['a command', CODEX_COMMAND_APPROVAL], ['a tool', CODEX_TOOL_APPROVAL]])('Codex: the approval of %s raises Needs you, and its answer ends it', async (_what, approval) => {
+    const s = codex()
+    await s.show(approval)
+    watchKeptScreen(SID)
+    await later()
+    expect(s.seen().slice(1)).toEqual([true, 1])
+    s.key()
+    await s.show(codexReply('Done.'))
+    expect(s.seen().slice(1)).toEqual([false, 1])
+    s.end()
+  })
+
+  it('Claude Code: a permission it asks for raises Needs you, and its answer ends it', async () => {
+    const s = claude()
+    await s.show(screens.TOOL_QUESTION)
+    watchKeptScreen(SID)
+    await later()
+    expect(s.seen().slice(1)).toEqual([true, 1])
+    s.key()
+    await s.show(screens.READY)
+    expect(s.seen().slice(1)).toEqual([false, 1])
   })
 })

@@ -18,6 +18,7 @@
  * machine's record, and the words table (shared/machine-reason-words.ts
  * MACHINE_SETUP_WORDS). PURE: no screen, no machine, no clock.
  */
+import { machineKind, type MachineKind } from './machine-kinds'
 import type { RemoteMachineView } from './remote-machines'
 import { MACHINE_REFUSAL_PLACES, MACHINE_SETUP_WORDS, sleepTimeText, type SetupNeedId, type SetupPlaceWords, type SetupWords } from './machine-reason-words'
 import type { PasteNotPastedReason } from './clipboard-paste'
@@ -239,7 +240,8 @@ export const PICTURE_MENDED_BY: Readonly<Partial<Record<PasteNotPastedReason, Se
 /** What a record says of a machine that bears on the words of a refused connection. */
 export interface RefusedMachine {
   os?: string
-  flavour?: string
+  /** A card's own word for its system, where there is no record's. */
+  kind?: MachineKind
   signIn?: 'key' | 'password'
 }
 
@@ -252,8 +254,9 @@ export interface RefusedMachine {
 export function refusalPlaceOf(m: RefusedMachine, how: ReachState | undefined, missed?: SignInMissed): string {
   // Nothing was given, so the machine refused nothing: no setting of its own is in question.
   if (how === 'sign-in' && missed === 'not-given') return ''
-  const places = m.os === 'Darwin'
+  const kind = m.kind ?? machineKind(m.os ?? '')
+  const places = kind === 'macos'
     ? how === 'refused' || how === 'sign-in' ? MACHINE_REFUSAL_PLACES['mac.connect'].slice(0, 1) : how === 'silent' ? MACHINE_REFUSAL_PLACES['mac.connect'] : []
-    : m.flavour === 'windows' && how === 'sign-in' && m.signIn !== 'password' && missed === undefined ? MACHINE_REFUSAL_PLACES['windows.connect-key'] : []
+    : kind === 'windows' && how === 'sign-in' && m.signIn !== 'password' && missed === undefined ? MACHINE_REFUSAL_PLACES['windows.connect-key'] : []
   return places.map((p) => `${p.lead}: ${(p.path ?? []).join(', ')}`).join('. ')
 }

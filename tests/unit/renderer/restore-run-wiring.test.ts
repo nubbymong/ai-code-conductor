@@ -25,7 +25,7 @@ describe('a restore begins the run and, once its tabs are in, runs it', () => {
     const saved = APP.slice(APP.indexOf('const resumeSaved = '), APP.indexOf('const beginRestoreRun = '))
     expect(saved.indexOf('beginRestoreRun()')).toBeGreaterThan(saved.indexOf('restoreUnsettledRef.current = true'))
     expect(saved.indexOf('beginRestoreRun()')).toBeLessThan(saved.indexOf('setPendingRestore(null)'))
-    expect(saved).toContain("runRestored(tabsIn, saved.sessions.map((s) => s.id), crashStoppedRef.current ? 'crash' : report)")
+    expect(saved).toContain("runRestored(tabsIn, saved.sessions.map((s) => s.id), crashStoppedRef.current ? 'crash' : report, silent)")
     const live = APP.slice(APP.indexOf('const resumeLive = '), APP.indexOf('const unaskedRestore = '))
     expect(live.indexOf('beginRestoreRun()')).toBeLessThan(live.indexOf('setPendingRestore(parts.rest)'))
     expect(live).toContain("runRestored(tabsIn, parts.live.sessions.map((s) => s.id), 'crash')")
@@ -33,9 +33,11 @@ describe('a restore begins the run and, once its tabs are in, runs it', () => {
 
   it('the run is given the tabs the restore put in the store, in tab order, with the one in front; it begins nothing for a restore that did not get them there', () => {
     const run = APP.slice(APP.indexOf('const runRestored = '), APP.indexOf('// The cover stands a while after the run ends'))
-    expect(flat(run)).toContain('const tabs = ok ? store.sessions.filter((s) => saved.has(s.id)).map((s) => s.id) : []')
+    // Not a tab that cannot open: it has nothing to bring back, and the cover would name it as an assistant's (2.1.3-beta.43).
+    expect(flat(run)).toContain('const tabs = ok ? store.sessions.filter((s) => saved.has(s.id) && unavailableAssistantOf(s) === undefined).map((s) => s.id) : []')
+    expect(flat(run)).toContain('stopHearing(ids.filter((id) => !tabs.includes(id)))')
     expect(flat(run)).toContain('if (tabs.length === 0) { stopHearing(ids); setRestoreRunOn(false); return }')
-    expect(flat(run)).toContain('await restoreRunner.run({ ids: tabs, front: store.activeSessionId })')
+    expect(flat(run)).toContain('await restoreRunner.run({ ids: tabs, front: store.activeSessionId, silent })')
   })
 
   it('the notice is told what ended after the run has ended, never before; a crash\'s, the crash way', () => {
@@ -93,8 +95,8 @@ describe('the restoring turn', () => {
     expect(APP).toMatch(/Failed to load saved sessions:', err\)[\s\S]*?\n      \}\r?\n\s*clearTimeout\(notesHold\)\r?\n\s*setSavedSessionsRead\(true\)/)
   })
 
-  it('a sign-in question of main waits under it: the dialog that would take a password is held at the restoring turn, like the launch dialogs', () => {
-    expect(APP).toContain("<RemoteSignInDialog suppressed={splashUp || turnGate === 'restoring'} />")
+  it('a sign-in question of main waits under it: the dialog that would take a password is held at the restoring turn and under the Resume sessions window, like the launch dialogs', () => {
+    expect(APP).toContain("<RemoteSignInDialog suppressed={splashUp || turnGate === 'restoring' || turnGate === 'resume'} />")
   })
 
   it('whether the notes run stays ahead is the value read when it was armed, not the machines page plan of this render', () => {

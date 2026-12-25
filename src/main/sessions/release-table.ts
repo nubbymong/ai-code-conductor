@@ -104,10 +104,11 @@ export const RELEASE_ROWS = [
   /** The channel paste queue: stop draining, drop what is pending (P1.5). Held: the queue's maker says so
    *  (session-input/index.ts pasteEnvelope). */
   { row: 'pastes', block: 'cleanup', held: true },
-  /** The status file, so the watcher's poll fan-out stays bounded. */
+  /** The status file, so the watcher's poll fan-out stays bounded. A session an update keeps is not over: its file stays, holding
+   *  its last status for its take-over (session-signals/status-file.ts cleanupStatusFile). */
   {
     row: 'statusFile', block: 'cleanup',
-    fixed: 'the CLI writes the file, not the app: there is no take in the app to hold it at',
+    fixed: 'the CLI writes the file too, and what its release does turns on whether the session is kept: there is no one take to hold it at',
   },
   /** The background context (sub-agent depth, main transcript anchor). Held: each of its four stores says so where
    *  it first takes the tab (background-context.ts). */
@@ -144,10 +145,10 @@ export const RELEASE_ROWS = [
   // Kill tail (T4).
   /** A close with no process left to report its end (it ended before, or a
    *  Restart's exit restarted its count and no next process started) is the
-   *  session's end on the Services page now (P3.16a Q5). */
+   *  session's end for the terminal check too (P3.16a Q5). */
   {
     row: 'integrityEnd', block: 'kill-tail',
-    fixed: 'a close with no process left ends the Services record with its event: more than a let-go, and its ' +
+    fixed: 'a close with no process left ends the terminal watch\'s record: more than a let-go, and its ' +
       'block reads what the run\'s end read',
   },
   // Process gone, before the session's end: run by the exit of THAT process (never by session id), in the order their
@@ -184,10 +185,10 @@ export const RELEASE_ROWS = [
     fixed: 'the renderer\'s rename takes a name for any id, bounded at 512 with the oldest evicted; a holding ' +
       'per id would not be bounded with it',
   },
-  /** The Services record: a Restart's mark restarts its count quietly; any other end ends it, with its event. */
+  /** The terminal watch's record: a Restart's mark restarts its count quietly; any other end ends it. */
   {
     row: 'servicesRecord', block: 'session-end',
-    fixed: 'the session\'s end restarts the record quietly or ends it with its event (resetSession or ' +
+    fixed: 'the session\'s end restarts the record quietly or ends it (resetSession or ' +
       'endSession, in the order test\'s releases)',
   },
   /** The gateway token and the three per-session files (each carries a token), unless an update keeps them. Keyed. */
@@ -201,7 +202,7 @@ export const RELEASE_ROWS = [
   { row: 'accountCapture', block: 'session-end-tail', keys: ['accountCapture'] },
   /** The account identity watch. Keyed, with the two rows that read it. */
   { row: 'accountWatch', block: 'session-end-tail', keys: ['accountWatch'] },
-  /** A token refresh in the shared profile home, backed up to the account's canonical copy (email-guarded). */
+  /** The profile's identity file, without token fields, kept in its identity folder (email-guarded). */
   { row: 'profileBackup', block: 'session-end-tail', keys: ['accountWatch'] },
   /** The freshest primary token, pushed back to the global home (freshest wins, email-guarded). */
   { row: 'credentialSync', block: 'session-end-tail', keys: ['accountWatch'] },
@@ -235,10 +236,15 @@ export const RELEASE_ROWS = [
   /** The tab's browser pane's view, closed with the tab even when the window did not ask (its pane closes it on its
    *  own unmount too). Held: webview-manager.ts says so when it opens a view for a tab the directory knows as open.
    *  Every kill that is not a Restart's walks this row, because the pty:kill handler takes it as the tab's close:
-   *  the sandbox setup toast's Stop (renderer/hooks/useSandboxNotice.ts) sends one while its tab stays, so a browser
-   *  pane showing on that tab loses its view until the pane navigates or mounts again (its next navigate finds no view
-   *  and opens one). Known, and left to a follow-up: that Stop's own kill reason, or the pane opening its view again. */
+   *  the sandbox setup toast's Stop (renderer/hooks/useSandboxNotice.ts, reason 'stop') is one while its tab stays, so
+   *  a browser pane showing on that tab loses its view until the pane navigates or mounts again (its next navigate
+   *  finds no view and opens one). Known, and left to a follow-up: the pane opening its view again. */
   { row: 'browserView', block: 'tab-close', held: true },
+  /** #848: the copy of what the window was sent for this tab (session-copy.ts), in memory only. It outlives the
+   *  program's exit, a Restart's kill, a sweep, and the sandbox setup's Stop, whose tab stays on screen with what it
+   *  showed (`staysWithTab`): it goes when the tab is closed. Held: the copy's own door says so where it begins one
+   *  (beginCopy, from pty:spawn). */
+  { row: 'earlierOutput', block: 'tab-close', held: true, staysWithTab: true },
   /** The tab's account, let go of, and the tab marked closed (no account is written until a spawn opens it again).
    *  The record goes once its session has ended and nothing of it is ending. */
   { row: 'closedMark', block: 'tab-close' },
@@ -393,9 +399,13 @@ export function walkKeys(held: ReadonlyArray<readonly [RunKey, () => void]>): vo
   for (const key of RUN_KEYS) for (const [k, release] of held) if (k === key) walkRow(`key ${key}`, release)
 }
 
-/** The tab's close: its rows, in order, once. */
-export function walkTabClose(rows: TabCloseCalls, sessionId: string): void {
-  for (const r of TAB_CLOSE) walkById(r, sessionId, () => rows[r.row as keyof TabCloseCalls](sessionId))
+/** The tab's close: its rows, in order, once. `tabStays`: the run is stopped and its tab stays on screen, so the rows
+ *  marked `staysWithTab` are left. */
+export function walkTabClose(rows: TabCloseCalls, sessionId: string, tabStays = false): void {
+  for (const r of TAB_CLOSE) {
+    if (tabStays && (r as { readonly staysWithTab?: boolean }).staysWithTab) continue
+    walkById(r, sessionId, () => rows[r.row as keyof TabCloseCalls](sessionId))
+  }
 }
 
 /** The blocks the session's end walks: what a tab holds under them, the session's end lets go of (heldRows with these:

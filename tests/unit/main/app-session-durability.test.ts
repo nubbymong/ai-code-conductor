@@ -25,6 +25,7 @@ const h = vi.hoisted(() => ({
     getLatestTranscriptPath: (id: string) => string | null
     getLastExactResumeTarget: (id: string) => string | null
     retainLastExact: (open: ReadonlySet<string>) => void
+    conversationUnknown: (id: string) => boolean
   },
   /** The logging worker's supervisor, null when logging is off. */
   supervisor: null as null | { query: (kind: string, args: Record<string, unknown>) => Promise<unknown[]> },
@@ -32,6 +33,8 @@ const h = vi.hoisted(() => ({
   heads: new Map<string, { uuid: string; cwd: string }>(),
   /** Every line main's app log was given (logInfo). */
   logs: [] as string[],
+  /** Whether the Hooks Gateway is on (main's exact-bind source). */
+  gateway: true,
   /** 2.1.3-beta.25 phase 2: the conversation each tab on another machine is on (remote-helper). */
   remote: new Map<string, { uuid: string; cwd: string }>(),
 }))
@@ -52,7 +55,7 @@ vi.mock('../../../src/main/conversation-running-time', () => ({
   conversationRunningTimesForSave: () => [...h.times],
   rememberConversationRunningTimesFrom: (state: unknown) => { h.timesReadBack.push(state) },
 }))
-vi.mock('../../../src/main/hooks', () => ({ isExactBindSourceActive: () => true }))
+vi.mock('../../../src/main/hooks', () => ({ isExactBindSourceActive: () => h.gateway }))
 vi.mock('../../../src/main/logging/logging-service', () => ({ getTranscriptBinder: () => h.binder, getLogSupervisor: () => h.supervisor }))
 vi.mock('../../../src/main/logging/transcript-discovery', () => ({ resolveResumeTargetFromTranscript: (p: string) => h.heads.get(p) ?? null }))
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: (msg: string) => { h.logs.push(msg) }, logWarn: () => {} }))
@@ -75,6 +78,7 @@ beforeEach(() => {
   h.logs = []
   h.uncertainReadBackThrows = false
   h.binder = null
+  h.gateway = true
   h.supervisor = null
   h.heads.clear()
   h.remote.clear()
@@ -206,10 +210,10 @@ describe('the app\'s session durability core, as main composes it', () => {
 })
 
 // A session saved with no target after its spawn took the
-// restored one carries the target it was last saved with only while a binder
-// runs (logging on at start), so that a move to another conversation would
-// reach main as a new bind. With none, it is saved with none, as before.
-describe("the app core carries a session's conversation only while a binder runs", () => {
+// restored one carries the target it was last saved with only while the Hooks
+// Gateway is on, so that a move to another conversation would reach main as a
+// new bind (the binder is there with Logging on or off). With it off, none.
+describe("the app core carries a session's conversation only while the Hooks Gateway is on", () => {
   const T1 = { uuid: '97f30254-1111-4111-8111-111111111111', cwd: 'F:/platform_v9' }
   const restored = { sessions: [{ id: 'rune', provider: 'claude', resumeUuid: T1.uuid, resumeCwd: T1.cwd }], activeSessionId: 'rune', savedAt: 1 }
   const spawned = () => ({ sessions: [{ id: 'rune', provider: 'claude' }], activeSessionId: 'rune', savedAt: 2 }) as unknown as SessionState
@@ -218,18 +222,35 @@ describe("the app core carries a session's conversation only while a binder runs
     return { uuid: s.resumeUuid, cwd: s.resumeCwd }
   }
 
-  it('a binder running, the session not bound yet: the restored target is kept', () => {
-    h.binder = { getExactResumeTarget: () => null, getLatestTranscriptPath: () => null, getLastExactResumeTarget: () => null, retainLastExact: () => {} }
+  it('the gateway on, the session not bound yet: the restored target is kept', () => {
+    h.binder = { getExactResumeTarget: () => null, getLatestTranscriptPath: () => null, getLastExactResumeTarget: () => null, retainLastExact: () => {}, conversationUnknown: () => false }
     const d = createAppSessionDurability()
     d.saveEnriched(structuredClone(restored) as unknown as SessionState)
     d.saveEnriched(spawned())
     expect(lastTarget()).toEqual(T1)
   })
 
-  it('no binder (logging off at start): none is carried', () => {
+  it('it is the gateway\'s answer alone: a binder that says nothing does not decide it', () => {
     const d = createAppSessionDurability()
     d.saveEnriched(structuredClone(restored) as unknown as SessionState)
     d.saveEnriched(spawned())
+    expect(lastTarget()).toEqual(T1)
+  })
+
+  it('the gateway off and no bind: none is carried', () => {
+    h.gateway = false
+    h.binder = { getExactResumeTarget: () => null, getLatestTranscriptPath: () => null, getLastExactResumeTarget: () => null, retainLastExact: () => {}, conversationUnknown: () => false }
+    const d = createAppSessionDurability()
+    d.saveEnriched(structuredClone(restored) as unknown as SessionState)
+    d.saveEnriched(spawned())
+    expect(lastTarget()).toEqual({ uuid: undefined, cwd: undefined })
+  })
+
+  // 2.1.3-beta.43: the core asks the binder whether main can know the conversation at all.
+  it('a session the binder cannot know is saved with none, whatever it carried', () => {
+    h.binder = { getExactResumeTarget: () => null, getLatestTranscriptPath: () => null, getLastExactResumeTarget: () => null, retainLastExact: () => {}, conversationUnknown: (id) => id === 'rune' }
+    const d = createAppSessionDurability()
+    d.saveEnriched(structuredClone(restored) as unknown as SessionState)
     expect(lastTarget()).toEqual({ uuid: undefined, cwd: undefined })
   })
 
@@ -242,6 +263,7 @@ describe("the app core carries a session's conversation only while a binder runs
       getExactResumeTarget: () => null,
       getLatestTranscriptPath: () => null,
       getLastExactResumeTarget: (id) => (id === 'rune' ? `C:/Users/u/.claude/projects/F--platform-v9/${T2}.jsonl` : null),
+      conversationUnknown: () => false,
       retainLastExact: (open) => { retained.push([...open]) },
     }
     const d = createAppSessionDurability()
@@ -268,6 +290,7 @@ describe('the app core keeps one conversation on one tab at a save, and says so 
       getExactResumeTarget: (id) => (id === 'B' ? pathX : null),
       getLatestTranscriptPath: () => null,
       getLastExactResumeTarget: () => null,
+      conversationUnknown: () => false,
       retainLastExact: () => {},
     }
     const d = createAppSessionDurability()

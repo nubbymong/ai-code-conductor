@@ -55,7 +55,7 @@ const SHIM = 'C:\\Users\\u\\AppData\\Roaming\\npm\\codex.cmd'
 const EXE = 'C:\\Users\\u\\AppData\\Roaming\\npm\\node_modules\\@openai\\codex\\vendor\\bin\\codex.exe'
 const winEnv = { SystemRoot: 'C:\\Windows', CODEX_HOME: 'C:\\r' }
 const STANDARD = { model: 'gpt-5.5', permissionsPreset: 'standard' as const }
-const REFUSED = /^Cannot start Codex in a network folder through its npm launcher: open the folder from a mapped drive letter, or install the standalone Codex\.$/
+const REFUSED = /^Cannot start Codex in a network folder through this codex\.cmd or codex\.bat: open the folder from a mapped drive letter, or install the standalone Codex\.$/
 const NETWORK = ['\\\\srv\\share\\project', '//srv/share/project', '\\/srv\\share', '\\\\?\\C:\\project', '\\\\?\\UNC\\srv\\share\\project', '\\\\.\\C:\\project']
 
 function onPlatform<T>(platform: NodeJS.Platform, fn: () => T): T {

@@ -426,6 +426,8 @@ describe('6. a spinner title left standing', () => {
 const KEY = '\u0016'
 const SENTENCE = 'I just pasted an image, please view it.'
 const SPIN_B = `${String.fromCharCode(0x2819)} work`
+/** What the one way into a turn writes for `text`: the "/", Backspace with the text as one paste, Delete with Enter. */
+const inTurn = (text: string): string[] => ['/', `${TAKE_BACK_JOIN_KEY}${PASTE_START}${text}${PASTE_END}`, TURN_ENTER]
 
 function pictureCodex(sessionId: string) {
   const sent: string[] = []
@@ -481,7 +483,7 @@ describe('7. a stale spinner title, then the app\'s own key and text', () => {
       // Under the limit the picture's own wait is 10 s in the app; here 4 s of real time stand for it, under the 15 s the first mend counted from the key.
       const result = await screen.submitCodexClipboard(SID, KEY, SENTENCE, { readyWaitMs: 5_000, placeholderWaitMs: 4_000 })
       expect(result).toEqual({ outcome: 'sent' })
-      expect(codex.sent).toEqual([KEY, ` ${SENTENCE}`, '\r'])
+      expect(codex.sent).toEqual([KEY, ...inTurn(` ${SENTENCE}`)])
       expect(codex.submitted).toEqual([`[Image #1]  ${SENTENCE}`])
       expect(codex.composer()).toBe('')
       codex.dispose()
@@ -505,12 +507,13 @@ describe('7. a stale spinner title, then the app\'s own key and text', () => {
     }
   }, 30_000)
 
-  it('the same title still holds both back while it stands under the limit', async () => {
+  it('the same title still holds a note back while it stands under the limit; a picture goes, into the turn', async () => {
     const codex = pictureCodex(SID)
     codex.state.title = SPIN
-    expect(await screen.submitCodexClipboard(SID, KEY, SENTENCE, { readyWaitMs: 900, placeholderWaitMs: 1_000 })).toEqual({ outcome: 'busy' })
     expect(await screen.submitCodexText(SID, NOTE, { readyWaitMs: 900 })).toEqual({ delivered: false, reason: 'busy-timeout' })
     expect(codex.sent).toEqual([])
+    expect(await screen.submitCodexClipboard(SID, KEY, SENTENCE, { readyWaitMs: 900, placeholderWaitMs: 1_000 })).toEqual({ outcome: 'sent' })
+    expect(codex.sent).toEqual([KEY, ...inTurn(` ${SENTENCE}`)])
     codex.dispose()
   }, 15_000)
 })
@@ -528,44 +531,46 @@ describe('7. a turn that ends on one lone frame', () => {
   it('a picture asked right away goes whole within its own 5 s wait', async () => {
     const codex = ended()
     expect(await screen.submitCodexClipboard(SID, KEY, SENTENCE, { readyWaitMs: 5_000, placeholderWaitMs: 4_000 })).toEqual({ outcome: 'sent' })
-    expect(codex.sent).toEqual([KEY, ` ${SENTENCE}`, '\r'])
+    expect(codex.sent).toEqual([KEY, ...inTurn(` ${SENTENCE}`)])
     codex.dispose()
   }, 30_000)
 
-  // #853 with #859: a message Codex would take in a turn goes the same soon after one. On Windows, where a digit can
-  // read as keys, it waits until the lone frame has stood its 2 seconds; on the others it is typed into the turn the
-  // frame looks like ("/", then Backspace and the text as one paste). The system is set for each case, so every rule
+  // #853 with #859, #880: a message Codex would take in a turn goes the same soon after one, typed as into a turn
+  // ("/", then Backspace and the text as one paste) on every system. The system is set for each case, so every rule
   // runs wherever the tests do.
-  const inTurn = (text: string): string[] => ['/', `${TAKE_BACK_JOIN_KEY}${PASTE_START}${text}${PASTE_END}`, TURN_ENTER]
   it.each([
     ['win32', 'plain words', NOTE], ['win32', 'words with a digit', 'run step 2'],
     ['linux', 'plain words', NOTE], ['darwin', 'plain words', NOTE],
   ])('on %s, a message the door takes while Codex works, %s, is sent once within its own 5 s wait', async (system, _what, text) => {
     const real = Object.getOwnPropertyDescriptor(process, 'platform')!
     Object.defineProperty(process, 'platform', { value: system, configurable: true })
+    // A clock of the test's own, set before the run opens: every wait is a step of it, so a slow runner changes nothing.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] })
     try {
       const codex = ended()
       // The door does not count a turn's time in its wait, so the 5 s of the name are held here, on the clock.
-      const began = performance.now()
-      expect(await screen.submitCodexText(SID, text, { readyWaitMs: 5_000, whileWorking: 'take' })).toMatchObject({ delivered: true })
-      expect(performance.now() - began).toBeLessThan(5_000)
-      expect(codex.sent).toEqual(system === 'win32' ? [text, '\r'] : inTurn(text))
+      let result: unknown
+      const sending = screen.submitCodexText(SID, text, { readyWaitMs: 5_000, whileWorking: 'take' }).then((r) => { result = r })
+      for (let waited = 0; result === undefined && waited < 5_000; waited += 50) await vi.advanceTimersByTimeAsync(50)
+      expect(result, 'sent within 5 s of the clock').toMatchObject({ delivered: true })
+      await sending
+      expect(codex.sent).toEqual(inTurn(text))
       expect(codex.submitted).toEqual([text])
       expect(infos().filter((l) => l.includes('the wait for a ready prompt gave up'))).toEqual([])
       codex.dispose()
     } finally {
+      vi.useRealTimers()
       Object.defineProperty(process, 'platform', real)
     }
   }, 30_000)
 
   it('a wait too short for it gives up, and the log says a spinner title stood alone, with no word of the screen', async () => {
     const codex = ended()
-    expect(await screen.submitCodexClipboard(SID, KEY, SENTENCE, { readyWaitMs: 300, placeholderWaitMs: 1_000 })).toEqual({ outcome: 'busy' })
     expect(await screen.submitCodexText(SID, NOTE, { readyWaitMs: 300 })).toEqual({ delivered: false, reason: 'busy-timeout' })
     const gaveUp = infos().filter((l) => l.includes('the wait for a ready prompt gave up'))
-    expect(gaveUp).toHaveLength(2)
+    expect(gaveUp).toHaveLength(1)
     for (const line of gaveUp) {
-      expect(line).toMatch(/gave up: a spinner title, set \d+\.\d s ago, one frame after a title at rest; /)
+      expect(line).toMatch(/gave up: a spinner title, set \d+\.\d s ago, left behind a title at rest; /)
       expect(line).not.toContain('Tip')
     }
     expect(codex.sent).toEqual([])
@@ -615,7 +620,7 @@ describe('7. a turn that really runs is never read as idle', () => {
         screen.feedCodexScreen(SID, whole.slice(cut))
         expect((await screen.readCodexScreenOnce(SID))?.title, `at ${s * 2} s`).toBe(SPIN)
       }
-      expect(await screen.submitCodexClipboard(SID, KEY, SENTENCE, { readyWaitMs: 900, placeholderWaitMs: 1_000 })).toEqual({ outcome: 'busy' })
+      expect(await screen.submitCodexText(SID, NOTE, { readyWaitMs: 900 })).toEqual({ delivered: false, reason: 'busy-timeout' })
       expect(codex.sent).toEqual([])
       codex.dispose()
     } finally {
@@ -717,8 +722,13 @@ function turnCodex(sessionId: string, mode: Mode) {
     write: (data: string) => {
       sent.push(data)
       if (data === KEY) { images++; composer += `${composer && !composer.endsWith(' ') ? ' ' : ''}[Image #${images}] ` }
-      else if (data === '\r') { if (composer) submitted.push(composer); composer = ''; images = 0 }
+      else if (data === '\r' || data === TURN_ENTER) { if (composer) submitted.push(composer); composer = ''; images = 0 }
       else if (data === TAKE_BACK_KEY) { composer = ''; images = 0 }
+      // The door's typing into a turn: a Backspace, then the text as one paste.
+      else if (data.startsWith(TAKE_BACK_JOIN_KEY) || data.startsWith(PASTE_START)) {
+        if (data.startsWith(TAKE_BACK_JOIN_KEY)) composer = composer.slice(0, -1)
+        composer += data.split(TAKE_BACK_JOIN_KEY).join('').split(PASTE_START).join('').split(PASTE_END).join('')
+      }
       else composer += data
       setTimeout(redraw, 20)
     },
@@ -768,7 +778,7 @@ describe('8. a second paste and a second message into a tab the app has typed in
       clock.jump(60_000)
       // The door's wait is 5 s in the app; here 1.5 s of real time stand for it: a title counted from this look would hold it for 15 s.
       expect(await screen.submitCodexClipboard(SID, KEY, SENTENCE, { readyWaitMs: 1_500, placeholderWaitMs: 4_000 })).toEqual({ outcome: 'sent' })
-      expect(codex.sent).toEqual([KEY, ` ${SENTENCE}`, '\r', KEY, ` ${SENTENCE}`, '\r'])
+      expect(codex.sent).toEqual([KEY, ...inTurn(` ${SENTENCE}`), KEY, ...inTurn(` ${SENTENCE}`)])
       expect(codex.submitted).toEqual([`[Image #1]  ${SENTENCE}`, `[Image #1]  ${SENTENCE}`])
       codex.dispose()
     } finally {

@@ -20,7 +20,7 @@ import type { IPty } from 'node-pty'
  * started.
  */
 
-vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logError: vi.fn(), logWarn: vi.fn(), logDebug: vi.fn() }))
+vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logError: vi.fn(), logWarn: vi.fn() }))
 const ptySpawn = vi.hoisted(() => vi.fn())
 vi.mock('node-pty', () => ({ spawn: ptySpawn }))
 
@@ -285,7 +285,7 @@ describe('the PTY manager\'s terminals started the usual way (session-helper/man
   })
 })
 
-describe('node-pty, as this works around it (1.2.0-beta.15)', () => {
+describe('node-pty, as this works around it (1.2.0-beta.19)', () => {
   // When node-pty no longer forgets the pseudoconsole as its program exits,
   // its own kill closes it again and this end is no longer needed: this fails
   // then, to say so.
@@ -298,6 +298,14 @@ describe('node-pty, as this works around it (1.2.0-beta.15)', () => {
     expect(exitThread).not.toContain('ClosePseudoConsole')
     const kill = cc.slice(cc.indexOf('static Napi::Value PtyKill('))
     expect(kill).toMatch(/pty_baton\* handle = get_pty_baton\(lock, id\);\s*\n\s*if \(handle != nullptr\) \{/)
+  })
+  // Since 1.2.0-beta.16 a kill forgets the handle of the pseudoconsole it closed, and a resize or a clear that reaches it after that does nothing.
+  // The app can send a size between a tab's kill and the program's exit call.
+  it('a resize or a clear that arrives after its kill reaches no closed pseudoconsole', () => {
+    const cc = readFileSync(resolve(root, 'src', 'win', 'conpty.cc'), 'utf8').replace(/\r\n/g, '\n')
+    const bodyOf = (name: string) => { const at = cc.indexOf(`static Napi::Value ${name}(`); expect(at, name).toBeGreaterThanOrEqual(0); return cc.slice(at, cc.indexOf('\n}\n', at)) }
+    expect(bodyOf('PtyKill')).toMatch(/pfnClosePseudoConsole\(handle->hpc\);\n(?:\s*\/\/[^\n]*\n)*\s*handle->hpc = nullptr;/)
+    for (const name of ['PtyResize', 'PtyClear']) expect(bodyOf(name), name).toContain('if (handle != nullptr && handle->hpc != nullptr) {')
   })
   it('keeps its ConPTY agent where this looks for it', () => {
     const js = readFileSync(resolve(root, 'lib', 'windowsTerminal.js'), 'utf8')

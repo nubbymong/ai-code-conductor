@@ -4,6 +4,7 @@ import * as fs from 'fs'
 import { homedir } from 'os'
 import * as pty from 'node-pty'
 import { guardPtyIo } from '../pty-input-guard'
+import { sayStartFailure, watchPtyStart } from '../pty-start-failure'
 import { stripSpoofableText } from '../../shared/safe-text'
 import { logInfo } from '../debug-logger'
 import { getInstallPath } from '../update-watcher'
@@ -342,6 +343,10 @@ export function registerSetupHandlers(): void {
     const { providerLaunchRefusal } = await import('../provider-launch-gate')
     const refused = providerLaunchRefusal('claude')
     if (refused) return { refused }
+    // A terminal the slot still holds (the screen was left and opened again)
+    // is ended as this start is made, so there is only ever one. Ending it
+    // raises cliSetupStart, so this start takes its own number after it.
+    killCliSetupPty()
     const thisStart = ++cliSetupStart
     const sessionId = '__cli_setup__'
     // The folder isCliReady asks about on a later start.
@@ -376,6 +381,9 @@ export function registerSetupHandlers(): void {
     const held = quitHold<null>('the Claude Code setup terminal')
     if (held) return held
 
+    // This start's own terminal: what it says, its exit and the typed line are
+    // passed on only while the slot still holds it.
+    let term: pty.IPty
     // The log line names what this terminal runs on each platform.
     if (process.platform === 'win32') {
       // ADR-025: straight after an install this is often the first start of
@@ -399,60 +407,62 @@ export function registerSetupHandlers(): void {
       // Windows: spawn claude directly; a program it starts by a bare name is
       // found only in the folders PATH names (setupTerminalEnv).
       logInfo(`[setup] Spawning CLI setup PTY: ${cmd} in ${cwd}`)
-      cliSetupPty = timedStart(cmd, () => pty.spawn(cmd, [], {
+      term = timedStart(cmd, () => watchPtyStart({ start: 'setup' }, () => pty.spawn(cmd, [], {
         name: 'xterm-256color',
         cols: cols || 100,
         rows: rows || 20,
         cwd,
         env: setupTerminalEnv(process.env as Record<string, string>),
-      }))
+      })))
     } else {
       // macOS/Linux: spawn interactive login shell so PATH includes Homebrew etc.
       // The platform is passed explicitly and is the same source as the gate above.
       const shell = defaultLoginShell(process.env, process.platform)
       logInfo(`[setup] Spawning CLI setup PTY: ${shell} -l in ${cwd}, then claude by name`)
-      cliSetupPty = timedStart(shell, () => pty.spawn(shell, ['-l'], {
+      term = timedStart(shell, () => watchPtyStart({ start: 'setup' }, () => pty.spawn(shell, ['-l'], {
         name: 'xterm-256color',
         cols: cols || 100,
         rows: rows || 20,
         cwd,
         env: process.env as Record<string, string>,
-      }))
+      })))
       // Send the claude command after a brief delay for shell init. The
       // user's own login shell runs this terminal and finds Claude Code by
       // name; with fish or PowerShell 7.3 or later that is the Claude Code the
       // CLI check found in the PATH it reports.
       setTimeout(() => {
-        if (cliSetupPty) cliSetupPty.write('claude\r')
+        if (cliSetupPty === term) term.write('claude\r')
       }, 500)
     }
-
-    // This start's own terminal. Its exit drops it from the slot only while
-    // the slot still holds it: an earlier terminal's exit, which node-pty
-    // reports after the kill, must not drop a newer one, or the quit teardown
-    // (killCliSetupPty) could not reach the newer one.
-    const term = cliSetupPty
+    cliSetupPty = term
 
     // P3.15 round 4 (P2): an error on this terminal's input (the user types
     // into it) or output never quits the app; it ends on its own exit.
-    guardPtyIo(cliSetupPty, (side, err) => logInfo(`[setup] CLI setup PTY ${side} failed (${stripSpoofableText(String(err?.code ?? err?.message ?? err), 120)})`))
+    guardPtyIo(term, (side, err) => logInfo(`[setup] CLI setup PTY ${side} failed (${stripSpoofableText(String(err?.code ?? err?.message ?? err), 120)})`))
 
     const win = BrowserWindow.fromWebContents(event.sender)
 
     // Through the one output pipeline (session-output.ts), with the window
     // check every tab's output gets. Not a session, so `observed: false`: no
     // Services row counts it (no view of it reports a count, and nothing would
-    // ever end the row), and it has no Watchdog or run screen. No generation
-    // guard, as before: its exit's send has none either.
+    // ever end the row), and it has no Watchdog or run screen. It has no
+    // generation of a session's either: what it says and its exit are passed on
+    // only while the slot holds this terminal.
     const setupOutput: SessionOutputRoute = { observed: false }
-    cliSetupPty.onData((data) => { emitSessionOutput(win, sessionId, data, setupOutput) })
+    term.onData((data) => { if (cliSetupPty === term) emitSessionOutput(win, sessionId, data, setupOutput) })
 
-    cliSetupPty.onExit(({ exitCode }) => {
+    // An earlier terminal's exit, which node-pty reports after the kill, must
+    // not drop a newer one from the slot (the quit teardown, killCliSetupPty,
+    // could not reach it then) or tell the screen that terminal ended.
+    term.onExit(({ exitCode }) => {
       logInfo(`[setup] CLI setup PTY exited with code ${exitCode}`)
+      if (cliSetupPty !== term) return
+      cliSetupPty = null
+      // #870: a start that did not connect says why in this terminal, before its exit.
+      sayStartFailure(term, (chunk) => emitSessionOutput(win, sessionId, chunk, setupOutput), 'Close the app and open it again to try again.')
       if (win && !win.isDestroyed()) {
         win.webContents.send(`pty:exit:${sessionId}`, exitCode)
       }
-      if (cliSetupPty === term) cliSetupPty = null
     })
 
     return sessionId

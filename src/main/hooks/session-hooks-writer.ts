@@ -105,7 +105,8 @@ export { HELPER_HOOK_TIMEOUT_SECS, concatHookMaps, helperHookCommand, helperStat
 /**
  * The `hooks` block of a Claude Code session whose hooks go through the
  * session helper (2.1.3-beta.8, plan section A4): every injected event runs
- * the helper's hook mode, which passes each one to the session's holder.
+ * the helper's hook mode, which passes each one to the session's holder, but
+ * for the two tool events where they are posted (2.1.3-beta.43, below).
  * From 2.1.3-beta.14 (S16 step 2) that includes PreToolUse, so no entry names
  * the hooks gateway's port or token: Claude Code reads its settings file once
  * (ADR-030 probe P20), and an entry that named this app run's gateway would
@@ -113,6 +114,10 @@ export { HELPER_HOOK_TIMEOUT_SECS, concatHookMaps, helperHookCommand, helperStat
  * permission: it always exits 0 and prints nothing, as the gateway answered
  * every PreToolUse `{}` at once. Null when the command cannot be given safely
  * (helperHookCommand).
+ *
+ * 2.1.3-beta.43 (ADR-061): a target that carries the holder's tool events
+ * address (`post`) has PreToolUse and PostToolUse posted there by http instead
+ * (helperToolPostEntry); every other kind stays the hook mode's.
  *
  * 2.1.3-beta.40 (OPT40 PR 8): `claudeVersion`, the Claude Code version this
  * tab will run, when it is known and at least HOOK_ARGS_MIN_CLAUDE, has each
@@ -454,14 +459,16 @@ export function resolveInheritedHooks(cwd: string, homeDir: string = os.homedir(
 // own gateway hooks — so CCC sessions behave like a plain `claude` in the same
 // folder, plus the CCC hooks (#137). Per-session settings files are ours to
 // manage; a user hand-editing hooks in one is overwritten on next spawn.
-export function injectHooks(a: InjectArgs): void {
+// Answers whether the run is given hooks that will run: false when the file was
+// not written, or its settings turn every hook off (disableAllHooks).
+export function injectHooks(a: InjectArgs): boolean {
   const settings = readJsonSafe(a.settingsPath)
   const inherited = resolveInheritedHooks(a.cwd, a.homeDir)
   const ccc = buildHooksBlock(a.sessionId, a.port, a.secret, a.claudeVersion)
   // CCC hooks last so inherited hooks keep their natural order; CCC's http
   // entries are unique (per-session URL) so dedupe never drops them.
   settings.hooks = concatHookMaps(inherited, ccc)
-  writeJson(a.settingsPath, settings, true, a.sessionId)
+  return writeJson(a.settingsPath, settings, true, a.sessionId) && settings.disableAllHooks !== true
 }
 
 export function removeHooks(a: RemoveArgs): void {

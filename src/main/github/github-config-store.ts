@@ -12,8 +12,9 @@ import { redactTokens } from './security/token-redactor'
 import { AsyncMutex } from './async-mutex'
 import { atomicWriteSecure } from '../account-profiles'
 import { failureKind } from '../failure-kind'
+import { GITHUB_CONFIG_FILE } from '../config-dir-files'
 
-const FILENAME = 'github-config.json'
+const FILENAME = GITHUB_CONFIG_FILE
 
 // The two sentences a refused change is answered with. They live in
 // shared/github-constants.ts, the one copy main and the settings pages share.

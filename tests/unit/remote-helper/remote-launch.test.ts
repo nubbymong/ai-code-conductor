@@ -154,7 +154,10 @@ describe('the launch is the same, byte for byte (characterisation against d0be04
       // 2.1.3-beta.42 (PARI42 PR 6, D45): and, while the app serves its tools, the plugin's tree in the same folder.
       const files = ['--settings', `${folder}/settings.json`, ...(tools ? ['--mcp-config', `${folder}/mcp.json`, '--plugin-dir', `${folder}/plugin`] : [])]
       const before = withStandIn(beforeLaunchSpec(m, [...files, ...beforeCliArgs(options)], beforeCliEnv(settings, options, systemPrefersDark, sid), options.ssh?.remotePath, 100, 30), m, `${folder}/bin`)
-      const after = remoteLaunchOf(claudeRemoteLaunch, m, options, settings, systemPrefersDark, sid, 100, 30, tools).spec
+      // 2.1.3-beta.43 (PARI42 PR 9): beside the launch, the line the holder may later run for its saved limits
+      // (limits-reading-declare.test.ts holds what is in it); the launch itself is as it was.
+      const { reading, ...after } = remoteLaunchOf(claudeRemoteLaunch, m, options, settings, systemPrefersDark, sid, 100, 30, tools).spec
+      if (!reading) differ.push(`no reading: ${JSON.stringify({ m: m.claudePath, remotePath, options })}`)
       rows++
       if (JSON.stringify(after) !== JSON.stringify(before)) differ.push(`${JSON.stringify({ m: m.claudePath, remotePath, options, settings, dark, tools })}\n  before ${JSON.stringify(before)}\n  after  ${JSON.stringify(after)}`)
     }

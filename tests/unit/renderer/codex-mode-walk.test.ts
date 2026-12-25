@@ -18,7 +18,7 @@ import { describe, it, expect, vi } from 'vitest'
 import type { Session, SessionModeControl } from '../../../src/renderer/stores/sessionStore'
 import type { CodexPermissionsPreset, RunRights, RunRightsReport } from '../../../src/shared/types'
 
-vi.mock('../../../src/main/debug-logger', () => ({ logInfo: () => {}, logError: () => {}, logWarn: () => {}, logDebug: () => {} }))
+vi.mock('../../../src/main/debug-logger', () => ({ logInfo: () => {}, logError: () => {}, logWarn: () => {} }))
 ;(globalThis as any).window.electronAPI = { pty: { submitCommand: vi.fn(), write: vi.fn() } }
 
 const { composeRendererProviders } = await import('../../../src/renderer/providers')

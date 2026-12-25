@@ -3296,8 +3296,8 @@ describe('ci.yml: the real app on the linux-x64 and macos-arm64 entries (plan 2.
     expect(spec).toContain("fs.writeFileSync(path.join(OUT, 'app-storage-backend.txt'), ")
     expect(spec).toContain("fs.writeFileSync(path.join(OUT, 'app-machine-readings.json'), leaked ? '{\"leaked\":true}' : text)")
     expect(spec).toContain("if (leaked) throw new Error('the password was found in a main-process line or a reading')")
-    // Through the app's own doors: the Machines page, the sidebar's Launch, the tab's close, the quit's Save sessions, the Resume prompt, the saved password's IPC.
-    for (const door of ['[data-testid="remote-add"]', '[data-testid="remote-consent-install"]', '[data-testid="ssh-close-end"]', '[data-testid="close-dialog-save"]', '/Resume previous sessions/i', 'electronAPI.credentials.save(']) expect(spec, door).toContain(door)
+    // Through the app's own doors: the Machines page, the sidebar's Launch, the tab's close, the quit's Save sessions, the Resume sessions window, the saved password's IPC.
+    for (const door of ['[data-testid="remote-add"]', '[data-testid="remote-consent-install"]', '[data-testid="ssh-close-end"]', '[data-testid="close-dialog-save"]', '/Resume sessions/i', 'electronAPI.credentials.save(']) expect(spec, door).toContain(door)
   })
 
   // Lane L7 part 2e's fix round (the review's MINOR 1): E7 passes when something is ABSENT (no
@@ -3865,7 +3865,7 @@ describe('ci.yml: names read as they are written, and the Mac\'s password check 
     ])
   })
 
-  it('the Mac\'s password check loads neither node-pty nor better-sqlite3, which the entry\'s build step rebuilt for Electron\'s ABI before it (read from its live file\'s imports)', () => {
+  it('the Mac\'s password check loads neither node-pty, which the entry\'s build step rebuilt for Electron\'s ABI before it, nor better-sqlite3 (read from its live file\'s imports)', () => {
     const rebuilt = /onlyModules: \[([^\]]*)\]/.exec(String(macStep('Build the app, and put the helpers beside it').run))?.[1]
     const native = [...String(rebuilt).matchAll(/'([^']+)'/g)].map((m) => m[1])
     expect(native).toEqual(['node-pty', 'better-sqlite3'])
@@ -3877,7 +3877,7 @@ describe('ci.yml: names read as they are written, and the Mac\'s password check 
     expect(reached.files.map((f) => f.replace(/\\/g, '/').replace(/^.*\/(?=src\/|tests\/)/, ''))).toEqual(expect.arrayContaining(['tests/live/remote-password.live.ts', 'src/main/remote-helper/askpass.ts', 'tests/live/host-tools.ts']))
     expect([...reached.bare].filter((m) => native.includes(m))).toEqual([])
     // Its step names the hazard where the next person reads it.
-    expect(read('.github/workflows/ci.yml')).toContain('runs after the build step has rebuilt node-pty and better-sqlite3 for Electron')
+    expect(read('.github/workflows/ci.yml')).toContain('runs after the build step has rebuilt node-pty for Electron')
   })
 
   it('the import walk can see a native module: a value import is found through a chain of relative ones, a type-only import is not', () => {
@@ -4163,11 +4163,13 @@ describe('ci.yml: the tmux re-attach step\'s real-shell rows on every Linux and 
 describe('ci.yml: the machine step\'s real-shell rows on every Linux and Mac entry (lane CPC39)', () => {
   // 2.1.3-beta.39 (lane LEG39, PR 2): the same report also holds a post-connect command on a login shell outside the sh family (post-connect-login-shells-real.test.ts).
   const RUN = 'npx vitest run tests/unit/remote-helper/machine-step-real-shell.test.ts tests/unit/remote-helper/post-connect-login-shells-real.test.ts --retry=0 --reporter=default --reporter=json --outputFile.json="$REMOTE_HELPER_OUT/vitest-machine-step-real-shell.json"'
-  const rows: Array<[string, () => Job, () => Entry[]]> = [
-    ['Linux', () => job, () => [entry(job, 'linux-x64'), entry(job, 'linux-arm64')]],
-    ['macOS', () => mac, () => macLegs()],
+  // Lane MACP43: the Linux legs, which install fish, run the picture folder's PATH step on the real shells in the same step.
+  const LINUX_RUN = RUN.replace('post-connect-login-shells-real.test.ts ', 'post-connect-login-shells-real.test.ts tests/unit/remote-helper/picture-bin-real-shell.test.ts ')
+  const rows: Array<[string, () => Job, () => Entry[], string]> = [
+    ['Linux', () => job, () => [entry(job, 'linux-x64'), entry(job, 'linux-arm64')], LINUX_RUN],
+    ['macOS', () => mac, () => macLegs(), RUN],
   ]
-  for (const [name, j, legs] of rows) {
+  for (const [name, j, legs, run] of rows) {
     it(`runs on every ${name} entry right after the tmux re-attach step's verdict, whenever the job was not cancelled, with retries off and a report of its own, then its verdict, and its row is in the summary`, () => {
       const steps = j().steps
       const ids = steps.map(stepId)
@@ -4181,7 +4183,7 @@ describe('ci.yml: the machine step\'s real-shell rows on every Linux and Mac ent
         expect([s.if, s.shell], stepId(s)).toEqual(['${{ !cancelled() }}', 'bash'])
         for (const m of legs()) expect(evalIf(s.if, { matrix: m }), `${stepId(s)} on ${m.leg}`).toBe(true)
       }
-      expect(String(runStep.run).trim()).toBe(RUN)
+      expect(String(runStep.run).trim()).toBe(run)
       expect(runStep.env).toEqual({ REMOTE_HELPER_OUT: '${{ runner.temp }}/remote-helper-e2e' })
       expect(verdict.env).toEqual({ REPORT: '${{ runner.temp }}/remote-helper-e2e/vitest-machine-step-real-shell.json' })
       expect(String(verdict.run).trim()).toBe('node scripts/ci/vitest-ran.mjs "$REPORT"')

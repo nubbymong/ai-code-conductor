@@ -274,7 +274,7 @@ function seedConfig() {
     agentHubExplainerDismissed: true, colourMigrationNoticeDismissed: true, colourMigrationNoticePending: false,
     configHydrationNoticeDismissed: true, localMachineName: 'workstation', updateChannelChosen: true, updateChannel: 'beta',
     statusLineEnabled: true, conductorToolsEnabled: true, codexEnabled: true, sentinelEnabled: false,
-    githubAiUsageEnabled: false, theme: 'dark', debugMode: false, hooksEnabled: true,
+    githubAiUsageEnabled: false, theme: 'dark', hooksEnabled: true,
     defaultModel: 'fable', configPanelPinned: true,
     // 2.1.3-beta.6: off unless --helper-terminals (the Machines image).
     plainTerminalsThroughHelper: HELPER_TERMINALS,

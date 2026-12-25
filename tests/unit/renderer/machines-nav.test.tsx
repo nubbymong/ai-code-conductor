@@ -237,11 +237,9 @@ describe('the surface sweep for the Machines page', () => {
     expect(tip.excludes).toEqual(['machines.machines-page'])
     expect(tip.variants.postUse).toBeUndefined()
     expect(tip.variants.primary.shortText.length).toBeLessThan(60)
+    // 2.1.3-beta.43 (the tips): three sentences; the states and the switches are said on the page and in the guide.
     const body = tip.variants.primary.body
-    expect(body).toContain('off by default')
-    expect(body).toContain('Settings, General, Plain terminals through the session helper')
-    // Every state the page can show, and every time it reads.
-    for (const word of ['off, not installed, starting, ready or failed', 'when you open it', 'when you switch back to its tab', 'press **Refresh**', 'after each action']) expect(body).toContain(word)
+    expect(body).toContain('Open **Machines** from the sidebar')
     expect(`${tip.variants.primary.title} ${body}`).not.toMatch(/—/)
   })
 
@@ -302,13 +300,12 @@ describe('the surface sweep for the Machines page', () => {
     // 2.1.3-beta.25 plan phase 4: Codex accounts sign in on a machine too.
     // 2.1.3-beta.32 (lane L10): an account signs in on a machine from its Machines row on the Accounts page (lane L7)
     expect(body).toContain('A machine\'s card counts the accounts signed in or in use there, and its bar\'s Accounts opens them, each with Open in Accounts; another machine\'s rows also have Sign out.')
-    expect(tip('tip.remote-account-sign-in').body).toContain('a machine\'s bar lists the accounts signed in there, with **Sign out**')
-    expect(tip('tip.remote-account-sign-in').body).toContain('or Codex\'s device sign-in, which shows a code to enter in your browser')
+    expect(tip('tip.remote-account-sign-in').body).toContain('A machine\'s bar on the Machines page lists the accounts signed in there, with Sign out.')
     // 2.1.3-beta.29 (plan section 7.6, L6.3): a Mac is added the same way, and has a tip of its own.
     // 2.1.3-beta.30 (plan section 7, L9): a Windows machine too.
     expect(tip('tip.remote-sessions-helper').body).toContain('**Add a machine** (a Linux machine, a Mac or a Windows machine, x86-64 or arm64)')
     // 2.1.3-beta.32 (lane L10): an account signs in on a machine from its Machines row on the Accounts page (lane L7)
-    expect(tip('tip.remote-account-sign-in').body).toContain('choose **Sign in on** the machine in its **Machines** row\'s menu')
+    expect(tip('tip.remote-account-sign-in').body).toContain('choose Sign in on the machine in its Machines row\'s menu')
     const tour = trainingSteps.find((s) => s.id === 'machines')!
     expect(tour.highlights.join('\n')).toContain('Each card leads with the mark of its system, names it and its version, and says when the machine was last seen or that it is **Unreachable**')
     // The README's Machines paragraph is a surface a user reads too (review of the build).
@@ -342,8 +339,7 @@ describe('the surface sweep for the Machines page', () => {
     expect(known).toContain('Workaround: on the Accounts page, open each account you want there and choose Sign in on the machine in its Machines row\'s menu')
     const tip = (id: string) => TIPS_LIBRARY.find((t) => t.id === id)!.variants.primary.body
     // 2.1.3-beta.32 (lane L10): an account signs in on a machine from its Machines row on the Accounts page (lane L7)
-    expect(tip('tip.remote-account-sign-in')).toContain('open the account, then choose **Sign in on** the machine')
-    expect(tip('tip.machines-page')).toContain('first whether a tab shows it, **In a tab** or **No tab**. **In a tab, detached** is one a tab shows that waits for the app, **No tab, attached** is one the app is attached to that no tab shows, and plain **No tab** is one an earlier run left behind.')
+    expect(tip('tip.remote-account-sign-in')).toContain('then choose Sign in on the machine in its Machines row\'s menu')
     expect(tip('tip.machines-page')).not.toContain('**Attached** or **Detached**')
     const tour = trainingSteps.find((s) => s.id === 'machines')!.highlights.join('\n')
     expect(tour).toContain('first whether a tab shows it, **In a tab** or **No tab**; **In a tab, detached** is one a tab shows that waits for the app, **No tab, attached** is one the app is attached to that no tab shows, and plain **No tab** is one an earlier run left behind')

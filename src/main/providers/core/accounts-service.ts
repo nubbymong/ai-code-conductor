@@ -35,7 +35,7 @@ import {
   recordProviderMigration, resolveLaunchBinding, findAccount, findRealm, findIdentity, isLegacyLinked,
   beginAccountReauth, rebindAccountRealm, releaseReauthAsSetup, settleSupersededRealm, decideReauth, unsettledSupersededRealms, reauthJournalOf,
   earlierManagedRealms,
-  resolveCapability, makeOpaqueId, providerRealmKind, isIdentityColourKey,
+  resolveCapability, makeOpaqueId, providerRealmKind, isIdentityColourKey, asideAccountsOf,
   MANAGED_PATH_REF_PREFIX, CLAUDE_PROFILE_PATH_REF_PREFIX, EXTERNAL_DEFAULT_PATH_REF, SIGN_IN_METHODS, SIGN_IN_CAPABILITY, providerOffMessage, providerStateUnknownMessage,
   providerNotSetUpMessage, unknownUsageKind,
 } from '../../../shared/providers'
@@ -434,6 +434,9 @@ export class AccountsService {
   private readonly lastSaved = new Map<ProviderId, ProviderPreference>()
   private readonly installations = new Map<ProviderId, DiscoveryResult>()
   private readonly signIns = new Map<string, SignInRun>()
+  /** Accounts whose latest sign in again ran and did not sign them in
+   *  (AccountView.signInFailed). In memory only. */
+  private readonly failedSignIns = new Set<string>()
   /** Setups whose Discard is running now: listed as running, never offered
    *  Discard again meanwhile (VM round, V1). */
   private readonly discardsRunning = new Set<string>()
@@ -688,6 +691,7 @@ export class AccountsService {
       const old = doc ? unsettledSupersededRealms(doc, a.id) : []
       if (old.length > 0) view.oldSignInLeft = this.oldSignInView(this.pkg(a.providerId), old)
       if (this.signIns.has(a.id)) view.signingIn = true
+      if (this.failedSignIns.has(a.id)) view.signInFailed = true
       const legacyId = doc?.legacyLinks.find((l) => l.accountId === a.id)?.legacyId
       if (legacyId !== undefined) view.legacyId = legacyId
       const refusal = doc ? this.reviewRefusalOf(doc, a, memo) : undefined
@@ -730,7 +734,9 @@ export class AccountsService {
     for (const p of providers) {
       if (p.inUse > 0 && this.inUseEnding.has(p.providerId)) this.watchInUse(p.providerId, p.inUse)
     }
+    const unavailable = doc ? asideAccountsOf(doc) : []
     return {
+      ...(unavailable.length > 0 ? { unavailable } : {}),
       revision: this.revision,
       registry,
       providers,
@@ -1455,7 +1461,13 @@ export class AccountsService {
             signal: run.controller.signal,
           })
           if ('refused' in ran) refusal = ran.refused
-          else result = ran.result
+          else {
+            result = ran.result
+            // Marked only when the sign-in ran and did not sign the account
+            // in: not after a refusal given before it started, nor a cancel.
+            if (result.state === 'signed-in') this.failedSignIns.delete(a.id)
+            else if (result.ran === true && !run.controller.signal.aborted) this.failedSignIns.add(a.id)
+          }
           // Signed in, also after a "failure" (a cancelled login may have
           // finished anyway): recorded from what the login itself observed,
           // while this lease still holds the account, so nothing launches on
@@ -2170,6 +2182,7 @@ export class AccountsService {
         if (!recorded.ok) this.log(`a sign-out result was not saved (${recorded.code})`)
       }
       if (!out.ok) return this.fromAuth(out)
+      this.failedSignIns.delete(a.id)
       // Signed out: an old sign-in a sign in again left goes too (as at
       // archive: nothing of the account stays signed in; review round 2, L1-2).
       await this.settleOldSignIns(ctx.store, p, a.id, { revalidate: false, archiving: true })

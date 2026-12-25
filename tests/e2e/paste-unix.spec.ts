@@ -132,15 +132,16 @@ import fs from 'fs'
 import { createRequire } from 'module'
 import path from 'path'
 import { launchIsolatedApp, closeIsolatedApp, type IsolatedApp } from './helpers/electron-app'
-import { seedCodexAccount, realmDirOf, createCodexConfig, openSession, activeSessionId, terminalRows, answerFirstScreen, ptyWrite } from './helpers/codex-mode'
-import { nextFirstScreen, FOOTER, type FirstScreenAnswer } from './helpers/codex-first-screens'
+import { seedCodexAccount, realmDirOf, createCodexConfig, openSession, activeSessionId, terminalRows, answerFirstScreen, ptyWrite, runCodexOnce } from './helpers/codex-mode'
+import { nextFirstScreen, codexAtRest, codexStandInConfig, type FirstScreenAnswer } from './helpers/codex-first-screens'
 import { isolatedHomeDir } from './helpers/isolated-env'
 import { macPictureFormats, linuxPictureFormats, osClipboardFormat, type PictureFormat } from '../../src/main/paste/picture-formats'
 import { pasteToastShown, readToast } from './helpers/paste-toast-words'
 import { resolveCdpPort } from '../../src/shared/cdp-ports'
-import { claudePromptBox, claudeScreenAtRest } from './helpers/claude-ready'
+import { claudePromptBox, claudeScreenAtRest, CLAUDE_FIRST_SCREENS } from './helpers/claude-ready'
 import { hostPipeIo, hostSweepIo, identityOf, readPipeHolders, readSweepRows, runSweep, startIdentity, type Identity } from './helpers/leftover-sweep'
 import { createLocalClaudeConfig } from './helpers/config-editor'
+import { withoutFields } from './helpers/log-line'
 
 /** GitHub compares the dispatch input without case (ci.yml), so it is read in lower case. */
 const MODE = (process.env.PASTE_E2E ?? '').toLowerCase()
@@ -246,28 +247,22 @@ function seedHeld(dataDir: string): void {
 
 /** The Codex account's config: the model stand-in on loopback, no retries, the project trusted. */
 function codexConfigToml(port: number, projectDir: string): string {
-  return [
-    '# paste-e2e (plan 2.1.3-beta.21 phase 3): TEST HARNESS ONLY, a throwaway Codex home. The model is the loopback stand-in; no network.',
-    'model_provider = "pastee2e"',
-    'check_for_update_on_startup = false',
-    '',
-    '[model_providers.pastee2e]',
-    'name = "paste-e2e model stand-in (loopback test harness)"',
-    `base_url = "http://127.0.0.1:${port}/v1"`,
-    'wire_api = "responses"',
-    'request_max_retries = 0',
-    'stream_max_retries = 0',
-    '',
-    ...spellings(projectDir).flatMap((p) => [`[projects.'${p}']`, 'trust_level = "trusted"', '']),
-  ].join('\n')
+  return codexStandInConfig({
+    comment: '# paste-e2e (plan 2.1.3-beta.21 phase 3): TEST HARNESS ONLY, a throwaway Codex home. The model is the loopback stand-in; no network.',
+    provider: 'pastee2e',
+    name: 'paste-e2e model stand-in (loopback test harness)',
+    port,
+    noUpdateCheck: true,
+    projects: spellings(projectDir),
+  })
 }
 
 /** The job's Codex run once outside the app on the account's folder. */
 function runCodexCli(dataDir: string, realm: string, args: string[], input?: string) {
   const home = isolatedHomeDir(dataDir)
   fs.mkdirSync(home, { recursive: true })
-  return spawnSync(path.join(CODEX_PREFIX, 'bin', 'codex'), args, {
-    env: minimalEnv({ HOME: home, CODEX_HOME: realm, ...DEAD_PROXY }), input, encoding: 'utf8', timeout: 60_000,
+  return runCodexOnce(path.join(CODEX_PREFIX, 'bin', 'codex'), args, {
+    env: minimalEnv({ HOME: home, CODEX_HOME: realm, ...DEAD_PROXY }), input,
   })
 }
 
@@ -310,7 +305,7 @@ async function launch(name: string): Promise<{ claudeProject: string; codexProje
   })
   const appPid = ctx.app.process().pid
   if (appPid) starts.push(startIdentity(appPid))
-  ctx.app.on('console', (m) => { mainLines.push(m.text()) })
+  ctx.app.on('console', (m) => { mainLines.push(withoutFields(m.text())) })
   const area = await ctx.app.evaluate(({ screen }) => screen.getPrimaryDisplay().workArea)
   await (await ctx.app.browserWindow(ctx.page)).evaluate((w, b) => w.setBounds(b), { x: area.x, y: area.y, width: Math.min(1280, area.width), height: Math.min(800, area.height) })
   // What the app's login shell finds by name (it starts both CLIs through it), for a cause.
@@ -468,20 +463,6 @@ function toolsHere(): Record<string, string | null> {
 const screenOf = async (page: Page): Promise<string> => (await terminalRows(page)).map((r) => r.replace(/\s+$/, '')).join('\n')
 // Claude Code at its prompt box and at rest: tests/e2e/helpers/claude-ready.ts, shared with the Snap spec (its top border
 // carries the session's name since 2.1.3-beta.34, lane NS; run 48735509319).
-const CLAUDE_FIRST_SCREENS: Array<{ re: RegExp; keys: string[] }> = [
-  { re: /No, exit[\s\S]*Yes, I trust this folder/, keys: ['\u001b[B', '\r'] },
-  { re: /text style|Dark mode/i, keys: ['\r'] },
-  { re: /use this API key/i, keys: ['\u001b[A', '\r'] },
-  { re: /trust (the files in )?this folder/i, keys: ['\r'] },
-  { re: /Press Enter to continue/i, keys: ['\r'] },
-  { re: /Enter to (?:confirm|select|continue)/i, keys: ['\r'] },
-]
-/** Codex at its composer: the footer, and the prompt sign on the row above it. */
-function codexAtRest(screen: string): boolean {
-  const shown = screen.split('\n').filter((l) => l.trim() !== '')
-  for (let i = shown.length - 1; i >= 1; i--) if (FOOTER.test(shown[i])) return /^ ?›(?: |$)/.test(shown[i - 1]) && !/esc to interrupt/i.test(screen)
-  return false
-}
 const atRest = async (cli: 'claude' | 'codex') => { const s = await screenOf(ctx!.page); return cli === 'codex' ? codexAtRest(s) : claudeScreenAtRest(s) }
 
 async function openClaudeTab(projectDir: string): Promise<void> {

@@ -24,7 +24,8 @@ import * as path from 'path'
 import { getResourcesDirectory } from '../ipc/setup-handlers'
 import { getProvider } from '../providers'
 import { logWarn } from '../debug-logger'
-import { deliverStatus } from './status'
+import { keptForItsTab, launchKeptForUpdate } from '../sessions/kept-launches'
+import { deliverStatus, showStatusAgain, takeLastStatus } from './status'
 import { isOwnSession, sanitiseStatusPayload, setStatusWindow } from './status-post'
 
 /** The boot heal of a legacy global statusLine stanza, kept here for its boot
@@ -48,6 +49,11 @@ function getStatusDir(): string {
  *  session only when it is one. */
 const STATUS_FILE_SESSION_ID_RE = /^[A-Za-z0-9_-]{1,200}$/
 
+/** How long after an event the file is read: the two events of one write are within a millisecond of each other. */
+const EVENT_SETTLE_MS = 10
+
+const statusFileOf = (sessionId: string): string => path.join(getStatusDir(), `${sessionId}.json`)
+
 /**
  * Watch the status directory for updates and send to the renderer.
  * Uses fs.watch for instant local notifications, plus a polling fallback
@@ -62,42 +68,78 @@ export function startStatuslineWatcher(getWindow: () => BrowserWindow | null): (
     fs.mkdirSync(statusDir, { recursive: true })
   }
 
-  // Track last-seen mtime per file to avoid redundant sends
+  // What was last taken from each file: the same text is not delivered twice (an event and then the poll).
+  const lastText = new Map<string, string>()
+  // The time of each file as the poll last saw it.
   const lastMtime = new Map<string, number>()
+  // A write raises two events that name the file, under a millisecond apart: one read answers both (due). One read of
+  // a file runs at a time (reading), and an event meanwhile reads it once more (again), so no write goes unread.
+  const due = new Map<string, ReturnType<typeof setTimeout>>()
+  const reading = new Set<string>()
+  const again = new Set<string>()
 
-  // Async so the per-tick stat + read never block the main thread. The
-  // statusline bridge rewrites these files frequently (≈1-3/s per session) and
-  // fs.watch fired this synchronously on every write -- a sync readFileSync +
-  // JSON.parse on the hot path, multiplied by N sessions. The mtime guard stays
-  // race-safe: the check+set sits in one synchronous block immediately after the
-  // awaited stat (no await between), so two concurrent calls for the same file
-  // can't both pass the guard -- the first sets the mtime, the second is deduped.
-  async function processFile(filename: string): Promise<void> {
+  // A status file is `<session id>.json`. A name that is not a session id
+  // is no session's file: it is not read, and nothing is logged for it.
+  const namesSession = (filename: string): boolean => STATUS_FILE_SESSION_ID_RE.test(filename.slice(0, -'.json'.length))
+
+  // Async so the read never blocks the main thread. The statusline bridge
+  // rewrites these files frequently (≈1-3/s per session) where its post to the
+  // app fails, times N sessions.
+  async function readAndDeliver(filename: string): Promise<void> {
     const win = getWindow()
-    if (!win || win.isDestroyed()) return
-    // A status file is `<session id>.json`. A name that is not a session id
-    // is no session's file: it is not read, and nothing is logged for it.
-    const fileSessionId = filename.slice(0, -'.json'.length)
-    if (!STATUS_FILE_SESSION_ID_RE.test(fileSessionId)) return
-
-    const filePath = path.join(statusDir, filename)
+    if (!win || win.isDestroyed()) { lastMtime.delete(filename); return }
     try {
-      const mtime = (await fs.promises.stat(filePath)).mtimeMs
-      if (lastMtime.get(filename) === mtime) return
-      lastMtime.set(filename, mtime)
-
-      const content = await fs.promises.readFile(filePath, 'utf-8')
+      const content = await fs.promises.readFile(path.join(statusDir, filename), 'utf-8')
+      if (lastText.get(filename) === content) return
       // The same shape filter every other delivery passes (the /status
       // ingest, deliverStatusPost): a status file is read from the resources
       // folder, so what it holds is checked field by field before anything
       // reads it.
-      const data = sanitiseStatusPayload(JSON.parse(content))
+      const read = JSON.parse(content)
+      lastText.set(filename, content)
+      // #877: written by the app as an update let go of the session, for its take-over (cleanupStatusFile): nothing is delivered or filed from it here.
+      if (read?.forTakeOver === true) return
+      const data = sanitiseStatusPayload(read)
       if (!data) return
       // A status file is `<session id>.json`, written for that session alone:
       // a payload naming another session is not taken.
-      if (!isOwnSession(data.sessionId, fileSessionId, 'status file')) return
+      if (!isOwnSession(data.sessionId, filename.slice(0, -'.json'.length), 'status file')) return
       deliverStatus(data, getWindow)
-    } catch { /* ignore read errors during writes */ }
+    } catch (err) {
+      // Half written, or gone: the next event or poll reads it.
+      lastMtime.delete(filename)
+      if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') lastText.delete(filename)
+    }
+  }
+
+  async function take(filename: string): Promise<void> {
+    if (reading.has(filename)) { again.add(filename); return }
+    reading.add(filename)
+    try {
+      do {
+        again.delete(filename)
+        await readAndDeliver(filename)
+      } while (again.has(filename))
+    } finally { reading.delete(filename) }
+  }
+
+  // The poll's: a look first, so an unchanged file costs no read.
+  async function processFile(filename: string): Promise<void> {
+    const win = getWindow()
+    if (!win || win.isDestroyed()) return
+    if (!namesSession(filename)) return
+    try {
+      const mtime = (await fs.promises.stat(path.join(statusDir, filename))).mtimeMs
+      if (lastMtime.get(filename) === mtime) return
+      lastMtime.set(filename, mtime)
+      await take(filename)
+    } catch { /* gone between the listing and the look */ }
+  }
+
+  // The watcher's: the event says the file changed, so it is read, once for the events of one write.
+  function onEvent(filename: string): void {
+    if (due.has(filename) || !namesSession(filename)) return
+    due.set(filename, setTimeout(() => { due.delete(filename); void take(filename) }, EVENT_SETTLE_MS))
   }
 
   // Boot-time reaper: drop status files from sessions that ended long ago so the
@@ -117,7 +159,7 @@ export function startStatuslineWatcher(getWindow: () => BrowserWindow | null): (
     try {
       const w = fs.watch(statusDir, (_eventType, filename) => {
         if (!filename || !filename.endsWith('.json')) return
-        void processFile(filename)
+        onEvent(filename)
       })
       w.on('error', (err) => {
         logWarn('[status-file] fs.watch error; falling back to polling:', err)
@@ -145,9 +187,10 @@ export function startStatuslineWatcher(getWindow: () => BrowserWindow | null): (
         const files = (await fs.promises.readdir(statusDir)).filter(f => f.endsWith('.json'))
         for (const f of files) present.add(f)
         await Promise.all(files.map(f => processFile(f)))
-        // Evict lastMtime entries for files that have gone (cleaned-up sessions),
-        // so the map tracks only live status files rather than every file ever seen.
+        // Evict what is kept of files that have gone (cleaned-up sessions),
+        // so the maps track only live status files rather than every file ever seen.
         for (const known of lastMtime.keys()) if (!present.has(known)) lastMtime.delete(known)
+        for (const known of lastText.keys()) if (!present.has(known)) lastText.delete(known)
       } catch { /* ignore */ }
     })()
   }, POLL_INTERVAL)
@@ -155,6 +198,8 @@ export function startStatuslineWatcher(getWindow: () => BrowserWindow | null): (
   return () => {
     if (watcher) { try { watcher.close() } catch { /* ignore */ } watcher = null }
     clearInterval(pollTimer)
+    for (const timer of due.values()) clearTimeout(timer)
+    due.clear()
   }
 }
 
@@ -162,12 +207,38 @@ export function startStatuslineWatcher(getWindow: () => BrowserWindow | null): (
  * Clean up the status file for a given session. Intended to be wired into the
  * per-session PTY exit teardown so the poll fan-out doesn't grow for the life of
  * the install. Safe to call when the file is already gone.
+ *
+ * #877: a session an update keeps is not over. Its file stays, holding the last status the app was given (the status line writes it only when its
+ * post fails), and the kill before its take-over leaves it: showKeptStatus reads it then. A status the CLI writes while the app is away replaces it.
  */
 export function cleanupStatusFile(sessionId: string): void {
-  const filePath = path.join(getStatusDir(), `${sessionId}.json`)
+  const last = takeLastStatus(sessionId)
+  if (launchKeptForUpdate(sessionId)) {
+    if (!last) return
+    try { fs.writeFileSync(statusFileOf(sessionId), JSON.stringify({ ...last, sessionId, forTakeOver: true })) } catch { /* its card starts empty */ }
+  } else if (!keptForItsTab(sessionId)) removeStatusFile(sessionId)
+}
+
+/** The session's status file goes; nothing when it has none. */
+export function removeStatusFile(sessionId: string): void {
+  try { fs.unlinkSync(statusFileOf(sessionId)) } catch { /* none */ }
+}
+
+/** A kept session's status, as its tab takes it over (#877): what its card showed, or what the CLI wrote since. Nothing when its file holds none.
+ *  The file is read once: after a run that did not quit, a take-over must not show again what an update before it wrote. `stillTheirs`: whether the
+ *  process taken over is still the tab's own when the file is read: a Restart meanwhile is a new run, whose card starts empty. */
+export async function showKeptStatus(sessionId: string, win: BrowserWindow, stillTheirs: () => boolean): Promise<void> {
+  // Moved aside before it is read, so a status the CLI writes meanwhile is a new file, never one removed unread. The new name is no session's,
+  // so the watcher leaves it, and the boot sweep reaps one a run left behind.
+  const taken = path.join(getStatusDir(), `${sessionId}.taken.json`)
   try {
-    if (fs.existsSync(filePath)) fs.unlinkSync(filePath)
-  } catch { /* ignore */ }
+    await fs.promises.rename(statusFileOf(sessionId), taken)
+    const text = await fs.promises.readFile(taken, 'utf-8')
+    await fs.promises.unlink(taken).catch(() => {})
+    const read = JSON.parse(text) as Record<string, unknown>
+    const data = sanitiseStatusPayload(read)
+    if (data && stillTheirs() && isOwnSession(data.sessionId, sessionId, 'status file')) showStatusAgain(data, read, win)
+  } catch { /* none to show */ }
 }
 
 const STALE_STATUS_MS = 1000 * 60 * 60 * 24 * 3 // 3 days

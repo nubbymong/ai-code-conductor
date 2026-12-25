@@ -404,7 +404,7 @@ test.describe('The window\'s motion (#555)', () => {
       },
     })
     record('initial', await pageState())
-    const prompt = ctx.page.getByRole('dialog', { name: /Resume previous sessions/i })
+    const prompt = ctx.page.getByRole('dialog', { name: /Resume sessions/i })
     await expect(prompt).toBeVisible({ timeout: 30_000 })
     await prompt.getByRole('button', { name: 'Resume' }).click()
     await ctx.page.locator('[data-testid="panel-tab-running"]').click()
@@ -469,8 +469,12 @@ test.describe('The window\'s motion (#555)', () => {
   })
 
   test('part 2: shown without focus, a chip and a tint that appear are seen; on focus the tint pulses again and an ended meter does not', async () => {
-    test.setTimeout(180_000)
+    test.setTimeout(270_000)
     await placeWindow()
+    // The entering tab goes quiet, so its chip can enter later. The chip leaves a tab only after IDLE_AFTER_MS
+    // without output (stores/activeStore.ts, 65 s), so this wait comes before the meter's sweeps are started.
+    await ptyWrite(ENTERING, 'q')
+    await expect(ctx!.page.locator(`[data-session-id="${ENTERING}"] [data-testid="working-badge"]`)).toHaveCount(0, { timeout: 90_000 })
     // A pending meter, mounted now: its six sweeps end while this part runs.
     await ctx!.page.evaluate(() => {
       const meter = document.createElement('span')
@@ -479,9 +483,6 @@ test.describe('The window\'s motion (#555)', () => {
       meter.setAttribute('style', 'display:inline-block;width:40px;height:4px')
       document.body.appendChild(meter)
     })
-    // The entering tab goes quiet, so its chip can enter later.
-    await ptyWrite(ENTERING, 'q')
-    await expect(ctx!.page.locator(`[data-session-id="${ENTERING}"] [data-testid="working-badge"]`)).toHaveCount(0, { timeout: 15_000 })
 
     const blur = await takeFocus()
     record('F2 blur', blur)

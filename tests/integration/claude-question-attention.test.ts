@@ -6,10 +6,13 @@
 // and an approved command that runs on (of the main agent and of a background
 // one): the mark goes with the question, not with the command; and a call a hook
 // of the user's own turns down with no question shown, whose mark goes once a
-// letter is typed and deleted (the way round the guide gives). The CLI's hooks,
-// as the app writes them, go to the app's own gateway, and each event to the
-// app's own rule, which reads this terminal's screen as it does a held run's. It runs
-// in CI's `claude-conformance` job, on its Windows legs (the job sets
+// letter is typed and deleted (the way round the guide gives). And a model and
+// levels picked in the status line (one while a turn runs), typed by the app's
+// own function, and a long line sent as a prompt button and an Ask Conductor
+// question are: each runs. The CLI's hooks, as the app writes them, go to the
+// app's own gateway, and each event to the app's own rule, which reads this
+// terminal's screen as it does a held run's. It runs in CI's
+// `claude-conformance` job, on its Windows legs (the job sets
 // CCC_CLAUDE_CONFORMANCE_BIN); elsewhere every case is skipped. No sign-in, no
 // network beyond loopback, a made-up API key, and fresh folders for every case.
 vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
@@ -17,16 +20,18 @@ import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest'
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
 import fs from 'node:fs'
-import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 import { Terminal } from '@xterm/headless'
+import { createMessagesStandIn } from './claude-messages-stand-in'
 import type { HookEvent } from '../../src/shared/hook-types'
 import type { SessionProvider } from '../../src/main/providers/types'
 
 vi.mock('../../src/main/config-manager', () => ({ readConfig: () => null }))
 vi.mock('../../src/main/pty-manager', () => ({ getActivePtySessionIds: () => [] }))
 vi.mock('../../src/main/ipc/channel-handlers', () => ({ pushAttention: () => {} }))
+vi.mock('../../src/renderer/components/terminal/screenRegistry', () => ({ readSessionScreen: () => null }))
+vi.mock('../../src/renderer/components/terminal/tmuxWheelScroll', () => ({ writeSessionInput: () => {} }))
 
 const { HooksGateway } = await import('../../src/main/hooks/hooks-gateway')
 const { buildHooksBlock } = await import('../../src/main/hooks/session-hooks-writer')
@@ -35,6 +40,10 @@ const { routeAttentionEvent } = await import('../../src/main/attention-source')
 const { questionScreenKey, questionScreenOutput, forgetQuestionWatch } = await import('../../src/main/question-watch')
 const { readXtermScreen } = await import('../../src/shared/codex-screen')
 const { ClaudeProvider } = await import('../../src/main/providers/claude')
+const { typeAtClaudePrompt, answerClaudeMarkerAsk } = await import('../../src/renderer/lib/claudePrompt')
+const { readClaudeForTyping } = await import('../../src/shared/claude-screen')
+const { setClaudeMarkerSender, resolveClaudeMarkerAnswer } = await import('../../src/main/canvas/claude-marker-typing')
+const { PROMPT_ENTER_DELAY_MS } = await import('../../src/main/session-input/enter-delay')
 
 const BIN = process.env.CCC_CLAUDE_CONFORMANCE_BIN ?? ''
 const LIVE = BIN.length > 0 && process.platform === 'win32'
@@ -47,82 +56,8 @@ const CASE_MS = 240_000
 const SLOW_MS = 20_000
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
 
-// -- the model stand-in --------------------------------------------------
-type Block = Record<string, unknown>
-const blocks = (c: unknown): Block[] => (typeof c === 'string' ? [{ type: 'text', text: c }] : Array.isArray(c) ? (c as Block[]) : [])
-/** Each scripted call is made once: a later request that quotes a prompt gets text. */
-const called = new Set<string>()
-let requests = 0
-/** The "deny" runs whose refusal has reached the model: that turn is left
- *  unanswered, so it goes on while the case types. */
-const refused = new Set<string>()
-/** What the user's own PermissionRequest hook answers in such a run. */
-const TURN_DOWN = { hookSpecificOutput: { hookEventName: 'PermissionRequest', decision: { behavior: 'deny', message: 'qa: turned down by a hook' } } }
-
-function reply(res: http.ServerResponse, body: Block, content: Block | Block[], stop: 'end_turn' | 'tool_use'): void {
-  const id = ++requests
-  const list = Array.isArray(content) ? content : [content]
-  const message = { id: `msg_qa_${id}`, type: 'message', role: 'assistant', model: body.model ?? 'qa', stop_sequence: null }
-  if (body.stream !== true) {
-    res.writeHead(200, { 'content-type': 'application/json' })
-    res.end(JSON.stringify({ ...message, content: list, stop_reason: stop, usage: { input_tokens: 10, output_tokens: 1 } }))
-    return
-  }
-  res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive', 'request-id': `req_qa_${id}` })
-  const sse = (event: string, data: unknown): void => { try { res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`) } catch { /* closed */ } }
-  sse('message_start', { type: 'message_start', message: { ...message, content: [], stop_reason: null, usage: { input_tokens: 10, output_tokens: 1 } } })
-  list.forEach((block, index) => {
-    if (block.type === 'text') {
-      sse('content_block_start', { type: 'content_block_start', index, content_block: { type: 'text', text: '' } })
-      sse('content_block_delta', { type: 'content_block_delta', index, delta: { type: 'text_delta', text: block.text } })
-    } else {
-      sse('content_block_start', { type: 'content_block_start', index, content_block: { type: 'tool_use', id: `toolu_qa_${id}_${index}`, name: block.name, input: {} } })
-      sse('content_block_delta', { type: 'content_block_delta', index, delta: { type: 'input_json_delta', partial_json: JSON.stringify(block.input) } })
-    }
-    sse('content_block_stop', { type: 'content_block_stop', index })
-  })
-  sse('message_delta', { type: 'message_delta', delta: { stop_reason: stop, stop_sequence: null }, usage: { output_tokens: 10 } })
-  sse('message_stop', { type: 'message_stop' })
-  res.end()
-}
-
-const standIn = http.createServer((req, res) => {
-  const chunks: Buffer[] = []
-  req.on('data', (c: Buffer) => chunks.push(c))
-  req.on('end', () => {
-    const route = (req.url ?? '').split('?')[0]
-    if (route === '/qa-turn-down') { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(TURN_DOWN)); return }
-    if (route === '/v1/messages/count_tokens') { res.writeHead(200, { 'content-type': 'application/json' }); res.end('{"input_tokens":1}'); return }
-    if (req.method !== 'POST' || route !== '/v1/messages') { res.writeHead(404); res.end('{}'); return }
-    let body: Block = {}
-    try { body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}') as Block } catch { body = {} }
-    const say = (text: string): void => reply(res, body, { type: 'text', text }, 'end_turn')
-    const tools = Array.isArray(body.tools) ? (body.tools as Array<{ name?: string }>).map((t) => String(t?.name ?? '')) : []
-    if (body.stream !== true || tools.length === 0) return say('ok')
-    const msgs = Array.isArray(body.messages) ? (body.messages as Array<{ role?: string; content?: unknown }>) : []
-    const last = blocks([...msgs].reverse().find((m) => m?.role === 'user')?.content)
-    if (last.some((b) => b?.type === 'tool_result')) {
-      const asked = msgs.filter((x) => x?.role === 'user').flatMap((x) => blocks(x.content)).map((b) => (typeof b?.text === 'string' ? b.text : '')).join('\n')
-      const denied = /\bqa deny ([a-z0-9-]+)/.exec(asked)
-      if (denied) { refused.add(denied[1]); return }
-      return say('qa done')
-    }
-    const m = /\bqa (main|deny|subask|sub|two) ([a-z0-9-]+)/.exec(last.map((b) => (typeof b?.text === 'string' ? b.text : '')).join('\n'))
-    if (!m || called.has(`${m[1]} ${m[2]}`)) return say('qa ok')
-    called.add(`${m[1]} ${m[2]}`)
-    if (m[1] === 'sub' || m[1] === 'two') {
-      const name = ['Agent', 'Task'].find((t) => tools.includes(t))
-      if (!name) return say('qa no agent tool')
-      const agent = (tag: string): Block => ({ type: 'tool_use', name, input: { description: 'qa helper', prompt: `qa subask ${tag}`, subagent_type: 'general-purpose', run_in_background: true } })
-      return reply(res, body, m[1] === 'sub' ? agent(m[2]) : [agent(`slow-${m[2]}a`), agent(`slow-${m[2]}b`)], 'tool_use')
-    }
-    // A command Claude Code asks permission for: it writes a file, a "slow" one
-    // only after 20 s.
-    const write = `require('fs').writeFileSync('qa-${m[2]}.txt','x')`
-    const js = m[2].startsWith('slow') ? `setTimeout(()=>${write},${SLOW_MS})` : write
-    reply(res, body, { type: 'tool_use', name: 'Bash', input: { command: `node -e "${js}"`, description: 'qa writes a file' } }, 'tool_use')
-  })
-})
+// -- the model stand-in (claude-messages-stand-in.ts) ----------------------
+const { server: standIn, refused } = createMessagesStandIn({ slowMs: SLOW_MS })
 
 // -- node-pty, the way the app's own spawns take it ------------------------
 interface PtyHandle {
@@ -164,6 +99,12 @@ interface Run {
   screen(): string
   type(data: string): Promise<void>
   submit(line: string): Promise<void>
+  /** A line as the status line's controls type it (typeAtClaudePrompt), over this terminal. */
+  pick(line: string): { typed: boolean; reason?: string }
+  /** A line as a prompt button's Send and a running Ask tab's question go (the run screen's prompt member), over this terminal. */
+  send(text: string): Promise<{ outcome: string }>
+  /** What stands typed at the prompt, as the app reads it. */
+  atPrompt(): string
   until(pred: () => boolean, label: string, ms?: number): Promise<void>
   end(): Promise<void>
 }
@@ -238,6 +179,19 @@ async function start(name: string, o: { turnDown?: boolean } = {}): Promise<Run>
     screen,
     type,
     submit: async (line) => { await type(line); await sleep(300); await type('\r') },
+    pick: (line) => typeAtClaudePrompt(sid, line, { readScreen: () => readXtermScreen(pane), write: (_id, data) => { term.write(data) }, setTimeout: (fn, ms) => setTimeout(fn, ms) }),
+    send: (text) => {
+      // Main asks the window for a reading of the prompt first: here this pane answers, as the window does.
+      setClaudeMarkerSender((ask) => {
+        const answer = answerClaudeMarkerAsk(ask, { readScreen: () => readXtermScreen(pane), write: () => {}, setTimeout: (fn, ms) => setTimeout(fn, ms) })
+        if (answer) resolveClaudeMarkerAnswer(answer)
+        return true
+      })
+      return claude.runScreen!.prompt!(sid, text, { readyWaitMs: 5_000, maxCodePoints: 10_000, enterDelayMs: PROMPT_ENTER_DELAY_MS }, {
+        leave: '', wholeWrites: false, live: () => !exited, write: (data) => { term.write(data) }, settled: (_data, ms) => sleep(ms),
+      })
+    },
+    atPrompt: () => readClaudeForTyping(readXtermScreen(pane)).text,
     until,
     end: async () => {
       console.log(`QUESTION-ATTENTION ${name}: Claude Code ${version} ${seen()}`)
@@ -263,7 +217,7 @@ async function start(name: string, o: { turnDown?: boolean } = {}): Promise<Run>
   return run
 }
 
-describe.skipIf(!LIVE)('Needs you from the real Claude Code\'s own hooks (Windows)', () => {
+describe.skipIf(!LIVE)('The real Claude Code: Needs you from its own hooks, and lines the app types (Windows)', () => {
   beforeAll(async () => {
     version = (execFileSync(BIN, ['--version'], { encoding: 'utf8', timeout: 30_000, windowsHide: true }).match(/\d+\.\d+\.\d+/) ?? [''])[0]
     await new Promise<void>((r) => standIn.listen(0, '127.0.0.1', r))
@@ -277,6 +231,50 @@ describe.skipIf(!LIVE)('Needs you from the real Claude Code\'s own hooks (Window
     standIn.closeAllConnections()
     await new Promise<void>((r) => standIn.close(() => r()))
   }, 30_000)
+
+  it('a model and levels picked in the status line, one during a turn, and a long line sent: each runs, none stays in the composer', async () => {
+    const run = await start('pick')
+    try {
+      // Before any turn, so that Claude Code asks nothing about the conversation.
+      expect(run.pick('/model sonnet'), 'typed at the empty prompt').toEqual({ typed: true })
+      await run.until(() => /(?:Set model to|Kept model as) sonnet/i.test(run.screen()), 'Claude Code\'s answer to the model', 15_000)
+      await sleep(1_500)
+      for (const level of ['low', 'high']) {
+        expect(run.pick(`/effort ${level}`), 'typed at the empty prompt').toEqual({ typed: true })
+        await run.until(() => new RegExp(`Set effort level to ${level}`, 'i').test(run.screen()), `Claude Code's answer to ${level}`, 15_000)
+        await sleep(1_500)
+      }
+      // A turn that runs: the stand-in's command, approved, writes its file only after SLOW_MS.
+      await run.submit('qa main slow-p1')
+      await run.until(() => QUESTION.test(run.screen()), 'the question')
+      // A key pressed as the question appears is not taken.
+      await sleep(3_000)
+      await run.type('\r')
+      await run.until(() => !QUESTION.test(run.screen()) && BUSY.test(run.screen()), 'the approved command running', 15_000)
+      expect(run.pick('/effort medium'), 'typed while the turn runs').toEqual({ typed: true })
+      // Claude Code takes it at once, with the turn still running, and says so in a line above the composer that goes again after a few
+      // seconds (2.1.358). In a conversation that has turns, some versions (2.1.278) ask first, in a question of their own with Yes chosen.
+      const taken = (): boolean => /Set effort level to medium/i.test(run.screen())
+      await run.until(() => taken() || /Change effort level\?/i.test(run.screen()), 'the level picked during the turn, or Claude Code asking about it', 10_000)
+      if (!taken()) {
+        await sleep(3_000)
+        await run.type('\r')
+        await run.until(taken, 'Claude Code\'s answer once confirmed', 10_000)
+      }
+      expect(run.wrote('slow-p1'), 'the turn is still running').toBe(false)
+      await run.until(() => run.wrote('slow-p1') && !BUSY.test(run.screen()), 'the turn over', 60_000)
+      await sleep(1_500)
+      expect(run.atPrompt(), 'nothing left in the composer').toBe('')
+      // Over 100 characters: text and Enter in one write would stay typed (a key only in a read under 64).
+      const long = `qa say long-line ${'and a good many more words than one short read takes, '.repeat(2)}`.trim()
+      expect(long.length).toBeGreaterThan(100)
+      expect(await run.send(long)).toEqual({ outcome: 'sent' })
+      await run.until(() => /qa said long-line/.test(run.screen()), 'the answer to the long line', 30_000)
+    } finally {
+      setClaudeMarkerSender(null)
+      await run.end()
+    }
+  }, CASE_MS)
 
   it('a permission question of the main agent: Needs you while it shows, gone once it is answered', async () => {
     const run = await start('main')

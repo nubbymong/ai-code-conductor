@@ -27,7 +27,8 @@ import * as crypto from 'crypto'
 import * as fs from 'fs'
 import * as path from 'path'
 import * as os from 'os'
-import { logInfo, logError, logDebug, logWarn } from './debug-logger'
+import { logInfo, logError, logWarn } from './debug-logger'
+import { forTab } from './log-scope'
 import { atomicWriteFileSync, isRenameStageFailure } from './atomic-write'
 import { tryGetProvider } from './providers'
 import { getGlobalManager, startGlobalVision, launchBrowser } from './vision-manager'
@@ -72,6 +73,7 @@ import { allSessionMeta } from './session-registry'
 import { APP_STATE_TOOL, offerAppStateTool, registerAppStateTool } from './ask-conductor/app-state-tool'
 import { REMOTE_TOOLS, remoteToolRefusal, servedToRemote, type RemoteToolRow } from './remote-helper/remote-tools'
 import type { PasteSessionWhere } from './paste'
+import { cleanLogHead } from './log-clean'
 
 /** P7.7.10: Parse the `cccSessionId` query string from the SSE request URL.
  *  The per-session --mcp-config writer bakes the CCC session id into the
@@ -1100,14 +1102,14 @@ export async function startMcpServer(
     const toolOn = (k: 'vision' | 'codexReview' | 'claudeReview') =>
       toolsMaster && toolSwitches.switches !== null && toolSwitches.switches[k] !== false
 
-    // Diagnostics (opt-in, verbose-gated): wrap server.tool ONCE so every tool
-    // request is logged at a single narrow point -- name + resolved cccSessionId
-    // + transport on entry, ok/duration on completion (logWarn on failure with
-    // the error MESSAGE only). The MCP SDK always passes the handler as the LAST
-    // argument to server.tool(...); we replace just that function with a
-    // wrapper that forwards the SAME args/`this`, returns the original result
-    // unchanged, and rethrows on error. Tool ARGUMENTS and RESULTS are never
-    // logged -- metadata only.
+    // Wrap server.tool ONCE, so every tool call writes one line at a single
+    // narrow point, at its end: its name, the resolved cccSessionId, the
+    // transport, the outcome and the time it took (logWarn on failure, with the
+    // error MESSAGE only). A tool the app polls writes none unless it fails.
+    // The MCP SDK always passes the handler as the LAST argument to
+    // server.tool(...); we replace just that function with a wrapper that
+    // forwards the SAME args/`this`, returns the original result unchanged, and
+    // rethrows on error. Tool ARGUMENTS and RESULTS are never logged.
     //
     // One rule beyond logging, on the /mcp route only: a call is admitted there
     // while its session holds a credential issued to Codex (the route's check),
@@ -1140,40 +1142,47 @@ export async function startMcpServer(
         return undefined
       }
       // 2.1.3-beta.34: the Ask Conductor mod reads app_state every few
-      // seconds; a read that answers writes no debug line (a failure still
+      // seconds; a read that answers writes no line (a failure still
       // warns), or the log would hold thousands of them a day.
       const polled = toolName === APP_STATE_TOOL
       const handlerIdx = toolArgs.length - 1
       const originalHandler = toolArgs[handlerIdx]
       if (typeof originalHandler === 'function') {
-        toolArgs[handlerIdx] = function (this: unknown, ...handlerArgs: any[]) {
+        const called = function (this: unknown, ...handlerArgs: any[]) {
           const sid = boundSessionId ?? 'unresolved'
           const startedAt = Date.now()
-          if (!polled) logDebug(`[mcp] tool=${toolName} sid=${sid} transport=${transport}`)
           noteAgentToolCall(boundSessionId, toolName, admittedLaunch) // the Agent tools page's rows (2.1.3-beta.38)
+          // One line for a call, at its end.
+          const call = `[mcp] tool=${toolName} sid=${sid} transport=${transport}`
+          const answered = (answer: any): void => { if (!polled) logInfo(`${call} ok=${answer?.isError ? 'false' : 'true'} dur=${Date.now() - startedAt}ms`) }
+          const failed = (err: any): void => logWarn(`${call} FAILED dur=${Date.now() - startedAt}ms`, err?.message ?? String(err))
           let result: any
           try {
             result = originalHandler.apply(this, handlerArgs)
           } catch (err: any) {
             // Synchronous throw (rare for these handlers, but be faithful).
-            logWarn(`[mcp] tool=${toolName} FAILED dur=${Date.now() - startedAt}ms`, err?.message ?? String(err))
+            failed(err)
             throw err
           }
           if (result && typeof result.then === 'function') {
             return result.then(
               (value: any) => {
-                if (!polled) logDebug(`[mcp] tool=${toolName} done ok=${value?.isError ? 'false' : 'true'} dur=${Date.now() - startedAt}ms`)
+                answered(value)
                 return sessionEndedFor() ? endedAnswer(toolName) : value
               },
               (err: any) => {
-                logWarn(`[mcp] tool=${toolName} FAILED dur=${Date.now() - startedAt}ms`, err?.message ?? String(err))
+                failed(err)
                 if (sessionEndedFor()) return endedAnswer(toolName)
                 throw err
               },
             )
           }
-          if (!polled) logDebug(`[mcp] tool=${toolName} done ok=${result?.isError ? 'false' : 'true'} dur=${Date.now() - startedAt}ms`)
+          answered(result)
           return sessionEndedFor() ? endedAnswer(toolName) : result
+        }
+        // #849: what a tool call writes is the line of the session that called it.
+        toolArgs[handlerIdx] = function (this: unknown, ...handlerArgs: any[]) {
+          return forTab(boundSessionId, () => called.apply(this, handlerArgs))
         }
       }
       return rawTool(...toolArgs)
@@ -1579,7 +1588,7 @@ export async function startMcpServer(
         if (!authWarnedForPort.has(port)) {
           authWarnedForPort.add(port)
           const ua = req.headers['user-agent']
-          logWarn(`[vision-mcp] Rejected unauthenticated request on port ${port} (method=${req.method} ua="${typeof ua === 'string' ? ua.slice(0, UA_MAX_LEN) : 'unknown'}"); suppressing further auth warnings for this port.`)
+          logWarn(`[vision-mcp] Rejected unauthenticated request on port ${port} (method=${req.method} ua="${typeof ua === 'string' ? cleanLogHead(ua, UA_MAX_LEN) : 'unknown'}"); suppressing further auth warnings for this port.`)
         }
         res.writeHead(401, { 'Content-Type': 'text/plain; charset=utf-8' })
         res.end('Unauthorized')
@@ -1955,7 +1964,7 @@ class ToolStreamTransport {
     // answer is never answered.
     const items = Array.isArray(message) ? message : [message]
     if (items.length > TOOL_STREAM_BATCH_MAX) {
-      logDebug(`[vision-mcp] A tool stream batch of sid=${this.owner} holds over ${TOOL_STREAM_BATCH_MAX} messages; refused`)
+      logWarn(`[vision-mcp] A tool stream batch of sid=${this.owner} holds over ${TOOL_STREAM_BATCH_MAX} messages; refused`)
       for (const item of items) this.answerInvalid(item, `Invalid Request: Batch must not exceed ${TOOL_STREAM_BATCH_MAX} messages`)
       return
     }
@@ -1966,7 +1975,7 @@ class ToolStreamTransport {
         this.onmessage?.(parsed.data)
         continue
       }
-      logDebug(`[vision-mcp] A tool stream message of sid=${this.owner} is not a JSON-RPC message`)
+      logWarn(`[vision-mcp] A tool stream message of sid=${this.owner} is not a JSON-RPC message`)
       this.onerror?.(parsed.error instanceof Error ? parsed.error : new Error(String(parsed.error)))
       this.answerInvalid(item, 'Invalid Request')
     }

@@ -30,6 +30,7 @@ export const IPC = {
 
   // Config management
   CONFIG_LOAD_ALL: 'config:loadAll',
+  CONFIG_LOAD: 'config:load',
   CONFIG_SAVE: 'config:save',
   CONFIG_MIGRATE: 'config:migrateFromLocalStorage',
 
@@ -43,6 +44,10 @@ export const IPC = {
   WINDOW_IS_MAXIMIZED: 'window:isMaximized',
   WINDOW_MAXIMIZED_CHANGED: 'window:maximized-changed',
   WINDOW_CLOSE_REQUESTED: 'window:closeRequested',
+  // Issue #848: the window asks whether its size has settled (the screens, the
+  // system's moves; window-home.ts). No argument; an empty answer, when it has;
+  // the app's window only.
+  WINDOW_SETTLED: 'window:settled',
 
   // Dialog
   DIALOG_OPEN_FOLDER: 'dialog:openFolder',
@@ -63,10 +68,6 @@ export const IPC = {
   // on the clipboard) was pressed in a session, focused or not. No clipboard
   // content and no path: main reads the clipboard itself (src/main/paste).
   PASTE_IMAGE_KEY: 'paste:imageKey',
-  // Input diagnostics (#145): identify what an external tool actually sends.
-  // Enabled only when CCC_INPUT_DEBUG=1 is set for the main process.
-  DEBUG_INPUT_ENABLED: 'debug:inputEnabled',
-  DEBUG_LOG_INPUT: 'debug:logInput',
 
   // Credentials
   CREDENTIALS_SAVE: 'credentials:save',
@@ -76,10 +77,11 @@ export const IPC = {
   PTY_SPAWN: 'pty:spawn',
   PTY_WRITE: 'pty:write',
   PTY_RESIZE: 'pty:resize',
+  PTY_EARLIER: 'pty:earlier',   // renderer -> main: a tab id. main -> renderer, suffixed with :sessionId at runtime: EarlierMessage (shared/earlier-output.ts), the tab's earlier lines in parts, then the end (#848)
   PTY_KILL: 'pty:kill',
   PTY_DATA: 'pty:data',   // Suffixed with :sessionId at runtime
   PTY_EXIT: 'pty:exit',   // Suffixed with :sessionId at runtime
-  PTY_REPLAY_AT_HOLDER_SIZE: 'pty:replayAtHolderSize',   // main -> renderer, suffixed with :sessionId at runtime: ReplayAtHolderSize, just before that replay on pty:data
+  PTY_REPLAY_AT_HOLDER_SIZE: 'pty:replayAtHolderSize',   // main -> renderer, suffixed with :sessionId at runtime: ReplayAtHolderSize, just before that replay on pty:data, and ReplayOver once it is over
   PTY_PLAN_MODE_NOTE: 'pty:planModeNote',   // main -> renderer, suffixed with :sessionId at runtime: PlanModeWhy, a Codex Plan mode launch whose /plan main could not type, here or on another machine
   PTY_USUAL_PATH_NOTE: 'pty:usualPathNote',   // main -> renderer, suffixed with :sessionId at runtime: one line of text (at most REMOTE_ROUTE_NOTE_MAX), `<reason key>: <sentence>` (shared/remote-machines.ts routeNoteOf), why this start of an SSH tab started nothing; the window reads the key for the tab's state and action (2.1.3-beta.30; the key from 2.1.3-beta.38, the remote cutover); a tab on this computer is sent one of two words (RESUME_NOT_FOUND_NOTE or RESUME_NOT_FOUND_NO_LIST_NOTE, shared/resume-not-found.ts: the resume list can or cannot start here) when the conversation it was asked to resume is nowhere, or OPENING_TEXT_NOT_SENT_NOTE (shared/opening-text-note.ts) when it started without its opening text (2.1.3-beta.40)
   PTY_HELD_TERMINAL_LOST: 'pty:heldTerminalLost',   // main -> renderer, one channel (not suffixed), payload the terminal's id (a tab's, or its partner's): its held terminal could not be attached again, just before its pty:exit; heard whether or not a view of it listens
@@ -129,13 +131,10 @@ export const IPC = {
   SENTINEL_RERUN: 'sentinel:rerun',
 
   // Debug
-  DEBUG_ON_DEBUG: 'claude:debug',
-  DEBUG_ENABLE: 'debug:enable',
-  DEBUG_DISABLE: 'debug:disable',
-  DEBUG_IS_ENABLED: 'debug:isEnabled',
   DEBUG_OPEN_FOLDER: 'debug:openFolder',
+  LOG_MARK: 'log:mark',                                         // renderer -> main: (kind, number or page id), one way (#849)
   // WP2 PR 4 (P4.4, row 56): a provider account's own log folders, beside the
-  // app's "Open log folder". Keyed by account id: main resolves every folder
+  // app's "Open logs folder". Keyed by account id: main resolves every folder
   // (the account's log folder, and the one its settings name when they name
   // one) and never takes a path from the renderer; replies name folder kinds,
   // never paths.
@@ -247,6 +246,7 @@ export const IPC = {
   SESSION_LOAD: 'session:load',
   SESSION_CLEAR: 'session:clear',
   SESSION_HAS_SAVED: 'session:hasSaved',
+  SESSION_OFFER_STANDING: 'session:offerStanding', // renderer -> main: no argument; whether each saved session its machine keeps is held, ended or unanswered (ids and machines from main's saved file)
   SESSION_GRACEFUL_EXIT: 'session:gracefulExit',
 
   // Insights
@@ -305,8 +305,8 @@ export const IPC = {
   // 2.1.3-beta.32 (lane L17 step L17.2): the helpers' reports
   // for the Services overlay; true while it is open -> HelperHealthSnapshot.
   HELPER_HEALTH_GET: 'serviceHealth:helpers',
-  // 2.1.3-beta.36 (lane SVB): usage, read once each time the overlay's
-  // Advanced view opens it. The app's own -> AppUsage; one machine's, by its
+  // 2.1.3-beta.36 (lane SVB): usage, read once for each card as the overlay
+  // opens, in both views. The app's own -> AppUsage; one machine's, by its
   // key (a length-capped string) -> MachineUsage.
   APP_USAGE_GET: 'serviceHealth:appUsage',
   MACHINE_USAGE_GET: 'serviceHealth:machineUsage',
@@ -545,6 +545,7 @@ export const IPC = {
   WEBVIEW_OPEN_EXTERNAL: 'webview:openExternal',  // hand a (validated http/https) URL to the OS browser
   WEBVIEW_NAVIGATED: 'webview:navigated',         // main → renderer: { sessionId, url, title, canGoBack, canGoForward, loading }
   WEBVIEW_AGENT_PUSH: 'webview:agentPush',        // main → renderer: { sessionId, url } — the agent pushed a page to the USER's in-app browser (raises the Browser-tool pill; never navigates the active view)
+  BROWSER_STORE_ASK: 'browserStore:ask',          // ask this computer's key store before a page of the built-in browser is shown; answers how the door stands (KeyStoreState)
 
   // Per-account claude.ai web session (#216): sign in via the system browser,
   // hold the cookies in a per-account partition, open artifacts as that account.
@@ -737,6 +738,7 @@ export const IPC = {
   CANVAS_REVIEW_SUBMIT: 'canvas:reviewSubmit',         // renderer -> main: freeze the draft (+ sketch PNG exports); carries the decision (approve/reject) — required
   CANVAS_VERSION_VERDICT: 'canvas:versionVerdict',     // renderer -> main: zero-note verdict on a version { sessionId, versionId?, state, note? }; approve/reject also settles that artefact's earlier rounds, approve auto-completes
   CANVAS_AGENT_MARKER: 'canvas:agentMarker',           // renderer -> main (#580): { sessionId, canvasId, line } -> the one chat line that TELLS the agent a verdict/review was filed; owner-only against the named canvas, control-stripped, queued while the agent's turn is open and flushed at the boundary, never written blind into a streaming TUI
+  CANVAS_AGENT_MARKER_WAITING: 'canvas:agentMarkerWaiting', // push: main -> renderer (#880): { sessionId, line, canvasId?, over } -> that canvas note of the session waits for its running turn; over, it was typed or dropped
   CANVAS_AGENT_MARKER_UNDELIVERED: 'canvas:agentMarkerUndelivered', // push: main -> renderer (WP2 PR 4, P4.1): CanvasMarkerUndelivered -> a queued marker the submit primitive could not deliver (no ready prompt within the queue's bound, a prompt on screen, a write never drawn), or a Claude Code marker dropped untyped (claude-marker-typing.ts: held past the same bound, its run ended); the canvas shows it on the review it belongs to
   CANVAS_CLAUDE_MARKER_ASK: 'canvas:claudeMarkerAsk',  // push: main -> renderer: ClaudeMarkerAsk -> read (probe) or type a canvas marker at a Claude Code session's prompt, typed only when the session's own screen reads the ready, empty prompt (src/renderer/lib/claudePrompt.ts); id-correlated
   // 2.1.3-beta.31 (RC2): the session's canvas decisions that have not reached its agent (canvas/decision-notices.ts), shown on its tab and the Agent Canvas with why, Send again and Copy.
@@ -789,6 +791,11 @@ export function ptyExitChannel(sessionId: string): string {
  *  its replay at the holder's size (shared/replay-at-holder-size.ts). */
 export function ptyReplayAtHolderSizeChannel(sessionId: string): string {
   return `${IPC.PTY_REPLAY_AT_HOLDER_SIZE}:${sessionId}`
+}
+
+/** Where main sends a tab the earlier lines it asked for with `pty:earlier` (#848). */
+export function ptyEarlierChannel(sessionId: string): string {
+  return `${IPC.PTY_EARLIER}:${sessionId}`
 }
 
 /** 2.1.3-beta.25 plan phase 3, fix round 1: the per-session channel a Codex

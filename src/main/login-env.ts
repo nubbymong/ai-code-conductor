@@ -259,10 +259,12 @@ function wholeFoldersAt(outer: string, inner: string): number {
  * program lookup rule is applied again (withFullyQualifiedProgramLookup), so
  * PATH keeps only fully qualified folders and the current folder stays out
  * of program lookup, whatever the profile did. Each name in one spelling.
- * With no reading, `launch` with the lookup rule applied. Neither argument is
- * changed.
+ * With no reading, `launch` with the lookup rule applied. `leftOut`: names the
+ * profile is never taken from, set or removed, in any spelling (a session on an
+ * added account leaves out what its assistant says decides who signs in). Neither
+ * argument is changed.
  */
-export function withProfileDifference(launch: Readonly<Record<string, string>>, source: Readonly<Record<string, string | undefined>>, reading: ProfileReading | null): Record<string, string> {
+export function withProfileDifference(launch: Readonly<Record<string, string>>, source: Readonly<Record<string, string | undefined>>, reading: ProfileReading | null, leftOut: readonly string[] = []): Record<string, string> {
   const out: Record<string, string> = { ...launch }
   const dropName = (upper: string): void => {
     for (const k of Object.keys(out)) if (k.toUpperCase() === upper) delete out[k]
@@ -270,8 +272,9 @@ export function withProfileDifference(launch: Readonly<Record<string, string>>, 
   if (reading) {
     const launchByName = byUpperName(launch)
     const sourceByName = byUpperName(source)
+    const skipped = new Set(leftOut.map((n) => n.toUpperCase()))
     for (const change of reading.changes) {
-      if (change.upper === 'PATH' || appOwnsName(change.upper, launchByName, sourceByName)) continue
+      if (change.upper === 'PATH' || skipped.has(change.upper) || appOwnsName(change.upper, launchByName, sourceByName)) continue
       dropName(change.upper)
       if (change.value !== null) out[change.name] = change.value
     }

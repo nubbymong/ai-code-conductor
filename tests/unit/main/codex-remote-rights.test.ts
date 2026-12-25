@@ -15,7 +15,6 @@ const h = vi.hoisted(() => ({
     const os = require('node:os'); const fs = require('node:fs'); const path = require('node:path')
     return fs.mkdtempSync(path.join(os.tmpdir(), 'ccc-codex-rights-')) as string
   })(),
-  noted: [] as Array<[string, unknown]>,
 }))
 
 vi.mock('electron', () => ({ BrowserWindow: class {} }))
@@ -24,11 +23,11 @@ vi.mock('../../../src/main/account-color', () => ({ decorateStatuslineWithColour
 vi.mock('../../../src/main/background-context', () => ({ isBackgroundContext: () => false }))
 vi.mock('../../../src/main/sentinel/index', () => ({ sentinelObserve: () => {} }))
 vi.mock('../../../src/main/providers/core', async (original) => {
-  const provider = { deliverStatusline: () => {}, healGlobalStatusline: () => {}, runScreen: { noteRights: (id: string, rights: unknown) => { h.noted.push([id, rights]) } } }
+  const provider = { deliverStatusline: () => {}, healGlobalStatusline: () => {} }
   return { ...(await original<Record<string, unknown>>()), getProvider: () => provider, tryGetProvider: () => provider }
 })
 vi.mock('../../../src/main/sessions/session-directory', async (original) => ({ ...(await original<Record<string, unknown>>()), launchProviderOf: () => 'codex' }))
-vi.mock('../../../src/main/debug-logger', () => ({ logWarn: () => {}, logInfo: () => {}, logError: () => {}, logDebug: () => {} }))
+vi.mock('../../../src/main/debug-logger', () => ({ logWarn: () => {}, logInfo: () => {}, logError: () => {} }))
 
 const { dispatchHelperStatus, noteHelperRunFacts } = await import('../../../src/main/session-signals/helper-status')
 const { codexRemoteLaunch } = await import('../../../src/main/providers/codex/remote-launch')
@@ -41,7 +40,7 @@ let sent: Array<Record<string, unknown>> = []
 const fakeWin = { isDestroyed: () => false, webContents: { send: (_ch: string, payload: Record<string, unknown>) => { sent.push(payload) } } }
 let stopWatcher: (() => void) | null = null
 
-beforeEach(() => { sent = []; h.noted.length = 0; stopWatcher = startStatuslineWatcher(() => fakeWin as never) })
+beforeEach(() => { sent = []; stopWatcher = startStatuslineWatcher(() => fakeWin as never) })
 afterEach(() => { stopWatcher?.(); stopWatcher = null })
 afterAll(() => { try { require('node:fs').rmSync(h.dir, { recursive: true, force: true }) } catch { /* best effort */ } })
 
@@ -58,18 +57,16 @@ describe('what a machine says a Codex session may do (#847)', () => {
     expect(line({ conv: { ...full, wider: 'yes', plan: 1 } }).machineRights).toEqual({ conv: full })
   })
 
-  it("they reach the strip as the tab's rights, and the screen's door is told", () => {
+  it("they reach the strip as the tab's rights", () => {
     dispatchHelperStatus('tab-remote', line({ turn: plan, conv: full }) as Record<string, unknown>)
     expect(sent).toHaveLength(1)
     expect(sent[0]).toMatchObject({ sessionId: 'tab-remote', rights: { turn: plan, conv: full } })
     expect(sent[0].machineRights).toBeUndefined()
-    expect(h.noted).toEqual([['tab-remote', { turn: plan, conv: full }]])
   })
 
   it('a status that says nothing of them leaves them as they were', () => {
     dispatchHelperStatus('tab-remote', line(undefined) as Record<string, unknown>)
     expect(sent[0].rights).toBeUndefined()
-    expect(h.noted).toEqual([])
   })
 
   // The version is the one the machine's last Check read, told at a launch;

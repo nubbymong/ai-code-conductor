@@ -30,9 +30,11 @@ type Listed = { id: string; cwd: string; sourceCwd: string }
 // Helper module is plain Node.js (CommonJS); use require() to import.
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const picker = require('../../../../scripts/lib/codex-resume-picker-lib.js') as {
-  walkRollouts: (home: string, maxDays: number, where: string) => Listed[]
-  walkRolloutsAsync: (home: string, maxDays: number, where: string) => Promise<Listed[]>
+  walkRolloutsAsync: (home: string, maxDays: number, where: string, platform?: string, deps?: { realpath: (p: string) => Promise<string> }) => Promise<Listed[]>
 }
+/** The list by spelling alone: the disk is made to give no real path. */
+const bySpelling = (home: string, where: string): Promise<Listed[]> =>
+  picker.walkRolloutsAsync(home, 30, where, undefined, { realpath: () => Promise.reject(new Error('no real path')) })
 
 const ID = '019dd000-0001-7000-8000-0000000000e3'
 const LINK_KIND = process.platform === 'win32' ? 'junction' : 'dir'
@@ -179,7 +181,7 @@ describe('the resume list, with a real link', () => {
     const p = project()
     const home = rollouts(p)
     // By spelling alone, only the one recorded under the link itself.
-    expect(picker.walkRollouts(home, 30, p.link).map((c) => c.id)).toEqual([idBackward])
+    expect((await bySpelling(home, p.link)).map((c) => c.id)).toEqual([idBackward])
     const out = await picker.walkRolloutsAsync(home, 30, p.link)
     expect(out.map((c) => c.id)).toEqual([idForward, idBackward])
     expect(out.every((c) => c.sourceCwd === p.link)).toBe(true)
@@ -188,7 +190,7 @@ describe('the resume list, with a real link', () => {
   it('and one recorded under the link when the session is in the real folder', async () => {
     const p = project()
     const home = rollouts(p)
-    expect(picker.walkRollouts(home, 30, p.real).map((c) => c.id)).toEqual([idForward])
+    expect((await bySpelling(home, p.real)).map((c) => c.id)).toEqual([idForward])
     const out = await picker.walkRolloutsAsync(home, 30, p.real)
     expect(out.map((c) => c.id)).toEqual([idForward, idBackward])
   })

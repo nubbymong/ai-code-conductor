@@ -389,7 +389,8 @@ describe('a first session an earlier build left in the default folder is recover
     s.config.snapshotConfig()
     const days = readdirSync(join(defaultConfig, '_backups'))
     expect(days).toHaveLength(1)
-    expect(readdirSync(join(defaultConfig, '_backups', days[0])).sort()).toEqual(['conductor-secret.json', 'model-pricing.json'])
+    // The daily copy takes the files the app knows by name: the pricing cache is not one.
+    expect(readdirSync(join(defaultConfig, '_backups', days[0])).sort()).toEqual(['conductor-secret.json'])
     // ...then the folder is chosen, and an earlier build wrote the session to the default folder.
     h.registry.set('DataDirectory', s.paths.getDataDirectory())
     h.registry.set('ResourcesDirectory', chosen)

@@ -64,7 +64,9 @@ function harness(opts: { metrics?: boolean } = {}) {
     return { transport: t, kill: () => t.kill(), onExit: (cb) => { w.exits.push(cb) }, pid: () => kid.pid }
   })
   const sup = new TokenomicsSupervisor({
-    forkChild: fork, dbPath: ':memory:', pricing: {}, configs: [], claudeProjectsDir: '/c', codexSessionsDir: '/x', emit: (channel: string, payload: unknown) => { pushes.push({ channel, payload }) },
+    forkChild: fork, dbPath: ':memory:', pricing: {}, configs: [], claudeProjectsDir: '/c', codexSessionsDir: '/x',
+    // The supervisor says only that its row changed (null): the row as it is at that moment is what a listener gets.
+    emit: (channel: string) => { pushes.push({ channel, payload: sup.getDiagnosticsSnapshot() }) },
     now: () => w.t,
     ...(opts.metrics === false ? {} : { processMetrics: () => { w.calls++; return w.list } }),
   })
@@ -179,43 +181,18 @@ describe('the Tokenomics Services row: its process id and measured cost (2.1.3-b
     h.sup.shutdown()
   })
 
-  it('a full pass whose event count did not change still pushes the row, so its files figure reaches an open Services panel', () => {
+  it('a full pass\'s figures are on the row for the next read of it and are pushed to nobody; a pass with no usable figures leaves them', () => {
     const h = harness({ metrics: false })
     h.sup.start()
     h.ready()                                       // events: 3
-    vi.advanceTimersByTime(10_000)                  // any coalesce window from the start has closed
     const before = h.pushes.length
-    h.pass()                                        // events: still 3, but the walk figures are new
-    expect(h.pushes.length).toBe(before + 1)
-    const sent = h.pushes[h.pushes.length - 1].payload as { services: ServiceHealth[] }
-    expect(sent.services[0].measured?.filesTouchedLastScan).toBe(9)
-    // A second pass inside the window is held and sent once when it ends.
-    h.pass({ ...WALK, at: WALK.at + 1000, transcripts: { dirs: 1, entries: 1, files: 1 }, rollouts: { dirs: 1, entries: 1, files: 0 } })
-    expect(h.pushes.length).toBe(before + 1)
-    vi.advanceTimersByTime(10_000)
-    expect(h.pushes.length).toBe(before + 2)
-    const later = h.pushes[h.pushes.length - 1].payload as { services: ServiceHealth[] }
-    expect(later.services[0].measured?.filesTouchedLastScan).toBe(1)
-    h.sup.shutdown()
-  })
-
-  it('a pass with no usable walk figures and the same event count pushes nothing; neither does a replaced worker\'s late pass', () => {
-    const h = harness({ metrics: false })
-    h.sup.start()
-    h.ready()
-    vi.advanceTimersByTime(10_000)
-    const before = h.pushes.length
+    h.pass()                                        // events: still 3, the walk figures are new
+    expect(h.row().measured).toEqual({ filesTouchedLastScan: 9, sampledAt: WALK.at })
     h.kids[0].t.emitToMain({ type: 'index-complete', firstIndex: false, drained: true, filesFailed: 0, eventsTotal: 3 })
     h.kids[0].t.emitToMain({ type: 'index-complete', firstIndex: false, drained: true, filesFailed: 0, eventsTotal: 3, walk: { nonsense: true } as never })
+    expect(h.row().measured).toEqual({ filesTouchedLastScan: 9, sampledAt: WALK.at })
     vi.advanceTimersByTime(10_000)
     expect(h.pushes.length).toBe(before)
-    expect(h.sup.manualRestart('tokenomics')).toEqual({ ok: true })
-    h.ready()
-    vi.advanceTimersByTime(10_000)
-    const afterRestart = h.pushes.length
-    h.kids[0].t.emitToMain({ type: 'index-complete', firstIndex: false, drained: true, filesFailed: 0, eventsTotal: 3, walk: WALK })
-    vi.advanceTimersByTime(10_000)
-    expect(h.pushes.length).toBe(afterRestart)
     h.sup.shutdown()
   })
 

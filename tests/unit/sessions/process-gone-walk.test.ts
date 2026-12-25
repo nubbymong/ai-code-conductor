@@ -17,7 +17,7 @@ const h = vi.hoisted(() => ({
   errors: [] as string[],
 }))
 vi.mock('../../../src/main/debug-logger', () => ({
-  logWarn: () => {}, logInfo: () => {}, logDebug: () => {}, logError: (m: string) => { h.errors.push(m) },
+  logWarn: () => {}, logInfo: () => {}, logError: (m: string) => { h.errors.push(m) },
 }))
 vi.mock('../../../src/main/process-alive', () => ({ processGone: () => true }))
 vi.mock('../../../src/main/sessions/release-table', async (importOriginal) => {

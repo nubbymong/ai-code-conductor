@@ -54,12 +54,10 @@ describe('the side of a broadcast and Announce (#819), as the surfaces say it', 
 
   it('the tips: Shift+click, the right-click item and Announce say the switch', () => {
     const shift = tipBody('tip.command-broadcast-shift-click')
-    expect(shift).toContain('The switch above picks the side, **All**, **Local** (this computer) or **Remote** (another machine). Enter presses Send')
-    expect(shift).toContain('pick its side beside it; it then carries a small pill that says **all**, **local** or **remote**')
+    expect(shift).toContain('All, Local or Remote, or Choose sessions to tick them')
     expect(shift).not.toContain('Enter picks All')
-    expect(tipBody('tip.command-send-to-all')).toContain('on the **All**, **Local**, **Remote** switch and **Choose sessions**, as a Shift+click does, opening on All')
     const announce = tipBody('tip.announce')
-    expect(announce).toContain('pick **All**, **Local** (this computer) or **Remote** (another machine) above its buttons, and press **Enter** or **Send**: it goes at once to that side. **Choose sessions** opens **Send announcement to**, on that side')
+    expect(announce).toContain('Pick All, Local or Remote first, or Choose sessions to open **Send announcement to** and tick them.')
     expect(announce).not.toContain('then choose where it goes in **Send announcement to**')
   })
 

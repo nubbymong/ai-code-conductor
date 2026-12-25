@@ -20,7 +20,6 @@ const helpers: HelperHealthSnapshot = {
     id: HELPER_HEALTH_THIS_COMPUTER, holders: 0, answered: 0, older: 0, held: 0, cpu: 0, mem: 0, up: 60, started: NOW - 60_000, errors: 0, version: [0, 4, 0], readAt: NOW - 1000,
     history: { cpu: [], mem: [] }, linkedAt: NOW - 60_000, lostAt: null,
   } as never],
-  events: [],
 }
 const box = { did: 'did-build', name: 'dev@build-box:22', target: 'dev@build-box:22', label: 'build-box', kind: 'ubuntu', reachable: true, checked: true, inUse: 1, lastCheck: { at: NOW, ok: true } } as unknown as RemoteMachineView
 

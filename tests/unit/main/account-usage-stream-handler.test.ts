@@ -73,7 +73,7 @@ vi.mock('../../../src/main/account-profiles', async () => {
     isValidProfileId: (id: unknown) => typeof id === 'string' && id.length > 0 && id.length <= 128 && /^[a-z0-9][a-z0-9-]*$/.test(id),
     safeTeardownProfile: h.safeTeardownProfile, readProfileAccountEmail: vi.fn(), getProfileConfigDir: vi.fn(),
     createProfile: vi.fn(), captureDetectedAccount: vi.fn(), backupProfileHomeToCanonical: vi.fn(),
-    restoreProfileHomeFromCanonical: vi.fn(), readProfileCredentialStamp: h.readProfileCredentialStamp,
+    readProfileCredentialStamp: h.readProfileCredentialStamp,
   }
 })
 vi.mock('../../../src/main/claude-account-identity', () => ({

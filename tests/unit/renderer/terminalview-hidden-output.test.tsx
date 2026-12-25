@@ -126,6 +126,7 @@ vi.mock('../../../src/renderer/stores/sshCloseStore', () => ({ forgetSessionBrow
 vi.mock('../../../src/renderer/ptyTracker', () => ({
   hasSpawned: (id: string) => H.spawned.has(id),
   markSpawned: (id: string) => { H.spawned.add(id); const t = ++H.counter.last; H.tokens.set(id, t); return t },
+  markTakenOver: () => {},
   isCurrentSpawn: (id: string, t: number | undefined) => H.spawned.has(id) && t !== undefined && H.tokens.get(id) === t,
   clearSpawned: (id: string) => { H.spawned.delete(id); H.tokens.delete(id) },
   currentSpawnToken: (id: string) => H.tokens.get(id),
@@ -146,7 +147,6 @@ vi.mock('../../../src/renderer/stores/pasteHintStore', () => {
   const st = { show: () => {} }
   return { usePasteHintStore: Object.assign((sel: any) => sel(st), { getState: () => st }) }
 })
-vi.mock('../../../src/renderer/utils/inputDiagnostics', () => ({ installInputDiagnostics: () => () => {}, describeBytes: () => '' }))
 vi.mock('../../../src/renderer/components/terminal', () => ({ ScrollToBottomButton: () => null }))
 vi.mock('../../../src/renderer/hooks/useStatuslineSubscription', () => ({ useStatuslineSubscription: () => {} }))
 vi.mock('../../../src/renderer/hooks/useEffortSubscription', () => ({ useEffortSubscription: () => {} }))
@@ -162,6 +162,8 @@ const settles: Settle[] = []
 const spawn = vi.fn((_id: string, _opts: Record<string, unknown>) => new Promise((resolve, reject) => { settles.push({ resolve, reject }) }))
 let fireExit: ((code: number) => void) | null = null
 let sendData: ((data: string) => void) | null = null
+/** Main's word that the next output is the replay at its holder's size. */
+let sayReplayAt: ((notice: unknown) => void) | null = null
 ;(globalThis as any).window.electronAPI = {
   ...(globalThis as any).window.electronAPI,
   pty: {
@@ -169,9 +171,9 @@ let sendData: ((data: string) => void) | null = null
     resize: vi.fn((_id: string, c: number, r: number) => { H.log.push(['resize', c, r]) }),
     spawn,
     onData: vi.fn((_id: string, cb: (data: string) => void) => { sendData = cb; return () => { if (sendData === cb) sendData = null } }),
+    onReplayAtHolderSize: vi.fn((_id: string, cb: (notice: unknown) => void) => { sayReplayAt = cb; return () => { if (sayReplayAt === cb) sayReplayAt = null } }),
     onExit: vi.fn((_id: string, cb: (code: number) => void) => { fireExit = cb; return () => { if (fireExit === cb) fireExit = null } }),
   },
-  inputDebug: { enabled: vi.fn(async () => false), log: vi.fn() },
   clipboard: { readText: vi.fn(async () => '') },
   ssh: { onSessionInfo: vi.fn(() => () => {}), onFlowState: vi.fn(() => () => {}) },
 }
@@ -381,6 +383,33 @@ describe('the lines the app writes itself come after the queued output', () => {
     const shrink = o.findIndex((e) => e[0] === 'resize' && e[2] === 23)
     expect(shrink).toBeGreaterThan(-1)
     expect(o.slice(0, shrink)).toEqual([['write', 'replay one replay two']])
+  })
+
+  // #877: a start that took a kept session over launched nothing, so there is no resume to settle: the session is told its size once, and
+  // draws once.
+  it('a start that took a kept session over is not nudged: no size but the tab\'s goes to it', async () => {
+    await mount({ isActive: false, running: false, session: claudeSession({ resumeUuid: '0b9c3c62-2f0a-4c55-9a64-4b1f1d1a1e7f', resumeCwd: 'C:/proj' }) })
+    send('the screen it had')
+    await act(async () => { settles[0].resolve({ started: true, keptAtStart: true }) })
+    H.log.length = 0
+    send('drawn at the tab\'s size')
+    advance(5_000)
+    expect(order().filter((e) => e[0] === 'resize')).toEqual([])
+  })
+
+  // #877: a screen that comes to be written at its holder's size is a session taken over, on this computer or on another machine.
+  it('a screen sent to be written at its holder\'s size took a session over, so it is not nudged either', async () => {
+    await mount({ isActive: false, running: false, session: claudeSession({ resumeUuid: '0b9c3c62-2f0a-4c55-9a64-4b1f1d1a1e7f', resumeCwd: 'C:/proj' }) })
+    await act(async () => { settles[0].resolve({ started: true }) })
+    H.log.length = 0
+    act(() => { sayReplayAt!({ cols: 60, rows: 20, length: 'the screen it had'.length }) })
+    send('the screen it had')
+    advance(600)
+    act(() => { parseWrites() })
+    send('drawn at the tab\'s size')
+    advance(5_000)
+    // The only sizes are the terminal's own (24 rows): no row less and back.
+    expect(order().filter((e) => e[0] === 'resize' && e[2] !== 24)).toEqual([])
   })
 })
 

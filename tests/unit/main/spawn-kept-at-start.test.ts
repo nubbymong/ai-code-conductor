@@ -28,7 +28,6 @@ vi.mock('../../../src/main/pty-manager', () => ({
   isSessionLiveOrStarting: () => false,
   isSessionWritable: () => false,
 }))
-vi.mock('../../../src/main/debug-capture', () => ({ logUserInput: vi.fn(), isDebugModeEnabled: () => false }))
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn() }))
 vi.mock('../../../src/main/legacy-version-manager', () => ({ isVersionInstalled: () => true, installVersion: vi.fn() }))
 vi.mock('../../../src/main/services/pty-integrity-monitor', () => ({ getPtyIntegrityMonitor: () => ({ record: vi.fn(), report: vi.fn() }) }))
@@ -46,11 +45,14 @@ const spawn = handlers.get('pty:spawn')!
 
 const SID = 'a1b2c3d4e5f6a1b2c3d4e5f6'
 let kept = new Set<string>()
-const signals = () => setKeptTabSignals({ restored: vi.fn(), shown: vi.fn(), closed: vi.fn(), waits: (id) => kept.has(id) })
+/** The tabs a held plain terminal waits for. */
+let held = new Set<string>()
+const signals = () => setKeptTabSignals({ restored: vi.fn(), shown: vi.fn(), closed: vi.fn(), waits: (id) => kept.has(id), holdsTerminal: (id) => held.has(id) })
 
 beforeEach(() => {
   spawnPty.mockReset()
   kept = new Set()
+  held = new Set()
   signals()
 })
 afterEach(() => { setKeptTabSignals(null) })
@@ -93,6 +95,19 @@ describe('pty:spawn says when a session the helper kept was waiting for the tab'
   })
   it('another tab\'s kept session is not this tab\'s', async () => {
     kept.add('ffffffffffffffffffffffff')
+    expect(await spawn({}, SID, { cwd: 'C:/w' })).toBeUndefined()
+  })
+  // #877: a plain terminal the helper holds is taken over by the same start, and its tab waits for its own screen as any kept one does.
+  it('a held plain terminal waits for the Terminal only tab: the answer says so', async () => {
+    held.add(SID)
+    const result = await spawn({}, SID, { cwd: 'C:/w', shellOnly: true, plainTerminal: true })
+    expect(result).toEqual({ started: true, keptAtStart: true })
+  })
+  it('none held for it: nothing said', async () => {
+    expect(await spawn({}, SID, { cwd: 'C:/w', shellOnly: true, plainTerminal: true })).toBeUndefined()
+  })
+  it('a held terminal is no agent tab\'s: a start that is not a plain terminal says nothing', async () => {
+    held.add(SID)
     expect(await spawn({}, SID, { cwd: 'C:/w' })).toBeUndefined()
   })
   it('the helper not answering (no signals): nothing said, the start goes on', async () => {

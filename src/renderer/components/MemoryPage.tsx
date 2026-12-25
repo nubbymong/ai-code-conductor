@@ -12,7 +12,7 @@
 import React, { useMemo, useState } from 'react'
 import PageFrame from './PageFrame'
 import { LineButton } from './rows/RowParts'
-import { useSessionStore } from '../stores/sessionStore'
+import { useSessionsBesidesFigures } from '../lib/sessionsOn'
 import { useAccountProfilesStore, profilesInAddedOrder } from '../stores/accountProfilesStore'
 import { useHostAccountsStore } from '../stores/hostAccountsStore'
 import { useRowAccounts } from './MachineRows'
@@ -41,7 +41,7 @@ export default function MemoryPage({ onClose, onJumpToSession }: {
   onJumpToSession?: (sessionId: string) => void
 }) {
   const map = useMemoryMap()
-  const sessions = useSessionStore((s) => s.sessions)
+  const sessions = useSessionsBesidesFigures()
   const profiles = useAccountProfilesStore((s) => s.profiles)
   const hostByDid = useHostAccountsStore((s) => s.byDid)
   const accountOf = useRowAccounts()

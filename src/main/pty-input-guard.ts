@@ -2,7 +2,7 @@
  * A PTY's input and output must never take the app down (P3.15 rounds 3 to
  * 5).
  *
- * Input. On Windows node-pty (1.2.0-beta.15, lib/windowsPtyAgent.js) writes a
+ * Input. On Windows node-pty (1.2.0-beta.19, lib/windowsPtyAgent.js) writes a
  * PTY's input to a net.Socket over the console's input pipe, and gives that
  * socket no 'error' listener: a write that fails there is an uncaught
  * exception, and the app's handler (debug-logger) ends the app on every one

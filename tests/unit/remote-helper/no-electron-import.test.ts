@@ -99,6 +99,10 @@ describe('the modules the remote helper device check imports', () => {
       import('../../../src/shared/codex-image-screen'),
       // 2.1.3-beta.42 (PARI42 PR 8): the limits read's answer reader, which the live file checks a machine's copy with.
       import('../../../src/shared/helper-limits'),
+      // 2.1.3-beta.43 (PARI42 PR 9): the clocks of a machine's own reading, which the live file starts afresh for each of its tabs.
+      import('../../../src/main/remote-helper/machine-limits'),
+      // And the strip's rule for one window, by which it reads what a tab of that check is drawn.
+      import('../../../src/shared/usage-labels'),
     ])
     expect(typeof modules[0].remoteLaunchOf).toBe('function')
     // The account each helper tab was launched on (owner, 12 Dec 2026):
@@ -129,6 +133,8 @@ describe('the modules the remote helper device check imports', () => {
     expect(typeof modules[27].createMachineUsageReader).toBe('function')
     expect(typeof modules[28].codexImagePlaceholderShown).toBe('function')
     expect(typeof modules[29].readLimitsObject).toBe('function')
+    expect(typeof modules[30]._resetMachineLimitsForTest).toBe('function')
+    expect(typeof modules[31].windowShown).toBe('function')
   })
 
   it('the paste check\'s live file imports no other module of the app', async () => {
@@ -142,6 +148,8 @@ describe('the modules the remote helper device check imports', () => {
       '../../src/main/providers/claude/run-screen',
       // 2.1.3-beta.25 plan phase 5: the Codex case's hook events (the count
       // on Codex's review of them), launch, run screen and screen reader.
+      // beta.43: the turn rule's keys, which the Codex case knows a typed paste by.
+      '../../src/main/providers/codex/composer-submit',
       '../../src/main/providers/codex/hooks',
       '../../src/main/providers/codex/remote-launch',
       '../../src/main/providers/codex/session-screen',
@@ -196,6 +204,9 @@ describe('the modules the remote helper device check imports', () => {
       '../../src/main/remote-helper/host-accounts',
       '../../src/main/remote-helper/host-reads',
       '../../src/main/remote-helper/kept',
+      // 2.1.3-beta.43 (PARI42 PR 9): every tab of the reading check has the same machine and file, so the clocks of the run before
+      // would hold the next tab's run back for 15 minutes; each tab starts them afresh (the module imports nothing of Electron).
+      '../../src/main/remote-helper/machine-limits',
       '../../src/main/remote-helper/machines',
       '../../src/main/remote-helper/manifest',
       '../../src/main/remote-helper/scripts',
@@ -207,6 +218,8 @@ describe('the modules the remote helper device check imports', () => {
       '../../src/main/session-helper/protocol',
       // 2.1.3-beta.42 (PARI42 PR 8): the limits read's answer, read by the app's own reader (it imports nothing of Electron).
       '../../src/shared/helper-limits',
+      // 2.1.3-beta.43 (PARI42 PR 9): the strip's rule for one window (it imports nothing of Electron).
+      '../../src/shared/usage-labels',
     ])
   })
 })

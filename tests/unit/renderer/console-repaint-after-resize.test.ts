@@ -28,7 +28,7 @@ import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { Terminal } from '@xterm/headless'
-import { TERMINAL_SCROLLBACK_LINES } from '../../../src/shared/terminal-scrollback'
+import { READ_BACK_LINES, TERMINAL_SCROLLBACK_LINES } from '../../../src/shared/terminal-scrollback'
 import {
   alignConsoleRepaint, createConsoleRepaintAligner, consoleRepaintApplies, REPAINT_WINDOW_MS, type RepaintTerminal,
 } from '../../../src/renderer/components/terminal/consoleRepaint'
@@ -48,9 +48,11 @@ const size = (s: string): [number, number] => s.split('x').map(Number) as [numbe
 
 /** The renderer's terminal as far as the buffer goes: made at xterm's 80x24,
  *  given its size at its first fit, before any output. (@xterm/headless lets
- *  its buffer be read only with allowProposedApi; it changes nothing else.) */
-function makeTerminal(at: string): Terminal {
-  const term = new Terminal({ cols: 80, rows: 24, scrollback: TERMINAL_SCROLLBACK_LINES, allowProposedApi: true })
+ *  its buffer be read only with allowProposedApi; it changes nothing else.)
+ *  Its scrollback is the 10,000 lines these streams were recorded with, the
+ *  earlier lines' reader's (#848); the window's own 1,000 are read at the end. */
+function makeTerminal(at: string, scrollback = READ_BACK_LINES): Terminal {
+  const term = new Terminal({ cols: 80, rows: 24, scrollback, allowProposedApi: true })
   term.resize(...size(at))
   return term
 }
@@ -105,8 +107,8 @@ function scan(term: Terminal): Scan {
 /** One recording written as the renderer writes it: today straight into the
  *  terminal, or through the aligner, told each size as the renderer sends it
  *  (after its fit). */
-async function replay(rec: RecordedResize, aligned: boolean): Promise<Terminal> {
-  const term = makeTerminal(rec.start)
+async function replay(rec: RecordedResize, aligned: boolean, scrollback?: number): Promise<Terminal> {
+  const term = makeTerminal(rec.start, scrollback)
   const now = 0
   const aligner = aligned ? createConsoleRepaintAligner(term, { now: () => now }) : null
   const write = (s: string) => new Promise<void>((done) => { if (aligner) aligner.write(s, done); else term.write(s, done) })
@@ -145,11 +147,15 @@ describe('TerminalView writes to and sizes its terminal as this file replays it'
     const src = readFileSync(resolve(__dirname, '../../../src/renderer/components/TerminalView.tsx'), 'utf8').split(/\r?\n/)
     const sends = src
       .map((l, i) => ({ l: l.trim(), told: src[i - 1]?.includes('consoleRepaint?.noteResize()') === true }))
-      .filter((s) => s.l.includes('window.electronAPI.pty.resize('))
-    expect(sends).toHaveLength(6)
+      .filter((s) => s.l.includes('terminalSize.send('))
+    expect(sends).toHaveLength(4)
     expect(sends.filter((s) => !s.told).map((s) => s.l)).toEqual([
-      'try { window.electronAPI.pty.resize(sessionId, lastSentCols, lastSentRows) } catch { /* main gone */ }',
+      'try { terminalSize.send(sessionId, term.cols, term.rows) } catch { /* main gone */ }',
     ])
+    // Every other size goes through the rule of terminal sizes, which calls the view's `before` just before it sends one.
+    expect(src.join('\n')).toMatch(/before: \(\) => \{[\s\S]{0,800}?consoleRepaint\?\.noteResize\(\)\n {8}\},/)
+    const rule = readFileSync(resolve(__dirname, '../../../src/renderer/components/terminal/terminalSize.ts'), 'utf8').replace(/\r\n/g, '\n')
+    expect(rule).toContain('e.m.before?.()\n    send(id, term.cols, term.rows)')
     expect(src.join('\n')).toContain('if (consoleRepaint) consoleRepaint.write(`${line}\\r\\n`)')
   })
 })
@@ -200,8 +206,8 @@ describe('the same resizes through the aligner keep every line', () => {
  *  and fitAfterReplay): the tab's terminal at its own size, then at the
  *  holder's for the replay, written as it came; fitted back to its own size
  *  and that size sent; then the console's paint at it. */
-async function restore(r: RecordedRestore, aligned: boolean): Promise<Terminal> {
-  const term = makeTerminal(r.tab)
+async function restore(r: RecordedRestore, aligned: boolean, scrollback?: number): Promise<Terminal> {
+  const term = makeTerminal(r.tab, scrollback)
   const aligner = aligned ? createConsoleRepaintAligner(term, { now: () => 0 }) : null
   const write = (s: string, asIs = false) => new Promise<void>((done) => { if (aligner) aligner.write(s, done, asIs); else term.write(s, done) })
   // The tab's own fits sent a size just before: the replay is still not looked into.
@@ -230,6 +236,30 @@ describe('a held terminal restored after its window changed size, its replay at 
       expect(s.verdict).toBe('ALL-OK')
       expect([s.whole, s.first, s.last]).toEqual([10000 - r.firstLine + 1, r.firstLine, 10000])
       expect(term.buffer.active.getLine(0)?.translateToString(true)).toBe('[Earlier output of this terminal is no longer held, so it is not shown.]')
+    }, 30_000)
+  }
+})
+
+describe('in the window\'s own terminal, which keeps 1,000 lines (#848)', () => {
+  for (const rec of RECORDED_RESIZES) {
+    it(`${rec.name}: every line it holds whole, the prompt and the cursor where the console put them`, async () => {
+      const term = await replay(rec, true, TERMINAL_SCROLLBACK_LINES)
+      const r = scan(term)
+      expect(r.verdict).toBe('ALL-OK')
+      expect(r.last).toBe(10000)
+      expect(r.whole).toBe(10000 - r.first! + 1)
+      const b = term.buffer.active
+      expect(b.getLine(b.baseY + b.cursorY)?.translateToString(true)).toBe(PROMPT)
+      expect(b.cursorX).toBe(PROMPT.length + 1)
+    }, 20_000)
+  }
+
+  for (const r of RECORDED_RESTORES) {
+    it(`${r.name}: a replay at the holder's size, every line it holds whole`, async () => {
+      const s = scan(await restore(r, true, TERMINAL_SCROLLBACK_LINES))
+      expect(s.verdict).toBe('ALL-OK')
+      expect(s.last).toBe(10000)
+      expect(s.whole).toBe(10000 - s.first! + 1)
     }, 30_000)
   }
 })

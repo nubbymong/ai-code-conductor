@@ -257,7 +257,8 @@ export function resolveClaudeMarkerAnswer(raw: unknown): void {
   const reason = typeof answer.reason === 'string' ? answer.reason.slice(0, 200) : undefined
   // ADR-032: a 'read' answers a placeholder count, a small whole number only.
   const images = typeof answer.images === 'number' && Number.isInteger(answer.images) && answer.images >= 0 && answer.images < 1000 ? answer.images : undefined
-  waiting.resolve({ requestId: answer.requestId, ok: answer.ok === true, ...(reason !== undefined ? { reason } : {}), ...(images !== undefined ? { images } : {}) })
+  const said = { ...(answer.takes === true ? { takes: true } : {}), ...(answer.draft === true ? { draft: true } : {}), ...(answer.turn === true ? { turn: true } : {}), ...(answer.aboveComposer === true ? { aboveComposer: true } : {}) }
+  waiting.resolve({ requestId: answer.requestId, ok: answer.ok === true, ...(reason !== undefined ? { reason } : {}), ...(images !== undefined ? { images } : {}), ...said })
 }
 
 export interface ClaudeMarkerTypingDeps {
@@ -287,6 +288,8 @@ export interface ClaudeMarkerTypingDeps {
   /** Told once, when the prompt has not read ready and empty within
    *  CLAUDE_MARKER_HOLD_MS (plan D9): the marker is still held. */
   late?: () => void
+  /** Told once, the first time a probe says a running turn holds the line (#880). */
+  waiting?: () => void
 }
 
 /** How a marker's hold ended. 2.1.3-beta.31: never for being held long
@@ -331,6 +334,7 @@ export async function typeClaudeMarkerWhenReady(deps: ClaudeMarkerTypingDeps): P
   const holdUntil = now() + CLAUDE_MARKER_HOLD_MS
   let toldLate = false
   let lastReason: string | undefined
+  let waiting = deps.waiting
   // A type request that got no answer may still have been typed (its answer
   // late). It is never told late until a probe answers, because a probe for
   // a marker the renderer typed reads as typed: the notice never reports a
@@ -372,6 +376,10 @@ export async function typeClaudeMarkerWhenReady(deps: ClaudeMarkerTypingDeps): P
       if (probe !== null) {
         typeUnanswered = false
         release()
+      }
+      if (probe?.turn === true) {
+        try { waiting?.() } catch { /* the caller's own */ }
+        waiting = undefined
       }
       const reason = probe?.reason ?? 'no answer'
       // One line each time the reason changes, not one a second.
@@ -510,7 +518,7 @@ export type ClaudeMarkerEnter = ((typedLine: string) => Promise<boolean>) & { re
  * providers/claude/run-screen.ts, since 2.1.3-beta.18 section 4), which the
  * session input module's submitMarker asks for a Claude Code session only.
  */
-export function queueClaudeMarkerLine(sessionId: string, line: string, runLive: () => boolean, canvasId?: string, enter?: ClaudeMarkerEnter, reader?: ClaudeMarkerReader): void {
+export function queueClaudeMarkerLine(sessionId: string, line: string, runLive: () => boolean, canvasId?: string, enter?: ClaudeMarkerEnter, reader?: ClaudeMarkerReader, waiting?: (over?: boolean) => void): void {
   let entry = chains.get(sessionId)
   if (!entry) {
     entry = { generation: 0, chain: Promise.resolve(), held: new Map(), entering: null, typed: 0, givenBack: 0, turnsBegun: 0 }
@@ -563,6 +571,7 @@ export function queueClaudeMarkerLine(sessionId: string, line: string, runLive: 
         now: () => Date.now(),
         log: (msg) => logInfo(`[canvas-marker] ${sessionId}: a marker for Claude Code is ${msg}`),
         giveBack,
+        ...(waiting ? { waiting } : {}),
         ...(theDoor
           ? {
               claim: () => theDoor.claim(sessionId, line, canvasId),
@@ -581,6 +590,8 @@ export function queueClaudeMarkerLine(sessionId: string, line: string, runLive: 
       })
     } finally {
       mine.held.delete(key)
+      // Typed or dropped: the tab no longer says that it waits. One back in the queue still does.
+      waiting?.(result !== 'given-back')
     }
     if (result === 'typed') {
       mine.typed++

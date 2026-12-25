@@ -9,7 +9,7 @@
  * And Tab walked out of both close dialogs into the page behind.
  *
  * Verifies:
- *   - the layer: CloseDialog, SshCloseDialog and the "Closing..." overlay
+ *   - the layer: the close dialog, SshCloseDialog and the "Closing..." overlay
  *     are on WINDOW_CLOSE_Z, above every covering surface (the onboarding
  *     root, the dialogs opened over it, the Hello Codex takeover and replay,
  *     the "Back to setup" pill), and nothing else in the renderer paints at
@@ -17,7 +17,7 @@
  *     close dialogs in a fixed order (same layer: the later paints above);
  *   - focus: each keeps Tab and Shift+Tab inside itself, on its own and over
  *     the onboarding pages and the takeover; each keeps the focus it opens
- *     with (Save sessions; Leave running, not the destructive first button);
+ *     with (Keep running; Leave running, not the destructive first button);
  *     a Tab from outside comes back in; with both open, the later one has
  *     the keys;
  *   - the native panes (round 3): the in-app browser and the claude.ai
@@ -55,7 +55,9 @@ vi.mock('../../../src/renderer/utils/config-saver', () => ({
 }))
 
 const h = React.createElement
-const { default: CloseDialog } = await import('../../../src/renderer/components/CloseDialog')
+const { default: KeepRunningDialog } = await import('../../../src/renderer/components/KeepRunningDialog')
+const { composeRendererProviders } = await import('../../../src/renderer/providers')
+composeRendererProviders()
 const { default: SshCloseDialog } = await import('../../../src/renderer/components/SshCloseDialog')
 const { WINDOW_CLOSE_Z } = await import('../../../src/renderer/components/ui/Dialog')
 const { OnboardingShell } = await import('../../../src/renderer/onboarding/OnboardingShell')
@@ -104,7 +106,7 @@ async function tab(shift = false) {
   await act(async () => { target.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', shiftKey: shift, bubbles: true, cancelable: true })) })
 }
 
-const closeDialog = () => h(CloseDialog, { mode: 'close', tabs: [{ id: 'a', sessionType: 'local' }, { id: 'b', sessionType: 'local' }], onSaveAndClose: vi.fn(), onCloseWithoutSaving: vi.fn(), onCancel: vi.fn() })
+const closeDialog = () => h(KeepRunningDialog, { mode: 'close', tabs: [{ id: 'a', sessionType: 'local' }, { id: 'b', sessionType: 'local' }], onKeepRunning: vi.fn(), onCloseAll: vi.fn(), onCancel: vi.fn() })
 const PENDING = { sessionId: 's1', label: 'prod box', host: 'prod.example' }
 
 /** The z-index a Tailwind class list sets (`z-50`, `z-[200]`), or null. */
@@ -153,12 +155,10 @@ describe('the window-close layer', () => {
     }
   })
 
-  it('nothing else in the renderer paints at or above it (the debug panel aside)', () => {
+  it('nothing else in the renderer paints at or above it', () => {
     const ALLOWED = new Set([
       // The layer itself.
       'components/ui/Dialog.tsx:200',
-      // The developer debug overlay: a dev tool, above everything on purpose.
-      'components/DebugPanel.tsx:9999',
     ])
     const found: string[] = []
     const walk = (dir: string) => {
@@ -181,7 +181,7 @@ describe('the window-close layer', () => {
     expect(found).toEqual([])
   })
 
-  it('App: the Closing overlay is on it, and the close dialogs come after the covering surfaces, KeepRunningDialog (lane L15, in place of CloseDialog) last', () => {
+  it('App: the Closing overlay is on it, and the close dialogs come after the covering surfaces, KeepRunningDialog last', () => {
     const app = src('src/renderer/App.tsx')
     expect(app).toMatch(/\{isClosing && \(\s*<DialogOverlay position="absolute" z=\{WINDOW_CLOSE_Z\}/)
     const sshAt = app.indexOf('<SshCloseDialog />')
@@ -196,11 +196,11 @@ describe('the window-close layer', () => {
 })
 
 describe('the close dialog keeps Tab inside itself', () => {
-  it('opens on "Save sessions"; Tab from it goes round to Cancel, Shift+Tab back', async () => {
+  it('opens on "Keep running"; Tab from it goes round to Close all, Shift+Tab back', async () => {
     await render(closeDialog())
     expect(active()).toBe('close-dialog-save')
     await tab()
-    expect(active()).toBe('close-dialog-cancel')
+    expect(active()).toBe('close-dialog-discard')
     await tab(true)
     expect(active()).toBe('close-dialog-save')
   })
@@ -211,10 +211,10 @@ describe('the close dialog keeps Tab inside itself', () => {
       closeDialog()))
     expect(active()).toBe('close-dialog-save')
     await tab()
-    expect(active()).toBe('close-dialog-cancel')
+    expect(active()).toBe('close-dialog-discard')
     byTest('page-next')!.focus()
     await tab()
-    expect(active()).toBe('close-dialog-cancel')
+    expect(active()).toBe('close-dialog-discard')
   })
 
   it('over the Hello Codex takeover: Tab stays in the dialog, not on the takeover\'s page dots', async () => {
@@ -223,7 +223,7 @@ describe('the close dialog keeps Tab inside itself', () => {
       closeDialog()))
     byTest('close-dialog-save')!.focus()
     await tab()
-    expect(active()).toBe('close-dialog-cancel')
+    expect(active()).toBe('close-dialog-discard')
     await tab(true)
     expect(active()).toBe('close-dialog-save')
   })
@@ -232,7 +232,7 @@ describe('the close dialog keeps Tab inside itself', () => {
     await render(closeDialog())
     ;(document.activeElement as HTMLElement).blur()
     await tab()
-    expect(active()).toBe('close-dialog-cancel')
+    expect(active()).toBe('close-dialog-discard')
   })
 })
 

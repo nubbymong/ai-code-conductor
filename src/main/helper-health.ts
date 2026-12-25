@@ -34,6 +34,10 @@
  *  - the window gets typed figures only, a machine by its id: no name, path
  *    or text from any machine, and the version as three numbers.
  *
+ * And the app log's lines of them (#849): each machine's figures once a
+ * minute at most, what its helpers kept of a time without a link, and its
+ * changes of state, each once. No ask is made for the log.
+ *
  * Imports nothing of Electron (ipc/service-health-handlers.ts wires it).
  */
 import {
@@ -50,11 +54,9 @@ import {
 import {
   HELPER_HEALTH_ASK_TIMEOUT_MS,
   HELPER_HEALTH_CLOSED_EVERY_MS,
-  HELPER_HEALTH_EVENTS_MAX,
   HELPER_HEALTH_OPEN_EVERY_MS,
   HELPER_HEALTH_THIS_COMPUTER,
   HELPER_HEALTH_WATCH_MS,
-  type HelperHealthEvent,
   type HelperHealthMachine,
   type HelperHealthSnapshot,
 } from '../shared/service-health'
@@ -143,6 +145,12 @@ export const HELPER_HEALTH_GONE_KEEP_MS = 30 * 60_000
 export const HELPER_HEALTH_GONE_MAX = 256
 /** The most machines whose last link time is kept, and the most whose given-up link is. */
 export const HELPER_HEALTH_MACHINES_MAX = 256
+/** A machine's figures are written when a newer report came and this long went by since they last were: one line a
+ *  minute, though the overlay has its helpers asked every 10 s. */
+const LINE_EVERY_MS = 55_000
+
+const percent = (v: number | null): string => (v === null ? '-' : (v / 100).toFixed(1))
+const megabytes = (v: number | null): string => (v === null ? '-' : String(Math.round(v / 1_048_576)))
 
 /** When a tab gave up its link to each added machine's holder, by the
  *  machine's device id (this computer's clock, ms): the link stayed down past
@@ -180,6 +188,8 @@ interface HolderState {
    *  ask with no answer: the change is taken from it. */
   lastErrors: number | null
   errorsSince: number
+  /** Said that it gives no report, until it gives one again. */
+  silent?: boolean
 }
 
 export interface HelperHealthOptions {
@@ -188,7 +198,10 @@ export interface HelperHealthOptions {
   /** When a tab gave up its link to each machine (linksGivenUp, the default). */
   givenUp?: () => ReadonlyMap<string, number>
   now?: () => number
+  /** A warning: a helper that gives no report, a pass that failed. */
   log?: (line: string) => void
+  /** A line that says all is well: a machine's first report, and its report back. */
+  note?: (line: string) => void
 }
 
 function keyOf(link: HolderLink): string {
@@ -218,17 +231,34 @@ export class HelperHealthCollector {
   /** When each machine last had a link open (HELPER_HEALTH_THIS_COMPUTER or a device id). */
   private readonly linked = new Map<string, number>()
   private readonly hadReport = new Map<string, boolean>()
-  private events: HelperHealthEvent[] = []
+  /** By machine: when its figures were last written, the read time they had, the holders they were of, and whether it
+   *  had no link since. This and the next go with a machine that is no longer listed. */
+  private readonly lines = new Map<string, { at: number; readAt: number; unlinked: boolean; holders: ReadonlySet<string> }>()
+  /** The given-up time already written, by machine. */
+  private readonly toldLost = new Map<string, number>()
+  /** The older helpers' links already written. */
+  private readonly toldOlder = new WeakSet<HolderLink>()
   private watchedAt = Number.NEGATIVE_INFINITY
   private timer: ReturnType<typeof setTimeout> | undefined
   private readonly now: () => number
   private readonly log: (line: string) => void
+  private readonly note: (line: string) => void
   private readonly since: number
 
   constructor(private readonly o: HelperHealthOptions) {
     this.now = o.now ?? (() => Date.now())
     this.log = o.log ?? (() => { /* none */ })
+    this.note = o.note ?? (() => { /* none */ })
     this.since = this.now()
+  }
+
+  /** A pass nobody waits for. One that fails is said once, until one succeeds. */
+  private passFailed = false
+  private pass(): Promise<void> {
+    return this.sweep().then(() => { this.passFailed = false }, (err: unknown) => {
+      if (!this.passFailed) this.log(`[helper-health] a pass failed: ${err instanceof Error ? err.message : String(err)}`)
+      this.passFailed = true
+    })
   }
 
   /** The overlay is open: it read within HELPER_HEALTH_WATCH_MS. */
@@ -245,7 +275,7 @@ export class HelperHealthCollector {
   async read(watching: boolean, wait = true): Promise<HelperHealthSnapshot> {
     if (watching) this.watchedAt = this.now()
     if (!wait) {
-      void this.sweep().catch((err: unknown) => this.log(`[helper-health] a pass failed: ${err instanceof Error ? err.message : String(err)}`))
+      void this.pass()
       return this.snapshot()
     }
     await this.sweep()
@@ -306,7 +336,7 @@ export class HelperHealthCollector {
     }
     const waits = [...this.holders.values()].map((h) => h.waiting).filter((w): w is Promise<void> => w !== null)
     await Promise.all(waits)
-    this.noteEvents()
+    this.noteReports()
   }
 
   private ask(h: HolderState, now: number): void {
@@ -319,7 +349,9 @@ export class HelperHealthCollector {
       h.report = null
       h.readAt = null
       h.errorsSince = 0
-      this.log(`[helper-health] ${h.machine}: no report (${why})`)
+      // Said once, when it begins, not at every ask while it stays so.
+      if (!h.silent) this.log(`[helper-health] ${h.machine}: no report (${why})`)
+      h.silent = true
     }
     let asked: Promise<{ reply: unknown; size: number }>
     try {
@@ -349,6 +381,7 @@ export class HelperHealthCollector {
           h.lastErrors = report.errors
           h.report = report
           h.readAt = this.now()
+          h.silent = false
         }
         resolve()
       }, (err: unknown) => {
@@ -364,18 +397,57 @@ export class HelperHealthCollector {
     void wait.then(() => { if (h.waiting === wait) h.waiting = null })
   }
 
-  /** A machine's first report this run, its reports gone, and back. */
-  private noteEvents(): void {
-    const ts = this.now()
-    for (const m of this.machines()) {
-      if (m.holders === 0 || m.holders === m.older) continue
+  /** The app log's lines, after a pass: an older helper once for each link; a link given up once; each machine's
+   *  figures (its first report, a report back, then at most one a minute), after one line of what was missed where it
+   *  had no link; its reports gone is said by the holder that gave none (noReport). What is kept beside them is
+   *  whether it had a report and has none now (the snapshot's stoppedReporting). */
+  private noteReports(): void {
+    const now = this.now()
+    for (const h of this.holders.values()) {
+      if (h.link.health || this.toldOlder.has(h.link)) continue
+      this.toldOlder.add(h.link)
+      this.note(`[helper-health] ${h.machine}: no report (this helper does not give one)`)
+    }
+    const listed = this.machines()
+    for (const m of listed) {
+      if (m.lostAt !== null && this.toldLost.get(m.id) !== m.lostAt) {
+        this.toldLost.set(m.id, m.lostAt)
+        this.note(`[helper-health] ${m.id}: link given up`)
+      }
+      const line = this.lines.get(m.id)
+      if (m.holders === 0) { if (line) line.unlinked = true; continue }
+      if (m.holders === m.older) continue
       const has = m.answered > 0
       const before = this.hadReport.get(m.id)
-      const kind: HelperHealthEvent['kind'] | null = has && before === undefined ? 'first-report' : has && before === false ? 'report-back' : !has && before === true ? 'no-report' : null
       if (before !== undefined || has) this.hadReport.set(m.id, has)
-      if (kind) this.events.push({ ts, machine: m.id, kind, held: m.held })
+      if (!has || m.readAt === null) continue
+      const state = before === undefined ? 'first report, ' : before === false ? 'reporting again, ' : ''
+      if (!state && line && (m.readAt <= line.readAt || now - line.at < LINE_EVERY_MS)) continue
+      // A helper started since the gap had no part of it: what was missed is said only of one that was there before.
+      const holders = new Set([...this.holders].filter(([, h]) => h.machine === m.id).map(([key]) => key))
+      if (line?.unlinked && [...holders].some((key) => line.holders.has(key))) this.noteMissed(m, Math.floor((now - line.readAt) / 60_000))
+      this.note(`[helper-health] ${m.id}: ${state}${this.figures(m)}`)
+      this.lines.set(m.id, { at: now, readAt: m.readAt, unlinked: false, holders })
     }
-    if (this.events.length > HELPER_HEALTH_EVENTS_MAX) this.events = this.events.slice(-HELPER_HEALTH_EVENTS_MAX)
+    const ids = new Set(listed.map((m) => m.id))
+    for (const kept of [this.lines, this.toldLost]) for (const id of [...kept.keys()]) if (!ids.has(id)) kept.delete(id)
+  }
+
+  /** A machine's figures as its line writes them: its helpers' added up, the longest up, the newest one's version,
+   *  and the errors each has sent since it started. */
+  private figures(m: HelperHealthMachine): string {
+    let errors = 0
+    for (const h of this.holders.values()) if (h.machine === m.id && h.report) errors = Math.min(HELPER_STATUS_NUMBER_MAX, errors + h.report.errors)
+    const up = m.up === null ? '-' : `${Math.floor(m.up / 3600)}h ${Math.floor((m.up % 3600) / 60)}m`
+    const cpu = m.cpu === null ? '- CPU' : `${percent(m.cpu)}% CPU`
+    return `${m.held} held, ${cpu}, ${megabytes(m.mem)} MB, up ${up}, errors ${errors}${m.version ? `, helper ${m.version.join('.')}` : ''}`
+  }
+
+  /** What the helpers kept of `minutes` without a link: at most the samples their reports carry, one a minute. */
+  private noteMissed(m: HelperHealthMachine, minutes: number): void {
+    const kept = Math.min(minutes, m.history.cpu.length)
+    if (minutes < 2 || kept < 1) return
+    this.note(`[helper-health] ${m.id}: ${minutes} min without a link: CPU ${m.history.cpu.slice(-kept).map(percent).join(' ')}, memory ${m.history.mem.slice(-kept).map(megabytes).join(' ')} MB`)
   }
 
   private machines(): HelperHealthMachine[] {
@@ -421,6 +493,7 @@ export class HelperHealthCollector {
         history: { cpu: addHistories(reports.map((r) => r.history.cpu)), mem: addHistories(reports.map((r) => r.history.mem)) },
         linkedAt: this.linked.get(id) ?? null,
         lostAt: this.lostAt(id, given),
+        stoppedReporting: this.hadReport.get(id) === false,
       }
     })
   }
@@ -440,7 +513,7 @@ export class HelperHealthCollector {
   /** The figures as they stand: this computer first, then each machine. */
   snapshot(): HelperHealthSnapshot {
     this.refresh()
-    return { capturedAt: this.now(), since: this.since, machines: this.machines(), events: [...this.events] }
+    return { capturedAt: this.now(), since: this.since, machines: this.machines() }
   }
 
   /** Asks in the background at the closed cadence (or the open one while the
@@ -449,7 +522,7 @@ export class HelperHealthCollector {
     if (this.timer !== undefined) return
     const next = (): void => {
       this.timer = setTimeout(() => {
-        void this.sweep().catch((err: unknown) => this.log(`[helper-health] a pass failed: ${err instanceof Error ? err.message : String(err)}`)).finally(() => { if (this.timer !== undefined) next() })
+        void this.pass().finally(() => { if (this.timer !== undefined) next() })
       }, this.watching() ? HELPER_HEALTH_OPEN_EVERY_MS : HELPER_HEALTH_CLOSED_EVERY_MS)
       this.timer.unref?.()
     }

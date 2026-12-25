@@ -169,6 +169,9 @@ afterEach(() => resetContainers())
 
 const deps = (): ContainerDeps => ({ runner: ssh, installId: () => 'f'.repeat(32), bundled: async () => BUNDLED, log: () => {}, readFile: async () => HELPER_BYTES, now: () => 1_700_000_000_000, sleep: async () => {} })
 
+/** How a container exec's fixed script is run: the first contact's from its input (2.1.3-beta.43), every other's from the command. */
+const sh = (script: string): string => (script === 'probe' ? '/bin/sh -s ' : "/bin/sh -c '")
+
 describe('a tab\'s start from a Mac', () => {
   it('every exec in the container carries the folders; the machine-side facts script carries them in its own text', async () => {
     macFact = '1'
@@ -177,7 +180,7 @@ describe('a tab\'s start from a Mac', () => {
     expect(box.length).toBeGreaterThan(0)
     for (const c of box) {
       expect(c.container?.folders, c.script).toBe(true)
-      expect(c.command?.startsWith(`${ENGINE_PATH_HEAD}docker exec -i ${ID} /bin/sh -c '`), c.script).toBe(true)
+      expect(c.command?.startsWith(`${ENGINE_PATH_HEAD}docker exec -i ${ID} ${sh(c.script)}`), c.script).toBe(true)
     }
     const facts = ssh.calls.find((c) => c.script === 'container')!
     expect(facts.container).toBeUndefined()
@@ -203,7 +206,7 @@ describe('a tab\'s start from a Mac', () => {
     expect(box.length).toBeGreaterThan(0)
     for (const c of box) {
       expect(c.container?.folders, c.script).toBe(true)
-      expect(c.command?.startsWith(`${ENGINE_PATH_HEAD}docker exec -i ${ID} /bin/sh -c '`), c.script).toBe(true)
+      expect(c.command?.startsWith(`${ENGINE_PATH_HEAD}docker exec -i ${ID} ${sh(c.script)}`), c.script).toBe(true)
     }
     if (r.ok) expect(r.machine.container).toMatchObject({ engine: 'docker', id: ID, sudo: 'plain', engineFolders: true })
   })
@@ -214,7 +217,7 @@ describe('a tab\'s start from a Mac', () => {
     expect(r.ok).toBe(true)
     for (const c of box) {
       expect(c.container?.folders).toBeUndefined()
-      expect(c.command?.startsWith(`docker exec -i ${ID} /bin/sh -c '`), c.script).toBe(true)
+      expect(c.command?.startsWith(`docker exec -i ${ID} ${sh(c.script)}`), c.script).toBe(true)
     }
     if (r.ok) expect(r.machine.container?.engineFolders).toBeUndefined()
   })
@@ -242,7 +245,7 @@ describe('a tab\'s start from a Mac', () => {
     expect(r.ok).toBe(true)
     for (const c of box) {
       expect(c.container?.folders).toBeUndefined()
-      expect(c.command?.startsWith(`docker exec -i ${ID} /bin/sh -c '`), c.script).toBe(true)
+      expect(c.command?.startsWith(`docker exec -i ${ID} ${sh(c.script)}`), c.script).toBe(true)
     }
     if (r.ok) expect(r.machine.container?.engineFolders).toBeUndefined()
   })

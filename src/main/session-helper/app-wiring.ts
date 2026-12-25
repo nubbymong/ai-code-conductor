@@ -3,7 +3,7 @@
  * plugged into the Machines page (setMachinesSource), switched by Settings,
  * told which tabs are saved, and ended at a normal quit. index.ts calls these
  * and nothing else of the helper; update-handlers.ts calls the two for an app
- * update on Windows, and the update dialog's count (sessionsKeptThroughUpdate).
+ * update on Windows, and the update dialog's kept tabs (sessionsKeptThroughUpdate).
  */
 import { app } from 'electron'
 import { migrateConfigToProviderShape, readConfig, readConfigChecked } from '../config-manager'
@@ -17,7 +17,7 @@ import { getConductorMcpPort, serveToolStream } from '../conductor-mcp-server'
 import { tryGetProvider } from '../providers'
 import { attachInboxHolder, decisionInbox, detachInboxHolder, inboxStateFromHolder, readsHookReply } from '../canvas/decision-inbox'
 import type { ProviderId } from '../../shared/providers/ids'
-import { NOTHING_KEPT, type UpdateKeepCounts, type UpdateKeepTabs } from '../../shared/update-keep'
+import { noKeptTabs, type UpdateKeepTabs } from '../../shared/update-keep'
 import type { LocalHandover } from '../../shared/update-handover'
 import type { SavedSession, SessionState } from '../../shared/types'
 import { bundledHelperPath, helperRootDir } from './install'
@@ -168,6 +168,10 @@ function hookDeps(provider: ProviderId, how: 'settings' | 'launch'): HelperHookD
     // has none: the entries are a program and its arguments only for one known
     // to be at HOOK_ARGS_MIN_CLAUDE (helper-hook-commands.ts) or later.
     claudeVersion: () => claudeVersionSource(),
+    // 2.1.3-beta.43 (ADR-061): whether this launch's two tool events may go by
+    // http is the package's answer (SessionProvider.heldToolPost), asked of
+    // the settings file the switch writes.
+    toolPostRefusal: (appPtyId, launch) => tryGetProvider(provider)?.heldToolPost?.refusal({ settingsPath: getLocalSessionSettingsPath(appPtyId), ...launch }) ?? Promise.resolve('its package sends no tool event by http'),
     useHelperHooks: (appPtyId, target, onSwitched, claudeVersion) => switchHooksToHelper({ settingsPath: getLocalSessionSettingsPath(appPtyId), sessionId: appPtyId, target, ...(claudeVersion !== undefined ? { claudeVersion } : {}), ...(onSwitched ? { onSwitched } : {}) }),
   }
 }
@@ -330,7 +334,7 @@ export function noteSessionHelperTabs(state: { sessions?: ReadonlyArray<{ id: st
  * update with no tab open, which shows no dialog) those kept terminals run
  * on. The choice is never read from the saved file: "Close sessions" with a
  * remote left running writes a file with no tab in it instead of clearing
- * it, and "Don't open" on the resume prompt clears it with no choice made at
+ * it, and "Don't open" on the Resume sessions window clears it with no choice made at
  * the update (section B3). What the manager ends is waited for,
  * UPDATE_END_WAIT_MS at most, since the app exits next. Nothing is done when
  * the helper was never switched on this run. Answers how many were let go of.
@@ -345,24 +349,23 @@ export async function releaseHeldTerminalsForUpdate(choice: UpdateChoice = {}): 
 }
 
 /**
- * The update dialog's count. How many of the tabs the
- * renderer names (its open local tabs, by kind) an app update now would keep
- * running and show again in the new version, by the update's own rule: what
- * it lets go of, and what it leaves running for the next start to keep again
- * (the manager's tabsKeptThroughUpdate). Counts only.
+ * The update dialog's kept tabs. Which of the tabs the renderer names (its
+ * open local tabs, by kind) an app update now would keep running and show
+ * again in the new version, by the update's own rule: what it lets go of, and
+ * what it leaves running for the next start to keep again (the manager's
+ * tabsKeptThroughUpdate). Only ids that were named go back.
  * None when the helper was never switched on this run. Lets go of nothing.
  */
-export function sessionsKeptThroughUpdate(tabs: UpdateKeepTabs): UpdateKeepCounts {
+export function sessionsKeptThroughUpdate(tabs: UpdateKeepTabs): UpdateKeepTabs {
   const m = getSessionHelper()
-  if (!m) return { ...NOTHING_KEPT }
+  if (!m) return noKeptTabs()
   const kept = m.tabsKeptThroughUpdate(new Set([...tabs.agents, ...tabs.terminals]))
-  const count = (ids: readonly string[]) => new Set(ids.filter((id) => kept.has(id))).size
-  return { agents: count(tabs.agents), terminals: count(tabs.terminals) }
+  return { agents: tabs.agents.filter((id) => kept.has(id)), terminals: tabs.terminals.filter((id) => kept.has(id)) }
 }
 
 /**
  * 2.1.3-beta.42 (WAIT42 PR 5, #823): how many sessions THIS update keeps running, read before the hand-over starts so the cover says it
- * before the work: the tabs the saved file names, by the update's own rule (the manager's tabsKeptThroughUpdate, the rule the dialog's count
+ * before the work: the tabs the saved file names, by the update's own rule (the manager's tabsKeptThroughUpdate, the rule the dialog's marks
  * and releaseHeldTerminalsForUpdate go by), and none for "Close sessions" (the choice passed on from the install call). None where the helper
  * was never switched on this run. Lets go of nothing and writes nothing.
  */

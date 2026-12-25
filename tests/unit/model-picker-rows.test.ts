@@ -358,7 +358,7 @@ describe('a label-less entry never crashes the footer picker (#404 MAJOR-2, 3rd 
 })
 
 // ADR-009 MINOR on #404. SessionStatusStrip writes a picker row's value into a
-// LIVE PTY as a slash-command LINE (`/model <v>\n`) with no schema in front of
+// LIVE PTY as a slash-command LINE (`/model <v>`) with no schema in front of
 // it, and the pinned rows are derived from a hand-editable registry overlay.
 describe('isWritablePickerValue — the charset the PTY boundary enforces (#404)', () => {
   it('accepts every value the pickers actually offer', () => {
@@ -377,9 +377,14 @@ describe('isWritablePickerValue — the charset the PTY boundary enforces (#404)
     expect(isWritablePickerValue('claude-opus-5 && rm -rf /')).toBe(false)
     expect(isWritablePickerValue('claude-opus-5;whoami')).toBe(false)
     expect(isWritablePickerValue('')).toBe(false)
-    expect(isWritablePickerValue('x'.repeat(65))).toBe(false)
     expect(isWritablePickerValue(undefined)).toBe(false)
     expect(isWritablePickerValue(42)).toBe(false)
+  })
+
+  // 2.1.3-beta.43: the value's own cap, for every reader that types nothing; a live line has its own (model-effort-controls.test.tsx).
+  it('takes a value of up to 64 characters', () => {
+    expect(isWritablePickerValue('x'.repeat(64))).toBe(true)
+    expect(isWritablePickerValue('x'.repeat(65))).toBe(false)
   })
 
   it('an overlay-injected id reaches the picker but is not writable', () => {

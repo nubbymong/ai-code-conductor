@@ -46,7 +46,7 @@ import { SSH_OWN_CONFIG, type SshRunner } from '../../../src/main/remote-helper/
 import type { LeaseOptions, SshSignIn } from '../../../src/main/remote-helper/askpass'
 import type { ProviderRemoteReview } from '../../../src/main/providers/core'
 import { REMOTE_NO_CLAUDE_NOTE_WINDOWS, WINDOWS_CONSENT_LEAD, WINDOWS_REMOTE_OS_SET, REMOTE_WSL_NOTE, type RemoteConsentAsk } from '../../../src/shared/remote-machines'
-import { FakeChild } from './fake-ssh'
+import { beforeScriptLine, FakeChild } from './fake-ssh'
 
 const sha = (c: string) => c.repeat(64)
 const POSIX_HELPER: BundledHostHelper = { id: 'linux-x64', path: 'linux-x64/aicc-helper', file: 'L/aicc-helper', version: '0.1.0', sha256: sha('a'), size: 4096, folder: `0.1.0-${sha('a').slice(0, 12)}` }
@@ -76,7 +76,7 @@ const PARTS = WINDOWS_HELPER_FILES.map((f) => f.slice(f.lastIndexOf('\\') + 1))
 const [CLAUDE, SECOND, GIT] = WINDOWS_PROBE_CLIS.split(',') as [string, string, string]
 
 /** One exec as the fake read it back: its script, its values, its table, its form, and its standard input. */
-interface Call { script: ScriptName; values: string[]; windows: boolean; form?: 1 | 2; stdin: Buffer }
+interface Call { script: ScriptName; values: string[]; windows: boolean; form?: 1 | 2; stdin: Buffer; onInput?: true }
 /** What one exec prints and how it ends. `noStatus`: a Windows exec whose
  *  PowerShell never ran, so no closing step printed its status line. */
 interface Answer { stdout?: string; stderr?: string; code?: number; noStatus?: boolean }
@@ -85,6 +85,9 @@ interface Answer { stdout?: string; stderr?: string; code?: number; noStatus?: b
  *  one by decoding its base64 and finding the table's script whose text, with
  *  the values its values line holds, is the same text. */
 function readCommand(command: string): Omit<Call, 'stdin'> {
+  // The first contact's command (2.1.3-beta.43): its script is on the input (fake-ssh.ts beforeScriptLine).
+  const first = /^\/bin\/sh -s (.*)$/.exec(command)
+  if (first) return { script: 'probe', values: first[1].split(' '), windows: false, onInput: true }
   const sh = /^\/bin\/sh -c '([^']*)' aicc (.*)$/.exec(command)
   if (sh) {
     const names: ScriptName[] = ['probe', 'install', 'commit', 'discard', 'remove', 'version', 'selftest', 'list', 'sweep', 'cliread']
@@ -124,9 +127,13 @@ class Ssh implements SshRunner {
     const chunks: Buffer[] = []
     child.stdin.on('data', (b: Buffer) => chunks.push(b))
     child.stdin.on('finish', () => {
-      const call: Call = { ...read, stdin: Buffer.concat(chunks) }
+      const input = Buffer.concat(chunks)
+      const rest = read.onInput ? beforeScriptLine(read.script, input) : input
+      const call: Call = { ...read, stdin: rest ?? input }
       this.calls.push(call)
       setImmediate(() => {
+        // No script on the input of an exec that takes it from there: the shell has nothing to run.
+        if (rest === null) { child.finish(0); return }
         const a = this.answer(call)
         if (a.stdout) child.stdout.write(a.stdout)
         const status = call.windows && !a.noStatus ? `${WINDOWS_STATUS_MARKER} ${call.values[0]} ${a.code ?? 0}\n` : ''
@@ -144,13 +151,20 @@ function result(nonce: string, lines: Record<string, string>, end = 'ok'): strin
 }
 
 /**
- * Lane L18 (fix round): what ssh's standard error holds for the sh probe under cmd.exe, as the live
- * reading `dialog-cmd-sh-probe` measured it (run 47782142456, both Windows legs: windows-x64 job
- * 146503437300 log line 440, windows-arm64 job 146503437157 log line 414; exit 255, nothing on standard
- * output, `unexplained` true): cmd.exe runs the command line it was given and ends it with 255. The
- * 'return' is the word cmd.exe took from the probe's own text after a `||`.
+ * 2.1.3-beta.43: what ssh's standard error holds for the first contact under cmd.exe. Its command is
+ * `/bin/sh -s` and three values, with no character cmd.exe reads as its own, so cmd.exe only finds no
+ * `/bin/sh` and ends with 1 (the live reading `dialog-cmd-sh-probe`, run 51451635731, both Windows legs).
  */
-const CMD_SH_STDERR = "The system cannot find the path specified.\r\n'return' is not recognized as an internal or external command,\r\noperable program or batch file.\r\n"
+const CMD_SH_STDERR = 'The system cannot find the path specified.\r\n'
+/**
+ * Lane L18 (fix round): what ssh's standard error held, with exit 255 and nothing on standard output, for
+ * the sh probe's command as it was before 2.1.3-beta.43 (run 47782142456, both Windows legs): cmd.exe
+ * ran pieces of the probe's text as commands, 'return' among them. Kept for the rows about an ssh that
+ * ends with 255 after a shell's own words.
+ */
+const CMD_255_STDERR = "The system cannot find the path specified.\r\n'return' is not recognized as an internal or external command,\r\noperable program or batch file.\r\n"
+/** A first contact that ends with an unexplained 255 and cmd.exe's words: how a cmd.exe machine answered up to beta.42 (lane L18), and what a lost connection can still leave. */
+const LOST_255 = { shell: '', shCode: 255, shStderr: CMD_255_STDERR }
 
 /** What the Windows probe reads of a machine (its lines before hex). */
 interface WinMachine {
@@ -167,6 +181,8 @@ interface WinMachine {
   local?: string
   /** Lane L18: under cmd.exe, what ssh's standard error holds for the sh probe (CMD_SH_STDERR when absent; '' is a user's LogLevel QUIET). */
   shStderr?: string
+  /** Under cmd.exe, the sh probe's exit (1 when absent; LOST_255's is ssh's 255). */
+  shCode?: number
 }
 const WIN: WinMachine = {
   arch: 'AMD64', archMachine: 'AMD64', account: 'PC\\dev', home: 'C:\\Users\\dev', build: '26100', shell: 'C:\\Program Files\\PowerShell\\7\\pwsh.exe', missing: [],
@@ -180,15 +196,11 @@ function windowsHost(w: WinMachine = WIN, over: Partial<Record<ScriptName, (c: C
     if (custom) return custom(c)
     const n = c.values[0]
     // A Windows machine's ssh shell runs no /bin/sh: the sh probe gets no marked answer.
-    // 2.1.3-beta.31 (lane L18): under cmd.exe (an empty DefaultShell) ssh ends that probe with 255,
-    // after it connected and signed in, printing none of the lines sshFailure names: run
-    // 47769726818 (both Windows legs) read that end as "ssh could not connect to it" (sshFailure's
-    // words for a 255 and nothing else), and the sshd log there starts the session and closes it
-    // 34 ms later. Its standard error is `shStderr` (CMD_SH_STDERR, as measured live, by default). Before, this fake answered
-    // it with exit 1, which neither Windows leg gave under cmd.exe. Under PowerShell (the 4b row
-    // that passed there): exit 1, with its own words for a program it did not find.
+    // 2.1.3-beta.43: under cmd.exe (an empty DefaultShell) as under PowerShell: exit 1 and its own
+    // words (CMD_SH_STDERR). Before, the probe's text was in the command, cmd.exe ran pieces of it, and
+    // ssh ended with 255 and none of the lines sshFailure names (run 47769726818; lane L18's rows).
     if (!c.windows) {
-      if (w.shell === '') return { stderr: w.shStderr ?? CMD_SH_STDERR, code: 255 }
+      if (w.shell === '') return { stderr: w.shStderr ?? CMD_SH_STDERR, code: w.shCode ?? 1 }
       if (/pwsh|powershell/i.test(w.shell)) return { stderr: "/bin/sh: The term '/bin/sh' is not recognized as a name of a cmdlet, function, script file, or executable program.\r\n", code: 1 }
       return { stdout: "'/bin/sh' is not recognized as an internal or external command\r\n", code: 1 }
     }
@@ -466,13 +478,27 @@ describe('C12 and S4: the question is for one system, and asked again for the ot
     expect((await m.add(done.again!.token)).ok).toBe(false)
   })
 
-  // 2.1.3-beta.31 (lane L18): under cmd.exe the sh probe's ssh ends with 255 and none of the lines
-  // sshFailure names (windowsHost). Before, Add stopped there: "render.lan could not be reached: ssh
-  // could not connect to it." and the question was never asked again (run 47769726818).
-  it('a Linux question and a Windows machine whose ssh shell is cmd.exe (the sh probe\'s ssh ends with 255): asked again in the same way, nothing said before it, and that answer adds it', async () => {
-    // The measured standard error (the fake's default), and none at all (a user's ssh set to LogLevel QUIET).
-    for (const shStderr of [CMD_SH_STDERR, '']) {
-      const ssh = new Ssh(windowsHost({ ...WIN, shell: '', shStderr }))
+  // 2.1.3-beta.31 (lane L18): up to beta.42, while the probe's text was in its command, the sh probe's
+  // ssh ended with 255 under cmd.exe and none of the lines sshFailure names, and Add once stopped
+  // there: "render.lan could not be reached: ssh could not connect to it." (run 47769726818). From
+  // 2.1.3-beta.43 cmd.exe ends it with 1 (windowsHost). Both ends lead to the Windows question.
+  it('a Linux question and a Windows machine whose ssh shell is cmd.exe, as it answers the first contact (exit 1, one line): the Windows probe follows, never a first connection, and that answer adds it', async () => {
+    const ssh = new Ssh(windowsHost({ ...WIN, shell: '' }))
+    const signIn = recordingSignIn()
+    ssh.signIn = signIn
+    const m = machines(ssh)
+    const { done } = await addFrom(m)
+    expect(ssh.scripts()).toEqual(['probe', 'w:probe'])
+    expect(signIn.leases).toEqual([{ firstConnection: true }, {}])
+    expect(done.message).toBe(askAgainText('render-box', 'Windows'))
+    expect(await m.add(done.again!.token)).toEqual({ ok: true, did: expect.stringMatching(/^[0-9a-f]{32}$/), message: 'Added render-box (dev@render.lan:22). Its self-test passed.' })
+    expect(m.list()[0]).toMatchObject({ flavour: 'windows', outerShell: 'cmd' })
+  })
+
+  it('a Linux question and a Windows machine whose first contact ends with ssh\'s 255: asked again in the same way, nothing said before it, and that answer adds it', async () => {
+    // A shell's words with it, and none at all (a user's ssh set to LogLevel QUIET).
+    for (const shStderr of [CMD_255_STDERR, '']) {
+      const ssh = new Ssh(windowsHost({ ...WIN, ...LOST_255, shStderr }))
       const m = machines(ssh)
       const { done } = await addFrom(m)
       expect(ssh.scripts(), JSON.stringify(shStderr)).toEqual(['probe', 'w:probe'])
@@ -510,7 +536,7 @@ const UNNAMED_LOST = 'kex_exchange_identification: read: Connection reset by pee
 describe('lane L18 (beta.31): an unexplained ssh 255 on the first probe, and each failure in its own words', () => {
   it('the Windows probe after the sh probe\'s 255 signs in exactly as the sh probe did (the same options, one press), for a key config and a config that keeps a password', async () => {
     for (const hasPassword of [false, true]) {
-      const ssh = new Ssh(windowsHost({ ...WIN, shell: '' }))
+      const ssh = new Ssh(windowsHost({ ...WIN, ...LOST_255 }))
       const signIn = recordingSignIn()
       ssh.signIn = signIn
       const m = machines(ssh)
@@ -576,9 +602,9 @@ describe('lane L18 (beta.31): an unexplained ssh 255 on the first probe, and eac
   it('a connection line after a shell\'s own words or any output (ssh lost a connection it had): still no answer, the other probe is asked, and the machine is added', async () => {
     const closed = 'Connection to render.lan closed by remote host.\r\n'
     const sent = 'client_loop: send disconnect: Connection reset\r\n'
-    // cmd.exe's own words (the measured CMD_SH_STDERR), then the line.
-    for (const line of [closed, sent]) {
-      const ssh = new Ssh(windowsHost({ ...WIN, shell: '', shStderr: CMD_SH_STDERR + line }))
+    // cmd.exe's own words (measured: CMD_255_STDERR up to beta.42, CMD_SH_STDERR now), then the line.
+    for (const [words, line] of [CMD_255_STDERR, CMD_SH_STDERR].flatMap((w) => [closed, sent].map((l) => [w, l]))) {
+      const ssh = new Ssh(windowsHost({ ...WIN, ...LOST_255, shStderr: words + line }))
       const m = machines(ssh)
       const { done } = await addFrom(m)
       expect(ssh.scripts(), line).toEqual(['probe', 'w:probe'])
@@ -594,7 +620,7 @@ describe('lane L18 (beta.31): an unexplained ssh 255 on the first probe, and eac
     expect(out.scripts()).toEqual(['probe', 'w:probe'])
     expect(viaOut.done.message).toBe(askAgainText('render-box', 'Windows'))
     // The second probe's, where the first got no answer: the end branch's evidence rule words it (a shell's words are evidence), not "could not be reached".
-    const both = new Ssh(windowsHost({ ...WIN, shell: '' }, { probe: (c) => (c.windows ? { code: 255, stderr: CMD_SH_STDERR + closed, noStatus: true } : { code: 255, stderr: CMD_SH_STDERR }) }))
+    const both = new Ssh(windowsHost({ ...WIN, shell: '' }, { probe: (c) => (c.windows ? { code: 255, stderr: CMD_255_STDERR + closed, noStatus: true } : { code: 255, stderr: CMD_255_STDERR }) }))
     const viaSecond = await addFrom(machines(both))
     expect(both.scripts()).toEqual(['probe', 'w:probe'])
     expect(viaSecond.done).toEqual({ ok: false, message: 'render.lan was reached, but neither /bin/sh nor PowerShell answered the session helper\'s questions there (its ssh shell is cmd.exe).' })
@@ -612,6 +638,8 @@ describe('lane L18 (beta.31): an unexplained ssh 255 on the first probe, and eac
       "'ncat' is not recognized as an internal or external command,\r\noperable program or batch file.\r\n",
       "ncat : The term 'ncat' is not recognized as the name of a cmdlet, function, script file, or executable program.\r\n",
       "ncat: The term 'ncat' is not recognized as a name of a cmdlet, function, script file, or executable program.\r\n",
+      // 2.1.3-beta.43: cmd.exe here, its program named by a path that is not there.
+      CMD_SH_STDERR,
     ]
     const unreached = { ok: false, message: 'render.lan could not be reached: ssh could not connect to it.' }
     for (const shell of words) {
@@ -642,7 +670,7 @@ describe('lane L18 (beta.31): an unexplained ssh 255 on the first probe, and eac
     expect(m.list()[0].check).toMatchObject({ ok: false, unreachable: true })
   })
 
-  it('the second probe\'s lost connection, where the first got no answer (cmd.exe\'s 255): said as one, and a Check marks the card Not reachable', async () => {
+  it('the second probe\'s lost connection, where the first got no answer (an unexplained 255): said as one, and a Check marks the card Not reachable', async () => {
     const lost = (c: Call): Answer => (c.windows ? { code: 255, stderr: UNNAMED_LOST, noStatus: true } : { code: 255 })
     const ssh = new Ssh(windowsHost({ ...WIN, shell: '' }, { probe: lost }))
     const { done } = await addFrom(machines(ssh))
@@ -684,11 +712,22 @@ describe('lane L18 (beta.31): an unexplained ssh 255 on the first probe, and eac
 
   it('a cmd.exe machine whose PowerShell does not start: it was reached, neither answered, and its ssh shell is named from cmd.exe\'s own words', async () => {
     const notFound = "'powershell.exe' is not recognized as an internal or external command,\r\noperable program or batch file.\r\n"
-    // The sh probe as under cmd.exe (255, nothing printed); the Windows probe: cmd.exe finds no powershell.exe.
+    // The sh probe ends with an unexplained 255 and prints nothing; the Windows probe: cmd.exe finds no powershell.exe.
     const ssh = new Ssh(windowsHost({ ...WIN, shell: '' }, { probe: (c) => (c.windows ? { stderr: notFound, code: 1, noStatus: true } : { code: 255 }) }))
     const { done } = await addFrom(machines(ssh))
     expect(ssh.scripts()).toEqual(['probe', 'w:probe'])
     expect(done).toEqual({ ok: false, message: 'render.lan was reached, but neither /bin/sh nor PowerShell answered the session helper\'s questions there (its ssh shell is cmd.exe).' })
+  })
+
+  // 2.1.3-beta.43: the first contact under cmd.exe leaves one line, for a path and naming no program. It is
+  // still cmd.exe's own, so the sentence names that shell as it did while cmd.exe ran pieces of the text.
+  it('a cmd.exe machine whose PowerShell gives no answer: it was reached, neither answered, and its ssh shell is named from what the first contact left (exit 1, one line)', async () => {
+    for (const windows of [{ code: 1, noStatus: true }, { code: 255, noStatus: true }]) {
+      const ssh = new Ssh(windowsHost({ ...WIN, shell: '' }, { probe: (c) => (c.windows ? windows : { code: 1, stderr: CMD_SH_STDERR }) }))
+      const { done } = await addFrom(machines(ssh))
+      expect(ssh.scripts()).toEqual(['probe', 'w:probe'])
+      expect(done, String(windows.code)).toEqual({ ok: false, message: MACHINE_TEXT.noAnswer('render.lan', false, 'cmd.exe') })
+    }
   })
 
   // Fix round (review MINOR): "was reached" was concluded by elimination, so a Windows ssh that never
@@ -723,8 +762,8 @@ describe('lane L18 (beta.31): an unexplained ssh 255 on the first probe, and eac
     // Anything on standard output.
     const out = new Ssh(failing('windows', { code: 255, stdout: 'hello\r\n', noStatus: true }, failing('sh', { code: 255 })))
     expect((await addFrom(machines(out))).done).toEqual({ ok: false, message: reached('') })
-    // A shell's own words, on an ssh that ended with 255 (the measured end: CMD_SH_STDERR).
-    const words = new Ssh(windowsHost({ ...WIN, shell: '' }, { probe: (c) => (c.windows ? { code: 255, noStatus: true } : { code: 255, stderr: CMD_SH_STDERR }) }))
+    // A shell's own words, on an ssh that ended with 255 (what was measured up to beta.42: CMD_255_STDERR).
+    const words = new Ssh(windowsHost({ ...WIN, shell: '' }, { probe: (c) => (c.windows ? { code: 255, noStatus: true } : { code: 255, stderr: CMD_255_STDERR }) }))
     expect((await addFrom(machines(words))).done).toEqual({ ok: false, message: reached(' (its ssh shell is cmd.exe)') })
   })
 
@@ -743,13 +782,18 @@ describe('lane L18 (beta.31): an unexplained ssh 255 on the first probe, and eac
     expect(answered.scripts()).toEqual(['probe', 'w:probe'])
   })
 
-  it('the ssh shell, read from what the probes printed: cmd.exe\'s and PowerShell\'s own words for a program not found; nothing else is guessed', () => {
+  it('the ssh shell, read from what the probes printed: cmd.exe\'s and PowerShell\'s own words for a program not found, and cmd.exe\'s line for a path it does not find; nothing else is guessed', () => {
     const r = (stderr: string, stdout = '') => [{ stdout, stderr }]
     expect(shellNamedBy(r("'powershell.exe' is not recognized as an internal or external command,\r\noperable program or batch file.\r\n"))).toBe('cmd.exe')
     expect(shellNamedBy(r('', "'/bin/sh' is not recognized as an internal or external command\r\n"))).toBe('cmd.exe')
     expect(shellNamedBy(r("/bin/sh : The term '/bin/sh' is not recognized as the name of a cmdlet, function, script file, or operable program.\r\n"))).toBe('PowerShell')
     expect(shellNamedBy(r("/bin/sh: The term '/bin/sh' is not recognized as a name of a cmdlet, function, script file, or executable program.\r\n"))).toBe('PowerShell')
     for (const text of ['', 'sh: 1: powershell.exe: not found\n', 'bash: powershell.exe: command not found\n', 'nothing here\n']) expect(shellNamedBy(r(text)), text).toBeNull()
+    // 2.1.3-beta.43: cmd.exe's line for a path, only as the whole line it is, never as a piece of another program's sentence.
+    for (const text of [CMD_SH_STDERR, 'The system cannot find the path specified.\n', 'Warning: something\r\n' + CMD_SH_STDERR]) expect(shellNamedBy(r(text)), text).toBe('cmd.exe')
+    for (const text of ['scp: The system cannot find the path specified.\r\n', 'The system cannot find the path specified. (os error 3)\r\n']) expect(shellNamedBy(r(text)), text).toBeNull()
+    // PowerShell's own words name their shell, whatever else was printed.
+    expect(shellNamedBy(r("/bin/sh: The term '/bin/sh' is not recognized as a name of a cmdlet, function, script file, or executable program.\r\n" + CMD_SH_STDERR))).toBe('PowerShell')
     expect(shellNamedBy([{ stdout: '', stderr: '' }, { stdout: '', stderr: "'x' is not recognized as an internal or external command\r\n" }])).toBe('cmd.exe')
   })
 })

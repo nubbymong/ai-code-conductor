@@ -39,7 +39,7 @@ describe('the hook feed log writes only what matters', () => {
   it('writes the minute at once when a connection was refused at the holder\'s door', () => {
     const { lines, take } = feed()
     take(0, { spent: 120, held: 4, refused: 1 })
-    expect(lines).toEqual(['[session-helper] tab1: hook feed, largest spent 120 ms, largest held 4 ms, 1 refused at its holder\'s door'])
+    expect(lines).toEqual(['[session-helper] tab1: hook feed, largest spent 120 ms, largest held 4 ms, 1 refused by its holder, at its pipe\'s door or its port\'s'])
   })
 
   it('writes the minute when a spent time reaches the limit, and not one below it', () => {
@@ -48,13 +48,13 @@ describe('the hook feed log writes only what matters', () => {
     expect(below.lines).toEqual([])
     const at = feed()
     at.take(0, { spent: HOOK_FEED_NOTABLE_MS, held: 3, refused: 0 })
-    expect(at.lines).toEqual([`[session-helper] tab1: hook feed, largest spent ${HOOK_FEED_NOTABLE_MS} ms, largest held 3 ms, 0 refused at its holder's door`])
+    expect(at.lines).toEqual([`[session-helper] tab1: hook feed, largest spent ${HOOK_FEED_NOTABLE_MS} ms, largest held 3 ms, 0 refused by its holder, at its pipe's door or its port's`])
   })
 
   it('writes the minute when a held time reaches the limit', () => {
     const { lines, take } = feed()
     take(0, { spent: 5, held: HOOK_FEED_NOTABLE_MS, refused: 0 })
-    expect(lines).toEqual([`[session-helper] tab1: hook feed, largest spent 5 ms, largest held ${HOOK_FEED_NOTABLE_MS} ms, 0 refused at its holder's door`])
+    expect(lines).toEqual([`[session-helper] tab1: hook feed, largest spent 5 ms, largest held ${HOOK_FEED_NOTABLE_MS} ms, 0 refused by its holder, at its pipe's door or its port's`])
   })
 
   it('judges each minute by its own numbers: a bad minute is not repeated in the quiet one after it', () => {
@@ -89,14 +89,14 @@ describe('one summary an hour at most', () => {
     take(30 * MIN, { spent: 300, held: 50, refused: 0 })
     expect(lines).toEqual([])
     take(HOOK_FEED_SUMMARY_EVERY_MS, { spent: 20, held: 1, refused: 0 })
-    expect(lines).toEqual(['[session-helper] tab1: hook feed over the last hour, largest spent 400 ms, largest held 50 ms, 0 refused at its holder\'s door'])
+    expect(lines).toEqual(['[session-helper] tab1: hook feed over the last hour, largest spent 400 ms, largest held 50 ms, 0 refused by its holder, at its pipe\'s door or its port\'s'])
     // And not again before another hour has passed since the next event (the hour starts at it).
     take(HOOK_FEED_SUMMARY_EVERY_MS + 30 * MIN, { spent: 20, held: 1, refused: 0 })
     take(HOOK_FEED_SUMMARY_EVERY_MS + 89 * MIN, { spent: 22, held: 1, refused: 0 })
     expect(lines).toHaveLength(1)
     take(HOOK_FEED_SUMMARY_EVERY_MS + 90 * MIN, { spent: 25, held: 1, refused: 0 })
     expect(lines).toHaveLength(2)
-    expect(lines[1]).toBe('[session-helper] tab1: hook feed over the last hour, largest spent 25 ms, largest held 1 ms, 0 refused at its holder\'s door')
+    expect(lines[1]).toBe('[session-helper] tab1: hook feed over the last hour, largest spent 25 ms, largest held 1 ms, 0 refused by its holder, at its pipe\'s door or its port\'s')
   })
 
   it('counts what the notable minutes wrote as well, and is still only one line an hour', () => {
@@ -106,7 +106,7 @@ describe('one summary an hour at most', () => {
     expect(lines).toHaveLength(2)
     take(HOOK_FEED_SUMMARY_EVERY_MS, { spent: 20, held: 1, refused: 0 })
     const summaries = lines.filter((l) => l.includes('over the last hour'))
-    expect(summaries).toEqual(['[session-helper] tab1: hook feed over the last hour, largest spent 1900 ms, largest held 40 ms, 3 refused at its holder\'s door'])
+    expect(summaries).toEqual(['[session-helper] tab1: hook feed over the last hour, largest spent 1900 ms, largest held 40 ms, 3 refused by its holder, at its pipe\'s door or its port\'s'])
   })
 
   it('a feed with no counted event writes no summary', () => {

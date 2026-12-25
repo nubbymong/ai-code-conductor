@@ -32,7 +32,8 @@
 // later). The words are the Accounts page's file (accounts/words.ts).
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { create } from 'zustand'
-import { useSessionStore, type Session } from '../../stores/sessionStore'
+import type { Session } from '../../stores/sessionStore'
+import { useSessionBesidesFigures } from '../../lib/sessionsOn'
 import { useHostAccountsStore, type HostNotice } from '../../stores/hostAccountsStore'
 import { useRestartSession } from '../../hooks/useRestartSession'
 import { useReauthAccount } from '../../hooks/useReauthAccount'
@@ -66,7 +67,7 @@ const STOPS = 'button:not([disabled])'
 /** The dialog for the tab `sessionId`; `notice`: the not-signed-in notice it
  *  answers, when it opened for one. */
 export function SwitchAccountDialog({ sessionId, notice }: { sessionId: string; notice: HostNotice | null }) {
-  const session = useSessionStore((s) => s.sessions.find((x) => x.id === sessionId) ?? null)
+  const session = useSessionBesidesFigures((sessions) => sessions.find((x) => x.id === sessionId)) ?? null
   const list = useSwitchList(session, notice?.did)
   const switchAccount = useSwitchAccount(session)
   const { restart } = useRestartSession(session, false)

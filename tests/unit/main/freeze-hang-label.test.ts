@@ -15,7 +15,6 @@ vi.mock('../../../src/main/debug-logger', () => ({ logInfo: () => {}, logWarn: (
 
 const ops = await import('../../../src/main/main-thread-ops')
 const T = await import('../../../src/main/main-thread-timing')
-const C = await import('../../../src/main/sync-call-counts')
 
 const SRC = resolve(__dirname, '..', '..', '..', 'src', 'main')
 type Label = { call: string; file: string; drive: string; ops: Array<{ label: string; drive: string }>; depth: number }
@@ -34,7 +33,6 @@ const label = () => W.readHangLabel(i32, u16, [...T.FS_SYNC])
 beforeEach(() => {
   ops._resetMainThreadOpsForTest()
   T._resetMainThreadTimingForTest()
-  C._resetSyncCountsForTest()
   sab = new SharedArrayBuffer(ops.HANG_LABEL_BYTES)
   i32 = new Int32Array(sab, 0, ops.HANG_LABEL.ints)
   u16 = new Uint16Array(sab, ops.HANG_LABEL.ints * 4, ops.HANG_LABEL.units)
@@ -43,7 +41,6 @@ beforeEach(() => {
 afterEach(() => {
   ops._resetMainThreadOpsForTest()
   T._resetMainThreadTimingForTest()
-  C._resetSyncCountsForTest()
 })
 
 describe('the layout', () => {
@@ -196,8 +193,7 @@ describe('the label a sync file call writes', () => {
 })
 
 describe('G1: nothing but a base name and a drive leaves the main thread', () => {
-  it('a folder named SECRET-FOLDER and an argument stay out of the shared memory, every line, the heartbeat and the counts', () => {
-    C.setSyncCountsOn(true)
+  it('a folder named SECRET-FOLDER and an argument stay out of the shared memory, every line and the heartbeat', () => {
     let t = 1_000_000
     const appended: string[] = []
     const puts: string[] = []
@@ -236,8 +232,7 @@ describe('G1: nothing but a base name and a drive leaves the main thread', () =>
     fs.fsyncSync(fs.openSync('F:\\SECRET-FOLDER\\state.json'))
     cp.spawnSync('C:\\SECRET-FOLDER\\bin\\tool.exe', ['--token=SECRET-ARG'], { cwd: 'E:\\SECRET-FOLDER' })
     end()
-    const counts = C.takeSyncCountsLine('2.1.3') ?? ''
-    const all = [...buffers, ...appended, ...puts, counts].join('\n')
+    const all = [...buffers, ...appended, ...puts].join('\n')
     const hangs = appended.filter((l) => l.includes('"kind":"hang"')).map((l) => JSON.parse(l))
     expect(hangs.map((h) => [h.call, h.file, h.drive, h.ops])).toEqual([
       ['readFileSync', 'settings.json', 'F:', ['write of settings.json']],
@@ -245,7 +240,6 @@ describe('G1: nothing but a base name and a drive leaves the main thread', () =>
       ['', '', 'C:', ['write of settings.json', 'run of tool.exe']],
     ])
     expect(puts.some((p) => p.includes('"stall"'))).toBe(true)
-    expect(counts).toContain('settings.json')
     expect(all).not.toContain('SECRET-FOLDER')
     expect(all).not.toContain('SECRET-ARG')
     expect(all).not.toContain('Users')

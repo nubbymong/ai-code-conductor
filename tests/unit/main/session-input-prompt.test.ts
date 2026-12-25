@@ -326,6 +326,31 @@ describe('submitPrompt: a command bar prompt button, by one rule', () => {
       expect(datas(run)).toEqual(['continue', '\r', 'continue', '\r'])
     })
 
+    // 2.1.3-beta.43: a refusal that typed nothing leaves nothing a second press could repeat.
+    it('a press refused with nothing typed is not one to repeat: the same text within 300 ms is answered on its own', async () => {
+      const id = fresh('refused')
+      const run = startRun(id)
+      promptUp = false
+      expect(await input.submitPrompt(id, 'continue', 'send')).toMatchObject({ outcome: 'not-sent' })
+      promptUp = true
+      await vi.advanceTimersByTimeAsync(100)
+      const second = input.submitPrompt(id, 'continue', 'send')
+      await vi.advanceTimersByTimeAsync(300)
+      expect(await second).toEqual({ outcome: 'sent' })
+      expect(datas(run)).toEqual(['continue', '\r'])
+    })
+
+    it('a refused press whose text was written stays one to repeat', async () => {
+      const id = fresh('refusedtyped')
+      codex.add(id)
+      startRun(id)
+      h.submitAnswer = { delivered: false, reason: 'not-drawn', typed: true }
+      expect(await input.submitPrompt(id, 'continue', 'send')).toEqual({ outcome: 'not-sent', reason: 'not-drawn', typed: true })
+      await vi.advanceTimersByTimeAsync(100)
+      expect(await input.submitPrompt(id, 'continue', 'send')).toEqual({ outcome: 'dropped' })
+      expect(h.submits).toHaveLength(1)
+    })
+
     it('a different text within 300 ms is not a repeat', async () => {
       const id = fresh('diff')
       const run = startRun(id)

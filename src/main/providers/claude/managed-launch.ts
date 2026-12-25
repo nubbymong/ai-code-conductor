@@ -81,7 +81,7 @@ import type { ProviderSettingsPart } from '../core'
  *   - `isClaudeAuthorityEnvVariable` drives `sanitizeClaudeManagedSettings`,
  *     which strips keys from the `env` block of the app-owned settings copy.
  * A transport setting (a corporate `HTTPS_PROXY`, a `NODE_EXTRA_CA_CERTS`) is
- * stripped from the settings copy but KEPT in the ambient environment: removing
+ * KEPT, both in the settings copy and in the inherited environment: removing
  * it would break the user's connectivity without protecting the account.
  */
 export type { AuthorityKind, AuthorityEntry } from './authority-manifest'
@@ -109,9 +109,10 @@ export function claudeAuthorityEnvVariables(): readonly string[] {
 
 /** Is this key authority-bearing in a settings `env` block?
  *
- *  Case-insensitive on every platform, and prefix-rule aware: the CLI's own
- *  predicate matches open-ended families (`AWS_ENDPOINT_URL*`,
- *  `VERTEX_REGION_CLAUDE_*`) that no enumeration can list. */
+ *  Case-insensitive on every platform, by the names the manifest lists. The
+ *  two families the CLI matches by prefix (`AWS_ENDPOINT_URL*`,
+ *  `VERTEX_REGION_CLAUDE_*`) are recorded as provenance and do not drive
+ *  this (`./authority-manifest`). */
 export function isClaudeAuthorityEnvVariable(name: string): boolean {
   return isClaudeSettingsEnvAuthority(name)
 }

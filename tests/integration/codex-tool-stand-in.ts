@@ -20,6 +20,10 @@ export interface ScriptedStep {
   also?: unknown[]
   reply: string
   delayMs?: number
+  /** The reply is not sent before this settles: a turn held open at the model
+   *  for as long as the caller says (#871, the update with a session at work).
+   *  The stream is opened at once. */
+  wait?: Promise<unknown>
 }
 
 export interface ToolStandInEvent {
@@ -34,6 +38,7 @@ export interface ToolStandInEvent {
 }
 
 const CALL_DELAY_MS = 1_500
+const SSE = { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' }
 const RUN_RE = /p11 probe ([a-z]+-[a-z]+(?:-[a-z]+)?-\d{1,2})\b/
 
 type Item = Record<string, unknown>
@@ -81,7 +86,7 @@ export function createToolStandIn(script: Readonly<Record<string, ScriptedStep>>
     const ev = (type: string, data: Item) => { res.write(`event: ${type}\ndata: ${JSON.stringify({ type, sequence_number: seq++, ...data })}\n\n`) }
     const usage = { input_tokens: 10, input_tokens_details: { cached_tokens: 0 }, output_tokens: 1, output_tokens_details: { reasoning_tokens: 0 }, total_tokens: 11 }
     const response = (status: string, output: Item[]) => ({ id, object: 'response', created_at: Math.floor(Date.now() / 1000), status, model, output })
-    res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' })
+    if (!res.headersSent) res.writeHead(200, SSE)
     ev('response.created', { response: response('in_progress', []) })
     items.forEach((item, output_index) => {
       ev('response.output_item.added', { output_index, item })
@@ -140,7 +145,11 @@ export function createToolStandIn(script: Readonly<Record<string, ScriptedStep>>
         return
       }
       onEvent({ run: turn.run, step: step.tool ? 'answer' : 'reply', ...(turn.output !== null ? { output: turn.output } : {}) })
-      setTimeout(() => send(res, model, message(step.reply)), step.delayMs ?? 0)
+      const reply = (): void => { setTimeout(() => send(res, model, message(step.reply)), step.delayMs ?? 0) }
+      if (!step.wait) return reply()
+      res.writeHead(200, SSE)
+      res.flushHeaders()
+      void step.wait.then(reply, reply)
     })
   })
 

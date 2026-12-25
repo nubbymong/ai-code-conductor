@@ -1,6 +1,6 @@
 import React from 'react'
 import { useMenuOccludesNativePanes, useSurfaceOnScreen } from '../../stores/paneOcclusionStore'
-import { useSessionStore } from '../../stores/sessionStore'
+import { useSessionsBesidesFigures } from '../../lib/sessionsOn'
 import { isContextMenuGesture } from '../../lib/pointer'
 import { DialogButton, ON_BRAND } from '../ui/Dialog'
 import { ANNOUNCE_MAX_CODE_POINTS, announcementText, broadcastCounts, capAnnouncement, type BroadcastSide } from '../../lib/commandBroadcast'
@@ -97,7 +97,7 @@ export function AnnounceBox({ rect, draft, typeOnly, side, onSide, onDraft, onSe
   const [pos, setPos] = React.useState<{ left: number; top?: number; bottom?: number }>({ left: 0 })
   const [cut, setCut] = React.useState(false)
   const text = announcementText(draft)
-  const sessions = useSessionStore((s) => s.sessions)
+  const sessions = useSessionsBesidesFigures()
   const counts = React.useMemo(() => broadcastCounts(sessions ?? []), [sessions])
   // The side chosen has no session while another has: Send is off (never
   // widened). With none anywhere it stays on, so the press says so on the tab.

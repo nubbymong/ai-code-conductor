@@ -187,7 +187,7 @@ vi.mock('../../../src/main/hooks', async (importOriginal) => {
   h.gateway = gw
   return { ...real, getGateway: () => gw, isExactBindSourceActive: () => true }
 })
-vi.mock('../../../src/main/hooks/session-hooks-writer', () => ({ injectHooks: () => {} }))
+vi.mock('../../../src/main/hooks/session-hooks-writer', () => ({ injectHooks: () => true }))
 // The three per-session files: written and removed in this test's own folder only (rows by call: the remover is a stand-in).
 vi.mock('../../../src/main/hooks/per-session-settings', async () => {
   const nodeFs = await import('node:fs')
@@ -205,7 +205,7 @@ vi.mock('../../../src/main/hooks/per-session-settings', async () => {
     getLocalSessionStatusUrlPath: (sid: string) => file(`ccc-status-${sid}.url`),
     getLocalSessionSettingsPath: (sid: string) => file(`settings-${sid}.json`),
     getLocalSessionMcpConfigPath: (sid: string) => file(`mcp-${sid}.json`),
-    noteKeptLaunchStatusLine: () => {},
+    noteKeptLaunchStatusLine: () => {}, sessionLaunchedWithoutAppStatusLine: () => false, sessionHooksDisabled: () => false,
   }
 })
 vi.mock('../../../src/main/config-manager', async (importOriginal) => ({
@@ -276,7 +276,7 @@ const { rootStoresForTest, registerCanvasUatRoot, setCanvasRootRefusal } = await
 const { markerStoresForTest, startCanvasMarkerQueue, deliverCanvasMarker } = await import('../../../src/main/canvas/canvas-marker-delivery')
 const { markerChainHeldForTest } = await import('../../../src/main/canvas/claude-marker-typing')
 const { inputStoresForTest, pasteEnvelope } = await import('../../../src/main/session-input')
-const { backgroundStoresForTest, noteSessionStart, noteSubagentStart, noteBackgroundToolStart, isBackgroundContext } = await import('../../../src/main/background-context')
+const { backgroundStoresForTest, noteSessionStart, noteSubagentStart, noteBackgroundToolStart, isBackgroundContext, noteWorkEvent } = await import('../../../src/main/background-context')
 const { rememberSessionName, getRememberedName } = await import('../../../src/main/logging/session-name-sidecar')
 const { noteSessionSpawnForCanvas, canvasCwdForSession } = await import('../../../src/main/canvas/canvas-session-link')
 const { resumeStoresForTest } = await import('../../../src/main/restart-resume-target')
@@ -305,6 +305,7 @@ const logBinders = await import(/* @vite-ignore */ `../../../src/main/logging/${
 const { heldRows, RELEASE_ROWS } = await import('../../../src/main/sessions/release-table')
 const { routeAttentionEvent } = await import('../../../src/main/attention-source')
 const { openWebview, webviewOpenForTest } = await import('../../../src/main/webview-manager')
+const { beginCopy, copyHeldForTest } = await import('../../../src/main/session-copy')
 const { closeTab } = await import('../../../src/main/sessions/close-tab')
 const { setGateway } = await import('../../../src/main/hooks')
 const { startHookSignals, hookSignalStoresForTest, _resetHookSignalsForTest } = await import('../../../src/main/session-signals/hooks')
@@ -398,6 +399,7 @@ const NEIGHBOURS: Record<string, Neighbour> = {
   'background mainTranscriptBySession': { store: 'background-context.ts:72', klass: 'run', how: 'state', read: (id) => backgroundStoresForTest(id).mainTranscriptBySession, held: 'backgroundContext' },
   'background toolDepthBySession': { store: 'background-context.ts:71', klass: 'run', how: 'state', read: (id) => backgroundStoresForTest(id).toolDepthBySession, held: 'backgroundContext' },
   'background namesAgentsBySession': { store: 'background-context.ts:75', klass: 'run', how: 'state', read: (id) => backgroundStoresForTest(id).namesAgentsBySession, held: 'backgroundContext' },
+  'background workBySession': { store: 'background-context.ts workBySession', klass: 'run', how: 'state', read: (id) => backgroundStoresForTest(id).workBySession, held: 'backgroundContext' },
   // PARI42 PR 2: the windows the status line script last read for a local tab, kept to be drawn under its live figures.
   'status localReads': { store: 'session-signals/status.ts:52', klass: 'run', how: 'state', read: (id) => localReadsForTest().has(id), held: 'keptRead' },
   'effort lastBySession': { store: 'effort-tracker.ts:37', klass: 'end', how: 'state', read: (id) => effortHeldForTest(id), held: 'effort' },
@@ -423,6 +425,8 @@ const NEIGHBOURS: Record<string, Neighbour> = {
   'remote restoredTabs': { store: 'remote-helper/index.ts:245', klass: 'close', how: 'state', read: (id) => remoteTabStoresForTest(id).restoredTabs },
   // S2.9: the tab's browser pane's view, held under the tab-close row (OUT before: only the renderer closed it).
   'browser views': { store: 'webview-manager.ts:16 views', klass: 'close', how: 'state', read: (id) => webviewOpenForTest(id), held: 'browserView' },
+  // #848: the copy of what the window was sent, held under the tab-close row: it outlives every run.
+  'window copy': { store: 'session-copy.ts (the tab record\'s earlier slot)', klass: 'close', how: 'state', read: (id) => copyHeldForTest(id), held: 'earlierOutput' },
   'carry accounts': { store: 'sessions/carried-journals.ts:299 (this computer\'s carries, providers/claude/journal-carries.ts)', klass: 'tabLaunch', how: 'state', read: (id) => carries.storesForTest(id).accounts },
   'carry ranOn': { store: 'sessions/carried-journals.ts:303', klass: 'tabLaunch', how: 'state', read: (id) => carries.storesForTest(id).ranOn },
   'carry lastId': { store: 'sessions/carried-journals.ts:304', klass: 'tabLaunch', how: 'state', read: (id) => carries.storesForTest(id).lastId },
@@ -775,6 +779,7 @@ function seedNeighbours(id: string, kind: Kind, ending: string): string[] {
   take('background depthBySession', () => { noteSubagentStart(id) })
   take('background toolDepthBySession', () => { noteBackgroundToolStart(id) })
   take('background namesAgentsBySession', () => { isBackgroundContext(id, undefined, { agentId: 'ledger-agent' }) })
+  take('background workBySession', () => { noteWorkEvent({ sessionId: id, event: 'SubagentStart', agentId: 'ledger-agent', payload: {}, ts: 0 }) })
   take('input pasteQueues', () => { pasteEnvelope(id, 'x'.repeat(40)) })
   // A marker written with its turn closed waits for its write's answer; with the turn open the queue holds them, and past its
   // cap one is kept to hand on again at the turn's end; one for Claude Code's prompt waits in its typing chain.
@@ -797,6 +802,8 @@ function seedNeighbours(id: string, kind: Kind, ending: string): string[] {
   take('remote restoredTabs', () => {})
   // The tab's browser pane opens its view (the webview:open handler's own call).
   take('browser views', () => { void openWebview(paneWindow, id, 'https://example.com/', { x: 0, y: 0, width: 100, height: 100 }) })
+  // The pty:spawn handler's own call, before the spawn.
+  take('window copy', () => { beginCopy(id, 80, 24) })
   // A Switch account on a conversation arms its carry; the transcript the tab then reports is its last id and its account's.
   take('carry accounts', () => { CLAUDE_SWITCH_CARRY.launched(id, { account: PROFILE, resumes: null }) })
   take('carry armed', () => { CLAUDE_SWITCH_CARRY.launched(id, { account: 'ledgerprofile02', resumes: CLAUDE_RESUMED }) })
@@ -1042,7 +1049,7 @@ beforeAll(() => {
   for (const d of [path.join(project, 'worktree'), path.join(h.root, 'profiles', PROFILE), path.join(h.root, 'bin'), path.join(h.root, 'home', '.claude')]) fs.mkdirSync(d, { recursive: true })
   watchdog = new WatchdogManager({ getWindow: () => null, isSessionAlive: () => true, send: () => {} } as never)
   setWatchdogManagerForTest(watchdog)
-  integrity = new PtyIntegrityMonitor({ emit: () => {}, emitDebounceMs: 0 })
+  integrity = new PtyIntegrityMonitor({})
   setPtyIntegrityMonitor(integrity)
   carries = makeLocalJournalCarries(() => path.join(h.root, 'projects'))
   _setLocalJournalCarriesForTest(carries)
@@ -1399,7 +1406,7 @@ const OUT: Record<string, string> = {
   'conductor-mcp-server.ts transportOwners': 'by tool transport, not by tab: a connection\'s own close (releaseMcpSessionProvider); held only while a tool stream is open, which no kind here opens',
   'hooks/per-session-settings.ts:114 launchedWithoutAppStatusLine': 'the per-session settings module is stood in here (its three files are read as files, by call)',
   'claude-account-identity.ts:73 remoteProfileBySession': HELPERS,
-  'claude-account-identity.ts:122 lastMtimeMs': 'written by the identity poll\'s recheck only; dropped with the watch read above (stopWatchingAccountIdentity, claude-account-identity.ts:401; no reader: its field was dropped from the export)',
+  'claude-account-identity.ts:158 lastReadBySession': 'written by the identity poll\'s recheck only; dropped with the watch read above (stopWatchingAccountIdentity, claude-account-identity.ts:401; no reader: its field was dropped from the export)',
   'usage/account-usage.ts:433 liveUsageBySession': 'a cache, bound 256 (plan 1.3)',
   'session-signals/helper-status.ts (helperAccounts, tabCalls)': 'a helper tab\'s account and its usage source\'s call order: let go at the tab\'s end (endHelperAccount); no reader is added here',
   'tokenomics/tk-supervisor.ts:106, tokenomics/tokenomics-service.ts:55': 'caches, bounded, oldest dropped; never at a session\'s end (plan 1.3)',
@@ -1460,12 +1467,14 @@ describe('S2.9: each door alone says what the tab holds (a dropped hold line fai
     ['backgroundContext', 'background depthBySession', 'noteSubagentStart', (id) => { noteSubagentStart(id) }],
     ['backgroundContext', 'background toolDepthBySession', 'noteBackgroundToolStart', (id) => { noteBackgroundToolStart(id) }],
     ['backgroundContext', 'background namesAgentsBySession', 'an event that names its agent', (id) => { isBackgroundContext(id, undefined, { agentId: 'ledger-agent' }) }],
+    ['backgroundContext', 'background workBySession', 'noteWorkEvent', (id) => { noteWorkEvent({ sessionId: id, event: 'SubagentStart', agentId: 'ledger-agent', payload: {}, ts: 0 }) }],
     ['idleMarks', 'attention pending questions', 'an approval request', (id) => { turn(id, 'PermissionRequest') }],
     ['idleMarks', 'attention open calls', 'a tool call', (id) => { turn(id, 'PreToolUse') }],
     ['idleMarks', 'attention idle marks', 'a turn\'s end', (id) => { turn(id, 'Stop') }],
     ['keptRead', 'status localReads', 'a status that carries the windows the script read', (id) => { deliverStatus({ sessionId: id, usageBuckets: [{ key: 'weekly_scoped:Ledger', label: 'Ledger', group: 'weekly', percent: 9, resetsAt: '', severity: 'normal' }] } as never, null) }],
     ['effort', 'effort lastBySession', 'a turn\'s effort', (id) => { emitEffort({ event: 'UserPromptSubmit', sessionId: id, payload: { effort: { level: 'high' } } } as never) }],
     ['browserView', 'browser views', 'openWebview for an open tab', (id) => { openSession(id); void openWebview(paneWindow, id, 'https://example.com/', { x: 0, y: 0, width: 100, height: 100 }) }],
+    ['earlierOutput', 'window copy', 'beginCopy at a spawn', (id) => { beginCopy(id, 80, 24) }],
   ]
   afterEach(() => { vi.clearAllTimers() })
   it.each(DOORS)('%s through %s\'s door (%s)', (row, fact, _door, take) => {
@@ -1492,7 +1501,7 @@ describe('S2.9: each door alone says what the tab holds (a dropped hold line fai
 
 describe('S2.9\'s eleven things: held or fixed, as the table marks them', () => {
   it('each held row is marked held in the table; each fixed row is not, and says why', () => {
-    expect([...HELD_FACTS.keys()].sort()).toEqual(['backgroundContext', 'browserView', 'effort', 'idleMarks', 'keptRead', 'pastes'])
+    expect([...HELD_FACTS.keys()].sort()).toEqual(['backgroundContext', 'browserView', 'earlierOutput', 'effort', 'idleMarks', 'keptRead', 'pastes'])
     expect([...FIXED_FACTS.keys()].sort()).toEqual(['integrityCount', 'integrityEnd', 'registrations', 'servicesRecord', 'sessionName', 'statusFile', 'watchdog'])
     for (const row of HELD_FACTS.keys()) expect(tableRow(row)?.held, `${row} is held in the table`).toBe(true)
     for (const row of FIXED_FACTS.keys()) {

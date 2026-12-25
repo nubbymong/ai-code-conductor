@@ -107,6 +107,9 @@ export const useActiveStore = create<ActiveState>(() => ({ activeIds: new Set<st
 const lastOutputAt = new Map<string, number>()
 // Per-session unsubscribe handles for the pty:data subscriptions we own.
 const dataSubs = new Map<string, () => void>()
+// Per watched session: epoch ms of its last chunk with text, or of the start of the watch where none came since. Written
+// on the hot path too; read by lastPrintedAt.
+const printedAt = new Map<string, number>()
 // Per-session grace deadline (epoch ms): chunks before it are redraws (a click,
 // a resize, a turn that just ended) and do not start the mark.
 const graceUntil = new Map<string, number>()
@@ -150,6 +153,13 @@ export function noteUserInput(sessionId: string, forMs: number = ACTIVITY_GRACE_
   if (!dataSubs.has(sessionId)) return
   const until = Date.now() + forMs
   typedUntil.set(sessionId, answered ? until : Math.max(typedUntil.get(sessionId) ?? 0, until))
+}
+
+/** When a watched session last printed (its last chunk with text; the start of the watch where none came since), or
+ *  undefined for a session this store does not watch. The hidden tab's look for Claude Code's account question reads it
+ *  (components/SwitchAccountChoice.tsx), so it needs no listener of its own. */
+export function lastPrintedAt(sessionId: string): number | undefined {
+  return printedAt.get(sessionId)
 }
 
 function setsEqual(a: Set<string>, b: Set<string>): boolean {
@@ -301,8 +311,13 @@ function reconcile(ids: readonly string[]): void {
     if (!dataSubs.has(id)) {
       // A chunk with no text is not output: an SSH tab's status tick is taken
       // out of the stream in main and arrives empty.
-      const off = api.onData(id, (data) => { if (data !== '') noteOutput(id) })
+      const off = api.onData(id, (data) => {
+        if (data === '') return
+        printedAt.set(id, Date.now())
+        noteOutput(id)
+      })
       dataSubs.set(id, off)
+      printedAt.set(id, Date.now())
       notYetDrawn.add(id)
     }
   }
@@ -310,6 +325,7 @@ function reconcile(ids: readonly string[]): void {
     if (!live.has(id)) {
       try { off() } catch { /* listener already gone */ }
       dataSubs.delete(id)
+      printedAt.delete(id)
       lastOutputAt.delete(id)
       graceUntil.delete(id)
       typedUntil.delete(id)
@@ -387,6 +403,7 @@ export function teardownActiveListeners(): void {
   if (linkUnsub) { try { linkUnsub() } catch { /* ignore */ } linkUnsub = null }
   for (const [, off] of dataSubs) { try { off() } catch { /* ignore */ } }
   dataSubs.clear()
+  printedAt.clear()
   lastOutputAt.clear()
   graceUntil.clear()
   typedUntil.clear()

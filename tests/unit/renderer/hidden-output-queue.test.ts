@@ -6,6 +6,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import {
   createHiddenOutputQueue,
+  quietScreenRead,
   HIDDEN_OUTPUT_FLUSH_MS,
   SCREEN_READ_LIVE_MS,
 } from '../../../src/renderer/components/terminal/hiddenOutputQueue'
@@ -25,7 +26,9 @@ function harness(visible = false) {
     isVisible: () => state.visible,
   })
   const parse = () => { const p = pending; pending = []; p.forEach((cb) => cb()) }
-  return { q, writes, tracked, state, parse }
+  /** One write parsed, the oldest: xterm's buffer goes in order. */
+  const parseOne = () => { pending.shift()?.() }
+  return { q, writes, tracked, state, parse, parseOne }
 }
 
 // Date and performance too: the live window after a read runs on
@@ -136,6 +139,60 @@ describe('hiddenOutputQueue', () => {
     h.q.push('c')
     expect(h.writes).toEqual([])
     expect(h.q.prepareScreenRead().behind).toBe(false)
+  })
+})
+
+describe('a size waits for the parse (#848)', () => {
+  it('runs at once when xterm has parsed all it was given, else on its word, and output meanwhile is written after', () => {
+    const h = harness(false)
+    const then = vi.fn(() => h.writes.push('(size)'))
+    h.q.settle(then)
+    expect(then).toHaveBeenCalledTimes(1)
+    h.q.push('a')
+    h.q.settle(then)
+    h.q.push('b')
+    expect(then).toHaveBeenCalledTimes(1)
+    h.parse()
+    expect(h.writes).toEqual(['(size)', 'a', '', '(size)', 'b'])
+  })
+
+  it('output flushed while it waits is parsed before the size too', () => {
+    const h = harness(false)
+    const then = vi.fn(() => h.writes.push('(size)'))
+    h.q.push('a')
+    h.q.settle(then)
+    h.q.push('b')
+    h.q.flush()
+    h.parseOne() // 'a'
+    h.parseOne() // the word that was asked for
+    expect(then, 'b is not parsed yet').not.toHaveBeenCalled()
+    h.parse()
+    expect(then).toHaveBeenCalledTimes(1)
+    expect(h.writes).toEqual(['a', '', 'b', '', '(size)'])
+  })
+})
+
+describe('the bound on the wait for the parse', () => {
+  it('is from the first ask: a wait asked again while output goes on does not start it over', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      const h = harness(false)
+      const then = vi.fn()
+      h.q.push('a')
+      h.q.settle(then)
+      for (let i = 0; i < 4; i++) {
+        vi.advanceTimersByTime(100)
+        h.q.push('b')
+        h.q.flush()
+        h.q.settle(then)
+      }
+      vi.advanceTimersByTime(99)
+      expect(then).not.toHaveBeenCalled()
+      vi.advanceTimersByTime(1)
+      expect(then).toHaveBeenCalledTimes(1)
+    } finally {
+      warn.mockRestore()
+    }
   })
 })
 
@@ -283,5 +340,45 @@ describe('a read of a hidden terminal screen', () => {
     h.q.push('a')
     expect(h.q.prepareScreenRead().behind).toBe(false)
     expect(h.writes).toEqual(['a'])
+  })
+})
+
+describe('a replay that waits for the parse keeps its place (#848)', () => {
+  it('a flush or a screen read writes nothing received after it before it, and the screen read is behind', () => {
+    const h = harness(false)
+    h.q.push('before')
+    h.q.settle(() => h.writes.push('(replay)'), true)
+    h.q.push('after')
+    h.q.flush()
+    h.state.visible = true
+    h.q.push(' and more')
+    h.parseOne() // 'before'
+    expect(quietScreenRead(() => h.q.prepareScreenRead()).behind, 'a quiet read too').toBe(true)
+    expect(h.q.prepareScreenRead().behind).toBe(true)
+    expect(h.writes).toEqual(['before', ''])
+    h.parse()
+    expect(h.writes).toEqual(['before', '', '(replay)', 'after and more'])
+  })
+
+  it('drain writes it now, then what followed: a line of the app\'s own comes after all that was received', () => {
+    const h = harness(false)
+    h.q.push('before')
+    h.q.settle(() => h.writes.push('(replay)'), true)
+    h.q.push('after')
+    h.q.drain()
+    expect(h.writes).toEqual(['before', '', '(replay)', 'after'])
+    h.parse()
+    expect(h.writes).toEqual(['before', '', '(replay)', 'after'])
+  })
+
+  it('a second replay, or a size, does not take the place of one that waits: it is written first, in its order', () => {
+    const h = harness(false)
+    h.q.push('a')
+    h.q.settle(() => h.writes.push('(replay 1)'), true)
+    h.q.push('b')
+    h.q.settle(() => h.writes.push('(replay 2)'), true)
+    h.parse()
+    h.parse()
+    expect(h.writes.filter((w) => w !== '')).toEqual(['a', '(replay 1)', 'b', '(replay 2)'])
   })
 })

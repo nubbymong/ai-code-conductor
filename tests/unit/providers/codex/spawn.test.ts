@@ -1,5 +1,9 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 
+/** What a sh-family login shell prints for a lookup's question: the program
+ *  `command -v` found and its PATH, between the markers. */
+const shellSays = vi.hoisted(() => (found: string, pathValue = ''): string => `__CCC_LOGIN_PATH_BEGIN__${found}__CCC_LOGIN_PATH_NEXT__${pathValue}__CCC_LOGIN_PATH_END__`)
+
 // Mock os and child_process so resolveCodexBinary is fully deterministic on CI.
 vi.mock('os', async (importOriginal) => {
   const actual = await importOriginal<typeof import('os')>()
@@ -14,8 +18,11 @@ vi.mock('child_process', async (importOriginal) => {
     // argument list (execFileSync), and the one made off the main thread
     // does the same without waiting in place (execFile).
     execFileSync: vi.fn(() => '/mock/path/codex\n'),
+    // An interactive question runs in a session of its own (spawn): no real
+    // shell is ever started here, so it gets no answer.
+    spawn: vi.fn(() => { throw new Error('no real process in this test') }),
     execFile: vi.fn((_file: string, _args: readonly string[], _opts: unknown, cb: (err: Error | null, stdout: string, stderr: string) => void) => {
-      cb(null, '/mock/path/codex\n', '')
+      cb(null, shellSays('/mock/path/codex'), '')
       return { stdin: { end: () => {} } }
     }),
   }
@@ -88,7 +95,7 @@ vi.mock('../../../../src/main/providers/codex/telemetry', async (importOriginal)
 })
 
 import * as osMod from 'os'
-import { execFile, execFileSync, execSync } from 'child_process'
+import { execFile, execFileSync, execSync, spawn } from 'child_process'
 import { watchAndClaimRollout } from '../../../../src/main/providers/codex/telemetry'
 import { CodexProvider, createCodexLiveUsage } from '../../../../src/main/providers/codex'
 import { resolveCodexBinary, resolveCodexBinaryAsync, resolveNodeExe, warmNodeExeOnPosix, __resetNodeExeCache, codexCmdExeTarget, getCodexResumePickerPath } from '../../../../src/main/providers/codex/spawn'
@@ -147,7 +154,7 @@ describe('CodexProvider', () => {
    *  shell names /mock/path/codex. */
   const shellNamesMockCodex = (): void => {
     vi.mocked(execFile).mockImplementation(((_file: string, _args: readonly string[], _opts: unknown, cb: (err: Error | null, stdout: string, stderr: string) => void) => {
-      cb(null, '/mock/path/codex\n', '')
+      cb(null, shellSays('/mock/path/codex'), '')
       return { stdin: { end: () => {} } }
     }) as never)
   }
@@ -228,8 +235,9 @@ describe('CodexProvider', () => {
       return { asked, ended }
     }
 
-    it('asks the login shell where it is and takes the last absolute path it prints, with nothing asked in place', async () => {
-      const { asked, ended } = shellAnswers((done) => done(null, 'a line a profile printed\n/usr/local/bin/codex\n', ''))
+    it('asks the login shell where it is and reads what it prints between the markers, with nothing asked in place', async () => {
+      const { loginShellFindCommand } = await import('../../../../src/main/login-shell')
+      const { asked, ended } = shellAnswers((done) => done(null, `/a/line/a/profile/printed\n${shellSays('/usr/local/bin/codex')}`, ''))
       vi.mocked(execSync).mockClear()
       vi.mocked(execFileSync).mockClear()
       // A shell at a path with a space in it is still one program name.
@@ -239,11 +247,207 @@ describe('CodexProvider', () => {
       // login shell itself, or give it another argument list. The shell
       // itself is started: its name as written, an argument list, the home
       // folder, the environment handed in.
-      expect(asked).toEqual([{ file: '/opt/my shells/zsh', args: ['-l', '-c', 'which codex'], env, cwd: osMod.homedir(), timeout: 8000, shell: undefined }])
+      expect(asked).toEqual([{ file: '/opt/my shells/zsh', args: ['-l', '-c', loginShellFindCommand('codex')], env, cwd: osMod.homedir(), timeout: 8000, shell: undefined }])
       // Nothing is typed into that shell: its input ends at once.
       expect(ended).toEqual(['input ended'])
       expect(execSync).not.toHaveBeenCalled()
       expect(execFileSync).not.toHaveBeenCalled()
+    })
+
+    /** The next interactive question (spawn) prints `out` and ends; the
+     *  arguments it was started with are recorded. */
+    const interactiveAnswers = async (out: string): Promise<string[][]> => {
+      const { EventEmitter } = await import('events')
+      const asked: string[][] = []
+      vi.mocked(spawn).mockImplementationOnce(((_f: string, args: string[]) => {
+        asked.push(args)
+        const stdout = Object.assign(new EventEmitter(), { setEncoding: () => {}, destroy: () => {} })
+        const child = Object.assign(new EventEmitter(), { stdout, pid: undefined, kill: () => true })
+        queueMicrotask(() => { stdout.emit('data', out); child.emit('exit'); child.emit('close') })
+        return child
+      }) as never)
+      return asked
+    }
+    // A stand-in a failed case never used does not answer the next one.
+    afterEach(() => { vi.mocked(spawn).mockReset() })
+
+    // The resume list's node is looked for the same way as codex.
+    it('a sh-family shell that names no node is asked once more as an interactive one', async () => {
+      const { loginShellFindCommand, _resetKeptLoginShellPathForTest } = await import('../../../../src/main/login-shell')
+      shellAnswers((done) => done(Object.assign(new Error('exit 1'), { code: 1 }), shellSays('', '/usr/bin'), ''))
+      const asked = await interactiveAnswers(shellSays('/ccc-none/nvm/bin/node', '/ccc-none/nvm/bin'))
+      try {
+        await warmNodeExeOnPosix({ platform: 'linux', env: SHELL_ENV })
+        expect(resolveNodeExe()).toBe('/ccc-none/nvm/bin/node')
+        expect(asked).toEqual([['-l', '-i', '-c', loginShellFindCommand('node')]])
+      } finally {
+        _resetKeptLoginShellPathForTest()
+      }
+    })
+
+    // nvm's own usual place is .zshrc or .bashrc, which a `-l -c` question
+    // does not read.
+    it('a sh-family shell that names none is asked once more as an interactive one', async () => {
+      const { loginShellFindCommand, _resetKeptLoginShellPathForTest } = await import('../../../../src/main/login-shell')
+      shellAnswers((done) => done(Object.assign(new Error('exit 1'), { code: 1 }), shellSays('', '/usr/bin'), ''))
+      const asked = await interactiveAnswers(shellSays('/ccc-none/nvm/bin/codex', '/ccc-none/nvm/bin'))
+      try {
+        expect(await resolveCodexBinaryAsync({ env: SHELL_ENV })).toEqual({ cmd: '/ccc-none/nvm/bin/codex', args: [] })
+        expect(asked).toEqual([['-l', '-i', '-c', loginShellFindCommand('codex')]])
+        expect(resolveCodexBinary({ env: SHELL_ENV })).toEqual({ cmd: '/ccc-none/nvm/bin/codex', args: [] })
+      } finally {
+        _resetKeptLoginShellPathForTest()
+      }
+    })
+
+    // A fish asked `which` as a plain login shell misses what its interactive
+    // setup adds (nvm.fish): the PATH the login shell gave is searched then.
+    it('when the shell names none, searches the PATH a login shell gave earlier, and keeps that answer', async () => {
+      const { keepLoginShellPath, _resetKeptLoginShellPathForTest } = await import('../../../../src/main/login-shell')
+      const { promises } = await import('fs')
+      const missing = () => Object.assign(new Error('ENOENT'), { code: 'ENOENT' })
+      const stat = vi.spyOn(promises, 'stat').mockImplementation((async (p: unknown) => { if (p === '/nvm/bin/codex') return { isFile: () => true }; throw missing() }) as never)
+      const access = vi.spyOn(promises, 'access').mockImplementation(async () => {})
+      keepLoginShellPath('/usr/bin:/nvm/bin')
+      try {
+        shellAnswers((done) => done(Object.assign(new Error('exit 1'), { code: 1 }), '', ''))
+        expect(await resolveCodexBinaryAsync({ env: SHELL_ENV })).toEqual({ cmd: '/nvm/bin/codex', args: [] })
+        expect(resolveCodexBinary({ env: SHELL_ENV })).toEqual({ cmd: '/nvm/bin/codex', args: [] })
+      } finally {
+        _resetKeptLoginShellPathForTest()
+        stat.mockRestore()
+        access.mockRestore()
+      }
+    })
+
+    // One order for both assistants: a fish user's codex is the first on the
+    // PATH fish builds, as the Claude Code check takes claude there; `which`
+    // is asked only when that PATH holds none.
+    it.each([
+      ['on that PATH and named by `which` too: the one on the PATH', '/nvm/bin:/usr/bin', '/nvm/bin/codex', ['path']],
+      ['not on that PATH: the one `which` names', '/opt/none', '/usr/bin/codex', ['path', 'which codex']],
+    ])('a login shell outside the sh family, codex %s', async (_what, given, expected, questions) => {
+      const { LOGIN_SHELL_PATH_COMMAND, _resetKeptLoginShellPathForTest } = await import('../../../../src/main/login-shell')
+      const { promises } = await import('fs')
+      const missing = () => Object.assign(new Error('ENOENT'), { code: 'ENOENT' })
+      const stat = vi.spyOn(promises, 'stat').mockImplementation((async (p: unknown) => { if (p === '/nvm/bin/codex' || p === '/usr/bin/codex') return { isFile: () => true }; throw missing() }) as never)
+      const access = vi.spyOn(promises, 'access').mockImplementation(async () => {})
+      const asked: string[] = []
+      vi.mocked(execFile).mockImplementation(((_f: string, args: string[], _o: unknown, done: Done) => {
+        const path = args[2] === LOGIN_SHELL_PATH_COMMAND
+        asked.push(path ? 'path' : args[2])
+        setImmediate(() => done(null, path ? `__CCC_LOGIN_PATH_BEGIN__${given}__CCC_LOGIN_PATH_END__` : '/usr/bin/codex\n', ''))
+        return { stdin: { end: () => {} } }
+      }) as never)
+      try {
+        expect(await resolveCodexBinaryAsync({ env: { ...SHELL_ENV, SHELL: '/usr/bin/fish' } })).toEqual({ cmd: expected, args: [] })
+        expect(asked).toEqual(questions)
+      } finally {
+        _resetKeptLoginShellPathForTest()
+        stat.mockRestore()
+        access.mockRestore()
+      }
+    })
+
+    // One function for both programs, for a login shell outside the sh family.
+    const pathSays = (value: string): string => `__CCC_LOGIN_PATH_BEGIN__${value}__CCC_LOGIN_PATH_END__`
+
+    it('the resume list\'s node is the first on the PATH fish builds, not the one a plain `which` names', async () => {
+      const { _resetKeptLoginShellPathForTest } = await import('../../../../src/main/login-shell')
+      const { promises } = await import('fs')
+      const missing = () => Object.assign(new Error('ENOENT'), { code: 'ENOENT' })
+      const stat = vi.spyOn(promises, 'stat').mockImplementation((async (p: unknown) => { if (p === '/nvm/bin/node' || p === '/usr/bin/node') return { isFile: () => true }; throw missing() }) as never)
+      const access = vi.spyOn(promises, 'access').mockImplementation(async () => {})
+      shellAnswers((done) => done(null, '/usr/bin/node\n', ''))
+      await interactiveAnswers(pathSays('/nvm/bin:/usr/bin'))
+      try {
+        await warmNodeExeOnPosix({ platform: 'linux', env: { ...SHELL_ENV, SHELL: '/usr/bin/fish' } })
+        expect(resolveNodeExe()).toBe('/nvm/bin/node')
+      } finally {
+        _resetKeptLoginShellPathForTest()
+        stat.mockRestore()
+        access.mockRestore()
+      }
+    })
+
+    it('a PATH question that got no answer asks no `which` after it', async () => {
+      const asked: string[] = []
+      vi.mocked(execFile).mockImplementation(((_f: string, args: string[], _o: unknown, done: Done) => {
+        asked.push(args[2])
+        setImmediate(() => done(Object.assign(new Error('ended'), { code: null, killed: true, signal: 'SIGKILL' }) as never, '', ''))
+        return { stdin: { end: () => {} } }
+      }) as never)
+      expect(await resolveCodexBinaryAsync({ env: { ...SHELL_ENV, SHELL: '/usr/bin/nu' } })).toBeNull()
+      expect(asked).toHaveLength(1)
+    })
+
+    // The lookup's own `which`, for a shell whose PATH question got an answer with no PATH in it: a line a profile
+    // printed before the program is not the program, and a `which` that ended with a status names nothing.
+    it.each([
+      ['takes the last absolute line, past one the profile printed', null, '/usr/bin/codex'],
+      ['names nothing when it ends with a status, whatever it printed', Object.assign(new Error('exit 1'), { code: 1, killed: false, signal: null }), null],
+    ])('a shell whose PATH question gave none asks `which`, which %s', async (_what, whichFailure, expected) => {
+      const { LOGIN_SHELL_PATH_COMMAND, _resetKeptLoginShellPathForTest } = await import('../../../../src/main/login-shell')
+      _resetKeptLoginShellPathForTest()
+      const asked: string[] = []
+      vi.mocked(execFile).mockImplementation(((_f: string, args: string[], _o: unknown, done: Done) => {
+        asked.push(args[2])
+        setImmediate(() => args[2].startsWith('which ')
+          ? done(whichFailure as never, '/a/line/a/profile/printed\n/usr/bin/codex\n', '')
+          : done(Object.assign(new Error('exit 1'), { code: 1, killed: false, signal: null }) as never, '', ''))
+        return { stdin: { end: () => {} } }
+      }) as never)
+      expect(await resolveCodexBinaryAsync({ env: { ...SHELL_ENV, SHELL: '/usr/bin/nu' } })).toEqual(expected ? { cmd: expected, args: [] } : null)
+      expect(asked).toEqual([LOGIN_SHELL_PATH_COMMAND, 'which codex'])
+    })
+
+    it('a `which` that never answers is given up at the limit, and its shell killed with SIGKILL', async () => {
+      // The PATH search answers at once: a real stat does not end under fake timers.
+      const { promises } = await import('fs')
+      const stat = vi.spyOn(promises, 'stat').mockImplementation((async () => { throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' }) }) as never)
+      const killed: string[] = []
+      vi.mocked(execFile).mockImplementation(((_f: string, args: string[], _o: unknown, done: Done) => {
+        if (!args[2].startsWith('which ')) queueMicrotask(() => done(null, pathSays('/ccc-none'), ''))
+        return { stdin: { end: () => {} }, kill: (signal: string) => { killed.push(signal); return true } }
+      }) as never)
+      vi.useFakeTimers()
+      try {
+        let found: unknown = 'still waiting'
+        void resolveCodexBinaryAsync({ env: { ...SHELL_ENV, SHELL: '/usr/bin/nu' } }).then((value) => { found = value })
+        await vi.advanceTimersByTimeAsync(10_000)
+        expect(found).toBeNull()
+        expect(killed).toEqual(['SIGKILL'])
+      } finally {
+        vi.useRealTimers()
+        stat.mockRestore()
+      }
+    })
+
+    // A person with Codex and no Node.js: the resume list asks at every start,
+    // and a miss would run the user's .zshrc or .bashrc each time.
+    it('no node: the miss is kept for five minutes; a shell that gave no answer is no miss', async () => {
+      let asks = 0
+      let failure: object = { code: 1, killed: false, signal: null }
+      shellAnswers((done) => { asks++; done(Object.assign(new Error('failed'), failure) as never, shellSays('', '/ccc-none'), '') })
+      const warm = () => warmNodeExeOnPosix({ platform: 'linux', env: SHELL_ENV })
+      vi.useFakeTimers({ toFake: ['Date'] })
+      try {
+        await warm()
+        vi.setSystemTime(Date.now() + 5 * 60_000 - 1)
+        await warm()
+        expect(asks).toBe(1)
+        expect(resolveNodeExe()).toBe('node')
+        vi.setSystemTime(Date.now() + 1)
+        await warm()
+        expect(asks).toBe(2)
+        __resetNodeExeCache()
+        failure = { code: null, killed: true, signal: 'SIGKILL' }
+        await warm()
+        await warm()
+        expect(asks).toBe(4)
+      } finally {
+        vi.useRealTimers()
+      }
     })
 
     it('is null when the shell finds none, prints no absolute path, or fails', async () => {
@@ -494,12 +698,48 @@ describe('CodexProvider', () => {
   })
 
   describe('codexCmdExeTarget (the cmd.exe route)', () => {
+    // #876: one rule builds the line for the app's launch and for the resume
+    // list (scripts/lib/codex-resume-picker-lib.js), so they cannot answer
+    // differently.
+    it('the app and the resume list build the same line from the same input, or both refuse it', () => {
+      const list = require('../../../../scripts/lib/codex-resume-picker-lib.js') as {
+        launchTarget(cmd: string, args: string[], platform: string, env: Record<string, string>, cwd: string): { file: string; args: string[] } | null
+      }
+      const cases: Array<[string, string[], Record<string, string>]> = [
+        ['C:\\a\\codex.cmd', ['-m', 'gpt-5.5'], winEnv],
+        ['C:\\Program Files (x86)\\nodejs\\codex.cmd', [], { SYSTEMROOT: 'C:\\WINDOWS' }],
+        ['C:\\a\\codex.cmd', [], { COMSPEC: 'C:\\WINDOWS\\system32\\cmd.exe' }],
+        ['C:\\a\\codex.cmd', [], { SystemRoot: 'C:\\Windows\\' }],
+        ['C:\\a\\codex.cmd', [], { SystemRoot: 'C:/Windows' }],
+        ['C:\\a\\codex.cmd', ['-m', 'a b'], winEnv],
+        ['C:\\a&b\\codex.cmd', [], winEnv],
+        ['codex.cmd', [], winEnv],
+        ['C:\\a\\codex.cmd', [], { SystemRoot: 'Windows' }],
+      ]
+      for (const [shim, args, env] of cases) {
+        let app: string
+        try {
+          const t = codexCmdExeTarget(shim, args, env)
+          app = `${t.cmd} ${t.commandLine}`
+        } catch {
+          app = 'refused'
+        }
+        const t = list.launchTarget(shim, args, 'win32', env, 'C:\\work')
+        expect(app, JSON.stringify([shim, args, env])).toBe(t ? `${t.file} ${t.args.join(' ')}` : 'refused')
+      }
+    })
+
     it('builds the /s line cli-runner builds for discovery, with the parent\'s own spelling of SystemRoot or ComSpec', () => {
       const line = '/d /v:off /s /c ""C:\\a\\codex.cmd" -m gpt-5.5"'
       expect(codexCmdExeTarget('C:\\a\\codex.cmd', ['-m', 'gpt-5.5'], winEnv)).toEqual({ cmd: 'C:\\Windows\\System32\\cmd.exe', commandLine: line })
       // Launched from Git Bash the parent spells them in capitals.
       expect(codexCmdExeTarget('C:\\a\\codex.cmd', ['-m', 'gpt-5.5'], { SYSTEMROOT: 'C:\\WINDOWS' }).cmd).toBe('C:\\WINDOWS\\System32\\cmd.exe')
       expect(codexCmdExeTarget('C:\\a\\codex.cmd', [], { COMSPEC: 'C:\\WINDOWS\\system32\\cmd.exe', SystemRoot: 'C:\\Windows' }).cmd).toBe('C:\\WINDOWS\\system32\\cmd.exe')
+    })
+
+    // The loop above only holds the app and the list to the same answer: this holds that such a computer gets a line.
+    it('names cmd.exe by a whole Windows path where SystemRoot is written with a forward slash', () => {
+      expect(codexCmdExeTarget('C:\\a\\codex.cmd', [], { SystemRoot: 'C:/Windows' }).cmd).toBe('C:\\Windows\\System32\\cmd.exe')
     })
 
     it('keeps a shim path with spaces and parentheses intact (the /s form strips only the outer pair of quotes)', () => {
@@ -573,8 +813,8 @@ describe('CodexProvider', () => {
       // asked once off the main thread before the launch (warmNodeExeOnPosix)
       // and read by the launch.
       vi.mocked(execFile).mockImplementation(((_file: string, args: readonly string[], _opts: unknown, cb: (err: Error | null, stdout: string, stderr: string) => void) => {
-        if (String(args[2]).includes('which node')) cb(null, '/usr/local/bin/node\n', '')
-        else cb(null, '/mock/path/codex\n', '')
+        if (String(args[2]).includes('command -v node')) cb(null, shellSays('/usr/local/bin/node'), '')
+        else cb(null, shellSays('/mock/path/codex'), '')
         return { stdin: { end: () => {} } }
       }) as never)
       await warmNodeExeOnPosix({ platform: 'linux', env: { SHELL: '/bin/zsh', PATH: '/usr/bin', HOME: '/home/someone' } })
@@ -696,7 +936,7 @@ describe('CodexProvider', () => {
       const asked: Array<{ file: string; args: readonly string[] }> = []
       vi.mocked(execFile).mockImplementation(((file: string, args: readonly string[], _opts: unknown, cb: (err: Error | null, stdout: string, stderr: string) => void) => {
         asked.push({ file, args })
-        cb(null, 'a line a profile printed\n/opt/homebrew/bin/node\n', '')
+        cb(null, `/a/line/a/profile/printed\n${shellSays('/opt/homebrew/bin/node')}`, '')
         return { stdin: { end: () => {} } }
       }) as never)
       // Before the look has an answer: the bare name, and no process started
@@ -706,7 +946,7 @@ describe('CodexProvider', () => {
       expect(execSync).not.toHaveBeenCalled()
       await warmNodeExeOnPosix({ platform: 'linux', env: { SHELL: '/opt/my shells/zsh', PATH: '/usr/bin', HOME: '/home/someone' } })
       // The shell itself is started: its name as written, an argument list.
-      expect(asked).toEqual([{ file: '/opt/my shells/zsh', args: ['-l', '-c', 'which node'] }])
+      expect(asked).toEqual([{ file: '/opt/my shells/zsh', args: ['-l', '-c', (await import('../../../../src/main/login-shell')).loginShellFindCommand('node')] }])
       expect(resolveNodeExe()).toBe('/opt/homebrew/bin/node')
       // One answer kept: no question asked again.
       await warmNodeExeOnPosix({ platform: 'linux' })

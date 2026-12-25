@@ -184,7 +184,7 @@ describe('the Claude Code prompt\'s read, for main\'s placeholder read', () => {
   it('counts the "[Image #N]" placeholders the prompt shows, and types nothing', () => {
     const write = vi.fn()
     const deps = { readScreen: () => screen('[Image #1] [Image #2] look'), write, setTimeout: vi.fn(), settling: new Set<string>(), typedMarkers: new Set<string>() }
-    expect(answerClaudeMarkerAsk({ requestId: 'r1', sessionId: 's1', markerId: 'paste-1', mode: 'read', line: '' }, deps)).toEqual({ requestId: 'r1', ok: true, images: 2 })
+    expect(answerClaudeMarkerAsk({ requestId: 'r1', sessionId: 's1', markerId: 'paste-1', mode: 'read', line: '' }, deps)).toEqual({ requestId: 'r1', ok: true, images: 2, draft: true })
     expect(write).not.toHaveBeenCalled()
   })
 

@@ -41,8 +41,10 @@ vi.mock('../../../src/renderer/stores/paneOcclusionStore', async (importOriginal
 const { TabToast, TOAST_HALF_MS, TOAST_MOTION_MS, tabRunStamp, shownTerminalOf } = await import('../../../src/renderer/components/TabToast')
 const { usePasteHintStore } = await import('../../../src/renderer/stores/pasteHintStore')
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
-const { TOAST_MS, TOAST_WORDS, wordsOfNote, hintText, MAY_BE_SENT_MARK } = await import('../../../src/renderer/lib/tab-toast-words')
-const { PASTE_NOTES, PASTE_MAY_BE_SENT_NOTE, noteForPlatform } = await import('../../../src/shared/clipboard-paste')
+const { TOAST_MS, TOAST_WORDS, wordsOfNote, hintText } = await import('../../../src/renderer/lib/tab-toast-words')
+const { noteForPlatform, notPasted } = await import('../../../src/shared/clipboard-paste')
+const { PICTURE_ROWS } = await import('../../../src/shared/picture-words')
+const { applyPasteResult } = await import('../../../src/renderer/utils/imagePaste')
 const { _resetCanvasDecisionNoticesForTest, useCanvasDecisionNoticeStore } = await import('../../../src/renderer/stores/canvasDecisionNoticeStore')
 const { decisionNoticeText } = await import('../../../src/shared/canvas-decision-notice')
 const { broadcastNote, tallyBroadcast } = await import('../../../src/renderer/lib/commandBroadcast')
@@ -104,7 +106,6 @@ afterEach(() => {
 /** The approved mockup's NOTES table, as written there. */
 const NOTES = {
   paste: { tone: 'info', text: 'Image paste not available here', ms: 5000 },
-  maybe: { tone: 'info', text: 'May already be sent', hint: 'Look for [Image #N], else Alt+V', ms: 7000 },
   review: { tone: 'needs', text: 'Review 1 not delivered', hint: 'agent busy', act: 'Send again', more: true },
   sent: { tone: 'ok', text: 'Review 1 sent', ms: 3200 },
   all: { tone: 'ok', text: 'Sent to 8 sessions', ms: 3200 },
@@ -112,19 +113,10 @@ const NOTES = {
 } as const
 
 describe('the words of the approved mockup\'s NOTES table', () => {
-  it('the paste notes main gives as sentences are read in the mockup\'s words, with its times', () => {
-    expect(wordsOfNote(PASTE_NOTES['not-available'])).toEqual({ text: NOTES.paste.text, title: PASTE_NOTES['not-available'] })
-    const maybe = wordsOfNote(PASTE_MAY_BE_SENT_NOTE)
-    expect(maybe.text).toBe(NOTES.maybe.text)
-    expect(hintText(maybe.hint)).toBe(NOTES.maybe.hint)
-    expect(TOAST_MS).toEqual({ paste: NOTES.paste.ms, mayBeSent: NOTES.maybe.ms, sent: NOTES.sent.ms })
-  })
-
-  it('a Mac names its own key, and the session helper\'s note reads the same (src/main/paste/helper-route.ts)', () => {
-    expect(hintText(wordsOfNote(noteForPlatform(PASTE_MAY_BE_SENT_NOTE, 'darwin')).hint)).toBe('Look for [Image #N], else Option+V')
-    const helper = /HELPER_MAY_BE_SENT_NOTE = '((?:[^'\\]|\\.)*)'/.exec(read('src', 'main', 'paste', 'helper-route.ts'))![1].replace(/\\'/g, '\'')
-    expect(helper).toContain(MAY_BE_SENT_MARK)
-    expect(wordsOfNote(helper).text).toBe(NOTES.maybe.text)
+  it('a picture\'s answer main gives is drawn in the mockup\'s words, with its times', () => {
+    applyPasteResult('s1', notPasted('not-available'), { focused: false, textChord: false })
+    expect(st().notices.s1).toMatchObject({ text: NOTES.paste.text, title: PICTURE_ROWS['not-available'].note, ms: NOTES.paste.ms })
+    expect(TOAST_MS).toEqual({ paste: NOTES.paste.ms, mayBeSent: 7000, sent: NOTES.sent.ms })
   })
 
   it('any other note is shown as it was given', () => {
@@ -136,10 +128,10 @@ describe('the words of the approved mockup\'s NOTES table', () => {
   // tab-toast-words.test.ts). Red with the toast drawing the sentence.
   it('a sentence from main is drawn as its words, and the sentence is its title', () => {
     render()
-    act(() => { st().show('s1', PASTE_NOTES.busy) })
+    act(() => { applyPasteResult('s1', notPasted('busy'), { focused: false, textChord: false }) })
     expect(text()).toBe('Not pasted: session busy')
     expect(hint()).toBe('press Alt+V')
-    expect(toastEl().getAttribute('title')).toBe(PASTE_NOTES.busy)
+    expect(toastEl().getAttribute('title')).toBe(PICTURE_ROWS.busy.note)
   })
 
   // Review MINOR (fix round 1): each row comes from the app's own giver, not
@@ -155,8 +147,7 @@ describe('the words of the approved mockup\'s NOTES table', () => {
     await settle()
     if (key === 'sent') await act(async () => { q('tab-toast-action')!.click(); for (let i = 0; i < 6; i++) await Promise.resolve() })
     act(() => {
-      if (key === 'paste') st().show('s1', PASTE_NOTES['not-available'])
-      else if (key === 'maybe') st().show('s1', PASTE_MAY_BE_SENT_NOTE)
+      if (key === 'paste') applyPasteResult('s1', notPasted('not-available'), { focused: false, textChord: false })
       else if (key === 'all') {
         const note = broadcastNote(tallyBroadcast(Array.from({ length: 8 }, () => ({ outcome: 'sent' as const })), Array.from({ length: 8 }, (_, i) => `s${i}`)))!
         st().notify('s1', { text: note.text, tone: note.tone, ms: TOAST_MS.sent, origin: 'broadcast' })
@@ -229,8 +220,8 @@ describe('one notice at a time in a tab', () => {
 
 describe('the times', () => {
   it.each([
-    ['a paste notice', () => st().show('s1', PASTE_NOTES['not-available']), 5000],
-    ['"May already be sent"', () => st().show('s1', PASTE_MAY_BE_SENT_NOTE), 7000],
+    ['a paste notice', () => st().show('s1', PICTURE_ROWS['not-available'].note), 5000],
+    ['"May already be sent"', () => st().notify('s1', { text: TOAST_WORDS.mayBeSent, tone: 'error', ms: TOAST_MS.mayBeSent }), 7000],
     ['a send', () => st().notify('s1', { text: 'Sent to 8 sessions', tone: 'ok', ms: TOAST_MS.sent }), 3200],
   ])('%s stays its time, then goes back into the line', (_name, raise, ms) => {
     render()

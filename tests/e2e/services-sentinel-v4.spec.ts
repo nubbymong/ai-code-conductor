@@ -1,44 +1,45 @@
 /**
- * 2.1.3-beta.36 (lane SVB): the Services overlay's usage reads, shot in the
- * built app with its real stylesheet, dark, beside the approved Services and
- * Sentinel mockup v4 (canvas 2db7e0ab91292cecba6c3577, approved with no
- * notes). The owner's asks: "I was thikning in advanced mode perhaps yes but
+ * 2.1.3-beta.36 (lane SVB), rebuilt for 2.1.3-beta.43 (#850, the approved
+ * Services v2): the Services page, shot in the built app with its real
+ * stylesheet: one card for each machine with everything that runs there. The
+ * owner's asks behind it: "I was thikning in advanced mode perhaps yes but
  * obviously only when clciked so its not slamming stats int he background -
- * also would be good to sepaarte the main AICC app as well on this
- * machine?" and "IM really confused where do i see the app usage vs helper
- * usage here?". Each shot is asserted on what it must show before it is
- * taken:
+ * also would be good to sepaarte the main AICC app as well on this machine?"
+ * and "IM really confused where do i see the app usage vs helper usage here?".
+ * Each shot is asserted on what it must show before it is taken:
  *
- * - services-simple.png (1600 by 1000): Simple, no chevron in sight and no read (the chevrons,
- *   the Helper word and the blocks are there, out of sight, so the view's switch eases them).
- * - services-app-usage.png (1600 by 1000): Advanced, the App head's chevron
- *   pressed: the app's own read, REAL (getAppMetrics in this built app,
- *   read twice 400 ms apart): the AICC app's total, then main, window and
- *   GPU, with the time it was read; each card's line led by Helper. Before
- *   it (2.1.3-beta.38), the event log lists the MCP server's start at
- *   launch under its row, with its port (reading mcp-start-line).
- * - services-machine-usage.png (1600 by 1000): This computer's chevron
- *   pressed: its Helper, then Sessions, their total and one line each, each
- *   with its sidebar colour (two tabs are restored from a seeded session
- *   list, each on an identity colour, and the held sessions the spec answers
- *   with name them by tab id).
+ * - services-simple.png and services-simple-light.png (1600 by 1000): Simple,
+ *   each machine's card with its one line (sessions, CPU, memory), read as the
+ *   page opens; nothing of the figures stands open.
+ * - services-advanced.png and services-advanced-light.png (1600 by 1000):
+ *   Advanced, this computer's card open: the app's own read, REAL
+ *   (getAppMetrics in this built app: the minute reading's and one more, or
+ *   two 400 ms apart in the app's first minute), then the
+ *   helper's and the sessions' (answered), each session with its sidebar
+ *   colour (two tabs are restored from a seeded session list, and the held
+ *   sessions the spec answers with name them by tab id), beside the services.
  * - services-in-titlebar.png (1600 by 1000): the title bar's AICC group and
- *   the panel under it, both reads open: the panel stands 8 px under the
- *   group (measured, and in the shot).
- * - services-short.png and services-short-end.png (1280 by 720): both reads
- *   open in a short window: the sections scroll under the head and fade at
- *   the foot while there is more below; at the end the fade is gone. Opening
- *   a read lower down brings it into view, once (measured, not shot).
- * - services-chevron-off.png (1280 by 720): the helper off: This computer's
- *   chevron is off, and a press reads nothing.
+ *   the panel under it, 8 px apart (measured), and at 1100 and 1500 px both
+ *   views measured: nothing sideways, nothing off the window.
+ * - services-short.png and services-short-end.png (1280 by 720): four added
+ *   machines; the cards scroll under the head and fade at the foot while there
+ *   is more below; at the end the fade is gone (and at 1100 px both views are
+ *   measured again).
+ * - services-helper-off.png: the helper off: This computer's card says off with
+ *   no button; the app's own figures stand.
  * - services-this-week-dark.png and -light.png, statuses-slow-bar-dark.png and
- *   -light.png, services-freezes-today-dark.png and -light.png (2.1.3-beta.40,
- *   lane STAT40): the title bar's Services part says Slow, and Services opens
- *   in Advanced at the section that says why (a cause the week raised: This
- *   week; a freeze that is slow now, on every build: Freezes today). Stand-in
- *   rows (a week of two causes, one raised; a freeze of 24 s) answer the
- *   panel, as main answers them; the view the user chose is not saved by the
- *   press (the settings file is read back).
+ *   -light.png, services-slow-now-dark.png and -light.png (2.1.3-beta.40,
+ *   lane STAT40; the week in one line, 2.1.3-beta.43): the title bar's Services
+ *   part says Slow, and Services opens in Advanced at the week's line, focused,
+ *   for either reason (a cause the week raised; a freeze that is slow now, on
+ *   every build). Stand-in figures (a week of two causes, one raised; a freeze
+ *   of 24 s) answer the panel, as main answers them; the view the user chose is
+ *   not saved by the press (the settings file is read back).
+ * - services-slow-two-machines-dark.png (2.1.3-beta.43): the same press at 1280
+ *   by 540 with two added machines whose cards arrive after the panel is shown:
+ *   the line whole in the box, the fade off.
+ * - services-note-with-reason-dark.png (2.1.3-beta.43): a refused Stop browser:
+ *   the note and its reason under the head, meeting no control of it.
  * - statuses-lost-disconnected-, -reconnecting-, -not-reporting-, -long-names-,
  *   -two-machines- and -two-machines-folded- (dark and light, each at 1600 and at
  *   1280; 2.1.3-beta.40, lane STAT40): the lost-session part of the AICC group in
@@ -84,7 +85,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { test, expect, type Locator, type Page } from '@playwright/test'
 import { launchIsolatedApp, closeIsolatedApp, type AppClosed, type IsolatedApp } from './helpers/electron-app'
-import { watchClose } from './helpers/app-end'
+import { QUIT_OWN_PART_MAX_MS, watchClose } from './helpers/app-end'
 import { USER_CLOSE_HANG_MS, armHideStamp, parseHideStamp, parseStampTimes, userCloseLine, userCloseProblems, userCloseReading } from './helpers/user-close'
 import { readVisionRelaunches } from './helpers/vision-relaunch'
 
@@ -128,12 +129,16 @@ function standInScript(stubborn = false): string {
 
 /** QWARN40 round 2 (the check's MINOR 3), run in the page: whether a close dialog row keeps its state chip, its told mark, Tell and Go to tab
  *  whole, inside the row's border (the row hides what overflows), with the widths of its name and machine. Recheck 2 (NIT 5): at an update a row
- *  Keep running keeps draws the chip's kept mark (16 px), measured here too where the row has one. */
+ *  Keep running keeps draws the chip's kept mark (16 px), measured here too where the row has one. 2.1.3-beta.43 (#825): the machine is drawn
+ *  whole or not at all (it wraps under the name, where its box cuts it off), so its width is the width that can be seen: 0 once it has wrapped. */
 function measureCloseRow(row: Element): { row: number; name: number; machine: number; goto: number; kept: number; problems: string[] } {
   const r = row.getBoundingClientRect()
   const part = (id: string): HTMLElement | null => row.querySelector(`[data-testid="keep-running-row-${id}"]`)
   const width = (id: string): number => Math.round((part(id)?.getBoundingClientRect().width ?? -1) * 10) / 10
   const problems: string[] = []
+  const machine = part('machine')
+  const wrapped = !!machine && machine.getBoundingClientRect().top >= machine.parentElement!.getBoundingClientRect().bottom - 0.5
+  if (machine && !wrapped && (machine.scrollWidth > machine.clientWidth + 1 || machine.getBoundingClientRect().right > machine.parentElement!.getBoundingClientRect().right + 0.5)) problems.push('the machine is drawn cut')
   if (!part('goto')) problems.push('no Go to tab')
   for (const id of ['state', 'kept', 'told', 'tell', 'goto']) {
     const el = part(id)
@@ -143,7 +148,7 @@ function measureCloseRow(row: Element): { row: number; name: number; machine: nu
     if (b.width < 1) problems.push(`${id} has no width`)
     if (el.scrollWidth > el.clientWidth + 1) problems.push(`${id} is cut: ${el.scrollWidth} of ${el.clientWidth}`)
   }
-  return { row: Math.round(r.width * 10) / 10, name: width('name'), machine: width('machine'), goto: width('goto'), kept: width('kept'), problems }
+  return { row: Math.round(r.width * 10) / 10, name: width('name'), machine: wrapped ? 0 : width('machine'), goto: width('goto'), kept: width('kept'), problems }
 }
 
 /** QWARN40 round 2, run in the page: the widest row. A copy of the real row (the same stylesheet and inline styles) given its widest words (Not
@@ -278,9 +283,10 @@ const readRows = (): Promise<Rows> => page().evaluate(() => (window as never as 
 
 /** The app's own service rows, as it reads them once they have settled, with
  *  the session helper's row in this state: that row decides This computer's
- *  card. Answered for the panel's first read, and kept in every update main
- *  sends after it (main sends the rows again whenever a figure moves, so the
- *  other rows stay live); one is sent at once. */
+ *  card. They answer every read of the open page (it reads serviceHealth:get
+ *  once a second, so it gets these same rows each time), and the helper's row
+ *  keeps this state in every update main sends after it (main sends only when
+ *  something seen outside the page flips); one is sent at once. */
 async function serviceRows(helper: 'listening' | 'stopped'): Promise<void> {
   await expect.poll(async () => (await readRows()).services.filter((r) => r.id !== 'helper' && (r.state === 'starting' || r.state === 'restarting')).map((r) => r.id), { timeout: 45_000 }).toEqual([])
   const snap = await readRows()
@@ -334,14 +340,50 @@ function helpers(): Record<string, unknown> {
     machines: [{
       id: 'this-computer', holders: 2, answered: 2, older: 0, held: 2, cpu: 30, mem: 76 * MB, up: 3600, started: now - 3_600_000,
       errors: 0, version: [0, 4, 0], readAt: now - 1000, history: { cpu: [], mem: [] }, linkedAt: now - 3_600_000, lostAt: null,
+      stoppedReporting: false,
     }],
-    events: [],
   }
 }
 
+/** Added machines with a helper's figures, as main holds them: their cards stand beside This computer's, and below it past
+ *  the second, so the cards are taller than the box a short window leaves. */
+function addedMachines(n: number): { state: Record<string, unknown>; helpers: Record<string, unknown> } {
+  const now = Date.now()
+  const base = helpers() as { machines: Array<Record<string, unknown>> }
+  const added = [['e2e-build-box', 'Build box'], ['e2e-lab-box', 'Lab box'], ['e2e-shop-box', 'Shop box'], ['e2e-data-box', 'Data box']].slice(0, n)
+  return {
+    state: {
+      ...NO_MACHINES,
+      machines: added.map(([did, name]) => ({
+        did, kind: 'linux', os: 'Linux', arch: 'x86-64', reachable: true, label: name, name, hostName: name, target: 'dev@host:22',
+        checked: true, lastCheck: { at: now - 60_000, ok: true }, helperVersion: '0.4.0', inUse: 0,
+      })),
+    },
+    helpers: { ...base, machines: [...base.machines, ...added.map(([id]) => ({ ...base.machines[0], id }))] },
+  }
+}
+const NO_MACHINES = { available: true, bundled: { ok: false, why: 'not in this test' }, machines: [], candidates: [] }
+
 const MACHINE_READ = {
   machine: 'this-computer', at: 1, helper: { cpu: 30, mem: 76 * MB },
-  sessions: [{ session: SID_1, cpu: 640, mem: 1229 * MB }, { session: SID_2, cpu: 20, mem: 210 * MB }], unread: 0,
+  sessions: [{ session: SID_1, cpu: 640, mem: 1229 * MB }, { session: SID_2, cpu: 20, mem: 210 * MB }],
+}
+
+/** The sessions an added machine's helper reports as held (helpers() says two): main lists a line for each link it has
+ *  there, so its read answers a line for each, with figures. The app has no tab there, so they are unnamed. */
+const ADDED_SESSIONS = [{ session: 'pt' + 'c'.repeat(30), cpu: 20, mem: 40 * MB }, { session: 'pt' + 'd'.repeat(30), cpu: 10, mem: 36 * MB }]
+
+/** A machine's read as main answers it, each machine its own: This computer's is MACHINE_READ; an added machine's is a
+ *  helper's figures and its two sessions. Held back as long as a real read takes. */
+async function machineReads(): Promise<void> {
+  await ctx!.app.evaluate(({ ipcMain }, a) => {
+    ipcMain.removeHandler('serviceHealth:machineUsage')
+    ipcMain.handle('serviceHealth:machineUsage', async (_e, key: string) => {
+      await new Promise<void>((resolve) => { setTimeout(resolve, a.wait) })
+      const read = key === 'this-computer' ? a.local : { machine: key, helper: a.local.helper, sessions: a.added }
+      return { ...read, at: Date.now() }
+    })
+  }, { wait: READ_TAKES_MS, local: MACHINE_READ, added: ADDED_SESSIONS })
 }
 
 test.describe('The Services overlay\'s usage reads, beside mockup v4 (beta.36 lane SVB)', () => {
@@ -360,12 +402,13 @@ test.describe('The Services overlay\'s usage reads, beside mockup v4 (beta.36 la
     })
     // The two tabs are restored (the boot's own question), so the sidebar has
     // sessions to name and colour the machine's read by.
-    const resume = page().getByRole('dialog', { name: /Resume previous sessions/i })
+    const resume = page().getByRole('dialog', { name: /Resume sessions/i })
     await expect(resume).toBeVisible({ timeout: 30_000 })
     await resume.getByRole('button', { name: 'Resume' }).click()
     await page().locator('[data-testid="panel-tab-running"]').click()
     await expect(page().locator('.session-card')).toHaveCount(TABS.length, { timeout: 45_000 })
-    await answer({ 'machines:status': status('ready'), 'serviceHealth:helpers': helpers(), 'serviceHealth:machineUsage': MACHINE_READ }, { 'serviceHealth:machineUsage': READ_TAKES_MS })
+    await answer({ 'machines:status': status('ready'), 'serviceHealth:helpers': helpers() })
+    await machineReads()
     await serviceRows('listening')
     await size(1600, 1000)
   })
@@ -385,94 +428,103 @@ test.describe('The Services overlay\'s usage reads, beside mockup v4 (beta.36 la
     holdToAGracefulClose(await closeIsolatedApp(ctx))
   })
 
-  test('Simple: no chevron in sight and no read', async () => {
+  test('Simple: a card for each machine, its line read as the page opens and nothing of its figures standing open', async () => {
     await pill().click()
     await expect(panel()).toHaveAttribute('data-open', 'true', { timeout: 10_000 })
     await expect(panel()).toHaveAttribute('data-view', 'simple')
-    await expect(panel().locator('[data-helper="this-computer"]')).toHaveCount(1, { timeout: 15_000 })
-    // They are mounted and out of sight (visibility hidden, no room): the switch to Advanced eases them in.
-    await expect(panel().locator('[data-testid="svc-app-expand"], [data-testid="svc-helper-this-computer-expand"]')).toHaveCount(2)
-    await expect(panel().locator('.svc-exp:visible')).toHaveCount(0)
-    await expect(panel().locator('.svc-who:visible')).toHaveCount(0)
+    const card = panel().locator('[data-helper="this-computer"]')
+    await expect(card).toHaveCount(1, { timeout: 15_000 })
+    await expect(panel().locator('[data-helper]')).toHaveCount(1)
+    // The line's figures are the app's read (real) with the helper's and the sessions' (answered), read as the page opens.
+    await expect(card.locator('[data-stats] [data-part="sessions"]')).toHaveText('2 sessions')
+    await expect(card.locator('[data-stats] [data-part="mem"]')).toHaveText(/\d/, { timeout: 15_000 })
+    await expect(card.locator('[data-stats] [data-part="cpu"]')).toHaveText(/^\d+\.\d% CPU$/)
+    await expect(panel().locator('[data-testid="services-counts"]')).toHaveText(/^\d+ services?, 1 machine, 2 sessions$/)
+    // Nothing of its figures stands open, and no press opens anything: the card is the head alone.
     await expect(panel().locator('.svc-use:visible')).toHaveCount(0)
+    await expect(panel().locator('.svc-exp')).toHaveCount(0)
     await expect(panel().locator('[data-testid="svc-main-scroll"]')).toHaveCount(1)
     await away()
     await page().waitForTimeout(500)
     await panel().screenshot({ path: path.join(OUT, 'services-simple.png') })
-    record('simple', { chevrons: 0 })
-    // An open row is lit as the design draws it: its ::before layer paints (the frame's lamp colour was once
-    // dropped, the layer had no background and the row showed only its hover fill). Pressed, read at rest, then shut.
-    const first = panel().locator('.svc-row[data-service-id], .svc-card').first()
-    await first.locator('.svc-name').click()
-    await expect(first).toHaveAttribute('aria-current', 'true')
-    await panel().focus()
-    await away()
-    await page().waitForTimeout(500)
-    const lit = await first.evaluate((el) => { const b = getComputedStyle(el, '::before'); return { image: b.backgroundImage, opacity: b.opacity } })
-    record('lit-row', lit)
-    expect(lit.image).not.toBe('none')
-    expect(lit.opacity).toBe('1')
-    await first.locator('.svc-name').click()
-    await expect(first).not.toHaveAttribute('aria-current', 'true')
-    await away()
+    await theme('light')
+    await panel().screenshot({ path: path.join(OUT, 'services-simple-light.png') })
+    await theme('dark')
+    record('simple', { line: await card.locator('[data-stats]').innerText() })
   })
 
-  test('Advanced: the App head\'s chevron reads the app itself, once', async () => {
+  test('Advanced: this computer\'s card stands open with what the app, its helper and its sessions use, each named', async () => {
     await panel().locator('[data-testid="services-view-advanced"]').click()
     await expect(panel()).toHaveAttribute('data-view', 'advanced')
-    await expect(panel().locator('[data-testid="svc-helper-this-computer-stats-who"]')).toHaveText('Helper', { timeout: 15_000 })
-    // 2.1.3-beta.38: the MCP server row's own log, from this built app's
-    // keeper: its start at launch is listed under its item, with its port.
-    const mcpStart = panel().locator('[data-testid="services-log"] .svc-ev[data-item="svc:mcp"]').filter({ hasText: /started on port \d+/ })
-    await expect(mcpStart).toHaveCount(1, { timeout: 15_000 })
-    // The line reads "started on port N": its code and its message, the word once.
-    await expect(mcpStart.locator('.svc-ev-m')).toHaveText(/^started on port \d+$/)
-    record('mcp-start-line', await mcpStart.locator('.svc-ev-m').textContent())
-    const head = panel().locator('[data-testid="svc-app-expand"]')
-    await expect(head).toHaveAttribute('aria-expanded', 'false')
-    await head.click()
-    await expect(head).toHaveAttribute('aria-expanded', 'true')
-    const use = panel().locator('[data-testid="svc-app-usage"]')
-    await expect(use).toHaveAttribute('data-read', '', { timeout: 10_000 })
-    await expect(panel().locator('[data-testid="svc-app-usage-time"]')).toHaveText(/^\d\d:\d\d:\d\d$/)
-    for (const part of ['total', 'main', 'window']) await expect(panel().locator(`[data-testid="svc-app-usage-app-${part}"] [data-cell="mem"]`)).toHaveText(/\d/)
-    const rows = await use.locator('.svc-use-r').evaluateAll((els) => els.map((e) => Array.from(e.children).map((c) => (c.textContent ?? '').trim())))
-    expect(rows.map((r) => r[0])).toEqual(['AICC app', 'main', 'window', 'GPU'])
-    // The read is a card of its section: the services' tray's own surface and line, radius 9.
-    const look = await page().evaluate(() => {
-      const block = getComputedStyle(document.querySelector('[data-testid="svc-app-usage"] .svc-use-g')!)
-      const tray = getComputedStyle(document.querySelector('[data-testid="services-panel"] .svc-sec .svc-tray')!)
-      return { block: [block.backgroundColor, block.borderTopColor, block.borderTopLeftRadius], tray: [tray.backgroundColor, tray.borderTopColor, tray.borderTopLeftRadius] }
-    })
-    record('app-usage-card', look)
-    expect(look.block).toEqual(look.tray)
-    await away()
-    await page().waitForTimeout(500)
-    await panel().screenshot({ path: path.join(OUT, 'services-app-usage.png') })
-    record('app-usage', rows)
-  })
-
-  test('Advanced: This computer\'s chevron reads its helper and its sessions, in the panel 8 px under the AICC group', async () => {
-    const chevron = panel().locator('[data-testid="svc-helper-this-computer-expand"]')
-    await expect(chevron).not.toHaveAttribute('aria-disabled', 'true')
-    await chevron.click()
+    // #849: no event log on the page; what the services say is the app log's.
+    await expect(panel().locator('[data-testid="services-log"]')).toHaveCount(0)
+    await expect(panel().locator('.svc-exp')).toHaveCount(0)
     const use = panel().locator('[data-testid="svc-helper-this-computer-usage"]')
-    // Under way (the answer takes ~500 ms) the block already has its session lines, named, with no figure: it opens at its height.
-    await expect(use.locator('.svc-use-r[data-session]')).toHaveCount(TABS.length)
-    await expect(use).toHaveAttribute('data-read', '', { timeout: 10_000 })
+    await expect(use).toBeVisible({ timeout: 15_000 })
+    await expect(use).not.toHaveAttribute('data-reading', '', { timeout: 10_000 })
+    await expect(use.locator('[data-testid="svc-helper-this-computer-usage-time"]')).toHaveText(/^\d\d:\d\d:\d\d$/)
+    for (const part of ['total', 'main', 'window']) await expect(use.locator(`[data-testid="svc-helper-this-computer-usage-app-${part}"] [data-cell="mem"]`)).toHaveText(/\d/)
     const rows = await use.locator('.svc-use-r').evaluateAll((els) => els.map((e) => Array.from(e.children).map((c) => (c.textContent ?? '').trim())))
-    expect(rows).toEqual([['Helper', '0.3%', '76 MB'], ['Sessions', '6.6%', '1.4 GB'], ['App Dev', '6.4%', '1.2 GB'], ['Docs', '0.2%', '210 MB']])
+    // The app's own figures are real; the helper's and the sessions' are answered, so their numbers are held.
+    expect(rows.map((r) => r[0])).toEqual(['AICC app', 'main', 'window', 'GPU', 'Helper', 'Sessions', 'App Dev', 'Docs'])
+    expect(rows.slice(4)).toEqual([['Helper', '0.3%', '76 MB'], ['Sessions', '6.6%', '1.4 GB'], ['App Dev', '6.4%', '1.2 GB'], ['Docs', '0.2%', '210 MB']])
     // Each session has its sidebar colour (its row carries --own: an identity colour, not the muted grey a session with no tab gets), and the two differ.
     await expect(use.locator('.svc-use-r[style*="--own"]')).toHaveCount(2)
     const dots = await use.locator('.svc-use-dot').evaluateAll((els) => els.map((e) => getComputedStyle(e).backgroundColor))
     expect(dots).toHaveLength(2)
     expect(dots[0]).not.toBe(dots[1])
     record('machine-usage-dots', { dots })
+    // The card's blocks and its services' tray are drawn from the same two mixtures, inside the card's own surface.
+    const look = await page().evaluate(() => {
+      const of = (sel: string) => { const c = getComputedStyle(document.querySelector(sel)!); return [c.backgroundColor, c.borderTopColor] }
+      return { block: of('[data-testid="svc-helper-this-computer-usage-app"]'), tray: of('[data-testid="services-rows"]') }
+    })
+    record('card-blocks', look)
+    expect(look.block).toEqual(look.tray)
     await away()
     await page().waitForTimeout(500)
-    await panel().screenshot({ path: path.join(OUT, 'services-machine-usage.png') })
-    record('machine-usage', rows)
-    // With both reads open, the panel stands 8 px under the title bar's AICC group; shot with it.
+    await panel().screenshot({ path: path.join(OUT, 'services-advanced.png') })
+    await theme('light')
+    await panel().screenshot({ path: path.join(OUT, 'services-advanced-light.png') })
+    await theme('dark')
+    record('advanced', rows)
+  })
+
+  /** What the page draws at this size: the panel inside the window, nothing running sideways in it, every card inside it. */
+  async function layout(): Promise<{ window: number; panel: number; cards: number; problems: string[] }> {
+    return page().evaluate(() => {
+      const panelEl = document.querySelector('[data-testid="services-panel"]') as HTMLElement
+      const scroll = document.querySelector('[data-testid="svc-main-scroll"]') as HTMLElement
+      const p = panelEl.getBoundingClientRect()
+      const problems: string[] = []
+      if (p.left < -0.5 || p.right > window.innerWidth + 0.5 || p.top < -0.5 || p.bottom > window.innerHeight + 0.5) problems.push('the panel is outside the window')
+      if (panelEl.scrollWidth > panelEl.clientWidth + 1) problems.push('the panel scrolls sideways')
+      if (scroll.scrollWidth > scroll.clientWidth + 1) problems.push('the cards scroll sideways')
+      const cards = Array.from(panelEl.querySelectorAll<HTMLElement>('.svc-card'))
+      for (const card of cards) {
+        const r = card.getBoundingClientRect()
+        if (r.left < p.left - 0.5 || r.right > p.right + 0.5) problems.push(`${card.dataset.helper} is outside the panel`)
+        if (card.scrollWidth > card.clientWidth + 1) problems.push(`${card.dataset.helper} is cut`)
+      }
+      return { window: window.innerWidth, panel: Math.round(p.width), cards: cards.length, problems }
+    })
+  }
+  /** Both views at this size, each measured. */
+  async function bothViews(name: string, width: number, height: number): Promise<void> {
+    await size(width, height)
+    for (const view of ['simple', 'advanced'] as const) {
+      await panel().locator(`[data-testid="services-view-${view}"]`).click()
+      await expect(panel()).toHaveAttribute('data-view', view)
+      await page().waitForTimeout(500)
+      const drawn = await layout()
+      record(`layout-${name}-${view}-${width}`, drawn)
+      expect(drawn.problems, `${name}: ${view} at ${width}`).toEqual([])
+      // Simple is one column; Advanced is this computer's two columns alone, or three with any other machine.
+      expect(drawn.panel, `${name}: ${view} at ${width}`).toBe(view === 'simple' ? 380 : name === 'one' ? 681 : 1012)
+    }
+  }
+
+  test('The panel stands 8 px under the title bar\'s AICC group, and at 1100 and 1500 px nothing runs sideways or off the window', async () => {
     const group = page().locator('[data-testid="status-group-aicc"]')
     const g = await group.boundingBox()
     const p = await panel().boundingBox()
@@ -488,14 +540,23 @@ test.describe('The Services overlay\'s usage reads, beside mockup v4 (beta.36 la
     const right = Math.min(drawn.width, Math.max(g.x + g.width, p.x + p.width) + 12)
     const bottom = Math.min(drawn.height, p.y + p.height + 12)
     await page().screenshot({ path: path.join(OUT, 'services-in-titlebar.png'), clip: { x: left, y: 0, width: right - left, height: bottom } })
+    await bothViews('one', 1100, 720)
+    await bothViews('one', 1500, 1000)
+    await size(1600, 1000)
   })
 
-  test('A short window: the sections scroll under the head, fading while more is below; an opened read comes into view', async () => {
+  test('A short window with four machines added: the cards scroll under the head, fading while more is below; nothing sideways', async () => {
+    await shut()
+    const added = addedMachines(4)
+    await answer({ 'machines:status': status('ready'), 'serviceHealth:helpers': added.helpers, 'machines:remote:state': added.state })
     await size(1280, 720)
+    await pill().click()
+    await expect(panel()).toHaveAttribute('data-open', 'true', { timeout: 10_000 })
+    // The view the last test left is the one the panel opens in.
+    await expect(panel()).toHaveAttribute('data-view', 'advanced')
+    await expect(panel().locator('[data-helper]')).toHaveCount(5, { timeout: 15_000 })
     const sc = panel().locator('[data-testid="svc-main-scroll"]')
     const measure = () => sc.evaluate((el) => ({ top: el.scrollTop, client: el.clientHeight, height: el.scrollHeight, more: el.hasAttribute('data-more') }))
-    // From the top (the reveal before may have taken the list to its end).
-    await sc.evaluate((el) => { el.scrollTop = 0 })
     await expect.poll(async () => (await measure()).more, { timeout: 5_000 }).toBe(true)
     const first = await measure()
     expect(first.height).toBeGreaterThan(first.client)
@@ -508,58 +569,38 @@ test.describe('The Services overlay\'s usage reads, beside mockup v4 (beta.36 la
     await away()
     await page().waitForTimeout(300)
     await panel().screenshot({ path: path.join(OUT, 'services-short-end.png') })
-    // Closed, scrolled to the top, and opened again: the card is brought into view.
-    const chevron = panel().locator('[data-testid="svc-helper-this-computer-expand"]')
-    await chevron.click()
-    await expect(chevron).toHaveAttribute('aria-expanded', 'false')
-    await sc.evaluate((el) => { el.scrollTop = 0 })
-    await page().waitForTimeout(400)
-    const where = () => page().evaluate(() => {
-      const box = document.querySelector('[data-testid="svc-main-scroll"]')!.getBoundingClientRect()
-      const card = document.querySelector('[data-helper="this-computer"]')!.getBoundingClientRect()
-      return { boxTop: Math.round(box.top), boxBottom: Math.round(box.bottom), cardTop: Math.round(card.top), cardBottom: Math.round(card.bottom) }
-    })
-    const closed = await where()
-    await chevron.click()
-    await expect(panel().locator('[data-testid="svc-helper-this-computer-usage"]')).toHaveAttribute('data-read', '', { timeout: 10_000 })
-    // The list moves once the block has opened (its 220 ms), then scrolls smoothly.
-    const inView = (w: { boxTop: number; boxBottom: number; cardTop: number; cardBottom: number }) => w.cardTop >= w.boxTop && (w.cardBottom <= w.boxBottom + 1 || w.cardTop <= w.boxTop + 8)
-    await expect.poll(async () => inView(await where()), { timeout: 5_000 }).toBe(true)
-    await page().waitForTimeout(400)
-    const seen = await where()
-    const after = await measure()
-    // The card is whole in the box, its last session line in view (a read that takes 500 ms, as a real one does,
-    // adds no line after the block has opened).
-    if (seen.cardBottom - seen.cardTop <= seen.boxBottom - seen.boxTop) expect(seen.cardBottom).toBeLessThanOrEqual(seen.boxBottom + 1)
-    // The read (four lines, over 100 px) would end below the box: it scrolled.
-    const needed = closed.cardBottom + 100 > closed.boxBottom
-    record('short', { first, closed, seen, after, needed })
-    if (needed) expect(after.top).toBeGreaterThan(0)
-    expect(inView(seen)).toBe(true)
+    record('short', { first, end: await measure() })
+    await bothViews('five', 1100, 720)
+    await shut()
+    await answer({ 'serviceHealth:helpers': helpers(), 'machines:remote:state': NO_MACHINES })
+    await size(1600, 1000)
   })
 
-  test('The helper off: This computer\'s chevron is off and reads nothing; Simple shows none', async () => {
+  test('The helper off: This computer\'s card says off with no button, and the app\'s own figures stand', async () => {
     test.setTimeout(60_000)
-    const chevron = panel().locator('[data-testid="svc-helper-this-computer-expand"]')
-    await chevron.click()
-    await expect(chevron).toHaveAttribute('aria-expanded', 'false')
-    await panel().locator('[data-testid="svc-app-expand"]').click()
-    await panel().locator('[data-testid="svc-main-scroll"]').evaluate((el) => { el.scrollTop = 0 })
-    await answer({ 'machines:status': status('off') })
+    await shut()
+    await answer({ 'machines:status': status('off'), 'serviceHealth:helpers': { ...helpers(), machines: [] } })
     await serviceRows('stopped')
-    // The panel reads the status again on its next read (every 10 s); the row
-    // is sent at once.
-    await expect(chevron).toHaveAttribute('aria-disabled', 'true', { timeout: 25_000 })
-    await chevron.dispatchEvent('click')
-    await page().waitForTimeout(300)
-    await expect(chevron).toHaveAttribute('aria-expanded', 'false')
-    await expect(panel().locator('[data-testid="svc-helper-this-computer-usage"]')).not.toHaveAttribute('data-reading', '')
+    await pill().click()
+    await expect(panel()).toHaveAttribute('data-open', 'true', { timeout: 10_000 })
+    const card = panel().locator('[data-helper="this-computer"]')
+    await expect(card.locator('.svc-top > .svc-st')).toHaveAttribute('aria-label', 'off', { timeout: 25_000 })
+    await expect(card.locator('[data-testid="services-card-action-this-computer"]')).toHaveCount(0)
+    await expect(card.locator('[data-testid="svc-helper-this-computer-usage-app-total"] [data-cell="mem"]')).toHaveText(/\d/, { timeout: 15_000 })
+    // Nothing is held and nothing is linked: the earlier figures are not this machine's now. Dashes, and no session line.
+    const cardBlock = (part: string) => card.locator(`[data-testid="svc-helper-this-computer-usage-${part}"]`)
+    for (const part of ['helper', 'sessions']) await expect(cardBlock(part).locator('[data-cell]')).toHaveText(['-', '-'])
+    await expect(cardBlock('sessions').locator('[data-session]')).toHaveCount(0)
     await away()
     await page().waitForTimeout(500)
-    await panel().screenshot({ path: path.join(OUT, 'services-chevron-off.png') })
+    await panel().screenshot({ path: path.join(OUT, 'services-helper-off.png') })
+    // Simple says it too, and the view is left as the user had chosen it before these tests.
     await panel().locator('[data-testid="services-view-simple"]').click()
-    await expect(panel().locator('.svc-exp:visible')).toHaveCount(0)
-    record('off', { disabled: true })
+    await expect(panel()).toHaveAttribute('data-view', 'simple')
+    await expect(card.locator('.svc-top > .svc-st')).toHaveAttribute('aria-label', 'off')
+    record('helper-off', { state: 'off' })
+    await answer({ 'machines:status': status('ready'), 'serviceHealth:helpers': helpers() })
+    await serviceRows('listening')
   })
 
   // 2.1.3-beta.40 (lane STAT40): Slow, and where a press of it goes. Dark first, then the same state in the
@@ -591,11 +632,11 @@ test.describe('The Services overlay\'s usage reads, beside mockup v4 (beta.36 la
     { cause: 'Not tracked', times: 2, ms: 8_000 },
   ]
 
-  test('Slow for a cause the week raised: a press opens Services in Advanced at This week, and keeps the view', async () => {
+  test('Slow for a cause the week raised: a press opens Services in Advanced at the week line, and keeps the view', async () => {
     test.setTimeout(60_000)
     await shut()
     await answer({ 'machines:status': status('ready') })
-    await slowRows({ week: WEEK, raise: [WEEK[0].cause], weekRead: true })
+    await slowRows({ week: WEEK, raise: [WEEK[0].cause], weekRead: true, weekTotal: { times: 6, ms: 69_000 } })
     await expect(pill().locator('.cap-word[data-on]')).toHaveText('Slow', { timeout: 15_000 })
     await pill().click()
     await expect(panel()).toHaveAttribute('data-open', 'true', { timeout: 10_000 })
@@ -603,6 +644,8 @@ test.describe('The Services overlay\'s usage reads, beside mockup v4 (beta.36 la
     const week = panel().locator('[data-testid="services-week"]')
     await expect(week).toBeVisible({ timeout: 15_000 })
     await expect(week).toBeInViewport()
+    await expect(week).toBeFocused()
+    await expect(week).toContainText('1m 9s')
     // The press chose no view for the user: the saved settings (read back from the file, after the
     // save has had its time) hold no Advanced.
     await page().waitForTimeout(1500)
@@ -618,12 +661,12 @@ test.describe('The Services overlay\'s usage reads, beside mockup v4 (beta.36 la
     await theme('dark')
   })
 
-  test('Slow now, a freeze of 24 s: the part says Slow on every build, and a press opens Services at Freezes today', async () => {
+  test('Slow now, a freeze of 24 s: the part says Slow on every build, and a press opens Services at the week line', async () => {
     test.setTimeout(60_000)
     await shut()
     const now = Date.now()
-    const freezes = [{ at: now - 3 * 60_000 - 24_000, ms: 24_000, kind: 'main', what: 'readFileSync of settings.json', short: 'readFileSync', report: 'froze 24 s' }]
-    await slowRows({ freezes })
+    const freezes = [{ at: now - 3 * 60_000 - 24_000, ms: 24_000, kind: 'main', report: 'froze 24 s' }]
+    await slowRows({ freezes, weekTotal: { times: 1, ms: 24_000 } })
     await expect(pill().locator('.cap-word[data-on]')).toHaveText('Slow', { timeout: 15_000 })
     await expect(pill()).toHaveAttribute('title', 'Services: slow')
     await away()
@@ -635,17 +678,100 @@ test.describe('The Services overlay\'s usage reads, beside mockup v4 (beta.36 la
     await pill().click()
     await expect(panel()).toHaveAttribute('data-open', 'true', { timeout: 10_000 })
     await expect(panel()).toHaveAttribute('data-view', 'advanced')
-    const list = panel().locator('[data-testid="services-freezes"]')
-    await expect(list).toBeVisible({ timeout: 15_000 })
-    await expect(list).toBeInViewport()
-    record('freezes-today', { view: 'advanced', rows: await list.locator('[data-freeze]').count() })
+    const line = panel().locator('[data-testid="services-week"]')
+    await expect(line).toBeVisible({ timeout: 15_000 })
+    await expect(line).toBeInViewport()
+    await expect(line).toBeFocused()
+    await expect(line).toContainText('24s')
+    record('slow-now', { view: 'advanced', line: await line.innerText() })
     await away()
     await page().waitForTimeout(500)
-    await panel().screenshot({ path: path.join(OUT, 'services-freezes-today-dark.png') })
+    await panel().screenshot({ path: path.join(OUT, 'services-slow-now-dark.png') })
     await theme('light')
-    await panel().screenshot({ path: path.join(OUT, 'services-freezes-today-light.png') })
+    await panel().screenshot({ path: path.join(OUT, 'services-slow-now-light.png') })
     await theme('dark')
     await slowRows(null)
+  })
+
+  // 2.1.3-beta.43 (#850): the cards arrive after the panel is shown, each answer held back 20 ms, and the line
+  // still ends whole in the box.
+  test('Slow with two added machines at 1280 by 540: once the cards are drawn the week line stands whole in the box, the fade off, and focused', async () => {
+    test.setTimeout(60_000)
+    await shut()
+    await size(1280, 540)
+    const two = addedMachines(2)
+    await answer(
+      { 'machines:status': status('ready'), 'serviceHealth:helpers': two.helpers, 'machines:remote:state': two.state },
+      { 'machines:status': 20, 'serviceHealth:helpers': 20, 'machines:remote:state': 20 },
+    )
+    const now = Date.now()
+    const freezes = [{ at: now - 3 * 60_000 - 24_000, ms: 24_000, kind: 'main', report: 'froze 24 s' }]
+    await slowRows({ freezes, weekTotal: { times: 1, ms: 24_000 } })
+    await expect(pill().locator('.cap-word[data-on]')).toHaveText('Slow', { timeout: 15_000 })
+    await pill().click()
+    await expect(panel()).toHaveAttribute('data-open', 'true', { timeout: 10_000 })
+    await expect(panel().locator('[data-helper]')).toHaveCount(3, { timeout: 15_000 })
+    const line = panel().locator('[data-testid="services-week"]')
+    const where = () => page().evaluate(() => {
+      const sc = document.querySelector('[data-testid="svc-main-scroll"]')!
+      const box = sc.getBoundingClientRect()
+      const wk = document.querySelector('[data-testid="services-week"]')!.getBoundingClientRect()
+      return { inside: wk.top >= box.top - 0.5 && wk.bottom <= box.bottom + 0.5, fade: sc.hasAttribute('data-more') }
+    })
+    // The cards are taller than the box, so there was something to scroll.
+    expect(await panel().locator('[data-testid="svc-main-scroll"]').evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true)
+    await expect.poll(where, { timeout: 5_000 }).toEqual({ inside: true, fade: false })
+    // And it stays so once the rows have finished unfolding.
+    await page().waitForTimeout(600)
+    expect(await where()).toEqual({ inside: true, fade: false })
+    await expect(line).toBeFocused()
+    record('slow-two-machines', await where())
+    await away()
+    await panel().screenshot({ path: path.join(OUT, 'services-slow-two-machines-dark.png') })
+    await answer({ 'serviceHealth:helpers': helpers(), 'machines:remote:state': NO_MACHINES })
+    await slowRows(null)
+    await shut()
+    await size(1600, 1000)
+  })
+
+  test('A note with a reason stands under the head, over the content: it meets no control of the head, which stays pressable', async () => {
+    test.setTimeout(60_000)
+    await shut()
+    await ctx!.app.evaluate(({ ipcMain }) => {
+      ipcMain.removeHandler('vision:stop')
+      ipcMain.handle('vision:stop', async () => { throw new Error('The browser did not close in the time allowed') })
+    })
+    await pill().click()
+    await expect(panel()).toHaveAttribute('data-open', 'true', { timeout: 10_000 })
+    // Simple shows a service's row only when it needs the user (#850), so the MCP server's menu is reached in Advanced.
+    await panel().locator('[data-testid="services-view-advanced"]').click()
+    await expect(panel()).toHaveAttribute('data-view', 'advanced')
+    await panel().locator('[data-service-id="mcp"] .svc-dots').click()
+    await page().getByRole('menuitem', { name: 'Stop browser' }).click()
+    const note = panel().locator('[data-testid="services-note"]')
+    await expect(note).toContainText('The browser did not close', { timeout: 10_000 })
+    // The note has eased into its place (220 ms).
+    await page().waitForTimeout(400)
+    const seen = await page().evaluate(() => {
+      const box = (sel: string) => document.querySelector(sel)!.getBoundingClientRect()
+      const note = box('[data-testid="services-note"]')
+      const head = box('.svc-head')
+      const controls = ['.svc-switch', '[data-testid="services-open-logs"]', '[data-testid="services-panel-menu"]'].map((sel) => {
+        const c = box(sel)
+        const at = document.elementFromPoint(c.x + c.width / 2, c.y + c.height / 2)
+        return { sel, meets: !(note.right <= c.left || note.left >= c.right || note.bottom <= c.top || note.top >= c.bottom), onTop: !!at?.closest(sel) }
+      })
+      return { belowHead: note.top >= head.bottom, atRight: Math.abs(head.right - note.right) <= 1, controls }
+    })
+    record('note-with-reason', seen)
+    expect(seen.belowHead).toBe(true)
+    expect(seen.atRight).toBe(true)
+    for (const c of seen.controls) expect(c, c.sel).toEqual({ sel: c.sel, meets: false, onTop: true })
+    await panel().screenshot({ path: path.join(OUT, 'services-note-with-reason-dark.png') })
+    // The view is left as the user had chosen it before this test.
+    await panel().locator('[data-testid="services-view-simple"]').click()
+    await expect(panel()).toHaveAttribute('data-view', 'simple')
+    await shut()
   })
 
   // 2.1.3-beta.40 (lane STAT40): the lost-session part. A terminal number no real terminal reaches, so the
@@ -655,10 +781,10 @@ test.describe('The Services overlay\'s usage reads, beside mockup v4 (beta.36 la
   const part = (): Locator => bar().locator('[data-testid="status-out-machine"]')
   const heldLink = (id: string, link: 'up' | 'none'): Promise<void> => send('pty:heldLink', { sessionId: id, terminal: STAND_IN_TERMINAL, link })
   const retry = (word: 'retrying' | 'back' | 'gaveup', id: string = TABS[0].id): Promise<void> => send('pty:linkRetry', { sessionId: id, terminal: STAND_IN_TERMINAL, word })
-  /** The helper's report as main holds it when it has stopped answering: sessions held, none answering, the last event a no-report. */
+  /** The helper's report as main holds it when it has stopped answering: sessions held, none answering, reports seen earlier and none now. */
   function silentHelpers(): Record<string, unknown> {
     const h = helpers() as { machines: Array<Record<string, unknown>> }
-    return { ...h, machines: [{ ...h.machines[0], answered: 0, readAt: Date.now() - 600_000 }], events: [{ ts: Date.now() - 60_000, machine: 'this-computer', kind: 'no-report', held: 2 }] }
+    return { ...h, machines: [{ ...h.machines[0], answered: 0, readAt: Date.now() - 600_000, stoppedReporting: true }] }
   }
   /** Where every part of the capsule is, from its own right edge, and whether it draws all it has (nothing cut by the capsule or its own box). */
   async function fits(): Promise<{ cap: number; items: Array<{ id: string; fromRight: number; whole: boolean }> }> {
@@ -716,7 +842,7 @@ test.describe('The Services overlay\'s usage reads, beside mockup v4 (beta.36 la
     await shut()
     await answer({ 'machines:status': status('ready'), 'serviceHealth:helpers': helpers() })
     await slowRows(null)
-    // The helper's row is listening again (the helper-off test left it stopped), so This computer's card is healthy.
+    // The helper's row is listening (asked again: the helper-off test stops it), so This computer's card is healthy.
     await serviceRows('listening')
     // Nothing lost: nothing said, and a held tab on a machine that is well is not news.
     await expect(part()).toHaveCount(0)
@@ -904,7 +1030,9 @@ test.describe('The Services overlay\'s usage reads, beside mockup v4 (beta.36 la
   // (close-sessions.ts), then the force kill at the cap. Two tabs that ignore their exit keys make that wait the full 5 s, as 10 of 16 quits in the
   // installed app's own logs were. The window must be hidden at once (a hook in main reads isVisible at the hide) and off the screen for the wait, and the
   // time from the press to the process's end is the user's quit time with this code: it is printed. The first app is closed first, by the e2e quit (its
-  // graceful close is held to account here), so two apps do not share the machine's ports.
+  // graceful close is held to account here), so two apps do not share the machine's ports. That close judges the app's own part, from App quitting...
+  // to its last log line (the close's 5 s): its first quit is held by the test's own design, so those 2.5 s are not the app's, and Chromium's own
+  // shutdown after the app's part has 20 s and is printed (issue 808).
   // What is judged is the press to the app's 'quit' event (7 s: the 5 s cap, the teardown, the will-quit wait for terminals the quit killed), and that the
   // window is not shown again; the process's end after it is Chromium's own shutdown, printed, and a problem only when it has not come in 20 s (issue 808).
   //
@@ -917,7 +1045,12 @@ test.describe('The Services overlay\'s usage reads, beside mockup v4 (beta.36 la
   // and shot as close-dialog-widest-row.png: in both, Go to tab (and the chip, the told mark and Tell) stay whole inside the row.
   test('Close all with a tab that does not end: the window goes off the screen at once and the app\'s quit event comes at the 5 s cap', async () => {
     test.setTimeout(120_000)
-    holdToAGracefulClose(await closeIsolatedApp(ctx))
+    const first = await closeIsolatedApp(ctx, { endWaitMs: USER_CLOSE_HANG_MS })
+    holdToAGracefulClose(first)
+    if (first) {
+      expect(first.log.ownPartMs, 'the app\'s own part was read from its log').toEqual(expect.any(Number))
+      expect(first.log.ownPartMs!, `the app's own part of its quit (App quitting... to its last log line) took ${first.log.ownPartMs} ms`).toBeLessThanOrEqual(QUIT_OWN_PART_MAX_MS)
+    }
     ctx = undefined
     const second = await launchIsolatedApp({
       seedExtra: seed,
@@ -928,7 +1061,7 @@ test.describe('The Services overlay\'s usage reads, beside mockup v4 (beta.36 la
     })
     try {
       const p = second.page
-      const resume = p.getByRole('dialog', { name: /Resume previous sessions/i })
+      const resume = p.getByRole('dialog', { name: /Resume sessions/i })
       await expect(resume).toBeVisible({ timeout: 30_000 })
       await resume.getByRole('button', { name: 'Resume' }).click()
       await p.locator('[data-testid="panel-tab-running"]').click()
@@ -985,7 +1118,7 @@ test.describe('The Services overlay\'s usage reads, beside mockup v4 (beta.36 la
       await row.evaluate(removeWidestCopy)
       expect(widest.problems, 'the widest row keeps Go to tab, Tell, the told mark, the kept mark and the chip whole').toEqual([])
       expect(widest.kept, `the kept mark keeps its 16 px in the widest row: ${JSON.stringify(widest)}`).toBeGreaterThanOrEqual(15.5)
-      // The order the row gives way in: the machine first, then the name below 96 px (a name under 96 px with a machine still drawn is wrong).
+      // The order the row gives way in: the machine first, whole, then the name below 96 px (a name under 96 px with a machine still drawn is wrong).
       expect(widest.name >= 95.5 || widest.machine <= 1, `the machine gives way before the name goes below 96 px: ${JSON.stringify(widest)}`).toBe(true)
       const heldPids = fs.readdirSync(standInDir).filter((name) => name.startsWith('held-')).map((name) => Number(name.slice('held-'.length))).filter((n) => Number.isInteger(n) && n > 0)
       const child = second.app.process()

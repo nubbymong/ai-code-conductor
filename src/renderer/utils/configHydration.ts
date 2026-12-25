@@ -13,23 +13,7 @@ import { ASK_LABEL, ASK_LEGACY_LABEL } from '../lib/askConductor'
 import { migrateColorRecords } from './migrateIdentityColors'
 import { configWritesLocked } from '../stores/configWriteLockStore'
 
-/**
- * The reason to latch writes off after a `config:loadAll` that RESOLVED, or
- * null when the read was clean. Two failures never reject: the CONFIG dir was
- * unreachable (`readFailed`: nothing read, not a fresh install), or one or
- * more files exist but could not be read or parsed (`failedKeys`). Both used
- * to look like "absent", and absent is what every boot migration and store
- * treats as "free to write defaults". (ADR-009 pass, beta.16.)
- */
-export function readFailureLockReason(
-  result: { readFailed?: boolean; failedKeys?: string[] } | null | undefined,
-): string | null {
-  if (!result) return null
-  if (result.readFailed) return 'the app could not reach your configuration folder this launch'
-  const failed = Array.isArray(result.failedKeys) ? result.failedKeys.filter((k) => typeof k === 'string' && k) : []
-  if (failed.length === 0) return null
-  return `the app could not read ${failed.length === 1 ? 'one of your configuration files' : `${failed.length} of your configuration files`} this launch (${failed.join(', ')})`
-}
+export { readFailureLockReason } from '../stores/configWriteLockStore'
 
 /**
  * Ids of built-in commands that have been retired and must be removed from any
@@ -520,11 +504,9 @@ export function hydrateStores(configData: Record<string, unknown>): void {
 
   // (commandBarUi is hydrated above, beside the commands it governs.)
 
-  // excalidraw keeps its { bySessionId: {} } default when absent.
-  const excalidraw = configData.excalidraw == null
-    ? { bySessionId: {} }
-    : coerceObject(configData.excalidraw, 'excalidraw', warnings)
-  useExcalidrawStore.getState().hydrate(excalidraw as never)
+  // The saved drawings are not part of the bulk load: a canvas reads them when
+  // it is first opened (excalidrawStore readDrawings).
+  useExcalidrawStore.getState().forgetDrawings()
 
   // browser (favourites + per-config home) keeps its empty default when
   // absent; its hydrate re-validates every URL against the http/https rule.

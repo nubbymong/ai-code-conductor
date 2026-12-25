@@ -26,7 +26,9 @@
 // 2.1.3-beta.20 section 3 (Sign in on this machine): a tab whose account is
 // signed in on the host in a folder of its own (`~/.aicc/accounts/<profile
 // id>/`, core's) runs with that folder as the CLI's config folder
-// (CLAUDE_CONFIG_DIR, `configDir`), and its session file carries the host
+// (CLAUDE_CONFIG_DIR, `configDir`; on a Linux machine the CLI is given that
+// folder by its `.claude` name, a link in it to itself, `cliConfigDir`,
+// where the folder has that name), and its session file carries the host
 // user's own settings made fit for an account's folder, as the folder's own
 // settings file does (CLAUDE_SETTINGS, the package's settings part, which
 // this computer's account homes are built from). A sign-in tab (`signIn`) runs the CLI's own
@@ -54,17 +56,18 @@
 // from that table, never raw bytes. A configDir outside the home folder is not
 // read: Ctrl+V, as when there is no file.
 import { claudeHookKinds, concatHookMaps, helperHooksBlockFor, helperStatusCommand, hostHookLauncher, type HookLauncher } from '../../hooks/helper-hook-commands'
-import { CANVAS_TOOL_PERMISSIONS, sessionSettings } from '../../hooks/session-settings'
+import { CANVAS_TOOL_PERMISSIONS, accountUserSettings, sessionSettings, settingsObjectOf } from '../../hooks/session-settings'
 import { pluginFlatFiles } from '../../canvas/canvas-plugin-text'
 import { HELPER_HOOK_KINDS } from '../../session-helper/protocol'
 import { SHARED_DIR_NAMES, underHostHome } from '../../../shared/account-folder'
 import { DEFAULT_CLI_AUTH_METHOD, isCliAuthMethod } from '../../../shared/account-web-session'
 import { effortWord } from '../../../shared/effort-word'
 import { isOpaqueId } from '../../../shared/providers/ids'
-import { CLAUDE_SETTINGS } from './managed-launch'
+import { CLAUDE_MIN_MANAGED_CLI_VERSION, CLAUDE_SETTINGS } from './managed-launch'
 import { claudeImagePasteKey } from './clipboard-paste'
 import { remoteCliNotFoundWhere } from '../types'
 import { remoteSessionNameArgs } from '../../session-name-launch'
+import { remoteConfigDir } from '../remote-config-dir'
 import type { PasteKey, ProviderRemoteLaunch, RemoteAccounts, RemoteAccountUsage, RemoteHelperCommands, RemoteHostField, RemoteHostFile, RemoteHostRead, RemoteLaunch, RemoteLaunchMachine, RemoteLaunchOptions, RemoteStatusLine } from '../types'
 import type { CreditsInfo, UsageBucket } from '../../../shared/usage-types'
 
@@ -195,7 +198,9 @@ export function claudeRemoteEnv(o: RemoteLaunchOptions): Record<string, string> 
   if (settings?.clickableQuestions !== true) env.CLAUDE_CODE_DISABLE_MOUSE_CLICKS = '1'
   if (settings?.disableBackgroundTasks !== false) env.CLAUDE_CODE_DISABLE_BACKGROUND_TASKS = '1'
   // 2.1.3-beta.20 section 3.1.7: the account's own folder on the host, when it is signed in there.
-  if (o.configDir) env[CLAUDE_CONFIG_VAR] = o.configDir
+  // #862: under the name core gives it there, when it gives one.
+  const configDir = remoteConfigDir(o)
+  if (configDir) env[CLAUDE_CONFIG_VAR] = configDir
   return env
 }
 
@@ -297,6 +302,8 @@ export const CLAUDE_REMOTE_ACCOUNTS: RemoteAccounts = Object.freeze({
   keys: { identity: CLAUDE_ACCOUNT_FIELD.key, plan: 'claudeAiOauth.subscriptionType', tier: 'claudeAiOauth.rateLimitTier', expiresAt: 'claudeAiOauth.expiresAt' },
   links: { home: '.claude', folders: SHARED_DIR_NAMES, files: ['CLAUDE.md'] },
   configVar: CLAUDE_CONFIG_VAR,
+  // #862: the folder's path has no .claude in it on a machine, and its saved results are reached through a link into ~/.claude.
+  configLink: '.claude',
   signOut: { program: 'claude', args: ['auth', 'logout'] },
   settings: CLAUDE_SETTINGS,
 })
@@ -341,24 +348,11 @@ const CLAUDE_ACCOUNT_USAGE: RemoteAccountUsage = Object.freeze({
   tabStatus: async (tabId: string) => { (await import('../../usage/account-usage')).noteHelperTabStatus(tabId) },
 })
 
-/** One settings file's text as an object; null for a file not read, not
- *  JSON, or of another shape. Data only: nothing in it is run here. */
-function settingsOfText(text: string | null): Record<string, unknown> | null {
-  if (text === null) return null
-  let parsed: unknown
-  try {
-    parsed = JSON.parse(text)
-  } catch {
-    return null
-  }
-  return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : null
-}
-
 /** The `hooks` of one settings file's text, keeping only array-valued events;
  *  nothing for a file not read, not JSON, or of another shape. Data only:
  *  nothing in it is run here. */
 export function hooksOfSettingsText(text: string | null): Record<string, unknown[]> {
-  const hooks = settingsOfText(text)?.hooks
+  const hooks = settingsObjectOf(text).hooks
   const out: Record<string, unknown[]> = {}
   if (hooks && typeof hooks === 'object' && !Array.isArray(hooks)) {
     for (const [event, arr] of Object.entries(hooks as Record<string, unknown>)) {
@@ -407,8 +401,7 @@ export function claudeRemoteSettings(helper: RemoteHelperCommands, reads: readon
   const hooks = concatHookMaps(...settingsReads.map((r) => hooksOfSettingsText(r.content)), own)
   const home = CLAUDE_HOST_READS[0]
   const userRead = reads.find((r) => r.from === home.from && r.path === home.path)?.content ?? null
-  const userText = account ? CLAUDE_SETTINGS.compose(userRead, null).text : userRead
-  const user = { ...settingsOfText(userText) }
+  const user = { ...(account ? accountUserSettings(CLAUDE_SETTINGS, userRead) : settingsObjectOf(userRead)) }
   delete user.mcpServers
   const sesCfg = sessionSettings(user, {
     workflowsOff: app.workflowsOff === true,
@@ -622,6 +615,12 @@ export function claudeRemoteUpdateArgv(m: Pick<RemoteLaunchMachine, 'claudePath'
   }
 }
 
+/** 2.1.3-beta.43 (PARI42 PR 9, scope 5.6): the arguments of the run that renews the copy Claude Code saves of its limits
+ *  (`cachedUsageUtilization`): `/usage` printed once, no model call, no conversation kept, no hook, tool or MCP server, and
+ *  `--setting-sources` with an empty value, without which each run writes the synced skills and plugins again. Never `--bare`:
+ *  it does not use the claude.ai sign-in, so it answers with no figure. */
+const CLAUDE_USAGE_RUN_ARGS: readonly string[] = ['-p', '/usage', '--output-format', 'json', '--no-session-persistence', '--setting-sources', '', '--strict-mcp-config', '--tools', '']
+
 export const claudeRemoteLaunch: ProviderRemoteLaunch = {
   updateArgv: (m: RemoteLaunchMachine) => claudeRemoteUpdateArgv(m),
   hostReads: (o: RemoteLaunchOptions, m: RemoteLaunchMachine) => {
@@ -647,6 +646,20 @@ export const claudeRemoteLaunch: ProviderRemoteLaunch = {
   accountField: claudeAccountField,
   // PARI42 PR 8: the account field's file is where Claude Code keeps its last /usage answer (cachedUsageUtilization).
   limitsCopyFile: (o, m) => claudeAccountField(o, m)?.file ?? null,
+  // PARI42 PR 9: and renews it by itself, as the session's program, sign-in folder and variables; a sign-in tab runs none.
+  limitsReading: (o, m, helper) => (o.signIn ? null : {
+    program: claudeRemoteProgram(m),
+    args: [...CLAUDE_USAGE_RUN_ARGS],
+    env: { ...claudeRemoteEnv(o), [CLAUDE_SESSION_ID_VAR]: helper.sid },
+    minimumVersion: CLAUDE_MIN_MANAGED_CLI_VERSION,
+    // Its status line says which version runs there, as `version`; from untrusted input, three short numbers or nothing.
+    versionOf: (status) => (typeof status.version === 'string' && /^\d{1,6}\.\d{1,6}\.\d{1,6}$/.test(status.version) ? status.version : null),
+    // The usage service this computer asks too: a rate limit it is under pauses the machine's run.
+    paused: async () => {
+      const { USAGE_HOST, usageHostPauses } = await import('../../usage/usage-rate-limit')
+      return usageHostPauses.pausedUntil(USAGE_HOST) !== null
+    },
+  }),
   accountUsage: () => CLAUDE_ACCOUNT_USAGE,
   accounts: () => CLAUDE_REMOTE_ACCOUNTS,
   // 2.1.3-beta.21: a Claude Code tab asks for a review

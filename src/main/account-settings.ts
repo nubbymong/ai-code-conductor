@@ -193,6 +193,17 @@ function readUpTo(file: string, max: number): Buffer | 'too-large' | null {
   }
 }
 
+/** The text of the user's own settings file as an account's copy takes it (bringAccountSettings): read to the same bound
+ *  and decoded as the program decodes it. Null where there is none, it does not read, or it is over the bound. */
+export function readUserSettingsText(file: string): string | null {
+  try {
+    const bytes = readUpTo(file, MAX_SHARED_SETTINGS_BYTES)
+    return bytes === null || bytes === 'too-large' ? null : decodeSettingsText(bytes, bytes.length)
+  } catch {
+    return null
+  }
+}
+
 /** The text of `bytes` when they are UTF-8, or the line of the first byte that is not. */
 function utf8(bytes: Buffer, keepMark: boolean): { text: string } | { line: number } {
   const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: keepMark })

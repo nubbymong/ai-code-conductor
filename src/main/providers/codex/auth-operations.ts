@@ -901,6 +901,9 @@ export function createCodexAuthOperations(deps: CodexAuthDeps): CodexAuthOperati
           const whole = !isRefusal(out) && !out.spawnError && !out.timedOut && !out.truncated && !out.stopped
           for (const d of [display.stdout, display.stderr]) { if (whole) d.flush(); else d.discard() }
           if (isRefusal(out)) return out
+          // As for a sign-out: a failure after the CLI ran says so (ran), which
+          // tells it from a try refused before the CLI started.
+          const ran = out.spawnError ? {} : { ran: true }
           let failure: Refusal | null = null
           if (out.spawnError === 'cancelled') failure = refuse('cancelled')
           else if (out.timedOut) failure = refuse('timed-out')
@@ -912,13 +915,13 @@ export function createCodexAuthOperations(deps: CodexAuthDeps): CodexAuthOperati
             // A check that could not run says why; one that ran and disagrees says so,
             // and when the realm is signed in, how (another kind of sign-in than
             // the one asked for is what the caller must record and compare).
-            if (after.state === 'error') return refuse(after.code, after.message)
+            if (after.state === 'error') return { ...refuse(after.code, after.message), ...ran }
             return after.state === 'signed-in'
-              ? { ...refuse('not-confirmed'), state: 'signed-in', credential: credentialOf(after.via), ...await whoSignedIn(r, after.via) }
-              : { ...refuse('not-confirmed'), state: after.state }
+              ? { ...refuse('not-confirmed'), ...ran, state: 'signed-in', credential: credentialOf(after.via), ...await whoSignedIn(r, after.via) }
+              : { ...refuse('not-confirmed'), ...ran, state: after.state }
           }
-          if (after.state === 'signed-in') return { ...failure, message: `${failure.message} ${SIGNED_IN_ANYWAY}`, state: 'signed-in', credential: credentialOf(after.via), ...await whoSignedIn(r, after.via) }
-          return after.state === 'signed-out' ? { ...failure, state: 'signed-out' } : failure
+          if (after.state === 'signed-in') return { ...failure, ...ran, message: `${failure.message} ${SIGNED_IN_ANYWAY}`, state: 'signed-in', credential: credentialOf(after.via), ...await whoSignedIn(r, after.via) }
+          return after.state === 'signed-out' ? { ...failure, ...ran, state: 'signed-out' } : { ...failure, ...ran }
         } finally {
           display.stdout.discard()
           display.stderr.discard()

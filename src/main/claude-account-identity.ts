@@ -25,6 +25,13 @@ const bySession = new Map<string, string>()
 // through runProfile below.
 const captured = new Map<string, ProviderId>()
 
+/** The account email a Claude identity file's text names (oauthAccount.emailAddress), or null. Throws on text that is
+ *  not JSON. */
+function emailOfIdentity(raw: string): string | null {
+  const email = (JSON.parse(raw) as { oauthAccount?: { emailAddress?: unknown } })?.oauthAccount?.emailAddress
+  return typeof email === 'string' && email ? email : null
+}
+
 export function getDefaultAccountEmail(): string | null {
   try {
     // The default account's identity lives in ~/.claude.json (home root), a
@@ -33,9 +40,7 @@ export function getDefaultAccountEmail(): string | null {
     // so the account chip stayed blank for every single-account user.
     // dirname(sharedRoot()) resolves to the home root in production and still
     // routes through the _setRootsForTest seam in tests.
-    const raw = fs.readFileSync(path.join(path.dirname(sharedRoot()), '.claude.json'), 'utf8')
-    const email = (JSON.parse(raw) as { oauthAccount?: { emailAddress?: unknown } })?.oauthAccount?.emailAddress
-    return typeof email === 'string' && email ? email : null
+    return emailOfIdentity(fs.readFileSync(path.join(path.dirname(sharedRoot()), '.claude.json'), 'utf8'))
   } catch { return null }
 }
 
@@ -134,7 +139,7 @@ export function pushAccountIdentity(sessionId: string): void {
   // can be filtered and labelled by account. Identity may be null at spawn (the
   // account file isn't always written before PTY starts), so this wires the resolved
   // email into the log row the first time it becomes known — and again on any
-  // subsequent /login change (recheckAll calls pushAccountIdentity on a change).
+  // subsequent /login change (the poll calls pushAccountIdentity on a change).
   if (id.email) getLogSupervisor()?.runAccount(sessionId, id.email)
 }
 
@@ -145,18 +150,23 @@ export function pushAccountIdentity(sessionId: string): void {
 // for a profile session, or ~/.claude.json for the default account). We poll
 // each live session's identity file and, on a real change, update the map and
 // re-push so the status strip, the session-card account line, and the statusline
-// chip all follow. mtime-guarded so the JSON is only parsed when the file
-// actually changes (the default account's ~/.claude.json can be multi-MB).
+// chip all follow. The JSON is read and parsed once for each change of a file,
+// however many sessions are on it (the default account's ~/.claude.json can be
+// multi-MB).
 
 const watched = new Map<string, string | undefined>() // sessionId -> profileId
-const lastMtimeMs = new Map<string, number>()         // sessionId -> last seen identity-file mtime
+const lastReadBySession = new Map<string, string>()   // sessionId -> the reading (IdentityRead.key) it was last compared with
+// identity file -> what was last read of it (recheckSessionIdentityAsync): one read and one parse answer every session
+// on the account.
+interface IdentityRead { key: string; email: string | null }
+const identityReads = new Map<string, IdentityRead>()
 // profileId -> last seen `.credentials.json` mtime of that PROFILE home (rc.14
 // review F6). A change with the email unchanged is a token ROTATION, and the
-// canonical backup must follow it: it used to be refreshed only at exit, so a
-// capture/restore mid-session could put a pre-rotation (spent) refresh token
-// back and strand the account. Keyed by PROFILE, not session: several sessions
-// on one account share one credential file, and one rotation must cost one
-// backup, not one per session. Only ever observed by stat; never read here.
+// identity copy (name, email and Claude Code state, never the sign-in) is
+// refreshed then as well as at exit, so a restore after a /login in a long
+// session puts back a recent one. Keyed by PROFILE, not session: several
+// sessions on one account share one credential file, and one rotation must cost
+// one backup, not one per session. Only ever observed by stat; never read here.
 // profileId -> the last credential stamp seen, and whether it changed on the
 // previous poll (armed = "back up once it has stopped moving"); and how the
 // proof of the identity folder that the backup waits for has gone
@@ -169,12 +179,12 @@ const rotationStampByProfile = new Map<string, RotationWatch>()
 // prompt to one per (profile, email) instead of one per session.
 const detectedByProfile = new Map<string, string>()
 let pollTimer: ReturnType<typeof setInterval> | null = null
-// One shared timer ticks every POLL_MS and stats each watched session's identity
-// file (mtime-guarded, so the possibly-multi-MB JSON is only parsed on an actual
-// /login change). A mid-session account switch is rare and not latency-critical,
-// so 5s keeps the per-tick stat fan-out (N sessions x 1 stat) off the hot path
-// without a perceptible delay -- 3s woke the main thread ~40% more often for no
-// real benefit at scale.
+// One shared timer ticks every POLL_MS and stats each identity file a watched
+// session is on (once a file; the JSON is read only when the file or the
+// account's sign-in moved). A mid-session account switch is rare and not
+// latency-critical, so 5s keeps the per-tick stats off the hot path without a
+// perceptible delay -- 3s woke the main thread ~40% more often for no real
+// benefit at scale.
 const POLL_MS = 5000
 
 /** Resolve the .claude.json that holds a session's account identity. For a profile
@@ -189,54 +199,11 @@ function identityFilePath(profileId: string | undefined): string {
     : path.join(path.dirname(sharedRoot()), '.claude.json')
 }
 
-/**
- * Re-read a session's identity file; if the account email changed since the last
- * captured value, update the map and return the NEW email (else null). Exported
- * for the poll loop and for tests. mtime-guarded: returns null fast when the file
- * has not changed, so the (possibly large) JSON is only parsed on a real change.
- */
-export function recheckSessionIdentity(sessionId: string, profileId: string | undefined): string | null {
-  const file = identityFilePath(profileId)
-  let mtime: number
-  try { mtime = fs.statSync(file).mtimeMs } catch { return null }
-  if (lastMtimeMs.get(sessionId) === mtime) return null
-  lastMtimeMs.set(sessionId, mtime)
-  let email: string | null = null
-  try { email = profileId ? readProfileAccountEmail(profileId) : getDefaultAccountEmail() } catch { return null }
-  if (!email || bySession.get(sessionId) === email) return null
-  bySession.set(sessionId, email) // mid-session change: bypass the first-capture guard
-  return email
-}
-
 /** Notify renderers that a session's /login authenticated an account not yet
  *  known as a profile, so the UI can offer to add + name it. */
 function broadcastNewAccountDetected(sessionId: string, profileId: string, email: string): void {
   for (const w of BrowserWindow.getAllWindows()) {
     try { w.webContents.send(IPC.ACCOUNT_NEW_DETECTED, { sessionId, profileId, email }) } catch { /* window destroyed */ }
-  }
-}
-
-export function recheckAll(): void {
-  for (const [sessionId, profileId] of watched) {
-    const before = bySession.get(sessionId) ?? null
-    let changed: string | null = null
-    try { changed = recheckSessionIdentity(sessionId, profileId) } catch { /* best-effort */ }
-    if (!changed) continue
-    pushAccountIdentity(sessionId)
-    if (!profileId) continue // bare-global/default session: no profile context to detect against
-    // Detection: a /login to an email that is not yet a known account.
-    const known = listProfiles().map((p) => p.accountEmail).filter((e): e is string => !!e)
-    if (classifyIdentityChange(sessionId, changed, before, known).kind === 'capture') {
-      // Sessions sharing one profile home all observe the same /login; broadcast the
-      // "new account" prompt ONCE per (profile, email) so we never double-prompt or
-      // double-capture.
-      if (detectedByProfile.get(profileId) === changed) continue
-      detectedByProfile.set(profileId, changed)
-      broadcastNewAccountDetected(sessionId, profileId, changed)
-    } else {
-      // Home is back on a known account -> let a future switch re-broadcast.
-      detectedByProfile.delete(profileId)
-    }
   }
 }
 
@@ -319,26 +286,53 @@ export function isProfileInUseByLiveSession(profileId: string): boolean {
   return false
 }
 
+/** The default account's sign-in file's time, as credentialRotationStamp is for a profile's ('' where there is none:
+ *  macOS keeps the sign-in in the Keychain). Stat only. */
+async function defaultCredentialStamp(): Promise<string> {
+  try { return String((await fsp.stat(path.join(sharedRoot(), '.credentials.json'))).mtimeMs) } catch { return '' }
+}
+
 /**
- * Async variant of recheckSessionIdentity. Uses fsp.stat (async) for the
- * per-tick mtime check so the Electron main event loop is not blocked.
- * The expensive JSON parse only runs on a real mtime change (rare) and may
- * remain synchronous -- it is not on the hot path.
+ * Compare a session with its identity file; if the account email is another than the last captured one, update the map
+ * and return the NEW email (else null).
+ *
+ * The file is looked at once a poll (`round` holds the poll's answers) and read once for each change, however many
+ * sessions are on it: a kept reading answers only while a fresh stat (time and size) and the account's sign-in stamp
+ * are those it was read at (Claude Code writes .credentials.json and then .claude.json: two writes that one clock tick
+ * can leave with an equal stat); else the file is read, off the synchronous path. A read or a parse that failed is not
+ * kept, nor is the reading of a file that is gone. The capture at a launch does not come here: it reads the file itself.
  */
 export async function recheckSessionIdentityAsync(
   sessionId: string,
   profileId: string | undefined,
+  round: Map<string, IdentityRead | null> = new Map(),
 ): Promise<string | null> {
+  const watching = watched.has(sessionId)
   const file = identityFilePath(profileId)
-  let mtime: number
-  try { mtime = (await fsp.stat(file)).mtimeMs } catch { return null }
-  if (lastMtimeMs.get(sessionId) === mtime) return null
-  lastMtimeMs.set(sessionId, mtime)
-  let email: string | null = null
-  try { email = profileId ? readProfileAccountEmail(profileId) : getDefaultAccountEmail() } catch { return null }
-  if (!email || bySession.get(sessionId) === email) return null
-  bySession.set(sessionId, email) // mid-session change: bypass the first-capture guard
-  return email
+  let now = round.get(file)
+  if (now === undefined) {
+    now = null
+    try {
+      const st = await fsp.stat(file)
+      // A profile's stamp is the one the rotation follower read just before this, in the same poll.
+      const stamp = isValidProfileId(profileId) ? rotationStampByProfile.get(profileId)?.last ?? '' : await defaultCredentialStamp()
+      const key = `${st.mtimeMs}:${st.size}:${stamp}`
+      const held = identityReads.get(file)
+      now = held?.key === key ? held : { key, email: emailOfIdentity(await fsp.readFile(file, 'utf8')) }
+      // The account's last watch may have ended while the file was read: nothing is kept of it then.
+      if (accountWatched(profileId)) identityReads.set(file, now)
+    } catch { identityReads.delete(file) }
+    round.set(file, now)
+  }
+  // Not read: nothing is kept of it, so the next reading is compared whatever its stat.
+  if (!now) { lastReadBySession.delete(sessionId); return null }
+  // Its watch ended, or moved to another account (Switch account keeps the session's id), while the file was read.
+  if (watching && (!watched.has(sessionId) || watched.get(sessionId) !== profileId)) return null
+  if (lastReadBySession.get(sessionId) === now.key) return null
+  lastReadBySession.set(sessionId, now.key)
+  if (!now.email || bySession.get(sessionId) === now.email) return null
+  bySession.set(sessionId, now.email) // mid-session change: bypass the first-capture guard
+  return now.email
 }
 
 // In-flight guard: a slow disk can make a 5s poll tick outlast the interval, so
@@ -346,8 +340,7 @@ export async function recheckSessionIdentityAsync(
 // storms + duplicate broadcasts). Set on entry, cleared in `finally`.
 let recheckInFlight = false
 
-/** Async poll loop: iterates all watched sessions with async mtime checks off
- *  the synchronous hot path. Mirrors recheckAll logic but uses fsp.stat. */
+/** The poll: every watched session compared with its identity file, off the synchronous path. */
 export async function recheckAllAsync(): Promise<void> {
   if (recheckInFlight) return
   recheckInFlight = true
@@ -368,14 +361,17 @@ async function recheckAllAsyncInner(): Promise<void> {
   for (const profileId of new Set([...watched.values()].filter((p): p is string => !!p))) {
     try { await followCredentialRotation(profileId) } catch { /* best-effort per profile; never abort the poll */ }
   }
+  const round = new Map<string, IdentityRead | null>()
   for (const [sessionId, profileId] of [...watched]) {
+    // Closed, or moved to another account, while this poll was on an earlier session: the next poll sees it as it is.
+    if (!watched.has(sessionId) || watched.get(sessionId) !== profileId) continue
     // Guard the WHOLE per-session body (not just the stat) so a throw in
     // pushAccountIdentity/listProfiles/classify/broadcast can never abort the poll
     // or reject this promise (it's void'd in a setInterval -> would be an unhandled
     // rejection). One bad session is skipped; the rest still poll.
     try {
       const before = bySession.get(sessionId) ?? null
-      const changed = await recheckSessionIdentityAsync(sessionId, profileId)
+      const changed = await recheckSessionIdentityAsync(sessionId, profileId, round)
       if (!changed) continue
       pushAccountIdentity(sessionId)
       if (!profileId) continue // bare-global/default session: no profile context to detect against
@@ -405,23 +401,21 @@ async function credentialRotationStamp(profileId: string): Promise<string | null
 }
 
 /**
- * Keep the canonical backup current through a mid-session token rotation
+ * Keep the identity copy current through a mid-session token rotation
  * (rc.14 review F6). Stat-only: the first observation just
- * records the stamp; a later change re-snapshots the profile home into
- * canonical. `backupProfileHomeToCanonicalOffThread` is EMAIL-GUARDED (as is the exit-time backup it follows), so a
- * /login that switched the home to a different account is refused there --
- * this only ever lands rotations of the profile's own account.
+ * records the stamp; a later change re-snapshots the profile's `.claude.json`
+ * into it. No sign-in is copied. `backupProfileHomeToCanonicalOffThread` is
+ * EMAIL-GUARDED (as is the exit-time backup it follows), so a /login that
+ * switched the home to a different account is refused there -- this only ever
+ * lands the profile's own account.
  *
  * SETTLED, not merely changed (adversarial pass on #598): a change is backed up
  * only once the same stamp has been seen on the poll AFTER it appeared. The
  * CLI's /login rewrites `.credentials.json` and `.claude.json` (the email the
- * guard reads) as two separate writes, and a poll landing between them saw the
- * profile's own email beside another account's token -- the one state the
- * email guard cannot see through, and a snapshot of it would have restored a
- * mixed identity later. Never snapshotting on the poll that first sees the
- * credential move gives the identity write a whole poll to land, so the guard
- * judges the finished picture. A rotation (one file, one write) costs the same
- * single backup, one poll later.
+ * guard reads) as two separate writes: never snapshotting on the poll that
+ * first sees the credential move gives the identity write a whole poll to land,
+ * so the guard judges the finished picture. A rotation (one file, one write)
+ * costs the same single backup, one poll later.
  */
 async function followCredentialRotation(profileId: string): Promise<void> {
   const stamp = await credentialRotationStamp(profileId)
@@ -460,17 +454,10 @@ async function followCredentialRotation(profileId: string): Promise<void> {
   // look and the backup. Lapsed: stay armed, the next poll proves again.
   if (credentialDirHardeningStartsIcacls(getAccountIdentityDir(profileId))) return
   seen.armed = false
-  // The backup reads three files as three jobs of the file thread, which can be a stall apart, and nothing
-  // looked at the credential between them: a /login that landed in between gives one account's email beside
-  // the other's token, the one state the email guard cannot see through. So after the reads, and before
-  // anything is handed over, the stamp is looked at once more (and the watch checked). Moved: the new stamp
-  // is recorded here, nothing is written, and the poll after this one backs up the settled stamp.
-  const confirm = async (): Promise<boolean> => {
-    const now = await credentialRotationStamp(profileId)
-    if (rotationStampByProfile.get(profileId) !== seen || now === null) return false
-    if (now !== seen.last) { seen.last = now; return false }
-    return true
-  }
+  // The backup's reads are jobs of the file thread, which can be a stall apart. So after them, and before
+  // anything is handed over, the watch is checked once more: an account removed meanwhile is not written
+  // back. (A sign-in that moved meanwhile is the next poll's: no sign-in goes with what is written.)
+  const confirm = async (): Promise<boolean> => rotationStampByProfile.get(profileId) === seen
   // A save of the backup ended without being written (the thread did not take it, the drive said an error,
   // the folder was not the proven one): nothing is kept of it, so the next backup reads the home again, in
   // a minute, not at every poll.
@@ -482,7 +469,7 @@ async function followCredentialRotation(profileId: string): Promise<void> {
   let outcome: 'done' | 'nothing' | 'later' | 'unanswered' = 'done'
   try { outcome = await backupProfileHomeToCanonicalOffThread(profileId, { confirm, lost: again }) } catch { /* best-effort, like the exit-time backup */ }
   if (rotationStampByProfile.get(profileId) !== seen) return
-  // The credential moved while the files were read, or the proof lapsed: nothing was written, and the next poll asks again.
+  // The watch ended, or the folder's proof lapsed: nothing was written, and the next poll asks again.
   if (outcome === 'later') seen.armed = true
   // The drive or the thread did not answer a read: nothing was written and nothing was done the old way
   // on this thread (that would only have waited for the drive too); asked again in a minute.
@@ -541,14 +528,22 @@ export function startWatchingAccountIdentity(sessionId: string, profileId: strin
   }
 }
 
+/** Whether any watched session is on this account: what is kept of an account lives only while one is. */
+function accountWatched(profileId: string | undefined): boolean {
+  return [...watched.values()].includes(profileId)
+}
+
 /** Stop polling a session (called alongside clearClaudeAccount on PTY exit). */
 export function stopWatchingAccountIdentity(sessionId: string): void {
   const profileId = watched.get(sessionId)
   watched.delete(sessionId)
-  lastMtimeMs.delete(sessionId)
-  // The rotation stamp is per profile: drop it only when no watched session is
-  // left on that profile, so the next session starts with a fresh observation.
-  if (profileId && ![...watched.values()].includes(profileId)) rotationStampByProfile.delete(profileId)
+  lastReadBySession.delete(sessionId)
+  // The rotation stamp and the file's reading are per account: dropped only when no watched session is left on it, so
+  // the next session starts with a fresh observation, and a removed account leaves nothing.
+  if (!accountWatched(profileId)) {
+    identityReads.delete(identityFilePath(profileId))
+    if (profileId) rotationStampByProfile.delete(profileId)
+  }
   if (watched.size === 0 && pollTimer) { clearInterval(pollTimer); pollTimer = null }
 }
 
@@ -577,7 +572,8 @@ export function _resetClaudeAccounts(): void {
   captured.clear()
   remoteProfileBySession.clear()
   watched.clear()
-  lastMtimeMs.clear()
+  lastReadBySession.clear()
+  identityReads.clear()
   rotationStampByProfile.clear()
   detectedByProfile.clear()
   rotationProofSaid = false

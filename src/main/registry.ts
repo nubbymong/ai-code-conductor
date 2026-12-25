@@ -12,17 +12,29 @@
  * written by platform-config-store.ts: a file that is there but did not read
  * is refused and kept, never replaced by an empty one.
  *
+ * A key is read from the file `reg.exe export` writes (readKey), so a folder
+ * name comes back as it was saved; what reg.exe prints comes in the console's
+ * code page. One export answers every value of its key for the rest of the run
+ * (readKeys): a write here updates what was read, and only this app writes its
+ * keys while it runs.
+ *
  * The startup function `migrateRegistryKeys()` copies ALL values from the
  * old key to the new key (if the old key still exists) and then deletes it,
  * unless a value could not be copied, in which case the old key is kept.
  * On non-Windows platforms it is a no-op.
  *
  * Every reg.exe call has a time limit (REG_LIMIT_MS). One that did not
- * answer in it throws a RegistryTimeoutError, which is never read as "not
- * there": no caller starts first-run setup, writes over a value or deletes
- * on it.
+ * answer in it throws a RegistryTimeoutError. A value that could not be read
+ * exactly (the export failed, and what reg.exe prints may not be what was
+ * saved) is not known either. Both are a RegistryUnreadableError, which is
+ * never read as "not there": no caller starts first-run setup, writes over a
+ * value or deletes on it.
  */
 import { execFileSync } from 'child_process'
+import { randomBytes } from 'crypto'
+import * as fs from 'fs'
+import * as os from 'os'
+import * as path from 'path'
 import { logInfo, logWarn } from './debug-logger'
 import { readPlatformConfigValue, writePlatformConfigValue } from './platform-config-store'
 import { systemTool } from './windows-programs'
@@ -50,16 +62,17 @@ const NEW_KEY = BRAND_KEY
  * the value last read or written in this run, or null when there is none
  * (platform-config-store.ts).
  *
- * On Windows, a reg.exe that did not answer in its limit is never "not
- * set". By default (`onTimeout` 'throw') the read is made once more with a
- * longer limit (REG_RETRY_LIMIT_MS), and a second timeout throws its
- * RegistryTimeoutError: for a value whose "not set" would start first-run
+ * On Windows, a value that is not known (a reg.exe that did not answer in its
+ * limit, or a value that could not be read exactly) is never "not set". By
+ * default (`onTimeout` 'throw') the read is made once more with a longer
+ * limit (REG_RETRY_LIMIT_MS), and a second failure throws its
+ * RegistryUnreadableError: for a value whose "not set" would start first-run
  * setup, move the data to another folder or lead to a write (the data and
  * resources folders, the updater's repository setting). 'absent' is for a
  * value whose "not set" does none of these (the update watcher's source and
- * install folders): one try, and a timeout reads as not set, logged. Either
- * way a timeout never goes on to the legacy keys, so a legacy value is
- * never copied over a current one the registry did not answer for.
+ * install folders): one try, and a value not known reads as not set, logged.
+ * Either way it never goes on to the legacy keys, so a legacy value is never
+ * copied over a current one that is not known.
  */
 export function readRegistry(valueName: string, onTimeout: 'throw' | 'absent' = 'throw'): string | null {
   if (process.platform !== 'win32') {
@@ -70,19 +83,26 @@ export function readRegistry(valueName: string, onTimeout: 'throw' | 'absent' = 
   try {
     return readRegistryOnce(valueName, REG_LIMIT_MS)
   } catch (err) {
-    if (!(err instanceof RegistryTimeoutError)) throw err
+    if (!(err instanceof RegistryUnreadableError)) throw err
     if (onTimeout === 'absent') {
-      note('warn', `[registry] ${valueName} reads as not set for now: reg.exe ${err.call} did not answer in ${err.limitMs} ms`)
+      note('warn', `[registry] ${valueName} reads as not set for now: ${failureOf(err)}`)
       return null
     }
-    note('warn', `[registry] reg.exe ${err.call} did not answer in ${err.limitMs} ms; reading ${valueName} once more, with ${REG_RETRY_LIMIT_MS} ms`)
+    note('warn', `[registry] ${failureOf(err)}; reading ${valueName} once more, with ${REG_RETRY_LIMIT_MS} ms`)
   }
   try {
     return readRegistryOnce(valueName, REG_RETRY_LIMIT_MS)
   } catch (err) {
-    if (err instanceof RegistryTimeoutError) note('warn', `[registry] ${valueName} could not be read: reg.exe ${err.call} did not answer in ${err.limitMs} ms either`)
+    if (err instanceof RegistryUnreadableError) note('warn', `[registry] ${valueName} could not be read: ${failureOf(err)}${err instanceof RegistryTimeoutError ? ' either' : ''}`)
     throw err
   }
+}
+
+/** Why a value is not known, in a log line's words. */
+function failureOf(err: RegistryUnreadableError): string {
+  return err instanceof RegistryTimeoutError
+    ? `reg.exe ${err.call} did not answer in ${err.limitMs} ms`
+    : `reg.exe ${err.call} failed, and what reg.exe prints for it cannot be read exactly`
 }
 
 /** One try of readRegistry on Windows, each reg.exe call with `limitMs`. A
@@ -183,21 +203,29 @@ function migrateRegistryKeysOnce(): void {
   // copied from an older key either: the current key would then hold the
   // older value, which wins over the newer one on every read. Left out of the
   // current key, the name is read from the legacy keys, newest first.
+  // Each key is read once: the current one when an earlier key first holds a
+  // value, so an install with no earlier key never reads it.
   let notCopied = false
   const refused = new Set<string>()
+  let current: KeyValues | null = null
+  let originalHolds = false
   for (const legacy of LEGACY_KEYS) {
-    const values = readAllRegValues(legacy)
+    const values = readKey(legacy)
     if (values === null) continue
-    for (const [name, value] of Object.entries(values)) {
-      if (refused.has(name)) continue
-      if (readRegValue(BRAND_KEY, name) === null) {
-        if (writeRegValue(BRAND_KEY, name, value)) {
-          note('info', `[registry] Adopted from "${legacy}": ${name} = ${value}`)
-        } else {
-          notCopied = true
-          refused.add(name)
-          note('warn', `[registry] Could not copy ${name} forward from "${legacy}"; it is left where it is and the original key is kept`)
-        }
+    if (legacy === OLD_KEY) originalHolds = values.size > 0
+    for (const [at, { name, value }] of values) {
+      if (refused.has(at)) continue
+      current ??= readKey(BRAND_KEY) ?? new Map()
+      // A current value that is not known is there: nothing is written over it.
+      if (current.has(at)) continue
+      if (value !== null && writeRegValue(BRAND_KEY, name, value)) {
+        current.set(at, { name, value })
+        note('info', `[registry] Adopted from "${legacy}": ${name} = ${value}`)
+      } else {
+        notCopied = true
+        refused.add(at)
+        const why = value === null ? ': the export failed and it cannot be read exactly' : ''
+        note('warn', `[registry] Could not copy ${name} forward from "${legacy}"${why}; it is left where it is and the original key is kept`)
       }
     }
   }
@@ -212,7 +240,7 @@ function migrateRegistryKeysOnce(): void {
   // first-run setup as if the data were gone). For a value of the
   // intermediate key, keeping it is only more cautious than needed.
   if (notCopied) return
-  if (readAllRegValues(OLD_KEY) !== null) {
+  if (originalHolds) {
     try {
       runReg(['delete', `HKCU\\${OLD_KEY}`, '/f'])
       note('info', '[registry] Deleted the original (pre-rename) registry key')
@@ -220,8 +248,20 @@ function migrateRegistryKeysOnce(): void {
       // May fail if key is already gone. A delete that did not answer is
       // thrown on: migrateRegistryKeys logs it.
       if (err instanceof RegistryTimeoutError) throw err
+    } finally {
+      // Deleted or not known: the key is asked for again.
+      readKeys.delete(OLD_KEY)
     }
   }
+}
+
+/** For tests/live/registry-names.live.ts, which GitHub's Windows machines run:
+ *  the app's own reader and writer, on a key the check names and removes. */
+export const _registryKeyForTest = {
+  /** For a unit test that puts an earlier key back, or sets a value, between cases: forgets what this run has read. */
+  forgetMissing: (): void => { missingKeys.clear(); readKeys.clear() },
+  read: (key: string, valueName: string): string | null => readRegValue(key, valueName),
+  write: (key: string, valueName: string, value: string): boolean => writeRegValue(key, valueName, value),
 }
 
 // --- Internal helpers ---
@@ -246,18 +286,27 @@ const REG_RETRY_LIMIT_MS = 15_000
  *  its time (runReg): 25 times a normal answer. */
 const REG_SLOW_MS = 1_000
 
-/** reg.exe did not answer within its limit and was stopped. Never "not
- *  there": what the key or value holds is not known, so a caller that would
- *  write, delete or start first-run setup on "not there" does none of them
- *  on this. `call` names the call (its verb, key and value name), never a
- *  value it was writing. */
-export class RegistryTimeoutError extends Error {
+/** What a key or value holds is not known: its export failed and what
+ *  reg.exe prints for it may not be what was saved (this class), or reg.exe
+ *  did not answer (RegistryTimeoutError). Never "not there", so a caller that
+ *  would write, delete or start first-run setup on "not there" does none of
+ *  them on this. `call` names the call (its verb, key and value name), never
+ *  a value. */
+export class RegistryUnreadableError extends Error {
   readonly call: string
+  constructor(call: string, message = `The Windows registry value could not be read exactly (reg.exe ${call})`) {
+    super(message)
+    this.name = 'RegistryUnreadableError'
+    this.call = call
+  }
+}
+
+/** reg.exe did not answer within its limit and was stopped. */
+export class RegistryTimeoutError extends RegistryUnreadableError {
   readonly limitMs: number
   constructor(call: string, limitMs: number) {
-    super(`The Windows registry did not answer in ${limitMs} ms (reg.exe ${call})`)
+    super(call, `The Windows registry did not answer in ${limitMs} ms (reg.exe ${call})`)
     this.name = 'RegistryTimeoutError'
-    this.call = call
     this.limitMs = limitMs
   }
 }
@@ -338,29 +387,149 @@ function note(level: 'info' | 'warn', line: string): void {
  *  would be read back cut short. */
 const REG_SZ_VALUE = '([^\\r\\n]+)'
 
-/** A value's text, or null when the key or value is not there. A reg.exe
- *  that did not answer throws its RegistryTimeoutError: it is not "not
- *  there". */
-function readRegValue(key: string, valueName: string, limitMs: number = REG_LIMIT_MS): string | null {
-  let result: string
+/** A key's REG_SZ values, each by its lower-cased name (the registry's names
+ *  are not case-sensitive). A value of null is there, and not known. */
+type KeyValues = Map<string, { name: string; value: string | null }>
+
+/** A value as the app takes it: without spaces or tabs at its ends; an empty
+ *  one, and a key's default value, are not values. */
+function addValue(values: KeyValues, name: string, raw: string, exact = true): void {
+  const value = raw.replace(/^[ \t]+|[ \t]+$/g, '')
+  if (name && value) values.set(name.toLowerCase(), { name, value: exact ? value : null })
+}
+
+/** Earlier keys found not there in this run, and not asked for again: the app
+ *  never makes one. */
+const missingKeys = new Set<string>()
+
+/** The keys read in this run from their export, so one reg.exe answers every value of a key, a value that is not there
+ *  too. Only an export is kept: a key that is not there, what reg.exe printed, and a read that did not answer are asked
+ *  again. A write that was saved updates its key; one that was not, and a delete, drop it. */
+const readKeys = new Map<string, KeyValues>()
+
+/** A key's values, or null when the key is not there. Read from the file
+ *  `reg.exe export` writes: UTF-16, so every name comes as it was saved. The
+ *  file is in the temp folder, under a name of its own, and is removed on
+ *  every path. An export that fails (the key is not there, no temp folder, a
+ *  full disk, a file that does not read as an export) is followed by a query
+ *  of the key. A reg.exe that did not answer throws its
+ *  RegistryTimeoutError: it is not "not there". */
+function readKey(key: string, limitMs: number = REG_LIMIT_MS): KeyValues | null {
+  if (missingKeys.has(key)) return null
+  const kept = readKeys.get(key)
+  if (kept) return kept
+  const file = path.join(os.tmpdir(), `aicc-reg-${process.pid}-${randomBytes(8).toString('hex')}.reg`)
   try {
-    result = runReg(['query', `HKCU\\${key}`, '/v', valueName], limitMs)
+    runReg(['export', `HKCU\\${key}`, file, '/y'], limitMs)
+    const values = exportedValues(fs.readFileSync(file), key)
+    if (values) {
+      readKeys.set(key, values)
+      return values
+    }
   } catch (err) {
     if (err instanceof RegistryTimeoutError) throw err
-    return null // key/value doesn't exist
+  } finally {
+    try {
+      fs.rmSync(file, { force: true })
+    } catch {
+      // Left in the temp folder.
+    }
   }
-  const match = result.match(new RegExp(`${valueName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s+REG_SZ\\s+${REG_SZ_VALUE}`))
-  if (match && match[1].trim()) {
-    return match[1].trim()
+  const printed = queryKey(key, limitMs)
+  if (printed === null && LEGACY_KEYS.includes(key)) missingKeys.add(key)
+  return printed
+}
+
+/** The quoted text that starts at `at`, its escapes (\\ and \") undone, and
+ *  where it ends; null when none starts and ends there. */
+function quotedText(text: string, at: number): { text: string; end: number } | null {
+  if (text[at] !== '"') return null
+  let out = ''
+  for (let i = at + 1; i < text.length; i++) {
+    if (text[i] === '"') return { text: out, end: i + 1 }
+    if (text[i] === '\\' && (text[i + 1] === '\\' || text[i + 1] === '"')) i++
+    out += text[i]
   }
   return null
+}
+
+/** The key's own REG_SZ values in an export, or null when the bytes do not
+ *  read as one: UTF-16 with its mark, the header, this key's section first,
+ *  each of its lines a value, and the empty line at its end (a file cut short
+ *  has none). Subkeys' sections follow and are not read. A REG_SZ holding a
+ *  line break is written as hex(1), UTF-16 too; other types are not the app's
+ *  and are passed over. */
+function exportedValues(bytes: Buffer, key: string): KeyValues | null {
+  if (bytes[0] !== 0xff || bytes[1] !== 0xfe) return null
+  const text = bytes.toString('utf16le', 2)
+  if (!text.startsWith('Windows Registry Editor Version 5.00\r\n')) return null
+  const open = text.indexOf('\r\n[')
+  const close = text.indexOf(']\r\n', open)
+  if (open < 0 || close < 0 || text.slice(open + 3, close).toLowerCase() !== `HKEY_CURRENT_USER\\${key}`.toLowerCase()) return null
+  const values: KeyValues = new Map()
+  // The end of a line that the next one does not continue.
+  const lineEnd = /[^\\]\r\n/g
+  let at = close + 3
+  while (at < text.length) {
+    if (text.startsWith('\r\n', at)) return values
+    const name = text[at] === '@' ? { text: '', end: at + 1 } : quotedText(text, at)
+    if (!name || text[name.end] !== '=') return null
+    const from = name.end + 1
+    if (text[from] === '"') {
+      const value = quotedText(text, from)
+      if (!value || !text.startsWith('\r\n', value.end)) return null
+      addValue(values, name.text, value.text)
+      at = value.end + 2
+      continue
+    }
+    lineEnd.lastIndex = from
+    const found = lineEnd.exec(text)
+    if (!found) return null
+    const data = text.slice(from, found.index + 1)
+    if (data.startsWith('hex(1):')) addValue(values, name.text, Buffer.from(data.slice(7).replace(/[^0-9a-f]/gi, ''), 'hex').toString('utf16le').replace(/\0+$/, ''))
+    at = found.index + 3
+  }
+  return null
+}
+
+/** A printed value the console cannot have changed: plain ASCII, and no `?`,
+ *  which stands for a letter it could not print. */
+const PRINTED_EXACTLY_RE = /^[\x20-\x3e\x40-\x7e]*$/
+
+/** A key's values as reg.exe prints them, or null when the key is not there.
+ *  reg.exe prints in the console's code page, so a value is taken only where
+ *  that cannot have changed it (PRINTED_EXACTLY_RE), and is otherwise not
+ *  known. A reg.exe that did not answer throws its RegistryTimeoutError. */
+function queryKey(key: string, limitMs: number): KeyValues | null {
+  let result: string
+  try {
+    result = runReg(['query', `HKCU\\${key}`], limitMs)
+  } catch (err) {
+    if (err instanceof RegistryTimeoutError) throw err
+    return null // Key doesn't exist
+  }
+  const values: KeyValues = new Map()
+  for (const line of result.split('\n')) {
+    const match = line.match(new RegExp(`^\\s+(\\S+)\\s+REG_SZ\\s+${REG_SZ_VALUE}`))
+    if (match) addValue(values, match[1], match[2].trim(), PRINTED_EXACTLY_RE.test(match[2].trim()))
+  }
+  return values
+}
+
+/** A value's text, or null when the key or value is not there (readKey). A
+ *  value that is not known throws its RegistryUnreadableError. */
+function readRegValue(key: string, valueName: string, limitMs: number = REG_LIMIT_MS): string | null {
+  const entry = readKey(key, limitMs)?.get(valueName.toLowerCase())
+  if (!entry) return null
+  if (entry.value === null) throw new RegistryUnreadableError(`export HKCU\\${key} /v ${valueName}`)
+  return entry.value
 }
 
 /** What a value saved through reg.exe may not hold: a control character
  *  (a carriage return, a line feed, a tab, a NUL, and the rest of \p{Cc}),
  *  or a line or paragraph separator (U+2028, U+2029). reg.exe would take a
- *  line break, and the read-back (readRegValue, which reads reg.exe's answer
- *  line by line) would return only the part before it; a NUL cannot be
+ *  line break, and a read from what it prints (queryKey, line by line) would
+ *  return only the part before it; a NUL cannot be
  *  handed to a program at all; and no folder or setting the app saves holds
  *  any of them. */
 const REG_VALUE_UNSAFE_RE = /[\p{Cc}\u2028\u2029]/u
@@ -385,30 +554,16 @@ function writeRegValue(key: string, valueName: string, value: string, limitMs: n
   }
   try {
     runReg(['add', `HKCU\\${key}`, '/v', valueName, '/t', 'REG_SZ', '/d', value, '/f'], limitMs)
-    return true
   } catch (err) {
+    // What the key holds now is not known: the next read asks.
+    readKeys.delete(key)
     if (err instanceof RegistryTimeoutError) throw err
     return false
   }
-}
-
-/** Every REG_SZ value of a key, or null when the key is not there or holds
- *  none. A reg.exe that did not answer throws its RegistryTimeoutError. */
-function readAllRegValues(key: string): Record<string, string> | null {
-  let result: string
-  try {
-    result = runReg(['query', `HKCU\\${key}`])
-  } catch (err) {
-    if (err instanceof RegistryTimeoutError) throw err
-    return null // Key doesn't exist
+  const kept = readKeys.get(key)
+  if (kept) {
+    kept.delete(valueName.toLowerCase())
+    addValue(kept, valueName, value)
   }
-  const values: Record<string, string> = {}
-  const lines = result.split('\n')
-  for (const line of lines) {
-    const match = line.match(new RegExp(`^\\s+(\\S+)\\s+REG_SZ\\s+${REG_SZ_VALUE}`))
-    if (match) {
-      values[match[1].trim()] = match[2].trim()
-    }
-  }
-  return Object.keys(values).length > 0 ? values : null
+  return true
 }

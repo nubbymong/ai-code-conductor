@@ -30,7 +30,7 @@ const steps = vi.hoisted(() => ({
 }))
 /** The update dialog's count, as the session helper's
  *  wiring answers it (what it was asked, and what it says or throws). */
-const kept = vi.hoisted(() => ({ asked: [] as unknown[], answer: { agents: 0, terminals: 0 } as unknown, throws: false }))
+const kept = vi.hoisted(() => ({ asked: [] as unknown[], answer: { agents: [], terminals: [] } as unknown, throws: false }))
 /** 2.1.3-beta.34 (lane UH): the restore notice's question, as
  *  the session helper's wiring, the remote route and the credential store
  *  answer it (what each was asked). */
@@ -321,7 +321,7 @@ beforeEach(() => {
   steps.keptNow = 0
   steps.keptRemote = 0
   kept.asked.length = 0
-  kept.answer = { agents: 0, terminals: 0 }
+  kept.answer = { agents: [], terminals: [] }
   kept.throws = false
   handover.localAsked.length = 0
   handover.local = new Map()
@@ -426,7 +426,7 @@ describe('update:restoreOutcomes: the restore notice asks main what came of each
   })
 })
 
-describe('update:sessionsKept: the update dialog asks main how many open tabs an update keeps', () => {
+describe('update:sessionsKept: the update dialog asks main which open tabs an update keeps', () => {
   const ask = (...args: unknown[]) => Promise.resolve(handlers.get('update:sessionsKept')!({ sender: {} }, ...args))
   async function on(platform: NodeJS.Platform, run: () => Promise<void>): Promise<void> {
     const original = process.platform
@@ -444,10 +444,10 @@ describe('update:sessionsKept: the update dialog asks main how many open tabs an
     expect(handlers.has(IPC.UPDATE_SESSIONS_KEPT)).toBe(true)
   })
 
-  it("on Windows: the session helper's count for the tabs asked about, read through the parser (ids only, each once), counts only back", async () => {
+  it("on Windows: the session helper's ids for the tabs asked about, the question read through the parser (ids only, each once), ids back", async () => {
     await on('win32', async () => {
-      kept.answer = { agents: 3, terminals: 1 }
-      await expect(ask({ agents: ['a1', 'a2', 'a1', '../x', 7], terminals: ['t1', 'a2'], extra: 'ignored' })).resolves.toEqual({ agents: 3, terminals: 1 })
+      kept.answer = { agents: ['a1'], terminals: ['t1'] }
+      await expect(ask({ agents: ['a1', 'a2', 'a1', '../x', 7], terminals: ['t1', 'a2'], extra: 'ignored' })).resolves.toEqual({ agents: ['a1'], terminals: ['t1'] })
       expect(kept.asked).toEqual([{ agents: ['a1', 'a2'], terminals: ['t1'] }])
       // Nothing runs: no release, no kill, no launch.
       expect(steps.order).toEqual([])
@@ -462,18 +462,18 @@ describe('update:sessionsKept: the update dialog asks main how many open tabs an
     })
   })
 
-  it('on Windows: a count that fails reads as nothing kept, and is logged', async () => {
+  it('on Windows: a question main cannot answer reads as nothing kept, and is logged', async () => {
     await on('win32', async () => {
       kept.throws = true
-      await expect(ask({ agents: ['a1'], terminals: [] })).resolves.toEqual({ agents: 0, terminals: 0 })
+      await expect(ask({ agents: ['a1'], terminals: [] })).resolves.toEqual({ agents: [], terminals: [] })
     })
   })
 
   it('on macOS and Linux an update keeps no held session: nothing kept, and the helper is not asked', async () => {
     for (const platform of ['darwin', 'linux'] as const) {
       await on(platform, async () => {
-        kept.answer = { agents: 3, terminals: 1 }
-        await expect(ask({ agents: ['a1'], terminals: ['t1'] })).resolves.toEqual({ agents: 0, terminals: 0 })
+        kept.answer = { agents: ['a1'], terminals: ['t1'] }
+        await expect(ask({ agents: ['a1'], terminals: ['t1'] })).resolves.toEqual({ agents: [], terminals: [] })
       })
     }
     expect(kept.asked).toEqual([])
@@ -977,7 +977,7 @@ describe('update:installAndRestart — the steps it tells the cover (2.1.3-beta.
     })
   })
 
-  // The count the cover says is the count the update dialog just showed (KeepRunningDialog's keptCount): the sessions their machine keeps, which
+  // The count the cover says is the count the update dialog just showed (its capsule): the sessions their machine keeps, which
   // an update lets go of on every system and whichever way it is answered, plus the local ones this update hands to the session helper.
   it('the sessions step counts the sessions their machine keeps as well as the local ones held: the number the update dialog showed', async () => {
     await on('win32', async () => {

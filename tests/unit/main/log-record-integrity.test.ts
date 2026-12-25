@@ -12,7 +12,7 @@
  * Escaped at the SINK, not at each caller: the callers are many, several are on
  * hot paths, and one that forgets is invisible until a human reads the log.
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 // The real debug-logger, not the global test mock — the formatting IS the subject.
 vi.unmock('../../../src/main/debug-logger')
@@ -39,11 +39,26 @@ vi.mock('fs', async () => {
   }
 })
 
-const { logInfo, logError, setVerboseMode } = await import('../../../src/main/debug-logger')
+// What the logger hands to be read for names: how long each text was.
+const handed: number[] = []
+vi.mock('../../../src/main/log-facts', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../../src/main/log-facts')>()
+  return {
+    ...real,
+    lineFacts: (...args: Parameters<typeof real.lineFacts>) => {
+      handed.push(args[0].length)
+      const about = real.lineFacts(...args)
+      return { ...about, rename: (under: string) => { handed.push(under.length); return about.rename(under) } }
+    },
+  }
+})
+
+const { logInfo, logError } = await import('../../../src/main/debug-logger')
+const facts = await import('../../../src/main/log-facts')
+const { LOG_RECORD_MAX } = await import('../../../src/main/log-clean')
 
 beforeEach(() => {
   writes.length = 0
-  setVerboseMode?.(true)
 })
 
 /** Every physical line the logger produced. */
@@ -92,9 +107,49 @@ describe('a logged value cannot forge a log record', () => {
     expect(writes.join('')).toContain('at frameOne')
   })
 
+  it('indents every line of a stack under its record, so none of them reads as a record', () => {
+    const err = new Error('boom')
+    err.stack = 'Error: boom\n[2026-08-03T00:00:00.000Z] [ERROR] [ssh] made up\r\n    at frameOne'
+    logError('failed:', err)
+    const [first, ...under] = lines()
+    expect(first).toMatch(/\[ERROR\] failed: boom$/)
+    expect(under.length).toBe(3)
+    expect(under.every((l) => l.startsWith('    '))).toBe(true)
+  })
+
   it('leaves an ordinary single-line message byte-identical', () => {
     logInfo('[hooks] 200 sid=abc bytes=123')
-    expect(lines()[0]).toMatch(/\[INFO\] \[hooks\] 200 sid=abc bytes=123$/)
+    // The message as it was said, then the one field its tag gives it (#849).
+    expect(lines()[0]).toMatch(/\[INFO\] \[hooks\] 200 sid=abc bytes=123 \| feature=sessions\.hooks$/)
     expect(lines()[0]).not.toContain('\\n')
+  })
+})
+
+describe('what stands under a line is cut and read as the line is', () => {
+  const BOX = { did: 'a1'.repeat(16), name: 'Build box', user: 'dev', host: 'build.example.test', port: 22 }
+  let quiet: ReturnType<typeof vi.spyOn>
+  beforeEach(() => {
+    quiet = vi.spyOn(console, 'error').mockImplementation(() => {})
+    facts.forgetLogFacts()
+    facts.setLogNames({ machines: () => [BOX], accounts: () => [] })
+    handed.length = 0
+  })
+  afterEach(() => {
+    quiet.mockRestore()
+    facts.forgetLogFacts()
+  })
+
+  it('a machine written with a character nobody sees is named in the stack too', () => {
+    logError('[ssh] failed:', new Error('could not reach build.exam\u200bple.test'))
+    const out = writes.join('')
+    expect(out).toContain('    Error: could not reach this machine\n')
+    expect(out).not.toContain('ple.test')
+  })
+
+  it('no more of a text or a stack is read for names than a record can hold', () => {
+    logError('[ssh] failed:', new Error('build.example.test '.repeat(20_000)))
+    expect(handed.length).toBeGreaterThanOrEqual(2)
+    // A record, and the little read past it so that a cut lands at the end of a word.
+    expect(Math.max(...handed)).toBeLessThanOrEqual(LOG_RECORD_MAX + 4096)
   })
 })

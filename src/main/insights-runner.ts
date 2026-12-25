@@ -72,6 +72,7 @@ import {
   readCodexSessions,
 } from './insights-codex'
 import { CODEX_REPORT_MAX_BYTES, type CodexStoredReport } from '../shared/insights-codex-report'
+import { cleanLogTail, cleanLogHead } from './log-clean'
 import {
   CROSS_ACCOUNT_MAX_PARALLEL,
   CROSS_ACCOUNT_MIN_ACCOUNTS,
@@ -655,7 +656,7 @@ async function spawnClaudeInsights(home: string | null, runId: string, timeoutMs
         cleanup()
         const reason = describeInsightsTimeout(commandSent, timeoutMs / 1000)
         logError(`[insights] PTY timed out: ${reason}`)
-        logError(`[insights] Last output: ${redactTail(stripAnsiCodes(output), redactFailure).slice(-500)}`)
+        logError(`[insights] Last output: ${cleanLogTail(redactTail(stripAnsiCodes(output), redactFailure), 500)}`)
         noteKilledOutside(proc) // cleanup() took it out of the running ones: a quit just after still waits for its end (QSTALL40)
         try { proc.kill() } catch { /* ignore */ }
         resolve({ code: 1, output: output + '\n' + reason })
@@ -746,7 +747,7 @@ async function spawnClaudeInsights(home: string | null, runId: string, timeoutMs
       // Log first 20 chunks and then every 50th for diagnostics.
       if (dataChunks <= 20 || dataChunks % 50 === 0) {
         if (shown.length > 0) {
-          logInfo(`[insights] PTY chunk #${dataChunks}: "${shown.slice(0, 200)}"`)
+          logInfo(`[insights] PTY chunk #${dataChunks}: "${cleanLogHead(shown, 200)}"`)
         }
       }
 
@@ -1213,7 +1214,7 @@ async function extractKpis(
     // as the CLI gave it.
     const reason = describeClaudeError(result.stdout, shownClaudeFailure)
     logError(
-      `[insights] KPI extraction failed (code ${result.code}): ${reason ?? (shownClaudeFailure(result.stderr).slice(0, 400) || 'no reason reported')}`
+      `[insights] KPI extraction failed (code ${result.code}): ${reason ?? (cleanLogHead(shownClaudeFailure(result.stderr), 400) || 'no reason reported')}`
     )
     saveExtractionFailure(archiveDir, spawnArgs, result, reason)
     return {
@@ -1355,7 +1356,7 @@ export async function runInsights(getWindow: () => BrowserWindow | null, opts?: 
     makeArchiveDir(archiveDir)
     upsertRun(run)
     notifyRenderer(getWindow, run)
-    logInfo(`[insights] Run ${id} account=${account.accountEmail ?? '(default)'} home=${account.home ?? 'global'}`)
+    logInfo(`[insights] Run ${id} account=${account.profileId ?? '(default)'} home=${account.home ?? 'global'}`)
 
     // #48/#49: the whole run -- the interactive /insights PTY and the headless
     // KPI extraction -- reads this account's credential home. Hold the profile
@@ -1443,7 +1444,7 @@ export async function runInsights(getWindow: () => BrowserWindow | null, opts?: 
         if (account.profileId) {
           run.authFailedRefreshExpiry = readProfileAuthInfo(account.profileId).refreshTokenExpiresAt
         }
-        logError(`[insights] ${account.accountEmail ?? 'this account'} needs to sign in again`)
+        logError(`[insights] ${account.profileId ?? 'this account'} needs to sign in again`)
       }
     }
 
@@ -2069,7 +2070,7 @@ export async function runCrossAccountInsights(
     // equal it, so with Claude Code off the first member is a Codex account.
     const synthesisMember = members.find(m => m.profileId === primaryId) ?? members[0]
     logInfo(
-      `[insights] Cross-account synthesis running under ${synthesisMember.label}` +
+      `[insights] Cross-account synthesis running under ${synthesisMember.profileId ?? synthesisMember.label}` +
       `${synthesisMember.profileId === primaryId ? ' (primary)' : ' (primary unavailable or did not produce KPIs)'}`
     )
     // Compute the roll-up ONCE and build the prompt from it, so the model reasons
@@ -2194,7 +2195,7 @@ export async function runCrossAccountInsights(
         `[insights] Cross-account synthesis unusable (code ${result.code}): ` +
         `${synthesisReason ?? 'no reason reported'}; falling back to a numbers-only roll-up`
       )
-      logError('[insights] Raw synthesis output:', stripSpoofableText(shownClaudeFailure(result.stdout).slice(0, 500), 500))
+      logError('[insights] Raw synthesis output:', stripSpoofableText(cleanLogHead(shownClaudeFailure(result.stdout), 500), 500))
       run.error = authFailed
         ? `No written analysis: ${synthesisMember.label} needs to sign in again (${synthesisReason ?? 'authentication failed'})`
         : `No written analysis: ${synthesisReason ?? 'the synthesis pass did not return usable output'}`

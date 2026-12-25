@@ -41,6 +41,11 @@
 // back in, so a refused major is read as well, in package.json, the lockfile and
 // Dependabot's settings. 46 is let through on purpose.
 //
+// Beta.43 (lane LIBS43) moves four libraries. Three are held here, top-level copy
+// only: marked 18.4.2, zustand 5.1.0 and better-sqlite3 13.2.0, the last a native
+// runtime module that package.json pins exactly. The fourth, node-pty, is held by
+// the version tests/unit/scripts/node-pty-close-on-exec.test.ts knows.
+//
 // The checker is a pure function of the two parsed files, and each way it can
 // fail is run below on a copy put back to the old value, so the checks are
 // shown able to go red, not only to pass.
@@ -67,7 +72,7 @@ type Lock = { packages: Record<string, { version: string }> }
 
 const FLOORS: Floor[] = [
   { name: 'dompurify', floor: '3.5.0', was: '3.4.16', sites: ['dependencies', 'overrides'], allCopies: true },
-  { name: 'zustand', floor: '5.0.15', was: '5.0.14', sites: ['dependencies'], allCopies: false },
+  { name: 'zustand', floor: '5.1.0', was: '5.0.15', sites: ['dependencies'], allCopies: false }, // beta.43, LIBS43
   { name: 'zod', floor: '4.6.5', was: '4.5.4', sites: ['dependencies'], allCopies: false },
   { name: 'ws', floor: '8.22.0', was: '8.21.3', sites: ['dependencies'], allCopies: false },
   { name: '@types/ws', floor: '8.18.2', was: '8.18.1', sites: ['devDependencies'], allCopies: false },
@@ -80,8 +85,9 @@ const FLOORS: Floor[] = [
   { name: 'electron', floor: '44.13.3', was: '44.11.3', sites: ['devDependencies'], allCopies: false },
   { name: 'vitest', floor: '5.1.2', was: '4.1.12', sites: ['devDependencies'], allCopies: false },
   { name: 'jsdom', floor: '31.0.1', was: '30.0.1', sites: ['devDependencies'], allCopies: false },
-  { name: 'marked', floor: '18.4.0', was: '18.0.11', sites: ['dependencies'], allCopies: false },
+  { name: 'marked', floor: '18.4.2', was: '18.4.0', sites: ['dependencies'], allCopies: false }, // beta.43, LIBS43
   { name: 'three', floor: '0.187.0', was: '0.186.0', sites: ['dependencies'], allCopies: false },
+  { name: 'better-sqlite3', floor: '13.2.0', was: '13.0.3', sites: ['dependencies'], allCopies: false }, // beta.43, LIBS43
 ]
 
 /** A major this repo does not take, above its floor: each with the issue that says why. */

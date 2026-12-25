@@ -172,6 +172,11 @@ describe('the checks\' words', () => {
     expect(modelsWord(5, 3)).toEqual({ word: '2 new', ok: false })
     expect(modelsWord(null, 3)).toBeNull()
   })
+  it('Models: a list that could not be read says so, whatever figures are held', () => {
+    expect(modelsWord(null, null, true)).toEqual({ word: 'could not be read', ok: false, unread: true })
+    expect(modelsWord(4, 4, true)).toEqual({ word: 'could not be read', ok: false, unread: true })
+    expect(modelsWord(4, 4, false)).toEqual({ word: 'covered', ok: true })
+  })
   it('Models, when a model is new: the tone of the model findings it comes with, breaking over a warning, amber with none', () => {
     const model = (severity: SentinelFinding['severity'], id = 'models:missing:opus-9') => finding(severity, { id })
     expect(modelsTone([model('high')])).toBe('high')

@@ -15,7 +15,7 @@ const dir = await import('../../../src/main/sessions/session-directory')
 type Calls = Record<string, (x: unknown) => void>
 
 /** The rows marked held, in the table's order (each lands with its feature's registration). */
-const HELD = ['pastes', 'backgroundContext', 'idleMarks', 'keptRead', 'effort', 'browserView']
+const HELD = ['pastes', 'backgroundContext', 'idleMarks', 'keptRead', 'effort', 'browserView', 'earlierOutput']
 const heldNames = RELEASE_ROWS.filter((r) => 'held' in r && r.held).map((r) => r.row)
 const blockOf = (row: string): string => RELEASE_ROWS.find((r) => r.row === row)!.block
 

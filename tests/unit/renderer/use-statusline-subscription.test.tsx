@@ -241,3 +241,58 @@ describe('useStatuslineSubscription -- a helper tab\'s account and usage reasons
     expect(s1().remoteAccountNotShown).toBeUndefined()
   })
 })
+
+// #881: the level Persistent goes back to is the conversation's own. After a
+// /resume the tab is on another one, whose level its own record gives.
+describe('useStatuslineSubscription -- the level before Persistent belongs to one conversation', () => {
+  const held = () => useSessionStore.getState().sessions[0]
+  const footer = { model: 'gpt-6.3-astra', level: 'persistent', planMode: false, before: 'high' }
+
+  beforeEach(() => {
+    useSessionStore.setState({
+      sessions: [{ id: 's1', label: 'a', workingDirectory: '/', color: '#fff', status: 'idle', createdAt: 0, sessionType: 'local', provider: 'codex', reasoningEffort: 'persistent', reasoningEffortBefore: 'high', codexFooter: footer } as any],
+      activeSessionId: 's1',
+    })
+  })
+
+  it('stays while the reports are of the same conversation', () => {
+    renderHook(() => useStatuslineSubscription('s1'))
+    act(() => { cb!({ sessionId: 's1', conversationId: 'one', reasoningEffort: 'persistent', reasoningEffortBefore: 'high' }) })
+    act(() => { cb!({ sessionId: 's1', conversationId: 'one', reasoningEffort: 'persistent' }) })
+    expect(held().codexFooter?.before).toBe('high')
+    expect(held().reasoningEffortBefore).toBe('high')
+  })
+
+  it('goes when the tab is on another conversation, which gives its own', () => {
+    renderHook(() => useStatuslineSubscription('s1'))
+    act(() => { cb!({ sessionId: 's1', conversationId: 'one', reasoningEffort: 'persistent', reasoningEffortBefore: 'high' }) })
+    act(() => { cb!({ sessionId: 's1', conversationId: 'two', reasoningEffort: 'persistent' }) })
+    expect(held().codexFooter).toMatchObject({ level: 'persistent' })
+    expect(held().codexFooter?.before).toBeUndefined()
+    expect(held().reasoningEffortBefore).toBeUndefined()
+    act(() => { cb!({ sessionId: 's1', conversationId: 'two', reasoningEffort: 'persistent', reasoningEffortBefore: 'low' }) })
+    expect(held().reasoningEffortBefore).toBe('low')
+  })
+
+  // The mode can be on before any report, and the first conversation named a resumed one.
+  it('a first conversation with a level of its own takes the place of what the footer showed before it', () => {
+    renderHook(() => useStatuslineSubscription('s1'))
+    act(() => { cb!({ sessionId: 's1', conversationId: 'resumed', reasoningEffort: 'persistent', reasoningEffortBefore: 'low' }) })
+    expect(held().codexFooter?.before).toBeUndefined()
+    expect(held().reasoningEffortBefore).toBe('low')
+  })
+
+  it('a level of the conversation\'s own that a later report brings takes the place of the footer\'s', () => {
+    renderHook(() => useStatuslineSubscription('s1'))
+    act(() => { cb!({ sessionId: 's1', conversationId: 'resumed', reasoningEffort: 'persistent' }) })
+    act(() => { cb!({ sessionId: 's1', conversationId: 'resumed', reasoningEffort: 'persistent', reasoningEffortBefore: 'low' }) })
+    expect(held().codexFooter?.before).toBeUndefined()
+    expect(held().reasoningEffortBefore).toBe('low')
+  })
+
+  it('a first conversation whose record gives none keeps what the footer showed', () => {
+    renderHook(() => useStatuslineSubscription('s1'))
+    act(() => { cb!({ sessionId: 's1', conversationId: 'new', reasoningEffort: 'persistent' }) })
+    expect(held().codexFooter?.before).toBe('high')
+  })
+})

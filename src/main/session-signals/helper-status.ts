@@ -12,8 +12,7 @@ import { EXTRA_USAGE_OFF, RemoteTabUsageReader, heldProfileFor, helperFrameBucke
 import { CHECKED_WINDOW_KEYS, windowsAgainstHeld, windowsDrawn } from '../usage/reset-agreement'
 import type { UsageBucket } from '../../shared/usage-types'
 import { forgetTabLaunch, launchAddressDigest, noteTabLaunch, setFilesOnAgreement, tabLaunchRecord } from '../remote-helper/tab-launch-account'
-import { launchProviderOf, setRunAccount } from '../sessions/session-directory'
-import { tryGetProvider } from '../providers/core'
+import { setRunAccount } from '../sessions/session-directory'
 import { deliverStatus } from './status'
 import { getStatusWindow, sanitiseRateLimitExtra, sanitiseRemoteAccountEmail, sanitiseStatusPayload, sanitiseUsageBuckets } from './status-post'
 
@@ -58,8 +57,6 @@ export function dispatchHelperStatus(appPtyId: string, line: Readonly<Record<str
   // reads the running turn's Plan mode from them.
   if (machineRights && typeof machineRights === 'object') {
     data.rights = machineRights as StatuslineData['rights']
-    const launched = launchProviderOf(appPtyId)
-    if (launched) tryGetProvider(launched)?.runScreen?.noteRights?.(appPtyId, data.rights!)
   }
   // The provider mapping's own two names (RemoteStatusLine), bounded as every bucket and credit is.
   const limits = machineLimits === undefined ? undefined : (sanitiseUsageBuckets(machineLimits) as UsageBucket[] | null) ?? undefined

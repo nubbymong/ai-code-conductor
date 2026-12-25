@@ -148,6 +148,27 @@ describe('a container tab\'s step: the container is opened only when the command
     await r.pty.ended
   }, 20_000)
 
+  it.each([
+    ['status 0: the container is opened', 0],
+    ['status 3: the refusal names the status', 3],
+  ] as const)('a step so short that its end arrives with the reply to the attach did run (%s)', async (_name, code) => {
+    const r = rig()
+    r.step.output('the command printed this\r\n')
+    r.step.endsBehindAttach = code
+    await until(() => r.exits.length === 1 || r.open.mock.calls.length === 1 || r.shown().includes('Command failed'))
+    expect(r.logs.filter((l) => l.includes('did not run on the machine'))).toEqual([])
+    expect(r.logs).toContain(`[remote-helper] ${ID}: its post-connect command ended on the machine with exit status ${code}`)
+    expect(r.shown()).toContain('the command printed this')
+    if (code === 0) expect(r.open).toHaveBeenCalledTimes(1)
+    else {
+      await until(() => r.refused.mock.calls.length === 1)
+      expect(r.open).not.toHaveBeenCalled()
+      expect(r.refused.mock.calls[0][1]).toBe(stepFailureWhy(code))
+    }
+    r.pty.kill()
+    await r.pty.ended
+  }, 20_000)
+
   it('the words say how the step ended, and a status is never read as another', () => {
     expect(stepFailureWhy(3)).toBe('its config\'s post-connect command ended with exit status 3 on the machine, so nothing was started in its container')
     expect(stepFailureWhy(1)).toContain('exit status 1')
@@ -167,6 +188,8 @@ describe('a container tab\'s step: the container is opened only when the command
     expect(r.refused).not.toHaveBeenCalled()
     expect(r.shown()).not.toContain('Command failed')
     expect(r.logs.some((l) => l.includes('its post-connect command ended on the machine'))).toBe(false)
+    // And one line of the app's own says how the tab ended: the command did not run, and with what status its start ended.
+    expect(r.logs).toContain(`[remote-helper] ${ID}: its post-connect command did not run on the machine; the tab ends with that start's exit status ${r.exits[0]}`)
     expect(r.step.attached).toBeNull()
   })
 

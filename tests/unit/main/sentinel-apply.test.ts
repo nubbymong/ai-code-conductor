@@ -55,6 +55,9 @@ describe('a proposed model name follows the picker\'s rule (a Claude Code family
       expect(r.error).toBe(RULE)
     })
   }
+  it('takes an id of 64 characters: a proposal types nothing into a session', () => {
+    expect(check({ ...claudeEntry, id: 'c'.repeat(64), patterns: ['zz-new-only'] })).toMatchObject({ ok: true })
+  })
   it('takes ordinary ids and aliases, the bracketed context-size form included', () => {
     expect(check(claudeEntry).ok).toBe(true)
     expect(check({ ...claudeEntry, id: 'claude-new-1[1m]' }).ok).toBe(true)

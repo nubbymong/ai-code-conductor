@@ -21,6 +21,8 @@
 // Not checked here: where main's door and the live check get their clock (tests/unit/main/codex-held-screen.test.ts,
 // tests/unit/scripts/remote-helper-e2e-job.test.ts).
 import { describe, it, expect } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { createCodexTitleWatch, codexTitleStanding, CODEX_TITLE_STALE_MS, CODEX_TITLE_LONE_MS, CODEX_TITLE_TEXT_MAX, codexTitleBusy } from '../../../src/shared/codex-screen'
 
 const ESC = '\x1b'
@@ -479,7 +481,47 @@ describe('a lone spinner frame after a title at rest is no turn after CODEX_TITL
     expect(w.watch.read(SPIN_A)).toBeNull()
   })
 
-  it('frames that go on are a turn: two or more keep the long limit, set every few hundred milliseconds or not', () => {
+  // A Windows run recorded two frames, not one: the title at rest at 10,714 ms, frames at 10,726 and 10,812 ms, then
+  // nothing, at an empty prompt that took no picture and no text for the long limit.
+  it('the recorded order (rest, two frames 12 and 98 ms later, silence): the same leftover, none from the short limit on', () => {
+    const w = watched()
+    w.watch.feed(OSC0(REST))
+    w.move(12)
+    w.watch.feed(OSC0(SPIN_A))
+    w.move(86)
+    w.watch.feed(OSC0(SPIN_B))
+    expect(w.watch.read(SPIN_B)).toBe(SPIN_B)
+    w.move(CODEX_TITLE_LONE_MS - 1)
+    expect(w.watch.read(SPIN_B)).toBe(SPIN_B)
+    w.move(1)
+    expect(w.watch.read(SPIN_B)).toBeNull()
+  })
+
+  it.each([[300, 'the same leftover', null], [301, 'a turn', SPIN_B]] as const)('a last frame %i ms after the title at rest: %s', (at, _what, after) => {
+    const w = watched()
+    w.watch.feed(OSC0(REST))
+    w.move(12)
+    w.watch.feed(OSC0(SPIN_A))
+    w.move(at - 12)
+    w.watch.feed(OSC0(SPIN_B))
+    w.move(CODEX_TITLE_LONE_MS)
+    expect(w.watch.read(SPIN_B)).toBe(after)
+  })
+
+  it('frames that go on past 300 ms after the title at rest are a turn, and keep the long limit', () => {
+    const w = watched()
+    w.watch.feed(OSC0(REST))
+    for (const [i, step] of [12, 86, 100, 100, 100].entries()) {
+      w.move(step)
+      w.watch.feed(OSC0(i % 2 ? SPIN_B : SPIN_A))
+    }
+    w.move(CODEX_TITLE_STALE_MS - 1)
+    expect(w.watch.read(SPIN_A)).toBe(SPIN_A)
+    w.move(1)
+    expect(w.watch.read(SPIN_A)).toBeNull()
+  })
+
+  it('frames that go on are a turn, set every few hundred milliseconds or not', () => {
     const w = watched()
     w.watch.feed(OSC0(REST))
     for (let i = 0; i < 40; i++) {
@@ -577,7 +619,7 @@ describe('a lone spinner frame after a title at rest is no turn after CODEX_TITL
     expect(w.watch.read(SPIN_A)).toBeNull()
   })
 
-  it('alone() says whether the last title set is one frame after a title at rest', () => {
+  it('alone() says whether the last title set is a frame left straight behind a title at rest', () => {
     const w = watched()
     expect(w.watch.alone()).toBe(false)
     w.watch.feed(OSC0(SPIN_A))
@@ -587,6 +629,9 @@ describe('a lone spinner frame after a title at rest is no turn after CODEX_TITL
     w.watch.feed(OSC0(SPIN_A))
     expect(w.watch.alone()).toBe(true)
     w.watch.feed(OSC0(SPIN_B))
+    expect(w.watch.alone()).toBe(true)
+    w.move(301)
+    w.watch.feed(OSC0(SPIN_A))
     expect(w.watch.alone()).toBe(false)
   })
 
@@ -626,7 +671,8 @@ describe('a lone spinner frame after a title at rest is no turn after CODEX_TITL
 //  - the first read of a session, which has no earlier title to differ from: the session's opening, by design.
 // Everything else is exact: the time since the title was set, after every step, and what the reader is given at every read.
 // A spinner the output set as the first one after a title at rest, with no change unseen since, is none from
-// CODEX_TITLE_LONE_MS; any other spinner from CODEX_TITLE_STALE_MS (#859).
+// CODEX_TITLE_LONE_MS; frames within 300 ms of that title at rest count as that first one. Any other spinner is none from
+// CODEX_TITLE_STALE_MS (#859).
 
 /** mulberry32: a small seeded generator. */
 function seeded(seed: number): () => number {
@@ -690,15 +736,18 @@ function play(make: WatchMaker, seed: number, steps: number): Played {
   /** What the last title set since the last read was, and the text of the last title the output set. */
   let lastKind: 'shown' | 'hidden' | null = null
   let lastShownText: string | undefined
-  /** The spinners the output set since its last title at rest (undefined: none at rest yet, or a change unseen since). */
+  /** The spinners the output set since its last title at rest, those within 300 ms of it counted as one (undefined:
+   *  none at rest yet, or a change unseen since), and when that title was set. */
   let refSpins: number | undefined
+  let refRestAt = 0
   /** A title chunk delivered in two: the second piece, and whether the title ends in it. */
   let tail: { rest: string; text: string; endsInTail: boolean } | null = null
   const fail = (what: string): void => { if (!out.failure) out.failure = `seed ${seed} step ${out.steps}: ${what}` }
 
   const shown = (text: string): void => {
     title = text; refSetAt = t; lastShownText = text; lastKind = 'shown'
-    refSpins = !codexTitleBusy(text) ? 0 : refSpins === undefined ? undefined : refSpins + 1
+    if (!codexTitleBusy(text)) { refSpins = 0; refRestAt = t }
+    else if (refSpins === 0 || (refSpins !== undefined && t - refRestAt > 300)) refSpins++
   }
   const frame = (text: string, osc: string, end: string): string => `${ESC}]${osc};${text}${end}`
   /** A look: the title the holder's screen carries (by default the standing one; an answer taken earlier carries an older one). */
@@ -861,5 +910,15 @@ describe('property: the clock holds the moment the title was set (random sequenc
     ['a lone frame held for the long limit', noLoneLimit],
   ] as const)('fails for %s', (_name, make) => {
     expect(totals(make).failure, 'the sequences must catch it').toBeDefined()
+  })
+})
+
+// The conformance suites drive a real Codex, so they run on CI only. A wait there that reads the raw title takes a spinner left standing for a
+// turn that runs, and waits out its whole time on a composer that is empty and ready (run 51571125075, Codex 0.153.4 on Windows).
+describe('the conformance suites\' waits for a ready composer', () => {
+  it.each(['codex-real-cli-conformance.test.ts', 'codex-rights-conformance.ts'])('%s reads the title as the app does, by its clock', (suite) => {
+    const src = readFileSync(resolve(__dirname, '../../integration', suite), 'utf8')
+    expect(src.match(/const (?:r|again) = readCodexScreen\([^\n]*\{ title \}\)/g) ?? []).toEqual([])
+    expect(src).toContain('createCodexTitleWatch()')
   })
 })

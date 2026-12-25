@@ -6,7 +6,9 @@
 
 import { join } from 'path'
 import { readFileSync, existsSync, unlinkSync, renameSync, copyFileSync, lstatSync } from 'fs'
+import { readFile } from 'fs/promises'
 import { getConfigDir, ensureConfigDir, migrateConfigToProviderShape } from './config-manager'
+import { unknownAssistantOf } from '../shared/providers/ids'
 import { logInfo, logError } from './debug-logger'
 import { atomicWriteFileSync, atomicWriteFileDurable } from './atomic-write'
 import { forgetHardenedDir } from './account-profiles'
@@ -450,6 +452,39 @@ export function durableSavesSettled(maxMs: number): Promise<boolean> {
 }
 
 /**
+ * 2.1.3-beta.43 (FLT43 PR 6): every tab id the saved state holds, its tabs and
+ * the cards of sessions left running, for the start sweep of browser profiles
+ * nothing can come back to (webview-manager.ts). `null` when that cannot be
+ * known, and the sweep then removes nothing: no file, a clear still owed, a file
+ * that cannot be read or does not parse, or one not of the shape this version
+ * writes (no time of saving, no list of cards, an entry with no id, a tab with
+ * no provider). Only reads: no latch, no move aside.
+ */
+export async function readSavedTabIds(): Promise<string[] | null> {
+  if (clearStillOwed()) return null
+  let text: string
+  try {
+    text = await readFile(getSessionStateFile(), 'utf-8')
+  } catch {
+    return null
+  }
+  const state = parseSessionStateText(text)
+  if (!state || typeof state.savedAt !== 'number' || !Array.isArray(state.detachedRemotes)) return null
+  const ids: string[] = []
+  for (const s of state.sessions as unknown[]) {
+    const tab = s as { id?: unknown; provider?: unknown } | null
+    if (!tab || typeof tab !== 'object' || typeof tab.id !== 'string' || !tab.id || typeof tab.provider !== 'string') return null
+    ids.push(tab.id)
+  }
+  for (const c of state.detachedRemotes as unknown[]) {
+    const card = c as { sessionId?: unknown } | null
+    if (!card || typeof card !== 'object' || typeof card.sessionId !== 'string' || !card.sessionId) return null
+    ids.push(card.sessionId)
+  }
+  return ids
+}
+
+/**
  * The detached-remote registry as PERSISTED, for main-side consistency checks
  * (#54: does the saved config a renderer names still reach the destination the
  * registry recorded for a session?). Deliberately NOT `loadSessionState()`: that
@@ -520,7 +555,7 @@ export function saveSessionState(state: SessionState): boolean {
  * Parse session-state JSON text into a SessionState, tolerating the two content
  * defects that used to lose the WHOLE saved set (#397 Group 3):
  *   - a missing/non-array `sessions` (it reached the renderer and threw on
- *     `.length`, silently dropping the Resume prompt);
+ *     `.length`, silently dropping the offer to resume);
  *   - the top-level value not being an object at all.
  * Both are treated as UNPARSEABLE (null), not coerced: the caller then tries
  * the .bak, which either recovers the last-good set or moves the corrupt file
@@ -604,7 +639,8 @@ export function loadSessionState(): SessionState | null {
       }
       try {
         const out = migrateConfigToProviderShape(s)
-        if (!s.provider || LEGACY_CLAUDE_FIELDS.some(f => f in s)) dirty = true
+        // An assistant this version does not have: the migration leaves its entry as read, so it is no reason to write.
+        if (!unknownAssistantOf(s.provider) && (!s.provider || LEGACY_CLAUDE_FIELDS.some(f => f in s))) dirty = true
         migratedSessions.push(out)
       } catch (perEntryErr) {
         // Keep the raw entry rather than losing it or nuking the whole set.

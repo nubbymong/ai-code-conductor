@@ -206,7 +206,7 @@
    "id": "D29",
    "what": "What quit and update say of the conversation, for a remote tab that its machine does not keep",
    "state": "same",
-   "why": "Closed in this base by PARI42 PR 4: the update and quit dialogs say what the next start does. A tab through the session helper that its machine does not keep (the hold its start reported: remoteNotKept, or remoteAnchored where its holder ends with its connection; such a tab carries no remoteVia, main marks only a session kept until it is ended) and whose config is SSH Persistent restarts and picks up its conversation (its own kind, sshResumes). A tab under tmux, a Connection SSH tab, which begins a new conversation at the next launch, and a tab on the usual path keep the plain line that says only that they restart; a tab not opened in this run reads Not started, as before."
+   "why": "Here and on a machine alike: the quit and update dialog says nothing of conversations for any tab; it lists the sessions and ticks the ones Keep running keeps (src/renderer/components/KeepRunningDialog.tsx)."
   },
   {
    "id": "D30",
@@ -671,17 +671,19 @@
    "what": "The session's environment",
    "state": "different",
    "natural": true,
-   "why": "Natural, by reason: It runs there. Here: This computer's. On a machine: The machine's: src/main/remote-helper/session.ts. Scan B finds these for the second assistant’s start (src/main/providers/codex/spawn.ts against src/main/providers/codex/remote-launch.ts), each a variable of one side’s own machinery: here the resume list’s program of this computer (CCC_CODEX_EXECUTABLE, CCC_CODEX_PICK_FILE, CCC_CODEX_PICK_DIR_ID, CCC_CODEX_OPEN_ELSEWHERE, CCC_CONFIG_DIR, and CCC_CODEX_RESUME_WORDS, what that list adds to a conversation it resumes, which a machine’s launch writes on its own line after `resume`), the hook forwarder’s file and the session id it names the session by (CCC_CODEX_HOOK_FILE, CLAUDE_MULTI_SESSION_ID), the token of this computer’s tool server (CONDUCTOR_MCP_TOKEN) and, on Windows, the setting that has cmd.exe look programs up on PATH only (NoDefaultCurrentDirectoryInExePath); on a machine the helper’s hook mode names the session and its store (AICC_HELPER_SESSION, AICC_HELPER_STORE, AICC_HELPER_STATUS_FROM) and the tools go through its relay with no token. pty-manager.ts finishes Claude Code’s start with two more of this computer’s own: the app’s config folder for the resume list (CCC_CONFIG_DIR) and the folders the project gate checked, which the resume list may relaunch in (CCC_GATED_DIRS); the second assistant’s start does not pass through that finish, sets the config folder itself (above) and sets nothing for the gate’s folders; a machine has no such list. Claude Code’s own start function (src/main/providers/claude/local-launch.ts) sets one more: the tab’s name (CCC_SESSION_NAME), for the line it types into this computer’s shell, which names the variable after --name so that no shell parses the name; both starts give Claude Code the name with --name, but a direct start on Windows and a machine’s launch (src/main/providers/claude/remote-launch.ts, src/main/session-name-launch.ts) pass it as an argument of their own, so a machine sets no variable for it. On a Windows host the machine’s launch writes that argument into the one line Windows hands the program (session-name-launch.ts remoteSessionNameArgs; src/main/remote-helper/session.ts checkWindowsLineValues and windowsLineArgs), as a direct start writes its own (src/main/claude-direct-launch.ts). Claude Code’s start sets two more of this computer’s own, the twins of the second assistant’s above. On Windows, the setting that has a program looked up only in the folders PATH names in full, never in the project folder (NoDefaultCurrentDirectoryInExePath, src/main/windows-programs.ts withFullyQualifiedProgramLookup, which buildClaudeLocalSpawn in src/main/providers/claude/spawn.ts applies to every Windows start of Claude Code and to the app’s install or update tab). On every system where the resume list runs, the Claude Code the list starts (CCC_CLAUDE_BIN, src/main/spawn-claude-command.ts CLAUDE_BIN_ENV): the line typed for the list sets it (buildClaudeLaunchCommand, in PowerShell or in a POSIX shell), and on Windows a direct start that runs the list sets it too (src/main/claude-direct-launch.ts buildClaudeDirectLaunch), which is where scan B reads it. A machine’s launch sets neither.",
+   "why": "Natural, by reason: It runs there. Here: This computer's. On a machine: The machine's: src/main/remote-helper/session.ts. Scan B finds these for the second assistant’s start (src/main/providers/codex/spawn.ts against src/main/providers/codex/remote-launch.ts), each a variable of one side’s own machinery: here the resume list’s program of this computer (CCC_CODEX_EXECUTABLE, CCC_CODEX_PICK_FILE, CCC_CODEX_PICK_DIR_ID, CCC_CODEX_OPEN_ELSEWHERE, CCC_CONFIG_DIR, CCC_CODEX_RESUME_WORDS, what that list adds to a conversation it resumes, which a machine’s launch writes on its own line after `resume`, and CCC_CODEX_EXECUTABLE_ARGS, what goes before every argument of the Codex it starts: on Windows an npm or pnpm install is node with the package’s entry, src/main/providers/codex/codex-start.ts), for that same install on Windows the NODE_PATH pnpm’s own launcher sets (NODE_PATH), the hook forwarder’s file and the session id it names the session by (CCC_CODEX_HOOK_FILE, CLAUDE_MULTI_SESSION_ID), the token of this computer’s tool server (CONDUCTOR_MCP_TOKEN) and, on Windows, the setting that has cmd.exe look programs up on PATH only (NoDefaultCurrentDirectoryInExePath); on a machine the helper’s hook mode names the session and its store (AICC_HELPER_SESSION, AICC_HELPER_STORE, AICC_HELPER_STATUS_FROM) and the tools go through its relay with no token. pty-manager.ts finishes Claude Code’s start with two more of this computer’s own: the app’s config folder for the resume list (CCC_CONFIG_DIR) and the folders the project gate checked, which the resume list may relaunch in (CCC_GATED_DIRS); the second assistant’s start does not pass through that finish, sets the config folder itself (above) and sets nothing for the gate’s folders; a machine has no such list. Claude Code’s own start function (src/main/providers/claude/local-launch.ts) sets one more: the tab’s name (CCC_SESSION_NAME), for the line it types into this computer’s shell, which names the variable after --name so that no shell parses the name; both starts give Claude Code the name with --name, but a direct start on Windows and a machine’s launch (src/main/providers/claude/remote-launch.ts, src/main/session-name-launch.ts) pass it as an argument of their own, so a machine sets no variable for it. On a Windows host the machine’s launch writes that argument into the one line Windows hands the program (session-name-launch.ts remoteSessionNameArgs; src/main/remote-helper/session.ts checkWindowsLineValues and windowsLineArgs), as a direct start writes its own (src/main/claude-direct-launch.ts). Claude Code’s start sets two more of this computer’s own, the twins of the second assistant’s above. On Windows, the setting that has a program looked up only in the folders PATH names in full, never in the project folder (NoDefaultCurrentDirectoryInExePath, src/main/windows-programs.ts withFullyQualifiedProgramLookup, which buildClaudeLocalSpawn in src/main/providers/claude/spawn.ts applies to every Windows start of Claude Code and to the app’s install or update tab). On every system where the resume list runs, the Claude Code the list starts (CCC_CLAUDE_BIN, src/main/spawn-claude-command.ts CLAUDE_BIN_ENV): the line typed for the list sets it (buildClaudeLaunchCommand, in PowerShell or in a POSIX shell), and on Windows a direct start that runs the list sets it too (src/main/claude-direct-launch.ts buildClaudeDirectLaunch), which is where scan B reads it. A machine’s launch sets neither. On this computer a session on an added account, and a sign-in tab, also name, for the line typed into its shell or PowerShell, what that line clears before it starts the CLI (CCC_LEFT_OUT, src/main/terminal-launch-line.ts, set by Claude Code’s own start function and, for a sign-in tab, src/main/local-sign-in-tab.ts). A machine’s start is not that line and sets no such variable.",
    "scans": [
     "B:claude:env:CCC_CLAUDE_BIN",
     "B:claude:env:CCC_CONFIG_DIR",
     "B:claude:env:CCC_GATED_DIRS",
+    "B:claude:env:CCC_LEFT_OUT",
     "B:claude:env:CCC_SESSION_NAME",
     "B:claude:env:NoDefaultCurrentDirectoryInExePath",
     "B:codex:env:AICC_HELPER_SESSION",
     "B:codex:env:AICC_HELPER_STATUS_FROM",
     "B:codex:env:AICC_HELPER_STORE",
     "B:codex:env:CCC_CODEX_EXECUTABLE",
+    "B:codex:env:CCC_CODEX_EXECUTABLE_ARGS",
     "B:codex:env:CCC_CODEX_HOOK_FILE",
     "B:codex:env:CCC_CODEX_OPEN_ELSEWHERE",
     "B:codex:env:CCC_CODEX_PICK_DIR_ID",
@@ -690,6 +692,7 @@
     "B:codex:env:CCC_CONFIG_DIR",
     "B:codex:env:CLAUDE_MULTI_SESSION_ID",
     "B:codex:env:CONDUCTOR_MCP_TOKEN",
+    "B:codex:env:NODE_PATH",
     "B:codex:env:NoDefaultCurrentDirectoryInExePath"
    ]
   },
@@ -793,6 +796,14 @@
    "closes": "later",
    "why": "Here a start folder or a TMPDIR written in another letter case than the disk's is given to Codex in the disk's spelling (codexStartFolder, #867). On a Windows machine over SSH neither is corrected: Codex is started there in the folder as it was given, with the machine's own TMPDIR.",
    "scans": ["B:codex:env:TMPDIR"]
+  },
+  {
+   "id": "N12",
+   "what": "The warning Codex shows for an effort or an approver given at the start",
+   "state": "different",
+   "issues": [889],
+   "closes": "later",
+   "why": "Since 2.1.3-beta.43 (#879) a new Codex conversation on this computer can start with no -c for its effort or approver where config.toml already says the same, so Codex shows no warning for it (src/main/providers/codex/start-files.ts). On a machine over SSH the start sends both as before (codexRemoteArgs), so a tab there still shows it from 0.179.0. What closes it: the machine's helper reads the machine's config.toml at the start."
   },
   {
    "id": "S1",
@@ -1095,7 +1106,8 @@
     "N8",
     "N9",
     "N10",
-    "N11"
+    "N11",
+    "N12"
    ],
    "why": "A start is built by one function here and by another there, so the settings, permissions, variables and flags each gives, and every name scan B finds, fall under this kind; it is the same only when the two builders give the same."
   },
@@ -1708,13 +1720,6 @@
    "why": "The services panel asks the helper which tabs on other machines are held, so only remote tabs and their partner ids are asked."
   },
   {
-   "file": "src/renderer/components/ConductorServicesPanel.tsx",
-   "in": "usageNames",
-   "asks": "s.sessionType !== 'ssh'",
-   "entry": "K12",
-   "why": "The usage names of a machine’s account list only tabs on other machines that are still alive and on that machine."
-  },
-  {
    "file": "src/renderer/components/KeepRunningDialog.tsx",
    "in": "sshKeptIds",
    "asks": "t.sessionType === 'ssh'",
@@ -1722,23 +1727,16 @@
    "why": "The close dialog lists which remote tabs keep running (the machine holds them); local tabs end. Natural difference D73."
   },
   {
-   "file": "src/renderer/components/KeepRunningDialog.tsx",
-   "in": "keptCount",
+   "file": "src/renderer/components/SessionChips.tsx",
+   "in": "useChipMachines",
    "asks": "t.sessionType === 'ssh'",
    "entry": "D73",
-   "why": "The count of kept sessions at close or update counts remote tabs that keep running, and for an update also the local agents and terminals."
-  },
-  {
-   "file": "src/renderer/components/KeepRunningDialog.tsx",
-   "in": "KeepRunningDialog",
-   "asks": "t.sessionType === 'ssh'",
-   "entry": "D73",
-   "why": "The dialog loads the host accounts when any tab is on another machine, so the machine’s name and account can be shown next to the kept tab."
+   "why": "The close dialog and the Resume sessions window load the host accounts when any tab is on another machine, so a chip names it as the user did."
   },
   {
    "file": "src/renderer/components/LogsButton.tsx",
    "in": "dimTitle",
-   "asks": "case 'ssh': { const where = machineName || remoteHost return where ? `${where}: not read` : 'Not read' }",
+   "asks": "case 'ssh': return transcriptsNotRead(machineName, remoteHost)",
    "entry": "K11",
    "why": "The Transcripts button’s tooltip for a session on another machine says the transcript is not read and names the machine; a local session’s says what its transcript has. A listed difference: transcripts are missing for a machine (D25)."
   },
@@ -2175,10 +2173,10 @@
   },
   {
    "file": "src/renderer/components/services/servicesModel.ts",
-   "in": "endedTabsByMachine",
-   "asks": "s.sessionType !== 'ssh'",
+   "in": "startedSshTab",
+   "asks": "s.sessionType === 'ssh'",
    "entry": "K13",
-   "why": "The services model counts ended remote tabs under their machine, since only a tab on a machine belongs to one."
+   "why": "Only a tab on another machine belongs to one: the Services page counts a machine’s ended tabs under it, asks which tabs are open there to keep its last figures while it is away, and names them in its sessions block. This computer’s come from the helper’s own status."
   },
   {
    "file": "src/renderer/components/session/SessionGitHubConfig.tsx",
@@ -2884,20 +2882,6 @@
   },
   {
    "file": "src/renderer/utils/closeDialogText.ts",
-   "in": "sshResumes",
-   "asks": "t.sessionType !== 'ssh'",
-   "entry": "D29",
-   "why": "Whether a tab on a machine starts again on its conversation at the next launch: only a remote tab through the session helper, with its config SSH Persistent, that its machine does not keep (it reads the hold the start reported, not the mark of a kept session), and not under tmux. A local tab resumes by its own line."
-  },
-  {
-   "file": "src/renderer/utils/closeDialogText.ts",
-   "in": "sshResumes",
-   "asks": "!t.sshConfig",
-   "entry": "D29",
-   "why": "The same rule needs the connection record; with none the tab is not this kind."
-  },
-  {
-   "file": "src/renderer/utils/closeDialogText.ts",
    "in": "sshKeepsRunning",
    "asks": "t.sessionType !== 'ssh'",
    "entry": "D73",
@@ -2916,13 +2900,6 @@
    "asks": "t.sessionType === 'local'",
    "entry": "D73",
    "why": "The update question lists the local tabs that are not transient: a local tab ends with the update, a remote one is kept by the machine."
-  },
-  {
-   "file": "src/renderer/utils/closeDialogText.ts",
-   "in": "closeDialogCounts",
-   "asks": "t.sessionType === 'ssh'",
-   "entry": "D72",
-   "why": "The close counts: a remote agent tab is counted to restart, a local agent tab to end."
   },
   {
    "file": "src/renderer/utils/configAccount.ts",

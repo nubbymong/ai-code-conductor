@@ -31,7 +31,7 @@ vi.mock('../../../src/main/providers', () => {
   const provider = { deliverStatusline: () => {}, healGlobalStatusline: () => {} }
   return { getProvider: () => provider, tryGetProvider: () => provider }
 })
-vi.mock('../../../src/main/debug-logger', () => ({ logWarn: () => {}, logInfo: () => {}, logError: () => {}, logDebug: () => {} }))
+vi.mock('../../../src/main/debug-logger', () => ({ logWarn: () => {}, logInfo: () => {}, logError: () => {} }))
 
 const { setHelperAccount, moveHelperAccount, noteHelperLimits, noteHelperSignInMethod, dispatchHelperStatus, noteHelperStart, endHelperAccount, _resetHelperUsageForTest } = await import('../../../src/main/session-signals/helper-status')
 const { setStatusWindow } = await import('../../../src/main/session-signals/status-post')

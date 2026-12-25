@@ -42,7 +42,7 @@
 import * as nodePath from 'node:path'
 import * as nodeOs from 'node:os'
 import { UUID_RE, claudeProjectDirName, type ClaudeLaunchFolderOptions } from './logging/transcript-discovery'
-import { CMD_EXE_LINE_LIMIT, PS_LEGACY_ARGUMENT_PASSING, PS_SET_LOCATION, agentsRef, askPromptRef, startsAsExe, windowsCommandLineLimit } from './terminal-launch-line'
+import { CMD_EXE_LINE_LIMIT, PS_LEGACY_ARGUMENT_PASSING, PS_SET_LOCATION, agentsRef, askPromptRef, leftOutStatement, startsAsExe, windowsCommandLineLimit } from './terminal-launch-line'
 import { escapeForCwdQuote, quoteArgForShell } from '../shared/shell-quote'
 import { sessionNameRef } from './session-name-launch'
 import { findOnWindowsPath, findOnWindowsPathAsync, folderFileTest, pathWalkDeadline, windowsEnvValue, withPathWalkDeadline, type PathWalkInFlight } from './windows-programs'
@@ -125,6 +125,10 @@ export interface BuildClaudeLaunchCommandOptions {
    * the line starts with PS_LEGACY_ARGUMENT_PASSING, as with `agentsFromEnv`.
    */
   nameFromEnv?: boolean
+  /** The session's environment names what the shell clears before the program starts (LEFT_OUT_ENV: a session on an
+   *  added account, or a sign-in tab): the line clears it (leftOutStatement) after its folder change. A boolean: the names never reach this
+   *  builder. */
+  leftOutFromEnv?: boolean
   /** Windows, with `nameFromEnv`: the length of SESSION_NAME_ENV's value,
    *  counted where the agent templates' command line is measured. */
   nameValueLength?: number
@@ -249,7 +253,7 @@ export function expandResumeTargetCwd(cwd: string, home: string): string {
  * Decide whether to launch `claude --resume <uuid>` with an overridden cwd.
  *
  * Encapsulates the path/cwd existence gate (extracted from the old inline block
- * in pty-manager.spawnPty). The provider / discoveryOn gating stays in the
+ * in pty-manager.spawnPty). The provider gating stays in the
  * caller — this function is concerned ONLY with paths.
  *
  * CRITICAL (Fix 1 — deleted-worktree regression guard): the gate stats the
@@ -1172,6 +1176,8 @@ function claudeLaunchLine(opts: BuildClaudeLaunchCommandOptions, counted: (lengt
   // variable (session-name-launch.ts), after the app's own options.
   const nameFlag = opts.nameFromEnv === true ? ` --name ${sessionNameRef(isWin32)}` : ''
   const lead = agentsFromEnv || (isWin32 && nameFlag) ? `${PS_LEGACY_ARGUMENT_PASSING}; ` : ''
+  // What the session's environment names is cleared in the shell, after the shell's own files ran.
+  const clear = opts.leftOutFromEnv === true ? leftOutStatement(isWin32) : ''
   // The app's own options, then the user's words: an option among them that
   // takes a value can never take one of the app's options as that value.
   const userArgsOnLine = claudeUserArgsOnLine(opts.userArgs, isWin32)
@@ -1263,7 +1269,7 @@ function claudeLaunchLine(opts: BuildClaudeLaunchCommandOptions, counted: (lengt
     const length = measured.length + (templates ?? 0) + named + AGENTS_LAUNCHER_ROOM + again
     if (templates !== null && length > limit) throw new Error(agentsTooLongRefusal(length, limit, program))
     counted(length)
-    return `${lead}${PS_SET_LOCATION} -LiteralPath '${escapedCwd}'; ${pre}${run}; exit`
+    return `${lead}${PS_SET_LOCATION} -LiteralPath '${escapedCwd}'; ${clear}${pre}${run}; exit`
   }
   // The picker starts the Claude Code this line would start itself
   // (CLAUDE_BIN_ENV), as an exact resume and a Restart do: the installed one
@@ -1294,7 +1300,7 @@ function claudeLaunchLine(opts: BuildClaudeLaunchCommandOptions, counted: (lengt
     const resumeFlag = ` --resume ${resumeUuid}`
     return isWin32
       ? windowsDirectLine(`& ${quotedBin}${resumeFlag}${agentsFlag}${extraFlags}`)
-      : `cd '${escapedCwd}' && ${quotedBin}${resumeFlag}${agentsFlag}${extraFlags}; exit`
+      : `cd '${escapedCwd}' && ${clear}${quotedBin}${resumeFlag}${agentsFlag}${extraFlags}; exit`
   }
 
   // No-resume behaviour. P1.1: the picker-script branch forwards agentsFlag too
@@ -1356,17 +1362,17 @@ function claudeLaunchLine(opts: BuildClaudeLaunchCommandOptions, counted: (lengt
     // so and starts Claude Code directly. An alias in front of a node on PATH
     // does not hide that node.
     if (quotedPicker && !isWin32) {
-      return `cd '${escapedCwd}' && export ${CLAUDE_BIN_ENV}=${quotedBin} && if { unalias node; command -v node; } >/dev/null 2>&1; then set -- node ${quotedPicker}; else printf '%s\\n' '${RESUME_LIST_SKIPPED_NOTICE}'; set -- "$${CLAUDE_BIN_ENV}"; fi && "$@"${agentsFlag}${extraFlags}; exit`
+      return `cd '${escapedCwd}' && ${clear}export ${CLAUDE_BIN_ENV}=${quotedBin} && if { unalias node; command -v node; } >/dev/null 2>&1; then set -- node ${quotedPicker}; else printf '%s\\n' '${RESUME_LIST_SKIPPED_NOTICE}'; set -- "$${CLAUDE_BIN_ENV}"; fi && "$@"${agentsFlag}${extraFlags}; exit`
     }
     // Fallback: no picker script found, launch Claude directly.
     return isWin32
       ? windowsDirectLine(`& ${quotedBin}${agentsFlag}${extraFlags}`)
-      : `cd '${escapedCwd}' && ${quotedBin}${agentsFlag}${extraFlags}; exit`
+      : `cd '${escapedCwd}' && ${clear}${quotedBin}${agentsFlag}${extraFlags}; exit`
   }
 
   return isWin32
     ? windowsDirectLine(`& ${quotedBin}${agentsFlag}${extraFlags}${promptArg}`)
-    : `cd '${escapedCwd}' && ${quotedBin}${agentsFlag}${extraFlags}${promptArg}; exit`
+    : `cd '${escapedCwd}' && ${clear}${quotedBin}${agentsFlag}${extraFlags}${promptArg}; exit`
 }
 
 /**
@@ -1385,7 +1391,7 @@ function claudeLaunchLine(opts: BuildClaudeLaunchCommandOptions, counted: (lengt
  * as for any shell of that account; pty-manager types this line only under
  * that account's home, never on this computer's own Claude sign-in.
  */
-export function buildClaudeSignInLine(opts: { platform: BuildClaudeLaunchCommandOptions['platform']; cwd: string; claudeBin: string }): string {
+export function buildClaudeSignInLine(opts: { platform: BuildClaudeLaunchCommandOptions['platform']; cwd: string; claudeBin: string; leftOutFromEnv?: boolean }): string {
   return buildClaudeLaunchCommand({
     platform: opts.platform,
     cwd: opts.cwd,
@@ -1394,5 +1400,6 @@ export function buildClaudeSignInLine(opts: { platform: BuildClaudeLaunchCommand
     agentsFlag: '',
     useResumePicker: false,
     pickerScript: null,
+    leftOutFromEnv: opts.leftOutFromEnv,
   })
 }

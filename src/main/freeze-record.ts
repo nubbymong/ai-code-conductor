@@ -45,6 +45,14 @@
 // user's, not a freeze: not recorded, as a sleep of the PC is not. Lines
 // whose v is not 1 (the worker's) are skipped when read back.
 //
+// A CHANGE OF SCREEN (issue #848, window-home.ts): the app is busy then in ways
+// no 2 s freeze shows. From the start of a change to DISPLAY_TAIL_MS after it
+// settles, main's stalls of DISPLAY_STALL_MIN_MS or more and the window's long
+// tasks of its minutes go into ONE line of this file, kind 'display' and v 2,
+// so no reader of freezes counts it (today's list, the week's causes, the perf
+// runs). The line also says how long after the first input the display came
+// back, which is what the window's wait for it is set from.
+//
 // 2.1.3-beta.40 (FRZ40 PR 4): a main-thread record carries cpu { mainMs,
 // lateMs, pcPct }: the main thread's own CPU time inside the stall (the jank
 // detector), the watchdog thread's worst late look in it and the PC's load in
@@ -55,7 +63,7 @@
 import * as path from 'node:path'
 import { promises as fsp } from 'node:fs'
 import type { FreezeEntry } from '../shared/service-health'
-import { onStall, type StallSeen } from './jank-detector'
+import { onStall, onStallFrom, type StallSeen } from './jank-detector'
 import { userWaitedDuring, type StallOp } from './main-thread-ops'
 import type { StackCapture, WatchdogState } from './freeze-watchdog'
 import { onWindowAnsweredAgain, type RendererLongTasks } from './window-watch'
@@ -84,6 +92,14 @@ export const SLEEP_SLACK_MS = 5_000
 const SLEEP_MARKS_MAX = 16
 /** Records written at the quit, at most. */
 const QUIT_MAX = 4
+/** A main stall this long or longer goes into the line of a change of screen. */
+export const DISPLAY_STALL_MIN_MS = 500
+/** Stalls after the change settled that still belong to it. */
+export const DISPLAY_TAIL_MS = 10_000
+/** A line is closed this long after its change began, at the latest. */
+export const DISPLAY_MARK_MAX_MS = 300_000
+/** Stalls one line names at most. */
+const DISPLAY_STALLS_MAX = 10
 
 export type LongTasksReading = RendererLongTasks | null | 'no answer'
 
@@ -266,14 +282,14 @@ export function reportText(rec: FreezeRecord): string {
 /** Characters of the short form at most. */
 const SHORT_MAX = 120
 
-/** What the Services list shows for a freeze: the operations in flight,
- *  else the slowest that overlapped with its time; a window freeze reads
- *  Window. With nothing tracked, the CPU says whose it was (2.1.3-beta.40):
- *  App when the main thread used most of the stall's length itself, PC busy
- *  when it did not and the watchdog thread was late or the PC loaded, else
- *  Not tracked (a wait inside Windows, or no figure). The [jank] line's
- *  wording (its "no IPC call had begun" and the like) stays in `what` and
- *  the report. */
+/** A freeze's cause in a few words, for the week's causes (freeze-week.ts)
+ *  where it names no operation of its own: the operations in flight, else the
+ *  slowest that overlapped with its time; a window freeze reads Window. With
+ *  nothing tracked, the CPU says whose it was (2.1.3-beta.40): App when the
+ *  main thread used most of the stall's length itself, PC busy when it did not
+ *  and the watchdog thread was late or the PC loaded, else Not tracked (a wait
+ *  inside Windows, or no figure). The [jank] line's wording (its "no IPC call
+ *  had begun" and the like) stays in `what` and the report. */
 export function shortWhat(rec: FreezeRecord): string {
   if (rec.kind === 'window') return 'Window'
   const inFlight = (rec.inFlight ?? []).map((o) => o.label).filter((l) => !!l)
@@ -288,7 +304,7 @@ export function shortWhat(rec: FreezeRecord): string {
 }
 
 function entryOf(rec: FreezeRecord): FreezeEntry {
-  return { at: rec.atMs, ms: rec.ms, kind: rec.kind, what: rec.what.slice(0, 300), short: shortWhat(rec), report: reportText(rec) }
+  return { at: rec.atMs, ms: rec.ms, kind: rec.kind, report: reportText(rec) }
 }
 
 const sameDay = (a: number, b: number) => {
@@ -487,6 +503,114 @@ export function recordWindowFreeze(span: { fromMs: number; toMs: number; ms: num
   })
 }
 
+/** The line of one change of screen. */
+export interface DisplayChangeRecord {
+  v: 2
+  kind: 'display'
+  at: string
+  atMs: number
+  /** From its start to when it settled. */
+  ms: number
+  /** Main's stalls in it and just after it. */
+  stalls: Array<{ atMs: number; ms: number; what: string }>
+  /** Stalls past the ones named. */
+  moreStalls: number
+  /** The window's long tasks in its minutes; kept only when one was DISPLAY_STALL_MIN_MS or more. */
+  longTasks: LongTasksReading
+  /** How long after the first input while the screen was gone it came back. */
+  inputToDisplayMs?: number
+  app: string
+}
+
+interface DisplayMark {
+  fromMs: number
+  settledMs: number | null
+  stalls: DisplayChangeRecord['stalls']
+  moreStalls: number
+  inputToDisplayMs?: number
+  unsub: () => void
+  tail: ReturnType<typeof setTimeout> | null
+  max: ReturnType<typeof setTimeout>
+}
+
+let mark: DisplayMark | null = null
+
+function displayStall(s: StallSeen): void {
+  const m = mark
+  if (!m) return
+  const toMs = wall()
+  const fromMs = toMs - s.gapMs
+  // As for a freeze: a long gap with the PC's sleep in it was the sleep.
+  if (s.gapMs >= FREEZE_RECORD_MIN_MS && sleptDuring(fromMs, toMs)) return
+  if (m.stalls.length >= DISPLAY_STALLS_MAX) { m.moreStalls += 1; return }
+  m.stalls.push({ atMs: fromMs, ms: s.gapMs, what: s.label.slice(0, 200) })
+}
+
+function dropDisplayMark(): DisplayMark | null {
+  const m = mark
+  if (!m) return null
+  mark = null
+  m.unsub()
+  if (m.tail) clearTimeout(m.tail)
+  clearTimeout(m.max)
+  return m
+}
+
+/** Write the change's one line (at its end, or at the quit). */
+function closeDisplayMark(): void {
+  const d = deps
+  const m = dropDisplayMark()
+  if (!d || !m) return
+  const toMs = m.settledMs ?? wall()
+  const until = wall()
+  later(async (quick) => {
+    const read = quick ? null : await d.readLongTasks(m.fromMs, until).catch(() => null)
+    const longTasks = read === 'no answer' || (read && read.longestMs >= DISPLAY_STALL_MIN_MS) ? read : null
+    const rec: DisplayChangeRecord = {
+      v: 2,
+      kind: 'display',
+      at: new Date(m.fromMs).toISOString(),
+      atMs: m.fromMs,
+      ms: toMs - m.fromMs,
+      stalls: m.stalls,
+      moreStalls: m.moreStalls,
+      longTasks,
+      ...(m.inputToDisplayMs !== undefined ? { inputToDisplayMs: Math.round(m.inputToDisplayMs) } : {}),
+      app: d.version,
+    }
+    while (JSON.stringify(rec).length > MAX_RECORD_CHARS && rec.stalls.length > 0) { rec.stalls.pop(); rec.moreStalls += 1 }
+    await append(JSON.stringify(rec))
+  })
+}
+
+/** A change of screen began, or settled (window-home.ts). A change that comes
+ *  while the one before is still being listened to joins its line. */
+export function noteDisplayChange(phase: 'started' | 'settled'): void {
+  if (!deps) return
+  if (phase === 'settled') {
+    if (!mark) return
+    mark.settledMs = wall()
+    if (mark.tail) clearTimeout(mark.tail)
+    mark.tail = setTimeout(closeDisplayMark, DISPLAY_TAIL_MS)
+    ;(mark.tail as { unref?: () => void }).unref?.()
+    return
+  }
+  if (mark) {
+    if (mark.tail) clearTimeout(mark.tail)
+    mark.tail = null
+    mark.settledMs = null
+    return
+  }
+  const max = setTimeout(closeDisplayMark, DISPLAY_MARK_MAX_MS)
+  ;(max as { unref?: () => void }).unref?.()
+  mark = { fromMs: wall(), settledMs: null, stalls: [], moreStalls: 0, unsub: onStallFrom(DISPLAY_STALL_MIN_MS, displayStall), tail: null, max }
+}
+
+/** The display came back this long after the first input (window-home.ts). */
+export function noteDisplayAfterInput(ms: number): void {
+  if (mark && Number.isFinite(ms) && ms >= 0) mark.inputToDisplayMs = ms
+}
+
 /** A record line read back, checked: null when it is not one. */
 export function readRecordLine(line: string): FreezeRecord | null {
   let r: unknown
@@ -543,6 +667,7 @@ export function startFreezeRecord(d: FreezeRecordDeps): Promise<void> {
  *  without the slower reads, at most QUIT_MAX of them. */
 export function stopFreezeRecord(): void {
   stopListening()
+  closeDisplayMark()
   const quick = [...pending.values()]
   for (const t of pending.keys()) clearTimeout(t)
   pending.clear()
@@ -562,6 +687,7 @@ export async function _freezeRecordIdleForTest(): Promise<void> {
 /** Test-only: stop, and forget today's freezes. */
 export function _resetFreezeRecordForTest(): void {
   stopListening()
+  dropDisplayMark()
   for (const t of pending.keys()) clearTimeout(t)
   pending.clear()
   sleepMarks = []

@@ -769,17 +769,21 @@ export function mergeProjectGateResults(
  * folder left out and why.
  *
  * A candidate that is one of `launchDirs` is skipped (already gated as the
- * launch's own), and candidates are de-duplicated, by `sameFolder`: the same
- * path, or on Windows a path that differs only in case and that the disk
+ * launch's own), and candidates are de-duplicated: a folder already seen is the
+ * same path, or on Windows a path that differs only in case and that the disk
  * resolves to the same real path. Names are compared case-blind on Windows
  * because the configured folder arrives in whatever case the user typed and
  * git lists it in the case on disk; the real path is asked as well because a
  * folder made case-sensitive (fsutil, or one WSL created) can hold two
  * worktrees whose names differ only in case, and each of those is gated on
  * its own. A path whose real path cannot be read is gated. The real paths are
- * asked within the gate's own deadline, and never for a network path, which
- * is compared by its spelling alone; no answer in time counts as not the same
- * folder, so that candidate is gated on its own as well. On Windows a clean
+ * asked only when both folders' own gate answered clean (a launch folder's
+ * answer is `launchVerdict`; a candidate is gated before it is compared), so
+ * a drive that stopped answering is never asked again: otherwise the two are
+ * compared by their spelling alone. The gate never finds a network path clean
+ * (it reads none), so no real path is asked for one here either. They are
+ * asked within the gate's own deadline; no answer in time counts as not the
+ * same folder. On Windows a clean
  * sibling whose name differs only in case from one the gate did not find
  * clean (`leftOut`) is not handed to the picker either, and the log says why.
  * A sibling left out only because it has no folder (below) does not keep out
@@ -837,12 +841,13 @@ export async function gatePickerSiblingDirs(
   // Which launch folders the disk may be asked about, decided before anything
   // below awaits, so the answers read are the ones the caller's own gate left.
   const seen: string[] = launchDirs.filter((d) => typeof d === 'string')
-  const askFolder = seen.map((dir, i) => i > 0 && !isUncPath(dir) && launchVerdict(dir)?.status === 'clean')
-  const sameFolder = async (a: string, b: string): Promise<boolean> => {
-    if (a === b) return true
-    if (fold(a) !== fold(b)) return false
-    // A network path is not read here either: compared by its spelling alone.
-    if (isUncPath(a) || isUncPath(b)) return false
+  // Which folders' own gate answered clean: the disk is asked about no other.
+  const answeredClean = new Set(seen.filter((dir) => launchVerdict(dir)?.status === 'clean'))
+  const askFolder = seen.map((dir, i) => i > 0 && !isUncPath(dir) && answeredClean.has(dir))
+  // Whether two folders whose names differ only in capitals are one folder on
+  // disk. Both have answered clean, or they are not asked and are two.
+  const sameRealFolder = async (a: string, b: string): Promise<boolean> => {
+    if (!answeredClean.has(a) || !answeredClean.has(b)) return false
     const real = await Promise.race([
       Promise.all([realpath(a), realpath(b)]),
       sleep(PROJECT_GATE_DEADLINE_MS).then(() => null),
@@ -864,12 +869,16 @@ export async function gatePickerSiblingDirs(
     else reasons.push({ dir, why: noFolder })
   }
   for (const dir of candidates) {
-    if (typeof dir !== 'string' || dir.length === 0) continue
-    let known = false
-    for (const s of seen) if (await sameFolder(s, dir)) { known = true; break }
-    if (known) continue
-    seen.push(dir)
+    if (typeof dir !== 'string' || dir.length === 0 || seen.includes(dir)) continue
+    const twins = seen.filter((s) => fold(s) === fold(dir))
     const result = await gate(dir)
+    if (result.status === 'clean') {
+      answeredClean.add(dir)
+      let known = false
+      for (const s of twins) if (await sameRealFolder(s, dir)) { known = true; break }
+      if (known) continue
+    }
+    seen.push(dir)
     if (result.status === 'clean') {
       if (await folderInTime(dir)) clean.push(dir)
       else reasons.push({ dir, why: noFolder })
@@ -1004,7 +1013,7 @@ export function recordManagedLaunchPreflight(
     const max = kind === 'probe' ? MAX_PROBE_REPORTS : MAX_REPORTS
     ring.push(report)
     if (ring.length > max) ring.splice(0, ring.length - max)
-    logPreflight(sessionId, preflight)
+    logPreflight(sessionId, profileId, kind, preflight)
     return preflight
   } catch (e) {
     logWarn(`[managed-launch] preflight failed for session ${sessionId}: ${(e as Error)?.message ?? e}`)
@@ -1012,7 +1021,25 @@ export function recordManagedLaunchPreflight(
   }
 }
 
-function logPreflight(sessionId: string, preflight: ManagedLaunchPreflight): void {
+/** The check the app repeats by itself, by its launch id (claude-cli-auth.ts
+ *  passes this name): the sign-in check runs again and again for one account
+ *  and says the same thing each time. */
+export const AUTH_STATUS_LAUNCH_ID = 'auth-status'
+/** What the repeated check last wrote this run, by account. */
+const saidByAccount = new Map<string, string>()
+
+/** The repeated check's lines are written for an account's first check of a run
+ *  and when what they say changes; anything else, every time. */
+function logPreflight(sessionId: string, profileId: string, kind: ManagedLaunchKind, preflight: ManagedLaunchPreflight): void {
+  if (kind === 'probe' && sessionId === AUTH_STATUS_LAUNCH_ID) {
+    // Exactly what the lines below are made of.
+    const said = JSON.stringify([
+      preflight.findings.map((f) => [f.severity, f.id, f.title, f.detail, f.action]),
+      preflight.findings.length === 0 ? preflight.compatibility.found : null,
+    ])
+    if (saidByAccount.get(profileId) === said) return
+    saidByAccount.set(profileId, said)
+  }
   for (const f of preflight.findings) {
     const line = `[managed-launch] session ${sessionId}: ${f.id} -- ${f.title}: ${f.detail}${f.action ? ` -> ${f.action}` : ''}`
     if (f.severity === 'info') logInfo(line)
@@ -1061,4 +1088,5 @@ export function _resetManagedLaunchReportsForTest(): void {
   reports.length = 0
   probeReports.length = 0
   nextSeq = 0
+  saidByAccount.clear()
 }

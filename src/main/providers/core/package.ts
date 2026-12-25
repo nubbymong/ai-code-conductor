@@ -115,8 +115,11 @@ export interface AuthOperationResult {
   providerAuthorityId?: string
   providerLabel?: string
   planLabel?: string
-  /** A sign-out: its CLI ran (whatever followed), so the realm may have
-   *  changed even when the result says why it could not be read back. */
+  /** A sign-out or a sign-in that did not succeed: its CLI ran (whatever
+   *  followed). For a sign-out the realm may then have changed even when the
+   *  result says why it could not be read back; for a sign-in it tells a
+   *  failed run from a try refused before the CLI started. A cancelled sign-in
+   *  does not say it ran, also when its CLI had started. */
   ran?: boolean
 }
 
@@ -403,7 +406,7 @@ export interface ProviderLaunchOperations {
   warmFirstStart?(executable: string): Promise<unknown>
 }
 
-/** A realm's folders the Memory page and Settings, Debug Logging show (P4.4):
+/** A realm's folders the Memory page and Settings, App log show (P4.4):
  *  main only, never sent to a renderer. What is read inside them is checked
  *  by the reader itself (no link, no `.git`, a local folder). */
 export interface ProviderAccountFolders {
@@ -510,10 +513,11 @@ export interface ProviderRemoteReview {
   tooOld(version: string): boolean
   /** The review's argv after the program, for the model and effort main
    *  took from its allow-lists (ADR-031): the review constant and those two
-   *  values, each one whole element, and what the machine's flavour adds
-   *  (`machine`: a Windows machine, 2.1.3-beta.35). Refused for a value the
-   *  package would not pass to its CLI. */
-  args(choice: { model?: string; effort?: string }, machine?: { flavour?: 'posix' | 'windows' }): readonly string[] | { refused: string }
+   *  values, each one whole element, in the words the CLI of the machine's
+   *  `version` takes, and what the machine's flavour adds (`machine`: a
+   *  Windows machine, 2.1.3-beta.35). Refused for a value the package would
+   *  not pass to its CLI. */
+  args(choice: { model?: string; effort?: string }, machine?: { flavour?: 'posix' | 'windows'; version?: string | null }): readonly string[] | { refused: string }
   /** What the CLI printed on its standard output, read to the review; with
    *  `models`, the models its output names as having answered (2.1.3-beta.25
    *  plan phase 4: Claude Code's result does). */
@@ -859,6 +863,11 @@ export interface ProviderPackage {
   /** Present when the user's own settings of the program reach an account the app added. The harness claim says so
    *  at each place (the checklist's settings item), or names the gap. */
   readonly settings?: ProviderSettingsPart
+  /** The names of the files its program leaves at the top of a home folder it ran in when a write of its own did not
+   *  finish or failed: normally a part-written file, but a program can keep the new content there after a failed write.
+   *  Each the whole name, anchored, with no flags. The app does not bring one into an account home, and removes one there
+   *  once it is thirty days old (leftover-sweep.ts). */
+  readonly homeLeftovers?: readonly RegExp[]
   readonly setup?: ProviderSetupOperations
   readonly auth?: ProviderAuthOperations
   /** Present when the provider's accounts launch through the accounts

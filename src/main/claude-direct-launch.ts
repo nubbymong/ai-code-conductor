@@ -36,7 +36,7 @@
 // way; the whole must fit Windows' 32766 characters.
 import { CLAUDE_BIN_ENV, CLAUDE_RESUME_LIST_SKIPPED_NO_NODE, FULLY_QUALIFIED_FOLDER_PATTERN, AGENTS_LAUNCHER_ROOM, agentsTooLongRefusal, buildClaudeLaunchCommand, openingTextRoom, pickerNodeFor, powerShellWords, type BuildClaudeLaunchCommandOptions, type PickerAnswer } from './spawn-claude-command'
 import { UUID_RE } from './logging/transcript-discovery'
-import { AGENTS_ENV, startsAsExe } from './terminal-launch-line'
+import { AGENTS_ENV, LEFT_OUT_ENV, startsAsExe } from './terminal-launch-line'
 import { SESSION_NAME_ENV } from './session-name-launch'
 import { logInfo } from './debug-logger'
 import { profileForLaunch, withProfileDifference, type ProfileForLaunch, type ProfileReading } from './login-env'
@@ -259,6 +259,9 @@ export interface ClaudeDirectStartInputs extends ClaudeDirectLaunchOptions {
   /** Ask Conductor's git rule (pty-manager askGitEnvironment), applied again
    *  after the profile's difference; null for any other launch. */
   askGit: ((env: Record<string, string>) => NodeJS.ProcessEnv) | null
+  /** Names the profile is never taken from (a session on an added account:
+   *  what decides who signs in, as its assistant lists it). */
+  leftOut?: readonly string[]
 }
 
 /** The program a direct start's PTY starts, node-pty's arguments for it (the
@@ -284,7 +287,7 @@ export interface ClaudeDirectStart {
 export function claudeDirectStart(i: ClaudeDirectStartInputs): ClaudeDirectStart {
   const direct = buildClaudeDirectLaunch({ ...i, askQuestion: i.env.CCC_ASK_PROMPT })
   if (i.agents) logInfo(`[pty] Agents for ${i.sessionId}: --agents on the command line (${JSON.stringify(i.agents).length} characters)`)
-  let env: Record<string, string> = withProfileDifference(i.env, process.env, i.way.direct ? i.way.reading : null)
+  let env: Record<string, string> = withProfileDifference(i.env, process.env, i.way.direct ? i.way.reading : null, i.leftOut)
   for (const [name, value] of Object.entries(direct.env)) {
     for (const k of Object.keys(env)) if (k.toUpperCase() === name.toUpperCase()) delete env[k]
     env[name] = value
@@ -366,6 +369,8 @@ function shellLineOptions(i: ClaudeShellLineInput): BuildClaudeLaunchCommandOpti
     // 2.1.3-beta.34 (lane NS): the tab's name, read off the same environment,
     // so the line names the variable exactly when the spawn set it.
     nameFromEnv: i.env[SESSION_NAME_ENV] !== undefined,
+    // The line clears what the environment names, where it names any.
+    leftOutFromEnv: i.env[LEFT_OUT_ENV] !== undefined,
     nameValueLength: i.env[SESSION_NAME_ENV]?.length,
     // Named in the one log line a skipped resume list writes.
     sessionId: i.sessionId,

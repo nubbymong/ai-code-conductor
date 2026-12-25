@@ -94,9 +94,10 @@ describe('the exec line of a container tab', () => {
 })
 
 describe('the engine\'s password line', () => {
+  // A script whose text is in its command, so that the input holds only what is its own (the first contact's order: first-contact.test.ts).
   const run = async (sudo: ScriptContainer['sudo'], stdin?: Buffer): Promise<Buffer> => {
     const ssh = new FakeSsh({ answer: () => ({ code: 0 }) })
-    await runScript(ssh, TARGET, 'probe', [NONCE, DID, INSTALL], { host: { flavour: 'posix', container: BOX(sudo) }, ...(stdin ? { stdin } : {}) })
+    await runScript(ssh, TARGET, 'remove', [NONCE, DID, INSTALL], { host: { flavour: 'posix', container: BOX(sudo) }, ...(stdin ? { stdin } : {}) })
     return ssh.calls[0].stdin
   }
 

@@ -274,7 +274,7 @@ describe('the tip about Ask Conductor says card, as the foot of the sidebar draw
     const said = TIPS_LIBRARY.filter((t) => /Ask Conductor\*{0,2} row\b/i.test(JSON.stringify(t))).map((t) => t.id)
     expect(said).toEqual([])
     const tip = TIPS_LIBRARY.find((t) => JSON.stringify(t).includes('Ask Conductor runs on'))!
-    expect(JSON.stringify(tip)).toContain('**Ask Conductor** card at the foot of the sidebar')
+    expect(JSON.stringify(tip)).toContain('The Ask Conductor card at the foot of the sidebar')
   })
 })
 

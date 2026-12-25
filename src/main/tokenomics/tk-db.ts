@@ -2,6 +2,7 @@ import Database from 'better-sqlite3'
 import type { TkEvent, TkPricing, TkProvider, TkSummary, TkSummaryFilter, TkSessionsQuery, TkSessionsPage, TkSessionDetail, TkAccountPresent } from './tk-types'
 import { tkAccountKeyOk, tkClaudeAccountKeyOk, tkExcludedAccounts, TK_ACCOUNT_NOT_RECORDED } from './tk-types'
 import { tkDailySeriesOf, tkKpisOf, tkTokenSumsSql } from './tk-summary'
+import { TK_COMPACT_PAGE, tkCompactor, tkCompactTurnWriter, tkIsCompact, tkRegisterTurnKey, tkTextTurnWriter, type TkCompactStep } from './tk-compact'
 import type { TkDailyRow, TkLifeRow, TkPrevWeekRow, TkWeekRow } from './tk-summary'
 
 function dayOf(ts: number): string {
@@ -77,10 +78,11 @@ const heatmapUpsert = (name: string) => `INSERT INTO ${name}(bucket,model,priceM
 const DAILY = 'tk_daily2'
 const HEAT = 'tk_heatmap2'
 /** The rollups of schema v1, exactly as a build from before MP9 creates and
- *  writes them, and still written beside the v2 ones: such a build opening
- *  this database after a downgrade prepares its own statements against its
- *  own tables and keeps working, with totals that include what this build
- *  stored. */
+ *  writes them, and written beside the v2 ones while the turns are in the old
+ *  shape: such a build opening this database after a downgrade prepares its own
+ *  statements against its own tables and keeps working, with totals that
+ *  include what this build stored. No older build opens a compact store
+ *  (tk-compact.ts), so these are not written on one; they stay as they are. */
 const V1_DAILY_DDL = `CREATE TABLE IF NOT EXISTS tk_daily (
   day            TEXT NOT NULL,
   model          TEXT NOT NULL,
@@ -220,25 +222,6 @@ CREATE TABLE IF NOT EXISTS tk_files (
   readMark       TEXT    NOT NULL DEFAULT ''
 );
 
-CREATE TABLE IF NOT EXISTS tk_events (
-  dedupKey       TEXT PRIMARY KEY,
-  sessionId      TEXT NOT NULL,
-  provider       TEXT NOT NULL,
-  model          TEXT NOT NULL,
-  priceModel     TEXT NOT NULL,
-  ts             INTEGER NOT NULL,
-  day            TEXT NOT NULL,
-  configId       TEXT,
-  projectDir     TEXT NOT NULL DEFAULT '',
-  inTok          INTEGER NOT NULL,
-  outTok         INTEGER NOT NULL,
-  cacheReadTok   INTEGER NOT NULL,
-  cacheCreateTok INTEGER NOT NULL,
-  accountKey     TEXT NOT NULL DEFAULT ''
-);
-CREATE INDEX IF NOT EXISTS idx_events_session ON tk_events(sessionId);
-CREATE INDEX IF NOT EXISTS idx_events_day ON tk_events(day);
-
 CREATE TABLE IF NOT EXISTS tk_sessions (
   sessionId      TEXT PRIMARY KEY,
   provider       TEXT NOT NULL,
@@ -291,6 +274,29 @@ CREATE TABLE IF NOT EXISTS tk_configs (
 );
 `
 
+/** The stored turns in the shape a store starts in. A store whose turns are in
+ *  the compact shape (tk-compact.ts) has a view of this name instead, and this
+ *  is not run on it. */
+const EVENTS_DDL = `
+CREATE TABLE IF NOT EXISTS tk_events (
+  dedupKey       TEXT PRIMARY KEY,
+  sessionId      TEXT NOT NULL,
+  provider       TEXT NOT NULL,
+  model          TEXT NOT NULL,
+  priceModel     TEXT NOT NULL,
+  ts             INTEGER NOT NULL,
+  day            TEXT NOT NULL,
+  configId       TEXT,
+  projectDir     TEXT NOT NULL DEFAULT '',
+  inTok          INTEGER NOT NULL,
+  outTok         INTEGER NOT NULL,
+  cacheReadTok   INTEGER NOT NULL,
+  cacheCreateTok INTEGER NOT NULL,
+  accountKey     TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_events_session ON tk_events(sessionId);
+`
+
 export interface TkFileCursor {
   path: string
   size: number
@@ -331,9 +337,9 @@ export interface TkFileCursor {
    *  before it reads on from `lastOffset`: a file deleted and made again at
    *  the same path, as long as what was read of the old one or longer, is
    *  told by it and read from its first byte. A cursor from before the mark
-   *  was kept has none and is read on as it always was. An older build
-   *  opening this database names its own columns, so it never sees the mark
-   *  and leaves it as it was. */
+   *  was kept has none and is read on as it always was. An older build that
+   *  opens this database (one not yet made smaller) names its own columns, so
+   *  it never sees the mark and leaves it as it was. */
   readMark?: string
 }
 
@@ -412,6 +418,13 @@ export interface TkDb {
   /** Replay up to `maxRows` more events into the shadow tables. The step
    *  that reaches the end swaps them in, in the same transaction. */
   stepRollupRebuild(maxRows?: number): TkRebuildStep
+  /** TKST43: one step of making the store smaller (tk-compact.ts): a page of
+   *  turns copied and checked, the switch to the compact shape, or the file's
+   *  space given back once `hasRoom` says there is room. Stopped after any
+   *  step, it goes on later; with nothing left it says finished at once. */
+  compactStep(hasRoom: (needBytes: number) => boolean, maxRows?: number): TkCompactStep
+  /** TKST43: the next compactStep takes long: the switch or the VACUUM. */
+  compactSwitchOrVacuumNext(): boolean
   checkpoint(): void
   close(): void
 }
@@ -434,6 +447,10 @@ export function openTkDb(dbPath: string, opts: TkDbOpenOptions = {}): TkDb {
 
 function setUpTkDb(sqlite: Database.Database, opts: TkDbOpenOptions): TkDb {
   sqlite.exec(DDL)
+  tkRegisterTurnKey(sqlite)
+  /** TKST43: the turns are in the compact shape (tk-compact.ts). */
+  let compact = tkIsCompact(sqlite)
+  if (!compact) sqlite.exec(EVENTS_DDL)
 
   // `CREATE TABLE IF NOT EXISTS` leaves an existing tk_files alone, so the
   // per-file streaming state added after the first release has to be grafted
@@ -478,8 +495,9 @@ function setUpTkDb(sqlite: Database.Database, opts: TkDbOpenOptions): TkDb {
   //  - the rollups by account are NEW tables (MP9 round 1, Q-1): tk_daily2,
   //    keyed by account too, and tk_heatmap2, by provider and account too.
   //    The v1 tk_daily and tk_heatmap stay exactly as they were and are
-  //    still written, so a build from before MP9 opening this file after a
-  //    downgrade keeps working on its own tables. The new tables start as
+  //    still written while the turns are in the old shape, so a build from
+  //    before MP9 opening this file after a downgrade keeps working on its
+  //    own tables. The new tables start as
   //    copies of the v1 ones ('' for what was not recorded; the hourly
   //    rollup never recorded its provider) and are rebuilt from the stored
   //    events later, worker-side and in steps (beginRollupRebuild), once
@@ -553,8 +571,9 @@ function setUpTkDb(sqlite: Database.Database, opts: TkDbOpenOptions): TkDb {
   }
   sqlite.exec('CREATE INDEX IF NOT EXISTS idx_sessions_account ON tk_sessions(provider, accountKey)')
 
-  // MP9 round 1 (Q-1): after a downgrade, a build from before MP9 stores
-  // events and writes only its own (v1) rollups. `rollupRowid` says how far
+  // MP9 round 1 (Q-1): after a downgrade, a build from before MP9 (which can
+  // open only a store not yet made smaller) stores events and writes only its
+  // own (v1) rollups. `rollupRowid` says how far
   // the v2 rollups have seen; rows past it were stored by such a build. Its
   // Claude rows of attributed sessions take their account (MP10), and the
   // v2 rollups are rebuilt from the events. Its Codex rows stay not recorded.
@@ -608,7 +627,10 @@ function setUpTkDb(sqlite: Database.Database, opts: TkDbOpenOptions): TkDb {
     // next read, as for a cursor from before the mark was kept.
     readMark: c.readMark ?? '',
   })
-  const countStmt = sqlite.prepare('SELECT COUNT(*) AS n FROM tk_events')
+  // The turns themselves, counted by their own table: a view's count would
+  // join each one's session.
+  const countSql = (): Database.Statement => sqlite.prepare(compact ? 'SELECT COUNT(*) AS n FROM tk_turns' : 'SELECT COUNT(*) AS n FROM tk_events')
+  let countStmt = countSql()
 
   // 2.1.3-beta.40 (FRZ40 PR 4): the number of stored events is COUNTED ONCE (the
   // first time it is asked for), then kept. The worker used to run the COUNT
@@ -632,7 +654,10 @@ function setUpTkDb(sqlite: Database.Database, opts: TkDbOpenOptions): TkDb {
   }
   const forgetEventCount = (): void => { eventTotal = null }
   sqlite.function('tk_forget_event_count', () => { forgetEventCount(); return 0 })
-  sqlite.exec('CREATE TEMP TRIGGER IF NOT EXISTS tk_events_forget_count AFTER DELETE ON tk_events BEGIN SELECT tk_forget_event_count(); END')
+  const watchDeletes = (): void => {
+    sqlite.exec(`CREATE TEMP TRIGGER IF NOT EXISTS tk_events_forget_count AFTER DELETE ON ${compact ? 'tk_turns' : 'tk_events'} BEGIN SELECT tk_forget_event_count(); END`)
+  }
+  watchDeletes()
   /** Runs a write that inserts events and keeps the total with its outcome. */
   const countingInserts = <R>(write: () => R): R => {
     // A transaction of the caller's own: its commit is not seen from here, so the number is counted again.
@@ -651,12 +676,10 @@ function setUpTkDb(sqlite: Database.Database, opts: TkDbOpenOptions): TkDb {
     }
   }
 
-  const insEvent = sqlite.prepare(`INSERT OR IGNORE INTO tk_events
-    (dedupKey,sessionId,provider,model,priceModel,ts,day,configId,projectDir,inTok,outTok,cacheReadTok,cacheCreateTok,accountKey)
-    VALUES (@dedupKey,@sessionId,@provider,@model,@priceModel,@ts,@day,@configId,@projectDir,@inTok,@outTok,@cacheReadTok,@cacheCreateTok,@accountKey)`)
+  /** The insert of a turn and the stamp by its key, for the store's shape. */
   // MP9: a row stored before its account was known is stamped by the re-read
   // of its rollout (same dedup key), never re-stamped once known.
-  const restampEvent = sqlite.prepare("UPDATE tk_events SET accountKey = @accountKey WHERE dedupKey = @dedupKey AND accountKey = ''")
+  let turns = compact ? tkCompactTurnWriter(sqlite) : tkTextTurnWriter(sqlite)
   // MP9 round 1 (B-F2): only a Codex session row: a rollout names its own
   // session id, and one naming a Claude session's never stamps it.
   const restampSession = sqlite.prepare("UPDATE tk_sessions SET accountKey = @accountKey WHERE sessionId = @sessionId AND provider = 'codex' AND accountKey = ''")
@@ -700,6 +723,7 @@ function setUpTkDb(sqlite: Database.Database, opts: TkDbOpenOptions): TkDb {
     let restamped = false
     let lastRowid = 0
     const attributed = new Map<string, string>()
+    turns.begin()
     const sessionAccount = (sessionId: string): string => {
       let key = attributed.get(sessionId)
       if (key === undefined) {
@@ -717,14 +741,14 @@ function setUpTkDb(sqlite: Database.Database, opts: TkDbOpenOptions): TkDb {
       const accountKey = stamped === TK_ACCOUNT_NOT_RECORDED && e.provider === 'claude' ? sessionAccount(e.sessionId) : stamped
       const day = dayOf(e.ts)
       const bucket = bucketOf(e.ts)
-      const info = insEvent.run({ ...e, day, configId, projectDir: e.cwd, accountKey })
+      const info = turns.insert({ ...e, day, configId, projectDir: e.cwd, accountKey })
       if (info.changes === 0) {
         // Dedup hit -> do NOT touch rollups. MP9: a row stored before its
         // account was known is stamped now; the rollups catch up by rebuild.
         // Only by the row's own stamp (its folder's): a session's account
         // never re-stamps a row stored under another session (MP10: a
         // resumed transcript repeats earlier turns under the same keys).
-        if (stamped !== TK_ACCOUNT_NOT_RECORDED && restampEvent.run({ dedupKey: e.dedupKey, accountKey: stamped }).changes > 0) {
+        if (stamped !== TK_ACCOUNT_NOT_RECORDED && turns.restamp(e.dedupKey, stamped) > 0) {
           restampSession.run({ sessionId: e.sessionId, accountKey: stamped })
           restamped = true
         }
@@ -736,9 +760,12 @@ function setUpTkDb(sqlite: Database.Database, opts: TkDbOpenOptions): TkDb {
       upSessionModel.run(e)
       upDaily.run({ ...e, day, configId, accountKey })
       upHeat.run({ ...e, bucket, configId, accountKey })
-      // MP9 round 1 (Q-1): the v1 rollups too, for a build from before MP9.
-      upDailyV1.run({ ...e, day, configId })
-      upHeatV1.run({ ...e, bucket, configId })
+      // MP9 round 1 (Q-1): the v1 rollups too, for a build from before MP9;
+      // none opens a compact store.
+      if (!compact) {
+        upDailyV1.run({ ...e, day, configId })
+        upHeatV1.run({ ...e, bucket, configId })
+      }
     }
     // Once per transaction (MP9 round 1, Q-3).
     if (restamped) { dirtyEpoch++; setMetaStmt.run('rollupsDirty', '1') }
@@ -837,7 +864,8 @@ function setUpTkDb(sqlite: Database.Database, opts: TkDbOpenOptions): TkDb {
     }
     setMetaStmt.run('codexReindex307', 'done')
   })
-  if ((getMetaStmt.get('codexReindex307') as { value?: string } | undefined)?.value !== 'done') {
+  // A compact store has had it: it is changed to that shape only after.
+  if (!compact && (getMetaStmt.get('codexReindex307') as { value?: string } | undefined)?.value !== 'done') {
     try {
       reindex307()
     } catch (err) {
@@ -1113,6 +1141,18 @@ function setUpTkDb(sqlite: Database.Database, opts: TkDbOpenOptions): TkDb {
     return shown?.accountKey ?? ''
   }
 
+  // TKST43: the change to the compact shape. At the switch the turn writes,
+  // the count and the delete watch move to the compact table.
+  const compactor = tkCompactor(sqlite, {
+    log: opts.log,
+    onSwitched: () => {
+      compact = true
+      turns = tkCompactTurnWriter(sqlite)
+      countStmt = countSql()
+      watchDeletes()
+    },
+  })
+
   return {
     raw: sqlite,
     getMeta: (key) => (getMetaStmt.get(key) as { value: string } | undefined)?.value ?? null,
@@ -1383,6 +1423,8 @@ function setUpTkDb(sqlite: Database.Database, opts: TkDbOpenOptions): TkDb {
     rollupsDirty: () => (getMetaStmt.get('rollupsDirty') as { value?: string } | undefined)?.value === '1',
     beginRollupRebuild: () => { beginRebuild() },
     stepRollupRebuild: (maxRows = TK_REBUILD_PAGE) => stepRebuildTxn(Math.max(1, Math.floor(maxRows))),
+    compactStep: (hasRoom, maxRows = TK_COMPACT_PAGE) => compactor.step(hasRoom, maxRows),
+    compactSwitchOrVacuumNext: () => compactor.switchOrVacuumNext(),
     checkpoint: () => { sqlite.pragma('wal_checkpoint(TRUNCATE)') },
     close: () => { sqlite.close() },
   }

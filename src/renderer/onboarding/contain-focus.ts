@@ -6,9 +6,10 @@
 // behind is also made inert (App.tsx); this is the keyboard half, and it holds
 // wherever the surface is rendered.
 //
-// The window-close dialogs (CloseDialog, SshCloseDialog) use it too, as the
-// top layer above all of those (`topmost`): Tab walked out of them into the
-// page behind as well. So does the GitHub sign-in card (OAuthDeviceFlow),
+// The window-close dialogs (KeepRunningDialog, SshCloseDialog) use it too, as
+// the top layer above all of those (`topmost`): Tab walked out of them into the
+// page behind as well. The crash page (ErrorBoundary.tsx) is on that layer and
+// keeps Tab the same way. So does the GitHub sign-in card (OAuthDeviceFlow),
 // drawn in place on the Settings page and on the setup step.
 import { useEffect } from 'react'
 import type { RefObject } from 'react'
@@ -62,7 +63,7 @@ export const TOPMOST_ATTR = 'data-topmost-focus'
 /** Is another topmost surface open after `own` in the document? Topmost
  *  surfaces share one layer (WINDOW_CLOSE_Z), so the later one paints above
  *  and its keys are its own. */
-function laterTopmostOpen(own: Element): boolean {
+export function laterTopmostOpen(own: Element): boolean {
   return Array.from(document.querySelectorAll(`[${TOPMOST_ATTR}]`))
     .some((el) => el !== own && !el.contains(own) && !own.contains(el) && before(own, el) && rendered(el))
 }

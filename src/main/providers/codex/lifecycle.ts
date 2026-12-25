@@ -63,6 +63,8 @@ export interface CodexLaunchBinding {
   sandbox?: CodexSandboxLaunch
   /** #847: how this run's reading of its rights begins; absent: at this launch. */
   rights?: NonNullable<TelemetryOptions['rights']>
+  /** A take-over's: the Codex version its run was started with. */
+  startedVersion?: string
 }
 
 /** A launch's Windows sandbox as its run's sink reads it: the account
@@ -109,8 +111,8 @@ function bindCodexLaunch(binding: CodexLaunchBinding, core: LifecycleCore): void
   // kept with it, so a session kept through an app update counts its own.
   const runPart = building(sessionId, core)
   if (runPart) {
-    runPart.rights = binding.rights?.unknownStart ? undefined : { since: binding.rights?.since ?? codexSpawnTimestamp, ...(binding.rights?.keepsFullAccess ? { full: true as const } : {}) }
-    runPart.cliVersion = binding.sandbox?.version ?? undefined
+    runPart.cliVersion = binding.sandbox?.version ?? binding.startedVersion
+    runPart.rights = binding.rights?.unknownStart ? undefined : { since: binding.rights?.since ?? codexSpawnTimestamp, ...(binding.rights?.keepsFullAccess ? { full: true as const } : {}), ...(runPart.cliVersion ? { version: runPart.cliVersion } : {}) }
   }
   // Start rollout watch-and-claim telemetry. Updates are dispatched to the
   // renderer (statusline:update) identically to how Claude statusline
@@ -181,8 +183,6 @@ function bindCodexLaunch(binding: CodexLaunchBinding, core: LifecycleCore): void
       // remains.
       const decorated = decorateStatuslineWithColour(data)
       if (!win.isDestroyed()) win.webContents.send('statusline:update', decorated)
-      // #847: the composer rule reads the turn's Plan mode from the record.
-      if (data.rights) provider.runScreen?.noteRights?.(sessionId, data.rights)
     },
   )
   const part = building(sessionId, core)
@@ -322,7 +322,7 @@ function codexTakeOver(b: LifecycleTakeOver, launch: { lease: AccountLease; sess
   bindCodexLease(sessionId, launch.lease)
   if (kept.conversation) keepConversation(sessionId, { uuid: kept.conversation, cwd: launchCwd }, launch.lease.accountId, { inferred: false }, core)
   const runScreen = provider.runScreen
-  const colorQueries = bindCodexPane({ sessionId, codexRun: proc, runScreen, cols: b.cols, rows: b.rows, ...codexRunWriters(proc) })
+  const colorQueries = bindCodexPane({ sessionId, codexRun: proc, runScreen, cols: b.cols, rows: b.rows, ...codexRunWriters(proc), version: kept.run?.version })
   // Its output through the one output pipeline (session-output.ts), as its
   // local launch's: the generation guard, then the colour queries answered in
   // main taken out (a chunk of nothing else is dropped whole), the count, the
@@ -339,7 +339,6 @@ function codexTakeOver(b: LifecycleTakeOver, launch: { lease: AccountLease; sess
   // is told it is not known before any line is read, by the delivery a run's facts from another machine take.
   if (!kept.run) {
     deliverStatus({ sessionId, rights: { unknown: true } }, () => win, { usageIsThisComputers: true })
-    runScreen?.noteRights?.(sessionId, { unknown: true })
   }
   bindCodexLaunch({
     win, sessionId, provider, launch, codexCwd: launchCwd, codexSpawnTimestamp: Date.now(),
@@ -352,6 +351,7 @@ function codexTakeOver(b: LifecycleTakeOver, launch: { lease: AccountLease; sess
     resolvedCwd, codexCanvas: { designatedWorktree: codexDesignatedWorktree(resolvedCwd, sessionId), guidance: null }, runProvider: b.launch.id,
     // #847: the kept run's own start; a record with none leaves the mode unknown until a line says it.
     rights: kept.run ? { since: kept.run.since, ...(kept.run.full ? { keepsFullAccess: true } : {}) } : { unknownStart: true },
+    startedVersion: kept.run?.version,
   }, core)
 }
 
@@ -497,6 +497,9 @@ interface OwnRunPart extends LaunchedRunPart {
   /** lastCodexHookRollout: the last rollout its hook named that its watch
    *  took, so the frequent events cost one comparison. */
   lastHookRollout: string | undefined
+  /** #878: rollouts its hooks named that the user did not start (a
+   *  sub-agent's, Codex's own): each is read once a launch. */
+  others: Set<string>
   /** codexAskSessions (P4.3): it runs as Ask Conductor. */
   ask: boolean
   /** codexFolders (C1; round 2, K1, K2; fixer 7b, N1): its folder's
@@ -508,7 +511,7 @@ interface OwnRunPart extends LaunchedRunPart {
 
 const newPart = (): OwnRunPart => ({
   lease: undefined, telemetry: undefined, hookFile: undefined, hooked: false, hooksHeard: false,
-  resumedId: undefined, refusedLogged: false, lastHookRollout: undefined, ask: false, folders: undefined, rights: undefined, cliVersion: undefined,
+  resumedId: undefined, refusedLogged: false, lastHookRollout: undefined, others: new Set(), ask: false, folders: undefined, rights: undefined, cliVersion: undefined,
 })
 
 /** The part a read or a release by the tab's id reaches (the walk's run, the
@@ -673,6 +676,7 @@ export function forgetHooks(sessionId: string, core: LifecycleCore): void {
   part.resumedId = undefined
   part.refusedLogged = false
   part.lastHookRollout = undefined
+  part.others = new Set()
 }
 
 /** P3.10: a session's own hook named conversation `uuid`: P3.6's doubt
@@ -753,8 +757,13 @@ function hookTranscript(sessionId: string, rolloutPath: string, core: LifecycleC
     const kept = keptOf(sessionId, core)
     if (kept) kept.hooksHeard = true
   }
-  if (part.lastHookRollout === rolloutPath) return true
+  if (part.lastHookRollout === rolloutPath || part.others.has(rolloutPath)) return true
   const took = part.telemetry?.noteExactRollout?.(rolloutPath) ?? null
+  if (took === 'not-the-users') {
+    part.others.add(rolloutPath)
+    logInfo(`[pty] Codex session ${sessionId}: a hook named a transcript the user did not start (a sub-agent's or Codex's own); the session stays on its conversation`)
+    return true
+  }
   if (!took) {
     if (!part.refusedLogged) {
       part.refusedLogged = true

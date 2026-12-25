@@ -59,7 +59,7 @@ describe('the vision browser\'s relaunch, read from the app\'s log', () => {
     // The tests are the pieces between the spec's `test('` openers. The read is in the last one that takes a shot of the FIRST app; a test
     // after it takes none of that app. The user's Close all test (2.1.3-beta.40, lane QUITTIME40) closes the first app and reads the quit
     // instead; it launches a second app, and from QWARN40 shoots that app's close dialog, after the first one is gone (an app that is
-    // closed has no vision browser to relaunch): a shot in a test after the read is allowed only after `closeIsolatedApp(ctx)`.
+    // closed has no vision browser to relaunch): a shot in a test after the read is allowed only after `closeIsolatedApp(ctx`.
     const tests = spec.split('\n  test(\'').slice(1)
     const reads = tests.findIndex((t) => t.includes('readVisionRelaunches('))
     const shotAt = (t: string): number => t.search(/\.screenshot\(/)
@@ -67,7 +67,7 @@ describe('the vision browser\'s relaunch, read from the app\'s log', () => {
     for (const after of tests.slice(reads + 1)) {
       const shot = shotAt(after)
       if (shot < 0) continue
-      const closed = after.indexOf('closeIsolatedApp(ctx)')
+      const closed = after.search(/closeIsolatedApp\(ctx[,)]/)
       expect(closed, 'a test after the read that takes a shot closes the first app before it').toBeGreaterThanOrEqual(0)
       expect(closed, 'the first app is closed before the shot').toBeLessThan(shot)
     }

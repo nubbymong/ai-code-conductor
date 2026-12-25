@@ -23,13 +23,17 @@ const SHAPE_CHARS = 120
 /** The most one poll reads, so a log that jumped does not stall the harness (the rest comes next poll). */
 const POLL_BYTES = 8 * 1024 * 1024
 
+/** The fields a line of the app log ends with since 2.1.3-beta.43 (src/main/debug-logger.ts): ` | key=value ...`. */
+const FIELDS = / \| [a-z]+=(?:"[^"]*"|[^\s"]+)(?: [a-z]+=(?:"[^"]*"|[^\s"]+))*\s*$/
+
 /**
- * The shape of one line: what it says, with what changes from line to line taken out. The leading
- * time, paths, ids (uuids and runs of 12 or more hex digits) and numbers go, in that order; what
- * is left is cut at SHAPE_CHARS.
+ * The shape of one line: what it says, with what changes from line to line taken out. The fields it
+ * ends with (which tab, config, machine and account), the leading time, paths, ids (uuids and runs
+ * of 12 or more hex digits) and numbers go, in that order; what is left is cut at SHAPE_CHARS.
  */
 function shapeOf(line) {
   return String(line)
+    .replace(FIELDS, '')
     .replace(/^\s*\[?\d{4}-\d\d-\d\d[T ][\d:.]+Z?\]?\s*/, '')
     .replace(/[A-Za-z]:[\\/][^\s]*/g, '<path>')
     .replace(/(^|[\s=(\[])\/(?:[\w.@-]+\/)+[\w.@-]*/g, '$1<path>')

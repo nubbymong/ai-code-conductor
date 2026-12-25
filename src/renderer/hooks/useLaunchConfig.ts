@@ -7,6 +7,7 @@ import { markSessionForResumePicker } from '../utils/resumePicker'
 import { markAttachOnly } from '../utils/attachOnly'
 import { isClaudeOff, useClaudeOff, CLAUDE_OFF_LAUNCH_REASON, CLAUDE_OFF_WORDS, PERSISTENT_CLAUDE_OFF } from '../lib/claudeOff'
 import { providerOffMessage, providerNotSetUpMessage, refusedTabText } from '../../shared/providers'
+import { unavailableAssistantMessage, unavailableAssistantOf, UNAVAILABLE_ASSISTANT_TAG } from '../../shared/providers/ids'
 import { isOneAtATimeBlocked, alreadyRunningCopy } from '../../shared/multi-spawn-rule'
 import { codexPreference } from '../onboarding/provider-choice'
 import { lastAccountFieldsNow } from '../stores/configAccountsStore'
@@ -41,6 +42,7 @@ export function isConfigLaunchBlocked(
   config: LaunchGateConfig,
   settings: LaunchGateSettings = useSettingsStore.getState().settings,
 ): boolean {
+  if (unavailableAssistantOf(config) !== undefined) return true
   const provider = config.provider ?? 'claude'
   if (provider === 'codex') return codexPreference(settings) !== 'on'
   // Claude Code's on/off is decided in one place (claudeOff.ts), which every
@@ -67,6 +69,8 @@ export function launchBlockedReason(
   settings: LaunchGateSettings = useSettingsStore.getState().settings,
 ): string | undefined {
   if (!isConfigLaunchBlocked(config, settings)) return undefined
+  const missing = unavailableAssistantOf(config)
+  if (missing !== undefined) return unavailableAssistantMessage(missing)
   if ((config.provider ?? 'claude') !== 'codex') return CLAUDE_OFF_LAUNCH_REASON
   return codexPreference(settings) === 'off' ? CODEX_OFF_LAUNCH_REASON : CODEX_NOT_SET_UP_LAUNCH_REASON
 }
@@ -76,6 +80,7 @@ export function launchBlockedTag(
   config: LaunchGateConfig,
   settings: LaunchGateSettings = useSettingsStore.getState().settings,
 ): string {
+  if (unavailableAssistantOf(config) !== undefined) return UNAVAILABLE_ASSISTANT_TAG
   if ((config.provider ?? 'claude') !== 'codex') return CLAUDE_OFF_WORDS
   return codexPreference(settings) === 'off' ? 'Codex off' : 'Codex not set up'
 }
@@ -90,13 +95,16 @@ export function useLaunchGateSettings(): LaunchGateSettings {
 
 /** What a tab of this config reads when it opens while its provider cannot
  *  launch: main's own refusal (accounts-service launchRefusal), as the tab
- *  words it (refusedTabText). Undefined when it can launch. The resume prompt
- *  shows it on a saved session that will reopen so. */
+ *  words it (refusedTabText). Undefined when it can launch. The Resume sessions
+ *  window says it on a saved session that will reopen so. */
 export function launchBlockedTabText(
   config: LaunchGateConfig,
   settings: LaunchGateSettings = useSettingsStore.getState().settings,
 ): string | undefined {
   if (!isConfigLaunchBlocked(config, settings)) return undefined
+  const missing = unavailableAssistantOf(config)
+  // Its sentence says what to do; a Restart would not start it.
+  if (missing !== undefined) return `Not started. ${unavailableAssistantMessage(missing)}`
   if ((config.provider ?? 'claude') !== 'codex') return refusedTabText({ message: providerOffMessage('Claude Code') })
   return refusedTabText({ message: codexPreference(settings) === 'off' ? providerOffMessage('Codex') : providerNotSetUpMessage('Codex') })
 }
@@ -174,9 +182,11 @@ export function liveSessionCount(sessions: readonly Pick<Session, 'kind' | 'neve
  * only replaces.
  */
 export function restartLaunchRefusal(
-  session: Pick<Session, 'neverStarted' | 'configId' | 'kind'>,
+  session: Pick<Session, 'neverStarted' | 'configId' | 'kind'> & Partial<Pick<Session, 'provider' | 'shellOnly'>>,
   configs: ReadonlyArray<Pick<TerminalConfig, 'id' | 'label' | 'allowMultiSpawn'>>,
 ): string | undefined {
+  const missing = unavailableAssistantOf(session)
+  if (missing !== undefined) return unavailableAssistantMessage(missing)
   if (!session.neverStarted || session.kind === 'ask' || !session.configId) return undefined
   const config = configs.find((c) => c.id === session.configId)
   if (!config || !isMultiSpawnLaunchBlocked(config, liveCountForConfig(config.id))) return undefined

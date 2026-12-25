@@ -52,13 +52,16 @@ describe('the one-off Codex account attribution (usage track MP9)', () => {
     fs.rmSync(tmp, { recursive: true, force: true })
   })
 
-  function start(dbPath: string, dirs: Array<{ dir: string; accountKey: string }>, extra: { codexRealmDirsKnown?: boolean } = {}, workerFs?: typeof fs, base: string = tmp) {
+  // previousBuild: the worker stands for a build that left the stored turns as
+  // a table, which the schema edits below then take back to v1.
+  function start(dbPath: string, dirs: Array<{ dir: string; accountKey: string }>, extra: { codexRealmDirsKnown?: boolean; previousBuild?: boolean } = {}, workerFs?: typeof fs, base: string = tmp) {
     const fake = new FakeTkWorkerTransport()
     const msgs: FromTkWorker[] = []
     fake.onMessage((m) => msgs.push(m))
-    const w = createTokenomicsWorker(fake.asWorkerSide(), workerFs ? { fs: workerFs } : {})
+    const { previousBuild, ...open } = extra
+    const w = createTokenomicsWorker(fake.asWorkerSide(), { ...(workerFs ? { fs: workerFs } : {}), ...(previousBuild ? { compact: false } : {}) })
     workers.push(w)
-    fake.post({ type: 'open', dbPath, pricing: PRICING, configs: [], claudeProjectsDir: path.join(base, 'claude'), codexSessionsDir: path.join(base, 'home-codex'), codexRealmSessionsDirs: dirs, ...extra })
+    fake.post({ type: 'open', dbPath, pricing: PRICING, configs: [], claudeProjectsDir: path.join(base, 'claude'), codexSessionsDir: path.join(base, 'home-codex'), codexRealmSessionsDirs: dirs, ...open })
     let qid = 1000
     const ask = async (kind: string, args: Record<string, unknown> = {}): Promise<any> => {
       const id = ++qid
@@ -97,7 +100,7 @@ describe('the one-off Codex account attribution (usage track MP9)', () => {
     const claudeFile = writeClaude(path.join(tmp, 'claude', 'F--proj'), 's-claude')
 
     // The previous build: accounts not recorded (the folders indexed as nobody's).
-    const a = start(dbPath, [{ dir: realmA, accountKey: '' }, { dir: realmB, accountKey: '' }])
+    const a = start(dbPath, [{ dir: realmA, accountKey: '' }, { dir: realmB, accountKey: '' }], { previousBuild: true })
     await a.settle()
     const before = await a.ask('summary')
     expect(before.kpis.lifeToDateCostUsd).toBeCloseTo(3 + 2 + 4 + 5, 5)
@@ -398,7 +401,7 @@ describe('the one-off Codex account attribution (usage track MP9)', () => {
     const dbPath = path.join(tmp, 'tk.db')
     const realmA = path.join(tmp, 'realms', 'a', 'sessions')
     writeRollout(path.join(realmA, '2026', '08', '01'), 'rollout-2026-08-01T00-00-00-a.jsonl', 'cx-a', 3)
-    const a = start(dbPath, [{ dir: realmA, accountKey: '' }])
+    const a = start(dbPath, [{ dir: realmA, accountKey: '' }], { previousBuild: true })
     await a.settle()
     a.w.stop()
     await new Promise((r) => setTimeout(r, 30))
@@ -437,7 +440,7 @@ describe('the one-off Codex account attribution (usage track MP9)', () => {
     writeRollout(path.join(realmA, '2026', '08', '01'), 'rollout-2026-08-01T00-00-00-a.jsonl', 'cx-a', 3)
     writeRollout(path.join(realmA, '2026', '08', '02'), 'rollout-2026-08-02T00-00-00-a.jsonl', 'cx-a2', 1)
     // The previous build indexed both folders, accounts not recorded.
-    const a = start(dbPath, [{ dir: realmA, accountKey: '' }])
+    const a = start(dbPath, [{ dir: realmA, accountKey: '' }], { previousBuild: true })
     await a.settle()
     a.w.stop()
     await new Promise((r) => setTimeout(r, 30))

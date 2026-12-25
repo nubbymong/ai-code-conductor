@@ -8,7 +8,9 @@ import { SID_RE } from '../session-helper/protocol'
 import { localSessionFilesDir } from './local-session-files-dir'
 import { writeSessionTokenFile, isTokenFileNotReady, TOKEN_FILE_NOT_READY } from './session-token-files'
 import { isAskConductorSession } from '../ask-conductor/ask-sessions'
-import { ASK_TOOL_PERMISSIONS, CANVAS_TOOL_PERMISSIONS, sessionSettings } from './session-settings'
+import { ASK_TOOL_PERMISSIONS, CANVAS_TOOL_PERMISSIONS, accountUserSettings, sessionSettings } from './session-settings'
+import { readUserSettingsText } from '../account-settings'
+import type { ProviderSettingsPart } from '../providers/core'
 
 /**
  * Path to the local-session settings file. Mirrors the SSH remote layout
@@ -49,7 +51,8 @@ export function getLocalSessionStatusUrlPath(sessionId: string): string {
 
 /**
  * Seed a local-session settings file as a full clone of the user's
- * ~/.claude/settings.json. Used for hooks/statusLine overrides only --
+ * ~/.claude/settings.json, or, for a session on an added account, of what that
+ * account's copy takes of it. Used for hooks/statusLine overrides only --
  * NOT for mcpServers (claude.exe ignores mcpServers in --settings files).
  *
  * Claude Code's `--settings` flag may either REPLACE user settings entirely
@@ -78,13 +81,18 @@ export interface WriteSessionSettingsOptions {
    *  prompts. Additive only — the user's deny/ask lists are never touched and
    *  a deny still wins under Claude's permission semantics. */
   allowCanvasTools?: boolean
+  /** Set for a session on an added account: the provider's settings part, which the account's copy is written with. The
+   *  user's part is then what that part composes from the user's file, as on another machine (session-settings.ts
+   *  accountUserSettings); without it, the file whole, as this computer's own account and a session on no account have it. */
+  accountSettings?: Pick<ProviderSettingsPart, 'compose'>
 }
 
 /**
  * The sessions whose latest launch got no status line from the app: the
  * Status line switch was off (no resourcesDir), the command could not be set
- * up, the deployed script failed its launch check, or the settings file was
- * not written. Such a session reports no usage figure, so the Usage page
+ * up, the deployed script failed its launch check, the settings file was not
+ * written, or it turns every hook off (disableAllHooks: Claude Code then runs
+ * no status line). Such a session reports no usage figure, so the Usage page
  * fetches its account as it does an account no session uses (account-usage.ts,
  * setLiveUsageSessionReports). Set at each launch's settings
  * write, or read back when a tab takes over a session an update kept running
@@ -92,6 +100,24 @@ export interface WriteSessionSettingsOptions {
  * removed at its end.
  */
 const launchedWithoutAppStatusLine = new Set<string>()
+
+/** The session's settings file as it is now; null where there is none that reads. */
+function readSessionSettings(sessionId: string): { statusLine?: { command?: unknown }; disableAllHooks?: unknown } | null {
+  try {
+    const v = JSON.parse(fs.readFileSync(getLocalSessionSettingsPath(sessionId), 'utf-8')) as unknown
+    return v && typeof v === 'object' ? v : null
+  } catch {
+    return null
+  }
+}
+
+/** Whether the session's settings file turns every hook off (disableAllHooks):
+ *  Claude Code then runs no hook and no status line, so neither can report a
+ *  move. Read from the file, which is what the run was given; false where there
+ *  is none to read. */
+export function sessionHooksDisabled(sessionId: string): boolean {
+  return readSessionSettings(sessionId)?.disableAllHooks === true
+}
 
 /** Whether the session's latest launch got no status line from the app. False
  *  for a session neither launched nor taken over in this run. */
@@ -105,18 +131,13 @@ export function sessionLaunchedWithoutAppStatusLine(sessionId: string): boolean 
  * settings file for it: whether its launch got the app's status line is read
  * back from the settings file that launch wrote and the update kept. The
  * app's statusLine runs the app's script with this session's id
- * (statusline-command.ts); a statusLine of the user's own, none, or a file that
- * does not read counts as without it.
+ * (statusline-command.ts); a statusLine of the user's own, none, a file that
+ * turns every hook off, or one that does not read counts as without it.
  */
 export function noteKeptLaunchStatusLine(sessionId: string): void {
-  let app = false
-  try {
-    const v = JSON.parse(fs.readFileSync(getLocalSessionSettingsPath(sessionId), 'utf-8')) as { statusLine?: { command?: unknown } } | null
-    const command = v && typeof v === 'object' ? v.statusLine?.command : undefined
-    app = typeof command === 'string' && command.includes('claude-multi-statusline.js') && command.includes(` ${sessionId.replace(/[^a-zA-Z0-9_-]/g, '_')}`)
-  } catch {
-    app = false
-  }
+  const v = readSessionSettings(sessionId)
+  const command = v?.statusLine?.command
+  const app = v?.disableAllHooks !== true && typeof command === 'string' && command.includes('claude-multi-statusline.js') && command.includes(` ${sessionId.replace(/[^a-zA-Z0-9_-]/g, '_')}`)
   if (app) launchedWithoutAppStatusLine.delete(sessionId)
   else launchedWithoutAppStatusLine.add(sessionId)
 }
@@ -132,15 +153,19 @@ export function writeLocalSessionSettings(sessionId: string, opts: WriteSessionS
   // junction. The settings.json read below fails closed if the dir is absent.
 
   let shared: Record<string, unknown> = {}
-  try {
-    const sharedPath = path.join(claudeDir, 'settings.json')
-    const raw = fs.readFileSync(sharedPath, 'utf-8')
-    const parsed = JSON.parse(raw) as unknown
-    if (parsed && typeof parsed === 'object') {
-      shared = parsed as Record<string, unknown>
+  const sharedPath = path.join(claudeDir, 'settings.json')
+  if (opts.accountSettings) {
+    shared = accountUserSettings(opts.accountSettings, readUserSettingsText(sharedPath))
+  } else {
+    try {
+      const raw = fs.readFileSync(sharedPath, 'utf-8')
+      const parsed = JSON.parse(raw) as unknown
+      if (parsed && typeof parsed === 'object') {
+        shared = parsed as Record<string, unknown>
+      }
+    } catch {
+      /* shared settings may not exist yet (fresh install) -- start empty */
     }
-  } catch {
-    /* shared settings may not exist yet (fresh install) -- start empty */
   }
 
   // The app's status line, delivered PER-SESSION rather than via a global ~/.claude/settings.json write
@@ -193,6 +218,7 @@ export function writeLocalSessionSettings(sessionId: string, opts: WriteSessionS
   // function a session on another machine is given its settings by (session-settings.ts), so a setting added there reaches both.
   const allowTools = opts.allowCanvasTools ? (isAskConductorSession(sessionId) ? [...CANVAS_TOOL_PERMISSIONS, ...ASK_TOOL_PERMISSIONS] : CANVAS_TOOL_PERMISSIONS) : []
   const sesCfg = sessionSettings(shared, { workflowsOff: !!opts.disableWorkflows, statusLine, allowTools })
+  const hooksOff = sesCfg.disableAllHooks === true
 
   const sesPath = getLocalSessionSettingsPath(sessionId)
   // The launch reports usage only when the app's status line is set AND the
@@ -201,7 +227,9 @@ export function writeLocalSessionSettings(sessionId: string, opts: WriteSessionS
   // It carries no secret until injectHooks writes the hooks into it (the
   // status line's command names the address file, never the address), so it
   // is written straight to its path (session-token-files.ts).
-  if (writeJsonSecurely(sesPath, sesCfg, false, sessionId) === 'written' && appStatusLine) launchedWithoutAppStatusLine.delete(sessionId)
+  if (writeJsonSecurely(sesPath, sesCfg, false, sessionId) === 'written' && appStatusLine && !hooksOff) {
+    launchedWithoutAppStatusLine.delete(sessionId)
+  }
   return sesPath
 }
 

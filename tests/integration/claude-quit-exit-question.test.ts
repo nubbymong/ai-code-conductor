@@ -46,7 +46,7 @@ const h = vi.hoisted(() => ({ logs: [] as string[], keys: [] as unknown[] }))
 vi.mock('../../src/main/remote-helper', () => ({ isRemoteHelperTab: () => false, remoteTabScreen: () => undefined }))
 vi.mock('../../src/main/providers', () => ({ getProvider: () => ({ exitKeys: h.keys }) }))
 vi.mock('../../src/main/debug-logger', () => ({
-  logInfo: (m: string) => { h.logs.push(m) }, logWarn: (m: string) => { h.logs.push(m) }, logError: () => {}, logDebug: () => {},
+  logInfo: (m: string) => { h.logs.push(m) }, logWarn: (m: string) => { h.logs.push(m) }, logError: () => {},
 }))
 
 const { sendExitKeys, setSessionInputPorts } = await import('../../src/main/session-input')

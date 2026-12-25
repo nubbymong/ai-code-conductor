@@ -33,14 +33,18 @@ const credFile = (id: string) => path.join(getProfileConfigDir(id), '.claude', '
 function writeCredentials(id: string, refreshToken: string): void {
   fs.mkdirSync(path.dirname(credFile(id)), { recursive: true })
   fs.writeFileSync(credFile(id), JSON.stringify({ claudeAiOauth: { accessToken: 'synthetic-at', refreshToken } }))
+  // The .claude.json carries the same mark, so a case can tell which one was copied.
+  fs.writeFileSync(identityFile(id), JSON.stringify({ ...jsonAt(identityFile(id)), mark: refreshToken }))
   clock += 5000
   fs.utimesSync(credFile(id), new Date(clock), new Date(clock))
 }
 function writeIdentity(id: string, email: string): void {
-  fs.writeFileSync(path.join(getProfileConfigDir(id), '.claude.json'), JSON.stringify({ oauthAccount: { emailAddress: email } }))
+  fs.writeFileSync(identityFile(id), JSON.stringify({ ...jsonAt(identityFile(id)), oauthAccount: { emailAddress: email } }))
 }
-const tokenAt = (file: string) => (JSON.parse(fs.readFileSync(file, 'utf8')) as { claudeAiOauth: { refreshToken: string } }).claudeAiOauth.refreshToken
-const canonical = (id: string) => tokenAt(path.join(getAccountIdentityDir(id), '.credentials.json'))
+const identityFile = (id: string) => path.join(getProfileConfigDir(id), '.claude.json')
+const jsonAt = (file: string): Record<string, unknown> => { try { return JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown> } catch { return {} } }
+/** The mark of the identity copy. */
+const canonical = (id: string) => jsonAt(path.join(getAccountIdentityDir(id), '.claude.json')).mark
 const canonicalEmail = (id: string) => (JSON.parse(fs.readFileSync(path.join(getAccountIdentityDir(id), '.claude.json'), 'utf8')) as { oauthAccount: { emailAddress: string } }).oauthAccount.emailAddress
 
 beforeEach(() => {
@@ -58,7 +62,7 @@ afterEach(() => {
   fs.rmSync(base, { recursive: true, force: true })
 })
 
-/** Account A: profile, identity, credentials, and the canonical backup an
+/** Account A: profile, identity, credentials, and the identity backup an
  *  add-account (or the last exit) left behind. */
 function accountA(): string {
   const a = createProfile('Synthetic A')

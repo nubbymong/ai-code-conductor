@@ -219,12 +219,13 @@ export function inventoryProblems(before, after) {
   return problems
 }
 
-/** The app's counts line of the old configs (src/main/upgrade/move-record.ts moveCountsLine), from its log text, or null. */
+/** The app's counts line of the old configs (src/main/upgrade/move-record.ts moveCountsLine), from its log text, or null.
+ *  A line of the log ends with what it is about, after " | " (src/main/debug-logger.ts): those are not its words. */
 export const COUNTS_LINE_START = '[upgrade] old configs:'
 export function countsLineOf(text) {
   for (const l of String(text ?? '').split(/\r?\n/)) {
     const at = l.indexOf(COUNTS_LINE_START)
-    if (at >= 0) return l.slice(at).trim()
+    if (at >= 0) return l.slice(at).split(' | ')[0].trim()
   }
   return null
 }
@@ -904,7 +905,7 @@ async function update(args, log) {
     problems.push(...countsLineProblems(seeded.counts))
     rmSync(seeded.data, { recursive: true, force: true, maxRetries: 5, retryDelay: 1000 })
   }
-  log('kept session: NOT SHOWN. This job holds no session across the update: no terminal is kept by the session helper while the installer runs, so whether one survives is not read here.')
+  log('kept session: NOT SHOWN here. This job holds no session across the update; the Update keeps sessions job (ci.yml, the update_from dispatch input) reads that on a published build.')
   return problems
 }
 

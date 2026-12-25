@@ -57,9 +57,8 @@ vi.mock('electron', () => ({
   BrowserWindow: { fromWebContents: () => null },
 }))
 vi.mock('../../../src/main/debug-logger', () => ({
-  logInfo: () => {}, logWarn: () => {}, logError: () => {}, logDebug: () => {}, logTrace: () => {},
-  setVerboseMode: () => {}, isVerboseMode: () => false, setVerboseBaseline: () => {},
-  setTraceMode: () => {}, isTraceMode: () => false, installGlobalErrorHandlers: () => {}, closeDebugLogger: () => {},
+  logInfo: () => {}, logWarn: () => {}, logError: () => {},
+  installGlobalErrorHandlers: () => {}, closeDebugLogger: () => {},
 }))
 vi.mock('../../../src/main/config-manager', () => ({ readConfig: h.rec('readConfig', () => null) }))
 vi.mock('../../../src/main/session-registry', () => ({ updateSessionMeta: h.rec('registry.updateSessionMeta') }))

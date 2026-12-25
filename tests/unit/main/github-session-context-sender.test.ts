@@ -26,8 +26,7 @@ vi.mock('../../../src/main/debug-logger', () => ({
   logInfo: (...a: unknown[]) => { h.logs.push(a.map(String).join(' ')) },
   logWarn: (...a: unknown[]) => { h.logs.push(a.map(String).join(' ')) },
   logError: (...a: unknown[]) => { h.logs.push(a.map(String).join(' ')) },
-  logDebug: () => {}, logTrace: () => {}, setVerboseMode: () => {}, isVerboseMode: () => false, setVerboseBaseline: () => {},
-  setTraceMode: () => {}, isTraceMode: () => false, installGlobalErrorHandlers: () => {}, closeDebugLogger: () => {},
+  installGlobalErrorHandlers: () => {}, closeDebugLogger: () => {},
 }))
 vi.mock('../../../src/main/config-manager', () => ({ readConfig: () => null }))
 vi.mock('../../../src/main/session-registry', () => ({ updateSessionMeta: () => {} }))

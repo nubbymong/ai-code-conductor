@@ -1,10 +1,10 @@
 // 2.1.3-beta.34 (freeze tracking): first, so every module loaded after it has
 // its program starts, sync file calls and JSON work timed (main-thread-timing.ts).
 import './main-thread-timing-install'
-import { app, BrowserWindow, ipcMain, dialog, session, shell, powerMonitor } from 'electron'
+import { app, BrowserWindow, ipcMain, dialog, session, shell, powerMonitor, screen } from 'electron'
 import { join } from 'path'
 import { homedir } from 'os'
-import { appendFileSync, mkdirSync, readFileSync, realpathSync } from 'fs'
+import { mkdirSync, readFileSync, realpathSync } from 'fs'
 import { registerPtyHandlers } from './ipc/pty-handlers'
 import { createSplashWindow, closeSplashWindow, revealAppWindow, splashWord, appPageQuery, withSplashFlag, noteAppPageLoaded } from './splash-window'
 import { APP_WINDOW_MIN_WIDTH, APP_WINDOW_MIN_HEIGHT } from './splash-plan'
@@ -25,6 +25,8 @@ import { registerClipboardHandlers } from './ipc/clipboard-handlers'
 import { registerPasteHandlers, sessionWhere } from './ipc/paste-handlers'
 import { registerAppHomeHandlers } from './ipc/app-home-handlers'
 import { registerAppReadyHandlers } from './ipc/app-ready-handlers'
+import { registerOfferStandingHandlers } from './ipc/offer-standing-handlers'
+import { startBrowserStoreRewrite } from './browser-store/wiring'
 import { registerAgentToolsHandlers } from './ipc/agent-tools-handlers'
 import { sayStep, setStepWindow } from './app-steps'
 import { buildAndSetAppMenu } from './app-menu'
@@ -60,10 +62,10 @@ import { refreshWindowsPath } from './windows-path-refresh'
 import { providerProbeRefusal } from './provider-launch-gate'
 import { providerUseWithoutLease } from './provider-in-use'
 import { registerDebugHandlers, registerAccountLogFolderHandlers } from './ipc/debug-handlers'
-import { disableDebugMode } from './debug-capture'
 import { registerUpdateHandlers } from './ipc/update-handlers'
-import { adoptRenamedRepoIfLive, getUpdateChannel } from './github-update'
+import { adoptRenamedRepoIfLive } from './github-update'
 import { installClientCertificatePolicy } from './client-certificate'
+import { keepSpellCheckLocal } from './spell-check'
 import { focusExistingWindow } from './second-instance'
 import { askRelaunch, endSessionsForClose, relaunchOnce, relaunchOptions, relaunchWanted, SESSION_CAP_MS, windowHiddenForClose, windowMade } from './close-sessions'
 import { registerSetupHandlers, getResourcesDirectory, getDataDirectory, killCliSetupPty } from './ipc/setup-handlers'
@@ -94,8 +96,8 @@ import { registerVisionHandlers } from './ipc/vision-handlers'
 import { registerConfigHandlers } from './ipc/config-handlers'
 import { registerAccountProfilesHandlers } from './ipc/account-profiles-handlers'
 import { registerAccountsHandlers } from './ipc/accounts-handlers'
-import { migrateProfilesToHomeLayout, cleanupSessionHomes, syncPrimaryCredentialsWithGlobal, repairSharedProjectJunctions, startOwnerOnlyCredentialFolders, hardenDirsAheadOfExit, getPrimaryProfileId, getProfilesRoot, getProfileConfigDir, isValidProfileId } from './account-profiles'
-import { updateProfilesStrict } from './account-profiles'
+import { migrateProfilesToHomeLayout, cleanupSessionHomes, syncPrimaryCredentialsWithGlobal, removeStoredSignInCopies, repairSharedProjectJunctions, startOwnerOnlyCredentialFolders, hardenDirsAheadOfExit, getPrimaryProfileId, getProfilesRoot, getProfileConfigDir, isValidProfileId } from './account-profiles'
+import { listProfiles, updateProfilesStrict } from './account-profiles'
 import { initSessionAccounts, SESSION_ACCOUNTS_FILE } from './session-accounts'
 import { initConfigAccounts, seedConfigAccountsOnLoad, forgetConfigsNotIn, CONFIG_ACCOUNTS_FILE } from './config-accounts'
 import { initTabLaunchAccounts, TAB_LAUNCH_ACCOUNTS_FILE } from './remote-helper/tab-launch-account'
@@ -105,7 +107,7 @@ import { secureScriptFolders, scriptFoldersDeployed } from './script-folders'
 import { startCodexHookFolders, codexHookFoldersSettingsChanged } from './codex-hook-folders'
 import { startCodexUserSkills, codexUserSkillsSettingsChanged } from './canvas/codex-user-skills'
 import { runFirstRunCapture } from './first-run-accounts'
-import { backupRealClaudeOnce } from './claude-backup'
+import { backupRealClaudeOnce, removeSnapshotSignIns } from './claude-backup'
 import { registerCloudAgentHandlers } from './ipc/cloud-agent-handlers'
 import { registerLegacyVersionHandlers } from './ipc/legacy-version-handlers'
 import { registerMemoryHandlers } from './ipc/memory-handlers'
@@ -117,11 +119,11 @@ import { registerGitHubHandlers } from './ipc/github-handlers'
 import { registerHooksHandlers } from './ipc/hooks-handlers'
 import { registerServiceHealthHandlers } from './ipc/service-health-handlers'
 import { registerMachinesHandlers, getMachinesSource } from './ipc/machines-handlers'
-import { registerRemoteMachinesHandlers } from './ipc/remote-machines-handlers'
+import { logMachines, registerRemoteMachinesHandlers } from './ipc/remote-machines-handlers'
 import { initSessionHelper, setClaudeVersionSource, applySessionHelperSettings, noteSessionHelperTabs, noteSessionHelperWindow, shutdownSessionHelper, holdQuitForSessionHelper, sessionHelperServiceState, sessionHelperKeptIds, sessionHelperKeptHookFolders, loadOrHelperRecords } from './session-helper/app-wiring'
 import { endLeftoverConsoleHostsAtStart } from './console-host-leftovers'
-import { createServiceRegistry, createServiceStateLog } from './services/service-registry'
-import { PtyIntegrityMonitor, setPtyIntegrityMonitor, getPtyIntegrityMonitor } from './services/pty-integrity-monitor'
+import { createServiceRegistry, createServiceStateLog, createServicesPublisher } from './services/service-registry'
+import { PtyIntegrityMonitor, setPtyIntegrityMonitor } from './services/pty-integrity-monitor'
 import { registerProviderAccountsHandlers } from './ipc/provider-accounts-handlers'
 import { registerProgramUpdateHandlers } from './ipc/program-update-handlers'
 import { registerCodexReviewHandlers } from './ipc/codex-review-handlers'
@@ -134,23 +136,29 @@ import { registerChannelHandlers } from './ipc/channel-handlers'
 import { registerWatchdogHandlers } from './ipc/watchdog-handlers'
 import { initWatchdogManager, getWatchdogManager } from './watchdog/watchdog-manager'
 import { startRulesEngine } from './channel-rules'
+import { startLedgerCleanup } from './channel-ledger'
+import { startLeftoverSweep } from './leftover-sweep'
 import { startEffortTracker } from './effort-tracker'
 import { startCanvasMarkerQueue } from './canvas/canvas-marker-delivery'
 import { startAttentionSource } from './attention-source'
 import { startJankDetector } from './jank-detector'
 import { shutdownFileThreads, fileThreadsHeldAtQuit } from './file-thread'
 import { flushConfigSavesAtQuit } from './config-saves'
-import { startFreezeWatchdog, stopFreezeWatchdog, quitGuard, takeStackCapture, watchdogState, isPrereleaseVersion, appendLine, flushSyncCounts, setHourlyExtras, readPcLoad, lastHang, noteWindowSpan, HEARTBEAT_FILE, hangStateForTest, stickDriveForTest, e2eHooksOn } from './freeze-watchdog'
+import { startFreezeWatchdog, stopFreezeWatchdog, quitGuard, takeStackCapture, watchdogState, isPrereleaseVersion, appendLine, readPcLoad, lastHang, noteWindowSpan, HEARTBEAT_FILE, hangStateForTest, stickDriveForTest, e2eHooksOn } from './freeze-watchdog'
 import { watchWindowResponsiveness, windowStateDuring, readRendererLongTasks, setWindowSpanListener } from './window-watch'
 import { holdMainThreadForTest, reportUserWaitFlag } from './main-thread-timing'
 import { instanceRecordPath } from './session-helper/install'
-import { startFreezeRecord, stopFreezeRecord, freezesToday, noteSystemSleep } from './freeze-record'
+import { startFreezeRecord, stopFreezeRecord, freezesToday, noteSystemSleep, noteDisplayChange, noteDisplayAfterInput } from './freeze-record'
 import { startFreezeWeek, freezeWeekNow, noteFreezeForWeek, noteHourlyProcs } from './freeze-week'
-import { createProcessKeeper, createWindowTimeKeeper, windowStateOf, workerNamesByPid } from './hourly-processes'
+import { minuteCounts, startLogMinute, workerNamesByPid } from './log-minute'
+import { noteDisplayEvent, noteWindowState, watchDisplays, watchHookMarks, watchLock, watchSignIns, windowStateOf } from './log-marks'
+import { workAtWork } from './background-context'
+import { runningIds } from './sessions/session-directory'
 import { readPoolWatch } from './poolwatch-read'
 import { HooksGateway } from './hooks/hooks-gateway'
 import { setGateway, getGateway, onGateway } from './hooks'
 import { startSessionSignals, onHookEvent, transcriptPath } from './session-signals'
+import { hooksHeard } from './session-signals/hooks'
 import { ServiceSupervisor } from './services/service-supervisor'
 import { forkHooksChild } from './services/fork-hooks-child'
 import { start as startLoopStallMonitor, stop as stopLoopStallMonitor } from './services/loop-stall-monitor'
@@ -175,6 +183,8 @@ import { stopGitHubSync, sendToAppWindow } from './github/sync-lifecycle'
 import { startConductorMcpServer, stopConductorMcpServer, isMcpServerRunning, getMcpPort, resetConductorMcpPort, setToolSessionWhere } from './conductor-mcp-server'
 import { createMcpKeeper } from './services/mcp-relaunch'
 import { loadWindowState, clampToVisibleDisplay, saveWindowStateFor } from './window-state'
+import { createWindowHome, canPlaceWindows, type WindowHome, type HomeScreen, type HomeWindow } from './window-home'
+import { registerWindowSettledHandler } from './ipc/window-settled-handlers'
 import { registerCredentialHandlers } from './ipc/credentials-handlers'
 import { resolveConductorMcpPort } from '../shared/mcp-ports'
 import { IPC } from '../shared/ipc-channels'
@@ -183,9 +193,13 @@ import { CSP_POLICY } from '../shared/csp-policy'
 import { PROVIDER_IDS } from '../shared/providers/ids'
 
 import { migrateRegistryKeys } from './registry'
-import { installGlobalErrorHandlers, logInfo, logWarn, logError, closeDebugLogger, setVerboseBaseline, getLogDir } from './debug-logger'
+import { installGlobalErrorHandlers, logInfo, logWarn, logError, closeDebugLogger, getLogDir, writeLogNow } from './debug-logger'
+import { logAt } from './log-at'
 import { createCloseCoordinator, onAllWindowsClosed } from './window-close-coordinator'
 import { trackIpcCalls, watchIpcMessages } from './ipc-call-tracking'
+import { logNamesChanged, setLogNames } from './log-facts'
+import { accountAliasesOf } from './remote-helper/host-accounts'
+import { canonicaliseEmail } from '../shared/account-chip-color'
 
 // Install global error handlers that log to file
 installGlobalErrorHandlers()
@@ -355,6 +369,8 @@ function registerMainWindowIpc(): void {
     }
   })
   ipcMain.handle('window:isMaximized', () => mainWindow?.isMaximized() ?? false)
+  // #848: the window asks whether its size has settled (window-home.ts).
+  registerWindowSettledHandler(() => mainWindow, () => windowHome)
 
   ipcMain.handle('dialog:openFolder', async () => {
     if (!mainWindow) return null
@@ -379,6 +395,8 @@ function registerMainWindowIpc(): void {
   setStepWindow(() => mainWindow)
   // 2.1.3-beta.42 (WAIT42 PR 6, #825): the one word the app's window says to the splash (app:ready, one boolean), from the window's main frame only.
   registerAppReadyHandlers(() => mainWindow, splashWord)
+  // 2.1.3-beta.43 (lane WEBS43): the same word starts the one save of the browser's stores of an earlier version (browser-store/wiring.ts says when).
+  registerAppReadyHandlers(() => mainWindow, startBrowserStoreRewrite())
 
   // Encrypted credential storage using safeStorage. save/delete are keyed to the
   // app's own id shape (credentials-handlers.ts): a renderer can address the
@@ -427,6 +445,9 @@ function registerMainWindowIpc(): void {
     return hasSavedSessionState()
   })
 
+  // 2.1.3-beta.43 (WAIT42 PR 8, #825): the Resume sessions window asks whether the saved sessions their machines keep are still there.
+  registerOfferStandingHandlers(() => mainWindow)
+
   // Graceful shutdown - exit all Claude sessions cleanly
   // The window is hidden first, so the up-to-5 s wait for CLIs that do not end is not spent at a window the user closed (close-sessions.ts, issue 801).
   ipcMain.handle('session:gracefulExit', async () => endSessionsForClose({
@@ -441,14 +462,15 @@ function registerMainWindowIpc(): void {
   registerCliHandlers()
 }
 
-/** How long the window was hidden, unfocused and in front, for the hour's line
- *  of freeze-counts.jsonl (2.1.3-beta.40, hourly-processes.ts). */
-const windowTime = createWindowTimeKeeper()
-function trackWindowTime(win: BrowserWindow): void {
-  const note = (): void => { try { windowTime.set(windowStateOf(win)) } catch { /* a state is a label only */ } }
+/** The window in front, behind or out of sight, for the minute line and its marks (log-marks.ts). */
+function trackWindowState(win: BrowserWindow): void {
+  const note = (): void => { try { noteWindowState(windowStateOf(win)) } catch { /* a state is a label only */ } }
   for (const ev of ['show', 'hide', 'minimize', 'restore', 'focus', 'blur'] as const) win.on(ev as 'show', note)
   note()
 }
+
+/** The window's own screen (#848, window-home.ts): one for each window made. */
+let windowHome: WindowHome | null = null
 
 function createWindow(): void {
   const state = clampToVisibleDisplay(loadWindowState())
@@ -486,7 +508,20 @@ function createWindow(): void {
   // 2.1.3-beta.34 (freeze tracking): the window's own freezes (Electron's
   // unresponsive / responsive), for the freeze record (window-watch.ts).
   watchWindowResponsiveness(mainWindow)
-  trackWindowTime(mainWindow)
+  trackWindowState(mainWindow)
+  // #848: the window remembers its own screen, comes back to it once after the screens were off or unplugged, and says
+  // when its size has settled.
+  windowHome = createWindowHome({
+    window: mainWindow as unknown as HomeWindow,
+    screen: screen as unknown as HomeScreen,
+    power: powerMonitor,
+    clock: { now: () => Date.now(), setTimeout: (fn, ms) => setTimeout(fn, ms), clearTimeout: (h) => clearTimeout(h as ReturnType<typeof setTimeout>) },
+    places: canPlaceWindows(process.platform, process.env, app.commandLine.getSwitchValue('ozone-platform')),
+    willResizeIsUsers: process.platform !== 'darwin',
+    record: { changeStarted: () => noteDisplayChange('started'), changeSettled: () => noteDisplayChange('settled'), displayAfterInput: noteDisplayAfterInput },
+    log: logInfo,
+    onDisplayEvent: noteDisplayEvent,
+  })
   // 2.1.3-beta.42 (REACH41 PR 5): the window coming to the front is main's own event, and it looks at the left-running cards when the
   // rule says so (cards-note.ts); the window sends nothing for it.
   lookWhenFront(mainWindow)
@@ -515,13 +550,17 @@ function createWindow(): void {
       // until the window says app:ready) and then hands over. The app's own work runs under it; nothing is held here.
       revealAppWindow(mainWindow!, { maximize: state.isMaximized })
     }
+    // The ledger's clean-up deletes files: it waits for the window's first draw.
+    startLedgerCleanup()
+    // What the app left behind: old unfinished writes in account homes and old set-aside copies (leftover-sweep.ts).
+    startLeftoverSweep()
   })
 
   // The end of every page load: with no splash up the window is told again that it is gone (a reload keeps its address).
   mainWindow.webContents.on('did-finish-load', () => noteAppPageLoaded())
 
   mainWindow.on('close', (e) => {
-    if (mainWindow) saveWindowStateFor(mainWindow)
+    if (mainWindow) saveWindowStateFor(mainWindow, windowHome?.awayHome())
     // Ask-before-close lives in the coordinator, shared with before-quit so
     // Cmd+Q on macOS gets the same dialog BEFORE any teardown (rc.14 review F2).
     closeCoordinator.onWindowClose(() => e.preventDefault())
@@ -598,6 +637,8 @@ if (!gotTheLock) {
   // No request the app makes, from a page or from the main process, presents a
   // client certificate; see client-certificate.ts.
   installClientCertificatePolicy(app)
+  // #872: the spelling check fetches no dictionary, in any session (spell-check.ts).
+  app.on('session-created', (made) => keepSpellCheckLocal(made))
 
   app.whenReady().then(() => {
     // 2.1.3-beta.36: the data and resources folders, before anything reads or
@@ -613,6 +654,7 @@ if (!gotTheLock) {
       app.exit(1)
       return
     }
+    keepSpellCheckLocal(session.defaultSession) // #872: before any window, whenever Electron tells of this session
 
     // The CONFIG folder follows the resources folder, and
     // this comes FIRST, before anything reads or writes CONFIG. Once: a first
@@ -718,6 +760,10 @@ if (!gotTheLock) {
         // check the profile handlers' Make inactive makes).
         legacyRecordInUse: (id, legacyId) => id === 'claude' && sessionsOnProfile(legacyId).length > 0,
       })
+      getAccountsService()?.subscribe(logNamesChanged)
+      // #849: a sign-in and a sign-out are marks of the app log's minute line.
+      const signIns = getAccountsService()
+      if (signIns) watchSignIns(signIns)
       // A resources directory chosen after start (first-run setup) moves the
       // registry with it before anything reads or reconciles it.
       onResourcesDirectoryChanged((dir) => { void followResourcesDirectory(dir) })
@@ -727,6 +773,19 @@ if (!gotTheLock) {
     } catch (err) {
       logError('[main] accounts service start failed:', err)
     }
+    // #849: the names the app log says for machines and accounts.
+    setLogNames({
+      machines: logMachines,
+      accounts: () => {
+        const settings = readConfigChecked<Record<string, unknown>>('settings', { quarantineUnparseable: false, kept: true })
+        const aliases = settings.outcome === 'ok' ? accountAliasesOf(settings.value) : undefined
+        const snapshot = getAccountsService()?.snapshot()
+        return [
+          ...listProfiles().map((p) => ({ id: p.id, name: p.name, address: p.accountEmail, alias: p.accountEmail ? aliases?.[canonicaliseEmail(p.accountEmail)] : undefined })),
+          ...(snapshot?.accounts ?? []).map((a) => ({ id: a.id, name: snapshot?.identities.find((i) => i.id === a.identityId)?.friendlyName })),
+        ]
+      },
+    })
     // 2.1.3-beta.31 (#534): the record of the sessions the app started and
     // the account each runs on (session-accounts.ts), before any window can
     // save its tabs. Nothing is read until something asks.
@@ -976,7 +1035,7 @@ if (!gotTheLock) {
     // Ahead of initLogging + the register*() run below on purpose: nothing
     // between here and there may throw and skip the first-run wipe prompt.
     registerLogsWipeHandlers(getWindow)
-    registerDebugHandlers()
+    registerDebugHandlers(getWindow)
     // WP2 PR 4, P4.4 (row 56): each account's own log folders, keyed by
     // account id and folder kind; the folders come from the accounts service.
     registerAccountLogFolderHandlers(getWindow, async () => (await getAccountsService()?.accountFolders()) ?? null)
@@ -984,8 +1043,8 @@ if (!gotTheLock) {
     // Pre-emptive repo-rename handling: if the app has been renamed on GitHub
     // (claude-command-center -> ai-code-conductor) adopt + persist the new repo
     // for updates; else stay on the current one. Non-blocking, fail-safe.
-    // A registry that did not answer for GitHubRepo rejects it (registry.ts
-    // RegistryTimeoutError); nothing is written, and the line says why.
+    // A GitHubRepo the registry could not give rejects it (registry.ts
+    // RegistryUnreadableError); nothing is written, and the line says why.
     void adoptRenamedRepoIfLive().catch((err) => logWarn(`[github-update] renamed-repo check skipped: ${(err as Error)?.message ?? err}`))
     registerSetupHandlers()
     // getConfigDir, asked at each use: a read that ends after a Resources
@@ -999,12 +1058,12 @@ if (!gotTheLock) {
     void refreshModelRegistry().then((changed) => { if (changed) sentinelModelDataChanged() })
     // Sentinel (spec 2026-06-11): optional service; OFF = no init, dot hidden, zero impact.
     // Its state channel is registered either way and answers null while off.
-    // readConfig('settings') is available here (getUpdateChannel reads the same file for the beta-channel check below).
     startSentinel(isSentinelEnabled(readConfig<{ sentinelEnabled?: boolean }>('settings')?.sentinelEnabled), getResourcesDirectory())
     registerConfigHandlers({
       // #266 MAJOR-2: unticking the watchdog must tear down RUNNING watchers.
       // Each in its own try: a failure in one never skips the other.
       onSettingsSaved: () => {
+        logNamesChanged() // the account names the user gave live in the settings (#849)
         try { getWatchdogManager()?.applySettings() } catch (err) { logError('[main] watchdog settings apply failed:', err) }
         // WP2 6d: a provider's saved on/off may have changed (the Providers
         // switch, onboarding, Settings): the accounts snapshot says so now, and
@@ -1048,23 +1107,12 @@ if (!gotTheLock) {
     // and the architecture it runs as. The release install job reads this
     // line from app.log on the Windows on Arm runner, and a field log shows it.
     try { logInfo(`[boot] AI Code Conductor ${app.getVersion()} running as ${process.platform}-${process.arch}`) } catch { /* start-up goes on */ }
-    // Beta builds default to verbose logging (lightweight async DEBUG lines ->
-    // app.log) so field issues are captured. NEVER on stable. This enables only
-    // the verbose level, NOT the per-event hot-path TRACE logs and NOT the heavy
-    // per-PTY debug capture (debugMode) -- so it's perf-neutral. Sticky baseline:
-    // toggling debug mode off later won't silence it on beta. The channel is the
-    // one the updater uses (getUpdateChannel), so a beta build with no saved
-    // choice logs verbosely from its first run. Unreadable
-    // settings are not a skip: getUpdateChannel then answers with the build's
-    // own channel. The try only keeps start-up going if something else throws.
-    try {
-      if (getUpdateChannel() === 'beta') { setVerboseBaseline(true); logInfo('[boot] verbose logging enabled (beta channel)') }
-    } catch { /* start-up goes on without the verbose baseline */ }
     registerAccountProfilesHandlers(getWindow)
     // 2.1.3-beta.31 (#534): the Accounts dashboard's channels.
     registerAccountsHandlers(getWindow)
     // SAFETY: snapshot the real Claude config before the multi-account feature
-    // does anything, so the user's original login is always recoverable.
+    // does anything, so the user's Claude Code settings as they were can be got
+    // back. The snapshot keeps the settings, without the sign-in.
     try { backupRealClaudeOnce() } catch (e) { logInfo(`[backup] snapshot skipped: ${e}`) }
     // One-time migration to the USERPROFILE fake-home isolation layout (older
     // profiles isolated only CLAUDE_CONFIG_DIR, which never isolated the account
@@ -1089,8 +1137,8 @@ if (!gotTheLock) {
       try { runFirstRunCapture() } catch (e) { logInfo(`[profiles] first-run capture skipped: ${e}`) }
       // Bug 2: migrate OFF the per-session-home model. Sessions of one account now
       // share its profile home (one rotating-OAuth store); salvage the freshest live
-      // token out of any retired account-homes/<sessionId>/ into the profile home +
-      // canonical (so no re-auth after upgrade), then KEEP + re-point those homes at
+      // token out of any retired account-homes/<sessionId>/ into the profile home
+      // (so no re-auth after upgrade), then KEEP + re-point those homes at
       // the shared store (UPGRADE GUARD -- a resumed pre-upgrade session may still
       // name an account-homes path, so we never delete it). Idempotent; bounded set.
       try { cleanupSessionHomes() } catch (e) { logInfo(`[profiles] session-home cleanup skipped: ${e}`) }
@@ -1098,6 +1146,9 @@ if (!gotTheLock) {
       // launch (a prior session rotated the primary account's OAuth token, leaving
       // external `claude -p` on a dead refresh token). Freshest-wins + email-guarded.
       try { const r = syncPrimaryCredentialsWithGlobal(); if (r !== 'none') logInfo(`[profiles] primary<->global credential sync at launch: ${r}`) } catch (e) { logInfo(`[profiles] credential sync skipped: ${e}`) }
+      // Each account keeps one copy of its sign-in: the ones earlier versions kept (inside each
+      // account's folder and in the one-time snapshot) go.
+      void removeStoredSignInCopies({ alsoRemove: removeSnapshotSignIns }).catch((e) => logInfo(`[profiles] stored sign-in cleanup skipped: ${e}`))
     }).catch((e) => logInfo(`[profiles] start profile steps failed: ${e}`))
     registerScreenshotHandlers(getWindow)
     startPicturesSweep() // #554: the pictures folder's sweep, at start, 10 minutes after, and every hour (D21, D22)
@@ -1212,29 +1263,28 @@ if (!gotTheLock) {
       // The MCP server row also says where Vision's browser is (2.1.3-beta.42, #787): Idle while nothing has needed it.
       mcp: () => ({ ...mcpKeeper.state(), browser: visionBrowserState() }),
       mcpRelaunch: () => mcpKeeper.relaunch(),
-      // PTY-integrity monitor (D1 diagnostics). Lives in main; not a service
-      // row, a block of its own in the same snapshot.
-      pty: () => getPtyIntegrityMonitor()?.diagnostics() ?? null,
       // The session helper (2.1.3-beta.6): its state and how many terminals it holds.
       helper: () => sessionHelperServiceState(),
       // Today's freezes (2.1.3-beta.34): every build from 2.1.3-beta.40 (freeze-record.ts).
       freezes: () => freezesToday(),
       // The last run's hang (2.1.3-beta.37): every build (freeze-watchdog.ts).
       hang: () => lastHang(),
-      // The week's causes (2.1.3-beta.40): betas only (freeze-week.ts).
+      // The week's causes (2.1.3-beta.40; freeze-week.ts): read on every build, raised on betas.
       week: () => freezeWeekNow(),
     })
-    // The one push: every supervisor's own push of its row comes here (emitWithMerge below). app.log
-    // says each service's change of state, once (2.1.3-beta.40): id and the two state words only.
-    const logServiceStates = createServiceStateLog((line) => logInfo(line))
-    const pushDiagnostics = () => {
-      const snap = serviceRegistry.snapshot()
-      try { logServiceStates(snap.services) } catch { /* the push goes on */ }
-      emitToWindow(IPC.SERVICE_HEALTH_UPDATE, snap)
-    }
+    // The one publisher (2.1.3-beta.43): every part that changes something a row is read from calls pushDiagnostics
+    // (the supervisors through emitWithMerge below). It sends the picture only when something seen outside the Services
+    // page flips; the open page reads the rest itself. app.log says each service's change of state, once
+    // (2.1.3-beta.40): id and the two state words only.
+    const servicesPublisher = createServicesPublisher({
+      picture: () => serviceRegistry.snapshot(),
+      send: (snap) => emitToWindow(IPC.SERVICE_HEALTH_UPDATE, snap),
+      states: createServiceStateLog((line) => logInfo(line)),
+    })
+    const pushDiagnostics = () => servicesPublisher.changed()
     // The browser starts at a vision call and ends when it is not used (vision-switch.ts): each change is pushed to Services.
     onVisionBrowserChange(() => { try { pushDiagnostics() } catch { /* the next push carries it */ } })
-    const ptyMonitor = new PtyIntegrityMonitor({ emit: pushDiagnostics })
+    const ptyMonitor = new PtyIntegrityMonitor({ say: logAt })
     setPtyIntegrityMonitor(ptyMonitor)
     // Before any tab can spawn (this callback runs through without a wait):
     // with the setting on, terminals a crash left held are kept for their tabs.
@@ -1275,7 +1325,7 @@ if (!gotTheLock) {
     })
     // Logs v2 (Task 8): route transcript paths the child gateway lifts from hook
     // POSTs into the binder. Resolved lazily — the binder is created later by
-    // initLogging(), and is null when logging is disabled (then this is a no-op).
+    // initLogging() (until then this is a no-op).
     const routeTranscriptPath = (sessionId: string, path: string) => {
       // P3.10: a Codex session's hook names the rollout it is on -- the exact
       // claim of its conversation -- and never reaches a Claude sink
@@ -1416,13 +1466,26 @@ if (!gotTheLock) {
     // turn boundary, so a verdict filed mid-turn is held rather than swallowed.
     // Both ends are injected here so the canvas IPC module needs no static
     // import of pty-manager or the gateway (see canvas-marker-delivery.ts).
+    // #880: each canvas note says in its tab that it waits, by its line and canvas.
+    const sayNote = (sessionId: string, line: string, canvasId: string | undefined, over: boolean): void => {
+      const w = getWindow()
+      if (w && !w.isDestroyed()) w.webContents.send(IPC.CANVAS_AGENT_MARKER_WAITING, { sessionId, line, canvasId, over })
+    }
     startCanvasMarkerQueue({
       // A Claude session's marker is held and typed only at Claude Code's
       // ready, empty prompt, read from the session's own screen
       // (session-input submitMarker). WP2 PR 4, P4.1: a Codex session's
       // goes through the submit primitive, which answers later whether it was
       // delivered.
-      write: (sessionId, line, canvasId) => submitMarker(sessionId, line, canvasId),
+      // #880: a marker the door holds for a running turn says so in its tab, until it is typed or dropped.
+      write: (sessionId, line, canvasId) => {
+        const tell = (over?: boolean): void => sayNote(sessionId, line, canvasId, over === true)
+        const answer = submitMarker(sessionId, line, canvasId, tell)
+        if (answer) void answer.then(() => tell(true), () => tell(true))
+        return answer
+      },
+      onWaiting: (sessionId, line, canvasId) => sayNote(sessionId, line, canvasId, false),
+      onOver: (sessionId, line, canvasId) => sayNote(sessionId, line, canvasId, true),
       // P4.1: a Codex marker the primitive did not deliver, a Claude marker
       // dropped untyped (its run ended, or refused; never one held past its
       // bound, 2.1.3-beta.37), or a marker the queue held when its session
@@ -1460,6 +1523,23 @@ if (!gotTheLock) {
     // wrong; the gateway hands the transcript path over before the event.
     onHookEvent((e) => { try { noteCodexHookEvent(e) } catch { /* a claim never breaks the feed */ } })
     startJankDetector()
+    // 2.1.3-beta.43 (#849): one reading a minute of the app's own processes, on every build (log-minute.ts). Once
+    // an hour its figures go to the week's reading (a process over 5 % of a core for six hours raises).
+    try {
+      startLogMinute({
+        metrics: () => app.getAppMetrics(),
+        ownPrivateKb: async () => (await process.getProcessMemoryInfo()).private,
+        heapBytes: () => process.memoryUsage().heapUsed,
+        workers: () => workerNamesByPid(serviceRegistry.snapshot().services),
+        counts: () => minuteCounts(runningIds(), hooksHeard, workAtWork),
+        hour: noteHourlyProcs,
+        startedAt: Date.now() - Math.round(process.uptime() * 1000),
+      })
+      // What happened between two readings, each counted where it is known (log-marks.ts).
+      watchHookMarks(onHookEvent)
+      watchDisplays(() => screen.getAllDisplays())
+      watchLock(powerMonitor)
+    } catch (err) { logWarn('[minute] the reading did not start:', err) }
     // 2.1.3-beta.34 (freeze tracking), 2.1.3-beta.37 (crash recovery phase 1):
     // every build, never in a test (CCC_E2E_WATCHDOG=1 runs it in an e2e
     // run): a worker writes the hang record while main is held, probes the
@@ -1467,9 +1547,9 @@ if (!gotTheLock) {
     // and hands back the last run's (the next start's notice); on a beta it
     // also captures the main thread's stack once the loop has been held 2 s.
     //
-    // The build that is running, read once: the watchdog writes it as `app` of each hourly line, the freeze
-    // record as `app` of each record, and the week (2.1.3-beta.42) raises only for the records and hours that
-    // name it, so the three are given this one value.
+    // The build that is running, read once: the watchdog writes it as `app` of what it records, the freeze
+    // record as `app` of each record, and the week (2.1.3-beta.42) raises only for the records that name it,
+    // so the three are given this one value.
     const runningVersion = app.getVersion()
     try {
       const heartbeatPath = (() => {
@@ -1480,7 +1560,7 @@ if (!gotTheLock) {
       reportUserWaitFlag((m) => logInfo(m))
       // The quit guard's one line, written at once (by then app.log's stream is closed, and the
       // process ends right after it).
-      const quitLog = (m: string): void => { try { appendFileSync(join(getLogDir(), 'app.log'), `[${new Date().toISOString()}] [INFO] ${m}\n`) } catch { /* the line never stops the end */ } }
+      const quitLog = (m: string): void => { writeLogNow('INFO', m) }
       startFreezeWatchdog({
         version: runningVersion,
         logDir: getLogDir(),
@@ -1496,19 +1576,6 @@ if (!gotTheLock) {
         // app), so at 'quit' the app ends its own process, after one line.
         onQuit: (fn) => { app.once('quit', fn) },
         quitLog,
-      })
-      // The hour's line of freeze-counts.jsonl also names each of the app's
-      // processes with its CPU and memory, and the window's minutes hidden,
-      // unfocused and in front (read once an hour, never at a stall or the quit).
-      const processKeeper = createProcessKeeper()
-      setHourlyExtras(() => {
-        // The app's own workers are named by the pids their Services rows give (one Electron lists with no name).
-        let known: Map<number, string> | undefined
-        try { known = workerNamesByPid(serviceRegistry.snapshot().services) } catch { known = undefined }
-        const procs = processKeeper.take(app.getAppMetrics(), known)
-        // The same hour, to the week's reading (a process over 5 % of a core for six hours raises).
-        try { noteHourlyProcs({ atMs: Date.now(), fromMs: procs.fromMs, rows: procs.rows }) } catch { /* never stops the line */ }
-        return { procs, window: windowTime.take() }
       })
       // The same guard for the file threads (FRZ40), whatever the watchdog does: a thread still
       // holding a job at the teardown may be held in a file call on a drive the watchdog does not
@@ -1546,15 +1613,15 @@ if (!gotTheLock) {
     // the tray reads to say the app is not responding. One listener, set
     // whether or not the watchdog started: no second watcher of the window.
     setWindowSpanListener((sinceMs) => { noteWindowSpan(sinceMs); noteSessionHelperWindow(sinceMs) })
-    // One JSON line per freeze in freezes.jsonl beside app.log; today's are
-    // listed in Services, on every build, and say Slow in the title bar.
+    // One JSON line per freeze in freezes.jsonl beside app.log; today's say
+    // Slow in the title bar and go with Services' Copy, on every build.
     try {
-      // The week's causes (2.1.3-beta.40): the freezes and hourly files read once, off the main
-      // thread (betas); the panel is told when they are in.
+      // The week's causes (2.1.3-beta.40): the freeze files read once, off the main
+      // thread, on every build (the Services line says the week's total); a beta also raises a cause.
       void startFreezeWeek({
         logDir: () => getLogDir(),
         version: runningVersion,
-        showFreezes: isPrereleaseVersion(runningVersion),
+        raise: isPrereleaseVersion(runningVersion),
         changed: () => { try { pushDiagnostics() } catch { /* the next push carries it */ } },
       })
       void startFreezeRecord({
@@ -1568,11 +1635,9 @@ if (!gotTheLock) {
         // 2.1.3-beta.40: the watchdog's worker's word on the stall (its late looks, the PC's load).
         readPcLoad: (fromMs, toMs) => readPcLoad(fromMs, toMs),
         onRecord: (_entry, record) => {
-          // The week's causes take it too (betas), before the push that carries them.
+          // The week takes it too, before the push that carries it.
           try { noteFreezeForWeek(record) } catch { /* the next start reads it from the file */ }
           try { pushDiagnostics() } catch { /* the next push carries it */ }
-          // The sync-call counts so far (betas): after each recorded stall.
-          try { flushSyncCounts() } catch { /* never stops the record */ }
         },
         log: (m) => logInfo(m),
         appendLine: (file, line) => appendLine(file, line),
@@ -1580,7 +1645,7 @@ if (!gotTheLock) {
       // A sleep of the PC is no freeze: on Windows the clocks run on through
       // it, so a wake would look like one as long as the sleep.
       powerMonitor.on('suspend', () => { try { noteSystemSleep() } catch { /* never stops the suspend */ } })
-      powerMonitor.on('resume', () => { try { noteSystemSleep() } catch { /* never stops the resume */ } })
+      powerMonitor.on('resume', () => { try { noteSystemSleep() } catch { /* never stops the resume */ } try { servicesPublisher.resend() } catch { /* never stops the resume */ } })
     } catch (err) { logWarn('[freeze] the freeze record did not start:', err) }
     // 2.1.3-beta.42 (lane REACH41, PR 2): the one owner of trying a machine again follows the PC's sleep: a suspend aborts the
     // tries in flight (its timer stays), a resume starts the quick tries afresh. Its own guard, after the freeze record's: a
@@ -1709,8 +1774,8 @@ if (!gotTheLock) {
     // Dev mode: run the local update server + source watcher for live-reload workflow
     // Production mode: no local polling — updates are checked exclusively against
     //   GitHub releases via the check-for-updates button (see github-update.ts).
-    const projectRoot = getProjectRootPath()
     if (!isPackagedApp()) {
+      const projectRoot = getProjectRootPath()
       logInfo('[main] Dev mode: starting update server and local watcher')
       if (projectRoot) {
         startUpdateServer(projectRoot)
@@ -1867,7 +1932,6 @@ try { getWatchdogManager()?.disposeAll() } catch { /* never init */ }
     stopLoopStallMonitor()
     stopUpdateWatcher()
     stopUpdateServer()
-    disableDebugMode()
     // No browser start begins from here on: the boot's timers can still fire, and a
     // start after the end below would start a browser nothing ends.
     refuseVisionStartsAtQuit()

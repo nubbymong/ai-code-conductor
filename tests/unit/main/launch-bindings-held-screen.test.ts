@@ -155,6 +155,15 @@ const HELD_LINE = `[codex-screen] ${SID}: held by the session helper, so its com
 const PANE_LINE = `[codex-screen] ${SID}: not on a holder that reads its screen (started the usual way, or its holder reads none), so main's own pane is opened before its first byte`
 
 describe('the run screen bindCodexPane opens', () => {
+  it('is told the version the run was started with, where it is known', () => {
+    const opened: Array<{ startedVersion?: () => string | null | undefined }> = []
+    const direct = emittingDirect()
+    const watched = { ...runScreen, open: (sid: string, o: Parameters<typeof screen.openCodexScreen>[1]) => { opened.push(o); screen.openCodexScreen(sid, o) } }
+    lb.bindCodexPane({ sessionId: SID, codexRun: direct.inner, runScreen: watched, cols: 100, rows: 30, write: () => {}, writeColourAnswer: () => {}, version: '0.179.0' })
+    lb.bindCodexPane({ sessionId: SID, codexRun: direct.inner, runScreen: watched, cols: 100, rows: 30, write: () => {}, writeColourAnswer: () => {} })
+    expect(opened.map((o) => o.startedVersion?.() ?? null)).toEqual(['0.179.0', null])
+  })
+
   it('1. a run node-pty started: its pane at once, with no `held`, as before', () => {
     const opened: Array<Record<string, unknown>> = []
     const direct = emittingDirect()

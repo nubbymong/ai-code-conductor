@@ -27,7 +27,7 @@ describe('migrateProfilesToCanonicalLayout', () => {
     migrateProfilesToCanonicalLayout()
 
     expect(readCanonicalIdentityEmail(p.id)).toBe('old@x.com')
-    expect(fs.existsSync(path.join(getAccountIdentityDir(p.id), '.credentials.json'))).toBe(true)
+    expect(fs.existsSync(path.join(getAccountIdentityDir(p.id), '.credentials.json'))).toBe(false) // the sign-in stays where it was
   })
 
   it('is idempotent: a profile already in canonical layout is left untouched', () => {

@@ -169,7 +169,6 @@ describe('a prompt button is typed by main (#333)', () => {
   // state and a few words, no explanatory sentence.
   it.each([
     ['busy-timeout', 'Not sent: session busy'],
-    ['prompt-on-screen', 'Not sent: question on screen'],
     ['too-tall', 'Not sent: text too tall'],
     ['not-drawn', 'Not sent: check the prompt'],
     ['session-gone', 'Not sent: session not running'],
@@ -181,6 +180,13 @@ describe('a prompt button is typed by main (#333)', () => {
     expect(note()).toBe(words)
     // A state, a colon, then one to three words: one line, no sentence.
     expect(note()).toMatch(/^Not sent: \S+(?: \S+){0,2}$/)
+  })
+
+  it('not sent (a question on screen): the bar\'s note says what to do', async () => {
+    SUBMIT_ANSWER = { outcome: 'not-sent', reason: 'prompt-on-screen' }
+    COMMANDS = [PROMPT]
+    await press()
+    expect(note()).toBe('A question is open: answer it first')
   })
 
   // 2.1.3-beta.32, lane L19: the refusal is the tab's toast
@@ -228,7 +234,7 @@ describe('a prompt button is typed by main (#333)', () => {
     SUBMIT_ANSWER = { outcome: 'not-sent', reason: 'prompt-on-screen' }
     COMMANDS = [PROMPT]
     await press()
-    expect(note()).toBe('Not sent: question on screen')
+    expect(note()).toBe('A question is open: answer it first')
     expect(note()).not.toMatch(/codex|claude/i)
   })
 
@@ -238,8 +244,8 @@ describe('a prompt button is typed by main (#333)', () => {
   // answer now carries the why word of what was read beside the reason, and
   // the bar names that, never a question that was not read.
   it.each([
-    ['blocking-words', 'Not sent: question on screen'],
-    ['blocking-row', 'Not sent: question on screen'],
+    ['blocking-words', 'A question is open: answer it first'],
+    ['blocking-row', 'A question is open: answer it first'],
     ['no-prompt-box', 'Not sent: prompt not found'],
     ['footer-too-tall', 'Not sent: prompt not found'],
     ['not-footer-row', 'Not sent: prompt not found'],
@@ -256,8 +262,8 @@ describe('a prompt button is typed by main (#333)', () => {
 
   it.each([
     ['a why word beside another reason', { outcome: 'not-sent', reason: 'session-gone', why: 'vim-mode' }, 'Not sent: session not running'],
-    ['a value that is not a why word', { outcome: 'not-sent', reason: 'prompt-on-screen', why: 'a question, honestly' }, 'Not sent: question on screen'],
-    ['a why word that is not a string', { outcome: 'not-sent', reason: 'prompt-on-screen', why: ['vim-mode'] }, 'Not sent: question on screen'],
+    ['a value that is not a why word', { outcome: 'not-sent', reason: 'prompt-on-screen', why: 'a question, honestly' }, 'A question is open: answer it first'],
+    ['a why word that is not a string', { outcome: 'not-sent', reason: 'prompt-on-screen', why: ['vim-mode'] }, 'A question is open: answer it first'],
   ])('%s is not read: the reason\'s own words', async (_what, answer, words) => {
     SUBMIT_ANSWER = answer
     COMMANDS = [PROMPT]

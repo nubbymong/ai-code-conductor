@@ -17,7 +17,7 @@ export async function drawnFromLimits(tab: string, report: HelperLimitsReport, e
     const provider = { deliverStatusline: () => {}, healGlobalStatusline: () => {} }
     return { getProvider: () => provider, tryGetProvider: () => provider }
   })
-  vi.doMock('../../src/main/debug-logger', () => ({ logWarn: () => {}, logInfo: () => {}, logError: () => {}, logDebug: () => {} }))
+  vi.doMock('../../src/main/debug-logger', () => ({ logWarn: () => {}, logInfo: () => {}, logError: () => {} }))
   const { setHelperAccount, noteHelperStart, noteHelperLimits, endHelperAccount } = await import('../../src/main/session-signals/helper-status')
   const { setStatusWindow } = await import('../../src/main/session-signals/status-post')
   const sent: Array<Record<string, unknown>> = []

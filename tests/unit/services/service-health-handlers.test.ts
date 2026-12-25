@@ -9,9 +9,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { readFileSync } from 'fs'
 import { resolve } from 'path'
-import { ipcMain } from 'electron'
+import { app, ipcMain } from 'electron'
 import { registerServiceHealthHandlers } from '../../../src/main/ipc/service-health-handlers'
 import { IPC } from '../../../src/shared/ipc-channels'
+import { logWarn } from '../../../src/main/debug-logger'
 import { USAGE_MACHINE_KEY_MAX, type AppUsage, type DiagnosticsSnapshot, type HelperHealthSnapshot, type MachineUsage } from '../../../src/shared/service-health'
 
 const handle = ipcMain.handle as unknown as ReturnType<typeof vi.fn>
@@ -33,7 +34,7 @@ function helpersSource() {
 const APP: AppUsage = { at: 3, main: { cpu: 100, mem: 1 }, window: { cpu: null, mem: 2 }, gpu: { cpu: 0, mem: 3 } }
 function usageSource() {
   const app = vi.fn(async () => APP)
-  const machine = vi.fn(async (key: string): Promise<MachineUsage> => ({ machine: key, at: 4, helper: { cpu: 1, mem: 2 }, sessions: [], unread: 0 }))
+  const machine = vi.fn(async (key: string): Promise<MachineUsage> => ({ machine: key, at: 4, helper: { cpu: 1, mem: 2 }, sessions: [] }))
   return { app, machine, source: () => ({ app, machine }) }
 }
 
@@ -54,6 +55,7 @@ describe('service-health-handlers', () => {
     u.app.mockRejectedValueOnce(new Error('no metrics'))
     const none = await call({}) as AppUsage
     expect([none.main, none.window, none.gpu]).toEqual([{ cpu: null, mem: null }, { cpu: null, mem: null }, { cpu: null, mem: null }])
+    expect(none.started).toBeNull()
   })
 
   it('the machine usage channel takes only a string key of 1 to USAGE_MACHINE_KEY_MAX characters; any other answers empty and reads nothing', async () => {
@@ -63,7 +65,7 @@ describe('service-health-handlers', () => {
     await expect(call({}, 'this-computer')).resolves.toMatchObject({ machine: 'this-computer' })
     await call({}, 'x'.repeat(USAGE_MACHINE_KEY_MAX))
     for (const bad of ['', 'x'.repeat(USAGE_MACHINE_KEY_MAX + 1), 7, null, undefined, { machine: 'a' }, ['a']]) {
-      await expect(call({}, bad)).resolves.toMatchObject({ machine: '', sessions: [], unread: 0, helper: { cpu: null, mem: null } })
+      await expect(call({}, bad)).resolves.toMatchObject({ machine: '', sessions: [], helper: { cpu: null, mem: null } })
     }
     expect(u.machine.mock.calls.map((c) => c[0])).toEqual(['this-computer', 'x'.repeat(USAGE_MACHINE_KEY_MAX)])
   })
@@ -75,6 +77,24 @@ describe('service-health-handlers', () => {
     expect(preload.match(/IPC\.(APP|MACHINE)_USAGE_GET/g)).toEqual(['IPC.APP_USAGE_GET', 'IPC.MACHINE_USAGE_GET'])
     expect(IPC.APP_USAGE_GET).toBe('serviceHealth:appUsage')
     expect(IPC.MACHINE_USAGE_GET).toBe('serviceHealth:machineUsage')
+  })
+
+  it("the app's reader is made with the main process's own start time (Up and Started)", async () => {
+    vi.useFakeTimers()
+    const had = (process as { getCreationTime?: () => number | null }).getCreationTime
+    ;(process as { getCreationTime?: () => number | null }).getCreationTime = () => 1_700_000_000_000.4
+    ;(app as unknown as { getAppMetrics: () => unknown[] }).getAppMetrics = () => []
+    try {
+      registerServiceHealthHandlers({ snapshot: () => SNAP, restart: () => ({ ok: true }) }, helpersSource().source)
+      const call = registered().get(IPC.APP_USAGE_GET)!
+      const read = call({}) as Promise<AppUsage>
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect((await read).started).toBe(1_700_000_000_000)
+    } finally {
+      vi.useRealTimers()
+      ;(process as { getCreationTime?: () => number | null }).getCreationTime = had
+      delete (app as unknown as { getAppMetrics?: unknown }).getAppMetrics
+    }
   })
 
   it("the helpers channel answers the collector's read: watching only for a true, anything else reads as closed", async () => {
@@ -117,5 +137,21 @@ describe('service-health-handlers', () => {
     await expect(call({}, 'logging')).resolves.toEqual({ ok: true, reason: 'asked logging' })
     await expect(call({}, 'nope')).resolves.toEqual({ ok: false, reason: 'asked nope' })
     expect(restart.mock.calls).toEqual([['logging'], ['nope']])
+  })
+})
+
+describe('a reading of the app that fails', () => {
+  it('is said once when it begins, and again after one that reads', async () => {
+    vi.mocked(logWarn).mockClear()
+    const u = usageSource()
+    registerServiceHealthHandlers({ snapshot: () => SNAP, restart: () => ({ ok: true }) }, helpersSource().source, u.source)
+    const call = registered().get(IPC.APP_USAGE_GET)!
+    const fail = async () => { u.app.mockRejectedValueOnce(new Error('no metrics')); await call({}) }
+    await fail()
+    await fail()
+    expect(logWarn).toHaveBeenCalledTimes(1)
+    await call({})
+    await fail()
+    expect(logWarn).toHaveBeenCalledTimes(2)
   })
 })

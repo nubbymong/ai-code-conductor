@@ -39,10 +39,11 @@
 import { describe, it, expect } from 'vitest'
 import {
   submitToCodexComposer, submitIngestionWindowMs, submitTextRefusal, estimateComposerRows, TAKE_BACK_KEY, TAKE_BACK_JOIN_KEY,
-  SUBMIT_EXACT_CONFIRM_MS, SUBMIT_FOLDED_CONFIRM_MS, submitFoldedConfirmMs, PASTE_START, PASTE_END, needsBracketedPaste, pasteBody,
+  SUBMIT_EXACT_CONFIRM_MS, SUBMIT_FOLDED_CONFIRM_MS, submitFoldedConfirmMs, PASTE_START, PASTE_END, needsBracketedPaste, pasteBody, TURN_ENTER,
   type ComposerSubmitDeps,
 } from '../../../src/main/providers/codex/composer-submit'
 import { codexComposerDraft, codexPickerShown, type ScreenLine } from '../../../src/shared/codex-screen'
+import { pasteClipboardIntoCodexComposer } from '../../../src/main/providers/codex/session-screen'
 
 const P = String.fromCharCode(0x203a)
 const DOT = String.fromCharCode(0xb7)
@@ -1530,5 +1531,231 @@ describe('#864: a long one-line message at the empty prompt goes as one paste, a
     const s = sim({ foldShortBy: 1, ctrlUIgnored: true })
     expect(await submitToCodexComposer(ascii(8_000), s.deps, { readyWaitMs: 10_000 })).toEqual({ delivered: false, reason: 'not-drawn', typed: true })
     expect(s.writes.map((w) => w.data)).not.toContain(ENTER)
+  })
+})
+
+// #880: the net under the rule. The text goes first and Enter as its own key;
+// with no prompt box to read afterwards, and no question or list on screen,
+// the Enter goes all the same. Where no footer stands under the composer,
+// Codex's own report that it is asking stops the app.
+describe('#880: the Enter over a prompt that cannot be read, and a prompt with no footer', () => {
+  /** The simulated composer, its screen replaced by `after` once the text is written. */
+  const thenShows = (after: ScreenLine[], extra: Partial<ComposerSubmitDeps> = {}) => {
+    const s = sim()
+    const deps: ComposerSubmitDeps = { ...s.deps, readScreen: () => (s.writes.length === 0 ? s.deps.readScreen() : after), ...extra }
+    return { s, deps }
+  }
+  const UNREADABLE = [plain('  a redraw with no prompt box on it')]
+  const OWN_STATUS = (row: ScreenLine): ScreenLine[] => [plain('  Tip: New Build faster with Codex.'), plain(''), row, plain(''), plain('  my own status line')]
+  const EMPTY_ROW: ScreenLine = { text: `${P} Ask Codex to do anything`, typed: P }
+
+  it('no prompt box to read, no question and no list: its Enter all the same', async () => {
+    const { s, deps } = thenShows(UNREADABLE)
+    expect(await submitToCodexComposer(MARKER, deps, { readyWaitMs: 10_000 })).toEqual({ delivered: true })
+    expect(s.writes.map((w) => w.data)).toEqual([MARKER, ENTER])
+  })
+
+  it('a placeholder still drawn only in part when the wait ends is no reading, not a prompt that cannot be read: no Enter', async () => {
+    const { s, deps } = thenShows([plain('  Tip: New Build faster with Codex.'), { text: `${P} Ask Codex t`, typed: P }, plain(`  gpt-5.5 medium ${DOT} C:\\dev\\demo`)])
+    expect(await submitToCodexComposer(MARKER, deps, { readyWaitMs: 10_000 })).toEqual({ delivered: false, reason: 'not-drawn' })
+    expect(s.writes.map((w) => w.data)).toEqual([MARKER])
+  })
+
+  it('a list came up after the text: no Enter', async () => {
+    const { s, deps } = thenShows(PICKER_ROWS)
+    expect(await submitToCodexComposer(MARKER, deps, { readyWaitMs: 10_000 })).toEqual({ delivered: false, reason: 'not-drawn' })
+    expect(s.writes.map((w) => w.data)).toEqual([MARKER])
+  })
+
+  it('a question came up after the text: no Enter', async () => {
+    const { s, deps } = thenShows([plain('  Would you like to run the following command?'), plain(`${P} 1. Yes, proceed`)])
+    expect(await submitToCodexComposer(MARKER, deps, { readyWaitMs: 10_000 })).toEqual({ delivered: false, reason: 'prompt-on-screen', typed: true })
+    expect(s.writes.map((w) => w.data)).toEqual([MARKER])
+  })
+
+  it('a key of the user\'s since the text was written: no Enter', async () => {
+    const base = sim()
+    const deps: ComposerSubmitDeps = { ...base.deps, readScreen: () => (base.writes.length === 0 ? base.deps.readScreen() : UNREADABLE), userKeys: () => base.writes.length }
+    expect((await submitToCodexComposer(MARKER, deps, { readyWaitMs: 10_000 })).delivered).toBe(false)
+    expect(base.writes.map((w) => w.data)).not.toContain(ENTER)
+  })
+
+  it('a composer with no footer: typed; with Codex saying it asks, nothing is typed', async () => {
+    const free = sim()
+    let typed = ''
+    const screen = (): ScreenLine[] => OWN_STATUS(typed ? plain(`${P} ${typed}`) : EMPTY_ROW)
+    const deps: ComposerSubmitDeps = { ...free.deps, readScreen: screen, write: (d) => { free.deps.write(d); typed = d === ENTER ? '' : d } }
+    expect(await submitToCodexComposer(MARKER, deps, { readyWaitMs: 10_000 })).toEqual({ delivered: true })
+    const asked = sim()
+    expect(await submitToCodexComposer(MARKER, { ...asked.deps, readScreen: () => OWN_STATUS(EMPTY_ROW), asking: () => true }, { readyWaitMs: 1_000, explain: true }))
+      .toEqual({ delivered: false, reason: 'prompt-on-screen' })
+    expect(asked.writes).toEqual([])
+  })
+
+  it('a footer on screen is read by itself: a report that Codex asks does not stop it', async () => {
+    const s = sim()
+    expect(await submitToCodexComposer(MARKER, { ...s.deps, asking: () => true }, { readyWaitMs: 10_000 })).toEqual({ delivered: true })
+  })
+
+  it('says what is in the way: a list, or no prompt on screen', async () => {
+    for (const [screen, why] of [[PICKER_ROWS, 'list'], [UNREADABLE, 'no-prompt']] as const) {
+      const s = sim()
+      expect(await submitToCodexComposer(MARKER, { ...s.deps, readScreen: () => screen }, { readyWaitMs: 1_000, explain: true }), why).toEqual({ delivered: false, reason: 'busy-timeout', why })
+      expect(s.writes).toEqual([])
+    }
+  })
+})
+
+// #880: Codex draws a composer before its session takes anything. The door
+// waits for that start, says so, and then types.
+describe('Codex\'s start screen', () => {
+  const HEAD = ['', '  >_ OpenAI Codex (v0.179.0)']
+  const WIDTH = 100
+  const rows = (texts: string[]): ScreenLine[] => texts.map((text) => (text === `${P} ` ? { text: `${P} Ask Codex to do anything`, typed: P } : plain(text)))
+  const loading = (): ScreenLine[] => rows([...HEAD, '     loading', '', '', `${P} `, '', '  ? for shortcuts'])
+  const bare = (): ScreenLine[] => rows([...HEAD, '     work', '', '', `${P} `, '', '  ? for shortcuts'])
+  const up = (typed: string): ScreenLine[] => rows([...HEAD, '     work', '', typed ? `${P} ${typed}` : `${P} `, '', `  GPT-5.5 medium ${DOT} C:\\work`])
+
+  /** A run whose screen is `start` until `upAt`, then the prompt. */
+  const starting = (start: () => ScreenLine[], upAt: number) => {
+    let t = 0
+    let typed = ''
+    const writes: Array<{ at: number; data: string }> = []
+    const waited: number[] = []
+    const deps: ComposerSubmitDeps = {
+      readScreen: () => (t < upAt ? start() : up(typed)),
+      write: (data) => { writes.push({ at: t, data }); typed = data === ENTER ? '' : typed + data },
+      live: () => true,
+      now: () => t,
+      sleep: async (ms) => { t += ms },
+      size: () => ({ cols: WIDTH, rows: 30 }),
+    }
+    return { deps, writes, waited, time: () => t, opts: { readyWaitMs: 5_000, explain: true, onWaiting: () => { waited.push(t) } } }
+  }
+
+  it('a loading row: waited for past the door\'s own wait, said, then typed', async () => {
+    const run = starting(loading, 8_000)
+    expect(await submitToCodexComposer('carry on', run.deps, run.opts)).toEqual({ delivered: true })
+    expect(run.writes[0]).toMatchObject({ data: 'carry on' })
+    expect(run.writes[0].at).toBeGreaterThanOrEqual(8_000)
+    expect(run.waited).toHaveLength(1)
+    expect(run.waited[0]).toBeLessThan(500)
+  })
+
+  it('a loading row that never goes: given up after the start wait, as Codex still starting', async () => {
+    const run = starting(loading, Number.POSITIVE_INFINITY)
+    expect(await submitToCodexComposer('carry on', run.deps, run.opts)).toEqual({ delivered: false, reason: 'busy-timeout', why: 'starting' })
+    expect(run.writes).toEqual([])
+    expect(run.time()).toBeGreaterThanOrEqual(120_000)
+  })
+
+  it('no loading word and no footer (a model footer turned off): typed once it has stood', async () => {
+    const run = starting(bare, Number.POSITIVE_INFINITY)
+    let typed = ''
+    run.deps.readScreen = () => (typed ? up(typed) : bare())
+    run.deps.write = (data) => { run.writes.push({ at: run.time(), data }); typed = data === ENTER ? '' : typed + data }
+    expect(await submitToCodexComposer('carry on', run.deps, run.opts)).toEqual({ delivered: true })
+    expect(run.writes[0].at).toBeGreaterThanOrEqual(15_000)
+    expect(run.writes[0].at).toBeLessThan(20_000)
+    expect(run.waited).toHaveLength(1)
+  })
+
+  it('a picture press waits for the start as a text does', async () => {
+    const run = starting(loading, 8_000)
+    await pasteClipboardIntoCodexComposer('<key>', 'look at it', run.deps, { readyWaitMs: 5_000, placeholderWaitMs: 1_000 })
+    expect(run.writes[0]).toMatchObject({ data: '<key>' })
+    expect(run.writes[0].at).toBeGreaterThanOrEqual(8_000)
+  })
+})
+
+// #880: a view the app cannot read, while Codex says it is asking.
+describe('an Enter that would go unread, while Codex says it is asking', () => {
+  const ready = (): ScreenLine[] => ['', '  >_ OpenAI Codex (v0.179.0)', '', `${P} Ask Codex to do anything`, '', `  GPT-5.5 medium ${DOT} C:\\work`]
+    .map((text) => (text.startsWith(P) ? { text, typed: P } : plain(text)))
+  const unknown = (): ScreenLine[] => ['', '  Zorbling wants a word with you', '', '  press something'].map(plain)
+
+  const run = (askingFrom: number) => {
+    let t = 0
+    const writes: string[] = []
+    const deps: ComposerSubmitDeps = {
+      readScreen: () => (writes.length === 0 ? ready() : unknown()),
+      write: (data) => { writes.push(data) },
+      live: () => true,
+      now: () => t,
+      sleep: async (ms) => { t += ms },
+      size: () => ({ cols: 100, rows: 30 }),
+      asking: () => writes.length > 0 && t >= askingFrom,
+    }
+    return { deps, writes, time: () => t }
+  }
+
+  it('the question is said at once: no Enter, and it is answered as a question', async () => {
+    const r = run(0)
+    expect(await submitToCodexComposer('carry on', r.deps, { readyWaitMs: 5_000 })).toEqual({ delivered: false, reason: 'prompt-on-screen', typed: true })
+    expect(r.writes).toEqual(['carry on'])
+  })
+
+  it('no question said: the Enter goes all the same', async () => {
+    const r = run(Number.POSITIVE_INFINITY)
+    expect(await submitToCodexComposer('carry on', r.deps, { readyWaitMs: 5_000 })).toEqual({ delivered: true })
+    expect(r.writes).toEqual(['carry on', ENTER])
+  })
+})
+
+// #880, the screen of a Codex tab that got nothing from a broadcast on
+// beta.42: its title turning, no busy row, a goal under the footer.
+describe('a turn with a goal that only the title shows', () => {
+  const goalRun = (opts: { keys?: boolean; turn?: boolean } = {}) => {
+    let t = 0
+    let box = ''
+    const writes: string[] = []
+    const sent: string[] = []
+    const row = (): ScreenLine => (box === '' ? { text: `${P} Ask Codex to do anything`, typed: P } : plain(`${P} ${box}`))
+    const footer = `  GPT-5.5 medium ${DOT} C:\\work`
+    const deps: ComposerSubmitDeps = {
+      readScreen: () => ['', '  >_ OpenAI Codex (v0.179.0)', '', '\u2022 Working on the goal.', '', row(), '', footer, `${' '.repeat(60)}Pursuing goal (12m)`].map((l) => (typeof l === 'string' ? plain(l) : l)),
+      readTitle: () => (opts.turn === false ? 'work' : '\u2839 work'),
+      write: (data) => {
+        writes.push(data)
+        if (data === TURN_ENTER) { sent.push(box); box = ''; return }
+        if (data === ENTER) { sent.push(box); box = ''; return }
+        let rest = data
+        if (rest.startsWith(TAKE_BACK_JOIN_KEY)) { box = box.slice(0, -1); rest = rest.slice(TAKE_BACK_JOIN_KEY.length) }
+        box += rest.split(PASTE_START).join('').split(PASTE_END).join('')
+      },
+      live: () => true,
+      now: () => t,
+      sleep: async (ms) => { t += ms },
+      size: () => ({ cols: 100, rows: 30 }),
+      textReadsAsKeys: opts.keys === true,
+    }
+    return { deps, writes, sent, time: () => t }
+  }
+  const door = { readyWaitMs: 5_000, whileWorking: 'take' as const, explain: true }
+
+  it('is typed and sent into the turn, not given up as busy', async () => {
+    const run = goalRun({ keys: true })
+    expect(await submitToCodexComposer('carry on please', run.deps, door)).toEqual({ delivered: true })
+    expect(run.writes[0]).toBe('/')
+    expect(run.sent).toEqual(['carry on please'])
+    expect(run.time()).toBeLessThan(5_000)
+  })
+
+  // One way to type: at a prompt that reads ready, on every system, the "/"
+  // goes first and proves that keys reach the prompt.
+  it.each([['where a paste reads as keys, a text with a digit', true, 'step 2 of 3'], ['elsewhere', false, 'carry on please']] as const)('a ready prompt, %s: the "/" first', async (_name, keys, text) => {
+    const run = goalRun({ keys, turn: false })
+    expect(await submitToCodexComposer(text, run.deps, door)).toEqual({ delivered: true })
+    expect(run.writes[0]).toBe('/')
+    expect(run.sent).toEqual([text])
+  })
+
+  it('a ready prompt that never shows the "/" gets slashes only, never the text', async () => {
+    const run = goalRun({ turn: false })
+    run.deps.write = (data) => { run.writes.push(data) }
+    const result = await submitToCodexComposer('carry on please', run.deps, door)
+    expect(result).toMatchObject({ delivered: false, reason: 'busy-timeout' })
+    expect(run.writes.filter((w) => w.includes('carry'))).toEqual([])
+    expect(run.writes.filter((w) => w === '/').length).toBeLessThanOrEqual(2)
   })
 })

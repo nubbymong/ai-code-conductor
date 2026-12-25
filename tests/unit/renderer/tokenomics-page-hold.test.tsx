@@ -258,7 +258,8 @@ describe('the Tokenomics page tells main when it is on screen (TK1)', () => {
     /** The page open with 300 rows loaded, then hidden: the next show reads them back in turn (200, then 100). */
     const openWith300Hidden = async (): Promise<void> => {
       await show(true)
-      await wait(60)
+      // The first page has landed (on a loaded runner it takes longer than any fixed wait): loadMore does nothing before it.
+      await act(async () => { await vi.waitFor(() => expect(useTokenomicsStore.getState().nextCursor).toBeTruthy()) })
       for (let i = 0; i < 5; i++) { await act(async () => { await useTokenomicsStore.getState().loadMore() }); await wait(20) }
       expect(rows()).toHaveLength(300)
       await show(false)

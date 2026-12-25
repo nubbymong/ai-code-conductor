@@ -54,16 +54,16 @@ describe('the 2.1.3-beta.42 words for what makes Services say Slow', () => {
     expect(flat(readFileSync(resolve(ROOT, 'CHANGELOG.md'), 'utf8'))).toContain(flat(line))
   })
 
-  it('the Feature Guide says the running version alone raises, the row has to be shown, Simple shows none, and the dot', () => {
+  it('the Feature Guide says the running version alone raises, the line has to be shown, and Simple shows none', () => {
     const s = section('services')
-    for (const w of ['A cause the version you are running has had 3 times or for 60 s in the week', 'for six hours in a row in this version', 'until its row in This week has been shown', 'Opening Services in Simple, where This week is not drawn, shows no row, so it keeps saying Slow', 'a press opens Advanced at This week, at the row', 'an amber dot beside the cause for as long as the cause is raised', 'Freezes an older version had are listed in This week and never make it say Slow']) expect(s).toContain(w)
+    for (const w of ['A cause the version you are running has had 3 times or for 60 s in the week', 'for six hours in a row in this version', 'until the line has been on show', 'Opening Services in Simple, where the line is not drawn, does not mark a cause as shown, so it keeps saying Slow', 'a press opens Advanced at the line', 'Freezes an older version had are counted and never make it say Slow']) expect(s).toContain(w)
     // The old rule is gone.
     expect(s).not.toContain('once for each cause until you open Services')
   })
 
   it('the user guide says it too, and keeps the words the earlier test pins', () => {
     const guide = flat(readFileSync(resolve(ROOT, 'docs/USER_GUIDE.md'), 'utf8'))
-    for (const w of ['A cause the version you are running has had 3 times or for 60 s in the week', 'until its row in *This week* has been shown', 'opening **Services** in Simple does not show it', 'at that row, marked with an amber dot', 'Freezes of an older version are listed there and never make it say **Slow**']) expect(guide).toContain(w)
+    for (const w of ['A cause the version you are running has had 3 times or for 60 s in the week', 'until the line has been on show', 'opening **Services** in Simple does not show it', 'press it to open Advanced at that line', 'Freezes of an older version are counted and never make it say **Slow**']) expect(guide).toContain(w)
     expect(guide).not.toContain('once for each cause until you open it')
   })
 })
@@ -71,22 +71,24 @@ describe('the 2.1.3-beta.42 words for what makes Services say Slow', () => {
 describe('the Feature Guide, Ask Conductor, the tip and the user guide', () => {
   it('Services and Troubleshooting name This week, Slow, App and PC busy, and the files\' new fields', () => {
     const s = section('services')
-    // The beta.34 wording stays, and This week follows it.
+    // The beta.34 wording stays. (Services v2, 2.1.3-beta.43: the week is one line, on every build.)
     expect(s).toContain('Not tracked when nothing could be named')
-    for (const w of ['This week lists the last seven days by cause', 'a New mark on a cause the week before did not have', '3 times or for 60 s', 'over 5 percent of a core for six hours in a row', 'say Slow in amber', 'once for each cause until its row in This week has been shown', 'opens Advanced at This week', 'A stable build lists Freezes today and says Slow for a slow freeze, and has no This week and no cause', 'App when the app\'s own work used most of the freeze', 'PC busy when the PC was loaded']) expect(s).toContain(w)
+    for (const w of ['ends with one line, This week', 'New on a cause the week before did not have', '3 times or for 60 s', 'over 5 percent of a core for six hours in a row', 'say Slow in amber', 'once for each cause until the line has been on show', 'opens Advanced at the line', 'The line is on every build', 'App when the app\'s own work used most of it', 'PC busy when the PC was loaded']) expect(s).toContain(w)
     const t = section('troubleshooting')
-    for (const w of ['the programs the app started', 'by kind (never a path or a title)', 'hidden, unfocused and in front', 'also carries cpu', 'groups the last seven days under This week']) expect(t).toContain(w)
+    // From beta.43 the hourly file is gone: the minute lines of app.log hold what it held of memory and processor.
+    for (const w of ['no longer writes freeze-counts.jsonl', 'the [minute] lines of app.log', 'memory and processor use', 'also carries cpu', 'its Copy gives each cause and each of today\'s freezes with its report']) expect(t).toContain(w)
+    for (const w of ['the programs the app started', 'hidden, unfocused and in front']) expect(t).not.toContain(w)
   })
 
-  it('the freeze tip names This week, New, Copy and Slow, and keeps its id', () => {
+  it('the freeze tip names This week, Copy and Slow, and keeps its id', () => {
     const tip = tipText('tip.freeze-report')
-    for (const w of ['This week', 'New', 'Copy', 'Slow', 'last seven days']) expect(tip).toContain(w)
+    for (const w of ['This week', 'Copy', 'Slow', 'last seven days']) expect(tip).toContain(w)
   })
 
   it('the user guide names This week in the Services overlay and in the freeze entry', () => {
     const guide = flat(readFileSync(resolve(ROOT, 'docs/USER_GUIDE.md'), 'utf8'))
-    for (const w of ['*Freezes today* and *This week*', 'groups the last seven days by cause', 'makes **Services** in the title bar say **Slow**', 'press it to open Advanced at *This week*']) expect(guide).toContain(w)
-    // A sentence the guide ends with a hyphenated line break still reads whole.
-    expect(guide).toContain('the programs the app started')
+    for (const w of ['ends with one line, *This week*', 'gives the week by cause', 'makes **Services** in the title bar say **Slow**', 'press it to open Advanced at that line']) expect(guide).toContain(w)
+    for (const w of ['one line that starts with `[minute]`', 'counted since the app started']) expect(guide).toContain(w)
+    expect(guide).not.toContain('freeze-counts.jsonl')
   })
 })

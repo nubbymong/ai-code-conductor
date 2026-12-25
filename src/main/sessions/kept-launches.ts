@@ -51,7 +51,7 @@ export interface KeptLaunch {
 export interface KeptLaunchBindings {
   describe(sessionId: string): KeptLaunchFacts
   /** Remove what the kept session left on disk: its three per-session files,
-   *  its hook folder and its pick folder. Only once the session is no longer
+   *  its status file, its hook folder and its pick folder. Only once the session is no longer
    *  kept: it ended, or it is being ended. */
   remove(kept: KeptLaunch): void
   /** The next start keeps the session for its tab. What
@@ -223,6 +223,8 @@ export interface KeptTabSignals {
   closed(sessionId: string): void
   /** B1e: whether a session is kept for this tab now, not yet taken over. */
   waits?(sessionId: string): boolean
+  /** Whether a plain terminal the helper holds waits for this tab now (2.1.3-beta.43, #877). */
+  holdsTerminal?(sessionId: string): boolean
 }
 let tabSignals: KeptTabSignals | null = null
 
@@ -253,4 +255,12 @@ export function keptTabClosed(sessionId: string): void {
  *  False when asking fails. */
 export function keptForItsTab(sessionId: string): boolean {
   try { return tabSignals?.waits?.(sessionId) === true } catch { return false }
+}
+
+/** 2.1.3-beta.43 (#877): true while the helper holds a plain terminal for this
+ *  tab, which the tab's start takes over (pty:spawn says so in its answer).
+ *  Apart from keptForItsTab, which holds back a kept agent session's
+ *  transcripts. False when asking fails. */
+export function heldTerminalForItsTab(sessionId: string): boolean {
+  try { return tabSignals?.holdsTerminal?.(sessionId) === true } catch { return false }
 }

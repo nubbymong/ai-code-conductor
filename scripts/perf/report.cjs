@@ -530,15 +530,21 @@ function analyseFolder(dir, serviceMap, { functions = [] } = {}) {
 }
 
 /** The figures a drawing reading is judged by (lib/drawing.cjs FIGURES): the window's and the GPU process's processor, which
- *  together are the one a switch is judged on (draw), the window's counters, and the counts of its short trace. A window some
- *  of whose tabs had no live terminal gives no processor figure, as in the table for stable. */
-function drawingFigures(c, counts) {
+ *  together are the one a switch is judged on (draw), the window's counters, the counts of its short trace, the terminal
+ *  output messages that reached the window (`rates`: lib/probes.cjs bridgeRates of the window's two readings) and the
+ *  console hosts of the tabs. A window some of whose tabs had no live terminal gives no processor or memory figure, as in
+ *  the table for stable. */
+function drawingFigures(c, counts, rates = null) {
   const cpu = (role) => (tabsAllLive(c) ? cpuOf(c, role).value : null)
+  const host = (c.roles || []).find((r) => r.role === 'pty-host')
+  const rate = (key) => (rates && Number.isFinite(rates[key]) ? rates[key] : null)
   const [renderer, gpu] = [cpu('renderer'), cpu('gpu')]
   return {
     draw: Number.isFinite(renderer) && Number.isFinite(gpu) ? renderer + gpu : null, renderer, gpu, main: cpu('main'), app: appCpuValue(c),
     layouts: c.renderer ? c.renderer.layoutsPerSec : null, styles: c.renderer ? c.renderer.recalcStylesPerSec : null,
     commits: counts && counts.kinds ? counts.kinds.commit.perSec : null, frames: counts && counts.kinds ? counts.kinds.frames.perSec : null,
+    arrivals: rate('dataCallsPerSessionPerSec'), gap1: rate('dataUnder1PerSessionPerSec'), gap4: rate('dataUnder4PerSessionPerSec'), gap17: rate('dataUnder17PerSessionPerSec'),
+    hostMb: tabsAllLive(c) && c.n > 0 && host && Number.isFinite(host.privateMb) ? host.privateMb / c.n : null, hostCpu: cpu('pty-host'),
   }
 }
 
@@ -548,10 +554,11 @@ function analyseDrawing(record, json, raw) {
   return (record.runs || []).filter((r) => r.kind === 'drawing').map((runRec) => {
     const cells = json.windows.filter((c) => c.kind === 'drawing' && c.n === runRec.n)
     const drawOf = (c) => (raw.get(c.tag) || {}).draw || {}
+    const ratesOf = (c) => { const r = (raw.get(c.tag) || {}).renderer; return r && r.start && r.end ? P.bridgeRates(r.start.probes, r.end.probes) : null }
     const first = cells.length ? drawOf(cells[0]) : {}
     return {
       build: json.label || json.appVersion || 'this build', n: runRec.n,
-      readings: cells.map((c) => ({ tag: c.tag, switch: drawOf(c).switch || null, figures: drawingFigures(c, drawOf(c).counts) })),
+      readings: cells.map((c) => ({ tag: c.tag, switch: drawOf(c).switch || null, figures: drawingFigures(c, drawOf(c).counts, ratesOf(c)) })),
       notApplied: runRec.notApplied || [], trace: first.trace || null, causes: first.causes || null, layers: first.layers || null,
       errors: [...(runRec.errors || []), ...cells.map((c) => drawOf(c).error).filter(Boolean)],
     }
@@ -1229,7 +1236,7 @@ function renderStable(builds, { quick = false } = {}) {
   const windowWords = withWindow ? `about ${A.fixed(withWindow.h.windowSec, 0)} s` : 'window as long as the run says'
   md.push('', `The two hook rows come from a run of their own (kind hooks): ${hookTabs(builds)} working tabs, each sending ${rateWords} in a hooks on window and none in a hooks off window, two pairs of windows (off then on, then on then off: the order turned round), each ${windowWords}. A pair is the whole machine's busy time (kernel plus user less idle, every process in it, the short ones a hook event starts too) with hooks on less hooks off: times 3600 it is the processor seconds an hour, and over the events a second the stand-ins sent in the on window it is the milliseconds an event. The spread is between the two pairs; a window that gave no reading, or a hooks off window that was not off, leaves its pair out ("not measured", never 0). The stand-in starts a shell-form hook command through Git's bash (four processes an event on Windows) and a program-form one directly (two), as Claude Code does.`)
   for (const { b, h } of hookNotes) md.push(`- ${b.label || b.version}: ${h ? `Defender's live check was ${h.defender === true ? 'on' : h.defender === false ? 'off' : 'not read'}; the machine has ${h.cpus || '?'} logical CPUs.${h.waits && Object.keys(h.waits).length ? ` Wait of an event at the CLI, middle and 95th percentile: ${waitText(h.waits)}.` : ''}` : 'no hooks off/on run.'}`)
-  md.push('', 'The processor cells come from the probes, which send no hook events (their load is status updates and output only), so no probes or day processor cell holds what a hook event costs. The day\'s sampler reads every 5 s and counts a process only when two readings hold it, so the short processes a hook event starts are in no processor cell: they are counted ("Processes started an hour under the app") and not costed there; their cost is in the two hook rows, the whole machine\'s processor with the hook events held and sent. A build whose hook route starts a process for each event (2.1.3-beta.39 and the candidate, which hold a session through the session helper) is charged for them there, and only there.')
+  md.push('', 'The processor cells come from the probes, which send no hook events (their load is status updates and output only), so no probes or day processor cell holds what a hook event costs. The day\'s sampler reads every 5 s and counts a process only when two readings hold it, so the short processes a hook event starts are in no processor cell: they are counted ("Processes started an hour under the app") and not costed there; their cost is in the two hook rows, the whole machine\'s processor with the hook events held and sent. A build whose hook route starts a process for an event (a build that holds a session through the session helper; from 2.1.3-beta.43 a Claude Code session there starts none for the two events of a tool call) is charged for them there, and only there.')
   md.push('', 'A processor figure compares only with the other builds of the same probes leg (one runner, one dispatch), never with a table from another dispatch: the same build has read up to 30 % apart between dispatches, even at the same clock.')
   md.push('', 'The runner draws terminals without a graphics card, so the window\'s figures compare builds and are not those of a desktop; Windows only.')
   md.push('', '## Also counted by the day', '')

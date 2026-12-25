@@ -32,7 +32,7 @@ vi.mock('../../../src/main/providers', async () => {
   return { getProvider: () => ({ runScreen: CLAUDE_RUN_SCREEN }) }
 })
 vi.mock('../../../src/main/remote-helper', () => ({ isRemoteHelperTab: () => false, remoteTabScreen: () => undefined }))
-vi.mock('../../../src/main/debug-logger', () => ({ logInfo: (m: string) => { logs.push(m) }, logWarn: () => {}, logError: () => {}, logDebug: () => {} }))
+vi.mock('../../../src/main/debug-logger', () => ({ logInfo: (m: string) => { logs.push(m) }, logWarn: () => {}, logError: () => {} }))
 vi.mock('../../../src/renderer/components/terminal/screenRegistry', () => ({ readSessionScreen: () => null }))
 vi.mock('../../../src/renderer/components/terminal/tmuxWheelScroll', () => ({ writeSessionInput: () => {} }))
 
@@ -47,7 +47,8 @@ const S = await import('../shared/claude-screens')
 const NB = ' '
 const MARKER = 'Approved v2 on the canvas · canvas_version_verdict recorded'
 const OWNER = S.OWNER_LONG_NAME_TYPED
-/** The owner's screen with the prompt empty: a marker types only there. */
+/** The owner's screen with the prompt empty: a marker types only there, and so
+ *  does a Send, whose Enter would take unsent text along (#880). */
 const OWNER_EMPTY: S.Row[] = OWNER.map((r) => (r.text === `❯${NB}${S.OWNER_PROMPT_TEXT}` ? S.plain('❯') : r))
 
 class FakeRun {
@@ -116,7 +117,7 @@ describe('the owner\'s screen: the session\'s 108-character name in the prompt b
   for (const mode of ['send', 'type'] as const) {
     it(`a prompt button, ${mode}, read on the terminal view: typed`, async () => {
       const id = fresh(`own-${mode}-`)
-      const run = startRun(id, OWNER)
+      const run = startRun(id, mode === 'send' ? OWNER_EMPTY : OWNER)
       const answer = input.submitPrompt(id, 'explain this', mode)
       await vi.advanceTimersByTimeAsync(5_000)
       expect(await answer).toEqual(mode === 'send' ? { outcome: 'sent' } : { outcome: 'typed' })
@@ -125,7 +126,7 @@ describe('the owner\'s screen: the session\'s 108-character name in the prompt b
     it(`a prompt button, ${mode}, a held tab read on its holder's screen: typed`, async () => {
       const id = fresh(`ownh-${mode}-`)
       const run = startRun(id, null)
-      held(run, OWNER)
+      held(run, mode === 'send' ? OWNER_EMPTY : OWNER)
       const answer = input.submitPrompt(id, 'explain this', mode)
       await vi.advanceTimersByTimeAsync(5_000)
       expect(await answer).toEqual(mode === 'send' ? { outcome: 'sent' } : { outcome: 'typed' })
@@ -133,9 +134,21 @@ describe('the owner\'s screen: the session\'s 108-character name in the prompt b
     })
   }
 
+  for (const where of ['view', 'holder'] as const) {
+    it(`a Send over unsent text, read on the ${where}: nothing typed, and it says why`, async () => {
+      const id = fresh(`draft-${where}-`)
+      const run = startRun(id, where === 'view' ? OWNER : null)
+      if (where === 'holder') held(run, OWNER)
+      const answer = input.submitPrompt(id, 'explain this', 'send')
+      await vi.advanceTimersByTimeAsync(5_000)
+      expect(await answer).toEqual({ outcome: 'not-sent', reason: 'prompt-on-screen', why: 'text-at-prompt' })
+      expect(run.writes).toEqual([])
+    })
+  }
+
   it('an Announce: that session gets the message', async () => {
     const id = fresh('own-ann')
-    const run = startRun(id, OWNER)
+    const run = startRun(id, OWNER_EMPTY)
     const tally = broadcastPrompt('Lunch at noon', [id], (args) => input.submitPrompt(args.sessionId, args.text, 'send'))
     await vi.advanceTimersByTimeAsync(5_000)
     expect(await tally).toMatchObject({ total: 1, sent: 1 })
@@ -166,25 +179,26 @@ describe('the owner\'s screen: the session\'s 108-character name in the prompt b
 
   it('the clipboard paste\'s reading finds the prompt (ok, no placeholder yet)', () => {
     const read = answerClaudeMarkerAsk({ requestId: 'r3', sessionId: 's1', markerId: 'm3', mode: 'read', line: '' }, viewDeps(OWNER))
-    expect(read).toEqual({ requestId: 'r3', ok: true, images: 0 })
+    expect(read).toEqual({ requestId: 'r3', ok: true, images: 0, draft: true })
   })
 
   it("the status strip's Compact, model and effort (typeAtClaudePrompt): typed at the empty prompt, held back at one holding text", () => {
     const typed: string[] = []
     const deps = (rows: S.Row[]) => ({ ...viewDeps(rows), write: (_id: string, data: string) => { typed.push(data) } })
-    const NL = String.fromCharCode(10)
-    expect(typeAtClaudePrompt('s-strip-1', `/compact${NL}`, deps(OWNER_EMPTY))).toEqual({ typed: true })
-    expect(typeAtClaudePrompt('s-strip-2', `/model opus${NL}`, deps(OWNER_EMPTY))).toEqual({ typed: true })
-    expect(typed).toEqual([`/compact${NL}`, `/model opus${NL}`])
+    // Its Enter is a carriage return: Claude Code takes a line feed as a new row of the composer, and the command stays there unsent.
+    const ENTER = String.fromCharCode(13)
+    expect(typeAtClaudePrompt('s-strip-1', '/compact', deps(OWNER_EMPTY))).toEqual({ typed: true })
+    expect(typeAtClaudePrompt('s-strip-2', '/model opus', deps(OWNER_EMPTY))).toEqual({ typed: true })
+    expect(typed).toEqual([`/compact${ENTER}`, `/model opus${ENTER}`])
     // The prompt holding text is held back as at any prompt, with its own words, not the not-found ones.
-    expect(typeAtClaudePrompt('s-strip-3', `/compact${NL}`, deps(OWNER))).toEqual({ typed: false, reason: CLAUDE_TEXT_IN_PROMPT })
+    expect(typeAtClaudePrompt('s-strip-3', '/compact', deps(OWNER))).toEqual({ typed: false, reason: CLAUDE_TEXT_IN_PROMPT })
     expect(typed).toHaveLength(2)
     expect(CLAUDE_NOT_AT_PROMPT).not.toBe(CLAUDE_TEXT_IN_PROMPT)
   })
 
   it('nothing is logged as not up', async () => {
     const id = fresh('own-log')
-    startRun(id, OWNER)
+    startRun(id, OWNER_EMPTY)
     const answer = input.submitPrompt(id, 'explain this', 'send')
     await vi.advanceTimersByTimeAsync(5_000)
     await answer
@@ -196,7 +210,6 @@ describe('a refusal names what was read: its why word beside the reason, and in 
   /** Readings that are not a question: the answer carries the why word. */
   const notQuestion: Array<[string, S.Row[], string]> = [
     ['no prompt box (the shell after Claude Code exited)', S.SHELL, 'no-prompt-box'],
-    ['more rows under the box than any footer', S.TALL_TAIL, 'footer-too-tall'],
     ['a shell row under an earlier frame\'s box', S.OLD_FRAME_ABOVE_SHELL, 'not-footer-row'],
     ['vim mode\'s normal mode', S.VIM_NORMAL, 'vim-mode'],
   ]

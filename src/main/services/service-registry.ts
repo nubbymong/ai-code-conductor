@@ -20,25 +20,23 @@
  *
  * No default export (project convention).
  */
-import { createInitialHealth, SERVICE_ID, SERVICE_LABEL, SERVICE_LOG_CAP, WEEK_ROWS_MAX, type VisionBrowserState } from '../../shared/service-health'
+import { createInitialHealth, SERVICE_ID, SERVICE_LABEL, WEEK_ROWS_MAX, type VisionBrowserState } from '../../shared/service-health'
 import type {
   DiagnosticsSnapshot,
   FreezeEntry,
   HangNotice,
-  PtyIntegritySnapshot,
   ServiceHealth,
   ServiceHost,
   ServiceId,
-  ServiceLogEntry,
   WatchdogMonitorSnapshot,
   WeekRow,
+  WeekTotal,
 } from '../../shared/service-health'
 import { stallsLastMin as mainLoopStallsLastMin } from './loop-stall-monitor'
 
 export type ServiceRestartResult = { ok: boolean; reason?: string }
 
-/** What the registry asks of a supervised service: its row with its own log
- *  tail, and a restart. The hooks, logging and usage-index supervisors all
+/** What the registry asks of a supervised service: its row, and a restart. The hooks, logging and usage-index supervisors all
  *  answer this as they are. */
 export interface SupervisedService {
   getDiagnosticsSnapshot: () => DiagnosticsSnapshot
@@ -69,8 +67,6 @@ export interface McpServerState {
   startedAt?: number | null
   /** 2.1.3-beta.38: the relaunches that worked (the row's Restarts). */
   restarts?: number
-  /** 2.1.3-beta.38: the keeper's own log, oldest first. */
-  log?: ServiceLogEntry[]
   /** 2.1.3-beta.42 (#787): where Vision's browser is (vision-switch.ts): Idle
    *  while nothing has needed it. Not a state of the server, so never a fault. */
   browser?: VisionBrowserState
@@ -82,8 +78,6 @@ export interface SessionHelperRowState {
   /** The terminals it holds now. */
   held: number
   lastError: { message: string; ts: number } | null
-  /** 2.1.3-beta.38: one line each time `state` changed, oldest first. */
-  log?: ServiceLogEntry[]
 }
 
 export interface ServiceRegistrySources {
@@ -102,25 +96,21 @@ export interface ServiceRegistrySources {
   mcpRelaunch?: () => ServiceRestartResult
   /** The session helper; null (or absent) while it was never switched on. */
   helper?: () => SessionHelperRowState | null
-  /** PTY integrity is not a service row: it is a block of its own in the
-   *  snapshot, plus lines in the shared log. */
-  pty?: () => { snapshot: PtyIntegritySnapshot; logs: ServiceLogEntry[] } | null
   /** Today's freezes (2.1.3-beta.34 freeze tracking): every build from
    *  2.1.3-beta.40; the snapshot has no list while there are none. */
   freezes?: () => FreezeEntry[] | null
   /** The last run's hang (2.1.3-beta.37, crash recovery phase 1): on every
    *  build; null (or absent) when it left none. */
   hang?: () => HangNotice | null
-  /** The week's causes (2.1.3-beta.40, FRZ40 PR 4; freeze-week.ts): betas only;
-   *  null when there are none to say or this is a stable build. */
-  week?: () => { week: WeekRow[]; raise: string[]; read?: boolean } | null
+  /** The week (2.1.3-beta.40, FRZ40 PR 4; freeze-week.ts): its causes, the raised ones and its total; null before
+   *  the week was started. Only a beta raises a cause. */
+  week?: () => { week: WeekRow[]; raise: string[]; read?: boolean; total?: WeekTotal | null } | null
   /** Injectable clock for tests. */
   now?: () => number
 }
 
 export interface ServiceRegistry {
-  /** Every row, in the order the panel shows them, with the merged log tail
-   *  and the PTY and Watchdog blocks. */
+  /** Every row, in the order the panel shows them, with the Watchdog block. */
   snapshot: () => DiagnosticsSnapshot
   /** Restart one service by its row id, through whatever owns it. */
   restart: (serviceId: string) => ServiceRestartResult
@@ -128,7 +118,6 @@ export interface ServiceRegistry {
 
 interface RowReading {
   row: ServiceHealth
-  log: ServiceLogEntry[]
   watchdog?: WatchdogMonitorSnapshot
 }
 
@@ -146,10 +135,10 @@ interface ServiceRow {
   asleep?: () => boolean
 }
 
-/** A supervisor's snapshot holds its one row and its log tail. */
+/** A supervisor's snapshot holds its one row. */
 function fromSnapshot(id: string, snap: DiagnosticsSnapshot): RowReading | null {
   const row = snap.services.find((s) => s.id === id)
-  return row ? { row, log: snap.log } : null
+  return row ? { row } : null
 }
 
 function restartVia(id: string, get: () => { manualRestart: (serviceId: string) => ServiceRestartResult } | null): ServiceRestartResult {
@@ -231,6 +220,72 @@ export function createServiceStateLog(write: (line: string) => void): (services:
   }
 }
 
+/** What a person can see of a picture outside the open Services page: each service's state (a stopped one that only
+ *  sleeps, and the hooks row fallen back into the app, are states), the reason the helper card gives, each watched
+ *  session's quiet, monitor and sub-flow marks, today's freezes (Slow), the causes the week raised, and the last run
+ *  that did not answer. Everything else in the picture (counters, ports, costs, the week's rows) is the page's alone. */
+export function shownOutsidePage(s: DiagnosticsSnapshot): string {
+  return JSON.stringify([
+    s.services.map((r) => [r.id, r.state, r.onDemand === true, r.host, r.id === SERVICE_ID.helper ? r.lastError?.message ?? '' : '']),
+    (s.watchdog?.sessions ?? []).map((w) => [w.sessionId, w.silent === true, w.hasMonitors === true, w.hasSubflows === true]).sort(),
+    [s.freezes?.length ?? 0, s.freezes?.[s.freezes.length - 1]?.at ?? 0],
+    s.raise ?? [],
+    s.weekRead === true,
+    s.hang?.fromMs ?? null,
+  ])
+}
+
+/** A flip this soon after the one sent is held to the end of this time, and the picture as it then is goes. No mark a
+ *  person sees is later than this. */
+export const SERVICES_FLIP_HOLD_MS = 250
+
+export interface ServicesPublisher {
+  /** Something a row or a session is read from changed, or may have. */
+  changed: () => void
+  /** Send the picture as it is now, though nothing flipped: the window's timers may not have run (the PC slept), and it
+   *  judges what it last had by the clock. */
+  resend: () => void
+}
+
+/**
+ * The one place the window is told about services (2.1.3-beta.43). Every part that changes something calls changed();
+ * this alone builds the picture, writes the log's line for each change of state (`states`) and sends it, at once, when
+ * what a person can see outside the open page has flipped (shownOutsidePage) or it is asked to send again (resend),
+ * and not otherwise. The open page reads the picture itself (serviceHealth:get). The last state always arrives: a flip
+ * held back is sent even when it went back to what was sent, as the window may have read the page's picture in between.
+ */
+export function createServicesPublisher(deps: {
+  picture: () => DiagnosticsSnapshot
+  send: (snap: DiagnosticsSnapshot) => void
+  states?: (services: ReadonlyArray<{ id: string; state: string }>) => void
+}): ServicesPublisher {
+  let sent: string | null = null
+  let sentAt = 0
+  let held: ReturnType<typeof setTimeout> | null = null
+
+  const look = (due: boolean): void => {
+    let snap: DiagnosticsSnapshot
+    try { snap = deps.picture() } catch { return }
+    try { deps.states?.(snap.services) } catch { /* the push goes on */ }
+    let shows: string
+    try { shows = shownOutsidePage(snap) } catch { return }
+    if (!due && (held !== null || shows === sent)) return
+    // A clock that went back holds no send for longer than the hold itself.
+    const wait = Math.min(SERVICES_FLIP_HOLD_MS, sentAt + SERVICES_FLIP_HOLD_MS - Date.now())
+    if (!due && wait > 0) {
+      held = setTimeout(() => { held = null; look(true) }, wait)
+      ;(held as { unref?: () => void }).unref?.()
+      return
+    }
+    try { deps.send(snap) } catch { return /* the window is gone: the next flip is sent */ }
+    sent = shows
+    sentAt = Date.now()
+  }
+
+  // Forgetting what was sent makes the next look a flip: it goes under the same hold, and a held send takes it with it.
+  return { changed: () => look(false), resend: () => { sent = null; look(false) } }
+}
+
 export function createServiceRegistry(sources: ServiceRegistrySources): ServiceRegistry {
   const now = sources.now ?? (() => Date.now())
 
@@ -276,7 +331,7 @@ export function createServiceRegistry(sources: ServiceRegistrySources): ServiceR
       host: 'in-process',
       read: () => {
         const m = sources.mcp()
-        return { row: mcpServerRow(m), log: m.log ?? [] }
+        return { row: mcpServerRow(m) }
       },
       // The server lives inside the main process and the open sessions hold
       // connections to it, so a running one is never restarted from here.
@@ -291,7 +346,7 @@ export function createServiceRegistry(sources: ServiceRegistrySources): ServiceR
       host: 'helper',
       read: () => {
         const h = sources.helper?.() ?? null
-        return h ? { row: sessionHelperRow(h), log: h.log ?? [] } : null
+        return h ? { row: sessionHelperRow(h) } : null
       },
       // No restart: each held terminal is a holder of its own, and ending
       // them would end the terminals. The app starts the helper.
@@ -316,7 +371,6 @@ export function createServiceRegistry(sources: ServiceRegistrySources): ServiceR
     snapshot: () => {
       const capturedAt = now()
       const services: ServiceHealth[] = []
-      const log: ServiceLogEntry[] = []
       let watchdog: WatchdogMonitorSnapshot | undefined
       for (const r of rows) {
         let got: RowReading | null
@@ -327,22 +381,8 @@ export function createServiceRegistry(sources: ServiceRegistrySources): ServiceR
           continue
         }
         services.push(got ? got.row : stoppedRow(r))
-        if (!got) continue
-        log.push(...got.log)
-        if (got.watchdog) watchdog = got.watchdog
+        if (got?.watchdog) watchdog = got.watchdog
       }
-      // The PTY block is read the same way: when it cannot be, it is left out
-      // and the log says why, and the rows above still arrive.
-      let pty: { snapshot: PtyIntegritySnapshot; logs: ServiceLogEntry[] } | null = null
-      try {
-        pty = sources.pty?.() ?? null
-      } catch (err) {
-        log.push({ ts: capturedAt, serviceId: 'pty', level: 'error', code: 'pty-read-failed', message: `PTY integrity could not be read: ${reasonOf(err)}` })
-      }
-      if (pty) log.push(...pty.logs)
-      // One tail for every source: oldest first, the newest SERVICE_LOG_CAP kept.
-      log.sort((a, b) => a.ts - b.ts)
-      if (log.length > SERVICE_LOG_CAP) log.splice(0, log.length - SERVICE_LOG_CAP)
       // The main process's own event-loop stalls go on EVERY row: both ways
       // the snapshot leaves (the push and the GET handler) come through here.
       // A child's own stalls arrive on its row over its heartbeat.
@@ -353,20 +393,19 @@ export function createServiceRegistry(sources: ServiceRegistrySources): ServiceR
       // The last run's hang: on a stable build too.
       let hang: HangNotice | null = null
       try { hang = sources.hang?.() ?? null } catch { hang = null }
-      // The week's causes: left out when there are none or they cannot be read.
-      let week: { week: WeekRow[]; raise: string[]; read?: boolean } | null = null
+      // The week: its causes are left out when there are none or they cannot be read.
+      let week: { week: WeekRow[]; raise: string[]; read?: boolean; total?: WeekTotal | null } | null = null
       try { week = sources.week?.() ?? null } catch { week = null }
       return {
         capturedAt,
         services: services.map((s) => ({ ...s, mainLoopStallsLastMin: mainStalls })),
-        log,
-        ...(pty ? { pty: pty.snapshot } : {}),
         ...(watchdog ? { watchdog } : {}),
         ...(freezes && freezes.length > 0 ? { freezes } : {}),
         ...(hang ? { hang } : {}),
         ...(week && week.week.length > 0 ? { week: week.week.slice(0, WEEK_ROWS_MAX) } : {}),
         ...(week && week.raise.length > 0 ? { raise: week.raise.slice(0, WEEK_ROWS_MAX) } : {}),
         ...(week?.read === true ? { weekRead: true as const } : {}),
+        ...(week && week.total !== undefined ? { weekTotal: week.total } : {}),
       }
     },
 

@@ -19,7 +19,7 @@ export function keptThroughQuit(pty: unknown): boolean {
 /**
  * How many sessions main holds right now that their machine keeps until they are ended (keptThroughQuit, read of each current run's terminal).
  * A quit and an update let go of these on every system and end none of them, whatever the answer of the update dialog: the cover of an update
- * says them with the local sessions it hands to the session helper, which is the dialog's own count (its keptCount: those kept there plus
+ * says them with the local sessions it hands to the session helper, which is the dialog's own count (its capsule: those kept there plus
  * those kept here). Read before anything is ended.
  */
 export function keptRemoteSessions(): number {

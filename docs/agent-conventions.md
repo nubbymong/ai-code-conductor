@@ -43,7 +43,7 @@ npm run test:e2e     # Playwright
   file (`tests/unit/main/snap-overlay.test.ts` holds the two equal).
 - **No default exports** except a React component that is the sole export of its
   file.
-- **Terminal perf:** xterm scrollback ≤ 10000; only chunk PTY writes > 256B; never
+- **Terminal perf:** a terminal keeps 1,000 lines and the earlier ones are read back into a second one of 10,000 (ADR-071), neither raised; only chunk PTY writes > 256B; never
   queue all writes.
 - **Per-tab state says what it holds, where it takes it.** A main-process module
   that keeps something for a tab (a map keyed by the session id) calls

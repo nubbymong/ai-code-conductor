@@ -31,6 +31,7 @@ import {
 import { PAGE_REPORTED_MARK, PAGE_REPORTED_TITLE } from '../canvas/page-reported'
 import { useCanvasStore } from '../stores/canvasStore'
 import { useExcalidrawStore } from '../stores/excalidrawStore'
+import { sayNoteWaits } from '../lib/noteWaits'
 import { imageFileFromClipboard, pastedImageToPng } from '../utils/canvasPasteImage'
 import { DismissButton } from './ui/DismissButton'
 
@@ -241,7 +242,9 @@ export function deliverAgentMarker(sessionId: string, canvasId: string, line: st
       | { agentMarker?: (a: { sessionId: string; canvasId: string; line: string; ref?: CanvasMarkerRef }) => Promise<unknown> }
       | undefined
     if (typeof canvas?.agentMarker === 'function') {
-      void canvas.agentMarker({ sessionId, canvasId, line, ...(ref ? { ref } : {}) }).catch(() => { /* best effort */ })
+      void canvas.agentMarker({ sessionId, canvasId, line, ...(ref ? { ref } : {}) })
+        .then((r) => { if ((r as { delivery?: string } | undefined)?.delivery === 'queued') sayNoteWaits(sessionId, { line, canvasId }) })
+        .catch(() => { /* best effort */ })
       return
     }
     window.electronAPI?.pty?.write?.(sessionId, line + '\r')

@@ -26,8 +26,7 @@ const line = (entry?.changes ?? []).map((c) => c.description).find((d) => d.star
 const OLD_WORDS = 'Vision on runs its browser'
 
 describe('the 2.1.3-beta.42 changelog line for Vision\'s browser', () => {
-  it('is in the top entry, as an improvement, and states what changed and what did not', () => {
-    expect(changelog[0].version).toBe('2.1.3-beta.42')
+  it('is in beta.42\'s entry, as an improvement, and states what changed and what did not', () => {
     expect(line, 'the changelog line is there').toBeDefined()
     const c = (entry.changes).find((x) => x.description === line)!
     expect(c.type).toBe('improvement')
@@ -94,8 +93,8 @@ describe('the Feature Guide and the known issues', () => {
 
 describe('the other surfaces', () => {
   it('the tip, the README, the user guide and the training step say it the same way', () => {
-    const tip = TIPS_LIBRARY.find((t) => t.variants.primary.title === 'Agent tools')!.variants.primary.body
-    expect(tip).toContain('at the first vision call, not when it starts, ends it 15 minutes after the last one once no session holding a page in it is working')
+    const tip = TIPS_LIBRARY.find((t) => t.id === 'tip.vision-system')!.variants.primary.body
+    expect(tip).toContain('at the first use and closes it 15 minutes after the last one, once no session with a page in it is working')
     const readme = read('README.md')
     expect(readme).toContain('Vision on lets its browser run, starting at the first vision call and ending 15 minutes after the last once no session holding a page in it is working')
     expect(readme).not.toContain(OLD_WORDS)

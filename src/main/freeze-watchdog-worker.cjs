@@ -227,10 +227,9 @@ const MAX_DRIVES = 8
 const DRIVE_LINES_PER_HOUR = 20
 /** One line's characters at most. */
 const MAX_LINE_CHARS = 2048
-/** A line main hands in (a record, a notice, the hour's counts) at most this
+/** A line main hands in (a record, a notice) at most this
  *  long, whole: one longer is not written (a cut line is broken JSON), and
- *  app.log says so. The counts line shrinks itself to fit (sync-call-counts.ts
- *  MAX_LINE_CHARS equals this). */
+ *  app.log says so. */
 const MAX_APPEND_CHARS = 16384
 /** A look this much later than it was due is kept for the freeze record's
  *  cpu.lateMs; at most LATE_KEEP of them (the oldest go). */
@@ -249,9 +248,9 @@ const LOAD_KEEP = 1200
 /** A look this far past a span's end still belongs to it: the look that ends a
  *  starvation comes just after the main thread's own. */
 const SPAN_SLACK_MS = 500
-/** The file names a line from main may go to (in the log folder). */
-const LOG_FILES = new Set(['freezes.jsonl', 'freeze-counts.jsonl'])
 const FREEZES_FILE = 'freezes.jsonl'
+/** The file names a line from main may go to (in the log folder). */
+const LOG_FILES = new Set([FREEZES_FILE])
 /** As app.log and freeze-record.ts: past this a file rotates. */
 const MAX_FILE_BYTES = 10 * 1024 * 1024
 

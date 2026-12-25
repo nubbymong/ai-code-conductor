@@ -18,7 +18,7 @@ import { tmpdir } from 'os'
 
 vi.mock('child_process', async (importOriginal) => {
   const actual = await importOriginal<typeof import('child_process')>()
-  return { ...actual, execFile: vi.fn((_f: unknown, _a: unknown, _o: unknown, cb: (err: Error | null, stdout: string, stderr: string) => void) => { cb(null, '/usr/local/bin/node\n', ''); return { stdin: { end: () => {} } } }) }
+  return { ...actual, execFile: vi.fn((_f: unknown, a: string[], _o: unknown, cb: (err: Error | null, stdout: string, stderr: string) => void) => { cb(null, String(a[2]).startsWith('which ') ? '/usr/local/bin/node\n' : '__CCC_LOGIN_PATH_BEGIN__/usr/local/bin/node__CCC_LOGIN_PATH_NEXT__/usr/local/bin__CCC_LOGIN_PATH_END__', ''); return { stdin: { end: () => {} } } }), spawn: vi.fn(() => { throw new Error('no real process in this test') }) }
 })
 // The disk, for the picker route's node lookup on Windows: one fixed node.exe
 // (named in the picker launches' PATH below) answers as a file; every other
@@ -447,6 +447,39 @@ describe('round 1 (V3): the npm shim route from a resources folder with a space'
     const direct = flatBuild(new CodexProvider(), { ...opts, codexHooks: { hookFile } })
     expect(direct.hooksInstalled).toBe(true)
     expect(hookArgs(direct.args)).toEqual(hookArgs(codexHookConfigArgs(`& '${join(res, 'scripts', 'ccc-codex-hook.cmd')}'`)))
+  })
+
+  // #876: an npm install now starts as node with the package's entry, yet its
+  // hook command stays the one it had through cmd.exe (Codex asks the user to
+  // review a hook again when its command changes). Mutation to prove this can
+  // fail: choose the command by how Codex is started, not by what was found.
+  it.runIf(process.platform === 'win32')('an npm install, started as node with the entry, keeps the hook command of the cmd.exe line: the plain-path copy', async (ctx) => {
+    const res = resources(true, 'AI Code Conductor')
+    const lad = tempDir()
+    __setCodexLocalAppDataForTests(lad)
+    const plainDir = codexPlainWrapperDir(lad, res)
+    if (!plainDir) { ctx.skip(); return }
+    expect(await new CodexProvider().prepareHookFolders(res, secureWith(true))).toBe(true)
+    // A whole npm install: the launcher npm 7 and later writes, node beside it, the package it points at.
+    const npm = tempDir()
+    const pkg = join(npm, 'node_modules', '@openai', 'codex')
+    mkdirSync(join(pkg, 'bin'), { recursive: true })
+    writeFileSync(join(npm, 'codex.cmd'), [
+      '@ECHO off', 'GOTO start', ':find_dp0', 'SET dp0=%~dp0', 'EXIT /b', ':start', 'SETLOCAL', 'CALL :find_dp0', '',
+      'IF EXIST "%dp0%\\node.exe" (', '  SET "_prog=%dp0%\\node.exe"', ') ELSE (', '  SET "_prog=node"', '  SET PATHEXT=%PATHEXT:;.JS;=;%', ')', '',
+      'endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\\node_modules\\@openai\\codex\\bin\\codex.js" %*', '',
+    ].join('\r\n'))
+    writeFileSync(join(npm, 'node.exe'), 'MZ')
+    writeFileSync(join(pkg, 'package.json'), JSON.stringify({ name: '@openai/codex', bin: { codex: 'bin/codex.js' } }))
+    writeFileSync(join(pkg, 'bin', 'codex.js'), '// codex')
+    const build = (executable: string) => flatBuild(new CodexProvider(), { ...opts, realmLaunch: { ...launch, executable }, codexHooks: { hookFile } })
+    const out = build(join(npm, 'codex.cmd'))
+    expect([out.cmd, out.args[0], out.commandLine]).toEqual([join(npm, 'node.exe'), join(pkg, 'bin', 'codex.js'), undefined])
+    const command = join(plainDir, 'ccc-codex-hook.cmd')
+    expect(out.hooksInstalled).toBe(true)
+    expect(hookArgs(out.args)).toEqual(hookArgs(codexHookConfigArgs(command)))
+    // A codex.cmd the app does not read still starts through cmd.exe, with that same command on its line.
+    expect(build('C:\\npm\\codex.cmd').commandLine).toContain(`command='${command}'`)
   })
 })
 

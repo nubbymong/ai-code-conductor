@@ -2,14 +2,15 @@
 // ADR-053): the member the status strip's Model and Effort controls read
 // (shared/providers/model-control.ts). How a choice is applied is unchanged:
 // a model types "/model <value>" and a level "/effort <value>" at Claude
-// Code's ready, empty prompt (lib/claudePrompt.ts typeAtClaudePrompt, the
-// line and its newline), and a level is kept on the session only once it was
+// Code's ready, empty prompt (lib/claudePrompt.ts typeAtClaudePrompt, which
+// adds the Enter), and a level is kept on the session only once it was
 // typed. A value outside isWritablePickerValue builds no line.
 //
 // The rows are the registry's (resources/model-registry.json, which the
-// release gate and Sentinel hold to Claude Code's model configuration
-// article): its alias rows in its order on top, each with the version it runs
-// today at its end, and every pinned version under More versions.
+// release gate and Sentinel hold to Anthropic's list of models,
+// docs/versioning.md): its alias rows in its order on top, each with the
+// version it runs today at its end, and every pinned version under More
+// versions.
 import type { Session, SessionModelControl } from '../../stores/sessionStore'
 import type { ModelRegistry } from '../../../shared/model-registry'
 import {
@@ -47,6 +48,10 @@ const forNextStart = (s: Session): boolean => s.neverStarted === true
 const levelsOf = (registry: ModelRegistry, s: Session): LevelChoice[] => effortsForModel(registry, resolvePickedModelId(registry, s.modelName, s.model))
   .filter((e) => !e.disabled)
   .map((e) => ({ id: e.value, label: e.label || e.value }))
+
+// Claude Code takes an Enter as a key only in a read under 64 characters, and a line typed into a live session reaches
+// it as one read with its Enter: a longer one would stay typed and unsent, so it is not typed.
+const fitsOneRead = (line: string): boolean => `${line}\r`.length < 64
 
 export const claudeModelControl: SessionModelControl = {
   models: (registry) => models(registry),
@@ -90,15 +95,15 @@ export const claudeModelControl: SessionModelControl = {
       const runs = !s.effortLevel || effortsForModel(registry, resolvePickedModelId(registry, id) ?? id).some((e) => e.value === s.effortLevel && !e.disabled)
       return { kind: 'nextStart', save: { model: id, ...(runs ? {} : { effortLevel: undefined }) } }
     }
-    return isWritablePickerValue(id) ? { kind: 'line', line: `/model ${id}\n` } : { kind: 'refused', why: NOT_OFFERED }
+    return isWritablePickerValue(id) && fitsOneRead(`/model ${id}`) ? { kind: 'line', line: `/model ${id}` } : { kind: 'refused', why: NOT_OFFERED }
   },
   applyLevel: (registry, s, id) => {
     if (forNextStart(s)) {
       if (id === DEFAULT_CHOICE) return { kind: 'nextStart', save: { effortLevel: undefined } }
       return levelsOf(registry, s).some((l) => l.id === id) ? { kind: 'nextStart', save: { effortLevel: id as Session['effortLevel'] } } : { kind: 'refused', why: NOT_OFFERED }
     }
-    return isWritablePickerValue(id)
-      ? { kind: 'line', line: `/effort ${id}\n`, keep: { effortLevel: id as Session['effortLevel'] } }
+    return isWritablePickerValue(id) && fitsOneRead(`/effort ${id}`)
+      ? { kind: 'line', line: `/effort ${id}`, keep: { effortLevel: id as Session['effortLevel'] } }
       : { kind: 'refused', why: NOT_OFFERED }
   },
   send: (s, what) => {

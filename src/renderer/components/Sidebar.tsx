@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react'
 import { useSessionStore, Session } from '../stores/sessionStore'
+import { useSessionsBesidesFigures } from '../lib/sessionsOn'
 import { useConfigStore, TerminalConfig, ConfigGroup, ConfigSection } from '../stores/configStore'
 import { useDetachedRemotesStore } from '../stores/detachedRemotesStore'
 import { listenForReach } from '../stores/reachStore'
@@ -28,7 +29,7 @@ import SessionRow from './sidebar/SessionRow'
 import SessionContextMenu from './sidebar/SessionContextMenu'
 import ConfigEditGuardDialog from './sidebar/ConfigEditGuardDialog'
 import { configEditGuardState } from './sidebar/configEditGuard'
-import { openArtifactsPerSetting, claudeWebActionProfileId, codexWebActionAccountId } from '../lib/claude-web-targets'
+import { openArtifactsPerSetting, showClosedSignIn, claudeWebActionProfileId, codexWebActionAccountId } from '../lib/claude-web-targets'
 import { useCodexWebStore } from '../stores/codexWebStore'
 import SectionHeader from './sidebar/SectionHeader'
 import GroupHeader from './sidebar/GroupHeader'
@@ -72,11 +73,13 @@ import { ItemMenu, type MenuAt } from './ui/ItemMenu'
 import { configMenu, groupMenu, newMenu, runningHeadMenu, sidebarMenu } from './sidebar/sidebarMenus'
 import { matchesName, useListOverflow, type SearchItem } from './sidebar/listSearch'
 import { sidebarSessionOrder } from '../lib/sessionOrder'
+import { findAskSession } from '../lib/askConductor'
 import { useResolvedTheme } from '../hooks/useThemeController'
 import { resolveIdentityColor, bucketLegacyColorToKey } from '../../shared/identity-colors'
 import { useHostAccountsStore } from '../stores/hostAccountsStore'
 import { machineLabel, sessionMachine } from '../utils/hostAccounts'
 import { EDIT_CONFIG_EVENT } from '../lib/routeStateToast'
+import { unavailableAssistantOf } from '../../shared/providers/ids'
 
 interface Props {
   currentView: ViewType
@@ -134,7 +137,12 @@ function dragStaysInside(e: React.DragEvent): boolean {
 export default function Sidebar({ currentView, onViewChange, collapsed, onShowFirstRun, onShowTip, tourActive }: Props) {
   const launchConfig = useLaunchConfig()
   const sideType = useRegionTypography('sidebar')
-  const { sessions: allSessions, activeSessionId, setActiveSession, updateSession } = useSessionStore()
+  // The list without the figures of the moment (lib/sessionsOn.ts): each card reads its own record, so a status tick draws
+  // the one card and not this whole panel.
+  const allSessions = useSessionsBesidesFigures()
+  const activeSessionId = useSessionStore((s) => s.activeSessionId)
+  const setActiveSession = useSessionStore((s) => s.setActiveSession)
+  const updateSession = useSessionStore((s) => s.updateSession)
   // Ask Conductor is docked at the BOTTOM of the sidebar, apart from your
   // project sessions — that separation is the whole point of the design. It is
   // split out here, once, rather than at each of the four bucketing expressions
@@ -142,7 +150,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
   // loose): missing any one of them would show it twice or lose it. Everything
   // downstream — the "Active Sessions" count, the arrow-key list, the
   // empty-state — reads `sessions` and so agrees with what is rendered.
-  const askSession = allSessions.find((s) => s.kind === 'ask')
+  const askSession = findAskSession(allSessions)
   const sessions = allSessions.filter((s) => s.kind !== 'ask')
   const { configs, groups, sections, addConfig, updateConfig, removeConfig, addGroup, renameGroup, removeGroup, toggleGroupCollapsed, moveConfigToGroup, addSection, renameSection, removeSection, toggleSectionCollapsed, moveGroupToSection, moveConfigToSection, togglePinned, duplicateConfig, reorderConfigs } = useConfigStore()
   const appMeta = useAppMetaStore((s) => s.meta)
@@ -164,7 +172,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
   const [editGuardConfig, setEditGuardConfig] = useState<TerminalConfig | null>(null)
   // A config row's menu (2): where it opened, from a Quick Start row or not,
   // and the name field open in it (a new group's, a new section's).
-  const [contextMenuConfig, setContextMenuConfig] = useState<{ configId: string; at: MenuAt; quick?: boolean; naming?: 'group' | 'section' | null } | null>(null)
+  const [contextMenuConfig, setContextMenuConfig] = useState<{ configId: string; at: MenuAt; quick?: boolean; naming?: 'group' | 'section' | 'rename' | null } | null>(null)
   const [renamingGroupId, setRenamingGroupId] = useState<string | null>(null)
   const [renameValue, setRenameValue] = useState('')
   const [sessionGroupCollapsed, setSessionGroupCollapsed] = useState<Record<string, boolean>>({})
@@ -212,10 +220,15 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
   }, [])
 
   /** Acquire this account's claude.ai web session, then refresh the menu state. */
-  const authenticateWebForSession = React.useCallback(async (profileId: string) => {
-    await window.electronAPI.accountWeb.signIn(profileId)
+  const authenticateWebForSession = React.useCallback(async (profileId: string, sessionId: string) => {
+    if (showClosedSignIn(await window.electronAPI.accountWeb.signIn(profileId), sessionId, { profileId })) onViewChange('sessions')
     await refreshWebSessions(profileId, true)
-  }, [refreshWebSessions])
+  }, [refreshWebSessions, onViewChange])
+
+  /** The same for a Codex session's account and its chatgpt.com. */
+  const authenticateCodexWebForSession = React.useCallback(async (accountId: string, sessionId: string) => {
+    if (showClosedSignIn(await useCodexWebStore.getState().signIn(accountId), sessionId, { accountId })) onViewChange('sessions')
+  }, [onViewChange])
   const [renamingSectionId, setRenamingSectionId] = useState<string | null>(null)
   const [sectionRenameValue, setSectionRenameValue] = useState('')
   const [sessionSectionCollapsed, setSessionSectionCollapsed] = useState<Record<string, boolean>>({})
@@ -567,6 +580,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
    *  everything else opens the editor straight away. Every "edit this config"
    *  entry point routes through here so the guard cannot be bypassed by one. */
   const requestEditConfig = (config: TerminalConfig) => {
+    if (unavailableAssistantOf(config) !== undefined) return // its editor cannot show what it holds; its menu renames it
     const { needsGuard } = configEditGuardState(config, runningCounts.get(config.id) ?? 0, detachedEntries)
     if (needsGuard) setEditGuardConfig(config)
     else setEditingConfig(config)
@@ -743,7 +757,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
     setContextMenuConfig({ configId, at: { x: e.clientX, y: e.clientY, from: e.currentTarget }, quick })
   }
   const openConfigMenu = (button: HTMLElement, configId: string, quick?: boolean) => setContextMenuConfig({ configId, at: button, quick })
-  const nameInConfigMenu = (naming: 'group' | 'section' | null) => setContextMenuConfig((m) => (m ? { ...m, naming } : m))
+  const nameInConfigMenu = (naming: 'group' | 'section' | 'rename' | null) => setContextMenuConfig((m) => (m ? { ...m, naming } : m))
 
   const handleMoveToGroup = (configId: string, groupId: string | undefined) => {
     moveConfigToGroup(configId, groupId)
@@ -1813,6 +1827,9 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
               onNameSection: () => nameInConfigMenu('section'),
               onCreateSection: (name) => handleCreateSectionAndMoveConfig(id, name),
               onStopNaming: () => nameInConfigMenu(null),
+              renameOnly: !!cfg && unavailableAssistantOf(cfg) !== undefined,
+              onNameRename: () => nameInConfigMenu('rename'),
+              onRename: (name) => { updateConfig(id, { label: name }); setContextMenuConfig(null) },
             })}
             at={contextMenuConfig.at}
             onClose={() => setContextMenuConfig(null)}
@@ -2255,7 +2272,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
             }
             onAuthenticateWeb={
               actionProfileId
-                ? () => { void authenticateWebForSession(actionProfileId) }
+                ? () => { void authenticateWebForSession(actionProfileId, s.id) }
                 : undefined
             }
             onSignInCode={
@@ -2275,7 +2292,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
             }
             // P4.6 (row 58): a Codex session's own account's chatgpt.com
             // sign-in (codexWebActionAccountId: the account it runs under).
-            onCodexWebSignIn={codexWebId ? () => { void useCodexWebStore.getState().signIn(codexWebId) } : undefined}
+            onCodexWebSignIn={codexWebId ? () => { void authenticateCodexWebForSession(codexWebId, s.id) } : undefined}
             codexWebSignedIn={!!codexWebId && codexWebByAccount[codexWebId]?.status === 'active'}
             codexWebUnavailable={codexWebId ? codexWebByAccount[codexWebId]?.unavailable ?? null : null}
           />

@@ -11,7 +11,7 @@
  * tests). The window writes nothing itself, says main's answer when it was not
  * sent, and only on the tab it was pressed on. App renders ONE strip,
  * re-pointed at whichever tab is shown. Claude's Compact keeps its one write,
- * `/compact\n`, typed only at Claude Code's ready prompt.
+ * `/compact` and its Enter, typed only at Claude Code's ready prompt.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { createElement } from 'react'
@@ -140,15 +140,19 @@ describe.each(PLACES)("Compact on a Codex tab %s runs Codex's own /compact throu
   })
 
   it('says why when main did not send it, for a moment: in a turn, that Codex is working', async () => {
-    for (const [result, said] of [
-      [{ delivered: false, reason: 'busy-timeout', why: 'working' }, 'Codex is working'],
-      [{ delivered: false, reason: 'busy-timeout', why: 'text-at-prompt' }, 'Text at the prompt'],
-      [{ delivered: false, reason: 'prompt-on-screen' }, 'Question on screen'],
+    // The pill is narrow: a short state, the longer words on hover.
+    for (const [result, said, more] of [
+      [{ delivered: false, reason: 'busy-timeout', why: 'working' }, 'Codex is working', 'Codex is working'],
+      [{ delivered: false, reason: 'busy-timeout', why: 'text-at-prompt' }, 'Text at the prompt', 'Text at the prompt: send or clear it'],
+      [{ delivered: false, reason: 'busy-timeout', why: 'list' }, 'A list is open', 'A list is open: close it first'],
+      [{ delivered: false, reason: 'busy-timeout', why: 'starting' }, 'Starting', 'Codex is still starting'],
+      [{ delivered: false, reason: 'prompt-on-screen' }, 'Question on screen', 'A question is open: answer it first'],
     ] as const) {
       render()
       press()
       await settle(result)
       expect(note()).toBe(said)
+      expect(container.querySelector('[data-testid="codex-command-note"]')!.getAttribute('title')).toBe(more)
       act(() => { vi.advanceTimersByTime(CODEX_NOTE_MS) })
       expect(note()).toBeNull()
     }
@@ -194,13 +198,13 @@ describe.each(PLACES)("Compact on a Codex tab %s runs Codex's own /compact throu
 describe("Claude's Compact keeps its one write", () => {
   // Typed only at Claude Code's own ready prompt (src/shared/claude-screen.ts;
   // its screens are covered in session-status-strip-claude-compact.test.tsx).
-  it("one write, /compact and a newline, at Claude Code's ready prompt", () => {
+  it("one write, /compact and its Enter, at Claude Code's ready prompt", () => {
     sessionState.sessions = [{ id: 's1', provider: 'claude', createdAt: 1000, contextPercent: 10 }]
     screens.set('s1', CLAUDE_READY)
     render()
     act(() => { button('Compact the conversation')!.click() })
     act(() => { vi.advanceTimersByTime(1_000) })
-    expect(writes()).toEqual([['s1', '/compact\n']])
+    expect(writes()).toEqual([['s1', '/compact\r']])
     expect(submitCommand).not.toHaveBeenCalled()
     act(() => { vi.advanceTimersByTime(60_000) })
   })

@@ -45,7 +45,8 @@ import { toolsChangedOn, wireToolStreams, type HelperToolLink } from '../session
 import type { ProviderId } from '../../shared/providers/ids'
 import type { ProviderRemoteLaunch, RemoteAccountUsage, RemoteLaunch, RemoteLaunchOptions, RemoteRunFacts, RemoteStatusLine } from '../providers/types'
 import { keepFields } from './session-files'
-import { limitsTabUp, type LimitsAsker, type LimitsTab } from './machine-limits'
+import { watchKeptScreen } from '../question-watch'
+import { limitsTabUp, type LimitsAsker, type LimitsSessionFacts, type LimitsTab } from './machine-limits'
 import type { HelperLimitsReport } from '../../shared/helper-limits'
 
 /** What a remote tab's status line, hook events and tool streams need of the app. */
@@ -162,6 +163,11 @@ export class RemoteSignals {
   private windows = ''
   /** PARI42 PR 8: the asker of the tab's newest connection for its machine's copy of the limits (./machine-limits.ts). */
   private asker: LimitsAsker | null = null
+  /** PARI42 PR 9: what the run of the tab has said of its session, for the machine's own reading (facts()). */
+  private since: number | null = null
+  private said: Readonly<Record<string, unknown>> | undefined
+  private figures: string | undefined
+  private workedAt: number | null = null
 
   constructor(private readonly o: RemoteSignalsOptions) {
     this.launch = o.launch
@@ -245,7 +251,10 @@ export class RemoteSignals {
    *  kept for it (`attach`), as its holder answered; told once per start. */
   started(kind: 'launch' | 'attach'): void {
     this.kind = kind
+    this.since = Date.now()
     this.awaitStatus()
+    // #871: an attach reaches a session this run did not start, which may stand at a question no event will tell of.
+    if (kind === 'attach') watchKeptScreen(this.o.appPtyId)
     const machineId = this.o.machineId
     if (!machineId) return
     try {
@@ -299,6 +308,10 @@ export class RemoteSignals {
     this.stopWaiting()
     this.shown = false
     this.windows = ''
+    this.since = null
+    this.said = undefined
+    this.figures = undefined
+    this.workedAt = null
     this.asker?.gone()
     this.asker = null
   }
@@ -316,6 +329,25 @@ export class RemoteSignals {
       this.o.log(`[remote-helper] ${this.o.appPtyId}: a hook event's fields did not read (${(err as Error).message})`)
       return {}
     }
+  }
+
+  /** PARI42 PR 9: what the tab's session has said of itself in this run (machine-limits.ts reads it at each look). */
+  facts(versionOf: (status: Readonly<Record<string, unknown>>) => string | null): LimitsSessionFacts {
+    const version = this.said ? versionOf(this.said) : null
+    return { since: this.since, ...(version !== null ? { version } : {}), workedAt: this.workedAt }
+  }
+
+  /** PARI42 PR 9: a status is what the session says of itself (`said`, its kept fields, where the provider reads the version) and,
+   *  when a figure the session's own work moves has moved, that it worked. The first status of a run is where its figures start:
+   *  what a kept session did before is not this run's to count. */
+  private noteSession(said: Readonly<Record<string, unknown>>, line: RemoteStatusLine): void {
+    const first = this.said === undefined
+    this.said = said
+    const figures = [line.inputTokens, line.outputTokens, line.costUsd, line.linesAdded, line.linesRemoved].join('|')
+    const worked = this.figures !== undefined && figures !== this.figures
+    if (worked) this.workedAt = Date.now()
+    this.figures = figures
+    if (first || worked) try { this.asker?.look() } catch { /* the asker's own */ }
   }
 
   /** PARI42 PR 8: windows other than the last status line's are new ones. */
@@ -344,14 +376,17 @@ export class RemoteSignals {
       if (s.seq <= this.lastStatus) return
       this.lastStatus = s.seq
       let line: RemoteStatusLine | null = null
+      let said: Readonly<Record<string, unknown>> = {}
       try {
-        line = this.o.via.statusLine?.(keepFields(s.payload, this.launch.statusKeep)) ?? null
+        said = keepFields(s.payload, this.launch.statusKeep)
+        line = this.o.via.statusLine?.(said) ?? null
       } catch (err) {
         this.o.log(`[remote-helper] ${appPtyId}: a status line did not read (${(err as Error).message})`)
       }
       if (!line) return
       this.shown = true
       this.stopWaiting()
+      this.noteSession(said, line)
       this.noteWindows(line)
       if (kept) {
         try { deps.relinked?.(appPtyId) } catch (err) { this.o.log(`[remote-helper] ${appPtyId}: a link that came back did not reach the tab (${(err as Error).message})`) }

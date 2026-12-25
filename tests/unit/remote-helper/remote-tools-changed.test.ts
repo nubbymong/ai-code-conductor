@@ -11,6 +11,7 @@ import { EventEmitter } from 'events'
 import { describe, it, expect } from 'vitest'
 import { RemoteSignals, type RemoteSignalDeps, type RemoteSignalsOptions } from '../../../src/main/remote-helper/signals'
 import { toolsChangedOn, type HelperToolLink } from '../../../src/main/session-helper/tool-links'
+import { setKeptScreenDoor } from '../../../src/main/question-watch'
 import { claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
 import { codexRemoteLaunch } from '../../../src/main/providers/codex/remote-launch'
 import type { HolderConnection } from '../../../src/main/session-helper/connection'
@@ -78,5 +79,24 @@ describe('D47: the streams a start that attached is given back', () => {
 
   it('a package that does not say its CLI lists again is never told: an attach serves none with it', () => {
     expect(signalsFor(codexRemoteLaunch, 'attach').connect(2)).toEqual([undefined, undefined])
+  })
+})
+
+// #871: an attach reaches a session this run did not start, so its screen is asked to be read for a question; a launch starts its own.
+describe('the screen of a session a start attached to', () => {
+  it.each([['Claude Code', claudeRemoteLaunch], ['Codex', codexRemoteLaunch]] as const)('%s: asked for on an attach, with or without a machine id, never for a launch', (_name, via) => {
+    const asked: string[] = []
+    setKeptScreenDoor((id) => { asked.push(id) })
+    try {
+      signalsFor(via, 'launch')
+      expect(asked).toEqual([])
+      signalsFor(via, 'attach')
+      expect(asked).toEqual(['tab-1'])
+      const none = { toolsServed: () => false, status: () => {}, event: () => {}, serve: () => true, ended: () => {} } as unknown as RemoteSignalDeps
+      new RemoteSignals({ appPtyId: 'tab-2', provider: 'claude', via, launch: NONE, tools: false, deps: none, log: () => {} }).started('attach')
+      expect(asked).toEqual(['tab-1', 'tab-2'])
+    } finally {
+      setKeptScreenDoor(null)
+    }
   })
 })

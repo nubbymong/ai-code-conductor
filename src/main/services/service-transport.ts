@@ -1,4 +1,3 @@
-import type { ServiceLogEntry } from '../../shared/service-health'
 import type { HookEvent } from '../../shared/hook-types'
 
 /** main -> child */
@@ -8,13 +7,16 @@ export type ToChildMessage =
   | { type: 'start'; port: number }
   | { type: 'stop' }
 
+/** A child's own event, for one line of the app log. */
+export interface ChildLogEntry { level: 'info' | 'warn' | 'error'; code: string; message: string }
+
 /** child -> main */
 export type FromChildMessage =
   | { type: 'bound'; port: number; pid: number }
   | { type: 'bind-failed'; error: string }
   | { type: 'event'; entry: HookEvent }
   | { type: 'health'; inFlight: number; eventsTotal: number; stallsLastMin: number }
-  | { type: 'log'; entry: ServiceLogEntry }
+  | { type: 'log'; entry: ChildLogEntry }
   // Logs v2 (Task 8): the child gateway lifts Claude Code's `transcript_path`
   // (earliest + exact discovery source) and forwards it to main's transcript
   // binder. sid = the CLAUDE_MULTI_SESSION_ID-correlated session id.

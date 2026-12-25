@@ -28,6 +28,9 @@
  *      computer's partner, which finds the secret's variable, and the
  *      machine's partner does not; a button set to the session's machine
  *      types into the machine's partner, in the session's folder.
+ *   E21 (2.1.3-beta.43, lane MEM43, #848; right after E18) The partner on the
+ *      machine prints 3,000 numbered lines and the top of its tab draws the
+ *      earlier ones: every number once, in order.
  *   E3 Its connection dropped (the bridge's ssh on this computer ended): the
  *      tab comes back by itself on a new connection to the same program.
  *   E5 A tab whose config has a post-connect command: the command first, then
@@ -246,7 +249,8 @@
  *                              files, and its password-only port), of which the space-name
  *                              account is the machine's, by key and on that port by password
  *   REMOTE_HELPER_OUT          the folder for the readings (and menu-evidence/, written when a
- *                              bar's "..." menu did not open or closed itself: menuEvidence)
+ *                              bar's "..." menu did not open or closed itself: menuEvidence;
+ *                              and red/, written only when a test ends red: keepRed)
  *   REMOTE_HELPER_ROW          the entry's row of the helper table (the leg), recorded
  *   REMOTE_APP_PASSWORD_PORT   (Linux, macOS) the password-only sshd's port
  *   REMOTE_APP_PASSWORD_FILE   (Linux, macOS) a 0600 file holding the password of the
@@ -276,7 +280,7 @@
  * session data folder of the run's, is read; the packaged app's own, in a
  * user's profile, stays with the pre-stable pass.
  */
-import { test, expect, _electron as electron, type ElectronApplication, type Page } from '@playwright/test'
+import { test, expect, _electron as electron, type ElectronApplication, type Page, type TestInfo } from '@playwright/test'
 import { execFile, spawnSync } from 'child_process'
 import { randomBytes } from 'crypto'
 import fs from 'fs'
@@ -284,11 +288,14 @@ import os from 'os'
 import path from 'path'
 import { closeIsolatedApp, launchIsolatedApp, type LaunchProbe } from './helpers/electron-app'
 import { localEvidenceScrub, scrubValue, type EvidenceScrub } from './helpers/launch-evidence'
+import { keepRedEvidence } from './helpers/red-evidence'
 import { isolatedHomeDir, isolatedLaunchEnv } from './helpers/isolated-env'
-import { clickKept } from './helpers/launch-stall'
+import { bounded, clickKept } from './helpers/launch-stall'
+import { joinScreens } from './helpers/earlier-lines'
 import { remoteFolderRefusal } from '../../src/shared/remote-names'
 import { DRIVE_PATH_NEEDS_MACHINE } from '../../src/shared/remote-os'
 import { editorMachineRow, editorOf, editorSave, fillEditorFolder, fillEditorName, openEditorGroup, openNewConfigEditor, pickEditorHarness } from './helpers/config-editor'
+import { onMachine, withoutFields } from './helpers/log-line'
 import { approvalMarkerLineFor } from '../../src/shared/canvas-marker-line'
 import { CLAUDE_NOT_READY_WHYS, claudeWhyOfTag } from '../../src/shared/claude-screen'
 import { commandSecretEnvName, commandSecretKey } from '../../src/shared/command-secret'
@@ -695,7 +702,7 @@ function seed(dir: string): void {
 }
 
 function watch(app: ElectronApplication): void {
-  app.on('console', (m) => { mainLines.push(m.text()) })
+  app.on('console', (m) => { mainLines.push(withoutFields(m.text())) })
   // Chromium's lines on its storage back end (Linux, where the relaunch turns its log on).
   app.process().stderr?.on('data', (b: Buffer) => {
     for (const l of String(b).split('\n')) if (/os_crypt|OSCrypt|key_storage|[Ll]ibsecret|[Kk]eyring/.test(l)) storageLines.push(l.trim().slice(0, 300))
@@ -1406,8 +1413,37 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
     }
   })
 
-  test.afterAll(async () => {
+  test.afterAll(async ({}, testInfo) => {
     test.setTimeout(60_000)
+    await keepRed(testInfo, dataDir, live?.page ?? null)
+    // #849: what the app's reading once a minute costs on this runner. Electron's own two calls of it are timed in the
+    // running app, twenty times; then the minute lines it wrote (figures and counts only, each ending with its own ms).
+    // Bounded: where the test ended red because main hangs, the rest of this hook keeps its time.
+    const cost = await bounded(async () => await live?.app.evaluate(async ({ app }) => {
+      const times = 20
+      let list = 0
+      let memory = 0
+      let processes = 0
+      for (let i = 0; i < times; i++) {
+        const t0 = performance.now()
+        processes = app.getAppMetrics().length
+        const t1 = performance.now()
+        await process.getProcessMemoryInfo()
+        list += t1 - t0
+        memory += performance.now() - t1
+      }
+      return { processes, getAppMetricsMs: +(list / times).toFixed(3), ownMemoryMs: +(memory / times).toFixed(3) }
+    }), 10_000)
+    // No answer in time, or the app had gone: nothing to note.
+    if (cost.outcome === 'answered') {
+      note('minute-cost', cost.value)
+      console.log(`[minute cost] ${process.platform} ${process.arch}: ${JSON.stringify(cost.value)}`)
+    }
+    try {
+      const minutes = fs.readFileSync(path.join(dataDir, 'debug', 'app.log'), 'utf8').split('\n').filter((l) => l.includes('[minute] '))
+      note('minute-lines', minutes.slice(-5))
+      console.log(`[minute lines] ${process.platform} ${process.arch}, ${minutes.length} written; the last:\n${minutes.slice(-5).join('\n')}`)
+    } catch { /* a start that wrote no log */ }
     const leaked = writeReadings()
     // As every isolated app is closed (a quit raced with 5 s, then the process
     // tree killed): a tab left open keeps the app from quitting by itself.
@@ -1442,7 +1478,7 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
     const route = await routeOf(id, from)
     note('E2-route', route.line)
     expect(route.line, 'not kept until it is ended (an SSH Persistent tab on a machine that keeps it)').toContain(', kept until it is ended')
-    expect(route.line).toContain(`${hosts.user}@127.0.0.1:${hosts.port}`)
+    expect(route.line).toMatch(new RegExp(onMachine(run.did!)))
     run.helperSid = route.helperSid
     await shows(page, id, 'FAKE-CLI READY', 'E2-banner', 60_000)
     await type(page, id, 'hello\r')
@@ -1476,7 +1512,7 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
     const partner = `${id}-partner`
     const route = await routeOf(partner, from)
     note('E6-route', route.line)
-    expect(route.line).toContain(`${partner}: a partner terminal through the session helper on ${hosts.user}@127.0.0.1:${hosts.port}`)
+    expect(route.line).toMatch(new RegExp(`${escape(partner)}: a partner terminal ${onMachine(run.did!)}`))
     await sleep(IS_WIN ? 3000 : 1500)
     await type(page, partner, `${SAY.partner()}\r`)
     // On Windows the folder as the shell names it (the typed line names none), its letters in either case.
@@ -1614,7 +1650,10 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
       // More open, Shows in All configs: the machine's row notes it is the session's machine; with the machine chosen, Secret is
       // off and unavailable, this computer only.
       await page.locator('[data-testid="command-more"]').click()
+      // The centred dialog grows and moves as the part opens: the press waits for it to rest, and is read as taken.
+      await atRest(page, '[data-ux-id="cb-dialog"]')
       await page.locator('[data-testid="command-scope-global"]').click()
+      await expect(page.locator('[data-testid="command-scope-global"]')).toHaveAttribute('aria-checked', 'true')
       await expect(whereRow('session').locator('[data-ux-id="cb-where-session-machine-note"]')).toHaveText('session\'s machine')
       await expect(page.locator('[data-testid="command-secret-unavailable"]')).toHaveText('this computer only')
       await expect(page.locator('[data-testid="command-secret-toggle"]')).toBeDisabled()
@@ -1659,12 +1698,84 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
     note('E18', { here: run.hereSecret ? 'secret found' : 'typed here; no secret saved in this start', machine: 'no secret; typed' })
   })
 
+  // 2.1.3-beta.43 (lane MEM43, #848): a tab keeps 1,000 lines on screen, and
+  // scrolling to its top draws the earlier ones from main's copy of what it was
+  // sent, on a tab of another machine as on one here. The machine's partner (a
+  // login shell there) prints 3,000 numbered lines; the earlier lines are read a
+  // screen at a time, down to the terminal's own end.
+  test('E21: scrolling to the top of a tab on another machine draws its earlier lines, every one once and in order', async () => {
+    test.setTimeout(180_000)
+    const page = pageOf()
+    const partner = `${run.keyTab!}-partner`
+    await page.locator('[data-testid="partner-toggle"]').click()
+    await page.locator('[data-testid="partner-menu-machine"]').click()
+    await expect(page.locator(`[data-terminal-session="${partner}"][data-terminal-active]`)).toHaveCount(1, { timeout: 15_000 })
+    const print = !IS_WIN ? 'seq -f "RB-%g" 1 3000' : winShell === 'cmd' ? 'for /L %i in (1,1,3000) do @echo RB-%i' : '1..3000 | % { "RB-$_" }'
+    await type(page, partner, `${print}\r`)
+    await shows(page, partner, /^RB-3000$/m, 'E21-printed', 60_000)
+
+    const at = page.locator(`[data-terminal-session="${partner}"]`)
+    const earlier = at.locator('[data-testid="earlier-reader"]')
+    // By Shift+Page Up in the terminal: a wheel notch moves a few rows only.
+    await at.locator('.xterm-helper-textarea').first().focus()
+    await expect.poll(async () => {
+      if (await earlier.count() === 0) await page.keyboard.press('Shift+PageUp')
+      return earlier.count()
+    }, { message: 'the earlier lines are on view', timeout: 60_000, intervals: [50] }).toBe(1)
+
+    const rows = (over: boolean): Promise<string[]> => page.evaluate(({ id, over }) => {
+      const pane = document.querySelector(`[data-terminal-session="${id}"]`)
+      const reader = pane?.querySelector('[data-testid="earlier-reader"]') ?? null
+      return Array.from((over ? reader : pane)?.querySelectorAll('.xterm-rows > div') ?? [])
+        .filter((row) => over || !row.closest('[data-earlier]'))
+        .map((row) => (row.textContent ?? '').replace(/\u00a0/g, ' ').trim())
+    }, { id: partner, over })
+    const shift = async (key: 'PageUp' | 'PageDown'): Promise<void> => {
+      await page.keyboard.press(`Shift+${key}`)
+      await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))))
+    }
+    // To the top: at the top of the copy's newest part the whole copy takes its place.
+    let last = ''
+    for (let i = 0; i < 800; i++) {
+      await shift('PageUp')
+      const now = (await rows(true)).join('\n')
+      if (now === last) {
+        if (await earlier.getAttribute('data-earlier') === 'all') break
+        await expect(at.locator('[data-testid="earlier-reader"][data-earlier="all"]'), 'the whole copy takes its place').toHaveCount(1, { timeout: 60_000 })
+        last = ''
+        continue
+      }
+      last = now
+    }
+    const numbers = (list: string[]): number[] => list.flatMap((row) => {
+      const m = /^RB-(\d+)$/.exec(row)
+      return m ? [Number(m[1])] : []
+    })
+    const joined = joinScreens()
+    for (let i = 0; i < 800 && await earlier.count() === 1; i++) {
+      joined.add(numbers(await rows(true)))
+      await shift('PageDown')
+    }
+    joined.add(numbers(await rows(false)), true)
+    const seen = joined.seen
+    expect(joined.problem, 'every screen goes on from the one before').toBeNull()
+    const gap = seen.findIndex((n, i) => n !== i + 1)
+    note('E21', { read: seen.length, first: seen[0] ?? null, last: seen[seen.length - 1] ?? null })
+    expect(gap < 0 ? '' : `after ${gap === 0 ? 'the start' : seen[gap - 1]} came ${seen[gap]}`, 'none missing').toBe('')
+    expect(seen.length).toBe(3000)
+
+    await page.locator('[data-testid="partner-header"]:visible [data-testid="partner-back"]').click()
+    await expect(page.locator(`[data-terminal-session="${run.keyTab!}"][data-terminal-active]`)).toHaveCount(1, { timeout: 10_000 })
+  })
+
   // 2.1.3-beta.32 (lane L17 step L17.2): the Services overlay
   // with the helpers' own reports. The machine's helper (built from this
   // branch) holds E2's tab and its partner, and reports to the app: its card
   // shows its sessions and its figures, never No report. Simple, then
-  // Advanced (every item open, the half hour of CPU and memory), each
-  // photographed into the run's readings beside the approved Services v3.
+  // Advanced (its card open: the half hour of CPU and memory, the sessions
+  // named), each photographed into the run's readings. 2.1.3-beta.43 (#850,
+  // the approved Services v2): one card for each machine, read as the page
+  // opens; no press opens anything.
   test('S1: the Services overlay shows the machine\'s helper by its own report, in Simple and in Advanced', async () => {
     test.setTimeout(90_000)
     const page = pageOf()
@@ -1676,13 +1787,12 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
     const card = panel.locator(`[data-helper="${run.did}"]`)
     await expect(card).toHaveCount(1, { timeout: 15_000 })
     const stats = card.locator('[data-stats]')
-    // Read when the overlay opens, then every 10 s.
+    // The status is read when the overlay opens, then every 10 s; the figures once, as it opens.
     // Each figure is its own part (textContent runs them together: the
     // first dispatch read "2 sessions0.1% CPU4 MBreachable").
-    // (The "Helper" word and its separator lead the line in Advanced; in Simple they are there, out of sight.)
-    await expect(stats.locator(':scope > :not(.svc-who):not(.svc-sep)').first()).toHaveText(/^[1-9][0-9]* sessions?$/, { timeout: 30_000 })
+    await expect(stats.locator('[data-part="sessions"]')).toHaveText(/^[1-9][0-9]* sessions?$/, { timeout: 30_000 })
     await expect(stats).toContainText(/% CPU| MB| GB/, { timeout: 30_000 })
-    await expect(stats).not.toContainText('No report')
+    await expect(stats).not.toContainText(/no report/i)
     await expect(panel.locator('[data-helper="this-computer"]')).toHaveCount(1)
     note('S1-card', (await card.innerText()).split('\n').filter((l) => l.trim()))
     await sleep(500)
@@ -1691,28 +1801,21 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
     await expect(panel).toHaveAttribute('data-view', 'advanced')
     await expect(card.locator('[data-history]')).toBeVisible({ timeout: 10_000 })
     await expect(card.locator('[data-fold="more"]')).toHaveAttribute('data-open', 'true')
-    await expect(panel.locator('[data-testid="services-advanced"]')).toBeVisible()
+    await expect(panel.locator('[data-testid="services-week"]')).toBeVisible()
     await sleep(800)
     if (OUT) await panel.screenshot({ path: path.join(OUT, 'services-advanced.png') })
     note('S1-advanced', (await card.innerText()).split('\n').filter((l) => l.trim()))
-    // 2.1.3-beta.36 (lane SVB, the approved Services and Sentinel v4, canvas
-    // 2db7e0ab91292cecba6c3577): the usage reads, each one press in
-    // Advanced. The app's own (getAppMetrics, read twice): its main part
-    // holds memory, and the read says when it was made. The machine's,
-    // through this branch's helper on its links: the Helper line, then one
-    // line per session, E2's tab by its sidebar name and E6's partner as its
-    // terminal, each with memory read.
-    await expect(card.locator('[data-testid$="-stats-who"]')).toHaveText('Helper')
-    await panel.locator('[data-testid="svc-app-expand"]').click()
-    await expect(panel.locator('[data-testid="svc-app-usage"]')).toHaveAttribute('data-read', '', { timeout: 10_000 })
-    await expect(panel.locator('[data-testid="svc-app-usage-time"]')).toHaveText(/^\d\d:\d\d:\d\d$/)
-    await expect(panel.locator('[data-testid="svc-app-usage-app-main"] [data-cell="mem"]')).toHaveText(/\d/)
-    note('S1-app-usage', (await panel.locator('[data-testid="svc-app-usage"]').innerText()).split('\n').filter((l) => l.trim()))
-    const chevron = card.locator('button.svc-exp')
-    await expect(chevron).not.toHaveAttribute('aria-disabled', 'true')
-    await chevron.click()
+    // The figures, read as the page opened: the app's own on This computer's
+    // card (getAppMetrics), its main part holding memory, with the
+    // time it was read; the machine's, through this branch's helper on its
+    // links: the Helper block, then one line per session, E2's tab by its
+    // sidebar name and E6's partner as its terminal, each with memory read.
+    const local = panel.locator('[data-helper="this-computer"]')
+    await expect(local.locator('[data-testid="svc-helper-this-computer-usage-time"]')).toHaveText(/^\d\d:\d\d:\d\d$/, { timeout: 10_000 })
+    await expect(local.locator('[data-testid="svc-helper-this-computer-usage-app-main"] [data-cell="mem"]')).toHaveText(/\d/)
+    note('S1-app-usage', (await local.locator('[data-testid="svc-helper-this-computer-usage-app"]').innerText()).split('\n').filter((l) => l.trim()))
     const use = card.locator('.svc-use')
-    await expect(use).toHaveAttribute('data-read', '', { timeout: 10_000 })
+    await expect(use.locator('[data-testid$="-usage-time"]')).toHaveText(/^\d\d:\d\d:\d\d$/, { timeout: 15_000 })
     await expect(use.locator('.svc-use-r[data-total]').first().locator('[data-cell="mem"]')).toHaveText(/\d/)
     // A session line by its whole name (a partner's is its tab's and "terminal").
     const sessionRow = (name: string) => use.locator('.svc-use-r[data-session]').filter({ has: page.locator('.svc-use-n').filter({ hasText: new RegExp(`^${name}$`) }) })
@@ -1722,20 +1825,16 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
     await expect(own.locator('[data-cell="cpu"]')).toHaveText(/\d/)
     await expect(sessionRow(`${KEY.label} terminal`)).toHaveCount(1)
     note('S1-machine-usage', (await use.innerText()).split('\n').filter((l) => l.trim()))
-    // The opened card is whole in the list's box, its last session line in view: the block opened with its
-    // lines in place and the list moved once (a real read takes 400 ms or more, so the lines are not new when it lands).
-    const inBox = () => card.evaluate((el) => {
-      const box = el.closest('[data-testid="svc-main-scroll"]')!.getBoundingClientRect()
-      const at = el.getBoundingClientRect()
-      return { boxBottom: Math.round(box.bottom), cardBottom: Math.round(at.bottom), cardTop: Math.round(at.top), boxTop: Math.round(box.top) }
+    // The machine's card is drawn whole across: nothing runs sideways in it or in the cards' box.
+    await card.scrollIntoViewIfNeeded()
+    const drawn = await card.evaluate((el) => {
+      const box = el.closest('[data-testid="svc-main-scroll"]')!
+      return { sideways: box.scrollWidth > box.clientWidth + 1, cut: el.scrollWidth > el.clientWidth + 1 }
     })
-    await expect.poll(async () => { const w = await inBox(); return w.cardBottom <= w.boxBottom + 1 && w.cardTop >= w.boxTop - 1 }, { timeout: 5_000 }).toBe(true)
-    note('S1-card-in-box', await inBox())
+    note('S1-card-drawn', drawn)
+    expect(drawn).toEqual({ sideways: false, cut: false })
     await sleep(500)
     if (OUT) await panel.screenshot({ path: path.join(OUT, 'services-usage.png') })
-    await chevron.click()
-    await expect(chevron).toHaveAttribute('aria-expanded', 'false')
-    await panel.locator('[data-testid="svc-app-expand"]').click()
     await panel.locator('[data-testid="services-view-simple"]').click()
     await pill.click()
     await expect(panel).toHaveCount(0, { timeout: 10_000 })
@@ -2064,7 +2163,7 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
       const id = await openSession(page, DIALOG_LABEL)
       const route = await routeOf(id, from)
       note('E13-route', route.line)
-      expect(route.line).toContain(`${hosts.user}@127.0.0.1:${hosts.port}`)
+      expect(route.line).toMatch(new RegExp(onMachine(run.did!)))
       await shows(page, id, 'FAKE-CLI READY', 'E13-banner', 60_000)
       await type(page, id, 'pwd\r')
       // A Windows path's letters in either case.
@@ -2118,7 +2217,7 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
     const from = mainLines.length
     live = await relaunch('2')
     page = live.page
-    const prompt = page.getByRole('dialog', { name: /Resume previous sessions/i })
+    const prompt = page.getByRole('dialog', { name: /Resume sessions/i })
     await expect(prompt, 'the app did not offer the saved tab again').toBeVisible({ timeout: 30_000 })
     // The first press a user makes in a start: a window that draws and takes no input (issue #816) fails here, its readings kept.
     await clickKept(prompt.getByRole('button', { name: 'Resume', exact: true }), 'E4-resume', () => expect(prompt).toHaveCount(0, { timeout: 15_000 }), {
@@ -2176,7 +2275,7 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
       expect([silent.status, silent.stdout], 'the stopped sshd did not take the connection and stay silent').toEqual([0, ''])
       live = await relaunch('3')
       page = live.page
-      const prompt = page.getByRole('dialog', { name: /Resume previous sessions/i })
+      const prompt = page.getByRole('dialog', { name: /Resume sessions/i })
       await expect(prompt, 'the app did not offer the saved tab again').toBeVisible({ timeout: 30_000 })
       const from = mainLines.length
       const pressed = Date.now()
@@ -2214,6 +2313,53 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
     expect(heldOf(run.did!).some((p) => (IS_WIN ? hasWord(p.args, sid) : p.args.includes(` ${sid} `))), 'the kept session no longer runs on the machine').toBe(true)
     await type(page, again, 'after-silence\r')
     await shows(page, again, 'echo: after-silence', 'E4b-after')
+  })
+
+  // E4c (2.1.3-beta.43, WAIT42 PR 8): the same quit with Save sessions, and the kept session left out at the next start: its chip unticked (with no
+  // other saved tab, none is chosen, so Resume is off) and Don't open. No tab opens, its program still runs on the machine, and it stands under Left
+  // running; its card, pressed, attaches to the same session, so the legs after find the tab as E4b left it.
+  test('E4c: a kept session left out at the next start runs on, stands under Left running, and its card attaches to it again', async () => {
+    test.setTimeout(300_000)
+    let page = pageOf()
+    const id = run.keyTab!
+    const sid = run.helperSid!
+    const app = live!.app
+    const exited = new Promise<number | null>((resolve) => app.process().once('exit', (code) => resolve(code)))
+    await app.evaluate(({ app: a }) => { setTimeout(() => a.quit(), 0) })
+    const save = page.locator('[data-testid="close-dialog-save"]')
+    await expect(save, 'the app did not ask before it quit').toBeVisible({ timeout: 20_000 })
+    await save.click()
+    const code = await Promise.race([exited, sleep(60_000).then(() => 'timeout' as const)])
+    if (code === 'timeout') { hardKill(app); throw new Error('the app did not quit within 60 s of Save sessions') }
+    live = null
+    live = await relaunch('2b')
+    page = live.page
+    const keep = {
+      dataDir, repoRoot: WATCH_REPO_ROOT, record: note,
+      attach: (n: string, body: string) => test.info().attach(n, { body, contentType: 'application/json' }),
+    }
+    const prompt = page.getByRole('dialog', { name: /Resume sessions/i })
+    await expect(prompt, 'the app did not offer the saved tab again').toBeVisible({ timeout: 30_000 })
+    const chip = prompt.getByRole('checkbox', { name: new RegExp(escape(KEY.label)) })
+    await expect(chip).toHaveAttribute('aria-checked', 'true')
+    await clickKept(chip, 'E4c-untick', () => expect(chip).toHaveAttribute('aria-checked', 'false'), keep)
+    await expect(prompt.getByRole('button', { name: 'Resume', exact: true })).toBeDisabled()
+    await clickKept(prompt.getByRole('button', { name: 'Don\'t open', exact: true }), 'E4c-dont-open', () => expect(prompt).toHaveCount(0, { timeout: 15_000 }), keep)
+    await page.locator('[data-testid="panel-tab-running"]').click()
+    const card = page.locator(`[data-testid="left-running-card"][data-session-id="${id}"]`)
+    await expect(card, 'the session left out does not stand under Left running').toBeVisible({ timeout: 15_000 })
+    await expect(page.locator(`[data-terminal-session="${id}"]`), 'a tab was opened for a session left out').toHaveCount(0)
+    expect(heldOf(run.did!).some((p) => (IS_WIN ? hasWord(p.args, sid) : p.args.includes(` ${sid} `))), 'the session left out no longer runs on the machine').toBe(true)
+    // The card reads what its machine says before a press opens anything.
+    await expect(card.getByTestId('left-running-state')).toHaveAttribute('data-lr', 'ready', { timeout: 45_000 })
+    const from = mainLines.length
+    await clickKept(card, 'E4c-open', () => expect(page.locator(`[data-terminal-session="${id}"]`)).toHaveCount(1, { timeout: 30_000 }), keep)
+    const route = await routeOf(id, from)
+    note('E4c-route', route.line)
+    expect(route.helperSid, 'the card did not attach to the session left running').toBe(sid)
+    await shows(page, id, 'echo: after-quit', 'E4c-replay', 60_000)
+    await type(page, id, 'after-left\r')
+    await shows(page, id, 'echo: after-left', 'E4c-after')
   })
 
   // Command buttons v1, PR 2 (review fix round): the first press of a button set to This computer, on a partner never
@@ -2348,7 +2494,7 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
       const id = await launchConfig(page, DIALOG_LABEL)
       const route = await routeOf(id, from)
       note('E14-route', route.line)
-      expect(route.line).toContain(`${hosts.user}@127.0.0.1:${hosts.port}`)
+      expect(route.line).toMatch(new RegExp(onMachine(did)))
       await shows(page, id, 'FAKE-CLI READY', 'E14-banner', 60_000)
       await type(page, id, 'pwd\r')
       // A Windows path's letters in either case.
@@ -2368,7 +2514,6 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
       test.setTimeout(600_000)
       let page = pageOf()
       const storage = await storageOf(live!.app)
-      const port = passwordPort
       /** What the app's storage is, in one line for the job's summary (written once the storage is known). */
       let backendLine = ''
       if (IS_LINUX) {
@@ -2429,7 +2574,7 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
       live = await relaunch('3')
       page = live.page
       await sleep(2000)
-      expect(await page.getByRole('dialog', { name: /Resume previous sessions/i }).isVisible(), 'the app offered tabs again after a quit with none open').toBe(false)
+      expect(await page.getByRole('dialog', { name: /Resume sessions/i }).isVisible(), 'the app offered tabs again after a quit with none open').toBe(false)
       const next = await storageOf(live.app)
       note('storage-next-start', { ...next, ...(IS_MAC ? { item: storageKeyItem(next.name) } : {}) })
       if (IS_LINUX) expect(next.backend, "the next start's storage is not the one the password was saved with").toBe(storage.backend)
@@ -2452,7 +2597,7 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
       const id = await launchConfig(page, PASSWORD.label)
       const route = await routeOf(id, from)
       note('password-route', route.line)
-      expect(route.line).toContain(`${id}: a Terminal only tab through the session helper on ${passwordUser}@127.0.0.1:${port}`)
+      expect(route.line).toMatch(new RegExp(`${escape(id)}: a Terminal only tab ${onMachine(did)}`))
       await sleep(IS_WIN ? 3000 : 1500)
       await type(page, id, `${SAY.password()}\r`)
       // On Windows the account's name as its shell says it (the typed line names it not), its letters in either case.
@@ -2542,6 +2687,10 @@ function fileTail(file: string, bytes: number): string | null {
 
 /** The app's own log in its data dir (debug-logger.ts: <data dir>/debug/app.log), its last 64 KB. */
 const startAppLog = (dataDir: string): string | null => fileTail(path.join(dataDir, 'debug', 'app.log'), 64 * 1024)
+
+/** What a red test leaves in the job's folder (helpers/red-evidence.ts), read in an afterAll before the app is closed and its data dir removed; nothing for a test that passed. */
+const keepRed = (testInfo: TestInfo, dir: string, page: Page | null): Promise<void> =>
+  keepRedEvidence(testInfo, { outDir: OUT, dataDir: dir, repoRoot: WATCH_REPO_ROOT, password, appLog: startAppLog, tail: fileTail, window: page })
 
 /** A start's processes: those whose command line names its data dir, and every process under them (a child the main process started names no data dir), each command line's first 400 characters. */
 async function startProcesses(dataDir: string): Promise<Array<{ pid: number; ppid: number; args: string }>> {
@@ -2908,13 +3057,14 @@ if (HOSTS) {
       } finally {
         watch.stop()
       }
-      rc1App.app.on('console', (m) => { rc1Lines.push(m.text()) })
+      rc1App.app.on('console', (m) => { rc1Lines.push(withoutFields(m.text())) })
     })
 
-    test.afterAll(async () => {
+    test.afterAll(async ({}, testInfo) => {
       test.setTimeout(120_000)
       // The app's data dir: the started app's, or the one a start that did not finish had made (its processes are ended below).
       const dataDir = rc1App?.dataDir ?? rc1Watch?.dataDir() ?? ''
+      await keepRed(testInfo, dataDir, rc1App?.page ?? null)
       // A start that did not finish: the reads taken while it waited (each bounded), then its output, its app log and
       // what is left of its processes, into the readings.
       if (rc1Watch && !rc1Watch.finished()) await rc1Watch.readUnfinished()
@@ -3238,7 +3388,7 @@ async function directProfileLine(dataDir: string, ms: number): Promise<string | 
     let text = ''
     try { text = fs.readFileSync(path.join(dataDir, 'debug', 'app.log'), 'utf8') } catch { /* not written yet */ }
     const fromFile = /\[login-env\] ([^\r\n]*)/.exec(text)
-    if (fromFile) return fromFile[1]
+    if (fromFile) return withoutFields(fromFile[1])
     if (Date.now() >= until) return null
     await sleep(250)
   }
@@ -3374,7 +3524,7 @@ async function directPhase(held: boolean): Promise<void> {
     watch.stop()
   }
   directDataDirs.push(directApp.dataDir)
-  directApp.app.on('console', (m) => { directLines.push(m.text()) })
+  directApp.app.on('console', (m) => { directLines.push(withoutFields(m.text())) })
   const page = directApp.page
   await collectHookEvents(page)
   // The profile reading main does once at its start (login-env.ts): its one line, before the first tab is launched.
@@ -3493,8 +3643,9 @@ if (HOSTS && IS_WIN) {
       fs.rmSync(directLog, { force: true })
     })
 
-    test.afterAll(async () => {
+    test.afterAll(async ({}, testInfo) => {
       test.setTimeout(120_000)
+      await keepRed(testInfo, directApp?.dataDir ?? directWatch?.dataDir() ?? '', directApp?.page ?? null)
       // A start that did not finish: read as the RC1 row reads its own (launchWatch), into the readings.
       if (directWatch && !directWatch.finished()) await directWatch.readUnfinished()
       if (OUT) {

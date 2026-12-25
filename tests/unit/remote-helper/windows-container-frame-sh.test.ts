@@ -74,6 +74,22 @@ describe.skipIf(!POSIX || !BASE)('a fixed script run through the container frame
     expect(words(viaFrame.out, N).get('home')).toBe(words(direct.out, N).get('home'))
   })
 
+  // 2.1.3-beta.43: the first contact's own command on any machine that is not Windows, and in any container.
+  it('the first contact as `sh -s`, its text the first line of the input, says what `sh -c` says; and so it does behind a shell that took one line of the same input first, as the sudo head takes the password\'s, which is neither run nor printed', () => {
+    const line = Buffer.from(`${scriptText('probe')}\n`, 'ascii')
+    const direct = words(sh(['-c', scriptText('probe'), 'aicc', N, D, I], Buffer.alloc(0)).out, N)
+    const taken = 'a-line-that-is-no-command'
+    const ways = [sh(['-s', N, D, I], line), sh(['-c', 'IFS= read -r p; exec "$@"', 'aicc', '/bin/sh', '-s', N, D, I], Buffer.concat([Buffer.from(`${taken}\n`), line]))]
+    for (const r of ways) {
+      const w = words(r.out, N)
+      expect(w.get('end'), `${r.out} ${r.err}`).toBe('ok')
+      expect(w.get('os')).toBe(direct.get('os'))
+      expect(w.get('home')).toBe(direct.get('home'))
+      expect(r.code).toBe(0)
+      expect(`${r.out}\n${r.err}`).not.toContain(taken)
+    }
+  })
+
   it('the bytes after the line reach the script whole: newlines, NULs, a line that looks like a command, the frame\'s own words', () => {
     const body = Buffer.concat([
       randomBytes(40_000),

@@ -18,6 +18,7 @@ import PageFrame from './PageFrame'
 import type { HeldSession } from '../../shared/machines'
 import { thisComputerKind, type MachineKind } from '../../shared/machine-kinds'
 import type { ProviderId } from '../../shared/providers'
+import { unavailableAssistantOf } from '../../shared/providers/ids'
 import { MACHINE_ACTIONS, MACHINE_WORDS, type SetupNeedId } from '../../shared/machine-reason-words'
 import type { RemoteMachineView } from '../../shared/remote-machines'
 import { setupModelOf } from '../../shared/machine-setup-rows'
@@ -46,6 +47,7 @@ import type { MachineFocus } from './machines/useMachineFocus'
 import { ENDED, MACHINES_PAGE_WORDS as W, machinesScopeText } from './machines/words'
 import { useOnChange } from '../stores/paneOcclusionStore'
 import { useSessionStore, type Session } from '../stores/sessionStore'
+import { useSessionsBesidesFigures } from '../lib/sessionsOn'
 import { machineIn, useReachStore } from '../stores/reachStore'
 import { endRemoteAndClose, requestCloseSession } from '../stores/sshCloseStore'
 import { useConfigStore } from '../stores/configStore'
@@ -87,7 +89,7 @@ type Bar = { kind: 'this' } | { kind: 'remote'; did: string } | { kind: 'add'; c
 
 /** A tab of this app that runs on no machine's helper list. */
 function liveTab(s: Session): boolean {
-  return !s.ptyExited && !s.transient && !s.remoteAccountSignIn
+  return !s.ptyExited && !s.transient && !s.remoteAccountSignIn && unavailableAssistantOf(s) === undefined
 }
 
 /** A tab whose own close asks End or Leave running there (sshCloseStore
@@ -115,7 +117,7 @@ export default function MachinesPage({ active = true, focusMachine, onClose }: {
   const ledger = useLedgerAccounts()
   const weekly = useWeeklyOrder(active)
   const accountOf = useRowAccounts()
-  const openSessions = useSessionStore((s) => s.sessions)
+  const openSessions = useSessionsBesidesFigures()
   const configs = useConfigStore((s) => s.configs)
   const entries = useDetachedRemotesStore((s) => s.entries)
   const hostByDid = useHostAccountsStore((s) => s.byDid)

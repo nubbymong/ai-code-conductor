@@ -233,34 +233,30 @@ describe('the Feature Guide and what Ask Conductor knows', () => {
 
 describe('the tips', () => {
   it('has a tip for Switch account from the status line, and the v8 sidebar\'s two', () => {
-    const t = tipText('tip.switch-account-list')
-    expect(t).toContain('Click the **account** at the far left of a session\'s status line')
-    expect(t).toContain('**Other accounts** shows every account, with **Sign in**')
-    expect(tipText('tip.sidebar-search')).toContain('**Search** appears beside **New** and **Select**')
+    // 2.1.3-beta.43 (the tips): the two tips on switching an account are one.
+    expect(tipText('tip.multi-account')).toContain('Click the **account** at the left of a session\'s status line')
+    expect(tipText('tip.switch-account-helper-tab')).toContain('Other accounts lists the rest, each with Sign in there.')
+    expect(tipText('tip.sidebar-search')).toContain('press **Search** and type part of a name')
     expect(tipText('tip.sidebar-compact')).toContain('Right-click the sidebar and tick **Compact view**')
   })
 
   it('says the Accounts card as v2 draws it, with no usage mark in any tip', () => {
-    expect(tipText('tip.accounts-page-line')).toContain('A card has its sessions, one pie of its week with the share used beside it (a red **5h** mark only while the 5-hour window is used up and the week is not)')
+    expect(tipText('tip.accounts-page-line')).toContain('A card\'s pie shows how much of the week is used, and a red 5h mark means the 5-hour limit is used up.')
     expect(tips).not.toMatch(BETA32_ACCOUNTS_CARD)
-    const reuse = tipText('tip.account-usage-reuse')
-    expect(reuse).toContain('its details show each limit as a pie with the hours to its reset (the 5-hour one only while it is the blocker)')
-    expect(reuse).not.toContain('show every limit')
+    expect(tipText('tip.account-usage-reuse')).not.toContain('show every limit')
   })
 
   it('says the Memory search as it is: file names, not the text', () => {
     // 2.1.3-beta.34 (lane MB): the Memory page v2's search finds a file by its name only.
-    expect(tipText('tip.memory-visualiser')).toContain('**Search** finds any file by name.')
+    expect(tipText('tip.memory-visualiser')).toContain('Search finds any file by name.')
     expect(tips).not.toContain('Full-text search spans the whole store')
   })
 
   it('says the carry question\'s answers, the dialog for a machine, the Services dot and GitHub\'s Configure', () => {
     expect(tipText('tip.switch-account-carry')).toContain('**Carry conversation**')
-    expect(tipText('tip.switch-account-carry')).toContain('**New conversation**')
+    expect(tipText('tip.switch-account-carry')).toContain('New conversation')
     expect(tipText('tip.switch-account-helper-tab')).not.toContain('a notice offers')
     expect(tipText('tip.services-panel')).not.toContain('point at it for which')
-    // Moved (STAT40, 2.1.3-beta.40): the tip says the title bar's lost-machine part in place of an amber dot.
-    expect(tipText('tip.services-panel')).toContain('A machine you added that is unreachable shows in the title bar')
     expect(tipText('tip.github.session-enable')).not.toContain('collapsed rail')
     expect(tipText('tip.github.session-enable')).toContain('**GitHub** group in its tab header')
   })
@@ -299,7 +295,7 @@ describe('the cards, the README and the strays', () => {
     const p = TIPS_LIBRARY.find((t) => t.id === 'tip.services-panel')!.variants.primary
     expect(p.shortText).toBe('Services shows what runs in the background')
     expect(p.shortText.length).toBeLessThan(60)
-    expect(card('machines')).toContain('Title bar -> Services (first group) -> Session helpers')
+    expect(card('machines')).toContain('Title bar -> Services (first group) -> the machine\'s card')
     expect(card('settings')).toContain('Services (first group)')
     expect(section('services')).toContain('Services is a dot, with a word such as Down when one is needed')
     const surfaces: ReadonlyArray<readonly [string, string]> = [['tips', tips], ['cards', cards], ['Feature Guide', knowledge], ['README', read('README.md')], ['user guide', read('docs/USER_GUIDE.md')]]

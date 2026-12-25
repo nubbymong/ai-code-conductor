@@ -41,6 +41,7 @@ import type { ClaudeCliAuthStatus } from '../account-web/claude-cli-auth'
 import { providerProbeRefusal } from '../provider-launch-gate'
 import { closeArtifacts, openArtifacts } from '../account-web/artifacts'
 import { openSignInLink } from '../account-web/sign-in-link'
+import { keyStoreThenAccount } from '../account-web/key-store-wait'
 import { listProfiles } from '../account-profiles'
 import {
   captureAccountPane,
@@ -75,6 +76,11 @@ function isKnownProfile(profileId: string): boolean {
   } catch {
     return false
   }
+}
+
+/** What a handler answers for an account that is not listed now, else null. */
+function goneAccountRefusal(profileId: string): string | null {
+  return isKnownProfile(profileId) ? null : 'unknown account'
 }
 
 /** What a request from anywhere but the app window is answered. */
@@ -167,6 +173,9 @@ export function registerAccountWebHandlers(getWindow: () => BrowserWindow | null
       // A record store written by a newer build cannot take this sign-in's
       // record: refused up front, with the reason, before any window opens.
       if (claudeWebStoreIsNewer()) return { ok: false, error: NEWER_WEB_STORE_REASON }
+      // No window opens on the account's store until the key store has answered, and the account is still there.
+      const refusal = await keyStoreThenAccount(webPartitionForProfile(id), () => goneAccountRefusal(id))
+      if (refusal !== null) return { ok: false, error: refusal }
       const state = await runSignIn({
         profileId: id,
         dataDir: getDataDirectory(),
@@ -275,6 +284,8 @@ export function registerAccountWebHandlers(getWindow: () => BrowserWindow | null
     if (!trusted(e)) return refused('openArtifacts')
     try {
       const id = profileIdSchema.parse(profileId)
+      const refusal = await keyStoreThenAccount(webPartitionForProfile(id), () => goneAccountRefusal(id))
+      if (refusal !== null) return { ok: false, error: refusal }
       // Parented on the app window itself, never on the window a request came from.
       const res = openArtifacts(id, getWindow() ?? undefined)
       return res.ok ? { ok: true } : { ok: false, error: res.error ?? 'could not open artifacts' }

@@ -13,11 +13,12 @@
  * Native: better-sqlite3 is built for Electron, so this runs under
  * `npm run test:unit:native` (CI and the test VM), not in the host's vitest run.
  */
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { it, expect, beforeEach, afterEach } from 'vitest'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
-import { openTkDb as openTkDbRaw } from '../../../src/main/tokenomics/tk-db'
+import type { openTkDb as openTkDbRaw } from '../../../src/main/tokenomics/tk-db'
+import { describeBothShapes, isCompact, openShaped, workerDeps } from './tk-store-shapes'
 import { closerPriceModel } from '../../../src/main/tokenomics/tk-parse'
 import { createTokenomicsWorker } from '../../../src/main/tokenomics/tokenomics-worker'
 import { FakeTkWorkerTransport } from '../../../src/main/tokenomics/tk-worker-transport'
@@ -57,7 +58,7 @@ afterEach(() => {
   if (path.basename(tmp).startsWith('tkname-') && path.dirname(tmp) === fs.realpathSync.native(os.tmpdir())) fs.rmSync(tmp, { recursive: true, force: true })
 })
 
-const openTkDb = (opts?: Parameters<typeof openTkDbRaw>[1]) => { const db = openTkDbRaw(dbPath, opts); opened.push(db); return db }
+const openTkDb = (opts?: Parameters<typeof openTkDbRaw>[1]) => { const db = openShaped(dbPath, opts); opened.push(db); return db }
 
 // ── the worker, through its messages ──
 
@@ -86,7 +87,7 @@ async function startWorker(claudeDir: string, pricing: Record<string, TkPricing>
   const fake = new FakeTkWorkerTransport()
   const msgs: FromTkWorker[] = []
   fake.onMessage((m) => msgs.push(m))
-  const worker = createTokenomicsWorker(fake.asWorkerSide(), {})
+  const worker = createTokenomicsWorker(fake.asWorkerSide(), workerDeps())
   workers.push(worker)
   let ids = 0
   const completed = (): number => msgs.filter((m) => m.type === 'index-complete').length
@@ -129,7 +130,7 @@ const at = (opus: number, sonnet: number, cacheRead: number) => ({
   sonnetDetail: [['claude-sonnet-5-6', cents(sonnet)]],
 })
 
-describe('the worker puts stored price names right when a list arrives (#843)', () => {
+describeBothShapes('the worker puts stored price names right when a list arrives (#843)', () => {
   it('turns read before the list held their model take its own price once it does, in every view, and an open page is told', async () => {
     const w = await startWorker(projects(), OLD)
     await until(() => w.completed() > 0)
@@ -177,7 +178,7 @@ describe('the worker puts stored price names right when a list arrives (#843)', 
   })
 })
 
-describe('the worker does not read the tables again for the list it last re-keyed (#843)', () => {
+describeBothShapes('the worker does not read the tables again for the list it last re-keyed (#843)', () => {
   const BOTH_OLD = ['claude-opus-5-6 under claude-opus-5', 'claude-sonnet-5-6 under claude-sonnet-5']
   const BOTH_NEW = ['claude-opus-5-6 under claude-opus-5-6', 'claude-sonnet-5-6 under claude-sonnet-5-6']
 
@@ -250,7 +251,7 @@ function haikuFigures(ask: <T>(kind: string, args?: Record<string, unknown>) => 
 
 const haikuAt = (cost: number) => ({ lifetime: cents(cost), unpriced: [], session: [cents(cost)] })
 
-describe('a name at the same four rates is not moved (#843)', () => {
+describeBothShapes('a name at the same four rates is not moved (#843)', () => {
   it('a turn keeps its price through the shipped table, a list with its dated id, and the shipped table again', async () => {
     const claudeDir = haikuProjects()
     const first = await startWorker(claudeDir, SHIPPED)
@@ -310,7 +311,7 @@ const LIVE_TABLES = ['tk_events', 'tk_daily2', 'tk_heatmap2', 'tk_session_models
 const OLD_NAME = ['claude-opus-5-6 under claude-opus-5']
 const NEW_NAME = ['claude-opus-5-6 under claude-opus-5-6']
 
-describe('putting stored price names right in the database (#843)', () => {
+describeBothShapes('putting stored price names right in the database (#843)', () => {
   it('the events, the daily and hourly totals and the per-session models take the name, and the older versions’ totals are left', () => {
     const db = openTkDb()
     db.insertEvents([ev(1, 's1', 'claude-opus-5-6', 'claude-opus-5')])
@@ -319,7 +320,8 @@ describe('putting stored price names right in the database (#843)', () => {
     expect(db.rekeyPriceModels(closer(NEW))).toBe(1)
 
     for (const t of LIVE_TABLES) expect(names(db, t), t).toEqual(NEW_NAME)
-    for (const t of ['tk_daily', 'tk_heatmap']) expect(names(db, t), t).toEqual(OLD_NAME)
+    // Those are an older build's own: none opens a compact store, so none is written there.
+    for (const t of ['tk_daily', 'tk_heatmap']) expect(names(db, t), t).toEqual(isCompact(db) ? [] : OLD_NAME)
     // The price keys a query binds are read again: the new figure at once.
     expect(db.querySummary(NEW, {}, NOW).kpis.lifeToDateCostUsd).toBeCloseTo(COST['claude-opus-5-6'], 6)
     expect(db.querySessions(NEW).rows[0].costUsd).toBeCloseTo(COST['claude-opus-5-6'], 6)

@@ -505,3 +505,108 @@ describe('transcript-binder — registerRun re-bind on restart (no endRun)', () 
     expect(binds).toHaveLength(0)  // cleared by registerRun, nothing to commit
   })
 })
+
+describe('transcript-binder -- a run that is not indexed', () => {
+  it('registerRun with no folder searches for nothing: no timer, no scan, and no folder in its line', () => {
+    const bindOnce = vi.fn(() => ({ path: '/home/.claude/projects/proj/other.jsonl', confidence: 'heuristic' as const }))
+    const lines: string[] = []
+    const { binder, binds, timers } = makeHarness({ heuristicBinder: { bindOnce, forget: vi.fn() }, log: (m) => { lines.push(m) } })
+    binder.registerRun('s1', null, 1_000)
+    expect(timers.pending()).toBe(0)
+    timers.advance(200_000)
+    expect(bindOnce).not.toHaveBeenCalled()
+    expect(binds).toEqual([])
+    expect(lines.join('\n')).not.toMatch(/cwd=/)
+  })
+
+  it('and it still starts the run afresh: the next name binds, even the one the last run held', () => {
+    const { binder, binds, timers } = makeHarness()
+    const conv = 'F:/junction/.claude/projects/proj/conv.jsonl'
+    binder.notifyTranscriptPath('s1', conv)
+    timers.advance(100)
+    binder.registerRun('s1', null, 2_000)
+    expect(binder.getExactResumeTarget('s1')).toBeNull()
+    binder.notifyTranscriptPath('s1', conv)
+    timers.advance(100)
+    expect(binds).toHaveLength(2)
+  })
+})
+
+// 2.1.3-beta.43: a run given nothing that reports a move (no Hooks Gateway, no status line of the app). The conversation it was
+// started on is bound and owned, and is no answer to "which conversation is this tab on".
+describe('transcript-binder -- a run with nothing to report a move', () => {
+  const X = '5a5a5a5a-1111-4111-8111-111111111111'
+  const Y = '6b6b6b6b-2222-4222-8222-222222222222'
+  const raw = (uuid: string): string => `F:/junction/.claude/projects/proj/${uuid}.jsonl`
+  const canon = (uuid: string): string => `/home/.claude/projects/proj/${uuid}.jsonl`
+
+  function mute() {
+    const persisted: string[] = []
+    const h = makeHarness({ persist: (_sid, _path, uuid) => { persisted.push(uuid) } })
+    h.binder.registerRun('s1', null, 1_000, false)
+    h.binder.notifyTranscriptPath('s1', raw(X), 'launch')
+    h.timers.advance(100)
+    return { ...h, persisted }
+  }
+
+  it('where it was started is bound and owned, and is not where it can be resumed', () => {
+    const { binder, binds, persisted } = mute()
+    expect(binds).toEqual([{ sessionId: 's1', path: canon(X), confidence: 'exact' }])
+    expect(binder.liveOwnerOf(X)).toBe('s1')
+    expect(binder.conversationUnknown('s1')).toBe(true)
+    expect(binder.getExactResumeTarget('s1')).toBeNull()
+    expect(binder.getLatestTranscriptPath('s1')).toBeNull()
+    expect(binder.getLastExactResumeTarget('s1')).toBeNull()
+    expect(persisted).toEqual([])
+    // The tab's name still goes beside the transcript it is bound to.
+    expect(binder.getExactResumeTarget('s1', 'name')).toBe(canon(X))
+  })
+
+  it('a report that does come says where it is, the same conversation included', () => {
+    const { binder, timers, persisted } = mute()
+    binder.notifyTranscriptPath('s1', raw(X))
+    timers.advance(100)
+    expect(binder.conversationUnknown('s1')).toBe(false)
+    expect(binder.getExactResumeTarget('s1')).toBe(canon(X))
+    expect(persisted).toEqual([X])
+  })
+
+  it('a report before the start has settled counts', () => {
+    const { binder, timers } = makeHarness()
+    binder.registerRun('s1', null, 1_000, false)
+    binder.notifyTranscriptPath('s1', raw(X), 'launch')
+    binder.notifyTranscriptPath('s1', raw(Y))
+    timers.advance(100)
+    expect(binder.getExactResumeTarget('s1')).toBe(canon(Y))
+  })
+
+  it('it drops the last run\'s answer, and a run that reports again answers again', () => {
+    const { binder, timers } = makeHarness()
+    binder.registerRun('s1', null, 1_000)
+    binder.notifyTranscriptPath('s1', raw(X))
+    timers.advance(100)
+    binder.endRun('s1')
+    binder.registerRun('s1', null, 2_000, false)
+    expect(binder.getLastExactResumeTarget('s1')).toBeNull()
+    expect(binder.conversationUnknown('s1')).toBe(true)
+    binder.endRun('s1')
+    binder.registerRun('s1', null, 3_000)
+    expect(binder.conversationUnknown('s1')).toBe(false)
+    binder.notifyTranscriptPath('s1', raw(X), 'launch')
+    timers.advance(100)
+    expect(binder.getExactResumeTarget('s1')).toBe(canon(X))
+    expect(binder.getLastExactResumeTarget('s1')).toBe(canon(X))
+  })
+
+  it('it stays so after the run ends, and while it runs a save that misses the tab does not change that', () => {
+    const { binder } = mute()
+    binder.retainLastExact(new Set())
+    expect(binder.conversationUnknown('s1')).toBe(true)
+    expect(binder.getExactResumeTarget('s1')).toBeNull()
+    binder.endRun('s1')
+    expect(binder.conversationUnknown('s1')).toBe(true)
+    // Closed, and in no save: forgotten.
+    binder.retainLastExact(new Set())
+    expect(binder.conversationUnknown('s1')).toBe(false)
+  })
+})

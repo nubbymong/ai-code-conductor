@@ -30,7 +30,8 @@ function median(values) {
  * The preload bridge's streams between two readings of the page's counters (readPageProbes):
  * Services health pushes a minute, their mean size as JSON (KB) and KB a minute; status-line
  * updates a second, in all and per session that sent one; terminal data calls and KB a second per
- * session, the mean over the sessions counted at both ends. Null when either reading has no
+ * session, and of those calls a second the ones that came within 1, 4 and 17 ms of the one before,
+ * the mean over the sessions counted at both ends. Null when either reading has no
  * bridge, when the two are from different installs, or when no time passed.
  */
 function bridgeRates(a, b) {
@@ -60,6 +61,10 @@ function bridgeRates(a, b) {
     dataSessions: sessions.length,
     dataCallsPerSessionPerSec: meanOf(sessions.map((id) => perSession[id].callsPerSec)),
     dataKbPerSessionPerSec: meanOf(sessions.map((id) => perSession[id].kbPerSec)),
+    ...Object.fromEntries([1, 4, 17].map((ms) => [`dataUnder${ms}PerSessionPerSec`, meanOf(sessions.map((id) => {
+      const g = A.gaps && A.gaps[id], h = B.gaps && B.gaps[id]
+      return g && h ? per(grew(g[`under${ms}`], h[`under${ms}`]), seconds) : null
+    }))])),
     perSession,
   }
 }
@@ -129,7 +134,8 @@ function reactRates(a, b) {
 }
 
 /** Main's .claude.json reads between two snapshots whose `probe` is readMainProbe's: reads a
- *  minute, KB and ms (the read alone) per read. Null without both, or across a reinstall. */
+ *  minute, KB per read, and ms (the read alone) per read that held the thread. Null without both,
+ *  or across a reinstall. */
 function identityReadRates(a, b) {
   const A = a && a.probe
   const B = b && b.probe
@@ -137,10 +143,11 @@ function identityReadRates(a, b) {
   const seconds = (b.t - a.t) / 1000
   const reads = grew(A.claudeJson.reads, B.claudeJson.reads)
   if (!(seconds > 0) || reads === null) return null
+  const held = reads - (grew(A.claudeJson.offThread || 0, B.claudeJson.offThread || 0) || 0)
   return {
     readsPerMin: reads / (seconds / 60),
     kbPerRead: reads > 0 ? grew(A.claudeJson.bytes, B.claudeJson.bytes) / reads / KB : null,
-    msPerRead: reads > 0 ? grew(A.claudeJson.ms, B.claudeJson.ms) / reads : null,
+    msPerRead: held > 0 ? grew(A.claudeJson.ms, B.claudeJson.ms) / held : null,
     reads,
   }
 }

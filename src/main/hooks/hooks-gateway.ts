@@ -14,17 +14,14 @@ import type {
   HookEventKind,
   HooksGatewayStatus,
 } from '../../shared/hook-types'
-import { logTrace, logWarn, logError } from '../debug-logger'
+import { logWarn, logError } from '../debug-logger'
 // ONE shape filter for the transcript path, shared with the SSH sentinel source.
 // Re-exported so the existing gateway tests keep importing it from here.
 import { sanitiseTranscriptPath } from '../logging/transcript-discovery'
 export { sanitiseTranscriptPath }
 
-// Diagnostics (opt-in, verbose-gated): module-level in-flight counter for the
-// hooks HTTP handler. Incremented on handler entry, decremented when the
-// handler returns. Logged on receipt + response so a heavy parallel tool-use
-// workload (ultracode) shows whether requests are piling up at the gateway.
-// Metadata only -- never reflects payload contents.
+// Requests the hooks HTTP handler is serving now: up on entry, down once when
+// the response finishes or closes. metrics() reads it.
 let hooksInFlight = 0
 
 // Cap the incoming HTTP body at 4 MiB. The old 256 KiB cap assumed hook
@@ -366,29 +363,20 @@ export class HooksGateway {
     req: http.IncomingMessage,
     res: http.ServerResponse,
   ): Promise<void> {
-    // Diagnostics (opt-in, verbose-gated): capture the request shape + timing
-    // for every hook POST so a heavy parallel tool-use workload can be
-    // diagnosed from app.log. Metadata only -- method, request path, body size,
-    // in-flight count, response status, duration. NEVER the body itself.
-    const startTime = Date.now()
     hooksInFlight++
-    const reqMethod = req.method ?? '?'
+    // The path alone, for the warnings below: never the body.
     const reqPath = redactHookPath(req.url)
-    const reqLen = headerValue(req.headers as Record<string, string | string[] | undefined>, 'content-length') ?? '?'
-    logTrace(`[hooks] req method=${reqMethod} path=${reqPath} len=${reqLen} inflight=${hooksInFlight}`)
     // Every request is answered as soon as it is read and ingested: the
     // gateway holds none open (2.1.3-beta.14 deleted the dormant permission
     // hold). Hook the response lifecycle event so the
-    // in-flight decrement + response log fire EXACTLY ONCE on every exit path
-    // (a client that goes away early included) without restructuring the
-    // control flow below.
+    // in-flight count comes down EXACTLY ONCE on every exit path (a client
+    // that goes away early included) without restructuring the control flow
+    // below.
     let settled = false
     const onSettled = () => {
       if (settled) return
       settled = true
       hooksInFlight--
-      const dur = Date.now() - startTime
-      logTrace(`[hooks] resp path=${reqPath} status=${res.statusCode} dur=${dur}ms inflight=${hooksInFlight}`)
     }
     res.once('finish', onSettled)
     res.once('close', onSettled)
@@ -500,15 +488,11 @@ export class HooksGateway {
       parsedBody,
     })
 
-    // Diagnostics: surface the session-match outcome. A 404 here is the
-    // "unmatched / stale endpoint" misroute the user already hit -- log it as a
-    // genuine warning (always written) so it's visible even outside verbose
-    // mode. Path only -- never the body. Matched/other outcomes are verbose.
+    // A 404 here is the "unmatched / stale endpoint" misroute a user has hit: a
+    // warning, with the path only, never the body.
     const sid = parseSidFromUrl(req.url)
     if (result.status === 404) {
       logWarn(`[hooks] unmatched/stale endpoint -> 404 path=${reqPath} sid=${sid ?? 'none'}`)
-    } else {
-      logTrace(`[hooks] matched sid=${sid ?? 'none'} status=${result.status}`)
     }
 
     if (reply && sidForReply) {
@@ -627,12 +611,6 @@ export class HooksGateway {
   }
 
   private ingest(sid: string, parsed: Record<string, unknown>): void {
-    // Diagnostic (verbose only): log the raw shape of every incoming hook POST
-    // BEFORE the strict `event` check below drops anything. This reveals exactly
-    // what Claude Code sends (e.g. `event` vs `hook_event_name`), which the unit
-    // tests cannot, and is the fastest way to confirm the gateway parses CC's
-    // real hook POSTs.
-    logTrace(`[hooks] ingest sid=${sid} keys=[${Object.keys(parsed).join(',')}] event=${String(parsed.event)} hook_event_name=${String((parsed as Record<string, unknown>).hook_event_name)} tool_name=${String(parsed.tool_name)}`)
     // Logs v2 (Task 8): lift the transcript path BEFORE redaction. Claude Code
     // sends `transcript_path` on every hook POST (incl. SessionStart) — the
     // earliest + exact discovery source. Done here (not in the redactor walk) so

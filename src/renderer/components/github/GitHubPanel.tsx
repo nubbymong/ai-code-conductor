@@ -1,8 +1,10 @@
 import { useEffect, useRef } from 'react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
 import { useGitHubStore } from '../../stores/githubStore'
+import { githubPanelWidth } from '../../lib/githubPanelWidth'
 import { useLocalGitRead } from '../../hooks/useLocalGitRead'
 import { useSessionStore } from '../../stores/sessionStore'
+import { useSessionBesidesFigures } from '../../lib/sessionsOn'
 import { trackUsage } from '../../stores/tipsStore'
 import PanelHeader from './PanelHeader'
 import SessionContextSection from './sections/SessionContextSection'
@@ -112,12 +114,9 @@ export default function GitHubPanel({
   behind,
   dirty,
 }: Props) {
-  const visible = useGitHubStore((s) => s.panelVisible)
   const togglePanel = useGitHubStore((s) => s.togglePanel)
-  const sessionState = useGitHubStore((s) => s.sessionStates[sessionId])
   const setPanelWidth = useGitHubStore((s) => s.setPanelWidth)
-  const session = useSessionStore((s) => s.sessions.find((x) => x.id === sessionId))
-  const integrationEnabled = session?.githubIntegration?.enabled ?? false
+  const session = useSessionBesidesFigures((list) => list.find((x) => x.id === sessionId))
   // Derive the slug from the session's integration; `slug` prop is kept for
   // tests / future external drivers but isn't wired from App.tsx anymore.
   // Without this fall-through the panel header would be stuck at 'idle'
@@ -125,7 +124,8 @@ export default function GitHubPanel({
   const repoSlug = slug ?? session?.githubIntegration?.repoSlug
   const sync = useGitHubStore((s) => (repoSlug ? s.syncStatus[repoSlug] : undefined))
   const theme = useResolvedTheme()
-  const width = sessionState?.panelWidth ?? 340
+  // 0 where nothing is drawn: the integration off, the panel hidden. The rule of terminal widths reads the same (lib/githubPanelWidth.ts).
+  const width = useGitHubStore((s) => githubPanelWidth(s, session))
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -175,7 +175,7 @@ export default function GitHubPanel({
   // hides it (and opens Configure for a session that is not connected:
   // github/GitHubSetupDialog.tsx); Ctrl+/ still toggles it, above. Until the
   // session is connected, or while it is hidden, there is nothing to draw.
-  if (!integrationEnabled || !visible) return null
+  if (width === 0) return null
 
   // Drive the per-session accent through a CSS variable so descendant
   // sections can opt in (chevrons, focus rings) without prop-drilling.

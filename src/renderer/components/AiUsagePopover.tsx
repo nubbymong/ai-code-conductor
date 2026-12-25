@@ -8,6 +8,7 @@ import { usesCodex } from '../onboarding/provider-choice'
 import { formatCredits, formatBilledUsd, selectUsagePool } from '../lib/ai-usage-format'
 import { formatResetTime } from '../utils/terminalFormatting'
 import { DialogButton } from './ui/Dialog'
+import { unknownAssistantOf } from '../../shared/providers/ids'
 
 // No \u{...} escapes in JSX (esbuild). U+21BB CLOCKWISE OPEN CIRCLE ARROW.
 const REFRESH_GLYPH = String.fromCodePoint(0x21bb)
@@ -212,7 +213,7 @@ function AiUsagePopoverBody({
   // counts as Claude (useLaunchConfig), so without this it was picked as the
   // Claude session and its shell text's 5h/7d read as Claude Code's
   // (a session's figures from the wrong source).
-  const agentSessions = sessions.filter((s) => !s.shellOnly)
+  const agentSessions = sessions.filter((s) => !s.shellOnly && unknownAssistantOf(s.provider) === undefined)
   const active = agentSessions.find((s) => s.id === activeSessionId) || null
   const byRecency = [...agentSessions].sort((a, b) => b.createdAt - a.createdAt)
   const isCodex = (s: Session) => (s.provider ?? 'claude') === 'codex'

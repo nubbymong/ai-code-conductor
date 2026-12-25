@@ -1,5 +1,5 @@
 // A provider account's own folders, as main shows them (WP2 PR 4, P4.4, rows
-// 55 and 56): its log folders, opened from Settings, General, Debug Logging,
+// 55 and 56): its log folders, opened from Settings, General, App log,
 // and its memories folder, listed on the Memory page (account-memories.ts).
 //
 // Where the folders come from: the accounts service, which locates each live

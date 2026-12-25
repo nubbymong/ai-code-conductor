@@ -407,7 +407,9 @@ describe('tip card -- the look', () => {
 })
 
 describe('tip copy', () => {
-  const lib = read('tips-library.ts')
+  // The words the card shows, not the source: a bold key such as Ctrl+/ reads as
+  // the start of a block comment to the source reader above.
+  const lib = JSON.stringify(TIPS_LIBRARY)
 
   it('locates the Canvas button truthfully -- toolbar order is Snap, Canvas, Logs, Browser', () => {
     expect(lib).not.toContain('Snap and Web')

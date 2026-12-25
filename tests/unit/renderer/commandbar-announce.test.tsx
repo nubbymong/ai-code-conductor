@@ -309,13 +309,13 @@ describe('Send (changes 3 and 4; 2.1.3-beta.42: at once, to the side chosen): th
     type(TWO_LINES)
     await click('announce-send')
     await act(async () => { await settle(); await settle() })
-    expect(usePasteHintStore.getState().hints['s-1']).toBe('Not delivered to 1 session')
+    expect(usePasteHintStore.getState().hints['s-1']).toBe('Not delivered to remote')
     expect(usePasteHintStore.getState().notices['s-1']).toMatchObject({ tone: 'needs', ms: null, hint: ['1 busy'] })
   })
 
   // Lane L18's hand-over: a Claude Code session's refusal by
   // its why word is its own cause, apart from busy and ended, in the hint
-  // after a count ("Not delivered to 1 session"; fix round 1: never
+  // after a count ("Not delivered to remote"; fix round 1: never
   // "Announcement 1", read as a number): it stays, with Send again to the
   // sessions that missed it, and its Copy line is the announcement, which is
   // gone from the box.
@@ -331,7 +331,7 @@ describe('Send (changes 3 and 4; 2.1.3-beta.42: at once, to the side chosen): th
     await click('announce-send')
     await act(async () => { await settle(); await settle() })
     const notice = usePasteHintStore.getState().notices['s-1']!
-    expect(notice).toMatchObject({ text: 'Not delivered to 1 session', hint: [hint], tone: 'needs', ms: null, copy: TWO_LINES, dismissAfterCopy: true })
+    expect(notice).toMatchObject({ text: 'Not delivered to remote', hint: [hint], tone: 'needs', ms: null, copy: TWO_LINES, dismissAfterCopy: true })
     expect(notice.action!.label).toBe('Send again')
     submitPrompt.mockClear()
     ANSWERS = {}
@@ -374,7 +374,7 @@ describe('Send (changes 3 and 4; 2.1.3-beta.42: at once, to the side chosen): th
     await click('announce-send')
     await act(async () => { await settle(); await settle() })
     const notice = usePasteHintStore.getState().notices['s-1']!
-    expect(notice).toMatchObject({ text: 'Not delivered to 1 session', hint: [hint], tone: 'error', ms: null, copy: TWO_LINES, dismissAfterCopy: true })
+    expect(notice).toMatchObject({ text: 'Not delivered to remote', hint: [hint], tone: 'error', ms: null, copy: TWO_LINES, dismissAfterCopy: true })
     expect(notice.action).toBeUndefined()
   })
 
@@ -387,7 +387,7 @@ describe('Send (changes 3 and 4; 2.1.3-beta.42: at once, to the side chosen): th
     type(TWO_LINES)
     await click('announce-send')
     await act(async () => { await settle(); await settle() })
-    expect(usePasteHintStore.getState().notices['s-1']).toMatchObject({ text: 'Not delivered to 1 session', hint: ['1 busy, 1 sent without 2 characters'], tone: 'needs' })
+    expect(usePasteHintStore.getState().notices['s-1']).toMatchObject({ text: 'Not delivered to remote', hint: ['1 busy, 1 sent without 2 characters'], tone: 'needs' })
   })
 
   it('plan D24: a session whose prompt dropped an emoji is sent the rest, and the note says so', async () => {

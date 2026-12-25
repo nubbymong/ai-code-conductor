@@ -12,7 +12,7 @@
 // fakes of them.
 import type { RunScreenClipboardResult, RunScreenTyping, SessionRunScreen } from '../types'
 import type { PromptButtonResult, SubmitNotSentWhy, SubmitTextResult } from '../../../shared/types'
-import { codexPromptKeeps } from '../../../shared/codex-screen'
+import { CODEX_PERSISTENT_LEVEL, codexPromptKeeps } from '../../../shared/codex-screen'
 import { logInfo } from '../../debug-logger'
 import { CODEX_EFFORTS } from '../../sanitize-restored-spawn-options'
 import type { ComposerSubmitOptions, ComposerSubmitResult } from './composer-submit'
@@ -53,10 +53,11 @@ const PERMISSIONS_LINE = /^\/permissions(?: :(?:read-only|workspace|danger-full-
  *  null: the door is not a way to type any text. */
 export function codexControlLine(command: string): 'take' | 'idle' | null {
   if (command === '/compact' || command === '/plan') return 'idle'
+  if (command === '/persistent') return 'take'
   if (PERMISSIONS_LINE.test(command)) return 'take'
   const pick = codexModelPick(command)
   if (!pick) return null
-  return pick.level === null || (CODEX_EFFORTS as readonly string[]).includes(pick.level) ? 'take' : null
+  return pick.level === null || pick.level === CODEX_PERSISTENT_LEVEL || (CODEX_EFFORTS as readonly string[]).includes(pick.level) ? 'take' : null
 }
 
 /** What a /model line picks: a model, a reasoning level, both or neither
@@ -137,9 +138,9 @@ export function codexDoorMembers(base: CodexScreenPrimitives): Required<Pick<Ses
      *  its Enter (PB3). While a turn runs it waits for the turn to end, as a
      *  Claude Code session's does, and that time does not count in the marker
      *  queue's own fallback bound (2.1.3-beta.42, #851). */
-    marker(sessionId: string, line: string, opts: { readyWaitMs: number }): Promise<SubmitTextResult> {
+    marker(sessionId: string, line: string, opts: { readyWaitMs: number; onWaiting?: () => void }): Promise<SubmitTextResult> {
       // The primitive answers a session whose screen it does not read itself (review A-8).
-      return base.submit(sessionId, line, { readyWaitMs: opts.readyWaitMs, whileWorking: 'after' })
+      return base.submit(sessionId, line, { readyWaitMs: opts.readyWaitMs, whileWorking: 'after', ...(opts.onWaiting ? { onWaiting: opts.onWaiting } : {}) })
     },
     /** Ask Conductor's question (WP2 PR 4, P4.3, row 53): the characters
      *  Codex's prompt would drop are removed first and `removed` told how

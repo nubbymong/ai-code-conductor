@@ -255,6 +255,6 @@ describe('sidebar context menus — Quick Start + running lock', () => {
 
   it("the sidebar wires the Codex item from the session's own registry account", () => {
     expect(SIDEBAR_SOURCE).toContain('const codexWebId = codexWebActionAccountId(s, accountsSnapshot)')
-    expect(SIDEBAR_SOURCE).toContain('onCodexWebSignIn={codexWebId ? () => { void useCodexWebStore.getState().signIn(codexWebId) } : undefined}')
+    expect(SIDEBAR_SOURCE).toContain('onCodexWebSignIn={codexWebId ? () => { void authenticateCodexWebForSession(codexWebId, s.id) } : undefined}')
   })
 })

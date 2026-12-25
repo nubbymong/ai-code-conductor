@@ -28,6 +28,8 @@
 // a rule exists to refuse, and the rule must refuse it. To add an element, see
 // docs/agent-conventions.md ("Feature map"): the judge prints the entry.
 import { describe, it, expect } from 'vitest'
+import { readdirSync, readFileSync } from 'node:fs'
+import { join, relative, sep } from 'node:path'
 import { KINDS, PLACES, type Anchor, type Kind, type MapElement, type MapFeature, type MapLayer } from '../../../src/shared/feature-map/types'
 import {
   elementStub, everyElement, everyFeature, loadWorld, norm, patternTakes, patternsOverlap, readFile, rests, stubOf, testIdOf, unmappedSites,
@@ -44,15 +46,15 @@ import type { Site } from './renderer-scan'
 
 const CEILINGS = {
   menus: 42,
-  settings: 85,
+  settings: 84,
   pages: 11,
   shortcuts: 5,
   harnessItems: 19,
   usageIds: 29,
   guideCards: 25,
   tourSteps: 7,
-  knowledgeSections: 20,
-  tips: 137,
+  knowledgeSections: 19,
+  tips: 129,
 } satisfies Record<ListName, number>
 
 /** Action names longer than three words that exist today, each with its element: a counted list that only shrinks. */
@@ -377,6 +379,21 @@ function find(w: World, id: string): any {
   return hit.el as any
 }
 const feature = (w: World, id: string): any => everyFeature(w).find((f) => f.feature.id === id)!.feature as any
+
+describe('what the app imports from the map', () => {
+  // layers.ts and writers.ts are the two files the app's code may import; the rest is the judge's and the page's.
+  it('is two files and no other', () => {
+    const src = join(__dirname, '..', '..', '..', 'src')
+    const files = (dir: string): string[] => readdirSync(dir, { withFileTypes: true })
+      .flatMap((e) => (e.isDirectory() ? files(join(dir, e.name)) : /\.tsx?$/.test(e.name) ? [join(dir, e.name)] : []))
+    const imports = files(src)
+      .map((file) => [relative(src, file).split(sep).join('/'), readFileSync(file, 'utf8')] as const)
+      .filter(([at]) => !at.startsWith('shared/feature-map/'))
+      .flatMap(([at, text]) => [...text.matchAll(/(?:from|import\()\s*'[^']*feature-map(?:\/([^'/]*))?'/g)].map((m) => ({ at, file: m[1] ?? 'index' })))
+    expect(imports.filter((i) => i.file !== 'layers' && i.file !== 'writers')).toEqual([])
+    expect(imports.filter((i) => i.file === 'writers').map((i) => i.at)).toEqual(['main/debug-logger.ts'])
+  })
+})
 
 describe('the feature map holds on the real map', () => {
   it('the judge reads the app (a broken read cannot pass empty)', () => {

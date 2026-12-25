@@ -26,7 +26,7 @@ const H = vi.hoisted(() => ({ logs: [] as string[] }))
 // The Watchdog is on (Settings, Session Watchdog), as on the host line.
 vi.mock('../../../src/main/config-manager', () => ({ readConfig: () => ({ watchdog: { enabled: true } }) }))
 vi.mock('../../../src/main/debug-logger', () => ({
-  logInfo: (m: string) => { H.logs.push(m) }, logWarn: (m: string) => { H.logs.push(m) }, logError: (m: string) => { H.logs.push(m) }, logDebug: () => {},
+  logInfo: (m: string) => { H.logs.push(m) }, logWarn: (m: string) => { H.logs.push(m) }, logError: (m: string) => { H.logs.push(m) },
 }))
 vi.mock('../../../src/main/session-signals/hooks', () => ({ onHookEvent: () => () => {} }))
 
@@ -309,7 +309,7 @@ describe('the Watchdog of a tab through the session helper on another machine', 
     clock += 60_000
     for (const run of timers.splice(0)) run()
     await until('the retry typed into the holder', () => typed.join('').includes('continue\r'))
-    expect(H.logs.some((l) => l.includes(`[watchdog:${id}]`))).toBe(true)
+    expect(H.logs.some((l) => l.includes(`[watchdog] ${id}:`))).toBe(true)
     tab!.kill()
     await until('the holder to end', () => holder.ended)
   })
@@ -345,7 +345,7 @@ describe('the Watchdog of a tab through the session helper on another machine', 
       for (const run of timers.splice(0)) run()
       await until('the retry typed into the holder', () => typed.join('').includes('continue\r'))
       expect(typed.join('').split('continue\r')).toHaveLength(2)
-      expect(H.logs.filter((l) => l.includes(`[watchdog:${id}] Retry deferred`))).toEqual([])
+      expect(H.logs.filter((l) => l.includes(`[watchdog] ${id}: Retry deferred`))).toEqual([])
       tab!.kill()
       await until('the holder to end', () => holder.ended)
     })

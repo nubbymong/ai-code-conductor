@@ -59,6 +59,8 @@ import { notifyPartitionRevoked } from './partition-revocation'
 // One web sign-in at a time ACROSS services: a Codex account's chatgpt.com
 // sign-in (codex-web-session.ts) and this one never run together (P4.6).
 import { registerSignInFlight, signInInFlightElsewhere } from './sign-in-flight'
+import { yieldRewriteOf } from '../browser-store/rewrite-yield'
+import { keptSession, keyDoorOpen, removeKeptStore } from '../browser-store/door'
 
 /** Lazy require so a missing optional dep never crashes boot (mirrors vision-manager). */
 let CDP: any = null
@@ -921,7 +923,7 @@ export async function runSignIn(opts: RunSignInOpts): Promise<SignInState> {
 
         if (revoked()) { await closeQuietly(client); break }
 
-        const store = electronSession.fromPartition(partition)
+        const store = keptSession(partition)
         let aborted = false
         for (const c of harvest.cookies) {
           if (revoked()) { aborted = true; break }
@@ -990,7 +992,7 @@ export async function runSignIn(opts: RunSignInOpts): Promise<SignInState> {
           expiresAt: harvest.expiresAt,
           origin: 'system-browser',
         }
-        logInfo(`[account-web] ${profileId}: signed in as ${email}, ${harvest.cookies.length} cookie(s), ${harvest.dropped} dropped`)
+        logInfo(`[account-web] ${profileId}: signed in, ${harvest.cookies.length} cookie(s), ${harvest.dropped} dropped`)
         current = tag({ phase: 'done', profileId, session: acquired })
         return current
       }
@@ -1043,6 +1045,8 @@ type PartitionStore = ReturnType<typeof electronSession.fromPartition>
 async function clearStorageBarred(profileId: string, store: PartitionStore): Promise<void> {
   const unbar = barWhileClearing(profileId)
   try {
+    const saving = yieldRewriteOf(store)
+    if (saving) await saving
     const cleared = Promise.resolve(store.clearStorageData())
     unbar.holdUntil(cleared)
     await withTimeout(cleared, IO_CALL_TIMEOUT_MS, 'clearStorageData')
@@ -1062,7 +1066,12 @@ async function clearStorageBarred(profileId: string, store: PartitionStore): Pro
  * when its bounded wait gives up first.
  */
 async function wipeClaudePartition(partition: string, profileId: string, unbar: ClearingShare): Promise<void> {
-  const store = electronSession.fromPartition(partition)
+  // No session of it can exist while the door has not opened: the store goes unopened.
+  if (!keyDoorOpen(partition)) {
+    await removeKeptStore(partition)
+    return
+  }
+  const store = keptSession(partition)
   await clearPartitionStorage(store, unbar)
   await clearPartitionCaches(store, profileId)
 }
@@ -1072,7 +1081,10 @@ async function wipeClaudePartition(partition: string, profileId: string, unbar: 
 async function clearPartitionStorage(store: PartitionStore, unbar: ClearingShare): Promise<void> {
   // BOUNDED, like every other IO in this module: a `clearStorageData` that
   // never settles would otherwise leave the sign-out and account-delete IPC
-  // calls unresolved forever.
+  // calls unresolved forever. A save of this store under way stops first
+  // (browser-store/rewrite-yield.ts), so nothing comes back after the clear.
+  const saving = yieldRewriteOf(store)
+  if (saving) await saving
   const cleared = Promise.resolve(store.clearStorageData())
   unbar.holdUntil(cleared)
   await withTimeout(cleared, IO_CALL_TIMEOUT_MS, 'clearStorageData')
@@ -1111,7 +1123,7 @@ async function wipeAfterIncompleteRun(profileId: string, partition: string): Pro
     notifyClosing(profileId)
     let store: PartitionStore
     try {
-      store = electronSession.fromPartition(partition)
+      store = keptSession(partition)
       await clearPartitionStorage(store, unbar)
     } catch (err) {
       logError(`[account-web] could not clear a cancelled in-app session for ${profileId}: ${(err as Error)?.message ?? err}`)

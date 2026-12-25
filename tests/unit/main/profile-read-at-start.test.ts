@@ -50,7 +50,7 @@ vi.mock('../../../src/main/config-manager', () => ({
 vi.mock('../../../src/main/debug-logger', () => ({
   logInfo: (line: string) => { h.log.push(`info: ${line}`) },
   logWarn: (line: string) => { h.log.push(`warn: ${line}`) },
-  logError: () => {}, logDebug: () => {},
+  logError: () => {},
 }))
 
 const { profileReadWantedAfterStartLookup, profileQuestionBoundLine } = await import('../../../src/main/profile-read-at-start')

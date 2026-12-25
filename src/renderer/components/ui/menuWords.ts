@@ -9,7 +9,6 @@
 export const MENU_WORDS = {
   copyReport: 'Copy report',
   openLogs: 'Open logs',
-  showLog: 'Show log',
   openAccounts: 'Open Accounts',
   /** Ask first (R2): `asks(MENU_WORDS.rename)`. */
   rename: 'Rename',

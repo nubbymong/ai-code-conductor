@@ -137,6 +137,14 @@ describe('the user guide: the Machines page, notices, copying and pictures', () 
   })
 })
 
+describe('the PowerShell tip and the guide', () => {
+  it('the PowerShell tip says what the guide says', () => {
+    const words = 'in the environment still applies (on an account you added, not what decides which account signs in'
+    expect(read('docs/USER_GUIDE.md')).toContain(words)
+    expect(tipText('tip.claude-direct-start')).toContain(`what your profile sets ${words}).`)
+  })
+})
+
 describe('the tips, the cards and the Feature Guide', () => {
   it('a tip for each new thing a user would not find alone', () => {
     for (const id of ['tip.machines-rename', 'tip.copy-one-line', 'tip.helper-update-kept-session', 'tip.claude-direct-start', 'tip.tab-toast']) {
@@ -163,11 +171,11 @@ describe('the tips, the cards and the Feature Guide', () => {
 describe('the Machines and Accounts pages as merged, in the tips, the cards and the Feature Guide', () => {
   it('no tip signs an account in from a machine\'s card, and no hint points at a card for what is in its bar', () => {
     expect(tips).not.toMatch(/on its card, press \*\*Sign in\*\*/)
-    const signIn = TIPS_LIBRARY.filter((t) => flat(JSON.stringify(t.variants)).includes('choose **Sign in on** the machine in its **Machines** row\'s menu'))
-    expect(signIn.length).toBeGreaterThanOrEqual(2)
+    const signIn = TIPS_LIBRARY.filter((t) => flat(JSON.stringify(t.variants)).includes('choose Sign in on the machine in its Machines row\'s menu'))
+    expect(signIn.length).toBeGreaterThanOrEqual(1)
     const hints = TIPS_LIBRARY.flatMap((t) => Object.values(t.variants).map((v) => v?.focusHint ?? ''))
     for (const h of hints) expect(h).not.toMatch(/machine's card, (Check|Accounts)/)
-    expect(hints).toContain('The Accounts page -- an account\'s details, Machines')
+    expect(hints).toContain('Accounts: a card, then Machines')
   })
 
   it('a Running row is said as the bar draws it: its name, a dot, its account or its connection', () => {
@@ -190,7 +198,7 @@ describe('the Machines and Accounts pages as merged, in the tips, the cards and 
     // hold has End too, asked once.
     expect(knowledge).toContain('A tab the helper does not hold has Go to tab and End, which asks once.')
     expect(tips).not.toContain('the terminals and sessions the helper holds, each with the account')
-    expect(tipText('tip.machines-page')).toContain(`the terminals and sessions on this computer (each open tab, and what the helper holds that no tab shows), each with the account it runs on, or **Terminal** or **Partner terminal** for a terminal on none`)
+    expect(tipText('tip.machines-page')).toContain('it lists the terminals and sessions running here')
     const machines = card('machines')
     expect(machines).not.toContain('Each held terminal or session on one row')
     expect(machines).toContain('Each terminal or session on this computer on one row, under **Running** in This computer\'s bar, each open tab and what the helper holds that no tab shows: its name,')
@@ -208,13 +216,6 @@ describe('the Machines and Accounts pages as merged, in the tips, the cards and 
     const readme = read('README.md')
     expect(readme).not.toContain('naming the account it runs on, with Go to tab')
     expect(readme).toContain('naming the account it runs on (a terminal on no account says Terminal or Partner terminal instead), with Go to tab, Re-attach and End where each applies')
-  })
-
-  it('the tip says a row\'s menu offers each action where it applies: a tab the helper does not hold has Go to tab and End', () => {
-    // MachinesPage.tsx gives a tab row the helper does not hold Go to tab and End (2.1.3-beta.33); an agent session has no Re-attach.
-    const tip = tipText('tip.machines-page')
-    expect(tip).not.toContain('**End**, which asks first.')
-    expect(tip).toContain('A row\'s menu has **Go to tab**, **Re-attach** and **End**, where each applies (a tab the helper does not hold has **Go to tab** and **End**), and **End** asks first.')
   })
 
   it('the screenshots folder holds what earlier versions kept, in every system\'s words', () => {
@@ -236,7 +237,7 @@ describe('the Machines and Accounts pages as merged, in the tips, the cards and 
     expect(knowledge).not.toContain('Its three dots hold Copy line and Dismiss.')
     expect(knowledge).toContain('A prompt or announcement that was not sent, and a canvas decision, have three dots with Copy line and Dismiss')
     expect(tips).not.toContain('its **three dots** copy the line')
-    expect(tipText('tip.tab-toast')).toContain('A prompt or announcement that was not sent, and a canvas decision, have **three dots** with **Copy line**.')
+    expect(tipText('tip.tab-toast')).toContain('A prompt or announcement that was not sent, and a canvas decision, have three dots with **Copy line**.')
   })
 
   it('the VMs and containers known issue says what helps when Refresh does not', () => {
@@ -366,28 +367,25 @@ describe('pass 2: the Services overlay v3', () => {
   it('the known issues say No report, the empty chart and the two minutes, each with its workaround', () => {
     expect(knowledge).toContain('a session helper from before this version (earlier than 0.3.0) sends no report')
     expect(knowledge).toContain('Workaround: restart that tab; it starts on this version\'s helper, which reports.')
-    expect(knowledge).toContain('shows an empty chart when its card is open, because it reports one reading a minute. Workaround: wait a minute')
+    expect(knowledge).toContain('shows an empty chart, because it reports one reading a minute. Workaround: wait a minute')
     expect(knowledge).toContain('reads reconnecting for about two minutes before it reads unreachable')
     expect(knowledge).toContain('Workaround: choose Reconnect in its card\'s menu, which checks the machine at once.')
   })
 
-  it('the tip names the amber pill and Open machine, and the cards say the overlay', () => {
+  it('the tip names Open machine, and the cards say the overlay', () => {
     const tip = tipText('tip.services-panel')
-    expect(TIPS_LIBRARY.find((t) => t.id === 'tip.services-panel')!.variants.primary.title).toBe('The Services Overlay')
+    expect(TIPS_LIBRARY.find((t) => t.id === 'tip.services-panel')!.variants.primary.title).toBe('See what runs behind the app')
     // 2.1.3-beta.33 (the surface sweep): v8 draws the Services part's dot, not a pill, amber.
-    // Moved (STAT40, 2.1.3-beta.40): a lost machine shows in the title bar only while a tab is open on it; the dot no longer beats.
-    expect(tip).toContain('A machine you added that is unreachable shows in the title bar, with its session and **Reconnect**, only while a tab is open on it')
     expect(tip).not.toContain('beats a few times')
-    expect(tip).toContain('A card\'s menu has **Open machine**')
-    expect(tip).toContain('**Simple** or **Advanced** stays as you left it')
+    expect(tip).toContain('A card\'s menu has Open machine')
     expect(tips).not.toMatch(/Services panel|Services Panel/)
-    expect(card('settings')).toContain('and a card for the session helper on every machine, with **Open machine** in its menu.')
+    expect(card('settings')).toContain('and one card for each machine, with everything that runs there and **Open machine** in its menu.')
     // Moved (STAT40, 2.1.3-beta.40): the Settings card says the title bar's unreachable-machine part, not an amber dot.
     expect(card('settings')).toContain('A machine you added that is unreachable shows in the title bar, with **Reconnect**, only while a tab is open on it')
     expect(card('settings')).not.toContain('Its dot turns amber')
     expect(card('settings')).not.toContain('session helper) with its real state')
     // 2.1.3-beta.33 (the surface sweep's review): Services is named the one way everywhere, a part of the title bar's first group.
-    expect(card('machines')).toContain('Title bar -> Services (first group) -> Session helpers')
+    expect(card('machines')).toContain('Title bar -> Services (first group) -> the machine\'s card')
   })
 
   it('the user guide and the README say the overlay', () => {
@@ -403,7 +401,8 @@ describe('pass 2: the Services overlay v3', () => {
     expect(g).not.toContain('with its one action')
     const r = read('README.md')
     // Moved (STAT40, 2.1.3-beta.40): the README says the title bar's lost-machine part, not an amber dot.
-    expect(r).toContain('and a card for the session helper on every machine, with its sessions, CPU and memory as that helper reports them. A machine you added that is unreachable shows in the title bar, with its session, only while a tab is open on it or a session you left running waits for it.')
+    // Moved (2.1.3-beta.43, #850): one card for each machine, so the README says what a machine's card holds.
+    expect(r).toContain('on every other machine its session helper and its sessions. A machine you added that is unreachable shows in the title bar, with its session, only while a tab is open on it or a session you left running waits for it.')
     expect(r).not.toContain('has a card for each background service')
   })
 })

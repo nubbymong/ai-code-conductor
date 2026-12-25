@@ -38,6 +38,9 @@
 //    never as the raw question and Enter; the characters Codex's prompt drops
 //    are removed first and the dock told; the log names a question by its
 //    length only.
+//  - handOffAskQuestion on Claude Code (2.1.3-beta.43): a live Ask tab takes
+//    one as a prompt button's Send does: the text, then Enter as its own
+//    write, only while its prompt is up with nothing typed there.
 //  - pasteEnvelope (a channel message, beta.9 section A2): each session's envelopes go
 //    out whole and in order, each through the 256-byte, 12 ms chunked writer
 //    with no duplicate guard; with one in flight and 16 waiting the next drops
@@ -81,7 +84,7 @@ import * as os from 'os'
 import * as path from 'path'
 
 type PtyRecord = { writes: string[]; proc?: unknown }
-type Queued = { sessionId: string; line: string; runLive: () => boolean; canvasId?: string }
+type Queued = { sessionId: string; line: string; runLive: () => boolean; canvasId?: string; waiting?: () => void }
 const h = vi.hoisted(() => {
   /** A stand-in for the session helper's terminal (session-helper/helper-pty.ts):
    *  what it is handed to write becomes a raw input frame to the holder
@@ -160,7 +163,7 @@ vi.mock('electron', () => ({
   protocol: { registerSchemesAsPrivileged: () => {}, handle: () => {} },
   safeStorage: { isEncryptionAvailable: () => false },
 }))
-vi.mock('../../../src/main/debug-logger', () => ({ logInfo: (m: string) => { h.infos.push(m) }, logWarn: (m: string) => { h.infos.push(m) }, logError: () => {}, logDebug: () => {} }))
+vi.mock('../../../src/main/debug-logger', () => ({ logInfo: (m: string) => { h.infos.push(m) }, logWarn: (m: string) => { h.infos.push(m) }, logError: () => {} }))
 vi.mock('../../../src/main/logging/logging-service', () => ({ getLogSupervisor: () => null, getTranscriptBinder: () => null }))
 vi.mock('../../../src/main/conductor-mcp-server', () => ({ getConductorMcpPort: () => 0, registerCodexReviewSession: () => {}, registerClaudeReviewSession: () => {}, unregisterCodexReviewSession: () => {}, releaseMcpSessionProvider: () => {} }))
 vi.mock('../../../src/main/providers', async () => (await import('../../helpers/provider-package-parts')).withProviderPackageParts(await (() => ({
@@ -171,7 +174,7 @@ await (await import('../../helpers/provider-package-parts')).loadProviderPackage
 vi.mock('../../../src/main/canvas/codex-canvas-launch', () => ({ prepareCodexCanvasLaunch: () => ({ designatedWorktree: null, guidance: null }) }))
 vi.mock('../../../src/main/canvas/claude-marker-typing', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/main/canvas/claude-marker-typing')>()),
-  queueClaudeMarkerLine: (sessionId: string, line: string, runLive: () => boolean, canvasId?: string) => { h.queued.push({ sessionId, line, runLive, canvasId }) },
+  queueClaudeMarkerLine: (sessionId: string, line: string, runLive: () => boolean, canvasId?: string, _enter?: unknown, _reader?: unknown, waiting?: () => void) => { h.queued.push({ sessionId, line, runLive, canvasId, waiting }) },
 }))
 vi.mock('../../../src/main/providers/claude/spawn', () => ({ resolveClaudeBinary: () => ({ cmd: 'claude', source: 'system' }), resolveHostColorScheme: () => 'dark' }))
 vi.mock('../../../src/main/vision-manager', () => ({ isGlobalVisionRunning: () => false, getGlobalVisionConfig: () => null, teardownVisionSession: () => {} }))
@@ -256,6 +259,9 @@ const fakeWin = {
 const HOME = path.resolve(os.tmpdir(), 'ccc-session-input-home')
 const codexLaunch = () => ({ lease: { release: vi.fn() }, executable: '/proven/codex', env: { CODEX_HOME: HOME }, sessionsDir: path.join(HOME, 'sessions'), home: HOME }) as unknown as SpawnOpts['codexLaunch']
 const EMOJI = String.fromCodePoint(0x1f680)
+const { markAskLaunch, _resetAskLaunchesForTest } = await import('../../../src/main/ask-conductor/ask-sessions')
+const { setClaudeMarkerSender, resolveClaudeMarkerAnswer } = await import('../../../src/main/canvas/claude-marker-typing')
+const { claudeWhyTag } = await import('../../../src/shared/claude-screen')
 const MARKER = 'Approved v2 on the canvas'
 const CANVAS = 'c1c2c3c4c5c6c7c8c9c0d1d2'
 
@@ -438,6 +444,17 @@ describe('submitMarker: an Agent Canvas marker', () => {
     expect(h.queued).toEqual([])
   })
 
+  // #880: a note the door must hold for a turn says so, one way for both assistants.
+  it('hands the waiting notice to the marker door of either assistant', async () => {
+    const waiting = (): void => {}
+    await codexSession()
+    await submitMarker(SID, MARKER, CANVAS, waiting)
+    expect(h.submitOpts.at(-1)).toMatchObject({ whileWorking: 'after', onWaiting: waiting })
+    await claudeSession()
+    submitMarker(SID, MARKER, CANVAS, waiting)
+    expect(h.queued.at(-1)!.waiting).toBe(waiting)
+  })
+
   it('a Codex session with no run screen registered: session gone, nothing typed', async () => {
     const term = await codexSession()
     h.withRunScreen = false
@@ -536,6 +553,155 @@ describe('Ask Conductor on Codex: askQuestion and handOffAskQuestion', () => {
     expect(await askQuestion(fakeWin, SID, 'hello')).toEqual({ delivered: false, reason: 'session-gone' })
     expect(h.notices).toEqual([{ sessionId: SID, kind: 'not-delivered', reason: 'session-gone' }])
     expect(term.writes).toEqual([])
+  })
+})
+
+describe('Ask Conductor on Claude Code: handOffAskQuestion types a live tab\'s question as a prompt button\'s Send does', () => {
+  // 2.1.3-beta.43: the window used to write the question and its Enter in one
+  // write, which Claude Code takes as text once the two are 64 characters or
+  // more, so a longer question stayed typed and unsent.
+  /** What the tab's view answers when main reads its prompt. */
+  let reading: { ok: boolean; reason?: string; images?: number; draft?: true } = { ok: true, images: 0 }
+  /** What the view answers for a screen whose prompt is not up, by the rule that held it (claudeWhyTag). */
+  const notUp = (why: 'blocking-words' | 'no-prompt-box'): { ok: false; reason: string } => ({ ok: false, reason: `not at the prompt ${claudeWhyTag(why, { rows: 40, footerRows: 0 })}` })
+  let reads = 0
+  beforeEach(() => {
+    reading = { ok: true, images: 0 }
+    reads = 0
+    setClaudeMarkerSender((ask) => {
+      if (ask.mode !== 'read') return true
+      reads++
+      resolveClaudeMarkerAnswer({ requestId: ask.requestId, ...reading })
+      return true
+    })
+  })
+  afterEach(() => _resetAskLaunchesForTest())
+
+  /** A live Claude Code tab, marked as Ask Conductor's as pty:spawn marks its launch. */
+  async function claudeAskSession(): Promise<PtyRecord> {
+    const term = await claudeSession()
+    markAskLaunch(SID, null)
+    return term
+  }
+
+  it('a question of 200 characters goes as its text, then its Enter as a write of its own', async () => {
+    const term = await claudeAskSession()
+    const question = 'how do I add an account? '.repeat(8)
+    expect(question).toHaveLength(200)
+    vi.useFakeTimers()
+    const answer = handOffAskQuestion(fakeWin, SID, question)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(term.writes).toEqual([question])
+    await vi.advanceTimersByTimeAsync(PROMPT_ENTER_DELAY_MS)
+    expect(term.writes).toEqual([question, '\r'])
+    expect(await answer).toEqual({ delivered: true })
+    expect(h.submits).toEqual([])
+    expect(h.notices).toEqual([])
+    expect(h.infos.join('\n')).not.toContain('add an account')
+  })
+
+  it.each([
+    ['a question on the screen', notUp('blocking-words')],
+    ['text at the prompt that was not sent', { ok: true, images: 0, draft: true as const }],
+  ])('%s: refused at once, nothing is typed, and the answer says the prompt was not free', async (_what, answer) => {
+    const term = await claudeAskSession()
+    reading = answer
+    expect(await handOffAskQuestion(fakeWin, SID, 'what now')).toEqual({ delivered: false, reason: 'prompt-on-screen' })
+    expect(reads).toBe(1)
+    expect(term.writes).toEqual([])
+  })
+
+  // 2.1.3-beta.43: while Claude Code is still starting there is no prompt box yet, so the same question is pressed again.
+  it('a question asked while Claude Code is still starting is sent once its prompt is up, and typed once', async () => {
+    const term = await claudeAskSession()
+    reading = notUp('no-prompt-box')
+    vi.useFakeTimers()
+    const answer = handOffAskQuestion(fakeWin, SID, 'what now')
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(reads).toBe(2)
+    expect(term.writes).toEqual([])
+    reading = { ok: true, images: 0 }
+    await vi.advanceTimersByTimeAsync(1_000 + PROMPT_ENTER_DELAY_MS)
+    expect(await answer).toEqual({ delivered: true })
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(term.writes).toEqual(['what now', '\r'])
+  })
+
+  it('a prompt that never comes: the last refusal after 20 seconds, nothing typed', async () => {
+    const term = await claudeAskSession()
+    reading = notUp('no-prompt-box')
+    vi.useFakeTimers()
+    let answered: unknown
+    void handOffAskQuestion(fakeWin, SID, 'what now').then((a) => { answered = a })
+    await vi.advanceTimersByTimeAsync(19_999)
+    expect(answered).toBeUndefined()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(answered).toEqual({ delivered: false, reason: 'prompt-on-screen' })
+    expect(reads).toBe(21)
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(reads).toBe(21)
+    expect(term.writes).toEqual([])
+  })
+
+  it('the same question asked again while the first waits for the prompt is typed once', async () => {
+    const term = await claudeAskSession()
+    reading = notUp('no-prompt-box')
+    vi.useFakeTimers()
+    const first = handOffAskQuestion(fakeWin, SID, 'what now')
+    await vi.advanceTimersByTimeAsync(500)
+    const second = handOffAskQuestion(fakeWin, SID, 'what now')
+    reading = { ok: true, images: 0 }
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(term.writes).toEqual(['what now', '\r'])
+    expect(await first).toEqual({ delivered: true })
+    expect(await second).toEqual({ delivered: true })
+  })
+
+  it.each([
+    ['ends', (): void => { killPty(SID) }],
+    ['is no longer Ask Conductor\'s', (): void => { _resetAskLaunchesForTest() }],
+  ])('a tab that %s while its question waits: the session gone, nothing typed', async (_what, happen) => {
+    const term = await claudeAskSession()
+    reading = notUp('no-prompt-box')
+    vi.useFakeTimers()
+    const answer = handOffAskQuestion(fakeWin, SID, 'what now')
+    await vi.advanceTimersByTimeAsync(500)
+    happen()
+    reading = { ok: true, images: 0 }
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(await answer).toEqual({ delivered: false, reason: 'session-gone' })
+    expect(term.writes).toEqual([])
+  })
+
+  it('a tab started again while its question waits: nothing typed into the new process', async () => {
+    await claudeAskSession()
+    reading = notUp('no-prompt-box')
+    const answer = handOffAskQuestion(fakeWin, SID, 'what now')
+    await tick(50)
+    killPty(SID)
+    const next = await claudeSession(SID)
+    markAskLaunch(SID, null)
+    reading = { ok: true, images: 0 }
+    expect(await answer).toEqual({ delivered: false, reason: 'session-gone' })
+    expect(next.writes).toEqual([])
+  })
+
+  it('a question refused and asked again at once is typed once, not answered as sent while nothing went', async () => {
+    const term = await claudeAskSession()
+    reading = { ok: false, reason: `not at the prompt ${claudeWhyTag('blocking-words', { rows: 40, footerRows: 0 })}` }
+    expect(await handOffAskQuestion(fakeWin, SID, 'what now')).toEqual({ delivered: false, reason: 'prompt-on-screen' })
+    reading = { ok: true, images: 0 }
+    vi.useFakeTimers()
+    const again = handOffAskQuestion(fakeWin, SID, 'what now')
+    await vi.advanceTimersByTimeAsync(PROMPT_ENTER_DELAY_MS)
+    expect(await again).toEqual({ delivered: true })
+    expect(term.writes).toEqual(['what now', '\r'])
+  })
+
+  it('a tab with no run: the session gone', async () => {
+    await claudeAskSession()
+    killPty(SID)
+    expect(await handOffAskQuestion(fakeWin, SID, 'what now')).toEqual({ delivered: false, reason: 'session-gone' })
   })
 })
 

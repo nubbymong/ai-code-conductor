@@ -10,7 +10,8 @@ const DOT_COLOURS = ['var(--ob)', 'var(--status-success)', 'var(--accent)', 'var
 // primary. Copy is deliberately light + factual (all claims code-verified):
 // logins are private per account, memory/projects/history are junction-shared,
 // the real ~/.claude login is never moved or rewritten, and claude-backup.ts
-// snapshots it once before any account setup.
+// snapshots the Claude Code settings (not the sign-in) once before any account
+// setup.
 export function AccountsStep({ onNext, onBack }: { onNext: () => void; onBack: () => void }) {
   const profiles = useAccountProfilesStore((s) => s.profiles)
   const [globalEmail, setGlobalEmail] = useState<string | null>(null)
@@ -81,8 +82,8 @@ export function AccountsStep({ onNext, onBack }: { onNext: () => void; onBack: (
             <div>
               <b>Claude Code outside the Conductor keeps working exactly as today.</b>
               <span>
-                Terminal, IDE, anywhere: same login, same history. Nothing is moved or rewritten, and your setup is
-                backed up once before accounts are ever set up.
+                Terminal, IDE, anywhere: same login, same history. Nothing is moved or rewritten, and your Claude
+                Code settings are backed up once before accounts are ever set up.
               </span>
             </div>
           </div>

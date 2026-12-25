@@ -39,8 +39,11 @@
 //! copy of itself in the same mode, so a test can show that `aicc-helper end`
 //! ends the processes under a program.
 //!
-//! With `AICC_FAKE_CLI_AS=claude` in its environment (and neither `--sleep`
-//! nor `--while`) it is a stand-in for Claude Code's screen and hooks
+//! Run as `aicc-fake-cli --record <file>` it is a CLI run with no terminal
+//! (the limits reading, 2.1.3-beta.43): see `record` below.
+//!
+//! With `AICC_FAKE_CLI_AS=claude` in its environment (and none of `--sleep`,
+//! `--while` and `--record`) it is a stand-in for Claude Code's screen and hooks
 //! instead (2.1.3-beta.31, lane L7r; `claude` below): it
 //! draws Claude Code's prompt box and footer as the app reads them
 //! (src/shared/claude-screen.ts), takes keys in raw mode, and runs the
@@ -82,6 +85,9 @@ fn main() {
             std::thread::sleep(Duration::from_millis(100));
         }
         return;
+    }
+    if args.first().map(String::as_str) == Some("--record") {
+        std::process::exit(record(&args));
     }
     if std::env::var(claude::AS_VAR).ok().as_deref() == Some(claude::AS_CLAUDE) {
         std::process::exit(claude::run(&args));
@@ -178,6 +184,66 @@ fn main() {
         }
         let _ = out.flush();
     }
+}
+
+/// `--record <file> [--while <gate>] [--child <seconds>] [--exit <code>]`, then
+/// anything: it prints `READING-MARKER` on both outputs, writes what it was
+/// started with to `<file>` (its process id, its arguments in hex, its folder,
+/// its whole environment, how much its standard input gave, on Unix which of
+/// its three standard streams are the null device, and a child's process id),
+/// then runs for as long as `<gate>` is there and exits `<code>` (else 0).
+/// `--child` starts a sleeping copy first, which nothing here waits for.
+fn record(args: &[String]) -> i32 {
+    let Some(file) = args.get(1) else { return 2 };
+    let after = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1));
+    println!("READING-MARKER out");
+    eprintln!("READING-MARKER err");
+    let mut text = format!("pid {}\n", std::process::id());
+    let all: Vec<String> = std::env::args_os().skip(1).map(|a| hex(&os_bytes(&a))).collect();
+    text.push_str(&format!("argv {}\n", all.join(",")));
+    if let Ok(dir) = std::env::current_dir() {
+        text.push_str(&format!("cwd {}\n", dir.display()));
+    }
+    for (name, value) in std::env::vars_os() {
+        text.push_str(&format!("env {}={}\n", name.to_string_lossy(), value.to_string_lossy()));
+    }
+    let mut taken = Vec::new();
+    let read = io::Read::read_to_end(&mut io::stdin().lock(), &mut taken).map(|n| n.to_string()).unwrap_or_else(|_| "error".to_string());
+    text.push_str(&format!("stdin {read}\n"));
+    text.push_str(&format!("null {}\n", null_streams()));
+    if let Some(secs) = after("--child") {
+        // Not waited for: it is meant to run under this one.
+        if let Ok(child) = quiet_copy(&["--sleep", secs.as_str()]) {
+            text.push_str(&format!("child {}\n", child.id()));
+        }
+    }
+    // Put in place whole, so a reader that sees the file sees all of it.
+    let part = format!("{file}.part");
+    if std::fs::write(&part, text).and_then(|_| std::fs::rename(&part, file)).is_err() {
+        return 2;
+    }
+    if let Some(gate) = after("--while") {
+        // Only a look that finds no file ends it, as `--while` above.
+        while !matches!(std::path::Path::new(gate).try_exists(), Ok(false)) {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+    after("--exit").and_then(|c| c.parse::<i32>().ok()).unwrap_or(0)
+}
+
+/// Which of standard input, output and error are the null device, as `0,1,2`.
+#[cfg(unix)]
+fn null_streams() -> String {
+    use std::os::unix::fs::MetadataExt;
+    let Ok(null) = std::fs::metadata("/dev/null").map(|m| m.rdev()) else { return "unread".to_string() };
+    let is_null = |fd: &u8| std::fs::metadata(format!("/dev/fd/{fd}")).map(|m| m.rdev() == null).unwrap_or(false);
+    [0u8, 1, 2].iter().filter(|fd| is_null(fd)).map(u8::to_string).collect::<Vec<String>>().join(",")
+}
+
+/// Not asked on Windows: the marker the holder must not pass on is checked there.
+#[cfg(not(unix))]
+fn null_streams() -> String {
+    "unread".to_string()
 }
 
 /// `bytes` as lower-case hex, two digits a byte.

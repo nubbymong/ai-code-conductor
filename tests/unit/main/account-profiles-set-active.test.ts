@@ -33,7 +33,6 @@ vi.mock('../../../src/main/account-profiles', async () => {
     createProfile: vi.fn(),
     captureDetectedAccount: vi.fn(),
     backupProfileHomeToCanonical: vi.fn(),
-    restoreProfileHomeFromCanonical: vi.fn(),
   }
 })
 vi.mock('../../../src/main/claude-account-identity', () => ({

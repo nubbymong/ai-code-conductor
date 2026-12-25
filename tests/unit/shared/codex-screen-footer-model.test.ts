@@ -32,9 +32,10 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { codexComposerState, codexPlanModeOnScreen } from '../renderer/codex-screen-readings'
 import {
   readCodexScreen, codexComposerDraft, codexComposerRows, codexCommandTyped,
-  codexTextTyped, codexPastedContentShown, codexFooterModels, codexFooterName,
+  codexTextTyped, codexFooterModels, codexFooterName,
   codexFooterReading, CODEX_FOOTER_NAME_MAX, type CodexFooterModels, type ScreenLine,
 } from '../../../src/shared/codex-screen'
+import { pasteShown } from '../../helpers/codex-paste-shown'
 import { codexFooterShown, defaultCodexFooterDeps, type CodexFooterDeps } from '../../../src/renderer/lib/codexComposer'
 import { submitToCodexComposer, type ComposerSubmitDeps } from '../../../src/main/providers/codex/composer-submit'
 import { useSessionStore } from '../../../src/renderer/stores/sessionStore'
@@ -96,6 +97,13 @@ const local = (names: readonly string[]): CodexFooterModels => codexFooterModels
 const OWN = strict(['gpt-5.5'])
 const LISTED = strict(['gpt-6-astra', 'gpt-6-sol', 'gpt-5.5', 'gpt-5.2'])
 
+/** #880: a row that is not Codex's footer is never read as one (the bar takes
+ *  nothing from it), and it is no reason not to type. */
+function notItsFooter(lines: ScreenLine[], models: CodexFooterModels | null | undefined, label: string): void {
+  expect(codexFooterReading(lines, models), label).toBeNull()
+  expect(codexComposerState(lines, models), label).toBe('ready')
+}
+
 describe('the footer names the session\'s model in capitals (Codex 0.157.1)', () => {
   it('the recorded screen reads ready and empty with the session\'s lower-case model', () => {
     expect(SCREEN.filter((l) => l.text !== '')).toHaveLength(17)
@@ -114,13 +122,13 @@ describe('the footer names the session\'s model in capitals (Codex 0.157.1)', ()
     expect(codexCommandTyped(typedScreen('/compact'), '/compact', OWN)).toBe(true)
     expect(codexTextTyped(typedScreen('half a question'), 'half a question', OWN)).toBe(true)
     expect(codexComposerDraft(typedScreen('half a question'), OWN)).toBe('halfaquestion')
-    expect(codexPastedContentShown(typedScreen('[Pasted Content 1843 chars]'), 1843, OWN)).toBe(true)
+    expect(pasteShown(typedScreen('[Pasted Content 1843 chars]'), 1843, OWN)).toBe(true)
   })
 
-  it('a footer naming another model, in any case, still reads nothing', () => {
+  it('#880: a footer naming another model, in any case, is not read, and the composer over it is', () => {
     for (const row of [`  GPT-6-ASTRA medium ${DOT} ${FOLDER}`, `  gpt-6-astra medium ${DOT} ${FOLDER}`, `  GPT-5x5 medium ${DOT} ${FOLDER}`]) {
-      expect(codexComposerState(withFooter(row), OWN), row).toBe('not-ready')
-      expect(codexComposerDraft(withFooter(row), OWN), row).toBeNull()
+      notItsFooter(withFooter(row), OWN, row)
+      expect(codexComposerDraft(withFooter(row), OWN), row).toBe('')
     }
   })
 
@@ -128,13 +136,13 @@ describe('the footer names the session\'s model in capitals (Codex 0.157.1)', ()
     for (const row of [`  enter select ${DOT} esc back`, `  MCP servers ${DOT} 2 enabled`, `  Git ${DOT} main`,
       // The warning count's text in vm:C7's hold recordings (Codex 0.157.1).
       `  \u26a0 1 warning ${DOT} f2 to view`]) {
-      for (const models of [OWN, null]) expect(codexComposerState(withFooter(row), models), `${row} ${String(models)}`).toBe('not-ready')
+      for (const models of [OWN, null]) notItsFooter(withFooter(row), models, `${row} ${String(models)}`)
     }
   })
 
   it('only the model is read in either case: a level is read as Codex draws it, in lower case', () => {
     const row = `  GPT-5.5 Medium ${DOT} ${FOLDER}`
-    for (const models of [OWN, null]) expect(codexComposerState(withFooter(row), models), String(models)).toBe('not-ready')
+    for (const models of [OWN, null]) notItsFooter(withFooter(row), models, String(models))
   })
 })
 
@@ -211,8 +219,8 @@ describe('a display name with a space where the id has a hyphen (Codex 0.172.0, 
   })
 
   it('a list without that model still reads the footer as another model\'s', () => {
-    expect(codexComposerState(TERRA, OWN)).toBe('not-ready')
-    expect(codexComposerState(TERRA, strict(['gpt-6.1-sol', 'gpt-6-astra']))).toBe('not-ready')
+    notItsFooter(TERRA, OWN, '')
+    notItsFooter(TERRA, strict(['gpt-6.1-sol', 'gpt-6-astra']), '')
   })
 
   it('a hyphen of a listed id matches a hyphen or a space, nothing else', () => {
@@ -220,13 +228,13 @@ describe('a display name with a space where the id has a hyphen (Codex 0.172.0, 
       expect(codexComposerState(withFooter(row), strict(['gpt-6.1-terra'])), row).toBe('ready')
     }
     for (const row of [`  GPT-6.1_Terra low ${DOT} ${FOLDER}`, `  GPT-6.1Terra low ${DOT} ${FOLDER}`, `  GPT-6.1  Terra low ${DOT} ${FOLDER}`]) {
-      expect(codexComposerState(withFooter(row), strict(['gpt-6.1-terra'])), row).toBe('not-ready')
+      notItsFooter(withFooter(row), strict(['gpt-6.1-terra']), row)
     }
   })
 
   it('with no list, a model of three words, or two words with no level after them, is still not the footer', () => {
     for (const row of [`  GPT 6.1 Terra low ${DOT} ${FOLDER}`, `  GPT-6.1 Terra ${DOT} ${FOLDER}`, `  GPT-6.1 Terra Low ${DOT} ${FOLDER}`]) {
-      expect(codexComposerState(withFooter(row), null), row).toBe('not-ready')
+      notItsFooter(withFooter(row), null, row)
     }
   })
 
@@ -245,7 +253,7 @@ describe('a display name with a space where the id has a hyphen (Codex 0.172.0, 
 // change and kept green after it: each with no list (any model, main's
 // doors' rule for a run on this computer) and with a list (the stricter
 // check a screen another machine drew is read by, once a model is reported).
-describe('CXF38: a footer that is not Codex\'s is still refused, by its shape and its place', () => {
+describe('CXF38: a footer that is not Codex\'s is never read as one, by its shape and its place', () => {
   const W = `${DOT} ~/work`
   const NONE = null
   const STRICT = LISTED
@@ -253,16 +261,19 @@ describe('CXF38: a footer that is not Codex\'s is still refused, by its shape an
   const notReady = (screen: ScreenLine[], label: string): void => {
     for (const models of BOTH) expect(codexComposerState(screen, models), `${label} ${String(models)}`).toBe('not-ready')
   }
+  const noFooter = (screen: ScreenLine[], label: string): void => {
+    for (const models of BOTH) notItsFooter(screen, models, `${label} ${String(models)}`)
+  }
 
   it("Codex's own hint and warning rows in the footer's place", () => {
-    for (const row of [`  enter select ${DOT} esc back`, `  MCP servers ${DOT} 2 enabled`, `  Git ${DOT} main`, `  \u26a0 1 warning ${DOT} f2 to view`]) notReady(withFooter(row), row)
+    for (const row of [`  enter select ${DOT} esc back`, `  MCP servers ${DOT} 2 enabled`, `  Git ${DOT} main`, `  \u26a0 1 warning ${DOT} f2 to view`]) noFooter(withFooter(row), row)
   })
 
   it('no level, or a level off Codex\'s list (in either case)', () => {
-    for (const row of [`  GPT-5.5 ${W}`, `  GPT-5.5 turbo ${W}`, `  GPT-5.5 Xhigh ${W}`, `  GPT-5.5 xhigh2 ${W}`, `  GPT-5.5  xhigh ${W}`]) notReady(withFooter(row), row)
+    for (const row of [`  GPT-5.5 ${W}`, `  GPT-5.5 turbo ${W}`, `  GPT-5.5 Xhigh ${W}`, `  GPT-5.5 xhigh2 ${W}`, `  GPT-5.5  xhigh ${W}`]) noFooter(withFooter(row), row)
   })
 
-  it('a footer row that is not the one row under the composer', () => {
+  it('a footer row that is not under the composer is not read', () => {
     const at = (k: number): number => SCREEN.findIndex((l) => l.text === RECORDED[k])
     const composer = at(COMPOSER_ROW)
     const footer = at(25)
@@ -271,13 +282,17 @@ describe('CXF38: a footer that is not Codex\'s is still refused, by its shape an
     notReady(above, 'above')
     // In the history, with no footer under the composer.
     const history = SCREEN.map((l, k) => (k === 15 ? plain(FOOTER) : k === footer ? plain('') : l))
-    notReady(history, 'history')
-    // Two rows down: a row of text between the composer and the footer.
+    noFooter(history, 'history')
+    // Two rows down: the row between is the draft's second row, so the prompt
+    // is not empty and the footer under it is Codex's.
     const twoDown = SCREEN.map((l, k) => (k === composer + 1 ? plain('  some row') : l))
-    notReady(twoDown, 'two down')
-    // A row after it that is none of Codex's.
+    for (const models of BOTH) {
+      expect(readCodexScreen(twoDown, models).text, String(models)).toBe('some row')
+      expect(codexFooterReading(twoDown, models)?.level, String(models)).toBe('medium')
+    }
+    // A row after the footer is not looked at (#880).
     const after = SCREEN.map((l, k) => (k === footer + 1 ? plain('  echo hello') : l))
-    notReady(after, 'after')
+    for (const models of BOTH) expect(codexFooterReading(after, models)?.level, String(models)).toBe('medium')
   })
 
   it('the footer\'s shape with no composer row above it', () => {
@@ -286,12 +301,12 @@ describe('CXF38: a footer that is not Codex\'s is still refused, by its shape an
   })
 
   it('a model of three words on no list', () => {
-    notReady(withFooter(`  Big New Model xhigh ${W}`), 'three words')
+    noFooter(withFooter(`  Big New Model xhigh ${W}`), 'three words')
   })
 
   it('a model with a character outside the model charset', () => {
     const names = ['GPT\u0007x', 'GPT\u001b[0m', 'GPT\u202ex', '/tmp/x', 'C:\\x', '"gpt"', "'gpt'", 'gpt;rm', 'gpt$(x)', 'gpt`x`', 'gpt|x', 'gpt&x', '~/x']
-    for (const name of names) notReady(withFooter(`  ${name} xhigh ${W}`), JSON.stringify(name))
+    for (const name of names) noFooter(withFooter(`  ${name} xhigh ${W}`), JSON.stringify(name))
   })
 
   it('a perfect footer under a blocking prompt, or with a turn running', () => {
@@ -314,7 +329,7 @@ describe('CXF38: a footer that is not Codex\'s is still refused, by its shape an
 
   it('with a list (a screen another machine drew, after its report), a name on no list', () => {
     for (const row of [`  GPT-6.3-Astra xhigh ${W}`, `  gpt-6.3-astra xhigh ${W}`, `  Q${'x'.repeat(70)} xhigh ${W}`]) {
-      expect(codexComposerState(withFooter(row), STRICT), row).toBe('not-ready')
+      notItsFooter(withFooter(row), STRICT, row)
     }
   })
 })
@@ -393,7 +408,7 @@ describe("CXF38: the footer models' rule", () => {
       expect(codexComposerState(withFooter(row), null), row).toBe('ready')
     }
     // Still one or two words: three on no list are not the footer.
-    expect(codexComposerState(withFooter(`  Big New Model xhigh ${W}`), local(['gpt-5.5']))).toBe('not-ready')
+    notItsFooter(withFooter(`  Big New Model xhigh ${W}`), local(['gpt-5.5']), '')
   })
 
   it('a listed name of any number of words passes, on either rule; one on no list only in the any-model shape', () => {
@@ -401,7 +416,7 @@ describe("CXF38: the footer models' rule", () => {
     expect(codexComposerState(withFooter(row), local(['Big New Model']))).toBe('ready')
     expect(codexComposerState(withFooter(row), strict(['Big New Model']))).toBe('ready')
     expect(codexComposerState(withFooter(row), strict(['big-new-model']))).toBe('ready')
-    expect(codexComposerState(withFooter(`  GPT-6.3-Astra xhigh ${W}`), strict(['gpt-6-astra']))).toBe('not-ready')
+    notItsFooter(withFooter(`  GPT-6.3-Astra xhigh ${W}`), strict(['gpt-6-astra']), '')
   })
 
   it('a display name matches its id\'s footer and the id its display name\'s: a hyphen or a space alike', () => {
@@ -409,43 +424,44 @@ describe("CXF38: the footer models' rule", () => {
       expect(codexComposerState(withFooter(row), strict(['GPT-6.1 Terra'])), row).toBe('ready')
       expect(codexComposerState(withFooter(row), strict(['gpt-6.1-terra'])), row).toBe('ready')
     }
-    expect(codexComposerState(withFooter(`  GPT-6.1_Terra low ${W}`), strict(['GPT-6.1 Terra']))).toBe('not-ready')
+    notItsFooter(withFooter(`  GPT-6.1_Terra low ${W}`), strict(['GPT-6.1 Terra']), '')
   })
 
   it('a name over 64 characters, or with a character outside the model charset, never reaches a pattern', () => {
     const long = `Q${'x'.repeat(CODEX_FOOTER_NAME_MAX)}`
     expect(codexFooterName(long)).toBe(false)
     expect(codexFooterName(long.slice(0, CODEX_FOOTER_NAME_MAX))).toBe(true)
-    expect(codexComposerState(withFooter(`  ${long} xhigh ${W}`), strict([long]))).toBe('not-ready')
+    notItsFooter(withFooter(`  ${long} xhigh ${W}`), strict([long]), '')
     for (const bad of ['gpt"x', "gpt'x", 'gpt;x', 'gpt$x', 'gpt`x', 'gpt\u202ex', 'gpt\u0007x', 'C:\\x', '/tmp/x', 'gpt  x', ' gpt', 'gpt ', '']) {
       expect(codexFooterName(bad), JSON.stringify(bad)).toBe(false)
       if (bad.trim() === '') continue
-      expect(codexComposerState(withFooter(`  ${bad} xhigh ${W}`), strict([bad])), JSON.stringify(bad)).toBe('not-ready')
+      notItsFooter(withFooter(`  ${bad} xhigh ${W}`), strict([bad]), JSON.stringify(bad))
     }
     // A regular-expression character in a listed name is a literal (escaped).
-    expect(codexComposerState(withFooter(`  gpt-5x5 xhigh ${W}`), strict(['gpt-5.5']))).toBe('not-ready')
+    notItsFooter(withFooter(`  gpt-5x5 xhigh ${W}`), strict(['gpt-5.5']), '')
     expect(codexComposerState(withFooter(`  gpt-5.5 xhigh ${W}`), strict(['gpt-5.5']))).toBe('ready')
   })
 
   it('a list that lets no name pass reads no footer; null reads any model', () => {
-    expect(codexComposerState(SCREEN, strict([]))).toBe('not-ready')
-    expect(codexComposerState(SCREEN, strict(['C:\\x']))).toBe('not-ready')
+    notItsFooter(SCREEN, strict([]), '')
+    notItsFooter(SCREEN, strict(['C:\\x']), '')
     expect(codexComposerState(SCREEN, null)).toBe('ready')
     expect(codexComposerState(SCREEN, undefined)).toBe('ready')
   })
 
-  it('every reader that takes models reads the same rule', () => {
+  it('#880: the models decide what the footer reads, never whether the app types', () => {
     const astra = withFooter(`  GPT-6.3-Astra xhigh ${W}`)
     const typed = (text: string): ScreenLine[] => typedScreen(text, astra)
     for (const [models, want] of [[local(['gpt-5.5']), true], [strict(['gpt-5.5']), false], [strict(['GPT-6.3-Astra']), true]] as const) {
       const at = String(want)
-      expect(readCodexScreen(astra, models).screen === 'ready', at).toBe(want)
-      expect(codexComposerDraft(astra, models) === '', at).toBe(want)
-      expect(codexComposerRows(astra, models) === 1, at).toBe(want)
+      expect(codexFooterReading(astra, models) !== null, at).toBe(want)
       expect(codexPlanModeOnScreen(astra, models) === false, at).toBe(want)
-      expect(codexCommandTyped(typed('/compact'), '/compact', models), at).toBe(want)
-      expect(codexTextTyped(typed('half a question'), 'half a question', models), at).toBe(want)
-      expect(codexPastedContentShown(typed('[Pasted Content 1843 chars]'), 1843, models), at).toBe(want)
+      expect(readCodexScreen(astra, models).screen, at).toBe('ready')
+      expect(codexComposerDraft(astra, models), at).toBe('')
+      expect(codexComposerRows(astra, models), at).toBe(1)
+      expect(codexCommandTyped(typed('/compact'), '/compact', models), at).toBe(true)
+      expect(codexTextTyped(typed('half a question'), 'half a question', models), at).toBe(true)
+      expect(pasteShown(typed('[Pasted Content 1843 chars]'), 1843, models), at).toBe(true)
     }
   })
 })
@@ -468,7 +484,7 @@ describe("CXF38: the footer's level words and its tier, as Codex draws them", ()
   })
   it('a tier with no level, another word after the level, or a tier in capitals, is not', () => {
     for (const row of [`  GPT-6.3-Astra fast ${W}`, `  GPT-6.3-Astra xhigh turbo ${W}`, `  GPT-6.3-Astra xhigh Fast ${W}`, `  GPT-6.3-Astra xhigh fast fast ${W}`]) {
-      for (const models of [null, local([])]) expect(codexComposerState(withFooter(row), models), row).toBe('not-ready')
+      for (const models of [null, local([])]) notItsFooter(withFooter(row), models, row)
     }
   })
 })

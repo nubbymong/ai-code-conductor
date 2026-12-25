@@ -125,7 +125,7 @@ vi.mock('../../../src/main/hooks/per-session-settings', () => ({
   removeLocalSessionStatusUrl: () => {},
   getLocalSessionStatusUrlPath: () => '/nonexistent/status.url',
   writeLocalSessionStatusUrl: () => {},
-  noteKeptLaunchStatusLine: () => {},
+  noteKeptLaunchStatusLine: () => {}, sessionLaunchedWithoutAppStatusLine: () => false, sessionHooksDisabled: () => false,
 }))
 vi.mock('../../../src/main/services/pty-integrity-monitor', () => ({ getPtyIntegrityMonitor: () => null }))
 vi.mock('../../../src/main/watchdog/watchdog-manager', () => ({ getWatchdogManager: () => ({ startWatchdog: () => {}, stopWatchdog: () => {}, feedData: () => {}, noteRedrawTrigger: () => {}, noteResize: () => {} }) }))
@@ -528,7 +528,7 @@ const dir = await import('../../../src/main/sessions/session-directory')
 const { recordLiveUsageForSession, _resetLiveUsageForTest } = await import('../../../src/main/usage/account-usage')
 // The neutral usage module reads Anthropic's usage through the package's own reader (HDEF39 PR 2).
 ;(await import('../../../src/main/usage/account-usage')).setClaudeUsageRead((await import('../../../src/main/providers/claude/usage-read')).claudeUsageRead)
-const { recheckSessionIdentity } = identity
+const { recheckSessionIdentityAsync } = identity
 const { markPtySessionGone } = await import('../../../src/main/session-registry')
 
 describe('the field: written by each launch, kept across a run\'s end, never by the old run\'s late end', () => {
@@ -583,12 +583,12 @@ describe('the field: written by each launch, kept across a run\'s end, never by 
     exitOf(run)
   })
 
-  it('a /login inside the tab does not write it', () => {
+  it('a /login inside the tab does not write it', async () => {
     const id = fresh('field-login')
     const run = claudeOn(id, P1)
-    fs.writeFileSync(path.join(h.root, 'profiles', P1, '.claude.json'), '{}')
-    h.emails[P1] = 'relogged@example.test'
-    expect(recheckSessionIdentity(id, P1), 'the tab\'s e-mail followed the /login').toBe('relogged@example.test')
+    // The watch reads the home's own identity file.
+    fs.writeFileSync(path.join(h.root, 'profiles', P1, '.claude.json'), JSON.stringify({ oauthAccount: { emailAddress: 'relogged@example.test' } }))
+    expect(await recheckSessionIdentityAsync(id, P1), 'the tab\'s e-mail followed the /login').toBe('relogged@example.test')
     expect(dir.accountOf(id)).toEqual({ provider: W.DEFAULT, id: P1 })
     killPty(id)
     exitOf(run)

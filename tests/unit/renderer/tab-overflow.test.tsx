@@ -38,26 +38,32 @@ const ROW_W = 400
 
 // ── A laid-out strip ────────────────────────────────────────────────────────
 const scrolled = new WeakMap<Element, number>()
+/** A tab made wider than the rest (its words or a mark grew). */
+const grown = new WeakMap<Element, number>()
+const widthOf = (el: Element) => TAB_W + (grown.get(el) ?? 0)
+const leftOf = (el: Element) => Array.from(el.parentElement?.children ?? []).slice(0, indexOf(el)).reduce((n, t) => n + widthOf(t), 0)
 const saved: Record<string, PropertyDescriptor | undefined> = {}
 const isRow = (el: Element) => el.classList?.contains('tab-row')
 const isTab = (el: Element) => (el as HTMLElement).dataset?.tabKey !== undefined
 const indexOf = (el: Element) => Array.from(el.parentElement?.children ?? []).indexOf(el)
+/** Each measure of the strip reads its scroll width once, first. */
+let measures = 0
 
 beforeAll(() => {
   for (const k of ['scrollWidth', 'clientWidth', 'scrollLeft', 'offsetLeft', 'offsetWidth']) saved[k] = Object.getOwnPropertyDescriptor(HTMLElement.prototype, k) ?? Object.getOwnPropertyDescriptor(Element.prototype, k)
   saved.rect = Object.getOwnPropertyDescriptor(Element.prototype, 'getBoundingClientRect')
-  Object.defineProperty(HTMLElement.prototype, 'scrollWidth', { configurable: true, get() { return isRow(this) ? this.children.length * TAB_W : 0 } })
+  Object.defineProperty(HTMLElement.prototype, 'scrollWidth', { configurable: true, get() { if (!isRow(this)) return 0; measures++; return Array.from(this.children).reduce((n: number, t) => n + widthOf(t as Element), 0) } })
   Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get() { return isRow(this) ? ROW_W : 0 } })
   Object.defineProperty(HTMLElement.prototype, 'scrollLeft', { configurable: true, get() { return scrolled.get(this) ?? 0 }, set(v: number) { scrolled.set(this, Math.max(0, Math.min(v, (this as HTMLElement).scrollWidth - (this as HTMLElement).clientWidth))) } })
-  Object.defineProperty(HTMLElement.prototype, 'offsetLeft', { configurable: true, get() { return isTab(this) ? indexOf(this) * TAB_W : 0 } })
-  Object.defineProperty(HTMLElement.prototype, 'offsetWidth', { configurable: true, get() { return isTab(this) ? TAB_W : 0 } })
+  Object.defineProperty(HTMLElement.prototype, 'offsetLeft', { configurable: true, get() { return isTab(this) ? leftOf(this) : 0 } })
+  Object.defineProperty(HTMLElement.prototype, 'offsetWidth', { configurable: true, get() { return isTab(this) ? widthOf(this) : 0 } })
   Object.defineProperty(Element.prototype, 'getBoundingClientRect', {
     configurable: true,
     value(this: Element) {
       if (isRow(this)) return { left: 0, right: ROW_W, top: 0, bottom: 38, width: ROW_W, height: 38, x: 0, y: 0, toJSON() {} }
       if (isTab(this) && this.parentElement) {
-        const left = indexOf(this) * TAB_W - (scrolled.get(this.parentElement) ?? 0)
-        return { left, right: left + TAB_W, top: 7, bottom: 38, width: TAB_W, height: 31, x: left, y: 7, toJSON() {} }
+        const left = leftOf(this) - (scrolled.get(this.parentElement) ?? 0)
+        return { left, right: left + widthOf(this), top: 7, bottom: 38, width: widthOf(this), height: 31, x: left, y: 7, toJSON() {} }
       }
       return { left: 0, right: 0, top: 0, bottom: 0, width: 0, height: 0, x: 0, y: 0, toJSON() {} }
     },
@@ -92,9 +98,9 @@ afterEach(() => {
 })
 
 const six = (over: Record<string, Partial<Session>> = {}) => ['s1', 's2', 's3', 's4', 's5', 's6'].map((id) => makeSession(id, over[id]))
-const render = (sessions: Session[], active = 's1') => {
+const render = (sessions: Session[], active = 's1', view: 'sessions' | 'memory' = 'sessions') => {
   useSessionStore.setState({ sessions, activeSessionId: active, renamingSessionId: null })
-  act(() => { root.render(<TabBar activeView="sessions" openPageTabs={[]} onActivateSession={onActivateSession} onActivatePage={() => {}} onClosePage={() => {}} />) })
+  act(() => { root.render(<TabBar activeView={view} openPageTabs={[]} pinnedPages={[]} onActivateSession={onActivateSession} onActivatePage={() => {}} onClosePage={() => {}} onPinPage={() => {}} />) })
 }
 const over = () => container.querySelector('[data-testid="tab-over"]') as HTMLButtonElement
 const row = () => container.querySelector('[data-testid="tab-row"]') as HTMLElement
@@ -229,5 +235,98 @@ describe('the tabs that do not fit (mockup v7 .over; review finding 1)', () => {
     expect(CSS).toContain('.tab-over[data-off] { opacity: 0; visibility: hidden; pointer-events: none;')
     expect(CSS).toContain('.tab-over[data-attention="true"] .tab-over-n { color: var(--need-ink); background-color: var(--need-fill); }')
     expect(CSS).toContain('.tab-over:is([data-alert="error"], [data-alert="gaveup"], [data-alert="disconnected"]) .tab-over-n { color: var(--surface-panel); background-color: var(--status-danger); }')
+  })
+})
+
+const nextFrame = () => act(async () => { await new Promise((r) => requestAnimationFrame(() => r(null))) })
+
+// 2.1.3-beta.43: the strip is measured when its tabs change (before the paint) and when it or a tab changes size (the
+// observers), and not after every draw.
+describe('the strip is measured when its tabs or their sizes change, not after every draw', () => {
+  const counted = () => container.querySelector('[data-testid="tab-over-count"]')!.textContent
+
+  it('a draw that changes none of its tabs measures nothing', async () => {
+    render(six())
+    await nextFrame()
+    const before = measures
+    // A draw: one tab's words change, and no tab comes, goes or moves.
+    render(six({ s2: { customName: 'Renamed' } }))
+    await nextFrame()
+    expect(container.querySelector('[data-tab-key="s2"]')!.textContent).toContain('Renamed')
+    expect(measures).toBe(before)
+  })
+
+  // With a page in front no tab is brought into view, so nothing but the strip's own measure of its tabs counts the new one
+  // before a frame; a frame later is one paint with the old count.
+  it('counts a new tab in the draw that adds it, before any frame', () => {
+    render(six().slice(0, 2), 's1', 'memory')
+    expect(over().hasAttribute('data-off')).toBe(true)
+    render(six().slice(0, 3), 's1', 'memory')
+    expect(counted()).toBe('1')
+  })
+
+  it('lists the tabs now out of sight after a reorder alone, in the same draw', () => {
+    render(six())
+    const [s1, s2, s3, s4, s5, s6] = six()
+    render([s5, s6, s1, s2, s3, s4])
+    act(() => { over().click() })
+    const listed = Array.from(document.querySelectorAll('[data-testid="tab-over-item"] .tab-over-nm')).map((n) => n.textContent)
+    expect(listed).toEqual(['Tab s1', 'Tab s2', 'Tab s3', 'Tab s4'])
+  })
+})
+
+// A status tick no longer draws the strip, so a tab that grows with the strip not drawn again (its words, or a mark that
+// draws itself) is measured by watching each tab, not only the strip.
+describe('a tab that grows while the strip is not drawn again is measured', () => {
+  const watched = new Map<Element, () => void>()
+  let before: unknown
+  beforeEach(() => {
+    watched.clear()
+    before = (globalThis as any).ResizeObserver
+    ;(globalThis as any).ResizeObserver = class {
+      constructor(private cb: () => void) {}
+      observe(el: Element) { watched.set(el, this.cb) }
+      unobserve(el: Element) { watched.delete(el) }
+      disconnect() { for (const [el, cb] of watched) if (cb === this.cb) watched.delete(el) }
+    }
+  })
+  afterEach(() => { (globalThis as any).ResizeObserver = before })
+
+  const tabEls = () => Array.from(row().children) as HTMLElement[]
+  /** The tab's size changed: its observer is told, as the browser tells it. */
+  async function grow(el: HTMLElement, by: number): Promise<void> {
+    grown.set(el, by)
+    watched.get(el)?.()
+    await nextFrame()
+  }
+
+  it('counts the tab its growth pushes out of sight', async () => {
+    render(six().slice(0, 2))
+    expect(over().hasAttribute('data-off')).toBe(true)
+    await grow(tabEls()[0], 200)
+    expect(over().hasAttribute('data-off')).toBe(false)
+    expect(container.querySelector('[data-testid="tab-over-count"]')!.textContent).toBe('1')
+  })
+
+  it('keeps watching a renamed tab, and counts the growth its new words bring', async () => {
+    render(six().slice(0, 2))
+    const first = tabEls()[0]
+    act(() => { useSessionStore.getState().renameSession('s1', 'A name much longer than the one before') })
+    expect(first.textContent).toContain('A name much longer')
+    expect(tabEls()[0]).toBe(first)
+    await grow(first, 200)
+    expect(container.querySelector('[data-testid="tab-over-count"]')!.textContent).toBe('1')
+  })
+
+  it('watches a tab opened after the strip was mounted, and stops watching one that closed', async () => {
+    render(six().slice(0, 2))
+    render(six().slice(0, 3))
+    await nextFrame()
+    expect(tabEls()).toHaveLength(3)
+    expect(tabEls().every((t) => watched.has(t))).toBe(true)
+    const gone = tabEls()[2]
+    render(six().slice(0, 2))
+    await nextFrame()
+    expect(watched.has(gone)).toBe(false)
   })
 })

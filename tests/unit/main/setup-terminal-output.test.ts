@@ -20,11 +20,14 @@ type FakePty = {
   write: ReturnType<typeof vi.fn>
   kill: ReturnType<typeof vi.fn>
   data: Array<(data: string) => void>
+  failStart?: (error: Error, code: number) => void
 }
 const h = vi.hoisted(() => ({
   ptys: [] as FakePty[],
   win: null as null | { isDestroyed: () => boolean; webContents: { send: (channel: string, data?: unknown) => void } },
   handlers: new Map<string, (...a: unknown[]) => unknown>(),
+  /** #870: node-pty's Windows agent with the event it tells a start that did not connect to. */
+  libraryAgent: false,
 }))
 vi.mock('electron', () => ({
   ipcMain: { handle: (ch: string, fn: (...a: unknown[]) => unknown) => { h.handlers.set(ch, fn) }, on: vi.fn() },
@@ -41,6 +44,15 @@ vi.mock('node-pty', () => ({
       onExit: vi.fn(), write: vi.fn(), kill: vi.fn(),
     }
     h.ptys.push(p as unknown as FakePty)
+    if (h.libraryAgent) {
+      // The library's own shape: WindowsTerminal hears the agent's error first, drops it and emits 'exit' with the agent's code.
+      const { createRequire } = require('module') as typeof import('module')
+      const { EventEmitter2 } = createRequire(process.cwd() + '/package.json')('node-pty/lib/eventEmitter2') as { EventEmitter2: new () => { event: (l: (e: unknown) => void) => void; fire: (e: unknown) => void } }
+      const errors = new EventEmitter2()
+      const agent = { _onError: errors, exitCode: undefined as number | undefined }
+      errors.event(() => { for (const [cb] of p.onExit.mock.calls as Array<[(e: { exitCode: number }) => void]>) cb({ exitCode: agent.exitCode! }) })
+      Object.assign(p, { _agent: agent, failStart: (error: Error, code: number) => { agent.exitCode = code; agent._onError.fire(error) } })
+    }
     return p
   },
 }))
@@ -70,6 +82,7 @@ beforeEach(async () => {
   // A terminal an earlier case started is ended first, so each case starts with none.
   await killCliSetup({ sender: {} })
   h.ptys.length = 0
+  h.libraryAgent = false
   sent = []
   h.win = { isDestroyed: () => false, webContents: { send: (channel, data) => { sent.push([channel, data]) } } }
   readers = recordOutputReaders()
@@ -106,6 +119,15 @@ describe('the setup terminal\'s output (one pipeline, not an observed session)',
     expect(entriesOf(readers.fed, SETUP_SESSION)).toEqual([])
   })
 
+  it('says in it why its start did not connect, before its exit, and what to do (#870)', async () => {
+    h.libraryAgent = true
+    await started()
+    h.ptys[0].failStart!(new Error('Cannot create process, error code: 267'), 267)
+    expect(sent.map(([channel]) => channel)).toEqual([`pty:data:${SETUP_SESSION}`, `pty:exit:${SETUP_SESSION}`])
+    expect(String(sent[0][1])).toMatch(/After \d+\.\d s the terminal did not start: Cannot create process, error code: 267\. Close the app and open it again to try again\./)
+    expect(sent[1][1]).toBe(267)
+  })
+
   it('sends nothing, and does not throw, once the window is destroyed', async () => {
     const listeners = await started()
     h.win!.isDestroyed = () => true
@@ -118,5 +140,50 @@ describe('the setup terminal\'s output (one pipeline, not an observed session)',
     const listeners = await started()
     expect(() => listeners[0]('output with no window')).not.toThrow()
     expect(sent).toEqual([])
+  })
+})
+
+// The setup screen can be left and opened again while its terminal runs: the screen then asks for a new terminal on the
+// same channel. The first one is ended with that start, and nothing of it reaches the screen after.
+describe('a second start of the setup terminal', () => {
+  const ORIGINAL_PLATFORM = Object.getOwnPropertyDescriptor(process, 'platform')!
+  afterEach(() => {
+    Object.defineProperty(process, 'platform', ORIGINAL_PLATFORM)
+    vi.useRealTimers()
+  })
+  const exitOf = (p: FakePty) => p.onExit.mock.calls[0][0] as (e: { exitCode: number }) => void
+
+  it('ends the first terminal once, and its late output and exit reach no screen', async () => {
+    await started()
+    const first = h.ptys[0]
+    expect(await spawnCliSetup({ sender: {} }, 100, 20)).toBe(SETUP_SESSION)
+    expect(h.ptys).toHaveLength(2)
+    const second = h.ptys[1]
+    expect(first.kill).toHaveBeenCalledTimes(1)
+    expect(second.kill).not.toHaveBeenCalled()
+    expect(real.countCliSetupInUse()).toBe(1)
+    first.data[0]('from the first')
+    exitOf(first)({ exitCode: 1 })
+    expect(sent).toEqual([])
+    expect(real.countCliSetupInUse()).toBe(1)
+    second.data[0]('from the second')
+    exitOf(second)({ exitCode: 0 })
+    expect(sent).toEqual([
+      [`pty:data:${SETUP_SESSION}`, 'from the second'],
+      [`pty:exit:${SETUP_SESSION}`, 0],
+    ])
+    expect(real.countCliSetupInUse()).toBe(0)
+  })
+
+  it('on macOS and Linux types claude into the second terminal only, when both were asked for at once', async () => {
+    Object.defineProperty(process, 'platform', { value: 'linux', configurable: true })
+    vi.useFakeTimers()
+    const both = [spawnCliSetup({ sender: {} }, 100, 20), spawnCliSetup({ sender: {} }, 100, 20)]
+    expect(await Promise.all(both)).toEqual([SETUP_SESSION, SETUP_SESSION])
+    expect(h.ptys).toHaveLength(2)
+    await vi.advanceTimersByTimeAsync(500)
+    expect(h.ptys[0].kill).toHaveBeenCalledTimes(1)
+    expect(h.ptys[0].write).not.toHaveBeenCalled()
+    expect(h.ptys[1].write.mock.calls).toEqual([['claude\r']])
   })
 })

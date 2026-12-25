@@ -40,8 +40,9 @@ describe('main wires the service registry', () => {
       'logging: () => getLogSupervisor(),',
       'tokenomics: () => getTokenomicsSupervisor(),',
       'watchdog: () => getWatchdogManager(),',
-      'pty: () => getPtyIntegrityMonitor()?.diagnostics() ?? null,',
     ]) expect(sourcesBlock, source).toContain(source)
+    // The terminal watch is no source: its findings are lines of the app log (#849).
+    expect(sourcesBlock).not.toContain('getPtyIntegrityMonitor')
   })
 
   it('the MCP server row is read from its keeper, and its Relaunch goes there', () => {
@@ -65,10 +66,11 @@ describe('main wires the service registry', () => {
   })
 
   it('every push and the GET handler read the same registry', () => {
-    // Moved (STAT40): was one line, "const pushDiagnostics = () => emitToWindow(IPC.SERVICE_HEALTH_UPDATE, serviceRegistry.snapshot())";
-    // the push now logs the states it carries (tests/unit/main/service-state-log.test.ts).
-    expect(flat(indexSource)).toContain('const snap = serviceRegistry.snapshot()')
-    expect(flat(indexSource)).toContain('emitToWindow(IPC.SERVICE_HEALTH_UPDATE, snap)')
+    // Moved (2.1.3-beta.43): every push goes through one publisher, which reads this registry, logs each change of
+    // state and sends only what flipped (tests/unit/main/service-publisher.test.ts).
+    expect(flat(indexSource)).toContain('picture: () => serviceRegistry.snapshot(),')
+    expect(flat(indexSource)).toContain('send: (snap) => emitToWindow(IPC.SERVICE_HEALTH_UPDATE, snap),')
+    expect(flat(indexSource)).toContain('const pushDiagnostics = () => servicesPublisher.changed()')
     expect(indexSource.split('emitToWindow(IPC.SERVICE_HEALTH_UPDATE').length - 1).toBe(1)
     expect(flat(indexSource)).toContain('registerServiceHealthHandlers(serviceRegistry)')
     // A supervisor's own push of its one row is sent as the whole snapshot.
@@ -77,7 +79,7 @@ describe('main wires the service registry', () => {
       'new ServiceSupervisor({ forkChild: forkHooksChild, defaultPort: hooksPort, emit: emitWithMerge,',
       'initLogging({ emit: emitWithMerge,',
       'initTokenomics({ emit: emitWithMerge',
-      'new PtyIntegrityMonitor({ emit: pushDiagnostics })',
+      'new PtyIntegrityMonitor({ say: logAt })',
       'onHealthChange: () => pushDiagnostics(),',
     ]) expect(flat(indexSource), owner).toContain(owner)
   })

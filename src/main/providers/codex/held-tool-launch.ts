@@ -14,23 +14,20 @@
  * server's name, which stays `conductor`), the user's own arguments, and the
  * environment.
  *
- * Three launch shapes come from the builder: Codex started directly, its
- * arguments a list; the resume list (node running the picker script, which
- * hands its flags on to Codex, through cmd.exe when Codex is an npm
- * launcher); and an npm launcher, one cmd.exe line that goes verbatim.
- * Anything that reaches cmd.exe must pass the rule it passes today
- * (codexCmdExeTarget): the relay's arguments are put on such a line only when
- * that rule takes them, and the launch keeps its loopback route otherwise.
- * The rule is not widened for it. The values are TOML, as Codex reads a `-c`
- * value: a literal string in single quotes, or for a path that holds a single
- * quote a multi-line literal string in three (lane L7 part 2f), or a basic
- * string in double quotes for one that holds three in a row or one at either
- * end (which cmd.exe's rule then refuses).
+ * The builder's launch is a list: Codex started directly (codex.exe, or for an
+ * npm or pnpm install node with the package's own entry, codex-start.ts), or
+ * the resume list (node running the picker script, which hands its flags on to
+ * Codex). Only another batch launcher is one cmd.exe line, or has the list hand
+ * its flags to one, and the relay's arguments are never put through cmd.exe:
+ * such a launch keeps its loopback route. The values are TOML, as Codex reads a
+ * `-c` value: a literal string in single quotes, or for a path that holds a
+ * single quote a multi-line literal string in three (lane L7 part 2f), or a
+ * basic string in double quotes for one that holds three in a row or one at
+ * either end.
  *
  * Pure: it reads nothing and writes nothing.
  */
 import { SID_RE } from '../../session-helper/protocol'
-import { CMD_EXE_LINE_MAX, CODEX_RESUME_WORDS_ENV, codexCmdExeTarget } from './spawn'
 import { codexRelayEntries, codexLoopbackUrlTail, CODEX_LOOPBACK_URL_HEAD, CODEX_TOOL_ENABLED_ENTRY, CODEX_TOOL_TOKEN_VAR_ENTRY } from './session-flags'
 import type { HeldToolLaunch, HeldToolLaunchAnswer, HeldToolRelay } from '../types'
 
@@ -39,19 +36,6 @@ import type { HeldToolLaunch, HeldToolLaunchAnswer, HeldToolRelay } from '../typ
 const WIN_BATCH_NAME_RE = /\.(bat|cmd)[. ]*$/i
 /** The variable that names the Codex the resume list starts (spawn.ts). */
 const PICKER_EXECUTABLE_ENV = 'CCC_CODEX_EXECUTABLE'
-/** What the resume list may put before the flags it hands on: an exact
- *  resume's `resume <id>`, as spawn.ts measures the picker's line. */
-const PICKER_PREFIX = ['resume', '00000000-0000-0000-0000-000000000000']
-
-/** What the resume list adds after that id (spawn.ts CODEX_RESUME_WORDS_ENV),
- *  in any spelling of the name; none when it is not a list of words. */
-function pickerResumeWords(env: HeldToolLaunch['env']): string[] {
-  const key = Object.keys(env).find((k) => k.toUpperCase() === CODEX_RESUME_WORDS_ENV)
-  try {
-    const words: unknown = JSON.parse((key && env[key]) || '[]')
-    return Array.isArray(words) && words.every((w) => typeof w === 'string') ? words : []
-  } catch { return [] }
-}
 /** A control character anywhere (C0, DEL, C1). */
 const CONTROL_RE = /[\u0000-\u001f\u007f-\u009f]/
 /** Half of a surrogate pair on its own: not Unicode, so Codex cannot read it back. */
@@ -90,77 +74,22 @@ function relayPathUsable(p: unknown, win32: boolean): p is string {
  *  another machine shares; named here as before. */
 export { codexRelayEntries }
 
-function withRelay(args: readonly string[], at: number, relay: HeldToolRelay): string[] {
-  return [...args.slice(0, at), ...codexRelayEntries(relay), ...args.slice(at + 6)]
-}
-
-/** The shim and its arguments of a line codexCmdExeTarget built, read back
- *  only when building them again gives this very line. */
-function readCmdExeLine(line: string, env: HeldToolLaunch['env']): { shim: string; args: string[] } | null {
-  const head = '/d /v:off /s /c ""'
-  if (!line.startsWith(head) || !line.endsWith('"')) return null
-  const body = line.slice(head.length, -1)
-  const close = body.indexOf('"')
-  if (close <= 0) return null
-  const shim = body.slice(0, close)
-  const rest = body.slice(close + 1)
-  if (rest !== '' && !rest.startsWith(' ')) return null
-  const args = rest === '' ? [] : rest.slice(1).split(' ')
-  try {
-    return codexCmdExeTarget(shim, args, env).commandLine === line ? { shim, args } : null
-  } catch {
-    return null
-  }
-}
-
-/** The Codex the resume list starts, by every spelling of its variable (on
- *  Windows a name in any case is the same variable). */
-function pickerExecutables(env: HeldToolLaunch['env']): string[] {
-  return Object.keys(env).filter((k) => k.toUpperCase() === PICKER_EXECUTABLE_ENV).map((k) => env[k]).filter((v): v is string => typeof v === 'string')
-}
-
 /**
- * The launch's arguments with its `conductor` server started as the helper's
- * relay, in the shape they were given, or why the launch keeps its loopback
- * route (see HeldToolLaunchAnswer). A launch that names none of this
- * session's loopback entries (the tools off) is not touched.
+ * The launch's argument list with its `conductor` server started as the
+ * helper's relay, or why the launch keeps its loopback route (see
+ * HeldToolLaunchAnswer). A launch that names none of this session's loopback
+ * entries (the tools off) is not touched.
  */
 export function codexHeldToolLaunch(sessionId: string, launch: HeldToolLaunch, relay: HeldToolRelay, platform: NodeJS.Platform = process.platform): HeldToolLaunchAnswer {
   const win32 = platform === 'win32'
   const usable = relayPathUsable(relay.helperPath, win32) && relayPathUsable(relay.store, win32) && SID_RE.test(relay.sid)
-  if (typeof launch.args === 'string') {
-    // The npm launcher's cmd.exe line (Windows only): read back, rewritten,
-    // and built again by the same rule, or not at all.
-    const read = win32 ? readCmdExeLine(launch.args, launch.env) : null
-    if (!read) return { refused: 'cmd-line' }
-    const at = loopbackAt(read.args, sessionId)
-    if (at < 0) return { refused: 'no-tools' }
-    if (!usable) return { refused: 'unsafe-path' }
-    let target: { cmd: string; commandLine: string }
-    try {
-      target = codexCmdExeTarget(read.shim, withRelay(read.args, at, relay), launch.env)
-    } catch {
-      return { refused: 'cmd-line' }
-    }
-    if (target.cmd !== launch.file || target.commandLine.length >= CMD_EXE_LINE_MAX) return { refused: 'cmd-line' }
-    return { args: target.commandLine }
-  }
+  // A cmd.exe line (a batch launcher that is not npm's or pnpm's): it names the
+  // tools' token variable only when the tools are on.
+  if (typeof launch.args === 'string') return { refused: launch.args.includes(CODEX_TOOL_TOKEN_VAR_ENTRY) ? 'cmd-line' : 'no-tools' }
   const at = loopbackAt(launch.args, sessionId)
   if (at < 0) return { refused: 'no-tools' }
   if (!usable) return { refused: 'unsafe-path' }
-  const args = withRelay(launch.args, at, relay)
-  // The resume list hands its flags (all but its script, the first argument)
-  // to Codex, through cmd.exe when Codex is an npm launcher, by the same rule
-  // and its line limit (scripts/lib/codex-resume-picker-lib.js launchTarget).
-  if (win32) {
-    for (const exe of pickerExecutables(launch.env)) {
-      if (!WIN_BATCH_NAME_RE.test(exe)) continue
-      try {
-        if (codexCmdExeTarget(exe, [...PICKER_PREFIX, ...pickerResumeWords(launch.env), ...args.slice(1)], launch.env).commandLine.length >= CMD_EXE_LINE_MAX) return { refused: 'cmd-line' }
-      } catch {
-        return { refused: 'cmd-line' }
-      }
-    }
-  }
-  return { args }
+  // The resume list hands its flags on through cmd.exe when Codex, named by its variable, is such a launcher.
+  if (win32 && Object.entries(launch.env).some(([k, v]) => k.toUpperCase() === PICKER_EXECUTABLE_ENV && WIN_BATCH_NAME_RE.test(v ?? ''))) return { refused: 'cmd-line' }
+  return { args: [...launch.args.slice(0, at), ...codexRelayEntries(relay), ...launch.args.slice(at + 6)] }
 }

@@ -4,11 +4,10 @@
 // flipped into the desired behaviour, credit Codex rc.15 stability review; RED
 // against 7ef62a2e before this change. The positive controls are labelled.
 //
-// A rotates after the canonical backup, and /login replaces the shared home
+// A rotates after the identity backup, and /login replaces the shared home
 // with B before the rotation was observed settled. The email guard refuses B as
-// A, but A's canonical token is a generation A may already have spent, and the
-// capture path reinstalled it -- a restore that strands A silently. The capture
-// path now restores IDENTITY ONLY and sanitises both token-bearing files, so A
+// A, so the identity copy is the one from before the rotation. The capture path
+// restores IDENTITY ONLY (the app keeps no copy of a sign-in to put back), so A
 // reads as Sign in (owner decision, plan Q1 = (a)). A rotation and a login
 // inside one unobserved poll cannot be told apart from outside, so the same
 // holds with no intervening observation at all.
@@ -55,20 +54,32 @@ const identityFile = (id: string) => path.join(getProfileConfigDir(id), '.claude
 function writeCredentials(id: string, refreshToken: string): void {
   fs.mkdirSync(path.dirname(credFile(id)), { recursive: true })
   fs.writeFileSync(credFile(id), JSON.stringify({ claudeAiOauth: { accessToken: 'synthetic-at', refreshToken } }))
+  // The .claude.json carries the same mark, so a case can tell which one was copied.
+  writeIdentityFile(id, { mark: refreshToken })
   clock += 5000
   fs.utimesSync(credFile(id), new Date(clock), new Date(clock))
+}
+/** A write of the account's .claude.json, with a file time of its own: the app
+ *  reads it again only when that time has moved, and two quick writes can carry
+ *  the same one. */
+function writeIdentityFile(id: string, add: Record<string, unknown>): void {
+  fs.writeFileSync(identityFile(id), JSON.stringify({ ...jsonAt(identityFile(id)), ...add }))
+  clock += 5000
+  fs.utimesSync(identityFile(id), new Date(clock), new Date(clock))
 }
 /** The identity file, carrying token-shaped keys as some CLI versions have, so the
  *  identity-only restore has something to strip. */
 function writeIdentity(id: string, email: string): void {
-  fs.writeFileSync(identityFile(id), JSON.stringify({
+  writeIdentityFile(id, {
     oauthAccount: { emailAddress: email, accountUuid: 'uuid-' + email, accessToken: 'synthetic-identity-token-' + email },
     primaryApiKey: 'synthetic-apikey-' + email,
     projects: { '/work': { allowedTools: [] } },
-  }))
+  })
 }
 const tokenAt = (file: string) => (JSON.parse(fs.readFileSync(file, 'utf8')) as { claudeAiOauth: { refreshToken: string } }).claudeAiOauth.refreshToken
-const canonical = (id: string) => tokenAt(path.join(getAccountIdentityDir(id), '.credentials.json'))
+const jsonAt = (file: string): Record<string, unknown> => { try { return JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown> } catch { return {} } }
+/** The mark of the identity copy. */
+const canonical = (id: string) => jsonAt(path.join(getAccountIdentityDir(id), '.claude.json')).mark
 const home = (id: string) => tokenAt(credFile(id))
 
 beforeEach(() => {
@@ -89,7 +100,7 @@ afterEach(() => {
   fs.rmSync(base, { recursive: true, force: true })
 })
 
-/** Account A: profile, identity, credentials, and the canonical backup an
+/** Account A: profile, identity, credentials, and the identity backup an
  *  add-account (or the last exit) left behind. */
 function accountA(): string {
   const a = createProfile('Synthetic A')
@@ -100,9 +111,9 @@ function accountA(): string {
   return a.id
 }
 
-/** A rotates after the canonical backup; before the rotation is observed
+/** A rotates after the identity backup; before the rotation is observed
  *  settled, B completes /login in the shared home. The email guard refuses B as
- *  A, so canonical still holds A's OLD token -- a generation A may have spent. */
+ *  A, so the identity copy is still the one from before the rotation. */
 async function rotateThenLoginBeforeSettle(sessionId: string): Promise<string> {
   const id = accountA()
   identity.startWatchingAccountIdentity(sessionId, id)
@@ -185,13 +196,6 @@ describe('R4: rotation, then /login before the settled observation (Codex, flipp
     writeCredentials(a.id, 'synthetic-n')
     expect(profiles.restoreProfileIdentityFromCanonical(a.id)).toBe(false)
     expect(home(a.id)).toBe('synthetic-n')
-  })
-
-  it('positive control: restoreProfileHomeFromCanonical (no production caller) still reinstalls credentials, so the follower tests keep their meaning', () => {
-    const id = accountA()
-    fs.rmSync(credFile(id))
-    expect(profiles.restoreProfileHomeFromCanonical(id)).toBe(true)
-    expect(home(id)).toBe('synthetic-a-old')
   })
 
   it('stripIdentityTokens: token-bearing keys go, at the top level and inside oauthAccount; the email and state stay; garbage yields {}', () => {

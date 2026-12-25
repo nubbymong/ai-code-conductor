@@ -2,7 +2,7 @@
 
 **AI Code Conductor** (the "app")
 
-Last updated: 22 December 2026
+Last updated: 24 December 2026
 
 ## The short version
 
@@ -71,6 +71,20 @@ each machine you added. On Windows a registry key keeps the app's settings.
 - the list of your Claude and Codex accounts: the names, colours and groups
   you give them, which of them you linked as one person, and which account is
   the default and which the reviewer
+- one folder for each Claude account, in which Claude Code keeps that account's
+  sign-in (on a Mac it keeps it in the Keychain instead; the first account's is
+  kept in step with this computer's own Claude Code sign-in). In it the app also
+  keeps a copy of the account's Claude Code identity file (its email, name and
+  Claude Code's own state), written without its token fields, to show the account
+  and to put it back after a sign-in to another account inside one of its
+  sessions. The app keeps no second copy of the sign-in; one that an earlier
+  version kept is removed when the app starts
+- one snapshot of this computer's own Claude Code settings, taken once before
+  the app sets up accounts: your Claude Code identity file, written without its
+  token fields, and the files directly inside your `.claude` folder except the
+  sign-in file. From a snapshot an earlier version made, the app removes the
+  sign-in file when it starts and writes the identity file again without its
+  token fields; the rest of it stays as it was taken
 - one sign-in folder for each Codex account you add (see "Codex accounts and
   sign-ins" below)
 - a small note for each Codex conversation you move to another Codex account
@@ -117,7 +131,11 @@ each machine you added. On Windows a registry key keeps the app's settings.
   read, the address this computer reached it from, and a password you saved for
   it, encrypted by your system's credential store
 - the sign-ins you make to claude.ai and chatgpt.com inside the app, kept as
-  each account's own browser storage
+  each account's own browser storage. The built-in browser keeps its sign-ins
+  encrypted with this computer's own key store (Windows data protection, the
+  Keychain on a Mac, or the desktop's keyring on Linux); a Linux computer with
+  no key store has none to use, and they are then protected only by a key built
+  into the browser engine, which is much weaker
 
 The app uploads none of these files anywhere. What a Codex Insights report and
 Sentinel send is set out below. To delete them, uninstall and choose Remove
@@ -270,7 +288,7 @@ The Tokenomics cost index is separate and is not affected by that switch.
   can find its copies again to remove them. In either folder it rewrites or
   removes only the skill folders it marked as its own, never through a link,
   and never a skill of yours with the same name.
-- **Debug Logging reads each Codex account's own folders.** It reads the
+- **App log, in Settings, reads each Codex account's own folders.** It reads the
   account's `config.toml` for its `log_dir` setting, then opens the account's
   log folder, or shows the `log_dir` folder selected in the folder that holds
   it. Nothing of it leaves your machine.
@@ -295,12 +313,14 @@ The Tokenomics cost index is separate and is not affected by that switch.
 | Destination | Why | When |
 | --- | --- | --- |
 | `api.anthropic.com` | Reads your Claude usage allowance for the status line, using **your** Claude OAuth token; and, for the Accounts page, the allowance of a Claude Code account no session is open on, with that account's own sign-in | For the status line: while a session runs, when the status line is enabled, at most once every 5 minutes for each account, and on this computer none while the app waits out a rate limit. For the Accounts page: only in the app's slow background check, one request at a time, at least 10 minutes apart, each account at most once every 3 hours, only while the account's stored sign-in is still valid, and none while Anthropic is rate limiting it. Opening the Accounts page sends nothing. Never for a parked account |
+| `api.anthropic.com` | Claude Code on a machine you added is asked for its account's usage allowance, with the sign-in kept on that machine, which the app never sees | While a tab is connected to a Claude Code session there: when the saved figure is 15 minutes old and a session there has worked since, or there is none yet and one has worked, or once after a limit resets; at least 15 minutes apart for each machine and sign-in, and none while the app waits out a rate limit on this computer |
 | `status.claude.com` | Anthropic's public service-status page, for the title bar's Claude status pills | While Claude Code is on: when the app starts, every 5 minutes, and at once when Claude Code is turned on. Never while it is off, and not on a first launch until its settings are first saved |
 | `status.openai.com` | OpenAI's public service-status page, for the title bar's Codex status pill | While Codex is on: when the app starts, every 5 minutes, and at once when Codex is turned on. Never while it is off or not set up |
 | `api.github.com`, `github.com` | Checks for app updates and downloads them; powers the optional GitHub integration | On update checks, and when you use the GitHub features |
+| `api.github.com` | Reads Codex's newest published version (the latest release of the openai/codex repository), so the app can offer you the update. A plain read with no sign-in: nothing about you, your accounts or your sessions is sent | While Codex is on and set up: 30 seconds after the app starts, and every four hours |
 | `raw.githubusercontent.com` | Fetches a public model-pricing table (LiteLLM's open dataset) so cost figures are accurate | At most once every 24 hours, cached locally |
 | `raw.githubusercontent.com` | Reads the app's own list of models (the file `model-registry.v1.json` on the `model-data` branch of this app's public repository), so a newly released model can be picked without an app update. A plain read with no sign-in: nothing about you, your accounts or your sessions is sent | Once each time the app starts, in the background; the last good copy is kept in the app's config folder |
-| `support.claude.com`, `raw.githubusercontent.com`, `api.github.com` | Sentinel (off by default), for the assistants in use: Anthropic's public Claude Code model list and Claude Code's public changelog (the anthropics/claude-code repository), and Codex's public release notes (the openai/codex repository's releases, read one version at a time from GitHub's API), all read without any sign-in. Its analysis of an update is a run of the assistant in use (with both on, the one Ask Conductor runs on, Claude Code by default): Claude Code in its analysis account, or Codex in the Codex account chosen for it in Settings, Sentinel (when none is chosen, or the chosen one cannot run, the account Codex reviews run on), with that account's own sign-in, as any run of it. The analysis is sent only the changelog or release notes (Codex also reads the `AGENTS.md` in its account's folder, which on an account you added is a copy of yours unless the account has its own), in an empty folder of its own that is removed after: Claude Code's runs with no tools, keeps no transcript and loads none of your own settings or instruction files (their proxy and certificate settings alone are passed on, so it can connect as your sessions do); Codex's runs with no tool that runs a command, reads the web or connects an app (its file-editing tool is refused by its read-only sandbox) and loads no project instructions | Only while Sentinel is on: the model list when the app starts; the changelog or release notes, and the analysis, when the installed version has changed since Sentinel last checked, and when you press Re-run in its panel |
+| `platform.claude.com`, `raw.githubusercontent.com`, `api.github.com` | Sentinel (off by default), for the assistants in use: Anthropic's public list of Claude models (the model deprecations page of its documentation) and Claude Code's public changelog (the anthropics/claude-code repository), and Codex's public release notes (the openai/codex repository's releases, read one version at a time from GitHub's API), all read without any sign-in. Its analysis of an update is a run of the assistant in use (with both on, the one Ask Conductor runs on, Claude Code by default): Claude Code in its analysis account, or Codex in the Codex account chosen for it in Settings, Sentinel (when none is chosen, or the chosen one cannot run, the account Codex reviews run on), with that account's own sign-in, as any run of it. The analysis is sent only the changelog or release notes (Codex also reads the `AGENTS.md` in its account's folder, which on an account you added is a copy of yours unless the account has its own), in an empty folder of its own that is removed after: Claude Code's runs with no tools, keeps no transcript and loads none of your own settings or instruction files (their proxy and certificate settings alone are passed on, so it can connect as your sessions do); Codex's runs with no tool that runs a command, reads the web or connects an app (its file-editing tool is refused by its read-only sandbox) and loads no project instructions | Only while Sentinel is on: the model list when the app starts; the changelog or release notes, and the analysis, when the installed version has changed since Sentinel last checked, and when you press Re-run in its panel |
 | OpenAI: `chatgpt.com`, and with Codex 0.155.1 also `sdmntprsouthcentralus.oaiusercontent.com` (OpenAI's content storage) | Codex's own usage check for a Codex account with no session open, run by the Codex command-line tool in that account's folder with that account's own sign-in. Codex reads the account's usage allowance and credits count, and on the same start refreshes its list of models and checks its plugin cache, as it does whenever it runs | Only in the app's slow background check of idle accounts: one request at a time, at least 10 minutes apart, each account at most once every 3 hours, about a second each. Opening the Accounts page sends nothing. Never for an API-key account, for your own Codex folder, or for an account a session or review is using |
 | OpenAI: `chatgpt.com` | Codex's own model list for a Codex account with no session open, run by the Codex command-line tool (`codex debug models`) in that account's folder with that account's own sign-in, so the Codex model picker offers the models that account is offered. Codex fetches the list unless it fetched it in the last few minutes, and keeps it in that account's folder as it does whenever it runs; the app keeps only the models' names and levels (see above) | Right after that account's usage check, at most once every 6 hours for each account; and, in one idle account, whenever you press Re-run in Sentinel's panel or the app checks for Codex and finds it: Check again or Add it to PATH for me, the Set up Codex page opening or your return to it from its terminal, the end of a Codex install or update tab, the app's own update of Codex, and the Codex row in Settings, Accounts looking again by itself while it shows Codex as not found. Never for an API-key account, for your own Codex folder, or for an account a session or review is using |
 | `claude.ai`, and the sign-in pages it sends you to | A Claude account's claude.ai sign-in in the app, and that account's own claude.ai pages in the app (its browser pane view and its Artifacts window), with that account's own sign-in, kept in its own browser storage. An SSO account signs in in your own Chrome or Edge instead, with a separate temporary profile that is removed after | Only when you sign a Claude account in to claude.ai, or open claude.ai as that account |
@@ -320,6 +340,14 @@ The app also runs a small server bound to `127.0.0.1` (localhost) so that Claude
 and Codex sessions can use its built-in tools. It is not reachable from the
 network. A session on a machine you added reaches them through the helper there,
 over the app's SSH connection.
+
+The spelling check in the app's text boxes downloads no dictionary. On macOS
+and Windows the system's own spelling checker does the checking. The address the
+app's browser engine would otherwise fetch a dictionary from is set to one that
+no server can have, so on Windows, for a language the system has no checker for,
+only that address can be asked for, nothing comes back and the language is not
+checked. On Linux, where checking would need a download, the spelling check is
+off and no address is asked for.
 
 If you ask the app to run an install or update command for Claude Code or Codex
 (Run it for me), it types that command into a visible terminal tab, and the

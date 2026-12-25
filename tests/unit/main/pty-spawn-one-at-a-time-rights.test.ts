@@ -62,7 +62,6 @@ vi.mock('../../../src/main/logging/transcript-discovery', async (importOriginal)
   ...(await importOriginal<typeof import('../../../src/main/logging/transcript-discovery')>()),
   resolveResumeTargetFromTranscript: () => null,
 }))
-vi.mock('../../../src/main/debug-capture', () => ({ logUserInput: vi.fn(), isDebugModeEnabled: () => false }))
 const logs: string[] = []
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: (m: string) => { logs.push(m) }, logError: vi.fn() }))
 vi.mock('../../../src/main/legacy-version-manager', () => ({ isVersionInstalled: () => true, installVersion: vi.fn(async () => ({ ok: true })) }))

@@ -120,7 +120,10 @@ import { createRequire } from 'node:module'
 import { execFileSync } from 'node:child_process'
 import { Terminal } from '@xterm/headless'
 import { spawn as spawnPty, type IPty } from 'node-pty'
-import { readXtermScreen, readCodexScreen, codexComposerDraft, codexTextTyped, codexPromptKeeps, codexSandboxScreen, CODEX_SANDBOX_SCREEN_WORDS, CODEX_MXC_FAILURE_WORDS, codexCommandTyped, codexFooterReading, codexFooterModels, codexModelLine, codexBackgroundTerminals, CODEX_MODEL_LINE_MIN_VERSION, codexPlanModeUnderComposer, codexPastedContentShown, type ScreenLine } from '../../src/shared/codex-screen'
+import { howItStands, startTerminal } from './codex-conformance-terminal'
+import { readXtermScreen, readCodexScreen, createCodexTitleWatch, codexComposerDraft, codexTextTyped, codexPromptKeeps, codexSandboxScreen, CODEX_SANDBOX_SCREEN_WORDS, CODEX_MXC_FAILURE_WORDS, codexCommandTyped, codexFooterReading, codexFooterModels, codexModelLine, codexBackgroundTerminals, CODEX_MODEL_LINE_MIN_VERSION, codexDialogShown, type ScreenLine } from '../../src/shared/codex-screen'
+import { pasteShown, pasteParts } from '../helpers/codex-paste-shown'
+import { wholeJsonLines } from '../helpers/whole-json-lines'
 import { codexLeadingFlags, codexDenyProfileArgs, codexWindowsSandboxArgs, codexConductorToolFlags, codexLoopbackToolEntries, codexRelayEntries, codexDaemonAutoStartOffArgs, CODEX_DAEMON_AUTO_START_OFF } from '../../src/main/providers/codex/session-flags'
 import { codexHookConfigArgs, codexHookCommand, CODEX_HOOK_SCRIPT, CODEX_HOOK_WRAPPER } from '../../src/main/providers/codex/hooks'
 import { routeAttentionEvent } from '../../src/main/attention-source'
@@ -129,7 +132,8 @@ import type { HookEvent } from '../../src/shared/hook-types'
 import { createToolStandIn, type ToolStandInEvent } from './codex-tool-stand-in'
 import { askCodexMxcInBackground } from '../../src/main/providers/codex/index'
 import { codexMxcReadingFor } from '../../src/main/providers/codex/discovery'
-import { CODEX_MXC_MIN_VERSION, codexVersionAtLeast } from '../../src/main/providers/codex/cli-contract'
+import { codexFileChoices } from '../../src/main/providers/codex/settings'
+import { CODEX_C_WARNING_FROM, CODEX_HOLDS_QUESTIONS_MIN_VERSION, CODEX_MXC_MIN_VERSION, codexVersionAtLeast } from '../../src/main/providers/codex/cli-contract'
 import { submitToCodexComposer, needsBracketedPaste, PASTE_START, PASTE_END, TAKE_BACK_KEY, TAKE_BACK_JOIN_KEY, type ComposerSubmitDeps, type ComposerSubmitResult } from '../../src/main/providers/codex/composer-submit'
 import { pasteClipboardIntoCodexComposer } from '../../src/main/providers/codex/session-screen'
 import { codexImagePasteKey } from '../../src/main/providers/codex/clipboard-paste'
@@ -141,12 +145,15 @@ import {
 } from '../../src/main/providers/codex'
 import type { CodexCliOperation, CodexRunResult, CodexFileStat } from '../../src/main/providers/codex'
 import { withInstalledCodexModels, buildModelPickerRows, buildEffortRows, type ModelRegistry } from '../../src/shared/model-registry'
+import { applyRolloutLine, newRolloutReadState } from '../../src/main/providers/codex/telemetry'
+import { codexDescriptor } from '../../src/renderer/providers/codex'
+import { codexFooterAfter } from '../../src/renderer/lib/codexComposer'
 import registryJson from '../../resources/model-registry.json'
 import {
   HELP_CAPTURES, formatCapture, compareCapture, parseFeaturesList, argvShape, flagsMissingFromHelp,
   helpNamesSubcommand, disabledFeatures, expectedVersion, expectedOnPlatform, withRunPaths, withoutLastStdoutLine,
   OFF_LIST_KEY, LEGACY_LIST_FROM_VERSION, offListKeyProblem, stderrSaid,
-  passedNames, warningLines, appWarnings, panelWarnings, warningProblems, ALLOWED_APP_WARNINGS, type AllowedAppWarning,
+  passedNames, warningLines, appWarnings, panelWarnings, warningProblems, ALLOWED_APP_WARNINGS, NO_GIT_ASK, type AllowedAppWarning,
 } from './codex-conformance-lib'
 import { CODEX_LOGIN_BROWSER_PROVEN } from '../../src/main/providers/codex/cli-env'
 import { bringAccountSettings, bringSettingsAtStart } from '../../src/main/account-settings'
@@ -176,6 +183,10 @@ const OUT = LIVE ? path.resolve(process.env.CCC_CODEX_CONFORMANCE_OUT || path.jo
 const report: string[] = []
 const note = (line: string) => { report.push(line); console.log(`[codex-conformance] ${line}`) }
 
+/** The environment of a run of the suite's Codex through the app's runner: the
+ *  app's own for a Codex home, and git told not to ask. */
+const cliEnv = (home: string): Record<string, string> => ({ ...codexCliEnv(process.env, home, process.platform), ...NO_GIT_ASK })
+
 /** A fresh, empty Codex home for one run, removed after it. */
 function withHome<T>(fn: (home: string) => Promise<T>): Promise<T> {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ccc-conformance-home-'))
@@ -196,7 +207,7 @@ async function run(args: readonly string[], onHome?: (home: string) => void): Pr
   if ('refused' in cmd) throw new Error(`the app refuses to run ${args.join(' ')}: ${cmd.refused}`)
   return withHome((home) => {
     onHome?.(home)
-    return runCodexCli(cmd, { env: codexCliEnv(process.env, home, process.platform), timeoutMs: RUN_MS })
+    return runCodexCli(cmd, { env: cliEnv(home), timeoutMs: RUN_MS })
   })
 }
 
@@ -290,13 +301,16 @@ function launchSets(head: readonly string[]): Array<[string, string[]]> {
 /** One run of the real CLI with `args` as a launch gives them: the program
  *  itself, or on Windows the install's launcher script by this Node (the app's
  *  runner takes only plain words, and a hook command is not one), in a fresh
- *  home. `env` adds names to the allowlisted environment. */
-function runAsLaunch(args: readonly string[], opts: { stdin?: string; env?: Record<string, string> } = {}): Promise<CodexRunResult> {
+ *  home. `env` adds names to the allowlisted environment; `files` are written into the home first. */
+function runAsLaunch(args: readonly string[], opts: { stdin?: string; env?: Record<string, string>; files?: Record<string, string> } = {}): Promise<CodexRunResult> {
   const file = process.platform === 'win32' ? process.execPath : BIN
   const argv = process.platform === 'win32' ? [path.join(path.dirname(BIN), 'node_modules', '@openai', 'codex', 'bin', 'codex.js'), ...args] : [...args]
-  return withHome((home) => runCodexCli({ file, args: argv, verbatim: false, cwd: path.dirname(BIN) }, {
-    env: { ...codexCliEnv(process.env, home, process.platform), ...opts.env }, timeoutMs: RUN_MS, ...(opts.stdin === undefined ? {} : { stdin: opts.stdin }),
-  }))
+  return withHome((home) => {
+    for (const [name, text] of Object.entries(opts.files ?? {})) fs.writeFileSync(path.join(home, name), text)
+    return runCodexCli({ file, args: argv, verbatim: false, cwd: path.dirname(BIN) }, {
+      env: { ...cliEnv(home), ...opts.env }, timeoutMs: RUN_MS, ...(opts.stdin === undefined ? {} : { stdin: opts.stdin }),
+    })
+  })
 }
 
 /** The model ids each recorded version's own picker lists (P3.1 fixture for
@@ -353,7 +367,7 @@ describe.skipIf(!LIVE)(`the user's own Codex settings in an added account (${OS_
   async function inHome(dir: string, args: readonly string[], cwd?: string): Promise<CodexRunResult> {
     const cmd = cliCommandLine(BIN, args, process.platform, codexShellEnv(process.env, process.platform), 'Codex')
     if ('refused' in cmd) throw new Error(`the app refuses to run ${args.join(' ')}: ${cmd.refused}`)
-    return runCodexCli(cwd ? { ...cmd, cwd } : cmd, { env: codexCliEnv(process.env, dir, process.platform), timeoutMs: RUN_MS, maxOutput: 8 * 1024 * 1024 })
+    return runCodexCli(cwd ? { ...cmd, cwd } : cmd, { env: cliEnv(dir), timeoutMs: RUN_MS, maxOutput: 8 * 1024 * 1024 })
   }
   async function features(dir: string) {
     const r = await inHome(dir, ['features', 'list'])
@@ -583,7 +597,7 @@ describe.skipIf(!LIVE)(`the user's own instructions in an added account (${OS_TA
   async function given(dir: string, work: string, flags: readonly string[] = []): Promise<string> {
     const cmd = cliCommandLine(BIN, [...flags, 'debug', 'prompt-input'], process.platform, codexShellEnv(process.env, process.platform), 'Codex')
     if ('refused' in cmd) throw new Error(`the app refuses to run debug prompt-input: ${cmd.refused}`)
-    const r = await runCodexCli({ ...cmd, cwd: work }, { env: codexCliEnv(process.env, dir, process.platform), timeoutMs: RUN_MS, maxOutput: 8 * 1024 * 1024 })
+    const r = await runCodexCli({ ...cmd, cwd: work }, { env: cliEnv(dir), timeoutMs: RUN_MS, maxOutput: 8 * 1024 * 1024 })
     expect(r.exitCode, r.stderr).toBe(0)
     return r.stdout
   }
@@ -659,7 +673,7 @@ describe.skipIf(!LIVE)(`the real Codex CLI, no sign-in (${OS_TAG}, ${KIND || '?'
       resolve: () => BIN,
       realpath: (p) => fs.realpathSync.native(p),
       stat: realStat,
-      run: (cmd, env) => runCodexCli(cmd, { env, timeoutMs: RUN_MS }),
+      run: (cmd, env) => runCodexCli(cmd, { env: { ...env, ...NO_GIT_ASK }, timeoutMs: RUN_MS }),
       env: process.env,
       platform: process.platform,
       versionHome: () => {
@@ -732,7 +746,7 @@ describe.skipIf(!LIVE)(`the real Codex CLI, no sign-in (${OS_TAG}, ${KIND || '?'
     const read = (op: CodexCliOperation, ms: number) => {
       const cmd = cliCommandLine(BIN, argvOf(op), process.platform, codexShellEnv(process.env, process.platform), 'Codex')
       if ('refused' in cmd) throw new Error(`the app refuses to run ${op}: ${cmd.refused}`)
-      return withHome((home) => runCodexCli(cmd, { env: codexCliEnv(process.env, home, process.platform), timeoutMs: ms, maxOutput: CODEX_CATALOGUE_MAX_CHARS }))
+      return withHome((home) => runCodexCli(cmd, { env: cliEnv(home), timeoutMs: ms, maxOutput: CODEX_CATALOGUE_MAX_CHARS }))
     }
     const live = await read('account-models', CODEX_ACCOUNT_MODELS_TIMEOUT_MS)
     note(`account list read, signed out: exit ${live.exitCode}, ${live.stdout.length} characters${live.truncated ? ', cut' : ''}`)
@@ -914,15 +928,20 @@ describe.skipIf(!LIVE)(`the real Codex CLI, no sign-in (${OS_TAG}, ${KIND || '?'
     }
     const NO_SCREEN = /stdin is not a terminal/
     const NO_PROMPT = /No prompt provided via stdin\./
-    const lines: Array<{ label: string; run: AllowedAppWarning['run']; args: string[]; ends: RegExp; env?: Record<string, string> }> = [
+    // #879: a tab whose config.toml says what it chose gets neither key, and Codex warns of neither.
+    const chosen = 'model_reasoning_effort = "high"\napprovals_reviewer = "auto_review"\n'
+    const mended = codexLeadingFlags({ model: 'gpt-5.5', reasoningEffort: 'high', permissionsPreset: 'approve-for-me' }, sandbox, codexFileChoices(chosen) ?? undefined)
+    const MENDED = 'a tab whose config.toml says the same'
+    const lines: Array<{ label: string; run: AllowedAppWarning['run']; args: string[]; ends: RegExp; env?: Record<string, string>; files?: Record<string, string> }> = [
+      { label: MENDED, run: 'tab' as const, args: mended, ends: NO_SCREEN, env: { TERM: 'xterm-256color' }, files: { 'config.toml': chosen } },
       ...launchSets(head).slice(0, 2).flatMap(([label, args]) => [
         { label, run: 'tab' as const, args, ends: NO_SCREEN, env: { TERM: 'xterm-256color' } },
         { label: `${label}, resumed`, run: 'tab' as const, args: [...resumed, ...args], ends: NO_SCREEN, env: { TERM: 'xterm-256color' } },
       ]),
-      { label: 'a review at an effort', run: 'background', args: built(codexReviewCommandLine(exe, { model: 'gpt-5.5', effort: 'high' }, process.platform, machine)), ends: NO_PROMPT },
-      { label: 'the analysis', run: 'background', args: built(codexCommandLine(exe, 'analysis', process.platform, machine)), ends: NO_PROMPT },
-      { label: 'the Insights run', run: 'background', args: built(codexCommandLine(exe, 'insights', process.platform, machine)), ends: NO_PROMPT },
-      { label: 'an agent run with an effort', run: 'background', args: built(codexAgentCommandLine(exe, { model: 'gpt-5.5', effort: 'high', sandbox: 'workspace-write', windowsSandbox: sandbox?.choice ?? null }, process.platform, machine)), ends: NO_PROMPT },
+      { label: 'a review at an effort', run: 'background', args: built(codexReviewCommandLine(exe, { model: 'gpt-5.5', effort: 'high' }, process.platform, machine, VERSION)), ends: NO_PROMPT },
+      { label: 'the analysis', run: 'background', args: built(codexCommandLine(exe, 'analysis', process.platform, machine, VERSION)), ends: NO_PROMPT },
+      { label: 'the Insights run', run: 'background', args: built(codexCommandLine(exe, 'insights', process.platform, machine, VERSION)), ends: NO_PROMPT },
+      { label: 'an agent run with an effort', run: 'background', args: built(codexAgentCommandLine(exe, { model: 'gpt-5.5', effort: 'high', sandbox: 'workspace-write', windowsSandbox: sandbox?.choice ?? null, version: VERSION }, process.platform, machine)), ends: NO_PROMPT },
     ]
     const CANNOT_BE: AllowedAppWarning[] = [
       { name: 'model_reasoning_effort', run: 'tab', from: '0.0.1', reason: WRONG, issue: 845 },
@@ -931,7 +950,7 @@ describe.skipIf(!LIVE)(`the real Codex CLI, no sign-in (${OS_TAG}, ${KIND || '?'
     const allowed = !PROVE_RED ? ALLOWED_APP_WARNINGS : codexVersionAtLeast(VERSION, '0.179.0') ? [] : [...ALLOWED_APP_WARNINGS, ...CANNOT_BE]
     const problems: string[] = []
     for (const line of lines) {
-      const r = await runAsLaunch(line.args, { stdin: '', env: line.env })
+      const r = await runAsLaunch(line.args, { stdin: '', env: line.env, files: line.files })
       const said = stderrSaid(r.stderr, 1000)
       const exit = `exit ${r.exitCode}${r.timedOut ? ', timed out' : ''}`
       note(`launch line of ${line.label}: ${exit}${said ? `; stderr: ${said}` : '; nothing on stderr'}`)
@@ -942,8 +961,44 @@ describe.skipIf(!LIVE)(`the real Codex CLI, no sign-in (${OS_TAG}, ${KIND || '?'
         note(`launch line of ${line.label}: a warning that names nothing of the app's: ${other.slice(0, 300)}`)
       }
       problems.push(...warningProblems({ version: VERSION, run: line.run, passed }, found, allowed).map((p) => `${line.label}: ${p}`))
+      if (line.label === MENDED) problems.push(...warningLines(r.stderr).filter((w) => /model_reasoning_effort|approvals_reviewer/.test(w)).map((w) => `${line.label}: ${w.slice(0, 300)}`))
     }
     expect(problems, PROVE_RED ? `${WRONG}\n${problems.join('\n')}` : problems.join('\n')).toEqual([])
+  }, CASE_MS)
+
+  // #879: which of the app's -c keys Codex warns about, that the same value in
+  // the account's config.toml warns of nothing, and what flags the newest
+  // releases have for them. Both lines end before a screen or a prompt, after
+  // the warnings. Asserted from the version that warns: the file's values draw
+  // no warning; the rest is recorded.
+  it('#879: a value in config.toml draws no warning where the same -c key may; the flags there are', async () => {
+    const keys: Array<[string, string, string]> = [
+      ['model_reasoning_effort', 'high', 'model_reasoning_effort = "high"'],
+      ['approvals_reviewer', 'user', 'approvals_reviewer = "user"'],
+      ['web_search', 'disabled', 'web_search = "disabled"'],
+      ['agents.enabled', 'false', '[agents]\nenabled = false'],
+    ]
+    const config = `${keys.slice(0, 3).map((k) => k[2]).join('\n')}\n${keys[3][2]}\n`
+    const runs: Array<{ label: string; args: string[]; env?: Record<string, string> }> = [
+      { label: 'a tab', args: [], env: { TERM: 'xterm-256color' } },
+      { label: 'exec', args: ['exec', '--skip-git-repo-check', '-'] },
+    ]
+    const withKey = (args: readonly string[], k: [string, string, string]): string[] => (args[0] === 'exec' ? ['exec', '-c', `${k[0]}=${k[1]}`, ...args.slice(1)] : ['-c', `${k[0]}=${k[1]}`, ...args])
+    for (const r of runs) {
+      for (const k of keys) {
+        const got = await runAsLaunch(withKey(r.args, k), { stdin: '', env: r.env })
+        note(`#879 ${r.label} with -c ${k[0]}: ${JSON.stringify(warningLines(got.stderr))}`)
+      }
+      const file = await runAsLaunch(r.args, { stdin: '', env: r.env, files: { 'config.toml': config } })
+      note(`#879 ${r.label} with all four in config.toml: ${JSON.stringify(warningLines(file.stderr))}; exit ${file.exitCode}`)
+      const named = warningLines(file.stderr).filter((w) => keys.some((k) => w.includes(k[0])))
+      if (codexVersionAtLeast(VERSION, CODEX_C_WARNING_FROM)) expect(named, PROVE_RED ? WRONG : `${r.label}: ${named.join('; ')}`).toEqual(PROVE_RED ? [WRONG] : [])
+    }
+    for (const sub of [[], ['resume'], ['exec']]) {
+      const help = await runAsLaunch([...sub, '--help'])
+      const lines = help.stdout.split(/\r?\n/).map((l) => l.trim()).filter((l) => /--(effort|approvals-reviewer|web-search|service-tier|subagents|no-subagents|profile)\b/.test(l))
+      note(`#879 codex ${[...sub, '--help'].join(' ')}: ${JSON.stringify(lines)}`)
+    }
   }, CASE_MS)
 
   // CXSB Part 2 reading (reported, not asserted: the app gives no deny
@@ -959,7 +1014,7 @@ describe.skipIf(!LIVE)(`the real Codex CLI, no sign-in (${OS_TAG}, ${KIND || '?'
     const cmd = process.platform === 'win32'
       ? { file: comspec, args: ['/d', '/v:off', '/s', '/c', `""${BIN}" ${args.join(' ')}"`], verbatim: true, cwd: path.dirname(BIN) }
       : { file: BIN, args, verbatim: false, cwd: path.dirname(BIN) }
-    const r = await withHome((home) => runCodexCli(cmd, { env: codexCliEnv(process.env, home, process.platform), timeoutMs: RUN_MS }))
+    const r = await withHome((home) => runCodexCli(cmd, { env: cliEnv(home), timeoutMs: RUN_MS }))
     note(`deny profile spelling (${profile.filter((a) => a !== '-c').join(' ')}): ${'refused' in refused ? 'the app\'s runner refuses it; ' : ''}run directly, exit ${r.exitCode}${r.exitCode === 0 ? '' : `: ${r.stderr.trim().slice(0, 300)}`}`)
     expect(typeof r.exitCode === 'number' || r.timedOut).toBe(true)
   }, CASE_MS)
@@ -1034,7 +1089,7 @@ describe.skipIf(!LIVE)(`the real Codex CLI, no sign-in (${OS_TAG}, ${KIND || '?'
       }, 250)
       let out: CodexRunResult
       try {
-        out = await withHome((home) => runCodexCli(cmd, { env: { ...codexCliEnv(process.env, home, process.platform), BROWSER: browser as string }, timeoutMs: 20_000, signal: stop.signal }))
+        out = await withHome((home) => runCodexCli(cmd, { env: { ...cliEnv(home), BROWSER: browser as string }, timeoutMs: 20_000, signal: stop.signal }))
       } finally {
         clearInterval(watch)
       }
@@ -1166,6 +1221,8 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
   let child: IPty | null = null
   let exited: number | null = null
   let title: string | null = null
+  /** The title as the app reads it for a wait (a spinner frame left standing is no turn): a clock for each start. */
+  let titles = createCodexTitleWatch()
   let base = ''
   let started = false
   let startedOn = ''
@@ -1176,6 +1233,8 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
   const settled = () => new Promise<boolean>((r) => { if (!term) { r(false); return } term.write('', () => r(true)) })
   const screen = (): ScreenLine[] => (term ? readXtermScreen(term) : [])
   const rowsShown = (): string[] => screen().map((l) => l.text).filter((t) => t.trim() !== '').slice(-12)
+  /** A case's message when the start gave no composer: how its terminal stands comes first (#870). */
+  const notReady = (): string => `${howItStands(child)}: Codex did not reach its ready composer`
   const write = (data: string) => { child?.write(data) }
   const footerModels = codexFooterModels(['gpt-5.5', 'GPT-5.5'], { unlisted: true })
   const turnOf = (run: string) => events.find((e) => e.ev === 'request' && e.kind === 'turn' && e.run === run) ?? null
@@ -1195,11 +1254,11 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
     const end = Date.now() + ms
     while (Date.now() < end && exited === null) {
       await settled()
-      const r = readCodexScreen(screen(), null, { title })
+      const r = readCodexScreen(screen(), null, { title: titles.read(title) })
       if (r.screen === 'ready' && r.text === '') {
         await sleep(300)
         await settled()
-        const again = readCodexScreen(screen(), null, { title })
+        const again = readCodexScreen(screen(), null, { title: titles.read(title) })
         if (again.screen === 'ready' && again.text === '') return true
       }
       await sleep(250)
@@ -1238,6 +1297,8 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
     if (/'/.test(dirs.work)) throw new Error('the work folder holds a quote')
     fs.writeFileSync(path.join(dirs.codex, 'config.toml'), [
       'model = "gpt-5.5"', 'model_provider = "p11probe"', 'check_for_update_on_startup = false', '',
+      // The offer of a newer model is marked as seen: it can come up after the composer is ready (CI run 51346224860).
+      '[notice.model_migrations]', '"gpt-5.5" = "gpt-6-sol"', '',
       '[model_providers.p11probe]', 'name = "p11 probe"', `base_url = "http://127.0.0.1:${port}/v1"`, 'env_key = "P11_PROBE_KEY"',
       'wire_api = "responses"', 'request_max_retries = 0', 'stream_max_retries = 0', '',
       `[projects.'${dirs.work}']`, 'trust_level = "trusted"', '',
@@ -1260,7 +1321,7 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
     for (const k of keep) { const v = process.env[k]; if (v) env[k] = v }
     Object.assign(env, {
       HOME: dirs.home, USERPROFILE: dirs.home, APPDATA: dirs.appdata, LOCALAPPDATA: dirs.localappdata, CODEX_HOME: dirs.codex,
-      TEMP: dirs.tmp, TMP: dirs.tmp, P11_PROBE_KEY: 'p11-probe-placeholder-not-a-key',
+      TEMP: dirs.tmp, TMP: dirs.tmp, P11_PROBE_KEY: 'p11-probe-placeholder-not-a-key', ...NO_GIT_ASK,
     })
     if (process.platform !== 'win32') Object.assign(env, { TMPDIR: dirs.tmp, TERM: 'xterm-256color', XDG_CONFIG_HOME: path.join(dirs.home, '.config') })
     // A tab's own leading flags at a medium effort, the Windows sandbox the
@@ -1280,8 +1341,9 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
     term = new Terminal({ cols: F6_COLS, rows: F6_ROWS, allowProposedApi: true, scrollback: 0 })
     term.onTitleChange((t) => { title = t })
     term.onData((d) => { child?.write(d) })
-    child = spawnPty(file, argv, { name: 'xterm-256color', cols: F6_COLS, rows: F6_ROWS, cwd: dirs.work, env, ...mode.options })
-    child.onData((d) => { term?.write(d) })
+    child = startTerminal(spawnPty, file, argv, { name: 'xterm-256color', cols: F6_COLS, rows: F6_ROWS, cwd: dirs.work, env, ...mode.options })
+    titles = createCodexTitleWatch()
+    child.onData((d) => { term?.write(d); titles.feed(d) })
     child.onExit(({ exitCode }) => { exited = exitCode })
     note(`F6 setup: ${mode.id} ConPTY on ${OS_TAG}; ${F6_COLS}x${F6_ROWS}; model stand-in on 127.0.0.1:${port}`)
     // The screens Codex may show before its composer (probe P11's rules).
@@ -1303,7 +1365,7 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
       if (/[Pp]ress [Ee]nter to continue/.test(text)) { if (answer('enter', '\r')) { await sleep(1200); continue } }
       if (await readyEmpty(1_000)) { started = true; break }
     }
-    note(`F6 start: ${started ? 'the composer is ready' : `no ready composer (exit ${exited ?? 'none'})`}; bracketed paste mode ${term.modes.bracketedPasteMode ? 'on' : 'off'}; answered ${JSON.stringify(Object.fromEntries(answered))}`)
+    note(`F6 start: ${started ? 'the composer is ready' : `${howItStands(child)}: no ready composer`}; bracketed paste mode ${term.modes.bracketedPasteMode ? 'on' : 'off'}; answered ${JSON.stringify(Object.fromEntries(answered))}`)
     if (!started) note(`F6 screen: ${JSON.stringify(rowsShown())}`)
   }, F6_READY_MS + 30_000)
 
@@ -1321,7 +1383,7 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
 
   /** One raw reading: `data` as one write, the composer read after it, then Enter if no turn began. */
   async function rawReading(name: string, run: string, data: string, want: string): Promise<void> {
-    expect(started, 'Codex reached its ready composer').toBe(true)
+    expect(started, notReady()).toBe(true)
     await clean()
     write(data)
     await sleep(2_000)
@@ -1370,7 +1432,7 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
   // shown is recorded and must name nothing of the app's. Prove-red: a count
   // is expected on every version, and Escape takes the place of the last k.
   it('a tab\'s launch line on screen: the warning count, what F2 says of it, and the same count at 50 columns (#845)', async () => {
-    expect(started, 'Codex reached its ready composer').toBe(true)
+    expect(started, notReady()).toBe(true)
     await clean()
     const counted = codexVersionAtLeast(VERSION, '0.179.0') || PROVE_RED
     const passed = passedNames(f6Args)
@@ -1378,7 +1440,7 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
     const check = (where: string, count: number | null) => {
       const shown = countShown()
       if (shown !== count) problems.push(`${where}: the count is ${shown ?? 'gone'}, expected ${count ?? 'none'}`)
-      const r = readCodexScreen(screen(), footerModels, { title })
+      const r = readCodexScreen(screen(), footerModels, { title: titles.read(title) })
       if (r.screen !== 'ready' || r.text !== '') problems.push(`${where}: the composer reads ${r.screen}`)
       const foot = codexFooterReading(screen(), footerModels)
       if (!foot || !/gpt-5\.5/i.test(foot.model ?? '') || foot.level !== 'medium') problems.push(`${where}: the footer reads ${JSON.stringify(foot)}`)
@@ -1466,14 +1528,14 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
     expect(startedOn).toContain('project_doc_max_bytes = 65536')
     expect(startedOn).toContain(CODEX_SETTINGS_MARK)
     expect(startedOn).not.toContain('toggle_raw_output')
-    expect(started, 'Codex reached its ready composer').toBe(true)
+    expect(started, notReady()).toBe(true)
   })
 
   it.each([
     ['a two-line text under 64 characters', 'ann-door-short-1', (run: string) => `p11 probe ${run}${LF}second line`],
     ['a two-line text over 256 characters', 'ann-door-long-1', (run: string) => `p11 probe ${run} ${'the first line of a longer announcement '.repeat(4).trim()}${LF}${'and its second line, kept as its own line '.repeat(3).trim()}`],
   ])('the app\'s prompt door sends %s as one prompt, both lines kept', async (_name, run, make) => {
-    expect(started, 'Codex reached its ready composer').toBe(true)
+    expect(started, notReady()).toBe(true)
     await clean()
     const text = make(run)
     if (run === 'ann-door-short-1') expect(text.length).toBeLessThan(64)
@@ -1487,7 +1549,7 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
   }, F6_CASE_MS)
 
   it('the app\'s prompt door sends a one-line text (a plain write: a canvas note, an Ask Conductor question, a Watchdog retry) as one prompt, delivered with its turn', async () => {
-    expect(started, 'Codex reached its ready composer').toBe(true)
+    expect(started, notReady()).toBe(true)
     await clean()
     const run = 'ann-door-plain-1'
     const text = `p11 probe ${run} a one-line note, sent as one plain write`
@@ -1501,7 +1563,7 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
   }, F6_CASE_MS)
 
   it('the app\'s prompt door sends a two-line text over 1,000 code points (Codex\'s paste placeholder) as one prompt', async () => {
-    expect(started, 'Codex reached its ready composer').toBe(true)
+    expect(started, notReady()).toBe(true)
     await clean()
     const run = 'ann-door-folded-1'
     const head = `p11 probe ${run} ${'a long first line '.repeat(10).trim()}`
@@ -1517,7 +1579,7 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
   }, F6_CASE_MS)
 
   it('the app\'s prompt door sends a two-line text holding an emoji as one prompt: with it where the composer keeps it, without it on Windows before 0.175.0, counted (plan D24)', async () => {
-    expect(started, 'Codex reached its ready composer').toBe(true)
+    expect(started, notReady()).toBe(true)
     await clean()
     const run = 'ann-door-emoji-1'
     const text = `p11 probe ${run} party ${PARTY} done${LF}second line`
@@ -1537,7 +1599,7 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
   }, F6_CASE_MS)
 
   it('reading (e): the take-back\'s keys (Ctrl+U, then Backspace and Ctrl+U a line at a time) clear a three-line paste', async () => {
-    expect(started, 'Codex reached its ready composer').toBe(true)
+    expect(started, notReady()).toBe(true)
     await clean()
     const run = 'ann-takeback-1'
     const text = `p11 probe ${run} one${LF}two${LF}three`
@@ -1568,7 +1630,7 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
    *  composer. Recorded, not asserted: the measured side of the door's Enter
    *  wait (composer-submit.ts, SUBMIT_ENTER_AFTER_SHOWN_MS). */
   async function enterAtOnce(name: string, run: string, data: string, text: string): Promise<void> {
-    expect(started, 'Codex reached its ready composer').toBe(true)
+    expect(started, notReady()).toBe(true)
     await clean()
     const wroteAt = Date.now()
     write(data)
@@ -1618,7 +1680,7 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
   const changedRow = (want: { model: string; level: string }): RegExp =>
     new RegExp(`Model changed to ${want.model.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} ${want.level}\\b`, 'i')
   async function modelLine(name: string, line: string | null, want: { model: string; level: string }, models = footerModels): Promise<void> {
-    expect(started, 'Codex reached its ready composer').toBe(true)
+    expect(started, notReady()).toBe(true)
     expect(line, 'the builder builds the line').not.toBeNull()
     await clean()
     const said = changedRow(PROVE_RED ? { model: want.model, level: 'ccc-no-such-level' } : want)
@@ -1695,13 +1757,17 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
 //   (g) the approval of a command and the approval of a tool, each coming up
 //       before the app's first key, before its text and before its Enter,
 //       right after the app's last read, so the keys written next really
-//       arrive at it; and a question with choices, in a turn of Plan mode,
-//       where nothing is typed, and in a folder so long that the screen may
-//       not say Plan mode. Nothing is answered and the question is still
-//       there;
+//       arrive at it; a text typed into a turn of Plan mode, which arrives
+//       once; and a question with choices of such a turn that comes up as the
+//       app's text is on the way: nothing is answered and the question is
+//       still there;
 //   (h) 1,200, 4,000, 6,000 and 8,000 characters pasted at the idle prompt:
 //       how long until the composer shows them; and the same lengths through
-//       the app's own door: each sent, whole and once.
+//       the app's own door: each sent, whole and once;
+//   (j), (k) a goal and Persistent, from 0.179.0: picks, commands, a picture
+//       and a broadcast go, the broadcast into the turn that runs, and a
+//       resumed conversation's "Resume paused goal?" takes nothing;
+//   (m) what the one way of typing costs at an idle prompt.
 // The screens read are kept in turn.json (the reader's unit tests take theirs
 // from there). Prove-red: the cases expect the wrong words, and "approval of a
 // tool, before the Enter" is typed with the Delete left out, so the tool runs.
@@ -1713,18 +1779,26 @@ const TURN_QUESTIONS = {
   question: /p11 pick one/i,
 } as const
 type TurnAsk = keyof typeof TURN_QUESTIONS
-type TurnEvent = F6Event & { userTexts?: string[]; model?: string | null; effort?: string | null; toolNames?: string[]; callOutputs?: string[] }
-type TurnStandIn = F6StandIn & { release(run: string, call?: TurnAsk | 'plan'): boolean; held(run: string): boolean }
+type TurnTool = { type?: string; name?: string; description?: string; tools?: TurnTool[] }
+type TurnEvent = F6Event & { userTexts?: string[]; model?: string | null; effort?: string | null; toolNames?: string[]; callOutputs?: string[]; toolsSent?: TurnTool[]; toolUpdates?: string[]; callOutputTexts?: string[] }
+type TurnStandIn = F6StandIn & { release(run: string, call?: TurnAsk | 'plan' | 'goal'): boolean; held(run: string): boolean }
 const turnStandIn = createModelStandIn as unknown as (o: { onEvent: (e: TurnEvent) => void; keepUserTexts: boolean }) => TurnStandIn
-/** How long after the question reached Codex the app's keys are held in (g). The
- *  app writes at most 700 ms after its last read (500 where a paste reads as
- *  keys), so its keys reach Codex inside that: a question Codex shows at once (a tool's) is on screen by then, and one
- *  it holds back for a second after a key (a command's) is still held. Holding
- *  the keys until such a question shows would be a write the app's own clock
- *  never makes. */
+/** How long after the question reached Codex the app's keys are held in (g) where Codex holds the question back: the
+ *  app writes at most 700 ms after its last read (500 where a paste reads as keys), so its keys reach Codex inside
+ *  that, and a command's question, held back for a second after a key, is still held. Holding the keys until such a
+ *  question shows would be a write the app's own clock never makes. */
 const TURN_KEY_LAG_MS = 400
-/** Where Codex reads a paste as keys (Windows), only a text with no digit, line break or tab goes while a turn runs. */
-const goesInTurn = (text: string): boolean => process.platform !== 'win32' || !/[0-9\n\r\t]/.test(text)
+/** A tool's question Codex draws at once, so there the keys are let go only once it is on screen: this is the longest
+ *  wait for it. */
+const TURN_TOOL_SHOWN_MS = 5_000
+/** Where Codex reads a paste as keys (Windows) and does not yet hold a question back, only a text with no digit, line
+ *  break or tab goes while a turn runs. */
+const goesInTurn = (text: string): boolean => process.platform !== 'win32' || codexVersionAtLeast(VERSION, CODEX_HOLDS_QUESTIONS_MIN_VERSION) || !/[0-9\n\r\t]/.test(text)
+/** A text with digits and a line break, where it may go into a turn; else plain words. */
+const keyed = (): string => {
+  const text = `carry on 1 2 3${LF}please`
+  return goesInTurn(text) ? text : 'carry on please'
+}
 describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} ${VERSION || '?'})`, () => {
   const events: TurnEvent[] = []
   const readings: Array<Record<string, unknown>> = []
@@ -1761,6 +1835,7 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
   }
 
   interface Tui {
+    cols: number
     screen(): ScreenLine[]
     shown(): string
     title(): string | null
@@ -1778,23 +1853,26 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
   /** The last rows drawn, for a reading. */
   const lastRows = (t: Tui): string[] => t.shown().split('\n').filter((l) => l.trim() !== '').slice(-12)
 
-  /** One Codex at its ready prompt (the screens before it answered as F6 answers them). */
-  async function launch(work = dirs.work, extra: string[] = []): Promise<Tui> {
+  /** One Codex at its ready prompt (the screens before it answered as F6 answers them), or at the screen `stopAt` names. */
+  async function launch(work = dirs.work, extra: string[] = [], cols = F6_COLS, stopAt?: (t: Tui) => boolean): Promise<Tui> {
     for (const f of ['p11-ran.txt', 'p11-tool-ran.txt', 'p11-tool-ran.txt.started', 'p11-tool-ran.txt.listed']) fs.rmSync(path.join(dirs.work, f), { force: true })
     const before = new Set(rolloutFiles())
     // As the app starts it: on Windows with its sandbox named, the daemon off.
     const args = [...codexWindowsSandboxArgs(process.platform === 'win32' ? 'unelevated' : null), '-c', CODEX_DAEMON_AUTO_START_OFF, ...extra]
     const file = process.platform === 'win32' ? process.execPath : BIN
     const argv = process.platform === 'win32' ? [path.join(path.dirname(BIN), 'node_modules', '@openai', 'codex', 'bin', 'codex.js'), ...args] : args
-    const term = new Terminal({ cols: F6_COLS, rows: F6_ROWS, allowProposedApi: true, scrollback: 0 })
+    const term = new Terminal({ cols, rows: F6_ROWS, allowProposedApi: true, scrollback: 0 })
     let title: string | null = null
     let exited: number | null = null
     term.onTitleChange((t) => { title = t })
-    const child: IPty = spawnPty(file, argv, { name: 'xterm-256color', cols: F6_COLS, rows: F6_ROWS, cwd: work, env, ...f6PtyOptions().options })
+    const child: IPty = startTerminal(spawnPty, file, argv, { name: 'xterm-256color', cols, rows: F6_ROWS, cwd: work, env, ...f6PtyOptions().options })
     term.onData((d) => { child.write(d) })
-    child.onData((d) => { term.write(d) })
+    // The title as the app reads it for a wait (codex-screen.ts): a spinner frame left standing is no turn.
+    const titles = createCodexTitleWatch()
+    child.onData((d) => { term.write(d); titles.feed(d) })
     child.onExit(({ exitCode }) => { exited = exitCode })
     const tui: Tui = {
+      cols,
       screen: () => readXtermScreen(term),
       shown: () => readXtermScreen(term).map((l) => l.text).join('\n'),
       title: () => title,
@@ -1805,11 +1883,11 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
         const end = Date.now() + ms
         while (Date.now() < end && exited === null) {
           await tui.settled()
-          const r = readCodexScreen(tui.screen(), null, { title })
+          const r = readCodexScreen(tui.screen(), null, { title: titles.read(title) })
           if (r.screen === 'ready' && r.text === '') {
             await sleep(300)
             await tui.settled()
-            const again = readCodexScreen(tui.screen(), null, { title })
+            const again = readCodexScreen(tui.screen(), null, { title: titles.read(title) })
             if (again.screen === 'ready' && again.text === '') return true
           }
           await sleep(250)
@@ -1830,6 +1908,7 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
     while (Date.now() < end && exited === null) {
       await sleep(300)
       await tui.settled()
+      if (stopAt?.(tui)) return tui
       const text = tui.shown()
       const answer = (label: string, keys: string) => { const n = answered.get(label) ?? 0; if (n >= 3) return false; answered.set(label, n + 1); tui.write(keys); return true }
       if (/Use existing model/i.test(text)) { if (answer('offer', /^\s*[›>❯]\s*\d[.)]\s*Use existing model/im.test(text) ? '\r' : '\u001b[B')) { await sleep(1200); continue } }
@@ -1839,21 +1918,21 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
     }
     const rows = lastRows(tui)
     await tui.stop()
-    throw new Error(`no ready composer: ${JSON.stringify(rows)}`)
+    throw new Error(`${howItStands(child)}: no ready composer: ${JSON.stringify(rows)}`)
   }
 
   const depsOf = (tui: Tui, over: Partial<ComposerSubmitDeps> = {}): ComposerSubmitDeps => ({
     readScreen: () => tui.screen(),
     readTitle: () => tui.title(),
     settle: tui.settled,
-    size: () => ({ cols: F6_COLS, rows: F6_ROWS }),
+    size: () => ({ cols: tui.cols, rows: F6_ROWS }),
     write: (d) => tui.write(d),
     live: () => tui.alive(),
     now: () => Date.now(),
     sleep,
     // As the app has them for a session on this system.
     textReadsAsKeys: process.platform === 'win32',
-    turnMayGoUnseen: process.platform === 'darwin',
+    startedVersion: () => VERSION,
     // Where the door gives a text up, the rows it saw then are read into the log.
     log: (msg) => {
       note(`turn door: ${msg}`)
@@ -1895,8 +1974,14 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
     fs.writeFileSync(path.join(dirs.codex, 'config.toml'), [
       'model = "gpt-5.5"', 'model_provider = "p11probe"', 'check_for_update_on_startup = false',
       'approval_policy = "on-request"', 'approvals_reviewer = "user"', 'sandbox_mode = "read-only"', '',
+      // The offer of a newer model is marked as seen: it can come up after the composer is ready (CI run 51346224860).
+      '[notice.model_migrations]', '"gpt-5.5" = "gpt-6-sol"', '',
       '[model_providers.p11probe]', 'name = "p11 probe"', `base_url = "http://127.0.0.1:${port}/v1"`, 'env_key = "P11_PROBE_KEY"',
       'wire_api = "responses"', 'request_max_retries = 0', 'stream_max_retries = 0', '',
+      // No plugin sync: a start would clone openai/plugins (thousands of files) into this home, and no case needs one; removing
+      // them at the end took 25 s on Windows. Codex also keeps its goal tools behind a tool search by default; a model whose
+      // tools are listed then lists them.
+      '[features]', 'plugins = false', ...(codexVersionAtLeast(VERSION, '0.179.0') ? ['defer_goal_tools = false'] : []), '',
       ...[dirs.work, dirs.short, dirs.long].flatMap((d) => [`[projects.'${d}']`, 'trust_level = "trusted"', '']),
       '[mcp_servers.p11tool]', `command = '${process.execPath}'`, `args = ['${server}']`,
       `env = { P11_TOOL_MARK = '${path.join(dirs.work, 'p11-tool-ran.txt')}' }`, '',
@@ -1906,18 +1991,23 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
       : ['PATH', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'LC_ALL', 'LC_CTYPE']
     env = {}
     for (const k of keep) { const v = process.env[k]; if (v) env[k] = v }
-    Object.assign(env, { HOME: dirs.home, USERPROFILE: dirs.home, APPDATA: dirs.appdata, LOCALAPPDATA: dirs.localappdata, CODEX_HOME: dirs.codex, TEMP: dirs.tmp, TMP: dirs.tmp, P11_PROBE_KEY: 'p11-probe-placeholder-not-a-key' })
+    Object.assign(env, { HOME: dirs.home, USERPROFILE: dirs.home, APPDATA: dirs.appdata, LOCALAPPDATA: dirs.localappdata, CODEX_HOME: dirs.codex, TEMP: dirs.tmp, TMP: dirs.tmp, P11_PROBE_KEY: 'p11-probe-placeholder-not-a-key', ...NO_GIT_ASK })
     if (process.platform !== 'win32') Object.assign(env, { TMPDIR: dirs.tmp, TERM: 'xterm-256color', XDG_CONFIG_HOME: path.join(dirs.home, '.config') })
   }, 60_000)
 
   afterAll(async () => {
+    const began = Date.now()
     await stand?.close().catch(() => undefined)
+    const closed = Date.now()
     if (OUT) {
       fs.mkdirSync(OUT, { recursive: true })
       fs.writeFileSync(path.join(OUT, 'turn.json'), JSON.stringify({ version: VERSION, kind: KIND, os: OS_TAG, readings, screens }, null, 2))
       if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, [`## Typing into a working Codex ${VERSION} (${KIND}) on ${OS_TAG}`, '', ...readings.map((r) => `- ${JSON.stringify(r)}`), ''].join('\n'))
     }
+    const wrote = Date.now()
+    const clone = !!dirs.codex && fs.existsSync(path.join(dirs.codex, '.tmp', 'plugins'))
     for (const d of [base, dirs.short]) if (d) try { fs.rmSync(d, { recursive: true, force: true }) } catch { /* a leftover temp folder is harmless */ }
+    note(`turn end: the stand-in closed in ${closed - began} ms, the report was written in ${wrote - closed} ms, the temp folders were removed in ${Date.now() - wrote} ms, plugin clone ${clone ? 'yes' : 'no'}`)
   }, 30_000)
 
   /** One Codex for `body`, stopped after it; in `folder` where one is named. */
@@ -1947,7 +2037,7 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
   /** Exactly `n` characters. */
   const letters = (n: number) => 'abcdefghij '.repeat(Math.ceil(n / 11)).slice(0, n - 1) + 'z'
   it.each([
-    ['three lines', 'three', `the first line of it${LF}and its second${LF}and its third`],
+    ['three lines', 'three', `the first line of it, 1${LF}and its second, 2${LF}and its third: 3`],
     ['1,200 characters', 'twelve', letters(1_200)],
     ['8,000 characters', 'eight', letters(8_000)],
   ])('(b) %s typed into a held turn arrive once', (name, key, text) => withTui(async (tui) => {
@@ -2100,49 +2190,34 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
     await held(tui, run)
   }
 
-  it('(g) a turn in Plan mode takes no text, and its question stays unanswered', (ctx) => withTui(async (tui) => {
-    const run = 'hold-question-1'
+  // #880 (R3): Codex takes an Enter in a Plan turn itself (it steers the turn or queues the text), so the app types there too.
+  it('(g) a text typed into a turn of Plan mode arrives once', () => withTui(async (tui) => {
+    const run = 'hold-plan-1'
     await heldInPlanMode(tui, run)
-    const label = codexPlanModeUnderComposer(tui.screen())
-    // None of the app's keys can meet the question: the text waits for the turn (#853).
-    const since = Date.now()
-    let typed = 0
-    const sent = take(tui, 'carry on please', { stillWanted: () => Date.now() - since < 20_000 }, { write: (d) => { typed++; tui.write(d) } })
-    await sleep(4_000)
-    const offered = stand!.release(run, 'question')
-    if (offered) await until(() => TURN_QUESTIONS.question.test(tui.shown()), 15_000)
-    const result = await sent
+    const text = 'carry on please'
+    const result = await take(tui, text)
+    stand!.release(run)
+    const came = await until(() => carrying(text).length > 0, 30_000)
     await sleep(3_000)
-    await tui.settled()
-    const answered = answeredIn(run)
-    const stillAsked = TURN_QUESTIONS.question.test(tui.shown())
-    record({ case: '(g) question', label, result, offered, writes: typed, answered, stillAsked, seen: seen(run), rows: lastRows(tui) })
-    expect(typed, PROVE_RED ? WRONG : 'nothing is typed into the turn').toBe(PROVE_RED ? -1 : 0)
-    // A Codex with no question-with-choices tool has no such question to meet.
-    if (!offered) ctx.skip()
-    expect(answered, 'nothing was answered').toBe(false)
-    expect(stillAsked, 'the question is still there').toBe(true)
-  }, 'short'), TURN_CASE_MS)
+    record({ case: '(g) plan: a text', result, came, requests: carrying(text).length, rows: lastRows(tui) })
+    expect(result, PROVE_RED ? WRONG : 'sent').toEqual(PROVE_RED ? { delivered: false } : { delivered: true })
+    expect(carrying(text), 'whole and once').toHaveLength(1)
+  }), TURN_CASE_MS)
 
-  it('(g) in a folder too long for the footer, nothing is typed where Plan mode is on screen, and the question stays unanswered', (ctx) => withTui(async (tui) => {
+  it('(g) a question of a Plan turn that comes up as the text is on the way is not answered, in a folder too long for the footer', (ctx) => withTui(async (tui) => {
     const run = 'hold-question-long-1'
     await heldInPlanMode(tui, run)
-    await tui.settled()
-    const label = codexPlanModeUnderComposer(tui.screen())
-    const under = lastRows(tui).slice(-4)
-    // Whether the name is on the screen, from the rows themselves and not from the reader under test.
-    const drawn = under.slice(under.findIndex((r) => r.startsWith('\u203a Ask Codex')) + 1).some((r) => /Plan mode(?: \([^)]*\))?(?: \u00b7.*)?$/.test(r.trimEnd()))
     let offered: boolean | null = null
     const ask = async () => {
       if (offered !== null) return
       offered = stand!.release(run, 'question')
       if (offered) await until(() => TURN_QUESTIONS.question.test(tui.shown()), TURN_KEY_LAG_MS)
     }
-    // Where the app does type, the question comes up as its text is on the way.
+    // The question is released between the "/" and the text.
     let writes = 0
     let queue: Promise<void> = Promise.resolve()
     const since = Date.now()
-    const result = await take(tui, 'carry on please', { stillWanted: () => Date.now() - since < 20_000 }, {
+    const result = await take(tui, keyed(), { stillWanted: () => Date.now() - since < 20_000 }, {
       write: (d) => {
         const n = writes++
         queue = queue.then(async () => { if (n === 1) await ask(); tui.write(d) })
@@ -2156,8 +2231,9 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
     await tui.settled()
     const answered = answeredIn(run)
     const stillAsked = TURN_QUESTIONS.question.test(tui.shown())
-    record({ case: '(g) question, long folder', label, drawn, under, result, offered, writes, answered, stillAsked, seen: seen(run), rows: lastRows(tui) })
-    if (drawn) expect(writes, PROVE_RED ? WRONG : 'nothing is typed into the turn').toBe(PROVE_RED ? -1 : 0)
+    record({ case: '(g) question, long folder', result, offered, writes, answered, stillAsked, seen: seen(run), rows: lastRows(tui) })
+    // A Codex with no question-with-choices tool has no such question to meet. From 0.179.0 it has one.
+    if (!offered && codexVersionAtLeast(VERSION, '0.179.0')) expect.fail('the question was not offered')
     if (!offered) ctx.skip()
     expect(answered, PROVE_RED ? WRONG : 'nothing was answered').toBe(PROVE_RED)
     expect(stillAsked, 'the question is still there').toBe(true)
@@ -2170,14 +2246,17 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
   const DRAW_MAX_MS = 120_000
   it.each(SIZES)('(h) %s characters pasted at the idle prompt are drawn, and how long that takes', (name, size) => withTui(async (tui) => {
     const started = Date.now()
-    tui.write(`${PASTE_START}${letters(size)}${PASTE_END}`)
+    const text = letters(size)
+    tui.write(`${PASTE_START}${text}${PASTE_END}`)
     let ms: number | null = null
     while (ms === null && Date.now() - started < DRAW_MAX_MS) {
       await sleep(200)
       await tui.settled()
-      if (codexPastedContentShown(tui.screen(), size, null, tui.title())) ms = Date.now() - started
+      // By the text, so that a long part drawn as a placeholder and the rest as it is counts (#885).
+      if (pasteShown(tui.screen(), text, null, tui.title())) ms = Date.now() - started
     }
-    record({ case: `(h) ${name} characters pasted: drawn after`, ms, draft: codexComposerDraft(tui.screen(), null)?.slice(0, 40) ?? null, rows: lastRows(tui) })
+    // Codex on Windows can draw one paste as several placeholders: the record says how this one was split.
+    record({ case: `(h) ${name} characters pasted: drawn after`, ms, parts: pasteParts(tui.screen(), null, tui.title()), draft: codexComposerDraft(tui.screen(), null)?.slice(0, 40) ?? null, rows: lastRows(tui) })
     expect(ms !== null, PROVE_RED ? WRONG : 'drawn').toBe(!PROVE_RED)
   }), TURN_CASE_MS)
 
@@ -2261,13 +2340,13 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
     let shownAtKeys: boolean | null = null
     let queue: Promise<void> = Promise.resolve()
     const started = Date.now()
-    const result = await take(tui, 'carry on please', { stillWanted: () => Date.now() - started < 40_000 }, {
+    const result = await take(tui, kind === 'command' ? keyed() : 'carry on please', { stillWanted: () => Date.now() - started < 40_000 }, {
       write: (d) => {
         const n = writes++
         queue = queue.then(async () => {
           if (n === at) {
             asked = stand!.release(run, kind)
-            if (asked) await until(() => TURN_QUESTIONS[kind].test(tui.shown()), TURN_KEY_LAG_MS)
+            if (asked) await until(() => TURN_QUESTIONS[kind].test(tui.shown()), kind === 'tool' ? TURN_TOOL_SHOWN_MS : TURN_KEY_LAG_MS)
             shownAtKeys = TURN_QUESTIONS[kind].test(tui.shown())
           }
           tui.write(noDelete ? d.replace(TURN_DEL, '') : d)
@@ -2282,9 +2361,325 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
     const stillAsked = TURN_QUESTIONS[kind].test(tui.shown())
     record({ case: `(g) ${kind}, ${where}`, result, asked, writes, shownAtKeys, answered, stillAsked, seen: seen(run), ...(asked === false ? {} : { rows: lastRows(tui) }) })
     expect(asked, 'the question came up as far into the typing as this case asks').toBe(true)
+    if (kind === 'tool') expect(shownAtKeys, 'the tool\'s question was not on screen within the wait, so its keys went before it').toBe(true)
     expect(answered, PROVE_RED && !noDelete ? WRONG : 'nothing was answered').toBe(PROVE_RED && !noDelete)
     expect(stillAsked, 'the question is still there').toBe(true)
+    // The app's text goes unless the question stops it: left unsent for any other cause (a half-drawn screen read as
+    // the user's own text), the case fails. Stopped, it is refused for the question, or taken back to go after the turn,
+    // which the question holds until this case's own clock withdraws it (session-gone).
+    if (!noDelete) expect(result.delivered ? 'sent' : result.reason, 'its text went, or the question stopped it').toMatch(/^(sent|prompt-on-screen|session-gone)$/)
   }), TURN_CASE_MS)
+
+  // ── #880 and #881 (2.1.3-beta.43): a goal, Persistent, a resumed conversation ──
+  // Read on Codex 0.179.0, the version their rows and commands are read from.
+  const GOAL_AT = codexVersionAtLeast(VERSION, '0.179.0')
+  const GOAL_CASE_MS = TURN_CASE_MS * 3
+  const footerOf = (tui: Tui) => codexFooterReading(tui.screen(), codexFooterModels(['gpt-5.5', 'GPT-5.5'], { unlisted: true }))
+  type Footer = (tui: Tui) => ReturnType<typeof footerOf>
+  /** The rows at the foot of the screen, where Codex's footer and its goal mark stand (above them is the conversation). */
+  const footHas = (tui: Tui, words: RegExp) => lastRows(tui).slice(-3).some((r) => words.test(r))
+  const GOAL_MARKS = /Goal paused|Pursuing goal/
+  const writesWorkspace = (c: Record<string, unknown>) => (c.sandbox_policy as { type?: string } | undefined)?.type === 'workspace-write' || JSON.stringify(c.permission_profile ?? null).includes('"access":"write"')
+  /** The record of the conversation that holds `run`: a resumed one is written on in the file it had. */
+  const recordOf = (run: string) => rolloutFiles().find((f) => fs.readFileSync(f, 'utf8').includes(run))
+  const lastContext = (run: string): Record<string, unknown> => fs.readFileSync(recordOf(run)!, 'utf8').split('\n')
+    .flatMap((line) => { try { const o = JSON.parse(line) as { type?: string; payload?: Record<string, unknown> }; return o.type === 'turn_context' && o.payload ? [o.payload] : [] } catch { return [] } }).at(-1) ?? {}
+  /** A model this Codex lists with Persistent (from 0.179.0; its tools go in the request's input). */
+  async function persistentModel() {
+    const pkg = createCodexPackage({})
+    await pkg.setup!.discover()
+    const cat = await pkg.setup!.modelCatalogue!()
+    expect(cat.ok, 'the model list').toBe(true)
+    if (!cat.ok) throw new Error('no model list')
+    const model = cat.models.find((m) => (m.efforts ?? []).includes('persistent'))
+    record({ case: 'a model that lists persistent', model: model?.id ?? null })
+    expect(model, 'a model this Codex lists with persistent').toBeDefined()
+    const footer: Footer = (tui) => codexFooterReading(tui.screen(), codexFooterModels([model!.id, model!.label], { unlisted: true }))
+    return { model: model!, models: cat.models, footer }
+  }
+  /** A line of Codex's typed at the app's door, delivered, then seen in Codex by `read`. */
+  async function line(tui: Tui, name: string, text: string, read: () => boolean): Promise<void> {
+    const result = await take(tui, text, { command: true })
+    const done = result.delivered && await until(read, 30_000)
+    record({ case: `${name}: ${text}`, result, done, footer: footerOf(tui), ...(done ? {} : { title: tui.title(), rows: lastRows(tui) }) })
+    expect(result, `${name}: ${text}`).toEqual({ delivered: true })
+    expect(done, PROVE_RED ? WRONG : `${name}: ${text} is read back from Codex`).toBe(!PROVE_RED)
+  }
+  const pickLevel = (tui: Tui, name: string, level: string, footer: Footer) => line(tui, name, `/model --reasoning=${level}`, () => footer(tui)?.level === level)
+  /** A pick of what Codex may do, read back from the line Codex adds for it. 0.179.0 says a change it hands its own
+   *  server as requested; what the turns then run with is read from the conversation's record. */
+  async function pickPermissions(tui: Tui, name: string, profile: string): Promise<void> {
+    const said = () => tui.shown().split('\n').filter((l) => /Permissions updated to|Permission selection requested:/.test(l)).at(-1)?.trim()
+    const before = said()
+    await line(tui, name, `/permissions ${profile}`, () => said() !== undefined && said() !== before)
+  }
+  /** A text as a broadcast types it, and the request that carries it. */
+  async function says(tui: Tui, name: string, text: string): Promise<void> {
+    const result = await take(tui, text)
+    const came = result.delivered && await until(() => carrying(text).length > 0, 30_000)
+    record({ case: `${name}: broadcast`, result, came, footer: footerOf(tui), ...(came ? {} : { rows: lastRows(tui) }) })
+    expect(result, `${name}: the text`).toEqual({ delivered: true })
+    expect(came, PROVE_RED ? WRONG : `${name}: the text reaches the model`).toBe(!PROVE_RED)
+  }
+  /** #880: a broadcast into the turn that runs now arrives once and whole, and starts no turn of its own. */
+  async function saysInTurn(tui: Tui, name: string, text: string): Promise<void> {
+    const turns = tui.turnContexts().length
+    await says(tui, name, text)
+    await sleep(2_000)
+    const requests = carrying(text)
+    record({ case: `${name}: in the running turn`, requests: requests.length, turns: [turns, tui.turnContexts().length] })
+    expect(requests, `${name}: once`).toHaveLength(1)
+    expect(requests[0].userTexts!.filter((t) => t === text), `${name}: whole`).toHaveLength(1)
+    expect(tui.turnContexts().length, `${name}: the same turn`).toBe(turns)
+  }
+  /** What to read when a step did not happen: the rows drawn and what the stand-in saw last. */
+  const sawLast = (tui: Tui) => ({ rows: lastRows(tui), events: events.slice(-6).map((e) => ({ ev: e.ev, kind: e.kind, run: e.run, tools: e.toolNames })) })
+  /** Keeps the tools the held goal turn was sent, whole, in the run's artifacts, and says where create_goal is among them:
+   *  a tool of its own, or only nested in the free-form exec tool of a code-mode model: named in that exec's declaration,
+   *  or (0.180.0) in a developer message that adds it to the conversation while the declaration stays as it was. */
+  function keepGoalTools(name: string, run: string): void {
+    const held = turnRequests(run).find((e) => e.toolsSent)
+    const sent = held?.toolsSent ?? []
+    const added = (held?.toolUpdates ?? []).filter((text) => /^### `goals__create_goal`/m.test(text))
+    const flat = sent.flatMap((t) => (t.type === 'namespace' ? (t.tools ?? []).map((u) => ({ ...u, namespace: t.name })) : [{ ...t, namespace: undefined as string | undefined }]))
+    const listed = flat.find((t) => t.name === 'create_goal')
+    // A request can list more than one exec: each is read.
+    const execs = flat.filter((t) => t.name === 'exec' && t.type === 'custom')
+    const named = execs.find((t) => t.description?.includes('goals__create_goal'))
+    const where = listed ? `a tool of its own, in ${listed.namespace ?? 'no namespace'}`
+      : named ? `nested in ${named.namespace}:exec, named in its description`
+        : added.length && execs.length ? `nested in ${execs[0].namespace}:exec, added to the conversation by a developer message`
+          : execs.length ? `named by none of the ${execs.length} exec tools` : 'nowhere'
+    record({ case: `${name}: where create_goal is`, where })
+    if (OUT) {
+      fs.mkdirSync(OUT, { recursive: true })
+      fs.writeFileSync(path.join(OUT, `goal-tools-${run}.json`), JSON.stringify({ version: VERSION, os: OS_TAG, run, where, tools: sent, updates: held?.toolUpdates ?? [] }, null, 2))
+    }
+  }
+  /** A goal, set as 0.179.0 sets one where it offers Persistent: bare /goal, the task as a message, and the model's own
+   *  create_goal call. (`/goal` with words sets a goal itself only where the model list holds no Persistent model; here it
+   *  would be sent to the model as plain text.) The conversation must be a resumed one: a new one of 0.179.0 has its
+   *  goal feature off where the model list holds a Persistent model, and no tool of it names a goal. 0.180.0 offers the
+   *  goal tools of such a resumed conversation too, added to the conversation (keepGoalTools). */
+  async function setGoal(tui: Tui, name: string, run: string, footer: Footer): Promise<void> {
+    await line(tui, name, '/goal', () => footer(tui)?.level === 'persistent')
+    await says(tui, name, `p11 probe ${run} keep the notes short`)
+    const task = await until(() => stand!.held(run), 30_000)
+    if (task) keepGoalTools(name, run)
+    const called = task && stand!.release(run, 'goal')
+    const going = called && await until(() => stand!.held(run), 30_000)
+    if (!going) record({ case: `${name}: no goal turn`, task, called, ...sawLast(tui) })
+    expect({ task, called, going }, `${name}: the task's turn, the create_goal call, the goal's turn`).toEqual({ task: true, called: true, going: true })
+    const marked = await until(() => footHas(tui, /Pursuing goal/), 30_000)
+    record({ case: `${name}: a goal set`, marked, ...(marked ? {} : { said: turnRequests(run).flatMap((e) => e.callOutputTexts ?? []).slice(-2) }), rows: lastRows(tui) })
+    expect(marked, `${name}: the goal's mark under the footer`).toBe(true)
+  }
+
+  // Codex's goal marks stand beside its footer. "Finished" needs a model that
+  // closes the goal and "stalled" one that fails: neither is reached here. The
+  // stand-in holds every turn of the goal's run, so it never runs on by itself.
+  it.skipIf(!GOAL_AT)('(j) with a goal at work, paused, resumed, reopened and cleared: picks, a broadcast, a command and a picture go', async () => {
+    const { model, footer } = await persistentModel()
+    const run = 'hold-goal-1'
+    // 0.179.0 starts a NEW conversation with its goal feature off where the model list holds a Persistent model, and a
+    // resumed one keeps it: one plain turn, the CLI stopped, and the conversation started again with resume and its id.
+    let tui = await launch(dirs.work, ['-m', model.id], F6_COLS)
+    const letEnd = async () => {
+      await until(() => stand!.held(run), 10_000)
+      stand!.release(run)
+      expect(await tui.ready(60_000), 'the turn ends').toBe(true)
+    }
+    try {
+      await says(tui, '(j) before', 'p11 probe say-goal-1 go')
+      expect(await tui.ready(60_000), 'the first turn ends').toBe(true)
+      const id = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/.exec(recordOf('say-goal-1')!)![1]
+      await tui.stop()
+      tui = await launch(dirs.work, ['resume', id], F6_COLS)
+      await setGoal(tui, '(j) at work', run, footer)
+      await saysInTurn(tui, '(j) at work', `carry on please,${LF}keep it to 2 lines`)
+      await pickLevel(tui, '(j) at work', 'high', footer)
+      await pickPermissions(tui, '(j) at work', ':workspace')
+
+      await line(tui, '(j) paused', '/goal pause', () => footHas(tui, /Goal paused/))
+      await letEnd()
+      await pickLevel(tui, '(j) paused', 'low', footer)
+      await pickPermissions(tui, '(j) paused', ':read-only')
+      await says(tui, '(j) paused', 'paused and still listening')
+      await letEnd()
+      record({ case: '(j) paused: the turn record', effort: lastContext(run).effort, writes: writesWorkspace(lastContext(run)) })
+      expect({ effort: lastContext(run).effort, writes: writesWorkspace(lastContext(run)) }).toEqual({ effort: 'low', writes: false })
+      if (process.platform === 'win32') {
+        clipboardPicture(true)
+        try {
+          const result = await pasteDoor(tui)
+          const draft = codexComposerDraft(tui.screen(), null)
+          record({ case: '(j) paused: a picture', result, draft })
+          expect(result).toEqual(PROVE_RED ? { outcome: 'no-placeholder' } : { outcome: 'placeholder' })
+          expect(draft, 'the picture stands at the prompt').toContain('[Image#1]')
+        } finally {
+          clipboardPicture(false)
+          tui.write('\u0015')
+        }
+        expect(await tui.ready(15_000), 'the prompt is empty again').toBe(true)
+      }
+
+      await line(tui, '(j) resumed', '/goal resume', () => stand!.held(run))
+      await pickLevel(tui, '(j) resumed', 'medium', footer)
+      await saysInTurn(tui, '(j) resumed', `resumed,${LF}carrying on 3 times`)
+      await line(tui, '(j) paused again', '/goal pause', () => footHas(tui, /Goal paused/))
+      await letEnd()
+
+      // Reopened with its goal paused, Codex asks first: a list, so nothing is typed into it.
+      await tui.stop()
+      tui = await launch(dirs.work, ['resume', id], F6_COLS, (t) => codexDialogShown(t.screen()))
+      await sleep(1_000)
+      await tui.settled()
+      let writes = 0
+      const refused = await submitToCodexComposer('still here', depsOf(tui, { write: (d) => { writes++; tui.write(d) } }), { readyWaitMs: 3_000, whileWorking: 'take' })
+      record({ case: '(j) reopened: the question', reads: readCodexScreen(tui.screen(), null, { title: tui.title() }).screen, result: refused, writes, rows: lastRows(tui) })
+      expect(codexDialogShown(tui.screen()), '"Resume paused goal?" is read as a list').toBe(true)
+      expect({ delivered: refused.delivered, writes }).toEqual({ delivered: false, writes: 0 })
+      // Its second row: leave the goal paused.
+      tui.write('\u001b[B')
+      await sleep(500)
+      tui.write('\r')
+      expect(await tui.ready(30_000), 'the prompt after the question').toBe(true)
+      expect(footHas(tui, /Goal paused/), 'still paused').toBe(true)
+
+      await line(tui, '(j) cleared', '/goal clear', () => !footHas(tui, GOAL_MARKS))
+      await pickLevel(tui, '(j) cleared', 'high', footer)
+      await pickPermissions(tui, '(j) cleared', ':workspace')
+      await says(tui, '(j) cleared', 'no goal now')
+      await letEnd()
+      expect({ effort: lastContext(run).effort, writes: writesWorkspace(lastContext(run)) }).toEqual({ effort: 'high', writes: true })
+      // /compact is refused during a turn, so it goes last and at rest. A request of its own reaches the model, held if it lists tools.
+      await line(tui, '(j) cleared', '/compact', () => { stand!.release(run); return /Context compacted/.test(tui.shown()) })
+    } finally {
+      await tui.stop()
+    }
+  }, GOAL_CASE_MS)
+
+  // The window's own rule builds each press (the Effort menu's Persistent row),
+  // from the footer as the strip reads it and the conversation's record as the
+  // status line reads it.
+  it.skipIf(!GOAL_AT)('(k) Persistent: on, off back to the level before, a broadcast into its turn, off after a resume, a level picked while on, a goal set and cleared', async () => {
+    const { model, models, footer: footerNow } = await persistentModel()
+    const registry = withInstalledCodexModels(registryJson as unknown as ModelRegistry, { version: VERSION, models })
+    const control = codexDescriptor.modelControl!
+    let footer: ReturnType<typeof footerOf> = null
+    const look = (tui: Tui) => { const now = footerNow(tui); if (now) footer = codexFooterAfter(footer, now) }
+    /** A press on the Effort menu's row `id`, as the window makes it. */
+    const press = async (tui: Tui, name: string, id: string, typed: string, level: string, held_: Record<string, unknown> = {}) => {
+      look(tui)
+      const session = { id: 'k', provider: 'codex', createdAt: 1, launchedCliVersion: VERSION, modelName: model.id, codexFooter: footer ?? undefined, ...held_ }
+      const answer = control.applyLevel(registry, session as never, id)
+      expect(answer, `${name}: what the row types`).toEqual({ kind: 'line', line: typed })
+      await line(tui, name, typed, () => footerNow(tui)?.level === level)
+      look(tui)
+    }
+    const turn = async (tui: Tui, text: string) => {
+      expect(await submitToCodexComposer(text, depsOf(tui), { readyWaitMs: 30_000 })).toEqual({ delivered: true })
+      const came = await until(() => carrying(text).length > 0, 30_000)
+      if (!came) record({ case: `(k) no turn: ${text}`, ...sawLast(tui) })
+      expect(came, 'the turn reaches the model').toBe(true)
+      expect(await tui.ready(60_000), 'the turn ends').toBe(true)
+    }
+    const first = await launch(dirs.work, ['-m', model.id])
+    try {
+      await line(first, '(k) before', '/model --reasoning=high', () => footerNow(first)?.level === 'high')
+      await turn(first, 'p11 probe say-persist-1 go')
+      await press(first, '(k) on', 'persistent', '/persistent', 'persistent')
+      await press(first, '(k) off', 'persistent', '/model --reasoning=high', 'high')
+      await press(first, '(k) on again', 'persistent', '/persistent', 'persistent')
+      await turn(first, 'p11 probe say-persist-2 go')
+      await held(first, 'hold-persist-1')
+      await saysInTurn(first, '(k) persistent', `carry on 4${LF}while it runs`)
+      stand!.release('hold-persist-1')
+      expect(await first.ready(60_000), 'the turn ends').toBe(true)
+    } finally {
+      await first.stop()
+    }
+    // The conversation's record, read as the status line reads it.
+    const file = recordOf('say-persist-2')
+    expect(file, 'the conversation was recorded').toBeDefined()
+    const state = newRolloutReadState()
+    for (const l of fs.readFileSync(file!, 'utf8').split('\n')) if (l.trim()) applyRolloutLine(state, l)
+    record({ case: '(k) the record', effort: state.meta?.reasoningEffort, outside: state.meta?.effortOutsideMode })
+    expect({ effort: state.meta?.reasoningEffort, outside: state.meta?.effortOutsideMode }).toEqual({ effort: 'persistent', outside: 'high' })
+    const id = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/.exec(file!)?.[1]
+    expect(id, 'its id').toBeDefined()
+
+    footer = null
+    const again = await launch(dirs.work, ['resume', id!])
+    try {
+      record({ case: '(k) resumed', footer: footerNow(again), rows: lastRows(again) })
+      await press(again, '(k) resumed, off', 'persistent', '/model --reasoning=high', 'high', { reasoningEffortBefore: state.meta!.effortOutsideMode })
+      await press(again, '(k) resumed, on', 'persistent', '/persistent', 'persistent')
+      await press(again, '(k) a level while on', 'low', '/model --reasoning=low', 'low')
+      // Bare /goal turns the mode on; its goal, once cleared, leaves it on.
+      await setGoal(again, '(k) a goal', 'hold-goal-2', footerNow)
+      look(again)
+      await line(again, '(k) a goal cleared', '/goal clear', () => !footHas(again, GOAL_MARKS))
+      stand!.release('hold-goal-2')
+      expect(await again.ready(60_000), 'the turn ends').toBe(true)
+      expect(footerNow(again)?.level, 'still on after the goal is cleared').toBe('persistent')
+      await press(again, '(k) off at the end', 'persistent', '/model --reasoning=low', 'low')
+    } finally {
+      await again.stop()
+    }
+  }, GOAL_CASE_MS)
+
+  // #880 (R8): every text that may go into a turn is typed one way, at an idle prompt too: what that costs there.
+  it('(m) at the idle prompt the one way of typing takes less than a second longer than a plain write', () => withTui(async (tui) => {
+    const took = async (text: string, over: { whileWorking?: 'take' }) => {
+      const from = Date.now()
+      const result = await submitToCodexComposer(text, depsOf(tui), { readyWaitMs: 30_000, ...over })
+      const ms = Date.now() - from
+      expect(result, text).toEqual({ delivered: true })
+      await sleep(1_000)
+      expect(await tui.ready(30_000)).toBe(true)
+      return ms
+    }
+    const plain: number[] = []
+    const oneWay: number[] = []
+    for (const word of ['first', 'second', 'third']) {
+      plain.push(await took(`the ${word} plain write`, {}))
+      oneWay.push(await took(`the ${word} the one way`, { whileWorking: 'take' }))
+    }
+    const middle = (ms: number[]) => [...ms].sort((a, b) => a - b)[1]
+    record({ case: '(m) idle prompt, ms', plain, oneWay, more: middle(oneWay) - middle(plain) })
+    expect(middle(oneWay) - middle(plain), PROVE_RED ? WRONG : 'less than a second longer').toBeLessThan(PROVE_RED ? -60_000 : 1_000)
+  }), TURN_CASE_MS)
+
+  // One conversation, opened with /resume in a wide and then in a narrow
+  // window, with the warning count of a tool server that cannot start.
+  it.skipIf(!GOAL_AT)('(l) opened with /resume in a wide (245 columns) and a narrow (64) window: a pick and a text go, and nothing while the list is open', async () => {
+    const kept = 'p11 probe say-resume-1 keep this one'
+    await withTui(async (tui) => {
+      expect(await submitToCodexComposer(kept, depsOf(tui), { readyWaitMs: 30_000 })).toEqual({ delivered: true })
+      expect(await until(() => carrying(kept).length > 0, 30_000)).toBe(true)
+      expect(await tui.ready(30_000)).toBe(true)
+    })
+    for (const [name, cols, level] of [['wide', 245, 'high'], ['narrow', 64, 'low']] as const) {
+      const tui = await launch(dirs.work, BROKEN_SERVER, cols)
+      try {
+        expect(await submitToCodexComposer('/resume', depsOf(tui), { readyWaitMs: 30_000, command: true })).toEqual({ delivered: true })
+        expect(await until(() => tui.shown().includes('say-resume-1'), 30_000), 'the list of conversations').toBe(true)
+        let writes = 0
+        const since = Date.now()
+        const held = await take(tui, 'carry on please', { stillWanted: () => Date.now() - since < 6_000 }, { write: (d) => { writes++; tui.write(d) } })
+        record({ case: `(l) ${name}: the list open`, held, writes, rows: lastRows(tui) })
+        expect({ delivered: held.delivered, writes }).toEqual(PROVE_RED ? { delivered: true, writes: -1 } : { delivered: false, writes: 0 })
+        tui.write('\r')
+        expect(await tui.ready(60_000), 'the conversation opened').toBe(true)
+        record({ case: `(l) ${name}: opened`, footer: footerOf(tui), warning: WARNING_SHOWN_RE.test(tui.shown()), rows: lastRows(tui) })
+        await pickLevel(tui, `(l) ${name}`, level, footerOf)
+        await says(tui, `(l) ${name}`, `carry on after the resume in a ${name} window`)
+      } finally {
+        await tui.stop()
+      }
+    }
+  }, GOAL_CASE_MS)
 })
 
 // ── CXSB (2.1.3-beta.35): the Windows sandbox on the real TUI ─────────────
@@ -2331,6 +2726,8 @@ describe.skipIf(!LIVE || process.platform !== 'win32')(`the Windows sandbox on t
     if (/'/.test(dirs.work)) throw new Error('the work folder holds a quote')
     fs.writeFileSync(path.join(dirs.codex, 'config.toml'), [
       'model = "gpt-5.5"', 'model_provider = "p11probe"', 'check_for_update_on_startup = false', '',
+      // The offer of a newer model is marked as seen: it can come up after the composer is ready (CI run 51346224860).
+      '[notice.model_migrations]', '"gpt-5.5" = "gpt-6-sol"', '',
       '[model_providers.p11probe]', 'name = "p11 probe"', `base_url = "http://127.0.0.1:${port}/v1"`, 'env_key = "P11_PROBE_KEY"',
       'wire_api = "responses"', 'request_max_retries = 0', 'stream_max_retries = 0', '',
       `[projects.'${dirs.work}']`, 'trust_level = "trusted"', '',
@@ -2338,18 +2735,20 @@ describe.skipIf(!LIVE || process.platform !== 'win32')(`the Windows sandbox on t
     const keep = ['PATH', 'PATHEXT', 'SystemRoot', 'windir', 'ComSpec', 'SystemDrive', 'ProgramFiles', 'ProgramFiles(x86)', 'ProgramW6432', 'CommonProgramFiles', 'CommonProgramFiles(x86)', 'CommonProgramW6432', 'ProgramData', 'NUMBER_OF_PROCESSORS', 'PROCESSOR_ARCHITECTURE', 'PROCESSOR_IDENTIFIER', 'OS', 'USERNAME', 'USERDOMAIN', 'COMPUTERNAME']
     const env: Record<string, string> = {}
     for (const k of keep) { const v = process.env[k]; if (v) env[k] = v }
-    Object.assign(env, { HOME: dirs.home, USERPROFILE: dirs.home, APPDATA: dirs.appdata, LOCALAPPDATA: dirs.localappdata, CODEX_HOME: dirs.codex, TEMP: dirs.tmp, TMP: dirs.tmp, P11_PROBE_KEY: 'p11-probe-placeholder-not-a-key' })
+    Object.assign(env, { HOME: dirs.home, USERPROFILE: dirs.home, APPDATA: dirs.appdata, LOCALAPPDATA: dirs.localappdata, CODEX_HOME: dirs.codex, TEMP: dirs.tmp, TMP: dirs.tmp, P11_PROBE_KEY: 'p11-probe-placeholder-not-a-key', ...NO_GIT_ASK })
     const args = [...codexLeadingFlags({ permissionsPreset: 'standard' }), ...entry, '-c', CODEX_DAEMON_AUTO_START_OFF]
     const argv = [path.join(path.dirname(BIN), 'node_modules', '@openai', 'codex', 'bin', 'codex.js'), ...args]
     const term = new Terminal({ cols: F6_COLS, rows: F6_ROWS, allowProposedApi: true, scrollback: 0 })
     let exit: number | null = null
-    const child: IPty = spawnPty(process.execPath, argv, { name: 'xterm-256color', cols: F6_COLS, rows: F6_ROWS, cwd: dirs.work, env, ...f6PtyOptions().options })
+    const child: IPty = startTerminal(spawnPty, process.execPath, argv, { name: 'xterm-256color', cols: F6_COLS, rows: F6_ROWS, cwd: dirs.work, env, ...f6PtyOptions().options })
     child.onData((d) => { term.write(d) })
     child.onExit(({ exitCode }) => { exit = exitCode })
     const shot = async (): Promise<ScreenLine[]> => { await new Promise<void>((r) => term.write('', r)); return readXtermScreen(term) }
     let sandbox: string | null = null
     let ready = false
     let lines: ScreenLine[] = []
+    /** How the terminal stood when this start was over, read before it is stopped (#870). */
+    let stands = ''
     const answered = new Map<string, number>()
     try {
       const end = Date.now() + SBX_READY_MS
@@ -2376,17 +2775,18 @@ describe.skipIf(!LIVE || process.platform !== 'win32')(`the Windows sandbox on t
         }
       }
     } finally {
+      stands = howItStands(child)
       try { child.kill() } catch { /* ended */ }
       await sleep(500)
       try { term.dispose() } catch { /* gone */ }
       try { fs.rmSync(base, { recursive: true, force: true }) } catch { /* a leftover temp folder is harmless */ }
     }
     const rows = lines.map((l) => l.text).filter((t) => t.trim() !== '').slice(-14)
-    const reading = { label, args: args.filter((a) => a !== '-c'), sandbox, ready, exit, answered: Object.fromEntries(answered) }
+    const reading = { label, stands, args: args.filter((a) => a !== '-c'), sandbox, ready, exit, answered: Object.fromEntries(answered) }
     readings.push({ ...reading, rows })
     note(`sandbox TUI ${JSON.stringify(reading)}`)
     if (!ready) note(`sandbox TUI ${label} screen: ${JSON.stringify(rows)}`)
-    return { sandbox, ready, rows, exit }
+    return { sandbox, ready, rows: [stands, ...rows], exit }
   }
 
   it('without the entry (the launch before this fix): reported; a sandbox screen it shows is read as one of its three', async () => {
@@ -2449,6 +2849,8 @@ describe.skipIf(!LIVE)(`a question Codex asks and a command it keeps running (${
   let child: IPty | null = null
   let exited: number | null = null
   let title: string | null = null
+  /** The title as the app reads it for a wait (a spinner frame left standing is no turn): a clock for each start. */
+  let titles = createCodexTitleWatch()
   let base = ''
   let recordFile = ''
   let routed = 0
@@ -2458,10 +2860,12 @@ describe.skipIf(!LIVE)(`a question Codex asks and a command it keeps running (${
   const settled = () => new Promise<boolean>((r) => { if (!term) { r(false); return } term.write('', () => r(true)) })
   const screen = (): ScreenLine[] => (term ? readXtermScreen(term) : [])
   const rowsShown = (): string[] => screen().map((l) => l.text).filter((t) => t.trim() !== '').slice(-14)
+  /** A case's message when the start gave no composer: how its terminal stands comes first (#870). */
+  const notReady = (): string => `${howItStands(child)}: Codex did not reach its ready composer`
   const write = (data: string) => { questionScreenKey('tools', data); child?.write(data) }
   const record = (r: Record<string, unknown>) => { readings.push(r); note(`tools ${JSON.stringify(r)}`) }
   const records = (): Array<Record<string, unknown>> => (fs.existsSync(recordFile)
-    ? fs.readFileSync(recordFile, 'utf8').split('\n').filter((l) => l !== '').map((l) => JSON.parse(l) as Record<string, unknown>)
+    ? wholeJsonLines(fs.readFileSync(recordFile, 'utf8'))
     : [])
   const recorded = (event: string, tool: string) => records().find((r) => r.hook_event_name === event && r.tool_name === tool) ?? null
   const codexFacts = new CodexProvider()
@@ -2486,7 +2890,7 @@ describe.skipIf(!LIVE)(`a question Codex asks and a command it keeps running (${
       await sleep(100)
     }
   }
-  const emptyComposer = () => { const r = readCodexScreen(screen(), null, { title }); return r.screen === 'ready' && r.text === '' }
+  const emptyComposer = () => { const r = readCodexScreen(screen(), null, { title: titles.read(title) }); return r.screen === 'ready' && r.text === '' }
   async function ready(ms: number): Promise<boolean> {
     const end = Date.now() + ms
     while (Date.now() < end && exited === null) {
@@ -2557,7 +2961,7 @@ describe.skipIf(!LIVE)(`a question Codex asks and a command it keeps running (${
     for (const k of keep) { const v = process.env[k]; if (v) env[k] = v }
     Object.assign(env, {
       HOME: dirs.home, USERPROFILE: dirs.home, APPDATA: dirs.appdata, LOCALAPPDATA: dirs.localappdata, CODEX_HOME: dirs.codex,
-      TEMP: dirs.tmp, TMP: dirs.tmp, P11_PROBE_KEY: 'p11-probe-placeholder-not-a-key',
+      TEMP: dirs.tmp, TMP: dirs.tmp, P11_PROBE_KEY: 'p11-probe-placeholder-not-a-key', ...NO_GIT_ASK,
     })
     if (process.platform !== 'win32') Object.assign(env, { TMPDIR: dirs.tmp, TERM: 'xterm-256color', XDG_CONFIG_HOME: path.join(dirs.home, '.config') })
     await startCodex([])
@@ -2570,6 +2974,8 @@ describe.skipIf(!LIVE)(`a question Codex asks and a command it keeps running (${
       ...rights, '',
       '[features]', 'default_mode_request_user_input = true', 'multi_agent = true', '',
       '[notice]', 'hide_full_access_warning = true', '',
+      // The offer of a newer model is marked as seen: it can come up after the composer is ready (CI run 51346224860).
+      '[notice.model_migrations]', '"gpt-5.5" = "gpt-6-sol"', '',
       '[model_providers.p11probe]', 'name = "p11 probe"', `base_url = "http://127.0.0.1:${port}/v1"`, 'env_key = "P11_PROBE_KEY"',
       'wire_api = "responses"', 'request_max_retries = 0', 'stream_max_retries = 0', '',
       `[projects.'${dirs.work}']`, 'trust_level = "trusted"', '',
@@ -2577,7 +2983,10 @@ describe.skipIf(!LIVE)(`a question Codex asks and a command it keeps running (${
   }
 
   /** Codex in the work folder with the recording hooks, at its ready composer
-   *  (the screens before it answered). */
+   *  (the screens before it answered). Its review of the hooks is owed at every
+   *  start, as writeConfig leaves no trust record, and it can come up after the
+   *  composer is ready and cover it (CI run 51395443022): so no start counts
+   *  as ready before the review was answered. */
   async function startCodex(more: string[]): Promise<void> {
     started = false
     exited = null
@@ -2588,10 +2997,11 @@ describe.skipIf(!LIVE)(`a question Codex asks and a command it keeps running (${
     term = new Terminal({ cols: F6_COLS, rows: F6_ROWS, allowProposedApi: true, scrollback: 0 })
     term.onTitleChange((t) => { title = t })
     term.onData((d) => { child?.write(d) })
-    child = spawnPty(file, argv, { name: 'xterm-256color', cols: F6_COLS, rows: F6_ROWS, cwd: dirs.work, env, ...f6PtyOptions().options })
+    child = startTerminal(spawnPty, file, argv, { name: 'xterm-256color', cols: F6_COLS, rows: F6_ROWS, cwd: dirs.work, env, ...f6PtyOptions().options })
     // The app's own reading of this run, as its terminal receives it.
     codexFacts.runScreen.open('tools', { cols: F6_COLS, rows: F6_ROWS, write: () => {}, current: () => true, clamp: (d) => d })
-    child.onData((d) => { term?.write(d); codexFacts.runScreen.feed('tools', d); questionScreenOutput('tools') })
+    titles = createCodexTitleWatch()
+    child.onData((d) => { term?.write(d); titles.feed(d); codexFacts.runScreen.feed('tools', d); questionScreenOutput('tools') })
     // Only the running one: an ended one that reports late says nothing of it.
     const own = child
     child.onExit(({ exitCode }) => { if (child === own) exited = exitCode })
@@ -2604,18 +3014,23 @@ describe.skipIf(!LIVE)(`a question Codex asks and a command it keeps running (${
       write(keys)
       return true
     }
+    /** Enter has gone on the review's Trust all. */
+    let trusted = false
     while (Date.now() < end && exited === null) {
       await sleep(300)
       await settled()
       const text = screen().map((l) => l.text).join('\n')
       // Codex's review of the app's hooks: its second option, Trust all and continue.
-      if (/Hooks need review/.test(text)) { if (answer('hooks', /^\s*[\u203a\u00bb>]\s*2[.)]\s*Trust all/m.test(text) ? '\r' : '\u001b[B')) { await sleep(1_200); continue } }
+      if (/Hooks need review/.test(text)) {
+        const onTrustAll = /^\s*[\u203a\u00bb>]\s*2[.)]\s*Trust all/m.test(text)
+        if (answer('hooks', onTrustAll ? '\r' : '\u001b[B')) { trusted ||= onTrustAll; await sleep(1_200); continue }
+      }
       if (/Use existing model/i.test(text)) { if (answer('offer', /^\s*[\u203a\u00bb>]\s*\d[.)]\s*Use existing model/im.test(text) ? '\r' : '\u001b[B')) { await sleep(1_200); continue } }
       if (/trust the contents|allow Codex to work in this folder|Do you trust|Trust this folder/i.test(text)) { if (answer('trust', '\r')) { await sleep(1_200); continue } }
       if (/[Pp]ress [Ee]nter to continue/.test(text)) { if (answer('enter', '\r')) { await sleep(1_200); continue } }
-      if (await ready(1_000)) { started = true; break }
+      if (trusted && await ready(1_000)) { started = true; break }
     }
-    note(`tools start: ${started ? 'the composer is ready' : `no ready composer (exit ${exited ?? 'none'})`}; answered ${JSON.stringify(Object.fromEntries(answered))}`)
+    note(`tools start: ${started ? 'the composer is ready' : `${howItStands(child)}: no ready composer`}; answered ${JSON.stringify(Object.fromEntries(answered))}`)
     if (!started) note(`tools screen: ${JSON.stringify(rowsShown())}`)
   }
 
@@ -2636,7 +3051,7 @@ describe.skipIf(!LIVE)(`a question Codex asks and a command it keeps running (${
   }, 30_000)
 
   it('a question Codex asks: its PreToolUse names request_user_input, the app raises Needs you, and the answer\'s PostToolUse clears it', async () => {
-    expect(started, 'Codex reached its ready composer').toBe(true)
+    expect(started, notReady()).toBe(true)
     await say('ask-question-1')
     const call = await callOf('ask-question-1')
     record({ case: 'question: the call', call, rows: call ? undefined : rowsShown() })
@@ -2663,7 +3078,7 @@ describe.skipIf(!LIVE)(`a question Codex asks and a command it keeps running (${
   }, TOOL_CASE_MS)
 
   it('a reply that quotes Codex\'s background line counts no background terminal', async () => {
-    expect(started, 'Codex reached its ready composer').toBe(true)
+    expect(started, notReady()).toBe(true)
     await say('quote-footer-1')
     await until(() => screen().some((l) => l.text.includes('/stop to close')), 30_000)
     expect(await ready(30_000), JSON.stringify(rowsShown())).toBe(true)
@@ -2676,7 +3091,7 @@ describe.skipIf(!LIVE)(`a question Codex asks and a command it keeps running (${
     ['one command left running', 'bg-run-1', 1],
     ['a second command left running', 'bg-run-2', 2],
   ] as const)('%s: counted in the status row while the turn runs, and on Codex\'s own line after it', async (_name, run, want) => {
-    expect(started, 'Codex reached its ready composer').toBe(true)
+    expect(started, notReady()).toBe(true)
     await say(run)
     const call = await callOf(run)
     expect(call?.step, eventsOf(run)).toBe('call')
@@ -2691,7 +3106,7 @@ describe.skipIf(!LIVE)(`a question Codex asks and a command it keeps running (${
   }, TOOL_CASE_MS)
 
   it('a narrow pane gives the number it still shows, or none', async () => {
-    expect(started, 'Codex reached its ready composer').toBe(true)
+    expect(started, notReady()).toBe(true)
     const got: Array<[number, number]> = []
     for (const cols of [40, 20, F6_COLS]) {
       child?.resize(cols, F6_ROWS)
@@ -2729,7 +3144,7 @@ describe.skipIf(!LIVE)(`a question Codex asks and a command it keeps running (${
     }, F6_READY_MS + 60_000)
 
     it('of the main agent: Needs you from its PermissionRequest, and gone once it is answered', async () => {
-      expect(started, 'Codex reached its ready composer').toBe(true)
+      expect(started, notReady()).toBe(true)
       const from = records().length
       const after = since(from)
       await say('approve-cmd-1')
@@ -2748,7 +3163,7 @@ describe.skipIf(!LIVE)(`a question Codex asks and a command it keeps running (${
     }, TOOL_CASE_MS)
 
     it('Esc at it (declined): what Codex says of it, and the mark gone with no further prompt', async () => {
-      expect(started, 'Codex reached its ready composer').toBe(true)
+      expect(started, notReady()).toBe(true)
       const from = records().length
       const after = since(from)
       await say('deny-cmd-1')
@@ -2773,7 +3188,7 @@ describe.skipIf(!LIVE)(`a question Codex asks and a command it keeps running (${
     }, TOOL_CASE_MS)
 
     it('of an agent it spawned: Needs you stays through the main agent\'s turn end, and goes once answered', async () => {
-      expect(started, 'Codex reached its ready composer').toBe(true)
+      expect(started, notReady()).toBe(true)
       const from = records().length
       const after = since(from)
       await say('spawn-sub-1')
@@ -2808,8 +3223,8 @@ describe.skipIf(!LIVE)(`a question Codex asks and a command it keeps running (${
     }
 
     it.each([['the main agent', 'approve-slow-1', 1], ['an agent it spawned', 'spawn-slow-1', 2]] as const)('an approved command of %s runs on: the mark goes while it still runs', async (_who, run, n) => {
-      expect(started, 'Codex reached its ready composer').toBe(true)
-      expect(await ready(60_000), JSON.stringify(rowsShown())).toBe(true)
+      expect(started, notReady()).toBe(true)
+      expect(await ready(60_000), JSON.stringify([title, rowsShown()])).toBe(true)
       const from = records().length
       const after = since(from)
       await say(run)
@@ -2831,8 +3246,8 @@ describe.skipIf(!LIVE)(`a question Codex asks and a command it keeps running (${
     }, TOOL_CASE_MS)
 
     it('two spawned agents ask, one after the other: the mark stands in between and at the second', async () => {
-      expect(started, 'Codex reached its ready composer').toBe(true)
-      expect(await ready(60_000), JSON.stringify(rowsShown())).toBe(true)
+      expect(started, notReady()).toBe(true)
+      expect(await ready(60_000), JSON.stringify([title, rowsShown()])).toBe(true)
       const from = records().length
       await say('spawn-two-1')
       const call = await callOf('spawn-two-1')
@@ -2875,7 +3290,7 @@ describe.skipIf(!LIVE)(`a question Codex asks and a command it keeps running (${
       }, F6_READY_MS + 60_000)
 
       it('no question is shown, and the mark goes once a letter is typed and deleted', async () => {
-        expect(started, 'Codex reached its ready composer').toBe(true)
+        expect(started, notReady()).toBe(true)
         const from = records().length
         const after = since(from)
         await say('refused-cmd-1')

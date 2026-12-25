@@ -51,6 +51,7 @@ import { ASK_CLAUDE_OFF, isAskConductorBlocked, askConductorProviderNow, askCond
 import { useSettingsStore, DEFAULT_SETTINGS } from '../../../src/renderer/stores/settingsStore'
 
 const ptyWrite = vi.fn()
+const handOff = vi.fn(async (_args: unknown) => ({ delivered: true }))
 function setApi(workspace: string | null | (() => Promise<never>)) {
   ;(globalThis as any).window.electronAPI = {
     help: {
@@ -59,6 +60,7 @@ function setApi(workspace: string | null | (() => Promise<never>)) {
         : () => Promise.resolve(workspace),
     },
     pty: { write: ptyWrite },
+    askConductor: { handOff },
   }
 }
 
@@ -69,6 +71,7 @@ describe('launchAskConductor', () => {
     markSessionForResumePicker.mockClear()
     addConfig.mockClear()
     ptyWrite.mockClear()
+    handOff.mockClear()
     _resetAskLaunchForTest()
     setApi('C:/res/help')
   })
@@ -118,8 +121,9 @@ describe('launchAskConductor', () => {
     expect(useSessionStore.getState().sessions).toHaveLength(1)
     expect(useSessionStore.getState().activeSessionId).toBe(first)
     // The env route is spawn-time only, so a running session is handed the
-    // question the way a command button hands one over.
-    expect(ptyWrite).toHaveBeenCalledWith(first, 'second question\r')
+    // question through main.
+    await vi.waitFor(() => expect(handOff).toHaveBeenCalledWith({ sessionId: first, question: 'second question' }))
+    expect(ptyWrite).not.toHaveBeenCalled()
   })
 
   it('does not write to the PTY when refocusing with no question', async () => {
@@ -154,6 +158,30 @@ describe('launchAskConductor', () => {
     expect(s.ptyExited).toBeUndefined()
     expect(s.createdAt).toBeGreaterThanOrEqual(createdAt)
     expect(useSessionStore.getState().activeSessionId).toBe(first)
+  })
+
+  it('writes no question into an Ask tab whose start was refused: it has no process, so it is started again with it', async () => {
+    const first = await launchAskConductor()
+    useSessionStore.getState().updateSession(first, { neverStarted: true })
+    ptyWrite.mockClear()
+
+    expect(await launchAskConductor('my question')).toBe(first)
+
+    expect(ptyWrite).not.toHaveBeenCalled()
+    expect(useSessionStore.getState().sessions).toHaveLength(1)
+    expect(useSessionStore.getState().sessions[0].askPrompt).toBe('my question')
+  })
+
+  it('a refused Ask tab asked, then opened again with no question before its view starts, keeps the question', async () => {
+    const first = await launchAskConductor()
+    useSessionStore.getState().updateSession(first, { neverStarted: true })
+    await launchAskConductor('my question')
+
+    expect(await launchAskConductor()).toBe(first)
+
+    expect(useSessionStore.getState().sessions[0].askPrompt).toBe('my question')
+    // It is being started again: it reads as a tab with a process on the way.
+    expect(useSessionStore.getState().sessions[0].neverStarted).toBeUndefined()
   })
 
   it('revives a dead Ask session even with no question, and does not duplicate it', async () => {
@@ -245,10 +273,10 @@ describe('launchAskConductor', () => {
     const [id] = await Promise.all([a, b])
 
     // The first question rides the spawn env (askPrompt); the second cannot,
-    // because the spawn already happened -- so it goes over the PTY, exactly as
-    // it would for a click that arrived a second later.
+    // because the spawn already happened -- so it is handed over through main,
+    // exactly as it would be for a click that arrived a second later.
     expect(useSessionStore.getState().sessions[0].askPrompt).toBe('first question')
-    expect(ptyWrite).toHaveBeenCalledWith(id, 'second question' + '\r')
+    await vi.waitFor(() => expect(handOff).toHaveBeenCalledWith({ sessionId: id, question: 'second question' }))
   })
 
   it('yields to an ask session added by anything else during the await', async () => {
@@ -271,7 +299,7 @@ describe('launchAskConductor', () => {
 
     expect(useSessionStore.getState().sessions.filter((x) => x.kind === 'ask')).toHaveLength(1)
     expect(id).toBe('other-ask-session')
-    expect(ptyWrite).toHaveBeenCalledWith('other-ask-session', 'mine' + '\r')
+    await vi.waitFor(() => expect(handOff).toHaveBeenCalledWith({ sessionId: 'other-ask-session', question: 'mine' }))
   })
 
   it('does not latch a failure: a later click can still launch', async () => {
@@ -294,9 +322,10 @@ describe('launchAskConductor with neither assistant on (Claude Code off, Codex n
     useSessionStore.setState({ sessions: [], activeSessionId: null, isRestoring: false })
     useAskErrorStore.setState({ error: null })
     ptyWrite.mockClear()
+    handOff.mockClear()
     workspace.mockClear()
     _resetAskLaunchForTest()
-    ;(globalThis as any).window.electronAPI = { help: { workspace }, pty: { write: ptyWrite } }
+    ;(globalThis as any).window.electronAPI = { help: { workspace }, pty: { write: ptyWrite }, askConductor: { handOff } }
     useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS, claudeEnabled: false } })
   })
   afterEach(() => {
@@ -327,6 +356,7 @@ describe('launchAskConductor with neither assistant on (Claude Code off, Codex n
     useSessionStore.setState({ sessions: [live], activeSessionId: null })
     expect(await launchAskConductor('typed?')).toBe('')
     expect(ptyWrite).not.toHaveBeenCalled()
+    expect(handOff).not.toHaveBeenCalled()
     expect(useSessionStore.getState().activeSessionId).toBeNull()
 
     const dead = { ...live, id: 'ask-dead', ptyExited: true, createdAt: 5 }
@@ -367,9 +397,10 @@ describe('launchAskConductor picks the assistant (P4.3)', () => {
     useSessionStore.setState({ sessions: [], activeSessionId: null, isRestoring: false })
     useAskErrorStore.setState({ error: null })
     ptyWrite.mockClear()
+    handOff.mockClear()
     workspace.mockClear()
     _resetAskLaunchForTest()
-    ;(globalThis as any).window.electronAPI = { help: { workspace }, pty: { write: ptyWrite } }
+    ;(globalThis as any).window.electronAPI = { help: { workspace }, pty: { write: ptyWrite }, askConductor: { handOff } }
   })
   afterEach(() => {
     useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS } })
@@ -428,7 +459,7 @@ describe('launchAskConductor picks the assistant (P4.3)', () => {
     set({ ...BOTH, askConductorProvider: 'codex' })
     useSessionStore.setState({ sessions: [{ id: 'ask', kind: 'ask', label: ASK_LABEL, workingDirectory: 'C:/res/help', model: '', color: '', status: 'idle', createdAt: 1, sessionType: 'local', provider: 'claude' } as never] })
     expect(await launchAskConductor('q')).toBe('ask')
-    expect(ptyWrite).toHaveBeenCalledWith('ask', 'q\r')
+    await vi.waitFor(() => expect(handOff).toHaveBeenCalledWith({ sessionId: 'ask', question: 'q' }))
     expect(only().provider).toBe('claude')
     // A live tab is not a start: the folder is not rebuilt under it.
     expect(workspace).not.toHaveBeenCalled()
@@ -439,6 +470,7 @@ describe('launchAskConductor picks the assistant (P4.3)', () => {
     useSessionStore.setState({ sessions: [{ id: 'ask', kind: 'ask', label: ASK_LABEL, workingDirectory: 'C:/res/help', model: '', color: '', status: 'idle', createdAt: 1, sessionType: 'local', provider: 'claude' } as never], activeSessionId: null })
     expect(await launchAskConductor('typed?')).toBe('')
     expect(ptyWrite).not.toHaveBeenCalled()
+    expect(handOff).not.toHaveBeenCalled()
     expect(useAskErrorStore.getState().error).toBe('The open Ask Conductor tab runs on Claude Code, which is off. Turn it on in Settings, Accounts, or close the tab and ask again.')
     expect(useSessionStore.getState().activeSessionId).toBeNull()
     // With no question, the pill still takes the user to the tab.
@@ -467,7 +499,7 @@ describe('the notice state (P4.3)', () => {
     _resetAskLaunchForTest()
     useSessionStore.setState({ sessions: [], activeSessionId: null, isRestoring: false })
     useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS } })
-    ;(globalThis as any).window.electronAPI = { help: { workspace: () => Promise.resolve('C:/res/help') }, pty: { write: ptyWrite } }
+    ;(globalThis as any).window.electronAPI = { help: { workspace: () => Promise.resolve('C:/res/help') }, pty: { write: ptyWrite }, askConductor: { handOff } }
   })
 
   it('a first launch keeps its question against the new session; a new question replaces it and clears the last notice', async () => {
@@ -514,15 +546,17 @@ describe('the notice state (P4.3)', () => {
     for (const l of lines) expect(l).toMatch(/^Your question was not sent: \S/)
     expect(new Set(lines).size).toBe(reasons.length)
     for (const l of lines) expect(l).toMatch(/^[\x20-\x7e]*$/)
+    // A question to either assistant gets these (2.1.3-beta.43), so none names one.
+    for (const l of lines) expect(l).not.toMatch(/codex|claude/i)
     expect(askNoticeText({ sessionId: 's', kind: 'removed', count: 1 })).toBe('Codex cannot take emoji or some rare characters typed into its prompt; 1 removed from your question.')
   })
 
-  it('[host] not drawn: the question could not be confirmed, and if it is still in Codex\'s prompt the user sends or clears it (ADR-009 residuals, review R-8)', () => {
+  it('[host] not drawn: the question could not be confirmed, and if it is still in the prompt the user sends or clears it (ADR-009 residuals, review R-8)', () => {
     // Since the take-back needs a reading, an unconfirmed question can still be
-    // sitting in Codex's prompt; most often it was taken back, so the line
+    // sitting in the prompt; most often it was taken back, so the line
     // never says either for certain.
     const line = askNoticeText({ sessionId: 's', kind: 'not-delivered', reason: 'not-drawn' })
-    expect(line).toBe('Your question was not sent: the app could not confirm it in Codex\'s prompt. If it is still there, send it or clear it in the Ask tab.')
+    expect(line).toBe('Your question was not sent: the app could not confirm it in the prompt. If it is still there, send it or clear it in the Ask tab.')
     expect(line).not.toMatch(/never appeared/)
   })
 

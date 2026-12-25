@@ -45,10 +45,9 @@ export interface SavedUpdateChannel {
 }
 
 /**
- * The update channel in effect: what the updater asks, what the verbose
- * logging baseline follows, and what the Beta chip, the footer pill, Settings
- * and the Review page show. Main and the renderer both
- * use this, so they cannot disagree.
+ * The update channel in effect: what the updater asks, and what the Beta chip,
+ * the footer pill, Settings and the Review page show. Main and the renderer
+ * both use this, so they cannot disagree.
  *
  *   - A choice the user made (`updateChannelChosen`) is kept, either way.
  *   - Otherwise a saved `beta` stays beta: choices made before the flag

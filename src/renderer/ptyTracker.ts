@@ -7,6 +7,18 @@ import { partnerPtyIdOf, PARTNER_PLACES } from '../shared/multi-spawn-rule'
 const spawnedPtys = new Map<string, number>()
 let lastToken = 0
 
+/** Session ids whose current start found a session running already and attached to it (kept over an update here, or kept on its machine). */
+const takenOver = new Set<string>()
+
+/** The session's current start took over a running session (2.1.3-beta.43, #877): its card is to have the status it had before. */
+export function markTakenOver(sessionId: string): void {
+  takenOver.add(sessionId)
+}
+
+export function isTakenOver(sessionId: string): boolean {
+  return takenOver.has(sessionId)
+}
+
 export function hasSpawned(sessionId: string): boolean {
   return spawnedPtys.has(sessionId)
 }
@@ -19,6 +31,7 @@ export function hasSpawned(sessionId: string): boolean {
 export function markSpawned(sessionId: string): number {
   const token = ++lastToken
   spawnedPtys.set(sessionId, token)
+  takenOver.delete(sessionId)
   for (const listener of [...spawnListeners]) {
     try { listener(sessionId) } catch { /* a listener never stops a start */ }
   }
@@ -49,15 +62,17 @@ export function isCurrentSpawn(sessionId: string, token: number | undefined): bo
 
 export function clearSpawned(sessionId: string): void {
   spawnedPtys.delete(sessionId)
+  takenOver.delete(sessionId)
 }
 
 /** `restart`: a Restart ends the session's processes (their next ones
- *  follow, the hidden one when its view is shown), so main does not take
+ *  follow, a hidden partner's when its view is shown), so main does not take
  *  their exits as the session's end (P3.16a round 2, Q5). Absent: a close.
  *  `keepPartner` (with `restart`): a partner terminal
  *  that runs is left running (a tab that starts again on its own). */
 export function killSessionPty(sessionId: string, opts: { restart?: boolean; keepPartner?: boolean } = {}): void {
   spawnedPtys.delete(sessionId)
+  takenOver.delete(sessionId)
   // Closed, or restarted afresh: a start-ended report kept for a view that
   // never listened belongs to the run that is going (utils/spawnEndNotice).
   forgetSpawnEnd(sessionId)

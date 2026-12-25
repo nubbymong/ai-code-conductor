@@ -15,20 +15,12 @@
  * last start failed, and whether a relaunch is under way. Every change of
  * that state is told to the Services view (`changed`).
  *
- * 2.1.3-beta.38 (Agent tools and Services events): it also keeps the row's
- * log, in the supervised rows' shape and under their cap (a start that
- * worked, with its port; a start that failed, with the reason the row shows;
- * Relaunch asked; relaunched; stopped), the count of the relaunches that
- * worked (the row's Restarts) and the time of its last start (the row's Up).
- * The server stops only at quit, or by itself on an error once listening;
- * the keeper sees the second at its next read, and logs it once, stamped with
- * that read's time: nothing tells it when the server stopped.
- *
- * The panel draws a line as its code, then its message, so a message adds only
- * what its code does not say ("started" + "on port 19333").
+ * 2.1.3-beta.38 (Agent tools and Services events): it also keeps the count of
+ * the relaunches that worked (the row's Restarts) and the time of its last
+ * start (the row's Up). The server stops only at quit, or by itself on an
+ * error once listening; the row's state line says it. The app log has one
+ * line for a start, a start that failed and a Relaunch asked (#849).
  */
-import { SERVICE_ID, SERVICE_LOG_CAP } from '../../shared/service-health'
-import type { ServiceLogEntry } from '../../shared/service-health'
 import type { McpServerState, ServiceRestartResult } from './service-registry'
 
 export interface McpKeeperDeps {
@@ -85,29 +77,6 @@ export function createMcpKeeper(deps: McpKeeperDeps): McpKeeper {
   let startedAt: number | null = null
   /** The relaunches that worked. */
   let restarts = 0
-  /** The server was up when the keeper last looked: a read that finds it
-   *  gone logs one stopped line. */
-  let up = false
-  /** The port of the last start that worked: a stopped line names it. */
-  let lastPort = 0
-  const log: ServiceLogEntry[] = []
-
-  const note = (level: ServiceLogEntry['level'], code: string, message: string) => {
-    log.push({ ts: now(), serviceId: SERVICE_ID.mcp, level, code, message })
-    if (log.length > SERVICE_LOG_CAP) log.splice(0, log.length - SERVICE_LOG_CAP)
-  }
-
-  /** Whether the server runs now; one that stopped since the keeper last
-   *  saw it up is logged here, once. */
-  const look = (): boolean => {
-    const running = deps.running()
-    if (up && !running) {
-      up = false
-      note('warn', 'stopped', `on port ${lastPort}`)
-    }
-    return running
-  }
-
   const tell = () => {
     // A push that fails has no caller to catch it: logged, never thrown.
     try { deps.changed() } catch (err) { deps.logError?.('[mcp] Services push after the MCP server start failed:', err) }
@@ -121,20 +90,14 @@ export function createMcpKeeper(deps: McpKeeperDeps): McpKeeper {
       await deps.start(port)
       startError = null
       startedAt = now()
-      up = true
-      lastPort = port
       if (why === 'relaunch') {
         restarts++
         deps.logInfo?.(`[mcp] Conductor MCP server relaunched on port ${port}`)
-        note('info', 'relaunched', `on port ${port}`)
-      } else {
-        note('info', 'started', `on port ${port}`)
       }
       return true
     } catch (err) {
       deps.logError?.(`[main] Conductor MCP server ${why === 'launch' ? 'startup' : 'relaunch'} failed: ${(err as { message?: unknown } | null)?.message ?? err}`)
       startError = { message: mcpStartReason(err, port), ts: now() }
-      note('error', 'start-failed', startError.message)
       return false
     }
   }
@@ -147,9 +110,10 @@ export function createMcpKeeper(deps: McpKeeperDeps): McpKeeper {
 
     relaunch: () => {
       if (relaunching) return { ok: false, reason: 'busy' }
-      if (look()) return { ok: false, reason: 'running' }
+      if (deps.running()) return { ok: false, reason: 'running' }
       relaunching = true
-      note('info', 'relaunch', 'asked')
+      // The one event here the state line cannot say (the others are the row's states, and the lines of a start).
+      deps.logInfo?.('[mcp] Conductor MCP server relaunch asked')
       // The wrapper's port is set only by a start that worked; reset it, so
       // this start is not taken for one already running.
       deps.resetPort()
@@ -162,13 +126,12 @@ export function createMcpKeeper(deps: McpKeeperDeps): McpKeeper {
     },
 
     state: () => ({
-      running: look(),
+      running: deps.running(),
       port: deps.listeningPort(),
       startError,
       relaunching,
       startedAt,
       restarts,
-      log: [...log],
     }),
   }
 }

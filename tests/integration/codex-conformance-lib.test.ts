@@ -10,7 +10,7 @@ import {
   argvShape, flagsMissingFromHelp, helpNamesSubcommand, disabledFeatures, expectedVersion,
   REVIEWED_HELP_DIFFERENCES, RUN_PATH_NAMES, withRunPaths, expectedOnPlatform, withoutLastStdoutLine,
   OFF_LIST_KEY, LEGACY_LIST_FROM_VERSION, offListKeyProblem, stderrSaid,
-  passedNames, warningLines, appWarnings, ALLOWED_APP_WARNINGS, warningProblems, panelWarnings,
+  passedNames, warningLines, appWarnings, ALLOWED_APP_WARNINGS, warningProblems, panelWarnings, NO_GIT_ASK, enterIfStillAsked,
   type Capture, type AllowedAppWarning,
 } from './codex-conformance-lib'
 import { codexCommandLine, CODEX_MIN_SUPPORTED_VERSION, CODEX_PINNED_CLI_VERSION } from '../../src/main/providers/codex'
@@ -490,7 +490,8 @@ describe('the warnings a launch line draws (#845)', () => {
 
   it('from 0.179.0 an allowed warning must be seen where the run passes its key, or the reader read nothing', () => {
     for (const version of ['0.179.0', '0.180.0']) {
-      expect(namesOf(judge(back(version, REVIEW), LAUNCH_END)), version).toEqual(['agents.enabled'])
+      // No background run's key is allowed: from these versions the app gives Codex's own flags (#879).
+      expect(judge(back(version, REVIEW), LAUNCH_END), version).toEqual([])
       expect(namesOf(judge(tab(version, TAB), LAUNCH_END)), version).toEqual(['model_reasoning_effort', 'approvals_reviewer'])
       expect(namesOf(judge(tab(version, TAB_EFFORT), '')), version).toEqual(['model_reasoning_effort'])
       // An agent run passes no key the list names for a background run, and a
@@ -498,11 +499,11 @@ describe('the warnings a launch line draws (#845)', () => {
       expect(judge(back(version, AGENT), ''), version).toEqual([])
       expect(judge(tab(version, TAB_PLAIN), LAUNCH_END), version).toEqual([])
     }
-    expect(judge(back('0.179.0', REVIEW), AGENTS)).toEqual([])
+    expect(namesOf(judge(back('0.179.0', REVIEW), AGENTS))).toEqual(['agents.enabled'])
   })
 
   it('the list is per run: a tab entry allows nothing in a background run, and the reverse', () => {
-    expect(namesOf(judge(back('0.179.0', REVIEW), `${AGENTS}\n${notice('model_reasoning_effort')}`))).toEqual(['model_reasoning_effort'])
+    expect(namesOf(judge(back('0.179.0', REVIEW), `${AGENTS}\n${notice('model_reasoning_effort')}`))).toEqual(['agents.enabled', 'model_reasoning_effort'])
     const tabWithAgents = [...TAB, '-c', 'agents.enabled=false']
     expect(namesOf(judge(tab('0.179.0', tabWithAgents), `${notice('model_reasoning_effort, approvals_reviewer')}\n${AGENTS}`))).toEqual(['agents.enabled'])
   })
@@ -515,11 +516,69 @@ describe('the warnings a launch line draws (#845)', () => {
 
   it('every entry of the list names its run, its first version, its reason and its issue', () => {
     expect(ALLOWED_APP_WARNINGS.map((a) => `${a.run} ${a.name} ${a.from}`)).toEqual([
-      'tab model_reasoning_effort 0.179.0', 'tab approvals_reviewer 0.179.0', 'background agents.enabled 0.179.0',
+      'tab model_reasoning_effort 0.179.0', 'tab approvals_reviewer 0.179.0',
     ])
     for (const a of ALLOWED_APP_WARNINGS) {
       expect(a.reason.length).toBeGreaterThan(20)
       expect(a.issue).toBe(845)
     }
+  })
+})
+
+// Codex runs git of its own on the terminal it draws on: a git that asks for a
+// sign-in writes its question over the composer. So every environment the
+// suites hand a Codex tells git not to ask. Read from the suites' text, as
+// they start the real CLI and run on CI alone.
+describe('every Codex the four suites of the Codex CLI jobs start on a terminal or through the app\'s runner is told git may not ask', () => {
+  const suite = (name: string): string => readFileSync(join(__dirname, name), 'utf8').split('\r\n').join('\n')
+  const real = suite('codex-real-cli-conformance.test.ts')
+  const rights = suite('codex-rights-conformance.ts')
+  const press = suite('codex-right-press.test.ts')
+  const kept = suite('codex-npm-kept.test.ts')
+
+  it('the value is the one the app\'s own background runs give git', () => {
+    expect(NO_GIT_ASK).toEqual({ GIT_TERMINAL_PROMPT: '0' })
+  })
+
+  it('every environment built for a start on a terminal carries it', () => {
+    // A start's environment is the one that names the home folders first.
+    for (const [name, text, starts] of [['real', real, 4], ['rights', rights, 1], ['right press', press, 1], ['npm kept', kept, 1]] as const) {
+      const built = [...text.matchAll(/Object\.assign\(env, \{\s*HOME:[^}]*\}\)/g)].map((m) => m[0])
+      expect(built.length, name).toBe(starts)
+      for (const block of built) expect(block, `${name}: ${block.slice(0, 100)}`).toContain('...NO_GIT_ASK')
+    }
+  })
+
+  it('every run through the app\'s runner carries it', () => {
+    // One place builds the app's environment for a run: the suite's own helper.
+    expect(real).toContain('const cliEnv = (home: string): Record<string, string> => ({ ...codexCliEnv(process.env, home, process.platform), ...NO_GIT_ASK })')
+    expect(real.split('codexCliEnv(process.env').length - 1).toBe(1)
+    expect(rights).not.toContain('codexCliEnv(')
+    // The discovery builds its own environment; the suite adds to it.
+    expect(real).toContain('run: (cmd, env) => runCodexCli(cmd, { env: { ...env, ...NO_GIT_ASK }, timeoutMs: RUN_MS }),')
+  })
+})
+
+// The rights cases answer a folder question with its digit, then an Enter where it still stands. Nothing may be written to a Codex that is
+// ending: the question can still be drawn while it goes.
+describe('the Enter after the No to a folder question', () => {
+  const writesFor = async (screen: string, endsWhileRead: boolean): Promise<number> => {
+    let exit: number | null = null
+    let writes = 0
+    await enterIfStillAsked(async () => { if (endsWhileRead) exit = 0; return screen }, () => exit, /Do you trust/, () => { writes++ })
+    return writes
+  }
+
+  it('is written where the Codex runs and the question still stands', async () => {
+    expect(await writesFor('Do you trust this folder?', false)).toBe(1)
+  })
+
+  it('is not written to a Codex that ended while its screen was read, the question still drawn', async () => {
+    expect(await writesFor('Do you trust this folder?', true)).toBe(0)
+  })
+
+  it('is not written where the question is gone, and the rights suite uses it', async () => {
+    expect(await writesFor('> ', false)).toBe(0)
+    expect(readFileSync(join(__dirname, 'codex-rights-conformance.ts'), 'utf8')).toContain('await enterIfStillAsked(')
   })
 })

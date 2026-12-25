@@ -333,23 +333,24 @@ describe('the start-up clean-up of old helper copies (B1)', () => {
   })
 })
 
-describe("the update dialog's count", () => {
+describe("which tabs the update dialog is told an update keeps", () => {
   it('with no helper this run: nothing is kept, and nothing is made or read', () => {
     initSessionHelper(() => {})
-    expect(sessionsKeptThroughUpdate({ agents: ['abcdef0123456789abcdef01'], terminals: ['abcdef0123456789abcdef11'] })).toEqual({ agents: 0, terminals: 0 })
+    expect(sessionsKeptThroughUpdate({ agents: ['abcdef0123456789abcdef01'], terminals: ['abcdef0123456789abcdef11'] })).toEqual({ agents: [], terminals: [] })
     expect(h.made).toHaveLength(0)
     expect(h.savedStateReads).toBe(0)
   })
 
-  it("with the helper on: the manager is asked about every tab once, and its answer is counted by the kind the dialog asked under; it lets go of nothing", () => {
+  it("with the helper on: the manager is asked about every tab once, and the ids it keeps are answered by the kind the dialog asked under; it lets go of nothing", () => {
     h.settings = { ...AGENTS_OFF, plainTerminalsThroughHelper: true }
     initSessionHelper(() => {})
     const m = h.made[0]
-    const counts = sessionsKeptThroughUpdate({
+    const kept = sessionsKeptThroughUpdate({
       agents: ['abcdef0123456789abcdef01', 'abcdef0123456789abcdef02', 'abcdef0123456789abcdef21'],
       terminals: ['abcdef0123456789abcdef11', 'abcdef0123456789abcdef12'],
     })
-    expect(counts).toEqual({ agents: 2, terminals: 1 })
+    // The fake manager keeps the ids that end in 1: two agent tabs of the three, one terminal of the two.
+    expect(kept).toEqual({ agents: ['abcdef0123456789abcdef01', 'abcdef0123456789abcdef21'], terminals: ['abcdef0123456789abcdef11'] })
     expect(m.tabsKeptThroughUpdate).toHaveBeenCalledTimes(1)
     expect([...(m.tabsKeptThroughUpdate.mock.calls[0][0] as ReadonlySet<string>)].sort()).toEqual([
       'abcdef0123456789abcdef01', 'abcdef0123456789abcdef02', 'abcdef0123456789abcdef11', 'abcdef0123456789abcdef12', 'abcdef0123456789abcdef21',
@@ -693,6 +694,21 @@ describe("Claude Code sessions' hooks: the version of Claude Code the form of th
     expect(src.match(/setClaudeVersionSource\(/g)).toHaveLength(1)
     const wiring = readFileSync(resolve(__dirname, '../../../src/main/session-helper/app-wiring.ts'), 'utf8')
     expect(wiring).not.toMatch(/claude-cli-version/)
+  })
+
+  it('2.1.3-beta.43 (ADR-061): whether a launch\'s tool events may go by http is the package\'s answer, asked of the tab\'s own settings file', async () => {
+    type Post = { toolPostRefusal?: (id: string, launch: { cwd: string; env: Record<string, string>; version: string | null }) => Promise<string | null> }
+    const c = claude() as unknown as Post
+    const refusal = vi.fn(async () => null as string | null)
+    const was = h.providers.claude
+    h.providers.claude = { ...(was as object), heldToolPost: { refusal } }
+    const launch = { cwd: 'C:\\\\work', env: { USERPROFILE: 'C:\\\\Users\\\\u' }, version: '2.1.278' }
+    expect(await c.toolPostRefusal!('abcdef0123456789abcdef05', launch)).toBeNull()
+    expect(refusal).toHaveBeenCalledWith({ settingsPath: 'C:/Users/u/.claude/settings-abcdef0123456789abcdef05.json', ...launch })
+    // A package that declares none: its tool events stay commands.
+    h.providers.claude = was
+    expect(await c.toolPostRefusal!('abcdef0123456789abcdef05', launch)).toBe('its package sends no tool event by http')
+    expect((h.made[0].deps.hooks as Record<string, Post>).codex.toolPostRefusal).toBeUndefined()
   })
 
   it('Codex has no such question: its hooks go by its launch, not its settings file', () => {

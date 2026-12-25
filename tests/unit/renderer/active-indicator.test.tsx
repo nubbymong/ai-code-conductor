@@ -62,7 +62,7 @@ const onDataMock = vi.fn((sessionId: string, cb: (d: string) => void) => {
 })
 
 const {
-  useActiveStore, setupActiveListeners, teardownActiveListeners, noteActivityGrace, noteUserInput, applyWatchdogSubflows,
+  useActiveStore, setupActiveListeners, teardownActiveListeners, noteActivityGrace, noteUserInput, applyWatchdogSubflows, lastPrintedAt,
   IDLE_AFTER_MS, CHECK_EVERY_MS, ACTIVITY_GRACE_MS, TURN_END_GRACE_MS, OPENING_GRACE_MS, AGENT_LOST_MS,
 } = await import('../../../src/renderer/stores/activeStore')
 const { useTabLinkStore, noteStartIssued, noteStartAnswered } = await import('../../../src/renderer/stores/tabLinkStore')
@@ -253,6 +253,25 @@ describe('activeStore — derivation from pty:data', () => {
     setupActiveListeners()
     opened(...useSessionStore.getState().sessions.map((x) => x.id))
     expect(onDataMock.mock.calls.length).toBe(first)
+  })
+
+  // 2.1.3-beta.43: the hidden tab's look for Claude Code's account question reads this, and adds no listener of its own.
+  it('keeps when each watched session last printed, and nothing for one it does not watch or no longer watches', () => {
+    setSessions(['a', 'b'])
+    expect(lastPrintedAt('a'), 'before the watch').toBeUndefined()
+    setupActiveListeners()
+    expect(lastPrintedAt('a'), 'from the start of the watch').toBe(START)
+    expect(lastPrintedAt('nobody')).toBeUndefined()
+    vi.advanceTimersByTime(5_000)
+    emit('a', '')
+    expect(lastPrintedAt('a'), 'a piece with no text').toBe(START)
+    emit('a')
+    expect(lastPrintedAt('a')).toBe(START + 5_000)
+    expect(lastPrintedAt('b')).toBe(START)
+    setSessions(['b'])
+    expect(lastPrintedAt('a'), 'the tab closed').toBeUndefined()
+    teardownActiveListeners()
+    expect(lastPrintedAt('b')).toBeUndefined()
   })
 
   it('a chunk that holds no text is not output (an SSH tab status tick taken out of the stream)', () => {

@@ -22,7 +22,6 @@ vi.mock('../../../src/main/debug-logger', () => ({
   logWarn: (...args: unknown[]) => { h.warns.push(args.map(String).join(' ')) },
   logError: () => {},
   logInfo: () => {},
-  logDebug: () => {},
 }))
 
 type SwitchModule = typeof import('../../../src/main/conductor-tools-switch')

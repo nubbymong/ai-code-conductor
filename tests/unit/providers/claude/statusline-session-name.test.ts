@@ -14,7 +14,7 @@ import { join, basename, dirname } from 'path'
 
 const h = vi.hoisted(() => ({ home: '' }))
 vi.mock('os', async (importOriginal) => ({ ...(await importOriginal<typeof import('os')>()), homedir: () => h.home }))
-vi.mock('../../../../src/main/debug-logger', () => ({ logInfo: () => {}, logError: () => {}, logWarn: () => {}, logDebug: () => {} }))
+vi.mock('../../../../src/main/debug-logger', () => ({ logInfo: () => {}, logError: () => {}, logWarn: () => {} }))
 
 const { deployClaudeStatuslineScript } = await import('../../../../src/main/providers/claude/statusline')
 

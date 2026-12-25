@@ -75,13 +75,13 @@ import { containerMap } from '../../shared/upgrade/container-map'
 import { readOldData } from '../../shared/upgrade/old-data'
 import type { ProviderRemoteReview } from '../providers/core'
 import {
-  SSH_NOT_CONNECTED, afterHashLine, hostKeyNotKnown, isFinalSshFailure, keyFileProblem, localSshEnd, newNonce, notStartedLogLine, readHashLine, readScriptLines, readScriptResult, runScript, sshBeforeSessionLine, sshConnectionLine, sshEndUnexplained, sshFailure, sshUserProblem, targetProblem,
+  SSH_NOT_CONNECTED, afterHashLine, hostKeyNotKnown, isFinalSshFailure, keyFileProblem, localSshEnd, newNonce, reachOf, notStartedLogLine, readHashLine, readScriptLines, readScriptResult, runScript, sshBeforeSessionLine, sshConnectionLine, sshEndUnexplained, sshFailure, sshUserProblem, targetProblem,
   type ExecResult, type ScriptResult, type SshRunner, type SshTarget,
 } from './ssh-exec'
 import { HOST_HELPER_ROWS, hostHelperRow, hostHelperRowById, readBundledHostHelpers, type BundledHostHelper, type HostPair, type HostRowId, type HostSystem } from './manifest'
 import { hostHelperOs, hostPathIsAbsolute, isHostFlavour, isWindowsJobReading, isWindowsOuterShell, type HostFlavour, type WindowsJobReading, type WindowsOuterShell } from './host-flavour'
 import { hexText, readProbeRelease, readRecordRelease } from './os-release'
-import { isIpAddressText, sameAddress } from '../../shared/machine-reach'
+import { isIpAddressText, readCheckReach, sameAddress, type CheckReach } from '../../shared/machine-reach'
 import { REMOTE_TOOLS_TIMEOUT_MS, readStoredTools, readToolsLine, toolsSystemOf } from '../machine-tools'
 import { readSetup, setupLogText, setupReadingsOf, type MachineSetup } from '../../shared/machine-setup'
 import { setupViewOf } from '../../shared/machine-setup-rows'
@@ -175,7 +175,7 @@ export interface RemoteMachineRecord {
    *  found, a connection lost): the card reads Unreachable. A sign-in it
    *  refused, a stop at the user's own ssh configuration, or a probe that
    *  answered, is not that. */
-  check: { at: number; ok: boolean; detail?: string; unreachable?: true }
+  check: { at: number; ok: boolean; detail?: string; unreachable?: true; reach?: CheckReach }
   /** 2.1.3-beta.32 (lane L15): how many earlier helper
    *  copies its last sweep kept there because a session kept there may still
    *  use one (scripts.ts SWEEP_EARLIER_HELPERS). While it is set, the end of
@@ -744,7 +744,7 @@ function readRecord(v: unknown, log?: (line: string) => void): RemoteMachineReco
     path: p, lang: typeof r.lang === 'string' && LANG_RE.test(r.lang) ? r.lang : null,
     helper: { path: file, version: helper.version, sha256: helper.sha256, folder: helper.folder, ...(windows ? readHelperHashes(helper.hashes, helper.sha256) : {}) },
     ...(!windows && r.wslOwnServer === true ? { wslOwnServer: true as const } : {}),
-    check: { at: check.at, ok: check.ok, ...(typeof check.detail === 'string' ? { detail: check.detail.slice(0, 300) } : {}), ...(check.unreachable === true ? { unreachable: true as const } : {}) },
+    check: { at: check.at, ok: check.ok, ...(typeof check.detail === 'string' ? { detail: check.detail.slice(0, 300) } : {}), ...(check.unreachable === true ? { unreachable: true as const } : {}), ...(readCheckReach(check.reach) ? { reach: readCheckReach(check.reach) } : {}) },
     ...(typeof r.earlierKept === 'number' && Number.isInteger(r.earlierKept) && r.earlierKept > 0 && r.earlierKept <= EARLIER_COPIES_MAX ? { earlierKept: r.earlierKept } : {}),
     ...(isIpAddressText(r.seenFrom) ? { seenFrom: r.seenFrom } : {}),
     ...readSystemFields(r, check.at, check.ok),
@@ -1107,12 +1107,21 @@ export function machineTextCode(message: string): { code: MachineReasonCode; dat
  * for a program they did not find: cmd.exe's "is not recognized as an
  * internal or external command", or PowerShell's "is not recognized as the
  * name of a cmdlet" (Windows PowerShell) or "as a name of a cmdlet"
- * (PowerShell 7). Null for anything else: no shell is guessed.
+ * (PowerShell 7). 2.1.3-beta.43: also cmd.exe's line for a path it does not
+ * find, "The system cannot find the path specified.", which is what the first
+ * contact's /bin/sh leaves there now that no piece of its text is run: as the
+ * whole line only, never as part of another program's sentence, and only after
+ * the two shells' words above. Null for anything else: no shell is guessed.
+ * A Windows in another language says these in its own words, so none of them
+ * is read there: the sentence about a machine that was reached then names no
+ * ssh shell, and a link lost just after such words reads as ssh not connecting
+ * ("could not be reached").
  */
 export function shellNamedBy(results: readonly Pick<ExecResult, 'stdout' | 'stderr'>[]): string | null {
   const text = results.map((r) => `${r.stdout}\n${r.stderr}`).join('\n')
   if (/is not recognized as an internal or external command/i.test(text)) return 'cmd.exe'
   if (/is not recognized as (?:the|a) name of a cmdlet/i.test(text)) return 'PowerShell'
+  if (/^The system cannot find the path specified\.\r?$/m.test(text)) return 'cmd.exe'
   return null
 }
 
@@ -1495,7 +1504,7 @@ interface ProvisionSeen { at: number; release?: HostRelease }
  *  `again` (2.1.3-beta.30, plan C12): an Add whose machine is not the
  *  system its question was for, before anything was sent: the helper of the
  *  machine's row, and what the probe read, for the question asked again. */
-interface ProvisionRefused { ok: false; message: string; unreachable?: true; hostKeyUnknown?: true; seen?: ProvisionSeen; again?: { system: HostFlavour; helper: BundledHostHelper; os: string; arch: string; release?: HostRelease; hostName?: string; hostKeys?: string[] }; looked?: true }
+interface ProvisionRefused { ok: false; message: string; unreachable?: true; reach?: CheckReach; hostKeyUnknown?: true; seen?: ProvisionSeen; again?: { system: HostFlavour; helper: BundledHostHelper; os: string; arch: string; release?: HostRelease; hostName?: string; hostKeys?: string[] }; looked?: true }
 /** `swept`: what a Check's sweep removed and kept there, of the earlier
  *  builds' helper folders and of the sessions' own folders (none at an Add,
  *  or when the sweep did not run). */
@@ -2129,7 +2138,7 @@ export class RemoteMachines {
         : made.ok ? withEarlierKept(withConnectOf(namedRecord(made.record, cur), cur), kept) : withNameOf({
           ...m,
           ...(made.seen ? { seenAt: made.seen.at, ...(made.seen.release ? { release: made.seen.release } : {}) } : {}),
-          check: { at: this.now(), ok: false, detail: made.message, ...(made.unreachable ? { unreachable: true as const } : {}) },
+          check: { at: this.now(), ok: false, detail: made.message, ...(made.unreachable ? { unreachable: true as const } : {}), ...(made.reach ? { reach: made.reach } : {}) },
         }, cur)
       // 2.1.3-beta.39: the entries as they are now (one saved while the Check ran counts).
       f.machines = f.machines.map((x) => (x.did === m.did ? withContainersOf(record, cur) : x))
@@ -2599,9 +2608,12 @@ export class RemoteMachines {
     // 2.1.3-beta.31 (lane L18): a first probe whose ssh ended with 255 and
     // said none of the reasons sshFailure names (ssh-exec.ts
     // sshEndUnexplained) may be the machine's own end, ssh having connected:
-    // Windows' cmd.exe ends the sh probe's command so (run 47769726818). It
-    // is read as no answer, so the other system's probe runs before anything
-    // is said. That one runs with the first one's own options: the same
+    // Windows' cmd.exe ended the sh probe's command so up to 2.1.3-beta.42,
+    // while the probe's text was in it (run 47769726818); it ends it with 1
+    // now. A 255 of the machine's own side still comes here, and an ssh that
+    // says nothing sshFailure names. It is read as no answer, so the other
+    // system's probe runs before anything is said. That one runs with the
+    // first one's own options: the same
     // sign-in (a password typed for the first is held for the next steps of
     // the Add, askpass.ts, so it is not asked again), and the same host key
     // rule, as the first may have ended before it kept a key (a key kept by
@@ -2639,7 +2651,8 @@ export class RemoteMachines {
         : this.sshFailed(target.host, r)
       // Step L5.5 (fix round): a host key ssh does not know yet, which a first look
       // that took a saved password (ownPassword, strict checking) is asked again for.
-      return f ? { ok: false, message: `${target.host} could not be reached: ${f}.`, ...(!r.notStarted && !isFinalSshFailure(r) ? { unreachable: true as const } : {}), ...(hostKeyNotKnown(r) ? { hostKeyUnknown: true as const } : {}) } : null
+      const how = reachOf(r)
+      return f ? { ok: false, message: `${target.host} could not be reached: ${f}.`, ...(how ? { reach: { how, ...(r.signInMissed ? { missed: r.signInMissed } : {}) } } : {}), ...(!r.notStarted && !isFinalSshFailure(r) ? { unreachable: true as const } : {}), ...(hostKeyNotKnown(r) ? { hostKeyUnknown: true as const } : {}) } : null
     }
     const pf = unreached(probed.r)
     if (pf) return pf

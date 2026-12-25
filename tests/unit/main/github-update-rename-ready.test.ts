@@ -89,7 +89,6 @@ vi.mock('../../../src/main/debug-logger', () => ({
   logInfo: (m: unknown) => { h.logs.push(String(m)) },
   logError: (m: unknown) => { h.logs.push(String(m)) },
   logWarn: () => {},
-  logDebug: () => {},
 }))
 
 const ORIGINAL = 'nubbymong/claude-command-center'

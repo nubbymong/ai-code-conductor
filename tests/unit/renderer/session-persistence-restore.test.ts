@@ -570,3 +570,21 @@ describe('restoreSavedSessions -- the next start after Not now (#820)', () => {
     expect(useSessionStore.getState().getSession('nn')!.neverStarted).toBeUndefined()
   })
 })
+
+// 2.1.3-beta.43 (#877): the cover waits for a kept tab's status, so the set saved for an update says which tabs' cards had one.
+describe('the set saved for an update says which tabs had a status (2.1.3-beta.43, #877)', () => {
+  it('marks the tabs whose card shows one, and a restore of that set carries the mark to the tab; an ordinary save writes none', async () => {
+    const live = (id: string, contextPercent?: number) => ({
+      id, label: id, workingDirectory: 'C:/work', color: '#89B4FA', identityColorKey: KEY, status: 'idle', createdAt: 1, sessionType: 'local', provider: 'claude',
+      ...(contextPercent === undefined ? {} : { contextPercent }),
+    })
+    useSessionStore.setState({ sessions: [live('had', 0), live('none')] as never, activeSessionId: 'had' })
+    const plain = buildSessionState()
+    expect(plain.sessions.map((s) => s.hadStatus)).toEqual([undefined, undefined])
+    const forUpdate = markSavedForUpdate(plain, '2.1.3-beta.42')
+    expect(forUpdate.sessions.map((s) => s.hadStatus)).toEqual([true, undefined])
+    useSessionStore.setState({ sessions: [], activeSessionId: null })
+    await restoreSavedSessions(forUpdate, ref(), deps())
+    expect(useSessionStore.getState().sessions.map((s) => (s as { hadStatus?: boolean }).hadStatus)).toEqual([true, undefined])
+  })
+})

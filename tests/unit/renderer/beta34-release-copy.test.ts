@@ -107,10 +107,11 @@ describe('the 2.1.3-beta.34 changelog entry', () => {
 })
 
 describe('the Feature Guide and what Ask Conductor knows (beta.34)', () => {
-  it('Services says Advanced lists today\'s freezes, and points at the freeze entry', () => {
+  it('Services says Advanced counts the freezes, and points at the freeze entry', () => {
     const s = section('services')
-    // Moved (STAT40, 2.1.3-beta.40): Freezes today is listed on every build.
-    expect(s).toContain('On every build it also lists Freezes today, once there is one')
+    // Moved (STAT40, 2.1.3-beta.40): on every build. (Services v2, 2.1.3-beta.43: the week's line in place of the list.)
+    expect(s).toContain('ends with one line, This week: Times, the freezes of the last seven days')
+    expect(s).toContain('The line is on every build.')
     expect(s).toContain('Window when the window itself stopped answering, Not tracked when nothing could be named')
     expect(s).toContain('See A freeze, under Troubleshooting basics.')
   })
@@ -121,14 +122,14 @@ describe('the Feature Guide and what Ask Conductor knows (beta.34)', () => {
     expect(t).toContain('when its main process is held for 2 s or more, or its window stops answering')
     expect(t).toContain('freezes.jsonl in the logs folder, beside app.log')
     expect(t).toContain('A sleep of the PC is not a freeze and is not recorded.')
-    expect(t).toContain('Services, Advanced lists today\'s freezes under Freezes today')
+    expect(t).toContain('On every build, Services, Advanced ends with This week, the freezes of the last seven days')
     // Moved (STAT40, 2.1.3-beta.40): a slow freeze says Slow on the title bar, on every build, in place of the beta Froze toast.
     expect(t).toContain('a slow freeze (20 s or more, or three of 5 s or more within 10 minutes) makes Services in the title bar say Slow, not a toast')
     expect(t).not.toContain('shows Froze N s')
     // 2.1.3-beta.37 (crash recovery phase 1): a stable build now says the
     // last run's hang at the next start, and an error box is no freeze.
-    // Moved (STAT40, 2.1.3-beta.40): a stable build lists Freezes today and says Slow; it has no This week.
-    expect(t).toContain('A stable build also shows the next start\'s Not responding, and has no This week.')
+    // Moved (Services v2, 2.1.3-beta.43): a stable build has This week too.
+    expect(t).toContain('A stable build also shows the next start\'s Not responding.')
     expect(t).toContain('Nor is the time an error box waits for you.')
     expect(t).toContain('Not responding 9 min from 01:54')
     // Every reason the record can give (freeze-watchdog.ts, freeze-record.ts):
@@ -166,16 +167,13 @@ describe('the Feature Guide and what Ask Conductor knows (beta.34)', () => {
 })
 
 describe('the tips (beta.34)', () => {
-  it('the freeze tip says the log, Slow, Copy report and Services, and what a stable build shows', () => {
+  it('the freeze tip says Slow, This week and Copy', () => {
     const t = tipText('tip.freeze-report')
-    expect(t).toContain('freezes.jsonl')
-    // Moved (STAT40, 2.1.3-beta.40): Slow in place of the Froze toast.
-    expect(t).toContain('say **Slow**; press it to open **Freezes today**')
+    // Moved (STAT40, 2.1.3-beta.40): Slow in place of the Froze toast. 2.1.3-beta.43 (the tips): the log, the report of a freeze
+    // the app had to be ended in, and the beta's repeat rule are the guide's to say.
+    expect(t).toContain('says Slow when it is slow now; press it to open that line')
     expect(t).not.toContain('Froze 8 s')
-    expect(t).toContain('Copy report')
-    expect(t).toContain('Freezes today')
-    expect(t).toContain('A stable build records freezes, lists them under **Freezes today**, says **Slow**, and shows **Not responding** at the next start; it has no **This week**.')
-    expect(t).toContain('Not responding 9 min from 01:54')
+    expect(t).toContain('press **Copy** on the This week line in Services, Advanced')
   })
 
   // 2.1.3-beta.42 (#825): the notice names only what stopped; every other tab comes back behind the Restoring cover, so Start the rest is gone.
@@ -186,7 +184,8 @@ describe('the tips (beta.34)', () => {
     expect(t).toContain('Dismiss')
     expect(t).toContain('in amber')
     expect(t).not.toContain('Start the rest')
-    for (const w of ['Resume', 'Restoring', 'is kept and starts when you open its tab', 'asked once', 'No answer', 'release notes come after']) expect(t, w).toContain(w)
+    // 2.1.3-beta.43 (the tips): the password question, a machine that does not answer and the release notes are the guide's.
+    for (const w of ['Resume', 'Restoring', 'is kept and starts when you open its tab']) expect(t, w).toContain(w)
   })
 
   it('the session name tip says /rename and the next start', () => {
@@ -205,8 +204,8 @@ describe('the tips (beta.34)', () => {
   })
 
   it('the Services tip says Relaunch, the Restart tip says the one Restart, and no tip names the old menu or pill', () => {
-    expect(tipText('tip.services-panel')).toContain('**Relaunch**, which starts it again without restarting the app')
-    expect(tipText('tip.restart-on-machine')).toContain('**Reconnect**')
+    expect(tipText('tip.services-panel')).toContain('Relaunch, which starts it again without restarting the app')
+    expect(tipText('tip.restart-on-machine')).toContain('Reconnect only attaches to a session the machine kept.')
     const tips = TIPS_LIBRARY.map((t) => flat(JSON.stringify(t.variants))).join('\n')
     expect(tips.replace(/\*\*|\*|`/g, '')).not.toMatch(/Restart\W*menu|update pill|Restart and pick a conversation|Restart Claude Code on/i)
   })
@@ -297,20 +296,20 @@ describe('the cards, the onboarding pages, the README and the user guide (beta.3
     const c = card('session-options')
     expect(c).toContain('**Restart**, at the right of every session\'s status line, ends the assistant where it runs')
     expect(c).toContain('**Tell session** for a busy one')
-    expect(c).toContain('every session comes back together behind one **Restoring** cover')
+    expect(c).toContain('come back together behind one **Restoring** cover')
     expect(c).not.toContain('Start the rest')
     expect(c).toContain('**/rename** in Claude Code renames the tab')
     // The card for a user without Claude Code says the same Restart and notice, and no /rename.
     const without = flat(JSON.stringify(trainingSteps.find((s) => s.id === 'session-options')!.withoutClaude))
     expect(without).toContain('**Restart**, at the right of every session\'s status line')
-    expect(without).toContain('every session comes back together behind one **Restoring** cover')
+    expect(without).toContain('come back together behind one **Restoring** cover')
     expect(without).not.toContain('/rename')
   })
 
-  it('the Settings card says Advanced lists today\'s freezes, and Slow', () => {
+  it('the Settings card says Advanced counts the freezes, and Slow', () => {
     const s = card('settings')
-    // Moved (STAT40, 2.1.3-beta.40): every build lists the freezes, and Slow replaces the Froze toast.
-    expect(s).toContain('Advanced also lists today\'s freezes, and a freeze that is slow now makes the part say **Slow**')
+    // Moved (STAT40, 2.1.3-beta.40): on every build, and Slow replaces the Froze toast. (Services v2: the week's line.)
+    expect(s).toContain('Advanced ends This computer\'s card with **This week**, how many freezes and for how long, and a freeze that is slow now makes the part say **Slow**')
     expect(s).not.toContain('**Froze**')
   })
 

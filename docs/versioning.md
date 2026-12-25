@@ -92,15 +92,18 @@ no bypass. Two checks, both must pass:
    issues, move them to a later milestone, or have the owner label them
    `excluded` (owner-excluded from the current milestone gate).
 2. **Model registry (#385).** `resources/model-registry.json` must cover every
-   model in Anthropic's [Claude Code model configuration](https://support.claude.com/en/articles/11940350-claude-code-model-configuration)
-   article. The expected set is a snapshot of that article's *Supported models*
-   table in `resources/claude-code-model-configuration.json`, carrying its fetch
-   date and refresh instructions; a dated article id (`claude-opus-4-5-20251101`)
-   is covered by the undated registry entry (`claude-opus-4-5`). A missing model
-   **fails** with a diff; a registry Claude model the article no longer lists is
-   a **warning** (flagged for the owner, not fatal) unless the entry is marked
-   `"articleExempt": true`, which is how a model we carry deliberately (a `-fast`
-   variant, say) stays quiet.
+   model in the copy of Anthropic's model list,
+   `resources/claude-code-model-configuration.json` (see
+   [The model list is copied from one page](#the-model-list-is-copied-from-one-page)).
+   A dated id (`claude-opus-4-5-20251101`) is covered by the undated registry
+   entry (`claude-opus-4-5`). A missing model **fails** with a diff; a registry
+   Claude model a picker offers that the copy no longer names is a **warning**
+   (flagged for the owner, not fatal) unless the entry is marked
+   `"articleExempt": true`, which is how a model we offer on purpose (a `-fast`
+   variant, say) stays quiet. An entry marked `"pickable": false` is offered
+   nowhere and is not warned about. A copy of
+   either model list (check 2's or check 3's) more than 90 days old, or with no
+   date, is a **warning** too: read the source again before cutting.
 
 **Carry-forward (ADR-027).** A targeted stable patch may keep the previous
 stable's WP1 evidence when a committed `tests/wp1/carry-forward.json` (read
@@ -130,38 +133,88 @@ until it is gone.
 Run it by hand at any time: `node scripts/release-gate.mjs [--version X]`
 (exit 0 pass, 1 refused, 2 could not evaluate — also a refusal).
 
-### The model configuration article is the reference
+### The model list is copied from one page
 
-**That article is the reference whenever the model options are set for a
-release.** Before cutting, re-read it and refresh the snapshot if it has moved:
+**The source** is the *Model status* table of Anthropic's
+[Model deprecations](https://platform.claude.com/docs/en/about-claude/model-deprecations) page, read in its plain-text form
+(`https://platform.claude.com/docs/en/about-claude/model-deprecations.md`). It lists every current and recently retired model by its API
+id, with its state. It was chosen on 2026-12-23, after reading the other public
+pages that name models:
 
-1. Open <https://support.claude.com/en/articles/11940350-claude-code-model-configuration>.
-2. Rewrite `models` in `resources/claude-code-model-configuration.json` from its
-   *Supported models* table, in the article's order, and set `fetchedAt` to today.
+| Page | On 2026-12-23 |
+|---|---|
+| Claude Code's model configuration page (`code.claude.com/docs/en/model-config`) | ids in running text only, without the two newest models |
+| The models overview of the platform documentation | ids for the newest four only; its full table has names, not ids |
+| The support article read until then | no model ids |
+| **Model deprecations** | every current model by id, with its state |
+
+**How it is read** (`src/main/sentinel/sentinel-model-article.ts`): the first
+table headed *API model name* and *Current state*; a row counts when its first
+cell is a model's id and nothing else (`claude-<family>-<numbers>`). The
+*mythos* family is left out: Anthropic offers it only to organisations it has
+verified. The copy is every row whose state is not *Retired*. The running app
+reads only the *Active* rows as new models, and fewer than three of them means
+the page could not be read, not that models went away.
+
+Before cutting, read it again and refresh the copy if it has moved:
+
+1. Open the page, or `curl -sL https://platform.claude.com/docs/en/about-claude/model-deprecations.md`.
+2. Rewrite `models` in `resources/claude-code-model-configuration.json` from the
+   table as above, in the table's order, each with a label made from its id
+   (`claude-opus-4-5-20251101` is *Opus 4.5*), and set `fetchedAt` to today.
 3. Add any new model to `resources/model-registry.json` `models`. **The picker
    rows are derived from it** — alias rows first, then a pinned row per version
    grouped under its family — so no `dropdown` edit is needed for a new version.
    `dropdown` holds only the family *alias* rows ("Opus" = the newest Opus).
-4. Run `node scripts/release-gate.mjs` until the model check passes.
+   When the page retires a model the app still offers, the maintainer decides
+   whether it leaves the picker: on Anthropic's own platforms a request to a
+   retired model fails. One that leaves keeps its entry, marked
+   `"pickable": false`, so its name and price still read in old sessions and in
+   the usage pages, and a saved choice of it still starts as it did. Only a
+   model kept in the picker by that decision is marked `"articleExempt": true`,
+   with the reason recorded in that change's `CONTEXT.d` fragment.
+4. Run `node scripts/release-gate.mjs` until the model check passes, and
+   `tests/unit/sentinel-models.test.ts`, which holds the copy to the saved page
+   in `tests/fixtures/model-article/`: save the table as it is now.
 5. Whenever `resources/model-registry.json` changes, set its `"revision"` to the
-   date of the edit as a whole number (`20261120`), and after the release copy
-   the file to the `model-data` branch as `model-registry.v1.json`. Installed
-   apps read that branch file at each start and use it only when its revision
-   is **not older** than their own bundled file's; an older file is ignored
-   with one log line, so a branch that lags behind a release costs nothing but
-   also adds nothing until it is brought up to date. A unit test pins the
-   file's content beside its revision (`tests/unit/model-data-schema.test.ts`),
-   so an edit that forgets the revision fails until both are updated.
+   date of the edit as a whole number (`20261120`), and after the release publish
+   a file made from it to the `model-data` branch as `model-registry.v1.json`
+   (each publish is the maintainer's own decision). Installed apps read that
+   branch file at each start and use it only when its revision is **not older**
+   than their own bundled file's; an older file is ignored with one log line, so
+   a branch that lags behind a release costs nothing but also adds nothing until
+   it is brought up to date. A unit test pins the file's content beside its
+   revision (`tests/unit/model-data-schema.test.ts`), so an edit that forgets the
+   revision fails until both are updated.
 
-#### What the article does and does not govern
+   **The published file is not a plain copy of the shipped one.** Every installed
+   build reads it against the registry and the list it shipped with, so it
+   differs in two ways:
 
-**Scope honesty:** the article documents **model ids only** — how to set
-`--model`, `/model` and `ANTHROPIC_MODEL`, plus a Supported models list. It
+   - **A model that some installed build does not ship gets only its own names
+     and patterns.** An installed copy keeps its own aliases, name patterns and
+     family for every model it shipped with: a change to them in the file is left
+     out. And a **new** entry that claims a name such a model holds (`opus`,
+     `sonnet[1m]`, `fable`, a shipped pattern) gets the **whole file refused**.
+     So do not move an alias to a new model in the file you publish: add the new
+     model under its own id, as the file of revision 20261222 does, and move the
+     alias only in the file the next release ships.
+   - **`articleExempt` stays on every entry that a build still in use shipped
+     with it.** Builds up to 2.1.3-beta.42 take the mark from the published file,
+     and without it report the model as no longer listed. Today a plain copy of
+     the shipped file would lack it on `claude-fable-5-2`, `claude-opus-5-6` and
+     `claude-sonnet-5-6`, which those builds need. From 2.1.3-beta.43 a build
+     takes the mark from its own bundled file, so the published file can neither
+     add nor remove it there.
+
+#### What the list does and does not govern
+
+**Scope honesty:** the page gives **model ids and their states only**. It
 carries **no alias list, no 1M-variant syntax and no effort levels**. So:
 
 | Surface | Source of truth | Guarded? |
 |---|---|---|
-| Model ids / versions | the article | yes — release gate + Sentinel |
+| Model ids / versions | the page | yes — release gate + Sentinel |
 | Family aliases (`opus`, `sonnet`), 1M variants (`opus[1m]`) | CCC-maintained, from `claude --help` | no |
 | Effort levels, and which models accept which | CCC-maintained | no |
 | `fallbackPricing` | CCC-maintained, from published rates | no (see #411) |
@@ -176,20 +229,23 @@ rather than invent a list.
 
 The comparison also runs as a Sentinel check
 (`src/main/sentinel/sentinel-models.ts`) so an installed build whose registry has
-fallen behind tells the user. It has two modes, because the snapshot and the
+fallen behind tells the user. It has two modes, because the copy and the
 registry ship together and the gate guarantees they agree at cut time — meaning
-"Anthropic added a model" is empty by construction from the snapshot alone:
+"Anthropic added a model" is empty by construction from the copy alone:
 
-- **live** — it fetches the article and compares against what it lists *now*.
-- **snapshot** — offline or unreadable: it compares against the shipped snapshot
-  and reports it as stale after 90 days.
+- **live** — it reads the page and compares against what it lists as active *now*.
+  The read asks one host, follows a redirect only on it, takes at most 256 KB,
+  waits 10 s and sends no credentials.
+- **snapshot** — the page could not be read: it compares against the shipped
+  copy, and Sentinel's Models line says *could not be read*.
 
-Every finding states which mode produced it, so a claim about what Anthropic
-"currently" offers is never made from a file baked in months earlier. The
-"possibly retired" arm always uses the human-verified snapshot: a thin HTML
-parse that quietly stopped matching would otherwise accuse every model we ship.
-`tests/unit/model-coverage-parity.test.ts` holds the gate's standalone copy of
-the comparison and the app's shared one to identical verdicts.
+No installed copy says how old its list is: a user could do nothing about it, and
+the gate says it to the person cutting. Every finding states which mode produced
+it, so a claim about what Anthropic "currently" offers is never made from a file
+baked in months earlier. The "possibly retired" arm always uses the
+human-verified copy: a page that quietly stopped matching would otherwise accuse
+every model we ship. `tests/unit/model-coverage-parity.test.ts` holds the gate's
+standalone copy of the comparison and the app's shared one to identical verdicts.
 
 ## End-to-end flow
 

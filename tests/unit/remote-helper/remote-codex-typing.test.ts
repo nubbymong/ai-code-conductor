@@ -24,7 +24,7 @@ import * as path from 'path'
 const H = vi.hoisted(() => ({ logs: [] as string[] }))
 vi.mock('../../../src/main/config-manager', () => ({ readConfig: () => ({}) }))
 vi.mock('../../../src/main/debug-logger', () => ({
-  logInfo: (m: string) => { H.logs.push(m) }, logWarn: (m: string) => { H.logs.push(m) }, logError: (m: string) => { H.logs.push(m) }, logDebug: () => {},
+  logInfo: (m: string) => { H.logs.push(m) }, logWarn: (m: string) => { H.logs.push(m) }, logError: (m: string) => { H.logs.push(m) },
 }))
 vi.mock('../../../src/main/session-signals/hooks', () => ({ onHookEvent: () => () => {} }))
 
@@ -38,7 +38,7 @@ import type { HolderRecord } from '../../../src/main/session-helper/protocol'
 import type { SSHOptions } from '../../../src/main/ssh-options'
 import { FakeHolder } from '../main/session-helper-fake-holder'
 import { FakeSsh, result, type ExecCall } from './fake-ssh'
-import { readCodexScreen, codexCommandTyped, codexFooterModels, type ScreenLine } from '../../../src/shared/codex-screen'
+import { readCodexScreen, codexCommandTyped, codexFooterModels, type ScreenLine, codexFooterReading } from '../../../src/shared/codex-screen'
 import { codexModelNames } from '../../../src/shared/model-registry'
 import { getRegistry } from '../../../src/main/model-registry-service'
 
@@ -242,7 +242,7 @@ describe("what the tab's signals tell the typing doors", () => {
   // picked in Codex's own picker since the last report (here: reported
   // gpt-6-astra, the footer now on GPT-6.2-Sol, a model the registry lists) is
   // typed into; a name on no list is still refused until Codex reports it.
-  it('after a report, a footer naming another model the registry lists is typed into; a name on no list is not', async () => {
+  it('after a report, a footer naming another model the registry lists is typed into; a name on no list is read by no footer', async () => {
     const id = 'codex-typing-picked-since'
     forgetRemoteHelperTab(id)
     const holder = new FakeHolder(remoteSessionId(id), id, store)
@@ -258,7 +258,7 @@ describe("what the tab's signals tell the typing doors", () => {
     expect(readCodexScreen(picked, o.remote!.models()).screen).toBe('ready')
     const typed: ScreenLine[] = [{ text: '\u203a /compact', typed: '\u203a /compact' }, picked[1]]
     expect(codexCommandTyped(typed, '/compact', o.remote!.models())).toBe(true)
-    expect(readCodexScreen(screenOf('  Unlisted-Model xhigh \u00b7 ~/work'), o.remote!.models()).screen).toBe('no-prompt')
+    expect(codexFooterReading(screenOf('  Unlisted-Model xhigh \u00b7 ~/work'), o.remote!.models())).toBeNull()
     pty!.kill()
     await until('the holder to end', () => holder.ended)
   })

@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
-// [host] WP2 PR 4, P4.3 (row 53): a question for a RUNNING Ask session on
-// Codex (src/renderer/lib/askConductor.ts handQuestionToRunning) goes to
-// main's submit primitive through askConductor:handOff, never as the raw
-// question and Enter written into the PTY (Codex submits no such write, PB3),
-// with the question kept for the dock first; a question not sent raises the
-// dock's line. A Claude tab keeps the PTY write a command button uses.
+// [host] WP2 PR 4, P4.3 (row 53): a question for a RUNNING Ask session
+// (src/renderer/lib/askConductor.ts handQuestionToRunning) goes to main
+// through askConductor:handOff, never as the question and Enter written into
+// the PTY in one write (Codex submits no such write, PB3, and Claude Code
+// takes no Enter as a key in a read of 64 characters or more; since
+// 2.1.3-beta.43 both assistants go this way), with the question kept for the
+// dock first; a question not sent raises the dock's line.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 
 vi.mock('../../../src/renderer/utils/resumePicker', () => ({ markSessionForResumePicker: vi.fn() }))
@@ -142,12 +143,39 @@ describe('a question for an Ask tab that is still starting (P4.3 review RASK-5)'
   })
 })
 
-describe('a running Claude Ask tab', () => {
-  it('[host] keeps the PTY write a command button uses (its TUI submits the line and its Enter)', async () => {
+describe('a running Claude Code Ask tab', () => {
+  const LONG = 'how do I add an account for a second machine of mine? '.repeat(4).slice(0, 199) + '?'
+
+  it('[host] a question of 200 characters goes to main whole, and never into the PTY', async () => {
     useSessionStore.setState({ sessions: [askSession('claude') as never], activeSessionId: null })
+    expect(LONG).toHaveLength(200)
+    await launchAskConductor(LONG)
+    await flush()
+    expect(handOff).toHaveBeenCalledWith({ sessionId: ASK_ID, question: LONG })
+    expect(ptyWrite).not.toHaveBeenCalled()
+    expect(useAskNoticeStore.getState().kept).toEqual({ sessionId: ASK_ID, question: LONG })
+    expect(useAskNoticeStore.getState().notice).toBeNull()
+  })
+
+  it('[host] one that finds a question on the screen says so, in words true of either assistant, and keeps the question', async () => {
+    useSessionStore.setState({ sessions: [askSession('claude') as never], activeSessionId: null })
+    handOff.mockResolvedValue({ delivered: false, reason: 'prompt-on-screen' })
     await launchAskConductor('how do I hide tips?')
     await flush()
-    expect(ptyWrite).toHaveBeenCalledWith(ASK_ID, 'how do I hide tips?\r')
-    expect(handOff).not.toHaveBeenCalled()
+    const notice = useAskNoticeStore.getState().notice!
+    expect(notice).toEqual({ sessionId: ASK_ID, kind: 'not-delivered', reason: 'prompt-on-screen' })
+    expect(askNoticeText(notice)).toBe('Your question was not sent: the prompt was not ready, so nothing was typed. In the Ask tab, answer any question on the screen and send or clear any text at the prompt first.')
+    expect(askNoticeText(notice)).not.toMatch(/codex|claude/i)
+    expect(useAskNoticeStore.getState().kept).toEqual({ sessionId: ASK_ID, question: 'how do I hide tips?' })
+    expect(ptyWrite).not.toHaveBeenCalled()
+  })
+
+  it('[host] a tab that is still starting says so, and keeps the question', async () => {
+    useSessionStore.setState({ sessions: [askSession('claude') as never], activeSessionId: null })
+    handOff.mockResolvedValue({ delivered: false, reason: 'session-gone' })
+    await launchAskConductor('are you there?')
+    await flush()
+    expect(askNoticeText(useAskNoticeStore.getState().notice!)).toMatch(/still starting/)
+    expect(useAskNoticeStore.getState().kept).toEqual({ sessionId: ASK_ID, question: 'are you there?' })
   })
 })

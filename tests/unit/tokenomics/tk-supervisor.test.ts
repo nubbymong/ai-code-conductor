@@ -240,7 +240,7 @@ const STABLE_MS = 5 * 60_000
 interface Kid { t: FakeTkWorkerTransport; got: ToTkWorker[]; exit: () => void; kills: number }
 
 function harness(opts: { maxRestarts?: number; stableResetMs?: number; autoReady?: boolean; watching?: boolean; now?: () => number; queryTimeoutMs?: number; emit?: (channel: string, payload: unknown) => void } = {}) {
-  const { autoReady = true, ...supOpts } = opts
+  const { autoReady = true, emit: heard, ...supOpts } = opts
   const kids: Kid[] = []
   const fork = vi.fn((): ForkedTkWorker => {
     const t = new FakeTkWorkerTransport()
@@ -252,9 +252,10 @@ function harness(opts: { maxRestarts?: number; stableResetMs?: number; autoReady
     kids.push(kid)
     return { transport: t, kill: () => { kid.kills++ }, onExit: (cb: () => void) => { kid.exit = cb } }
   })
-  const sup = new TokenomicsSupervisor({
+  // The supervisor says only that its row changed (null); a test that listens gets the row as it is at that moment.
+  const sup: TokenomicsSupervisor = new TokenomicsSupervisor({
     forkChild: fork, dbPath: ':memory:', pricing: {}, configs: [], claudeProjectsDir: '/c', codexSessionsDir: '/x',
-    emit: () => {}, ...supOpts,
+    emit: (channel: string) => heard?.(channel, sup.getDiagnosticsSnapshot()), ...supOpts,
   })
   sup.start()
   const last = () => kids[kids.length - 1]
@@ -475,11 +476,11 @@ describe('usage index: its Services row', () => {
   beforeEach(() => vi.useFakeTimers())
   afterEach(() => { h?.sup.shutdown(); h = undefined; vi.useRealTimers() })
 
-  it('is one Tokenomics row on a utility process, with no log of its own', () => {
+  it('is one Tokenomics row on a utility process, with no list of lines of its own', () => {
     h = harness()
     const snap = h.sup.getDiagnosticsSnapshot()
     expect(snap.services).toHaveLength(1)
-    expect(snap.log).toEqual([])
+    expect('log' in snap).toBe(false)
     const r = snap.services[0]
     expect([r.id, r.label, r.host]).toEqual(['tokenomics', 'Tokenomics', 'utility-process'])
   })
@@ -756,74 +757,49 @@ describe('usage index: its row follows the counters', () => {
   beforeEach(() => { vi.useFakeTimers(); pushed = [] })
   afterEach(() => { h?.sup.shutdown(); h = undefined; vi.useRealTimers() })
 
-  it('a changed Events count from health or a completed sweep is pushed, an unchanged one is not', () => {
-    h = harness({ emit })
-    vi.advanceTimersByTime(1000)
-    pushed.length = 0
-    h.last().t.emitToMain({ type: 'health', eventsTotal: 50, filesTracked: 1, dbBytes: 1 })
-    expect(pushed).toHaveLength(1)
-    expect(lastRow().eventsTotal).toBe(50)
-    vi.advanceTimersByTime(1000)
-    h.last().t.emitToMain({ type: 'health', eventsTotal: 50, filesTracked: 1, dbBytes: 1 })
-    expect(pushed).toHaveLength(1)                  // same count: nothing to say
-    h.last().t.emitToMain({ type: 'index-complete', firstIndex: false, drained: true, filesFailed: 0, eventsTotal: 80 })
-    expect(pushed).toHaveLength(2)
-    expect(lastRow().eventsTotal).toBe(80)
-  })
-
-  it('a burst of queries is one push now and one trailing push with the last value, and the answers likewise', () => {
+  it('a counter moving pushes nothing: Events and In flight are on the row for the next read of it', async () => {
     h = harness({ emit })
     h.last().t.onWorker(() => {})                   // from here the worker answers nothing
-    vi.advanceTimersByTime(1000)
     pushed.length = 0
-    for (let i = 0; i < 5; i++) h.sup.query('summary', {}).catch(() => {})
-    expect(pushed).toHaveLength(1)
-    expect(lastRow().inFlight).toBe(1)
-    vi.advanceTimersByTime(249)
-    expect(pushed).toHaveLength(1)
-    vi.advanceTimersByTime(1)
-    expect(pushed).toHaveLength(2)                  // the trailing push carries the last value
-    expect(lastRow().inFlight).toBe(5)
+    h.last().t.emitToMain({ type: 'health', eventsTotal: 50, filesTracked: 1, dbBytes: 1 })
+    expect(rowOf(h.sup).eventsTotal).toBe(50)
+    h.last().t.emitToMain({ type: 'index-complete', firstIndex: false, drained: true, filesFailed: 0, eventsTotal: 80 })
+    expect(rowOf(h.sup).eventsTotal).toBe(80)
+    const asked = [0, 1, 2, 3, 4].map(() => h!.sup.query('summary', {}))
+    expect(rowOf(h.sup).inFlight).toBe(5)
     for (let id = 1; id <= 5; id++) h.last().t.emitToMain({ type: 'query-result', id, rows: [] })
-    expect(pushed).toHaveLength(2)                  // inside the window: held
-    vi.advanceTimersByTime(250)
-    expect(pushed).toHaveLength(3)
-    expect(lastRow().inFlight).toBe(0)
+    await Promise.all(asked)
+    expect(rowOf(h.sup).inFlight).toBe(0)
     vi.advanceTimersByTime(5000)
-    expect(pushed).toHaveLength(3)                  // nothing more to say, nothing pushed
+    expect(pushed).toEqual([])
   })
 
-  it('a query that fails or times out is pushed too', async () => {
+  it('a query that fails or times out is no longer in flight, and neither is pushed', async () => {
     h = harness({ emit, queryTimeoutMs: 30 })
     h.last().t.onWorker(() => {})
-    vi.advanceTimersByTime(1000)
+    pushed.length = 0
     const failing = h.sup.query('summary', {}).catch(() => {})
-    expect(lastRow().inFlight).toBe(1)
-    vi.advanceTimersByTime(20)                      // inside the query's timeout
+    expect(rowOf(h.sup).inFlight).toBe(1)
     h.last().t.emitToMain({ type: 'error', id: 1, message: 'boom' })
     await failing
-    vi.advanceTimersByTime(250)
-    expect(lastRow().inFlight).toBe(0)
-    vi.advanceTimersByTime(1000)
+    expect(rowOf(h.sup).inFlight).toBe(0)
     const timing = h.sup.query('summary', {}).catch(() => {})
-    expect(lastRow().inFlight).toBe(1)
+    expect(rowOf(h.sup).inFlight).toBe(1)
     vi.advanceTimersByTime(30)                      // timed out
     await timing
-    vi.advanceTimersByTime(250)
-    expect(lastRow().inFlight).toBe(0)
+    expect(rowOf(h.sup).inFlight).toBe(0)
+    expect(pushed).toEqual([])
   })
 
-  it('shutdown clears the pending push, and nothing is pushed after it', () => {
+  it('shutdown leaves no timer behind, and pushes the stopped row and nothing after it', () => {
     h = harness({ emit })
     h.last().t.onWorker(() => {})
-    vi.advanceTimersByTime(1000)
     h.sup.query('summary', {}).catch(() => {})
-    h.sup.query('summary', {}).catch(() => {})      // a trailing push is waiting
+    pushed.length = 0
     h.sup.shutdown()
-    const n = pushed.length
-    expect(lastRow().state).toBe('stopped')
+    expect(pushed.map((s) => s.services[0].state)).toEqual(['stopped'])
     vi.advanceTimersByTime(STABLE_MS)
-    expect(pushed).toHaveLength(n)
+    expect(pushed).toHaveLength(1)
     expect(vi.getTimerCount()).toBe(0)
   })
 
@@ -1187,5 +1163,188 @@ describe('usage index: watching on demand (TK1)', () => {
     expect(row.onDemand).toBe(true)
     h.sup.shutdown()
     expect((h.sup.getDiagnosticsSnapshot().services[0] as { onDemand?: boolean }).onDemand).toBe(true)
+  })
+})
+
+// TKST43: a long step of making the store smaller (the switch, the VACUUM)
+// answers nothing while it runs. The worker says so before it starts, and again
+// when it is back.
+describe("a worker that cannot answer for a while (TKST43)", () => {
+  let sup: TokenomicsSupervisor | undefined
+  beforeEach(() => vi.useFakeTimers())
+  afterEach(() => { sup?.shutdown(); sup = undefined; vi.useRealTimers() })
+
+  /** A ready worker that answers only when the test says so. */
+  function quiet(watching = false) {
+    const t = new FakeTkWorkerTransport()
+    let exit: () => void = () => {}
+    t.onWorker((m) => { if (m.type === "open") t.emitToMain({ type: "ready", firstIndexComplete: true, eventsTotal: 1 }) })
+    sup = new TokenomicsSupervisor({ forkChild: (() => ({ transport: t, kill: () => t.kill(), onExit: (cb: () => void) => { exit = cb } })) as any, ...baseOpts(), watching })
+    sup.start()
+    const asked = () => t.workerMessages.flatMap((m) => (m.type === "query" ? [m.id] : []))
+    const answer = () => { for (const id of asked()) t.emitToMain({ type: "query-result", id, rows: [{ id }] }) }
+    /** What a question came to, as it stands. */
+    const ask = () => {
+      const state: { rows?: unknown[]; error?: string } = {}
+      sup!.query("summary", {}).then((rows) => { state.rows = rows }, (err: Error) => { state.error = err.message })
+      return state
+    }
+    return { t, ask, answer, sup, exit: () => exit() }
+  }
+
+  it("questions asked before it said so and while it is away are answered when it is back, with no error", async () => {
+    const w = quiet()
+    const before = w.ask()
+    w.t.emitToMain({ type: "away" })
+    const during = w.ask()
+    await vi.advanceTimersByTimeAsync(5 * 60_000)
+    expect([before, during]).toEqual([{}, {}])
+    w.t.emitToMain({ type: "back" })
+    w.answer()
+    await vi.advanceTimersByTimeAsync(0)
+    expect([before.error, during.error]).toEqual([undefined, undefined])
+    expect([before.rows, during.rows]).toEqual([[{ id: 1 }], [{ id: 2 }]])
+  })
+
+  it("once it is back the clocks run again, the whole of the usual time", async () => {
+    const w = quiet()
+    const q = w.ask()
+    await vi.advanceTimersByTimeAsync(14_000)
+    w.t.emitToMain({ type: "away" })
+    await vi.advanceTimersByTimeAsync(60_000)
+    w.t.emitToMain({ type: "back" })
+    await vi.advanceTimersByTimeAsync(14_000)
+    expect(q).toEqual({})
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(q.error).toMatch(/timed out after 15000ms/)
+  })
+
+  it("the clocks are held ten minutes at most, then the usual error stands", async () => {
+    const w = quiet()
+    w.t.emitToMain({ type: "away" })
+    const q = w.ask()
+    await vi.advanceTimersByTimeAsync(10 * 60_000 + 14_000)
+    expect(q).toEqual({})
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(q.error).toMatch(/timed out/)
+    // One asked after the hold ran out has its clock, though no word of "back" came.
+    const later = w.ask()
+    await vi.advanceTimersByTimeAsync(15_000)
+    expect(later.error).toMatch(/timed out/)
+  })
+
+  it("what waits for it runs at once when it is not away, and otherwise once it is back or gone", async () => {
+    const w = quiet()
+    const ran: string[] = []
+    w.sup!.whenBack(() => ran.push("now"))
+    expect(ran).toEqual(["now"])
+    w.t.emitToMain({ type: "away" })
+    w.sup!.whenBack(() => ran.push("back"))
+    vi.advanceTimersByTime(11 * 60_000)
+    // The cap frees the questions only: the worker is still in its step.
+    expect(ran).toEqual(["now"])
+    w.t.emitToMain({ type: "back" })
+    expect(ran).toEqual(["now", "back"])
+    w.t.emitToMain({ type: "away" })
+    w.sup!.whenBack(() => ran.push("gone"))
+    w.exit()
+    // Not in the middle of the exit: what waited may shut the service down.
+    expect(ran).toEqual(["now", "back"])
+    await vi.advanceTimersByTimeAsync(0)
+    expect(ran).toEqual(["now", "back", "gone"])
+  })
+
+  it("a back that says another long step follows: the clocks run between the two, and what waits for the worker waits for both", async () => {
+    const w = quiet()
+    const ran: string[] = []
+    const q = w.ask()
+    w.t.emitToMain({ type: "away" })
+    w.sup!.whenBack(() => ran.push("asked during the first"))
+    await vi.advanceTimersByTimeAsync(60_000)
+    w.t.emitToMain({ type: "back", again: true })
+    w.sup!.whenBack(() => ran.push("asked between"))
+    expect(ran).toEqual([])
+    // Between the two it answers, so a question's clock runs.
+    await vi.advanceTimersByTimeAsync(15_000)
+    expect(q.error).toMatch(/timed out/)
+    w.t.emitToMain({ type: "away" })
+    w.t.emitToMain({ type: "back" })
+    expect(ran).toEqual(["asked during the first", "asked between"])
+  })
+
+  /** As `quiet`, with each worker forked kept, to be heard from after it is replaced. */
+  function each() {
+    const kids: Array<{ t: FakeTkWorkerTransport; killed: () => void }> = []
+    sup = new TokenomicsSupervisor({ forkChild: (() => {
+      const t = new FakeTkWorkerTransport()
+      const kid = { t, killed: () => {} }
+      t.onWorker((m) => { if (m.type === "open") t.emitToMain({ type: "ready", firstIndexComplete: true, eventsTotal: 1 }) })
+      kids.push(kid)
+      return { transport: t, kill: () => { t.kill(); kid.killed() }, onExit: () => {} }
+    }) as any, ...baseOpts() })
+    sup.start()
+    const ran: string[] = []
+    const waits = (as: string) => sup!.whenBack(() => ran.push(as))
+    const restart = () => expect(sup!.manualRestart("tokenomics")).toEqual({ ok: true })
+    return { kids, ran, waits, restart, sup }
+  }
+
+  it("a replaced worker's late word that it cannot answer does not hold the new one", () => {
+    const w = each()
+    w.restart()
+    w.kids[0].t.emitToMain({ type: "away" })
+    w.waits("now")
+    expect(w.ran).toEqual(["now"])
+  })
+
+  it("a replaced worker's late word that it is back changes nothing for the new one", async () => {
+    const w = each()
+    w.restart()
+    w.kids[1].t.emitToMain({ type: "away" })
+    w.waits("back")
+    let failed = ""
+    w.sup!.query("summary", {}).catch((err: Error) => { failed = err.message })
+    w.kids[0].t.emitToMain({ type: "back" })
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect([w.ran, failed]).toEqual([[], ""])
+  })
+
+  it("a word drained out of a worker as it is replaced is not held against the new one", () => {
+    const w = each()
+    w.kids[0].killed = () => w.kids[0].t.emitToMain({ type: "away" })
+    w.restart()
+    w.waits("now")
+    expect(w.ran).toEqual(["now"])
+  })
+
+  it("what waits for it runs after a restart asked for while it is away", async () => {
+    const w = each()
+    w.kids[0].t.emitToMain({ type: "away" })
+    w.waits("restarted")
+    w.restart()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(w.ran).toEqual(["restarted"])
+  })
+
+  it("shut down while it is away, no timer is left", () => {
+    const w = each()
+    w.sup!.query("summary", {}).catch(() => {})
+    w.kids[0].t.emitToMain({ type: "away" })
+    w.sup!.shutdown()
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it("the open says whether the page is on screen, and each change is told once", () => {
+    const w = quiet()
+    const open = w.t.workerMessages.find((m) => m.type === "open") as { onScreen?: boolean }
+    expect(open.onScreen).toBe(false)
+    const told = () => w.t.workerMessages.filter((m) => m.type === "page")
+    w.sup!.setOnScreen(true)
+    w.sup!.setOnScreen(true)
+    w.sup!.setOnScreen(false)
+    expect(told()).toEqual([{ type: "page", onScreen: true }, { type: "page", onScreen: false }])
+    sup!.shutdown()
+    const held = quiet(true)
+    expect((held.t.workerMessages.find((m) => m.type === "open") as { onScreen?: boolean }).onScreen).toBe(true)
   })
 })

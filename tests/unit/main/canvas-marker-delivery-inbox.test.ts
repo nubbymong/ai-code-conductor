@@ -22,7 +22,7 @@
 //    round 1, review MINOR).
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
-vi.mock('../../../src/main/debug-logger', () => ({ logInfo: () => {}, logWarn: () => {}, logError: () => {}, logDebug: () => {} }))
+vi.mock('../../../src/main/debug-logger', () => ({ logInfo: () => {}, logWarn: () => {}, logError: () => {} }))
 
 const delivery = await import('../../../src/main/canvas/canvas-marker-delivery')
 const inboxMod = await import('../../../src/main/canvas/decision-inbox')
@@ -55,13 +55,17 @@ afterEach(() => {
 function started(write: (sessionId: string, line: string) => void | Promise<{ delivered: boolean; reason?: string; typed?: boolean }>, takes = true, live?: (sessionId: string) => boolean) {
   const inbox = inboxMod.startDecisionInbox({ route: () => ({ route: 'none', why: 'gateway-off' }), takesHookReply: () => takes })
   const told: Array<Record<string, unknown>> = []
+  /** #880: the word each tab got of a note that waits, and of one that no longer does. */
+  const said: Array<['waits' | 'over', string]> = []
   delivery.startCanvasMarkerQueue({
     write: (s, l) => write(s, l) as never,
     subscribe: (cb) => { emit = cb },
     onUndelivered: (u) => { told.push({ ...u }) },
+    onWaiting: (_s, l) => { said.push(['waits', l]) },
+    onOver: (_s, l) => { said.push(['over', l]) },
     ...(live ? { live } : {}),
   })
-  return { inbox, told }
+  return { inbox, told, said }
 }
 
 const tick = () => new Promise<void>((r) => setImmediate(r))
@@ -408,5 +412,59 @@ describe('the queue\'s cap (fix round 1, review MINOR)', () => {
     await tick()
     expect(out.slice(0, MARKER_QUEUE_MAX)).toEqual(lines.slice(1))
     expect(out.filter((l) => l === lines[0])).toEqual([lines[0]])
+  })
+})
+
+// #880: a tab keeps its "Waiting for ..." word until main says each of its
+// notes is over. These ways a note ends tell no canvas and type nothing, so
+// each says so itself. Mutants: say nothing there, one at a time: its test
+// goes red; say "over" for every claim refused, the one below on its way goes
+// red.
+describe('#880: a note that ends with nothing typed and no canvas told says it no longer waits', () => {
+  const busy = () => Promise.resolve({ delivered: false, reason: 'busy-timeout' })
+
+  it('pulled by the agent while it waited for a Stop: the Stop writes nothing, and the tab is told', async () => {
+    const out: string[] = []
+    const { said } = started((_s, l) => { out.push(l); return busy() }, false)
+    emit!(SID, 'SessionStart')
+    delivery.deliverCanvasMarker(SID, R1, CANVAS)
+    await tick()
+    expect(said).toEqual([['waits', R1]])
+    await inboxMod.pullDecisions(SID)
+    emit!(SID, 'Stop')
+    await tick()
+    expect(out).toEqual([R1])
+    expect(said).toEqual([['waits', R1], ['over', R1]])
+  })
+
+  it('pulled by the agent while the queue held it for the turn: its write is refused by the record, and the tab is told', async () => {
+    const out: string[] = []
+    const { said } = started((_s, l) => { out.push(l); return busy() }, false)
+    emit!(SID, 'UserPromptSubmit')
+    expect(delivery.deliverCanvasMarker(SID, R1, CANVAS)).toBe('queued')
+    await inboxMod.pullDecisions(SID)
+    emit!(SID, 'Stop')
+    await tick()
+    expect(out).toEqual([])
+    expect(said).toEqual([['over', R1]])
+  })
+
+  it('its session ends while it waits for a Stop: the tab is told', async () => {
+    const { said, told } = started(() => busy(), false)
+    emit!(SID, 'SessionStart')
+    delivery.deliverCanvasMarker(SID, R1, CANVAS)
+    await tick()
+    delivery.forgetCanvasMarkers(SID)
+    expect(said).toEqual([['waits', R1], ['over', R1]])
+    expect(told).toEqual([])
+  })
+
+  it('a write refused because another write of it is on its way says nothing: that write says its own end', async () => {
+    const out: string[] = []
+    const { said } = started((_s, l) => { out.push(l); return new Promise(() => {}) }, false)
+    delivery.deliverCanvasMarker(SID, R1, CANVAS)
+    expect(delivery.sendDecisionAgain(SID, `${CANVAS}:R1`)).toBe(true)
+    expect(out).toEqual([R1])
+    expect(said).toEqual([])
   })
 })

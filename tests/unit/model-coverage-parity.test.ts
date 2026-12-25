@@ -66,6 +66,18 @@ describe('release gate and shared model-coverage agree (#385)', () => {
     expect(shared.covered).toHaveLength(shippedExpected.models.length)
   })
 
+  // #844: the "no longer listed" answer is about what the app offers.
+  it('a model the app no longer offers is not called retired by either, and still covers its own row', () => {
+    const registry: ModelRegistry = { ...mk([]), models: [
+      { id: 'claude-opus-5', patterns: ['a'], family: 'opus', label: 'Opus 5' },
+      { id: 'claude-opus-3', patterns: ['b'], family: 'opus', label: 'Opus 3', pickable: false },
+    ] }
+    expect(gateEvaluate({ registry, expected: exp(['claude-opus-5']) }).extra).toEqual([])
+    expect(evaluateModelCoverage(registry, exp(['claude-opus-5'])).extra).toEqual([])
+    expect(gateEvaluate({ registry, expected: exp(['claude-opus-5', 'claude-opus-3']) }).missing).toEqual([])
+    expect(evaluateModelCoverage(registry, exp(['claude-opus-5', 'claude-opus-3'])).missing).toEqual([])
+  })
+
   it('every article model is selectable in the picker, not merely present', () => {
     // Coverage in `models` is what the gate checks; the point of #385 is that
     // it also reaches the UI.

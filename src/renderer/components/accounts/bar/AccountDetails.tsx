@@ -288,7 +288,9 @@ export function AccountDetails({ item, data, now, theme, actions, nameOf, onMenu
   // The rare actions, in the "..." of the bar's head: what the old ledger
   // line's "..." had.
   const a = profile ? null : item.registry
-  const signOutOffered = !!a && a.lastKnownAuthState !== 'signed-out' && !!providerView(snapshot, a.providerId)?.logout.enabled
+  // Also after a sign-in that failed: it reads signed out, and sign-out is
+  // what clears a sign-in file the tool could not write over.
+  const signOutOffered = !!a && (a.lastKnownAuthState !== 'signed-out' || a.signInFailed === true) && !!providerView(snapshot, a.providerId)?.logout.enabled
   const items = accountDetailsMenu(
     profile
       ? {

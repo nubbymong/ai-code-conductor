@@ -9,9 +9,10 @@
 import { describe, it, expect } from 'vitest'
 import { codexComposerState } from './codex-screen-readings'
 import {
-  readCodexScreen, codexPastedContentShown, codexComposerRows, codexTextTyped, codexCommandTyped,
+  readCodexScreen, codexComposerRows, codexTextTyped, codexCommandTyped,
   type ScreenLine,
 } from '../../../src/shared/codex-screen'
+import { pasteShown, pasteParts } from '../../helpers/codex-paste-shown'
 
 const P = String.fromCharCode(0x203a)
 const DOT = String.fromCharCode(0xb7)
@@ -140,24 +141,69 @@ describe('the offer of a newer model is a blocking screen: nothing is typed into
   })
 })
 
+// Codex on Windows reads a paste as key presses and closes it at a pause, so it can draw one paste as two
+// placeholders (seen on CI with 8,000 characters at the minimum version).
+describe('a paste Codex split into parts', () => {
+  const ph = (n: number): string => `[Pasted Content ${n} chars]`
+  const boxed = (body: string): ScreenLine[] => [...banner('0.155.1'), plain(`${P} ${body}`), FOOTER]
+
+  it('is shown where the placeholders\' counts add up to its size, and gives its split', () => {
+    expect(pasteShown(boxed(`${ph(3943)}${ph(4057)}`), 8000)).toBe(true)
+    expect(pasteParts(boxed(`${ph(3943)}${ph(4057)}`))).toEqual([3943, 4057])
+    // Codex numbers the second placeholder of one size.
+    expect(pasteShown(boxed(`${ph(4000)}${ph(4000)}#2`), 8000)).toBe(true)
+    expect(pasteParts(boxed(ph(8000)))).toEqual([8000])
+  })
+
+  it.each([
+    ['a wrong sum', `[Pasted Content 3943 chars][Pasted Content 4056 chars]`],
+    ['a letter between them', `[Pasted Content 3943 chars]x[Pasted Content 4057 chars]`],
+    ['a letter after them', `[Pasted Content 3943 chars][Pasted Content 4057 chars]x`],
+    ['a number Codex would not give', `[Pasted Content 3943 chars][Pasted Content 4057 chars]#2`],
+  ])('is not shown with %s', (_what, body) => {
+    expect(pasteShown(boxed(body), 8000)).toBe(false)
+  })
+})
+
+// The screen CI recorded on Codex 0.155.1 on Windows (#885): 8,000 characters pasted, the first 7,830 drawn as a
+// placeholder and the last 170 as they are.
+describe('a paste Codex drew as a placeholder and the rest as text', () => {
+  const letters = (n: number): string => 'abcdefghij '.repeat(Math.ceil(n / 11)).slice(0, n - 1) + 'z'
+  const ten = 'abcdefghij'
+  const first = `j ${Array(8).fill(ten).join(' ')}`
+  const second = `${Array(7).fill(ten).join(' ')} abz`
+  const recorded = (a: string, b: string): ScreenLine[] => [...banner('0.155.1'), plain(`${P} [Pasted Content 7830 chars]${a}`), plain(`  ${b}`), FOOTER]
+
+  it('is shown where the placeholder and the drawn rest are, in order, the text that was pasted', () => {
+    expect(pasteShown(recorded(first, second), letters(8000))).toBe(true)
+  })
+
+  it.each([
+    ['a letter that is not the text\'s', first.replace('abcdefghij', 'abcdefghiq'), second],
+    ['the last letter missing', first, second.slice(0, -1)],
+  ])('is not shown with %s', (_what, a, b) => {
+    expect(pasteShown(recorded(a, b), letters(8000))).toBe(false)
+  })
+})
+
 describe('the paste placeholder (PB9: from 1,001 code points)', () => {
   const folded = (n: number): ScreenLine[] => [...banner('0.155.1'), plain(`${P} [Pasted Content ${n} chars]`), FOOTER]
 
   it('reads the placeholder for exactly its count, with the footer under it', () => {
-    expect(codexPastedContentShown(folded(2000), 2000)).toBe(true)
-    expect(codexPastedContentShown(folded(8000), 8000)).toBe(true)
+    expect(pasteShown(folded(2000), 2000)).toBe(true)
+    expect(pasteShown(folded(8000), 8000)).toBe(true)
   })
 
   it('a different count is not this text (one character lost, or another paste)', () => {
-    expect(codexPastedContentShown(folded(1999), 2000)).toBe(false)
-    expect(codexPastedContentShown(folded(20000), 2000)).toBe(false)
+    expect(pasteShown(folded(1999), 2000)).toBe(false)
+    expect(pasteShown(folded(20000), 2000)).toBe(false)
   })
 
   it('never while a prompt is up, a turn runs, or something stands under it', () => {
-    expect(codexPastedContentShown([...approvalForm('canvas_review'), ...folded(2000).slice(-2)], 2000)).toBe(false)
-    expect(codexPastedContentShown([...banner('0.155.1'), plain('\u2022 Working (3s \u2022 esc to interrupt)'), ...folded(2000).slice(-2)], 2000)).toBe(false)
-    expect(codexPastedContentShown([...folded(2000).slice(0, -1), plain('  /plan  switch to plan mode'), FOOTER], 2000)).toBe(false)
-    expect(codexPastedContentShown(READY, 2000)).toBe(false)
+    expect(pasteShown([...approvalForm('canvas_review'), ...folded(2000).slice(-2)], 2000)).toBe(false)
+    expect(pasteShown([...banner('0.155.1'), plain('\u2022 Working (3s \u2022 esc to interrupt)'), ...folded(2000).slice(-2)], 2000)).toBe(false)
+    expect(pasteShown([...folded(2000).slice(0, -1), plain('  /plan  switch to plan mode'), FOOTER], 2000)).toBe(false)
+    expect(pasteShown(READY, 2000)).toBe(false)
   })
 })
 
@@ -186,8 +232,8 @@ describe('the composer height (PB9: at most the pane rows minus 4)', () => {
     expect(codexComposerRows(TALL)).toBe(12)
   })
 
-  it('a wrapped text is confirmed only by codexTextTyped (the shared reading calls it unrecognised)', () => {
-    expect(readCodexScreen(WRAPPED).screen).toBe('unrecognised')
+  it('a wrapped text is confirmed by codexTextTyped, and is no empty prompt', () => {
+    expect(readCodexScreen(WRAPPED).text).not.toBe('')
     expect(codexTextTyped(WRAPPED, TEXT)).toBe(true)
   })
 

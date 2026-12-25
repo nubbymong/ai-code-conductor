@@ -214,6 +214,22 @@ describe('configForDetachedEntry / pairDetachedEntry — the orphan row (#54)', 
   })
 })
 
+// 2.1.3-beta.43: by destination it would take another config's session, and it can start none.
+describe('a config of an assistant this version does not have, at the same place as a Claude Code one', () => {
+  const unknown = { ...sshConfig({ id: 'cfg-f' }), provider: 'futureai' } as unknown as LaunchableConfig
+  const ours = sshConfig({ id: 'cfg-c' })
+
+  it('listed first, it takes no card by destination: a Claude Code card whose config is gone pairs with the Claude Code config', () => {
+    const card = entry({ configId: 'gone' })
+    expect(configForDetachedEntry(card, [unknown, ours])?.id).toBe('cfg-c')
+    expect(matchDetachedRemotes([card], unknown)).toEqual([])
+  })
+
+  it('a card under its own config id is still its own', () => {
+    expect(matchDetachedRemotes([entry({ configId: 'cfg-f' })], unknown)).toHaveLength(1)
+  })
+})
+
 describe('filterLiveEntries', () => {
   it('drops entries whose sessionId is currently live (array or Set)', () => {
     const entries = [entry({ sessionId: 'a' }), entry({ sessionId: 'b' })]

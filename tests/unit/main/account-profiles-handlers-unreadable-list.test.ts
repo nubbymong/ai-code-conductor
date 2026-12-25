@@ -148,21 +148,20 @@ describe('the identity refresh after a sign-in as another account', () => {
     expect(h.warn[0]).not.toContain('@')
   })
 
-  it('mid-/login (the identity older than the credentials): nothing is backed up, and the stamp says so', () => {
+  it('mid-/login (the identity older than the credentials): the identity file is backed up all the same, and the stamp says it is behind', () => {
     h.store = [{ id: 'work', name: 'Work', accountEmail: 'me@example.com', createdAt: 1 }]
     const stat = vi.spyOn(fs, 'statSync').mockImplementation(((p: string) => ({ mtimeMs: String(p).endsWith('.credentials.json') ? 2_000 : 1_000 })) as never)
     try {
       expect(invoke(IPC.ACCOUNT_PROFILES_REFRESH_IDENTITY, { id: 'work' })).toEqual({ ok: true, email: 'me@example.com', configDir: '/profiles/work' })
-      expect(h.backups).toEqual([])
+      // The backup holds the identity file alone, never the sign-in: this account's own, so it is kept.
+      expect(h.backups).toEqual(['work'])
       expect(invoke(IPC.ACCOUNT_PROFILES_CREDENTIAL_STAMP, { id: 'work' })).toMatchObject({ ok: true, identityBehind: true })
     } finally {
       stat.mockRestore()
     }
-    // The identity write lands: backed up as before.
+    // The identity write lands: the stamp no longer says so.
     const after = vi.spyOn(fs, 'statSync').mockImplementation(((p: string) => ({ mtimeMs: String(p).endsWith('.credentials.json') ? 2_000 : 2_500 })) as never)
     try {
-      invoke(IPC.ACCOUNT_PROFILES_REFRESH_IDENTITY, { id: 'work' })
-      expect(h.backups).toEqual(['work'])
       expect(invoke(IPC.ACCOUNT_PROFILES_CREDENTIAL_STAMP, { id: 'work' })).toMatchObject({ ok: true, identityBehind: false })
     } finally {
       after.mockRestore()

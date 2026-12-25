@@ -101,6 +101,8 @@ export function helperUpdateNotice(n: HelperUpdateNotice, deps: HelperUpdateDeps
   }
   if (n.state === 'failed') {
     link.set(n.sessionId, 'off')
+    // #877: the wait ends here as a start that started nothing, for the tab's dot and the restore run; a partner terminal's is not its tab's.
+    if (parentOfPartnerPtyId(n.sessionId) === null) link.noteNothing(n.sessionId, n.unreachable ? 'unreached' : 'refused')
     const reason = helperUpdateReason(n)
     toast.notify(tabId, {
       text: HELPER_UPDATE_WORDS.failed,

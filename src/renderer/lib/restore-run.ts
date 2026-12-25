@@ -4,16 +4,23 @@
  * A plain object with its clock, its readings and its starter given to it: no React, no store, no loop in a component. The tabs the restore has just
  * put in the store go in, one state for the cover comes out (each session waiting, on its way, ready, or kept with a word), and it ends once.
  *
- *   ORDER    the tab that was in front first and alone, until it has its size (it starts by itself: it is the one on screen); then the rest in tab
- *            order, three under way at a time, the front tab counted. Each gets the front tab's size when its pane has the same shape. When the
- *            tab in front is not one of the run's own (a tab already back, as in the second run after a crash) nothing waits for it: the run's tabs
- *            start at once, at its size.
- *   LIMITS   10 s a session, 30 s for the cover. A session that does not come back is KEPT with a word and left as it was: nothing the run started
- *            is cancelled (the deps have no way to stop a start), it goes on and comes back by itself.
- *   MACHINES a machine is asked once: its first tab begins alone; while it has not answered its other tabs wait; when it does not answer
+ *   ORDER    the tab that was in front first and alone, until the one rule of terminal widths has its first measure (#848,
+ *            components/terminal/terminalSize.ts: the front tab starts by itself, it is the one on screen, and its first fit gives the measure);
+ *            then the rest in tab order, three under way at a time, the front tab counted. No start is handed a size: each tab's view takes the
+ *            rule's. When the tab in front is not one of the run's own (a tab already back, as in the second run after a crash) nothing waits
+ *            for it: the run's tabs start at once.
+ *   LIMITS   10 s a session; for the cover a round of 10 s for every three sessions of the run, never under 30 s (coverMsFor). A session that does
+ *            not come back is KEPT with a word and left as it was: nothing the run started is cancelled (the deps have no way to stop a start), it
+ *            goes on and comes back by itself. Back means drawn at its own size with its status (lib/restore-run-app.ts, 2.1.3-beta.43, #877).
+ *   UPDATES  while a machine's helper is being updated for a tab, the tab's own 10 s do not count and it holds none of the three places; it has its
+ *            10 s from the update's end. It is no answer of the machine, which may not be reached yet. The cover's time runs on as it is.
+ *   MACHINES a machine is asked once: its first tab begins alone; while it has not answered its other tabs wait, except while that tab's helper
+ *            is updated (one update serves them all, so they are begun then); when it does not answer
  *            (10 s, or it says it was not reached) that tab and every other tab of it are kept at once, none of the others begun. A tab whose
  *            machine has answered but that has printed nothing yet lets the machine's other tabs go, and says Not ready if its time runs out.
- *            At the cover's end a tab says No answer only when its machine was asked and has answered nothing, and Not ready otherwise.
+ *            At the cover's end a tab says No answer only when its machine was asked and has answered nothing, and Not ready otherwise. A machine
+ *            already known not to answer (`silent`, 2.1.3-beta.43: the Resume sessions window heard it) is not asked: its tabs are kept at once, and the
+ *            cover is drawn so their word is read.
  *   ASKS     a session whose first click would ask the user something (an account to choose, a sign-in to confirm) is kept and its start is not
  *            begun: it starts at the user's click, as today. A dialog a started tab opens is read the same way.
  *   COVER    not drawn for the first 300 ms (a run that ends before is never drawn); late after 5 s with nothing back; held whole 0.5 s after the end
@@ -28,20 +35,22 @@
  * terminal and spawns exactly as at a first click.
  */
 
-export interface Size { cols: number; rows: number }
-
 /** What the app knows of a tab now, read from its stores. */
 export type Reading =
   /** Not started, or started and not yet back. */
   | 'pending'
-  /** The spawn answered and the tab's link is live (a CLI's first output too); or it cannot start by rule (Not started), which is settled too. */
+  /** Back: the spawn answered, the tab's link is live, its screen is drawn at its own size and its card has the status it had; or it cannot start
+   *  by rule (Not started), which is settled too. */
   | 'ready'
   /** The tab was closed meanwhile. */
   | 'gone'
   /** The machine of the tab was not reached. */
   | 'unreached'
-  /** Not back, but the machine of the tab has answered (its CLI runs there). */
+  /** Not back, but the machine of the tab has answered: its CLI runs there, or its helper update passed and its new start has not come back (any
+   *  tab, a terminal-only one included). */
   | 'answered'
+  /** The tab's start waits while its machine's helper is updated: its own time does not count. No word of the machine: the update may not reach it. */
+  | 'updating'
   /** The tab's start opened a question for the user (an account, a sign-in, a password): the word that says which. */
   | { asks: string }
 
@@ -50,12 +59,10 @@ export interface RunDeps {
   setTimer: (fn: () => void, ms: number) => unknown
   clearTimer: (handle: unknown) => void
   read: (id: string) => Reading
-  /** Begin the tab's start behind the one in front, as a first click would begin it; with the size it will be shown at, when it is known. */
-  start: (id: string, size: Size | undefined) => void
-  /** The size the front tab was drawn at, once it has been. */
-  frontSize: (id: string) => Size | undefined
-  /** Whether two tabs' panes have the same shape (the same column, no partner pane or side panel open). */
-  sameShape: (a: string, b: string) => boolean
+  /** Begin the tab's start behind the one in front, as a first click would begin it. */
+  start: (id: string) => void
+  /** Whether the rule of terminal widths has its first measure, so a tab started now takes the width it will be shown at. */
+  sized: () => boolean
   /** Which machine a tab is on; null for this computer. */
   machineOf: (id: string) => string | null
   /** The word of what a first click on this tab would ask the user, or null when it asks nothing. */
@@ -80,6 +87,12 @@ export const RESTORE_LIMITS = Object.freeze({
   /** A timer that fires this much later than it was set for is a computer that slept. */
   wakeGapMs: 2_000,
 })
+
+/** How long the cover stays at most, for a run of `count` sessions: the rounds there are, three under way at a time, times one session's own time,
+ *  and never under coverMs (2.1.3-beta.43, #877: a start that takes longer after an update is fine as long as every session is right at its end). */
+export function coverMsFor(count: number): number {
+  return Math.max(RESTORE_LIMITS.coverMs, Math.ceil(count / RESTORE_LIMITS.concurrency) * RESTORE_LIMITS.tabMs)
+}
 
 /** What the cover says of a session that did not come back, by what ended its wait. */
 export const KEPT_WORDS = Object.freeze({
@@ -123,6 +136,8 @@ export interface RunInput {
   ids: readonly string[]
   /** The tab that was in front (the one on screen). It need not be one of `ids`: a tab already back then only gives its size. */
   front: string | null
+  /** Tabs whose machine is already known not to answer. */
+  silent?: readonly string[]
 }
 
 export interface RunEnd {
@@ -164,6 +179,8 @@ interface Rec {
   machine: string | null
   /** Its machine has answered it (Reading 'answered'). */
   answered: boolean
+  /** Its machine's helper is being updated (Reading 'updating'). */
+  updating: boolean
 }
 
 interface MachineState {
@@ -248,21 +265,33 @@ class Active {
   private lastDelay = 0
   private unwatch: (() => void) | null = null
   private working = false
+  /** This run's cover time, from the count it began with. */
+  private readonly coverMs: number
+  private readonly silent: ReadonlySet<string>
 
   constructor(private readonly deps: RunDeps, input: RunInput, private readonly hooks: Hooks) {
     const seen = new Set<string>()
     const ids = input.ids.filter((id) => (seen.has(id) ? false : (seen.add(id), true)))
     this.front = input.front
-    this.recs = ids.map((id) => ({ id, state: 'waiting' as ChipState, word: null, startedAt: null, machine: deps.machineOf(id), answered: false }))
+    this.recs = ids.map((id) => ({ id, state: 'waiting' as ChipState, word: null, startedAt: null, machine: deps.machineOf(id), answered: false, updating: false }))
+    this.coverMs = coverMsFor(this.recs.length)
+    this.silent = new Set(input.silent ?? [])
   }
 
   start(): void {
     const { deps } = this
     this.t0 = deps.now()
     this.lastTick = this.t0
+    for (const r of this.recs) if (this.silent.has(r.id) && r.machine !== null) this.machines.set(r.machine, { state: 'silent', by: r.id })
+    for (const r of this.recs) {
+      if (r.machine === null || this.machines.get(r.machine)?.state !== 'silent') continue
+      r.state = 'kept'
+      r.word = KEPT_WORDS.noAnswer
+      this.drawn = true
+    }
     // The tab in front starts by itself (it is the one on screen): it is under way from the first moment, and the first tab its machine is asked of.
     const front = this.recs.find((r) => r.id === this.front)
-    if (front) {
+    if (front && front.state === 'waiting') {
       front.state = 'starting'
       front.startedAt = this.t0
       if (front.machine !== null) this.machines.set(front.machine, { state: 'asking', by: front.id })
@@ -299,7 +328,9 @@ class Active {
     for (const r of [...this.recs]) {
       if (r.state === 'ready' || r.state === 'kept') continue
       const reading = this.deps.read(r.id)
-      if (reading === 'gone') this.drop(r)
+      r.updating = reading === 'updating'
+      if (r.updating) this.updatingIt(r)
+      else if (reading === 'gone') this.drop(r)
       else if (reading === 'ready') this.ready(r)
       else if (reading === 'unreached') this.keep(r, KEPT_WORDS.noAnswer, 'silence')
       else if (reading === 'answered') this.answeredIt(r)
@@ -318,6 +349,11 @@ class Active {
   private answeredIt(r: Rec): void {
     r.answered = true
     if (r.machine !== null && this.machines.get(r.machine)?.state !== 'answered') this.machines.set(r.machine, { state: 'answered', by: r.id })
+  }
+
+  /** Its machine's helper is being updated: a start under way is counted from now for as long as that lasts. */
+  private updatingIt(r: Rec): void {
+    if (r.startedAt !== null) r.startedAt = this.deps.now()
   }
 
   private drop(r: Rec): void {
@@ -355,7 +391,7 @@ class Active {
         this.keep(r, unanswered(r) ? KEPT_WORDS.noAnswer : KEPT_WORDS.notReady, unanswered(r) ? 'silence' : 'late')
       }
     }
-    if (n - this.t0 >= RESTORE_LIMITS.coverMs) {
+    if (n - this.t0 >= this.coverMs) {
       // At the cover's end No answer is said only of a machine that was asked and has answered nothing. Every word is read before any tab is kept:
       // keeping the tab that was asking takes its machine's mark away.
       const askedAndSilent = (r: Rec): boolean => {
@@ -369,34 +405,34 @@ class Active {
     }
   }
 
-  /** The tab in front, when it is one of the run's own, alone until it has its size (or has settled); then the rest in tab order, up to three under way. */
+  /** The tab in front, when it is one of the run's own, alone until the rule has its measure (or it has settled); then the rest in tab order, up to three under way. */
   private launch(n: number): void {
     const { deps } = this
     const front = this.recs.find((r) => r.id === this.front)
-    const size = this.front !== null ? deps.frontSize(this.front) : undefined
-    if (front && front.state === 'starting' && size === undefined) {
+    const sized = deps.sized()
+    if (front && front.state === 'starting' && !sized) {
       // A front tab that would ask the user is kept at once: its own view asks (held under the cover), the run goes on without it.
       const word = deps.wouldAsk(front.id)
       if (word) this.keep(front, word, 'asks')
     }
-    const frontAlone = front !== undefined && front.state === 'starting' && size === undefined
+    const frontAlone = front !== undefined && front.state === 'starting' && !sized
     if (frontAlone) return
-    const under = (): number => this.recs.filter((r) => r.state === 'starting').length
+    const under = (): number => this.recs.filter((r) => r.state === 'starting' && !r.updating).length
     for (const r of this.recs) {
       if (r.state !== 'waiting') continue
       if (under() >= RESTORE_LIMITS.concurrency) break
       if (r.machine !== null) {
         const m = this.machines.get(r.machine)
         if (m?.state === 'silent') { r.state = 'kept'; r.word = KEPT_WORDS.noAnswer; continue }
-        if (m?.state === 'asking') continue
+        // It waits for the tab that asked its machine, unless that tab's helper is being updated: they are all waiting for the same update.
+        if (m?.state === 'asking' && !this.recs.some((o) => o.id === m.by && o.updating)) continue
       }
       const word = deps.wouldAsk(r.id)
       if (word) { this.keep(r, word, 'asks'); continue }
       if (r.machine !== null && !this.machines.has(r.machine)) this.machines.set(r.machine, { state: 'asking', by: r.id })
       r.state = 'starting'
       r.startedAt = n
-      const shaped = size !== undefined && this.front !== null && deps.sameShape(this.front, r.id)
-      deps.start(r.id, shaped ? size : undefined)
+      deps.start(r.id)
     }
   }
 
@@ -423,7 +459,7 @@ class Active {
     const at = (ms: number): void => { d = Math.min(d, ms - n) }
     if (!this.drawn) at(this.t0 + RESTORE_LIMITS.drawAfterMs)
     if (!this.recs.some((r) => r.state === 'ready')) at(this.t0 + RESTORE_LIMITS.lateAfterMs)
-    at(this.t0 + RESTORE_LIMITS.coverMs)
+    at(this.t0 + this.coverMs)
     for (const r of this.recs) if (r.state === 'starting' && r.startedAt !== null) at(r.startedAt + RESTORE_LIMITS.tabMs)
     d = Math.max(1, d)
     this.lastDelay = d

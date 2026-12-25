@@ -20,7 +20,7 @@
 
 [package]
 name = "aicc-helper"
-version = "0.5.0"
+version = "0.6.0"
 edition = "2021"
 rust-version = "1.90"
 publish = false
@@ -93,7 +93,12 @@ libc = "=0.2.172"
 # (limits.rs, capability `limits`), the field mode says how Codex is signed
 # in, the holder takes six more hook events (the ones Needs you is read
 # from), and a Codex session's status carries its mode (`rights`) and is read
-# on Windows too (codex_status.rs): no feature is added.
+# on Windows too (codex_status.rs): no feature is added. From helper 0.6.0
+# (2.1.3-beta.43) a holder started for a session on the app's own computer
+# can take that session's two tool events over HTTP on a loopback port
+# (hook_http.rs, capability `hook-http`, ADR-061), and a holder runs the line
+# its launch declared for the limits reading (reading.rs, capability
+# `reading`): the standard library only, so no feature and no crate is added.
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "=0.59.0", default-features = false, features = [
   "Win32_Foundation",

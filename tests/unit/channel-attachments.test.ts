@@ -27,11 +27,11 @@ describe('channel-attachments: reapAttachments (#487 audit)', () => {
     expect(path.dirname(p)).toBe(attachmentsDir())
   })
 
-  it('no-ops when attachments/ does not exist yet', () => {
-    expect(() => reapAttachments()).not.toThrow()
+  it('no-ops when attachments/ does not exist yet', async () => {
+    await expect(reapAttachments()).resolves.toBe(0)
   })
 
-  it('deletes attachments older than retentionDays, keeps newer ones', () => {
+  it('deletes attachments older than retentionDays, keeps newer ones', async () => {
     const dir = attachmentsDir()
     fs.mkdirSync(dir, { recursive: true })
     const now = Date.now()
@@ -42,19 +42,19 @@ describe('channel-attachments: reapAttachments (#487 audit)', () => {
     fs.writeFileSync(oldFile, Buffer.from('old'))
     fs.writeFileSync(newFile, Buffer.from('new'))
 
-    reapAttachments(new Date(now), 30)
+    await reapAttachments(new Date(now), 30)
 
     expect(fs.existsSync(oldFile)).toBe(false)
     expect(fs.existsSync(newFile)).toBe(true)
   })
 
-  it('leaves non-timestamp filenames alone', () => {
+  it('leaves non-timestamp filenames alone', async () => {
     const dir = attachmentsDir()
     fs.mkdirSync(dir, { recursive: true })
     const strange = path.join(dir, 'not-a-timestamp.png')
     fs.writeFileSync(strange, Buffer.from('x'))
 
-    reapAttachments(new Date(), 30)
+    await reapAttachments(new Date(), 30)
 
     expect(fs.existsSync(strange)).toBe(true)
   })
@@ -65,7 +65,7 @@ describe('channel-attachments: reapAttachments (#487 audit)', () => {
   // cleanly to a small number that lands in 1970, so `ts < cutoff` was true
   // and every one of them got deleted. Thumbs.db is a guaranteed real-world
   // victim on Windows. These must all SURVIVE a reap.
-  it('#487 round-1: never deletes non-timestamp base36-coincidental filenames (Thumbs.db et al.)', () => {
+  it('#487 round-1: never deletes non-timestamp base36-coincidental filenames (Thumbs.db et al.)', async () => {
     const dir = attachmentsDir()
     fs.mkdirSync(dir, { recursive: true })
     const victims = ['Thumbs.db', 'logo.png', 'note.txt', 'README.txt', 'icon.png']
@@ -73,7 +73,7 @@ describe('channel-attachments: reapAttachments (#487 audit)', () => {
       fs.writeFileSync(path.join(dir, v), Buffer.from('keep me'))
     }
 
-    reapAttachments(new Date(), 30)
+    await reapAttachments(new Date(), 30)
 
     for (const v of victims) {
       expect(fs.existsSync(path.join(dir, v))).toBe(true)
@@ -84,7 +84,7 @@ describe('channel-attachments: reapAttachments (#487 audit)', () => {
   // older than retention must still be deleted, and one at/after the cutoff
   // must still be kept -- the plausibility/round-trip checks must not turn
   // into a blanket "never delete anything" regression.
-  it('#487 round-1: still deletes a genuine expired timestamp file, keeps one at cutoff', () => {
+  it('#487 round-1: still deletes a genuine expired timestamp file, keeps one at cutoff', async () => {
     const dir = attachmentsDir()
     fs.mkdirSync(dir, { recursive: true })
     const now = Date.now()
@@ -96,7 +96,7 @@ describe('channel-attachments: reapAttachments (#487 audit)', () => {
     fs.writeFileSync(expiredFile, Buffer.from('old'))
     fs.writeFileSync(atCutoffFile, Buffer.from('boundary'))
 
-    reapAttachments(new Date(now), retentionDays)
+    await reapAttachments(new Date(now), retentionDays)
 
     expect(fs.existsSync(expiredFile)).toBe(false)
     expect(fs.existsSync(atCutoffFile)).toBe(true)

@@ -13,6 +13,8 @@ import { readTextOffThread } from './config-read-offthread'
 import { logInfo, logError, logWarn } from './debug-logger'
 import { atomicWriteSecure, mkdirSecure, hardenCredentialDir, hardenCredentialDirForWrite, hardenCredentialDirOffThread, hardenCredentialFile } from './account-profiles'
 import { configSaves } from './config-saves'
+import { GITHUB_CONFIG_FILE, ACCOUNT_DASHBOARD_FILE, SESSION_ACCOUNTS_FILE, CONFIG_ACCOUNTS_FILE, TAB_LAUNCH_ACCOUNTS_FILE, SECRET_CONFIG_DIR_FILES } from './config-dir-files'
+import { unknownAssistantOf } from '../shared/providers/ids'
 
 // All config file names
 const CONFIG_FILES = {
@@ -74,8 +76,8 @@ const SECRET_FILE_MODE = 0o600
  * not sent to a renderer that drops it) and `config:save` refuses it. It stays
  * in CONFIG_FILES, so main can still read it by name and a CONFIG holding only
  * it is not "empty" (no first-run migration runs over it). The folder move
- * (config-dir-follow.ts) and the daily backup copy every .json in CONFIG, this
- * one included.
+ * (config-dir-follow.ts) copies every .json in CONFIG, this one included, and
+ * the daily backup copies it as one of CONFIG_FILES.
  */
 const RETIRED_CONFIG_KEYS = new Set<ConfigKey>(['cloudAgents'])
 
@@ -100,19 +102,33 @@ export function isRendererConfigKey(key: unknown): key is ConfigKey {
   return typeof key === 'string' && (RENDERER_CONFIG_KEYS as readonly string[]).includes(key)
 }
 
+/**
+ * Keys the bulk load leaves out: each is read when its feature is first opened
+ * (`config:load`). `excalidraw`: the saved drawings, read at a canvas's first
+ * open (2.1.3-beta.43).
+ */
+const LAZY_CONFIG_KEYS: ReadonlySet<ConfigKey> = new Set<ConfigKey>(['excalidraw'])
+
+/** True for a key read on demand. A string from IPC is untrusted: every other value is false. */
+export function isLazyConfigKey(key: unknown): key is ConfigKey {
+  return typeof key === 'string' && (LAZY_CONFIG_KEYS as ReadonlySet<string>).has(key)
+}
+
 function modeFor(key: ConfigKey): number | undefined {
   return SECRET_CONFIG_KEYS.has(key) ? SECRET_FILE_MODE : undefined
 }
 
-/** The on-disk file NAMES of the secret configs -- used to re-harden a secret
- *  file after it is copied into a daily backup (copyFileSync preserves the
- *  source mode, but a pre-fix 0644 copy must not survive in the backup). */
+/** The on-disk file NAMES in CONFIG that hold secrets (the secret keys' files and
+ *  github-config.json) -- used to re-harden one after it is copied (the daily
+ *  backup, the folder move): copyFileSync preserves the source mode, but a
+ *  pre-fix 0644 copy must not survive. */
 const SECRET_FILE_NAMES: ReadonlySet<string> = new Set(
-  [...SECRET_CONFIG_KEYS].map((k) => CONFIG_FILES[k]),
+  [...[...SECRET_CONFIG_KEYS].map((k) => CONFIG_FILES[k]), ...SECRET_CONFIG_DIR_FILES],
 )
 
-/** True for the file name of a secret config (conductor-secret.json,
- *  ssh-credentials.json): a copy of one is re-hardened to owner-only. */
+/** True for the name of a CONFIG file that holds secrets (conductor-secret.json,
+ *  ssh-credentials.json, github-config.json): a copy of one is re-hardened to
+ *  owner-only. */
 export function isSecretConfigFileName(name: string): boolean {
   return SECRET_FILE_NAMES.has(name)
 }
@@ -171,21 +187,26 @@ export function ensureConfigDir(): void {
  * start step moves. A CONFIG folder that is not there yet (the first run before
  * setup) is left to its first write. The daily snapshot's own folders (CONFIG's
  * _backups and the day's folder) are made and hardened by snapshotConfig itself,
- * once a day, before any window exists. Never throws.
+ * once a day, before any window exists. Never throws. Answers when the proof
+ * has ended (true when CONFIG was proven), for a caller that has to know; the
+ * start does not wait for it.
  */
-export function proveConfigDirOffThread(): void {
+export function proveConfigDirOffThread(): Promise<boolean> {
   try {
     const dir = getConfigDir()
     // Looked for off the thread too: a stat of a drive that does not answer
     // would hold the start where the proof is meant not to.
-    void statAsync(dir).then(() => hardenCredentialDirOffThread(dir, { readBackAfterWrite: true })).catch(() => false)
-  } catch { /* the first write hardens it itself */ }
+    return statAsync(dir).then(() => hardenCredentialDirOffThread(dir, { readBackAfterWrite: true })).catch(() => false)
+  } catch {
+    return Promise.resolve(false) // the first write hardens it itself
+  }
 }
 
 // ── Daily safety-net backups ──
 //
-// CONFIG/_backups/YYYY-MM-DD/ keeps a copy of every top-level *.json in CONFIG.
-// Idempotent per day, prunes to BACKUP_RETENTION_DAYS most recent. Run once at
+// CONFIG/_backups/YYYY-MM-DD/ keeps a copy of each file the app knows by name
+// (DAILY_COPY_FILES), not of every *.json in CONFIG (2.1.3-beta.43). Idempotent
+// per day, prunes to BACKUP_RETENTION_DAYS most recent. Run once at
 // app startup BEFORE anything writes to CONFIG, so a destructive write on day N
 // still leaves day N-1 intact.
 //
@@ -206,6 +227,14 @@ const BACKUP_RETENTION_DAYS = 7
  *  settings have loaded (nothing in the main process writes it at start), so a
  *  daily backup that holds it was taken at a start after a finished setup. */
 export const APP_META_FILE_NAME: string = CONFIG_FILES.appMeta
+
+/** What the daily copy takes: config-manager's own files, and the others that hold what a person chose or that decide which account a session
+ *  runs on (config-dir-files.ts). Left out: only what is fetched or read again, the side copies the app sets aside, and files no code writes any
+ *  more. */
+const DAILY_COPY_FILES: readonly string[] = [
+  ...Object.values(CONFIG_FILES),
+  GITHUB_CONFIG_FILE, ACCOUNT_DASHBOARD_FILE, SESSION_ACCOUNTS_FILE, CONFIG_ACCOUNTS_FILE, TAB_LAUNCH_ACCOUNTS_FILE,
+]
 
 export function snapshotConfig(): void {
   try {
@@ -233,13 +262,10 @@ export function snapshotConfig(): void {
     hardenCredentialDir(todayDir)
 
     let copied = 0
-    for (const name of readdirSync(configDir)) {
-      // Only top-level *.json. Skip the backup dir itself, .tmp/.bak/etc.
-      if (name === CONFIG_BACKUP_DIR_NAME) continue
-      if (!name.endsWith('.json')) continue
+    for (const name of DAILY_COPY_FILES) {
       const src = join(configDir, name)
       try {
-        if (!statSync(src).isFile()) continue
+        if (!statSync(src, { throwIfNoEntry: false })?.isFile()) continue
         const dest = join(todayDir, name)
         copyFileSync(src, dest)
         // copyFileSync preserves the (now 0600) source mode, but re-assert for a
@@ -687,6 +713,18 @@ function readConfigDetailed(key: ConfigKey): { value: unknown; failed: boolean }
   return { value: read.value, failed: read.outcome === 'failed' || read.outcome === 'unparseable' }
 }
 
+/** One key read on demand, with the same say as the bulk load on a file that
+ *  could not be read. A CONFIG that cannot be reached is a failed read too. */
+export function loadLazyConfig(key: ConfigKey): { value: unknown; failed: boolean } {
+  try {
+    ensureConfigDir()
+  } catch (err) {
+    logError(`[config-manager] ensureConfigDir failed reading ${key} (${err})`)
+    return { value: null, failed: true }
+  }
+  return readConfigDetailed(key)
+}
+
 export function loadAllConfig(): LoadAllResult {
   try {
     ensureConfigDir()
@@ -709,6 +747,7 @@ export function loadAllConfig(): LoadAllResult {
   const data: Record<string, unknown> = {}
   const failedKeys: ConfigKey[] = []
   for (const key of RENDERER_CONFIG_KEYS) {
+    if (LAZY_CONFIG_KEYS.has(key)) continue
     const r = readConfigDetailed(key)
     data[key] = r.value
     if (r.failed) failedKeys.push(key)
@@ -758,6 +797,8 @@ const CLAUDE_FIELDS = ['model', 'effortLevel', 'legacyVersion', 'disableAutoMemo
  */
 export function migrateConfigToProviderShape(cfg: any): any {
   const out = { ...cfg }
+  // An assistant this version does not have: its entry is left as it was read.
+  if (unknownAssistantOf(out.provider)) return out
   if (!out.provider) out.provider = 'claude'
   if (out.provider === 'claude') {
     const claudeOptions = { ...(out.claudeOptions ?? {}) }
@@ -803,7 +844,7 @@ function migrateConfigsToProviderShape(data: Record<string, unknown>): void {
     if (!c || typeof c !== 'object') { migrated.push(c); continue }
     const out = migrateConfigToProviderShape(c)
     // Dirty if provider was absent OR any legacy top-level field was present
-    if (!c.provider || CLAUDE_FIELDS.some(f => f in c)) dirty = true
+    if (!unknownAssistantOf(c.provider) && (!c.provider || CLAUDE_FIELDS.some(f => f in c))) dirty = true
     migrated.push(out)
   }
   if (dirty) {
@@ -844,7 +885,7 @@ function stripLegacySshFields(data: Record<string, unknown>): void {
     for (const c of configs) {
       // Same reason as migrateConfigsToProviderShape: `null.sshConfig` threw
       // out of config:loadAll and cost the user their commands and settings.
-      if (!c || typeof c !== 'object') continue
+      if (!c || typeof c !== 'object' || unknownAssistantOf(c.provider)) continue
       if (cleanSshConfig(c.sshConfig as Record<string, unknown> | undefined)) dirty = true
     }
     if (dirty) { writeConfig('configs', configs); cleaned.push('configs') }
@@ -855,7 +896,7 @@ function stripLegacySshFields(data: Record<string, unknown>): void {
   if (sessionState && Array.isArray(sessionState.sessions)) {
     let dirty = false
     for (const s of sessionState.sessions) {
-      if (!s || typeof s !== 'object') continue
+      if (!s || typeof s !== 'object' || unknownAssistantOf(s.provider)) continue
       if (cleanSshConfig(s.sshConfig as Record<string, unknown> | undefined)) dirty = true
     }
     if (dirty) { writeConfig('sessionState', sessionState); cleaned.push('sessionState') }

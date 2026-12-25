@@ -31,6 +31,7 @@ import { applyCodexRunRights, codexRightsEvent, codexRightsReport, newCodexRunRi
 import type { CodexRightsEvent, CodexRunRights } from './rights'
 import { conversationRunningTime, noteConversationRunningTime } from '../../conversation-running-time'
 import type { StatuslineData } from '../../../shared/types'
+import { CODEX_PERSISTENT_LEVEL } from '../../../shared/codex-screen'
 import type { AllowanceReading } from '../../../shared/usage-types'
 // The status line's allowance fields (rate-limits.ts, which this file and the machine's mapping share).
 export { withAllowance }
@@ -50,6 +51,8 @@ export interface RolloutMeta {
    * before the first turn_context may not carry it.
    */
   reasoningEffort?: string
+  /** #881: the effort of the latest turn that did not run in Persistent mode. */
+  effortOutsideMode?: string
   cli_version: string
   timestamp: string
 }
@@ -266,7 +269,10 @@ export function applyRolloutLine(state: RolloutReadState, line: string, onTokenC
   // reasoning effort (e.g. "xhigh"). The effort is on payload.effort directly.
   if (evt.type === 'turn_context' && state.meta) {
     if (typeof payload.model === 'string' && payload.model) state.meta.model = payload.model
-    if (typeof payload.effort === 'string' && payload.effort) state.meta.reasoningEffort = payload.effort
+    if (typeof payload.effort === 'string' && payload.effort) {
+      state.meta.reasoningEffort = payload.effort
+      if (payload.effort !== CODEX_PERSISTENT_LEVEL) state.meta.effortOutsideMode = payload.effort
+    }
     return
   }
 
@@ -580,8 +586,10 @@ export function mapTokenCountToStatusline(
 
   const sl: StatuslineData = {
     sessionId,
+    ...(meta.id ? { conversationId: meta.id } : {}),
     model: meta.model,
     reasoningEffort: meta.reasoningEffort,
+    ...(meta.reasoningEffort === CODEX_PERSISTENT_LEVEL && meta.effortOutsideMode ? { reasoningEffortBefore: meta.effortOutsideMode } : {}),
     inputTokens: inWindow,
     outputTokens: u.output_tokens,
     costUsd: cost ?? undefined,
@@ -1648,7 +1656,8 @@ export function watchAndClaimRollout(
         if (!head || head.kind === 'partial') continue
         if (head.kind === 'too-long') { settled.add(fullPath); continue }
         const found = parseSessionMetaLine(head.line)
-        if (found && sameSessionFolder(found.cwd) && found.at >= since) {
+        // #878: a new conversation of this session is one the user started.
+        if (found && found.byUser && sameSessionFolder(found.cwd) && found.at >= since) {
           candidates++
           if (!first) first = { path: fullPath, meta: found }
           continue
@@ -1812,8 +1821,9 @@ export function watchAndClaimRollout(
      *  rollout, or a conversation switched inside the TUI with its own resume
      *  or new) is let go and this one claimed, read beside any other session
      *  on it. A picker launch's decisions are the picker's word; this is the
-     *  process's own, and wins. */
-    noteExactRollout(rolloutPath: string): { id: string; cwd: string } | null {
+     *  process's own, and wins. #878: but never another rollout that is a
+     *  sub-agent's: the session's conversation is the one the user started. */
+    noteExactRollout(rolloutPath: string): { id: string; cwd: string } | 'not-the-users' | null {
       if (stopped) return null
       const exact = exactRollout(rolloutPath)
       if (!exact) return null
@@ -1825,6 +1835,7 @@ export function watchAndClaimRollout(
         }
         return { id: exact.meta.id, cwd: exact.meta.cwd }
       }
+      if (!exact.meta.byUser) return 'not-the-users'
       if (claimedPath) release()
       if (intervalHandle) { clearInterval(intervalHandle); intervalHandle = null }
       claim(exact.path, exact.meta, true, { exact: true, fromHook: true, shared: claimed.has(exact.path) })

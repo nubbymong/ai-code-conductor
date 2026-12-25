@@ -16,8 +16,7 @@ import { planModeNote } from '../../../src/renderer/lib/codexComposer'
 import * as S from './codex-composer-screens'
 import { codexComposerState, codexPlanModeOnScreen } from './codex-screen-readings'
 import { readCodexScreen, codexFooterModels, codexModelLine,
-  CODEX_REASONING_LEVEL_RE, CODEX_MODEL_LINE_MIN_VERSION, type CodexFooterModels, type ScreenLine,
-} from '../../../src/shared/codex-screen'
+  CODEX_REASONING_LEVEL_RE, CODEX_MODEL_LINE_MIN_VERSION, type CodexFooterModels, type ScreenLine, codexFooterReading } from '../../../src/shared/codex-screen'
 
 /** CXF38: the stricter check's models: only these names pass. */
 const strict = (names: readonly string[]): CodexFooterModels => codexFooterModels(names, { unlisted: false })
@@ -31,9 +30,11 @@ describe('codexComposerState', () => {
   })
 
   it('is not ready while the model loads, at the trust prompt, or in Codex\'s own pickers', () => {
-    for (const [name, screen] of Object.entries({ LOADING: S.LOADING, TRUST: S.TRUST, MODEL_PICKER: S.MODEL_PICKER, REASONING_PICKER: S.REASONING_PICKER, TYPED_PLAN: S.TYPED_PLAN })) {
+    for (const [name, screen] of Object.entries({ LOADING: S.LOADING, TRUST: S.TRUST, MODEL_PICKER: S.MODEL_PICKER, REASONING_PICKER: S.REASONING_PICKER })) {
       expect(codexComposerState(screen), name).toBe('not-ready')
     }
+    // A command typed, its popup in the footer's place: the box holds it, so it is no empty prompt.
+    expect(readCodexScreen(S.TYPED_PLAN).text).toBe('/plan')
     expect(codexComposerState([])).toBe('not-ready')
   })
 
@@ -74,11 +75,12 @@ describe('the ready marker is anchored (round 2)', () => {
   const withRow = (row: ScreenLine, under: string): ScreenLine[] => [...S.READY.slice(0, 10), row, S.plain(''), S.plain(under)]
   const emptyRow = { text: `${GLYPH} Ask Codex to do anything`, typed: GLYPH }
 
-  it("Codex's own hint lines under a prompt-glyph row are not a footer", () => {
+  it("Codex's own hint lines under a prompt-glyph row are not a footer, and no reason not to type (#880)", () => {
     for (const hint of [`  enter select ${DOT} esc back`, `  enter insert ${DOT} esc close ${DOT} tab switch search modes`,
       `  left/right group ${DOT} e edit shortcut ${DOT} c custom`, `  MCP servers ${DOT} 2 enabled`, `  Git ${DOT} main`, `  dismiss ${DOT} type to continue`]) {
-      expect(codexComposerState(withRow(S.plain(`${GLYPH} 4. Extra high        Extra high reasoning depth`), hint)), hint).toBe('not-ready')
-      expect(codexComposerState(withRow(emptyRow, hint)), hint).toBe('not-ready')
+      // A numbered row with no footer under it holds text: never read as an empty prompt.
+      expect(readCodexScreen(withRow(S.plain(`${GLYPH} 4. Extra high        Extra high reasoning depth`), hint)).text, hint).not.toBe('')
+      expect(codexFooterReading(withRow(emptyRow, hint)), hint).toBeNull()
     }
   })
 
@@ -88,9 +90,10 @@ describe('the ready marker is anchored (round 2)', () => {
 
   it("with the session's models known, the footer must name one of them", () => {
     expect(codexComposerState(S.READY, strict(['gpt-6-astra', 'gpt-5.5']))).toBe('ready')
-    expect(codexComposerState(S.READY, strict(['gpt-5.5']))).toBe('not-ready')
+    expect(codexFooterReading(S.READY, strict(['gpt-5.5']))).toBeNull()
+    expect(codexComposerState(S.READY, strict(['gpt-5.5']))).toBe('ready')
     // A model's dot is a dot, not any character.
-    expect(codexComposerState(withRow(emptyRow, `  gpt-5x5 high ${DOT} C:/p`), strict(['gpt-5.5']))).toBe('not-ready')
+    expect(codexFooterReading(withRow(emptyRow, `  gpt-5x5 high ${DOT} C:/p`), strict(['gpt-5.5']))).toBeNull()
     expect(codexComposerState(withRow(emptyRow, `  gpt-5.5 high ${DOT} C:/p`), strict(['gpt-5.5']))).toBe('ready')
   })
 
@@ -108,10 +111,10 @@ describe('the ready marker is anchored (round 2)', () => {
     }
   })
 
-  it('a footer that is not the last row (wrapped by a narrow window, or a row under it) is said as such (WW)', () => {
+  it('#880: a footer wrapped by a narrow window, or a row under it, is a footer', () => {
     const wrapped = [...S.READY.slice(0, 10), emptyRow, S.plain(''), S.plain(`  gpt-6-astra low ${DOT} C:\\Users\\alex\\projects\\a-very-long`), S.plain('  -folder-name')]
-    expect(readCodexScreen(wrapped).screen).toBe('unrecognised')
-    expect(readCodexScreen(S.LOADING).screen).not.toBe('unrecognised')
+    expect(readCodexScreen(wrapped)).toEqual({ screen: 'ready', text: '' })
+    expect(readCodexScreen(S.LOADING).screen).toBe('starting')
   })
 
   it("reads Codex's Plan mode from the footer, and nothing when no footer shows", () => {

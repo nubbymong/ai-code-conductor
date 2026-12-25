@@ -9,6 +9,17 @@ import { FakeChildTransport } from '../../../src/main/services/service-transport
 import type { ToChildMessage } from '../../../src/main/services/service-transport'
 import { IPC } from '../../../src/shared/ipc-channels'
 import type { DiagnosticsSnapshot } from '../../../src/shared/service-health'
+import { logError, logInfo, logWarn } from '../../../src/main/debug-logger'
+
+/** The app log's lines as written (the suite's stand-in logger), each with its level, oldest first (#849: what the
+ *  service says is a line of the log, one an event; a change of state alone is the state line's, not the supervisor's). */
+const said: Array<[level: string, line: string]> = []
+beforeEach(() => {
+  said.length = 0
+  for (const [f, level] of [[logInfo, 'info'], [logWarn, 'warn'], [logError, 'error']] as const) {
+    vi.mocked(f).mockImplementation((...a: unknown[]) => { said.push([level, a.map(String).join(' ')]) })
+  }
+})
 
 const STABLE_MS = 5 * 60_000
 
@@ -27,7 +38,8 @@ function harness(opts: { maxRestarts?: number; stableResetMs?: number; killExits
   })
   const sup = new ServiceSupervisor({
     forkChild: fork, defaultPort: 0,   // 0: a fail-open bind takes any free port, never the app's own
-    emit: (channel, payload) => emitted.push({ channel, payload }),
+    // The supervisor says only that its row changed (null): the row as it is at that moment is what a listener gets.
+    emit: (channel, payload) => emitted.push({ channel, payload: channel === IPC.SERVICE_HEALTH_UPDATE ? sup.getDiagnosticsSnapshot() : payload }),
     ...supOpts,
   })
   const proxy = sup.start()
@@ -83,11 +95,12 @@ describe('hooks service: desired state (B8)', () => {
     h.bound()
     expect(h.health().state).toBe('listening')
     h.emitted.length = 0
+    const logged = said.length
     await h.proxy.stop()
     expect(h.kids[0].got.at(-1)).toEqual({ type: 'stop' })   // the child is told, as before
     expect(h.health().state).toBe('stopped')
     expect(h.emitted.some((e) => e.channel === IPC.SERVICE_HEALTH_UPDATE)).toBe(true)
-    expect(h.sup.getDiagnosticsSnapshot().log.at(-1)?.code).toBe('disabled')
+    expect(said.slice(logged)).toEqual([])                   // the state line says it (index.ts)
   })
 
   it('turned on again with the child alive: the same child is told to start, nothing is forked', async () => {
@@ -134,6 +147,7 @@ describe('hooks service: desired state (B8)', () => {
     await h.proxy.stop()
     h.kids[0].exit()
     vi.advanceTimersByTime(60_000)
+    const logged = said.length
     const p = h.proxy.start()
     expect(h.fork).toHaveBeenCalledTimes(2)
     expect(h.kids[1].got).toEqual([
@@ -143,7 +157,7 @@ describe('hooks service: desired state (B8)', () => {
     // Not a crash restart: nothing is counted against the budget.
     expect(h.health().restartCount).toBe(0)
     expect(h.health().state).toBe('starting')
-    expect(h.sup.getDiagnosticsSnapshot().log.slice(-2).map((l) => l.code)).toEqual(['enabled', 'child-up'])
+    expect(said.slice(logged)).toEqual([])   // a fork after the switch turns on is the state line's
     h.bound()
     expect((await p)).toEqual({ enabled: true, listening: true, port: 19430 })
     expect(h.health().state).toBe('listening')
@@ -205,11 +219,11 @@ describe('hooks service: desired state (B8)', () => {
     h.bound()
     h.sup.shutdown()
     h.emitted.length = 0
-    const logged = h.sup.getDiagnosticsSnapshot().log.length
+    const logged = said.length
     await h.proxy.stop()              // index.ts: getGateway()?.stop() after the supervisor's shutdown
     expect(h.kids[0].got.at(-1)).toEqual({ type: 'stop' })
     expect(h.health().state).toBe('listening')
-    expect(h.sup.getDiagnosticsSnapshot().log).toHaveLength(logged)
+    expect(said).toHaveLength(logged)
     expect(h.emitted).toEqual([])
   })
 
@@ -249,7 +263,7 @@ describe('hooks service: the restart budget recovers (B9)', () => {
     h.emitted.length = 0
     vi.advanceTimersByTime(1)
     expect(h.health().restartCount).toBe(0)
-    expect(h.sup.getDiagnosticsSnapshot().log.at(-1)?.code).toBe('budget-restored')
+    expect(said.at(-1)).toEqual(['info', '[hooks] hooks child stable; restart budget restored'])
     expect(h.emitted.some((e) => e.channel === IPC.SERVICE_HEALTH_UPDATE)).toBe(true)
   })
 
@@ -363,9 +377,7 @@ describe('hooks service: a fork that fails', () => {
     expect(h.kids[0].kills).toBe(1)
     expect(h.health().state).toBe('crashed')
     expect(h.health().lastError?.message).toBe('fork failed: no fork')
-    expect(h.sup.getDiagnosticsSnapshot().log.at(-1)).toMatchObject({
-      level: 'error', code: 'fork-failed', message: 'hooks child could not be forked: no fork',
-    })
+    expect(said.at(-1)).toEqual(['error', '[hooks] hooks child could not be forked: no fork'])
     vi.advanceTimersByTime(300)
     expect(h.fork).toHaveBeenCalledTimes(3)
     expect(h.health().state).toBe('restarting')
@@ -379,9 +391,7 @@ describe('hooks service: a fork that fails', () => {
     h.bound()
     h.kids[0].exit()
     expect(h.health().lastError?.message).toBe('child exited')
-    expect(h.sup.getDiagnosticsSnapshot().log.at(-1)).toMatchObject({
-      level: 'error', code: 'crashed', message: 'hooks child exited unexpectedly',
-    })
+    expect(said).toEqual([['info', '[hooks] bound :19430 pid=7']])   // an ordinary crash is the state line's
   })
 
   it('on turning hooks on: the toggle does not throw, it is shown as crashed, and the backoff brings it up', async () => {
@@ -390,12 +400,12 @@ describe('hooks service: a fork that fails', () => {
     await h.proxy.stop()
     h.kids[0].exit()
     h.fork.mockImplementationOnce(noFork)
-    const logged = h.sup.getDiagnosticsSnapshot().log.length
+    const logged = said.length
     const p = h.proxy.start()
     p.catch(() => {})   // asserted below; never an unhandled rejection
     expect(h.health().state).toBe('crashed')
     expect(h.health().lastError?.message).toBe('fork failed: no fork')
-    expect(h.sup.getDiagnosticsSnapshot().log.slice(logged).map((l) => l.code)).toEqual(['enabled', 'fork-failed'])
+    expect(said.slice(logged)).toEqual([['error', '[hooks] hooks child could not be forked: no fork']])
     vi.advanceTimersByTime(300)
     expect(h.fork).toHaveBeenCalledTimes(3)
     expect(h.starts(h.last())).toHaveLength(1)
@@ -430,7 +440,7 @@ describe('hooks service: a replaced child\'s late bound', () => {
     expect(h.emitted).toEqual([])
     vi.advanceTimersByTime(STABLE_MS + 10)
     expect(h.health().restartCount).toBe(3)
-    expect(h.sup.getDiagnosticsSnapshot().log.map((l) => l.code)).not.toContain('budget-restored')
+    expect(said.map((s) => s[1]).filter((l) => l.includes('restart budget restored'))).toEqual([])
   })
 
   it('after a Services-panel restart: the new child is still starting', () => {
@@ -448,8 +458,8 @@ describe('hooks service: a replaced child\'s late bound', () => {
     h = harness()
     h.bound()
     h.sup.manualRestart('hooks')
-    h.kids[0].t.emitToParent({ type: 'log', entry: { ts: 1, serviceId: 'hooks', level: 'warn', code: 'last-words', message: 'bye' } })
-    expect(h.sup.getDiagnosticsSnapshot().log.at(-1)?.code).toBe('last-words')
+    h.kids[0].t.emitToParent({ type: 'log', entry: { level: 'warn', code: 'last-words', message: 'bye' } })
+    expect(said.at(-1)).toEqual(['warn', '[hooks] bye'])
   })
 })
 
@@ -463,29 +473,25 @@ describe('hooks service: turned on again is a fresh start', () => {
     h = undefined
   })
 
-  it('after earlier crashes and a crash while off: shown as starting throughout, and logged in the order it happened', async () => {
+  it('after earlier crashes and a crash while off: shown as starting throughout, and no line of its own', async () => {
     h = harness()
     h.bound()
     h.kids[0].exit(); vi.advanceTimersByTime(300)       // one crash restart, inside the stable period
     expect(h.health().state).toBe('restarting')
-    expect(h.sup.getDiagnosticsSnapshot().log.at(-1)?.message).toBe('hooks child forked (restart 1)')
     h.bound()
     await h.proxy.stop()
     h.last().exit()                                     // dies while off
     h.emitted.length = 0
-    const logged = h.sup.getDiagnosticsSnapshot().log.length
+    const logged = said.length
     void h.proxy.start()
     expect(h.fork).toHaveBeenCalledTimes(3)
     expect(pushedStates(h).length).toBeGreaterThan(0)
     expect(pushedStates(h).filter((s) => s !== 'starting')).toEqual([])
-    expect(h.sup.getDiagnosticsSnapshot().log.slice(logged).map((l) => [l.code, l.message])).toEqual([
-      ['enabled', 'hooks gateway turned on'],
-      ['child-up', 'hooks child forked (turned on)'],
-    ])
+    expect(said.slice(logged)).toEqual([])
     expect(h.health().restartCount).toBe(1)             // not a restart: nothing counted, nothing forgiven
   })
 
-  it('the next crash restart after it is shown and logged as a restart again', async () => {
+  it('the next crash restart after it is shown as a restart again', async () => {
     h = harness()
     h.bound()
     h.kids[0].exit(); vi.advanceTimersByTime(300)
@@ -494,7 +500,7 @@ describe('hooks service: turned on again is a fresh start', () => {
     void h.proxy.start()
     h.last().exit(); vi.advanceTimersByTime(5000)
     expect(h.health().state).toBe('restarting')
-    expect(h.sup.getDiagnosticsSnapshot().log.at(-1)?.message).toBe('hooks child forked (restart 2)')
+    expect(h.health().restartCount).toBe(2)
   })
 
   it('with the child still alive it is shown as starting and pushed', async () => {
@@ -504,7 +510,6 @@ describe('hooks service: turned on again is a fresh start', () => {
     h.emitted.length = 0
     void h.proxy.start()
     expect(pushedStates(h)).toEqual(['starting'])
-    expect(h.sup.getDiagnosticsSnapshot().log.at(-1)?.code).toBe('enabled')
   })
 })
 
@@ -522,16 +527,16 @@ describe('hooks service: a bind failure while turned off', () => {
     h = harness({ killExits: true })
     await h.proxy.stop()              // off before the child answered its first start
     h.emitted.length = 0
-    const logged = h.sup.getDiagnosticsSnapshot().log.length
+    const logged = said.length
     h.kids[0].t.emitToParent({ type: 'bind-failed', error: 'EADDRINUSE' })
     expect(h.kids[0].kills).toBe(1)
     expect(pushedStates(h).length).toBeGreaterThan(0)
     expect(pushedStates(h).filter((s) => s !== 'stopped')).toEqual([])
     expect(h.health().state).toBe('stopped')
     expect(h.health().lastError).toBeNull()
-    expect(h.sup.getDiagnosticsSnapshot().log.slice(logged).map((l) => [l.level, l.code, l.message])).toEqual([
-      ['info', 'bind-failed-while-off', 'hooks child failed to bind while turned off: EADDRINUSE'],
-      ['info', 'exited-while-off', 'hooks child exited while turned off; not restarted'],
+    expect(said.slice(logged)).toEqual([
+      ['info', '[hooks] hooks child failed to bind while turned off: EADDRINUSE'],
+      ['info', '[hooks] hooks child exited while turned off; not restarted'],
     ])
     vi.advanceTimersByTime(60_000)
     expect(h.fork).toHaveBeenCalledTimes(1)
@@ -543,7 +548,7 @@ describe('hooks service: a bind failure while turned off', () => {
     h.emitted.length = 0
     h.kids[0].t.emitToParent({ type: 'bind-failed', error: 'EADDRINUSE' })
     expect(h.kids[0].kills).toBe(1)
-    expect(pushedStates(h)).toEqual(['stopped'])   // pushed, so the new log line reaches the panel
+    expect(pushedStates(h)).toEqual(['stopped'])   // pushed, so the state reaches the panel
     expect(h.health().state).toBe('stopped')
     expect(h.health().lastError).toBeNull()
   })
@@ -552,7 +557,7 @@ describe('hooks service: a bind failure while turned off', () => {
     h = harness({ killExits: true })
     h.emitted.length = 0
     h.kids[0].t.emitToParent({ type: 'bind-failed', error: 'EADDRINUSE' })
-    expect(h.sup.getDiagnosticsSnapshot().log.map((l) => [l.level, l.code])).toContainEqual(['error', 'bind-failed'])
+    expect(said).toContainEqual(['error', '[hooks] hooks child failed to bind: EADDRINUSE'])
     expect(pushedStates(h)[0]).toBe('crashed')
     expect(h.health().lastError?.message).toBe('child exited')   // the exit the kill fired came last
     vi.advanceTimersByTime(300)
@@ -571,7 +576,7 @@ describe('hooks service: a replaced child\'s late bind failure and heartbeat', (
     h?.sup.shutdown()
     h = undefined
   })
-  const logSince = (from: number) => h!.sup.getDiagnosticsSnapshot().log.slice(from).map((l) => [l.level, l.code, l.message])
+  const logSince = (from: number) => said.slice(from)
 
   it('a late bind failure is logged and does not stop the current child', () => {
     h = harness({ killExits: true })
@@ -579,16 +584,16 @@ describe('hooks service: a replaced child\'s late bind failure and heartbeat', (
     expect(h.sup.manualRestart('hooks')).toEqual({ ok: true })   // kids[0] is replaced by kids[1]
     h.bound()
     expect(h.health().state).toBe('listening')
-    const logged = h.sup.getDiagnosticsSnapshot().log.length
+    const logged = said.length
     h.emitted.length = 0
     h.kids[0].t.emitToParent({ type: 'bind-failed', error: 'EADDRINUSE' })
     expect(h.kids[1].kills).toBe(0)
     expect(h.health().state).toBe('listening')
     expect(h.health().lastError).toBeNull()
     expect(logSince(logged)).toEqual([
-      ['info', 'bind-failed-replaced', 'a replaced hooks child failed to bind: EADDRINUSE'],
+      ['info', '[hooks] a replaced hooks child failed to bind: EADDRINUSE'],
     ])
-    expect(pushedStates(h)).toEqual(['listening'])   // pushed, so the new log line reaches the panel
+    expect(pushedStates(h)).toEqual(['listening'])   // pushed, and nothing is re-labelled
     vi.advanceTimersByTime(60_000)
     expect(h.fork).toHaveBeenCalledTimes(2)          // nothing was restarted
     expect(h.proxy.status()).toEqual({ enabled: true, listening: true, port: 19430 })

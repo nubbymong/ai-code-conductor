@@ -72,7 +72,6 @@ export const WAIT_EXCEPTIONS: readonly WaitException[] = [
   // ── Words that are no wait ─────────────────────────────────────────────────
   { file: C + 'ExcalidrawPane.tsx', text: 'Saving…', count: 1, kind: 'NOWAIT', why: 'the autosave\'s status word beside the drawing\'s name: the drawing stays drawn and in use while it saves' },
   { file: C + 'CanvasQueuePopover.tsx', text: 'Waiting on you', count: 1, kind: 'NOWAIT', why: 'a group of reviews that wait on the user' },
-  { file: C + 'services/ServicesParts.tsx', text: 'Waiting', count: 1, kind: 'NOWAIT', why: 'a figure: sessions waiting out a retry' },
   { file: C + 'SetupDialog.tsx', text: 'Installing Claude Code', count: 1, kind: 'NOWAIT', why: 'the title of the step; its wait is the terminal and the part under it' },
   { file: C + 'sidebar/Badges.tsx', text: 'Waiting for input', count: 1, kind: 'NOWAIT', why: 'a session waiting on the user' },
   { file: C + 'settings/accounts/ManagedAccountsSection.tsx', text: 'Discarding did not finish; Discard finishes it', count: 1, kind: 'NOWAIT', why: 'the outcome of a discard that stopped, with the button that finishes it: nothing is running' },

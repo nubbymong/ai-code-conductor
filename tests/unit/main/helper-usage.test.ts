@@ -89,7 +89,6 @@ describe('a machine\'s usage read', () => {
         { session: a.holder.session, cpu: 5000, mem: 520_000_000 },
         { session: b.holder.session, cpu: 5000, mem: 520_000_000 },
       ],
-      unread: 0,
     })
     // Nothing is left running.
     expect(vi.getTimerCount()).toBe(0)
@@ -104,18 +103,18 @@ describe('a machine\'s usage read', () => {
     expect([local.reads, remote.reads]).toEqual([2, 0])
   })
 
-  it('a helper before 0.4.0 is never asked: its session is a row of nulls, counted unread; totals add what answered', async () => {
+  it('a helper before 0.4.0 is never asked: its session is a row of nulls; totals add what answered', async () => {
     const old = link('rm' + 'a'.repeat(30), 'dev-1', [A1, A2], { usage: false })
     const fresh = link('rm' + 'b'.repeat(30), 'dev-1', [A1, A2])
     const r = createMachineUsageReader({ links: () => [old, fresh], now: () => 1 })
     const got = await settle(r.read('dev-1'))
     expect(old.reads).toBe(0)
-    expect(got.unread).toBe(1)
+    expect(got.sessions.filter((x) => x.cpu === null && x.mem === null)).toHaveLength(1)
     expect(got.sessions).toEqual([{ session: old.holder.session, cpu: null, mem: null }, { session: fresh.holder.session, cpu: 5000, mem: 520_000_000 }])
     expect(got.helper).toEqual({ cpu: 100, mem: 4_100_000 })
   })
 
-  it('one deadline for the whole read: a holder that does not answer in time is unread alone, and the totals add what answered', async () => {
+  it('one deadline for the whole read: a holder that does not answer in time has no figures, alone, and the totals add what answered', async () => {
     const slow = link('rm' + 'a'.repeat(30), 'dev-1', [A1, A2], { silent: true })
     const quick = link('rm' + 'b'.repeat(30), 'dev-1', [A1, A2])
     const r = createMachineUsageReader({ links: () => [slow, quick], now: () => 1 })
@@ -127,7 +126,7 @@ describe('a machine\'s usage read', () => {
     expect([slow.reads, quick.reads]).toEqual([1, 2])
     await vi.advanceTimersByTimeAsync(1)
     const got = await p
-    expect(got.unread).toBe(1)
+    expect(got.sessions.filter((x) => x.cpu === null && x.mem === null)).toHaveLength(1)
     expect(got.sessions).toEqual([
       { session: slow.holder.session, cpu: null, mem: null },
       { session: quick.holder.session, cpu: 5000, mem: 520_000_000 },
@@ -137,7 +136,7 @@ describe('a machine\'s usage read', () => {
     expect(vi.getTimerCount()).toBe(0)
   })
 
-  it('a holder that is slow to its first answer is read on its own gap, and one whose second read fails is unread alone', async () => {
+  it('a holder that is slow to its first answer is read on its own gap, and one whose second read fails has no figures, alone', async () => {
     const lateFirst = link('rm' + 'a'.repeat(30), 'dev-1', [A1, A2])
     const base = lateFirst.readUsage
     let n = 0
@@ -154,7 +153,7 @@ describe('a machine\'s usage read', () => {
     }
     const r = createMachineUsageReader({ links: () => [lateFirst, quick, failsSecond], now: () => 1 })
     const got = await settle(r.read('dev-1'))
-    expect(got.unread).toBe(1)
+    expect(got.sessions.filter((x) => x.cpu === null && x.mem === null)).toHaveLength(1)
     expect(got.sessions.map((s) => s.cpu !== null)).toEqual([true, true, false])
     expect(vi.getTimerCount()).toBe(0)
   })
@@ -163,7 +162,7 @@ describe('a machine\'s usage read', () => {
     const a = link('rm' + 'a'.repeat(30), 'dev-1', [A1, A2])
     const r = createMachineUsageReader({ links: () => [a], now: () => 7 })
     const got = await settle(r.read('nope'))
-    expect(got).toEqual({ machine: 'nope', at: 7, helper: { cpu: null, mem: null }, sessions: [], unread: 0 })
+    expect(got).toEqual({ machine: 'nope', at: 7, helper: { cpu: null, mem: null }, sessions: [] })
     expect(a.reads).toBe(0)
     expect(vi.getTimerCount()).toBe(0)
   })
@@ -226,5 +225,68 @@ describe('the shares and the strict reading', () => {
     // Null figures read: a figure the system did not give.
     const none = { t: 'usage.report', re: 4, at: 1, own: { cpu_us: null, rss: null }, session: { cpu_us: null, rss: null, procs: null } }
     expect(readUsageReport(none, 100)).toEqual(none)
+  })
+})
+
+describe('a machine that does not answer in time is said once', () => {
+  it('once when it begins, and again after a read in time', async () => {
+    const lines: string[] = []
+    const holder = link('rm' + 'a'.repeat(30), 'dev-1', [A1, A2], { silent: true })
+    const r = createMachineUsageReader({ links: () => [holder], now: () => 1, log: (l) => lines.push(l) })
+    for (let n = 0; n < 2; n++) await settle(r.read('dev-1'))
+    expect(lines).toHaveLength(1)
+    holder.silent = false
+    await settle(r.read('dev-1'))
+    holder.silent = true
+    await settle(r.read('dev-1'))
+    expect(lines).toHaveLength(2)
+  })
+})
+
+// 2.1.3-beta.43 (#850): the Services page reads every card as it opens, so a user who opens and shuts it
+// asks often. What that costs is bounded here, on the made-up machine a crowded card stands for.
+describe('forty sessions on one machine, the page opened ten times in five seconds', () => {
+  const forty = (o: { silent?: number } = {}) => Array.from({ length: 40 }, (_, i) => link(`rm${String(i).padStart(30, '0')}`, 'dev-1', [A1, A2], { silent: i === o.silent }))
+  const asked = (links: Fake[]) => links.reduce((n, l) => n + l.reads, 0)
+
+  it('there are never two readings of the machine at once, and a reading asks at most eighty times', async () => {
+    const links = forty()
+    const r = createMachineUsageReader({ links: () => links, now: () => 1 })
+    const answers: Array<Promise<unknown>> = []
+    let most = 0
+    // An opening every 500 ms, while the last reading may still run (each takes the 400 ms gap).
+    for (let i = 0; i < 10; i++) {
+      const before = asked(links)
+      answers.push(r.read('dev-1'))
+      // A second ask in the same moment joins it.
+      answers.push(r.read('dev-1'))
+      await vi.advanceTimersByTimeAsync(500)
+      most = Math.max(most, asked(links) - before)
+    }
+    await Promise.all(answers)
+    expect(most).toBe(80)
+    expect(asked(links)).toBe(10 * 80)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('an opening during a reading sends nothing, and one link that never answers costs the one deadline and leaves its dash', async () => {
+    const links = forty({ silent: 7 })
+    const r = createMachineUsageReader({ links: () => links, now: () => 1 })
+    const first = r.read('dev-1')
+    const answers = [first]
+    let done = false
+    void first.then(() => { done = true })
+    for (let i = 0; i < 9; i++) {
+      await vi.advanceTimersByTimeAsync(300)
+      answers.push(r.read('dev-1'))
+    }
+    // 2.7 s on: still the one reading, the answering links asked twice and the silent one once.
+    expect([done, asked(links)]).toEqual([false, 39 * 2 + 1])
+    await vi.advanceTimersByTimeAsync(USAGE_READ_DEADLINE_MS - 2_700)
+    const got = await first
+    expect(await Promise.all(answers)).toEqual(Array.from({ length: 10 }, () => got))
+    expect([got.sessions.filter((x) => x.cpu === null).length, got.sessions[7]]).toEqual([1, { session: links[7].holder.session, cpu: null, mem: null }])
+    expect(got.sessions.filter((s) => s.cpu !== null)).toHaveLength(39)
+    expect([asked(links), vi.getTimerCount()]).toEqual([79, 0])
   })
 })

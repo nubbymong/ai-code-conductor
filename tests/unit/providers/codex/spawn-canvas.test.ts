@@ -41,7 +41,7 @@ vi.mock('../../../../src/main/config-manager', () => ({
 const logWarn = vi.fn()
 vi.mock('../../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: (...a: unknown[]) => logWarn(...a), logError: vi.fn() }))
 
-const { buildCodexSpawn: buildCodexParts, CODEX_SPAWN_PART, codexToolApprovalArg, CODEX_PREALLOWED_TOOLS, CMD_EXE_LINE_MAX } = await import('../../../../src/main/providers/codex/spawn')
+const { buildCodexSpawn: buildCodexParts, CODEX_SPAWN_PART, codexToolApprovalArg, CODEX_PREALLOWED_TOOLS } = await import('../../../../src/main/providers/codex/spawn')
 const buildCodexSpawn = flatLaunch(CODEX_SPAWN_PART, buildCodexParts)
 const { codexHookConfigArgs } = await import('../../../../src/main/providers/codex/hooks')
 const { EXTRA_ARGS_MAX, codexExtraArgsProblem } = await import('../../../../src/shared/extra-args')
@@ -239,7 +239,8 @@ describe('launch line budgets', () => {
         sessionId: 'a'.repeat(64), realmLaunch: { ...linuxLaunch, executable: SHIM, env: winEnv },
         codexOptions: { model: 'gpt-5.5-codex-max', reasoningEffort: 'xhigh', permissionsPreset: preset, extraArgs: LONGEST_EXTRA },
       })
-      expect(out.commandLine!.length).toBeLessThan(CMD_EXE_LINE_MAX)
+      // cmd.exe takes a line under 8,191 characters.
+      expect(out.commandLine!.length).toBeLessThan(8_191)
       expect(keysOf(out.commandLine!.split(' ')).length).toBe(CODEX_PREALLOWED_TOOLS.length)
     })
     expect(logWarn).not.toHaveBeenCalled()

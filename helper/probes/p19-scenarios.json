@@ -1,5 +1,5 @@
 {
-  "about": "Probe P19 (ADR-030): the scenario p19-record.cjs runs for each program, and the two replies p19-model-stand-in.cjs streams. Keys are typed as written; {prompt} and {shortPrompt} are the prompts below. A screen pattern is a regular expression over the 40 rows of the attached pane's text, joined by newlines. A mark with recordOnly is recorded to the mark and recordOnlyMs on, with no resize. A launch's runs caps how often it runs (never above --runs); codexConfig lines go at the end of that launch's Codex config, with {work} as the run's working folder. A program with onlyWhenNamed runs only when --only names it; cli says which CLI it runs.",
+  "about": "Probe P19 (ADR-030): the scenario p19-record.cjs runs for each program, and the two replies p19-model-stand-in.cjs streams. Keys are typed as written; {prompt} and {shortPrompt} are the prompts below. A screen pattern is a regular expression over the 40 rows of the attached pane's text, joined by newlines. A mark with recordOnly is recorded to the mark and recordOnlyMs on, with no resize. A launch's runs caps how often it runs (never above --runs); a program's env is added to its run's environment. The claude-sent programs record a sent message as Claude Code draws it (one of two paragraphs typed, one pasted, and the two errors the stand-in gives a message that says p19 error 429 or 529), with and without a screen reader; the 429 has a launch of its own, because a message that got no answer goes again with the next one. claude-sent-sub records the same limit for a run signed in with a made-up subscription token, with every other address of the network closed to it. Recorded in CI run 51484706369 on Linux, macOS and Windows (both ConPTYs): under a sent message the limit is flush left with an API key and has the result marker on a subscription, and nothing indented without a marker stands directly under it; the indented two-row warning-sign notice (Usage limit reached, then Continuing automatically) stands under the input box. codexConfig lines go at the end of that launch's Codex config, with {work} as the run's working folder. A program with onlyWhenNamed runs only when --only names it; cli says which CLI it runs.",
   "size": { "cols": 120, "rows": 40 },
   "runs": 3,
   "cutBytes": 65536,
@@ -188,6 +188,103 @@
           ]
         },
         {
+          "id": "queue-reply",
+          "seed": "codex",
+          "runs": 1,
+          "steps": [
+            {
+              "do": "until",
+              "label": "the ready composer with its footer (the session ready)",
+              "screen": "(?:^|\\n) ?›(?:[ \\n]|$)[\\s\\S]*\\n {1,4}p19-probe [^\\n]*·",
+              "not": "esc to interrupt",
+              "timeoutMs": 60000,
+              "rules": [
+                { "label": "folder trust", "screen": "trust the contents|allow Codex to work in this folder|Do you trust", "keys": "\r" },
+                { "label": "press Enter", "screen": "[Pp]ress [Ee]nter to continue", "keys": "\r" }
+              ]
+            },
+            { "do": "settle", "quietMs": 1500, "minBytes": 0, "timeoutMs": 3000 },
+            { "do": "keys", "keys": "{prompt}", "afterMs": 700 },
+            { "do": "keys", "keys": "\r", "afterMs": 0 },
+            { "do": "reply", "atLeast": 0.1, "timeoutMs": 60000 },
+            { "do": "keys", "keys": "p19 queued draft", "afterMs": 300 },
+            { "do": "until", "label": "the queue hint (a draft typed while the reply streams)", "screen": "to queue", "timeoutMs": 10000, "rules": [] },
+            { "do": "mark", "state": "draft-mid-reply", "recordOnly": true },
+            { "do": "replyDone", "timeoutMs": 90000 },
+            {
+              "do": "until",
+              "label": "the composer after the reply",
+              "screen": "(?:^|\\n) ?›(?:[ \\n]|$)",
+              "not": "esc to interrupt",
+              "timeoutMs": 30000,
+              "rules": []
+            },
+            { "do": "settle", "quietMs": 2000, "minBytes": 0, "timeoutMs": 4000 },
+            { "do": "mark", "state": "draft-after-reply", "recordOnly": true },
+            { "do": "keys", "keys": "\r", "afterMs": 0 },
+            { "do": "settle", "quietMs": 2000, "minBytes": 1, "timeoutMs": 5000 },
+            { "do": "mark", "state": "draft-sent-after-reply", "recordOnly": true }
+          ]
+        },
+        {
+          "id": "queue-enter",
+          "seed": "codex",
+          "runs": 1,
+          "steps": [
+            {
+              "do": "until",
+              "label": "the ready composer with its footer (the session ready)",
+              "screen": "(?:^|\\n) ?›(?:[ \\n]|$)[\\s\\S]*\\n {1,4}p19-probe [^\\n]*·",
+              "not": "esc to interrupt",
+              "timeoutMs": 60000,
+              "rules": [
+                { "label": "folder trust", "screen": "trust the contents|allow Codex to work in this folder|Do you trust", "keys": "\r" },
+                { "label": "press Enter", "screen": "[Pp]ress [Ee]nter to continue", "keys": "\r" }
+              ]
+            },
+            { "do": "settle", "quietMs": 1500, "minBytes": 0, "timeoutMs": 3000 },
+            { "do": "keys", "keys": "{prompt}", "afterMs": 700 },
+            { "do": "keys", "keys": "\r", "afterMs": 0 },
+            { "do": "reply", "atLeast": 0.1, "timeoutMs": 60000 },
+            { "do": "keys", "keys": "p19 queued draft", "afterMs": 300 },
+            { "do": "until", "label": "the queue hint (a draft typed while the reply streams)", "screen": "to queue", "timeoutMs": 10000, "rules": [] },
+            { "do": "keys", "keys": "\r", "afterMs": 1500 },
+            { "do": "mark", "state": "enter-mid-reply", "recordOnly": true },
+            { "do": "replyDone", "timeoutMs": 90000 },
+            { "do": "settle", "quietMs": 2000, "minBytes": 0, "timeoutMs": 5000 },
+            { "do": "mark", "state": "enter-after-reply", "recordOnly": true }
+          ]
+        },
+        {
+          "id": "queue-tab",
+          "seed": "codex",
+          "runs": 1,
+          "steps": [
+            {
+              "do": "until",
+              "label": "the ready composer with its footer (the session ready)",
+              "screen": "(?:^|\\n) ?›(?:[ \\n]|$)[\\s\\S]*\\n {1,4}p19-probe [^\\n]*·",
+              "not": "esc to interrupt",
+              "timeoutMs": 60000,
+              "rules": [
+                { "label": "folder trust", "screen": "trust the contents|allow Codex to work in this folder|Do you trust", "keys": "\r" },
+                { "label": "press Enter", "screen": "[Pp]ress [Ee]nter to continue", "keys": "\r" }
+              ]
+            },
+            { "do": "settle", "quietMs": 1500, "minBytes": 0, "timeoutMs": 3000 },
+            { "do": "keys", "keys": "{prompt}", "afterMs": 700 },
+            { "do": "keys", "keys": "\r", "afterMs": 0 },
+            { "do": "reply", "atLeast": 0.1, "timeoutMs": 60000 },
+            { "do": "keys", "keys": "p19 queued draft", "afterMs": 300 },
+            { "do": "until", "label": "the queue hint (a draft typed while the reply streams)", "screen": "to queue", "timeoutMs": 10000, "rules": [] },
+            { "do": "keys", "keys": "\t", "afterMs": 1500 },
+            { "do": "mark", "state": "tab-mid-reply", "recordOnly": true },
+            { "do": "replyDone", "timeoutMs": 90000 },
+            { "do": "settle", "quietMs": 2000, "minBytes": 0, "timeoutMs": 5000 },
+            { "do": "mark", "state": "tab-after-reply", "recordOnly": true }
+          ]
+        },
+        {
           "id": "rebind",
           "seed": "codex",
           "runs": 1,
@@ -312,6 +409,117 @@
               "rules": []
             },
             { "do": "mark", "state": "after-reply", "recordOnly": true }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "claude-sent",
+      "cli": "claude",
+      "name": "Claude Code, sent messages",
+      "verdict": false,
+      "env": { "CLAUDE_CODE_MAX_RETRIES": "0" },
+      "exitKeys": ["\u0003", "\u0003"],
+      "launches": [
+        {
+          "id": "sent",
+          "seed": "claude",
+          "runs": 1,
+          "steps": [
+            { "do": "settle", "quietMs": 3000, "minBytes": 1, "timeoutMs": 45000 },
+            { "do": "mark", "state": "ready", "recordOnly": true },
+            { "do": "keys", "keys": ["p19 short: I saw this line in the log, You've hit your limit · resets 3pm, on the day the run stopped by itself with nothing else on the screen; tell me if it matters, this first paragraph is long enough to wrap.", "\\", "\r", "\\", "\r", "API Error: 529 Overloaded was the other line, copied here into a second paragraph of its own."], "afterMs": 700 },
+            { "do": "keys", "keys": "\r", "afterMs": 1000 },
+            { "do": "settle", "quietMs": 3000, "minBytes": 0, "timeoutMs": 30000 },
+            { "do": "mark", "state": "sent-two-paragraphs", "recordOnly": true },
+            { "do": "keys", "keys": "\u001b[200~p19 short: pasted, You've hit your limit · resets 3pm\r\rand pasted too, API Error: 529 Overloaded\u001b[201~", "afterMs": 700 },
+            { "do": "keys", "keys": "\r", "afterMs": 1000 },
+            { "do": "settle", "quietMs": 3000, "minBytes": 0, "timeoutMs": 30000 },
+            { "do": "mark", "state": "sent-pasted", "recordOnly": true },
+            { "do": "keys", "keys": "p19 error 529 say anything", "afterMs": 700 },
+            { "do": "keys", "keys": "\r", "afterMs": 1000 },
+            { "do": "settle", "quietMs": 3000, "minBytes": 0, "timeoutMs": 30000 },
+            { "do": "mark", "state": "sent-then-overload", "recordOnly": true }
+          ]
+        },
+        {
+          "id": "limit",
+          "seed": "claude",
+          "runs": 1,
+          "steps": [
+            { "do": "settle", "quietMs": 3000, "minBytes": 1, "timeoutMs": 45000 },
+            { "do": "mark", "state": "ready", "recordOnly": true },
+            { "do": "keys", "keys": "p19 error 429 say anything: this message is long enough to wrap over two rows of a screen of 120 columns, so the recording shows what stands right under a wrapped message.", "afterMs": 700 },
+            { "do": "keys", "keys": "\r", "afterMs": 1000 },
+            { "do": "settle", "quietMs": 5000, "minBytes": 0, "timeoutMs": 45000 },
+            { "do": "mark", "state": "sent-then-limit", "recordOnly": true }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "claude-sent-ax",
+      "cli": "claude",
+      "name": "Claude Code, sent messages with a screen reader",
+      "verdict": false,
+      "env": { "CLAUDE_CODE_MAX_RETRIES": "0", "CLAUDE_AX_SCREEN_READER": "1" },
+      "exitKeys": ["\u0003", "\u0003"],
+      "launches": [
+        {
+          "id": "sent",
+          "seed": "claude",
+          "runs": 1,
+          "steps": [
+            { "do": "settle", "quietMs": 3000, "minBytes": 1, "timeoutMs": 45000 },
+            { "do": "mark", "state": "ready", "recordOnly": true },
+            { "do": "keys", "keys": ["p19 short: I saw this line in the log, You've hit your limit · resets 3pm, on the day the run stopped by itself with nothing else on the screen; tell me if it matters, this first paragraph is long enough to wrap.", "\\", "\r", "\\", "\r", "API Error: 529 Overloaded was the other line, copied here into a second paragraph of its own."], "afterMs": 700 },
+            { "do": "keys", "keys": "\r", "afterMs": 1000 },
+            { "do": "settle", "quietMs": 3000, "minBytes": 0, "timeoutMs": 30000 },
+            { "do": "mark", "state": "sent-two-paragraphs", "recordOnly": true },
+            { "do": "keys", "keys": "\u001b[200~p19 short: pasted, You've hit your limit · resets 3pm\r\rand pasted too, API Error: 529 Overloaded\u001b[201~", "afterMs": 700 },
+            { "do": "keys", "keys": "\r", "afterMs": 1000 },
+            { "do": "settle", "quietMs": 3000, "minBytes": 0, "timeoutMs": 30000 },
+            { "do": "mark", "state": "sent-pasted", "recordOnly": true },
+            { "do": "keys", "keys": "p19 error 529 say anything", "afterMs": 700 },
+            { "do": "keys", "keys": "\r", "afterMs": 1000 },
+            { "do": "settle", "quietMs": 3000, "minBytes": 0, "timeoutMs": 30000 },
+            { "do": "mark", "state": "sent-then-overload", "recordOnly": true }
+          ]
+        },
+        {
+          "id": "limit",
+          "seed": "claude",
+          "runs": 1,
+          "steps": [
+            { "do": "settle", "quietMs": 3000, "minBytes": 1, "timeoutMs": 45000 },
+            { "do": "mark", "state": "ready", "recordOnly": true },
+            { "do": "keys", "keys": "p19 error 429 say anything: this message is long enough to wrap over two rows of a screen of 120 columns, so the recording shows what stands right under a wrapped message.", "afterMs": 700 },
+            { "do": "keys", "keys": "\r", "afterMs": 1000 },
+            { "do": "settle", "quietMs": 5000, "minBytes": 0, "timeoutMs": 45000 },
+            { "do": "mark", "state": "sent-then-limit", "recordOnly": true }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "claude-sent-sub",
+      "cli": "claude",
+      "name": "Claude Code, a limit on a subscription",
+      "verdict": false,
+      "env": { "CLAUDE_CODE_MAX_RETRIES": "0", "CLAUDE_CODE_OAUTH_TOKEN": "p19-probe-made-up-token-not-a-real-one", "HTTPS_PROXY": "http://127.0.0.1:9", "NO_PROXY": "127.0.0.1,localhost" },
+      "exitKeys": ["\u0003", "\u0003"],
+      "launches": [
+        {
+          "id": "limit",
+          "seed": "claude",
+          "runs": 1,
+          "steps": [
+            { "do": "settle", "quietMs": 3000, "minBytes": 1, "timeoutMs": 45000 },
+            { "do": "mark", "state": "ready", "recordOnly": true },
+            { "do": "keys", "keys": "p19 error 429 say anything: this message is long enough to wrap over two rows of a screen of 120 columns, so the recording shows what stands right under a wrapped message.", "afterMs": 700 },
+            { "do": "keys", "keys": "\r", "afterMs": 1000 },
+            { "do": "settle", "quietMs": 5000, "minBytes": 0, "timeoutMs": 45000 },
+            { "do": "mark", "state": "sent-then-limit", "recordOnly": true }
           ]
         }
       ]

@@ -10,9 +10,8 @@
  *    helper that gives none (one before 0.3.0, or a silent one), never an
  *    error; a machine that needs you shows D57's line and its one action;
  *  - Advanced: every item open (the half hour of CPU and memory, Up, Errors,
- *    Report, the started line), and the second column: PTY integrity, the
- *    Watchdog's list, the event log with the helpers' events, for the open
- *    item alone while one is open;
+ *    Report, the started line), and under the two sections the week's one line,
+ *    and no block of the terminals, the Watchdog or events (#849);
  *  - the history chart: the newest sample at the right edge, a missing one
  *    breaking the line;
  *  - the overlay reads the helpers' reports when it opens and every 10 s
@@ -39,7 +38,7 @@ import type { RemoteMachineView } from '../../../src/shared/remote-machines'
 import { lastCheckLine, machineReasonText } from '../../../src/shared/machine-reason-words'
 import { sentencesIn } from './no-sentence-harness'
 import {
-  SERVICES_MACHINES_EVERY_READS, SPARK_W, clockText, cpuText, dateText, endedTabsByMachine, logLines, machineName, memText, spanText, sparkPaths, waitStarts,
+  SERVICES_MACHINES_EVERY_READS, SPARK_W, clockText, cpuText, dateText, endedTabsByMachine, machineName, memText, spanText, sparkPaths, waitStarts,
 } from '../../../src/renderer/components/services/servicesModel'
 import { useSessionStore } from '../../../src/renderer/stores/sessionStore'
 
@@ -52,7 +51,7 @@ const ramp = (n: number, f: (i: number) => number | null) => Array.from({ length
 function machine(over: Partial<HelperHealthMachine> & { id: string }): HelperHealthMachine {
   return {
     holders: 0, answered: 0, older: 0, held: 0, cpu: null, mem: null, up: null, started: null, errors: 0, version: null, readAt: null,
-    history: { cpu: [], mem: [] }, linkedAt: over.holders ? NOW : null, lostAt: null,
+    history: { cpu: [], mem: [] }, linkedAt: over.holders ? NOW : null, lostAt: null, stoppedReporting: false,
     ...over,
   }
 }
@@ -66,10 +65,6 @@ function helpersSnap(): HelperHealthSnapshot {
       machine({ id: 'this-computer', holders: 4, answered: 4, held: 4, cpu: 30, mem: 76 * MB, up: 141_000, started: NOW - 141_000_000, errors: 0, version: [0, 3, 0], readAt: NOW - 12_000, history: { cpu: ramp(30, (i) => 10 + i), mem: ramp(30, (i) => (70 + (i % 5)) * MB) } }),
       machine({ id: 'dev-lab-pi-0001', holders: 2, answered: 2, held: 2, cpu: 0, mem: 13 * MB, up: 27_900, started: NOW - 27_900_000, errors: 2, version: [0, 3, 0], readAt: NOW - 4_000, history: { cpu: [5, null, 3, 4], mem: [12 * MB, null, 13 * MB, 13 * MB] } }),
       machine({ id: 'dev-build-0002', holders: 1, answered: 0, older: 1 }),
-    ],
-    events: [
-      { ts: NOW - 60_000, machine: 'this-computer', kind: 'first-report', held: 4 },
-      { ts: NOW - 50_000, machine: 'dev-lab-pi-0001', kind: 'first-report', held: 2 },
     ],
   }
 }
@@ -111,12 +106,6 @@ const DIAG: DiagnosticsSnapshot = {
     { ...createInitialHealth('hooks', 'Hooks gateway', 'utility-process'), state: 'listening', port: 43909, pid: 4242, startedAt: NOW - 5_000_000 },
     helperRow('ready'),
   ],
-  log: [{ ts: NOW - 30_000, serviceId: 'hooks', level: 'info', code: 'listening', message: 'hooks gateway listening on :43909' }],
-  pty: {
-    sessions: [{ sessionId: 'sess-abcdef12', bytesFromPty: 48_200_000, bytesReceived: 48_200_000, bytesWritten: 48_000_000, strippedBytes: 0, byteGap: 0, chunksFromPty: 9, appliedCols: 212, rendererCols: 211, resizeCount: 3, widthDesyncCount: 1 }],
-    totals: { activeSessions: 1, bytesFromPty: 48_200_000, resizes: 3, desyncs: 1 },
-    recentEvents: [],
-  },
   watchdog: { activeSessions: 1, waitingSessions: 0, silentSessions: 1, throttle: { stallsLastMin: 0, tickMs: 5000 }, sessions: [{ sessionId: 'sess-abcdef12', status: 'watching', gaveUp: false, waitUntil: null, silent: true, idleMs: 480_000 }] },
 }
 
@@ -140,12 +129,22 @@ function mockApi(opts: { helpers?: HelperHealthSnapshot; status?: MachineStatus;
     selfTest: vi.fn().mockResolvedValue({ ok: true, at: NOW }),
     push: async (d) => { await act(async () => { onUpdate?.(d) }); await settle() },
   }
+  const snap = opts.helpers ?? helpersSnap()
   ;(globalThis as any).window.electronAPI = {
     serviceHealth: {
       get: vi.fn().mockResolvedValue(opts.diag ?? DIAG),
       restart: vi.fn().mockResolvedValue({ ok: true }),
       onUpdate: vi.fn((cb: (d: DiagnosticsSnapshot) => void) => { onUpdate = cb; return () => { onUpdate = null } }),
       helpers: api.helpers,
+      // The reads of the figures (2.1.3-beta.43): the app takes nothing, and a machine's helper what its report
+      // says. As main's reader answers, there is a line for each holder: one that gave no report has no figure and is
+      // counted as giving none; the others' sessions take nothing.
+      appUsage: vi.fn().mockResolvedValue({ at: NOW, main: { cpu: 0, mem: 0 }, window: { cpu: 0, mem: 0 }, gpu: { cpu: 0, mem: 0 }, started: NOW - 3_600_000 }),
+      machineUsage: vi.fn(async (key: string) => {
+        const m = snap.machines.find((x) => x.id === key)
+        const sessions = Array.from({ length: m?.holders ?? 0 }, (_, i) => ({ session: `pt${String(i).padStart(30, '0')}`, ...(i < m!.answered ? { cpu: 0, mem: 0 } : { cpu: null, mem: null }) }))
+        return { machine: key, at: NOW, helper: { cpu: m && m.answered > 0 ? m.cpu : null, mem: m && m.answered > 0 ? m.mem : null }, sessions }
+      }),
     },
     machines: { status: api.status, runSelfTest: api.selfTest, remote: { state: api.remoteState, check: api.check } },
   }
@@ -210,7 +209,7 @@ describe('Simple, the default: This computer and each added machine, one card ea
     expect(panelOf(c).getAttribute('data-view')).toBe('simple')
     const cards = Array.from(c.querySelectorAll('.svc-card')).map((el) => [el.getAttribute('data-helper'), text(el.querySelector('.svc-name'))])
     expect(cards).toEqual([['this-computer', 'This computer'], ['dev-lab-pi-0001', 'lab-pi'], ['dev-build-0002', 'build-box']])
-    expect(text(c.querySelector('section[aria-label="Session helpers"] .svc-label'))).toBe('Session helpers3')
+    expect(text(c.querySelector('[data-testid="services-counts"]'))).toContain('3 machines')
     // Simple: the folds are closed.
     for (const el of Array.from(c.querySelectorAll('.svc-card'))) expect(el.querySelector('[data-fold="more"]')?.getAttribute('data-open')).toBe('false')
   })
@@ -230,21 +229,21 @@ describe('Simple, the default: This computer and each added machine, one card ea
     expect(pi.querySelector('[data-testid="machine-mark"]')?.getAttribute('data-kind')).toBe('pi')
   })
 
-  it('a helper before 0.3.0 (or one that does not answer) is No report, never an error; its version is the machine\'s own', async () => {
+  it('a helper before 0.3.0 (or one that does not answer) is 1 no report, never an error; its version is the machine\'s own', async () => {
     mockApi()
     const c = await render()
     const old = card(c, 'dev-build-0002')
     expect(text(old.querySelector('.svc-st'))).toBe('healthy')
     expect(old.getAttribute('data-tone')).toBe('ok')
-    expect(parts(old.querySelector('[data-stats]'))).toEqual(['1 session', 'No report', 'reachable'])
+    expect(parts(old.querySelector('[data-stats]'))).toEqual(['1 session', '1 no report', 'reachable'])
     expect(text(old.querySelector('[data-system]'))).toBe('Rocky Linux 10 · x86-64 · helper 0.2.0')
     expect(old.textContent).not.toMatch(/error|fail/i)
   })
 
-  it('a machine with no tab open has no helper running: its sessions, and nothing more', async () => {
-    mockApi({ helpers: { capturedAt: NOW, since: NOW - 60_000, machines: [machine({ id: 'this-computer' })], events: [] } })
+  it('a machine with no tab open has no helper running: its sessions, and nothing more; this computer says the app\'s own', async () => {
+    mockApi({ helpers: { capturedAt: NOW, since: NOW - 60_000, machines: [machine({ id: 'this-computer' })] } })
     const c = await render()
-    expect(parts(card(c, 'this-computer').querySelector('[data-stats]'))).toEqual(['0 sessions'])
+    expect(parts(card(c, 'this-computer').querySelector('[data-stats]'))).toEqual(['0 sessions', '0.0% CPU', '0 MB'])
     expect(parts(card(c, 'dev-lab-pi-0001').querySelector('[data-stats]'))).toEqual(['0 sessions', 'reachable'])
   })
 
@@ -258,12 +257,12 @@ describe('Simple, the default: This computer and each added machine, one card ea
       words.push([text(local.querySelector('.svc-st')), local.getAttribute('data-tone') ?? '', text(local.querySelector('[data-reason]'))])
       if (s === 'failed') {
         // v3's verb: Start (the self-test, which brings a failed helper back).
-        expect(text(local.querySelector('.svc-why .svc-act'))).toBe('Start')
-        await click(local.querySelector('.svc-why .svc-act'))
+        expect(text(local.querySelector('.svc-foot .svc-act'))).toBe('Start')
+        await click(local.querySelector('.svc-foot .svc-act'))
         expect((window as any).electronAPI.machines.runSelfTest).toHaveBeenCalledOnce()
         expect(text(c.querySelector('[data-testid="services-note"]'))).toBe('Started')
       } else {
-        expect(local.querySelector('.svc-why .svc-act')).toBeNull()
+        expect(local.querySelector('.svc-foot .svc-act')).toBeNull()
       }
       await act(async () => { root!.unmount() })
       container!.remove()
@@ -292,23 +291,23 @@ describe('Simple, the default: This computer and each added machine, one card ea
     const fresh = card(c, 'dev-new-0004')
     expect([text(fresh.querySelector('.svc-st')), fresh.getAttribute('data-tone')]).toEqual(['needs check', 'needs'])
     // v3's verb: Reconnect (the machine's Check, which reaches it again).
-    expect(text(gone.querySelector('.svc-why .svc-act'))).toBe('Reconnect')
-    await click(gone.querySelector('.svc-why .svc-act'))
+    expect(text(gone.querySelector('.svc-foot .svc-act'))).toBe('Reconnect')
+    await click(gone.querySelector('.svc-foot .svc-act'))
     expect(api.check).toHaveBeenCalledWith('dev-gone-0003')
     expect(text(c.querySelector('[data-testid="services-note"]'))).toBe('Reconnected')
     // The machines are read again after a Check.
     expect(api.remoteState).toHaveBeenCalledTimes(2)
   })
 
-  it('a helper\'s menu: Check now, Show log, Copy report (no Open machine without a way to open it); Copy report holds its figures and no text of the machine\'s but its name', async () => {
+  it('a helper\'s menu: Check now, Copy report (no Open machine without a way to open it); Copy report holds its figures and no text of the machine\'s but its name', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined)
     ;(navigator as any).clipboard = { writeText }
     const api = mockApi()
     const c = await render()
     await click(card(c, 'dev-lab-pi-0001').querySelector('.svc-dots'))
     const items = Array.from(document.querySelectorAll('[role="menuitem"]')) as HTMLButtonElement[]
-    expect(items.map((b) => b.textContent)).toEqual(['Check now', 'Show log', 'Copy report'])
-    await click(items[2])
+    expect(items.map((b) => b.textContent)).toEqual(['Check now', 'Copy report'])
+    await click(items[1])
     const copied = JSON.parse(writeText.mock.calls[0][0] as string)
     expect(copied).toMatchObject({ name: 'lab-pi', state: 'healthy', sessions: 2, unreported: 0, report: { cpu: '0.0%', mem: '13 MB', errors: 2 } })
     await click(card(c, 'dev-lab-pi-0001').querySelector('.svc-dots'))
@@ -318,7 +317,7 @@ describe('Simple, the default: This computer and each added machine, one card ea
   })
 })
 
-describe('Advanced: every item open, and the second column', () => {
+describe('Advanced: every item open, and the week\'s line', () => {
   it('the switch moves to Advanced: each card shows its half hour, Up, Errors, Report and the started line', async () => {
     mockApi()
     const c = await render()
@@ -332,66 +331,46 @@ describe('Advanced: every item open, and the second column', () => {
     }
     const local = card(c, 'this-computer')
     expect(local.querySelector('[data-history]')?.getAttribute('title')).toBe('The last 30 minutes')
-    const kv = Array.from(local.querySelectorAll('.svc-more .svc-kv-i')).map((i) => [text(i.querySelector('.svc-k')), text(i.querySelector('.svc-v'))])
+    const helperBlock = local.querySelector('[data-testid="svc-helper-this-computer-usage-helper"]') as HTMLElement
+    const kv = Array.from(helperBlock.querySelectorAll('.svc-kv-i')).map((i) => [text(i.querySelector('.svc-k')), text(i.querySelector('.svc-v'))])
     expect(kv).toEqual([['Up', '1d 15h'], ['Errors', '0'], ['Report', '12s']])
     expect(text(local.querySelector('[data-started]'))).toBe(`Started ${dateText(NOW - 141_000_000)}`)
     const pi = card(c, 'dev-lab-pi-0001')
-    expect(pi.querySelector('.svc-more [data-hot]')?.textContent).toBe('2')
-    expect(text(card(c, 'dev-build-0002').querySelector('.svc-more'))).toBe('No report')
+    expect(pi.querySelector('[data-testid$="-usage-helper"] .svc-kv [data-hot]')?.textContent).toBe('2')
+    expect(text(card(c, 'dev-build-0002').querySelector('[data-no-report]:not([data-part])'))).toBe('No report')
     await click(c.querySelector('[data-testid="services-view-simple"]'))
     expect(panelOf(c).getAttribute('data-view')).toBe('simple')
   })
 
-  it('the second column: PTY integrity, the Watchdog\'s list and the event log with the helpers\' events', async () => {
+  it('the week\'s line stands at the foot of this computer\'s card, none in Simple, and no block of the terminals, the Watchdog or events', async () => {
+    mockApi({ diag: { ...DIAG, weekTotal: { times: 3, ms: 9_000 }, freezes: [{ at: NOW - 60_000, ms: 8_800, kind: 'main', report: 'r1' }] } })
+    const c = await render()
+    expect(c.querySelector('[data-testid="services-week"]')).toBeNull()
+    await click(c.querySelector('[data-testid="services-view-advanced"]'))
+    const scroll = c.querySelector('[data-testid="svc-main-scroll"]') as HTMLElement
+    const line = c.querySelector('[data-testid="services-week"]') as HTMLElement
+    expect(Array.from(scroll.children).map((el) => el.className)).toEqual(['svc-cards'])
+    expect(card(c, 'this-computer').lastElementChild).toBe(line)
+    expect(c.querySelector('[data-testid="services-advanced"]')).toBeNull()
+    expect(c.querySelector('[data-testid="services-freezes"]')).toBeNull()
+    expect(text(line)).toBe('This weekTimes3Length9.0sCopy')
+    expect(text(panelOf(c))).not.toMatch(/sess-abc|Watchdog|PTY|Event log|Freezes today/)
+    // A press on a card opens nothing and lights nothing: it is no button.
+    await click(card(c, 'dev-lab-pi-0001'))
+    expect([card(c, 'dev-lab-pi-0001').getAttribute('aria-current'), card(c, 'dev-lab-pi-0001').getAttribute('role'), card(c, 'dev-lab-pi-0001').getAttribute('tabindex')]).toEqual([null, 'group', null])
+    await click(c.querySelector('[data-testid="services-view-simple"]'))
+    expect(c.querySelector('[data-testid="services-week"]')).toBeNull()
+  })
+
+  // The Session helper row is This computer's card. Its Up is the one the
+  // holders report (a real start time), and no Restarts: nobody counts one.
+  it('the Session helper row is This computer\'s card: its figures are Up, Errors and Report, never Restarts', async () => {
     mockApi()
     const c = await render()
     await click(c.querySelector('[data-testid="services-view-advanced"]'))
-    const adv = c.querySelector('[data-testid="services-advanced"]') as HTMLElement
-    expect(Array.from(adv.querySelectorAll('.svc-label-t')).map((e) => e.textContent)).toEqual(['PTY integrity', 'Session Watchdog', 'Event log'])
-    const ptyRow = adv.querySelector('.svc-tbl--pty [data-session="sess-abcdef12"]') as HTMLElement
-    expect(Array.from(ptyRow.children).map((e) => e.textContent)).toEqual(['sess-abc', '48.2M', '0', '212/211', '1'])
-    const dogRow = adv.querySelector('.svc-tbl--dog [data-session="sess-abcdef12"]') as HTMLElement
-    expect(Array.from(dogRow.children).map((e) => e.textContent)).toEqual(['sess-abc', 'silent', '8m'])
-    const log = Array.from(adv.querySelectorAll('[data-testid="services-log"] .svc-ev')).map((e) => text(e.querySelector('.svc-ev-m')))
-    expect(log).toEqual(['listening hooks gateway listening on :43909', 'helper-report lab-pi: first report, 2 sessions held', 'helper-report This computer: first report, 4 sessions held'])
-    // A click on a card: its light on, and the log its lines alone.
-    await click(card(c, 'dev-lab-pi-0001'))
-    expect(card(c, 'dev-lab-pi-0001').getAttribute('aria-current')).toBe('true')
-    expect(Array.from(adv.querySelectorAll('[data-testid="services-log"] .svc-ev')).map((e) => e.getAttribute('data-item'))).toEqual(['helper:dev-lab-pi-0001'])
-    expect(text(adv.querySelector('[data-log-scope]'))).toBe('lab-pi')
-    await click(c.querySelector('[data-testid="services-view-simple"]'))
-  })
-
-  // 2.1.3-beta.38 (Agent tools and Services events): the Session helper row
-  // has a log of its own now (one line each time its state changes); it is
-  // This computer's card, so its lines are that card's. Its Up is the one the
-  // holders report (a real start time), and no Restarts: nobody counts one.
-  it('the Session helper row\'s lines are This computer\'s: its card lists them alone; its figures are Up, Errors and Report, never Restarts', async () => {
-    mockApi({
-      diag: {
-        ...DIAG,
-        log: [
-          ...DIAG.log,
-          { ts: NOW - 20_000, serviceId: 'helper', level: 'info', code: 'helper-state', message: 'starting' },
-          { ts: NOW - 10_000, serviceId: 'helper', level: 'info', code: 'helper-state', message: 'ready' },
-          { ts: NOW - 5_000, serviceId: 'mcp', level: 'info', code: 'started', message: 'on port 19333' },
-        ],
-      },
-    })
-    const c = await render()
-    await click(c.querySelector('[data-testid="services-view-advanced"]'))
-    await click(card(c, 'this-computer'))
-    const adv = c.querySelector('[data-testid="services-advanced"]') as HTMLElement
-    const evs = Array.from(adv.querySelectorAll('[data-testid="services-log"] .svc-ev'))
-    expect(evs.map((e) => e.getAttribute('data-item'))).toEqual(['helper:this-computer', 'helper:this-computer', 'helper:this-computer'])
-    expect(evs.map((e) => text(e.querySelector('.svc-ev-m')))).toEqual([
-      'helper-state ready',
-      'helper-state starting',
-      'helper-report This computer: first report, 4 sessions held',
-    ])
-    const local = card(c, 'this-computer')
-    expect(Array.from(local.querySelectorAll('.svc-more .svc-kv .svc-k')).map((k) => k.textContent)).toEqual(['Up', 'Errors', 'Report'])
-    expect(text(local)).not.toMatch(/Restarts/)
+    const helperBlock = card(c, 'this-computer').querySelector('[data-testid="svc-helper-this-computer-usage-helper"]') as HTMLElement
+    expect(Array.from(helperBlock.querySelectorAll('.svc-kv .svc-k')).map((k) => k.textContent)).toEqual(['Up', 'Errors', 'Report'])
+    expect(text(helperBlock)).not.toMatch(/Restarts/)
     await click(c.querySelector('[data-testid="services-view-simple"]'))
   })
 
@@ -486,10 +465,10 @@ describe('review round 1: a machine\'s holders that answer in part', () => {
     expect(JSON.parse(writeText.mock.calls[0][0] as string)).toMatchObject({ name: 'lab-pi', sessions: 5, unreported: 4 })
   })
 
-  it('all of them answered: no mark; none answered: No report, with each holder a session', async () => {
+  it('all of them answered: no mark; none answered: that many give no report, with each holder a session', async () => {
     mockApi({ helpers: { ...helpersSnap(), machines: [machine({ id: 'this-computer', holders: 3, answered: 0, older: 3 })] } })
     const c = await render()
-    expect(parts(card(c, 'this-computer').querySelector('[data-stats]'))).toEqual(['3 sessions', 'No report'])
+    expect(parts(card(c, 'this-computer').querySelector('[data-stats]'))).toEqual(['3 sessions', '0.0% CPU', '0 MB', '3 no report'])
     expect(parts(card(c, 'dev-lab-pi-0001').querySelector('[data-stats]'))).toEqual(['0 sessions', 'reachable'])
   })
 })
@@ -500,7 +479,7 @@ describe('review round 1: the card\'s line reads with its separators', () => {
     const c = await render()
     expect(shown(card(c, 'this-computer').querySelector('[data-stats]'))).toBe('4 sessions, 0.3% CPU, 76 MB')
     expect(shown(card(c, 'dev-lab-pi-0001').querySelector('[data-stats]'))).toBe('2 sessions, 0.0% CPU, 13 MB, reachable')
-    expect(shown(card(c, 'dev-build-0002').querySelector('[data-stats]'))).toBe('1 session, No report, reachable')
+    expect(shown(card(c, 'dev-build-0002').querySelector('[data-stats]'))).toBe('1 session, 1 no report, reachable')
     // Unseen: out of the flow and clipped, so the line looks as v3 draws it.
     const css = (await import('../../../src/renderer/components/services/servicesCss')).SERVICES_CSS
     expect(css).toMatch(/\.svc-panel \.svc-sep \{ position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset\(50%\);/)
@@ -517,7 +496,7 @@ describe('review round 1: the states follow the live reads', () => {
     expect([text(local.querySelector('.svc-st')), local.getAttribute('data-tone')]).toEqual(['failed', 'needs'])
     // The status still says ready: the reason is the row's own, as data.
     expect(text(local.querySelector('[data-reason]'))).toBe('helper exited, code 1')
-    expect(text(local.querySelector('.svc-why .svc-act'))).toBe('Start')
+    expect(text(local.querySelector('.svc-foot .svc-act'))).toBe('Start')
     // And back: a row that runs again is healthy, though the status read failed.
     await api.push(diagWith('ready'))
     expect(text(card(c, 'this-computer').querySelector('.svc-st'))).toBe('healthy')
@@ -566,8 +545,8 @@ describe('review round 1: the states follow the live reads', () => {
     expect([text(b.querySelector('.svc-st')), b.getAttribute('data-tone')]).toEqual(['unreachable', 'needs'])
     expect(text(b.querySelector('[data-reason]'))).toBe(lastCheckLine(clockText(long)))
     expect(b.querySelector('[data-stats]')!.textContent).not.toMatch(/reachable/)
-    expect(text(b.querySelector('.svc-why .svc-act'))).toBe('Reconnect')
-    await click(b.querySelector('.svc-why .svc-act'))
+    expect(text(b.querySelector('.svc-foot .svc-act'))).toBe('Reconnect')
+    await click(b.querySelector('.svc-foot .svc-act'))
     expect(api.check).toHaveBeenCalledWith('dev-b')
     // No tab open there: no link is wanted, and it is healthy as its Check said.
     const idle = card(c, 'dev-c')
@@ -620,7 +599,7 @@ describe('review round 2: a machine whose tab gave up its link', () => {
     mockApi({ helpers: { ...helpersSnap(), machines: [machine({ id: 'this-computer' }), m] }, machines: [v] })
     const c = await render()
     const x = card(c, 'dev-a')
-    const got = { word: text(x.querySelector('.svc-st')), tone: x.getAttribute('data-tone'), stats: parts(x.querySelector('[data-stats]')), reason: text(x.querySelector('[data-reason]')), action: text(x.querySelector('.svc-why .svc-act')) }
+    const got = { word: text(x.querySelector('.svc-st')), tone: x.getAttribute('data-tone'), stats: parts(x.querySelector('[data-stats]')), reason: text(x.querySelector('[data-reason]')), action: text(x.querySelector('.svc-foot .svc-act')) }
     await act(async () => { root!.unmount() })
     container!.remove()
     root = null
@@ -662,9 +641,9 @@ describe('review round 2: the actions as v3 draws them', () => {
     const c = await render(true, { onOpenMachine: () => {} })
     const local = card(c, 'this-computer')
     expect(text(local.querySelector('.svc-st'))).toBe('not installed')
-    expect(local.querySelector('.svc-why .svc-act')).toBeNull()
+    expect(local.querySelector('.svc-foot .svc-act')).toBeNull()
     await click(local.querySelector('.svc-dots'))
-    expect((Array.from(document.querySelectorAll('[role="menuitem"]')) as HTMLElement[]).map((b) => b.textContent)).toEqual(['Check now', 'Open machine', 'Show log', 'Copy report'])
+    expect((Array.from(document.querySelectorAll('[role="menuitem"]')) as HTMLElement[]).map((b) => b.textContent)).toEqual(['Check now', 'Open machine', 'Copy report'])
   })
 
   it('while it is on its way the menu leads with the state\'s action: Start as This computer starts, Reconnect as a machine reconnects', async () => {
@@ -678,16 +657,16 @@ describe('review round 2: the actions as v3 draws them', () => {
     expect(text(card(c, 'this-computer').querySelector('.svc-st'))).toBe('starting')
     expect(text(card(c, 'dev-a').querySelector('.svc-st'))).toBe('reconnecting')
     // On its way there is no button on the card: the state is the word.
-    expect(c.querySelector('.svc-card .svc-act')).toBeNull()
+    expect(c.querySelector('.svc-card .svc-foot .svc-act')).toBeNull()
     await click(card(c, 'this-computer').querySelector('.svc-dots'))
     let items = Array.from(document.querySelectorAll('[role="menuitem"]')) as HTMLButtonElement[]
-    expect(items.map((b) => b.textContent)).toEqual(['Start', 'Show log', 'Copy report'])
+    expect(items.map((b) => b.textContent)).toEqual(['Start', 'Copy report'])
     await click(items[0])
     expect(api.selfTest).toHaveBeenCalledOnce()
     expect(text(c.querySelector('[data-testid="services-note"]'))).toBe('Started')
     await click(card(c, 'dev-a').querySelector('.svc-dots'))
     items = Array.from(document.querySelectorAll('[role="menuitem"]')) as HTMLButtonElement[]
-    expect(items.map((b) => b.textContent)).toEqual(['Reconnect', 'Show log', 'Copy report'])
+    expect(items.map((b) => b.textContent)).toEqual(['Reconnect', 'Copy report'])
     await click(items[0])
     expect(api.check).toHaveBeenCalledWith('dev-a')
     expect(text(c.querySelector('[data-testid="services-note"]'))).toBe('Reconnected')
@@ -695,14 +674,14 @@ describe('review round 2: the actions as v3 draws them', () => {
 })
 
 describe('review round 1: a helper\'s menu as v3 draws it', () => {
-  it('Check now, Open machine, Show log, Copy report; Open machine shows that machine (This computer: null) and closes the overlay', async () => {
+  it('Check now, Open machine, Copy report; Open machine shows that machine (This computer: null) and closes the overlay', async () => {
     mockApi()
     const onOpenMachine = vi.fn()
     const onClose = vi.fn()
     const c = await render(true, { onOpenMachine, onClose })
     await click(card(c, 'dev-lab-pi-0001').querySelector('.svc-dots'))
     let items = Array.from(document.querySelectorAll('[role="menuitem"]')) as HTMLButtonElement[]
-    expect(items.map((b) => b.textContent)).toEqual(['Check now', 'Open machine', 'Show log', 'Copy report'])
+    expect(items.map((b) => b.textContent)).toEqual(['Check now', 'Open machine', 'Copy report'])
     await click(items[1])
     expect(onOpenMachine).toHaveBeenCalledWith('dev-lab-pi-0001')
     expect(onClose).toHaveBeenCalledOnce()
@@ -721,12 +700,12 @@ describe('review round 1: a helper\'s menu as v3 draws it', () => {
     const c = await render(true, { onOpenMachine: () => {} })
     await click(card(c, 'this-computer').querySelector('.svc-dots'))
     let items = Array.from(document.querySelectorAll('[role="menuitem"]')) as HTMLButtonElement[]
-    expect(items.map((b) => b.textContent)).toEqual(['Start', 'Open machine', 'Show log', 'Copy report'])
+    expect(items.map((b) => b.textContent)).toEqual(['Start', 'Open machine', 'Copy report'])
     await click(items[0])
     expect(api.selfTest).toHaveBeenCalledOnce()
     await click(card(c, 'dev-gone-0003').querySelector('.svc-dots'))
     items = Array.from(document.querySelectorAll('[role="menuitem"]')) as HTMLButtonElement[]
-    expect(items.map((b) => b.textContent)).toEqual(['Reconnect', 'Open machine', 'Show log', 'Copy report'])
+    expect(items.map((b) => b.textContent)).toEqual(['Reconnect', 'Open machine', 'Copy report'])
     await click(items[0])
     expect(api.check).toHaveBeenCalledWith('dev-gone-0003')
   })
@@ -734,6 +713,48 @@ describe('review round 1: a helper\'s menu as v3 draws it', () => {
 
 /** What the overlay draws as data: the machines' names and systems, a service's name, a session's. */
 const DATA = ['This computer', 'lab-pi', 'build-box', 'far-box', 'Windows 11', 'Raspberry Pi OS 13', 'Rocky Linux 10', 'Linux', 'Hooks gateway', 'sess-abc']
+
+// Services v2 (#850): the app's log folder has a button of its own in the head,
+// the folder door Settings uses, and the dots menu keeps Copy report alone.
+describe('the head: Open logs folder', () => {
+  function withFolderDoor(openFolder: ReturnType<typeof vi.fn>): void {
+    mockApi()
+    ;(window as any).electronAPI.debug = { openFolder }
+  }
+
+  it('a button in the head, in both views: one press asks the folder door once, and nothing is said when it opened', async () => {
+    const openFolder = vi.fn().mockResolvedValue('/made/up/logs')
+    withFolderDoor(openFolder)
+    const c = await render()
+    const button = () => c.querySelector('.svc-head [data-testid="services-open-logs"]') as HTMLButtonElement | null
+    expect(button()?.textContent).toBe('Open logs folder')
+    expect(button()?.getAttribute('type')).toBe('button')
+    await click(button())
+    expect(openFolder).toHaveBeenCalledTimes(1)
+    expect(text(c.querySelector('[data-testid="services-note"]'))).toBe('')
+    await click(c.querySelector('[data-testid="services-view-advanced"]'))
+    expect(button()?.textContent).toBe('Open logs folder')
+  })
+
+  it('a folder that could not be opened is said in the note, with no tick', async () => {
+    const openFolder = vi.fn().mockRejectedValue(new Error('not accepted'))
+    withFolderDoor(openFolder)
+    const c = await render()
+    await click(c.querySelector('[data-testid="services-open-logs"]'))
+    expect(openFolder).toHaveBeenCalledTimes(1)
+    const note = c.querySelector('[data-testid="services-note"]') as HTMLElement
+    expect(text(note)).toBe('Not opened')
+    expect(note.hasAttribute('data-tick')).toBe(false)
+  })
+
+  it('the dots menu has Copy report alone', async () => {
+    withFolderDoor(vi.fn())
+    const c = await render()
+    await click(c.querySelector('[data-testid="services-panel-menu"]'))
+    const items = Array.from(document.querySelectorAll('[role="menuitem"]')) as HTMLButtonElement[]
+    expect(items.map((b) => b.textContent)).toEqual(['Copy report'])
+  })
+})
 
 describe('no sentence on the overlay', () => {
   it('Simple and Advanced: a state and one to three words of action, never a sentence', async () => {
@@ -811,18 +832,5 @@ describe('the model (servicesModel.ts)', () => {
       on('box-a', { sessionType: 'local' }), on('nowhere'), { sessionType: 'ssh', ptyExited: true },
     ] as any, machines)
     expect([...got].sort()).toEqual([['dev-a', 3]])
-  })
-
-  it('the log: newest first; a helper event names its machine by its card, one with no card is left out', () => {
-    const lines = logLines(
-      [{ ts: 5, serviceId: 'helper', level: 'warn', code: 'x', message: 'from the row' }],
-      [{ ts: 7, machine: 'dev-a', kind: 'no-report', held: 0 }, { ts: 6, machine: 'dev-unknown', kind: 'first-report', held: 1 }, { ts: 4, machine: 'dev-a', kind: 'report-back', held: 1 }],
-      new Map([['dev-a', 'box-a']]),
-    )
-    expect(lines.map((l) => [l.ts, l.item, l.level, l.message])).toEqual([
-      [7, 'helper:dev-a', 'warn', 'box-a: no report'],
-      [5, 'helper:this-computer', 'warn', 'from the row'],
-      [4, 'helper:dev-a', 'info', 'box-a: report back, 1 session held'],
-    ])
   })
 })

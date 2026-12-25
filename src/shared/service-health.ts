@@ -109,20 +109,6 @@ export const VISION_BROWSER_HINT: Record<VisionBrowserState, string> = {
   off: 'Vision is off',
 }
 
-/** The Services event log keeps the newest this many lines: a supervised
- *  row's own, the merged tail the panel reads, and the MCP server's and the
- *  session helper's. One number, so the tail is never cut shorter than a row's
- *  log or kept longer. */
-export const SERVICE_LOG_CAP = 200
-
-export interface ServiceLogEntry {
-  ts: number
-  serviceId: string
-  level: 'info' | 'warn' | 'error'
-  code: string
-  message: string
-}
-
 /** Per-session watchdog monitor state surfaced to the services view (#235). */
 export interface WatchdogSessionMonitor {
   sessionId: string
@@ -156,9 +142,10 @@ export interface WatchdogMonitorSnapshot {
   sessions: WatchdogSessionMonitor[]
 }
 
-/** One freeze of today, as the Services panel lists it and its Copy report
- *  copies it (2.1.3-beta.34 freeze tracking; main's freeze-record.ts writes each to
- *  freezes.jsonl beside app.log). */
+/** One freeze of today, as the window reads it: Slow takes its time, length and
+ *  kind, and the Services panel's Copy report copies its text (2.1.3-beta.34
+ *  freeze tracking; main's freeze-record.ts writes each to freezes.jsonl beside
+ *  app.log). */
 export interface FreezeEntry {
   /** When it began (Date.now() time). */
   at: number
@@ -166,14 +153,7 @@ export interface FreezeEntry {
   ms: number
   /** 'main': the app's main process was held; 'window': the window did not answer. */
   kind: 'main' | 'window'
-  /** What was in flight, as the log line names it (the hover title and the
-   *  report keep it). */
-  what: string
-  /** What the Services list shows: the operations in flight, else the
-   *  slowest that overlapped with its time, else 'Not tracked'; 'Window' for
-   *  a window freeze. Data, never a sentence. */
-  short: string
-  /** The text "Copy report" puts on the clipboard. */
+  /** The text "Copy report" puts on the clipboard: it says what was in flight. */
   report: string
 }
 
@@ -208,66 +188,44 @@ export interface WeekRow {
   ms: number
   /** Set when the week before had none of this cause. */
   isNew?: true
+  /** A background process's hours: counted since the app started, not over the seven days. */
+  sinceStart?: true
+}
+
+/** The week's freezes in all (2.1.3-beta.43, #850): every freeze of the seven days, counted before the rows are cut to
+ *  WEEK_ROWS_MAX. A background process's hot hours are no freeze and are not in it. */
+export interface WeekTotal {
+  times: number
+  ms: number
 }
 
 export interface DiagnosticsSnapshot {
   capturedAt: number
   services: ServiceHealth[]
-  log: ServiceLogEntry[]
-  pty?: PtyIntegritySnapshot
   watchdog?: WatchdogMonitorSnapshot
   /** Today's freezes, oldest first: every build from 2.1.3-beta.40 (they were
-   *  betas only), for the Services list and for Slow in the title bar. */
+   *  betas only), for Copy report and for Slow in the title bar. */
   freezes?: FreezeEntry[]
   /** The last run's hang, when it left one: on every build. */
   hang?: HangNotice
-  /** The week's causes, longest first, at most 8 (2.1.3-beta.40): betas only. */
+  /** The week's causes, longest first, at most 8 (2.1.3-beta.40; every build from beta.43). */
   week?: WeekRow[]
+  /** The week's total: absent while main reads the freeze files, null when they could not all be read. */
+  weekTotal?: WeekTotal | null
   /** The causes in `week` that repeat (3 times or 60 s in it) or a background process over 5 % of a
    *  core for 6 hours, counted from the running build's own freezes and hours alone (2.1.3-beta.42; `week`
-   *  lists every build's): the Services part of the title bar says Slow for one whose row it has not shown. */
+   *  lists every build's): the Services part of the title bar says Slow for one the panel's week line has not shown. */
   raise?: string[]
-  /** Set once main has read the week's files at its start: `week` and `raise` are then whole, so a
-   *  cause that is not in `raise` has left it (until then they hold only what came in live). */
+  /** Set once main has read the week's files at its start, on a build that raises (a beta): `week` and `raise`
+   *  are then whole, so a cause that is not in `raise` has left it (until then they hold only what came in live). */
   weekRead?: true
-}
-
-export interface PtyIntegrityEvent {
-  ts: number
-  kind: 'resize' | 'desync' | 'byte-gap' | 'end'
-  sessionId: string
-  detail: string
-}
-
-export interface PtySessionIntegrity {
-  sessionId: string
-  bytesFromPty: number       // bytes main read from node-pty and sent
-  bytesReceived: number      // bytes the renderer received over IPC
-  bytesWritten: number       // bytes the renderer wrote to xterm
-  strippedBytes: number      // bytes stripCursorSequences removed
-  byteGap: number            // bytesFromPty - bytesReceived (loss signal; 0 until renderer reports)
-  chunksFromPty: number
-  appliedCols: number | null // last cols main applied to the PTY
-  rendererCols: number | null// last cols the renderer reported
-  resizeCount: number
-  widthDesyncCount: number
-}
-
-export interface PtyIntegritySnapshot {
-  sessions: PtySessionIntegrity[]
-  totals: { activeSessions: number; bytesFromPty: number; resizes: number; desyncs: number }
-  recentEvents: PtyIntegrityEvent[]
 }
 
 /** Renderer -> main per-session integrity report (throttled). */
 export interface PtyIntegrityReport {
   sessionId: string
   bytesReceived: number
-  bytesWritten: number
-  strippedBytes: number
   cols: number
-  rows: number
-  resizeCount: number
   /** The TerminalView mount the counts are from: a new opaque id each time the
    *  view's terminal effect starts (its counts start from 0 there). Main
    *  restarts its byte count for the session when it changes (a re-key that
@@ -338,8 +296,6 @@ export const HELPER_HEALTH_ASK_TIMEOUT_MS = 3_000
 /** The overlay reads every HELPER_HEALTH_OPEN_EVERY_MS while it is open; it
  *  counts as open this long after its last read. */
 export const HELPER_HEALTH_WATCH_MS = 15_000
-/** The most events the snapshot carries, newest last. */
-export const HELPER_HEALTH_EVENTS_MAX = 50
 /** How often the overlay reads while it is open: a little past
  *  HELPER_HEALTH_OPEN_EVERY_MS, so a read that lands a few ms early on the
  *  timer still finds each holder due (and the report at most ~10 s old),
@@ -397,17 +353,9 @@ export interface HelperHealthMachine {
    *  the machine reads unreachable until a link opens again or a Check
    *  answers after it. */
   lostAt: number | null
-}
-
-export interface HelperHealthEvent {
-  ts: number
-  /** HELPER_HEALTH_THIS_COMPUTER, or an added machine's device id. */
-  machine: string
-  /** first-report: its holders answered for the first time this run;
-   *  no-report: none answered where one did before; report-back: they answer again. */
-  kind: 'first-report' | 'no-report' | 'report-back'
-  /** The sessions held as of that read. */
-  held: number
+  /** Its holders gave a report earlier this run and give none now
+   *  (helper-health.ts noteReports); a first read that has not come is not that. */
+  stoppedReporting: boolean
 }
 
 export interface HelperHealthSnapshot {
@@ -418,24 +366,25 @@ export interface HelperHealthSnapshot {
   /** This computer first, then each added machine the app has a holder
    *  connection to now, or had one to earlier this run (with `holders` 0). */
   machines: HelperHealthMachine[]
-  events: HelperHealthEvent[]
 }
 
-// -- usage, read only when it is opened (2.1.3-beta.36, lane SVB) -------------
+// -- usage, read once as the page opens (2.1.3-beta.36, lane SVB) -------------
 
 /**
  * The approved Services and Sentinel v4 (canvas 2db7e0ab91292cecba6c3577):
- * in the Services overlay's Advanced view, the App head's chevron opens the
- * app's own usage, and a machine card's chevron opens that machine's: its
- * helper and the sessions it holds. Each open is one read, made then and
- * never again until it is opened again: nothing polls. Typed figures only:
+ * in the Services overlay, each card's usage is read once as the page opens, in
+ * both views: the app's own, and a machine's, which is its helper and the
+ * sessions it holds. A card is read again on Check now, and when its machine
+ * gets its link back while the page is open. The read polls nothing. Typed figures only:
  * no name, path or command line of any process.
  *
  * A CPU figure is hundredths of a percent of one core (100 is 1 %), worked
- * out from two readings USAGE_READ_GAP_MS apart; a memory figure is bytes.
+ * out from two readings USAGE_READ_GAP_MS apart (the app's own: from its minute
+ * reading and one more, when that one is under a minute old); a memory figure is
+ * bytes.
  * A figure that was not read is null, never 0.
  */
-/** The two readings of one read are this far apart. */
+/** The two readings of a read of its own are this far apart. */
 export const USAGE_READ_GAP_MS = 400
 /** A machine's read waits this long at most, for all its holders together. */
 export const USAGE_READ_DEADLINE_MS = 3_000
@@ -457,6 +406,9 @@ export interface AppUsage {
   main: UsageFigure
   window: UsageFigure
   gpu: UsageFigure
+  /** When the app's main process started, by this computer's clock (ms);
+   *  null where it was not read (2.1.3-beta.43, #850: Up and Started). */
+  started: number | null
 }
 
 /** One session a machine's helper holds. */
@@ -476,9 +428,7 @@ export interface MachineUsage {
   at: number
   helper: UsageFigure
   /** Every holder of the machine the app has a link to, oldest link first:
-   *  null figures where it gave none. */
+   *  null figures where it gave none (a helper before 0.4.0, or one that did
+   *  not answer both readings in time). */
   sessions: MachineUsageSession[]
-  /** Of them, those that gave no figures: a helper before 0.4.0, or one
-   *  that did not answer both readings in time. */
-  unread: number
 }

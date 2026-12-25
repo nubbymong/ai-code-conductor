@@ -6,7 +6,31 @@
 // starts); elsewhere it reads the login shell's PATH, as the tab's login
 // shell builds it. PURE: the file checks and the shell are stand-ins.
 import { describe, it, expect, vi } from 'vitest'
-import { nodeToolsFoundWith, createNodeToolsCheck } from '../../../src/main/node-tools-probe'
+
+/** What the login shell prints for the cases that give no `loginShellPath`
+ *  seam, and the questions put; no process is started. */
+const sh = vi.hoisted(() => ({ asked: [] as string[], plain: '', interactive: '' }))
+vi.mock('child_process', async (importOriginal) => {
+  const { EventEmitter } = await import('node:events')
+  return {
+    ...(await importOriginal<typeof import('child_process')>()),
+    execFile: (_file: string, _args: string[], _opts: unknown, cb: (err: Error | null, stdout: string) => void) => {
+      sh.asked.push('plain')
+      queueMicrotask(() => cb(null, sh.plain))
+      return { stdin: { end: () => {} }, kill: () => true }
+    },
+    spawn: () => {
+      sh.asked.push('interactive')
+      const stdout = Object.assign(new EventEmitter(), { setEncoding: () => {}, destroy: () => {} })
+      const child = Object.assign(new EventEmitter(), { stdout, pid: undefined, kill: () => true })
+      queueMicrotask(() => { stdout.emit('data', sh.interactive); child.emit('exit'); child.emit('close') })
+      return child
+    },
+  }
+})
+
+const { nodeToolsFoundWith, createNodeToolsCheck } = await import('../../../src/main/node-tools-probe')
+const marked = (found: string, pathValue: string): string => `__CCC_LOGIN_PATH_BEGIN__${found}__CCC_LOGIN_PATH_NEXT__${pathValue}__CCC_LOGIN_PATH_END__`
 
 const BS = String.fromCharCode(92)
 const w = (s: string) => s.replace(/\//g, BS)
@@ -23,6 +47,7 @@ describe('Windows: npm.cmd and node.exe in the folders PATH names in full', () =
     expect(await nodeToolsFoundWith({ platform: 'win32', env, isFile: both.isFile })).toBe(true)
     expect(await nodeToolsFoundWith({ platform: 'win32', env, isFile: files(w('C:/Program Files/nodejs/npm.cmd')).isFile })).toBe(false)
     expect(await nodeToolsFoundWith({ platform: 'win32', env, isFile: files(w('C:/Program Files/nodejs/node.exe')).isFile })).toBe(false)
+    expect(sh.asked, 'no login shell is asked on Windows').toEqual([])
   })
 
   it('npm.exe alone is not enough: the line the tab types runs npm.cmd', async () => {
@@ -48,6 +73,27 @@ describe('macOS and Linux: npm and node in the login shell PATH', () => {
     })
     expect(found).toBe(true)
     expect(asked).toContain('/opt/homebrew/bin/npm')
+  })
+
+  // nvm's own usual place is .zshrc or .bashrc, which the plain question
+  // does not read.
+  it('a Node.js only the interactive shell knows is found', async () => {
+    const { promises } = await import('fs')
+    const there = ['/ccc-none/nvm/bin/node', '/ccc-none/nvm/bin/npm']
+    const stat = vi.spyOn(promises, 'stat').mockImplementation((async (p: unknown) => {
+      if (there.includes(String(p))) return { isFile: () => true }
+      throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' })
+    }) as never)
+    const access = vi.spyOn(promises, 'access').mockImplementation(async () => {})
+    try {
+      sh.plain = marked('', '/ccc-none/usr')
+      sh.interactive = marked('/ccc-none/nvm/bin/node', '/ccc-none/nvm/bin')
+      expect(await nodeToolsFoundWith({ platform: 'linux', env: { PATH: '/ccc-none/usr', SHELL: '/bin/bash' } })).toBe(true)
+      expect(sh.asked).toEqual(['plain', 'interactive'])
+    } finally {
+      stat.mockRestore()
+      access.mockRestore()
+    }
   })
 
   it("without an answer from the login shell, the process PATH's absolute folders", async () => {

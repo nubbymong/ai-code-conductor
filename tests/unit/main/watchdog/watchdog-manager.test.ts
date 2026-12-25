@@ -683,7 +683,7 @@ describe('WatchdogManager — adapter wiring', () => {
     wd.adapter.send('continue')
     expect(send).toHaveBeenCalledWith('c1', 'continue', expect.any(Function))
     await vi.advanceTimersByTimeAsync(0)
-    expect(logWarn).toHaveBeenCalledWith('[watchdog:c1] the retry was not delivered (busy-timeout)')
+    expect(logWarn).toHaveBeenCalledWith('[watchdog] c1: the retry was not delivered (busy-timeout)')
 
     vi.mocked(logWarn).mockClear()
     wd.adapter.send('go on')
@@ -702,7 +702,7 @@ describe('WatchdogManager — adapter wiring', () => {
     send.mockImplementation(() => Promise.reject(new Error('gone')))
     expect(() => instances[0].adapter.send('continue')).not.toThrow()
     await vi.advanceTimersByTimeAsync(0)
-    expect(logWarn).toHaveBeenCalledWith('[watchdog:s1] the retry was not delivered: gone')
+    expect(logWarn).toHaveBeenCalledWith('[watchdog] s1: the retry was not delivered: gone')
   })
 
   it('adapter.onStateChange pushes IPC.WATCHDOG_STATE to the current window', () => {

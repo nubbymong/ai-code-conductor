@@ -32,8 +32,8 @@ const ROOT = resolve(__dirname, '..', '..', '..')
 /** The code that may still start icacls on the main thread, by file, with its count and why. */
 const FROZEN: Readonly<Record<string, { count: number; reason: string }>> = {
   'src/main/account-profiles.ts': {
-    count: 8,
-    reason: 'An account the user adds or captures (writeCanonicalIdentity: captureGlobalLogin, captureDetectedAccount, and the exit backup of a session, which is a session\'s end), a sign-in salvaged at the app\'s start, a restore the user asked for, a profile\'s folders before the start work is armed (hardenProfileFolder), the POSIX branch of hardenCredentialDirOffThread (a chmod, which starts nothing), and the last case of hardenCredentialDirForWrite: a folder never proven in this run, or another one at the path, hardened before the write as it always was (CONFIG\'s first write, at the start, before any window).',
+    count: 7,
+    reason: 'An account the user adds or captures (writeCanonicalIdentity: captureGlobalLogin, captureDetectedAccount, and the exit backup of a session, which is a session\'s end), a sign-in salvaged at the app\'s start, a profile\'s folders before the start work is armed (hardenProfileFolder), the POSIX branch of hardenCredentialDirOffThread (a chmod, which starts nothing), and the last case of hardenCredentialDirForWrite: a folder never proven in this run, or another one at the path, hardened before the write as it always was (CONFIG\'s first write, at the start, before any window).',
   },
   'src/main/ask-conductor/ask-mod.ts': {
     count: 1,

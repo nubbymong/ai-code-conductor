@@ -15,7 +15,8 @@ import { logInfo, logWarn } from '../../debug-logger'
 import { isHomeOrAncestor } from '../../path-utils'
 import { emitSessionOutput, type SessionOutputRoute } from '../../session-output'
 import { designatedWorktreeDir } from '../../canvas/canvas-worktree'
-import { getLocalSessionStatusUrlPath, writeLocalSessionStatusUrl, removeLocalSessionStatusUrl, noteKeptLaunchStatusLine } from '../../hooks/per-session-settings'
+import { getLocalSessionStatusUrlPath, writeLocalSessionStatusUrl, removeLocalSessionStatusUrl, noteKeptLaunchStatusLine, sessionHooksDisabled, sessionLaunchedWithoutAppStatusLine } from '../../hooks/per-session-settings'
+import { getGateway } from '../../hooks'
 import { captureClaudeAccount, forgetClaudeAccountCapture, getClaudeProfileId, getWatchedProfileId, pushAccountIdentity, startWatchingAccountIdentity, stopWatchingAccountIdentity } from '../../claude-account-identity'
 import { backupProfileHomeToCanonical, syncPrimaryCredentialsWithGlobal } from '../../account-profiles'
 import { takeKey } from '../../sessions/session-directory'
@@ -63,8 +64,8 @@ function bindClaudeLaunch(binding: ClaudeLaunchBinding, core: LifecycleCore): vo
 }
 
 /** S2.6 H1: the account watch's release, as the session's end lets go of it (pty-manager.ts's accountWatch,
- *  profileBackup and credentialSync rows): the watched profile read first, the watch stopped, that profile's token
- *  backed up to its canonical copy and the primary's synced, each best-effort. */
+ *  profileBackup and credentialSync rows): the watched profile read first, the watch stopped, that profile's
+ *  identity file kept in its identity folder and the primary's sign-in synced, each best-effort. */
 function endAccountWatch(sessionId: string): void {
   const profileId = getWatchedProfileId(sessionId)
   stopWatchingAccountIdentity(sessionId)
@@ -222,6 +223,9 @@ export const CLAUDE_LIFECYCLE: ProviderLifecycle<ClaudeLaunchBinding> = Object.f
     claudeTakeOver(b, proc, kept, launchCwd, core)
     return kept.account ?? undefined
   },
+  // A kept session has its hooks through its holder, taken while the Hooks Gateway is switched on, and the status
+  // line its launch wrote (read back by the take-over just above). Neither runs when that file turns every hook off.
+  keptRunReportsMoves: (sessionId) => !sessionHooksDisabled(sessionId) && (getGateway()?.status().enabled === true || !sessionLaunchedWithoutAppStatusLine(sessionId)),
   serveUnseen: (kept, _provider, resolvedCwd) => {
     const { sessionId } = kept
     registerClaudeLaunchTools({ sessionId, claudeCwd: kept.folder ?? resolvedCwd, resolvedCwd, designatedWorktree: isHomeOrAncestor(resolvedCwd) ? null : designatedWorktreeDir(resolvedCwd, sessionId) })

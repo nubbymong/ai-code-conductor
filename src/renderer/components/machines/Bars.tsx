@@ -32,7 +32,14 @@ export interface BarAccounts {
 }
 
 /** A reason from main, as its one line. */
-export interface Reason { code?: MachineReasonCode; data?: string; text?: string; /** When it last answered (Unreachable): Last seen and the time. */ seen?: string }
+export interface Reason { code?: MachineReasonCode; data?: string; text?: string; /** When it last answered (Unreachable): Last seen and the time. */ seen?: string; /** It holds a setting's place: it wraps, never cut. */ wrap?: boolean }
+
+/** The Helper row's value, on either bar: the version, or Not read, quiet, as the rows beside it say it. */
+function HelperVersion({ version, testId }: { version?: string; testId?: string }): React.ReactElement {
+  return version
+    ? <span data-copy="data" data-testid={testId}>{version}</span>
+    : <span style={{ color: 'var(--text-muted)' }} data-reason="code" data-testid={testId}>{MACHINE_WORDS.notRead}</span>
+}
 
 export function ThisComputerBar({ problem, onRefresh, onOpenSettings, rows, empty, busy, headingRef, tools, toolsFailed, accounts, helperVersion, selfTest, selfTestRunning, selfTestJustPassed, canSelfTest, onRunSelfTest, outlivesApp, clock }: {
   /** The helper's reason when it is not Ready (Failed), or the read's (Not read). */
@@ -78,7 +85,7 @@ export function ThisComputerBar({ problem, onRefresh, onOpenSettings, rows, empt
       <AccountsSection machine={W.thisComputer} {...accounts} busy={busy} testId="machines-bar-accounts" />
       <RightBarSection heading={W.software} testId="machines-bar-software">
         <FormRow label={W.helper} labelTitle={W.sessionHelper} testId="machines-bar-helper">
-          {helperVersion ? <span data-copy="data" data-testid="machines-version">{helperVersion}</span> : <span style={{ color: 'var(--text-muted)' }} data-testid="machines-version">{MACHINE_WORDS.notRead}</span>}
+          <HelperVersion version={helperVersion} testId="machines-version" />
         </FormRow>
         <FormRow label={W.selfTest} testId="machines-bar-self-test">
           <span role="status" aria-live="polite" className="flex items-center gap-2 min-w-0" data-testid="machines-self-test-result">
@@ -186,10 +193,10 @@ export function RemoteBar({ name, address, needsCheck, setup, setupHeadingRef, l
       )}
       {needsCheck && (
         <RightBarSection heading={stateWord} testId="machines-bar-needs-check">
-          <div className="flex items-center gap-2 min-w-0">
+          <div className={`flex ${needsCheck.wrap ? 'items-start' : 'items-center'} gap-2 min-w-0`}>
             {needsCheck.seen !== undefined
               ? <span className="min-w-0 truncate text-[12px] leading-5" style={{ color: 'var(--text-secondary)' }} data-testid="machines-bar-needs-check-line"><span>{lastCheckLine('').trim()} </span><span data-copy="data">{needsCheck.seen}</span></span>
-              : <ReasonLine code={needsCheck.code} data={needsCheck.data} fallback={needsCheck.text} tone="secondary" testId="machines-bar-needs-check-line" />}
+              : <ReasonLine code={needsCheck.code} data={needsCheck.data} fallback={needsCheck.text} tone="secondary" wrap={needsCheck.wrap} testId="machines-bar-needs-check-line" />}
             <span className="ml-auto">
               <LineButton onClick={onCheck} disabled={busy || checking} aria-label={`${MACHINE_ACTIONS.check} ${name}`} testId="machines-bar-needs-check-button">{MACHINE_ACTIONS.check}</LineButton>
             </span>
@@ -242,7 +249,7 @@ export function RemoteBar({ name, address, needsCheck, setup, setupHeadingRef, l
       )}
       <RightBarSection heading={W.software} testId="machines-bar-software">
         <FormRow label={W.helper} labelTitle={W.sessionHelper} testId="machines-bar-helper">
-          <span data-copy="data">{helperVersion}</span>
+          <HelperVersion version={helperVersion} />
         </FormRow>
         {harnesses.map((h) => (
           <FormRow key={h.provider} label={<HarnessMark provider={h.provider} />} testId={`machines-bar-harness-${h.provider}`}>

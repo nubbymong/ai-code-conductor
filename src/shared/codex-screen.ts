@@ -161,25 +161,26 @@ export function codexRowLessStaleCells(row: ScreenLine): ScreenLine {
 }
 
 /** What the live screen shows, in more detail than the state (round 2, WW):
- *  'unrecognised' is a composer with a footer under it that is not the last
- *  row (a narrow window wraps it in a way not recorded, or a row is drawn
- *  under it), Codex's one row under the footer aside (HINT_ROWS, and C7's
- *  warning row), and the footer's second row where Codex wraps it as
- *  recorded (footerWrapped). */
+ *  'unrecognised' is a glyph row with a footer somewhere under it that is not
+ *  its own (a reply, or a popup of an older Codex, stands between). */
 export type CodexScreenKind = 'ready' | 'busy' | 'blocked' | 'no-prompt' | 'unrecognised' | 'starting' | 'sandbox-setup'
 
 /** Codex's prompt glyphs: the composer's, and the one it draws at ultra. */
 const GLYPHS = String.fromCharCode(0x203a) + String.fromCharCode(0xbb)
 const MIDDLE_DOT = String.fromCharCode(0xb7)
-/** The composer row: a prompt glyph, then a space or nothing. */
-const COMPOSER_RE = new RegExp(`^[${GLYPHS}](?: |$)`)
+/** The composer row: a prompt glyph, then a space or nothing. "!" is the
+ *  glyph of its shell mode (chat_composer.rs, render_with_options, at
+ *  rust-v0.179.0): what stands there runs as a command. */
+const COMPOSER_RE = new RegExp(`^[${GLYPHS}!](?: |$)`)
 const GLYPH_PREFIX_RE = new RegExp(`^[${GLYPHS}] ?`)
 /** The efforts the footer names: Codex's levels, and "default" when the
  *  model's own applies (VM: gpt-5.2 and gpt-5.3-codex launched with none).
  *  CXF38: and "persistent", a level of Codex 0.177.4's (GPT-6.3-Astra lists
  *  it; codex-rs/protocol/src/openai_models.rs ReasoningEffort::Persistent at
  *  rust-v0.177.4, drawn as its as_str by chatwidget/status_controls.rs). */
-const FOOTER_EFFORTS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent', 'default']
+/** #881: Persistent, the mode Codex keeps as a level of its own. */
+export const CODEX_PERSISTENT_LEVEL = 'persistent'
+const FOOTER_EFFORTS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', CODEX_PERSISTENT_LEVEL, 'default']
 /** CXF38: the processing tier Codex adds after the level when one is chosen
  *  (chatwidget/status_surfaces.rs model_with_reasoning_display_name,
  *  "{model} {label}{service_tier_label}", the tier's name in lower case, from
@@ -273,9 +274,8 @@ function footerRe(models?: CodexFooterModels | null): RegExp {
   const model = footerModelPattern(models)
   const cached = FOOTER_RE_CACHE.get(model)
   if (cached) return cached
-  const head = `^ {0,8}(?<model>${model}) (?<level>${FOOTER_EFFORTS.join('|')})(?: (?:${FOOTER_TIERS.join('|')}))? ${MIDDLE_DOT}`
-  const footer = new RegExp(`${head} \\S`)
-  FOOTER_NO_FOLDER.set(footer, new RegExp(`${head}$`))
+  // The dot may end the row: a folder too long for it goes whole onto the next.
+  const footer = new RegExp(`^ {0,8}(?<model>${model}) (?<level>${FOOTER_EFFORTS.join('|')})(?: (?:${FOOTER_TIERS.join('|')}))? ${MIDDLE_DOT}(?: |$)`)
   FOOTER_RE_CACHE.set(model, footer)
   while (FOOTER_RE_CACHE.size > FOOTER_RE_CACHE_MAX) {
     const oldest = FOOTER_RE_CACHE.keys().next().value
@@ -288,15 +288,7 @@ function footerRe(models?: CodexFooterModels | null): RegExp {
  *  several times a second for each shown tab): at most this many kept. */
 const FOOTER_RE_CACHE_MAX = 16
 const FOOTER_RE_CACHE = new Map<string, RegExp>()
-/** #582 review round 4: beside each footerRe, the footer's first row where
- *  Codex's wrap moved the whole folder onto row two: the same model and
- *  effort, the dot, and nothing after it (footerWrapped). Never a footer on
- *  its own: only with that row two under it, or as a footer row the screen
- *  does not read (layout's unrecognised). */
-const FOOTER_NO_FOLDER = new WeakMap<RegExp, RegExp>()
-const footerNoFolderRe = (footer: RegExp): RegExp | null => FOOTER_NO_FOLDER.get(footer) ?? null
-/** The footer of any model: what the footer's second row is never
- *  (footerWrapped). */
+/** The footer of any model. */
 const ANY_FOOTER_RE = footerRe(null)
 /** On screen means the composer is not the one taking keys: the trust
  *  prompt, Codex's pickers and notices, and (round 2, defence in depth; not
@@ -333,7 +325,8 @@ const BLOCKING_RE = [
   // as the conformance job recorded them on 0.179.0. Each as a whole row, so a
   // reply that only speaks of them is none.
   /^\s*Question \d{1,3}\/\d{1,3} \(\d{1,3} unanswered\)\s*$/i,
-  /^\s*(?:tab to add notes \| )?enter to submit answer(?: \| esc to interrupt)?\s*$/i,
+  /^\s*(?:(?:tab to add notes|tab or esc to clear notes) \| )?enter to submit (?:answer|all)(?: \| .*)?\s*$/i,
+  /^\s*tab or esc to clear notes(?: \| .*)?\s*$/i,
   /^\s*Submit with unanswered questions\?\s*$/i,
   // WP2 PR 4, P4.1 (the PR 4 VM probes PB2 and PB4, both versions): Codex's
   // MCP approval form ('Allow the <server> MCP server to run tool "<name>"?'),
@@ -391,12 +384,15 @@ export function codexTitleBusy(title: string | null | undefined): boolean {
 export const CODEX_TITLE_STALE_MS = 15_000
 
 /** 2.1.3-beta.42 (#859): how long ONE spinner title that follows a title at rest may stand, with no
- *  other title, before it is no turn. On Windows a turn's end can print the title at rest and then one
- *  more frame and nothing after it (the stream above), and 15 s of that held back a picture or a Snap,
+ *  other title, before it is no turn. On Windows a turn's end can print the title at rest and then a frame
+ *  or two more and nothing after them (the stream above), and 15 s of that held back a picture or a Snap,
  *  whose wait for a free prompt is 5 s, at a composer that was ready. At a turn's start the next frame
  *  comes within some hundred milliseconds, and Codex draws its "esc to interrupt" row too, which stays a
  *  busy sign whatever the title says. */
 export const CODEX_TITLE_LONE_MS = 2_000
+/** #859: frames set this soon after a title at rest are one leftover of the turn that ended: two were recorded,
+ *  12 and 98 ms after it. A turn that runs goes on setting its title. */
+const CODEX_TITLE_LEFTOVER_MS = 300
 
 /** The title a reader is given (codexTitleBusy's reader, readCodexScreen's `title`): the title, or none
  *  when it is a spinner frame and `sinceSetMs`, the time since a title was last set, is
@@ -412,8 +408,8 @@ export function codexTitleStanding(title: string | null | undefined, sinceSetMs:
 
 /** A session's window title clock (lane MACP41, stage 3): when a title was last SET, which is what
  *  codexTitleStanding needs to tell a spinner that runs from one left standing. 2.1.3-beta.42 (#859):
- *  it also counts the spinner titles the output set since the last title at rest, so that one frame
- *  alone after a title at rest is held for CODEX_TITLE_LONE_MS only. */
+ *  it also counts the spinner titles the output set since the last title at rest (those within
+ *  CODEX_TITLE_LEFTOVER_MS of it as one), so that one alone is held for CODEX_TITLE_LONE_MS only. */
 export interface CodexTitleWatch {
   /** The session's output, a chunk at a time, in order. Stamps the clock when the chunk ends a window
    *  title (OSC 0 or 2, ended by BEL or by ST), also when the sequence is split over any number of
@@ -441,7 +437,7 @@ export interface CodexTitleWatch {
   standing(title: string | null | undefined): string | null
   /** How long since a title was last set, in ms (since the opening, until one is). */
   sinceSetMs(): number
-  /** Whether the last title the output set is one spinner frame after a title at rest, with no change unseen since. */
+  /** Whether the last title the output set is a spinner left alone after a title at rest, with no change unseen since. */
   alone(): boolean
 }
 
@@ -464,8 +460,9 @@ export function createCodexTitleWatch(now: () => number = () => Date.now()): Cod
   /** The text of the last title the output set (undefined: none yet, or one longer than CODEX_TITLE_TEXT_MAX). */
   let lastSet: string | undefined
   /** The spinner titles the output set since the last title at rest (undefined: none at rest yet, one too long to
-   *  keep, or a change the output did not show since). */
+   *  keep, or a change the output did not show since), and when that title was set. */
   let spins: number | undefined
+  let restAt = 0
   /** The text of the title in progress (at 4), and whether it has outgrown CODEX_TITLE_TEXT_MAX. */
   let text = ''
   let over = false
@@ -506,8 +503,9 @@ export function createCodexTitleWatch(now: () => number = () => Date.now()): Cod
             setAt = now()
             lastSet = over ? undefined : text
             if (lastSet === undefined) spins = undefined
-            else if (!codexTitleBusy(lastSet)) spins = 0
-            else if (spins !== undefined) spins++
+            else if (!codexTitleBusy(lastSet)) { spins = 0; restAt = setAt }
+            // A frame within CODEX_TITLE_LEFTOVER_MS of the title at rest is the same leftover as the one before it.
+            else if (spins === 0 || (spins !== undefined && setAt - restAt > CODEX_TITLE_LEFTOVER_MS)) spins++
           }
           text = ''
           // An ESC begins what follows (the backslash of ST, or a new sequence): looked at again from it.
@@ -549,425 +547,177 @@ export function codexTurnOnScreen(lines: readonly ScreenLine[] | null | undefine
  *  Read row by row, so it is seen under a command's popup too, which stands in
  *  the footer's place. */
 export function codexTurnRowShown(lines: readonly ScreenLine[] | null | undefined): boolean {
-  return !!lines && lines.some((l) => (BUSY_RE.test(l.text) && !STARTING_RE.test(l.text)) || QUEUE_FOOTER_RE.test(l.text))
+  return !!lines && (lines.some((l) => BUSY_RE.test(l.text) && !STARTING_RE.test(l.text)) || queueHintShown(lines))
 }
-/** The screen shows a turn running: its status row, or the title (above). */
-const turnShown = (lines: ScreenLine[], title?: string | null): boolean => codexTitleBusy(title) || lines.some((l) => BUSY_RE.test(l.text))
+/** The queue hint, in a row under the composer. */
+function queueHintShown(lines: readonly ScreenLine[]): boolean {
+  const i = composerIndex(lines)
+  return i >= 0 && lines.slice(i + 1).some((l) => QUEUE_HINT_RE.test(l.text))
+}
+/** The screen shows a turn running: its status row, its queue hint, or the title (above). */
+const turnShown = (lines: ScreenLine[], title?: string | null): boolean => codexTitleBusy(title) || lines.some((l) => BUSY_RE.test(l.text)) || queueHintShown(lines)
 /** Codex still starting (round 3, V1): 0.153.4 boots its MCP servers after
  *  drawing its prompt, under a status row that reads like a turn ("Booting
  *  MCP server: conductor (0s . esc to interrupt)"); the binaries also say
  *  "Starting MCP servers". Not busy, and not the user's doing. */
 const STARTING_RE = /\b(?:Booting MCP server|Starting MCP servers?)\b/i
+/** Codex's start screen: the composer is drawn before the session can take
+ *  anything, and a question can still follow. Older versions draw a header box
+ *  with a loading row; 0.179.0 (startup_draft.rs) its header, the folder or
+ *  "loading", what it resumes, and no footer. Read only where no footer shows. */
+const LOADING_RE = new RegExp(`^\\s*${String.fromCharCode(0x2502)}\\s*(?:model|directory):\\s+loading\\b`)
+const START_HEADER_RE = /^ {0,4}>_ OpenAI Codex\b/
+const START_ROW_RE = /^ {2,}(?:loading|(?:Resuming|Forking) session\u2026)\s*$/
+const START_HINT_RE = /^ {1,4}Waiting for startup\b/
+const SHORTCUTS_RE = /^ {1,4}\? for shortcuts\s*$/
 /** The composer's placeholders (the binaries' strings), drawn dim. */
 const PLACEHOLDERS = ['Ask Codex to do anything', 'Ask a follow-up question']
 /** A row of the slash-command popup under a typed command. */
 const POPUP_ROW_RE = /^ {1,8}\/[a-z][\w-]*(?: |$)/
-/** A key as Codex writes it before a hint's words (key_hint.rs): "esc",
- *  "ctrl+c", "^c", 0.153.4's "ctrl + c", or a chord of two. */
-const KEY_WORDS = String.raw`(?:\S+ \+ )*\S+(?: (?:\S+ \+ )*\S+)?`
-/** 2.1.3-beta.42 (#845): the words that begin a row of Codex's own under its
- *  footer, so such a row is never more of a wrapped footer's title. From
- *  Codex's source at rust-v0.153.4, rust-v0.155.1 and rust-v0.179.0: the side
- *  conversation (app/side.rs, footer.rs side_conversation_context_line), a
- *  paste on its way (chat_composer/passive_hints.rs), and, each after a key,
- *  "to interrupt", "to queue", the quit and edit reminders, "for agents" and
- *  "for shortcuts" (passive_hints.rs, footer.rs), and the history search
- *  (footer.rs). A title that itself begins a row with such words refuses the
- *  screen too: the safe side. Where the words are ordinary English ("for ...",
- *  "to queue", "react to latest", "to stop & leave") they count only where
- *  Codex's row goes on as it can: to its end or to a middle dot; "to switch"
- *  and "to cycle" only before a dot, as Codex's row always goes on so. "to
- *  close" and "to archive" are not listed: Codex's row ends with them, and so
- *  can a title's ("fails to close"). footer.rs draws its quit and edit
- *  reminders whatever the width, so a narrow pane cuts them: read cut too.
- *  Only the rows of these files are listed: another row of Codex's under a
- *  title that ends whole near the edge can still read as title. */
-const CODEX_ROW_START_RE = new RegExp(
-  String.raw`^(?:Side (?:\d+/\d+ )?from (?:main|parent)(?![\w-])|Paste pending\.|reverse-i-search:` +
-  String.raw`|${KEY_WORDS} (?:to interrupt|again to quit)(?![\w-])` +
-  String.raw`|${KEY_WORDS} (?:for (?:side|Dot|agents|shortcuts)|react to latest|to queue(?: message)?|to stop & leave)(?= ${MIDDLE_DOT}|$)` +
-  String.raw`|${KEY_WORDS} to (?:switch|cycle)(?= ${MIDDLE_DOT})` +
-  String.raw`|${KEY_WORDS} (?:again to(?: q[a-z]{0,2})?|to edit(?: p(?:re?|rev[a-z]*)?(?: m[a-z]*)?)?)$)`,
-)
-/** 2.1.3-beta.10 C5: the hint Codex draws on the row
- *  under its footer while the composer is empty, at the footer's indent
- *  (Codex's TUI at rust-v0.157.1, bottom_pane/footer.rs, left_side_line). It
- *  is there when the footer has a row of its own, as 0.157.1's fullscreen
- *  transcript gives it by default (tui.fullscreen_transcript; off by default
- *  in 0.156.1). Only this exact row counts. */
-const SHORTCUTS_HINT = '? for shortcuts'
-/** 2.1.3-beta.12 C3: the other rows probe P19's second
- *  run recorded there, each as recorded (helper/fixtures/screens/, Codex
- *  0.157.1 and 0.170.0): 0.170.0's own ready row (laid out by
- *  chat_composer/passive_hints.rs at the rust-v0.170.0 tag; agents_navigation.rs
- *  says when the agents label shows), the shortcuts key rebound to F6 in both
- *  versions, and the queue hint. The warning count at the right of the row
- *  is read since 2.1.3-beta.17 C7 (WARNING_COUNT_RE, below). */
-const AGENTS = `${String.fromCharCode(0x2190)} for agents ${MIDDLE_DOT} `
-/** One row Codex draws under the footer, at the footer's indent. `busy`:
- *  Codex draws it only while a turn runs (its queue hint, under a draft typed
- *  then; 0.179.0's hint about agents while a reply streams, as the
- *  conformance job recorded it). */
-interface HintRow { text: string; busy?: true }
-const HINT_ROWS: readonly HintRow[] = [
-  { text: SHORTCUTS_HINT },
-  { text: 'f6 for shortcuts' },
-  { text: `${String.fromCharCode(0x2190)} for agents` },
-  { text: `${AGENTS}${SHORTCUTS_HINT}` },
-  { text: `${AGENTS}f6 for shortcuts` },
-  { text: 'tab to queue message', busy: true },
-  { text: `${AGENTS}esc to interrupt`, busy: true },
-  { text: `tab to queue message ${MIDDLE_DOT} esc to interrupt`, busy: true },
-]
 /** 2.1.3-beta.42, as the conformance job recorded it (Codex 0.153.4 and
  *  0.155.1): with a draft typed while a turn runs, the queue hint stands IN
  *  PLACE of the footer, the context left at the right of the row; in Plan mode
  *  the mode's name stands after the hint. The readers take it for the footer
- *  of that composer. */
-const QUEUE_FOOTER_RE = new RegExp(`^ {1,8}tab to queue message(?: ${MIDDLE_DOT} Plan mode)? {2,}(?:100|[1-9]?\\d)% context left$`)
+ *  of that composer. In a very narrow pane the hint is shorter ("tab to queue"),
+ *  or has only one space before the context left. */
+const QUEUE_FOOTER_RE = new RegExp(`^ {1,8}tab to queue(?: message)?(?: ${MIDDLE_DOT} Plan mode)? +(?:100|[1-9]?\\d)% context left$`)
+/** The queue hint in a row under the composer: a turn runs (it stands in the
+ *  footer's place, or in the row under it, 0.153.4 to 0.179.0). */
+const QUEUE_HINT_RE = new RegExp(`^ {1,8}tab to queue(?: message)?(?:$| ${MIDDLE_DOT}| {2}| (?:100|[1-9]?\\d)% context left$)`)
 /** `text` is the row the composer stands on: the footer, or (in a turn) the
  *  queue hint where Codex draws it in the footer's place. */
-const standsOn = (text: string, footer: RegExp, inTurn = true): boolean => footer.test(text) || (inTurn && QUEUE_FOOTER_RE.test(text))
-/** 2.1.3-beta.17 C7: the warning count Codex draws at
- *  the right of the row under its footer, "<warning sign> N warning(s) .
- *  f2 to view", ending one cell from the row's right edge (both versions; a
- *  tool server that cannot start, --strict-config, or on Windows with
- *  0.161.0+ the app run as administrator; Codex's snapshot test
- *  warning_notice_styles, chat_composer/warning_notice_tests.rs at
- *  rust-v0.157.1 and rust-v0.170.0). Probe P19 recorded it twice:
- *  - at an empty composer, at the right of the hint row ("? for shortcuts"
- *    on 0.157.1, the agents form on 0.170.0), at rest and while a reply
- *    streams (P19's second run, helper/fixtures/screens/);
- *  - ALONE under the footer once a text is typed at an idle composer: a
- *    draft, a draft Codex wraps onto two rows, its paste placeholder, a
- *    draft typed after a reply (C7's recording hold, Codex 0.157.1 on both
- *    Windows ConPTYs, 3 runs each: codex-windows-*-warning-draft.json).
- *  A count of 1 says "warning", more say "warnings" (2 recorded after the
- *  first reply). Taken without a recording of the pair, each part being
- *  recorded: the count beside "f6 for shortcuts" (both forms), a count
- *  above 2, and Codex 0.170.0's count alone under a draft (its snapshot test
- *  says the same row). Not recorded, so still read as no row of Codex's: the
- *  count with any other key than f2, or alone under an empty composer.
- *  2.1.3-beta.42: beside a hint a turn draws, the row reads busy (the
- *  conformance job's recording, Codex 0.179.0 on Windows, a reply
- *  streaming).
- *  2.1.3-beta.42 (#845), from the layout in 0.179.0's chat_composer/
- *  passive_hints.rs and warning_notice.rs: where the row does not fit, the
- *  shortcuts hint goes first and the agents label stands by itself (under 58
- *  columns for one warning), and under 40 columns the count is "<warning
- *  sign> N . f2", with no word. The conformance job recorded both at 40 and
- *  50 columns (run 51115403201). */
-const WARNING_COUNT_RE = new RegExp(`(?<=^| )${String.fromCharCode(0x26a0)} ([1-9]\\d{0,3})(?: (warnings?) ${MIDDLE_DOT} f2 to view| ${MIDDLE_DOT} f2)$`)
-/** Plan mode's name as Codex draws it at the right of a row under its
- *  composer: bare, or with the key that leaves it, written out or as the shift
- *  glyph (the conformance job's recordings on Linux, Windows and macOS). */
-const PLAN_MODE_END_RE = new RegExp(`(?<=^| )Plan mode(?: \\((?:shift\\+tab|${String.fromCharCode(0x21e7)}tab) to cycle\\))?$`)
-/** What stands at the right of a row under the composer, read by its parts in
- *  this one place: Plan mode's name, the warning count, or both with the
- *  middle dot between. `left` is the rest of the row (a hint, the footer's
- *  words, or nothing) and `gap` the blank cells after it. */
-interface RowParts { left: string; gap: number; mode: boolean; count: boolean }
-function rowParts(row: string): RowParts {
-  let rest = row.trimEnd()
-  const warning = WARNING_COUNT_RE.exec(rest)
-  // The short form names no word to agree with the number.
-  const count = warning !== null && (warning[2] === undefined || (warning[1] === '1') === (warning[2] === 'warning'))
-  if (count) rest = rest.slice(0, warning.index)
-  const dot = ` ${MIDDLE_DOT} `
-  // Beside the count the name stands only with the dot between.
-  const before = !count ? rest : rest.endsWith(dot) ? rest.slice(0, -dot.length) : null
-  const named = before === null ? null : PLAN_MODE_END_RE.exec(before)
-  if (before !== null && named) rest = before.slice(0, named.index)
-  const left = rest.replace(/ +$/, '')
-  return { left, gap: rest.length - left.length, mode: named !== null, count }
-}
+const standsOn = (text: string, footer: RegExp): boolean => footer.test(text) || QUEUE_FOOTER_RE.test(text)
+/** A row Codex wraps the composer's text onto: indented under the text. */
+const WRAPPED_ROW_RE = /^ {2,}\S/
+/** Plan mode's name as Codex draws it at the right of the footer or of the row
+ *  under it: bare, or with the key that leaves it (written out or as the shift
+ *  glyph), and the warning count after it where there is one (the conformance
+ *  job's recordings on Linux, Windows and macOS). */
+const PLAN_MODE_RE = new RegExp(`(?<=^| )Plan mode(?: \\((?:shift\\+tab|${String.fromCharCode(0x21e7)}tab) to cycle\\))?(?: ${MIDDLE_DOT} ${String.fromCharCode(0x26a0)} [1-9]\\d{0,3}(?: warnings? ${MIDDLE_DOT} f2 to view| ${MIDDLE_DOT} f2))?$`)
 /** Codex draws what stands at the right of a row a fixed number of cells from
  *  the edge: two on the footer, one on the row under it (the raw bytes). Held
  *  to it where the reader knows the row's width. */
 const FOOTER_RIGHT_MARGIN = 2
 const UNDER_FOOTER_RIGHT_MARGIN = 1
-const atRightEdge = (row: ScreenLine, margin: number): boolean => row.width === undefined || row.end === undefined || row.end === row.width - margin
-/** What one row under the footer is: one of HINT_ROWS (`busy` its own), with
- *  or without what stands at its right (rowParts); `countAlone`: the right
- *  part with nothing at its left (C7's warning count, or Plan mode's name once
- *  a text is typed); `planMode`: the row names Plan mode. */
-interface UnderFooterRow { busy: boolean; countAlone: boolean; planMode: boolean }
-/** Which row Codex draws under the footer `row` is, at the indent of the
- *  footer row above it: one of HINT_ROWS as it is, or one with the warning
- *  count, Plan mode's name or both at its right, or that right part alone. */
-function underFooterRowOf(row: ScreenLine, footerRow: ScreenLine): UnderFooterRow | null {
-  const indent = /^ */.exec(footerRow.text)?.[0] ?? ''
-  if (!row.text.startsWith(indent)) return null
-  const body = row.text.slice(indent.length)
-  const { left, gap, mode, count } = rowParts(body)
-  if (!mode && !count) {
-    const hint = HINT_ROWS.find((h) => body === h.text)
-    return hint ? { busy: hint.busy === true, countAlone: false, planMode: false } : null
-  }
-  if (!atRightEdge(row, UNDER_FOOTER_RIGHT_MARGIN)) return null
-  if (left.trim() === '') return { busy: false, countAlone: true, planMode: mode }
-  // The count stands a cell or more after a hint, the mode's name three or more.
-  if (gap < (mode ? 3 : 1)) return null
-  const hint = HINT_ROWS.find((h) => left === h.text)
-  return hint ? { busy: hint.busy === true, countAlone: false, planMode: mode } : null
-}
-/** #436: the footer's title after its folder, a second " . " and a word. */
-const TITLE_AFTER_FOLDER_RE = new RegExp(` ${MIDDLE_DOT} \\S`)
-/** The same on a further row of the footer, where the dot may start the row. */
-const TITLE_ON_ROW_RE = new RegExp(`(?:^| )${MIDDLE_DOT} \\S`)
-/** 2.1.3-beta.19 section 4: Codex 0.170.0 and 0.172.0
- *  add the thread's title to the footer once a prompt is sent ("<model>
- *  <effort> . <folder> . <title>"), and where that does not fit across the
- *  pane Codex wraps it at a word onto more rows, each at the footer's indent
- *  (Codex's TUI at the rust-v0.170.0 and rust-v0.172.0 tags:
- *  bottom_pane/status_line.rs, wrap_rows, wraps the footer to the width of its
- *  area less the two cells footer.rs's inset_footer_hint_area takes at the
- *  left). Probe P19 recorded it after its short prompt, on two rows: Codex
- *  0.170.0 on macOS and both Windows ConPTYs (codex170-*-after-reply,
- *  -mid-reply and -queue-hint) and Codex 0.172.0 on both ConPTYs
- *  (codex172-*-wrapped-after-reply), in helper/fixtures/screens/. Only that
- *  shape is read, matched whole as the hint rows are: `first` is the footer
- *  with the title begun after its folder (a second " . " and a word), cut at
- *  the pane's edge (row two's first word, with the space the wrap took, would
- *  have passed the row's last cell: Codex's own rule, which every recording
- *  meets; the word is counted in code points, not cells, so a first word of
- *  wide characters counts short and that wrap can stay refused), and
- *  `second` is the rest of the title at the footer's own indent,
- *  and none of Codex's other rows (a footer of any model, a hint row, the
- *  warning row, a popup row). Neither row holds two spaces in a row past the
- *  indent (a row laid out in parts, not a title wrapped at a word).
- *  2.1.3-beta.35: the same wrap rule (wrapping.rs,
- *  adaptive_wrap_line_to_width, at rust-v0.172.0: textwrap's Unicode line
- *  breaks, first fit) also breaks a word where no space is: after a "/"
- *  that no digit follows, and at a hyphen between letters or digits. So a
- *  folder too long for the row wraps inside itself, as the F6 check's CI run
- *  on macOS recorded at Codex's empty composer (run 48808193108: the folder
- *  cut after "ccc-f6-Jo05L0/", "work" on row two, Codex 0.172.0). That shape
- *  is read too: `first` is the footer with no title begun, its folder cut
- *  at one of those two breaks, at the pane's edge (row two's first part, up
- *  to its own first break or space, would have passed the row's last cell,
- *  with no space between: Codex's own rule), and `second` the rest of the
- *  folder (and the title after it, once there is one) under the same rules
- *  as the title's row two.
- *  Review round 4 (#582): on Windows Codex shows a folder under the user
- *  folder as "~\..." and its wrap takes no break at a backslash between
- *  letters and digits (UAX #14 keeps a "\" with the letters and digits
- *  beside it: LB24, LB25), so such a folder with no hyphen or space is one
- *  part; where it does not fit after the dot, first fit moves it whole onto
- *  row two. That shape is read too: `first` is the footer with the dot and
- *  nothing after it (footerNoFolderRe), at the pane's edge (row two's first
- *  part, to its own first break or space, with the space the wrap took,
- *  would have passed the row's last cell), and `second` the folder (and the
- *  title after it, once there is one) under the same rules as the title's
- *  row two. Built by the model of Codex's rule, not recorded.
- *  Review round 5 (#582): any other folder is shown in full ("F:\Projects\...",
- *  "D:\src\...", "\\server\share\..."), and there UAX #14 does allow a
- *  break: between "F:" and "\" (an IS, then a PR: no rule keeps them
- *  together, LB31), and between two backslashes. So first fit puts "F:" on
- *  row one and the rest, with no hyphen or space, on row two. That is read
- *  too, as every cut at a break with no space is (folderCutPart), by the
- *  break table below, which is unicode-linebreak 0.1.5's own for the ASCII
- *  characters of a folder. Built by the model of Codex's rule, not recorded.
- *  2.1.3-beta.42: the wrap between the folder and the title's dot is read
- *  too, as the codex-conformance job recorded it (Codex 0.179.0 on macOS):
- *  the folder fills row one and the dot starts row two, so `first` is the
- *  footer with no title begun, at the pane's edge (the dot, with the space
- *  the wrap took, would have passed the row's last cell).
- *  2.1.3-beta.42 (#845): and onto three rows or more, as the job recorded it
- *  on 0.179.0 in a pane of 50 and of 40 columns: `rows` are the footer's
- *  rows, its first as above and each further one what the rules above put
- *  under the row before it (footerRowFollows), at the footer's indent; once
- *  the title has begun, the rule for the rows after it is the title's.
- *  Not recorded, so still refused: a part longer than a row, which Codex cuts
- *  at the row's edge, a wrap at a space inside the folder (it reads the same
- *  as a cut Codex never makes, between two letters), a wrap after that dot
- *  (the title whole on the next row), a cut
- *  beside a character
- *  past ASCII that is not a letter to Codex (the break table lists the
- *  ASCII characters only and takes EVERY other character as one letter, so
- *  it misses the break Codex makes anywhere between Chinese or Japanese
- *  characters, and the one after a dash such as U+2013 or U+2014; a folder
- *  holding any character past ASCII may be cut where the reader does not
- *  expect), a row that holds two spaces in a row, and a row whose width the
- *  reader does not know. */
-function footerWrapped(rows: readonly ScreenLine[], footer: RegExp): boolean {
-  const first = rows[0]
-  const start = footer.exec(first.text)
-  const noFolder = start ? false : footerNoFolderRe(footer)?.test(first.text) === true
-  if (!start && !noFolder) return false
-  let titled = start !== null && TITLE_AFTER_FOLDER_RE.test(first.text.slice(start[0].length))
-  const indent = /^ */.exec(first.text)?.[0] ?? ''
-  for (let k = 1; k < rows.length; k++) {
-    if (!footerRowFollows(rows[k - 1], rows[k], indent, titled, noFolder && k === 1)) return false
-    titled ||= TITLE_ON_ROW_RE.test(rows[k].text.slice(indent.length))
-  }
-  return true
-}
-/** Whether Codex's wrap put `next` under `row` in its footer. `titled`: the thread's title has begun.
- *  `bare`: `row` is the footer's first row with the dot and nothing after it. */
-function footerRowFollows(row: ScreenLine, next: ScreenLine, indent: string, titled: boolean, bare: boolean): boolean {
-  if (row.width === undefined || row.end === undefined || !next.text.startsWith(indent)) return false
-  const one = row.text.slice(indent.length)
-  const two = next.text.slice(indent.length)
-  // Codex cuts only the last row of its footer that it draws, so nothing stands under a row ending in the ellipsis.
-  if (two === '' || two.startsWith(' ') || one.includes('  ') || two.includes('  ') || one.endsWith(ELLIPSIS)) return false
-  if (ANY_FOOTER_RE.test(next.text) || POPUP_ROW_RE.test(next.text) || CODEX_ROW_START_RE.test(two) || underFooterRowOf(next, row) !== null) return false
-  // The next row's first word, with the space the wrap took, would not have fitted.
-  const wordWrapped = row.end + 1 + [...two.split(' ')[0]].length > row.width
-  if (titled) return wordWrapped
-  if (bare) return row.end + 1 + [...partFrom(two, 0)].length > row.width
-  // Between the folder and the title, before its dot.
-  if (two.startsWith(`${MIDDLE_DOT} `)) return wordWrapped
-  const part = folderCutPart(one, two)
-  return part !== null && row.end + [...part].length > row.width
-}
-/** #582: a letter or a digit, as Rust's char::is_alphanumeric reads one. */
-const ALNUM_RE = /^[\p{L}\p{N}]$/u
-/** #582 review round 5: the Unicode line-break (UAX #14) class of each ASCII
- *  character a folder can hold, as LineBreak.txt (Unicode 15.0.0) has it:
- *  IS , . : ; (infix separators), PR $ + \ (prefixes), PO % (postfix), OP
- *  ( [ { (opening), CP ) ] and CL } (closing), EX ! ? , SY / , BA | , NU the
- *  digits, HY - , QU " ' . Every other character is a letter (AL) here:
- *  the ASCII ones that are not listed are, and a character past ASCII is
- *  taken as one (a cut between two characters Codex breaks anywhere, such as
- *  Chinese or Japanese ones, or after a dash, is not read: the Feature
- *  Guide's known issue says so in plain words). */
-const LINE_BREAK_CLASS = new Map<string, string>(
-  ([['IS', ',.:;'], ['PR', '$+\\'], ['PO', '%'], ['OP', '([{'], ['CP', ')]'], ['CL', '}'], ['EX', '!?'], ['SY', '/'], ['BA', '|'], ['NU', '0123456789'], ['HY', '-'], ['QU', '"\'']] as const)
-    .flatMap(([cls, chars]) => [...chars].map((c) => [c, cls] as const)),
-)
-/** #582 review round 5: after a character of the class on the left, with no
- *  space between, UAX #14 allows a break before one of the classes on the
- *  right, and before no other: unicode-linebreak 0.1.5's pair table (the
- *  crate textwrap 0.16.2 takes its break opportunities from, at Codex's
- *  rust-v0.172.0), read for the ASCII classes above. After "/" (SY) that is
- *  before a letter, "$", "+", "\", "%" or an opening bracket, never before a
- *  digit (LB25), . , ; : (IS), "/", ! ? (EX), a closing bracket (LB13), a
- *  hyphen, "|" (LB21) or a quotation mark (LB19), and after ":" or "." that
- *  is before a "\" (IS then PR, LB31): the break after a drive letter.
- *  Not after a letter or a digit, an opening bracket or a quotation mark,
- *  and not after a hyphen (textwrap drops that break and leaves the hyphen to
- *  its HyphenSplitter, see breaksAfter). */
-const LINE_BREAK_BEFORE: Readonly<Record<string, readonly string[]>> = {
-  IS: ['PR', 'PO', 'OP'],
-  PR: ['PR', 'PO'],
-  PO: ['PR', 'PO'],
-  CP: ['OP'],
-  CL: ['AL', 'NU', 'OP'],
-  EX: ['AL', 'NU', 'PR', 'PO', 'OP'],
-  SY: ['AL', 'PR', 'PO', 'OP'],
-  BA: ['AL', 'NU', 'PR', 'PO', 'OP'],
-}
-const lineBreakClass = (c: string): string => LINE_BREAK_CLASS.get(c) ?? 'AL'
-/** #582: whether Codex's footer wrap may break `text` right after index
- *  `i` with no space: where the break table above allows one, or after a
- *  hyphen with a letter or digit on each side (textwrap's HyphenSplitter;
- *  textwrap leaves every other break after a hyphen out). */
-function breaksAfter(text: string, i: number): boolean {
-  const next = text[i + 1]
-  if (next === undefined || next === ' ') return false
-  if (text[i] === '-') return i > 0 && ALNUM_RE.test(text[i - 1]) && ALNUM_RE.test(next)
-  return LINE_BREAK_BEFORE[lineBreakClass(text[i])]?.includes(lineBreakClass(next)) === true
-}
-/** #582: the part of `text` from index `from` that Codex's first fit
- *  places whole: up to its own first such break (that break's character
- *  with it) or its first space, else all the rest. */
-function partFrom(text: string, from: number): string {
-  for (let i = from; i < text.length; i++) {
-    if (text[i] === ' ') return text.slice(from, i)
-    if (breaksAfter(text, i)) return text.slice(from, i + 1)
-  }
-  return text.slice(from)
-}
-/** #582: where row one (`one`) ends at such a break, row two's (`two`)
- *  first part, the piece Codex's first fit could not place on row one
- *  (partFrom). Null where row one does not end at one. */
-function folderCutPart(one: string, two: string): string | null {
-  const text = one + two
-  if (!breaksAfter(text, one.length - 1)) return null
-  return partFrom(text, one.length)
-}
-/** `rows` less the further rows of Codex's footer wrapped onto more rows at
- *  their end (footerWrapped), so a reader takes the footer's first row as the
- *  footer; and whether it was. That row is the last one shaped like a footer:
- *  a draft's rows stand above it. Review round 4 (#582): where it holds no
- *  folder (the folder moved whole onto row two), the readers take those two
- *  rows joined at the space the wrap took, the footer they are. */
-function lessWrap(rows: ScreenLine[], footer: RegExp): { rows: ScreenLine[]; wrapped: boolean } {
-  const noFolder = footerNoFolderRe(footer)
-  let at = rows.length - 2
-  while (at >= 0 && !footer.test(rows[at].text) && noFolder?.test(rows[at].text) !== true) at--
-  if (at < 0 || !footerWrapped(rows.slice(at), footer)) return { rows, wrapped: false }
-  const first = rows[at]
-  const head = footer.test(first.text) ? first : { ...first, text: `${first.text} ${rows[at + 1].text.trimStart()}` }
-  return { rows: [...rows.slice(0, at), head], wrapped: true }
-}
-/** The rows under the composer row `i` of `shown`, less one row Codex draws
- *  under its footer when it is the last row, at the indent of the row above
- *  it (that row's own reader checks it is the footer), whatever the
- *  composer's height; and which row it was. The draft and height readers so
- *  read a draft Codex wraps onto more rows over the queue hint, or (C7) over
- *  the warning count alone, too, and composer-submit can take it back. The
- *  count alone is taken only under a composer that holds something, as
- *  recorded. Given `footer` (#436), less the footer's second row too where
- *  Codex wraps it as recorded (lessWrap), and `wrapped` says so. The screen's
- *  state (layout()) reads ready or busy only when one row is left, the
- *  footer: the row under the footer of a one-row composer. */
-function rowsUnder(shown: ScreenLine[], i: number, footer?: RegExp): { under: ScreenLine[]; hint: UnderFooterRow | null; wrapped: boolean } {
-  const below = shown.slice(i + 1)
-  let hint = below.length >= 2 ? underFooterRowOf(below[below.length - 1], below[below.length - 2]) : null
-  if (hint?.countAlone && composerContent(shown[i]) === '') hint = null
-  const rest = hint ? below.slice(0, -1) : below
-  const { rows: under, wrapped } = footer ? lessWrap(rest, footer) : { rows: rest, wrapped: false }
-  return { under, hint, wrapped }
-}
-/** C7: `below` (the rows under the composer row) less Codex's warning count
- *  alone as the last row, directly under a footer row (#436: or under the
- *  second row of a footer Codex wraps as recorded): the one row the readers
- *  that confirm a typed text take under the footer (Codex hides its hint rows
- *  once a text is typed, and keeps the count). */
-function lessCountAlone(below: ScreenLine[], footer: RegExp): ScreenLine[] {
-  if (below.length < 2) return below
-  const above = below.slice(0, -1)
-  if (!footer.test(above[above.length - 1].text) && !lessWrap(above, footer).wrapped) return below
-  return underFooterRowOf(below[below.length - 1], above[above.length - 1])?.countAlone ? above : below
-}
-/** #436: the rows under the composer row `i` of `shown` as the readers that
- *  confirm a typed text take them: less Codex's warning count alone
- *  (lessCountAlone), then less the second row of a footer Codex wraps as
- *  recorded (lessWrap), so the footer is one row, the last. */
-function rowsToConfirm(shown: ScreenLine[], i: number, footer: RegExp): ScreenLine[] {
-  return lessWrap(lessCountAlone(shown.slice(i + 1), footer), footer).rows
+/** Whether `row` names Plan mode at its right, `margin` cells from the edge
+ *  (round 4, E4: Codex draws it right-aligned): alone, three blank cells after
+ *  the rest, or one after the mark where Codex cut the footer's folder. */
+function planModeIn(row: ScreenLine, margin: number): boolean {
+  const found = PLAN_MODE_RE.exec(row.text)
+  if (!found) return false
+  const left = row.text.slice(0, found.index).trimEnd()
+  const gap = found.index - left.length
+  if (left !== '' && gap < 3 && !(gap === 1 && left.endsWith(ELLIPSIS))) return false
+  return row.width === undefined || row.end === undefined || row.end === row.width - margin
 }
 
-/** 2.1.3-beta.17 C9: `lines` with Codex's warning count
- *  alone under its footer as a blank row, where the readers take it
- *  (rowsUnder: the last row, the count alone at the footer's indent, one cell
- *  from the right edge, under a composer that holds something); `lines`
- *  itself otherwise. Main's Codex image rule reads the composer past its
- *  image placeholder (./codex-image-screen.ts, codexScreenPastPlaceholder):
- *  with the placeholder cut the composer reads empty, and the count alone
- *  under an empty composer is not recorded, so the readers would refuse the
- *  screen Codex really shows (the placeholder, the count alone under it). */
-export function codexScreenLessCountAlone(lines: ScreenLine[]): ScreenLine[] {
-  const shown = shownRows(lines)
-  const i = composerIndex(shown)
-  if (i < 0 || !rowsUnder(shown, i).hint?.countAlone) return lines
-  const at = lines.lastIndexOf(shown[shown.length - 1])
-  const row = lines[at]
-  const out = lines.slice()
-  out[at] = {
-    text: '',
-    typed: '',
-    ...(typeof row.inverse === 'string' ? { inverse: '' } : {}),
-    ...(row.width !== undefined ? { width: row.width } : {}),
-    ...(row.end !== undefined ? { end: 0 } : {}),
+/** #880: the composer on screen and what it stands on. Under its glyph row come
+ *  the rows Codex wraps a text onto, then the footer (model and level), or the
+ *  queue hint in its place. What stands beside the footer or under it is not
+ *  looked at: a goal, a mode, a warning or a row the app does not know is no
+ *  reason not to type. Where no such footer is under it (a status line the user
+ *  set, a footer Codex changed) the composer is the one Codex draws between
+ *  blank rows, or its two rules. */
+interface ComposerBox {
+  /** The rows of the text after the glyph row. */
+  wrapped: ScreenLine[]
+  /** The footer row; null for the queue hint in its place, and where none shows. */
+  footer: ScreenLine | null
+  /** The rows after the footer (after the composer where none shows). */
+  under: ScreenLine[]
+  /** Whether it stands on a footer, or the queue hint in its place. */
+  onFooter: boolean
+}
+/** The composer of `shown` (shownRows of `lines`), its glyph row `i`, or null
+ *  where that row is no composer: something else stands under it (a list's
+ *  other rows, a popup, a reply). */
+function composerBox(lines: ScreenLine[], shown: ScreenLine[], i: number, footer: RegExp): ComposerBox | null {
+  let at = -1
+  for (let j = i + 1; j < shown.length; j++) {
+    const text = shown[j].text
+    if (standsOn(text, footer)) at = j
+    else if (!WRAPPED_ROW_RE.test(text)) break
   }
-  return out
+  if (at >= 0) return { wrapped: shown.slice(i + 1, at), footer: footer.test(shown[at].text) ? shown[at] : null, under: shown.slice(at + 1), onFooter: true }
+  // No footer: read in the screen as drawn, where blank rows are kept.
+  const row = composerIndex(lines)
+  const edge = (l: ScreenLine | undefined): boolean => !l || l.text.trim() === '' || COMPOSER_RULE_RE.test(l.text)
+  if (row < 0 || !edge(lines[row - 1])) return null
+  // A command's popup right under it is no row of a draft.
+  const command = composerContent(lines[row]).startsWith('/')
+  const drafted = (l: ScreenLine | undefined): boolean => !!l && WRAPPED_ROW_RE.test(l.text) && !(command && POPUP_ROW_RE.test(l.text))
+  // A glyph row with nothing on it, not even the placeholder, is a draft whose first line is empty: its
+  // text is past the blank lines. It is drawn bright; what Codex writes under the prompt is dim.
+  const bare = lines[row].text.replace(GLYPH_PREFIX_RE, '').trim() === ''
+  let end = row + 1
+  for (let next = end; ; ) {
+    while (drafted(lines[next]) && !edge(lines[next])) next++
+    end = next
+    while (next < lines.length && lines[next].text.trim() === '') next++
+    if (!bare || !drafted(lines[next]) || lines[next].typed.trim() === '') break
+  }
+  if (!edge(lines[end])) return null
+  return { wrapped: lines.slice(row + 1, end).map(codexRowLessStaleCells), footer: null, under: lines.slice(end).filter(nonBlank).map(codexRowLessStaleCells), onFooter: false }
+}
+/** The composer row's content and the rows it wraps onto, every space dropped. */
+const draftOf = (row: ScreenLine, wrapped: ScreenLine[]): string => [composerContent(row), ...wrapped.map((l) => l.text)].join('').replace(/\s+/g, '')
+
+/** Whether the composer `box` at `i` is Codex's start screen: 'loading', a row
+ *  says so; 'shown', only its shape does (a session with no model footer looks
+ *  the same, so a door takes it after a while: readCodexScreen startOver). */
+function startScreen(lines: ScreenLine[], shown: ScreenLine[], i: number, box: ComposerBox): 'loading' | 'shown' | null {
+  if (lines.some((l) => LOADING_RE.test(l.text))) return 'loading'
+  let head = i - 1
+  while (head >= 0 && head > i - 4 && !START_HEADER_RE.test(shown[head].text)) head--
+  if (head < 0 || !START_HEADER_RE.test(shown[head].text)) return null
+  const rows = shown.slice(head + 1, i)
+  if (rows.some((l) => START_ROW_RE.test(l.text)) || box.under.some((l) => START_HINT_RE.test(l.text))) return 'loading'
+  const bare = rows.length === 1 && box.wrapped.length === 0 && composerContent(shown[i]) === ''
+  return bare && box.under.length === 1 && SHORTCUTS_RE.test(box.under[0].text) ? 'shown' : null
 }
 
 const nonBlank = (l: ScreenLine): boolean => l.text.trim() !== ''
-const blocked = (lines: ScreenLine[]): boolean => lines.some((l) => BLOCKING_RE.some((re) => re.test(l.text))) || codexSandboxScreen(lines) !== null || codexFolderQuestion(lines)
+const blocked = (lines: ScreenLine[]): boolean => lines.some((l) => BLOCKING_RE.some((re) => re.test(l.text))) || codexSandboxScreen(lines) !== null || codexFolderQuestion(lines) || codexDialogShown(lines)
+
+/** #880: one of Codex's centred confirmation popups (resume a paused goal,
+ *  replace a goal, stop and retry): a marked numbered choice and the one
+ *  beside it, both where Codex centres a popup (app/owned_transcript.rs
+ *  paint_centered_dialog: as wide as the window less four, 72 at most). A
+ *  numbered list in a reply carries no mark there. */
+const DIALOG_CHOICE_RE = new RegExp(`^[${GLYPHS}] (\\d{1,2})\\. \\S`)
+const DIALOG_ROWS_APART = 6
+/** A letter of two columns: the wide East Asian ranges. */
+export function isWideLetter(code: number): boolean {
+  return (code >= 0x1100 && code <= 0x115f) || (code >= 0x2e80 && code <= 0xa4cf) || (code >= 0xac00 && code <= 0xd7a3)
+    || (code >= 0xf900 && code <= 0xfaff) || (code >= 0xfe30 && code <= 0xfe4f) || (code >= 0xff00 && code <= 0xff60)
+    || (code >= 0xffe0 && code <= 0xffe6) || (code >= 0x20000 && code <= 0x3fffd)
+}
+/** What stands on a row from screen column `col` on. A row's text holds one letter for each glyph, not for each column,
+ *  so every place in it that can stand at that column is given: a wide letter takes two, a combining mark none, and a
+ *  symbol or picture one or two, as terminals differ. */
+function textAtColumn(row: string, col: number): string[] {
+  let least = 0
+  let most = 0
+  return [...row].flatMap((ch, i, letters) => {
+    const here = least <= col && col <= most ? [letters.slice(i).join('')] : []
+    const none = /[\p{Mn}\p{Me}\u200b-\u200f\ufe00-\ufe0f]/u.test(ch)
+    const wide = isWideLetter(ch.codePointAt(0) ?? 0)
+    least += none ? 0 : wide ? 2 : 1
+    most += none ? 0 : wide || /[\u2300-\u2bff\u{1f000}-\u{1faff}]/u.test(ch) ? 2 : 1
+    return here
+  })
+}
+export function codexDialogShown(lines: ScreenLine[] | null | undefined): boolean {
+  return (lines ?? []).some((l, k) => {
+    const cols = l.width ?? 0
+    const x = (cols - Math.max(Math.min(cols - 4, 72), Math.min(cols, 8))) >> 1
+    const mark = x < 2 ? null : textAtColumn(l.text, x).map((t) => DIALOG_CHOICE_RE.exec(t)).find((m) => m !== null)
+    if (!mark) return false
+    const n = Number(mark[1])
+    const beside = new RegExp(`^ {2}(?:${n - 1}|${n + 1})\\. \\S`)
+    return (lines as ScreenLine[]).slice(Math.max(0, k - DIALOG_ROWS_APART), k + DIALOG_ROWS_APART + 1).some((o) => textAtColumn(o.text, x).some((t) => beside.test(t)))
+  })
+}
 
 /** CXSB (2.1.3-beta.35): Codex's three Windows sandbox screens, by the words
  *  codex-rs/tui/src/chatwidget/windows_sandbox_prompts.rs gives them
@@ -1089,17 +839,27 @@ export function codexFolderQuestion(lines: ScreenLine[] | null | undefined): boo
 
 /** #861: what the live screen says of a question, for a tab's Needs you mark.
  *  A question of its folder is one no hook of Codex tells of. 'composer': the
- *  composer is on screen, so the questions of a start are behind the run. */
+ *  composer is on screen, so the questions of a start are behind the run, and
+ *  words of a question above it are a reply's own (#871): Codex's questions
+ *  take the composer's place. */
 export function codexQuestionReading(lines: ScreenLine[] | null | undefined, models?: CodexFooterModels | null): { shows: 'question' | 'none' | null; unhooked?: true; composer?: true } {
-  if (codexFolderQuestion(lines)) return { shows: 'question', unhooked: true }
+  if (codexFolderQuestion(lines) || codexDialogShown(lines)) return { shows: 'question', unhooked: true }
+  // A composer with no footer under it says nothing: a row like it can stand in a view of the conversation.
+  if (layout(lines, models).footerless) return { shows: null }
   const { screen } = readCodexScreen(lines, models)
   if (screen === 'ready' || screen === 'busy') return { shows: 'none', composer: true }
-  if (screen === 'unrecognised') return { shows: null, composer: true }
-  return { shows: screen === 'blocked' ? 'question' : null }
+  // Its start-up row stands directly above the composer, so the composer is on screen there too. Its start screen says
+  // nothing of the composer: a question can still follow it.
+  if (screen === 'unrecognised' || (screen === 'starting' && lines!.some((l) => STARTING_RE.test(l.text)))) return { shows: null, composer: true }
+  if (screen !== 'blocked') return { shows: null }
+  // The typing rule takes a question's words wherever they stand; whether the composer is still under them is read apart.
+  // A prompt row with no footer under it is no composer to go by here either.
+  const under = composerLayout(lines as ScreenLine[], models)
+  return under.screen === 'no-prompt' || under.footerless ? { shows: 'question' } : { shows: 'question', composer: true }
 }
 
 /** The index of the composer row: the last row with the prompt glyph. */
-function composerIndex(lines: ScreenLine[]): number {
+function composerIndex(lines: readonly ScreenLine[]): number {
   for (let i = lines.length - 1; i >= 0; i--) if (COMPOSER_RE.test(lines[i].text)) return i
   return -1
 }
@@ -1115,9 +875,6 @@ function composerIndex(lines: ScreenLine[]): number {
  *  them on Linux and macOS: a rule, the composer row (and the rows Codex wraps
  *  a draft onto), a rule, then the footer. */
 const COMPOSER_RULE_RE = new RegExp(`^${String.fromCharCode(0x2500)}+$`)
-/** The footer row of any model with no folder after its dot (the 2.1.3-beta.35 folder-wrap rule). */
-const ANY_FOOTER_NO_FOLDER_RE = footerNoFolderRe(ANY_FOOTER_RE)
-
 /** CODEX177: the rows of the live screen that are not blank, less the pair of
  *  rules Codex draws around its composer (COMPOSER_RULE_RE), so each reader
  *  reads the composer, the rows under it and the row above it as it reads
@@ -1138,7 +895,7 @@ function shownRows(lines: ScreenLine[]): ScreenLine[] {
   for (let j = i + 1; j < shown.length; j++) {
     const row = shown[j].text
     if (COMPOSER_RULE_RE.test(row)) return shown.filter((_, k) => k !== i - 1 && k !== j)
-    if (!WRAPPED_ROW_RE.test(row) || ANY_FOOTER_RE.test(row) || ANY_FOOTER_NO_FOLDER_RE?.test(row) === true) break
+    if (!WRAPPED_ROW_RE.test(row) || ANY_FOOTER_RE.test(row)) break
   }
   return shown
 }
@@ -1146,6 +903,8 @@ function shownRows(lines: ScreenLine[]): ScreenLine[] {
 /** A composer row's content: '' only for nothing or one of Codex's dim
  *  placeholders; anything else there, dim or not, is content (round 2, FT). */
 function composerContent(row: ScreenLine): string {
+  // Shell mode is never an empty prompt.
+  if (row.text.startsWith('!')) return row.text.trim()
   const all = row.text.replace(GLYPH_PREFIX_RE, '').trim()
   if (all === '') return ''
   const typed = row.typed.replace(GLYPH_PREFIX_RE, '').trim()
@@ -1153,40 +912,51 @@ function composerContent(row: ScreenLine): string {
   return all
 }
 
+/** A composer row caught as Codex draws it in parts: the beginning of a placeholder, all dim, and not the whole of one.
+ *  It is no reading of the box: never the user's text (which is never dim), and never an empty prompt. */
+function halfPlaceholder(row: ScreenLine | undefined): boolean {
+  const words = row?.text.replace(GLYPH_PREFIX_RE, '').trim()
+  return !!words && row!.typed.replace(GLYPH_PREFIX_RE, '').trim() === '' && PLACEHOLDERS.some((p) => p !== words && p.startsWith(words))
+}
+
+/** What layout() finds. `composer`: the composer itself is on screen;
+ *  `footerless`: with no footer under it. */
+interface Layout { screen: CodexScreenKind; text: string; footer: ScreenLine | null; composer?: boolean; footerless?: boolean; planMode?: boolean }
 /** The screen's structure: what it shows, the composer's content, and the
- *  footer row under the composer when that is the last row (or has only one
- *  of Codex's rows under it, HINT_ROWS or C7's warning row; its queue hint
- *  reads busy). #436: a footer Codex wraps onto two rows as recorded
- *  (footerWrapped) reads as the footer too. 2.1.3-beta.42 (#845): the footer
- *  handed out for it is its first row, which holds the model and the level
- *  (lessWrap); null only where the queue hint stands in the footer's place.
- *  Codex's start-up row (round 4, E3) counts only in its own place, the status
- *  row directly above the composer. `title` (B2): the terminal's window title; a
- *  spinner there reads busy where the footer is under the composer, last or
- *  not (codexTitleBusy). */
-function layout(lines: ScreenLine[] | null | undefined, models?: CodexFooterModels | null, title?: string | null): { screen: CodexScreenKind; text: string; footer: ScreenLine | null; composer?: boolean; planMode?: boolean } {
+ *  footer row under it (composerBox; null where the queue hint stands in its
+ *  place, or no footer shows). Codex's start-up row (round 4, E3) counts only
+ *  in its own place, the status row directly above the composer. `title` (B2):
+ *  the terminal's window title; a spinner there reads busy (codexTitleBusy). */
+function layout(lines: ScreenLine[] | null | undefined, models?: CodexFooterModels | null, title?: string | null, startOver?: boolean): Layout {
   if (!lines || lines.length === 0) return { screen: 'no-prompt', text: '', footer: null }
   // CXSB: Codex's sandbox setup under way is its own kind (not ready, not
   // busy: its status row is no turn); its failure and its menu are blocked.
   if (codexSandboxScreen(lines) === 'setup-running') return { screen: 'sandbox-setup', text: '', footer: null }
   if (blocked(lines)) return { screen: 'blocked', text: '', footer: null }
+  return composerLayout(lines, models, title, startOver)
+}
+
+/** layout() past the screens nothing is typed into: what the composer and the rows under it show. */
+function composerLayout(lines: ScreenLine[], models?: CodexFooterModels | null, title?: string | null, startOver?: boolean): Layout {
   const shown = shownRows(lines)
   const i = composerIndex(shown)
-  const text = i < 0 ? '' : composerContent(shown[i])
-  if (i > 0 && STARTING_RE.test(shown[i - 1].text)) return { screen: 'starting', text, footer: null }
+  const first = i < 0 ? '' : composerContent(shown[i])
+  if (i > 0 && STARTING_RE.test(shown[i - 1].text)) return { screen: 'starting', text: first, footer: null }
   if (i < 0) return { screen: 'no-prompt', text: '', footer: null }
   const footer = footerRe(models)
-  const { under, hint } = rowsUnder(shown, i, footer)
-  if (under.length === 1 && standsOn(under[0].text, footer)) {
-    const queued = QUEUE_FOOTER_RE.test(under[0].text)
-    return { screen: queued || hint?.busy || turnShown(shown, title) ? 'busy' : 'ready', text, footer: queued ? null : under[0], composer: true, planMode: hint?.planMode === true }
+  const box = composerBox(lines, shown, i, footer)
+  const start = box && !box.onFooter ? startScreen(lines, shown, i, box) : null
+  if (start === 'loading' || (start === 'shown' && !startOver)) return { screen: 'starting', text: first, footer: null }
+  // With no footer, a list's marked row is no composer.
+  if (box && (box.onFooter || !codexListShown(lines, models))) {
+    // What the composer holds: a text Codex draws on a later row too is not an empty prompt.
+    const text = box.wrapped.length === 0 ? first : [first, ...box.wrapped.map((l) => l.text.trim())].join(' ').trim()
+    const last = box.under[box.under.length - 1]
+    return { screen: turnShown(shown, title) ? 'busy' : 'ready', text, footer: box.footer, composer: box.wrapped.length === 0, footerless: !box.onFooter, planMode: !!last && planModeIn(last, UNDER_FOOTER_RIGHT_MARGIN) }
   }
-  // #582 review round 4: a footer's first row with no folder after its dot
-  // is a footer row too, read only where footerWrapped takes it.
-  const noFolder = footerNoFolderRe(footer)
-  if (shown.slice(i + 1).some((l) => QUEUE_FOOTER_RE.test(l.text))) return { screen: 'busy', text, footer: null }
-  if (shown.slice(i + 1).some((l) => footer.test(l.text) || noFolder?.test(l.text) === true)) return { screen: codexTitleBusy(title) ? 'busy' : 'unrecognised', text, footer: null }
-  return { screen: 'no-prompt', text, footer: null }
+  if (queueHintShown(shown)) return { screen: 'busy', text: first, footer: null }
+  if (shown.slice(i + 1).some((l) => footer.test(l.text))) return { screen: codexTitleBusy(title) ? 'busy' : 'unrecognised', text: first, footer: null }
+  return { screen: 'no-prompt', text: first, footer: null }
 }
 
 /** What the live screen shows, and the composer's content when there is one.
@@ -1194,10 +964,32 @@ function layout(lines: ScreenLine[] | null | undefined, models?: CodexFooterMode
  *  (B2): the terminal's window title now; absent or null, the screen alone is
  *  read. `working` (2.1.3-beta.42): for typing while a turn runs, a busy
  *  screen also says whether its composer stands on the footer (`composer`;
- *  false for a draft Codex wraps, a popup, or a footer anywhere else). */
-export function readCodexScreen(lines: ScreenLine[] | null | undefined, models?: CodexFooterModels | null, opts: { title?: string | null; working?: boolean } = {}): { screen: CodexScreenKind; text: string; composer?: boolean } {
-  const { screen, text, composer } = layout(lines, models, opts.title)
+ *  false for a draft Codex wraps, a popup, or a footer anywhere else).
+ *  `startOver`: a start screen that says nothing of loading is taken as the
+ *  prompt (a door that has waited for it). */
+export function readCodexScreen(lines: ScreenLine[] | null | undefined, models?: CodexFooterModels | null, opts: { title?: string | null; working?: boolean; startOver?: boolean } = {}): { screen: CodexScreenKind; text: string; composer?: boolean } {
+  const { screen, text, composer } = layout(lines, models, opts.title, opts.startOver)
   return opts.working && screen === 'busy' ? { screen, text, composer: composer === true } : { screen, text }
+}
+
+/** #880: whether the composer on screen has no footer under it, so that the
+ *  screen alone may not say that Codex is asking. */
+export function codexComposerWithoutFooter(lines: ScreenLine[] | null | undefined, models?: CodexFooterModels | null): boolean {
+  return layout(lines, models).footerless === true
+}
+
+/** #868: one typing's reads of the screen. A half-drawn placeholder is no reading, nor, once one of them showed the
+ *  composer on its footer, is a composer with none: a screen Codex has half drawn is null, so it is looked at again. A
+ *  command's popup and the queue hint stand in the footer's place and are read, as is the screen while Codex asks
+ *  (`asked`). A session with no footer from the start is read as it is. */
+export function codexFootedReads(models?: CodexFooterModels | null): (lines: ScreenLine[] | null, asked?: boolean) => ScreenLine[] | null {
+  let footed = false
+  return (lines, asked) => {
+    const { footerless } = layout(lines, models)
+    footed ||= footerless === false
+    const half = !!lines && halfPlaceholder(lines[composerIndex(lines)])
+    return half || (footed && footerless && !asked && !lines!.some((l) => POPUP_ROW_RE.test(l.text)) && !queueHintShown(lines!)) ? null : lines
+  }
 }
 
 /** What a reader that confirms a typed text is told of a turn: `working`
@@ -1206,74 +998,87 @@ export function readCodexScreen(lines: ScreenLine[] | null | undefined, models?:
 export interface CodexConfirmOptions { working?: boolean }
 /** A turn that is in the way of confirming: any, unless the app types into one. */
 const turnInTheWay = (lines: ScreenLine[], title: string | null | undefined, opts: CodexConfirmOptions | undefined): boolean => !opts?.working && turnShown(lines, title)
-/** The rows under the composer row `i` that a confirming reader takes: while
- *  a turn may run, less whichever one row Codex draws under the footer, its
- *  queue hint too. */
-const confirmRows = (shown: ScreenLine[], i: number, footer: RegExp, opts: CodexConfirmOptions | undefined): ScreenLine[] =>
-  opts?.working ? rowsUnder(shown, i, footer).under : rowsToConfirm(shown, i, footer)
+/** The composer a confirming reader takes, with its glyph row: null when a
+ *  question is up, a turn is in the way, or there is no composer. */
+function confirming(lines: ScreenLine[] | null | undefined, models: CodexFooterModels | null | undefined, title: string | null | undefined, opts: CodexConfirmOptions | undefined): { shown: ScreenLine[]; i: number; box: ComposerBox | null } | null {
+  if (!lines || lines.length === 0 || blocked(lines) || turnInTheWay(lines, title, opts) || codexListShown(lines, models)) return null
+  const shown = shownRows(lines)
+  const i = composerIndex(shown)
+  return i < 0 ? null : { shown, i, box: composerBox(lines, shown, i, footerRe(models)) }
+}
 
 /** Whether the screen shows `command` typed at the composer with nothing in
  *  the way (round 2, G5): no blocking prompt, no turn running (by its row,
- *  or by `title`, B2), the composer holding exactly the command, and under it
- *  only its popup or the footer (C7: and Codex's warning count alone under
- *  the footer, as the last row; #436: the footer wrapped onto two rows as
- *  recorded, as the last rows, rowsToConfirm). */
+ *  or by `title`, B2), and the composer holding exactly the command (under it
+ *  its popup, where Codex draws one there). */
 export function codexCommandTyped(lines: ScreenLine[] | null | undefined, command: string, models?: CodexFooterModels | null, title?: string | null, opts?: CodexConfirmOptions): boolean {
-  if (!lines || lines.length === 0 || blocked(lines) || turnInTheWay(lines, title, opts)) return false
-  const shown = shownRows(lines)
-  const i = composerIndex(shown)
-  if (i < 0 || composerContent(shown[i]) !== command) return false
-  const footer = footerRe(models)
-  return confirmRows(shown, i, footer, opts).every((l) => POPUP_ROW_RE.test(l.text) || standsOn(l.text, footer, opts?.working === true))
+  const at = confirming(lines, models, title, opts)
+  if (!at || composerContent(at.shown[at.i]) !== command) return false
+  return at.box ? at.box.wrapped.length === 0 : at.shown.slice(at.i + 1).every((l) => POPUP_ROW_RE.test(l.text))
 }
-
-/** A row Codex wraps the composer's text onto: indented under the text. */
-const WRAPPED_ROW_RE = /^ {2,}\S/
 
 /** P3.15 round 1 (F8): whether the screen shows `text` typed at the composer,
  *  over the composer row and the rows Codex wraps it onto in a narrow pane
  *  (each indented under the text), with nothing in the way: no blocking
- *  prompt, no turn running (by its row, or by `title`, B2), and under it only
- *  those rows and then the footer (C7: and Codex's warning count alone under
- *  the footer, as the last row; #436: the footer wrapped onto two rows as
- *  recorded, rowsToConfirm).
- *  The rows are read together with their spaces dropped, because a wrap may
- *  fall at a space (which the wrap takes) or inside a word. */
+ *  prompt, no turn running (by its row, or by `title`, B2). The rows are read
+ *  together with their spaces dropped, because a wrap may fall at a space
+ *  (which the wrap takes) or inside a word. With no footer under it, a text
+ *  with a blank line goes on past where the composer is read to end, so it is
+ *  read row by row until it is whole; a bright row right under it then is
+ *  more in the box than the text. */
 export function codexTextTyped(lines: ScreenLine[] | null | undefined, text: string, models?: CodexFooterModels | null, title?: string | null, opts?: CodexConfirmOptions): boolean {
   const want = text.replace(/\s+/g, '')
-  if (want === '' || !lines || lines.length === 0 || blocked(lines) || turnInTheWay(lines, title, opts)) return false
-  const shown = shownRows(lines)
-  const i = composerIndex(shown)
-  if (i < 0) return false
-  const footer = footerRe(models)
-  const below = confirmRows(shown, i, footer, opts)
-  if (below.length === 0 || !standsOn(below[below.length - 1].text, footer, opts?.working === true)) return false
-  const wrapped = below.slice(0, -1)
-  if (!wrapped.every((l) => WRAPPED_ROW_RE.test(l.text))) return false
-  return [composerContent(shown[i]), ...wrapped.map((l) => l.text)].join('').replace(/\s+/g, '') === want
+  const at = want === '' ? null : confirming(lines, models, title, opts)
+  if (!at || !at.box) return false
+  const row = at.shown[at.i]
+  if (at.box.onFooter) return draftOf(row, at.box.wrapped) === want
+  // A popup under it is a command's: codexCommandTyped reads that.
+  if (at.shown.slice(at.i + 1).some((l) => POPUP_ROW_RE.test(l.text))) return false
+  let read = composerContent(row).replace(/\s+/g, '')
+  const under = lines!.slice(composerIndex(lines!) + 1).map(codexRowLessStaleCells)
+  for (const [k, next] of under.entries()) {
+    if (next.text.trim() === '') continue
+    // Past the whole text, a bright indented row is more in the box, unless it stands last past a blank row: the
+    // session's own status row. With no footer under the composer, words the user adds past a blank line of their own
+    // read the same way.
+    if (read === want) return !WRAPPED_ROW_RE.test(next.text) || next.typed.trim() === '' || (under[k - 1]?.text.trim() === '' && !under.slice(k + 1).some(nonBlank))
+    if (!want.startsWith(read) || !WRAPPED_ROW_RE.test(next.text)) break
+    read += next.text.replace(/\s+/g, '')
+  }
+  return read === want
 }
 
 /** 2.1.3-beta.10 section A2 (PR #746 review): what the composer holds now,
  *  read as codexTextTyped reads it (the composer row and the rows Codex wraps
- *  it onto, each indented under the text, together with every space dropped);
- *  '' for nothing or Codex's placeholder. Null when what it holds cannot be
- *  read: a prompt up, no composer, or anything but those rows between it and
- *  the footer (a popup, say; one of Codex's rows under the footer, as the
- *  last row, is read whatever the composer's height: HINT_ROWS, the queue
- *  hint too, and C7's warning row, the count alone under a draft; #436: and
- *  the footer wrapped onto two rows as recorded). */
-export function codexComposerDraft(lines: ScreenLine[] | null | undefined, models?: CodexFooterModels | null): string | null {
-  if (!lines || lines.length === 0 || blocked(lines)) return null
+ *  it onto, together with every space dropped); '' for nothing or Codex's
+ *  placeholder. Null when what it holds cannot be read: a prompt up, or no
+ *  composer (composerBox), or a placeholder drawn only in part. A turn under way does not hide it, unless `opts`
+ *  says otherwise with the window's `title` (#885, where a text is confirmed). */
+export function codexComposerDraft(lines: ScreenLine[] | null | undefined, models?: CodexFooterModels | null, title: string | null = null, opts: CodexConfirmOptions = { working: true }): string | null {
+  const at = confirming(lines, models, title, opts)
+  return at?.box && !halfPlaceholder(at.shown[at.i]) ? draftOf(at.shown[at.i], at.box.wrapped) : null
+}
+
+/** #880: whether the screen shows a list of Codex's that takes keys (its
+ *  model or resume picker, any numbered choices) where no composer stands on a
+ *  footer: the glyph on one row among numbered rows, or a list's key hint at
+ *  the bottom. A numbered text at a composer with its footer is the user's. */
+export function codexListShown(lines: ScreenLine[] | null | undefined, models?: CodexFooterModels | null): boolean {
+  if (!lines || lines.length === 0) return false
+  if (codexPickerShown(lines)) return true
   const shown = shownRows(lines)
   const i = composerIndex(shown)
-  if (i < 0) return null
-  const footer = footerRe(models)
-  const { under } = rowsUnder(shown, i, footer)
-  if (under.length === 0 || !standsOn(under[under.length - 1].text, footer)) return null
-  const wrapped = under.slice(0, -1)
-  if (!wrapped.every((l) => WRAPPED_ROW_RE.test(l.text))) return null
-  return [composerContent(shown[i]), ...wrapped.map((l) => l.text)].join('').replace(/\s+/g, '')
+  if (i >= 0 && composerBox(lines, shown, i, footerRe(models))?.onFooter) return false
+  const bottom = lines.filter(nonBlank).slice(-1)[0]
+  if (bottom && LIST_HINT_RE.test(bottom.text)) return true
+  const row = composerIndex(lines)
+  return row >= 0 && LIST_CHOICE_RE.test(lines[row].text) && [lines[row - 1], lines[row + 1]].some((l) => !!l && LIST_SIBLING_RE.test(l.text))
 }
+/** A list's key hint ("enter resume ... esc exit"). */
+const LIST_HINT_RE = /^\s{0,6}enter \S.*\besc \S/i
+/** A numbered choice with the selection mark, and one beside it without. */
+const LIST_CHOICE_RE = new RegExp(`^[${GLYPHS}] \\d{1,2}\\. `)
+const LIST_SIBLING_RE = /^ {2}\d{1,2}\. /
 
 /** #868 (2.1.3-beta.42): what Codex's prompt box holds, every space dropped,
  *  for a reader that asks whether someone else typed into it: the draft as
@@ -1285,6 +1090,7 @@ export function codexComposerDraft(lines: ScreenLine[] | null | undefined, model
 export function codexPromptBoxText(lines: ScreenLine[] | null | undefined, models?: CodexFooterModels | null): string | null {
   const draft = codexComposerDraft(lines, models)
   if (draft !== null || !lines || lines.length === 0 || blocked(lines)) return draft
+  // A command's popup under the composer, where Codex draws it there.
   const shown = shownRows(lines)
   const i = composerIndex(shown)
   const below = i < 0 ? [] : shown.slice(i + 1)
@@ -1322,50 +1128,48 @@ export function codexPickerShown(lines: ScreenLine[] | null | undefined): boolea
   return rows.length >= 2 && PICKER_HINT_RE.test(rows[rows.length - 1].text)
 }
 
-/** The placeholder Codex draws in its composer for a long paste: the count is
- *  the paste's length in code points (PB3, PB9). */
-const PASTED_CONTENT_RE = /^\[Pasted Content (\d{1,7}) chars\]$/
+/** A message's first row: the prompt glyph once it is sent, or the arrow of
+ *  Codex's lists of messages waiting to go into a turn or after it. */
+const MESSAGE_ROW_RE = new RegExp(`^(?:[${GLYPHS}] |\\s+\\u21b3 )(?=\\S)`)
+/** The hint under the list of queued messages: never more of a message. */
+const QUEUE_EDIT_RE = /edit last queued message\s*$/
+const messageGoesOn = (row: string): boolean => WRAPPED_ROW_RE.test(row) && !MESSAGE_ROW_RE.test(row) && !QUEUE_EDIT_RE.test(row)
 
-/** WP2 PR 4, P4.1 (PB9): whether the screen shows Codex's paste placeholder
- *  for exactly `codePoints` at the composer, with nothing in the way: no
- *  blocking prompt, no turn running (by its row, or by `title`, B2), the
- *  composer holding only the placeholder, and under it only the footer (C7:
- *  and Codex's warning count alone under it, as recorded; #436: the footer
- *  wrapped onto two rows as recorded, rowsToConfirm). Codex folds a text
- *  into it from 1,001 code points on, both supported versions, every width
- *  probed. */
-export function codexPastedContentShown(lines: ScreenLine[] | null | undefined, codePoints: number, models?: CodexFooterModels | null, title?: string | null, opts?: CodexConfirmOptions): boolean {
-  if (!Number.isInteger(codePoints) || codePoints < 1) return false
-  if (!lines || lines.length === 0 || blocked(lines) || turnInTheWay(lines, title, opts)) return false
-  const shown = shownRows(lines)
-  const i = composerIndex(shown)
-  if (i < 0) return false
-  const m = PASTED_CONTENT_RE.exec(composerContent(shown[i]))
-  if (!m || Number(m[1]) !== codePoints) return false
-  const footer = footerRe(models)
-  const below = confirmRows(shown, i, footer, opts)
-  return below.length === 1 && standsOn(below[0].text, footer, opts?.working === true)
+/** 2.1.3-beta.43: how many messages above the composer, sent or waiting, are
+ *  the whole of `text`: each its first row and the rows it wraps onto, together
+ *  with every space dropped. One more row of it straight under is another text. */
+export function codexSentCount(lines: ScreenLine[] | null | undefined, text: string): number {
+  const want = text.replace(/\s+/g, '')
+  if (!lines || want === '') return 0
+  const end = composerIndex(lines)
+  let count = 0
+  for (let i = 0; i < end; i++) {
+    const mark = MESSAGE_ROW_RE.exec(lines[i].text)
+    if (!mark) continue
+    let read = lines[i].text.slice(mark[0].length).replace(/\s+/g, '')
+    let j = i + 1
+    for (; read !== want && want.startsWith(read) && j < end; j++) {
+      if (lines[j].text.trim() === '') continue
+      if (!messageGoesOn(lines[j].text)) break
+      read += lines[j].text.replace(/\s+/g, '')
+    }
+    if (read === want && !(j < end && messageGoesOn(lines[j].text))) count++
+  }
+  return count
 }
 
-/** WP2 PR 4, P4.1 (PB9): how many rows the composer takes on screen now, from
- *  the row with the prompt glyph down to the row above the footer (the rows
- *  Codex wraps a text onto included), or null when no composer stands on a
- *  footer. Codex's composer is at most the pane's rows minus 4 high, and a
- *  taller text scrolls inside it (its first rows hidden), so a composer this
- *  tall holds a text that cannot be confirmed on screen. 2.1.3-beta.12 C3:
- *  one of Codex's rows under the footer, as the last row, is not counted,
- *  whatever the composer's height (HINT_ROWS; since 2.1.3-beta.17 C7 the
- *  warning row too), nor (#436) the further rows of a footer Codex wraps as
- *  recorded. */
+/** WP2 PR 4, P4.1 (PB9): how many rows the composer takes on screen now, the
+ *  row with the prompt glyph and those Codex wraps a text onto, or null when
+ *  there is no composer (composerBox). Codex's composer is at most the pane's
+ *  rows minus 4 high, and a taller text scrolls inside it (its first rows
+ *  hidden), so a composer this tall holds a text that cannot be confirmed on
+ *  screen. */
 export function codexComposerRows(lines: ScreenLine[] | null | undefined, models?: CodexFooterModels | null): number | null {
   if (!lines || lines.length === 0) return null
   const shown = shownRows(lines)
   const i = composerIndex(shown)
-  if (i < 0) return null
-  const footer = footerRe(models)
-  const { under } = rowsUnder(shown, i, footer)
-  if (under.length === 0 || !standsOn(under[under.length - 1].text, footer)) return null
-  return under.length
+  const box = i < 0 ? null : composerBox(lines, shown, i, footerRe(models))
+  return box ? 1 + box.wrapped.length : null
 }
 
 /** CXF38 (2.1.3-beta.38): what Codex's own footer names. `model`: the model
@@ -1382,6 +1186,8 @@ export interface CodexFooterReading {
   readonly model: string | null
   readonly level: string | null
   readonly planMode: boolean
+  /** #881: the level the footer showed before it showed Persistent, this run. */
+  readonly before?: string
 }
 
 /** CXF38: the footer reading, from the one footer row the typing gate reads
@@ -1400,28 +1206,6 @@ export function codexFooterReading(lines: ScreenLine[] | null | undefined, model
     level: groups.level === 'default' ? null : groups.level,
     planMode: planMode === true || planModeIn(footer, FOOTER_RIGHT_MARGIN),
   }
-}
-
-/** #853: whether a row under the composer says Codex is in its Plan mode: at
- *  the right of the footer, or of the row under it (0.179.0), or in the queue
- *  hint that stands in the footer's place. A question with choices can come up
- *  in a turn of that mode. */
-export function codexPlanModeUnderComposer(lines: ScreenLine[] | null | undefined): boolean {
-  if (!lines || lines.length === 0) return false
-  const shown = shownRows(lines)
-  const i = composerIndex(shown)
-  if (i < 0) return false
-  return shown.slice(i + 1).some((l) => (QUEUE_FOOTER_RE.test(l.text)
-    ? l.text.includes(`${MIDDLE_DOT} Plan mode`)
-    : planModeIn(l, ANY_FOOTER_RE.test(l.text) ? FOOTER_RIGHT_MARGIN : UNDER_FOOTER_RIGHT_MARGIN)))
-}
-
-/** Whether `row` names Plan mode at its right, `margin` cells from the edge
- *  (round 4, E4: Codex draws it right-aligned): alone, three blank cells after
- *  the rest, or one after the mark where Codex cut the footer's folder. */
-function planModeIn(row: ScreenLine, margin: number): boolean {
-  const { left, gap, mode } = rowParts(row.text)
-  return mode && (left === '' || gap >= 3 || (gap === 1 && left.endsWith(String.fromCharCode(0x2026)))) && atRightEdge(row, margin)
 }
 
 /**

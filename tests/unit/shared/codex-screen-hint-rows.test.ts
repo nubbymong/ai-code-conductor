@@ -186,37 +186,35 @@ describe("Codex's hint rows under the footer, as P19's second run recorded them 
     for (const [name, screen] of Object.entries(QUEUE)) expect(codexTextTyped(screen, 'p19 queued draft'), name).toBe(false)
   })
 
-  it('a draft Codex wraps onto a second row is read over the queue hint, all of it, two rows; the screen still reads unrecognised', () => {
+  it('a draft Codex wraps onto a second row is read over the queue hint, all of it, two rows; the screen reads busy', () => {
     const screen = twoRowDraft([footerRow(QUEUED), lastRow(QUEUED)])
     expect(codexComposerDraft(screen)).toBe(NOTE.replace(/\s+/g, ''))
     expect(codexComposerRows(screen)).toBe(2)
-    expect(readCodexScreen(screen).screen).toBe('unrecognised')
+    expect(readCodexScreen(screen).screen).toBe('busy')
     expect(codexTextTyped(screen, NOTE)).toBe(false)
     // Three rows too.
     const three = [blank(), plain(`${P} ${FIRST}`), plain(`  ${FIRST}`), plain(`  ${REST}`), blank(), footerRow(QUEUED), lastRow(QUEUED)]
     expect(codexComposerDraft(three)).toBe(`${FIRST}${FIRST}${REST}`.replace(/\s+/g, ''))
     expect(codexComposerRows(three)).toBe(3)
-    expect(readCodexScreen(three).screen).toBe('unrecognised')
+    expect(readCodexScreen(three).screen).toBe('busy')
   })
 
-  it('a two-row draft is not read over a row that was not recorded, the hint at another indent or two rows; over a wrapped footer (#436) it is', () => {
+  it('#880: a two-row draft is read whatever stands under the footer', () => {
     // 2.1.3-beta.19 section 4 (#436): over the recorded wrapped footer and the
-    // queue hint, all of it, two rows; the screen reads unrecognised, as a
-    // two-row draft over a footer of one row does (above).
+    // queue hint, all of it, two rows.
     const overWrapped = twoRowDraft(WRAPPED['codex170-macos-queue-hint'].slice(3))
     expect(codexComposerDraft(overWrapped)).toBe(NOTE.replace(/\s+/g, ''))
     expect(codexComposerRows(overWrapped)).toBe(2)
-    expect(readCodexScreen(overWrapped).screen).toBe('unrecognised')
+    expect(readCodexScreen(overWrapped).screen).toBe('busy')
     for (const [what, under] of Object.entries({
-      'a row not recorded': [footerRow(QUEUED), plain('  tab to queue')],
+      'the short hint of a narrow pane': [footerRow(QUEUED), plain('  tab to queue')],
       'the hint at 4': [footerRow(QUEUED), hint(4, 'tab to queue message')],
       'the hint at 0': [footerRow(QUEUED), hint(0, 'tab to queue message')],
       'the hint twice': [footerRow(QUEUED), lastRow(QUEUED), lastRow(QUEUED)],
     })) {
       const screen = twoRowDraft(under)
-      expect(codexComposerDraft(screen), what).toBeNull()
-      expect(codexComposerRows(screen), what).toBeNull()
-      expect(readCodexScreen(screen).screen, what).toBe('unrecognised')
+      expect(codexComposerDraft(screen), what).toBe(NOTE.replace(/\s+/g, ''))
+      expect(codexComposerRows(screen), what).toBe(2)
     }
     // 2.1.3-beta.42: any of Codex's hints may stand beside the warning count
     // (the rows are read by their parts), the queue hint too.
@@ -254,10 +252,10 @@ describe("Codex's hint rows under the footer, as P19's second run recorded them 
     expect(readCodexScreen(typed)).toEqual({ screen: 'ready', text: 'keep this draft' })
   })
 
-  it('each row twice under the footer reads unrecognised', () => {
-    for (const [name, { screen }] of Object.entries(ACCEPTED)) {
-      expect(readCodexScreen([...screen, lastRow(screen)]).screen, name).toBe('unrecognised')
-      expect(readCodexScreen([...screen, blank(), lastRow(screen)]).screen, name).toBe('unrecognised')
+  it('#880: each row twice under the footer changes nothing', () => {
+    for (const [name, { screen, reads }] of Object.entries(ACCEPTED)) {
+      expect(readCodexScreen([...screen, lastRow(screen)]).screen, name).toBe(reads)
+      expect(readCodexScreen([...screen, blank(), lastRow(screen)]).screen, name).toBe(reads)
     }
   })
 
@@ -265,35 +263,31 @@ describe("Codex's hint rows under the footer, as P19's second run recorded them 
     for (const [name, { screen, text }] of Object.entries(ACCEPTED)) expect(lastRow(screen), name).toEqual(hint(2, text))
   })
 
-  // The footer is read at any indent from 0 to 8 (footerRe), so each row is
-  // matched at the footer row's own indent, not at a fixed two spaces.
-  it("each row at another indent than the footer row's reads unrecognised; at the footer's own indent it is read", () => {
-    for (const [name, { screen, text, reads }] of Object.entries(ACCEPTED)) {
+  it('#880: each row at any indent under the footer is no reason', () => {
+    for (const [name, { screen, text }] of Object.entries(ACCEPTED)) {
       for (const spaces of [0, 1, 3, 4]) {
-        expect(readCodexScreen([...composerPart(screen), footerRow(screen), hint(spaces, text)]).screen, `${name} at ${spaces}`).toBe('unrecognised')
+        expect(['ready', 'busy'], `${name} at ${spaces}`).toContain(readCodexScreen([...composerPart(screen), footerRow(screen), hint(spaces, text)]).screen)
+        expect(codexComposerDraft([...composerPart(screen), footerRow(screen), hint(spaces, text)]), `${name} at ${spaces}`).toBe(codexComposerDraft(screen))
       }
-      expect(readCodexScreen([...composerPart(screen), indented(footerRow(screen), 4), hint(4, text)]).screen, `${name} at the footer's 4`).toBe(reads)
-      expect(readCodexScreen([...composerPart(screen), indented(footerRow(screen), 4), hint(2, text)]).screen, `${name} at 2 under the footer's 4`).toBe('unrecognised')
     }
   })
 
-  it('each row above the footer reads unrecognised, and alone it is no prompt', () => {
+  it('a row between the composer and its footer is read as part of the draft, never as an empty prompt', () => {
     for (const [name, { screen }] of Object.entries(ACCEPTED)) {
-      expect(readCodexScreen([...composerPart(screen), lastRow(screen), footerRow(screen)]).screen, name).toBe('unrecognised')
-      expect(readCodexScreen([...composerPart(screen), lastRow(screen)]).screen, name).toBe('no-prompt')
+      expect(readCodexScreen([...composerPart(screen), lastRow(screen), footerRow(screen)]).text, name).not.toBe('')
     }
   })
 
-  it('each row under the recorded wrapped footer is read as under a footer of one row (#436), and twice it reads unrecognised', () => {
+  it('each row under the recorded wrapped footer is read as under a footer of one row (#436), once or twice', () => {
     const wrapped = WRAPPED['codex170-windows-bundled-after-reply']
     const twoRows = wrapped.slice(3, 5)
     for (const [name, { screen, reads }] of Object.entries(ACCEPTED)) {
       expect(readCodexScreen([...composerPart(screen), ...twoRows, lastRow(screen)]).screen, name).toBe(reads)
-      expect(readCodexScreen([...composerPart(screen), ...twoRows, lastRow(screen), lastRow(screen)]).screen, name).toBe('unrecognised')
+      expect(readCodexScreen([...composerPart(screen), ...twoRows, lastRow(screen), lastRow(screen)]).screen, name).toBe(reads)
     }
   })
 
-  it('a row that was not recorded still reads unrecognised', () => {
+  it('#880: a row that was not recorded is no reason', () => {
     const base = composerPart(READY['codex170-linux-ready'])
     const footer = footerRow(READY['codex170-linux-ready'])
     for (const text of [
@@ -303,14 +297,13 @@ describe("Codex's hint rows under the footer, as P19's second run recorded them 
       `  ${ARROW} for agents ${DOT} f7 for shortcuts`,
       `  ${ARROW} for agents ? for shortcuts`,
       '  tab to queue message.',
-      '  tab to queue',
       '  ? for shortcuts                                                                                   100% context left',
       `  ? for shortcuts${' '.repeat(36)}junk${' '.repeat(38)}${WARN} 1 warning ${DOT} f2 to view`,
       `  ? for shortcuts${' '.repeat(78)}${WARN} 1 warning`,
       `${' '.repeat(95)}${WARN} 1 warning ${DOT} f2 to view`,
       '  Tip: Use /init to create an AGENTS.md with project-specific guidance.',
     ]) {
-      expect(readCodexScreen([...base, footer, plain(text)]).screen, text).toBe('unrecognised')
+      expect(readCodexScreen([...base, footer, plain(text)]).screen, text).toBe('ready')
     }
     // 2.1.3-beta.42 (#845): the agents label by itself left this list. Codex
     // draws it where the row does not fit its pane

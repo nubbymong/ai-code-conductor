@@ -252,7 +252,7 @@ describe('a Codex tab\'s account on its machine', () => {
     const field = ssh.calls.find((c) => c.script === 'field') as ExecCall
     expect(field.values.slice(5)).toEqual([`.aicc/accounts/${WORK}/auth.json`, 'tokens.id_token.email'])
     const refresh = ssh.calls.find((c) => c.script === 'account') as ExecCall
-    expect(refresh.values.slice(3)).toEqual([WORK, 'refresh', '.codex', 'sessions,prompts,skills', 'AGENTS.md', 'config.toml', 'keep', 'any'])
+    expect(refresh.values.slice(3)).toEqual([WORK, 'refresh', '.codex', 'sessions,prompts,skills', 'AGENTS.md', 'config.toml', 'keep', 'any', '-'])
     expect(refresh.stdin.length).toBe(0)
     expect(launchOf()?.env?.CODEX_HOME).toBe(`/home/dev/.aicc/accounts/${WORK}`)
     expect(launchOf()?.argv).toContain('/usr/local/bin/codex')
@@ -440,7 +440,7 @@ describe('a Codex sign-in tab', () => {
     start(id, { providerAccountId: FRESH, remoteAccountSignIn: true, shellOnly: true })
     await until(() => launchOf() !== null)
     expect(ssh.scripts()).toEqual(['account', 'hold', 'bridge'])
-    expect(ssh.calls[0].values.slice(3)).toEqual([FRESH, 'make', '.codex', 'sessions,prompts,skills', 'AGENTS.md', 'config.toml', 'keep', 'any'])
+    expect(ssh.calls[0].values.slice(3)).toEqual([FRESH, 'make', '.codex', 'sessions,prompts,skills', 'AGENTS.md', 'config.toml', 'keep', 'any', '-'])
     expect(launchOf()?.argv?.slice(4)).toEqual(['/usr/local/bin/codex', 'login', '--device-auth'])
     expect(launchOf()?.env?.CODEX_HOME).toBe(`/home/dev/.aicc/accounts/${FRESH}`)
     folders.set(FRESH, codexSignIn('fresh@example.com'))
@@ -578,7 +578,7 @@ describe('a Codex account\'s config.toml on a machine: that machine\'s own setti
     await until(() => launchOf() !== null)
     pty.kill()
     forgetRemoteHelperTab(id)
-    return account().values.slice(9)
+    return account().values.slice(9, 11)
   }
 
   it('reads both files of that machine and writes the account\'s with what it did not set itself, then starts', async () => {
@@ -728,7 +728,7 @@ describe('a Codex account\'s config.toml on a machine: that machine\'s own setti
     plugIn({ findByTarget: () => older, get: () => older, list: () => [older], installId: () => INSTALL } as unknown as RemoteMachines)
     there.set(THEIRS, file('model = "o3"\n'))
     await run('codex-older-helper')
-    expect(account().values).toHaveLength(11)
+    expect(account().values).toHaveLength(12)
     expect(written()).toContain('model = "o3"')
   })
 })

@@ -109,6 +109,9 @@ export interface ClaudeScreenReading {
   why: Exclude<ClaudeNotReadyWhy, 'text-at-prompt'> | null
   rows: number
   footerRows: number
+  /** On a reading that is not ready: a prompt box is drawn all the same, with
+   *  rows under it or with none (#871). A ready one says so itself. */
+  box?: true
 }
 
 const POINTER = String.fromCharCode(0x276f)
@@ -243,6 +246,14 @@ const BAND_ROWS_MAX = 2
  *  first row, or its second under a tmux status bar drawn at the top. */
 const COPY_MODE_POSITION_RE = /\[\d+\/\d+\](?: \([^)]*\))?$/
 
+/** A rule, however it is drawn: a run of the box's line long enough to be one. */
+const RULE_RUN_RE = new RegExp(`${RULE}{8,}`)
+/** Claude Code's own words as it exits to the shell. */
+const EXITED_RE = /^\s*Resume this session with\b/
+/** The end of a row that waits for an answer or a command: a question, a
+ *  password's or a shell's prompt (PowerShell, cmd, sh, zsh, a REPL). */
+const WAITING_ROW_RE = new RegExp(`(?:[?:$#>]|(?<!\\d)%|${POINTER}|[[(][yn]/[yn][)\\]])\\s*$|^\\s*\u279c`, 'i')
+
 const nonBlank = (l: ScreenRow): boolean => l.text.trim() !== ''
 
 /** The BUSY_ROWS_ABOVE rows above the prompt box whose top border is row
@@ -337,24 +348,78 @@ const hasBlockingWords = (rows: readonly ScreenRow[]): boolean => rows.some((l) 
  */
 export function readClaudeScreenWhy(lines: readonly ScreenRow[] | null | undefined): ClaudeScreenReading {
   const rows = lines?.length ?? 0
-  const not = (screen: ClaudeScreenKind, why: Exclude<ClaudeNotReadyWhy, 'text-at-prompt'>, footerRows = 0, text = ''): ClaudeScreenReading => ({ screen, text, why, rows, footerRows })
+  let drawn: true | undefined
+  const not = (screen: ClaudeScreenKind, why: Exclude<ClaudeNotReadyWhy, 'text-at-prompt'>, footerRows = 0, text = ''): ClaudeScreenReading => ({ screen, text, why, rows, footerRows, box: drawn })
   if (!lines || lines.length === 0) return not('no-prompt', 'no-rows')
   if (lines.slice(0, 2).some((l) => COPY_MODE_POSITION_RE.test(l.text))) return not('scrolled-back', 'scrolled-back')
   const box = promptBox(lines)
   if (!box) return hasBlockingWords(lines) ? not('blocked', 'blocking-words') : not('no-prompt', 'no-prompt-box')
-  if (hasBlockingWords(lines.slice(box.top))) return not('blocked', 'blocking-words')
+  drawn = true
   const below = lines.slice(box.bottom + 1).filter(nonBlank)
   const footerRows = below.length
+  if (hasBlockingWords(lines.slice(box.top))) return not('blocked', 'blocking-words', footerRows)
   if (below.some((l) => BLOCKING_ROW_RE.some((re) => re.test(l.text)))) return not('blocked', 'blocking-row', footerRows)
   if (below.length > MAX_FOOTER_ROWS) return not('no-prompt', 'footer-too-tall', footerRows)
   if (!onlyFooterBelow(lines, box.bottom)) return not('no-prompt', 'not-footer-row', footerRows)
   if (below.some((l) => VIM_COMMAND_MODE_RE.test(l.text))) return not('no-prompt', 'vim-mode', footerRows)
+  return upReading(lines, box, below)
+}
+
+/** The reading of a prompt that is up, its box and the non-blank rows under
+ *  it given: ready, or busy with a turn, and what the prompt holds. */
+function upReading(lines: readonly ScreenRow[], box: { top: number; bottom: number }, below: readonly ScreenRow[]): ClaudeScreenReading {
   const text = promptText(lines.slice(box.top + 1, box.bottom))
-  if (pointerDim(lines[box.top + 1])) return not('busy', 'busy', footerRows, text)
-  if (lines.some((l) => BUSY_RE.test(l.text))) return not('busy', 'busy', footerRows, text)
-  const near = [...rowsAboveBox(lines, box.top), ...below]
-  if (near.some((l) => BUSY_NEAR_RE.some((re) => re.test(l.text)))) return not('busy', 'busy', footerRows, text)
-  return { screen: 'ready', text, why: null, rows, footerRows }
+  const busy = pointerDim(lines[box.top + 1])
+    || lines.some((l) => BUSY_RE.test(l.text))
+    || [...rowsAboveBox(lines, box.top), ...below].some((l) => BUSY_NEAR_RE.some((re) => re.test(l.text)))
+  return { screen: busy ? 'busy' : 'ready', text, why: busy ? 'busy' : null, rows: lines.length, footerRows: below.length }
+}
+
+/** A box whose borders are not read as Claude Code's own: the lowest pointer
+ *  row with a rule, however drawn, directly over it and one under it. */
+function unreadBox(lines: readonly ScreenRow[]): { top: number; bottom: number } | null {
+  for (let i = lines.length - 1; i > 0; i--) {
+    if (!PROMPT_ROW_RE.test(lines[i].text)) continue
+    if (!RULE_RUN_RE.test(lines[i - 1].text)) return null
+    for (let j = i + 1; j < lines.length && j <= i + MAX_PROMPT_ROWS; j++) {
+      if (RULE_RUN_RE.test(lines[j].text)) return { top: i - 1, bottom: j }
+    }
+    return null
+  }
+  return null
+}
+
+/** A row under the box drawn from its first column: a shell's, not the
+ *  footer's, which is drawn in from it. */
+const FIRST_COLUMN_RE = /^\S/
+/** A shell prompt that may start a column in: a row holding a powerline separator, not drawn in as the footer is
+ *  (a status line of the user's own with the same arrows is). */
+const POWERLINE_PROMPT_RE = /^(?! {2}).*[\ue0b0-\ue0b6]/
+
+/** #880: the reading the app TYPES by. A row under the box that it does not
+ *  know, more rows there than any footer, or borders drawn another way do not
+ *  stop it: it looks for a reason not to type, and only for that. A question
+ *  or a picker, vim's command modes, a view of the history and no prompt at
+ *  all stay reasons, as does the sign that the program has left: its own words
+ *  on exit, or a row under the box in the first column or, not drawn as its
+ *  footer, waiting for an answer or a command. The same as readClaudeScreenWhy everywhere else. */
+export function readClaudeForTyping(lines: readonly ScreenRow[] | null | undefined): ClaudeScreenReading {
+  const read = readClaudeScreenWhy(lines)
+  if (read.why !== 'no-prompt-box' && read.why !== 'footer-too-tall' && read.why !== 'not-footer-row') return read
+  const rows = lines as readonly ScreenRow[]
+  const framed = promptBox(rows)
+  const box = framed ?? unreadBox(rows)
+  if (!box) return read
+  // A box only guessed at is taken while it is empty: its rows of text may be
+  // a picker's.
+  if (!framed && promptText(rows.slice(box.top + 1, box.bottom)) !== '') return read
+  const under = rows.slice(box.bottom + 1)
+  const gone = under.some((l, i) => EXITED_RE.test(l.text)
+    || (!(i === under.length - 1 && TMUX_STATUS_BAR_RE.test(l.text))
+      && (FIRST_COLUMN_RE.test(l.text) || POWERLINE_PROMPT_RE.test(l.text) || (!FOOTER_ROW_RE.test(l.text) && WAITING_ROW_RE.test(l.text)))))
+  if (gone || under.some((l) => BLOCKING_ROW_RE.some((re) => re.test(l.text)))) return read
+  if (under.some((l) => VIM_COMMAND_MODE_RE.test(l.text))) return { ...read, why: 'vim-mode' }
+  return upReading(rows, box, under.filter(nonBlank))
 }
 
 /** What Claude Code's live screen shows, and what its prompt holds when the
@@ -499,4 +564,46 @@ export function claudeImagePlaceholders(text: string): number {
 export function claudePromptImages(lines: readonly ScreenRow[] | null | undefined): number | null {
   const read = readClaudeScreen(lines)
   return read.screen === 'ready' || read.screen === 'busy' ? claudeImagePlaceholders(read.text) : null
+}
+
+// #882: auto mode's "Run anyway?" box, drawn above the prompt box when Claude Code stops without a command auto mode blocked.
+// It leaves the prompt free and no hook tells of it. It is one run of rows with no blank row in it, right above the prompt box:
+// its question first, at the start of its row (after an indent or one mark of a frame), the reason's words with their colon, and
+// its row of keys last, a row under the question's that begins with a key. A reply that speaks of it, or the same words in a
+// draft or under the prompt, is no box.
+const CARD_QUESTION_RE = /^(?:Run anyway\?|Allow Claude to run this command\?)/
+const CARD_REASON_RE = /(?:Auto mode blocked it|Blocked by auto mode):/
+/** A key of the box, ctrl+x and one letter: any letter, as a release may add or change one. */
+const CARD_KEY_RE = /\bctrl\+x [a-z](?![a-z+])/i
+/** A row that begins with a key, as the box's row of keys does: a key named in a sentence is none. */
+const CARD_KEY_ROW_RE = /^ctrl\+x [a-z](?![a-z+])/i
+/** The keys are on one of this many of the box's last rows: their row may wrap. */
+const CARD_KEY_ROWS = 3
+/** The rows above the prompt box the box may take. */
+const CARD_ROWS_MAX = 24
+/** A row of nothing but a frame's side or edge (a blank row is another thing: it ends the box). */
+const CARD_BARE_ROW_RE = /^[\s|\u2500-\u257f\u23a1-\u23a6]*$/
+/** A row's indent and the mark of the box's frame. */
+const CARD_MARK_RE = /^\s*(?:[+|\u2500-\u257f\u23a1-\u23a6]\s*)?/
+
+/** What a canvas note held by that box answers, for the log: the window's reading and the session helper's alike. */
+export const CLAUDE_QUESTION_OVER_PROMPT = 'a question over the prompt'
+
+/** Whether auto mode's "Run anyway?" box stands above the screen's prompt box. */
+export function claudeRunAnywayBox(lines: readonly ScreenRow[] | null | undefined): boolean {
+  const box = lines ? promptBox(lines) : null
+  if (!lines || !box) return false
+  const run: string[] = []
+  let bands = 0
+  for (let i = box.top - 1; i >= 0; i--) {
+    const row = lines[i].text
+    // The band an app's own mod draws above the prompt (the Ask Conductor line).
+    if (!run.length && bands < BAND_ROWS_MAX && BAND_ROW_RE.test(row)) { bands++; continue }
+    if (!row.trim()) { if (run.length) break; continue }
+    if (box.top - i > CARD_ROWS_MAX) return false
+    if (!CARD_BARE_ROW_RE.test(row)) run.unshift(row.replace(CARD_MARK_RE, ''))
+  }
+  const words = run.join(' ')
+  return CARD_QUESTION_RE.test(words) && CARD_REASON_RE.test(words)
+    && run.some((r, i) => i > 0 && CARD_KEY_ROW_RE.test(r)) && run.slice(-CARD_KEY_ROWS).some((r) => CARD_KEY_RE.test(r))
 }

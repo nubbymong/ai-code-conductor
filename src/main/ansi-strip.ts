@@ -1,10 +1,11 @@
 /**
- * Complete escape sequences stripped from a chunk of terminal output, so a
- * reader that looks at its TEXT sees only text.
+ * Escape sequences stripped from text, so a reader that looks at its TEXT sees
+ * only text.
  *
- * Its one reader now is pty-manager.ts's early-exit watch for the bundled
- * ConPTY (watchBundledConptyEarlyExit: did the session draw anything visible
- * before it ended). It was written for the old SSH path's sentinel parsers
+ * Its readers: pty-manager.ts's early-exit watch for the bundled ConPTY
+ * (watchBundledConptyEarlyExit: did the session draw anything visible before it
+ * ended), and log-clean.ts, which takes out the complete sequences only
+ * (stripCompleteAnsi). It was written for the old SSH path's sentinel parsers
  * (deleted in 2.1.3-beta.40), after the 2026-08-27 incident in which ConPTY,
  * which re-encodes the whole byte stream, glued its own escape sequences
  * (window-title OSC, cursor CSIs) between a sentinel's last token and its
@@ -47,17 +48,22 @@ const NF_ESC_SEQ = /\x1b[\x20-\x2f]+[\x30-\x7e]/g
 const FE_ESC_SEQ = /\x1b[\x30-\x4f\x51-\x57\x59\x5a\x5c\x60-\x7e]/g
 const TRAILING_PARTIAL_ESC = /\x1b[^\r\n]*$/
 
-export function stripAnsiForSentinel(data: string): string {
+/** The complete sequences alone: of an unfinished one the text stays, for a
+ *  reader that gets no more of it. */
+export function stripCompleteAnsi(data: string): string {
   // Multi-byte forms first (each is anchored on its own introducer, so order
   // is not strictly required — a two-byte final can never match an introducer
   // byte — but stripping the long forms first keeps the two-byte pass from
-  // ever seeing a stray introducer). Trailing-partial cleans an unterminated
-  // escape at the very end last of all.
+  // ever seeing a stray introducer).
   return data
     .replace(OSC_SEQ, '')
     .replace(DCS_APC_PM_SEQ, '')
     .replace(CSI_SEQ, '')
     .replace(NF_ESC_SEQ, '')
     .replace(FE_ESC_SEQ, '')
-    .replace(TRAILING_PARTIAL_ESC, '')
+}
+
+/** A chunk of terminal output, whose unfinished last sequence goes too. */
+export function stripAnsiForSentinel(data: string): string {
+  return stripCompleteAnsi(data).replace(TRAILING_PARTIAL_ESC, '')
 }

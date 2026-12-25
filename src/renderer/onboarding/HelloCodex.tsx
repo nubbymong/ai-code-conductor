@@ -398,11 +398,11 @@ export function helloCodexShowing(open: HelloCodexOpen, takeoverTurn: boolean): 
 
 /**
  * "Start a Codex session" from any of the three places, held while the
- * resume prompt waits for an answer: New config outranks the resume
- * prompt in the boot chain, and a launch would autosave over the restore set
+ * Resume sessions window waits for an answer: New config outranks that
+ * window in the boot chain, and a launch would autosave over the restore set
  * the user has not answered yet (the upgrader's hand-off run can end with
- * saved sessions waiting). Returns the request; `start` runs once the prompt
- * is answered or dismissed.
+ * saved sessions waiting). Returns the request; `start` runs once the window
+ * is answered.
  */
 export function useHeldCodexSessionStart(resumePending: boolean, start: () => void): () => void {
   const [held, setHeld] = useState(false)

@@ -14,7 +14,7 @@ import type { ProjectGateResult } from '../../../src/shared/providers'
 
 const h = vi.hoisted(() => ({ warned: [] as string[] }))
 vi.mock('../../../src/main/debug-logger', () => ({
-  logInfo: () => {}, logError: () => {}, logDebug: () => {},
+  logInfo: () => {}, logError: () => {},
   logWarn: (...a: unknown[]) => { h.warned.push(a.map(String).join(' ')) },
 }))
 vi.mock('../../../src/main/claude-cli-version', async (importOriginal) => ({
@@ -97,17 +97,15 @@ describe('gatePickerSiblingDirs', () => {
   // lists it in the case on disk: in another case it is still the launch's own
   // folder, so it is not gated again as a sibling nor logged as left out.
   // Mutation to prove this can fail: make `fold` the identity.
-  it('on Windows, the launch\'s own folder in another case is not a sibling, and a sibling listed twice in two cases is gated once', async () => {
+  it('on Windows, the launch\'s own folder in another case is not a sibling, and a sibling listed twice in two cases is handed over once', async () => {
     const asked: string[] = []
-    const gate = async (dir: string): Promise<ProjectGateResult> => {
-      asked.push(dir)
-      return dir === 'C:\\Repo\\WT' ? { status: 'clean' } : { status: 'not-scanned', reason: 'timed-out' }
-    }
+    const gate = async (dir: string): Promise<ProjectGateResult> => { asked.push(dir); return { status: 'clean' } }
     // A case-insensitive folder, as NTFS folders are by default: the disk
     // resolves every spelling to one real path.
     const caseInsensitiveDisk = async (p: string) => p.toLowerCase()
-    const r = await siblings(['C:\\Repo\\Main'], ['c:\\repo\\main', 'C:\\Repo\\WT', 'c:\\repo\\wt'], gate, 'win32', caseInsensitiveDisk)
-    expect(asked).toEqual(['C:\\Repo\\WT'])
+    const r = await gatePickerSiblingDirs(['C:\\Repo\\Main'], ['c:\\repo\\main', 'C:\\Repo\\WT', 'c:\\repo\\wt'], gate, 'win32', caseInsensitiveDisk, async () => true, answeredClean)
+    // A name that differs only in capitals is gated before the disk is asked whether it is the same folder.
+    expect(asked).toEqual(['c:\\repo\\main', 'C:\\Repo\\WT', 'c:\\repo\\wt'])
     expect(r).toEqual({ launch: ['C:\\Repo\\Main'], clean: ['C:\\Repo\\WT'], leftOut: [] })
     expect(h.warned).toEqual([])
   })
@@ -526,7 +524,8 @@ describe('which launch folders the disk is asked about', () => {
     const order: string[] = []
     await gatePickerSiblingDirs([CONFIGURED, RESUME, '/repo/wt-second'], [], async () => { throw new Error('not asked') }, 'linux', async (p) => p,
       async (d) => { order.push(`folder ${d}`); return true }, (d) => { order.push(`answer ${d}`); return { status: 'clean' } })
-    expect(order).toEqual([`answer ${RESUME}`, 'answer /repo/wt-second', `folder ${RESUME}`, 'folder /repo/wt-second'])
+    // The configured folder's answer is read too: a sibling named like it in other capitals is compared only when both answered clean.
+    expect(order).toEqual([`answer ${CONFIGURED}`, `answer ${RESUME}`, 'answer /repo/wt-second', `folder ${RESUME}`, 'folder /repo/wt-second'])
   })
 })
 
@@ -536,8 +535,8 @@ describe('which launch folders the disk is asked about', () => {
 describe('comparing a sibling with the folders already known', () => {
   const UNC_TARGET = '\\\\ccc-gate-test-host.invalid\\share\\wt-resume'
 
-  // Mutation to prove this can fail: ask the disk for the real paths of a
-  // network path too (drop the network-path check in sameFolder).
+  // Mutation to prove this can fail: drop the network-path check in
+  // `askFolder` (a launch folder on a network path is then asked about).
   it('on Windows, a sibling whose name differs only in case from a resume target on a network path: no real path is asked, and the sibling is gated on its own', async () => {
     const looked: string[] = []
     const asked: string[] = []
@@ -555,6 +554,40 @@ describe('comparing a sibling with the folders already known', () => {
       clean: [],
       leftOut: [{ dir: twin, result: { status: 'not-scanned', reason: 'network-path' } }],
     })
+  })
+
+  // Real paths are asked only for two folders whose own gate answered clean,
+  // and the gate never finds a network path clean (it reads none). The gate and
+  // the record of its answers are the launch's own here.
+  // Mutation to prove this can fail: answer `clean` for a network path in the
+  // gate.
+  it('the launch\'s own gate never finds a network path clean, so no real path is asked for one or for its name in other capitals', async () => {
+    const looked: string[] = []
+    const twin = UNC_TARGET.toUpperCase()
+    // The launch gates its own folders first, as pty-manager does.
+    await gateManagedLaunch(UNC_TARGET)
+    const r = await gatePickerSiblingDirs(['C:\\Repo\\Main', UNC_TARGET], [twin], undefined, 'win32',
+      async (p) => { looked.push(p); return p.toLowerCase() }, async () => true)
+    expect(looked).toEqual([])
+    expect(r.clean).toEqual([])
+    expect(r.leftOut).toEqual([{ dir: twin, result: { status: 'not-scanned', reason: 'network-path' } }])
+  })
+
+  // A drive that stopped answering: the gate has just timed out on the folder,
+  // and asking the disk for its real path would hold a background thread on it.
+  // Mutation to prove this can fail: ask for the real paths of any two names
+  // that differ only in capitals.
+  it('on Windows, a folder whose own gate timed out is compared by its spelling: no real path is asked for it or for its name in other capitals', async () => {
+    const looked: string[] = []
+    const gone = 'Z:\\gone\\wt'
+    const timedOut: ProjectGateResult = { status: 'not-scanned', reason: 'timed-out' }
+    const r = await gatePickerSiblingDirs(
+      ['C:\\R\\repo', gone], [gone.toUpperCase(), 'C:\\R\\Net', 'C:\\R\\net'],
+      async (d) => (d === 'C:\\R\\Net' ? timedOut : { status: 'clean' }), 'win32',
+      async (p) => { looked.push(p); return p.toLowerCase() }, async () => true,
+      (d) => (d === gone ? timedOut : { status: 'clean' }))
+    expect(looked).toEqual([])
+    expect(r.launch).toEqual(['C:\\R\\repo', gone])
   })
 
   // Mutation to prove this can fail: ask for the real paths without a time limit.

@@ -63,7 +63,9 @@ const { OnboardingHarness } = await import('../../../src/renderer/onboarding/Onb
 const { HelloCodexTakeover, helloCodexShowing } = await import('../../../src/renderer/onboarding/HelloCodex')
 const { useHelloCodexStore } = await import('../../../src/renderer/onboarding/hello-codex')
 const { tabStops } = await import('../../../src/renderer/onboarding/contain-focus')
-const { default: CloseDialog } = await import('../../../src/renderer/components/CloseDialog')
+const { default: KeepRunningDialog } = await import('../../../src/renderer/components/KeepRunningDialog')
+const { composeRendererProviders } = await import('../../../src/renderer/providers')
+composeRendererProviders()
 const { useSettingsStore, DEFAULT_SETTINGS } = await import('../../../src/renderer/stores/settingsStore')
 const { useAppMetaStore } = await import('../../../src/renderer/stores/appMetaStore')
 const { useProviderAccountsStore } = await import('../../../src/renderer/stores/providerAccountsStore')
@@ -232,7 +234,7 @@ describe('Hello Codex, the takeover and a replay, keep Tab in', () => {
     const onCancel = vi.fn()
     await render(h(React.Fragment, null,
       h(HelloCodexTakeover, { replay: true, onClose, onStartSession: vi.fn() }),
-      h(CloseDialog, { mode: 'close', tabs: [{ id: 'a', sessionType: 'local' }, { id: 'b', sessionType: 'local' }], onSaveAndClose: vi.fn(), onCloseWithoutSaving: vi.fn(), onCancel })))
+      h(KeepRunningDialog, { mode: 'close', tabs: [{ id: 'a', sessionType: 'local' }, { id: 'b', sessionType: 'local' }], onKeepRunning: vi.fn(), onCloseAll: vi.fn(), onCancel })))
     const dialog = document.querySelector('[role="dialog"][aria-modal="true"]:not([data-testid="hello-codex"])') as HTMLElement
     const buttons = Array.from(dialog.querySelectorAll('button'))
     buttons[buttons.length - 1].focus()
@@ -283,13 +285,14 @@ describe('the app behind is inert while a covering surface shows', () => {
 
     it('appCovered is the onboarding pages (unless aside), the one-time Codex question, the Multi Spawn page, the one-time replace page (O5), or Hello Codex on screen', () => {
       // 2.1.3-beta.42 (#825): and the Restoring cover, which has no button: the app under it takes nothing while sessions come back.
-      expect(APP).toContain("const appCovered = (bootGate === 'onboarding' && !onboardingAside) || bootGate === 'restoring' || bootGate === 'codexReconfirm' || bootGate === 'multiSpawnIntro' || bootGate === 'codexReplace' || helloCodexShowing(helloCodexOpen, boot.helloCodexTurn && !splashUp)")
+      // 2.1.3-beta.43 (PR 8): and the Resume sessions window before it.
+      expect(APP).toContain("const appCovered = (bootGate === 'onboarding' && !onboardingAside) || bootGate === 'resume' || bootGate === 'restoring' || bootGate === 'codexReconfirm' || bootGate === 'multiSpawnIntro' || bootGate === 'codexReplace' || helloCodexShowing(helloCodexOpen, boot.helloCodexTurn && !splashUp)")
       expect(APP).toContain('onAsideChange={setOnboardingAside}')
       expect(APP).toContain('const helloCodexOpen = useHelloCodexStore((s) => s.open)')
     })
 
     it('the title bar, sidebar, sessions and bottom bar sit in one inert wrapper; the close dialogs do not', () => {
-      const open = APP.indexOf('<div className="contents" inert={appCovered} data-testid="app-behind">')
+      const open = APP.indexOf('<div className="contents" inert={appCovered} data-drag-stays={bootGate === \'resume\' || undefined} data-testid="app-behind">')
       expect(open, 'the inert wrapper').toBeGreaterThan(0)
       const title = APP.indexOf('<TitleBar ', open)
       const bottom = APP.indexOf('<BottomBar ', open)
@@ -300,8 +303,12 @@ describe('the app behind is inert while a covering surface shows', () => {
       // The wrapper closes right after the bottom bar's own wrapper.
       const after = APP.slice(bottom).split('\n').slice(1, 4).map((l) => l.trim())
       expect(after).toEqual(['</div>', '</div>', "{bootGate === 'training' && ("])
-      for (const dialog of ['<SshCloseDialog />', '<KeepRunningDialog', '<HelloCodexHost', '<OnboardingRun', '<CodexReconfirmPage', '<MultiSpawnStartupPage', '<CodexReplacePage']) {
-        expect(APP.indexOf(dialog), `${dialog} is outside the inert part`).toBeLessThan(open)
+      for (const surface of ['<HelloCodexHost', '<OnboardingRun', '<CodexReconfirmPage', '<MultiSpawnStartupPage', '<CodexReplacePage']) {
+        expect(APP.indexOf(surface), `${surface} is outside the inert part`).toBeLessThan(open)
+      }
+      // The close dialogs stand after the app's whole boundary, in one of their own (crash-page-close.test.tsx).
+      for (const dialog of ['<SshCloseDialog />', '<KeepRunningDialog']) {
+        expect(APP.indexOf(dialog), `${dialog} is outside the app's boundary`).toBeGreaterThan(APP.indexOf('</ErrorBoundary>', open))
       }
       expect(APP.match(/inert=\{/g)!.length, 'one inert site').toBe(1)
     })

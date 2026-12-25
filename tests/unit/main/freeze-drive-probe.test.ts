@@ -199,7 +199,7 @@ describe('R4: the log folder on the dead drive: the record waits in memory, then
     co.stop()
   })
 
-  it('a line from main goes only to the two files of the log folder, as it was handed', () => {
+  it('a line from main goes only to freezes.jsonl of the log folder, as it was handed', () => {
     const lines: string[] = []
     const co = coordinator({
       makeIo: (_d: string, onAnswer: (m: unknown) => void) => ({
@@ -211,7 +211,7 @@ describe('R4: the log folder on the dead drive: the record waits in memory, then
     co.onMessage({ kind: 'append', file: 'freezes.jsonl', line: '{"v":1,"a":1}' })
     co.onMessage({ kind: 'append', file: 'freeze-counts.jsonl', line: '{"v":1,"b":1}' })
     co.onMessage({ kind: 'append', file: '..\\..\\evil.txt', line: 'x' })
-    expect(lines).toEqual(['L:\\logs\\freezes.jsonl|{"v":1,"a":1}', 'L:\\logs\\freeze-counts.jsonl|{"v":1,"b":1}'])
+    expect(lines).toEqual(['L:\\logs\\freezes.jsonl|{"v":1,"a":1}'])
     co.stop()
   })
 })
@@ -375,11 +375,11 @@ describe('a line is written whole or not at all', () => {
     const pad = W.MAX_APPEND_CHARS - JSON.stringify({ v: 1, pad: '' }).length
     const whole = JSON.stringify({ v: 1, pad: 'x'.repeat(pad) })
     expect(whole.length).toBe(W.MAX_APPEND_CHARS)
-    co.onMessage({ kind: 'append', file: 'freeze-counts.jsonl', line: whole })
+    co.onMessage({ kind: 'append', file: 'freezes.jsonl', line: whole })
     expect(lines).toEqual([whole])
-    co.onMessage({ kind: 'append', file: 'freeze-counts.jsonl', line: `${whole} ` })
+    co.onMessage({ kind: 'append', file: 'freezes.jsonl', line: `${whole} ` })
     expect(lines).toHaveLength(1)
-    expect(posted).toContainEqual({ kind: 'said', text: `[freeze] a line for freeze-counts.jsonl of ${W.MAX_APPEND_CHARS + 1} characters is over ${W.MAX_APPEND_CHARS}: not written` })
+    expect(posted).toContainEqual({ kind: 'said', text: `[freeze] a line for freezes.jsonl of ${W.MAX_APPEND_CHARS + 1} characters is over ${W.MAX_APPEND_CHARS}: not written` })
     co.stop()
   })
 

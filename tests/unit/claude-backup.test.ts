@@ -6,7 +6,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import crypto from 'node:crypto'
-import { backupRealClaudeOnce } from '../../src/main/claude-backup'
+import { backupRealClaudeOnce, removeSnapshotSignIns } from '../../src/main/claude-backup'
 
 function sha256(file: string): string {
   return crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex')
@@ -57,13 +57,10 @@ describe('backupRealClaudeOnce', () => {
     expect(content.oauthAccount.emailAddress).toBe('test@example.com')
   })
 
-  it('copies top-level files in ~/.claude/ (.credentials.json, settings.json)', () => {
+  it('copies the top-level files in ~/.claude/, never the sign-in file', () => {
     const dest = backupRealClaudeOnce({ homeDir, resourcesDir })!
-    expect(fs.existsSync(path.join(dest, '.claude', '.credentials.json'))).toBe(true)
+    expect(fs.existsSync(path.join(dest, '.claude', '.credentials.json'))).toBe(false)
     expect(fs.existsSync(path.join(dest, '.claude', 'settings.json'))).toBe(true)
-
-    const creds = JSON.parse(fs.readFileSync(path.join(dest, '.claude', '.credentials.json'), 'utf8'))
-    expect(creds.token).toBe('abc123')
 
     const settings = JSON.parse(fs.readFileSync(path.join(dest, '.claude', 'settings.json'), 'utf8'))
     expect(settings.effortLevel).toBe('high')
@@ -95,7 +92,7 @@ describe('backupRealClaudeOnce', () => {
 
     // Mutate the source AFTER first backup
     fs.writeFileSync(path.join(homeDir, '.claude.json'), JSON.stringify({ oauthAccount: { emailAddress: 'MUTATED@example.com' } }))
-    fs.writeFileSync(path.join(homeDir, '.claude', '.credentials.json'), JSON.stringify({ token: 'MUTATED' }))
+    fs.writeFileSync(path.join(homeDir, '.claude', 'settings.json'), JSON.stringify({ effortLevel: 'MUTATED' }))
 
     // Second call must return null (backup already exists)
     const result2 = backupRealClaudeOnce({ homeDir, resourcesDir })
@@ -105,8 +102,8 @@ describe('backupRealClaudeOnce', () => {
     const backedUpJson = JSON.parse(fs.readFileSync(path.join(dest, '.claude.json'), 'utf8'))
     expect(backedUpJson.oauthAccount.emailAddress).toBe('test@example.com')
 
-    const backedUpCreds = JSON.parse(fs.readFileSync(path.join(dest, '.claude', '.credentials.json'), 'utf8'))
-    expect(backedUpCreds.token).toBe('abc123')
+    const backedUpSettings = JSON.parse(fs.readFileSync(path.join(dest, '.claude', 'settings.json'), 'utf8'))
+    expect(backedUpSettings.effortLevel).toBe('high')
   })
 
   it('works gracefully when ~/.claude.json does not exist', () => {
@@ -134,7 +131,8 @@ describe('backupRealClaudeOnce', () => {
     expect(fs.existsSync(marker)).toBe(true)
     const m = JSON.parse(fs.readFileSync(marker, 'utf8'))
     expect(m.present).toContain('.claude.json')
-    expect(m.present).toContain('.claude/.credentials.json')
+    expect(m.present).toContain('.claude/settings.json')
+    expect(m.present).not.toContain('.claude/.credentials.json')
     expect(typeof m.capturedAt).toBe('number')
   })
 
@@ -159,7 +157,7 @@ describe('backupRealClaudeOnce', () => {
     expect(fs.existsSync(staging)).toBe(false)
   })
 
-  it('refuses to back up through a reparse point pre-planted at the staging dir, and copies no token into it', () => {
+  it('refuses to back up through a reparse point pre-planted at the staging dir, and writes nothing into it', () => {
     const attacker = fs.mkdtempSync(path.join(os.tmpdir(), 'ccc-backup-evil-'))
     const backupsRoot = path.join(resourcesDir, 'claude-config-backups')
     fs.mkdirSync(backupsRoot, { recursive: true })
@@ -170,14 +168,25 @@ describe('backupRealClaudeOnce', () => {
     const result = backupRealClaudeOnce({ homeDir, resourcesDir })
 
     expect(result).toBeNull() // refused; retries next boot rather than copying through the plant
-    expect(fs.existsSync(path.join(attacker, '.claude', '.credentials.json'))).toBe(false)
+    expect(fs.existsSync(path.join(attacker, '.claude', 'settings.json'))).toBe(false)
     expect(fs.existsSync(path.join(attacker, '.claude.json'))).toBe(false)
     fs.rmSync(attacker, { recursive: true, force: true })
   })
 
-  it.runIf(process.platform !== 'win32')('hardens the backed-up credential copy to 0600', () => {
+  it.runIf(process.platform !== 'win32')('writes the identity file of the snapshot as 0600', () => {
     const dest = backupRealClaudeOnce({ homeDir, resourcesDir })!
-    const cred = path.join(dest, '.claude', '.credentials.json')
-    expect(fs.statSync(cred).mode & 0o777).toBe(0o600)
+    expect(fs.statSync(path.join(dest, '.claude.json')).mode & 0o777).toBe(0o600)
+  })
+})
+
+describe('removeSnapshotSignIns', () => {
+  it('a link in the place of the snapshot\'s .claude folder is not followed: this computer\'s own sign-in stays', async () => {
+    const initial = path.join(resourcesDir, 'claude-config-backups', 'initial')
+    fs.mkdirSync(initial, { recursive: true })
+    const own = path.join(homeDir, '.claude')
+    try { fs.symlinkSync(own, path.join(initial, '.claude'), process.platform === 'win32' ? 'junction' : 'dir') }
+    catch { return } // unprivileged link unavailable; skip
+    expect(await removeSnapshotSignIns(resourcesDir)).toEqual({ removed: 0, rewritten: 0, left: 0 })
+    expect(fs.existsSync(path.join(own, '.credentials.json'))).toBe(true)
   })
 })

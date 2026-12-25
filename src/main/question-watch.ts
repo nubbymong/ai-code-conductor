@@ -2,8 +2,10 @@
 // When the app reads a session's screen for a question (#861). Neither CLI says
 // when a permission is given, so the screen says it: it is read only while a
 // question waits and something can have ended it (a key into the session, or an
-// event that names no answer), and, for a CLI that can ask before its first
-// hook, from a run's open until its composer is seen. The read is at the next
+// event that names no answer), for a CLI that can ask before its first hook,
+// from a run's open until its composer is seen, and once for a session this app
+// did not start (watchKeptScreen), or at a turn's end after something was
+// refused (#882, the watch then kept until the user's next prompt). The read is at the next
 // output of the session, one in QUESTION_READ_DELAY_MS at most; what is drawn
 // while it is read brings one more, once for each key or event. After a key
 // that finds a question no read has shown, it reads on its own for
@@ -45,6 +47,12 @@ export interface QuestionWatchState {
   /** The run's composer has not been seen yet (a CLI that asks before its first
    *  hook). */
   start: boolean
+  /** A session this app did not start, until a hook tells of a question: a
+   *  question on its screen may be one no event will tell of. */
+  unheard?: boolean
+  /** Something was refused since the user's last prompt (#882), 'agent' where a
+   *  sub-agent's was: the screen may hold a box no hook tells of. */
+  refused?: 'main' | 'agent'
   /** One screen without a question, while more than one was open. */
   noneOnce: boolean
   /** More than one question has been open while this watch stood. */
@@ -117,7 +125,7 @@ async function readNow(sessionId: string, w: Watch): Promise<void> {
   if (!got) {
     w.drawn ||= before
     // It says nothing of a waiting question either, and counts the same. A run's start is watched as before.
-    if (!w.state.start && ++w.unseen >= UNSEEN_READS) {
+    if ((!w.state.start || w.state.unheard) && ++w.unseen >= UNSEEN_READS) {
       w.armed = false
       return
     }
@@ -130,6 +138,8 @@ async function readNow(sessionId: string, w: Watch): Promise<void> {
   let verdict: QuestionVerdict
   try { verdict = w.deps.apply(got, asOf, w.state) } catch { verdict = 'done' }
   if (watches.get(sessionId) !== w) return
+  // A reading that said something of the question starts the count again.
+  if (verdict !== 'unseen') w.unseen = 0
   // A question is on the screen, so those raised before this read are seen: the usual rule holds for them.
   if (got.shows === 'question' && w.byKey && w.byKey.asOf <= asOf) w.byKey = null
   const gaveUp = verdict === 'unseen' && ++w.unseen >= UNSEEN_READS
@@ -150,12 +160,15 @@ async function readNow(sessionId: string, w: Watch): Promise<void> {
 /** Read the session's screen from its next output on. `now`: a question just
  *  came, which may be drawn already, so it is also read once without waiting
  *  for more. `start`: a run's open, watched until its composer is seen. `open`:
- *  the questions its hooks have open. */
-export function watchQuestionScreen(sessionId: string, deps: QuestionWatchDeps, how: { now?: boolean; start?: boolean; open?: number } = {}): void {
+ *  the questions its hooks have open. `unheard`: with `start`, a session this
+ *  app did not start. */
+export function watchQuestionScreen(sessionId: string, deps: QuestionWatchDeps, how: { now?: boolean; start?: boolean; open?: number; unheard?: boolean } = {}): void {
   let w = watches.get(sessionId)
   if (!w || how.start) {
     if (w?.timer) clearTimeout(w.timer)
-    w = { deps, state: { start: how.start === true, noneOnce: false, many: false }, armed: true, timer: null, reading: false, cause: 0, drawn: false, redrawn: false, soon: false, misses: 0, unseen: 0, keyAt: Number.NEGATIVE_INFINITY, byKey: null }
+    // What was refused is the session's, so a watch begun again keeps it (#882).
+    const refused = w?.state.refused
+    w = { deps, state: { start: how.start === true, noneOnce: false, many: false, ...(how.unheard ? { unheard: true } : {}), ...(refused ? { refused } : {}) }, armed: true, timer: null, reading: false, cause: 0, drawn: false, redrawn: false, soon: false, misses: 0, unseen: 0, keyAt: Number.NEGATIVE_INFINITY, byKey: null }
     watches.set(sessionId, w)
   }
   w.deps = deps
@@ -169,6 +182,38 @@ export function watchQuestionScreen(sessionId: string, deps: QuestionWatchDeps, 
     w.soon = true
     schedule(sessionId, w)
   }
+}
+
+/** A session's watch state, to remember what a later look goes by (#882). With
+ *  `make`, a session that has no watch is given one that reads nothing until a
+ *  look is asked for. */
+export function questionWatchState(sessionId: string, make?: QuestionWatchDeps): QuestionWatchState | undefined {
+  if (make && !watches.has(sessionId)) {
+    watchQuestionScreen(sessionId, make)
+    watches.get(sessionId)!.armed = false
+  }
+  return watches.get(sessionId)?.state
+}
+
+/** A hook has told of a question in this session: its events are heard from now
+ *  on, so the watch of a session this app did not start raises none of its
+ *  screen's own any more, and goes once no question waits. */
+export function questionHooksHeard(sessionId: string): void {
+  const state = watches.get(sessionId)?.state
+  if (!state?.unheard) return
+  state.unheard = false
+  state.start = false
+}
+
+/** The one door for a session this app did not start and now shows: taken over,
+ *  or attached to on another machine. attention-source.ts plugs it in; its
+ *  callers need this module alone, and nothing thrown behind it reaches them. */
+let keptDoor: ((sessionId: string) => void) | null = null
+export function setKeptScreenDoor(door: ((sessionId: string) => void) | null): void {
+  keptDoor = door
+}
+export function watchKeptScreen(sessionId: string): void {
+  try { keptDoor?.(sessionId) } catch { /* never into a take-over or an attach */ }
 }
 
 /** A terminal's focus reports: what the window sends on its own, no key. */
@@ -198,9 +243,11 @@ export function questionScreenOutput(sessionId: string): void {
 }
 setSessionOutputScreenWatch(questionScreenOutput)
 
-/** No question waits any more: the watch goes, unless a run's start is watched. */
+/** No question waits any more: the watch goes, unless a run's start is watched
+ *  or something refused may still put a box up. */
 export function stopQuestionWatch(sessionId: string): void {
-  if (watches.get(sessionId)?.state.start) return
+  const state = watches.get(sessionId)?.state
+  if (state?.start || state?.refused) return
   forgetQuestionWatch(sessionId)
 }
 

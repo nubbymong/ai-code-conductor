@@ -76,7 +76,7 @@ import type { PromptButtonResult, SubmitNotSentWhy } from '../../shared/types'
 import { claudeNotReadyWhyOf, type ClaudeNotReadyWhy } from '../../shared/claude-screen'
 import { sessionCapabilities } from './session-capabilities'
 import {
-  RESENDABLE_CAUSES, TOAST_WORDS, alreadySent, missHint, notDeliveredTo, sessionsWord, sentAndTyped, sentTo, someSentWithout, typedInto, waitingFor, waitingForMany,
+  RESENDABLE_CAUSES, TOAST_WORDS, alreadySent, missHint, notDeliveredTo, notDeliveredToName, sessionsWord, sentAndTyped, sentTo, someSentWithout, typedInto, waitingFor, waitingForMany,
   type MissCause, type ToastTone,
 } from './tab-toast-words'
 import { PROVIDER_NAMES } from '../provider-names'
@@ -386,13 +386,13 @@ export interface BroadcastMiss {
 
 /** No session missed yet. */
 const noMisses = (): BroadcastTally['missed'] => ({
-  busy: 0, working: 0, ended: 0, question: 0, 'not-found': 0, starting: 0, 'vim-mode': 0, 'scrolled-back': 0, 'text-at-prompt': 0, 'too-tall': 0, 'not-drawn': 0, refused: 0,
+  busy: 0, working: 0, ended: 0, question: 0, list: 0, 'not-found': 0, starting: 0, 'vim-mode': 0, 'scrolled-back': 0, 'text-at-prompt': 0, 'too-tall': 0, 'not-drawn': 0, refused: 0,
 })
 
 /** #853: what was in the way of a text not sent, by the why word of a
  *  session that takes a text into a running turn. */
 const WHY_CAUSE: Readonly<Record<SubmitNotSentWhy, MissCause>> = {
-  working: 'working', 'text-at-prompt': 'text-at-prompt', starting: 'starting', unreadable: 'not-found',
+  working: 'working', 'text-at-prompt': 'text-at-prompt', starting: 'starting', list: 'list', 'no-prompt': 'not-found',
 }
 
 /** The why word of an answer, or null for none this window knows. */
@@ -514,6 +514,15 @@ export function waitingName(sessions: readonly BroadcastSession[], ids: readonly
   return names.size === 1 ? [...names][0]! : 'agents'
 }
 
+/** #888: the name on the tab of the one session a send did not reach, or none where it was not exactly one (one that
+ *  may already have it is not counted) or the session is gone from the list. */
+export function loneMissName(sessions: readonly BroadcastChoiceSession[], t: Pick<BroadcastTally, 'misses'>): string | undefined {
+  const none = t.misses.filter((m) => m.cause !== 'maybe-sent')
+  if (none.length !== 1) return undefined
+  const s = sessions.find((x) => x.id === none[0]!.id)
+  return s?.customName?.trim() || s?.label || undefined
+}
+
 /**
  * The one note the pressed tab shows (#399 Q3), in the toast's words.
  * Every session took it: "Sent to 8 sessions" (tone ok),
@@ -531,8 +540,10 @@ export function waitingName(sessions: readonly BroadcastSession[], ids: readonly
  * press says nothing then. #853: while a session's text waits for its turn
  * to end, "Waiting for <name>" with what the others did beside it, or, beside
  * a miss, how many wait. `name`: the waiting sessions' assistant.
+ * `missedName` (#888, loneMissName): the one session that got nothing, named
+ * in place of the count.
  */
-export function broadcastNote(t: BroadcastTally, name = 'agents'): BroadcastNote | null {
+export function broadcastNote(t: BroadcastTally, name = 'agents', missedName?: string): BroadcastNote | null {
   if (t.total === 0) return { text: TOAST_WORDS.noSession, tone: 'info' }
   if (t.repeats === t.total) return null
   const missed = missedCount(t)
@@ -545,7 +556,8 @@ export function broadcastNote(t: BroadcastTally, name = 'agents'): BroadcastNote
     // A session that may already have it is not one it was "not delivered" to.
     const none = missed - (t.missed['maybe-sent'] ?? 0)
     if (none === 0 && !waiting && !t.leftOut) return { text: TOAST_WORDS.mayBeSent, hint: sessionsWord(missed), tone: 'error' }
-    return { text: none === 0 ? TOAST_WORDS.mayBeSent : notDeliveredTo(none), hint: hint.join(', '), tone: resendable ? 'needs' : 'error' }
+    const notReached = none === 1 && missedName ? notDeliveredToName(missedName) : notDeliveredTo(none)
+    return { text: none === 0 ? TOAST_WORDS.mayBeSent : notReached, hint: hint.join(', '), tone: resendable ? 'needs' : 'error' }
   }
   if (waiting) {
     const done: string[] = []

@@ -4,7 +4,7 @@
 // can't survive being copied across N homes, so the per-session-home model forced a
 // re-auth on resume. These tests cover the new pieces:
 //   - cleanupSessionHomes(): one-time migration that salvages the freshest live token
-//     out of the retiring per-session homes into the profile home + canonical, then
+//     out of the retiring per-session homes into the profile home, then
 //     KEEPS each home and re-points its shared dirs at the canonical store (upgrade
 //     guard) -- it never deletes the homes or any junction target.
 //   - backupProfileHomeToCanonical(): email-guarded so a /login that switches a shared
@@ -19,7 +19,6 @@ import {
   getProfileConfigDir, getAccountIdentityDir, getSessionHomesRoot,
   readCanonicalIdentityEmail, readProfileAccountEmail, listProfiles,
   backupProfileHomeToCanonical, captureDetectedAccount, cleanupSessionHomes,
-  restoreProfileHomeFromCanonical,
 } from '../../src/main/account-profiles'
 
 let base: string; let resourcesDir: string; let sharedRoot: string
@@ -31,17 +30,22 @@ beforeEach(() => {
 })
 afterEach(() => { _setRootsForTest(null); fs.rmSync(base, { recursive: true, force: true }) })
 
+/** A .claude.json carrying the home's sign-in name as a mark, so a case can tell which one was copied. */
+function claudeJson(email: string, oauth: object): string {
+  return JSON.stringify({ oauthAccount: { emailAddress: email }, mark: (oauth as { refreshToken?: string }).refreshToken })
+}
+
 function writeProfileHome(profileId: string, email: string, oauth: object) {
   const home = getProfileConfigDir(profileId)
   fs.mkdirSync(path.join(home, '.claude'), { recursive: true })
-  fs.writeFileSync(path.join(home, '.claude.json'), JSON.stringify({ oauthAccount: { emailAddress: email } }))
+  fs.writeFileSync(path.join(home, '.claude.json'), claudeJson(email, oauth))
   fs.writeFileSync(path.join(home, '.claude', '.credentials.json'), JSON.stringify({ claudeAiOauth: oauth }))
 }
 
 function writeSessionHome(sessionId: string, email: string, oauth: object) {
   const home = path.join(getSessionHomesRoot(), sessionId)
   fs.mkdirSync(path.join(home, '.claude'), { recursive: true })
-  fs.writeFileSync(path.join(home, '.claude.json'), JSON.stringify({ oauthAccount: { emailAddress: email } }))
+  fs.writeFileSync(path.join(home, '.claude.json'), claudeJson(email, oauth))
   fs.writeFileSync(path.join(home, '.claude', '.credentials.json'), JSON.stringify({ claudeAiOauth: oauth }))
 }
 
@@ -49,9 +53,13 @@ function homeRefreshToken(profileId: string): string {
   const raw = fs.readFileSync(path.join(getProfileConfigDir(profileId), '.claude', '.credentials.json'), 'utf8')
   return JSON.parse(raw).claudeAiOauth.refreshToken
 }
-function canonRefreshToken(profileId: string): string {
-  const raw = fs.readFileSync(path.join(getAccountIdentityDir(profileId), '.credentials.json'), 'utf8')
-  return JSON.parse(raw).claudeAiOauth.refreshToken
+/** The mark of the identity copy. */
+function canonMark(profileId: string): string {
+  return JSON.parse(fs.readFileSync(path.join(getAccountIdentityDir(profileId), '.claude.json'), 'utf8')).mark
+}
+/** No sign-in is kept beside an account. */
+function noIdentitySignIn(profileId: string): void {
+  expect(fs.existsSync(path.join(getAccountIdentityDir(profileId), '.credentials.json'))).toBe(false)
 }
 
 describe('cleanupSessionHomes (UPGRADE GUARD: salvage creds, then keep + re-point, never delete)', () => {
@@ -59,16 +67,13 @@ describe('cleanupSessionHomes (UPGRADE GUARD: salvage creds, then keep + re-poin
     try { return fs.lstatSync(p).isSymbolicLink() } catch { return false }
   }
 
-  it('salvages the freshest live token into the profile home + canonical, and KEEPS each home re-pointed to canonical', () => {
+  it('salvages the freshest live token into the profile home, and KEEPS each home re-pointed to canonical', () => {
     const p = createProfile('Live')
     upsertProfile({ ...p, accountEmail: 'live@x.com' })
-    // Profile home + canonical hold the STALE seed (this is the dead token that
-    // caused re-auth). Two retired session homes hold the live, diverged tokens.
+    // The profile home holds the STALE seed (this is the dead token that caused
+    // re-auth). Two retired session homes hold the live, diverged tokens.
     writeProfileHome(p.id, 'live@x.com', { expiresAt: 1000, refreshToken: 'stale-seed' })
-    writeCanonicalIdentity(p.id, {
-      claudeJson: JSON.stringify({ oauthAccount: { emailAddress: 'live@x.com' } }),
-      credentials: JSON.stringify({ claudeAiOauth: { expiresAt: 1000, refreshToken: 'stale-seed' } }),
-    })
+    writeCanonicalIdentity(p.id, { claudeJson: claudeJson('live@x.com', { refreshToken: 'stale-seed' }) })
     writeSessionHome('s1', 'live@x.com', { expiresAt: 3000, refreshToken: 'mid' })
     writeSessionHome('s2', 'live@x.com', { expiresAt: 9000, refreshToken: 'freshest' })
 
@@ -76,7 +81,8 @@ describe('cleanupSessionHomes (UPGRADE GUARD: salvage creds, then keep + re-poin
 
     // Credential salvage unchanged: freshest token wins.
     expect(homeRefreshToken(p.id)).toBe('freshest')
-    expect(canonRefreshToken(p.id)).toBe('freshest')
+    expect(canonMark(p.id)).toBe('freshest')
+    noIdentitySignIn(p.id)
     // UPGRADE GUARD: homes are KEPT so a resumed session that still names
     // account-homes\<sessionId>\... keeps resolving (the divergence fix).
     expect(fs.existsSync(getSessionHomesRoot())).toBe(true)
@@ -146,16 +152,14 @@ describe('backupProfileHomeToCanonical (email-guarded)', () => {
     backupProfileHomeToCanonical(p.id)
 
     expect(readCanonicalIdentityEmail(p.id)).toBe('a@x.com')
-    expect(canonRefreshToken(p.id)).toBe('fresh')
+    expect(canonMark(p.id)).toBe('fresh')
+    noIdentitySignIn(p.id)
   })
 
   it('SKIPS backup when the home drifted to a different account (protects canonical)', () => {
     const p = createProfile('X')
     upsertProfile({ ...p, accountEmail: 'orig@x.com' })
-    writeCanonicalIdentity(p.id, {
-      claudeJson: JSON.stringify({ oauthAccount: { emailAddress: 'orig@x.com' } }),
-      credentials: JSON.stringify({ claudeAiOauth: { refreshToken: 'orig' } }),
-    })
+    writeCanonicalIdentity(p.id, { claudeJson: claudeJson('orig@x.com', { refreshToken: 'orig' }) })
     // A /login switched the SHARED home to a different account.
     writeProfileHome(p.id, 'switched@y.com', { refreshToken: 'switched' })
 
@@ -163,7 +167,7 @@ describe('backupProfileHomeToCanonical (email-guarded)', () => {
 
     // Canonical must NOT have been clobbered by the switch.
     expect(readCanonicalIdentityEmail(p.id)).toBe('orig@x.com')
-    expect(canonRefreshToken(p.id)).toBe('orig')
+    expect(canonMark(p.id)).toBe('orig')
   })
 
   it('still backs up a first capture when the profile has no accountEmail yet', () => {
@@ -184,10 +188,7 @@ describe('backupProfileHomeToCanonical (email-guarded)', () => {
   it('SKIPS backup when the home .claude.json has no email but the profile has a known account', () => {
     const p = createProfile('X')
     upsertProfile({ ...p, accountEmail: 'good@x.com' })
-    writeCanonicalIdentity(p.id, {
-      claudeJson: JSON.stringify({ oauthAccount: { emailAddress: 'good@x.com' } }),
-      credentials: JSON.stringify({ claudeAiOauth: { refreshToken: 'good' } }),
-    })
+    writeCanonicalIdentity(p.id, { claudeJson: claudeJson('good@x.com', { refreshToken: 'good' }) })
     // A .claude.json exists but has no parseable oauthAccount.emailAddress
     // (an in-progress/corrupt login). It must not clobber the good canonical.
     const home = getProfileConfigDir(p.id)
@@ -198,22 +199,7 @@ describe('backupProfileHomeToCanonical (email-guarded)', () => {
     backupProfileHomeToCanonical(p.id)
 
     expect(readCanonicalIdentityEmail(p.id)).toBe('good@x.com')
-    expect(canonRefreshToken(p.id)).toBe('good')
-  })
-})
-
-describe('restoreProfileHomeFromCanonical', () => {
-  it('restores home identity from canonical and returns true; false when no canonical', () => {
-    const p = createProfile('P')
-    expect(restoreProfileHomeFromCanonical(p.id)).toBe(false) // no canonical yet
-    writeCanonicalIdentity(p.id, {
-      claudeJson: JSON.stringify({ oauthAccount: { emailAddress: 'a@x.com' } }),
-      credentials: '{"token":"t"}',
-    })
-    // Pollute the home (a /login switch), then restore.
-    fs.writeFileSync(path.join(getProfileConfigDir(p.id), '.claude.json'), JSON.stringify({ oauthAccount: { emailAddress: 'polluted@x.com' } }))
-    expect(restoreProfileHomeFromCanonical(p.id)).toBe(true)
-    expect(readProfileAccountEmail(p.id)).toBe('a@x.com')
+    expect(canonMark(p.id)).toBe('good')
   })
 })
 
@@ -221,10 +207,7 @@ describe('captureDetectedAccount (reads the shared profile home)', () => {
   it('captures a switched account out of the profile home into a fresh profile', () => {
     const src = createProfile('Live')
     upsertProfile({ ...src, accountEmail: 'live@x.com' })
-    writeCanonicalIdentity(src.id, {
-      claudeJson: JSON.stringify({ oauthAccount: { emailAddress: 'live@x.com' } }),
-      credentials: JSON.stringify({ claudeAiOauth: { refreshToken: 'livetok' } }),
-    })
+    writeCanonicalIdentity(src.id, { claudeJson: JSON.stringify({ oauthAccount: { emailAddress: 'live@x.com' } }) })
     // A /login wrote a new, unknown account into the SHARED profile home.
     writeProfileHome(src.id, 'icloud@x.com', { refreshToken: 'ictok' })
 
@@ -236,6 +219,8 @@ describe('captureDetectedAccount (reads the shared profile home)', () => {
     expect(np!.isPrimary).not.toBe(true)
     expect(readProfileAccountEmail(np!.id)).toBe('icloud@x.com')
     expect(readCanonicalIdentityEmail(np!.id)).toBe('icloud@x.com')
+    noIdentitySignIn(np!.id)
+    noIdentitySignIn(src.id)
     expect(listProfiles().length).toBe(2)
   })
 

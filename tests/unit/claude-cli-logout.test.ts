@@ -34,6 +34,7 @@ import * as os from 'node:os'
 import { join } from 'node:path'
 import { composeProviders } from '../../src/main/providers/compose'
 import type { ClaudeCliAuthRun, ClaudeCliAuthRunner } from '../../src/main/account-web/claude-cli-auth'
+import { withKeptFolders } from '../helpers/kept-login-path'
 
 type ExecCb = (err: Error | null, res?: { stdout: string; stderr: string }) => void
 const execCalls: string[][] = []
@@ -42,7 +43,7 @@ vi.mock('node:child_process', () => ({
   execFile: (cmd: string, args: string[], opts: unknown, cb: ExecCb) => { execCalls.push([cmd, ...args]); return execFileImpl(cmd, args, opts, cb) },
 }))
 const logs = vi.hoisted(() => ({ info: [] as string[] }))
-vi.mock('../../src/main/debug-logger', () => ({ logInfo: (m: string) => { logs.info.push(m) }, logWarn: vi.fn(), logError: vi.fn(), logDebug: vi.fn() }))
+vi.mock('../../src/main/debug-logger', () => ({ logInfo: (m: string) => { logs.info.push(m) }, logWarn: vi.fn(), logError: vi.fn() }))
 const gateSeam = vi.hoisted(() => ({ refuse: false }))
 vi.mock('../../src/main/managed-launch-diagnostics', async (importOriginal) => {
   const real = await importOriginal<typeof import('../../src/main/managed-launch-diagnostics')>()
@@ -185,6 +186,13 @@ describe('logoutClaudeCli: the CLI\'s own sign-out in exactly this profile\'s ho
     }
     // The sign-out and its status read went through the runner, not by name through a shell.
     expect(authShellRuns()).toEqual([])
+  })
+
+  it('off Windows the sign-out and its status read get the folders the login shell gave, behind their own', async () => {
+    const runner = fakeRunner()
+    await withKeptFolders(() => logoutClaudeCli(ID, { runner }))
+    expect(runner.calls).toHaveLength(2)
+    for (const c of runner.calls) expect(c.env.PATH).toContain(':/opt/ccc-nodes/bin')
   })
 
   it('without an executable discovery proved, or with one the runner cannot start, nothing runs (cli-unavailable)', async () => {

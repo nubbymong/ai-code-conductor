@@ -39,6 +39,7 @@ vi.mock('../../../src/renderer/stores/accountProfilesStore', () => ({
 import GlobalLogsView from '../../../src/renderer/components/GlobalLogsView'
 import { LogsSettings } from '../../../src/renderer/components/settings/LogsSettings'
 import { LogSupervisor } from '../../../src/main/logging/log-supervisor'
+import { createServicesPublisher, SERVICES_FLIP_HOLD_MS } from '../../../src/main/services/service-registry'
 import { FakeTranscriptsWorkerTransport } from '../../../src/main/logging/log-worker-transport'
 import type { FromTranscriptsWorker } from '../../../src/main/logging/log-worker-transport'
 import type { ForkedTranscriptsWorker } from '../../../src/main/logging/fork-transcripts-worker'
@@ -87,6 +88,8 @@ describe('Transcripts that answers nothing: named, said everywhere, and brought 
     kids.length = 0
     answering = false
     useTitleStatusStore.setState({ snap: null })
+    // As main: the supervisor says its row changed, and the one publisher sends the window what flipped.
+    const publisher = createServicesPublisher({ picture: () => sup.getDiagnosticsSnapshot(), send: (snap) => useTitleStatusStore.setState({ snap }) })
     sup = new LogSupervisor({
       forkChild: (): ForkedTranscriptsWorker => {
         const t = new FakeTranscriptsWorkerTransport()
@@ -98,9 +101,7 @@ describe('Transcripts that answers nothing: named, said everywhere, and brought 
         return { transport: t, kill: () => {}, onExit: () => {}, pid: () => 4242 }
       },
       dbPath: '/tmp/fake-transcripts.db',
-      emit: (channel, payload) => {
-        if (channel === IPC.SERVICE_HEALTH_UPDATE) useTitleStatusStore.setState({ snap: payload as DiagnosticsSnapshot })
-      },
+      emit: (channel) => { if (channel === IPC.SERVICE_HEALTH_UPDATE) publisher.changed() },
       now: () => Date.now(),
     })
     sup.start()
@@ -174,6 +175,8 @@ describe('Transcripts that answers nothing: named, said everywhere, and brought 
     const first = kids.length
     await act(async () => { (wait.querySelector('[data-testid="wait-action"]') as HTMLElement).click() })
     expect(kids.length).toBe(first + 1)
+    // The flip before it was at this same moment of the test's clock: the publisher sends this one a quarter second on.
+    await advance(SERVICES_FLIP_HOLD_MS)
     expect(logging().state).toBe('restarting')
     expect(serviceState(logging()).word).toBe('restarting')
     await advance(400)
@@ -218,13 +221,14 @@ describe('Transcripts that answers nothing: named, said everywhere, and brought 
     const first = kids.length
     await act(async () => { onScreen('settings-logs-restart')!.click() })
     expect(kids.length).toBe(first + 1)
+    await advance(SERVICES_FLIP_HOLD_MS)
     expect(logging().state).toBe('restarting')
     expect(onScreen('settings-logs-size')!.textContent).toBe('Restarting')
     expect(onScreen('settings-logs-restart')).toBeNull()
     // the new process comes up: the Size line reads the size again by itself
     answering = true
     await act(async () => { kids[kids.length - 1].t.emitToMain({ type: 'ready' } as FromTranscriptsWorker) })
-    await advance(0)
+    await advance(SERVICES_FLIP_HOLD_MS)
     await act(async () => { serve(kids[kids.length - 1]) })
     await advance(0)
     expect(onScreen('settings-logs-size')!.textContent).not.toMatch(/Not answering|Restarting|Unavailable/)

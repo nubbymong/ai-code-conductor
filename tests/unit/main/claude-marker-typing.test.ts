@@ -7,7 +7,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import type { ClaudeMarkerAnswer, ClaudeMarkerAsk, ClaudeMarkerMode } from '../../../src/shared/types'
 import { CLAUDE_MARKER_REFUSED } from '../../../src/shared/canvas-marker-line'
 
-vi.mock('../../../src/main/debug-logger', () => ({ logInfo: () => {}, logWarn: () => {}, logError: () => {}, logDebug: () => {} }))
+vi.mock('../../../src/main/debug-logger', () => ({ logInfo: () => {}, logWarn: () => {}, logError: () => {} }))
 
 const T = await import('../../../src/main/canvas/claude-marker-typing')
 const { DecisionInbox, decisionKeyOf } = await import('../../../src/main/canvas/decision-inbox')
@@ -337,6 +337,14 @@ describe('the request to the renderer', () => {
   })
 })
 
+// #880 with #882: an answer says what the app may type by, and whether a box stands above the prompt; both are kept.
+describe('an answer of the window', () => {
+  it('keeps the words for typing and the box above the prompt', async () => {
+    T.setClaudeMarkerSender((ask) => { queueMicrotask(() => T.resolveClaudeMarkerAnswer({ requestId: ask.requestId, ok: false, takes: true, draft: true, turn: true, aboveComposer: true })); return true })
+    expect(await T.askClaudePrompt('s1', 'read', '', 'm1')).toMatchObject({ ok: false, takes: true, draft: true, turn: true, aboveComposer: true })
+  })
+})
+
 describe('queueClaudeMarkerLine', () => {
   /** A renderer whose screen reads ready when `ready` is true; records types. */
   function renderer() {
@@ -369,6 +377,38 @@ describe('queueClaudeMarkerLine', () => {
     await vi.advanceTimersByTimeAsync(5_000)
     expect(r.typed.filter((t) => t.startsWith('s1:'))).toEqual(['s1:one', 's1:two'])
     expect(r.typed).toContain('s2:other')
+  })
+
+  // #880: a note held while a turn runs says so in its tab, once, in a tab that sends no turn events too.
+  it('tells that a held marker waits for a turn, once, and nothing for another reason', async () => {
+    vi.useFakeTimers()
+    let turn = false
+    T.setClaudeMarkerSender((ask) => {
+      queueMicrotask(() => T.resolveClaudeMarkerAnswer({ requestId: ask.requestId, ok: false, reason: 'held', ...(turn ? { turn: true } : {}) }))
+      return true
+    })
+    const told: string[] = []
+    T.queueClaudeMarkerLine('s1', 'one', () => true, undefined, undefined, undefined, (over?: boolean) => told.push(over ? 'over' : 's1'))
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(told).toEqual([])
+    turn = true
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect(told).toEqual(['s1'])
+    // Typed at the ready prompt: the word is taken back.
+    T.setClaudeMarkerSender((ask) => { queueMicrotask(() => T.resolveClaudeMarkerAnswer({ requestId: ask.requestId, ok: true })); return true })
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect(told).toEqual(['s1', 'over'])
+  })
+
+  it('one given back to the queue says it still waits, not that it is over', async () => {
+    vi.useFakeTimers()
+    T.setClaudeMarkerHoldAgain(() => true)
+    T.setClaudeMarkerSender((ask) => { queueMicrotask(() => T.resolveClaudeMarkerAnswer({ requestId: ask.requestId, ok: false, reason: 'held' })); return true })
+    const told: boolean[] = []
+    T.queueClaudeMarkerLine('s1', 'one', () => true, undefined, undefined, undefined, (over?: boolean) => told.push(over === true))
+    T.noteClaudeMarkerTurnBegun('s1')
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(told).toEqual([false])
   })
 
   it('a marker whose run ended, or whose session was forgotten, is never typed', async () => {

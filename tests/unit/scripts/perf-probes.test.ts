@@ -83,6 +83,22 @@ describe('the bridge counters in the app window', () => {
     expect(r.react).toBeNull()
   })
 
+  // DRAW43: how the output of one piece reaches the window shows in how soon each message follows the one before.
+  it('counts, per session, the terminal data messages that came within 1, 4 and 17 ms of the one before', () => {
+    const { win, emit } = bridgeStub()
+    let now = 0
+    win.performance = { now: () => now }
+    P.installBridgeProbe(win, ['a', 'b'])
+    // a: the first, then 0.5 ms, 2 ms, 16 ms, 17 ms and 40 ms after the one before; b between them counts on its own.
+    for (const [at, id] of [[100, 'a'], [100.5, 'a'], [101, 'b'], [102.5, 'a'], [118.5, 'a'], [135.5, 'a'], [175.5, 'a'], [200, 'b']] as Array<[number, string]>) {
+      now = at
+      emit('data:' + id, 'x')
+    }
+    const r = P.readPageProbes(win)
+    expect(r.bridge!.gaps).toEqual({ a: { under1: 1, under4: 2, under17: 3 }, b: { under1: 0, under4: 0, under17: 0 } })
+    expect(r.bridge!.data.a).toEqual({ n: 6, chars: 6 })
+  })
+
   it('installs once: a second call adds only the sessions it has not seen, never a second listener', () => {
     const { win, listeners } = bridgeStub()
     P.installBridgeProbe(win, ['a'])
@@ -186,10 +202,31 @@ describe("main's counted .claude.json reads", () => {
     expect(fsMod.readFileSync('/home/a/.CLAUDE.json', 'utf8')).toHaveLength(100)
     expect(fsMod.readFileSync('C:\\stage\\settings.json', 'utf8')).toHaveLength(100)
     expect(fsMod.readFileSync('C:\\stage\\x.claude.json.bak')).toHaveLength(3)
-    expect(P.readMainProbe(g)!.claudeJson).toEqual({ reads: 2, bytes: 200, ms: 5 })
+    expect(P.readMainProbe(g)!.claudeJson).toEqual({ reads: 2, bytes: 200, ms: 5, offThread: 0 })
     expect(seen.map((s) => s.file)).toEqual(['C:\\stage\\acct\\.claude.json', '/home/a/.CLAUDE.json', 'C:\\stage\\settings.json', 'C:\\stage\\x.claude.json.bak'])
     expect(seen[0].rest).toEqual(['utf8'])
     expect(seen[0].self).toBe(fsMod)
+  })
+
+  // 2.1.3-beta.43: the account identity poll reads with fs.promises.readFile. Counted, or an after figure reads 0
+  // and proves nothing.
+  it('counts an off-thread read of a .claude.json too, with its bytes, and adds no thread time for it', async () => {
+    const { fsMod } = fsStub()
+    const asked: string[] = []
+    fsMod.promises = { readFile: async (file: string) => { asked.push(file); if (file.includes('gone')) throw new Error('ENOENT'); return 'x'.repeat(300) } }
+    const g: Record<string, any> = {}
+    let t = 0
+    P.installMainProbe(fsMod, g, () => (t += 2.5))
+    await expect(fsMod.promises.readFile('C:\\stage\\acct\\.claude.json', 'utf8')).resolves.toHaveLength(300)
+    await expect(fsMod.promises.readFile('C:\\stage\\settings.json')).resolves.toHaveLength(300)
+    await expect(fsMod.promises.readFile('C:\\gone\\.claude.json')).rejects.toThrow('ENOENT')
+    expect(P.readMainProbe(g)!.claudeJson).toEqual({ reads: 1, bytes: 300, ms: 0, offThread: 1 })
+    expect(asked).toHaveLength(3)
+    const snap = (at: number, claudeJson: { reads: number; bytes: number; ms: number; offThread: number }) => ({ t: at, probe: { installedAt: 1, claudeJson } })
+    const r = Q.identityReadRates(snap(0, { reads: 0, bytes: 0, ms: 0, offThread: 0 }), snap(60_000, { reads: 5, bytes: 5 * 1024, ms: 8, offThread: 3 }))!
+    expect(r.reads).toBe(5)
+    expect(r.msPerRead, 'over the two reads that held the thread').toBe(4)
+    expect(Q.identityReadRates(snap(0, { reads: 0, bytes: 0, ms: 0, offThread: 0 }), snap(60_000, { reads: 3, bytes: 0, ms: 0, offThread: 3 }))!.msPerRead).toBeNull()
   })
 
   it('wraps once however often it is installed', () => {
@@ -228,6 +265,18 @@ describe('the rates from two readings', () => {
     expect(r.dataSessions).toBe(2)
     expect(r.dataCallsPerSessionPerSec).toBeCloseTo(15, 9)
     expect(r.dataKbPerSessionPerSec).toBeCloseTo(10, 9)
+  })
+
+  it('turns the gap counts into messages a second a session that came within 1, 4 and 17 ms of the one before', () => {
+    const at = (n: number, under1: number, under4: number, under17: number) => ({ installedAt: 1, health: { n: 0, chars: 0, max: 0 }, status: { n: 0, bySession: {} }, data: { s1: { n, chars: 0 }, s2: { n, chars: 0 } }, gaps: { s1: { under1, under4, under17 }, s2: { under1: 0, under4: 0, under17: 0 } } })
+    const r = Q.bridgeRates(reading(0, at(0, 0, 0, 0)), reading(10_000, at(400, 100, 120, 160)))
+    expect(r.dataCallsPerSessionPerSec).toBeCloseTo(40, 9)
+    expect(r.dataUnder1PerSessionPerSec).toBeCloseTo(5, 9)
+    expect(r.dataUnder4PerSessionPerSec).toBeCloseTo(6, 9)
+    expect(r.dataUnder17PerSessionPerSec).toBeCloseTo(8, 9)
+    // A reading with no gap counts gives none, never zero.
+    const bare = { installedAt: 1, health: { n: 0, chars: 0, max: 0 }, status: { n: 0, bySession: {} }, data: { s1: { n: 0, chars: 0 } } }
+    expect(Q.bridgeRates(reading(0, bare), reading(10_000, bare)).dataUnder1PerSessionPerSec).toBeNull()
   })
 
   it('gives no figure across a reload (installed again) or with no time between the readings', () => {
@@ -690,6 +739,15 @@ describe('the lines added to app.log, and their commonest shapes', () => {
     expect(AL.shapeOf('[2026-12-17T10:00:01.123Z] [INFO] [hooks] feed ok sid=a1b2c3d4e5f60718293a4b5c took 12 ms path=C:\\Users\\x\\data\\app.log')).toBe('[INFO] [hooks] feed ok sid=<id> took # ms path=<path>')
     expect(AL.shapeOf('2026-12-17 10:00:01 WARN the agent turn 7 reads open again')).toBe('WARN the agent turn # reads open again')
     expect(AL.shapeOf('x'.repeat(300)).length).toBeLessThanOrEqual(120)
+  })
+
+  it('leaves out the fields a line ends with, so one event is one shape whichever tab it is about', () => {
+    const exit = (id: string, fields: string) => AL.shapeOf(line(1, `[pty] Session ${id} exited | ${fields}`))
+    const one = exit('2f48bd02c1a94e7755d03b1a', 'machine="Build box" config="C:\\work\\shop" start=3 session=2f48bd02 account=Work feature=sessions.terminal')
+    expect(one).toBe('[INFO] [pty] Session <id> exited')
+    expect(exit('9ac1ffeec1a94e7755d03b1a', 'machine=this-computer session=9ac1ffee account=Home feature=sessions.terminal')).toBe(one)
+    // A bar that begins no field is the line's own words.
+    expect(AL.shapeOf(line(1, 'a table | with | bars'))).toBe('[INFO] a table | with | bars')
   })
 
   it('counts the lines added since it began, and ranks the commonest shapes', () => {

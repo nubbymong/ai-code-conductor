@@ -127,6 +127,12 @@ describe('formatSentinelReportText', () => {
     expect(formatSentinelReportText(snap({ lastAnalysisNote: '  ' }), CLAUDE)).not.toContain('Note:')
   })
 
+  it('a model list that could not be read is said, with no count and nothing called covered', () => {
+    const text = formatSentinelReportText(snap({ harnesses: { claude: rec({ modelsUnread: true }) } }), CLAUDE)
+    expect(text.split('\n')).toContain('Models: could not be read')
+    expect(text).not.toContain('covered')
+  })
+
   it('a check that could not run says why; untested and new models say so', () => {
     const text = formatSentinelReportText(snap({ harnesses: { claude: rec({ failed: 'limit', checkedAt: null, installed: '2.1.178', versionState: 'untested', modelsFound: 6, modelsKnown: 4 }) } }), CLAUDE)
     expect(text.split('\n')).toEqual([

@@ -21,7 +21,7 @@ vi.mock('../../src/main/config-manager', () => ({
   saveConfig: (key: string, value: any) => { if (key === 'conductorSecret') h.saved.push(value); return true }
 }))
 vi.mock('../../src/main/debug-logger', () => ({
-  logInfo: vi.fn(), logError: vi.fn(), logDebug: vi.fn(),
+  logInfo: vi.fn(), logError: vi.fn(),
   logWarn: (m: string) => { h.warnings.push(String(m)) }
 }))
 vi.mock('../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => '/res', registerSetupHandlers: () => {} }))

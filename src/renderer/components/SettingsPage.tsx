@@ -30,7 +30,7 @@ import { TokenomicsSettings } from './settings/TokenomicsSettings'
 import { LogsSettings } from './settings/LogsSettings'
 import { BuildIdentityLine } from './BuildIdentityLine'
 import { shortSha } from '../../shared/build-identity'
-import { usesClaude, usesCodex } from '../onboarding/provider-choice'
+import { usesClaude, usesCodex, harnessesInUse } from '../onboarding/provider-choice'
 import { ProviderMark } from './sidebar/Badges'
 import { askConductorProviderChoice } from '../../shared/ask-conductor-provider'
 import { askConductorChoiceShown } from '../lib/askConductorGate'
@@ -41,6 +41,8 @@ import { FOOTER_BARE_LABEL_PROVIDER, footerHiddenLabelsFor } from '../../shared/
 import type { ProviderId } from '../../shared/providers'
 import { SettingsRange } from './SettingsRange'
 import { WaitColumn } from './ui/Waiting'
+import { listRendererProviders, terminalSettingReach, type AssistantTerminalSetting } from '../providers/core'
+import { PROVIDER_NAMES } from '../provider-names'
 declare const __BUILD_TIME__: string
 declare const __BUILD_SHA__: string
 declare const __APP_VERSION__: string
@@ -115,6 +117,18 @@ const TABS: { id: SettingsTab; label: string }[] = [
   { id: 'about', label: 'About' }
 ]
 
+/** #875: under a Terminal switch, which assistants it reaches, from their
+ *  packages' own answers. Shown only where an assistant in use is not reached
+ *  (harnessesInUse, by the settings' own rule). */
+function TerminalReach({ setting }: { setting: AssistantTerminalSetting }) {
+  // One string, so the store hands back the same value until the choice changes.
+  const inUse = useSettingsStore((s) => harnessesInUse(s.settings).join(' ')).split(' ')
+  const assistants = listRendererProviders()
+  if (!assistants.some((d) => inUse.includes(d.id) && d.terminalSettings[setting] !== true)) return null
+  const line = terminalSettingReach(assistants.map((d) => ({ name: PROVIDER_NAMES[d.id] ?? d.shortName, answer: d.terminalSettings[setting] })))
+  return <span className="block text-[10px] text-[var(--text-muted)]" data-testid={`terminal-reach-${setting}`}>{line}</span>
+}
+
 /** With Codex in use, or a Codex session in front: these settings apply to it
  *  too (one status strip for every session). Usage track MP6: a Codex
  *  session's account now shows (the footer names it through the registry),
@@ -123,9 +137,10 @@ const TABS: { id: SettingsTab; label: string }[] = [
  *  conversation's running time), so it names no item a Codex session cannot
  *  fill. */
 function StatuslineCodexBanner() {
-  const activeSession = useSessionStore((s) => s.sessions.find((sess) => sess.id === s.activeSessionId))
+  // The provider alone, as that is all this note reads: a tick of figures draws nothing here.
+  const activeProvider = useSessionStore((s) => s.sessions.find((sess) => sess.id === s.activeSessionId)?.provider)
   const codexOn = useSettingsStore((s) => usesCodex(s.settings))
-  const isCodex = (activeSession?.provider ?? 'claude') === 'codex'
+  const isCodex = (activeProvider ?? 'claude') === 'codex'
   if (!isCodex && !codexOn) return null
   return (
     <div className="rounded-md bg-blue/10 border border-blue/30 p-3 mb-3 text-sm text-blue" data-testid="statusline-codex-note">
@@ -200,25 +215,10 @@ export default function SettingsPage({ initialTab, initialSection, tabRequest, o
     if (initialTab) setActiveTab(initialTab)
     setRevealLogs(initialSection === 'logs' && tabRequest ? tabRequest : 0)
   }, [tabRequest])
-  useEffect(() => {
-    window.electronAPI.debug.isEnabled().then(debugEnabled => {
-      if (debugEnabled !== settings.debugMode) {
-        updateSettings({ debugMode: debugEnabled })
-      }
-    })
-  }, [])
-
   const save = async (updates: Partial<typeof settings>) => {
     // Await the IPC write so any read-after-write (e.g. the main process
     // re-reading settings for an update check) sees the new value.
     await updateSettings(updates)
-    if ('debugMode' in updates) {
-      if (updates.debugMode) {
-        await window.electronAPI.debug.enable()
-      } else {
-        await window.electronAPI.debug.disable()
-      }
-    }
   }
 
   const openDebugFolder = async () => {
@@ -569,8 +569,9 @@ export default function SettingsPage({ initialTab, initialSection, tabRequest, o
                     className="mt-0.5 rounded border-surface1"
                   />
                   <span>
-                    Classic terminal copy/paste
-                    <span className="block text-[10px] text-[var(--text-muted)]">Disables Claude&apos;s mouse mode so selection + right-click copy/paste work the classic way: select text then right-click to copy; with nothing selected, right-click on the input line (the prompt, or the box drawn around it) to paste. A right-click anywhere else in the terminal opens the menu, with Paste in it, so a stray click never pastes. A Codex session can paste by itself on a right-click (see the Feature Guide). Trade-off: you lose Claude&apos;s click-to-expand and scroll-inside-Claude; xterm scrollback + native selection take over. Changes apply to newly-launched sessions.</span>
+                    Select and right-click to copy, instead of the assistant taking the mouse
+                    <span className="block text-[10px] text-[var(--text-muted)]">With nothing selected, a right-click pastes on the input line and opens the menu anywhere else.</span>
+                    <TerminalReach setting="classicTerminalCopyPaste" />
                   </span>
                 </label>
                 <label className="flex items-start gap-2 text-sm text-subtext0 cursor-pointer mt-2">
@@ -581,8 +582,9 @@ export default function SettingsPage({ initialTab, initialSection, tabRequest, o
                     className="mt-0.5 rounded border-surface1"
                   />
                   <span>
-                    Clickable question options (Claude Code)
-                    <span className="block text-[10px] text-[var(--text-muted)]">Claude Code 2.1.195+ renders its multiple-choice questions as clickable targets. Off by default: stray clicks in the terminal could select an answer, so answers stay keyboard-only (type the option number or arrow + Enter); wheel scroll is unaffected. Applies to newly-launched sessions.</span>
+                    Clickable question options
+                    <span className="block text-[10px] text-[var(--text-muted)]">Off by default, so a stray click never picks an answer: type its number, or use the arrows and Enter.</span>
+                    <TerminalReach setting="clickableQuestions" />
                   </span>
                 </label>
                 <label className="flex items-start gap-2 text-sm text-subtext0 cursor-pointer mt-2">
@@ -594,7 +596,8 @@ export default function SettingsPage({ initialTab, initialSection, tabRequest, o
                   />
                   <span>
                     Disable background tasks
-                    <span className="block text-[10px] text-[var(--text-muted)]">Stops a stray Ctrl+B (or /bg) from detaching a session into a background agent and stranding your conversation. On by default. Turn off only if you deliberately use Claude Code background agents. Applies to newly-launched sessions.</span>
+                    <span className="block text-[10px] text-[var(--text-muted)]">Stops a stray Ctrl+B or /bg from moving a session into the background and stranding its conversation.</span>
+                    <TerminalReach setting="disableBackgroundTasks" />
                   </span>
                 </label>
                 {/* 2.1.3-beta.32 (D28): a local Claude Code tab starts inside Windows PowerShell, as before. Off by default. */}
@@ -606,7 +609,10 @@ export default function SettingsPage({ initialTab, initialSection, tabRequest, o
                       onChange={(e) => save({ startClaudeInPowerShell: e.target.checked })}
                       className="mt-0.5 rounded border-surface1"
                     />
-                    <span>Start in PowerShell</span>
+                    <span>
+                      Start in PowerShell
+                      <TerminalReach setting="startClaudeInPowerShell" />
+                    </span>
                   </label>
                 )}
                 {/* 2.1.3-beta.6 (plan section B): the session helper, a preview. */}
@@ -619,7 +625,7 @@ export default function SettingsPage({ initialTab, initialSection, tabRequest, o
                   />
                   <span>
                     Plain terminals through the session helper
-                    <span className="block text-[10px] text-[var(--text-muted)]">Preview, off by default. A Terminal only tab and the partner terminal of a session on this computer start inside the session helper. On Windows they keep running if the app crashes, and come back with their tabs if you open it again within two minutes and resume your sessions. On Windows they also keep running through an app update when you choose Save sessions, if the new version opens within two minutes. Claude Code and Codex sessions have their own switch below, and SSH sessions are not affected. Quitting normally ends them. Applies to terminals opened after the change. The Machines page shows the helper and what it holds.</span>
+                    <span className="block text-[10px] text-[var(--text-muted)]">Preview, off by default. A Terminal only tab and the partner terminal of a session on this computer start inside the session helper. On Windows they keep running if the app crashes, and come back with their tabs if you open it again within two minutes and resume your sessions. On Windows they also keep running through an app update when you choose Keep running, if the new version opens within two minutes. Claude Code and Codex sessions have their own switch below, and SSH sessions are not affected. Quitting normally ends them. Applies to terminals opened after the change. The Machines page shows the helper and what it holds.</span>
                   </span>
                 </label>
                 {/* 2.1.3-beta.7 (plan section A3): agent sessions through the session helper; on by default from 2.1.3-beta.38 (absent reads on, as main reads it). */}
@@ -641,27 +647,13 @@ export default function SettingsPage({ initialTab, initialSection, tabRequest, o
                 </p>
               </Section>
 
-              <Section title="Debug Logging" icon={<path d="M4 4l8 8M4 12l8-8" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />}>
-                <Field label="Verbose Logging">
-                  <div className="flex items-center gap-3">
-                    <Toggle
-                      on={settings.debugMode}
-                      onClick={() => save({ debugMode: !settings.debugMode })}
-                      label="Verbose Logging"
-                    />
-                    <span className={`text-xs font-medium ${settings.debugMode ? 'text-blue' : 'text-[var(--text-muted)]'}`}>
-                      {settings.debugMode ? 'ON' : 'OFF'}
-                    </span>
-                  </div>
-                </Field>
-                <p className="text-[11px] text-[var(--text-muted)] mt-1 leading-relaxed">
-                  Logs PTY input/output, session events, and IPC calls to app.log. Persists across updates.
-                </p>
+              <Section title="App log" icon={<path d="M4 4l8 8M4 12l8-8" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />}>
                 <button
+                  data-testid="settings-open-logs"
                   onClick={openDebugFolder}
-                  className="mt-2 text-[11px] text-blue hover:text-blue/80 transition-colors"
+                  className="text-[11px] text-blue hover:text-blue/80 transition-colors"
                 >
-                  Open log folder
+                  Open logs folder
                 </button>
                 {/* WP2 PR 4, P4.4 (row 56): each Codex account's own log folders */}
                 <AccountLogFoldersPanel />
@@ -699,7 +691,7 @@ export default function SettingsPage({ initialTab, initialSection, tabRequest, o
                   </select>
                 </Field>
                 <p className="text-[11px] text-[var(--text-muted)] mt-1">
-                  Only matters with two or more Claude accounts. Applies when you open the app again and resume your sessions. After an app update where you chose Save sessions, you are not asked: each session keeps the account it was on. Codex sessions keep their own Codex account, and SSH sessions use the remote machine's sign-in.
+                  Only matters with two or more Claude accounts. Applies when you open the app again and resume your sessions. After an app update where you chose Keep running, you are not asked: each session keeps the account it was on. Codex sessions keep their own Codex account, and SSH sessions use the remote machine's sign-in.
                 </p>
               </Section>
             </AccountsSurface>
@@ -1372,7 +1364,6 @@ export function CheckForUpdatesField({ onUpdateRequested, updateBusy }: { onUpda
 const UI_FAMILIES: { key: UiFontFamily; label: string }[] = [
   { key: 'system', label: 'System' },
   { key: 'inter', label: 'Inter' },
-  { key: 'serif', label: 'Serif' },
   { key: 'mono', label: 'Mono' },
 ]
 
