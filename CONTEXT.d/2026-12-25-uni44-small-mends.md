@@ -27,7 +27,7 @@ Commit groups by subject, each red first.
   everywhere and its buttons give the keyboard back.
 - A throwaway account works all of its day and goes inactive at the midnight that
   ends it (Refs #899); on the day its card says Last day, after it Free plan. A
-  day saved by an older version as already applied is applied once more.
+  mark an older version wrote for the day itself counts as not applied.
 - Codex's /usage and /analytics are recorded signed out by the conformance job
   (0.180.0 and later), with what the list rule reads of them.
 - On Codex, a panel such as /status is read as an open list, not as text left at
