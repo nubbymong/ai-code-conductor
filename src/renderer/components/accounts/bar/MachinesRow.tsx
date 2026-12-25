@@ -93,8 +93,8 @@ export function MachinesRow({ accountKey, machines, onSignIn, onAdopt, onOpen, c
             <div key={r.did ?? 'here'} role="listitem" className="flex items-center gap-2 min-h-7 text-[12px] leading-5 min-w-0" data-testid="accounts-machine-row" data-did={r.did ?? ''} data-kind={r.kind}>
               {ticks && r.did !== null
                 ? (
-                  <label className="flex items-center gap-2 min-w-0 cursor-pointer" title={TICK_HOVER} data-testid="accounts-machine-pick">
-                    <input type="checkbox" ref={r.did === firstMachine ? firstTick : undefined} checked={ticks.on.has(r.did)} onChange={(e) => ticks.toggle(r.did!, e.target.checked)} aria-label={useTheTokenOn(r.name)} className="focus-ring shrink-0" data-testid="accounts-machine-tick" />
+                  <label className="flex items-center gap-2 min-w-0 -ml-[21px] cursor-pointer" title={TICK_HOVER} data-testid="accounts-machine-pick">
+                    <input type="checkbox" ref={r.did === firstMachine ? firstTick : undefined} checked={ticks.on.has(r.did)} onChange={(e) => ticks.toggle(r.did!, e.target.checked)} aria-label={useTheTokenOn(r.name)} className="focus-ring shrink-0 w-[13px] h-[13px] m-0" data-testid="accounts-machine-tick" />
                     <span className="truncate min-w-0" style={{ color: 'var(--text-primary)' }} data-testid="accounts-machine-name">{r.name}</span>
                   </label>
                 )
