@@ -8,7 +8,7 @@
  * run's folders are made in a folder of this test's own.
  */
 import { describe, it, expect, afterEach } from 'vitest'
-import { mkdtempSync, mkdirSync, rmSync } from 'fs'
+import { mkdtempSync, mkdirSync, readFileSync, rmSync } from 'fs'
 import { tmpdir } from 'os'
 import { join, resolve } from 'path'
 import { createRequire } from 'module'
@@ -31,7 +31,7 @@ const manyColours = () => {
 }
 
 /** A window that stands still, with `lists` open and `text` on it. */
-function window_({ lists = [] as List[], text = () => 'Sessions' } = {}) {
+function window_({ lists = [] as List[], text = () => 'Sessions', joined = () => [] as string[] } = {}) {
   const page = {
     locator: (css: string) => ({
       filter: () => ({
@@ -44,7 +44,7 @@ function window_({ lists = [] as List[], text = () => 'Sessions' } = {}) {
     evaluate: async (_fn: unknown, args: unknown[]) => (args.length === 3 ? manyColours() : { full: '', part: null }),
   }
   const picture = Buffer.from('a picture of the window')
-  const screen = { reset: () => {}, read: async () => {}, text, unread: () => [] as string[] }
+  const screen = { reset: () => {}, read: async () => {}, text, joined, unread: () => [] as string[] }
   return { page, cam: { still: async () => picture, quick: async () => picture }, screen, read: screen.read, terms: [] as string[] }
 }
 
@@ -54,13 +54,34 @@ const WALK = {
   steps: [{ title: 'One', says: 'It is there.', view: ['all'], acts: [{ do: 'wait' }] }],
 }
 
-async function record(ctx: ReturnType<typeof window_>) {
+/** The folders of one run, in a folder of this test's own. */
+function setUp() {
   const root = mkdtempSync(join(tmpdir(), 'guide-recorder-'))
   made.push(root)
   const dir = join(root, 'rec', 'made-up', 'dark')
   mkdirSync(dir, { recursive: true })
-  return recordWalk({ ...ctx, aside: join(root, 'aside') }, WALK, dir)
+  return { root, dir, aside: join(root, 'aside') }
 }
+
+async function record(ctx: ReturnType<typeof window_>) {
+  const run = setUp()
+  return recordWalk({ ...ctx, aside: run.aside }, WALK, run.dir)
+}
+
+describe('a step’s text', () => {
+  it('a private thing that only a terminal’s joined rows show fails the step, and the run keeps nothing of it', async () => {
+    const ctx = window_({ text: () => '$ cd C:\\Use\nrs\\qrobertson', joined: () => ['$ cd C:\\Users\\qrobertson'] })
+    const run = setUp()
+    await expect(recordWalk({ ...ctx, aside: run.aside }, WALK, run.dir)).rejects.toThrow(/private text/)
+    expect(readFileSync(join(run.dir, '01-text.txt'), 'utf8')).not.toMatch(/robertson/)
+  }, 20000)
+
+  it('a clean step keeps a terminal’s joined rows too, for the later check against the list of names', async () => {
+    const out = setUp()
+    await recordWalk({ ...window_({ joined: () => ['one long line of a terminal'] }), aside: out.aside }, WALK, out.dir)
+    expect(readFileSync(join(out.dir, '01-text.txt'), 'utf8')).toContain('one long line of a terminal')
+  }, 20000)
+})
 
 describe('the lists open in a step’s picture at rest', () => {
   it('are written with the step, by their names and boxes', async () => {
