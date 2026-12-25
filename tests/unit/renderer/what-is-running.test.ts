@@ -432,16 +432,19 @@ describe('the agents of the turn that runs', () => {
   it('one whose end was lost is let go after the time a lost agent has', () => {
     turn('cl')
     starts('a1')
-    for (let t = 0; t < AGENT_LOST_MS; t += 30_000) { hook('cl', 'PreToolUse'); emit('cl'); vi.advanceTimersByTime(30_000) }
+    for (let t = 0; t <= AGENT_LOST_MS; t += 30_000) { hook('cl', 'PreToolUse'); emit('cl'); vi.advanceTimersByTime(30_000) }
     expect(counts('cl')).toBeUndefined()
     expect(cardOn('cl')).toBe(true)
   })
 
-  it('a turn that was interrupted counts them no longer', () => {
+  it('an end kept for them (an older version lists nothing) counts them until silence ends it', () => {
     turn('cl')
     starts('a1')
-    hook('cl', 'Interrupt')
+    hook('cl', 'Stop')
+    expect(counts('cl')).toEqual(of(1, 0, 0))
+    vi.advanceTimersByTime(IDLE_AFTER_MS + CHECK_EVERY_MS * 2)
     expect(counts('cl')).toBeUndefined()
+    expect(cardOn('cl')).toBe(false)
   })
 })
 

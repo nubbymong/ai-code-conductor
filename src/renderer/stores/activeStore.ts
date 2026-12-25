@@ -232,11 +232,18 @@ function sameRunning(a: Readonly<Record<string, RunningCount>>, b: Readonly<Reco
   return ids.length === Object.keys(b).length && ids.every((id) => !!b[id] && a[id].agents === b[id].agents && a[id].shells === b[id].shells && a[id].watchers === b[id].watchers)
 }
 
-/** Write what the cards read of what runs, when it changed. */
+/** Write what the cards read of what runs, when it changed. While a turn is on (or its end is kept), the agents heard
+ *  one by one count too, the greater of the two: what the last end listed is older than this turn's starts. */
 function publishRunning(): void {
+  const now = Date.now()
   const next: Record<string, RunningCount> = {}
-  for (const [id, count] of listed) if (dataSubs.has(id) && isLive(id)) next[id] = count
-  for (const [id, { count }] of onScreen) if (!next[id] && dataSubs.has(id) && isLive(id)) next[id] = count
+  for (const id of new Set([...counted(), ...agentsHeard.keys()])) {
+    if (!dataSubs.has(id) || !isLive(id)) continue
+    const said = listed.get(id) ?? onScreen.get(id)?.count ?? NOTHING
+    const heard = turnOn.has(id) || endedUnderAgents.has(id) ? agentsNow(id, now) : 0
+    const count = heard > said.agents ? { ...said, agents: heard } : said
+    if (runningTotal(count) > 0) next[id] = count
+  }
   if (!sameRunning(useActiveStore.getState().running, next)) useActiveStore.setState({ running: next })
 }
 
@@ -463,7 +470,7 @@ function checkIdle(): void {
   for (const [id, at] of lastOutputAt) if (now - at >= IDLE_AFTER_MS) { lastOutputAt.delete(id); turnOn.delete(id) }
   // A kept end is taken here once no agent holds it (never at the agent's own end: the main agent that end wakes
   // says so a moment later), and goes with a mark that silence ended.
-  for (const id of endedUnderAgents) if (!lastOutputAt.has(id) || !agentRunning(id, now)) endTurn(id)
+  for (const id of endedUnderAgents) if (!lastOutputAt.has(id) || !agentsNow(id, now)) endTurn(id)
   dropLost(now)
   lowerByScreen()
   readScreens(now)
@@ -519,17 +526,22 @@ function noteAgent(id: string, e: HookEventSignal, now: number): void {
   agents.set(e.agentId, now)
 }
 
-/** Whether an agent of the session runs still. One not heard of for AGENT_LOST_MS is forgotten, as lost. */
-function agentRunning(id: string, now: number): boolean {
+/** How many agents heard running run still. One not heard of for AGENT_LOST_MS is forgotten, as lost. */
+function agentsNow(id: string, now: number): number {
   const agents = agentsHeard.get(id)
   for (const [agent, at] of agents ?? []) if (now - at >= AGENT_LOST_MS) agents?.delete(agent)
-  return !!agents?.size
+  return agents?.size ?? 0
 }
 
 /** A hook event of a session this window holds: the turn is on, or it ended. */
 function noteTurnEvent(e: HookEventSignal): void {
   const id = e?.sessionId
   if (!id || !dataSubs.has(id)) return
+  takeTurnEvent(id, e)
+  publishRunning()
+}
+
+function takeTurnEvent(id: string, e: HookEventSignal): void {
   const now = Date.now()
   toldAt.set(id, now)
   noteAgent(id, e, now)
@@ -544,7 +556,7 @@ function noteTurnEvent(e: HookEventSignal): void {
   // A subagent's Stop is not the turn's end, and a turn whose agents run goes on.
   if (!TURN_END_EVENTS.has(e.event) || e.agentId) return
   // An agent holds only a card that is on: an end kept for one that is off could end later work.
-  if (lastOutputAt.has(id) && agentRunning(id, now)) {
+  if (lastOutputAt.has(id) && agentsNow(id, now)) {
     endedUnderAgents.add(id)
     armCheck() // the check set already can be far off
     return
