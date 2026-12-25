@@ -406,6 +406,32 @@ describe('which file is which', () => {
     expect(holding('the third turn')).toHaveLength(1)
   })
 
+  it('takes a file rewritten while its tab was away into the copy another tab made of it since', async () => {
+    const mc = createMachineConversations(deps())
+    const own = (appId: string) => {
+      const t = watch(mc, appId)
+      const held = machine()
+      machines.set(appId, held)
+      tabMachine.set(appId, appId)
+      return { ...t, machine: held }
+    }
+    const one = own('tab1')
+    one.machine.put(1, said('before the rewrite'), 'conversation', 1, sid(9))
+    await one.turn()
+    const after = said('a new head') + said('after the rewrite')
+    const two = own('tab2')
+    two.machine.put(1, after, 'conversation', 2, sid(9))
+    await two.turn()
+    one.machine.put(1, after, 'conversation', 2, sid(9))
+    await one.turn()
+    one.machine.more(1, said('one more'))
+    await one.turn()
+    expect(holding('after the rewrite')).toHaveLength(1)
+    expect(holding('one more')).toHaveLength(1)
+    // What the first copy held is still there.
+    expect(holding('before the rewrite')).toHaveLength(1)
+  })
+
   it('keeps one copy for two tabs that list one file, as when one takes up a conversation the other had', async () => {
     const mc = createMachineConversations(deps())
     const one = watch(mc, 'tab1')
@@ -739,6 +765,22 @@ describe('a conversation whose words were left out stays so in every file of it'
     t.machine.put(1, said('two') + said(offWords), 'conversation', 2, sid(9))
     await t.turn()
     expect(holding(offWords)).toEqual([])
+  })
+
+  it('goes by the config a conversation is on now, also where its resume brought nothing new', async () => {
+    let isOff = false
+    const mc = createMachineConversations(deps({ configOff: (configId) => isOff && configId === 'cfg-tab2' }))
+    const before = watch(mc, 'tab2')
+    before.machine.put(1, said('begun on one config'), 'conversation', 1, sid(9))
+    await before.turn()
+    before.signals.ended!('tab2')
+    const now = watch(mc, 'tab1')
+    await now.turn()
+    isOff = true
+    await mc.settingsSaved(); await mc.settle()
+    now.machine.more(1, said('said on the other', LATER))
+    await now.turn()
+    expect(holding('said on the other')).toHaveLength(1)
   })
 
   it('a second file of it that turns up later starts its words where it then ends', async () => {

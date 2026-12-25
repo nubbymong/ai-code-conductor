@@ -393,7 +393,8 @@ export function createMachineConversations(deps: MachineConversationsDeps) {
     const conversation = holdsWords(entry) ? entry.id : null
     const made = await readCopyMeta(base, t.did, id)
     let meta: CopyMeta = made ?? fresh(t, id, conversation)
-    if (conversation && made) meta = { ...meta, provider: t.provider, configId: t.configId }
+    // A conversation goes by the switches of the config it is on now: noted also where nothing new is read.
+    if (conversation && made && (made.configId !== t.configId || made.provider !== t.provider)) await writeCopyMeta(base, t.did, id, meta = { ...meta, provider: t.provider, configId: t.configId })
     // Kept over a leave-out, and given to its own file alone (place()): what had been taken is words again, and what is after
     // it, up to the length the file has now, numbers.
     if (meta.was) {
@@ -411,16 +412,21 @@ export function createMachineConversations(deps: MachineConversationsDeps) {
       await writeCopyMeta(base, t.did, id, meta)
     }
     await fromHere()
-    /** Shorter or replaced there: taken again from its start, under a new name. */
-    const again = async (): Promise<void> => {
+    /** Shorter or replaced there: taken again from its start, under a new name. Where another copy of the conversation is
+     *  this file already, the file goes on into that one, and this one is left as it is. */
+    const again = async (): Promise<boolean> => {
+      for (let n = 0, other, m; conversation && (m = await readCopyMeta(base, t.did, other = copyId(t.did, t.format, `c:${conversation}`, n))); n++) {
+        if (other !== id && m.taken && await isOf(files, gen, entry, m)) { t.ids.set(entry.n, other); await take(t, files, gen, entry, held, when); return false }
+      }
       await rm(copyPath(base, t.did, meta.file), { force: true })
       totals.delete(t.did)
       const seenOff = meta.seenOff || (!!conversation && await partial(t, conversation))
       meta = { ...meta, file: copyName(id, meta.rev + 1, t.format), rev: meta.rev + 1, accounts: [], len: 0, taken: 0, skipping: false, tail: '', seenOff, never: undefined }
       await writeCopyMeta(base, t.did, id, meta)
       await fromHere()
+      return true
     }
-    if (entry.size < meta.taken) await again()
+    if (entry.size < meta.taken && !await again()) return
     const end = Math.min(entry.size, copyMax)
     let pending: Buffer = NOTHING
     /** The bytes taken last; null until the first read has shown them again. */
@@ -438,7 +444,7 @@ export function createMachineConversations(deps: MachineConversationsDeps) {
       // The tab may have closed, or its machine been left out, while the machine answered.
       if (!bytes.length || t.over || leftOut(t.did)) break
       if (last === null) {
-        if (back && digestOf(bytes.subarray(0, back)) !== meta.tail) { await again(); continue }
+        if (back && digestOf(bytes.subarray(0, back)) !== meta.tail) { if (await again()) continue; return }
         last = Buffer.from(bytes.subarray(0, back))
         bytes = bytes.subarray(back)
       }
