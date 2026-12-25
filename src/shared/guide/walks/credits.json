@@ -99,16 +99,20 @@
       ],
       "acts": [
         {
-          "do": "key",
-          "key": "Tab"
-        },
-        {
-          "do": "key",
-          "key": "Tab"
-        },
-        {
-          "do": "key",
-          "key": "Enter"
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/AiUsagePopover.tsx",
+            "label": "AI usage"
+          },
+          "at": [
+            0.24,
+            0.28
+          ],
+          "expect": {
+            "file": "src/renderer/components/AiUsagePopover.tsx",
+            "label": "AI usage",
+            "has": "Covered"
+          }
         }
       ]
     }

@@ -56,3 +56,14 @@ describe('the GitHub panel: a ring goes round the whole section a step is about'
     expect(step('github', 'Its reviews').acts.map((a) => [a.do, a.target && named(a.target)])).toEqual([['rest', 'Reviews & Comments 0 open']])
   })
 })
+
+describe('AI credits: a step is only true when what it says is on the screen', () => {
+  // The list's own column word is on the screen only with the list open: keys
+  // that missed it left the step green on the popup that was already there. The
+  // press is the mouse's, so no focus frame is in the picture.
+  it('what each model used: one press on the list’s line, and the open list', () => {
+    const s = step('credits', 'What each model used')
+    expect(s.acts.map((a) => [a.do, a.target && named(a.target), a.at?.length])).toEqual([['press', 'AI usage', 2]])
+    expect(s.acts[0].expect).toEqual({ file: 'src/renderer/components/AiUsagePopover.tsx', label: 'AI usage', has: 'Covered' })
+  })
+})
