@@ -27,7 +27,7 @@ import { accountsLeftText, adoptRemoteAccounts, forgetRemoteHelperTab, readRemot
 import { CLAUDE_REMOTE_ACCOUNTS, claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
 import { CLAUDE_RUN_SCREEN } from '../../../src/main/providers/claude/run-screen'
 import { _resetTabLaunchAccountsForTest, initTabLaunchAccounts, launchAddressDigest, noteTabLaunch } from '../../../src/main/remote-helper/tab-launch-account'
-import { POST_CONNECT_CLI_WRAPPER, POST_CONNECT_ENV, remoteSessionId, tokenStartSpec } from '../../../src/main/remote-helper/session'
+import { BUNDLED_CONSOLE_UNUSABLE, HOLDER_LAUNCH_FAILED, POST_CONNECT_CLI_WRAPPER, POST_CONNECT_ENV, remoteSessionId, tokenStartSpec } from '../../../src/main/remote-helper/session'
 import { ANCHOR_HELD } from '../../../src/main/remote-helper/scripts'
 import { _resetHostAccountsForTest, forgetHostAccounts, type HostProfile } from '../../../src/main/remote-helper/host-accounts'
 import { RemoteMachines, type RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
@@ -39,6 +39,7 @@ import { IPC } from '../../../src/shared/ipc-channels'
 import type { HostAccountNotice } from '../../../src/shared/host-accounts'
 import { FakeHolder } from '../main/session-helper-fake-holder'
 import { FakeSsh, result, type ExecCall, type FakeAnswer } from './fake-ssh'
+import { FakeWindowsSsh } from './fake-ssh-windows'
 import { _resetRemoteSignInDoneForTest, onRemoteSignInDone } from '../../../src/main/account-web/remote-sign-in-done'
 import { recordOutputReaders, entriesOf } from '../../helpers/session-output-readers'
 import { adoptRun } from '../../../src/main/sessions/session-directory'
@@ -1444,6 +1445,49 @@ describe('a setup token on a ticked machine', () => {
     const held = pty as unknown as { driver: { token: { email: string } | null; spec: { env: Record<string, string> } }; inner: { spec: { env: Record<string, string> } } }
     expect(JSON.stringify([held.driver.token, held.driver.spec.env, held.inner.spec.env]).includes(TOKEN.slice(13))).toBe(false)
     expect(held.driver.token?.email).toBe('profile-unsigned@example.com')
+    pty.kill()
+    forgetRemoteHelperTab(id)
+  })
+
+  // A Windows machine's launch goes once more on the system console where the bundled one cannot be used (plan C6): the same
+  // frame but for its console. The other second try, in the home folder, is for a plain terminal only, which takes no token.
+  const WINDOWS: RemoteMachineRecord = {
+    ...MACHINE, os: 'Windows', arch: 'AMD64', home: 'C:\\Users\\dev', shell: 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe', shellIsSh: false,
+    claudePath: 'C:\\Users\\dev\\.local\\bin\\claude.exe', path: '', flavour: 'windows', outerShell: 'cmd', systemRoot: 'C:\\Windows', jobReading: 'left', local: 'C:\\Users\\dev\\AppData\\Local',
+    helper: { path: 'windows-x64/aicc-helper.exe', version: '0.1.0', sha256: SHA, folder: `0.1.0-${'b'.repeat(12)}`, hashes: [SHA, 'c'.repeat(64), 'd'.repeat(64)] },
+  }
+  const onWindows = (): void => {
+    const pipe = (): string => `\\\\.\\pipe\\aicc-helper-${holder.sid}-${'0123456789abcdef'.repeat(2)}`
+    const runner = new FakeWindowsSsh({
+      answer: (c) => (c.script === 'hold' ? { stdout: `AICC-HASH ${c.values[0]} ok ${SHA}\n${JSON.stringify({ ...holder.record(), endpoint: pipe() })}\n` } : answer(c)),
+      bridge: () => holder.connect(),
+    })
+    plugIn({ findByTarget: () => WINDOWS, get: () => WINDOWS, list: () => [WINDOWS], installId: () => INSTALL } as unknown as RemoteMachines,
+      { runner, setupTokenFor: async (profileId) => ({ token: TOKEN, email: `${profileId}@example.com` }) })
+  }
+
+  it.each([
+    ['answered', 'so this terminal runs on the system console', [] as Array<{ code: string; text: string }>],
+    ['refused too', 'could not be started', [{ code: 'io', text: `${HOLDER_LAUNCH_FAILED}: Access is denied. (os error 5)` }]],
+  ])('a start that is tried again on the system\'s own console has the setup token too, and once it is %s the app holds it nowhere', async (end, said, then) => {
+    extraProfiles = [UNSIGNED]
+    onWindows()
+    const id = `token-again-${end.split(' ')[0]}`
+    const pty = start(id, { profileId: 'profile-unsigned' })
+    holder.launchRefusals.push({ code: 'io', text: `${HOLDER_LAUNCH_FAILED}: ${BUNDLED_CONSOLE_UNUSABLE}: conpty.dll is not signed` }, ...then)
+    await until(() => shown(id).includes(said))
+    const launches = holder.requests.filter((r) => r.t === 'term.launch') as unknown as Array<{ conpty?: string; env: Record<string, string> }>
+    expect(launches.map((l) => l.conpty ?? null)).toEqual(['bundled', null])
+    const [first, again] = launches
+    expect(first.env).toHaveProperty('CLAUDE_MULTI_SESSION_ID')
+    expect(first.env.CLAUDE_CODE_OAUTH_TOKEN).toBe(TOKEN)
+    expect(again.env.CLAUDE_CODE_OAUTH_TOKEN).toBe(TOKEN)
+    expect(Object.values(again.env).filter((v) => v.includes(TOKEN.slice(13)))).toHaveLength(1)
+    // And all else as the first had it, the hook variables among it.
+    expect(again.env).toEqual(first.env)
+    const app = pty as unknown as { driver: { token: { value: string }; spec: object }; inner: { spec: object } }
+    expect(app.driver.token.value).toBe('')
+    expect(JSON.stringify([app.driver.token, app.driver.spec, app.inner.spec])).not.toContain(TOKEN.slice(13))
     pty.kill()
     forgetRemoteHelperTab(id)
   })
