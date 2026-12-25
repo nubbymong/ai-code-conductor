@@ -503,6 +503,30 @@ async function openAllSessions(expected, { stepMs = 1200, timeoutSec = 180 } = {
   return { cards, terminals: s ? s.terminals : null, runningTab: s ? s.runningTab : null }
 }
 
+/** The page script of printedIn: every card opened in turn; the terminals whose rows hold `want`, each counted once
+ *  (the DOM renderer the staging turns on draws a terminal's rows once it is shown). */
+const printedScript = (want, stepMs) => `(async () => {
+  const seen = new Set();
+  const cards = [...document.querySelectorAll('button.session-card')];
+  for (const c of cards) {
+    c.click();
+    await new Promise((r) => setTimeout(r, ${Number(stepMs)}));
+    for (const el of document.querySelectorAll('.xterm-rows')) if (el.textContent.includes(${JSON.stringify(String(want))})) seen.add(el);
+  }
+  if (cards[0]) cards[0].click();
+  return seen.size;
+})()`
+
+/** How many of `expected` terminals show `want`, the cards gone through again until they all do or the time is up. */
+async function printedIn(want, expected, { stepMs = 700, timeoutSec = 90 } = {}, p = port()) {
+  const deadline = Date.now() + timeoutSec * 1000
+  for (;;) {
+    const shown = await withPage((cdp) => evaluate(cdp, printedScript(want, stepMs)), p)
+    if (shown >= expected || Date.now() >= deadline) return shown
+    await sleep(3000)
+  }
+}
+
 /**
  * Whether the Restoring cover (2.1.3-beta.42, WAIT42 PR 7) is on the page now: the restore reading's end for a build that has one. A build
  * with no cover never has it, and the reading then ends when every session is back (run-matrix.cjs doRestore). Read only.
@@ -557,7 +581,7 @@ async function pageOpen(view, selector, { timeoutSec = 30, press = undefined } =
   }, p, open)
 }
 
-module.exports = { Cdp, getJson, appPage, evaluate, measureWindow, holdFocus, focusState, heapAfterGc, pageHeapAfterGc, profile, reducedMotionAB, pageOpen, resume, openAllSessions, coverState, state, installReactHook, installBridge, traceWindow, layersOf, holdSwitch, TRACE_CATEGORIES, sleep }
+module.exports = { Cdp, getJson, appPage, evaluate, measureWindow, holdFocus, focusState, heapAfterGc, pageHeapAfterGc, profile, reducedMotionAB, pageOpen, resume, openAllSessions, printedScript, printedIn, coverState, state, installReactHook, installBridge, traceWindow, layersOf, holdSwitch, TRACE_CATEGORIES, sleep }
 
 if (require.main === module) {
   const argv = process.argv.slice(2)

@@ -71,6 +71,9 @@
 //                        ends the day, and a reading at rest follows)
 //   --day-rest 10        minutes at rest before the last reading
 //
+// --terminals runs plain local terminals instead (MEAS44; README.md, "Plain terminals"): 12 and then 25 of them in the app under test,
+// each proven by what its shell printed, then settled and read at rest. Its plan is its own, as the day's is.
+//
 // --restore-at 20 adds one run of its own after the others (2.1.3-beta.42, WAIT42 PR 7; README.md, "The restore reading"): that many sessions
 // saved and started again, from the window's first show to the end of the restore, read from outside the app (starts in flight, the app's
 // memory at its peak beside its level a minute later, holds of main's thread). Off unless asked for (the CI probes ask for 20).
@@ -89,13 +92,14 @@ const fs = require('fs')
 const path = require('path')
 const { spawn, execFileSync } = require('child_process')
 const { OFF_SETTING, MAX_SESSIONS, parseLoadSpec } = require('./gen-sessions.cjs')
+const TERM = require('./lib/terminals.cjs')
 
 const HERE = __dirname
 const REPO = path.resolve(HERE, '..', '..')
 const STAGE_DIR = path.resolve(HERE, '..', 'readme-shots', 'stage')
 
-const OPTIONS = Object.freeze(['--prepare', '--dry-run', '--app-version', '--n', '--settle', '--window', '--mode-settle', '--interval', '--profile', '--profile-at', '--ab', '--ab-at', '--ab-gap', '--hooks-at', '--hooks-rate', '--hooks-window', '--ablate', '--ablate-n', '--ablate-settle', '--sidecar-ms', '--out', '--app-exe', '--label', '--probes', '--load', '--focus-at', '--fill-at', '--starts', '--day', '--day-minutes', '--day-read-at', '--day-rest'])
-const FLAGS = Object.freeze(['--prepare', '--dry-run', '--probes', '--day'])
+const OPTIONS = Object.freeze(['--prepare', '--dry-run', '--app-version', '--n', '--settle', '--window', '--mode-settle', '--interval', '--profile', '--profile-at', '--ab', '--ab-at', '--ab-gap', '--hooks-at', '--hooks-rate', '--hooks-window', '--ablate', '--ablate-n', '--ablate-settle', '--sidecar-ms', '--out', '--app-exe', '--label', '--probes', '--load', '--focus-at', '--fill-at', '--starts', '--day', '--day-minutes', '--day-read-at', '--day-rest', '--terminals'])
+const FLAGS = Object.freeze(['--prepare', '--dry-run', '--probes', '--day', '--terminals'])
 // The drawing run's own words (DRAW40), apart from the two lists above: a lane beside this one adds to those very lines (--hooks-at and
 // the rest), and a merge that keeps both sides has nothing to settle when neither touches the other's line.
 const DRAW_OPTIONS = Object.freeze(['--drawing', '--draw-switches', '--draw-trace', '--restore-at'])
@@ -179,8 +183,10 @@ function parseOptions(argv) {
   const drawing = argv.includes('--drawing')
   if (day && drawing) throw new Error('--day and --drawing are two runs: give one')
   for (const name of ['--draw-switches', '--draw-trace']) if (!drawing && argv.includes(name)) throw new Error(`${name} needs --drawing`)
+  const terminals = argv.includes('--terminals')
+  if (terminals && (day || drawing || argv.includes('--probes'))) throw new Error('--terminals is a run of its own: give it without --probes, --day or --drawing')
   const probes = argv.includes('--probes') || day || drawing
-  const D = day ? DAY.defaults : drawing ? DRAWING.defaults : probes ? DEFAULTS.probes : DEFAULTS.b1
+  const D = terminals ? TERM.DEFAULTS : day ? DAY.defaults : drawing ? DRAWING.defaults : probes ? DEFAULTS.probes : DEFAULTS.b1
   const ablate = list('--ablate', D.ablate).filter((s) => s !== 'none')
   for (const s of ablate) if (!OFF_SETTING[s]) throw new Error(`--ablate: ${s} is not one of none, ${Object.keys(OFF_SETTING).join(', ')}`)
   const n = opt('--n', D.n)
@@ -228,6 +234,7 @@ function parseOptions(argv) {
     out: opt('--out', null),
     day,
     drawing,
+    terminals,
   }
   if (drawing) {
     o.drawTrace = num('--draw-trace', DRAWING.traceSec)
@@ -309,6 +316,7 @@ function planDrawing(o, n) {
  *  in turn, then all on again. */
 function planMatrix(o) {
   if (o.day) return [planDay(o)]
+  if (o.terminals) return o.ns.map((n) => TERM.planRun(o, n))
   if (o.drawing) return o.ns.map((n) => planDrawing(o, n))
   const runs = o.ns.map((n) => {
     // The probes' busy windows end with the drawing part's short trace: the frames a second are one of the counts a build is held to (report.cjs DRAW_ROWS).
@@ -537,6 +545,21 @@ function stagedProcesses(stage, sinceMs, all) {
 /** The fake Claude CLIs running now for this run: one per live session (started with --resume; the
  *  app's short --version and auth probes of the same file are not sessions). */
 const liveSessions = (stage, sinceMs) => stagedProcesses(stage, sinceMs, processSnapshot()).filter((r) => C.classifyProcess(r) === 'fake-claude').length
+
+/** The holders of this run and all under them: a holder is started detached, so main's tree does not hold it. */
+function heldTrees(stage, sinceMs) {
+  const all = processSnapshot() || []
+  const pids = new Set(stagedProcesses(stage, sinceMs, all).filter((r) => C.classifyProcess(r) === 'helper-hold').flatMap((h) => [...C.processTree(all, h.pid)]))
+  return all.filter((r) => pids.has(r.pid))
+}
+
+/** The session helper outlives the app: one still running before a run would be counted as this build's. */
+function noStrayHelper() {
+  const all = processSnapshot()
+  if (!all) throw new Error('could not list the processes')
+  const stray = all.filter((r) => /^aicc-helper\.exe$/i.test(r.name))
+  if (stray.length) throw new Error(`a session helper is still running from before this run (pid ${stray.map((r) => r.pid).join(', ')})`)
+}
 
 /** Stop each process in `rows`, only while it is still the same process (pid and start time). */
 function stopLeftovers(rows) {
@@ -803,9 +826,11 @@ async function doRun(run, stage) {
     log('  transcript writer stopped')
     sidecar = null
   }
+  const terminals = run.kind === 'terminals'
   try {
+    if (terminals) noStrayHelper()
     // The load knobs every run's CLIs start with (off unless --load or --probes).
-    gen(['--n', String(run.n), '--mode', run.phases[0].mode, '--off', run.off, '--load', loadOf(run, opts)])
+    gen(terminals ? ['--terminals', String(run.n), '--off', run.off, '--load', 'off'] : ['--n', String(run.n), '--mode', run.phases[0].mode, '--off', run.off, '--load', loadOf(run, opts)])
     launch(['start', '--port', String(PORT)])
     rec = S.readLaunchRecord(stage)
     runRec.appPid = rec.pid
@@ -823,12 +848,19 @@ async function doRun(run, stage) {
     // A resumed tab starts its terminal only when it is first opened.
     runRec.opened = await cdp.openAllSessions(run.n, {}, PORT).catch((e) => ({ error: e.message }))
     log('  opened: ' + JSON.stringify(runRec.opened))
-    // Measured only with every session's CLI running: a terminal on the page is not proof of one.
-    let live = 0
-    for (let i = 0; i < 24 && live < run.n; i++) { live = liveSessions(stage, runRec.started); if (live < run.n) await sleep(5000) }
-    runRec.liveSessions = live
-    log(`  live sessions (fake CLI processes with --resume): ${live} of ${run.n}`)
-    if (live < run.n) throw new Error(`only ${live} of ${run.n} sessions started`)
+    if (terminals) {
+      // Every terminal proven alive: its shell ran the typed command and the screen holds what it printed.
+      runRec.printed = await cdp.printedIn(TERM.PRINTED, run.n, {}, PORT)
+      log(`  terminals that showed their output: ${runRec.printed} of ${run.n}`)
+      if (runRec.printed < run.n) throw new Error(`only ${runRec.printed} of ${run.n} terminals showed their output`)
+    } else {
+      // Measured only with every session's CLI running: a terminal on the page is not proof of one.
+      let live = 0
+      for (let i = 0; i < 24 && live < run.n; i++) { live = liveSessions(stage, runRec.started); if (live < run.n) await sleep(5000) }
+      runRec.liveSessions = live
+      log(`  live sessions (fake CLI processes with --resume): ${live} of ${run.n}`)
+      if (live < run.n) throw new Error(`only ${live} of ${run.n} sessions started`)
+    }
     if (opts.probes) {
       runRec.mainProbe = await mainInspector.installProbe(INSPECT).catch((e) => ({ error: e.message }))
       log('  main probe: ' + JSON.stringify(runRec.mainProbe))
@@ -903,7 +935,7 @@ async function doRun(run, stage) {
     if (logTally) { try { runRec.logEnd = logTally.snapshot() } catch { /* not read */ } logTally = null }
     if (startsWatcher) { startsWatcher.kill(); await startsWatcher.done }
     // The tree before the stop: what of it is still alive afterwards is ended by pid and start time.
-    tree = rec ? appTree(rec) : []
+    tree = rec ? appTree(rec).concat(terminals ? heldTrees(stage, runRec.started) : []) : []
     runRec.treeAtStop = tree.length
     try {
       const said = String(launch(['stop'])).split(/\r?\n/).find((l) => /taskkill exited/.test(l))

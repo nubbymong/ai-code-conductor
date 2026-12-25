@@ -5,6 +5,7 @@
 //
 //   plan      from PERF_BUILDS, PERF_PARTS, PERF_QUICK and WINDOWS_INSTALLER: the legs (ONE probes leg for
 //             every build, one day leg for each), their order and whether it is a quick check, written to $GITHUB_OUTPUT
+//             (a drawing or a terminals part is one leg for every build too)
 //   get       --build <name> --dir <dir> [--artifact-dir <dir>]: a published build's installer downloaded
 //             from this repository's own releases and refused, deleted, unless its SHA-256 is the one
 //             pinned in builds.json; the candidate's is the one installer in the artifact the same run built
@@ -38,10 +39,10 @@ const HERE = __dirname
 const REPO = path.resolve(HERE, '..', '..')
 const PIN_FILE = path.join(HERE, 'builds.json')
 const CANDIDATE = 'candidate'
-const PARTS = Object.freeze(['probes', 'day', 'drawing'])
+const PARTS = Object.freeze(['probes', 'day', 'drawing', 'terminals'])
 /** The parts that are ONE leg for every build in turn on one runner: how many rounds each runs. A drawing run
  *  reads the window as it is before and after every switch, so its spread is its own. */
-const ONE_LEG = Object.freeze({ probes: 2, drawing: 1 })
+const ONE_LEG = Object.freeze({ probes: 2, drawing: 1, terminals: 2 })
 /** The rounds of a part that is one leg for every build, or null: only a part of that name, never one every object has (toString). */
 const oneLegRounds = (part) => (Object.hasOwn(ONE_LEG, part) ? ONE_LEG[part] : null)
 const MAX_BUILDS = 3
@@ -55,6 +56,8 @@ const MAX_LEG_MINUTES = 300
 const PROBES_RUN_MINUTES = Object.freeze({ full: 40, quick: 15 })
 /** One drawing run: about 68 minutes planned (every switch at 1 and at 10 tabs), about 13 as a quick check (run 50149583692 took under 10). */
 const DRAWING_RUN_MINUTES = Object.freeze({ full: 90, quick: 20 })
+/** One terminals run of a build (12, then 25 terminals), install and uninstall included: about 18 minutes planned. */
+const TERMINALS_RUN_MINUTES = Object.freeze({ full: 30, quick: 15 })
 /** What a day leg is given: its two hours took 2 h 13 min on the runner (run 50041312030). */
 const DAY_LEG_MINUTES = Object.freeze({ full: 210, quick: 60 })
 const LEG_SETUP_MINUTES = 15
@@ -110,7 +113,7 @@ function planLegs(env, pins = loadPins()) {
   for (const part of parts) {
     const rounds = oneLegRounds(part)
     if (rounds) {
-      const timeoutMinutes = rounds * builds.length * (part === 'probes' ? PROBES_RUN_MINUTES : DRAWING_RUN_MINUTES)[kind] + LEG_SETUP_MINUTES
+      const timeoutMinutes = rounds * builds.length * { probes: PROBES_RUN_MINUTES, drawing: DRAWING_RUN_MINUTES, terminals: TERMINALS_RUN_MINUTES }[part][kind] + LEG_SETUP_MINUTES
       if (timeoutMinutes > MAX_LEG_MINUTES) throw new Error(`the ${part} leg of ${builds.length} builds needs ${timeoutMinutes} minutes: more than the ${MAX_LEG_MINUTES} a leg may have`)
       legs.push({
         id: part, name: `${part}: ${builds.join(', ')}`, build: 'all', builds: builds.join(' '), part, rounds, runs: rounds * builds.length,
@@ -256,6 +259,7 @@ function installedApps(env, fsx = fs) {
 const QUICK_PROBES = ['--settle', '30', '--mode-settle', '20', '--window', '20', '--profile', '20', '--starts', '1']
 const QUICK_DRAWING = ['--settle', '20', '--window', '15', '--draw-switches', 'still-meters,no-sidebar', '--draw-trace', '5']
 const QUICK_DAY = ['--day-minutes', '12', '--day-read-at', '2,6', '--day-rest', '2', '--window', '30']
+const QUICK_TERMINALS = ['--settle', '20', '--window', '30']
 
 /** run-matrix.cjs's arguments for one run of a part: the build under test and where its readings go,
  *  then the part's plan. The probes run 1, 10 and 25 tabs (the fill at 25, no focus windows); the day is
@@ -265,7 +269,8 @@ function matrixArgs({ part, quick = false, version, exe, label, out }) {
   const plan = part === 'probes' ? ['--probes', '--n', '1,10,25', '--focus-at', 'none', '--restore-at', '20', ...(quick ? QUICK_PROBES : [])]
     : part === 'day' ? ['--day', ...(quick ? QUICK_DAY : [])]
       : part === 'drawing' ? ['--drawing', ...(quick ? QUICK_DRAWING : [])]
-        : null
+        : part === 'terminals' ? ['--terminals', ...(quick ? QUICK_TERMINALS : [])]
+          : null
   if (!plan) throw new Error(`unknown part ${part}: one of ${PARTS.join(', ')}`)
   return ['--prepare', '--app-version', version, '--app-exe', exe, '--label', label, '--out', out, ...plan]
 }

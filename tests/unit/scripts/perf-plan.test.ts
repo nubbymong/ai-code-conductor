@@ -23,6 +23,7 @@ import { createRequire } from 'module'
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, appendFileSync, readdirSync, rmSync, unlinkSync } from 'fs'
 import { tmpdir } from 'os'
 import { join, resolve } from 'path'
+import { runInNewContext } from 'vm'
 
 const PERF = resolve(__dirname, '..', '..', '..', 'scripts', 'perf')
 const req = createRequire(join(PERF, 'run-matrix.cjs'))
@@ -60,6 +61,12 @@ const L = req('./load-sidecar.cjs') as {
   assistantLine: (s: { cwd: string; resumeUuid: string }, parentUuid: string | null, n: number) => Record<string, any>
 }
 const S = createRequire(join(PERF, '..', 'readme-shots', 'stage', 'stage-root.js'))('./stage-root.js') as { MARKER: string; MARKER_TEXT: string }
+const TERM = req('./lib/terminals.cjs') as { COMMAND: string; PRINTED: string }
+const Cdp = req('./cdp-sample.cjs') as { printedScript: (want: string, stepMs: number) => string }
+const Ci = req('./ci-measure.cjs') as {
+  planLegs: (env: Record<string, string>) => { legs: Array<Record<string, unknown>> }
+  matrixArgs: (o: Record<string, unknown>) => string[]
+}
 
 describe("the runner's options", () => {
   it('has the plan\'s defaults: 5 min settles, 3 min windows, the three ablations at N=25', () => {
@@ -280,6 +287,19 @@ describe('the start state every run is put back to', () => {
     expect(JSON.parse(readFileSync(join(stage.RES, 'CONFIG', 'session-state.json'), 'utf8')).sessions.map((s: Session) => s.id)).toEqual(['s1', Gs.sessionIdFor(1)])
     // Every write went through a rename: no temporary file is left.
     expect(readdirSync(stage.NPM_BIN).filter((n) => n.endsWith('.tmp'))).toEqual([])
+  })
+
+  it('writes N plain terminals from the seeded terminal-only session, each with its own id and the command that proves it, and no CLI copy', () => {
+    Gs.generate(['--terminals', '12'], stage)
+    const saved = JSON.parse(readFileSync(join(stage.RES, 'CONFIG', 'session-state.json'), 'utf8'))
+    expect(saved.activeSessionId).toBe(saved.sessions[0].id)
+    expect([saved.sessions.length, new Set(saved.sessions.map((s: Session) => s.id)).size, new Set(saved.sessions.map((s: Session) => s.customName)).size]).toEqual([12, 12, 12])
+    for (const s of saved.sessions) expect([s.shellOnly, s.resumeUuid, s.terminalOptions.command]).toEqual([true, undefined, TERM.COMMAND])
+    expect(JSON.parse(readFileSync(join(stage.NPM_BIN, 'fake-stage.json'), 'utf8')).copies).toEqual({})
+    // The typed line does not hold what it prints: only a shell that ran it can show that.
+    expect(TERM.COMMAND).not.toContain(TERM.PRINTED)
+    expect(() => Gs.generate(['--terminals', '2', '--n', '2'], stage)).toThrow(/--terminals and --n are two lists/)
+    expect(() => Gs.generate(['--terminals', '0'], stage)).toThrow(/whole number from 1 to 60/)
   })
 
   it('refuses a root an older harness set up (no kept start state)', () => {
@@ -764,5 +784,31 @@ describe('the hooks off/on pairs (--hooks-at)', () => {
     // A start and stop (120 s), the first settle and window, and three more of a mode settle and window, each with its sampler interval: under ten minutes of the 40 a probes run has in the CI leg.
     expect(extra).toBe(120 + (120 + 60 + 5) + 3 * (20 + 60 + 5))
     expect(extra).toBeLessThan(10 * 60)
+  })
+})
+
+describe('the terminals part (--terminals)', () => {
+  it('opens 12 and then 25 plain terminals, each left two minutes and then read for three, as a run of its own', () => {
+    const o = M.parseOptions(['--terminals'])
+    expect([o.ns, o.settle, o.window, o.probes]).toEqual([[12, 25], 120, 180, false])
+    expect(M.planMatrix(o).map((r) => [r.id, r.kind, r.n, r.off, r.phases.map((p) => [p.tag, p.mode, p.settle, p.window])])).toEqual([
+      ['terminals-n12', 'terminals', 12, 'none', [['n12-rest', 'idle', 120, 180]]],
+      ['terminals-n25', 'terminals', 25, 'none', [['n25-rest', 'idle', 120, 180]]],
+    ])
+    for (const other of ['--probes', '--day', '--drawing']) expect(() => M.parseOptions(['--terminals', other]), other).toThrow(/--terminals is a run of its own/)
+  })
+
+  it('is one leg for all the builds, both rounds on one runner, and runs the grid with --terminals', () => {
+    const { legs } = Ci.planLegs({ PERF_PARTS: 'terminals', PERF_BUILDS: '2.1.3-beta.43,candidate', WINDOWS_INSTALLER: 'true' })
+    expect(legs.map((l) => [l.id, l.part, l.builds, l.rounds, l.runs, l.timeoutMinutes])).toEqual([['terminals', 'terminals', '2.1.3-beta.43 candidate', 2, 4, 135]])
+    const args = (quick: boolean) => Ci.matrixArgs({ part: 'terminals', quick, version: '1.0.0', exe: 'C:\\a.exe', label: 'x', out: 'o' }).slice(9)
+    expect([args(false), args(true)]).toEqual([['--terminals'], ['--terminals', '--settle', '20', '--window', '30']])
+  })
+
+  it('counts each terminal that shows what it printed once, and no other', async () => {
+    const rows = ['CCCPERF-41CCCPERF-42CCCPERF-43', 'PS C:\\dev> 1..3', 'CCCPERF-43'].map((textContent) => ({ textContent }))
+    const card = { click: () => undefined }
+    const document = { querySelectorAll: (sel: string) => (sel === 'button.session-card' ? [card, card, card] : rows) }
+    expect(await runInNewContext(Cdp.printedScript(TERM.PRINTED, 0), { document, setTimeout })).toBe(2)
   })
 })
