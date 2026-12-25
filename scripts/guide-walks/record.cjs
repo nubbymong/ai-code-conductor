@@ -383,6 +383,17 @@ async function develop(page, base, frame) {
   }, [base.toString('base64'), frame.toString('base64')])
 }
 
+/** The lists open on the screen (a menu, a list of choices), each by its name
+ *  and box: the view rules let none of them be cut by the picture's edge. */
+async function openLists(page) {
+  const found = []
+  for (const one of await page.locator('[role="menu"], [role="listbox"]').filter({ visible: true }).all()) {
+    const box = await one.boundingBox()
+    if (box) found.push({ name: (await one.getAttribute('aria-label')) || 'a list', box: rounded(box) })
+  }
+  return found
+}
+
 // ── one act ──────────────────────────────────────────────────────────────────
 /** The act as two moves: the pointer to the part, then what is done there
  *  (lib/actions.cjs). */
@@ -472,7 +483,7 @@ async function recordAct(ctx, act, step, dir, stem, picture, write) {
   const base = await cam.quick()
   const hashFrame = await framesHash(page, step.varies)
   // `expected`: the act waited for something, so what moved while it did is its own.
-  const record = { do: act.do, ...(act.text ? { text: act.text } : {}), ...(act.key ? { key: act.key } : {}), ...(act.by ? { by: act.by } : {}), ...(act.aim ? { aim: act.aim } : {}), ...(act.expect ? { expected: true } : {}), target, ...(act.to ? { to: await describe(page, act.to) } : {}), before: picture(`${stem}-before.webp`, before) }
+  const record = { do: act.do, ...(act.text ? { text: act.text } : {}), ...(act.key ? { key: act.key } : {}), ...(act.by ? { by: act.by } : {}), ...(act.aim ? { aim: act.aim } : {}), ...(act.expect ? { expected: true } : {}), target, ...(act.to ? { to: await describe(page, act.to) } : {}), before: await picture(`${stem}-before.webp`, before) }
   point(record, act)
   if (move && act.do !== 'rest') await overPart(ctx, act, one, move, record, stem, picture, hashFrame)
   const action = act.do === 'rest' && move ? move : go
@@ -491,7 +502,7 @@ async function recordAct(ctx, act, step, dir, stem, picture, write) {
     if (made.part) entry.changed = cut(`${stem}-f${pad(j + 1)}-part.webp`, made.part)
     record.frames.push(entry)
   }
-  record.after = picture(`${stem}-after.webp`, after)
+  record.after = await picture(`${stem}-after.webp`, after)
   const whole = (await develop(page, base, last)).part
   if (whole) record.changed = cut(`${stem}-after-part.webp`, whole)
   record.tookMs = tookMs
@@ -515,7 +526,7 @@ async function overPart(ctx, act, one, move, record, stem, picture, hashFrame) {
     if (!record.lit) console.log(`  note: ${nameOfRef(act.target)} looks the same under the pointer`)
   }
   await ctx.read()
-  record.over = picture(`${stem}-over.webp`, await ctx.cam.still())
+  record.over = await picture(`${stem}-over.webp`, await ctx.cam.still())
 }
 
 /** The close and the new start: the picture before, the pointer on the answer
@@ -530,20 +541,20 @@ async function recordRestart(ctx, act, stem, picture) {
     record.target = await describe(ctx.page, act.target)
     point(record, act)
     await ctx.read()
-    record.before = picture(`${stem}-before.webp`, await ctx.cam.still())
+    record.before = await picture(`${stem}-before.webp`, await ctx.cam.still())
     await overPart(ctx, act, one, move, record, stem, picture, hashOf)
     taken = true
     await go().catch((e) => { if (!/closed/i.test(String(e.message))) throw e })
   }
   if (!act.target) {
     await ctx.read()
-    record.before = picture(`${stem}-before.webp`, await ctx.cam.still())
+    record.before = await picture(`${stem}-before.webp`, await ctx.cam.still())
   }
   await restart(ctx, act, answer)
   if (act.target && !taken) throw new Error(`${nameOfRef(act.target)} was never pressed`)
   await film(ctx.page, ctx.cam, async () => {}, act.expect, { read: ctx.read })
   await ctx.read()
-  record.after = picture(`${stem}-after.webp`, await ctx.cam.still())
+  record.after = await picture(`${stem}-after.webp`, await ctx.cam.still())
   record.tookMs = Date.now() - t0
   return record
 }
@@ -602,10 +613,12 @@ async function recordWalk(ctx, walk, dir) {
   const steps = []
   const views = {}
   let previous = null
-  const picture = (name, data) => {
-    if (previous && previous.hash === hashOf(data)) return previous.name
-    previous = { hash: hashOf(data), name: write(name, data) }
-    return name
+  // The lists that were open when each picture was taken, by its file.
+  const listsAt = new Map()
+  const picture = async (name, data) => {
+    if (!previous || previous.hash !== hashOf(data)) previous = { hash: hashOf(data), name: write(name, data) }
+    listsAt.set(previous.name, await openLists(ctx.page))
+    return previous.name
   }
   for (const [i, step] of walk.steps.entries()) {
     const n = i + 1
@@ -627,11 +640,12 @@ async function recordWalk(ctx, walk, dir) {
       for (let go = 0; ; go++) {
         shows = await shownNow(ctx.page, wanted, shownBefore)
         await ctx.read()
-        record.after = picture(`${pad(n)}-after.webp`, await ctx.cam.still())
+        record.after = await picture(`${pad(n)}-after.webp`, await ctx.cam.still())
         const next = await shownNow(ctx.page, wanted, shownBefore)
         if (go === 3 || JSON.stringify(next.map((x) => x.box)) === JSON.stringify(shows.map((x) => x.box))) break
       }
       record.shows = shows
+      record.lists = listsAt.get(boxes.restPicture(record)) || []
       record.unread = ctx.screen.unread()
       keepText(ctx, write, n)
       steps.push(record)

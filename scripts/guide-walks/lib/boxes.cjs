@@ -100,6 +100,10 @@ function faultsOf(step, views, stage = STAGE) {
     if (!box) faults.push(`${named} has no box`)
     else if (!inside(box, through, stage)) faults.push(`${named} is not wholly inside the picture`)
   }
+  // A list that is open in the picture at rest is never cut by its edge.
+  for (const list of step.lists || []) {
+    if (!inside(list.box, view, stage)) faults.push(`the open list "${list.name}" is not wholly inside the picture`)
+  }
   for (const [name, v] of used) {
     if (v.s < SCALE.least - 0.001 || v.s > SCALE.most + 0.001) faults.push(`the view ${name} is at size ${v.s.toFixed(2)}, not between ${SCALE.least} and ${SCALE.most}`)
   }
