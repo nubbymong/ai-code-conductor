@@ -330,14 +330,15 @@ fn a_usual_end_ends_what_is_on_the_terminal() {
 }
 
 /// What becomes of a program on the terminal beside the first one. Windows
-/// and Linux end it with the terminal. On macOS it ran on in CI, and the live
-/// readings (plain-terminal-limits.live.ts) hold the helper to the usual way
-/// there, so nothing is asserted here but that it can still be ended.
+/// and Linux end it with the terminal. On macOS it runs on, as it does without
+/// the helper (plain-terminal-limits.live.ts reads both ways there).
 fn assert_beside(held: u32) {
     if cfg!(target_os = "macos") {
-        if pids::alive(held) {
-            end_left(held);
-        }
+        assert!(
+            !gone(held, Duration::from_secs(2)),
+            "macOS ended a program on the terminal, which the usual way leaves"
+        );
+        end_left(held);
     } else {
         assert!(gone(held, WAIT), "a program on the terminal outlived its end");
     }
