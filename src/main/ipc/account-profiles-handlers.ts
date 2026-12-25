@@ -23,6 +23,7 @@ import { closeArtifacts } from '../account-web/artifacts'
 import { closeAccountPanesForProfile } from '../account-web/account-pane'
 import { listManagedLaunchReports } from '../managed-launch-diagnostics'
 import { forgetAccountEverywhere } from '../config-accounts'
+import { appSetupTokens } from '../setup-token'
 
 const UNTRUSTED = { ok: false, code: 'untrusted-sender', error: 'That request was not accepted.' } as const
 /** The answer to a user's account edit while the accounts list cannot be
@@ -345,6 +346,8 @@ export function registerAccountProfilesHandlers(getWindow: () => BrowserWindow |
     // go with it. A removal never fails over them (the next start drops
     // what is left).
     try { forgetAccountUsage(p.id) } catch { /* the start repair drops them */ }
+    // Its setup token goes too, with its dates and ticks.
+    try { await appSetupTokens()?.forgetAccount(p.id) } catch { /* never fails a removal */ }
     return { ok: true }
   })
 

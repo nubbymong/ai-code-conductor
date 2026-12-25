@@ -245,6 +245,8 @@ export interface ElectronAPI {
     /** Refresh: one account's usage read now, only while it says No reading
      *  since reset. Ids and figures only. */
     refreshUsage: (req: import('../shared/usage-types').UsageRefreshRequest) => Promise<import('../shared/usage-types').UsageRefreshResult>
+    /** 2.1.3-beta.44: the setup token for other machines. No answer carries a token. */
+    setupToken: import('../shared/setup-token').SetupTokenBridge
   }
   window: {
     minimize: () => void
@@ -1394,6 +1396,15 @@ const electronAPI: ElectronAPI = {
     forgetConfigAccount: (req) => ipcRenderer.invoke(IPC.ACCOUNTS_CONFIG_ACCOUNT_FORGET, req),
     onConfigAccountsChanged: (cb) => onChannel(IPC.ACCOUNTS_CONFIG_ACCOUNTS_CHANGED, cb),
     refreshUsage: (req) => ipcRenderer.invoke(IPC.ACCOUNTS_USAGE_REFRESH, req),
+    setupToken: {
+      state: () => ipcRenderer.invoke(IPC.ACCOUNTS_SETUP_TOKEN_STATE),
+      make: (accountId) => ipcRenderer.invoke(IPC.ACCOUNTS_SETUP_TOKEN_MAKE, { accountId }),
+      cancel: (accountId) => ipcRenderer.invoke(IPC.ACCOUNTS_SETUP_TOKEN_CANCEL, { accountId }),
+      remove: (accountId) => ipcRenderer.invoke(IPC.ACCOUNTS_SETUP_TOKEN_DELETE, { accountId }),
+      tick: (accountId, machineId, on) => ipcRenderer.invoke(IPC.ACCOUNTS_SETUP_TOKEN_TICK, { accountId, machineId, on }),
+      copy: (accountId) => ipcRenderer.invoke(IPC.ACCOUNTS_SETUP_TOKEN_COPY, { accountId }),
+      copyClose: (accountId) => ipcRenderer.invoke(IPC.ACCOUNTS_SETUP_TOKEN_COPY_CLOSE, { accountId }),
+    },
   },
   window: {
     minimize: () => ipcRenderer.send(IPC.WINDOW_MINIMIZE),

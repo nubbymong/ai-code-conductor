@@ -40,6 +40,7 @@ import { submitFirstCommand } from '../session-input'
 import { appMachineConversations } from '../logging/machine-conversations'
 import { readDetachedRemotesRegistry } from '../session-state'
 import { forgetMachineSessions } from '../session-accounts'
+import { appSetupTokens } from '../setup-token'
 import { CONTAINER_SWEEP_WAIT_MS, sweepContainers, sweepContainersWithin } from '../remote-helper/container'
 import { MACHINE_TEXT, RemoteMachines, fileStore, machineTextCode, readBuildHelpers } from '../remote-helper/machines'
 import { reasonDataText, type MachineReasonCode } from '../../shared/machine-reason-words'
@@ -369,7 +370,7 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
       // outlives the door's wait (REMOTE_REMOVE_TIMEOUT_MS) is covered too.
       // 2.1.3-beta.42: and the waits on it end (the owner of the tries); a passed Check lets the owner go of what it kept.
       // 2.1.3-beta.44: and the copies of its conversations (what Transcripts and Tokenomics hold of them stays).
-      forgotten: (did) => { forgetHostAccounts(did); forgetMachineSessions(did); forgetMachineReach(did); forgetAccountSettingsPlace(did); void appMachineConversations()?.removed(did) },
+      forgotten: (did) => { forgetHostAccounts(did); forgetMachineSessions(did); forgetMachineReach(did); forgetAccountSettingsPlace(did); void appSetupTokens()?.forgetMachine(did); void appMachineConversations()?.removed(did) },
       checked: noteMachineChecked,
       // 2.1.3-beta.21: a Check reads the machine's Codex
       // version and model list by the Codex package's own rules.

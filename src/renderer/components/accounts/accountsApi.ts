@@ -10,6 +10,7 @@ import type {
   AccountUsageHistory, ConfigAccountEntry, ForgetConfigAccountRequest, SessionAccountEntry, SetThrowawayRequest, SetThrowawayResult,
 } from '../../../shared/account-types'
 import type { UsageRefreshRequest, UsageRefreshResult } from '../../../shared/usage-types'
+import type { SetupTokenBridge } from '../../../shared/setup-token'
 
 export interface AccountsBridge {
   usageHistory: () => Promise<AccountUsageHistory[]>
@@ -48,4 +49,10 @@ export function configAccountsBridge(): Pick<AccountsBridge, 'configAccounts' | 
 export function refreshUsageBridge(): ((req: UsageRefreshRequest) => Promise<UsageRefreshResult>) | null {
   const api = (window as unknown as { electronAPI?: { accounts?: { refreshUsage?: unknown } } }).electronAPI?.accounts
   return api && typeof api.refreshUsage === 'function' ? (api.refreshUsage as (req: UsageRefreshRequest) => Promise<UsageRefreshResult>) : null
+}
+
+/** 2.1.3-beta.44: the setup token's channels, or null when this preload has none (an older preload, a test). */
+export function setupTokenBridge(): SetupTokenBridge | null {
+  const api = (window as unknown as { electronAPI?: { accounts?: { setupToken?: SetupTokenBridge } } }).electronAPI?.accounts
+  return api?.setupToken && typeof api.setupToken.state === 'function' ? api.setupToken : null
 }

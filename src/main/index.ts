@@ -97,6 +97,8 @@ import { registerVisionHandlers } from './ipc/vision-handlers'
 import { registerConfigHandlers } from './ipc/config-handlers'
 import { registerAccountProfilesHandlers } from './ipc/account-profiles-handlers'
 import { registerAccountsHandlers } from './ipc/accounts-handlers'
+import { createSetupTokens, setAppSetupTokens, appSetupTokens } from './setup-token'
+import { setupTokenDeps } from './setup-token-app'
 import { migrateProfilesToHomeLayout, cleanupSessionHomes, syncPrimaryCredentialsWithGlobal, removeStoredSignInCopies, repairSharedProjectJunctions, startOwnerOnlyCredentialFolders, hardenDirsAheadOfExit, getPrimaryProfileId, getProfilesRoot, getProfileConfigDir, isValidProfileId } from './account-profiles'
 import { listProfiles, updateProfilesStrict } from './account-profiles'
 import { initSessionAccounts, SESSION_ACCOUNTS_FILE } from './session-accounts'
@@ -813,6 +815,8 @@ if (!gotTheLock) {
       file: () => join(getConfigDir(), TAB_LAUNCH_ACCOUNTS_FILE),
       log: (m) => logInfo(m),
     })
+    // The setup tokens an account's program makes for the user's other machines.
+    setAppSetupTokens(createSetupTokens(setupTokenDeps()))
 
     // Probe the Claude CLI version once, in the background. The managed-launch
     // preflight needs it to say which side of the verified floor the user is
@@ -1972,6 +1976,8 @@ try { getWatchdogManager()?.disposeAll() } catch { /* never init */ }
     // Safe when none runs, and after the screen already stopped it. It cannot
     // throw, and runs before killAllPty so a throw there cannot skip it.
     killCliSetupPty()
+    // And a setup token's, while its approval is waited for.
+    appSetupTokens()?.stop()
     // So is an Insights report's /insights terminal (#317), for the same
     // reason; it cannot throw either.
     killInsightsPty()
@@ -2004,7 +2010,7 @@ try { getWatchdogManager()?.disposeAll() } catch { /* never init */ }
     onAllWindowsClosed({
       platform: process.platform,
       quit: () => app.quit(),
-      endStragglerPtys: () => { killCliSetupPty(); killAllPty() },
+      endStragglerPtys: () => { killCliSetupPty(); appSetupTokens()?.stop(); killAllPty() },
     })
   })
 
