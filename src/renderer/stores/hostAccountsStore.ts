@@ -64,7 +64,9 @@ export interface HostNotice {
 /** What a tab does once a sign-in on its machine ends signed in: start again
  *  on that account (`restart`, a launch that started nothing) or switch to it
  *  (`switch`). */
-export type HostRunMode = 'restart' | 'switch'
+/** `pick` (2.1.3-beta.44): after a sign-in the list started, the tab goes on
+ *  as if the account had been picked then, asking what a pick asks. */
+export type HostRunMode = 'restart' | 'switch' | 'pick'
 
 /** How long a tab waits for its sign-in tab at most (round 1, MAJOR-1). */
 export const SIGN_IN_WAIT_MS = 20 * 60_000
@@ -107,6 +109,9 @@ export interface HostRun {
   carry: boolean
   /** The switch starts a new conversation (HostNotice.newConversation). */
   newConversation?: boolean
+  /** `pick`: the sign-in tab was still in front as the sign-in ended, so the
+   *  tab that goes on comes to the front again. */
+  back?: true
 }
 
 interface HostAccountsStore {
@@ -148,6 +153,8 @@ interface HostAccountsStore {
    *  stops waiting. Any other sign-in's end changes nothing. */
   signInEnded: (signInTabId: string, did: string, profileId: string, launchable: boolean) => void
   takeRun: (id: number) => void
+  /** A tab to go on by itself (a sign-in on this computer the list started). */
+  queueRun: (run: Omit<HostRun, 'id'>) => void
   showMessage: (m: { title: string; text: string } | null) => void
   askAdopt: (a: HostAdoptAsk | null) => void
 }
@@ -272,10 +279,13 @@ export const useHostAccountsStore = create<HostAccountsStore>((set, get) => ({
     if (done.length === 0) return {}
     const waiting = s.waiting.filter((w) => !mine(w))
     if (!launchable) return { waiting }
-    return { waiting, runs: [...s.runs, ...done.map((w) => ({ id: ++runSeq, sessionId: w.sessionId, createdAt: w.createdAt, profileId: w.profileId, mode: w.mode, carry: w.carry, ...(w.newConversation === true ? { newConversation: true } : {}) }))] }
+    // Read now: the sign-in tab closes by itself right after this.
+    const back = useSessionStore.getState().activeSessionId === signInTabId
+    return { waiting, runs: [...s.runs, ...done.map((w) => ({ id: ++runSeq, sessionId: w.sessionId, createdAt: w.createdAt, profileId: w.profileId, mode: w.mode, carry: w.carry, ...(w.newConversation === true ? { newConversation: true } : {}), ...(back && w.mode === 'pick' ? { back: true as const } : {}) }))] }
   }),
 
   takeRun: (id) => set((s) => ({ runs: s.runs.filter((r) => r.id !== id) })),
+  queueRun: (run) => set((s) => ({ runs: [...s.runs, { ...run, id: ++runSeq }] })),
 
   showMessage: (message) => set({ message }),
 

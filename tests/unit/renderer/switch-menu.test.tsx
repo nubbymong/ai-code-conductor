@@ -198,8 +198,8 @@ describe('the one list', () => {
   })
 
   it('two accounts of one name are told apart by their address, the full one on a hover', async () => {
-    profiles = SEED.profiles.list.map((p) => (p.id === pid('l4b') ? { ...p, name: 'Studio' } : p))
-    useAccountProfilesStore.setState({ profiles })
+    // The name the list leads with is the identity's (the Accounts page's).
+    useProviderAccountsStore.setState({ snapshot: { ...SEED.accounts, identities: SEED.accounts.identities.map((i) => (i.friendlyName === 'Lab' ? { ...i, friendlyName: 'Studio' } : i)) } } as never)
     await open()
     const addresses = rows().map((r) => r.querySelector('.sw-addr')?.getAttribute('title')).filter(Boolean)
     expect(addresses.sort()).toEqual(['l***@example.io', 's***@example.com'])

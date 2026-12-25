@@ -36,18 +36,21 @@ export const rowTickColour = (colour: string): string => `color-mix(in srgb, ${c
 
 /** The tick on the account the tab runs on (hidden on every other row, so
  *  the names line up). */
-export function RowTick({ on, colour }: { on: boolean; colour: string }) {
+export function RowTick({ on, colour, to = false, big = false }: { on: boolean; colour: string; to?: boolean; big?: boolean }) {
+  const size = big ? 14 : 12
   return (
-    <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden
+    <svg width={size} height={size} viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden
       className="shrink-0 transition-opacity duration-150 motion-reduce:transition-none"
-      style={{ opacity: on ? 1 : 0, color: rowTickColour(colour) }} data-tick={on ? 'on' : 'off'}>
-      <path d="M2.5 6.2l2.3 2.3 4.7-5" />
+      style={{ opacity: on || to ? 1 : 0, color: rowTickColour(colour) }} data-tick={on ? 'on' : to ? 'to' : 'off'}>
+      {/* An arrow: the account the tab is going to. */}
+      <path d={to ? 'M2 6h8M7 3l3 3-3 3' : 'M2.5 6.2l2.3 2.3 4.7-5'} />
     </svg>
   )
 }
 
-export function RowDot({ colour }: { colour: string }) {
-  return <span aria-hidden className="shrink-0 rounded-full" style={{ width: 7, height: 7, background: colour }} />
+export function RowDot({ colour, big = false }: { colour: string; big?: boolean }) {
+  const size = big ? 8 : 7
+  return <span aria-hidden className="shrink-0 rounded-full" style={{ width: size, height: size, background: colour }} />
 }
 
 /** The name, cut with an ellipsis, and its role beside it. Every row's name
@@ -63,12 +66,12 @@ export function RowName({ row }: { row: Pick<SwitchRow, 'name' | 'role'> }) {
 }
 
 /** The share as a pill in its band: "20%", "~20%", or a dash with none. */
-export function SharePill({ row, testId }: { row: Pick<SwitchRow, 'used' | 'approx' | 'band' | 'usedTitle'>; testId?: string }) {
+export function SharePill({ row, testId, big = false }: { row: Pick<SwitchRow, 'used' | 'approx' | 'band' | 'usedTitle'>; testId?: string; big?: boolean }) {
   const c = BAND_COLOUR[row.band]
   return (
     <span
-      className="shrink-0 inline-flex items-center justify-center rounded-full text-[10px] font-semibold tabular-nums"
-      style={{ width: 48, height: 18, color: row.band === 'none' ? c : `color-mix(in srgb, ${c} 72%, #fff)`, background: `color-mix(in srgb, ${c} 16%, transparent)` }}
+      className={`shrink-0 inline-flex items-center justify-center rounded-full font-semibold tabular-nums ${big ? 'text-[11px]' : 'text-[10px]'}`}
+      style={{ width: big ? 52 : 48, height: big ? 20 : 18, color: row.band === 'none' ? c : `color-mix(in srgb, ${c} 72%, #fff)`, background: `color-mix(in srgb, ${c} 16%, transparent)` }}
       title={row.usedTitle}
       data-band={row.band}
       data-testid={testId}

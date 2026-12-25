@@ -279,8 +279,20 @@ export const WORK_RUNNING = 'Work is still running'
 export const QUESTION_OPEN = 'A question is open'
 export const QUESTION_OPEN_CHIP = 'Question open'
 export const WAIT_FOR_IT = 'Wait for it'
+/** The chip of the one panel for what a session keeps running behind. */
+export const backgroundTasksChip = (n: number): string => `${n} background ${n === 1 ? 'task' : 'tasks'}`
 export const SWITCH_NOW = 'Switch now'
 export const SWITCH_WAITING = 'Switch waiting'
+/** 2.1.3-beta.44 (the approved drawing "Switch account" v4): what the list's
+ *  two columns of figures are, and its chevrons' names. */
+export const COL_USED_WEEK = 'Used this week'
+export const COL_RESETS_IN = 'Resets in'
+export const SHOW_ACCOUNTS_ABOVE = 'Show the accounts above'
+export const SHOW_ACCOUNTS_BELOW = 'Show the accounts below'
+/** A row read out: its figures and, for the tab's own account, that it is. */
+export const usedWeekSpoken = (percent: number): string => `${percent}% used this week`
+export const resetsInSpoken = (hours: number): string => `resets in ${hours} hours`
+export const THIS_SESSION_SPOKEN = 'this session'
 /** The two groups, the accounts not in use first. */
 export const NOT_IN_USE = 'Not in use'
 export const IN_USE = 'In use'

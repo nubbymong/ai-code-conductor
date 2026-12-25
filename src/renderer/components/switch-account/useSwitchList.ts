@@ -241,6 +241,7 @@ export function useSwitchList(session: Session | null | undefined, did?: string,
     const allowed = offered.map((o) => ({
       id: o.value,
       label: o.label,
+      address: o.detail ? o.title : '',
       current: o.active || o.value === primaryId,
       disabled: o.disabled,
       ...(o.state && o.state !== 'confirm at launch' ? { state: o.state } : {}),

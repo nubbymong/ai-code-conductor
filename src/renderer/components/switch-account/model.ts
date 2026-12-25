@@ -31,6 +31,7 @@ import { ACCOUNT_STATE_WORDS, type AccountMachineState } from '../../../shared/a
 import { ragFor, type RagState } from '../usage-dots'
 import { cardRole, cardUsage } from '../accounts/cards'
 import { signedInHere, type LedgerItem } from '../accounts/ledger'
+import { canOfferSignInAgain } from '../../stores/providerAccountsStore'
 import { stateOn } from '../accounts/machineRows'
 import { CREDITS_WORD, FIGURE_WAITING, INACTIVE_WORD, NOT_READ, noReadingSinceResetTitle, shareTitle, USED_BY_ANOTHER_INSTALL } from '../accounts/words'
 
@@ -51,6 +52,9 @@ export interface SwitchRow {
   providerId: ProviderId
   source: 'profile' | 'registry'
   name: string
+  /** Its address, where it has one ('' with none): what tells apart two
+   *  accounts of one name. */
+  address: string
   /** Primary, or a provider's Default (the cards' role words). */
   role: string | null
   /** The account's identity colour, as its card draws it; null for an
@@ -193,8 +197,11 @@ export function switchAction(item: LedgerItem | undefined, allowed: SwitchAllowe
     if (!item.auth) return { ready: false, action: 'open', reason: NOT_READ }
     return { ready: false, action: place.signingIn.has(allowed.id) ? 'signing-in' : 'sign-in' }
   }
-  // A registry account's sign-in here is its provider's own (Settings,
-  // Accounts): the row switches as its list always did, and the launch asks.
+  // 2.1.3-beta.44: a registry account signed out here, one its provider can
+  // sign in again, has Sign in (the sign-in Settings, Accounts opens). Any
+  // other switches as its list always did, and the launch asks.
+  const reg = item.registry
+  if (reg && (reg.lastKnownAuthState === 'signed-out' || reg.lastKnownAuthState === 'expired') && canOfferSignInAgain(reg)) return { ready: false, action: 'sign-in' }
   return { ready: false, action: 'open' }
 }
 
@@ -203,7 +210,7 @@ export function switchAction(item: LedgerItem | undefined, allowed: SwitchAllowe
  *  the page has no line for (its list not read yet) is still a row, by the
  *  name the switch's list gives it, with no figure. */
 export function switchRows(input: {
-  allowed: ReadonlyArray<SwitchAllowed & { label: string }>
+  allowed: ReadonlyArray<SwitchAllowed & { label: string; address?: string }>
   items: readonly LedgerItem[]
   providerId: ProviderId
   /** Where the provider's accounts live (LedgerItem.source). */
@@ -224,6 +231,7 @@ export function switchRows(input: {
       providerId,
       source,
       name: it?.name ?? a.label,
+      address: a.address ?? '',
       role: it ? cardRole(it) : null,
       colourKey: it?.colourKey ?? null,
       ...figure,

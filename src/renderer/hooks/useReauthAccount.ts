@@ -24,7 +24,10 @@ const MAX_ATTEMPTS = 300 // ~20 min backstop; the session-gone check is the real
  *  identityBehind) before it is judged as it reads (the sign-in guard). */
 const IDENTITY_WAIT_POLLS = 3
 
-function pollForReauth(profileId: string, sessionId: string, onDone: () => void): void {
+/** `other`: the sign-in ended as another account than the profile's. */
+type ReauthDone = (other?: boolean) => void
+
+function pollForReauth(profileId: string, sessionId: string, onDone: ReauthDone): void {
   let attempts = 0
   // rc.14 review F7: an EXPIRED account still has its email
   // on disk, so "refreshIdentity returned an email" is true on the very first
@@ -88,7 +91,7 @@ function pollForReauth(profileId: string, sessionId: string, onDone: () => void)
       // a /login as the right account completes it as usual.
       if (res && res.email && !pending && res.otherAccount === true) {
         usePasteHintStore.getState().notify(sessionId, { text: OTHER_ACCOUNT_WORD, tone: 'needs', ms: TOAST_MS.paste })
-        try { onDone() } catch { /* callback must not break the poll */ }
+        try { onDone(true) } catch { /* callback must not break the poll */ }
         // An older preload with no stamp cannot tell the next sign-in from
         // this one: the watch ends here, as it would have.
         if (!stampApi) { clearInterval(timer); return }
@@ -119,7 +122,7 @@ function pollForReauth(profileId: string, sessionId: string, onDone: () => void)
       const res = await window.electronAPI.accountProfiles.refreshIdentity(profileId)
       if (!res || !res.email) return
       if (res.otherAccount !== true) await useAccountProfilesStore.getState().hydrate()
-      try { onDone() } catch { /* callback must not break the teardown */ }
+      try { onDone(res.otherAccount === true) } catch { /* callback must not break the teardown */ }
     } catch { /* the next usage read shows it */ }
   }
 }
@@ -156,7 +159,7 @@ export function reauthTabLabel(
  *  new login session id; the caller should switch to the sessions view.
  *  `problem`: why the Account usage card asked (a duplicate or wrong-account
  *  profile), for the tab's banner (signInBanner.ts). */
-export function useReauthAccount(): (profile: Pick<AccountProfile, 'id' | 'name'>, onDone?: () => void, problem?: UsageSignInProblem) => string {
+export function useReauthAccount(): (profile: Pick<AccountProfile, 'id' | 'name'>, onDone?: ReauthDone, problem?: UsageSignInProblem) => string {
   const addSession = useSessionStore((s) => s.addSession)
   return useCallback((profile, onDone, problem) => {
     const sessionId = generateId()
