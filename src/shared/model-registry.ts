@@ -30,6 +30,8 @@ export interface ModelEntry {
    *  model list does not name it, so neither the release gate
    *  nor the Sentinel check reports it as possibly-retired (#385). */
   articleExempt?: boolean
+  /** 2.1.3-beta.44: no menu offers it, unless the account asked about is served it (registryForAccount). */
+  onlyWhereServed?: boolean
 }
 
 export interface OverlayProvenance {
@@ -805,7 +807,7 @@ export function buildModelPickerRows(registry: ModelRegistry, provider: ModelPro
 
   const pinsByFamily = new Map<string, ModelPickerRow[]>()
   for (const m of registry.models ?? []) {
-    if (!m || m.pickable === false) continue
+    if (!m || m.pickable === false || m.onlyWhereServed) continue
     // `registry-overlay.json` is a hand-editable user file: loadOverlay only
     // fails open on invalid JSON and validateProposal runs on APPLY, not on
     // load, so a malformed entry reaches here intact. Before #385 the pickers
@@ -980,9 +982,51 @@ export function codexModelShown(registry: ModelRegistry, sources: CodexModelSour
 
 // ── What an account is served ──
 
-/** What the app knows an account is served: model ids. whole: the account's own list, so a model of a listed family that
- *  is not on it is not served; else only what a session on it was seen to run, which takes nothing away. */
+/** What the app knows an account is served: model ids. `whole`: the account's own list, so a model of a listed
+ *  family that is not on it is not served; else only what a session on it was seen to run, which takes nothing away. */
 export interface ServedModels { ids: readonly string[]; whole: boolean }
+
+/** Rows built into the app that are offered only where served (resources/model-registry-where-served.json). */
+export interface ServedRows { families: Record<string, FamilySpec>; models: ModelEntry[] }
+
+/** The registry with those rows beside it: added for an id it does not hold, so no list takes one away. */
+export function withServedRows(registry: ModelRegistry, rows: ServedRows): ModelRegistry {
+  const held = new Set(registry.models.map((m) => m.id))
+  return {
+    ...registry,
+    models: [...registry.models, ...rows.models.filter((m) => !held.has(m.id))],
+    families: { ...rows.families, ...registry.families },
+  }
+}
+
+/**
+ * The registry as a menu for one account reads it, and the one function that decides what such a menu offers: a marked
+ * model the account is served loses the mark, and a model its whole list lacks gains it. Nothing else of any row
+ * changes, so names, levels, colours and prices read the same for every account. No list: the registry as it is.
+ */
+export function registryForAccount(registry: ModelRegistry, served: ServedModels | null | undefined): ModelRegistry {
+  if (!served || !Array.isArray(served.ids) || served.ids.length === 0) return registry
+  const ids = new Set(served.ids)
+  const listed = new Set(served.whole ? registry.models.filter((m) => ids.has(m.id)).map((m) => m.family) : [])
+  return {
+    ...registry,
+    models: registry.models.map((m) => {
+      if (ids.has(m.id)) {
+        if (!m.onlyWhereServed) return m
+        const { onlyWhereServed: _mark, ...offered } = m
+        void _mark
+        return offered
+      }
+      return listed.has(m.family) && !m.onlyWhereServed ? { ...m, onlyWhereServed: true } : m
+    }),
+  }
+}
+
+/** The id of the marked model a running session's model name is, or null. */
+export function whereServedModelOf(registry: ModelRegistry, name: string): string | null {
+  const { id, known } = resolveModelInfo(registry, name)
+  return known && registry.models.some((m) => m.id === id && m.onlyWhereServed) ? id : null
+}
 
 // ── The Codex models from the installed Codex's own list ──
 

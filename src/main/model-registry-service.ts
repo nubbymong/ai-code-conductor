@@ -34,8 +34,9 @@ import * as fs from 'fs'
 import * as path from 'path'
 import { atomicWriteFileSync } from './atomic-write'
 import baselineJson from '../../resources/model-registry.json'
+import servedJson from '../../resources/model-registry-where-served.json'
 import {
-  mergeRegistry, withInstalledCodexModels,
+  mergeRegistry, withInstalledCodexModels, withServedRows, type ServedRows,
   type ModelRegistry, type RegistryOverlay, type OverlayModelEntry, type InstalledCodexModels,
 } from '../shared/model-registry'
 import { mergeModelData, modelDataText, parseModelData } from './model-registry-data'
@@ -57,7 +58,9 @@ let configDirOf: (() => string) | null = null
 /** The model data in use (read just now, or the last good copy), if any, as
  *  the text it is kept as (its revision included). */
 let modelData: string | null = null
-let baseline: ModelRegistry = bundled
+/** The rows offered only where served, beside whatever the list is built from. */
+const servedRows = servedJson as unknown as ServedRows
+let baseline: ModelRegistry = withServedRows(bundled, servedRows)
 let merged: ModelRegistry = mergeRegistry(baseline, null)
 /** Layer 4: the installed Codex's own model list, or null for none. */
 let installedCodex: InstalledCodexModels | null = null
@@ -165,7 +168,7 @@ type ModelData = { data: ModelRegistry; revision: number }
 /** Put model data (or none) to use: the baseline is rebuilt from it. */
 function useModelData(got: ModelData | null): void {
   modelData = got ? modelDataText(got.data, got.revision) : null
-  baseline = mergeModelData(bundled, got?.data ?? null, today())
+  baseline = withServedRows(mergeModelData(bundled, got?.data ?? null, today()), servedRows)
 }
 
 const TOO_LARGE = 'larger than 256 KB'
