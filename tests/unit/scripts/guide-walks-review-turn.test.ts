@@ -80,3 +80,14 @@ describe('the conversation the second session takes up', () => {
     expect(() => states.takeUp(folder)).toThrow(/no seeded conversation/)
   })
 })
+
+// The review is of the changes the sample session shows, so it names its files.
+describe('the files a made-up review names', () => {
+  it('Codex finds things in the two files the sample session wrote', () => {
+    const turns = readFileSync(join(__dirname, '../../../scripts/guide-walks/stand-in/review-turn.cjs'), 'utf8')
+    const session = readFileSync(join(__dirname, '../../../scripts/readme-shots/stage/content.js'), 'utf8')
+    const named = [...turns.matchAll(/\bsrc\/[\w/]+\.tsx?\b/g)].map((m) => m[0])
+    expect(named).toEqual(['src/hooks/usePromo.ts', 'src/checkout/Summary.tsx'])
+    for (const file of named) expect(session).toContain(`file_path: '${file}'`)
+  })
+})

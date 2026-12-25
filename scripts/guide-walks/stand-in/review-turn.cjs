@@ -18,7 +18,7 @@ const CLAUDE = {
   file: 'fake-guide.js',
   asks: /\bcodex\b.*\breview\b/i,
   first: 'I am asking Codex to review your uncommitted changes.',
-  then: 'Codex found two things. In src/checkout/usePromo.ts a code is applied twice if the button is pressed twice. In src/checkout/discount.ts an expired code is still accepted until the page is loaded again.',
+  then: 'Codex found two things. In src/hooks/usePromo.ts a code is applied twice if the button is pressed twice. In src/checkout/Summary.tsx an expired code is still accepted until the page is loaded again.',
 }
 
 const CODEX = {
