@@ -27,4 +27,10 @@ describe('one ring goes round all a sentence is about', () => {
   it('assistants: both Codex accounts are one ring', () => {
     expect(rings(step('assistants', 'Its accounts are signed in'))).toEqual([['accounts-row:website', 'accounts-row:reviews']])
   })
+
+  it.each(['Under a Codex session', 'Under a Claude Code session'])('assistants, %s: the context is one ring over its figure, meter and percentage', (title) => {
+    const s = step('assistants', title)
+    expect(rings(s)).toEqual([['strip-account-pill'], ['strip-context-figure', 'strip-context']])
+    for (const name of s.view) expect(GUIDE_WALKS.assistants.views![name].parts.map((p) => (p === 'window' ? p : named(p)))).toContain('strip-context-figure')
+  })
 })

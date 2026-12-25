@@ -202,7 +202,13 @@
         },
         {
           "file": "src/renderer/components/SessionStatusStrip.tsx",
-          "testid": "strip-context"
+          "testid": "strip-context-figure",
+          "with": [
+            {
+              "file": "src/renderer/components/SessionStatusStrip.tsx",
+              "testid": "strip-context"
+            }
+          ]
         }
       ],
       "acts": [
@@ -250,7 +256,13 @@
         },
         {
           "file": "src/renderer/components/SessionStatusStrip.tsx",
-          "testid": "strip-context"
+          "testid": "strip-context-figure",
+          "with": [
+            {
+              "file": "src/renderer/components/SessionStatusStrip.tsx",
+              "testid": "strip-context"
+            }
+          ]
         }
       ],
       "acts": [
@@ -419,6 +431,10 @@
         },
         {
           "file": "src/renderer/components/SessionStatusStrip.tsx",
+          "testid": "strip-context-figure"
+        },
+        {
+          "file": "src/renderer/components/SessionStatusStrip.tsx",
           "testid": "strip-context"
         },
         {
@@ -437,6 +453,10 @@
         {
           "file": "src/renderer/components/SessionStatusStrip.tsx",
           "testid": "strip-account-pill"
+        },
+        {
+          "file": "src/renderer/components/SessionStatusStrip.tsx",
+          "testid": "strip-context-figure"
         },
         {
           "file": "src/renderer/components/SessionStatusStrip.tsx",
