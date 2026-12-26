@@ -399,6 +399,7 @@ export default function AskConductorDock({ collapsed, onOpened, isActive, onShow
           role="button"
           tabIndex={0}
           data-ux-id="sidebar-tip-pill"
+          data-testid="sidebar-tip-pill"
           onClick={onShowTip}
           onKeyDown={(e) => {
             if (e.target !== e.currentTarget || (e.key !== 'Enter' && e.key !== ' ')) return

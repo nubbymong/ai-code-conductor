@@ -26,7 +26,7 @@ looked up on the map by file and test id):
   of a screen changed (the window's close button gained `window-close`). The walks name their parts
   by those ids, and a few steps gained a ring the recorder could not place before.
 - On the map, against this base: pages off the map 11 to 0, guide entries 14 to 0, help topics 19 to
-  0; the tour field and its ceiling are gone; elements off the map 1131 in 221 files to 1045 in 211.
+  0; the tour field and its ceiling are gone; elements off the map 1131 in 221 files to 1044 in 211.
   The list of features without a guide entry is one list of reasons. All seven tools under a session
   are on it; Artifacts has no walk because it opens claude.ai with a person's own sign-in, which no
   sample data has.
@@ -45,7 +45,7 @@ Transcripts hook writes only inside the stage's own folders.
 ### Left for later
 
 - Snap, Sessions come back and Ask a question have no recorded steps.
-- The 1045 elements still off the map, and the menus, settings and tips counted by the other ceilings.
+- The 1044 elements still off the map, and the menus, settings and tips counted by the other ceilings.
 - The name in the Ask welcome lines (NAME45 PR 2).
 
 ### Lines for the beta.45 entry
