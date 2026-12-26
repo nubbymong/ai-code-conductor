@@ -383,12 +383,14 @@ export interface ElectronAPI {
      *  in a session's main pane. Main types it by one rule for every session
      *  and reads the Send or Type it only setting itself; never pass the Enter.
      *  Shell line buttons keep `write`. */
-    submitPrompt: (args: { sessionId: string; text: string }, onWaiting?: (drop: () => void) => void) => Promise<PromptButtonResult>
+    submitPrompt: (args: { sessionId: string; text: string }, onWaiting?: (drop: (() => void) | null) => void) => Promise<PromptButtonResult>
     /** 2.1.3-beta.25 plan phase 3: one of the CLI's own control lines from
      *  the status strip or the command bar. Main types it by the run
      *  screen's rule, reading the run's screen; the answer says whether it
-     *  was sent, and why not. `onWaiting` (both calls, #853): told once when
-     *  the text waits for a turn to end; the answer comes when it has gone. */
+     *  was sent, and why not. `onWaiting` (both calls, #853): told when the
+     *  text waits for a turn to end; the answer comes when it has gone. A
+     *  prompt is told of any wait of 3 s or more too (#904), with the way to
+     *  take it back, or null while it is being typed. */
     submitCommand: (args: { sessionId: string; command: import('../../shared/types').CliBarCommand }, onWaiting?: () => void) => Promise<import('../../shared/types').SubmitTextResult>
     // No submitImage since 2.1.3-beta.22: pty:submitPrompt carries no image
     // path (ADR-032).

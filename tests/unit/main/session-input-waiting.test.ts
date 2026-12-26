@@ -5,13 +5,13 @@
 import { describe, it, expect, beforeAll, vi } from 'vitest'
 
 const h = vi.hoisted(() => ({
-  prompts: [] as Array<{ text: string; onWaiting?: () => void; stillWanted?: () => boolean; answer: (r: unknown) => void }>,
+  prompts: [] as Array<{ text: string; onWaiting?: () => void; stillWanted?: (writing?: boolean) => boolean; answer: (r: unknown) => void }>,
 }))
 
 vi.mock('../../../src/main/providers', () => ({
   getProvider: () => ({
     runScreen: {
-      prompt: (_id: string, text: string, opts: { onWaiting?: () => void; stillWanted?: () => boolean }) =>
+      prompt: (_id: string, text: string, opts: { onWaiting?: () => void; stillWanted?: (writing?: boolean) => boolean }) =>
         new Promise((answer) => { h.prompts.push({ text, onWaiting: opts.onWaiting, stillWanted: opts.stillWanted, answer }) }),
     },
   }),
@@ -108,5 +108,82 @@ describe('a text its caller takes back while it waits', () => {
     expect(h.prompts.map((p) => p.text)).toEqual(['closing soon', 'closing soon'])
     h.prompts[1]!.answer({ outcome: 'sent' })
     expect(await again).toEqual({ outcome: 'sent' })
+  })
+})
+
+// 2.1.3-beta.45 (#904): a press under way for PROMPT_SLOW_SAID_MS with no
+// answer says it waits, whatever it waits for, and says whether it can still
+// be taken back.
+describe('a press that takes long', () => {
+  const said = () => {
+    const words: boolean[] = []
+    return { words, tell: (canTakeBack: boolean) => { words.push(canTakeBack) } }
+  }
+
+  it('says it waits once, after 3 seconds and not before; a quick answer says nothing', async () => {
+    h.prompts.length = 0
+    vi.useFakeTimers()
+    try {
+      expect(input.PROMPT_SLOW_SAID_MS).toBe(3_000)
+      const slow = said()
+      const one = input.submitPrompt('s-slow', 'carry on', 'send', slow.tell, () => true)
+      await vi.advanceTimersByTimeAsync(2_999)
+      expect(slow.words).toEqual([])
+      await vi.advanceTimersByTimeAsync(1)
+      expect(slow.words).toEqual([true])
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(slow.words).toEqual([true])
+      h.prompts[0]!.answer({ outcome: 'sent' })
+      expect(await one).toEqual({ outcome: 'sent' })
+      const quick = said()
+      const two = input.submitPrompt('s-quick', 'carry on', 'send', quick.tell, () => true)
+      await vi.advanceTimersByTimeAsync(10)
+      h.prompts[1]!.answer({ outcome: 'sent' })
+      await two
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(quick.words).toEqual([])
+    } finally { vi.useRealTimers() }
+  })
+
+  it('being typed, it says it can no longer be taken back; held for a turn again, that it can', async () => {
+    h.prompts.length = 0
+    vi.useFakeTimers()
+    try {
+      const typing = said()
+      const one = input.submitPrompt('s-long', 'carry on', 'send', typing.tell, () => true)
+      await vi.advanceTimersByTimeAsync(0)
+      h.prompts[0]!.stillWanted!(true)
+      await vi.advanceTimersByTimeAsync(input.PROMPT_SLOW_SAID_MS)
+      expect(typing.words).toEqual([false])
+      // The text stands at the prompt while a turn runs: it can be taken back.
+      h.prompts[0]!.onWaiting!()
+      expect(typing.words).toEqual([false, true])
+      h.prompts[0]!.answer({ outcome: 'sent' })
+      await one
+      // Told it waits for a turn first, then typed.
+      const waited = said()
+      const two = input.submitPrompt('s-turn', 'carry on', 'send', waited.tell, () => true)
+      await vi.advanceTimersByTimeAsync(0)
+      h.prompts[1]!.onWaiting!()
+      h.prompts[1]!.stillWanted!(true)
+      expect(waited.words).toEqual([true, false])
+      // Taken out again for something else's keys: not written while it waits.
+      h.prompts[1]!.stillWanted!(false)
+      expect(waited.words).toEqual([true, false, true])
+      h.prompts[1]!.answer({ outcome: 'sent' })
+      await two
+    } finally { vi.useRealTimers() }
+  })
+
+  it('Type it only says it too, and cannot be taken back once typed', async () => {
+    vi.useFakeTimers()
+    try {
+      const typed = said()
+      const one = input.submitPrompt('s-only', 'a'.repeat(80_000), 'type', typed.tell, () => true)
+      await vi.advanceTimersByTimeAsync(input.PROMPT_SLOW_SAID_MS)
+      expect(typed.words).toEqual([false])
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect(await one).toEqual({ outcome: 'typed' })
+    } finally { vi.useRealTimers() }
   })
 })

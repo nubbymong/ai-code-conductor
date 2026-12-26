@@ -789,12 +789,17 @@ const cliCommandSchema = z.object({
   waitId: z.number().int().positive().optional(),
 }).strict()
 
-/** #853: tells the window that the text of its call `waitId` waits for a turn
- *  to end, for a call that asked to be told. */
-function tellWaiting(e: IpcMainInvokeEvent, waitId: number | undefined): [() => void] | [] {
+/** #853: tells the window that the text of its call `waitId` waits, for a
+ *  call that asked to be told; with `false` (#904), that it is being typed
+ *  and can no longer be taken back. */
+function tellWaiting(e: IpcMainInvokeEvent, waitId: number | undefined): [(canTakeBack?: boolean) => void] | [] {
   if (waitId === undefined) return []
-  return [() => {
-    try { if (!e.sender.isDestroyed()) e.sender.send(IPC.PTY_SUBMIT_WAITING, waitId) } catch { /* the window is going */ }
+  return [(canTakeBack) => {
+    try {
+      if (e.sender.isDestroyed()) return
+      if (canTakeBack === false) e.sender.send(IPC.PTY_SUBMIT_WAITING, waitId, false)
+      else e.sender.send(IPC.PTY_SUBMIT_WAITING, waitId)
+    } catch { /* the window is going */ }
   }]
 }
 

@@ -490,3 +490,23 @@ describe('Tell session while the heads-up waits for a turn to end (2.1.3-beta.42
     expect(notify).toHaveBeenCalledTimes(1)
   })
 })
+
+describe('Tell session while the heads-up is being typed (2.1.3-beta.45, #904)', () => {
+  it('says it waits and offers no take-back: dropped, it still goes and is marked told', async () => {
+    const drop = vi.fn()
+    let tell!: (d: (() => void) | null) => void
+    let answer!: (r: any) => void
+    const submit = vi.fn((_a: unknown, onWaiting?: (d: (() => void) | null) => void) => { tell = onWaiting!; return new Promise<any>((r) => { answer = r }) })
+    const setTold = vi.fn(); const notify = vi.fn(); const resolve = vi.fn()
+    const told = tellSession('s7', null, 'run-1', { setTold, notify, resolve }, submit)
+    // Waiting for a turn first, then being typed: the way to take it back goes.
+    tell(drop)
+    tell(null)
+    expect(notify).toHaveBeenLastCalledWith('s7', expect.objectContaining({ text: expect.stringMatching(/^Waiting for /) }))
+    dropWaitingTell('s7')
+    expect(drop).not.toHaveBeenCalled()
+    answer({ outcome: 'sent' })
+    expect(await told).toBe(true)
+    expect(setTold).toHaveBeenCalledWith('s7', 'run-1')
+  })
+})

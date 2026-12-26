@@ -345,6 +345,10 @@ export { PROMPT_ENTER_DELAY_MS }
  *  not end in Enter no longer reaches). Set in ./enter-delay.ts, the one
  *  value Claude Code's run screen drops a repeated retry by too. */
 export const PROMPT_REPEAT_WINDOW_MS = REPEAT_WINDOW_MS
+/** 2.1.3-beta.45 (#904): a prompt press with no answer for this long says it
+ *  waits, whatever it waits for, so a text a program takes in slowly is not a
+ *  press that seems to have done nothing. */
+export const PROMPT_SLOW_SAID_MS = 3_000
 /** #333: how long a Codex session's prompt button waits for Codex's ready,
  *  empty composer before it answers busy. */
 export const PROMPT_CODEX_READY_WAIT_MS = 5_000
@@ -400,7 +404,7 @@ async function textSettled(data: string, delayMs: number = PROMPT_ENTER_DELAY_MS
  * member takes nothing (`session-gone`, and one log line). Never rejects: a
  * write that throws is the session gone.
  */
-async function typePrompt(sessionId: string, text: string, mode: PromptButtonMode, pressedFor: IPty | undefined, onWaiting?: () => void, stillWanted?: () => boolean): Promise<PromptButtonResult> {
+async function typePrompt(sessionId: string, text: string, mode: PromptButtonMode, pressedFor: IPty | undefined, onWaiting?: () => void, stillWanted?: (writing?: boolean) => boolean): Promise<PromptButtonResult> {
   const gone: PromptButtonResult = { outcome: 'not-sent', reason: 'session-gone' }
   try {
     const typing = typingFor(sessionId, pressedFor)
@@ -424,6 +428,8 @@ async function typePrompt(sessionId: string, text: string, mode: PromptButtonMod
     const refusal = typeof promptRefusal === 'function' ? await promptRefusal(sessionId, typing) : null
     if (refusal) return refusal
     const data = `${typing.leave}${screen.typedText?.(text) ?? text}`
+    // The caller is told the text goes now (it can no longer be taken back).
+    if (stillWanted?.(true) === false) return gone
     typing.write(data)
     await textSettled(data)
     return { outcome: 'typed' }
@@ -491,7 +497,7 @@ function promptOutcomeWords(result: PromptButtonResult): string {
  * section 4 moved it, unchanged, into the Claude Code package's run screen
  * (providers/claude/run-screen.ts).
  */
-export function submitPrompt(sessionId: string, text: string, mode: PromptButtonMode, onWaiting?: () => void, stillWanted?: () => boolean): Promise<PromptButtonResult> {
+export function submitPrompt(sessionId: string, text: string, mode: PromptButtonMode, onWaiting?: (canTakeBack: boolean) => void, stillWanted?: () => boolean): Promise<PromptButtonResult> {
   const pressedFor = port().run(sessionId)
   const chars = [...text].length
   const now = Date.now()
@@ -503,18 +509,36 @@ export function submitPrompt(sessionId: string, text: string, mode: PromptButton
   }
   const press: PromptPress = { text, at: now, inHand: true, ...(stillWanted ? { wanted: stillWanted } : {}) }
   const forget = (): void => { if (lastPromptPress.get(sessionId) === press && !press.inHand) lastPromptPress.delete(sessionId) }
-  const waits = (): void => {
-    if (press.waiting) return
+  // What the caller was last told of the wait: nothing yet, or whether the
+  // text can still be taken back. A text being written cannot; one that waits
+  // (for a turn, for the prompt, behind another press) can.
+  let writing = false
+  let said: boolean | undefined
+  const say = (canTakeBack: boolean): void => {
+    if (said === canTakeBack) return
+    said = canTakeBack
     press.waiting = true
-    onWaiting?.()
+    try { onWaiting?.(canTakeBack) } catch { /* the caller's own */ }
   }
+  const waits = (): void => say(true)
+  // The run screen's asks of the caller, heard here too: `writing` true as it
+  // writes the text, false once it took it back out to type it later.
+  const wanted = stillWanted && ((now?: boolean): boolean => {
+    if (now !== undefined) {
+      writing = now
+      if (said !== undefined) say(!now)
+    }
+    return stillWanted()
+  })
   lastPromptPress.set(sessionId, press)
   setTimeout(forget, PROMPT_REPEAT_WINDOW_MS)
   // A press goes after the one before it, so it waits with one that waits.
   if (last?.waiting) waits()
+  const slow = onWaiting ? setTimeout(() => { if (said === undefined && press.wanted?.() !== false) say(!writing) }, PROMPT_SLOW_SAID_MS) : undefined
   const before = promptChains.get(sessionId)
-  const go = (): Promise<PromptButtonResult> => typePrompt(sessionId, text, mode, pressedFor, waits, stillWanted)
+  const go = (): Promise<PromptButtonResult> => typePrompt(sessionId, text, mode, pressedFor, waits, wanted)
   const next = (before ? before.then(go, go) : go()).then((result) => {
+    clearTimeout(slow)
     press.waiting = press.inHand = false
     // A refusal that typed nothing leaves nothing a new press could repeat.
     const nothingWent = result.outcome === 'not-sent' && result.typed !== true

@@ -62,20 +62,21 @@ function onChannel<T>(channel: string, cb: (data: T) => void): () => void {
 }
 
 /** 2.1.3-beta.42 (#853): the calls of pty:submitPrompt and pty:submitCommand
- *  that asked to be told their text waits for a turn to end, by the number
- *  each sent with it, until the call ends. One listener, added at the first
- *  such call: a broadcast makes one call per session. */
-const submitWaits = new Map<number, () => void>()
+ *  that asked to be told their text waits, by the number each sent with it,
+ *  until the call ends. One listener, added at the first such call: a
+ *  broadcast makes one call per session. A caller is given the way to take
+ *  its text back, or null while it is being typed (#904). */
+const submitWaits = new Map<number, (canTakeBack: boolean) => void>()
 let submitWaitSeq = 0
 let hearsSubmitWaits = false
-function invokeSubmit<T>(channel: string, args: object, onWaiting?: (drop: () => void) => void): Promise<T> {
+function invokeSubmit<T>(channel: string, args: object, onWaiting?: (drop: (() => void) | null) => void): Promise<T> {
   if (!onWaiting) return ipcRenderer.invoke(channel, args)
   if (!hearsSubmitWaits) {
     hearsSubmitWaits = true
-    ipcRenderer.on(IPC.PTY_SUBMIT_WAITING, (_e, id: number) => submitWaits.get(id)?.())
+    ipcRenderer.on(IPC.PTY_SUBMIT_WAITING, (_e, id: number, canTakeBack?: boolean) => submitWaits.get(id)?.(canTakeBack !== false))
   }
   const waitId = ++submitWaitSeq
-  submitWaits.set(waitId, () => onWaiting(() => ipcRenderer.send(IPC.PTY_SUBMIT_DROP, waitId)))
+  submitWaits.set(waitId, (canTakeBack) => onWaiting(canTakeBack ? () => ipcRenderer.send(IPC.PTY_SUBMIT_DROP, waitId) : null))
   return ipcRenderer.invoke(channel, { ...args, waitId }).finally(() => { submitWaits.delete(waitId) })
 }
 
@@ -1476,7 +1477,7 @@ const electronAPI: ElectronAPI = {
       ipcRenderer.invoke(IPC.PTY_SPAWN, sessionId, options),
     write: (sessionId, data) =>
       ipcRenderer.send(IPC.PTY_WRITE, sessionId, data),
-    submitPrompt: (args: { sessionId: string; text: string }, onWaiting?: (drop: () => void) => void) => invokeSubmit<PromptButtonResult>(IPC.PTY_SUBMIT_PROMPT, args, onWaiting),
+    submitPrompt: (args: { sessionId: string; text: string }, onWaiting?: (drop: (() => void) | null) => void) => invokeSubmit<PromptButtonResult>(IPC.PTY_SUBMIT_PROMPT, args, onWaiting),
     submitCommand: (args: { sessionId: string; command: CliBarCommand }, onWaiting?: () => void) => invokeSubmit<SubmitTextResult>(IPC.PTY_SUBMIT_COMMAND, args, onWaiting),
     resize: (sessionId, cols, rows, nudge) =>
       (nudge ? ipcRenderer.send(IPC.PTY_RESIZE, sessionId, cols, rows, true) : ipcRenderer.send(IPC.PTY_RESIZE, sessionId, cols, rows)),
