@@ -241,6 +241,11 @@ describe('the run’s text', () => {
     refused(world({ text }), why)
   })
 
+  it('has two steps.json of one walk and theme: the folder is of two takes', () => {
+    // The stale one is read first, so the right one would win without a word.
+    refused(world({ text: (rec) => write(join(rec, 'a-stale-take', 'canvas', 'dark', 'steps.json'), JSON.stringify({ walkSha256: 'e'.repeat(64) })) }), /canvas dark.*steps\.json stands twice/)
+  })
+
   it.each<[string, World]>([
     ['a step’s text', { text: (rec) => write(at(rec, '01-text.txt'), `Sessions of ${TERM}\n`) }],
     ['a file of the run', { text: (rec) => write(join(rec, 'guide-rec-1', 'to-map.json'), JSON.stringify([{ name: `a ${TERM.toUpperCase()} row` }])) }],
