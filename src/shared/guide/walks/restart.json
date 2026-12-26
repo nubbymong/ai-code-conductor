@@ -380,7 +380,7 @@
     },
     {
       "title": "A plain terminal",
-      "says": "A plain terminal has Restart on its status line too.",
+      "says": "A plain terminal has only Restart: it starts the shell again, with no conversation to go on with.",
       "words": "plain terminal shell restart",
       "view": [
         "all"
