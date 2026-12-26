@@ -395,7 +395,7 @@ An idle account's card on the Accounts page can lag use made outside this app, o
 
 If Codex cannot check a closed account\'s allowance (the account is signed out, the computer is offline, or the installed Codex is older than this app can use or answers in a way it cannot read), its details show the last reading from the account\'s latest session, and its time. To get a fresh figure, open a session on the account; once it is signed in again, the background check reads it again within a few hours.
 
-A Codex usage figure moves only when Codex reports one. After a limit window resets, an idle Codex session's pill in the usage strip says Not read, with no bar and no percent, and its card on the Accounts page says no reading since, until the session's next turn. For an account with no session open, the app's slow background check reads it again, at most once every 3 hours, or, after a run the app itself made on that account, once 10 minutes have passed since its last reading; and when you press Refresh. On a Codex account's line on the Accounts page, a limit whose reset time has passed says No reading since reset, with the age of the last reading, and Refresh reads that account now.
+A Codex usage figure moves only when Codex reports one. After a limit window resets, an idle Codex session's pill in the usage strip says Not read, with no bar and no percent, and its card on the Accounts page says no reading since, until the session's next turn. For an account with no session open, the app's slow background check reads it again, at most once every 3 hours, or, after a run the app itself made on that account, once 10 minutes have passed since its last reading; and when you press Refresh. In a Codex account\'s details on that page, a limit whose reset time has passed says No reading since reset, with the age of the last reading, and Refresh reads that account now.
 
 This release is tested with Codex up to version 0.180.0. A newer Codex runs with no notice, as a newer Claude Code does; Sentinel (when it is on) shows it in Codex's row, whose version check reads newer, or untested until Sentinel has checked that version. A closed Codex account's allowance is read on a newer Codex too: an answer the app cannot read gives no figure, and the account keeps the last one, with its age. A model a newer Codex adds shows up in the model picker by itself: the picker lists the installed Codex's own models. Workaround, if anything misbehaves with it: install Codex 0.180.0 (with npm, npm install -g @openai/codex@0.180.0, or npm.cmd in PowerShell on Windows), then restart the app.
 
@@ -405,7 +405,7 @@ On a Codex older than 0.164.0, or on a machine whose last Check read no version,
 
 From Codex 0.179.0 a session can show one warning under its prompt, that -c/--config is deprecated for an Effort or Permissions choice. Both still apply. To clear it, press F2 then Esc. On this computer, writing the same value in the account's config.toml, or leaving both on Default, avoids it on a new conversation.
 
-The first Codex session on each Codex account asks you to review the app's hooks: choose Trust all and continue. Without it Needs you does not light for approvals or finished turns, and Switch Account may start a conversation fresh. Trust them in a later session.
+The first Codex session on each Codex account asks you to review the app's hooks: choose Trust all and continue. Without it Needs you does not light for approvals or finished turns, and Switch account may start a conversation fresh. Trust them in a later session.
 
 On the Auto preset, Codex refuses most app tools (canvas render, Vision, in-app browser, Claude review), since it cannot ask before them; only canvas snapshot, review and inbox run. Use Standard or Unrestricted; changing to Auto needs a restart.
 
@@ -417,7 +417,7 @@ A permission decided by a hook of your own, or by Codex's automatic review, can 
 
 The first Codex session in a new folder may not stay read-only: while it asks whether you trust the folder it runs as on Standard. Answer it, then Restart the session before relying on Read-only.
 
-If you chose Use this sign-in in 2.1.1-beta.2, that sign-in is being retired and Codex review is not offered on it. Add a Codex account on the Accounts page (Add account) and choose Make reviewer, then move your tabs to it with Switch Account.
+If you chose Use this sign-in in 2.1.1-beta.2, that sign-in is being retired and Codex review is not offered on it. Add a Codex account on the Accounts page (Add account) and choose Make reviewer, then move your tabs to it with Switch account.
 
 Codex on another machine is a preview, tried only in part. It runs through the session helper only. Answer each machine's Hooks need review screen with Trust all and continue, and again after an app update, or run Codex from a local config.
 
@@ -437,9 +437,9 @@ With a login shell other than sh, bash, zsh, dash or ksh, Claude sessions run un
 
 On a Mac or Linux, Node.js, Claude Code or Codex that your shell file defines only as a function or an alias is not found. Load nvm fully, or put the program's folder on your PATH. Without Node.js, sessions start without the resume list or status line.
 
-On Windows, if the app cannot make an account's sign-in folders readable by you alone, that account cannot be used. Workaround: make your Windows user the owner of AI Code Conductor's resources folder (the folder chosen for its data when it was set up) and of everything in it, or move it to NTFS.
+On Windows, if the app cannot make an account's sign-in folders readable by you alone, that account cannot be used. Workaround: make your Windows user the owner of the app\'s resources folder (the folder chosen for its data when it was set up) and of everything in it, or move it to NTFS.
 
-Status line, resume list or Codex hooks can be missing when the resources folder cannot keep file permissions (FAT, some shares), when a restored tab beat the app's check, or right after first setup. Restart the app, or keep the folder on a local drive.
+Status line, resume list or Codex hooks can be missing when the resources folder cannot keep file permissions (FAT, some shares), when a restored tab starts too early, or right after first setup. Restart the app, or keep the folder on a local drive.
 
 Setup can say a folder could not be saved. Use a full path with an ordinary name (network shares with backslashes). Free some space or make your home folder writable; a damaged settings file in your home folder must be repaired or removed first.
 
@@ -499,7 +499,7 @@ On a Mac you added, a Check can miss Claude Code or Codex installed in .local/bi
 
 With Persistent off, the first start after the app starts again begins a new conversation for a tab on a machine, without saying so. Press Restart and choose Pick a conversation to carry on with the one you want.
 
-On a Windows machine reached with an SSH key, Windows refuses to read the data it protects for your account, so an assistant cannot keep its sign-in there. Reach that machine with its password instead.
+On a Windows machine reached with an SSH key, Windows does not open the data it protects for you: an assistant that keeps its sign-in there is signed out. Reach that machine with its password instead.
 
 On a Windows machine with very many PowerShell modules, each step can take 25 seconds: open Windows PowerShell there once and leave it open for about 10 seconds. If security software blocks the app's encoded PowerShell there, allow it.
 
@@ -507,7 +507,7 @@ The Machines page shown after an update signs no account in on a machine it adds
 
 Containers are a preview, not tried on Docker Desktop or podman. For one that needs sudo, save its sudo password in the config. A config's After connecting command runs first as its own step, so what it exports or leaves running does not reach the container.
 
-Image paste to a machine is a preview. After an update, press Check for that machine so it gets the new session helper. If a paste never arrives, restart the tab, or copy the picture there another way and type its path.
+Image paste to a machine needs its newest session helper: after an update, press Check for that machine. If a paste never arrives, restart the tab, or copy the picture there another way and type its path.
 
 On Linux, Claude Code reads the clipboard with xclip (X11) or wl-paste (Wayland). If the one your desktop needs is missing, a paste does nothing and the hint names the programs. Install xclip (on Wayland, wl-clipboard), then press Alt+V in the session.
 
@@ -519,13 +519,13 @@ With a screen reader or the keyboard: on Windows, use the tray icon's menu, not 
 
 A sign-in link opens in your normal browser when your default is not Chrome, Chromium, Brave, Edge or Firefox; the tab says Normal window. On a Mac the private window has not been tried. Open the link in a private window yourself.
 
-All private windows of one browser share one session, so one left open can take a new sign-in: close them all first. If a sign-in ends as another account, the row says so: Sign in again. For an older Codex account, press Check sign-in first.
+All private windows of one browser share one session, so one left open can take a new sign-in: close them all first. If a sign-in ends as another account, its card says so: press Sign in. For an older Codex account, press Check sign-in first.
 
 An SSO sign-in that relies on your work computer can be refused in a private window: copy the link's address into your normal browser. A Codex browser sign-in opens your normal browser on Windows and macOS: choose device sign-in for a private one.
 
 A Codex account whose sign-in is already another account here reads Needs attention. If both are the same, turn its Active switch off and archive it; else choose Sign out of Codex, Still my account, then Sign in again as the right account.
 
-If a Codex sign-in ends with credentials could not be saved locally, close that account's tabs, choose Sign out on it in Accounts and sign in again. If that fails, close the program holding the file or restart the computer.
+If a Codex sign-in ends with credentials could not be saved locally, close its tabs, choose Sign out of Codex in its details and sign in again. If that fails, close the program holding the file or restart the computer.
 
 In New config, Add machine closes the editor and loses what you typed: add the machine on the Machines page first, then press New. In Edit config, save before you press Add machine, Duplicate or a machine's secrets.
 
