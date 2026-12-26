@@ -32,6 +32,9 @@ export const STATES = {
   'switch-waiting': { word: 'switch waiting', means: 'a switch to another account waits for the work to end' },
   'on-account': { word: 'on this account', means: 'the account the session runs on' },
   'signing-in': { word: 'signing in', means: 'a sign-in of the account is open in a tab' },
+  'working': { word: 'working', means: 'the agent is at work' },
+  'idle': { word: 'idle', means: 'nothing is running and nothing is asked' },
+  'shown': { word: 'shown', means: 'its words or figures are on screen, and change by themselves' },
 } as const satisfies Readonly<Record<string, { word: string; means: string }>>
 
 export type StateId = keyof typeof STATES

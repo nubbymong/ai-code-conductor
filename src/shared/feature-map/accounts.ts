@@ -37,4 +37,16 @@ export const ACCOUNTS_FEATURES = [
       { id: 'accounts.setup-token.tick', name: 'Use the setup token', anchor: { testid: 'accounts-machine-tick' }, kinds: ['choice'], states: ['ticked', 'unticked'] },
     ],
   },
+  {
+    id: 'accounts.launch-choice',
+    name: 'Account of a launch',
+    files: [R + 'components/AccountLaunchGate.tsx'],
+    knowledge: [],
+    guide: [],
+    tour: [],
+    elements: [
+      { id: 'accounts.launch-choice.account', name: '[data]', anchor: { testid: 'account-launch-select' }, kinds: ['action'], does: 'Opens the list of accounts to start the session with' },
+      { id: 'accounts.launch-choice.start', name: 'Launch', anchor: { testid: 'account-launch-confirm' }, kinds: ['action'], does: 'Starts the session with the chosen account' },
+    ],
+  },
 ] as const satisfies readonly MapFeature[]

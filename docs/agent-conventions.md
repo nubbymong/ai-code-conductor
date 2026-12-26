@@ -239,8 +239,11 @@ shortcut, a drag handle.
   tour step or knowledge section adds its node, or the rest of that list rises above its ceiling
   (`CEILINGS` in the judge). A ceiling is lowered by the PR that maps something, and never raised.
 - **The anchor is the test id the element already has** (`data-testid`, or a menu entry's `testId`). Add no
-  second attribute. An element with no test id gets one in the PR that maps its layer. A menu item is
-  `{ menu, item }` (item `*` for rows the data draws), a shortcut `{ shortcut }`, a fixed key
+  second attribute. An element with no test id gets one in the PR that maps its layer. An id a file only
+  hands to a shared control (`testId`) is drawn in that control's file, so what the element does cannot be read
+  where it is named and the element says it. A menu item is
+  `{ menu, item }` (item `*` for rows the data draws; `testid` too where its row has one that a walk names),
+  a shortcut `{ shortcut }`, a fixed key
   `{ chord, file }`, a page `{ page }`, a Settings row `{ setting }`. A test id that ends in `*` is a prefix
   (a template such as `tab-extra-args-mark-${kind}`), and no other element may claim an id it covers.
 - **The kinds are a closed list of nine**, and an element may carry several. Seven are derived from the code,
@@ -249,7 +252,8 @@ shortcut, a drag handle.
   item), `input` (a field you type in), `hover` (a `title` or a hover card), `status` (shows a state by itself
   and changes without you), `context` (a right-click), `drag`. Two are declared: `key` (backed by a shortcut)
   and `notice` (appears unasked). A menu is an element with no kind of its own and its items as children, one
-  for each literal entry id its function writes (the function is named in `menu-inventory.ts`).
+  for each literal entry id its function writes, or a row function of the same file that it calls (the
+  function is named in `menu-inventory.ts`).
 - **A state is named once, in `states.ts`**: an id, the word the user reads and what it means in a few words.
   A word is listed once, so one word means one thing everywhere. Where the app draws the word from a table
   (`CARD_STATE_SAY`, `LINK_WORDS`, `TOAST_WORDS`), name the table and each state's key in `says`, and add the

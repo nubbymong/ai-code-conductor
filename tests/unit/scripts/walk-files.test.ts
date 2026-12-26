@@ -252,6 +252,15 @@ describe('a part named by its file and test id', () => {
     expect(mapIdOf(MAP, { file: family.files[0], testid })).toBeTruthy()
   })
 
+  it('is found when it is a session’s card, which a walk names by its session alone', () => {
+    const file = 'src/renderer/components/sidebar/SessionRow.tsx'
+    expect(mapIdOf(MAP, { file, session: 'any label' })).toBe('sidebar.cards.card')
+    // A part of the card, or anything with a name of its own, is that part and not the card.
+    expect(mapIdOf(MAP, { file, session: 'any label', testid: 'no-such-part' })).toBeNull()
+    expect(mapIdOf(MAP, { file, session: 'any label', label: 'x' })).toBeNull()
+    expect(mapIdOf(MAP, { file })).toBeNull()
+  })
+
   it('is not found in another feature’s file, nor where nothing has that id', () => {
     const element = [...MAP.values()].find((e) => e.anchor.testid && !e.anchor.testid.endsWith('*'))!
     expect(mapIdOf(MAP, { file: 'src/renderer/nowhere.tsx', testid: element.anchor.testid })).toBeNull()

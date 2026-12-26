@@ -9,13 +9,22 @@ export const SIDEBAR_FEATURES = [
   {
     id: 'sidebar.lists',
     name: 'Saved and Running lists',
-    files: [R + 'components/sidebar/ListEdges.tsx', R + 'components/Sidebar.tsx', R + 'components/sidebar/LeftRunningSection.tsx', R + 'components/sidebar/SessionContextMenu.tsx'],
+    files: [R + 'components/sidebar/ListEdges.tsx', R + 'components/Sidebar.tsx', R + 'components/sidebar/LeftRunningSection.tsx', R + 'components/sidebar/SessionContextMenu.tsx', R + 'components/sidebar/sidebarMenus.tsx'],
     knowledge: [{ section: 'sessions', starts: SIDEBAR_PARAGRAPH, covers: 'while there is more above or below, a chevron shows at that edge' }],
     guide: [],
     tour: [],
     elements: [
       { id: 'sidebar.lists.scroll-up', name: 'Scroll up', anchor: { testid: 'list-edge-up' }, kinds: ['action'], does: 'Moves the list up a page less a card; holding it goes on' },
       { id: 'sidebar.lists.scroll-down', name: 'Scroll down', anchor: { testid: 'list-edge-down' }, kinds: ['action'], does: 'Moves the list down a page less a card; holding it goes on' },
+      { id: 'sidebar.lists.running', name: 'Running', anchor: { testid: 'running-list' }, kinds: ['status'], states: ['shown'], does: 'The sessions that are running, a card for each' },
+      { id: 'sidebar.lists.new', name: 'New', anchor: { testid: 'new-button' }, kinds: ['action', 'hover'], does: 'Opens the New menu', hover: 'New', opens: 'sidebar.lists.new-menu' },
+      {
+        id: 'sidebar.lists.new-menu', name: 'New menu', anchor: { menu: 9, testid: 'new-menu' }, kinds: [],
+        items: [
+          { id: 'sidebar.lists.new-menu.config', name: 'Config…', anchor: { menu: 9, item: 'config', testid: 'new-menu-config' }, kinds: ['action'], does: 'Opens the window for a new config' },
+          { id: 'sidebar.lists.new-menu.group', name: 'Group…', anchor: { menu: 9, item: 'group', testid: 'new-menu-group' }, kinds: ['action'], does: 'Names a new group of configs' },
+        ],
+      },
       { id: 'sidebar.lists.group-name', name: 'Group name', anchor: { testid: 'new-group-name' }, kinds: ['input'] },
       { id: 'sidebar.lists.group-ok', name: 'OK', anchor: { testid: 'new-group-ok' }, kinds: ['action'], does: 'Makes the group' },
       {
@@ -64,12 +73,44 @@ export const SIDEBAR_FEATURES = [
   {
     id: 'sidebar.cards',
     name: 'Session cards',
-    files: [R + 'components/sidebar/Badges.tsx'],
+    files: [R + 'components/sidebar/Badges.tsx', R + 'components/sidebar/SessionRow.tsx'],
     knowledge: [{ section: 'sessions', starts: SIDEBAR_PARAGRAPH, covers: 'A number beside that mark says how many agents, shells or watchers the session runs' }],
     guide: [],
     tour: [],
     elements: [
+      {
+        id: 'sidebar.cards.card', name: '[data]', anchor: { testid: 'session-card' }, kinds: ['action', 'hover', 'context', 'drag'],
+        does: 'Shows its session; a right-click opens its menu', hover: 'Why its assistant is unavailable', opens: 'sidebar.lists.session-menu',
+      },
+      {
+        id: 'sidebar.cards.state', name: '[data]', anchor: { testid: 'card-state-pill' }, kinds: ['status', 'hover'],
+        states: ['working', 'sleeping', 'needs-you', 'idle', 'ended', 'error', 'disconnected', 'watchdog-retry', 'watchdog-gave-up', 'attaching'],
+        says: { table: R + 'components/sidebar/Badges.tsx#CARD_STATE_SAY', keys: { 'working': 'working', 'sleeping': 'sleeping', 'needs-you': 'waiting', 'idle': 'idle', 'ended': 'ended', 'error': 'error', 'disconnected': 'disconnected', 'watchdog-retry': 'retry', 'watchdog-gave-up': 'gaveup', 'attaching': null } },
+        does: 'Where the session runs and what it is doing', hover: 'Where it runs and its state',
+      },
       { id: 'sidebar.cards.run-count', name: 'Running count', anchor: { testid: 'card-run-count' }, kinds: ['hover'], hover: 'What the session runs, by kind' },
+    ],
+  },
+  {
+    id: 'sidebar.pages',
+    name: 'Page buttons',
+    files: [R + 'components/sidebar/SidebarNav.tsx'],
+    knowledge: [],
+    guide: [],
+    tour: [],
+    elements: [
+      { id: 'sidebar.pages.page', name: '[data]', anchor: { testid: 'nav-*' }, kinds: ['action'], does: 'Opens its page, such as Transcripts or Machines' },
+    ],
+  },
+  {
+    id: 'sidebar.toggle',
+    name: 'Show or hide the left panel',
+    files: [R + 'components/TitleBar.tsx'],
+    knowledge: [],
+    guide: [],
+    tour: [],
+    elements: [
+      { id: 'sidebar.toggle.button', name: '[data]', anchor: { testid: 'sidebar-toggle' }, kinds: ['action', 'hover'], does: 'Shows or hides the left panel', hover: '[data]' },
     ],
   },
 ] as const satisfies readonly MapFeature[]

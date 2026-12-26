@@ -45,7 +45,7 @@ import type { Site } from './renderer-scan'
 // without its node raises the rest above the ceiling and fails. None is raised.
 
 const CEILINGS = {
-  menus: 38,
+  menus: 34,
   settings: 80,
   pages: 11,
   shortcuts: 5,
@@ -496,7 +496,7 @@ const pasted = (w: World, kinds: Site['kinds']): void => {
 const MUTANTS: Mutant[] = [
   { name: 'a feature naming a setting that does not exist', rule: 'links', says: 'is not an AppSettings key', mutate: (w) => { find(w, 'tab-strip.session-tab.extra-args-mark').when = { setting: ['noSuchSetting'] } } },
   { name: 'a tip naming a map node that does not exist', rule: 'links', says: 'its map node tab-strip.nothing does not exist', mutate: (w) => { w.all.tips.push({ id: 'tip.mutant', map: 'tab-strip.nothing' }) } },
-  { name: 'a mapped part taken off the map (a menu one more than its ceiling)', rule: 'coverage', says: 'menus: 39 not on the map, the ceiling is 38', mutate: (w) => { find(w, 'tab-strip.session-tab.menu').anchor = { testid: 'tab-menu' } } },
+  { name: 'a mapped part taken off the map (a menu one more than its ceiling)', rule: 'coverage', says: 'menus: 35 not on the map, the ceiling is 34', mutate: (w) => { find(w, 'tab-strip.session-tab.menu').anchor = { testid: 'tab-menu' } } },
   { name: 'a feature linked to a paragraph that never says what it draws (More tabs on the pages paragraph)', rule: 'links', says: 'tab-strip.more-tabs: the paragraph of pages that begins "A page from the left rail opens in the page tab" does not say "counts the tabs out of sight"', mutate: (w) => { feature(w, 'tab-strip.more-tabs').knowledge = [{ section: 'pages', starts: 'A page from the left rail opens in the page tab', covers: 'counts the tabs out of sight' }] } },
   { name: 'a paragraph whose words no longer say what its link covers', rule: 'links', says: 'tab-strip.session-tab: the paragraph of sessions that begins "The sidebar. Saved and Running are one switch" does not say "a tab that needs you lights', mutate: (w) => { w.all.knowledge.sessions = w.all.knowledge.sessions.replace('a tab that needs you lights in its own colour', 'a tab that needs you is marked') } },
   { name: 'a paragraph link that covers no words (an empty phrase is in every paragraph)', rule: 'links', says: 'tab-strip.more-tabs: the paragraph of sessions that begins "The sidebar. Saved and Running are one switch" does not say ""', mutate: (w) => { feature(w, 'tab-strip.more-tabs').knowledge[0].covers = '' } },

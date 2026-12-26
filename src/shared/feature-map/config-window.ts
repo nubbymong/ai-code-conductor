@@ -1,0 +1,73 @@
+// Layer: Config window (2.1.3-beta.45, GUIDE45 PR 8). The window New and Edit open for a saved config: its fields,
+// its machine, its model and effort, and the four groups under them.
+import type { MapFeature } from './types'
+
+const R = 'src/renderer/components/'
+const CHOSEN = ['chosen', 'not-chosen'] as const
+
+export const CONFIG_WINDOW_FEATURES = [
+  {
+    id: 'config-window.window',
+    name: 'Config editor',
+    files: [R + 'ConfigEditor.tsx'],
+    knowledge: [],
+    guide: [],
+    tour: [],
+    elements: [
+      {
+        id: 'config-window.window.editor', name: '[data]', anchor: { testid: 'config-editor-window' }, kinds: [],
+        items: [
+          { id: 'config-window.window.editor.assistants', name: 'Assistant', anchor: { testid: 'config-editor-tabs' }, kinds: ['choice'], states: CHOSEN },
+          { id: 'config-window.window.editor.assistant', name: '[data]', anchor: { testid: 'config-editor-tab-*' }, kinds: ['choice'], states: CHOSEN },
+          { id: 'config-window.window.editor.name', name: 'Name', anchor: { testid: 'config-editor-name' }, kinds: ['input'] },
+          { id: 'config-window.window.editor.colours', name: 'Colour', anchor: { testid: 'config-editor-colour' }, kinds: ['choice'], states: CHOSEN },
+          { id: 'config-window.window.editor.colour', name: '[data]', anchor: { testid: 'config-editor-colour-*' }, kinds: ['choice', 'hover'], states: CHOSEN, hover: '[data]' },
+          { id: 'config-window.window.editor.folder', name: 'Folder', anchor: { testid: 'config-editor-folder' }, kinds: ['input'] },
+          { id: 'config-window.window.editor.browse', name: 'Browse', anchor: { testid: 'config-editor-browse' }, kinds: ['action'], does: 'Picks the folder in a window of the system' },
+          { id: 'config-window.window.editor.more', name: 'More', anchor: { testid: 'config-editor-more' }, kinds: ['action'], does: 'Shows the fields most configs leave alone' },
+          { id: 'config-window.window.editor.save', name: '[data]', anchor: { testid: 'config-editor-submit' }, kinds: ['action'], does: 'Makes the config, or saves it' },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'config-window.groups',
+    name: 'Config groups',
+    files: [R + 'config-editor/groups.tsx'],
+    knowledge: [],
+    guide: [],
+    tour: [],
+    elements: [
+      { id: 'config-window.groups.group', name: '[data]', anchor: { testid: 'config-group-*' }, kinds: ['action'], does: 'Opens or shuts Permissions, Startup, Session or Organise' },
+    ],
+  },
+  {
+    id: 'config-window.machine',
+    name: 'Machine of a config',
+    files: [R + 'config-editor/MachineField.tsx'],
+    knowledge: [],
+    guide: [],
+    tour: [],
+    elements: [
+      {
+        id: 'config-window.machine.field', name: 'Machine', anchor: { testid: 'config-machine' }, kinds: [],
+        items: [
+          { id: 'config-window.machine.field.this-computer', name: 'This computer', anchor: { testid: 'config-machine-this' }, kinds: ['choice'], states: CHOSEN },
+          { id: 'config-window.machine.field.connection', name: 'SSH', anchor: { testid: 'config-machine-conn' }, kinds: ['hover'], hover: 'How a session on the machine is kept' },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'config-window.model',
+    name: 'Model and effort of a config',
+    files: [R + 'config-editor/ModelEffortFields.tsx'],
+    knowledge: [],
+    guide: [],
+    tour: [],
+    elements: [
+      { id: 'config-window.model.model', name: 'Model', anchor: { testid: 'model-control' }, kinds: ['action'], does: 'Opens the Model menu', opens: 'status-strip.effort.model-menu' },
+      { id: 'config-window.model.effort', name: 'Effort', anchor: { testid: 'effort-control' }, kinds: ['action', 'hover'], does: 'Opens the Effort menu', hover: 'Why it cannot, on a model that runs none', opens: 'status-strip.effort.effort-menu' },
+    ],
+  },
+] as const satisfies readonly MapFeature[]
