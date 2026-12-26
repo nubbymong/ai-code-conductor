@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-26T03:27:57.503Z",
-  "head": "132154ac58511f96f44562d02111dab97096f13c",
-  "tree": "863a8bc859b4dea844545521c7d80a67fbc49f10",
+  "generatedAt": "2026-12-26T06:42:45.401Z",
+  "head": "63de8b9480e85cd7d9d707d17f5c34cb2cb6cac5",
+  "tree": "bcccb6148077f9a6a7b0ed7a922d3c5ecfa70274",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 6760,
-  "excludedFileCount": 1233,
-  "scannedFileCount": 5527,
+  "trackedFileCount": 6763,
+  "excludedFileCount": 1234,
+  "scannedFileCount": 5529,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -140,8 +140,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1492,
-  "pathDigest": "df40702b5dad509c8c1b41dcb42b0fe3118da39d846b6cf9f0d3518e78177b97",
+  "matchedPathCount": 1496,
+  "pathDigest": "61dfd09a85cf016abd66f7b677b872877ba0f6e0858c105f94ae898953c88df4",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -1447,6 +1447,13 @@
         "P14"
       ],
       "lineCount": 1
+    },
+    {
+      "path": "scripts/guide-walks/states/sentinel.cjs",
+      "predicates": [
+        "P14"
+      ],
+      "lineCount": 3
     },
     {
       "path": "scripts/lib/codex-resume-picker-lib.js",
@@ -4331,6 +4338,20 @@
       "lineCount": 1
     },
     {
+      "path": "src/shared/guide/walks/accounts.json",
+      "predicates": [
+        "P14"
+      ],
+      "lineCount": 4
+    },
+    {
+      "path": "src/shared/guide/walks/agent-tools.json",
+      "predicates": [
+        "P14"
+      ],
+      "lineCount": 4
+    },
+    {
       "path": "src/shared/guide/walks/assistants.json",
       "predicates": [
         "P14"
@@ -4352,6 +4373,13 @@
       "lineCount": 4
     },
     {
+      "path": "src/shared/guide/walks/sentinel.json",
+      "predicates": [
+        "P14"
+      ],
+      "lineCount": 1
+    },
+    {
       "path": "src/shared/guide/walks/status-line.json",
       "predicates": [
         "P14"
@@ -4363,7 +4391,7 @@
       "predicates": [
         "P14"
       ],
-      "lineCount": 2
+      "lineCount": 3
     },
     {
       "path": "src/shared/host-accounts.ts",
