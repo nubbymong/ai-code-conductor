@@ -185,10 +185,22 @@
             "file": "src/renderer/components/SessionStatusStrip.tsx",
             "testid": "strip-account-pill"
           },
-          "expect": {
-            "file": "src/renderer/components/switch-account/SwitchMenu.tsx",
-            "testid": "switch-list"
-          }
+          "expect": [
+            {
+              "file": "src/renderer/components/switch-account/SwitchMenu.tsx",
+              "testid": "switch-list"
+            },
+            {
+              "file": "src/renderer/components/switch-account/SwitchMenu.tsx",
+              "testid": "switch-row-acct-5ea51de0000000000000c0d1-week",
+              "has": "12%"
+            },
+            {
+              "file": "src/renderer/components/switch-account/SwitchMenu.tsx",
+              "testid": "switch-row-acct-5ea51de0000000000000c0d2-week",
+              "has": "12%"
+            }
+          ]
         }
       ],
       "rest": "after"
@@ -261,6 +273,40 @@
             "testid": "strip-context"
           }
         ]
+      },
+      {
+        "do": "press",
+        "target": {
+          "file": "src/renderer/components/sidebar/SidebarNav.tsx",
+          "tour": "nav-accounts"
+        },
+        "expect": [
+          {
+            "file": "src/renderer/components/accounts/AccountCard.tsx",
+            "testid": "accounts-row",
+            "text": "Website",
+            "has": "12%"
+          },
+          {
+            "file": "src/renderer/components/accounts/AccountCard.tsx",
+            "testid": "accounts-row",
+            "text": "Reviews",
+            "has": "12%"
+          }
+        ]
+      },
+      {
+        "do": "press",
+        "target": {
+          "file": "src/renderer/components/TabBar.tsx",
+          "testid": "page-tab-close"
+        },
+        "expect": {
+          "gone": {
+            "file": "src/renderer/components/TabBar.tsx",
+            "testid": "page-tab"
+          }
+        }
       },
       {
         "do": "press",
