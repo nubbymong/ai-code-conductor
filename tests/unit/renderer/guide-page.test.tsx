@@ -54,8 +54,10 @@ const props = (more: Partial<GuideViewProps> = {}): GuideViewProps => ({ theme: 
 let container: HTMLDivElement
 let root: Root
 const draw = (node: React.ReactNode) => act(async () => { root.render(node) })
-const redraw = (more: Partial<GuideViewProps> = {}) => draw(<GuideView {...props(more)} />)
-const hidden = (more: Partial<GuideViewProps> = {}) => draw(<TabOnScreen shown={false}><GuideView {...props(more)} /></TabOnScreen>)
+/** The page inside the same say of whether its tab is shown, so that hiding it keeps it mounted. */
+const onTab = (shown: boolean, more: Partial<GuideViewProps>) => draw(<TabOnScreen shown={shown}><GuideView {...props(more)} /></TabOnScreen>)
+const redraw = (more: Partial<GuideViewProps> = {}) => onTab(true, more)
+const hidden = (more: Partial<GuideViewProps> = {}) => onTab(false, more)
 async function open(more: Partial<GuideViewProps> = {}) {
   await redraw(more)
   await act(async () => {})
@@ -84,6 +86,8 @@ beforeEach(() => {
 afterEach(() => {
   act(() => { root.unmount() })
   container.remove()
+  // A spy on a fake frame goes before the fake does.
+  vi.restoreAllMocks()
   vi.useRealTimers()
   vi.unstubAllGlobals()
 })
@@ -274,6 +278,48 @@ describe('the pictures held', () => {
     await act(async () => {})
     expect(pictures()).toHaveLength(0)
     expect(q('[data-testid="guide-screen"]')).toBeNull()
+  })
+})
+
+describe('a page that is left', () => {
+  const playName = () => byId('guide-play').getAttribute('aria-label')
+
+  it('stands still at rest while it is hidden, asks for no frame, and is at rest on the same step when shown again', async () => {
+    await open()
+    await run(12_000)
+    const at = caption()!
+    expect(at).not.toBe(`Step 1 of ${first.steps.length}`)
+    expect(playName()).toBe('Pause')
+    const view = byId('guide-view')
+    await hidden()
+    await act(async () => {})
+    expect(byId('guide-view'), 'the page left is the same page').toBe(view)
+    const frames = vi.spyOn(globalThis, 'requestAnimationFrame')
+    await run(30_000)
+    expect(frames).not.toHaveBeenCalled()
+    expect(pictures()).toHaveLength(0)
+    await redraw()
+    await act(async () => {})
+    await run(30_000)
+    expect(caption()).toBe(at)
+    expect(playName()).toBe('Play')
+    expect(pictures().length).toBeGreaterThan(0)
+  })
+
+  it('starts no clock for pictures that come while it is hidden, and plays when it is shown', async () => {
+    let come: () => void = () => {}
+    vi.mocked(loadPack).mockImplementation((name, theme) => new Promise((give) => { come = () => give(packOf(name, theme)) }))
+    await redraw()
+    await hidden()
+    const frames = vi.spyOn(globalThis, 'requestAnimationFrame')
+    await act(async () => come())
+    await run(30_000)
+    expect(frames).not.toHaveBeenCalled()
+    expect(pictures()).toHaveLength(0)
+    expect(caption()).toBe(`Step 1 of ${first.steps.length}`)
+    await redraw()
+    await run(12_000)
+    expect(Number(caption()!.split(' ')[1])).toBeGreaterThan(1)
   })
 })
 
