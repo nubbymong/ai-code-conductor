@@ -144,6 +144,44 @@ describe('a known issue says what happens and what to do, briefly', () => {
   })
 })
 
+// A sentence that sends a person to Known issues names an entry that is there: Ask Conductor answers
+// from these paragraphs, so a pointer to an entry that is gone promises an answer that is not there.
+// Each row: the topic, words of the sentence that points, and how the entry it means begins.
+const POINTERS: ReadonlyArray<readonly [string, string, string]> = [
+  ['remote-sessions', 'Known issues (Codex on another machine)', 'Codex on another machine is a preview'],
+  ['accounts', 'already another account here, see Known issues', 'A Codex account whose sign-in is already another account here'],
+  ['settings-scope', 'see the known issues about project hooks', "A session may not get a project's own hooks"],
+  ['codex', 'see Known issues, Codex on another machine', 'Codex on another machine is a preview'],
+  ['codex', 'and Known issues, Codex on another machine', 'Codex on another machine is a preview'],
+  ['codex', 'unless that sign-in is already another account here (see Known issues', 'A Codex account whose sign-in is already another account here'],
+  ['codex', "Codex's own model and effort picker (see Known issues)", 'On a Codex older than 0.164.0'],
+  ['machines', 'says Not held (see Known issues)', 'A tab can say Not held'],
+  ['draw', 'says so (see Known issues', 'A paste or Snap may show no hint'],
+  ['canvas-review-model', 'The known issues entry for canvas decisions', 'A canvas decision can arrive late'],
+  ['shortcuts', 'says On the other machine; see Known issues', 'A localhost or 127.0.0.1 link'],
+  ['troubleshooting', 'restart the app (see Known issues)', 'Turning Indexing on after the app started with it off'],
+]
+const sentencesOf = (id: string): string[] => paragraphs(id).flatMap((p) => p.split(/(?<=[.!?])\s+/))
+
+describe('a sentence that points at Known issues has its entry', () => {
+  for (const [id, words, opening] of POINTERS) {
+    it(`${id}: ${words}`, () => {
+      expect(sentencesOf(id).filter((s) => s.includes(words)), 'the sentence that points').toHaveLength(1)
+      expect(paragraphs('known-issues').filter((p) => p.startsWith(opening)), 'the entry it means').toHaveLength(1)
+    })
+  }
+  it('no other sentence points there', () => {
+    const unlisted: string[] = []
+    for (const s of topics) {
+      if (s.id === 'known-issues') continue
+      for (const sentence of sentencesOf(s.id)) {
+        if (/known issues?/i.test(sentence) && !POINTERS.some(([id, words]) => id === s.id && sentence.includes(words))) unlisted.push(`${s.id}: ${sentence.slice(-120)}`)
+      }
+    }
+    expect(unlisted).toEqual([])
+  })
+})
+
 describe('the three topics that were missing', () => {
   it('are there', () => {
     expect(topics.map((s) => s.id)).toEqual(expect.arrayContaining(['first-run', 'updates', 'names']))

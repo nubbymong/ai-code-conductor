@@ -3125,7 +3125,7 @@ describe('extra CLI arguments by the table, where the Feature Guide and Ask Cond
     expect(problem('--plugin-dir=/srv/a,b', 'posix')).toContain('holds a comma')
     expect(problem('--plugin-dir=C:/plugins/x', 'posix')).toContain('is a Windows drive path, and this session runs on a Mac or Linux machine')
     for (const v of ['--plugin-dir=/srv/caf\u00e9', '--plugin-dir=/srv/it\'s', '--plugin-dir=~/plugin']) expect(problem(v, 'posix'), v).not.toBeNull()
-    expect(s).toContain('a path with a space, an accented letter, an apostrophe or ~ cannot be given here (see Known issues and workarounds)')
+    expect(s).toContain('a path with a space, an accented letter, an apostrophe or ~ cannot be given here: copy the file to a folder whose path has none of them')
   })
 
   it('each option it names as refused is refused, with the reason it gives', () => {
@@ -3210,7 +3210,7 @@ describe('extra CLI arguments by the table, where the Feature Guide and Ask Cond
     expect(claudeExtraArgsMarks('--model=x').leftOut).toMatch(/^The saved extra CLI arguments were left out at start: "--model=x" sets the model; the app sets it from Model$/)
     // 2.1.3-beta.32 (lane L10): a tab's notices rise as a toast out of its status line (lane L19)
     expect(s).toContain('On Claude Code it goes in only while Claude Code\'s prompt box is on the screen, ready or working on a turn (Claude Code queues a prompt sent while it works); while Claude Code shows a question of its own in its place, such as folder trust, an approval, or the warning it shows before it loads a development channel, a toast out of the tab\'s status line says so in a few words and nothing is typed. The same goes for Type it only and for Announce.')
-    expect(s).toContain('The app types nothing into that warning: open the tab and answer it yourself, at each start (see Known issues and workarounds).')
+    expect(s).toContain('The app types nothing into that warning: open the tab and answer it yourself, at each start.')
     expect(readClaudeScreenWhy(DEV_CHANNELS_WARNING).screen).toBe('blocked')
   })
 
