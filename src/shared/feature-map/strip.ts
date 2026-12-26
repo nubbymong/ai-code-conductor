@@ -46,7 +46,7 @@ export const STRIP_FEATURES = [
       },
       // The header's account: a shared part draws its button, so the scan sees
       // no press of its own here; a press opens the same list.
-      { id: 'status-strip.account.header', name: '[data]', anchor: { testid: 'session-pill-account' }, kinds: ['status'], states: ['on-account'], opens: 'status-strip.account.list' },
+      { id: 'status-strip.account.header', name: '[data]', anchor: { testid: 'session-pill-account' }, kinds: ['status', 'hover'], states: ['on-account'], hover: '[data]', opens: 'status-strip.account.list' },
       {
         id: 'status-strip.account.launch-menu', name: 'More', anchor: { menu: 39 }, kinds: [],
         items: [

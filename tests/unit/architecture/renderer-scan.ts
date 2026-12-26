@@ -169,7 +169,9 @@ export interface Site {
   emptyTitle: boolean
 }
 export interface MenuFn { name: string; line: number; entries: string[] }
-export interface FileScan { read: Read; sites: Site[]; testIds: Anchor[]; handed: Anchor[]; functions: MenuFn[] }
+/** A test id a file hands to another component, and whether a title is written beside it: the hover of that control. */
+export type Handed = Anchor & { titled: boolean }
+export interface FileScan { read: Read; sites: Site[]; testIds: Anchor[]; handed: Handed[]; functions: MenuFn[] }
 
 /** The shared parts a site is one mount of, and the kinds a mount derives. */
 export const PARTS: Readonly<Record<string, readonly SiteKind[]>> = {
@@ -410,15 +412,39 @@ function menuFunctions(program: N): MenuFn[] {
 /** The one prop a file hands a test id to another component by; data-testid is written on the file's own element. */
 const HANDED = 'testId'
 
-/** Every test id a file writes: a data-testid or testId attribute, or a testId key of an object. With `names`, only
- *  those written under one of them. */
-function testIdsOf(program: N, names: ReadonlySet<string> = TEST_ID_ATTRS): Anchor[] {
+/** The components whose `title` is a heading they draw on the page, not a hover. */
+const HEADING_TITLE: ReadonlySet<string> = new Set(['BucketToggleCard', 'ConfirmCard', 'DialogCallout', 'ListHeading', 'RightBar', 'Section'])
+
+/** Every id a file hands on: a testId attribute of an element, or a testId key of an object, each with whether a title
+ *  is written in the same place (a title that says nothing, or one a spread brings, is not read). */
+function handedOf(program: N): Handed[] {
+  const out: Handed[] = []
+  const take = (written: ReadonlyMap<string, N | null>, heading: boolean): void => {
+    if (!written.has(HANDED)) return
+    const titled = !heading && written.has('title') && !emptyLiteral(written.get('title'))
+    out.push(...anchorsOf(written.get(HANDED)).anchors.map((a) => ({ ...a, titled })))
+  }
+  walk(program, (n) => {
+    const written = new Map<string, N | null>()
+    if (n.type === 'JSXOpeningElement') {
+      for (const a of n.attributes ?? []) if (a.type === 'JSXAttribute' && a.name?.type === 'JSXIdentifier') written.set(a.name.name, a.value ?? null)
+      take(written, HEADING_TITLE.has(n.name?.name as string))
+    } else if (n.type === 'ObjectExpression') {
+      for (const p of n.properties ?? []) { const k = p.type === 'ObjectProperty' ? keyName(p.key) : undefined; if (k) written.set(k, p.value) }
+      take(written, false)
+    }
+  })
+  return out
+}
+
+/** Every test id a file writes: a data-testid or testId attribute, or a testId key of an object. */
+function testIdsOf(program: N): Anchor[] {
   const out: Anchor[] = []
   walk(program, (n, parent) => {
-    if (n.type === 'JSXAttribute' && n.name?.type === 'JSXIdentifier' && names.has(n.name.name)) out.push(...anchorsOf(n.value).anchors)
+    if (n.type === 'JSXAttribute' && n.name?.type === 'JSXIdentifier' && TEST_ID_ATTRS.has(n.name.name)) out.push(...anchorsOf(n.value).anchors)
     else if (n.type === 'ObjectProperty' && parent?.type === 'ObjectExpression') {
       const k = keyName(n.key)
-      if (k && names.has(k)) out.push(...anchorsOf(n.value).anchors)
+      if (k && TEST_ID_ATTRS.has(k)) out.push(...anchorsOf(n.value).anchors)
     }
   })
   return out
@@ -441,7 +467,7 @@ export function scanFile(code: string, file: string): FileScan {
     const site = siteOf(n, file, lookupIn(objects, within))
     if (site) sites.push(site)
   })
-  return { read: readMenus(program), sites, testIds: testIdsOf(program), handed: testIdsOf(program, new Set([HANDED])), functions: menuFunctions(program) }
+  return { read: readMenus(program), sites, testIds: testIdsOf(program), handed: handedOf(program), functions: menuFunctions(program) }
 }
 
 /** What one source file holds of menus: each by its line. */

@@ -240,8 +240,9 @@ shortcut, a drag handle.
   (`CEILINGS` in the judge). A ceiling is lowered by the PR that maps something, and never raised.
 - **The anchor is the test id the element already has** (`data-testid`, or a menu entry's `testId`). Add no
   second attribute. An element with no test id gets one in the PR that maps its layer. An id a file only
-  hands to a shared control (`testId`) is drawn in that control's file, so what the element does cannot be read
-  where it is named and the element says it. A menu item is
+  hands to a shared control (`testId`) is drawn in that control's file, so the element says its own kinds; a
+  `title` written beside the id (on the same element, or in the same object) is that control's hover, and the
+  element carries `hover`. A menu item is
   `{ menu, item }` (item `*` for rows the data draws; `testid` too where its row has one that a walk names),
   a shortcut `{ shortcut }`, a fixed key
   `{ chord, file }`, a page `{ page }`, a Settings row `{ setting }`. A test id that ends in `*` is a prefix

@@ -316,8 +316,11 @@ function kinds(w: World): string[] {
       let sited = false
       for (const file of f.files) for (const site of w.scan.get(file)?.sites ?? []) if (site.anchors.some((a) => patternTakes(tid, a))) { sited = true; site.kinds.forEach((k) => derived.add(k)) }
       // An id a file only hands on (testId) is drawn by a shared part, in that part's file: what the control does
-      // cannot be read where it is named, so the element says it.
-      const handed = !sited && f.files.some((file) => (w.scan.get(file)?.handed ?? []).some((t) => (tid.endsWith('*') ? t.value.startsWith(tid.slice(0, -1)) : !t.prefix && t.value === tid)))
+      // cannot be read where it is named, so the element says it. A title written beside the id is read there: it is
+      // the control's hover.
+      const beside = sited ? [] : f.files.flatMap((file) => (w.scan.get(file)?.handed ?? []).filter((t) => (tid.endsWith('*') ? t.value.startsWith(tid.slice(0, -1)) : !t.prefix && t.value === tid)))
+      const handed = beside.length > 0
+      if (beside.some((t) => t.titled) && !(el.kinds as readonly string[]).includes('hover')) out.push(`${el.id}: its call site writes a title beside ${tid} and the element does not carry hover`)
       for (const k of derived) if (!(el.kinds as readonly string[]).includes(k)) out.push(`${el.id}: its site shows the kind ${k} and the element does not carry it`)
       // And the other way: a kind a site can show is declared only where a site shows it. Key and notice are declared and
       // backed otherwise; a status, or a drag, may be one the site cannot show (a mark drawn by a part, a window's edge).
