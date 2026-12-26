@@ -226,6 +226,11 @@ describe('no screen, tip or guide calls conversations logs', () => {
     expect(leftOf('Show log', 'src/renderer/components/ui/menuWords.ts').map((f) => f.word)).toEqual(['log'])
   })
 
+  it('an allowed phrase excuses the word it contains and no other near it', () => {
+    expect(leftOf('Transcripts (called Logs before 2.1.3) keeps each', 'README.md')).toEqual([])
+    expect(leftOf('(called Logs before 2.1.3) and Logs keeps each', 'README.md').map((f) => f.word)).toEqual(['Logs'])
+  })
+
   it('every user-read find is the app\'s own log or history, with its reason', () => {
     const left = allFinds().filter((f) => !allowedBy(f))
     expect(left.map(show), `${left.length} places still say Logs, Log or Logging of conversations`).toEqual([])
