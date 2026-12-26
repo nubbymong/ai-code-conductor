@@ -54,13 +54,16 @@ Windows x64 together: 1 of 7,159.
 
 A move to 46 is made by showing the same two things again: the rate of windows without input over at
 least 1,500 starts of each build on the same runners, and a data folder opened both ways. A rate as low
-as 44's needs several thousand starts to be seen at all.
+as 2.1.3-beta.40's needs several thousand starts to be seen at all; what later builds gave is under
+Consequences and in the amendment.
 
 ## Consequences
 
 - A user can still meet a window without input, on Windows. At 2.1.3-beta.40 it was about once in some thousands
-  of starts instead of a few times in a thousand; later builds on the same Electron met it more often,
-  2.1.3-beta.44's about twice in a thousand (the amendment below). 2.1.2, on 44.5.1, was not measured.
+  of starts instead of a few times in a thousand; later builds on the same Electron met it more often.
+  2.1.3-beta.44's, without the look at its start, gave 12 of 5,118, 37 of 5,751 and 21 of 1,643 starts in
+  three runs: 70 of 12,512, all but one on Windows on Arm (the amendment below). 2.1.2, on 44.5.1, was not
+  measured.
 - The end-to-end checks that now fail on it can, very rarely, go red for this cause and no other. Their
   message names it.
 - A data folder of beta.33 to beta.39 opens on 44.13.3 with everything in it, on Windows, macOS and
@@ -96,7 +99,8 @@ Why this is not what point 3 refused:
   open and none is starting. A page loaded again there loses nothing. The net point 3 refused would have acted later, over open tabs.
 - **It does not guess from silence.** A window without input gets none of the keys main sends it (8 of 8 with every kind of press),
   and a healthy one got every one of them (4,334 of 4,334). A page that hangs or has not drawn is told apart: it is not counted.
-- **It costs a healthy start a few milliseconds** (3 to 14 in the built app on both hosted Windows versions).
+- **It costs a healthy start little.** Over 5,713 healthy starts the check held the answer 8 ms at the median, over 100 ms in 119
+  (2 in 100) and 475 ms at most; the start as a whole was not slower (run 51892665221).
 - **It is for Windows alone**, where the fault is.
 
 What it does not do: it does not mend the fault, which is Chromium's, and it does not look at a window later in its life. No channel and

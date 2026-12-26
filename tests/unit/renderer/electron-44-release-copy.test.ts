@@ -54,8 +54,8 @@ describe('2.1.3-beta.40: the window that took no click', () => {
   // ordinary start the saved tabs wait for the Resume question, so no session is running in such a window.
   it('neither text counts to a number the runs do not hold, or says that sessions run in such a window', () => {
     const own = APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'known-issues')!.body.split('\n\n').find((p) => p.includes('ignore every click and key'))!
-    // Beta.40's entry says what was measured then. The known issue says what has been measured since: by version, up to about twice in a thousand
-    // starts of 2.1.3-beta.44 before the look at its start was added (issue 816, ADR-064 as amended).
+    // Beta.40's entry says what was measured then. The known issue says what has been measured since, by version: 2.1.3-beta.44, before the look
+    // at its start was added, gave 12 of 5,118, 37 of 5,751 and 21 of 1,643 starts in three runs (issue 816, ADR-064 as amended).
     expect(entry!.changes[0].description).toContain('once in several thousand test starts')
     expect(own).toContain('how rare differs by version: once in several thousand test starts in some, a few times in a thousand in others')
     for (const text of [own, entry!.changes[0].description]) {
