@@ -23,6 +23,9 @@ Choices worth knowing:
   three cards by assistant; no walk declares which assistant it needs.
 - With no assistant switched on, Enter still finds, nothing is asked and the
   page says why.
+- Half of the words asked about is enough where no feature holds them all, so a
+  two-word question with one word used anywhere in the guide lists features:
+  "how do I send an email" does, by its "send".
 - A build with no packs (a developer's, and every CI build but the guide-page
   job) shows names, words and buttons, and one line where the pictures would be.
 - The guide-page job of ci.yml reads the recorder's green runs for their packs
@@ -36,8 +39,6 @@ Left for later pieces:
   feature map's judge and `tests/release/feature-map-page.ts`, the release-copy
   tests and a few sentence tests still read it. No app code does; its Canvas
   Explained entry still names a route through the guide that is gone.
-- While a short second word is being typed, the list can be empty until the
-  word is whole, as it already is while the first one is.
 - Two onboarding sentences still say the full notes are in Feature Guide,
   What's New (`CommandBarStep.tsx`, `WhatsNewV2Step.tsx`). The notes are in
   Settings, About, View full changelog.
