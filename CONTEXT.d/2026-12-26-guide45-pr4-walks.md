@@ -26,6 +26,11 @@ switch changes, which is the tools of the next session started.
 **Left out of the restart walk.** No step shows Restart on a Codex session: it
 is the same button there.
 
+**The card's mark after Restart.** In 4 of 5 recordings the session's card
+carried the ended mark after Restart, and the picture of the walk's third step
+showed it (issue #908). The card is now outside that picture. The mend of #908
+puts the walk's wait for the idle card back.
+
 **The processor figures of the Services walk.** Its pictures show the app and
 This computer above 100 % CPU. The panel reads as it opens and again on Check
 now. The figures in these pictures are the recording machine's, which has no
