@@ -48,6 +48,8 @@ export interface AssistantRowModel {
   signedInAs: string | null
   /** The account of the app's list that is named, and that a first session starts on. */
   accountId?: string
+  /** Whether it is switched on. */
+  on: boolean
 }
 
 export interface Assistants {
@@ -200,7 +202,7 @@ export function useAssistants(): Assistants {
 
   const rows: AssistantRowModel[] = ids.map((id) => {
     const f = facts(id)
-    return { id, name: f.name, publisher: locals[id]?.recipes?.[0]?.publisher, view: rowView(f), signedInAs: f.account.kind === 'signed-in' ? f.account.name : null, accountId: accountOf(snapshot, id, locals[id] ?? EMPTY).accountId }
+    return { id, name: f.name, publisher: locals[id]?.recipes?.[0]?.publisher, view: rowView(f), signedInAs: f.account.kind === 'signed-in' ? f.account.name : null, accountId: accountOf(snapshot, id, locals[id] ?? EMPTY).accountId, on: switchedOn(snapshot, id) }
   })
   const factsRef = useRef(facts)
   factsRef.current = facts

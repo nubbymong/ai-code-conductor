@@ -52,6 +52,11 @@ export function SetupFlow({ onDone }: { onDone: () => void }) {
   /** Who is on, from what is ready now. */
   const saveWho = () => saveSwitchedOn(assistants.rows.map((x) => x.id), new Set(assistants.ready), underWayIds(assistants.rows))
 
+  // The last page offers only an assistant that is ready and on: one that became ready after page one saved who is on
+  // is switched on when the page is reached.
+  const readyAndOff = page === 'first' && assistants.rows.some((r) => r.view.state === 'ready' && !r.on)
+  useEffect(() => { if (readyAndOff) void saveWho() }, [readyAndOff])
+
   const end = async () => {
     await finishShortSetup(__APP_VERSION__)
     onDone()
@@ -97,7 +102,7 @@ export function SetupFlow({ onDone }: { onDone: () => void }) {
     case 'name': return <NamePage {...nav} />
     case 'first': return (
       <FirstSessionPage
-        assistants={assistants.rows.filter((r) => r.view.state === 'ready').map((r) => ({ id: r.id, name: r.name, account: r.signedInAs ?? 'Signed in' }))}
+        assistants={assistants.rows.filter((r) => r.view.state === 'ready' && r.on).map((r) => ({ id: r.id, name: r.name, account: r.signedInAs ?? 'Signed in' }))}
         step={nav.step} steps={nav.steps} onBack={nav.onBack} onStart={start}
       />
     )
