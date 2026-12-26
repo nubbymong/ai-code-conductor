@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - A folder that is not a full path is refused, and a save that did not happen leaves no new folder behind.
 - A saved folder that is not a full path is read where your data is, and saved as a full path.
+- When a saved folder cannot be used, the app says so at start and names the folder it uses instead.
 - With csh or tcsh, the line that adds a folder to PATH goes to ~/.tcshrc or ~/.cshrc.
 - When Windows does not announce a PATH change, the app says to quit it and open it again.
 - While the app says Claude Code is installed but not yet usable, the footer's CLI help no longer offers to install it again or asks whether it is already installed, also while it is checking.
