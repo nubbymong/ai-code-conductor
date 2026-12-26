@@ -11,17 +11,19 @@ next to your install see [`dev-alongside-prod.md`](./dev-alongside-prod.md).
 1. Install (see README → Getting started) and launch. A new install opens on
    the setup, one short walk: **Your assistants** (Claude Code and Codex, each
    installed and signed in on its row; one must be ready to go on), **Your
-   sessions**, **What the app adds**, **What the app keeps** (and the app data
-   folder, which **Change** moves before anything is in it), **There is a lot
-   more** (Ask Conductor and the Feature Guide), on a Mac **Permissions on this
-   Mac**, **Name this computer** and **Your first session**, where **Start**
-   saves your first config and opens it. The setup pages and the ones after it
+   sessions**, **What the app adds**, **What the app keeps** (what stays on this
+   computer, and the app data folder, which **Change** can move during the setup
+   only), **There is a lot more** (Ask Conductor and the Feature Guide), on a Mac
+   **Permissions on this Mac**, **Name this computer** and **Your first
+   session**, where **Start** saves your first config and opens it. The setup
+   pages and the ones after it
    (the release notes page, and the one-time pages shown after an upgrade, such
    as the **Do you use Codex?** question) all have the window's own minimize,
    maximize and close at the top right on Windows and Linux, and the bar along
    their top moves the window; on a Mac the window's usual buttons stay at the
    top left. While the beta channel is in effect (the default on a beta or rc
-   build), the bar of the release notes page and the one-time pages shows a Beta
+   build), the bar of the setup pages, the release notes page and the one-time
+   pages shows a Beta
    (or RC) mark beside the app's name, as the title bar does. No mark shows
    anywhere while the stable channel is in effect: a stable build with nothing
    else saved, or any build where you chose Stable only.
