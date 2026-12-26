@@ -38,6 +38,8 @@ export interface AppMeta {
   setupDone?: string
   /** Skip for now was pressed: the setup has no first session page. */
   setupSkipped?: boolean
+  /** 2.1.3-beta.45: the page of "after an update" this version is on, or done (setup/update-due.ts). */
+  updateFlow?: { version: string; page: 'new' | 'finish' | 'done'; again?: true }
 }
 
 interface AppMetaState {
