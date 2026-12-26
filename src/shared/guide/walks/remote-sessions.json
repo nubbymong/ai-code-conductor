@@ -406,7 +406,7 @@
     },
     {
       "title": "A terminal there too",
-      "says": "Partner opens a plain terminal on the machine, beside the session, in its folder.",
+      "says": "Partner opens a plain terminal on the machine, in the same place. The same button, now named for the assistant, goes back.",
       "words": "partner terminal shell plain machine command line",
       "view": [
         "all"
