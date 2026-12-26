@@ -154,6 +154,9 @@ installer another way, through main, and these rules hold for it:
   that start cannot read the saved folder settings, cannot put a half saved
   record back, or finds the recorded folder away, the person sees a short error
   and the app closes, with both folders as they are for the next start.
+- **The session helper's own folder is not moved.** It lies in the default data
+  folder on Windows and macOS, and stays where the app looks for it: it is
+  neither copied nor taken away.
 
 ## Consequences
 

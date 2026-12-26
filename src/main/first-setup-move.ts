@@ -14,6 +14,7 @@ import { secureOwnerOnlyFolders } from './owner-only-folders'
 import { composeProviders } from './providers/compose'
 import { listProviderPackages, type ProviderHomeThrowaway } from './providers/core'
 import { readRegistry, writeRegistry } from './registry'
+import { helperRootDir } from './session-helper/install'
 import { SHARED_DIR_NAMES } from '../shared/account-folder'
 
 type Setting = 'DataDirectory' | 'ResourcesDirectory'
@@ -29,6 +30,8 @@ export interface WaitingMovePorts {
   write(name: Setting, value: string): boolean
   makePrivate(dir: string): Promise<boolean>
   links: HomeLinks
+  /** The entries of the folder at `from` that are not the move's (first-run-folder.ts `stays`). */
+  stays(from: string): readonly string[]
   throwaway(): readonly ProviderHomeThrowaway[]
   relink(homeName: string): void
   holdLog(): Promise<void>
@@ -51,6 +54,8 @@ export const realMovePorts: WaitingMovePorts = {
     return (await secureOwnerOnlyFolders([dir]))[0]?.ok === true
   },
   links: { realHome: os.homedir(), sharedRoot: sharedRoot(), sharedNames: SHARED_DIR_NAMES, mirrored: mirrorsHomeEntry },
+  // A move is made by an installed app only (devRun), so its helper is the installed one.
+  stays: (from) => helperInside(from, helperRootDir({ isPackaged: true }), process.platform),
   throwaway: () => {
     try {
       composeProviders()
@@ -68,6 +73,14 @@ export const realMovePorts: WaitingMovePorts = {
 }
 
 const said = (err: unknown): string => (err instanceof Error ? err.message : String(err))
+
+/** The session helper's own folder where it lies in the folder at `from` (the default data folder holds it on Windows
+ *  and macOS): it stays, since its programs run from there and the app looks for it there. */
+export function helperInside(from: string, helperRoot: string, platform: NodeJS.Platform): string[] {
+  const rules = rulesOf(platform)
+  const rel = rules.relative(from, helperRoot)
+  return rel === '' || rel === '..' || rel.startsWith(`..${rules.sep}`) || rules.isAbsolute(rel) ? [] : [rel]
+}
 const noteIn = (dir: string, platform: NodeJS.Platform): string => rulesOf(platform).join(dir, FIRST_RUN_MOVE_PENDING)
 
 /** Whether a move waits for this start. Read at module scope, before the app is ready. */
@@ -187,6 +200,7 @@ async function move(ports: WaitingMovePorts): Promise<void> {
     },
     isRecorded: recorded,
     links: ports.links,
+    stays: ports.stays(from),
     throwaway: ports.throwaway(),
     relink: (homeName) => { ports.forgetFolders(); ports.relink(homeName) },
     copy: ports.copy,

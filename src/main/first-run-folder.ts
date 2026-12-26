@@ -61,6 +61,9 @@ export interface FirstRunMovePorts {
   links: HomeLinks
   /** What the assistants' packages say their programs make in an account home for one run (homeThrowaway). */
   throwaway: readonly ProviderHomeThrowaway[]
+  /** Entries of the old folder that are not the move's, by their path below it: neither copied, looked into nor taken
+   *  away. */
+  stays?: readonly string[]
   /** Makes one account home's links again in its new place (account-profiles.ts setupProfileLinks). */
   relink(homeName: string): void | Promise<void>
   /** Test seams: the copy of one file, and a place to stop at between the steps. */
@@ -142,6 +145,10 @@ async function isSecondNameOf(st: BigIntStats, target: string): Promise<boolean>
   return !!other && other.isFile() && other.dev === st.dev && other.ino === st.ino
 }
 
+/** Whether the entry at `rel` is one that stays in the old folder. */
+const staying = (rel: string, ports: FirstRunMovePorts, platform: NodeJS.Platform): boolean =>
+  (ports.stays ?? []).some((kept) => (caseless(platform) ? kept.toLowerCase() === rel.toLowerCase() : kept === rel))
+
 /** Everything in `root`, looked at with lstat and never gone through a link; or the first entry that stops a move. */
 async function look(root: string, ports: FirstRunMovePorts, platform: NodeJS.Platform): Promise<Found | { unknown: string }> {
   const found: Found = { dirs: [], files: [], links: [], throwaway: [] }
@@ -150,7 +157,7 @@ async function look(root: string, ports: FirstRunMovePorts, platform: NodeJS.Pla
   const walk = async (rel: string): Promise<string | null> => {
     for (const name of (await fs.readdir(path.join(root, rel))).sort()) {
       const at = rel ? path.join(rel, name) : name
-      if (name === FINDER_NOTE || at === FIRST_RUN_MOVE_PENDING) continue
+      if (name === FINDER_NOTE || at === FIRST_RUN_MOVE_PENDING || staying(at, ports, platform)) continue
       if (at === FIRST_RUN_MOVE_MARK || at === MARK_TMP) return at
       const full = path.join(root, at)
       const st = await fs.lstat(full, { bigint: true })
@@ -397,9 +404,10 @@ async function takeOldAway(from: string, to: string, mark: Mark, ports: FirstRun
       await fs.rmdir(from)
     }
   } catch {
-    // What is still in it, by its first level; the folder itself where that cannot be read.
+    // What is still in it, by its first level, but for what stays by its name; the folder itself where that cannot be
+    // read.
     const names = await fs.readdir(from).catch((): string[] => [])
-    left.push(...(names.length ? names.filter((name) => !left.includes(name)) : ['.']))
+    left.push(...(names.length ? names.filter((name) => !left.includes(name) && !staying(name, ports, ports.platform ?? process.platform)) : ['.']))
   }
   for (const { rel } of mark.dirs) {
     const parts = rel.split(path.sep)
