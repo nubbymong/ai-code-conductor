@@ -580,7 +580,12 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
     const m = machines
     if (!m) return refuse(REMOTE_NOT_AVAILABLE)
     if (typeof token !== 'string' || !REMOTE_TOKEN_RE.test(token)) return refuse(NOT_ASKED)
-    return codedRemote(await answer('remote add', REMOTE_ACTION_TIMEOUT_MS, () => m.add(token), () => refuse(MACHINES_NO_ANSWER)))
+    return codedRemote(await answer('remote add', REMOTE_ACTION_TIMEOUT_MS, async () => {
+      const r = await m.add(token)
+      // 2.1.3-beta.45: a machine just added has its accounts read once, as a passed Check does, or it says 0 signed in until one.
+      if (r.ok && r.did) void readRemoteAccounts([r.did]).catch((err: Error) => logWarn(`[remote-helper] the accounts after an Add were not read (${err.message})`))
+      return r
+    }, () => refuse(MACHINES_NO_ANSWER)))
   })
 
   ipcMain.handle(IPC.MACHINES_REMOTE_CHECK, async (event, did: unknown): Promise<RemoteActionResult> => {
