@@ -51,9 +51,9 @@ import { refreshKeyOf, type AccountsPageActions, type AccountsPageData, type Act
 import { canRefresh } from '../cards'
 import { CliLayer, TONE_COLOUR, WebLayer, type SignInLayersProps } from '../SignInLayers'
 import { FormRow, MUTED, PlanPill } from '../usage-parts'
-import { UsageCell, usageAside, usageMoreRows } from '../UsageCell'
+import { UsageCell, usageAside, usageHeadRefresh, usageMoreRows } from '../UsageCell'
 import {
-  ALWAYS_ACTIVE, CANNOT_REVIEW, DID_NOT_WORK, DROPS_TO_FREE, DROPS_TO_FREE_LABEL, IN_USE_BY, inUseTitle, NAME_PLACEHOLDER, NONE, removeAsk, THROWAWAY_ACCOUNT,
+  ALWAYS_ACTIVE, CANNOT_REVIEW, DID_NOT_WORK, DROPS_TO_FREE, DROPS_TO_FREE_LABEL, IN_USE_BY, inUseTitle, NAME_PLACEHOLDER, NONE, REFRESH, removeAsk, THROWAWAY_ACCOUNT,
   THIS_COMPUTER,
 } from '../words'
 import { MachinesRow } from './MachinesRow'
@@ -349,6 +349,8 @@ export function AccountDetails({ item, data, now, theme, actions, nameOf, onMenu
   }
   const usageProps = { item, now, reading: !!data.reading, nameOf, onSignInAgain: actions.signInAgain, refresh }
   const aside = usageAside(usageProps)
+  // An old reading's Refresh stands in the heading's line, after its age (#904).
+  const headRefresh = usageHeadRefresh(usageProps)
   // #540, D37, D54: the machines it is signed in on or used on, and the
   // machines it may be signed in on from here. This computer counts while
   // the account is signed in here as itself (ledger.ts signedInHere).
@@ -482,7 +484,7 @@ export function AccountDetails({ item, data, now, theme, actions, nameOf, onMenu
         </RightBarSection>
       )}
 
-      <RightBarSection heading="Usage" aside={aside ? <span title={aside.title || undefined} data-testid="accounts-usage-read" data-live={aside.live ? 'true' : 'false'}>{aside.text}</span> : undefined} testId="accounts-bar-usage">
+      <RightBarSection heading="Usage" aside={aside ? <span title={aside.title || undefined} data-testid="accounts-usage-read" data-live={aside.live ? 'true' : 'false'}>{aside.text}</span> : undefined} action={headRefresh ? <LineButton onClick={headRefresh} testId="accounts-refresh">{REFRESH}</LineButton> : undefined} testId="accounts-bar-usage">
         <UsageCell {...usageProps} />
         {shown?.where === 'usage' && <MessageLine message={shown} onGoTo={actions.goToSession} />}
         <div className="flex flex-col mt-1">

@@ -296,23 +296,40 @@ export function barBuckets(buckets: readonly UsageBucket[], now: number): UsageB
  *  window past its reset shows (its own `readingAt` first). `headingAt`: the
  *  time the Usage heading shows (headingAtOf), the one a line's own age is
  *  judged against (windowOldAge). `skip`: the
- *  window a Refresh row above already stands for. `refresh`: an old
- *  reading's Refresh (cards.ts canRefresh), at the left of the head row. */
-function Meters({ buckets, now, approx, readAt, headingAt, skip, refresh }: { buckets: readonly UsageBucket[]; now: number; approx: boolean; readAt: number | null; headingAt: number | null; skip?: string; refresh?: UsageCellProps['refresh'] }) {
+ *  window a Refresh row above already stands for. */
+function Meters({ buckets, now, approx, readAt, headingAt, skip }: { buckets: readonly UsageBucket[]; now: number; approx: boolean; readAt: number | null; headingAt: number | null; skip?: string }) {
   const out = usedUpWindow(buckets, now)
   const shown = barBuckets(buckets, now).filter((b) => b.key !== skip)
   // Nothing left beside the window a Refresh row stands for: no head either.
   if (skip !== undefined && shown.length === 0) return null
   return (
     <div className="flex flex-col" data-testid="accounts-meters">
-      <div className={`grid ${WINDOW_COLS} gap-x-3 items-center ${refresh?.offered ? 'h-6' : 'h-5'} text-[11px] leading-5 whitespace-nowrap`} style={{ color: MUTED }} data-testid="accounts-windows-head">
-        {refresh?.offered ? <span className="flex"><LineButton onClick={refresh.onRefresh} testId="accounts-refresh">{REFRESH}</LineButton></span> : <span />}
-        <span />
-        <span className="justify-self-end">{RESETS_IN}</span>
-      </div>
+      <WindowsHead />
       {shown.map((b) => (
         <WindowLine key={b.key} bucket={b} now={now} usedUp={out?.key === b.key} approx={approx} readAt={windowReadAt(b, readAt)} headingAt={headingAt} />
       ))}
+    </div>
+  )
+}
+
+/** The head row over the windows: "Resets in" over the hours. */
+function WindowsHead() {
+  return (
+    <div className={`grid ${WINDOW_COLS} gap-x-3 items-center h-5 text-[11px] leading-5 whitespace-nowrap`} style={{ color: MUTED }} data-testid="accounts-windows-head">
+      <span />
+      <span />
+      <span className="justify-self-end">{RESETS_IN}</span>
+    </div>
+  )
+}
+
+/** An old reading's windows while its read runs: the same head row, a pending
+ *  row for each window it showed, so nothing below moves. */
+function MetersReading({ buckets, now }: { buckets: readonly UsageBucket[]; now: number }) {
+  return (
+    <div className="flex flex-col">
+      <WindowsHead />
+      <MetersPending rows={barBuckets(buckets, now).length} />
     </div>
   )
 }
@@ -353,8 +370,10 @@ export interface UsageCellProps {
   onSignInAgain: (key: AccountKey, problem?: UsageSignInProblem | null) => void
   /** Refresh, where the caller offers it (cards.ts canRefresh: an old
    *  reading, or the window the account is judged by past its reset, and
-   *  nothing else stands in the way): the bar offers the one action.
-   *  `busy`: its read runs now (the pending figure, no button). */
+   *  nothing else stands in the way): the bar offers the one action, on that
+   *  window's own row when it is past its reset, else in the Usage heading's
+   *  line (usageHeadRefresh). `busy`: its read runs now (the pending figure,
+   *  no button). */
   refresh?: { offered: boolean; busy: boolean; onRefresh: () => void }
 }
 
@@ -444,8 +463,8 @@ function profileParts(p: UsageCellProps): UsageParts {
   if (ok && judged && noReadingSinceReset(judged, now)) {
     body = <><RefreshInstead refresh={p.refresh} judged={judged} readAt={ok.fetchedAt} now={now} /><Meters buckets={ok.buckets} now={now} approx={approx} readAt={ok.fetchedAt} headingAt={headingAt} skip={judged.key} /></>
   }
-  else if (ok && p.refresh?.busy) body = <MetersPending />
-  else if (ok && ok.buckets.length > 0) body = <Meters buckets={ok.buckets} now={now} approx={approx} readAt={ok.fetchedAt} headingAt={headingAt} refresh={p.refresh} />
+  else if (ok && ok.buckets.length > 0 && p.refresh?.busy) body = <MetersReading buckets={ok.buckets} now={now} />
+  else if (ok && ok.buckets.length > 0) body = <Meters buckets={ok.buckets} now={now} approx={approx} readAt={ok.fetchedAt} headingAt={headingAt} />
   else if (ok) body = <Instead why={NO_LIMITS_WHY}>{FIGURE_NO_LIMITS}</Instead>
   else if (row?.status === 'waiting') body = <Instead why={`${WAITING_FIRST_LINE}.`} testId="accounts-waiting">{FIGURE_WAITING}</Instead>
   else if (row?.status === 'error' && row.detail === USAGE_DETAIL_NO_READING) body = <Instead why={row.estimate ? NO_READING_SESSION_LINE : NO_READING_LINE} testId="accounts-no-reading">{FIGURE_NO_READING}</Instead>
@@ -501,14 +520,10 @@ function registryParts(p: UsageCellProps): UsageParts {
   const judged = ok ? judgedWindow(ok.buckets, now) : null
   const readAt = typeof ok?.readingAt === 'number' ? ok.readingAt : null
   if (ok && judged && noReadingSinceReset(judged, now)) body = <><RefreshInstead refresh={p.refresh} judged={judged} readAt={readAt} now={now} /><Meters buckets={ok.buckets} now={now} approx={false} readAt={readAt} headingAt={headingAt} skip={judged.key} /></>
-  else if (read && p.refresh?.busy) body = <MetersPending />
-  else if (ok) body = <Meters buckets={ok.buckets} now={now} approx={false} readAt={readAt} headingAt={headingAt} refresh={p.refresh} />
-  else if (balance !== null) body = (
-    <div className="flex items-center justify-between gap-3 min-h-5">
-      <p className="text-[12px] leading-5 truncate min-w-0 tabular-nums" style={{ color: 'var(--text-secondary)' }} data-testid="accounts-credits-figure">{balance}</p>
-      {p.refresh?.offered && <LineButton onClick={p.refresh.onRefresh} testId="accounts-refresh">{REFRESH}</LineButton>}
-    </div>
-  )
+  else if (ok && p.refresh?.busy) body = <MetersReading buckets={ok.buckets} now={now} />
+  else if (ok) body = <Meters buckets={ok.buckets} now={now} approx={false} readAt={readAt} headingAt={headingAt} />
+  else if (balance !== null && p.refresh?.busy) body = <MetersPending line />
+  else if (balance !== null) body = <p className="text-[12px] leading-5 truncate min-w-0 tabular-nums" style={{ color: 'var(--text-secondary)' }} data-testid="accounts-credits-figure">{balance}</p>
   else if (view?.status === 'no-session-yet') { const n = noSessionYet(item); body = <Instead why={n.why} testId="accounts-no-session-yet">{n.text}</Instead> }
   else if (view?.status === 'per-token') body = <Instead why={PER_TOKEN_LINE}>{FIGURE_PER_TOKEN}</Instead>
   else if (view?.status === 'ok') body = <Instead why={NO_LIMITS_WHY}>{FIGURE_NO_LIMITS}</Instead>
@@ -528,6 +543,16 @@ export function UsageCell(props: UsageCellProps) {
       {u.body}
     </div>
   )
+}
+
+/** The Refresh that stands in the Usage heading's line, after its age: an old
+ *  reading's. Null where none is offered, and while the window the account is
+ *  judged by is past its reset, whose own row holds it. */
+export function usageHeadRefresh(props: UsageCellProps): (() => void) | null {
+  if (!props.refresh?.offered) return null
+  const buckets = readingBuckets(props.item)
+  const judged = buckets ? judgedWindow(buckets, props.now) : null
+  return judged && noReadingSinceReset(judged, props.now) ? null : props.refresh.onRefresh
 }
 
 /** The Usage heading's aside (2.1.3-beta.32, the approved mockup: beta.31's

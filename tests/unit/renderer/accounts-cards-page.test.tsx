@@ -329,6 +329,26 @@ describe('change 3: one big number of hours to the reset, rounded up; a past res
     expect(one('accounts-line-past', card(FAMILY)!)).toBeNull()
   })
 
+  // 2.1.3-beta.45 (#904): an old reading's Refresh stands in the Usage heading's line, after its age.
+  it('the bar of an old reading offers Refresh in the Usage heading\'s line, after "Last reading N ago", and nowhere else', async () => {
+    const refreshUsage = vi.fn(async () => OK)
+    const s = withBuckets(seed(), 'fam1ly', [weekly(40, NOW + 2 * DAY)])
+    s.profiles.usage[pid('fam1ly')] = { ...s.profiles.usage[pid('fam1ly')], fetchedAt: NOW - 8 * HOUR, stale: true }
+    await draw({ ...s, initialOpen: FAMILY }, fakeActions({ refreshUsage }))
+    const usage = one('accounts-bar-usage')!
+    const age = one('accounts-usage-read', usage)!
+    expect(age.textContent).toBe('Last reading 8 h ago')
+    const buttons = all('accounts-refresh', usage)
+    expect(buttons).toHaveLength(1)
+    const line = usage.querySelector('h3')!.parentElement!
+    expect(line).not.toBe(usage)
+    expect(line.contains(buttons[0])).toBe(true)
+    expect(age.compareDocumentPosition(buttons[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(one('accounts-usage', usage)!.contains(buttons[0])).toBe(false)
+    await click(buttons[0])
+    expect(refreshUsage).toHaveBeenCalledWith(expect.objectContaining({ source: 'profile', id: pid('fam1ly') }))
+  })
+
   it('the bar offers Refresh in its Usage section; an answer that is not a reading is said there in a few words', async () => {
     const refreshUsage = vi.fn(async () => ({ ok: false as const, message: 'Tried just now' }))
     const s = withBuckets(seed(), 'fam1ly', [session(10, NOW + 2 * HOUR), weekly(18, NOW - 22 * HOUR - 5 * MIN)])
