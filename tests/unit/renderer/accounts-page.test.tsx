@@ -179,6 +179,9 @@ describe('the provider context (#534 point 1; its tiles went in 2.1.3-beta.32, i
     expect(actions.setContext).toHaveBeenLastCalledWith({ kind: 'all', providerId: 'claude' })
     expect(lines().every((l) => l.dataset.accountKey!.startsWith('claude:'))).toBe(true)
     await click(one('accounts-add'))
+    // The button and the form it opens have an id each.
+    expect(all('accounts-add')).toHaveLength(1)
+    expect(all('accounts-add-form')).toHaveLength(1)
     expect(one('accounts-add-provider-claude')?.getAttribute('aria-checked')).toBe('true')
     // Pressing the other chip moves the filter, and Add account follows it.
     await click(one('accounts-harness-filter-codex'))
