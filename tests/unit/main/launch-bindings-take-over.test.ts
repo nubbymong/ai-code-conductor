@@ -34,6 +34,8 @@ const h = vi.hoisted(() => ({
   journal: [] as string[],
   ptys: [] as Array<{ exit: Array<(e: { exitCode: number }) => void> }>,
   pushed: [] as Array<[string, boolean]>,
+  /** The real Codex run screen, for the cases that read what a new run opens; null: the stand-in alone. */
+  real: null as any,
   removedFiles: [] as string[],
   records: [] as Array<[string, string]>,
   urlWrites: [] as Array<[string, string]>,
@@ -125,7 +127,7 @@ vi.mock('node-pty', () => ({
 // #906: what the window is told a session waits on.
 vi.mock('../../../src/main/ipc/channel-handlers', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/main/ipc/channel-handlers')>()),
-  pushAttention: (sid: string, waits: boolean) => { h.pushed.push([sid, waits]) },
+  pushAttention: (sid: string, waits: boolean) => { h.pushed.push([sid, waits]); h.journal.push(waits ? 'needsYou' : 'needsYouOver') },
 }))
 vi.mock('../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => os.tmpdir(), getDataDirectory: () => os.tmpdir(), registerSetupHandlers: () => {}, writeCliSetupPty: () => {} }))
 vi.mock('electron', () => ({
@@ -178,7 +180,7 @@ vi.mock('../../../src/main/providers', async () => (await import('../../helpers/
       rewriteSessionHooks: (dir: string, sid: string, port: number, secret: string) => { h.rewrites.push([dir, sid, port, secret]); return { hookFile: path.join(dir, 'hook.json'), dispose: () => { h.disposed.push(dir) } } },
       removeSessionHookFolder: (dir: string) => { h.hookFoldersRemoved.push(dir) },
       // Its run screen: each open's answer to "which version was this run started with" is kept.
-      runScreen: { open: (_sid: string, o: { startedVersion?: () => string | null | undefined }) => { h.paneVersions.push(o.startedVersion?.() ?? null) }, feed: () => {}, resize: () => {}, close: () => {}, has: () => false },
+      runScreen: { open: (_sid: string, o: { startedVersion?: () => string | null | undefined }) => { h.paneVersions.push(o.startedVersion?.() ?? null); h.real?.open(_sid, o) }, feed: () => {}, resize: () => {}, close: (_sid: string) => { h.real?.close(_sid) }, has: () => false },
     } : {}),
     ingestSessionTelemetry: (_sid: string, o: Record<string, unknown>) => { h.telemetry.push(o); return { stop: () => {} } },
   }),
@@ -1311,4 +1313,106 @@ describe('what a session waits on stays where its run goes on, and goes where a 
       expect(h.pushed).toEqual([])
     })
   }
+})
+
+// #906 (public): what the session before waited on is let go of where no take-over is made, and before the new process is
+// started, so nothing the new run opens as it starts is let go with it. A Codex that asks about its folder before its
+// first hook is heard only by the watch its run opens then.
+describe('what a tab waited on is let go of before a new run opens anything of its own', () => {
+  const TERM_SID = 'tm0000000000000000000008'
+  const CHEVRON = String.fromCharCode(0x203a)
+  const TRUST = [
+    "  Welcome to Codex, OpenAI's command-line coding agent",
+    '> You are in /work/project',
+    '  Do you trust the contents of this directory? Working with untrusted contents comes with higher risk of prompt',
+    '  injection. Trusting the directory allows project-local config, hooks, and exec policies to load.',
+    CHEVRON + ' 1. Yes, continue',
+    '  2. No, quit',
+    '  Press enter to continue',
+  ]
+  let attention: typeof import('../../../src/main/attention-source')
+  let watch: typeof import('../../../src/main/question-watch')
+  let out: typeof import('../../../src/main/session-output')
+  let state: typeof import('../../../src/main/attention-state')
+  let codex: import('../../../src/main/providers/codex').CodexProvider
+  let claude: import('../../../src/main/providers/claude').ClaudeProvider
+
+  beforeEach(async () => {
+    const { CodexProvider } = await import('../../../src/main/providers/codex')
+    const { ClaudeProvider } = await import('../../../src/main/providers/claude')
+    attention = await import('../../../src/main/attention-source')
+    watch = await import('../../../src/main/question-watch')
+    out = await import('../../../src/main/session-output')
+    state = await import('../../../src/main/attention-state')
+    codex = new CodexProvider()
+    claude = new ClaudeProvider()
+    attention._resetAttentionSourceForTest()
+    attention.startAttentionSource({
+      assistantOf: () => codex,
+      readScreen: (id: string) => codex.runScreen!.readQuestion!(id),
+      screenRuns: (sink: never) => codex.runScreen!.onRun!(sink),
+    } as never)
+    h.real = codex.runScreen
+    h.pushed.length = 0
+  })
+  afterEach(() => {
+    h.real = null
+    setKeptTabSignals(null)
+    attention._resetAttentionSourceForTest()
+    try { killPty(TERM_SID) } catch { /* none */ }
+    for (const p of h.ptys) for (const cb of [...p.exit]) cb({ exitCode: 0 })
+  })
+
+  const codexStart = (): void => spawnPty(fakeWin, CODEX_SID, { cwd: os.tmpdir(), provider: 'codex', codexOptions: { permissionsPreset: 'read-only' }, codexLaunch: codexLaunch() } as never)
+  /** The kept session, as the start that kept it says it until its take-over (kept-launches.ts keptForItsTab). */
+  const keptNow = (sid: string): void => setKeptTabSignals({ waits: (id: string) => id === sid && h.takenOver === null, shown: () => {}, closed: () => {} } as never)
+  /** A question of the run before, waiting at the tab. */
+  const asked = (sid: string): void => attention.routeAttentionEvent({ sessionId: sid, event: 'PermissionRequest', payload: { tool_name: 'Bash' }, ts: 0 }, {
+    assistantOf: () => claude,
+    push: (id, waits) => { h.pushed.push([id, waits]) },
+  })
+  const drawsTrustQuestion = async (): Promise<void> => {
+    out.emitSessionOutput(fakeWin as never, CODEX_SID, '\x1b[2J\x1b[H' + TRUST.join('\r\n'), { screen: codex.runScreen })
+    await tick(1500)
+  }
+
+  it('a new local Codex tab at its trust question reads Needs you', async () => {
+    codexStart()
+    expect(watch.questionWatchState(CODEX_SID)?.start, "the run's start is watched").toBe(true)
+    await drawsTrustQuestion()
+    expect(h.pushed).toEqual([[CODEX_SID, true]])
+  })
+
+  it('so does one whose take-over was refused (another account)', async () => {
+    keepFor(CODEX_SID, LAUNCH_FOLDER, { account: 'acct-other' })
+    keptNow(CODEX_SID)
+    codexStart()
+    expect(h.takenOver).toBeNull()
+    expect(watch.questionWatchState(CODEX_SID)?.start, "the run's start is watched").toBe(true)
+    await drawsTrustQuestion()
+    expect(h.pushed).toEqual([[CODEX_SID, true]])
+  })
+
+  const STARTS: Array<[string, string, () => void]> = [
+    ['Codex, its take-over refused', CODEX_SID, () => { keepFor(CODEX_SID, LAUNCH_FOLDER, { account: 'acct-other' }); codexStart() }],
+    ['Claude Code, nothing kept for it', CLAUDE_SID, () => { spawnPty(fakeWin, CLAUDE_SID, { cwd: os.tmpdir() } as never) }],
+    ['a terminal', TERM_SID, () => { spawnPty(fakeWin, TERM_SID, { cwd: os.tmpdir(), shellOnly: true } as never) }],
+  ]
+  it.each(STARTS)('%s: it is let go of before the new process is started', (_which, sid, start) => {
+    keptNow(sid)
+    asked(sid)
+    h.journal.length = 0
+    start()
+    expect(h.journal.indexOf('needsYouOver'), 'the question of the run before is over').toBeGreaterThanOrEqual(0)
+    expect(h.journal.indexOf('needsYouOver')).toBeLessThan(h.journal.indexOf('spawn'))
+  })
+
+  it('a take-over that fails after it attached lets go too: the tab waits on nothing', () => {
+    keepFor(CLAUDE_SID)
+    keptNow(CLAUDE_SID)
+    asked(CLAUDE_SID)
+    h.recordThrows = true
+    expect(() => spawnPty(fakeWin, CLAUDE_SID, { cwd: os.tmpdir() } as never)).toThrow('the stand-in record failed')
+    expect(state.isAsking(CLAUDE_SID)).toBe(false)
+  })
 })
