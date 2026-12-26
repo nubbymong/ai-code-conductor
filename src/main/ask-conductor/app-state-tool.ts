@@ -21,7 +21,7 @@ import { peekClaudeCliVersion } from '../claude-cli-version'
 export const APP_STATE_TOOL = 'app_state'
 
 export const APP_STATE_TOOL_DESCRIPTION =
-  'Read the AI Code Conductor app\'s live state, read only: each machine (This computer and every added machine) with its state, its session helper\'s health and version, its Claude Code version and the sessions on it (working, needs you, idle); and each account with its weekly share used, its band (green under 50%, amber from 50%, red from 90%), the hours to its weekly reset and the session using it. Call it when asked which machines are online, whether a helper needs a check, or which account has room this week. It changes nothing.'
+  'Read the app\'s live state, read only: each machine (This computer and every added machine) with its state, its session helper\'s health and version, its Claude Code version and the sessions on it (working, needs you, idle); and each account with its weekly share used, its band (green under 50%, amber from 50%, red from 90%), the hours to its weekly reset and the session using it. Call it when asked which machines are online, whether a helper needs a check, or which account has room this week. It changes nothing.'
 
 /** Whether a connection is offered the tool: the Conductor tools switch on,
  *  and the session the server authenticated is an Ask Conductor launch. */
