@@ -11,7 +11,7 @@
  * prefix, directly in the temp folder), removed by that prefix and parent alone.
  */
 import { describe, it, expect, afterEach } from 'vitest'
-import { mkdtempSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'fs'
+import { mkdtempSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'fs'
 import { basename, dirname, join, resolve } from 'path'
 import { tmpdir } from 'os'
 import { createRequire } from 'module'
@@ -85,15 +85,25 @@ describe('IPv4 addresses and version numbers', () => {
 
 describe('e-mail addresses', () => {
   it('an address outside the example domains is caught', () => {
-    for (const s of ['ops@corp.com', 'a@example.com', 'a@corp.example.dev', 'mail first.last+tag@mail.example.org now']) {
+    for (const s of ['ops@corp.com', 'sam.rivera@example.io', 'a@corp.example.dev', 'mail first.last+tag@mail.example.org now']) {
       expect(hits(s), s).not.toEqual([])
     }
   })
 
   it('an address in the fictional example domains is not', () => {
-    for (const s of ['alex@example.dev', 'sam.rivera@example.io', 'jordan@example.co']) {
+    for (const s of ['alex@example.dev', 'sam.rivera@example.com', 'jordan@example.co']) {
       expect(hits(s), s).toEqual([])
     }
+  })
+
+  // The pictures show the stage's sample data, so the rule holds its files to
+  // the same list. example.io is a domain somebody holds.
+  it('the stage’s sample data holds no address the rule would catch, and none at example.io', () => {
+    const files = readdirSync(STAGE_DIR).filter((f) => /\.(js|ts|py|json)$/.test(f) && f !== 'scan-text.js')
+    const addresses = files.flatMap((f) => readFileSync(join(STAGE_DIR, f), 'utf8').match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g) ?? [])
+    expect(addresses.length).toBeGreaterThan(3)
+    expect(addresses.filter((a) => /@example\.io$/i.test(a))).toEqual([])
+    expect(addresses.filter((a) => hits(a).length)).toEqual([])
   })
 })
 
