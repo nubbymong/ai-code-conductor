@@ -714,7 +714,14 @@ if (!gotTheLock) {
     // hard-exit teardown (hard-exit.ts) runs before the exit, as on an update.
     // The normal quit ends the file threads and writes the usage saves that wait for one (quitTeardown);
     // an update install and SIGTERM skip it, so they run the same two steps last (FRZ40 review round).
-    onHardExit(() => { stopAssistantRun(true); stopSignInTerminals(true) })
+    // An installer or a first sign-in the setup left running ends here too: the terminals first, then a sign-in run
+    // inside the app, then at once the kills that are still choosing what to end.
+    onHardExit(() => {
+      try { stopAssistantRun(true) } catch { /* none running */ }
+      try { stopSignInTerminals(true) } catch { /* none running */ }
+      try { getAccountsService()?.stopFirstSignIns() } catch { /* no accounts service */ }
+      try { flushPendingProviderCliKills() } catch { /* nothing pending */ }
+    })
     onHardExit(() => {
       try { shutdownFileThreads() } catch { /* never started */ }
       try { flushConfigSavesAtQuit() } catch { /* best-effort */ }
