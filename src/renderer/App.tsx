@@ -591,9 +591,10 @@ export default function App() {
       const appMeta = useAppMetaStore.getState().meta
       // Whether "after an update" is shown, decided once from the marks as this start found them, BEFORE anything
       // stamps (update-due.ts). Never on a start whose configuration could not be read.
-      setUpdateRun(useConfigWriteLockStore.getState().lockedReason !== null ? null : updateDue({
+      const updateNow = useConfigWriteLockStore.getState().lockedReason !== null ? null : updateDue({
         meta: appMeta, current: __APP_VERSION__, releases: changelog, savedConfigs: useConfigStore.getState().configs.length,
-      }))
+      })
+      setUpdateRun(updateNow)
 
       // Record that THIS build ran — AFTER the decision above has read the
       // previous value, which is the whole point of it. It is the witness
@@ -632,7 +633,8 @@ export default function App() {
           // 2.1.3-beta.38: after a crash, the tabs whose session main kept
           // live (`live`) come back at that turn with nothing asked, and the
           // prompt offers the rest. A normal start says so only at Resume.
-          const { offer, atOnce, live, stopped } = await restorePlanAtStart(savedState, __APP_VERSION__)
+          // 2.1.3-beta.45: after an update nothing is asked (a page shown a second time is an ordinary start).
+          const { offer, atOnce, live, stopped } = await restorePlanAtStart(savedState, __APP_VERSION__, updateNow !== null && !updateNow.again)
           setUpdateSessions((offer?.sessions ?? []).map((s) => ({ id: s.id, label: s.label, configId: s.configId })))
           setRestoreAtOnce(atOnce)
           setLiveAtOnce(live)

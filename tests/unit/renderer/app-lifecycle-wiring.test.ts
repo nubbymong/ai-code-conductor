@@ -557,7 +557,7 @@ describe('App.tsx wires the R6/R7 helpers', () => {
     // offer to the tabs it did not restore (resumeLive).
     expect(setters).toEqual(['setPendingRestore(offer)', 'setPendingRestore(parts.rest)'])
     const init = block(APP, APP.indexOf('async function postConfigInit()')).text
-    expect(init).toContain('const { offer, atOnce, live, stopped } = await restorePlanAtStart(savedState, __APP_VERSION__)')
+    expect(init).toContain('const { offer, atOnce, live, stopped } = await restorePlanAtStart(savedState, __APP_VERSION__, updateNow !== null && !updateNow.again)')
     // Fix round 1: the tabs the load found stopped, for the notice after Resume.
     expect(init).toContain('crashStoppedRef.current = stopped')
     expect(init).toContain('setPendingRestore(offer)')

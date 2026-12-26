@@ -78,7 +78,7 @@ describe('the restoring turn', () => {
   })
 
   it('the pages after an update are decided before anything stamps, and get the sessions about to come back once they are read', () => {
-    const decided = APP.indexOf('setUpdateRun(useConfigWriteLockStore.getState().lockedReason !== null ? null : updateDue({')
+    const decided = APP.indexOf('const updateNow = useConfigWriteLockStore.getState().lockedReason !== null ? null : updateDue({')
     const stamp = APP.indexOf('useAppMetaStore.getState().update({ lastRunVersion: __APP_VERSION__ })')
     expect(decided).toBeGreaterThan(0)
     expect(stamp, 'the stamp comes after the decision').toBeGreaterThan(decided)
