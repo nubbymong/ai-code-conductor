@@ -1,0 +1,77 @@
+## 2026-12-26 -- SET45 PR 5, first pass: a restarted session reads as running, and a take-over keeps what it waits on
+
+Three faults, each with a test that was red before its mend. Nothing of the
+update pages (steps 5.1 to 5.9 of the plan): they are the second pass, built
+after SET45 PR 4 is in.
+
+Public issue 908, a restarted session read as ended. The order of events:
+
+1. Restart. The window kills the run (pty:kill) and mounts a new view.
+2. The new view holds exits, then asks for its start (pty:spawn).
+3. Main sends pty:exit for the replaced run while the tab has neither a run nor
+   a pending start.
+4. That event can reach the window after the answer to pty:spawn (the two
+   travel on separate pipes), at a view mounted again after the tab counts as
+   started, or at a view still waiting that finds the tab started. Each ended
+   the tab: the old "Process exited" line above the new screen, and the tab
+   marked exited while its program ran.
+
+tests/unit/renderer/restart-replaced-exit.test.tsx plays each order. The mend:
+a view names each start it makes (pty:spawn) and main sends that name back with
+the pty:exit that ends it, so a view drops the end of a start a later one has
+taken over. A start that came to nothing still ends its tab once, and a new run
+that ends before its start is answered is now marked ended (it was not). The
+restart walk waits for the idle card after Restart again.
+
+Public issue 906, a take-over after an app update let go of what the session
+waited on. Every spawn opens with a kill of what it replaces, and that walk let
+go of the armed waiting mark, the questions and the open calls, also when the
+spawn then took over the session the update had kept. The kill now leaves them
+(release table row idleMarks) and letGoAtNewRun lets go once the spawn's
+process runs as a new run: not one it took over, nor one it came back to on
+another machine. A Restart, a close and a new launch let go as before. No
+condition names an assistant; a plain terminal waits on nothing of this kind.
+
+A Left running card whose saved config now points elsewhere. For a session the
+session helper keeps, its dialog named a tmux command that ends nothing there,
+and Remove only forgot the card. The dialog's Remove is now the menu's: it ends
+the session on the machine it was left on. A card kept under tmux is as it was.
+
+ADR-009: pty:exit now carries, after the exit code, the short mark the same
+window put on its own pty:spawn (checked there: 1 to 40 letters, digits and
+dots). Main keeps it with that start and sends it back on the tab's own exit
+channel. Its one use is that the window ignores the end of a replaced start;
+main decides nothing by it, and only main sends pty:exit. The other two changes
+add no channel and no input.
+
+src/main/pty-manager.ts (on the live SSH matrix's path list): changed are the
+start's mark (spawn options, the pending start, the adopted run, the session's
+end and the parked and cancelled ends), the exit senders moved to
+sessions/exit-notice.ts, the spawn's own kill leaving one release row, and the
+call that lets go of it after the adoption. The SSH branch, the sentinel
+parsers and the status line routing did not change. The line cap came down.
+
+### Lines for the beta.45 entry
+
+- Fixed: a session you restart no longer reads as ended while it is running,
+  with the old "Process exited" line above its new screen (#908).
+- Fixed: after an app update, a session that finished its turn or asked you
+  something while the app was updating still shows that it needs you (#906).
+- Fixed: Remove on a Left running card whose saved config now points elsewhere
+  ends the session on the machine it was left on, not only the card.
+
+### Lines for app-knowledge
+
+In the paragraph on sessions left running, in place of the sentence on a
+retargeted card: "If you later change where its saved config connects, its card
+shows as retargeted and offers only Remove. For a session the session helper
+keeps, Remove ends it on the machine it was left on. For one an older version
+kept under tmux, Remove only forgets the card, and the dialog names the command
+that ends it there. The app never probes or ends a session of that name on the
+new host."
+
+No known-issue entry for 906 or 908: both are mended here.
+
+Tips and README: nothing of theirs is made untrue.
+
+Left for the second pass of PR 5: the update pages (steps 5.1 to 5.9).
