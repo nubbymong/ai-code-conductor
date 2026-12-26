@@ -23,7 +23,7 @@ export const TAB_STRIP_FEATURES = [
     name: 'Session tab',
     files: [TAB_BAR, R + 'components/CanvasDecisionNotices.tsx', R + 'stores/tabLinkStore.ts', 'src/shared/extra-args-marks.ts'],
     knowledge: [{ section: 'sessions', starts: SIDEBAR_PARAGRAPH, covers: 'a tab that needs you lights in its own colour, an alert wears its mark at the tab' }],
-    guide: [],
+    guide: ['session-marks'],
     tour: [],
     elements: [
       {
@@ -81,7 +81,7 @@ export const TAB_STRIP_FEATURES = [
     name: 'Page tab',
     files: [TAB_BAR, R + 'page-tabs.ts', R + 'page-tab-meta.tsx'],
     knowledge: [{ section: 'pages', starts: 'A page from the left rail opens in the page tab', covers: 'Right-click a page tab for its menu' }],
-    guide: ['tips'],
+    guide: [],
     tour: [],
     elements: [
       {

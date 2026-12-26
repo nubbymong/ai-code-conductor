@@ -8,6 +8,7 @@ import React from 'react'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { APP_NAME } from '../../../src/shared/app-name'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 ;(globalThis as any).ResizeObserver = class { observe() {} unobserve() {} disconnect() {} }
@@ -152,7 +153,7 @@ describe('page 1 with no assistant at all', () => {
   it('has a row for each package, the line, and a held Next that says why and starts nothing', async () => {
     await open()
     expect(container.querySelector('h1')!.textContent).toBe('Your assistants')
-    expect(text('setup-line')).toBe('AI Code Conductor runs Claude Code and Codex side by side.Install one and sign in with your account. You can add the other later.')
+    expect(text('setup-line')).toBe(APP_NAME + ' runs Claude Code and Codex side by side.Install one and sign in with your account. You can add the other later.')
     expect([state('claude'), state('codex')]).toEqual(['missing', 'missing'])
     expect(next().getAttribute('aria-disabled')).toBe('true')
     await press('setup-next')

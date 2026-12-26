@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to AI Code Conductor (formerly Claude Command Center) are documented here.
+All notable changes to AI Dev Conductor (formerly AI Code Conductor and Claude Command Center) are documented here.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
@@ -13,14 +13,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - Ask Conductor answers where you ask. Press its card, type your question and read the answer right under it. Open as a session is still there for a longer talk.
+- The Feature Guide shows the app itself, step by step, in your theme.
 
 ### Changed
+- Each feature's button opens the thing itself: its page, its Settings tab or its place in the sidebar or the session.
+- The app is now called AI Dev Conductor. Your data and settings stay.
+- The installer has its own icon.
 - If the account's limit is reached, the box says when it is back, where the app already knows.
 - Setup on Windows no longer asks for the data and resources folders. A new install chooses them when the app first opens; an install that has them keeps them.
 - Run it for me shows one line, the one it will type.
 - Stricter checks on the folder that is added to PATH and on the fixed install address.
 - On a Mac or Linux, Claude Code and Codex are now found where their own installers put them, even when your shell's PATH does not include that folder.
 - No tour, no showcase and no introduction opens by itself any more.
+- A usage figure more than 6 hours old says its age, and Refresh reads it again.
+- A prompt that Codex takes in slowly says Waiting for Codex until it is sent.
+- After a code review the app runs with Codex or Claude, the account's usage is read again.
 
 ### Fixed
 - A folder that is not a full path is refused, and a save that did not happen leaves no new folder behind.
@@ -30,6 +37,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - When Windows does not announce a PATH change, the app says to quit it and open it again.
 - While the app says Claude Code is installed but not yet usable, the footer's CLI help no longer offers to install it again or asks whether it is already installed, also while it is checking.
 - The title bar says Slow only while the app is slow.
+- In the light theme, three windows no longer turn the app nearly black, and + Add on the command bar can be read.
+- A Codex account with no session open is read again in the background with newer Codex versions too.
+- /resume from a command button is no longer said to be not sent when Codex has opened its list of conversations.
+- Ask Conductor says when a limit is over for an account with no session open.
 
 ## [2.1.3-beta.44] - 2026-12-26
 

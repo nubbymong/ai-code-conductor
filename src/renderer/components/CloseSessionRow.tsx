@@ -55,8 +55,9 @@ export function SessionRow({ tab, machine, kept, quiet, sign, theme, tellRef, au
     if (takeBack.current) return
     const at = stamp
     void submitTell(tab.id, CLOSE_TELL_WORDS, undefined, (drop) => {
-      if (!live.current) return drop()
-      takeBack.current = drop
+      if (!live.current) return drop?.()
+      // Being typed (null): nothing to take back, and still not typed twice (#904).
+      takeBack.current = drop ?? (() => {})
       setNotTold(null)
       setWaiting(waitingFor(waitingName(useSessionStore.getState().sessions, [tab.id])))
     }).then((went) => {

@@ -31,8 +31,9 @@ export type Anchor =
   | { testid: string }
   /** A whole menu, by its number in the menu inventory; testid: its mount's own. */
   | { menu: number; testid?: string }
-  /** One menu entry, by its menu and its entry id; item "*" for rows the data draws. */
-  | { menu: number; item: string }
+  /** One menu entry, by its menu and its entry id; item "*" for rows the data draws. testid: the one its row is
+   *  written with, where a walk names the row. */
+  | { menu: number; item: string; testid?: string }
   /** A rebindable shortcut (a DEFAULT_SHORTCUTS action). */
   | { shortcut: string }
   /** A fixed key and the file that handles it. */
@@ -61,7 +62,7 @@ export type KnowledgeLink = string | { section: string; starts: string; covers: 
 
 export interface Explainers {
   knowledge?: readonly KnowledgeLink[]
-  /** Feature Guide card ids (training-steps.ts). */
+  /** Feature Guide entries: the walks of src/shared/guide that show it, by name. */
   guide?: readonly string[]
   /** Tour step ids. There are none: the tour went in SET45, and the field stays empty until the guide's next pass takes it out. */
   tour?: readonly string[]

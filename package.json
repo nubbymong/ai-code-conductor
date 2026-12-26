@@ -122,7 +122,7 @@
   },
   "build": {
     "appId": "com.claudeconductor.app",
-    "productName": "AI Code Conductor",
+    "productName": "AI Dev Conductor",
     "electronFuses": {
       "enableCookieEncryption": true,
       "resetAdHocDarwinSignature": true
@@ -253,7 +253,9 @@
         "NSDownloadsFolderUsageDescription": "Your sessions work in the folders you choose in Downloads.",
         "NSRemovableVolumesUsageDescription": "Your sessions work in the folders you choose on an external disk.",
         "NSNetworkVolumesUsageDescription": "Your sessions work in the folders you choose on a network disk.",
-        "NSLocalNetworkUsageDescription": "AI Code Conductor connects to the machines you add on your local network."
+        "NSLocalNetworkUsageDescription": "AI Dev Conductor connects to the machines you add on your local network.",
+        "CFBundleDisplayName": "AI Code Conductor",
+        "LSHasLocalizedDisplayName": true
       },
       "extraResources": [
         {
@@ -373,14 +375,13 @@
     },
     "dmg": {
       "sign": false,
-      "title": "AI Code Conductor"
+      "title": "${productName}"
     },
     "appx": {
       "identityName": "nicholas-moger.AICodeConductor",
       "publisher": "CN=219653A3-6C91-474A-9D0D-CC64FC96BD70",
       "publisherDisplayName": "nicholas-moger",
       "applicationId": "AICodeConductor",
-      "displayName": "AI Code Conductor",
       "backgroundColor": "#0b0e15",
       "showNameOnTiles": true,
       "artifactName": "AI-Code-Conductor-${version}-store.${ext}"
@@ -391,9 +392,8 @@
       "allowElevation": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "AI Code Conductor",
       "runAfterFinish": true,
-      "uninstallDisplayName": "AI Code Conductor",
+      "uninstallDisplayName": "${productName}",
       "installerSidebar": "build/installerSidebar.bmp",
       "uninstallerSidebar": "build/installerSidebar.bmp",
       "installerHeader": "build/installerHeader.bmp",

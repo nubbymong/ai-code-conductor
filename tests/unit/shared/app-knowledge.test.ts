@@ -12,6 +12,7 @@ import { describe, it, expect, vi } from 'vitest'
 import * as fs from 'fs'
 import * as path from 'path'
 import { APP_KNOWLEDGE_SECTIONS } from '../../../src/shared/app-knowledge'
+import { APP_NAME } from '../../../src/shared/app-name'
 import { TIPS_LIBRARY } from '../../../src/renderer/tips-library'
 import { trainingSteps } from '../../../src/renderer/training-steps'
 import { changelog } from '../../../src/renderer/changelog'
@@ -868,8 +869,10 @@ describe('the PR 4 user-facing sweep (P4.11)', () => {
   // The policy wraps its lines, so phrases are matched with the wrapping undone.
   const privacy = fs.readFileSync(path.join(root, 'PRIVACY.md'), 'utf8').replace(/\s+/g, ' ')
 
-  it('the Feature Guide filter is said where Ask Conductor reads it (review P411C-10, P411-2)', () => {
-    expect(body('providers')).toMatch(/The Feature Guide shows the cards for the assistants you use: with Codex alone, the cards for features that need Claude Code \(Dynamic Workflows and Multiple Accounts\) and Code review are not shown, and with Claude Code alone, Code review is not shown, since it needs both\./)
+  // 2.1.3-beta.45 (GUIDE45): the page lists every feature; it filters none by assistant.
+  it('what the Feature Guide lists is said where Ask Conductor reads it', () => {
+    expect(body('providers')).toContain('The Feature Guide lists every feature, whichever assistants you use.')
+    expect(body('providers')).not.toContain('The Feature Guide shows the cards')
   })
 
   it('Artifacts: shown for an SSH Claude session signed in as a local account too, not only a local one', () => {
@@ -1013,7 +1016,7 @@ describe('the P4.11 review: images, privacy and the first-launch session', () =>
 
   it('privacy: when the staged skills are written and removed, in a managed account\'s folder and in your own (question 5, answered C)', () => {
     const p = read('PRIVACY.md').replace(/\s+/g, ' ')
-    expect(p).toMatch(/Last updated: 25 December 2026/)
+    expect(p).toMatch(/Last updated: 26 December 2026/)
     // LEFT44 (c): each skill follows its own switch, so the browser one is said to need Vision too.
     expect(p).toMatch(/while the built-in tools are on, the Conductor browser one only while Vision is on too, and removes each at that account's next launch with its switch off/)
     expect(p).not.toMatch(/whichever of them are on|while the matching built-in tool is on/)
@@ -2216,11 +2219,11 @@ describe('2.1.1: the stable entry and its known issues', () => {
     // the npm update recipe's note and a header comment.
     const guide = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'docs', 'USER_GUIDE.md'), 'utf8')
     expect(guide).not.toContain('still runs, with a note saying so')
-    expect(guide).toContain('(0.177.1) runs with no notice')
+    expect(guide).toContain('(0.180.0) runs with no notice')
     // The README's requirements row says the same (2.1.3-beta.37 merge check).
     const readme = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'README.md'), 'utf8')
     expect(readme).not.toContain('a newer one still runs, with a notice')
-    expect(readme).toContain("tested up to 0.177.1 (a newer one runs with no notice; Sentinel's Codex row shows the version found against the newest tested)")
+    expect(readme).toContain("tested up to 0.180.0 (a newer one runs with no notice; Sentinel's Codex row shows the version found against the newest tested)")
     expect(src('main', 'providers', 'codex', 'install-recipes.ts')).not.toContain('checked against the tested range afterwards')
     expect(src('main', 'ipc', 'program-update-handlers.ts')).not.toContain('as the supported range warns at launch')
     const row = rows().find((d) => d.startsWith('Known issue: with a Codex newer than'))
@@ -2229,7 +2232,7 @@ describe('2.1.1: the stable entry and its known issues', () => {
     const entry = paraStarting('This release is tested with Codex up to version')
     expect(entry).toContain("A newer Codex runs with no notice, as a newer Claude Code does; Sentinel (when it is on) shows it in Codex's row, whose version check reads newer, or untested until Sentinel has checked that version.")
     expect(entry).not.toMatch(/Providers card|Set up Codex|will still be used/)
-    expect(entry).toContain("A closed Codex account's line on the Accounts page then shows its last reading (see the entry below on a closed account's allowance).")
+    expect(entry).toContain("A closed Codex account's allowance is read on a newer Codex too: an answer the app cannot read gives no figure, and the account keeps the last one, with its age.")
     expect(section('sentinel')).toContain('A newer version of either assistant raises no finding by itself: the analysis of its release notes says whether it breaks anything. A Codex older than the app supports is a breaking finding (Codex sessions will not start with it); it closes once Codex is updated and Sentinel checks again.')
     expect(section('sentinel')).not.toContain('newer than it was tested with')
     expect(section('providers')).toContain('Codex needs version 0.153.4 or newer. ')
@@ -2798,10 +2801,10 @@ describe('the 2.1.3-beta.9 sweep', () => {
     expect(k).toContain('The same goes for a copy running from a folder you choose on the folder page instead of the one the installer first shows.')
     expect(k).toContain('Workaround: quit AI Code Conductor before you run the installer for everyone.')
     // The box's own words (build/installer.nsh).
-    expect(k).toContain('an install for everyone into the same folder stops with Restart Windows before you install AI Code Conductor in this folder again, and installs nothing')
+    expect(k).toContain(`an install for everyone into the same folder stops with Restart Windows before you install ${APP_NAME} in this folder again, and installs nothing`)
     expect(k).toContain('Workaround: restart Windows, then run the installer again.')
     const nsh = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'build', 'installer.nsh'), 'utf8')
-    expect(nsh).toContain('"Restart Windows before you install AI Code Conductor in this folder again.')
+    expect(nsh).toContain('"Restart Windows before you install ${PRODUCT_NAME} in this folder again.')
   })
 
   it('the vision known issue applies to an update from 2.1.3-beta.8 or earlier, and later ones end the recorded browser at the next start (#727)', () => {
@@ -3233,7 +3236,8 @@ describe('the 2.1.3-beta.20 final review', () => {
     const privacy = flat('PRIVACY.md')
     expect(privacy).not.toContain('| `platform.claude.com` |')
     expect(privacy).not.toContain('claude auth status')
-    expect(privacy).not.toContain('press Refresh')
+    // The old trigger of a renewal. Refresh on the Accounts page reads usage and renews nothing, and PRIVACY.md says it (#904).
+    expect(privacy).not.toContain('open the Usage page, press Refresh')
     expect(privacy).not.toContain('so the Usage page can read the account\'s allowance')
   })
 })
@@ -3673,7 +3677,7 @@ describe('the Feature Guide says what an uninstall removes and what stays on eac
     expect(p).not.toContain("If you chose Remove them and something of the app's could not be removed safely")
     const nshText = read('build', 'installer.nsh')
     expect(nshText).toContain('MessageBox MB_OK|MB_ICONINFORMATION "Some of your data was kept because it could not be removed safely:')
-    expect(nshText).toContain(`DetailPrint "Kept AI Code Conductor's settings in the registry, because a data or resources folder was left as it is, so a reinstall finds it again."`)
+    expect(nshText).toContain(`DetailPrint "Kept \${PRODUCT_NAME}'s settings in the registry, because a data or resources folder was left as it is, so a reinstall finds it again."`)
     // The CONFIG question it replaced is gone, here and in the uninstaller.
     expect(p).not.toContain('the uninstaller asks whether to remove that too')
     const nsh = read('build', 'installer.nsh')
@@ -3827,10 +3831,35 @@ describe('the #509 follow-up: no renewal, one slow background check of idle acco
   const issue = (start: string) => body('known-issues').split('\n\n').find((p) => p.startsWith(start))
   const tip = (id: string) => TIPS_LIBRARY.find((x) => x.id === id)!.variants.primary.body
   const EM_DASH = String.fromCharCode(0x2014)
+  // 2.1.3-beta.45 (#904): how often an idle account is read, in the same words wherever it is said.
+  const PACE = 'at most once every 3 hours, or, after a run the app itself made on that account, once 10 minutes have passed since its last reading; and when you press Refresh'
+  const times = (text: string) => text.split(PACE).length - 1
+
+  it('every text that says how often an idle account is read says the same, a run of the app\'s own and Refresh included', () => {
+    const readme = flat('README.md')
+    const privacy = flat('PRIVACY.md')
+    const guide = flat('docs', 'USER_GUIDE.md')
+    const net = tip('tip.transparency.network-activity')
+    expect(times(readme), 'README').toBe(2)
+    expect(times(privacy), 'PRIVACY.md').toBe(2)
+    expect(times(guide), 'the user guide').toBe(1)
+    expect(times(net), 'the network tip').toBe(2)
+    expect(times(body('accounts')), 'the Accounts section').toBe(1)
+    expect(times(body('privacy')), 'the privacy topic').toBe(2)
+    expect(times(body('known-issues')), 'the known issues').toBe(2)
+    for (const text of [readme, privacy, guide, net, ...APP_KNOWLEDGE_SECTIONS.map((s) => s.body)]) {
+      expect(text).not.toMatch(/once every (3|few) hours(?!, or, after)/)
+      expect(text).not.toMatch(/account at most every 3 hours/)
+      // The read is not the background check's alone.
+      expect(text).not.toMatch(/[Oo]nly in the app's slow background check|which runs only in the app/)
+    }
+    expect(privacy).toContain('The Codex usage check runs as part of the app\'s background check of idle accounts, whether or not the Accounts page is open, and when you press Refresh;')
+    expect(readme).toContain('**Refresh** on it reads that one account now, at most once a minute, as it does on a reading more than 6 hours old')
+  })
 
   it('the Account usage page section gives the pace, the back-off and who is read', () => {
     const a = body('accounts')
-    expect(a).toContain('A slow background check reads idle accounts to catch use made elsewhere, and reads their usage only: one request at a time, at least 10 minutes apart, and each account at most once every 3 hours, never while its last reading is newer than that.')
+    expect(a).toContain(`A slow background check reads idle accounts to catch use made elsewhere, and reads their usage only: one request at a time, at least 10 minutes apart. Each account is read ${PACE}.`)
     expect(a).toContain('It reads a Claude Code account only while the sign-in stored for it is still valid.')
     expect(a).toContain('for the time Anthropic names or, when it names none, for a wait that starts at 15 minutes and doubles up to 4 hours')
     expect(a).toContain('A check that fails for another reason is tried again 3 hours later, never over and over; an account whose sign-in Anthropic refused is not checked again until it is signed in again')
@@ -3839,7 +3868,12 @@ describe('the #509 follow-up: no renewal, one slow background check of idle acco
     expect(a).not.toContain('refresh is in flight')
     // Owner, 12 Dec 2026: Refresh reads one account in No reading since reset.
     expect(a).toContain('The page asks for no reading itself, from Anthropic or through Codex, except Refresh (below)')
-    expect(a).toContain('Refresh, on such an account\'s card and in its details, reads that one account now: at most once a minute, never while a rate limit holds its host, and never renewing a sign-in')
+    expect(a).toContain('Refresh, on a card and in its details (with an old reading, or none since its reset), reads that one account now: at most once a minute, never while a rate limit holds its host, and never renewing a sign-in')
+    // 2.1.3-beta.45 (#904): an old reading says its age and can be read again.
+    expect(a).toContain('Once that reading is more than 6 hours old, its card says the age where the hours to the reset sit')
+    expect(a).toContain('A run the app makes itself on an account with no session open (a Codex or Claude code review, an Ask Conductor answer in place, a Sentinel analysis, an Insights report) makes that account due at once')
+    // No cloud agent runs in this version, so the sentence names none.
+    expect(a).not.toMatch(/a cloud agent, an Insights report/)
   })
 
   it('the app renews no sign-in, and a lapsed account is shown as an estimate', () => {
@@ -3868,8 +3902,9 @@ describe('the #509 follow-up: no renewal, one slow background check of idle acco
     expect(a).toContain("Sign in again, in a Claude Code account's details menu, resets its forced sign-in countdown and opens a terminal for it.")
     expect(a).not.toContain('a Codex card has no menu.')
     expect(body('privacy')).toContain('the app\'s slow background check of idle accounts can ask Codex to run its own usage check in that account\'s folder')
-    expect(body('privacy')).toContain('That happens at most once every 3 hours for each account')
-    expect(body('known-issues')).toContain('For an account with no session open, the app\'s slow background check reads it again, at most once every 3 hours.')
+    expect(body('privacy')).toContain(`That happens for each account ${PACE}.`)
+    expect(body('known-issues')).toContain(`For an account with no session open, the app\'s slow background check reads it again, ${PACE}.`)
+    expect(body('known-issues')).toContain(`the background check reads each idle account ${PACE}.`)
     for (const s of APP_KNOWLEDGE_SECTIONS) expect(s.body).not.toContain('Read usage again')
   })
 
@@ -3961,8 +3996,8 @@ describe('the #509 follow-up: no renewal, one slow background check of idle acco
     expect(usage).not.toMatch(/renews itself|Read usage again|refreshes a signed-in account/)
     const net = tip('tip.transparency.network-activity')
     expect(net).toContain('at most once every 5 minutes for each account, only when statusline is enabled, and on this computer none while the app waits out a rate limit.')
-    expect(net).toContain('one request at a time, at least 10 minutes apart, each account at most once every 3 hours')
-    expect(net).toContain('only in the app\'s slow background check of idle accounts, at most once every 3 hours for each')
+    expect(net).toContain('(one request at a time, at least 10 minutes apart) reads each')
+    expect(net).toContain(`in the app\'s slow background check of idle accounts, each account ${PACE}`)
     expect(net).not.toMatch(/Read usage again|once per Claude Code command/)
     // platform.claude.com was the renewal's host; since #844 it is named once,
     // for the public model list Sentinel reads.
@@ -3975,11 +4010,11 @@ describe('the #509 follow-up: no renewal, one slow background check of idle acco
     const privacy = flat('PRIVACY.md')
     const guide = flat('docs', 'USER_GUIDE.md')
     expect(readme).toContain('The app never renews a sign-in itself: Claude Code renews an account\'s sign-in when you open a session on it')
-    expect(readme).toContain('the app checks the usage of idle accounts still signed in, Claude Code\'s and Codex\'s, in the background, one at a time, at least 10 minutes apart and each account at most every 3 hours')
-    expect(readme).toContain('which runs only in the app\'s slow background check of idle accounts, at most once every 3 hours for each Codex account you added')
+    expect(readme).toContain(`the app checks the usage of idle accounts still signed in, Claude Code\'s and Codex\'s, in the background, one at a time and at least 10 minutes apart, each account ${PACE}`)
+    expect(readme).toContain('which runs in the app\'s slow background check of idle accounts, for each Codex account you added')
     expect(privacy).toContain('at most once every 5 minutes for each account, and on this computer none while the app waits out a rate limit')
-    expect(privacy).toContain('one request at a time, at least 10 minutes apart, each account at most once every 3 hours, only while the account\'s stored sign-in is still valid')
-    expect(privacy).toContain('| Only in the app\'s slow background check of idle accounts: one request at a time, at least 10 minutes apart, each account at most once every 3 hours, about a second each.')
+    expect(privacy).toContain(`in the app\'s slow background check (one request at a time, at least 10 minutes apart), each account ${PACE}. Only while the account\'s stored sign-in is still valid`)
+    expect(privacy).toContain(`| In the app\'s slow background check of idle accounts (one request at a time, at least 10 minutes apart), each account ${PACE}. About a second each.`)
     expect(guide).toContain('that CCC\'s slow background check of idle accounts asks Codex to run in that account\'s own folder')
     for (const text of [readme, privacy, guide]) {
       expect(text).not.toContain('Read usage again')
@@ -4706,7 +4741,7 @@ describe('a Codex account held because its sign-in is already another account he
   it('the tip, the training step, the guide and the changelog say the same', () => {
     expect(tip()).toContain('nothing runs on it until you confirm it with Still my account.')
     expect(step()).toContain('checks it again and confirms it, unless that sign-in is already another account here (see Known issues in the Feature Guide)')
-    expect(guide()).toContain('records the new sign-in; that is the only way to clear it, and it refuses a sign-in that is already another account here (the way out is under *Known issues and workarounds* in the Feature Guide).')
+    expect(guide()).toContain('records the new sign-in; that is the only way to clear it, and it refuses a sign-in that is already another account here (ask about the way out in the Feature Guide).')
     expect(row()).toContain('is held until you confirm it (a sign-in that is already another account here cannot be confirmed: see Known issues in the Feature Guide).')
     expect(row()).toContain('that first reading is taken as the account, unless it is already another account here: Check sign-in then holds the account, and Sign in again goes by the new sign-in.')
     expect(row()).not.toContain('or held when it is already another account here')
@@ -4727,7 +4762,7 @@ describe('a Codex account held because its sign-in is already another account he
   })
 
   it('the guide\'s still-signed-in bullet of Sign in again names what a sign-in as another ChatGPT account does', () => {
-    expect(guide()).toContain('A sign-in that fails or is cancelled leaves the account with the sign-in it had; so does one that turns out to be another ChatGPT account, which is added as a new account for you to name, or refused when it is already another account here (for an account set up before this version, see *Known issues and workarounds* in the Feature Guide).')
+    expect(guide()).toContain('A sign-in that fails or is cancelled leaves the account with the sign-in it had; so does one that turns out to be another ChatGPT account, which is added as a new account for you to name, or refused when it is already another account here (for an account set up before this version, ask about it in the Feature Guide).')
   })
 })
 
@@ -4767,12 +4802,12 @@ describe('sessions outlive the app and the helper says so (2.1.3-beta.38)', () =
   const tip = (id: string) => TIPS_LIBRARY.find((t) => t.id === id)!.variants.primary
   const ROOT = path.resolve(__dirname, '../../..')
   const source = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8').replace(/\r\n/g, '\n')
-  const ENDS = "On Windows, a Claude Code or Codex session the helper holds outlives a crash, or the app being ended in Task Manager, and the next start takes it back in its tab. These still end one: the app staying closed for 30 minutes (the tray icon and its notice count them down); End all sessions on the tray icon's menu; a normal quit, and closing or restarting its tab; ending its keeper in Task Manager (AI Code Conductor session keeper, the program aicc-helper.exe); and restarting the PC or signing out. On a Mac or Linux such a session does not outlive a crash yet: when you open the app again, the session the helper held is ended and its tab resumes the conversation, as one started the usual way would; until it is gone, the Machines page lists it as No tab, ending. Rarely, the helper cannot end an earlier session in time. The tab then says why in one line and starts nothing, so that two copies of Claude Code or Codex never work on one conversation. Workaround: open the app within the 30 minutes, with Open app on the notice, Open AI Code Conductor on the tray icon's menu, or the Start menu; a session that was ended comes back with its conversation resumed instead. If a tab says it started nothing, restart it a few minutes later, or end that session on the Machines page first and then restart the tab."
-  const TRAY = "The tray icon (Windows). The session helper shows an AI Code Conductor icon in the notification area, by the clock (Windows may put it behind the arrow there at first). It stays when the app stops answering or closes, so you can still see what became of the Claude Code and Codex sessions the helper holds; point at it for one line that says so. The first time it starts, one quiet Windows notification from it says Sessions are kept here: If AI Code Conductor crashes or updates, your sessions keep running for 30 minutes. Quitting ends them. Grey: it has just started. Green: the app is running (AI Code Conductor: 5 sessions running). Amber: sessions are held and the app is not there for them. Either it is still open but has sent nothing to the sessions it had open for over a minute (AI Code Conductor is not responding. 5 sessions still running), or it has closed, crashed or been ended in Task Manager (AI Code Conductor closed. 5 sessions held, 27 minutes left). It turns amber the same way, with no session held as with some, when the app's window or its page stops answering for a few seconds (AI Code Conductor is not responding); otherwise, with no session held, it stays green while the app runs. Red: the app is gone and the first held session ends within 5 minutes. Each held Claude Code or Codex session waits 30 minutes for the app, counted down in whole minutes (under a minute at the last); open the app before then and its tab takes the session back. Click or right-click the icon for its menu: Open AI Code Conductor starts the app as the Start menu does, and End all sessions ends every held Claude Code and Codex session once you confirm End 5 sessions (Cancel is the default, and Escape cancels). It counts the Claude Code and Codex sessions of your tabs only: a plain terminal, and an Insights report the app runs, are neither counted nor ended there. The icon goes by itself once the app has closed with no session held, and at a normal quit once the quit has ended its sessions."
-  const NOTICE = "The notice (Windows). When the app closes, crashes or is ended while the helper holds Claude Code or Codex sessions, a small window at the lower right of the screen says so once: AI Code Conductor closed, then how many sessions are still running and how many minutes they wait for the app, with Open app, which starts the app as the icon's menu does, and Close. When the app stops answering (its window or its page, with or without sessions held, or the sessions it had open for over a minute), the tray icon turns amber, and once it has been silent for 20 seconds the same window says AI Code Conductor is not responding, then Your 5 sessions are safe. Give it a minute before ending it. (with none held, Give it a minute before ending it.), with Close only. If you end a frozen app in Task Manager, end AI Code Conductor alone, not the AI Code Conductor session keeper entries: those hold your sessions for its next start. The notice never takes the keyboard from what you are typing in. It is dark, with a dark title bar, while Windows' apps are in dark mode and light otherwise, changes with that setting while it is open, and follows Windows' high contrast colours. It updates in place, goes by itself once the app is back or answers (or, once it has closed, nothing is held), and Close hides it until the app next closes or stops answering. It does not come up after a normal quit, after the PC wakes from sleep, or while an update restarts the app, unless the app is still gone two minutes later."
+  const ENDS = `On Windows, a Claude Code or Codex session the helper holds outlives a crash, or the app being ended in Task Manager, and the next start takes it back in its tab. These still end one: the app staying closed for 30 minutes (the tray icon and its notice count them down); End all sessions on the tray icon's menu; a normal quit, and closing or restarting its tab; ending its keeper in Task Manager (${APP_NAME} session keeper, the program aicc-helper.exe); and restarting the PC or signing out. On a Mac or Linux such a session does not outlive a crash yet: when you open the app again, the session the helper held is ended and its tab resumes the conversation, as one started the usual way would; until it is gone, the Machines page lists it as No tab, ending. Rarely, the helper cannot end an earlier session in time. The tab then says why in one line and starts nothing, so that two copies of Claude Code or Codex never work on one conversation. Workaround: open the app within the 30 minutes, with Open app on the notice, Open ${APP_NAME} on the tray icon's menu, or the Start menu; a session that was ended comes back with its conversation resumed instead. If a tab says it started nothing, restart it a few minutes later, or end that session on the Machines page first and then restart the tab.`
+  const TRAY = `The tray icon (Windows). The session helper shows an ${APP_NAME} icon in the notification area, by the clock (Windows may put it behind the arrow there at first). It stays when the app stops answering or closes, so you can still see what became of the Claude Code and Codex sessions the helper holds; point at it for one line that says so. The first time it starts, one quiet Windows notification from it says Sessions are kept here: If ${APP_NAME} crashes or updates, your sessions keep running for 30 minutes. Quitting ends them. Grey: it has just started. Green: the app is running (${APP_NAME}: 5 sessions running). Amber: sessions are held and the app is not there for them. Either it is still open but has sent nothing to the sessions it had open for over a minute (${APP_NAME} is not responding. 5 sessions still running), or it has closed, crashed or been ended in Task Manager (${APP_NAME} closed. 5 sessions held, 27 minutes left). It turns amber the same way, with no session held as with some, when the app's window or its page stops answering for a few seconds (${APP_NAME} is not responding); otherwise, with no session held, it stays green while the app runs. Red: the app is gone and the first held session ends within 5 minutes. Each held Claude Code or Codex session waits 30 minutes for the app, counted down in whole minutes (under a minute at the last); open the app before then and its tab takes the session back. Click or right-click the icon for its menu: Open ${APP_NAME} starts the app as the Start menu does, and End all sessions ends every held Claude Code and Codex session once you confirm End 5 sessions (Cancel is the default, and Escape cancels). It counts the Claude Code and Codex sessions of your tabs only: a plain terminal, and an Insights report the app runs, are neither counted nor ended there. The icon goes by itself once the app has closed with no session held, and at a normal quit once the quit has ended its sessions.`
+  const NOTICE = `The notice (Windows). When the app closes, crashes or is ended while the helper holds Claude Code or Codex sessions, a small window at the lower right of the screen says so once: ${APP_NAME} closed, then how many sessions are still running and how many minutes they wait for the app, with Open app, which starts the app as the icon's menu does, and Close. When the app stops answering (its window or its page, with or without sessions held, or the sessions it had open for over a minute), the tray icon turns amber, and once it has been silent for 20 seconds the same window says ${APP_NAME} is not responding, then Your 5 sessions are safe. Give it a minute before ending it. (with none held, Give it a minute before ending it.), with Close only. If you end a frozen app in Task Manager, end ${APP_NAME} alone, not the ${APP_NAME} session keeper entries: those hold your sessions for its next start. The notice never takes the keyboard from what you are typing in. It is dark, with a dark title bar, while Windows' apps are in dark mode and light otherwise, changes with that setting while it is open, and follows Windows' high contrast colours. It updates in place, goes by itself once the app is back or answers (or, once it has closed, nothing is held), and Close hides it until the app next closes or stops answering. It does not come up after a normal quit, after the PC wakes from sleep, or while an update restarts the app, unless the app is still gone two minutes later.`
   const K1 = 'On Windows such a session outlives a crash, or the app being ended in Task Manager: it waits 30 minutes for the app, and at the next start its tab comes back on the same running session, on the same account, with nothing asked (Known issues and workarounds lists what still ends one).'
   const REOPEN = 'On Windows, a tab whose Claude Code or Codex session the session helper still holds is not reopened at all: it comes back on that same running session.'
-  const TRAY_TIP = "An **AI Code Conductor** icon sits in the notification area by the clock, and stays while sessions are held after the app closes. Green means running, amber means the app is not answering or sessions are waiting for it, and red means one ends within 5 minutes. Right-click it to open the app, or to end all sessions, which asks first."
+  const TRAY_TIP = `An **${APP_NAME}** icon sits in the notification area by the clock, and stays while sessions are held after the app closes. Green means running, amber means the app is not answering or sessions are waiting for it, and red means one ends within 5 minutes. Right-click it to open the app, or to end all sessions, which asks first.`
   const AGENT_TIP = 'On Windows such a session outlives a crash: it waits 30 minutes for the app, and when you open it again the tab comes back on the same running session. On a Mac or Linux it is ended after a crash and its tab resumes the conversation.'
   // Fix round (review finding 1): a tab's agent hold on Windows waits 30
   // minutes whatever closed the app, an update included (manager.ts
@@ -4781,7 +4816,7 @@ describe('sessions outlive the app and the helper says so (2.1.3-beta.38)', () =
   const UPDATE_ISSUE = 'A Claude Code or Codex session the helper keeps through an app update waits 30 minutes; one that a version before 2.1.3-beta.38 started waits the same two minutes, and if it ends, its tab resumes its conversation in a new session.'
   const UPDATE_TIP = 'With **Claude Code and Codex sessions through the session helper** on as well, a Claude Code or Codex session is kept too, and waits **30 minutes** for the new version: the new version reopens your tabs by itself'
   // Review finding 10: the notice's buttons and a screen reader, with the way round.
-  const READER = "On Windows, a screen reader reads the session helper's notice's Open app and Close as named items, not as buttons, and the keyboard cannot reach them, because the notice never takes the keyboard from what you are typing in. Workaround: open the tray icon's menu from the keyboard (Windows key+B, then the arrow keys to the AI Code Conductor icon, and Enter): Open AI Code Conductor there does what Open app does, and the notice goes by itself once the app is back."
+  const READER = `On Windows, a screen reader reads the session helper's notice's Open app and Close as named items, not as buttons, and the keyboard cannot reach them, because the notice never takes the keyboard from what you are typing in. Workaround: open the tray icon's menu from the keyboard (Windows key+B, then the arrow keys to the ${APP_NAME} icon, and Enter): Open ${APP_NAME} there does what Open app does, and the notice goes by itself once the app is back.`
   // Review finding 7: the Feature Guide's Machines card says the same.
   const TOUR_CRASH = 'On Windows a Claude Code or Codex session outlives a crash too: it waits 30 minutes for the app, and the next start takes it back in its tab; on macOS and Linux it is ended after a crash, and its tab resumes the conversation.'
   const TOUR_TRAY = 'green while the app runs, amber when it has sent its sessions nothing for over a minute or has closed while Claude Code or Codex sessions are held, with how long until they end, and red once the first of them ends within 5 minutes'
@@ -4823,12 +4858,12 @@ describe('sessions outlive the app and the helper says so (2.1.3-beta.38)', () =
     expect(at).toBeGreaterThan(0)
     const section = guide.slice(at, guide.indexOf('\n### ', at + 1)).replace(/\s+/g, ' ')
     expect(section).toContain('**Amber**: sessions are held and the app is not there for them')
-    expect(section).toContain('(*AI Code Conductor closed. 5 sessions held, 27 minutes left.*)')
+    expect(section).toContain(`(*${APP_NAME} closed. 5 sessions held, 27 minutes left.*)`)
     expect(section).toContain('**Red**: the app is gone and the first held session ends within 5 minutes.')
     expect(section).toContain('waits 30 minutes for the app')
     expect(section).toContain('**The notice.**')
     expect(section).toContain('**Open app**')
-    expect(section).toContain('*AI Code Conductor is not responding*')
+    expect(section).toContain(`*${APP_NAME} is not responding*`)
     for (const old of OLD) expect(section, old).not.toContain(old)
   })
 
@@ -4856,9 +4891,9 @@ describe('sessions outlive the app and the helper says so (2.1.3-beta.38)', () =
     const section = guide.slice(guide.indexOf('### The tray icon (Windows)'), guide.indexOf('\n### ', guide.indexOf('### The tray icon (Windows)') + 1)).replace(/\s+/g, ' ')
     for (const text of [m, section]) {
       expect(text).toContain('Your 5 sessions are safe. Give it a minute before ending it.')
-      expect(text).toContain('Sessions are kept here: If AI Code Conductor crashes or updates, your sessions keep running for 30 minutes. Quitting ends them.')
+      expect(text).toContain(`Sessions are kept here: If ${APP_NAME} crashes or updates, your sessions keep running for 30 minutes. Quitting ends them.`)
       expect(text).toContain("when the app's window or its page stops answering for a few seconds")
-      expect(text).not.toContain('End only AI Code Conductor')
+      expect(text).not.toContain(`End only ${APP_NAME}`)
     }
     expect(tip('tip.helper-tray').body).not.toContain('previews, off by default')
   })

@@ -6,6 +6,10 @@
 import { ACCOUNTS_FEATURES } from './accounts'
 import { APP_FEATURES } from './app'
 import { BROWSER_FEATURES } from './browser'
+import { CANVAS_FEATURES } from './canvas'
+import { COMMAND_ROW_FEATURES } from './command-row'
+import { CONFIG_WINDOW_FEATURES } from './config-window'
+import { GUIDE_FEATURES } from './guide'
 import { LAYERS } from './layers'
 import { MACHINES_FEATURES } from './machines'
 import { SERVICES_FEATURES } from './services'
@@ -15,6 +19,7 @@ import { SIDEBAR_FEATURES } from './sidebar'
 import { STRIP_FEATURES } from './strip'
 import { TAB_STRIP_FEATURES } from './tab-strip'
 import { TERMINAL_FEATURES } from './terminal'
+import { TRANSCRIPTS_FEATURES } from './transcripts'
 import { WAITING_FEATURES } from './waiting'
 import type { MapLayer } from './types'
 
@@ -30,11 +35,16 @@ export const FEATURE_MAP: readonly MapLayer[] = [
   { ...LAYERS[8], features: APP_FEATURES },
   { ...LAYERS[9], features: BROWSER_FEATURES },
   { ...LAYERS[10], features: SIDEBAR_FEATURES },
-  { ...LAYERS[11], features: SETUP_FEATURES },
+  { ...LAYERS[11], features: GUIDE_FEATURES },
+  { ...LAYERS[12], features: CANVAS_FEATURES },
+  { ...LAYERS[13], features: COMMAND_ROW_FEATURES },
+  { ...LAYERS[14], features: CONFIG_WINDOW_FEATURES },
+  { ...LAYERS[15], features: TRANSCRIPTS_FEATURES },
+  { ...LAYERS[16], features: SETUP_FEATURES },
 ]
 
 /** What is not on the map yet. Every other list (menus, settings, pages,
- *  shortcuts, guide cards, tour steps, tips, knowledge sections, harness items,
+ *  shortcuts, guide entries, tour steps, tips, knowledge sections, harness items,
  *  usage ids) is read from the code, and its rest is held to a ceiling by the
  *  judge; only the sites in the screens are counted here, per file, because a
  *  file's count must be exact and may only go down. A file not listed has none:
@@ -43,7 +53,7 @@ export const FEATURE_MAP: readonly MapLayer[] = [
  *  to add instead. */
 export const NOT_YET: { readonly elements: Readonly<Record<string, number>> } = {
   elements: {
-    'src/renderer/components/AccountLaunchGate.tsx': 3,
+    'src/renderer/components/AccountLaunchGate.tsx': 2,
     'src/renderer/components/accounts/AccountCard.tsx': 14,
     'src/renderer/components/accounts/AccountsPage.tsx': 10,
     'src/renderer/components/accounts/bar/AccountDetails.tsx': 12,
@@ -57,7 +67,7 @@ export const NOT_YET: { readonly elements: Readonly<Record<string, number>> } = 
     'src/renderer/components/accounts/usage-parts.tsx': 3,
     'src/renderer/components/accounts/UsageCell.tsx': 8,
     'src/renderer/components/agent-hub/AgentHubOnboarding.tsx': 3,
-    'src/renderer/components/AgentCanvasButton.tsx': 3,
+    'src/renderer/components/AgentCanvasButton.tsx': 2,
     'src/renderer/components/AgentCanvasPane.tsx': 23,
     'src/renderer/components/AgentToolsPage.tsx': 4,
     'src/renderer/components/AiUsagePopover.tsx': 6,
@@ -71,7 +81,7 @@ export const NOT_YET: { readonly elements: Readonly<Record<string, number>> } = 
     'src/renderer/components/CanvasFiledStrip.tsx': 2,
     'src/renderer/components/CanvasHistoryControl.tsx': 9,
     'src/renderer/components/CanvasLibrary.tsx': 13,
-    'src/renderer/components/CanvasNotesPanel.tsx': 32,
+    'src/renderer/components/CanvasNotesPanel.tsx': 27,
     'src/renderer/components/CanvasPauseShield.tsx': 1,
     'src/renderer/components/CanvasQueuePopover.tsx': 7,
     'src/renderer/components/CanvasXrayReadout.tsx': 1,
@@ -83,20 +93,20 @@ export const NOT_YET: { readonly elements: Readonly<Record<string, number>> } = 
     'src/renderer/components/command-bar/ArgsPopover.tsx': 9,
     'src/renderer/components/command-bar/BandOverflow.tsx': 5,
     'src/renderer/components/command-bar/BroadcastChooser.tsx': 2,
-    'src/renderer/components/command-bar/chips.tsx': 6,
+    'src/renderer/components/command-bar/chips.tsx': 4,
     'src/renderer/components/command-bar/menus.tsx': 9,
     'src/renderer/components/command-bar/NotesTool.tsx': 7,
     'src/renderer/components/command-bar/SectionNameInput.tsx': 6,
-    'src/renderer/components/CommandBar.tsx': 18,
-    'src/renderer/components/CommandDialog.tsx': 31,
+    'src/renderer/components/CommandBar.tsx': 15,
+    'src/renderer/components/CommandDialog.tsx': 28,
     'src/renderer/components/ConductorHealthPill.tsx': 1,
     'src/renderer/components/ConductorServicesPanel.tsx': 6,
     'src/renderer/components/config-editor/AccountField.tsx': 3,
-    'src/renderer/components/config-editor/groups.tsx': 14,
+    'src/renderer/components/config-editor/groups.tsx': 13,
     'src/renderer/components/config-editor/MachineField.tsx': 7,
-    'src/renderer/components/config-editor/ModelEffortFields.tsx': 6,
+    'src/renderer/components/config-editor/ModelEffortFields.tsx': 2,
     'src/renderer/components/config-editor/Pill.tsx': 1,
-    'src/renderer/components/ConfigEditor.tsx': 8,
+    'src/renderer/components/ConfigEditor.tsx': 5,
     'src/renderer/components/ConfigHydrationNotice.tsx': 2,
     'src/renderer/components/ConfigLoadFailedNotice.tsx': 2,
     'src/renderer/components/DateField.tsx': 4,
@@ -104,7 +114,6 @@ export const NOT_YET: { readonly elements: Readonly<Record<string, number>> } = 
     'src/renderer/components/ErrorBoundary.tsx': 1,
     'src/renderer/components/ExcalidrawModal.tsx': 1,
     'src/renderer/components/ExcalidrawPane.tsx': 9,
-    'src/renderer/components/FeatureGuidePage.tsx': 9,
     'src/renderer/components/github/AiUsageChip.tsx': 2,
     'src/renderer/components/github/AutoDetectBanner.tsx': 4,
     'src/renderer/components/github/config/AccountPanel.tsx': 12,
@@ -130,7 +139,7 @@ export const NOT_YET: { readonly elements: Readonly<Record<string, number>> } = 
     'src/renderer/components/github/sections/NotificationsSection.tsx': 5,
     'src/renderer/components/github/sections/ReviewsSection.tsx': 5,
     'src/renderer/components/github/sections/SessionContextSection.tsx': 2,
-    'src/renderer/components/GlobalLogsView.tsx': 5,
+    'src/renderer/components/GlobalLogsView.tsx': 4,
     'src/renderer/components/GuiExeDialog.tsx': 5,
     'src/renderer/components/HideDockFeatureDialog.tsx': 1,
     'src/renderer/components/insights/CodexRunConfirm.tsx': 4,
@@ -140,8 +149,8 @@ export const NOT_YET: { readonly elements: Readonly<Record<string, number>> } = 
     'src/renderer/components/KpiSidebar.tsx': 3,
     'src/renderer/components/LaunchAckConfirm.tsx': 3,
     'src/renderer/components/logs/ChatTranscriptView.tsx': 5,
-    'src/renderer/components/logs/ConversationButtons.tsx': 3,
-    'src/renderer/components/logs/ConversationList.tsx': 6,
+    'src/renderer/components/logs/ConversationButtons.tsx': 2,
+    'src/renderer/components/logs/ConversationList.tsx': 3,
     'src/renderer/components/logs/ConversationParts.tsx': 2,
     'src/renderer/components/logs/DeleteDialog.tsx': 2,
     'src/renderer/components/logs/FlashWord.tsx': 2,
@@ -189,7 +198,7 @@ export const NOT_YET: { readonly elements: Readonly<Record<string, number>> } = 
     'src/renderer/components/services/ServicesParts.tsx': 8,
     'src/renderer/components/session/SessionGitHubConfig.tsx': 5,
     'src/renderer/components/SessionHeader.tsx': 15,
-    'src/renderer/components/SessionStatusStrip.tsx': 8,
+    'src/renderer/components/SessionStatusStrip.tsx': 7,
     'src/renderer/components/settings/AccountLogFoldersPanel.tsx': 2,
     'src/renderer/components/settings/accounts/accounts-ui.tsx': 3,
     'src/renderer/components/settings/accounts/AccountsSurface.tsx': 2,
@@ -204,7 +213,7 @@ export const NOT_YET: { readonly elements: Readonly<Record<string, number>> } = 
     'src/renderer/components/SettingsPage.tsx': 39,
     'src/renderer/components/SettingsRange.tsx': 1,
     'src/renderer/components/sidebar/AskConductorDock.tsx': 14,
-    'src/renderer/components/sidebar/Badges.tsx': 12,
+    'src/renderer/components/sidebar/Badges.tsx': 11,
     'src/renderer/components/sidebar/ConfigLoadFailedRailIndicator.tsx': 3,
     'src/renderer/components/sidebar/EntryRow.tsx': 11,
     'src/renderer/components/sidebar/GroupBlock.tsx': 1,
@@ -213,28 +222,27 @@ export const NOT_YET: { readonly elements: Readonly<Record<string, number>> } = 
     'src/renderer/components/sidebar/MultiSpawnPopover.tsx': 2,
     'src/renderer/components/sidebar/QuickStartPanel.tsx': 5,
     'src/renderer/components/sidebar/LeftRunningSection.tsx': 5,
-    'src/renderer/components/sidebar/SessionRow.tsx': 8,
+    'src/renderer/components/sidebar/SessionRow.tsx': 7,
     'src/renderer/components/sidebar/sidebarMenus.tsx': 2,
-    'src/renderer/components/sidebar/SidebarNav.tsx': 2,
+    'src/renderer/components/sidebar/SidebarNav.tsx': 1,
     'src/renderer/components/sidebar/SidebarSearch.tsx': 2,
-    'src/renderer/components/Sidebar.tsx': 14,
+    'src/renderer/components/Sidebar.tsx': 12,
     'src/renderer/components/StageEmptyState.tsx': 3,
     'src/renderer/components/statuses/ProviderCap.tsx': 2,
     'src/renderer/components/statuses/StatusesButton.tsx': 1,
     'src/renderer/components/statuses/StatusFlyout.tsx': 2,
     'src/renderer/components/statuses/StatusPill.tsx': 1,
     'src/renderer/components/statuses/StatusPin.tsx': 1,
-    'src/renderer/components/strip/ModelEffortControls.tsx': 3,
     'src/renderer/components/strip/stripParts.tsx': 1,
     'src/renderer/components/switch-account/SwitchRows.tsx': 3,
     'src/renderer/components/SwitchAccountChoice.tsx': 2,
     'src/renderer/components/TabToast.tsx': 4,
-    'src/renderer/components/terminal/RateLimitBar.tsx': 6,
+    'src/renderer/components/terminal/RateLimitBar.tsx': 5,
     'src/renderer/components/terminal/ScrollToBottomButton.tsx': 1,
     'src/renderer/components/TerminalContextMenu.tsx': 1,
     'src/renderer/components/ThemeToggle.tsx': 1,
     'src/renderer/components/TipCard.tsx': 4,
-    'src/renderer/components/TitleBar.tsx': 3,
+    'src/renderer/components/TitleBar.tsx': 2,
     'src/renderer/components/tokenomics/ActivityHeatmap.tsx': 1,
     'src/renderer/components/tokenomics/CostByConfig.tsx': 3,
     'src/renderer/components/tokenomics/CostOverTimeChart.tsx': 1,

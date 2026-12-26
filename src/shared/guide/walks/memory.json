@@ -8,5 +8,185 @@
       "page": "memory"
     }
   },
-  "steps": []
+  "words": "memory notes rules claude.md memory.md projects remember index limit search",
+  "sample": {
+    "setup": [
+      {
+        "do": "press",
+        "target": {
+          "file": "src/renderer/components/ResumeWindow.tsx",
+          "testid": "resume-window-resume"
+        },
+        "expect": [
+          {
+            "gone": {
+              "file": "src/renderer/components/ResumeWindow.tsx",
+              "testid": "resume-window"
+            }
+          },
+          {
+            "terminal": "accept edits on"
+          },
+          {
+            "gone": {
+              "file": "src/renderer/components/RestoringCover.tsx",
+              "testid": "restoring-overlay"
+            }
+          },
+          {
+            "gone": {
+              "file": "src/renderer/components/RestoringCover.tsx",
+              "testid": "restoring-cover"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "views": {
+    "nav": {
+      "parts": [
+        {
+          "file": "src/renderer/components/sidebar/SidebarNav.tsx",
+          "tour": "nav-memory"
+        }
+      ],
+      "max": 1
+    },
+    "page": {
+      "parts": [
+        {
+          "file": "src/renderer/components/MemoryPage.tsx",
+          "testid": "memory-page"
+        }
+      ],
+      "pad": 3
+    },
+    "all": {
+      "parts": [
+        "window"
+      ]
+    }
+  },
+  "steps": [
+    {
+      "title": "Open Memory",
+      "says": "Memory shows what Claude Code keeps for each project, here and on your machines.",
+      "words": "memory open page notes projects",
+      "view": [
+        "nav"
+      ],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/sidebar/SidebarNav.tsx",
+            "tour": "nav-memory"
+          },
+          "expect": {
+            "file": "src/renderer/components/memory/MemoryTree.tsx",
+            "testid": "memory-project-here-C--dev-web-storefront-row"
+          },
+          "leave": true
+        }
+      ]
+    },
+    {
+      "title": "The projects",
+      "says": "Each row is a project: its rules, how many notes, the sessions on it and the accounts.",
+      "words": "projects rules notes sessions accounts list",
+      "view": [
+        "page"
+      ],
+      "cut": true,
+      "shows": [
+        {
+          "file": "src/renderer/components/memory/MemoryTree.tsx",
+          "testid": "memory-project-here-C--dev-web-storefront-row"
+        }
+      ],
+      "acts": [
+        {
+          "do": "wait"
+        }
+      ]
+    },
+    {
+      "title": "How much is loaded",
+      "says": "The pie is how full MEMORY.md is. Claude Code reads only its first 200 lines or 25 KB.",
+      "words": "memory.md full loaded limit lines size pie",
+      "view": [
+        "page"
+      ],
+      "shows": [
+        {
+          "file": "src/renderer/components/memory/MemoryTree.tsx",
+          "testid": "memory-project-here-C--dev-web-storefront-meter"
+        }
+      ],
+      "acts": [
+        {
+          "do": "wait"
+        }
+      ]
+    },
+    {
+      "title": "One memory",
+      "says": "Press a note in an open project: Open, Reveal, Copy path and Delete work on that file.",
+      "words": "note file open reveal copy path read",
+      "view": [
+        "page"
+      ],
+      "rest": "after",
+      "shows": [
+        {
+          "file": "src/renderer/components/memory/MemoryTree.tsx",
+          "testid": "memory-project-here-C--dev-web-storefront-note-0-actions"
+        }
+      ],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/memory/MemoryTree.tsx",
+            "testid": "memory-project-here-C--dev-web-storefront-note-0"
+          },
+          "expect": {
+            "file": "src/renderer/components/memory/MemoryTree.tsx",
+            "testid": "memory-project-here-C--dev-web-storefront-note-0-open"
+          }
+        }
+      ]
+    },
+    {
+      "title": "Search",
+      "says": "Search finds a file by its name, and opens the projects that hold it.",
+      "words": "search find note name",
+      "view": [
+        "all"
+      ],
+      "rest": "after",
+      "shows": [
+        {
+          "file": "src/renderer/components/MemoryPage.tsx",
+          "testid": "memory-search-input"
+        }
+      ],
+      "acts": [
+        {
+          "do": "type",
+          "target": {
+            "file": "src/renderer/components/MemoryPage.tsx",
+            "testid": "memory-search-input"
+          },
+          "text": "tokens",
+          "expect": {
+            "file": "src/renderer/components/memory/MemoryTree.tsx",
+            "testid": "memory-tree",
+            "has": "never-log-tokens"
+          }
+        }
+      ]
+    }
+  ]
 }

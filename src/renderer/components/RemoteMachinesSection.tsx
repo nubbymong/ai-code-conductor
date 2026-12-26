@@ -87,8 +87,8 @@ export interface OtherMachine {
   setup?: SetupModel | null
 }
 
-/** The Feature Guide card How it works opens: the Machines card, which says
- *  how remote tabs work (training-steps.ts, id 'machines'). */
+/** The Feature Guide's feature How it works opens: Machines, which shows how
+ *  remote tabs work (src/shared/guide/walks/machines.json). */
 export const MACHINES_GUIDE_CARD = 'machines'
 
 /** The section's title row: Other machines, preview, Add a machine, and its

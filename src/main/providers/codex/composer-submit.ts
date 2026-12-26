@@ -562,8 +562,10 @@ function stillMoving(box: string | null, before: string | null, own: readonly st
   return box !== null && box !== before && holdsOnlyOwnText(box, own, folded)
 }
 
-/** SLSH44: whether `box` holds the whole of the app's own text, or Codex's
- *  paste placeholder alone: nothing more of it is coming. */
+/** SLSH44: whether `box` holds the whole of the app's own text, drawn or,
+ *  for a folded text, with paste placeholders whose character counts fit it
+ *  (pastedParts 'whole'): nothing more of it is coming. A placeholder whose
+ *  count does not fit is only a part of it. */
 function holdsAllOwnText(box: string, own: readonly string[], folded: boolean): boolean {
   return own.some((t) => t.replace(/\s+/g, '') === box || (folded && pastedParts(box, t) === 'whole'))
 }

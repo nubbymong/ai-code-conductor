@@ -1,0 +1,83 @@
+/* The Feature Guide's page (2.1.3-beta.45, GUIDE45), as the approved page
+   draws it, in the app's tokens: a list of features at the left, the open one
+   at the right. Colours come from styles.css in both themes. */
+.fg-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 262px minmax(0, 1fr); }
+.fg-names-box { border-right: 1px solid var(--border-subtle); min-height: 0; }
+.fg-names-box .ledge-fade[data-edge="above"] { background: linear-gradient(to bottom, var(--surface-stage), transparent); }
+.fg-names-box .ledge-fade[data-edge="below"] { background: linear-gradient(to top, var(--surface-stage), transparent); }
+.fg-names { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 8px 12px; }
+.fg-grp { margin: 10px 0 3px; padding: 0 10px; font-size: 11.5px; font-weight: 600; color: var(--text-muted); }
+.fg-names > [role="group"]:first-child .fg-grp { margin-top: 2px; }
+.fg-nm { display: flex; align-items: center; width: 100%; min-height: 29px; padding: 4px 10px; line-height: 18px; border-radius: 7px; font-size: 13.5px; color: var(--text-secondary); text-align: left; cursor: pointer; }
+.fg-nm:hover { background: color-mix(in srgb, var(--text-primary) 6%, transparent); }
+.fg-nm[aria-current="true"] { color: var(--text-primary); font-weight: 650; }
+.fg-steps { list-style: none; margin: 1px 0 7px 10px; padding: 0 0 0 4px; border-left: 1px solid var(--border-subtle); }
+.fg-st { display: flex; align-items: center; gap: 7px; width: 100%; height: 25px; padding: 0 6px; border-radius: 6px; font-size: 12.5px; color: var(--text-muted); text-align: left; white-space: nowrap; overflow: hidden; cursor: pointer; }
+.fg-st i { font-style: normal; font-variant-numeric: tabular-nums; min-width: 14px; text-align: right; flex: none; }
+.fg-st span { overflow: hidden; text-overflow: ellipsis; }
+.fg-st:hover { background: color-mix(in srgb, var(--text-primary) 6%, transparent); color: var(--text-secondary); }
+.fg-st[aria-current="step"] { background: var(--surface-overlay); color: var(--text-primary); font-weight: 600; box-shadow: inset 2px 0 0 var(--accent); }
+.fg-none { margin: 10px; color: var(--text-secondary); font-size: 13px; }
+
+.fg-pane { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: 10px; padding: 12px 16px; min-width: 0; min-height: 0; }
+.fg-fhead { display: flex; align-items: center; gap: 16px; min-width: 0; }
+.fg-fwords { min-width: 0; flex: 1; }
+.fg-fhead h2 { margin: 0; font-size: 16px; font-weight: 650; letter-spacing: -.01em; color: var(--text-primary); }
+.fg-fhead p { margin: 2px 0 0; font-size: 13px; color: var(--text-muted); }
+.fg-go { flex: none; height: 28px; padding: 0 14px; border-radius: 7px; background: var(--brand); color: var(--text-on-brand); font-size: 13px; font-weight: 600; white-space: nowrap; cursor: pointer; }
+.fg-go:hover { filter: brightness(1.08); }
+
+.fg-stage { position: relative; overflow: hidden; min-height: 0; border-radius: 10px; border: 1px solid var(--border-subtle); background: var(--surface-chrome); }
+.fg-screen { position: absolute; left: 0; top: 0; transform-origin: 0 0; background: var(--surface-panel); box-shadow: 0 0 0 1px var(--border-subtle), 0 18px 50px -18px rgb(var(--shade) / calc(.6 * var(--shade-k))); }
+.fg-lay { position: absolute; inset: 0; overflow: hidden; }
+.fg-lay img { position: absolute; max-width: none; user-select: none; -webkit-user-drag: none; }
+.fg-nopic { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; padding: 0 16px; text-align: center; font-size: 13.5px; color: var(--text-secondary); }
+/* The ring: the guide's own mark round the thing a step is about. Its line keeps its width whatever the view's size. */
+.fg-rings { position: absolute; inset: 0; pointer-events: none; }
+.fg-ring { position: absolute; border-radius: calc(6px + 3px * var(--u, 1)); box-shadow: 0 0 0 calc(2px * var(--u, 1)) var(--accent), 0 0 0 calc(6px * var(--u, 1)) color-mix(in srgb, var(--accent) 26%, transparent); pointer-events: none; }
+.fg-rip { position: absolute; left: 0; top: 0; width: 34px; height: 34px; margin: -17px 0 0 -17px; border-radius: 50%; border: 2px solid var(--accent); pointer-events: none; }
+.fg-ptr { position: absolute; left: 0; top: 0; width: 22px; height: 22px; transform-origin: 0 0; pointer-events: none; filter: drop-shadow(0 1px 2px rgb(var(--shade) / calc(.45 * var(--shade-k)))); }
+.fg-ptr svg { display: block; width: 22px; height: 22px; fill: var(--guide-pointer); stroke: var(--guide-pointer-edge); stroke-width: 1.4; }
+
+.fg-cap { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 16px; align-items: start; height: 84px; }
+.fg-capw { min-width: 0; }
+.fg-capn { display: block; font-size: 11.5px; font-weight: 600; color: var(--text-muted); }
+.fg-capt { margin: 1px 0 2px; font-size: 15px; font-weight: 650; letter-spacing: -.005em; color: var(--text-primary); }
+.fg-caps { margin: 0; max-width: 86ch; font-size: 13.5px; line-height: 1.45; color: var(--text-secondary); }
+.fg-ctl { display: flex; gap: 6px; padding-top: 2px; }
+.fg-ctl button { width: 30px; height: 30px; display: grid; place-items: center; border-radius: 7px; border: 1px solid var(--border-strong); color: var(--text-secondary); cursor: pointer; }
+.fg-ctl button:hover { background: var(--surface-raised); color: var(--text-primary); }
+.fg-ctl button:disabled { opacity: .38; cursor: default; background: none; }
+.fg-ctl svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.fg-ctl button[data-on="0"] svg { fill: currentColor; stroke-width: 1.2; }
+
+@media (max-width: 1300px), (max-height: 780px) {
+  .fg-body { grid-template-columns: 242px minmax(0, 1fr); }
+  .fg-names { padding: 6px 5px 8px; }
+  .fg-grp { margin-top: 7px; }
+  .fg-nm { min-height: 25px; font-size: 13px; padding: 3px 8px; line-height: 17px; }
+  .fg-st { height: 20px; font-size: 12px; padding: 0 5px; gap: 5px; }
+  .fg-st i { min-width: 13px; }
+  .fg-steps { margin-left: 6px; margin-bottom: 4px; }
+  .fg-pane { padding: 8px 12px 7px; gap: 6px; }
+  .fg-fhead h2 { font-size: 15px; }
+  .fg-cap { height: 80px; gap: 12px; }
+  .fg-capt { margin: 0 0 1px; }
+  .fg-caps { font-size: 13px; line-height: 1.4; }
+}
+
+/* The one ring a button of the guide leaves on the thing it went to (opens.ts). */
+.fg-found { position: fixed; z-index: 40; box-sizing: border-box; border: 2px solid var(--accent); border-radius: 8px; box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 30%, transparent); pointer-events: none; }
+
+/* The field in the page's head (Field.tsx): Ask Conductor's box, of which the head shows the field alone; the answer
+   stands under it, over the page. */
+.fg-ask { position: relative; width: 312px; max-width: 46vw; height: 26px; }
+.fg-ask .askbox { position: absolute; z-index: 30; top: 0; right: 0; width: 100%; padding: 0; gap: 6px; }
+.fg-ask .askbox-row { flex-wrap: nowrap; }
+.fg-ask .askbox .askbox-field { flex: 1; flex-basis: 0; height: 26px; font-size: 13px; }
+.fg-ask .askbox .askbox-go { flex: none; height: 26px; }
+.fg-ask .askbox-go[data-testid="ask-go"], .fg-ask .askbox-chips { display: none; }
+.fg-ask[data-answer="0"] :is(.askbox-answer, .askbox-actions) { display: none; }
+.fg-ask .askbox-answer { box-shadow: 0 14px 30px -12px rgb(var(--shade) / calc(.6 * var(--shade-k))); }
+.fg-ask .askbox-actions { padding: 6px 10px; border-radius: 8px; border: 1px solid var(--border-subtle); background: var(--surface-overlay); }
+.fg-ask-off { position: absolute; z-index: 30; top: 32px; right: 0; width: 100%; margin: 0; box-sizing: border-box; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border-subtle); background: var(--surface-overlay); font-size: 12px; line-height: 17px; color: var(--text-primary); }

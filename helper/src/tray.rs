@@ -57,7 +57,7 @@
 //! `counted_away`), less the holder's one-second look and its clock tick.
 //! The time left is that in whole minutes rounded down, never more than the
 //! holders keep, and the tray looks again the moment its whole minutes change,
-//! which is also the moment the light turns red. The tip reads "AI Code
+//! which is also the moment the light turns red. The tip reads "AI Dev
 //! Conductor closed. 5 sessions held, 27 minutes left." and the menu's header
 //! "5 sessions held · 27 min left". The app's next start takes them back (a
 //! start after a crash keeps each live session for its tab, as an update's
@@ -134,7 +134,7 @@
 //! (`Look`), not at each reading. Nothing is animated.
 //!
 //! Its menu (left click, right click or the keyboard) is Windows' own: a
-//! greyed two-line header, then "Open AI Code Conductor" (the default item;
+//! greyed two-line header, then "Open AI Dev Conductor" (the default item;
 //! it starts the installed app with the user's own environment, as the Start
 //! menu does; greyed when the app named no installed program to open) and
 //! "End all sessions" (greyed with none held). End all asks first, in a

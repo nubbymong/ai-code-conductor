@@ -204,8 +204,8 @@ export interface AccountsPageActions {
   /** A profile: a sign-in tab for the account (useReauthAccount), naming the
    *  problem when there is one. A registry account: SignInAgainDialog. */
   signInAgain(key: AccountKey, problem?: UsageSignInProblem | null): void
-  /** Refresh: the account's usage read now, offered only while it says No
-   *  reading since reset. OK, or why nothing new was read, in a few words. */
+  /** Refresh: the account's usage read now, offered where cards.ts canRefresh
+   *  says. OK, or why nothing new was read, in a few words. */
   refreshUsage(key: AccountKey): Promise<ActionResult>
   setActive(key: AccountKey, active: boolean): Promise<ActionResult>
   /** The bar's name and colour: through the account's identity when it has

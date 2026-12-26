@@ -174,15 +174,25 @@
       "shows": [
         {
           "file": "src/renderer/components/sidebar/SessionRow.tsx",
-          "session": "storefront"
-        },
-        {
-          "file": "src/renderer/components/sidebar/SessionRow.tsx",
-          "session": "api-gateway"
-        },
-        {
-          "file": "src/renderer/components/sidebar/SessionRow.tsx",
-          "session": "pipeline"
+          "session": "api-gateway",
+          "with": [
+            {
+              "file": "src/renderer/components/sidebar/SessionRow.tsx",
+              "session": "infra"
+            },
+            {
+              "file": "src/renderer/components/sidebar/SessionRow.tsx",
+              "session": "storefront"
+            },
+            {
+              "file": "src/renderer/components/sidebar/SessionRow.tsx",
+              "session": "docs-site"
+            },
+            {
+              "file": "src/renderer/components/sidebar/SessionRow.tsx",
+              "session": "pipeline"
+            }
+          ]
         }
       ],
       "acts": [

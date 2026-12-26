@@ -677,8 +677,8 @@ test.describe('The sidebar, beside mockup v8', () => {
     expect(wide.names).toEqual(['Insights, pinned', 'Transcripts, pinned', 'Tokenomics'])
     // The page tab, the one the next page replaces, is italic; a pinned tab is upright.
     expect(wide.fontStyle).toEqual(['normal', 'normal', 'italic'])
-    // The page tab alone has the fixed width (136px); a pinned tab is as wide as its name, so
-    // a short name is a short tab. Whole names, ending at the strip's edge; More tabs counts the rest.
+    // The page tab alone is at least 136px wide, which this name fits; a pinned tab is as wide as its name,
+    // so a short name is a short tab. Whole names, ending at the strip's edge; More tabs counts the rest.
     expect(wide.widths[2], JSON.stringify(wide)).toBeGreaterThanOrEqual(135)
     expect(wide.widths[2], JSON.stringify(wide)).toBeLessThanOrEqual(136)
     for (const w of wide.widths.slice(0, 2)) {
@@ -721,7 +721,7 @@ test.describe('The sidebar, beside mockup v8', () => {
     expect(Math.min(...narrow.widths.slice(0, 2)), JSON.stringify(narrow)).toBeGreaterThanOrEqual(56)
     expect(narrow.widths[0] + narrow.widths[1], JSON.stringify(narrow)).toBeLessThan(wide.widths[0] + wide.widths[1])
     expect(narrow.widths[2], JSON.stringify(narrow)).toBeGreaterThanOrEqual(130)
-    expect(narrow.nameShown[2], JSON.stringify(narrow)).toBe(true)
+    expect(narrow.nameState[2], JSON.stringify(narrow)).toBe('whole')
     // No sliver of a name on a pinned tab (the first read at 540px was Insights at 66px with an "I" and an ellipsis): the pins are down to their icons (the page tab's name is read above).
     expect(narrow.nameState.slice(0, 2), JSON.stringify(narrow)).toEqual(['hidden', 'hidden'])
     expect(narrow.lastRight, JSON.stringify(narrow)).toBeLessThanOrEqual(narrow.stripRight)

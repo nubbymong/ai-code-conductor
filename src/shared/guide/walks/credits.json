@@ -157,7 +157,7 @@
         "do": "press",
         "target": {
           "file": "src/renderer/components/sidebar/SidebarNav.tsx",
-          "label": "Settings"
+          "testid": "nav-settings"
         },
         "expect": {
           "file": "src/renderer/components/SettingsPage.tsx",

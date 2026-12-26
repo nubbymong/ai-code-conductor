@@ -44,7 +44,7 @@ export const MACHINES_FEATURES = [
     knowledge: [
       { section: 'machines', starts: 'Transcripts and Tokenomics of a machine (part of the remote sessions preview, from 2.1.3-beta.44)', covers: 'turn off Transcripts and usage in its bar, or untick Read transcripts and usage in the menu at the head of the bar' },
     ],
-    guide: ['logs'],
+    guide: ['machines'],
     tour: [],
     elements: [
       {

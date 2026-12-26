@@ -30,6 +30,7 @@ import { readFileSync } from 'fs'
 import { resolve } from 'path'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
+import { APP_NAME } from '../../../src/shared/app-name'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 const CURRENT = '2.1.1-beta.3'
@@ -981,7 +982,7 @@ describe('O3: the 2.1.1 lines', () => {
     const line = ALL_SECTIONS.flatMap((s) => s.items).find((it: any) => it.title === 'New name.')
     expect(line.desc).not.toMatch(/nothing else changes/i)
     expect(line.desc.includes(EM_DASH)).toBe(false)
-    expect(line.desc).toContain('AI Code Conductor')
+    expect(line.desc).toContain(APP_NAME)
   })
 })
 
@@ -1014,16 +1015,6 @@ describe('#463 — since-2.0 coverage and the first-run cohort', () => {
   it('an upgrader keeps the diff heading — fresh framing never leaks', () => {
     render()
     expect(q('whatsnew-heading')!.textContent).toBe("What's new since 2.1.0")
-  })
-
-  it('the Feature Guide does not claim its history is the notes shown after an update', () => {
-    // FeatureGuidePage.tsx's What's New blurb said "the same notes you're
-    // shown after an update"; the update page is a curated summary.
-    const src = readFileSync(resolve(__dirname, '../../../src/renderer/components/FeatureGuidePage.tsx'), 'utf8')
-    const blurb = /eyebrow="What's New" title="Release history" blurb="([^"]*)"/.exec(src)?.[1] ?? ''
-    expect(blurb).not.toBe('')
-    expect(blurb).not.toMatch(/same notes/i)
-    expect(blurb.includes(EM_DASH)).toBe(false)
   })
 })
 

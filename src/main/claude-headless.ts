@@ -13,6 +13,7 @@ import { withLoginShellFolders, withPathFolders } from './login-shell'
 import { gateManagedLaunch, peekGateVerdict } from './managed-launch-diagnostics'
 import type { ProjectGateResult } from '../shared/providers'
 import { acquireProfileConsumer, pendingProfileRefresh } from './profile-consumers'
+import { noteRunEnded } from './usage/run-ended'
 import { profileIdFromHome } from './profile-id'
 import { warmFirstStart } from './first-start-warmup'
 import { quitHold } from './quit-hold'
@@ -228,6 +229,11 @@ export function spawnClaudeHeadless(
     ? Promise.resolve(pending).then(() => cachedGate ?? gateManagedLaunch(cwd)).then((gate) => spawnNow(args, timeoutMs, stdinData, home, signal, cwd, gate, extraEnv, opts.onStdout))
     : spawnNow(args, timeoutMs, stdinData, home, signal, cwd, cachedGate ?? null, extraEnv, opts.onStdout)
   if (release) p.then(release, release)
+  // A run that sent a prompt used the account's allowance (a version check did not): said once it ends (#904).
+  if (profileId && (stdinData !== undefined || args.includes('-p') || args.includes('--print'))) {
+    const ended = () => noteRunEnded({ profileId })
+    p.then(ended, ended)
+  }
   return p
 }
 

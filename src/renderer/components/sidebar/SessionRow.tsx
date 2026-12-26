@@ -279,6 +279,7 @@ export default function SessionRow({ session, isActive, needsAttention, isRenami
       onClick={onClick}
       onContextMenu={onContextMenu}
       data-session-id={session.id}
+      data-testid="session-card"
       // Alt+Up / Alt+Down move the card inside its list (the Sidebar's
       // list handles the keys, by the same rule as the drag).
       aria-keyshortcuts={draggable ? 'Alt+ArrowUp Alt+ArrowDown' : undefined}

@@ -34,7 +34,7 @@
           "do": "press",
           "target": {
             "file": "src/renderer/components/sidebar/SidebarNav.tsx",
-            "label": "Agent tools"
+            "testid": "nav-vision"
           },
           "expect": {
             "file": "src/renderer/components/AgentToolsPage.tsx",
@@ -206,7 +206,7 @@
           "do": "press",
           "target": {
             "file": "src/renderer/components/sidebar/SidebarNav.tsx",
-            "label": "Settings"
+            "testid": "nav-settings"
           },
           "expect": {
             "file": "src/renderer/components/SettingsPage.tsx",

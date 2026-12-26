@@ -31,13 +31,14 @@ export const STATES = {
   'not-chosen': { word: 'not chosen', means: 'one of a few that the answer does not take' },
   'switch-waiting': { word: 'switch waiting', means: 'a switch to another account waits for the work to end' },
   'on-account': { word: 'on this account', means: 'the account the session runs on' },
-  'working': { word: 'working', means: 'the assistant is at work on a task' },
-  'idle': { word: 'idle', means: 'waiting for you to type' },
   'ready': { word: 'ready', means: 'installed, supported and signed in' },
   'not-installed': { word: 'not installed', means: 'the program is not on this computer' },
   'not-signed-in': { word: 'not signed in', means: 'no account is signed in' },
   'held': { word: 'held', means: 'a button waits for what the page still needs' },
   'signing-in': { word: 'signing in', means: 'a sign-in of the account is open in a tab' },
+  'working': { word: 'working', means: 'the agent is at work' },
+  'idle': { word: 'idle', means: 'nothing is running and nothing is asked' },
+  'shown': { word: 'shown', means: 'its words or figures are on screen, and change by themselves' },
 } as const satisfies Readonly<Record<string, { word: string; means: string }>>
 
 export type StateId = keyof typeof STATES

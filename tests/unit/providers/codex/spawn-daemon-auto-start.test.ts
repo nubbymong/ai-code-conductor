@@ -451,7 +451,7 @@ describe('CXSB: every route carries the chosen sandbox right after the leading f
 
 // ---------------------------------------------------------------------------
 // The read (2.1.3-beta.38, the Codex -c lane): every config key the app puts
-// on a Codex launch with -c, read against Codex's own source at four release
+// on a Codex launch with -c, read against Codex's own source at its release
 // tags (tests/fixtures/cli-config-routes.json: tag, commit, path, file
 // sha256 and the verbatim lines, as the keyring pin in
 // tests/wp1/codex-pinned-source-contract.test.ts records them). Codex 0.175.0
@@ -502,17 +502,12 @@ const NAMED_LINES: Record<string, string> = {
   "0.155.1 layer-order 31": "4. `Project` config (`.codex/config.toml`)",
   "0.155.1 layer-order 35": "8. `System` config (`/etc/codex/config.toml` or the Windows system config path)",
   "0.155.1 user-config-ignored 120": "/// - profile   `${CODEX_HOME}/<name>.config.toml`, when selected",
-  "0.177.1 profile-flag 38": "    /// Layer $CODEX_HOME/<name>.config.toml on top of the base user config.",
-  "0.177.1 layer-order 31": "4. `Project` config (`.codex/config.toml`)",
-  "0.177.1 layer-order 35": "8. `System` config (`/etc/codex/config.toml` or the Windows system config path)",
-  "0.177.1 user-config-ignored 171": "/// - profile   `${CODEX_HOME}/<name>.config.toml`, when selected",
-  "0.177.1 legacy-fields 9": "            \"agents allow_login_shell allow_symlinked_codex_home analytics approval_policy approvals_reviewer",
-  "0.177.1 help 89": "          Layer $CODEX_HOME/<name>.config.toml on top of the base user config",
-  "0.177.4 profile-flag 38": "    /// Layer $CODEX_HOME/<name>.config.toml on top of the base user config.",
-  "0.177.4 layer-order 31": "4. `Project` config (`.codex/config.toml`)",
-  "0.177.4 layer-order 35": "8. `System` config (`/etc/codex/config.toml` or the Windows system config path)",
-  "0.177.4 user-config-ignored 171": "/// - profile   `${CODEX_HOME}/<name>.config.toml`, when selected",
-  "0.177.4 legacy-fields 9": "            \"agents allow_login_shell allow_symlinked_codex_home analytics approval_policy approvals_reviewer",
+  "0.180.0 profile-flag 38": "    /// Layer $CODEX_HOME/<name>.config.toml on top of the base user config.",
+  "0.180.0 layer-order 31": "4. `Project` config (`.codex/config.toml`)",
+  "0.180.0 layer-order 35": "8. `System` config (`/etc/codex/config.toml` or the Windows system config path)",
+  "0.180.0 user-config-ignored 203": "/// - profile   `${CODEX_HOME}/<name>.config.toml`, when selected",
+  "0.180.0 legacy-fields 9": "            \"agents allow_login_shell allow_symlinked_codex_home analytics approval_policy approvals_reviewer",
+  "0.180.0 help 89": "          Layer $CODEX_HOME/<name>.config.toml on top of the base user config",
   "0.175.0 legacy-fields 9": "            \"agents allow_login_shell allow_symlinked_codex_home analytics approval_policy approvals_reviewer",
 }
 const ROUTES = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../../../fixtures/cli-config-routes.json'), 'utf8')) as RouteRecord
@@ -566,14 +561,16 @@ function ruleAnswer(k: RouteKey): string {
 describe('the read: the route of each -c key the app sets, at four Codex versions', () => {
   it('covers exactly the minimum, the pinned, the newest tested and the newest published Codex, each at its release tag', () => {
     const byRole = Object.fromEntries(ROUTES.versions.map((v) => [v.role, v.version]))
-    expect(Object.keys(byRole).sort()).toEqual(['max-tested', 'minimum', 'newest-published', 'pinned'])
-    expect(ROUTES.versions).toHaveLength(4)
+    // Where no later one was out on the day of the read, the newest tested is the newest published: one entry, with its date.
+    const roles = byRole['newest-published'] === undefined ? ['max-tested', 'minimum', 'pinned'] : ['max-tested', 'minimum', 'newest-published', 'pinned']
+    expect(Object.keys(byRole).sort()).toEqual(roles)
+    expect(ROUTES.versions).toHaveLength(roles.length)
     // A version bump without a re-read fails here, as the keyring pin does.
     expect(byRole.minimum, 're-read the -c routes for the new minimum').toBe(CODEX_MIN_SUPPORTED_VERSION)
     expect(byRole.pinned, 're-read the -c routes for the new pin').toBe(CODEX_PINNED_CLI_VERSION)
     expect(byRole['max-tested'], 're-read the -c routes for the new newest tested').toBe(CODEX_MAX_TESTED_VERSION)
-    expect(codexVersionAtLeast(byRole['newest-published'], CODEX_MAX_TESTED_VERSION)).toBe(true)
-    const newest = ROUTES.versions.find((v) => v.role === 'newest-published')!
+    const newest = ROUTES.versions.find((v) => v.role === 'newest-published') ?? ROUTES.versions.find((v) => v.role === 'max-tested')!
+    expect(codexVersionAtLeast(newest.version, CODEX_MAX_TESTED_VERSION)).toBe(true)
     expect(newest.published).toMatch(/^\d{4}-\d{2}-\d{2}$/)
     expect(Date.parse(newest.published!)).toBeLessThanOrEqual(Date.parse(ROUTES.readAt))
     for (const v of ROUTES.versions) {
@@ -626,11 +623,11 @@ describe('the read: the route of each -c key the app sets, at four Codex version
   })
 
   // CXF38 (2.1.3-beta.38), the -c audit: the list and the refusal begin at
-  // rust-v0.175.0. Its -c option file is the 0.177.1 one byte for byte, and its
+  // rust-v0.175.0. Its -c option file is the newest tested one byte for byte, and its
   // list has every key's words; rust-v0.174.0 has no list, and its -c takes any
   // key. The conformance run's control (tests/integration/codex-conformance-
   // lib.ts LEGACY_LIST_FROM_VERSION) and Sentinel's words go by the same line.
-  it('the legacy list begins at 0.175.0: the first release reads the 0.177.1 check and every key\'s words, the release before has no list', () => {
+  it('the legacy list begins at 0.175.0: the first release reads the newest tested one\'s check and every key\'s words, the release before has no list', () => {
     const { first, lastWithout } = ROUTES.legacyFrom
     expect(first.version).toBe(LEGACY_FROM)
     for (const at of [first, lastWithout]) {
@@ -644,7 +641,7 @@ describe('the read: the route of each -c key the app sets, at four Codex version
     }
     expect(codexVersionAtLeast(first.version, lastWithout.version)).toBe(true)
     expect(lastWithout.absent).toEqual(['utils/cli/src/legacy_fields.rs'])
-    const recorded = ROUTES.versions.find((v) => v.version === '0.177.1')!
+    const recorded = ROUTES.versions.find((v) => v.version === CODEX_MAX_TESTED_VERSION)!
     const at = (where: { sources: RouteSource[] }, role: string) => where.sources.find((s) => s.role === role)!
     expect(at(first, 'override-flag').sha256).toBe(at(recorded, 'override-flag').sha256)
     expect(at(first, 'override-flag').excerpt).toEqual(at(recorded, 'override-flag').excerpt)
@@ -653,7 +650,7 @@ describe('the read: the route of each -c key the app sets, at four Codex version
     expect(before).not.toMatch(/legacy/)
     const fields = at(first, 'legacy-fields').excerpt.map((e) => e.text).join('\n')
     for (const k of ROUTES.keys) {
-      const segments = k.versions['0.177.1'].field!.replace(/\{([^}]*)\}/, '$1').split(/[.,]/).filter((s) => s !== '*')
+      const segments = k.versions[CODEX_MAX_TESTED_VERSION].field!.replace(/\{([^}]*)\}/, '$1').split(/[.,]/).filter((s) => s !== '*')
       for (const seg of segments) expect(fields, `${k.key} 0.175.0: ${seg}`).toMatch(new RegExp(`(^|[\\s"])${seg.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([\\s"]|$)`))
     }
     // Every recorded version at or after it reads the list; every one before it none.
@@ -671,7 +668,8 @@ describe('the read: the route of each -c key the app sets, at four Codex version
     }
     walk(ROUTES)
     const said = texts.filter((t) => /legacy list|frozen list/.test(t) && /\bfrom \d+\.\d+\.\d+/.test(t))
-    expect(said.length).toBeGreaterThanOrEqual(9)
+    // Nine with four releases read; seven now that the newest tested is the newest published and one entry serves both.
+    expect(said.length).toBeGreaterThanOrEqual(7)
     for (const t of said) {
       for (const m of t.matchAll(/\bfrom (\d+\.\d+\.\d+)/g)) expect(m[1], t).toBe(LEGACY_FROM)
     }
@@ -748,7 +746,7 @@ describe('the read: the route of each -c key the app sets, at four Codex version
     }
   })
 
-  it('embedded mode: none to keep before 0.156.0; on 0.177.x the app\'s -c keys run Codex embedded and the daemon key keeps the warning off', () => {
+  it('embedded mode: none to keep before 0.156.0; from then the app\'s -c keys run Codex embedded and the daemon key keeps the warning off', () => {
     for (const v of ROUTES.versions) {
       expect(ROUTES.embedded.byVersion[v.version], v.version).toBeTruthy()
       if (!codexVersionAtLeast(v.version, LEGACY_FROM)) continue

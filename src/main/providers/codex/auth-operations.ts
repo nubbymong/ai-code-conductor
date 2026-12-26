@@ -476,9 +476,9 @@ export function createCodexAuthOperations(deps: CodexAuthDeps): CodexAuthOperati
   }
 
   /** The same executable, proved the same way: identity and version, and
-   *  still `supported` (usage track MP7 round 1, C-F1). */
+   *  still one this app may use (usage track MP7 round 1, C-F1). */
   function sameProven(a: CodexDiscovery, b: CodexDiscovery | null): boolean {
-    return sameExecutable(a, b) && b.compatibility === 'supported'
+    return sameExecutable(a, b) && codexCompatibilityAllowsUse(b.compatibility)
   }
 
   /** One helper run for readUsage, in a realm prepared and held. `exe` is
@@ -630,14 +630,16 @@ export function createCodexAuthOperations(deps: CodexAuthDeps): CodexAuthOperati
     /**
      * Usage track MP7 (ADR-022; the owner's scoped WP1.41 exception): one
      * short-lived `codex app-server` read of a managed realm's allowance, and
-     * nothing else. Only a CLI discovery proved whose version is `supported`
-     * (never too-new, too-old or unknown); only a managed realm (this
+     * nothing else. Only a CLI discovery proved at a version this app may use
+     * (codexCompatibilityAllowsUse, as readModels: a Codex newer than the
+     * tested range too, since 2.1.3-beta.45; never too-old or unknown), so
+     * its answer is read strictly (app-server-client.ts); only a managed realm (this
      * computer's own Codex folder is never read); the realm's checks are a
      * status run's (canonical home, the executable re-verified, no `.env`),
      * CODEX_HOME is the realm, and the environment is the allowlisted one.
      * The executable discovery proved is captured once, and the helper
      * starts only if discovery still names that same executable and version
-     * (still `supported`), asked once the run's own executable check has
+     * (still usable), asked once the run's own executable check has
      * answered (that check waits for the lookup) and in the same turn as
      * the spawn; the helper must then report that version itself.
      * The realm is held with its sign-in lock (as a sign-in or sign-out
@@ -665,7 +667,7 @@ export function createCodexAuthOperations(deps: CodexAuthDeps): CodexAuthOperati
         let p: CodexDiscovery | null
         try { p = deps.proven() } catch { p = null }
         const version = p && p.state === 'found' && typeof p.version === 'string' ? p.version : null
-        if (!p || p.compatibility !== 'supported' || classifyCodexVersion(version) !== 'supported' || !version) return refused('version')
+        if (!p || !version || !codexCompatibilityAllowsUse(p.compatibility) || !codexCompatibilityAllowsUse(classifyCodexVersion(version))) return refused('version')
         const pinned = p
         if (usageReadRunning) return refused('busy')
         usageReadRunning = true
@@ -732,10 +734,10 @@ export function createCodexAuthOperations(deps: CodexAuthDeps): CodexAuthOperati
      * word (`mayStart`, required) is asked with nothing awaited between it
      * and the spawn; ONE helper at a time, shared with readUsage; bounded by
      * CODEX_ACCOUNT_MODELS_TIMEOUT_MS; the realm hold is let go only once the
-     * process chain has ended. Unlike readUsage it may run on a too-new CLI,
-     * as the bundled read does (codexCompatibilityAllowsUse): its output is
-     * the bundled read's JSON, parsed by the same strict reader, and a shape
-     * it does not read is no list. The output is untrusted. Never rejects.
+     * process chain has ended. It runs on the versions readUsage runs on, a
+     * too-new CLI too (codexCompatibilityAllowsUse): its output is the
+     * bundled read's JSON, parsed by the same strict reader, and a shape it
+     * does not read is no list. The output is untrusted. Never rejects.
      */
     async readModels(realm: RealmRef, opts: CodexUsageReadOptions = {}): Promise<CodexModelsRead> {
       const refused = (reason: string): CodexModelsRead => ({ ok: false, reason })
@@ -764,8 +766,7 @@ export function createCodexAuthOperations(deps: CodexAuthDeps): CodexAuthOperati
           // one this app may use; then the caller's (required).
           let same = false
           try {
-            const now = deps.proven()
-            same = sameExecutable(pinned, now) && codexCompatibilityAllowsUse(now.compatibility)
+            same = sameProven(pinned, deps.proven())
           } catch {
             same = false
           }

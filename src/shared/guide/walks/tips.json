@@ -11,5 +11,254 @@
       }
     }
   },
-  "steps": []
+  "words": "tips tip hint hints suggestion lightbulb shortcuts shortcut keyboard keys hotkey change",
+  "sample": {
+    "setup": [
+      {
+        "do": "press",
+        "target": {
+          "file": "src/renderer/components/ResumeWindow.tsx",
+          "testid": "resume-window-resume"
+        },
+        "expect": [
+          {
+            "gone": {
+              "file": "src/renderer/components/ResumeWindow.tsx",
+              "testid": "resume-window"
+            }
+          },
+          {
+            "terminal": "accept edits on"
+          },
+          {
+            "gone": {
+              "file": "src/renderer/components/RestoringCover.tsx",
+              "testid": "restoring-overlay"
+            }
+          },
+          {
+            "gone": {
+              "file": "src/renderer/components/RestoringCover.tsx",
+              "testid": "restoring-cover"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "views": {
+    "foot": {
+      "parts": [
+        {
+          "file": "src/renderer/components/sidebar/AskConductorDock.tsx",
+          "uxid": "sidebar-tip-pill"
+        }
+      ],
+      "pad": 60
+    },
+    "card": {
+      "parts": [
+        {
+          "file": "src/renderer/components/TipCard.tsx",
+          "testid": "tip-card"
+        },
+        {
+          "file": "src/renderer/components/sidebar/AskConductorDock.tsx",
+          "uxid": "sidebar-tip-pill"
+        }
+      ],
+      "pad": 16
+    },
+    "went": {
+      "parts": [
+        {
+          "file": "src/renderer/components/sidebar/AskConductorDock.tsx",
+          "uxid": "sidebar-tip-pill"
+        },
+        {
+          "file": "src/renderer/components/MemoryPage.tsx",
+          "testid": "memory-page"
+        }
+      ],
+      "min": 0.6,
+      "pad": 3
+    },
+    "keys": {
+      "parts": [
+        {
+          "file": "src/renderer/components/SettingsPage.tsx",
+          "button": "Shortcuts"
+        },
+        {
+          "file": "src/renderer/utils/shortcuts.ts",
+          "button": "Ctrl+T"
+        },
+        {
+          "file": "src/renderer/components/SettingsPage.tsx",
+          "button": "Test",
+          "nth": 0
+        },
+        {
+          "file": "src/renderer/components/SettingsPage.tsx",
+          "button": "Reset to Defaults"
+        }
+      ],
+      "pad": 24
+    }
+  },
+  "steps": [
+    {
+      "title": "A tip at the foot",
+      "says": "One tip stands at the foot of the sidebar. Press it for what it means.",
+      "words": "tip hint sidebar lightbulb new",
+      "view": [
+        "card",
+        "foot"
+      ],
+      "rest": "after",
+      "shows": [
+        {
+          "file": "src/renderer/components/TipCard.tsx",
+          "testid": "tip-card"
+        }
+      ],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/sidebar/AskConductorDock.tsx",
+            "uxid": "sidebar-tip-pill"
+          },
+          "expect": {
+            "file": "src/renderer/components/TipCard.tsx",
+            "testid": "tip-card"
+          }
+        }
+      ]
+    },
+    {
+      "title": "Do what it says",
+      "says": "The card's button takes you there. This one opens Memory.",
+      "words": "tip button open page act",
+      "view": [
+        "card",
+        "went"
+      ],
+      "cut": true,
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/TipCard.tsx",
+            "testid": "tip-card-primary"
+          },
+          "expect": {
+            "file": "src/renderer/components/MemoryPage.tsx",
+            "testid": "memory-page"
+          },
+          "leave": true
+        }
+      ]
+    },
+    {
+      "title": "The next tip",
+      "says": "The arrow beside the count puts the next tip in its place.",
+      "words": "next tip another more",
+      "view": [
+        "foot"
+      ],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/sidebar/AskConductorDock.tsx",
+            "uxid": "sidebar-tip-next"
+          },
+          "expect": {
+            "file": "src/renderer/components/sidebar/AskConductorDock.tsx",
+            "uxid": "sidebar-tip-pill",
+            "text": "tokens as well as cost"
+          }
+        }
+      ]
+    },
+    {
+      "title": "Keyboard shortcuts",
+      "says": "Settings, Shortcuts lists the keys. Press one to change it, or Test to try it.",
+      "words": "keyboard shortcuts hotkeys keys settings list",
+      "view": [
+        "keys"
+      ],
+      "rest": "after",
+      "shows": [
+        {
+          "file": "src/renderer/utils/shortcuts.ts",
+          "button": "Ctrl+T"
+        }
+      ],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/sidebar/SidebarNav.tsx",
+            "tour": "nav-settings"
+          },
+          "expect": {
+            "file": "src/renderer/components/SettingsPage.tsx",
+            "button": "Shortcuts"
+          },
+          "leave": true
+        },
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/SettingsPage.tsx",
+            "button": "Shortcuts"
+          },
+          "expect": {
+            "file": "src/renderer/utils/shortcuts.ts",
+            "button": "Ctrl+T"
+          }
+        }
+      ]
+    },
+    {
+      "title": "Change one",
+      "says": "Press a shortcut, then the new keys. Reset to Defaults puts them all back.",
+      "words": "change rebind shortcut key reset defaults",
+      "view": [
+        "keys"
+      ],
+      "rest": "after",
+      "shows": [
+        {
+          "file": "src/renderer/utils/shortcuts.ts",
+          "button": "Ctrl+Shift+T"
+        }
+      ],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/utils/shortcuts.ts",
+            "button": "Ctrl+T"
+          },
+          "expect": {
+            "gone": {
+              "file": "src/renderer/utils/shortcuts.ts",
+              "button": "Ctrl+T"
+            }
+          }
+        },
+        {
+          "do": "key",
+          "key": "Control+Shift+T",
+          "expect": {
+            "file": "src/renderer/utils/shortcuts.ts",
+            "button": "Ctrl+Shift+T"
+          }
+        }
+      ]
+    }
+  ]
 }

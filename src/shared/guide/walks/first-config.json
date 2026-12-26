@@ -153,26 +153,16 @@
       ],
       "max": 1
     },
-    "tabv": {
-      "parts": [
-        {
-          "map": "tab-strip.session-tab.tab",
-          "text": "checkout-flow"
-        }
-      ],
-      "max": 0.76
-    },
-    "cardv": {
+    "named": {
       "parts": [
         {
           "file": "src/renderer/components/sidebar/SessionRow.tsx",
           "session": "checkout-flow"
-        }
-      ],
-      "max": 0.76
-    },
-    "stripv": {
-      "parts": [
+        },
+        {
+          "map": "tab-strip.session-tab.tab",
+          "text": "checkout-flow"
+        },
         {
           "file": "src/renderer/components/SessionStatusStrip.tsx",
           "testid": "strip-context-figure"
@@ -189,7 +179,8 @@
           "map": "status-strip.effort.pill"
         }
       ],
-      "max": 0.76
+      "min": 0,
+      "max": 1
     }
   },
   "steps": [
@@ -584,7 +575,7 @@
       "words": "running started ready tab card strip",
       "view": [
         "all",
-        "cardv"
+        "named"
       ],
       "cut": true,
       "shows": [
@@ -595,7 +586,6 @@
         {
           "file": "src/renderer/components/SessionStatusStrip.tsx",
           "testid": "strip-context-figure",
-          "view": "stripv",
           "with": [
             {
               "file": "src/renderer/components/SessionStatusStrip.tsx",
@@ -614,8 +604,7 @@
         },
         {
           "map": "tab-strip.session-tab.tab",
-          "text": "checkout-flow",
-          "view": "tabv"
+          "text": "checkout-flow"
         }
       ],
       "acts": [

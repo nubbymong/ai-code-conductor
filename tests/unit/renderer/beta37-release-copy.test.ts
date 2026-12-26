@@ -24,6 +24,7 @@ import { resolve } from 'node:path'
 import { changelog } from '../../../src/renderer/changelog'
 import { APP_KNOWLEDGE_SECTIONS } from '../../../src/shared/app-knowledge'
 import { TIPS_LIBRARY } from '../../../src/renderer/tips-library'
+import { APP_NAME } from '../../../src/shared/app-name'
 import { trainingSteps } from '../../../src/renderer/training-steps'
 
 const ROOT = resolve(__dirname, '../../..')
@@ -122,11 +123,14 @@ describe('what the app reads of a ChatGPT sign-in', () => {
     // The accounts bullet and the Account isolation row.
     expect(readme.split('the app decodes only who a ChatGPT sign-in\'s ID token names').length - 1).toBe(2)
     // A sign-in as another ChatGPT account is caught only once the app has
-    // that account's sign-in on record (the Feature Guide's known issues).
+    // that account's sign-in on record (the Feature Guide's field answers it).
     expect(readme).not.toContain('so a sign-in as another ChatGPT account is caught. ')
-    expect(readme).toContain('so a sign-in as another ChatGPT account is caught once the app has read that account\'s sign-in (see Known issues in the Feature Guide).')
+    expect(readme).toContain('so a sign-in as another ChatGPT account is caught once the app has read that account\'s sign-in (ask about it in the Feature Guide).')
     expect(readme).not.toContain('that ends as another account is caught. ')
-    expect(readme).toContain(' one once the app has read that account\'s sign-in; see Known issues in the Feature Guide).')
+    expect(readme).toContain(' one once the app has read that account\'s sign-in; ask about it in the Feature Guide).')
+    // The page has no list of known issues and no page of another inside it.
+    expect(readme).not.toContain('Known issues in the Feature Guide')
+    expect(readme).not.toContain('inside the Feature Guide')
     expect(readme).toContain('the app decodes only who a ChatGPT sign-in\'s ID token names (the ChatGPT user, the ChatGPT account and the email address) and keeps and sends no token')
     const privacy = source('PRIVACY.md')
     expect(privacy).not.toContain('reads no sign-in file at all')
@@ -165,7 +169,7 @@ describe('the tray icon on Windows', () => {
     expect(tray).toContain('pub const OPEN_ITEM: &str = concat!("Open ", env!("AICC_PRODUCT_NAME"));')
     expect(tray).toContain('pub const END_ALL_ITEM: &str = "End all sessions";')
     const product = JSON.parse(source('package.json')).build.productName as string
-    expect(product).toBe('AI Code Conductor')
+    expect(product).toBe(APP_NAME)
     expect(body).toContain(`**${product}** icon`)
     expect(body).toContain('to end all sessions, which asks first')
   })
@@ -174,6 +178,8 @@ describe('the tray icon on Windows', () => {
     // After an ordinary quit the icon goes with the app: it stays only while sessions are held (helper/src/tray.rs).
     expect(card('machines')).toContain('an **AI Code Conductor** icon in the notification area stays while sessions are held after the app closes')
     expect(source('README.md')).toContain('an icon in the notification area stays while sessions are held after the app closes')
+    // The menu's items are quoted by the name the menu shows (helper/src/tray.rs OPEN_ITEM, built from the product name).
+    expect(source('README.md')).toContain(`its menu has Open ${APP_NAME} and End all sessions`)
   })
 })
 

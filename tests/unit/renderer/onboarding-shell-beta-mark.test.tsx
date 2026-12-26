@@ -21,6 +21,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import React from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
+import { APP_NAME } from '../../../src/shared/app-name'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -88,7 +89,7 @@ describe('the walkthrough shows the Beta mark from its first page', () => {
     await startWalkthrough('2.1.3-beta.24', {})
     expect(shellChip()).toBe('Beta')
     const name = container.querySelector('.ob-root .top .bname')!
-    expect(name.textContent).toBe('AI Code Conductor')
+    expect(name.textContent).toBe(APP_NAME)
     expect(name.nextElementSibling?.textContent).toBe('Beta')
   })
 

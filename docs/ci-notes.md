@@ -817,3 +817,23 @@ The app is the packaged one (electron-builder --dir, unsigned): a dev run keeps 
 No account, no key and no prompt to a provider: the installers run for real, each real sign-in is started as far as its address and cancelled, and from there on a stand-in answers for the assistant's account. The pictures (each page, dark and light, at two sizes) and the readings (how long each page took, the presses, the processes of a sign-in) are uploaded as first-start-<os> and summed up in the job summary.
 
 It is no required check, is not in release.yml and is not read by scripts/release-gate.mjs. tests/unit/scripts/first-start-job.test.ts evaluates its condition and holds its steps.
+
+## guide-page: the Feature Guide in the built app
+
+2.1.3-beta.45 (GUIDE45). On a `snap_e2e` dispatch, in a job of its own, so
+that it neither waits for the Snap job's hours nor adds to them (that job's
+running sum is unchanged). The guide shows recorded pictures, which are not in
+git: the recorder (guide-walks.yml) leaves them as artifacts of its runs. The
+job takes the packs of the green runs, oldest first, lays them out with
+scripts/guide-walks/unpack.cjs (which refuses a pack that is not whole or a
+name that leaves its folder), builds the app and runs
+tests/e2e/guide-page.spec.ts: the guide opens, a feature is found by typing, a
+step goes by the keys, one button opens a page, another rings a part of a
+session, and the page is photographed at 1100 by 700 and 1500 by 940, dark and
+light (the pictures are in the job's artifact).
+
+Reading another run's artifact needs `actions: read`; the job's token is given
+to that one step and to no other, and the job holds no secret. A pack is kept
+for 7 days: with none left the job fails at `unpack.cjs`, and the recorder is
+run again. The release takes its pictures another way (GUIDE45 PR 10), so this
+job is evidence for a change and nothing waits for it.

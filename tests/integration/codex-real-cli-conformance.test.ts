@@ -1660,7 +1660,9 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
     await clean()
   }, F6_CASE_MS)
 
-  it('the app\'s prompt door sends a two-line text over 1,000 code points (Codex\'s paste placeholder) as one prompt', async () => {
+  // #907: Codex draws such a text as its paste placeholder or, taken in too slowly to be one paste, whole; either is
+  // the text shown, with no wait added here.
+  it('the app\'s prompt door sends a two-line text over 1,000 code points as one prompt, drawn as the paste placeholder or whole', async () => {
     expect(started, notReady()).toBe(true)
     await clean()
     const run = 'ann-door-folded-1'

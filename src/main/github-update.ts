@@ -30,6 +30,7 @@ import { readRegistry, writeRegistry } from './registry'
 import { getDataDirectory } from './data-paths'
 import { effectiveUpdateChannel, type SavedUpdateChannel } from '../shared/build-identity'
 import type { UpdateCheckFailure } from '../shared/update-check'
+import { REQUEST_NAME } from '../shared/app-name'
 import macosFloorsJson from '../../resources/macos-release-floors.json'
 
 /**
@@ -637,7 +638,7 @@ function httpGetJson<T = unknown>(url: string, timeoutMs = 10000, followRename =
     // The request in flight, and its response once there is one.
     let hop: { req: ClientRequest | null; res: IncomingMessage | null } = { req: null, res: null }
     const hdrs: Record<string, string> = {
-      'User-Agent': 'claude-command-center-updater',
+      'User-Agent': REQUEST_NAME,
       'Accept': 'application/vnd.github+json',
       'X-GitHub-Api-Version': '2022-11-28',
     }
@@ -1013,7 +1014,7 @@ function httpsDownload(url: string, destPath: string, timeoutMs = 300000, maxByt
       }
       try {
         activeReq = https.get(reqUrl, {
-          headers: { 'User-Agent': 'claude-command-center-updater' },
+          headers: { 'User-Agent': REQUEST_NAME },
           timeout: timeoutMs,
         }, (res) => {
           if (settled) { res.resume(); return }

@@ -8,6 +8,7 @@ import { createCodexPackage } from '../../src/main/providers/codex'
 import type { CodexRealmFsPort, CodexCommand, CodexRunOptions, CodexRunResult, CodexDiscoveryDeps, CodexFsEntry, CodexUsageFsPort, CodexLiveUsage, CodexRealmFolderLimits, CodexConversationCarry, CodexCatalogueDeps, CodexCarryMarks } from '../../src/main/providers/codex'
 import { createClaudePackage } from '../../src/main/providers/claude'
 import type { ClaudeReviewPorts } from '../../src/main/providers/claude'
+import type { ClaudeUsagePorts } from '../../src/main/providers/claude/usage'
 import { AccountRegistryStore, AccountsService, ConsumerLeaseRegistry, SecretHandleStore, registerProviderPackage, _resetProviderRegistryForTest } from '../../src/main/providers/core'
 import type { RegistryFsPort, ProviderPackage, LegacyAccountsPort, AccountsServiceDeps } from '../../src/main/providers/core'
 import { findRealm, realmOperable } from '../../src/shared/providers'
@@ -159,8 +160,12 @@ export interface HarnessOpts {
   readOwnerOnly?: (dirs: readonly string[]) => Promise<ReadonlyArray<{ dir: string; ok: boolean; detail?: string }>>
   /** Running sessions that hold no account lease, per provider (Claude's). */
   unleasedSessions?: (providerId: ProviderId) => number
+  /** A review or background run on an account ended (#904). */
+  runEnded?: (account: { accountId: string; profileId?: string }) => void
   /** The Claude reviewer's ports (WP2 5b): absent, Claude has no launch. */
   claudeReview?: ClaudeReviewPorts
+  /** The Claude package's usage figures: absent, it has no usage operations. */
+  claudeUsage?: ClaudeUsagePorts
   /** Awaited at the start of every Codex CLI discovery (WP2 6g): a test
    *  holds a discovery in flight with it. */
   beforeDiscovery?: () => Promise<void> | void
@@ -336,7 +341,7 @@ export async function harness(o: HarnessOpts = {}) {
       },
     },
   })
-  const claude = createClaudePackage(o.claudeReview ? { review: o.claudeReview } : {})
+  const claude = createClaudePackage({ ...(o.claudeReview ? { review: o.claudeReview } : {}), ...(o.claudeUsage ? { usage: o.claudeUsage } : {}) })
   // The launch environment is applied through the registry (the one removal
   // site, realmEnvForProvider): register this harness's packages there, as
   // boot does. Vitest isolates each test file's module registry.
@@ -380,6 +385,7 @@ export async function harness(o: HarnessOpts = {}) {
     reconcileLegacy: async () => { await store.reconcileLegacy(claudeLegacy) },
     ...(o.legacyRecordInUse ? { legacyRecordInUse: o.legacyRecordInUse } : {}),
     ...(o.unleasedSessions ? { unleasedSessions: o.unleasedSessions } : {}),
+    ...(o.runEnded ? { runEnded: o.runEnded } : {}),
     ...(o.usageReads ? { usageReads: o.usageReads } : {}),
     ...(o.registrySettled ? { registrySettled: o.registrySettled } : {}),
     ...(o.bringSettings ? { bringSettings: o.bringSettings } : {}),

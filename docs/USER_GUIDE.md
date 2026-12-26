@@ -86,10 +86,11 @@ instance of it. You can run many sessions from the same config.
   then empty until you open another page); **Close**, the tab's ✕, the ✕ in the
   page's own header, or `Ctrl+W`, closes the tab and goes back to your sessions.
   A pinned tab's menu is **Close** alone. Page tabs are never in the scrolling
-  row of session tabs and never in **More tabs**; the page tab has one width, a
-  pinned tab is as wide as its name, and together they take no more than half
-  the strip (the pinned tabs shrink to their icons first). Pages are not saved:
-  after a restart the app opens on your sessions.
+  row of session tabs and never in **More tabs**; the page tab is never narrower
+  than a set width and takes more for a long name, a pinned tab is as wide as its
+  name, and together they take no more than half the strip (the pinned tabs
+  shrink to their icons first). Pages are not saved: after a restart the app opens
+  on your sessions.
 - **One conversation, one tab.** After a relaunch, a Claude Code conversation
   is resumed in one tab only. If you open a conversation in a second tab with
   `/resume` while the first tab's Claude Code has ended on it, the tab you
@@ -115,8 +116,8 @@ instance of it. You can run many sessions from the same config.
   a saved shape the helper cannot run starts nothing and says why (a post-connect
   command that opens a shell as another user or on another machine says *Opens a
   shell*, with *Edit config*; a password sign-in the app cannot run says *No
-  password sign-in*, with *Edit config*, or *Update ssh*, with *Check*); the
-  Feature Guide's Known issues lists each, with what to change. A tab whose session an older version left
+  password sign-in*, with *Edit config*, or *Update ssh*, with *Check*); ask about
+  it in the Feature Guide for what to change. A tab whose session an older version left
   running under tmux attaches to it through the helper and says *Under tmux*,
   with *End*; it shows the terminal only (no status line, no needs-you signal,
   no app tools, no image paste) until it is ended and started again, and a tab
@@ -405,7 +406,7 @@ instance of it. You can run many sessions from the same config.
   Codex has no install step on a Windows machine, nor when it was
   installed with OpenAI's own installer: install its update yourself, press
   **Check** on the Machines page so the app reads the new version, then press
-  Restart (the Feature Guide's known issues have the detail). The machine's
+  Restart (ask about it in the Feature Guide for the detail). The machine's
   bar on the Machines page names, under
   **Software**, the versions of Claude Code and of Codex its last Check found
   there (press Check after an update to see the new one); it only shows them,
@@ -651,39 +652,39 @@ helper measured meanwhile.
 ### The tray icon (Windows)
 
 The session helper shows an
-AI Code Conductor icon in the notification area (Windows may put it behind
+AI Dev Conductor icon in the notification area (Windows may put it behind
 the arrow there at first). It stays when the app stops answering or closes,
 so you can still see what became of the Claude Code and Codex sessions the
 helper holds. The first time it starts, one quiet Windows notification from it says
-*Sessions are kept here: If AI Code Conductor crashes or updates, your
+*Sessions are kept here: If AI Dev Conductor crashes or updates, your
 sessions keep running for 30 minutes. Quitting ends them.* **Grey**: just started. **Green**: the app is running
-(*AI Code Conductor: 5 sessions running*). **Amber**: sessions are held and
+(*AI Dev Conductor: 5 sessions running*). **Amber**: sessions are held and
 the app is not there for them. Either it is still open but has sent nothing
-to the sessions it had open for over a minute (*AI Code Conductor is not
+to the sessions it had open for over a minute (*AI Dev Conductor is not
 responding. 5 sessions still running*), or it has closed, crashed or been
-ended in Task Manager (*AI Code Conductor closed. 5 sessions held, 27
+ended in Task Manager (*AI Dev Conductor closed. 5 sessions held, 27
 minutes left.*). It turns amber the same way, with no session held as with
 some, when the app's window or its page stops answering for a few seconds
-(*AI Code Conductor is not responding*); otherwise, with no session held,
+(*AI Dev Conductor is not responding*); otherwise, with no session held,
 it stays green while the app runs.
 **Red**: the app is gone and the first held session ends within 5 minutes.
 Each held Claude Code or Codex session waits 30 minutes for the app,
 counted down in whole minutes (under a minute at the last); open the app
-before then and its tab takes the session back. What still ends one is under Known
-issues in the Feature Guide.
+before then and its tab takes the session back. To hear what still ends one, ask in the
+Feature Guide.
 
 **The notice.** When the app closes, crashes or is ended while the helper
 holds Claude Code or Codex sessions, a small window at the lower right of
-the screen says so once: *AI Code Conductor closed*, then how many sessions
+the screen says so once: *AI Dev Conductor closed*, then how many sessions
 are still running and how many minutes they wait for the app, with
 **Open app** (it starts the app as the icon's menu does) and **Close**.
 When the app stops answering (its window or its page, with or without
 sessions held, or the sessions it had open for over a minute), the tray icon
 turns amber, and once it has been silent for 20 seconds the same window
-says *AI Code Conductor is not responding*, then *Your 5 sessions
+says *AI Dev Conductor is not responding*, then *Your 5 sessions
 are safe. Give it a minute before ending it.* (with none held, *Give it a
 minute before ending it.*), with **Close** only. If you end a frozen app in Task
-Manager, end AI Code Conductor alone, not the *AI Code Conductor session
+Manager, end AI Dev Conductor alone, not the *AI Dev Conductor session
 keeper* entries: those hold your sessions for its next start. The notice
 never takes the keyboard from what you are typing in, is dark (with a dark
 title bar) while Windows' apps are in dark mode and light otherwise, changes
@@ -694,7 +695,7 @@ answering. It does not come up after a normal quit, after the PC wakes from
 sleep, or while an update restarts the app, unless the app is still gone two
 minutes later.
 
-Click or right-click the icon for its menu: **Open AI Code Conductor** starts
+Click or right-click the icon for its menu: **Open AI Dev Conductor** starts
 the app as the Start menu does, and **End all sessions** ends every held
 Claude Code and Codex session once you confirm **End 5 sessions** (Cancel is
 the default; Escape cancels). Plain terminals, and an Insights report the app
@@ -786,7 +787,7 @@ until it is with the agent, the tab carries a mark and the Agent Canvas lists
 it with why it waits, with **Copy**, and **Send again** once it failed or its
 session ended. A closed tab's decision is listed on the project's canvas front
 page. The agent can ask for its waiting decisions itself (`canvas_inbox`).
-The Feature Guide's known issues say which tabs get it at the end of the turn.
+Ask in the Feature Guide which tabs get it at the end of the turn.
 
 ### Arguments, and channels
 
@@ -840,7 +841,7 @@ field; other options, such as `--verbose`, `--add-dir=docs` or
   also type nothing while the prompt holds text you have not sent; **Type it
   only** adds beside it.
 
-The Feature Guide's known issues say which of these were started with the
+Ask in the Feature Guide which of these were started with the
 real Claude Code, and on which machines.
 
 ### Naming the work in each window (rename)
@@ -1320,8 +1321,8 @@ sign-in is copied.
     is cancelled leaves the account with the sign-in it had; so does one that
     turns out to be another ChatGPT account, which is added as a new account
     for you to name, or refused when it is already another account here (for
-    an account set up before this version, see *Known issues and workarounds*
-    in the Feature Guide). Once
+    an account set up before this version, ask about it in the
+    Feature Guide). Once
     the account has moved, its sign-in reads **Needs attention** and its details say
     **Old sign-in left**: the
     account works on its new sign-in and can still be picked for sessions, and
@@ -1338,8 +1339,8 @@ sign-in is copied.
   on record, for example with an API key where it had a ChatGPT sign-in, or as
   another ChatGPT account. Nothing launches or reviews on the account until
   you press **Still my account**, which checks it again and records the new
-  sign-in; that is the only way to clear it, and it refuses a sign-in that is already another account here (the
-  way out is under *Known issues and workarounds* in the Feature Guide).
+  sign-in; that is the only way to clear it, and it refuses a sign-in that is already another account here (ask
+  about the way out in the Feature Guide).
 - A signed-out *This computer's Codex* (only there if you chose **Use this
   sign-in** in 2.1.1-beta.2): run `codex login` in a terminal, then **Check
   sign-in**, or move to a Codex account you add, as described above.
@@ -1370,7 +1371,7 @@ Claude account can be to claude.ai:
 ### Installing or updating Codex
 
 CCC needs Codex 0.153.4 or newer. A version newer than CCC was tested with
-(0.177.1) runs with no notice; Sentinel's Codex row, when it is on, shows the
+(0.180.0) runs with no notice; Sentinel's Codex row, when it is on, shows the
 version found against the newest tested. When the Providers card finds
 Codex missing or too old, its row shows the commands from OpenAI's own README,
 OpenAI's installer first, each with **Run it for me** and **Copy**:
@@ -1519,7 +1520,7 @@ Linux), then `npm install -g @anthropic-ai/claude-code`.
   but a whole session there has not been tried yet.
   Where the
   helper cannot take a Codex config, nothing starts and the tab says what to
-  change. See the Feature Guide's known issues (Codex on another machine) for
+  change. Ask in the Feature Guide about Codex on another machine for
   what it has so far and the workarounds.
 - **Hooks in your own Codex settings do not run in an account you added.**
   The app leaves them out of the account's settings, because they are programs
@@ -1533,7 +1534,7 @@ Linux), then `npm install -g @anthropic-ai/claude-code`.
   brings a new session helper to that machine. Without them the session works,
   but the attention dot does not light up for Codex's approvals, questions or
   finished turns, and on a machine its status line stays empty and Restart may not carry
-  on with its conversation (see the Feature Guide's known issues for what the
+  on with its conversation (ask in the Feature Guide what the
   hooks send and how to trust them later). Codex may also offer a newer model
   in an account's first session: *Try new model* moves the session to it, and
   *Use existing model* keeps the model the session was set up with.
@@ -1556,8 +1557,8 @@ Linux), then `npm install -g @anthropic-ai/claude-code`.
   to run: it asks for administrator permission, can take a long time on a large
   user folder, and gives Codex's sandbox accounts read access to most of your
   user folder. A Codex session on another Windows machine runs on the non-admin
-  sandbox. Do not run CCC as administrator. The Feature Guide's known issues
-  say how to remove an administrator sandbox.
+  sandbox. Do not run CCC as administrator. Ask in the Feature Guide how
+  to remove an administrator sandbox.
 - **On the Auto preset, Codex refuses the app's own tools** other than the canvas
   snapshot, review and inbox: the Agent Canvas render and its other tools, Vision, the
   push to the in-app browser and the Claude review.
@@ -1777,8 +1778,11 @@ weekly allowance and its plan:
 - from an open session on the account, when there is one (**Updated**);
 - otherwise, for an account signed in with ChatGPT, from a short check
   that CCC's slow background check of idle accounts asks Codex to run in
-  that account's own folder (about a second; one request at a time, at
-  least 10 minutes apart, each account at most once every 3 hours).
+  that account's own folder (about a second). The background check sends
+  one request at a time, at least 10 minutes apart, and runs it for each
+  account at most once every 3 hours, or, after a run the app itself made
+  on that account, once 10 minutes have passed since its last reading; and
+  when you press Refresh.
   Opening the page asks for nothing. It never runs for an API-key account,
   for *This computer's Codex*, or for an account a session or review is
   using;

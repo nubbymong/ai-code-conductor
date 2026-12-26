@@ -41,7 +41,7 @@
 //      database, and node-screenshots loads (an arm64 program cannot load an
 //      x64 module, so loading proves the module's architecture);
 //   6. the app itself starts (with a fresh data folder, CCC_E2E_DATA_DIR),
-//      writes "[boot] AI Code Conductor <version> running as win32-<arch>" to
+//      writes "[boot] AI Dev Conductor <version> running as win32-<arch>" to
 //      its app.log and creates its log database (transcripts.db, a SQLite
 //      file), and is then stopped;
 //   7. the silent install recorded no data or resources folder;
@@ -66,20 +66,31 @@
 // folder, so whether it reads the file is not shown. When the old and the
 // new installer are the same file, the new build over itself stands in for a
 // later build (none exists when this one is made), and the line says so. A
-// session kept across the update is not held by this job; its reading says so.
+// session kept across the update is held only with --held (below); without it
+// the job's reading says that none is.
 // With --updater (2.1.3-beta.42, WAIT42 PR 5, #823) the new build is started as the app's own updater starts it: silent, with the one flag the
 // updater passes (--ccc-update; src/main/installer-arguments.ts, held equal by a test) and no kind of install, over an old install made for
 // this user or, with --scope per-machine, for every user. Before the app is started it proves the update (1) landed in the folder of the install
 // it replaced, (2) left one uninstall record, (3) left a data and a resources folder recorded under the app's registry key as they were (two
-// values this job plants before the update, and the folders they name), and (4) left each Start menu and desktop shortcut that was there before.
+// values this job plants before the update, and the folders they name), and (4) left the app's registry key as it was.
 // A silent Setup draws no wizard: that its Welcome page and the question of who the install is for are skipped, that the install-location page
 // shows once, and that the app starts by itself at the end, is read only in build/installer.nsh's guard test, and by the owner on the first real update after
 // 2.1.3-beta.42; the job's line says so (wizard: NOT DRAWN).
+// With --held (with --open) the old install's session helper holds a terminal before the update, and after it the new
+// install's helper lists it, finds the same processes, shows its earlier output and types into it
+// (scripts/ci/held-session.mjs). The app is not driven: that it takes the terminal back into a tab is not shown.
 // With --seed <folder> (2.1.3-beta.38, the upgrade migration), the old app is
 // started once on a data folder seeded from that folder, then the updated app
 // on the SAME folder (not a fresh one): its counts line of the old configs is
 // read and the saved configs, tabs and left-running sessions must all still
 // be there. The update's Machines page is not driven there; its line says so.
+// From 2.1.3-beta.45 (the new name) every update also proves the links: in each place (the desktop, the Start menu) that had a link to the app
+// there is one link to it afterwards, under the new name, and none under the former one; and two stand-ins for what keeps a sign-in (a file in
+// the app's userData folder and one under the resources folder) are there unchanged. With --open the old app is left running while Setup
+// starts, and none of its programs may run afterwards. With --back the former installer is then run over the new build, and the same holds the
+// other way round: the former name is back, and the new one is gone. With --removed-desktop-link the desktop link is removed before the update,
+// and what the update does about it is written down. A program cannot be pinned to the taskbar by a script: what is pinned is written down,
+// and a pin's fate is not shown. The fresh install also checks the icons: the uninstaller keeps the app's, and Setup has its own.
 //
 // Exit 0: every check passed. Exit 1: one failed; each failure is printed.
 // Exit 2: the arguments are not ones it takes.
@@ -92,8 +103,19 @@ import { fileURLToPath } from 'node:url'
 import { isEntryPoint, machineName } from '../check-pe-imports.mjs'
 import { ELEVATE, MACHINE_OF_ARCH, filesUnder, packageMachineProblems, peMachineOf } from '../verify-native-unpack.mjs'
 import { bundledHelperProblems, cargoVersion } from '../verify-bundled-helper.mjs'
+import { endHeld, holdTerminal, readHeld } from './held-session.mjs'
 
-export const PRODUCT = 'AI Code Conductor'
+const PACKAGE = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'))
+/** The program's file name (build.win.executableName): the exe, its uninstaller, the install folder and the data folder. It does not change with the name. */
+export const PRODUCT = PACKAGE.build.win.executableName
+/** The name people read (build.productName): the Apps list, the shortcuts and the boot line. */
+export const SHOWN_NAME = PACKAGE.build.productName
+/** The name every release before 2.1.3-beta.45 showed. */
+export const FORMER_NAME = 'AI Code Conductor'
+/** The name an install record says it is shown as: this build's, or the one the older builds had. */
+export const shownNameOf = (displayName) => (String(displayName ?? '').startsWith(SHOWN_NAME) ? SHOWN_NAME : FORMER_NAME)
+/** A PowerShell test for an install record of the app, whichever of its names it shows. */
+export const RECORD_NAME_TEST = `($_.DisplayName -like '${SHOWN_NAME}*' -or $_.DisplayName -like '${FORMER_NAME}*')`
 export const APP_EXE = `${PRODUCT}.exe`
 /** The NSIS uninstaller electron-builder writes into the install folder: an x86 program. */
 export const UNINSTALLER = `Uninstall ${PRODUCT}.exe`
@@ -105,6 +127,8 @@ export const APP_DIRS = Object.freeze({ x64: 'win-unpacked', arm64: 'win-arm64-u
 /** 2.1.3-beta.38 (the upgrade migration): the published 2.1.2 and 2.1.3-beta.37 installers the seeded update entries start from, by their pinned SHA-256. */
 export const STABLE212 = Object.freeze({ version: '2.1.2', file: 'AI-Code-Conductor-2.1.2.exe', sha256: 'bde4e97c9282891ddae3d1070bcc0d6950207c6858c9d242ff14b9f68c2e2049' })
 export const BETA37 = Object.freeze({ version: '2.1.3-beta.37', file: 'AI-Code-Conductor-2.1.3-beta.37.exe', sha256: '4ee37924f32d3faf94099a560baa2a4b694581f96adbc6bdf85269393d51b633' })
+/** 2.1.3-beta.45 (the new name): the last published beta of the former name, which the update legs start from and go back to. Its SHA-256 is the release's own (CHECKSUMS.txt). */
+export const BETA44 = Object.freeze({ version: '2.1.3-beta.44', file: 'AI-Code-Conductor-2.1.3-beta.44.exe', sha256: 'e04ad01d47777974e45ea13c601cc7be68b3251303e4a269498a171ca16654c3' })
 /** The last build before the two-architecture installer (2.1.3-beta.29): its installer's name, size and SHA-256 (fact F23's baseline). */
 export const BETA29 = Object.freeze({ version: '2.1.3-beta.29', file: 'AI-Code-Conductor-2.1.3-beta.29.exe', bytes: 197430704, sha256: '9a429b84d3862c1e395378dcdc79d4354aba424affaefb0d2639cb788f4c6df5' })
 const SQLITE_HEADER = Buffer.from('SQLite format 3\0', 'latin1')
@@ -114,7 +138,7 @@ export const ENV_KEEP = Object.freeze(['SystemRoot', 'SystemDrive', 'windir', 'C
 const USAGE = [
   'usage: node scripts/ci/windows-install-check.mjs files --dist <dist> --out <json>',
   '       node scripts/ci/windows-install-check.mjs install --installer <exe> --arch x64|arm64 --scope per-user|per-machine --files <json>',
-  '       node scripts/ci/windows-install-check.mjs update --from <old.exe> --from-sha256 <hex> --to <new.exe> --before x64|arm64 --arch x64|arm64 --files <json> [--seed <folder>] [--scope per-user|per-machine] [--updater]',
+  '       node scripts/ci/windows-install-check.mjs update --from <old.exe> --from-sha256 <hex> --to <new.exe> --before x64|arm64 --arch x64|arm64 --files <json> [--seed <folder>] [--scope per-user|per-machine] [--updater] [--open] [--back] [--removed-desktop-link] [--held]',
 ].join('\n')
 
 /** The arguments of one command; `{ problem }` for any it does not take. */
@@ -123,7 +147,7 @@ export function parseArgs(argv) {
   const takes = {
     files: { values: ['dist', 'out'], flags: [] },
     install: { values: ['installer', 'arch', 'scope', 'files'], flags: [] },
-    update: { values: ['from', 'from-sha256', 'to', 'before', 'arch', 'files'], flags: ['updater'], optional: ['seed', 'scope'] },
+    update: { values: ['from', 'from-sha256', 'to', 'before', 'arch', 'files'], flags: ['updater', 'open', 'back', 'removed-desktop-link', 'held'], optional: ['seed', 'scope'] },
   }[command]
   if (!takes) return { problem: `the command is files, install or update, not ${JSON.stringify(command ?? null)}` }
   const out = { command }
@@ -142,6 +166,7 @@ export function parseArgs(argv) {
     out[key] = v
   }
   for (const key of takes.values) if (!(key in out)) return { problem: `${command} needs --${key}` }
+  if (out.held && !out.open) return { problem: '--held needs --open: the terminal is held while the old app runs' }
   for (const key of ['arch', 'before']) if (key in out && !ARCHS.includes(out[key])) return { problem: `--${key} takes ${ARCHS.join(' or ')}, not ${JSON.stringify(out[key])}` }
   if ('scope' in out && !SCOPES.includes(out.scope)) return { problem: `--scope takes ${SCOPES.join(' or ')}, not ${JSON.stringify(out.scope)}` }
   if ('from-sha256' in out && !/^[0-9a-f]{64}$/.test(out['from-sha256'])) return { problem: '--from-sha256 takes a SHA-256 in lower-case hex' }
@@ -156,7 +181,7 @@ export function versionOfInstaller(file) {
 }
 
 /** The line the app writes to app.log at start (src/main/index.ts). */
-export const bootLine = (version, arch) => `[boot] ${PRODUCT} ${version} running as win32-${arch}`
+export const bootLine = (version, arch, name = SHOWN_NAME) => `[boot] ${name} ${version} running as win32-${arch}`
 
 /** Whether `bytes` start as a SQLite database does. */
 export const isSqliteHeader = (bytes) => Buffer.from(bytes ?? []).subarray(0, 16).equals(SQLITE_HEADER)
@@ -359,10 +384,11 @@ export function extraFiles(listed, installed) {
   return installed.map(([rel]) => rel).filter((rel) => !known.has(rel.toLowerCase()))
 }
 
-/** What is wrong with an install record (`record`, from the registry) for `version`. */
-export function recordProblems(record, version) {
-  if (!record) return [`no install record of ${PRODUCT} was found (HKCU or HKLM Uninstall)`]
+/** What is wrong with an install record (`record`, from the registry) for `version`, shown in the Apps list as `name` when one is given. */
+export function recordProblems(record, version, name = null) {
+  if (!record) return [`no install record of ${SHOWN_NAME} was found (HKCU or HKLM Uninstall)`]
   const problems = []
+  if (name !== null && !String(record.DisplayName ?? '').startsWith(name)) problems.push(`the Apps list calls it ${JSON.stringify(record.DisplayName)}, not ${name}`)
   if (record.DisplayVersion !== version) problems.push(`the install record says version ${JSON.stringify(record.DisplayVersion)}, not ${version}`)
   if (!record.folder) problems.push(`the install record names no folder (UninstallString ${JSON.stringify(record.UninstallString)})`)
   return problems
@@ -452,7 +478,7 @@ const timer = setInterval(() => {
 /** The install record of the app, from the registry (HKCU, then HKLM), or null. */
 function readInstallRecord() {
   const ps = `$keys = @('HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*', 'HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*', 'HKLM:\\Software\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*')
-$r = Get-ItemProperty -Path $keys -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -like '${PRODUCT}*' } | Select-Object -First 1 DisplayName, DisplayVersion, UninstallString, InstallLocation, PSPath
+$r = Get-ItemProperty -Path $keys -ErrorAction SilentlyContinue | Where-Object { ${RECORD_NAME_TEST} } | Select-Object -First 1 DisplayName, DisplayVersion, UninstallString, InstallLocation, PSPath
 if ($r) { $r | ConvertTo-Json -Compress } else { 'null' }`
   const text = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], { encoding: 'utf8', timeout: 60_000, windowsHide: true }).trim()
   const record = JSON.parse(text || 'null')
@@ -582,51 +608,106 @@ function checkProbe(installDir, arch, log) {
   return problems
 }
 
-/** Check 6: the app starts, says its version and architecture, and opens its log database. */
+/** The app's log and the older copies it keeps beside it when it fills (src/main/debug-logger.ts rotateLogFiles), oldest first. */
+export const APP_LOGS = Object.freeze(['app.log.3', 'app.log.2', 'app.log.1', 'app.log'])
+/** One log file is told from another by how it starts: each begins with its own first line and that line's time. */
+const LOG_HEAD = 512
+/** How long the app must still run after its own boot line. */
+export const APP_UP_MS = 10_000
+
+const logBytes = (file) => { try { return readFileSync(file) } catch { return null } }
+
+/** What the log files in `dir` hold now: each one's length and first bytes. Read before a start. */
+export function logMark(dir) {
+  return APP_LOGS.map((name) => logBytes(join(dir, name))).filter((b) => b?.length).map((b) => ({ size: b.length, head: Buffer.from(b.subarray(0, LOG_HEAD)) }))
+}
+
 /**
+ * What the app's log gained since `mark`, oldest first. A file that starts as a marked one did, and is no shorter, is that
+ * file, under its own name or (the log rotated) a later one, so only what it gained counts; any other file is new.
+ */
+export function logSince(dir, mark) {
+  return APP_LOGS.map((name) => {
+    const b = logBytes(join(dir, name))
+    if (!b) return ''
+    const seen = Math.max(0, ...mark.filter((m) => b.length >= m.size && b.subarray(0, m.head.length).equals(m.head)).map((m) => m.size))
+    return b.subarray(seen).toString('utf8')
+  }).join('')
+}
+
+/** What the start check does on the machine; a test gives its own, with a clock of its own. */
+export const SYSTEM = Object.freeze({
+  start: (exe, data) => {
+    const child = spawn(exe, [], { stdio: 'ignore', windowsHide: false, env: cleanEnv(process.env, { CCC_E2E_DATA_DIR: data }) })
+    let exited = null
+    child.on('exit', (code, signal) => { exited = code ?? signal })
+    return { pid: child.pid, exited: () => exited }
+  },
+  stopTree,
+  processesUnder,
+  sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+  now: () => Date.now(),
+})
+
+/**
+ * Check 6: the app starts, says its version and architecture, opens its log
+ * database, and is still running APP_UP_MS after its boot line. Only what this
+ * start added to the log is read: a data folder an earlier start used holds that
+ * start's lines, the same boot line and counts line among them.
+ *
  * `seeded` (2.1.3-beta.38, the upgrade migration): the app starts on that
  * data folder instead of a fresh one, which is kept, and once it is up its
  * counts line of the old configs is read from its log (`seeded.counts`).
  */
-async function checkAppStarts(installDir, arch, version, log, seeded = null) {
+export async function checkAppStarts(installDir, arch, version, log, seeded = null, name = SHOWN_NAME, system = SYSTEM) {
   const data = seeded ? seeded.data : mkdtempSync(join(tmpdir(), 'aicc-install-data-'))
-  const appLog = join(data, 'debug', 'app.log')
+  const logDir = join(data, 'debug')
+  const appLog = join(logDir, 'app.log')
   const db = join(data, 'transcripts.db')
-  const want = bootLine(version, arch)
-  const child = spawn(join(installDir, APP_EXE), [], { stdio: 'ignore', windowsHide: false, env: cleanEnv(process.env, { CCC_E2E_DATA_DIR: data }) })
-  let exited = null
-  child.on('exit', (code) => { exited = code })
-  const started = Date.now()
+  const want = bootLine(version, arch, name)
+  // Both read before the start: what an earlier start left is not this start's.
+  const mark = logMark(logDir)
+  const dbWas = existsSync(db)
+  const app = system.start(join(installDir, APP_EXE), data)
+  const started = system.now()
   let line = null
+  let lineAt = 0
   let dbOk = false
-  while (Date.now() - started < 180_000 && exited === null && !(line && dbOk)) {
-    await new Promise((r) => setTimeout(r, 2000))
-    if (!line && existsSync(appLog)) line = readFileSync(appLog, 'utf8').split(/\r?\n/).find((l) => l.includes(want)) ?? null
+  while (system.now() - started < 180_000 && app.exited() === null && !(line && dbOk)) {
+    await system.sleep(2000)
+    if (!line) {
+      line = logSince(logDir, mark).split(/\r?\n/).find((l) => l.includes(want)) ?? null
+      if (line) lineAt = system.now()
+    }
     if (!dbOk && existsSync(db)) { try { dbOk = isSqliteHeader(readFileSync(db).subarray(0, 16)) } catch { dbOk = false } }
   }
-  if (seeded && line && exited === null) {
-    while (Date.now() - started < 270_000 && exited === null && seeded.counts === null) {
-      await new Promise((r) => setTimeout(r, 2000))
-      try { seeded.counts = countsLineOf(readFileSync(appLog, 'utf8')) } catch { seeded.counts = null }
+  if (seeded && line && app.exited() === null) {
+    while (system.now() - started < 270_000 && app.exited() === null && seeded.counts === null) {
+      await system.sleep(2000)
+      seeded.counts = countsLineOf(logSince(logDir, mark))
     }
     log(`app: the counts line: ${seeded.counts ?? 'none'}`)
   }
-  const seconds = Math.round((Date.now() - started) / 1000)
+  // An app that ends soon after its boot line did not start.
+  while (line && app.exited() === null && system.now() - lineAt < APP_UP_MS) await system.sleep(1000)
+  const exited = app.exited()
+  const seconds = Math.round((system.now() - started) / 1000)
+  const afterLine = line ? `, ${Math.round((system.now() - lineAt) / 1000)} s after its boot line` : ''
   log(`app: ${line ? `app.log says: ${line.trim()}` : `no line "${want}" in ${appLog}`} (after ${seconds} s)`)
-  log(`app: ${dbOk ? `the log database ${db} is a SQLite file` : `the log database ${db} is ${existsSync(db) ? 'not a SQLite file' : 'missing'}`}`)
+  log(`app: ${dbOk ? `the log database ${db} is a SQLite file` : `the log database ${db} is ${existsSync(db) ? 'not a SQLite file' : 'missing'}`}${dbWas ? ' (it was there before this start)' : ''}`)
+  if (line) log(`app: ${exited === null ? `still running${afterLine}` : `ended (${exited})${afterLine}`}`)
   const problems = []
-  if (exited !== null) problems.push(`the app exited ${exited} within ${seconds} s`)
+  if (exited !== null) problems.push(`the app exited ${exited} within ${seconds} s of its start${afterLine}`)
   if (!line) problems.push(`the app did not write "${want}" to app.log in ${seconds} s`)
   if (!dbOk) problems.push(`the app did not open its log database (${db}) in ${seconds} s`)
   if (!line || !dbOk) {
-    const tail = existsSync(appLog) ? readFileSync(appLog, 'utf8').trim().split(/\r?\n/).slice(-15) : []
-    for (const l of tail) log(`app: app.log | ${l}`)
+    for (const l of logSince(logDir, mark).trim().split(/\r?\n/).filter(Boolean).slice(-15)) log(`app: app.log | ${l}`)
   }
-  if (exited === null) stopTree(child.pid)
-  await new Promise((r) => setTimeout(r, 3000))
-  for (const [pid, p] of processesUnder(installDir)) {
+  if (app.exited() === null) system.stopTree(app.pid)
+  await system.sleep(3000)
+  for (const [pid, p] of system.processesUnder(installDir)) {
     log(`app: stopping ${p} (${pid}), left after the app`)
-    stopTree(pid)
+    system.stopTree(pid)
   }
   if (!seeded) rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 1000 })
   return problems
@@ -638,7 +719,7 @@ async function checkAppStarts(installDir, arch, version, log, seeded = null) {
  * updating, then stopped. It writes what it writes; nothing is judged but
  * that it started and did not exit by itself.
  */
-async function startOld(installDir, data, version, log) {
+async function startOld(installDir, data, version, log, keepOpen = false) {
   const appLog = join(data, 'debug', 'app.log')
   const child = spawn(join(installDir, APP_EXE), [], { stdio: 'ignore', windowsHide: false, env: cleanEnv(process.env, { CCC_E2E_DATA_DIR: data }) })
   let exited = null
@@ -648,8 +729,10 @@ async function startOld(installDir, data, version, log) {
     await new Promise((r) => setTimeout(r, 2000))
   }
   const seconds = Math.round((Date.now() - started) / 1000)
-  log(`old app: ${version} started on the seeded data folder; ${existsSync(appLog) ? 'its app.log is there' : 'no app.log'} after ${seconds} s`)
-  const problems = exited !== null ? [`the old app (${version}) exited ${exited} within ${seconds} s on the seeded data folder`] : []
+  log(`old app: ${version} started on its data folder; ${existsSync(appLog) ? 'its app.log is there' : 'no app.log'} after ${seconds} s`)
+  const problems = exited !== null ? [`the old app (${version}) exited ${exited} within ${seconds} s on its data folder`] : []
+  // Left running for an install over an open app; the caller reads which processes it holds.
+  if (keepOpen) { child.unref(); return problems }
   if (exited === null) stopTree(child.pid)
   await new Promise((r) => setTimeout(r, 3000))
   for (const [pid, p] of processesUnder(installDir)) {
@@ -698,7 +781,7 @@ async function install({ installer, arch, scope, files: listFile }, root, log) {
   if (status !== 0) return [`the installer exited ${status}`]
   const record = readInstallRecord()
   log(`record: ${JSON.stringify(record)}`)
-  problems.push(...recordProblems(record, version))
+  problems.push(...recordProblems(record, version, SHOWN_NAME))
   if (!record?.folder) return problems
   const where = scopeProblems(record, scope, process.env)
   log(`scope: ${where.length === 0 ? `a ${scope} install, recorded under ${hiveOf(record.PSPath)}, in ${record.folder}` : 'NOT the scope asked for'}`)
@@ -711,6 +794,13 @@ async function install({ installer, arch, scope, files: listFile }, root, log) {
   problems.push(...checkFiles(dir, arch, log))
   problems.push(...checkHelper(dir, arch, root, log))
   problems.push(...checkProbe(dir, arch, log))
+  const links = linksInto(scope, dir)
+  log(`links: ${linkWords(links)}`)
+  // A fresh install: one link under the program's name in each place, and none under the former one.
+  problems.push(...linkProblems([{ place: 'Desktop' }, { place: 'Programs' }], links, SHOWN_NAME, FORMER_NAME))
+  const icons = iconPictures([join(dir, APP_EXE), join(dir, UNINSTALLER), resolve(installer)])
+  log(`icons at 32 pixels, how far from the app's: the uninstaller ${pictureDistance(icons[0], icons[1]).toFixed(1)}, the installer ${pictureDistance(icons[0], icons[2]).toFixed(1)}`)
+  problems.push(...iconProblems(icons))
   problems.push(...(await checkAppStarts(dir, arch, version, log)))
   problems.push(...(await checkSavedFolders(dir, arch, version, log)))
   return problems
@@ -735,22 +825,34 @@ export const FOLDER_VALUES = Object.freeze(['DataDirectory', 'ResourcesDirectory
 const BRAND_KEY_PS = 'HKCU:\\Software\\AI Code Conductor'
 
 /**
- * What an update started as the app starts it must leave as it was (WAIT42 PR 5). `f`: the folder of the install before and after (`before`,
- * `after`), how many uninstall records of the product there are after (`records`), the two folder values before and after
- * (`valuesBefore`, `valuesAfter`) and whether each folder is still there (`foldersAfter`), and each shortcut's existence before and after
- * (`shortcutsBefore`, `shortcutsAfter`, by path). A shortcut that was not there before is not asked for.
+ * What one install over another must leave as it was. `f`: the install record before and after (`before`, `after`: folder and registry
+ * path), how many uninstall records of the app there are after (`records`), the two folder values before and after (`valuesBefore`,
+ * `valuesAfter`) and whether each folder is still there (`foldersAfter`).
  */
 export function updaterLegProblems(f) {
   const problems = []
   const norm = (p) => (typeof p === 'string' && p !== '' ? win32.normalize(p).toLowerCase().replace(/\\+$/, '') : '')
   if (norm(f.before?.folder) === '' || norm(f.before?.folder) !== norm(f.after?.folder)) {
-    problems.push(`the update started as the app starts it landed in ${f.after?.folder ?? 'no folder'}, not in the folder of the install it replaced, ${f.before?.folder ?? 'no folder'}`)
+    problems.push(`the install landed in ${f.after?.folder ?? 'no folder'}, not in the folder of the install it replaced, ${f.before?.folder ?? 'no folder'}`)
   }
-  if (f.records !== 1) problems.push(`${f.records} uninstall records of ${PRODUCT} stand after the update, not one`)
+  if ((f.before?.PSPath ?? '') !== (f.after?.PSPath ?? '')) problems.push(`the Apps list entry's registry key changed: it was ${f.before?.PSPath}, it is ${f.after?.PSPath}`)
+  if (f.records !== 1) problems.push(`${f.records} uninstall records of the app stand after the update, not one`)
   problems.push(...keptFolderProblems(f.valuesBefore, f.valuesAfter, f.foldersAfter))
-  for (const [path, existed] of Object.entries(f.shortcutsBefore ?? {})) {
-    if (existed && f.shortcutsAfter?.[path] !== true) problems.push(`the shortcut ${path} was there before the update and is gone after it`)
+  return problems
+}
+
+/**
+ * What is wrong with the app's links after one install over another: `before` and `after` list the links that lead into the install
+ * folder, each `{ place, name }` (place: Desktop or Programs). In each place that had one there is exactly one, under `name`, and no
+ * link under `former` is left anywhere.
+ */
+export function linkProblems(before, after, name, former) {
+  const problems = []
+  for (const place of [...new Set(before.map((l) => l.place))]) {
+    const here = after.filter((l) => l.place === place).map((l) => l.name)
+    if (here.length !== 1 || here[0] !== `${name}.lnk`) problems.push(`${place} holds ${here.length === 0 ? 'no link to the app' : here.join(' and ')}, not ${name}.lnk alone`)
   }
+  if (former !== name) for (const l of after.filter((l) => l.name === `${former}.lnk`)) problems.push(`the link ${l.name} is left in ${l.place}`)
   return problems
 }
 
@@ -859,16 +961,74 @@ export function keptFolderProblems(valuesBefore, valuesAfter, foldersAfter) {
 /** How many uninstall records of the product stand, in HKCU and in both views of HKLM. */
 function countInstallRecords() {
   const ps = `$keys = @('HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*', 'HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*', 'HKLM:\\Software\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*')
-@(Get-ItemProperty -Path $keys -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -like '${PRODUCT}*' }).Count`
+@(Get-ItemProperty -Path $keys -ErrorAction SilentlyContinue | Where-Object { ${RECORD_NAME_TEST} }).Count`
   return Number.parseInt(execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], { encoding: 'utf8', timeout: 60_000, windowsHide: true }).trim(), 10)
 }
 
-/** The folders a shortcut of this scope is made in (this user's, or every user's): Desktop and the Start menu's Programs. */
-function shortcutPaths(scope) {
-  const kinds = scope === 'per-machine' ? ['CommonDesktopDirectory', 'CommonPrograms'] : ['Desktop', 'Programs']
-  const ps = `@(${kinds.map((k) => `[Environment]::GetFolderPath('${k}')`).join(', ')}) | ConvertTo-Json -Compress`
-  const folders = JSON.parse(execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], { encoding: 'utf8', timeout: 60_000, windowsHide: true }).trim() || '[]')
-  return (Array.isArray(folders) ? folders : [folders]).filter((d) => typeof d === 'string' && d !== '').map((d) => win32.join(d, `${PRODUCT}.lnk`))
+/** The folders a link of this scope is made in (this user's, or every user's), by the place's name: Desktop and the Start menu's Programs. */
+const linkFolders = (scope) => (scope === 'per-machine' ? { Desktop: 'CommonDesktopDirectory', Programs: 'CommonPrograms' } : { Desktop: 'Desktop', Programs: 'Programs' })
+
+/** The links in those folders that lead into `installDir`: `{ place, name, path }` each. */
+function linksInto(scope, installDir) {
+  const each = Object.entries(linkFolders(scope)).map(([place, kind]) => `Get-ChildItem -LiteralPath ([Environment]::GetFolderPath('${kind}')) -Filter '*.lnk' -File -ErrorAction SilentlyContinue | ForEach-Object { [pscustomobject]@{ place = '${place}'; name = $_.Name; path = $_.FullName; target = $s.CreateShortcut($_.FullName).TargetPath } }`)
+  const ps = `$s = New-Object -ComObject WScript.Shell; $all = @(${each.join('; ')}); ConvertTo-Json -Compress -InputObject $all`
+  const all = JSON.parse(execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], { encoding: 'utf8', timeout: 60_000, windowsHide: true }).trim() || '[]')
+  const under = `${resolve(installDir).toLowerCase()}${sep}`
+  return [all].flat().filter((l) => typeof l?.target === 'string' && resolve(l.target).toLowerCase().startsWith(under))
+}
+
+const linkWords = (links) => (links.length === 0 ? 'none' : links.map((l) => `${l.place}/${l.name}`).join(', '))
+
+/** What this user's taskbar keeps pinned, by file name. A script cannot pin a program, so this only writes down what stands there. */
+function pinnedNames() {
+  const dir = win32.join(process.env.APPDATA ?? '', 'Microsoft', 'Internet Explorer', 'Quick Launch', 'User Pinned', 'TaskBar')
+  try { return readdirSync(dir).join(', ') || 'nothing' } catch { return 'no pinned folder' }
+}
+
+/**
+ * Stand-ins for what the app keeps a sign-in in: a file in its userData folder (%APPDATA%, the npm name) and one under the resources
+ * folder's account-profiles. An install over another, either way, leaves both unchanged.
+ */
+function plantSignInMarkers(resources, log) {
+  const files = [win32.join(process.env.APPDATA ?? '', PACKAGE.name, 'install-check-sign-in.bin'), win32.join(resources, 'account-profiles', 'install-check', 'sign-in.bin')]
+  return files.map((file) => {
+    mkdirSync(dirname(file), { recursive: true })
+    const bytes = randomBytes(64)
+    writeFileSync(file, bytes)
+    log(`sign-ins: planted ${file}`)
+    return { file, bytes }
+  })
+}
+
+/** Each planted sign-in file that is gone or changed. */
+export function markerProblems(markers, read = (file) => (existsSync(file) ? readFileSync(file) : null)) {
+  return markers.filter((m) => !read(m.file)?.equals(m.bytes)).map((m) => `${m.file} is gone or changed`)
+}
+
+/** The 32 pixel picture of each file's icon: its pixels as blue, green, red and opacity bytes, the colours scaled by the opacity. */
+function iconPictures(files) {
+  const list = files.map((f) => `'${f.replace(/'/g, "''")}'`).join(', ')
+  const ps = `Add-Type -AssemblyName System.Drawing; foreach ($f in @(${list})) { $b = [System.Drawing.Icon]::ExtractAssociatedIcon($f).ToBitmap(); $o = New-Object 'System.Collections.Generic.List[byte]'; for ($y = 0; $y -lt 32; $y++) { for ($x = 0; $x -lt 32; $x++) { $c = $b.GetPixel($x, $y); foreach ($v in @($c.B, $c.G, $c.R)) { $o.Add([byte][math]::Floor($v * $c.A / 255)) }; $o.Add($c.A) } }; [Convert]::ToBase64String($o.ToArray()) }`
+  return execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], { encoding: 'utf8', timeout: 60_000, windowsHide: true }).trim().split(/\r?\n/).map((l) => Buffer.from(l.trim(), 'base64'))
+}
+
+/** How far two pictures of one size are apart: the mean difference of their bytes, 0 to 255; Infinity when they cannot be compared. */
+export function pictureDistance(a, b) {
+  if (!a?.length || a.length !== b?.length) return Infinity
+  let total = 0
+  for (let i = 0; i < a.length; i += 1) total += Math.abs(a[i] - b[i])
+  return total / a.length
+}
+
+/** Two pictures no further apart than this are one icon: a program may hold it at another colour depth. */
+export const SAME_ICON = 8
+
+/** What is wrong with the three icons: the installer has its own, and the uninstaller keeps the app's. */
+export function iconProblems([app, uninstaller, installer]) {
+  const problems = []
+  if (!(pictureDistance(app, uninstaller) <= SAME_ICON)) problems.push('the uninstaller does not show the app\'s icon')
+  if (!installer?.length || pictureDistance(app, installer) <= SAME_ICON) problems.push('the installer shows the app\'s icon, not its own')
+  return problems
 }
 
 /** Plant the two folder values (and the two folders they name), as an earlier installer saved them, unless the key already holds them; the values as they stand. */
@@ -911,31 +1071,34 @@ function unplantFolderValues(planted) {
 }
 
 /**
- * One install over the one before: the record, the package's files, the architecture of every file, the settings, the start. `mode`:
- * `scope` of the install it replaces and `updater` (started as the app's own updater starts it, with the facts of that leg in `leg`).
+ * One install over the one before: the record, the links, the package's files, the architecture of every file, the settings, the start.
+ * `mode`: the `scope` of the install it replaces and `updater` (started as the app's own updater starts it); what the old install left
+ * (`before`, its record; `former`, its name; `linksBefore`; `valuesBefore`; `markers`) and the processes of an app left open (`openPids`).
  */
-async function updateOnto(file, arch, listed, planted, log, seeded = null, mode = { scope: 'per-user', updater: false, leg: null }) {
+async function updateOnto(file, arch, listed, planted, log, seeded, mode) {
   const version = versionOfInstaller(file)
   const status = runInstaller(file, log, mode.scope, mode.updater)
   if (status !== 0) return [`the installer ${basename(file)} exited ${status}`]
   const record = readInstallRecord()
   log(`record: ${JSON.stringify(record)}`)
-  const problems = recordProblems(record, version)
+  const problems = recordProblems(record, version, SHOWN_NAME)
   if (!record?.folder) return problems
   problems.push(...scopeProblems(record, mode.scope, process.env))
-  if (mode.updater && mode.leg) {
-    // Read before the app is started: nothing the app does can have changed these.
-    const now = readFolderValues()
-    const shortcutsAfter = Object.fromEntries(Object.keys(mode.leg.shortcutsBefore).map((p) => [p, existsSync(p)]))
-    const facts = { before: mode.leg.before, after: record, records: countInstallRecords(), valuesBefore: mode.leg.valuesBefore, valuesAfter: now.values, foldersAfter: now.folders, shortcutsBefore: mode.leg.shortcutsBefore, shortcutsAfter }
-    log(`as the app starts it: setup was started with ${installerArguments(mode.scope, true).join(' ')}; folder ${record.folder} (before: ${mode.leg.before.folder}); ${facts.records} uninstall record(s); ${FOLDER_VALUES.map((k) => `${k} ${now.values[k] === mode.leg.valuesBefore[k] ? 'unchanged' : 'CHANGED'}`).join(', ')}; shortcuts there before: ${Object.entries(mode.leg.shortcutsBefore).map(([p, e]) => `${p} ${e ? 'yes' : 'no'}`).join(', ')}, after: ${Object.values(shortcutsAfter).map((e) => (e ? 'yes' : 'no')).join(', ')}`)
-    log('wizard: NOT DRAWN. A silent Setup shows no page, so that it skips its Welcome page and the question of who the install is for, shows the install-location page once, and starts the app by itself at the end, is held by the guard test of build/installer.nsh and is for the owner to see on the first real update after 2.1.3-beta.42.')
-    problems.push(...updaterLegProblems(facts))
-  } else {
-    const now = readFolderValues()
-    log(`folder values after the update: ${FOLDER_VALUES.map((k) => `${k} ${now.values[k] === mode.valuesBefore[k] ? 'unchanged' : 'CHANGED'}`).join(', ')}`)
-    problems.push(...keptFolderProblems(mode.valuesBefore, now.values, now.folders))
+  if (mode.openPids) {
+    const still = processesUnder(record.folder).filter(([pid]) => mode.openPids.includes(pid))
+    log(`open app: ${mode.openPids.length} process(es) ran from the folder when Setup started, ${still.length} after it`)
+    if (mode.openPids.length === 0) problems.push('the old app was not running when Setup started')
+    if (still.length > 0) problems.push(`Setup left ${still.length} process(es) of the open app running: ${still.map(([, p]) => basename(p)).join(', ')}`)
   }
+  // Read before the app is started: nothing the app does can have changed these.
+  const now = readFolderValues()
+  const linksAfter = linksInto(mode.scope, record.folder)
+  const facts = { before: mode.before, after: record, records: countInstallRecords(), valuesBefore: mode.valuesBefore, valuesAfter: now.values, foldersAfter: now.folders }
+  log(`over the old install: setup was started with ${installerArguments(mode.scope, mode.updater).join(' ')}; folder ${record.folder} (before: ${mode.before.folder}); ${facts.records} uninstall record(s); ${FOLDER_VALUES.map((k) => `${k} ${now.values[k] === mode.valuesBefore[k] ? 'unchanged' : 'CHANGED'}`).join(', ')}; links before: ${linkWords(mode.linksBefore)}; after: ${linkWords(linksAfter)}; pinned on the taskbar: ${pinnedNames()} (a script cannot pin, so a pin's fate is NOT SHOWN)`)
+  if (mode.updater) log('wizard: NOT DRAWN. A silent Setup shows no page, so that it skips its Welcome page and the question of who the install is for, shows the install-location page once, and starts the app by itself at the end, is held by the guard test of build/installer.nsh and is for the owner to see on the first real update after 2.1.3-beta.42.')
+  problems.push(...updaterLegProblems(facts))
+  problems.push(...linkProblems(mode.linksBefore, linksAfter, SHOWN_NAME, mode.former))
+  problems.push(...markerProblems(mode.markers))
   problems.push(...checkComplete(record.folder, arch, listed, log))
   problems.push(...checkFiles(record.folder, arch, log))
   // Only that the update did not delete or change it: no installer writes
@@ -947,6 +1110,28 @@ async function updateOnto(file, arch, listed, planted, log, seeded = null, mode 
   if (!same) problems.push(`the settings file ${planted.file} did not stay as it was`)
   problems.push(...(await checkAppStarts(record.folder, arch, version, log, seeded)))
   return problems
+}
+
+/** The former installer run over the new build, as a person would run it: the former name is back, and nothing is lost. */
+async function goBack(file, arch, log, seeded, mode) {
+  const version = versionOfInstaller(file)
+  const before = readInstallRecord()
+  const linksBefore = linksInto(mode.scope, before.folder)
+  const status = runInstaller(file, log, mode.scope)
+  if (status !== 0) return [`going back: the installer ${basename(file)} exited ${status}`]
+  const record = readInstallRecord()
+  log(`going back: record: ${JSON.stringify(record)}`)
+  const problems = recordProblems(record, version, mode.former)
+  if (!record?.folder) return problems
+  const now = readFolderValues()
+  const linksAfter = linksInto(mode.scope, record.folder)
+  log(`going back: ${linkWords(linksBefore)} became ${linkWords(linksAfter)}`)
+  problems.push(...updaterLegProblems({ before, after: record, records: countInstallRecords(), valuesBefore: mode.valuesBefore, valuesAfter: now.values, foldersAfter: now.folders }))
+  problems.push(...linkProblems(linksBefore, linksAfter, mode.former, SHOWN_NAME))
+  problems.push(...markerProblems(mode.markers))
+  problems.push(...(await checkAppStarts(record.folder, arch, version, log, seeded ? { data: seeded.data, counts: 'not asked of the former build' } : null, mode.former)))
+  if (seeded) problems.push(...inventoryProblems(seeded.before, inventoryOf(seeded.data)))
+  return problems.map((p) => (p.startsWith('going back:') ? p : `going back: ${p}`))
 }
 
 async function update(args, log) {
@@ -962,6 +1147,7 @@ async function update(args, log) {
   if (sum !== args['from-sha256']) return [`${basename(from)}'s SHA-256 is ${sum}, not ${args['from-sha256']}: refused, nothing installed`]
   const scope = args.scope ?? 'per-user'
   const updater = args.updater === true
+  const open = args.open === true
   const status = runInstaller(from, log, scope)
   if (status !== 0) return [`the installer ${basename(from)} exited ${status}`]
   const before = readInstallRecord()
@@ -970,6 +1156,14 @@ async function update(args, log) {
   // A per-user install is the older paths' as they were; the all-users one is held to the scope it was asked for.
   if (scope === 'per-machine') problems.push(...scopeProblems(before, scope, process.env))
   if (problems.length > 0) return problems
+  const former = shownNameOf(before.DisplayName)
+  if (args['removed-desktop-link']) {
+    for (const l of linksInto(scope, before.folder).filter((l) => l.place === 'Desktop')) rmSync(l.path, { force: true })
+    log('the desktop link was removed, as a person may')
+  }
+  const linksBefore = linksInto(scope, before.folder)
+  log(`before: shown as ${former}; links: ${linkWords(linksBefore)}; pinned on the taskbar: ${pinnedNames()}`)
+  if (linksBefore.length === 0) return ['the old install made no link to the app, so the leg shows nothing of the links']
   const m = machineOfFile(join(before.folder, APP_EXE))
   log(`before: ${APP_EXE} is ${m === null ? 'not a Windows program' : machineName(m)}`)
   if (m !== MACHINE_OF_ARCH[args.before]) return [`the old install is ${m === null ? 'not a Windows program' : machineName(m)}, not ${args.before}`]
@@ -994,19 +1188,38 @@ async function update(args, log) {
     seeded = { data, before: inventoryOf(data), counts: null }
     log(`inventory before the update: ${JSON.stringify(sizesOf(seeded.before))}`)
   }
-  let leg = null
   // Every update keeps the two folder values an earlier installer saved (planted here: a silent install of the old build saves none).
   const folderPlants = plantFolderValues(log)
   const valuesBefore = readFolderValues().values
-  if (updater) {
-    // What else the update must leave as it was, read now: the shortcuts there are, and the folder of the old install.
-    const shortcutsBefore = Object.fromEntries(shortcutPaths(scope).map((p) => [p, existsSync(p)]))
-    log(`shortcuts before the update: ${Object.entries(shortcutsBefore).map(([p, e]) => `${p} ${e ? 'yes' : 'no'}`).join(', ')}`)
-    leg = { before, valuesBefore, shortcutsBefore }
-  }
+  const markers = plantSignInMarkers(valuesBefore.ResourcesDirectory, log)
+  const mode = { scope, updater, before, former, linksBefore, valuesBefore, markers, openPids: null }
+  let held = null
   try {
-    problems.push(...(await updateOnto(args.to, args.arch, read.lists[args.arch], planted, log, seeded, { scope, updater, leg, valuesBefore })))
+    if (open) {
+      const data = seeded ? seeded.data : mkdtempSync(join(tmpdir(), 'aicc-update-open-'))
+      problems.push(...(await startOld(before.folder, data, versionOfInstaller(from), log, true)))
+      mode.openPids = processesUnder(before.folder).map(([pid]) => pid)
+    }
+    // A terminal the old install's helper holds while the old app runs, as a person has one.
+    if (args.held) {
+      try {
+        held = await holdTerminal({ installDir: before.folder, env: cleanEnv(process.env), log })
+      } catch (err) {
+        problems.push(`held: the old install's helper did not hold a terminal: ${err.message}`)
+      }
+    }
+    problems.push(...(await updateOnto(args.to, args.arch, read.lists[args.arch], planted, log, seeded, mode)))
+    if (held) {
+      try {
+        problems.push(...(await readHeld({ held, installDir: readInstallRecord()?.folder ?? before.folder, env: cleanEnv(process.env), log })))
+      } catch (err) {
+        problems.push(`held: the terminal could not be read after the update: ${err.message}`)
+      }
+    }
+    if (args['removed-desktop-link']) log(`the desktop link the person had removed: after the update ${linkWords(linksInto(scope, before.folder).filter((l) => l.place === 'Desktop'))}`)
+    if (args.back) problems.push(...(await goBack(from, args.arch, log, seeded, mode)))
   } finally {
+    if (held) endHeld({ held })
     unplantFolderValues(folderPlants.planted)
   }
   if (seeded) {
@@ -1017,7 +1230,9 @@ async function update(args, log) {
     problems.push(...countsLineProblems(seeded.counts))
     rmSync(seeded.data, { recursive: true, force: true, maxRetries: 5, retryDelay: 1000 })
   }
-  log('kept session: NOT SHOWN here. This job holds no session across the update; the Update keeps sessions job (ci.yml, the update_from dispatch input) reads that on a published build.')
+  log(held
+    ? 'kept session: the terminal the old install\'s helper held is read above with the new install\'s helper. That the new app shows it in a tab again is NOT SHOWN here; the Update keeps sessions job (ci.yml, the update_from dispatch input) reads that on a published build.'
+    : 'kept session: NOT SHOWN here. This job holds no session across the update; the Update keeps sessions job (ci.yml, the update_from dispatch input) reads that on a published build.')
   return problems
 }
 

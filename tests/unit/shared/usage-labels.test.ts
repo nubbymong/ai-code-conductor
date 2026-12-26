@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import { windowLabel, shortBucketLabel, bucketPastReset, relAgo, usedNow, noReadingSinceReset, windowShown, WINDOW_FRESH_MS } from '../../../src/shared/usage-labels'
+import { windowLabel, shortBucketLabel, bucketPastReset, relAgo, usedNow, noReadingSinceReset, windowShown, WINDOW_FRESH_MS, OLD_READING_MS, newestReadingAt, oldReading } from '../../../src/shared/usage-labels'
+import { IDLE_CHECK_INTERVAL_MS } from '../../../src/main/usage/usage-checker'
 import { accountBBuckets, accountABuckets, INCIDENT_NOW } from '../fixtures/past-reset-reading'
 import { shortBucketLabel as shortFromBar } from '../../../src/renderer/components/terminal/RateLimitBar'
 import { planLabelFor } from '../../../src/shared/usage-types'
@@ -196,4 +197,30 @@ describe('windowShown: the one rule for what a limit shows', () => {
   for (const [name, w, want] of cases) {
     it(name, () => { expect(windowShown(w, NOW)).toEqual(want) })
   }
+})
+
+// 2.1.3-beta.45 (#904): the one rule of an old reading, read by the Accounts
+// page and by main before it reads.
+describe('an old reading', () => {
+  const H = 3_600_000
+  const NOW = 100 * 24 * H
+
+  it('is more than twice the background check\'s own interval old', () => {
+    expect(OLD_READING_MS).toBe(2 * IDLE_CHECK_INTERVAL_MS)
+    expect(oldReading(NOW - OLD_READING_MS - 1, NOW)).toBe(true)
+    expect(oldReading(NOW - OLD_READING_MS, NOW)).toBe(false)
+    expect(oldReading(NOW + H, NOW)).toBe(false)
+  })
+
+  it('is not said of a reading with no time', () => {
+    expect(oldReading(null, NOW)).toBe(false)
+    expect(oldReading(Number.NaN, NOW)).toBe(false)
+    expect(newestReadingAt([{ readingAt: NOW }], null)).toBeNull()
+  })
+
+  it('is judged by the newest figure: a window\'s own time, else the reading\'s', () => {
+    expect(newestReadingAt([{ readingAt: NOW - 9 * H }, {}], NOW - 8 * H)).toBe(NOW - 8 * H)
+    expect(newestReadingAt([{ readingAt: NOW - H }, {}], NOW - 8 * H)).toBe(NOW - H)
+    expect(newestReadingAt([], NOW - 8 * H)).toBe(NOW - 8 * H)
+  })
 })

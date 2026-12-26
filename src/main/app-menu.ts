@@ -2,6 +2,7 @@
  * The application menu. Lifted out of `index.ts` (2.1.1) as a pure move.
  */
 import { Menu } from 'electron'
+import { APP_NAME } from '../shared/app-name'
 
 // Set up application menu with Edit roles so Ctrl+C/V/X/A work in frameless window
 // On macOS, include the app name menu (About, Hide, Quit) and Window menu (macOS convention)
@@ -11,16 +12,17 @@ export function buildAndSetAppMenu(): void {
   if (process.platform === 'darwin') {
     menuTemplate.push({
       // app.name is the npm package name ('claude-conductor', frozen for the
-      // userData path) — hardcode the display name instead.
-      label: 'AI Code Conductor',
+      // userData path), so the menu and each role that names the app are given
+      // the display name.
+      label: APP_NAME,
       submenu: [
-        { role: 'about' },
+        { role: 'about', label: `About ${APP_NAME}` },
         { type: 'separator' },
-        { role: 'hide' },
+        { role: 'hide', label: `Hide ${APP_NAME}` },
         { role: 'hideOthers' },
         { role: 'unhide' },
         { type: 'separator' },
-        { role: 'quit' }
+        { role: 'quit', label: `Quit ${APP_NAME}` }
       ]
     })
   }

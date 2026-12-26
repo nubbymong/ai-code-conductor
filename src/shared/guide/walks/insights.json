@@ -8,5 +8,218 @@
       "page": "insights"
     }
   },
-  "steps": []
+  "words": "insights report reports analysis suggestions improvements regressions workflow habits run",
+  "sample": {
+    "setup": [
+      {
+        "do": "press",
+        "target": {
+          "file": "src/renderer/components/ResumeWindow.tsx",
+          "testid": "resume-window-resume"
+        },
+        "expect": [
+          {
+            "gone": {
+              "file": "src/renderer/components/ResumeWindow.tsx",
+              "testid": "resume-window"
+            }
+          },
+          {
+            "terminal": "accept edits on"
+          },
+          {
+            "gone": {
+              "file": "src/renderer/components/RestoringCover.tsx",
+              "testid": "restoring-overlay"
+            }
+          },
+          {
+            "gone": {
+              "file": "src/renderer/components/RestoringCover.tsx",
+              "testid": "restoring-cover"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "views": {
+    "nav": {
+      "parts": [
+        {
+          "file": "src/renderer/components/sidebar/SidebarNav.tsx",
+          "tour": "nav-insights"
+        }
+      ],
+      "max": 1
+    },
+    "head": {
+      "parts": [
+        {
+          "file": "src/renderer/components/sidebar/SidebarNav.tsx",
+          "tour": "nav-insights"
+        },
+        {
+          "file": "src/renderer/components/InsightsPage.tsx",
+          "testid": "insights-account-picker"
+        },
+        {
+          "file": "src/renderer/components/InsightsPage.tsx",
+          "testid": "insights-new-run"
+        },
+        {
+          "file": "src/renderer/components/InsightsPage.tsx",
+          "testid": "insights-run-picker"
+        }
+      ],
+      "pad": 16
+    },
+    "report": {
+      "parts": [
+        {
+          "map": "tab-strip.session-tab.tab",
+          "text": "api-gateway"
+        },
+        {
+          "file": "src/renderer/components/InsightsPage.tsx",
+          "testid": "insights-run-all"
+        }
+      ],
+      "pad": 40
+    }
+  },
+  "steps": [
+    {
+      "title": "Open Insights",
+      "says": "Insights reads your recent sessions and writes a report on how you work.",
+      "words": "insights open report",
+      "view": [
+        "nav"
+      ],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/sidebar/SidebarNav.tsx",
+            "tour": "nav-insights"
+          },
+          "expect": {
+            "file": "src/renderer/components/InsightsPage.tsx",
+            "testid": "insights-new-run"
+          },
+          "leave": true
+        }
+      ]
+    },
+    {
+      "title": "Choose an account",
+      "says": "The list beside New run picks which account the next report is for.",
+      "words": "account which choose report",
+      "view": [
+        "head"
+      ],
+      "shows": [
+        {
+          "file": "src/renderer/components/InsightsPage.tsx",
+          "testid": "insights-account-picker"
+        }
+      ],
+      "acts": [
+        {
+          "do": "rest",
+          "target": {
+            "file": "src/renderer/components/InsightsPage.tsx",
+            "testid": "insights-account-picker"
+          }
+        }
+      ]
+    },
+    {
+      "title": "What it found first",
+      "says": "A report opens with At a glance. Beside it: what improved and what got worse.",
+      "words": "findings summary glance improvements regressions",
+      "view": [
+        "report"
+      ],
+      "cut": true,
+      "acts": [
+        {
+          "do": "wait"
+        }
+      ]
+    },
+    {
+      "title": "What to try",
+      "says": "Further down, the report names things to try, beside the Suggestions column.",
+      "words": "suggestions try next ideas advice features",
+      "view": [
+        "report"
+      ],
+      "rest": "after",
+      "cut": true,
+      "acts": [
+        {
+          "do": "scroll",
+          "target": {
+            "file": "src/renderer/components/InsightsPage.tsx",
+            "testid": "insights-run-picker"
+          },
+          "at": [
+            0.5,
+            16
+          ],
+          "by": [
+            0,
+            880
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Run it anew",
+      "says": "New run writes another report. It can take a few minutes.",
+      "words": "new run again refresh report",
+      "view": [
+        "head"
+      ],
+      "shows": [
+        {
+          "file": "src/renderer/components/InsightsPage.tsx",
+          "testid": "insights-new-run"
+        }
+      ],
+      "acts": [
+        {
+          "do": "rest",
+          "target": {
+            "file": "src/renderer/components/InsightsPage.tsx",
+            "testid": "insights-new-run"
+          }
+        }
+      ]
+    },
+    {
+      "title": "An earlier report",
+      "says": "The list of dates at the top opens an earlier report.",
+      "words": "earlier old previous report history date",
+      "view": [
+        "head"
+      ],
+      "shows": [
+        {
+          "file": "src/renderer/components/InsightsPage.tsx",
+          "testid": "insights-run-picker"
+        }
+      ],
+      "acts": [
+        {
+          "do": "rest",
+          "target": {
+            "file": "src/renderer/components/InsightsPage.tsx",
+            "testid": "insights-run-picker"
+          }
+        }
+      ]
+    }
+  ]
 }

@@ -1,4 +1,5 @@
 import { GITHUB_API_BASE } from '../../../shared/github-constants'
+import { REQUEST_NAME } from '../../../shared/app-name'
 import { EtagCache } from './etag-cache'
 import { RateLimitShield, type Bucket } from './rate-limit-shield'
 
@@ -62,7 +63,7 @@ export async function githubFetch(
   const headers: Record<string, string> = {
     Authorization: `token ${token}`,
     Accept: 'application/vnd.github+json',
-    'User-Agent': 'ClaudeCommandCenter',
+    'User-Agent': REQUEST_NAME,
     ...opts.extraHeaders,
   }
   if (method === 'GET') {

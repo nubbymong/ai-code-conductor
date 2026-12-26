@@ -190,6 +190,7 @@ function NavButton({ item, currentView, onViewChange, insightsStatus, insightsMe
       // `title` is legitimately dynamic (collapsed state, logs-disabled,
       // running jobs), so they must not target aria-label.
       data-tour={`nav-${item.view}`}
+      data-testid={`nav-${item.view}`}
       aria-disabled={isLogsDisabled || undefined}
       tabIndex={isLogsDisabled ? -1 : undefined}
       className={`group ${isCollapsed ? 'w-10 h-10' : RAIL_BUTTON_EXPANDED} flex items-center justify-center rounded-lg transition-colors relative ${

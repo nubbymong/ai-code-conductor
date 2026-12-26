@@ -7,6 +7,7 @@ import { randomBytes } from 'crypto'
 import type Screenshots from 'electron-screenshots'
 
 import { picturesFolder } from './pictures-sweep'
+import { APP_NAME } from '../shared/app-name'
 import { givePreviousSnapItsBuffer } from './previous-snap-buffer'
 import { logInfo, logWarn } from './debug-logger'
 import { screenCaptureAllowed, snapScreenDeps, type MacPermissionDeps } from './mac-permission'
@@ -440,10 +441,9 @@ export async function listWindows(mainWindow: BrowserWindow | null = null, permi
     })
 
     return sources
-      // Self-exclusion: must match the renderer <title> (src/renderer/index.html)
-      // and stay a substring of the dev title in src/main/index.ts — the three
-      // literals live in different processes and must move in lockstep.
-      .filter(s => !s.thumbnail.isEmpty() && !s.name.includes('AI Code Conductor'))
+      // Self-exclusion: the renderer <title> (src/renderer/index.html) is the
+      // app's name, and the dev title in src/main/index.ts holds it.
+      .filter(s => !s.thumbnail.isEmpty() && !s.name.includes(APP_NAME))
       .map(s => ({
         id: s.id,
         name: s.name,

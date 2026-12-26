@@ -40,6 +40,8 @@ import { askToStop, endSpawned, runs, runsImage, stopWhen, type SpawnedProcess, 
  */
 
 const NSH = join(__dirname, '../../../build/installer.nsh')
+// The name the installer's lines take (electron-builder's PRODUCT_NAME, from build.productName).
+const PRODUCT_NAME = (JSON.parse(readFileSync(join(__dirname, '../../../package.json'), 'utf-8')) as { build: { productName: string } }).build.productName
 
 /** Macros lifted verbatim out of build/installer.nsh into the probe script. */
 const PROBE_MACROS = [
@@ -388,6 +390,7 @@ OutFile "${out}"
 InstallDir "$TEMP\\ccc-nsis-probe-unused"
 
 !include "LogicLib.nsh"
+!define PRODUCT_NAME "${PRODUCT_NAME}"
 !include "FileFunc.nsh"
 
 !define APP_FILENAME "AI Code Conductor"
@@ -1162,6 +1165,7 @@ OutFile "${out}"
 InstallDir "$TEMP\\ccc-nsis-probe-unused"
 
 !include "LogicLib.nsh"
+!define PRODUCT_NAME "${PRODUCT_NAME}"
 !include "FileFunc.nsh"
 
 ; The uninstaller pass: customHeader declares only what both passes use.
@@ -1354,6 +1358,7 @@ OutFile "${out}"
 InstallDir "$TEMP\\ccc-nsis-probe-unused"
 
 !include "LogicLib.nsh"
+!define PRODUCT_NAME "${PRODUCT_NAME}"
 
 Var cccProbeLog
 
@@ -2302,8 +2307,8 @@ describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe: uninstall removes t
   // --------------- the caches, and the user's data when asked
 
   /** The registry key's two details lines: removed, or kept because a folder was. */
-  const KEYS_GONE = 'Removed AI Code Conductor\'s settings from the registry.'
-  const KEYS_KEPT = 'Kept AI Code Conductor\'s settings in the registry, because a data or resources folder was left as it is, so a reinstall finds it again.'
+  const KEYS_GONE = `Removed ${PRODUCT_NAME}'s settings from the registry.`
+  const KEYS_KEPT = `Kept ${PRODUCT_NAME}'s settings in the registry, because a data or resources folder was left as it is, so a reinstall finds it again.`
   /** The first line of the one message a run someone sees gets when anything was kept. */
   const KEPT_BOX = 'Some of your data was kept because it could not be removed safely:'
 
@@ -2442,12 +2447,12 @@ describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe: uninstall removes t
     expect(r.key.res).toBeNull()
     expect(r.dataDetails).toEqual(expect.arrayContaining([
       `Removing your settings, sessions and logs: data folder ${t.data}, resources folder ${t.res}`,
-      `Removing what AI Code Conductor made in ${t.res}`,
+      `Removing what ${PRODUCT_NAME} made in ${t.res}`,
       `Removed the folder ${t.res}`,
-      `Removing what AI Code Conductor made in ${t.data}`,
+      `Removing what ${PRODUCT_NAME} made in ${t.data}`,
       `Removed the folder ${t.data}`,
       `Removed ${t.electron}`,
-      'Removed AI Code Conductor\'s settings from the registry.',
+      `Removed ${PRODUCT_NAME}'s settings from the registry.`,
     ]))
     // Everything asked for went, so no message. electron-builder's own
     // --delete-app-data step, after this file's, removed nothing more: the
@@ -2532,9 +2537,9 @@ describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe: uninstall removes t
     for (const p of users) expect(existsSync(p), `${p} stays`).toBe(true)
     expect(readFileSync(join(canary, 'keep.txt'), 'utf-8')).toBe('keep')
     expect(r.dataDetails).toEqual(expect.arrayContaining([
-      `${shared} is not named after AI Code Conductor, so only what no other program makes is removed from it.`,
-      `${sharedRes} is not named after AI Code Conductor, so only what no other program makes is removed from it.`,
-      `Left the folder ${shared} in place: you chose it, and it is not named after AI Code Conductor.`,
+      `${shared} is not named after the app, so only what no other program makes is removed from it.`,
+      `${sharedRes} is not named after the app, so only what no other program makes is removed from it.`,
+      `Left the folder ${shared} in place: you chose it, and it is not named after the app.`,
     ]))
   }, 60_000)
 
@@ -2553,7 +2558,7 @@ describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe: uninstall removes t
     const r = runUninstall({ localAppData: join(profile, 'AppData', 'Local'), profile, data, res, silent: true, args: ['--delete-app-data'] })
     for (const p of generic) expect(existsSync(p), `${p} stays: another program could have made it`).toBe(true)
     for (const p of distinct) expect(existsSync(p), `${p} is removed`).toBe(false)
-    expect(r.dataDetails).toContain(`${res} is not named after AI Code Conductor, so only what no other program makes is removed from it.`)
+    expect(r.dataDetails).toContain(`${res} is not named after the app, so only what no other program makes is removed from it.`)
 
     // An existing folder of the user's own chosen as the resources folder:
     // their scripts and skills stay, though those are names the app uses too.
@@ -2600,7 +2605,7 @@ describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe: uninstall removes t
     const r = runUninstall({ localAppData: join(profile, 'AppData', 'Local'), profile, data: named, res: named, silent: true, args: ['--delete-app-data'] })
     expect(existsSync(named)).toBe(false)
     expect(readFileSync(join(canary, 'keep.txt'), 'utf-8')).toBe('keep')
-    expect(r.dataDetails.filter((d) => d === `Removing what AI Code Conductor made in ${named}`)).toHaveLength(1)
+    expect(r.dataDetails.filter((d) => d === `Removing what ${PRODUCT_NAME} made in ${named}`)).toHaveLength(1)
   }, 60_000)
 
   it('with nothing recorded, removes from the folders the app uses by default, as the app finds them', () => {
@@ -2840,9 +2845,9 @@ describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe: uninstall removes t
     for (const p of firstRun) expect(existsSync(p), `${p} is removed`).toBe(false)
     expect(existsSync(def), 'the default data folder, named after the app and emptied, goes').toBe(false)
     expect(r.dataDetails).toEqual(expect.arrayContaining([
-      `Removing what AI Code Conductor made in ${join(def, 'resources')}`,
+      `Removing what ${PRODUCT_NAME} made in ${join(def, 'resources')}`,
       `Removed the folder ${join(def, 'resources')}`,
-      `Removing what AI Code Conductor made in ${def}`,
+      `Removing what ${PRODUCT_NAME} made in ${def}`,
       `Removed the folder ${def}`,
     ]))
     // The chosen folders are not named after the app, so they stay, with the
@@ -2861,7 +2866,7 @@ describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe: uninstall removes t
     // Recorded as the data folder itself: one pass, as before.
     const same = appTree('un468-first-run-same')
     const s = runOn(same, { silent: true, args: ['--delete-app-data'] })
-    expect(s.dataDetails.filter((d) => d === `Removing what AI Code Conductor made in ${same.data}`)).toHaveLength(1)
+    expect(s.dataDetails.filter((d) => d === `Removing what ${PRODUCT_NAME} made in ${same.data}`)).toHaveLength(1)
   }, 60_000)
 
   it('leaves the in-app browser\'s files where the profile folder is a link or the temp folder is not the user\'s own, and says when there is nothing', () => {
@@ -3214,8 +3219,8 @@ describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe: uninstall removes t
     const r = runUninstall({ localAppData: join(profile, 'AppData', 'Local'), profile, data, res, remove: true })
     expect(r.box).toBe([KEPT_BOX, res, data].join('\n'))
     expect(r.dataDetails).toEqual(expect.arrayContaining([
-      `Kept ${join(data, 'sessions')}, because another program could use that name and the folder is not named after AI Code Conductor.`,
-      `Kept ${join(res, 'CONFIG')}, because another program could use that name and the folder is not named after AI Code Conductor.`,
+      `Kept ${join(data, 'sessions')}, because another program could use that name and the folder is not named after the app.`,
+      `Kept ${join(res, 'CONFIG')}, because another program could use that name and the folder is not named after the app.`,
     ]))
     expect(existsSync(join(data, 'sessions', 'tabs.json'))).toBe(true)
     expect(existsSync(join(res, 'CONFIG', 'settings.json'))).toBe(true)
@@ -3947,6 +3952,7 @@ OutFile "${out}"
 InstallDir "$TEMP\\ccc-nsis-probe-unused"
 
 !include "LogicLib.nsh"
+!define PRODUCT_NAME "${PRODUCT_NAME}"
 !include "FileFunc.nsh"
 
 ; The uninstaller pass: customHeader declares only what both passes use.
@@ -4013,6 +4019,7 @@ OutFile "${out}"
 InstallDir "$TEMP\\ccc-probe-stand-in-unused"
 
 !include "LogicLib.nsh"
+!define PRODUCT_NAME "${PRODUCT_NAME}"
 !include "FileFunc.nsh"
 
 Page directory
@@ -4139,6 +4146,7 @@ OutFile "${out}"
 InstallDir "$TEMP\\ccc-nsis-probe-unused"
 
 !include "LogicLib.nsh"
+!define PRODUCT_NAME "${PRODUCT_NAME}"
 
 ${macros}
 
@@ -4303,7 +4311,7 @@ describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe: the app check close
 
   const leftFrom = (name: string, pid: number) =>
     new RegExp(`^Left ${escapeRegExp(name)} \\(process ${pid}\\) running from .+\\\\${escapeRegExp(name)}, which is not this install's folder\\.$`, 'i')
-  const ASKED = /^Windows of AI Code Conductor asked to close: [1-9]\d*\.$/
+  const ASKED = new RegExp(`^Windows of ${escapeRegExp(PRODUCT_NAME)} asked to close: [1-9]\\d*\\.$`)
   const ENDS = /^(Ended process|Could not end process|Did not end process)/
 
   for (const pass of ['installer', 'uninstaller'] as const) {
@@ -4336,7 +4344,7 @@ describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe: the app check close
       expect(status, all).toBe(0)
       expect(restored, 'nothing is put back when the check passes').toBe(null)
       expect(details.filter((d) => ASKED.test(d)), all).toHaveLength(1)
-      expect(details, all).toContain('No copy of AI Code Conductor is running from this install\'s folder. Proceeding.')
+      expect(details, all).toContain(`No copy of ${PRODUCT_NAME} is running from this install's folder. Proceeding.`)
       // Closed itself on WM_CLOSE, so it was not ended. Its "-closed" file is
       // written before it exits (.onUserAbort), so a copy gone without it was
       // ended: the details list, shown whole, then says by which step
@@ -4443,18 +4451,18 @@ describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe: the app check close
       expect(isAlive(windowless.pid), 'nothing else is ended either').toBe(true)
       expect(details.filter((d) => ENDS.test(d)), all).toEqual([])
       expect(details.filter((d) => ASKED.test(d)), all).toHaveLength(1)
-      expect(details, all).toContain('AI Code Conductor was asked to close and is still open. It may be asking whether to save your sessions, so it was not ended.')
+      expect(details, all).toContain(`${PRODUCT_NAME} was asked to close and is still open. It may be asking whether to save your sessions, so it was not ended.`)
       expect(ms, 'it waited 5 seconds first').toBeGreaterThanOrEqual(4500)
       // What is still running, then the stop.
       expect(details, all).toContain(`Still running from this install's folder: ${PROBE_APP_EXE} (process ${stays.pid}).`)
       expect(log, all).not.toContain('passed=1')
       expect(status, all).toBe(2)
-      expect(details.some((d) => d.startsWith('No copy of AI Code Conductor is running')), all).toBe(false)
+      expect(details.some((d) => d.startsWith(`No copy of ${PRODUCT_NAME} is running`)), all).toBe(false)
       if (pass === 'installer') {
-        expect(details, all).toContain('AI Code Conductor is still running, so nothing was installed.')
+        expect(details, all).toContain(`${PRODUCT_NAME} is still running, so nothing was installed.`)
         expect(restored, 'Cancel put back the install location customInit saved').toBe(saved)
       } else {
-        expect(details, all).toContain('AI Code Conductor is still running, so nothing was removed.')
+        expect(details, all).toContain(`${PRODUCT_NAME} is still running, so nothing was removed.`)
       }
 
       await endAll([stays.pid, windowless.pid])
@@ -4489,8 +4497,8 @@ describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe: the app check close
     expect(await waitGone(stays.pid), 'the copy that stayed open was ended').toBe(true)
     expect(details, all).toContain(`Ended process ${stays.pid}, which did not close within 5 seconds.`)
     expect(details, all).toContain(`Still running from this install's folder: ${PROBE_APP_EXE} (process ${again}).`)
-    expect(details, all).toContain('AI Code Conductor is still running, so nothing was installed.')
-    expect(details.some((d) => d.startsWith('No copy of AI Code Conductor is running')), all).toBe(false)
+    expect(details, all).toContain(`${PRODUCT_NAME} is still running, so nothing was installed.`)
+    expect(details.some((d) => d.startsWith(`No copy of ${PRODUCT_NAME} is running`)), all).toBe(false)
     expect(log, all).not.toContain('passed=1')
     expect(status, all).toBe(2)
     expect(restored, 'Cancel put back the install location customInit saved').toBe(saved)
@@ -4542,7 +4550,7 @@ describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe: the app check close
     expect(isAlive(helper.pid)).toBe(true)
     expect(details.some((d) => leftFrom(PROBE_APP_EXE, outside.pid).test(d)), all).toBe(true)
     expect(details.filter((d) => ENDS.test(d) || ASKED.test(d)), all).toEqual([])
-    expect(details, all).toContain('No copy of AI Code Conductor is running from this install\'s folder. Proceeding.')
+    expect(details, all).toContain(`No copy of ${PRODUCT_NAME} is running from this install's folder. Proceeding.`)
 
     await endAll([outside.pid, helper.pid])
   }, 60_000)
@@ -4575,7 +4583,7 @@ describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe: the app check close
     expect(status, all).toBe(2)
     expect(restored, 'the stop put back the install location customInit saved').toBe(saved)
     expect(details.filter((d) => ASKED.test(d) || ENDS.test(d)), all).toEqual([])
-    expect(details.some((d) => d.startsWith('No copy of AI Code Conductor is running')), all).toBe(false)
+    expect(details.some((d) => d.startsWith(`No copy of ${PRODUCT_NAME} is running`)), all).toBe(false)
     expect(isAlive(copy.pid), 'the app check never ran').toBe(true)
     expect(existsSync(`${copy.exe}-closed`)).toBe(false)
 
@@ -4672,6 +4680,7 @@ OutFile "${out}"
 InstallDir "$TEMP\\ccc-nsis-probe-unused"
 
 !include "LogicLib.nsh"
+!define PRODUCT_NAME "${PRODUCT_NAME}"
 
 Var cccProbeLog
 Var whyBudget
@@ -4903,6 +4912,7 @@ OutFile "${out}"
 InstallDir "$TEMP\\ccc-nsis-probe-unused"
 
 !include "LogicLib.nsh"
+!define PRODUCT_NAME "${PRODUCT_NAME}"
 !include "FileFunc.nsh"
 
 ; The uninstaller pass: customHeader declares only what both passes use.
@@ -5093,7 +5103,7 @@ describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe: the uninstaller nam
     expect(r.details, r.log).toEqual([
       heading(f.instdir),
       `Left: ${f.exe}`,
-      'They are removed when Windows next restarts. Restart before you install AI Code Conductor in this folder again.',
+      `They are removed when Windows next restarts. Restart before you install ${PRODUCT_NAME} in this folder again.`,
     ])
     onlyHeldLeft(f)
     expect(r.rebootok).toEqual([f.instdir])

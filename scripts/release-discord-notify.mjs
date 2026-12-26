@@ -178,7 +178,7 @@ export function summarizeNotes(markdown, max = SUMMARY_MAX) {
 export function buildPayload({ version, channel, summary, url, rolling = false }) {
   const link = new URL(String(url))
   if (link.protocol !== 'https:') throw new Error('the release link is not https')
-  const name = channel === 'stable' ? 'AI Code Conductor' : 'AI Code Conductor Beta'
+  const name = channel === 'stable' ? 'AI Dev Conductor' : 'AI Dev Conductor Beta'
   const release = `${name} v${String(version).replace(/^v/, '')}`
   const lead = rolling ? `${release} was re-released with new builds.` : `${release} is out.`
   const safe = (text, max) => cutClean(neutraliseMentions(text), max)

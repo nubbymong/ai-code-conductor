@@ -757,7 +757,7 @@ function Get-Defender {
 function Find-InstalledApp([string] $hash, [string] $thumb) {
     $keys = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*'
     foreach ($k in $keys) {
-        $entries = @(Get-ItemProperty $k -ErrorAction SilentlyContinue | Where-Object { $_.PSObject.Properties['DisplayName'] -and ([string]$_.DisplayName) -like 'AI Code Conductor*' })
+        $entries = @(Get-ItemProperty $k -ErrorAction SilentlyContinue | Where-Object { $_.PSObject.Properties['DisplayName'] -and (([string]$_.DisplayName) -like 'AI Dev Conductor*' -or ([string]$_.DisplayName) -like 'AI Code Conductor*') })
         foreach ($e in $entries) {
             $dir = ''
             if ($e.PSObject.Properties['InstallLocation'] -and $e.InstallLocation) { $dir = [string]$e.InstallLocation }

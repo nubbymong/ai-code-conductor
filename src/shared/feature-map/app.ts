@@ -10,7 +10,7 @@ export const APP_FEATURES = [
     name: 'Minute line',
     files: ['src/main/log-minute.ts', R + 'components/SettingsPage.tsx'],
     knowledge: ['services'],
-    guide: [],
+    guide: ['kept-and-sent'],
     tour: [],
     elements: [
       {
@@ -36,7 +36,7 @@ export const APP_FEATURES = [
     name: 'Close the app, and Update and restart',
     files: [R + 'components/KeepRunningDialog.tsx', R + 'components/SessionChips.tsx', R + 'components/CloseSessionRow.tsx'],
     knowledge: [{ section: 'sessions', starts: 'Closing or updating with sessions open', covers: 'a chip for each running session' }],
-    guide: [],
+    guide: ['remote-sessions'],
     tour: [],
     elements: [
       { id: 'app.close.session-chip', name: '[data]', anchor: { testid: 'keep-running-chip' }, kinds: ['hover'], hover: '[data]' },
@@ -51,7 +51,7 @@ export const APP_FEATURES = [
     name: 'Resume sessions, at a start',
     files: [R + 'components/ResumeWindow.tsx'],
     knowledge: [{ section: 'sessions', starts: 'Resume sessions. When the app opens again', covers: 'Press a chip to leave that session out' }],
-    guide: [],
+    guide: ['coming-back'],
     tour: [],
     elements: [
       { id: 'app.resume.chip', name: '[data]', anchor: { testid: 'resume-chip' }, kinds: ['choice', 'hover'], states: ['ticked', 'unticked'], hover: 'Whether it attaches or opens its conversation, or stays running or in history' },

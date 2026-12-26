@@ -22,6 +22,7 @@
 // length, drive names, a call's name, a base name and operation labels can
 // ride in the notice or its report.
 import type { HangNotice } from '../shared/service-health'
+import { APP_NAME } from '../shared/app-name'
 
 /** The shortest span the next start speaks of. */
 export const NOTICE_MIN_MS = 5_000
@@ -101,7 +102,7 @@ export function noticeOf(prev: unknown, nowMs: number): HangNoticeOf | null {
   const len = lengthWords(ms)
   const text = `Not responding ${len} from ${timeWords(fromMs, nowMs)}.${drives.length > 0 ? ` ${drivesWords(drives)} did not answer.` : ''}`
   const lines: string[] = []
-  lines.push(`AI Code Conductor ${app}: not responding ${len} from ${new Date(fromMs).toISOString()}, until it was ended${quit ? ' (while it was quitting)' : ''}`)
+  lines.push(`${APP_NAME} ${app}: not responding ${len} from ${new Date(fromMs).toISOString()}, until it was ended${quit ? ' (while it was quitting)' : ''}`)
   if (stallFrom !== null) lines.push(`In flight: ${call ? `${call}${file ? ` of ${file}` : ''}${drive ? ` (${drive})` : ''}` : 'no tracked file call'}`)
   if (ops.length > 0) lines.push(`Operations: ${ops.join(' < ')}`)
   if (winFrom !== null) lines.push(`The window did not answer from ${new Date(winFrom).toISOString()}`)

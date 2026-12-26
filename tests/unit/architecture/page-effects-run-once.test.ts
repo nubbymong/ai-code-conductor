@@ -43,6 +43,10 @@ const START = join(ROOT, 'components', 'PageHost.tsx')
 
 /** id -> why running it at a show is right. id: the path under src/renderer, #, the component or hook, :, what the effect calls (and #n for a second one that calls the same). */
 const ALLOWED: Record<string, string> = {
+  'components/ask/AskBox.tsx#AskBox:.focus':
+    'only with autoFocus, which a page never passes: the Feature Guide places the box with its field unfocused',
+  'components/sidebar/ListEdges.tsx#ListEdges:read':
+    'reads the list\'s own edges for its arrows: a shown page must read them again, its height may have changed',
   'components/CommandDialog.tsx#CommandDialog:setMoreOpen':
     'guarded by its own refs (heldToken, openedForToken): opens More once, at the edit that adds a secret',
   'components/DateField.tsx#DateField:setText+setRefused':
@@ -147,7 +151,7 @@ const ALLOWED: Record<string, string> = {
     'a new scope only (loadedKey ref): at a show the window the reader had is kept, a follower re-reads the tail, and a reader who is not following is told it may not be the end (markBehind)',
 }
 /** The size ALLOWED may not exceed: lower it when an entry goes. */
-const MAX_ALLOWED = 52
+const MAX_ALLOWED = 53
 
 // ------------------------------------------------------------------ reading
 type Node = { type: string; loc?: { start: { line: number } }; [k: string]: unknown }

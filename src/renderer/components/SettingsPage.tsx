@@ -38,6 +38,8 @@ import { SENTINEL_ACCOUNT_SETTING, SENTINEL_HARNESS_NAME, type SentinelProvider 
 import { useProviderAccountsStore, sentinelCodexAccountChoices, accountDisplayName } from '../stores/providerAccountsStore'
 import { FOOTER_BARE_LABEL_PROVIDER, footerHiddenLabelsFor } from '../../shared/usage-labels'
 import type { ProviderId } from '../../shared/providers'
+import { resolveModelInfo } from '../../shared/model-registry'
+import { useRegistryStore } from '../stores/registryStore'
 import { SettingsRange } from './SettingsRange'
 import { WaitColumn } from './ui/Waiting'
 import { listRendererProviders, terminalSettingReach, type AssistantTerminalSetting } from '../providers/core'
@@ -1090,6 +1092,12 @@ function FooterDisplayCard(): React.ReactElement {
 /* ── Status Line Preview (mock data) ─────────────────── */
 
 export function StatusLinePreview({ sl }: { sl: StatusLineSettings }) {
+  // The model the preview names is one a new session starts with, by the name the app's model list gives it: read,
+  // never typed in, so it cannot go old. The assistants are asked in their own order, the first with one answers.
+  const registry = useRegistryStore((s) => s.registry)
+  const startsWith = listRendererProviders().map((d) => d.configForm?.read(undefined, registry).model).find((m) => !!m) ?? ''
+  const modelName = startsWith ? resolveModelInfo(registry, startsWith).label : ''
+
   // Elements that are toggled off render at 30% opacity with strikethrough
   const vis = (on: boolean) =>
     on ? '' : 'opacity-30 line-through'
@@ -1103,7 +1111,7 @@ export function StatusLinePreview({ sl }: { sl: StatusLineSettings }) {
           preview (max-w-3xl, less its padding), and the box around it clips,
           so a single non-wrapping row cut off its last value. */}
       <div data-testid="status-line-preview-row" className="flex flex-wrap items-center gap-x-3 gap-y-0.5 whitespace-nowrap px-2 py-1">
-        <span className={`text-text font-medium ${vis(sl.showModel)}`}>Claude 4 Sonnet</span>
+        <span className={`text-text font-medium ${vis(sl.showModel)}`}>{modelName}</span>
         <span className={`text-overlay1 ${vis(sl.showEffort)}`}>xhigh</span>
         <span className={`flex items-center gap-1 ${vis(sl.showAccount)}`}>
           <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: 'var(--color-mauve)' }} />

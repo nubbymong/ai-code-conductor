@@ -8,5 +8,212 @@
       "page": "cloud-agents"
     }
   },
-  "steps": []
+  "words": "orchestration preview team plan tasks roles handoff review merge agents together cloud",
+  "sample": {
+    "setup": [
+      {
+        "do": "press",
+        "target": {
+          "file": "src/renderer/components/ResumeWindow.tsx",
+          "testid": "resume-window-resume"
+        },
+        "expect": [
+          {
+            "gone": {
+              "file": "src/renderer/components/ResumeWindow.tsx",
+              "testid": "resume-window"
+            }
+          },
+          {
+            "terminal": "accept edits on"
+          },
+          {
+            "gone": {
+              "file": "src/renderer/components/RestoringCover.tsx",
+              "testid": "restoring-overlay"
+            }
+          },
+          {
+            "gone": {
+              "file": "src/renderer/components/RestoringCover.tsx",
+              "testid": "restoring-cover"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "views": {
+    "page": {
+      "parts": [
+        {
+          "file": "src/renderer/components/CloudAgentsPage.tsx",
+          "testid": "cloud-agents-page"
+        }
+      ],
+      "pad": 3
+    }
+  },
+  "steps": [
+    {
+      "title": "The plan",
+      "says": "A preview, on made-up data, of a team working one plan. The plan comes first.",
+      "words": "orchestration preview plan tasks team",
+      "view": [
+        "page"
+      ],
+      "rest": "after",
+      "cut": true,
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/sidebar/SidebarNav.tsx",
+            "tour": "nav-cloud-agents"
+          },
+          "expect": {
+            "file": "src/renderer/components/CloudAgentsPage.tsx",
+            "testid": "cloud-agents-page",
+            "has": "Agree the dashboard release"
+          },
+          "leave": true
+        }
+      ]
+    },
+    {
+      "title": "The machines",
+      "says": "Machines shows the helpers that connect the team, and each account's use.",
+      "words": "machines helpers people usage",
+      "view": [
+        "page"
+      ],
+      "rest": "after",
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/orchestration-preview/scenario.ts",
+            "label": "Walkthrough chapters"
+          },
+          "expect": {
+            "file": "src/renderer/components/CloudAgentsPage.tsx",
+            "testid": "cloud-agents-page",
+            "has": "Check where the team can work"
+          },
+          "at": [
+            0.188,
+            0.5
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Who does what",
+      "says": "Assignments gives the five sessions their work before anything starts.",
+      "words": "assign roles sessions coordinator",
+      "view": [
+        "page"
+      ],
+      "rest": "after",
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/orchestration-preview/scenario.ts",
+            "label": "Walkthrough chapters"
+          },
+          "expect": {
+            "file": "src/renderer/components/CloudAgentsPage.tsx",
+            "testid": "cloud-agents-page",
+            "has": "Assign five sessions"
+          },
+          "at": [
+            0.312,
+            0.5
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Someone waits",
+      "says": "At the first gate one task waits for an approval while another goes on.",
+      "words": "gate waiting blocked approval",
+      "view": [
+        "page"
+      ],
+      "rest": "after",
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/orchestration-preview/scenario.ts",
+            "label": "Walkthrough chapters"
+          },
+          "expect": {
+            "file": "src/renderer/components/CloudAgentsPage.tsx",
+            "testid": "cloud-agents-page",
+            "has": "The API is waiting for Jess"
+          },
+          "at": [
+            0.438,
+            0.5
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A hand-over",
+      "says": "One assistant hands its work to the other, with what the team should check.",
+      "words": "handoff hand over reviewer review",
+      "view": [
+        "page"
+      ],
+      "rest": "after",
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/orchestration-preview/scenario.ts",
+            "label": "Walkthrough chapters"
+          },
+          "expect": {
+            "file": "src/renderer/components/CloudAgentsPage.tsx",
+            "testid": "cloud-agents-page",
+            "has": "Hand the dashboard to a Reviewer"
+          },
+          "at": [
+            0.688,
+            0.5
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Merged",
+      "says": "The dashboard has merged, and the last test waits for the other branch.",
+      "words": "merged done status finished",
+      "view": [
+        "page"
+      ],
+      "rest": "after",
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/orchestration-preview/scenario.ts",
+            "label": "Walkthrough chapters"
+          },
+          "expect": {
+            "file": "src/renderer/components/CloudAgentsPage.tsx",
+            "testid": "cloud-agents-page",
+            "has": "The dashboard has merged"
+          },
+          "at": [
+            0.938,
+            0.5
+          ]
+        }
+      ]
+    }
+  ]
 }

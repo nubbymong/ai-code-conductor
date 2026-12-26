@@ -34,17 +34,25 @@ function selectorOf(anchor) {
   return id.endsWith('*') ? `[data-testid^="${id.slice(0, -1)}"]` : `[data-testid="${id}"]`
 }
 
+/** A session's card is named by its session alone: the card's test id is the one that stands for it. */
+const CARD = 'session-card'
+/** What else would name a part; a ref with one of these beside its session is that part, not the card. */
+const OTHER_NAMES = ['testid', 'uxid', 'tour', 'label', 'button', 'section', 'sketch', 'terminal', 'frame']
+const testidOf = (ref) => ref.testid || (ref.session && !OTHER_NAMES.some((k) => ref[k] !== undefined) ? CARD : null)
+
 /** The map id of the element a file and a test id name, or null: a part a walk
  *  names that way is still written with its place on the map. A whole test id
  *  wins over a family of them (an anchor ending "*"). */
 function mapIdOf(byId, ref) {
-  if (!ref || !ref.file || !ref.testid) return null
+  if (!ref || !ref.file) return null
+  const testid = testidOf(ref)
+  if (!testid) return null
   let family = null
   for (const [id, element] of byId) {
     const anchor = element.anchor && element.anchor.testid
     if (!anchor || !element.files.includes(ref.file)) continue
-    if (anchor === ref.testid) return id
-    if (anchor.endsWith('*') && ref.testid.startsWith(anchor.slice(0, -1))) family = family || id
+    if (anchor === testid) return id
+    if (anchor.endsWith('*') && testid.startsWith(anchor.slice(0, -1))) family = family || id
   }
   return family
 }

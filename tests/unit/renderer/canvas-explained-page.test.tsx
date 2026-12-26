@@ -14,7 +14,6 @@ import React from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
 import CanvasExplainedPage from '../../../src/renderer/components/CanvasExplainedPage'
-import FeatureGuidePage from '../../../src/renderer/components/FeatureGuidePage'
 import { APP_KNOWLEDGE_SECTIONS } from '../../../src/shared/app-knowledge'
 import { trainingSteps, SECTION_LABELS } from '../../../src/renderer/training-steps'
 
@@ -202,94 +201,5 @@ describe('training step: canvas-explained', () => {
     const triggers = (step!.howToTrigger ?? []).map((t) => t.value).join(' ')
     expect(triggers).toContain('Canvas Explained card')
     expect(triggers).toContain('View Canvas Explained')
-  })
-})
-
-// ── The alternate route (owner request): the guide EMBEDS the page ───────────
-// The front-page card exists only inside an open session's canvas pane; the
-// Feature Guide is global and must open the same page with zero sessions open.
-describe('FeatureGuidePage: alternate route into Canvas Explained', () => {
-  const onNavigateToSessions = vi.fn()
-
-  function renderGuide(): void {
-    act(() => {
-      root.render(<FeatureGuidePage onNavigateToSessions={onNavigateToSessions} />)
-    })
-  }
-
-  function click(el: Element | null): void {
-    expect(el, 'expected element to click').toBeTruthy()
-    act(() => {
-      el!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
-    })
-  }
-
-  it('offers View Canvas Explained on the canvas-explained card', () => {
-    renderGuide()
-    click(container.querySelector('[data-ux-id="rail-integrations"]'))
-    const card = container.querySelector('[data-ux-id="card-canvas-explained"]')
-    expect(card).toBeTruthy()
-    const affordance = card!.querySelector('[data-ux-id="view-canvas-explained"]')
-    expect(affordance).toBeTruthy()
-    expect(affordance!.textContent).toBe('View Canvas Explained')
-    // Only that card carries the door — it is a route, not a card decoration.
-    expect(container.querySelectorAll('[data-ux-id="view-canvas-explained"]')).toHaveLength(1)
-  })
-
-  it('clicking it swaps the content area to the Explained page while the rail stays', () => {
-    renderGuide()
-    click(container.querySelector('[data-ux-id="rail-integrations"]'))
-    click(container.querySelector('[data-ux-id="view-canvas-explained"]'))
-    expect(container.querySelector('[data-testid="canvas-explained-page"]')).toBeTruthy()
-    const h2s = Array.from(container.querySelectorAll('h2')).map((h) => h.textContent)
-    expect(h2s).toContain('The artefact')
-    // An embed, not a navigation away: the guide's rail is still there.
-    expect(container.querySelector('[data-ux-id="rail"]')).toBeTruthy()
-    expect(container.querySelector('[data-ux-id="card-canvas-explained"]')).toBeNull()
-  })
-
-  it('the Explained page’s Home control returns to the guide card list', () => {
-    renderGuide()
-    click(container.querySelector('[data-ux-id="rail-integrations"]'))
-    click(container.querySelector('[data-ux-id="view-canvas-explained"]'))
-    click(container.querySelector('[data-testid="canvas-explained-home"]'))
-    expect(container.querySelector('[data-testid="canvas-explained-page"]')).toBeNull()
-    expect(container.querySelector('[data-ux-id="card-canvas-explained"]')).toBeTruthy()
-    // The embed never rides the session-navigation callbacks.
-    expect(onNavigateToSessions).not.toHaveBeenCalled()
-  })
-
-  it('search outranks the open embed, and clearing the query returns to it', () => {
-    renderGuide()
-    click(container.querySelector('[data-ux-id="rail-integrations"]'))
-    click(container.querySelector('[data-ux-id="view-canvas-explained"]'))
-    expect(container.querySelector('[data-testid="canvas-explained-page"]')).toBeTruthy()
-
-    // Type into the header search — React reads controlled-input changes off
-    // the native `input` event, so set the value via the prototype setter.
-    const search = container.querySelector('[data-ux-id="search"]') as HTMLInputElement
-    expect(search).toBeTruthy()
-    const setValue = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!
-    act(() => {
-      setValue.call(search, 'canvas')
-      search.dispatchEvent(new Event('input', { bubbles: true }))
-    })
-
-    // Typing must always show results: the embed yields to search…
-    expect(container.querySelector('[data-testid="canvas-explained-page"]')).toBeNull()
-    expect(container.querySelector('[data-ux-id="card-canvas-explained"]')).toBeTruthy()
-
-    // …and clearing the query hands the content area back to the embed.
-    click(Array.from(container.querySelectorAll('button')).find((b) => b.textContent === 'Clear') ?? null)
-    expect(container.querySelector('[data-testid="canvas-explained-page"]')).toBeTruthy()
-  })
-
-  it('a rail click while the Explained page is open closes it instead of going dead', () => {
-    renderGuide()
-    click(container.querySelector('[data-ux-id="rail-integrations"]'))
-    click(container.querySelector('[data-ux-id="view-canvas-explained"]'))
-    click(container.querySelector('[data-ux-id="rail-getting-started"]'))
-    expect(container.querySelector('[data-testid="canvas-explained-page"]')).toBeNull()
-    expect(container.querySelector('[data-ux-id="card-session-options"]')).toBeTruthy()
   })
 })

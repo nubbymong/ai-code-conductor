@@ -78,7 +78,7 @@
       "parts": [
         {
           "file": "src/renderer/components/sidebar/SidebarNav.tsx",
-          "tour": "nav-logs"
+          "testid": "nav-logs"
         }
       ],
       "max": 1
@@ -146,7 +146,7 @@
           "do": "press",
           "target": {
             "file": "src/renderer/components/sidebar/SidebarNav.tsx",
-            "tour": "nav-logs"
+            "testid": "nav-logs"
           },
           "expect": {
             "file": "src/renderer/components/logs/ConversationList.tsx",
@@ -192,7 +192,7 @@
       "shows": [
         {
           "file": "src/renderer/components/GlobalLogsView.tsx",
-          "label": "Search conversations"
+          "testid": "logs-search"
         },
         {
           "file": "src/renderer/components/logs/ConversationList.tsx",
@@ -205,7 +205,7 @@
           "do": "type",
           "target": {
             "file": "src/renderer/components/GlobalLogsView.tsx",
-            "label": "Search conversations"
+            "testid": "logs-search"
           },
           "text": "refresh tokens",
           "aim": "type",

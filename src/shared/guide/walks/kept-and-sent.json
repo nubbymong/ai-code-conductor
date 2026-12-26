@@ -1,12 +1,204 @@
 {
   "name": "What is kept, what is sent",
   "group": "start",
-  "line": "Configs, transcripts and usage figures stay on this computer.",
+  "line": "Where your configs, transcripts and usage figures are kept.",
   "button": {
     "label": "Show Update Channel",
     "opens": {
       "settings": "general"
     }
   },
-  "steps": []
+  "words": "privacy kept sent data transcripts stored usage cost log folder updates channel local computer",
+  "sample": {
+    "setup": [
+      {
+        "do": "press",
+        "target": {
+          "file": "src/renderer/components/ResumeWindow.tsx",
+          "testid": "resume-window-resume"
+        },
+        "expect": [
+          {
+            "gone": {
+              "file": "src/renderer/components/ResumeWindow.tsx",
+              "testid": "resume-window"
+            }
+          },
+          {
+            "terminal": "accept edits on"
+          },
+          {
+            "gone": {
+              "file": "src/renderer/components/RestoringCover.tsx",
+              "testid": "restoring-overlay"
+            }
+          },
+          {
+            "gone": {
+              "file": "src/renderer/components/RestoringCover.tsx",
+              "testid": "restoring-cover"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "views": {
+    "kept": {
+      "parts": [
+        {
+          "file": "src/renderer/components/settings/LogsSettings.tsx",
+          "testid": "settings-logs"
+        }
+      ],
+      "pad": 12
+    },
+    "usage": {
+      "parts": [
+        {
+          "file": "src/renderer/components/settings/TokenomicsSettings.tsx",
+          "testid": "settings-tokenomics"
+        }
+      ],
+      "pad": 30
+    },
+    "log": {
+      "parts": [
+        {
+          "file": "src/renderer/components/SettingsPage.tsx",
+          "testid": "settings-open-logs"
+        }
+      ],
+      "pad": 130
+    },
+    "channel": {
+      "parts": [
+        {
+          "file": "src/renderer/components/SettingsPage.tsx",
+          "testid": "settings-statuses"
+        },
+        {
+          "file": "src/renderer/components/SettingsPage.tsx",
+          "uxid": "settings-ask-conductor-runs-on"
+        }
+      ],
+      "pad": 40
+    }
+  },
+  "steps": [
+    {
+      "title": "The update channel",
+      "says": "Update Channel picks which releases the app looks for, Stable only or Beta builds too.",
+      "words": "update updates channel stable beta releases check",
+      "view": [
+        "channel"
+      ],
+      "rest": "after",
+      "cut": true,
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/sidebar/SidebarNav.tsx",
+            "tour": "nav-settings"
+          },
+          "expect": {
+            "file": "src/renderer/components/SettingsPage.tsx",
+            "testid": "settings-statuses"
+          },
+          "leave": true
+        }
+      ]
+    },
+    {
+      "title": "Conversations kept here",
+      "says": "Transcripts indexes your conversations on this computer. Keep for says how long, Size how much.",
+      "words": "transcripts conversations kept stored how long size delete indexing",
+      "view": [
+        "kept"
+      ],
+      "rest": "after",
+      "shows": [
+        {
+          "file": "src/renderer/components/settings/LogsSettings.tsx",
+          "testid": "settings-logs-row-keep",
+          "with": [
+            {
+              "file": "src/renderer/components/settings/LogsSettings.tsx",
+              "testid": "settings-logs-row-size"
+            }
+          ]
+        }
+      ],
+      "acts": [
+        {
+          "do": "scroll",
+          "target": {
+            "file": "src/renderer/components/settings/LogsSettings.tsx",
+            "testid": "settings-logs-row-size"
+          },
+          "by": [
+            0,
+            120
+          ]
+        }
+      ]
+    },
+    {
+      "title": "The usage figures",
+      "says": "Tokenomics counts usage and cost here, from your sessions. Its switch turns that off.",
+      "words": "usage cost figures tokenomics counted switch off",
+      "view": [
+        "usage"
+      ],
+      "rest": "after",
+      "shows": [
+        {
+          "file": "src/renderer/components/settings/TokenomicsSettings.tsx",
+          "testid": "settings-tokenomics"
+        }
+      ],
+      "acts": [
+        {
+          "do": "scroll",
+          "target": {
+            "file": "src/renderer/components/settings/TokenomicsSettings.tsx",
+            "testid": "settings-tokenomics"
+          },
+          "by": [
+            0,
+            120
+          ]
+        }
+      ]
+    },
+    {
+      "title": "The app's own log",
+      "says": "Under App log, Open logs folder shows the folder where the app writes its log.",
+      "words": "log logs folder file debug",
+      "view": [
+        "log"
+      ],
+      "rest": "after",
+      "shows": [
+        {
+          "file": "src/renderer/components/SettingsPage.tsx",
+          "testid": "settings-open-logs"
+        }
+      ],
+      "acts": [
+        {
+          "do": "scroll",
+          "target": {
+            "file": "src/renderer/components/SettingsPage.tsx",
+            "testid": "settings-open-logs"
+          },
+          "by": [
+            0,
+            100
+          ]
+        }
+      ]
+    }
+  ]
 }

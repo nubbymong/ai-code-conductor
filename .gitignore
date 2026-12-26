@@ -104,3 +104,8 @@ helper/target/
 !helper/probes/*.ps1
 # The performance harness's process sampler (scripts/perf/README.md) is one too.
 !scripts/perf/*.ps1
+
+# The Feature Guide's recorded pictures, laid out before a build by
+# scripts/guide-walks/unpack.cjs from the packs of guide-walks.yml.
+src/renderer/public/guide-pictures/
+src/renderer/guide/pictures/

@@ -175,7 +175,7 @@ describe('an app profile', () => {
 
   it('not in the state (its week still ahead), parked, or in use: nothing read, its present view answered', async () => {
     writeCreds(P, Date.now() + HOUR)
-    held(P, 40, AHEAD())
+    held(P, 40, AHEAD(), Date.now() - HOUR)
     expect(await readUsageOnAsk({ source: 'profile', id: P })).toMatchObject({ ok: true, outcome: 'not-in-state', usage: { profileId: P } })
     // In the state from here: held again.
     held(P, 96, PAST())
@@ -188,6 +188,30 @@ describe('an app profile', () => {
     // No reading held at all: nothing to say is past its reset.
     h.sessions.clear()
     expect(await readUsageOnAsk({ source: 'profile', id: Q })).toMatchObject({ ok: true, outcome: 'not-in-state' })
+    expect(h.requests).toEqual([])
+  })
+
+  // 2.1.3-beta.45 (#904): a reading over 6 hours old is one to read again,
+  // its week still ahead or used up; in use or parked, never.
+  it('an old reading: read now, a used-up week too; in use or parked, nothing', async () => {
+    writeCreds(P, Date.now() + HOUR)
+    for (const percent of [40, 100]) {
+      held(P, percent, AHEAD(), Date.now() - 7 * HOUR)
+      _resetSnapshotsForTest()
+      _resetAskedReadsForTest()
+      h.requests = []
+      expect(await readUsageOnAsk({ source: 'profile', id: P }), String(percent)).toMatchObject({ ok: true, outcome: 'read' })
+      expect(h.requests).toEqual(['/api/oauth/usage'])
+    }
+    held(P, 40, AHEAD(), Date.now() - 7 * HOUR)
+    _resetSnapshotsForTest()
+    _resetAskedReadsForTest()
+    h.requests = []
+    h.sessions.set(P, ['s1'])
+    expect(await readUsageOnAsk({ source: 'profile', id: P })).toMatchObject({ ok: true, outcome: 'not-in-state' })
+    h.sessions.clear()
+    h.profiles = [{ ...h.profiles[0], active: false }]
+    expect(await readUsageOnAsk({ source: 'profile', id: P })).toMatchObject({ ok: true, outcome: 'not-in-state' })
     expect(h.requests).toEqual([])
   })
 
@@ -298,6 +322,22 @@ describe('a registry account: through the background check\'s own read', () => {
     for (const shown of [view(40, AHEAD(), t0), view(96, PAST(), t0, { source: 'live' }), view(96, PAST(), t0, { status: 'inactive' })]) {
       calls = source(shown, 'ok', null)
       expect(await readUsageOnAsk({ source: 'registry', id: ACCT }, t0 + 2 * ASKED_READ_FLOOR_MS)).toMatchObject({ ok: true, outcome: 'not-in-state' })
+      expect(calls).toEqual(['view'])
+    }
+  })
+
+  it('an old reading is read, a used-up one too; in use (a session\'s figure) or parked, nothing', async () => {
+    const t0 = Date.now()
+    for (const percent of [40, 100]) {
+      _resetAskedReadsForTest()
+      const calls = source(view(percent, AHEAD(), t0 - 7 * HOUR), 'ok', view(9, AHEAD(), t0, { source: 'read' }))
+      expect(await readUsageOnAsk({ source: 'registry', id: ACCT }, t0), String(percent)).toMatchObject({ ok: true, outcome: 'read' })
+      expect(calls).toEqual(['view', 'read 0', 'view'])
+    }
+    _resetAskedReadsForTest()
+    for (const shown of [view(40, AHEAD(), t0 - 7 * HOUR, { source: 'live' }), view(40, AHEAD(), t0 - 7 * HOUR, { status: 'inactive' }), view(40, AHEAD(), t0 - 6 * HOUR)]) {
+      const calls = source(shown, 'ok', null)
+      expect(await readUsageOnAsk({ source: 'registry', id: ACCT }, t0)).toMatchObject({ ok: true, outcome: 'not-in-state' })
       expect(calls).toEqual(['view'])
     }
   })
