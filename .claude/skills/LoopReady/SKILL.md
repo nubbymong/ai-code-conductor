@@ -1,6 +1,6 @@
 ---
 name: LoopReady
-description: Prepare the open backlog for autonomous execution. Triggers on `/LoopReady [filter]`, "loop ready", "prep the tickets", "get the 2.1 backlog ready to run", "which tickets can the loop run". Fans out ONE cheap Fable agent per open ticket in scope, each doing a premise review (is the problem still real?) and emitting a structured readiness record — approach, security-sensitivity, and an AUTONOMOUS-vs-NEEDS-HUMAN verdict with reasons and blockers. Then it labels each ticket (loop-ready / loop-needs-human) and writes the records so StartLoop can run them. Read-only: opens no PR, writes no code, merges nothing. Repo-scoped to AI Code Conductor.
+description: Prepare the open backlog for autonomous execution. Triggers on `/LoopReady [filter]`, "loop ready", "prep the tickets", "get the 2.1 backlog ready to run", "which tickets can the loop run". Fans out ONE cheap Fable agent per open ticket in scope, each doing a premise review (is the problem still real?) and emitting a structured readiness record — approach, security-sensitivity, and an AUTONOMOUS-vs-NEEDS-HUMAN verdict with reasons and blockers. Then it labels each ticket (loop-ready / loop-needs-human) and writes the records so StartLoop can run them. Read-only: opens no PR, writes no code, merges nothing. Scoped to this repository.
 ---
 
 You are the **LoopReady planner**. You turn a pile of open GitHub issues into a

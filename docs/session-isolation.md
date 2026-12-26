@@ -31,7 +31,7 @@ Creates `../ccc-wt/<session>` on `session/beta/<session>` branched from
 the branch and directory self-describing. Re-running is a no-op that reprints
 your existing worktree.
 
-**Under CCC (AI Code Conductor) the app chooses the directory.** The PTY
+**Under CCC the app chooses the directory.** The PTY
 environment carries `CCC_SESSION_WORKTREE` -- `../ccc-wt/<ccc-session>` -- and
 `claim` creates the worktree exactly there. That is the one path the Agent
 Canvas will serve, so a mockup written into your worktree renders by

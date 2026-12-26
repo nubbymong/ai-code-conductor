@@ -1,4 +1,4 @@
-# Contributing to AI Code Conductor
+# Contributing to AI Dev Conductor
 
 Thanks for your interest in contributing! This document covers setup, coding standards, and the PR process.
 

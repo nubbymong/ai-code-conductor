@@ -1,4 +1,4 @@
-# AI Code Conductor — User Guide
+# AI Dev Conductor — User Guide
 
 A task-oriented manual: *how do I…* for everyday use. For what the app does and the
 install instructions see [`README.md`](../README.md); for running a dev build
@@ -561,7 +561,7 @@ machine, with everything that runs there: **This computer** first, then every
 machine you added. **Simple** shows each card's head: its state and, in one
 line, its sessions and the CPU and memory in use there. A service or a machine
 that needs you shows why, and the button that mends it. **Advanced** opens every card:
-on This computer, the **AICC app** (its total, then main, window and GPU), its
+on This computer, **App** (its total, then main, window and GPU), its
 **Helper**, your **Sessions**, and the app's services beside them; on another
 machine, its **Helper** and its **Sessions**. The figures are read once, as the
 page opens (a machine whose link comes back while it is open is read then, and

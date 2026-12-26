@@ -1,4 +1,4 @@
-# AI Code Conductor — agent & contributor brief
+# AI Dev Conductor — agent & contributor brief
 
 Canonical instructions for any AI agent or contributor working in this repo. This
 is the cross-tool standard file (read by Claude Code via `@AGENTS.md` in
@@ -62,7 +62,7 @@ premise review in bulk (a cheap Fable fan-out) and labels each ticket
 `loop-ready` / `loop-needs-human`; `/StartLoop` re-checks the premise once more
 before spending real model budget executing it. See
 `.claude/skills/LoopReady/SKILL.md` and `.claude/skills/StartLoop/SKILL.md`. These
-are AI Code Conductor-only; they encode this repo's `beta` / session-guard /
+are this repository's own; they encode its `beta` / session-guard /
 ADR-009 / label conventions and are not the aai-core loop skills.
 
 ## Build & Run
@@ -158,11 +158,12 @@ RC-branch model (adopted with #89): `beta` is never frozen — features merge th
 - Promote to stable: desktop-test the released beta/rc build first (Beta cadence, rule 9) and put `desktop-tested` (or `runtime-validated`) on the promotion PR — that PR is the one place the `Desktop test gate` asks for a label; then merge `release/vX.Y.Z` → `main`, run the release workflow from `main` with `channel=stable`, then delete the release branch
 - **Targeted stable patch (ADR-027).** A patch to a qualified stable may carry its WP1 evidence forward instead of requalifying: cut `release/vX.Y.Z` from the previous stable's tag on `main`, commit `tests/wp1/carry-forward.json` declaring every non-neutral file changed since `boundHead` with named regression tests, an owner decision under `docs/wp1/` and the ADR-009 PR, and merge that PR into `main` as a merge commit (its parents must be the base and the PR head). Both the suite and the gate read the declaration only as committed. The candidate check judges it (only Markdown and the manifest may change under neutral paths; once a base has the rule, its gate files are frozen); the release gate's check 5 requires ci.yml's push run on the merge commit completed and its three Test jobs (one per OS) green, an ADR-009 PASS at the PR's final head, and the base tag the repository's latest published release, made by release.yml (author `github-actions[bot]`), on the base commit; on every stable cut the gate also reads the paths changed since `boundHead` from git itself, outside the suite. Caps: 16 files; in counted paths (outside `tests/`, `.github/` and two release scripts proven never packaged) 600 lines, no added line over 1000 characters and at most 64 KiB added, counted cumulatively from `boundHead`. Delete the file before the next qualified stable (the suite fails until it is gone)
 - Changelog is generated from `src/renderer/changelog.ts` (single source; also drives the in-app "What's New" modal). Before a release, add the version's entry there, run `npm run changelog` to refresh `CHANGELOG.md`, and commit both. `release.js` already syncs the version line; the release workflow auto-populates the GitHub release notes from the same file (`scripts/gen-changelog.js --notes <version>`) — no hand-pasting. CI (`Changelog in sync`) fails on drift
+- **Guide pictures** are recorded and accepted after the version and the changelog, or the release gate refuses the cut: [scripts/guide-walks/README.md](scripts/guide-walks/README.md)
 - **User-facing surface sweep — required before any release.** The changelog is not the only thing a user reads, and the others have no CI guard, so they drift silently: beta.15 shipped with a README describing features that were never built, and a tips library whose newest entry predated the Agent Canvas, the Feature Guide and pages-as-tabs by two months. For every feature added or changed since the last release, walk this list and either update the surface or record that it needs nothing:
   - `src/renderer/changelog.ts` — What's New + `CHANGELOG.md` (CI-guarded, the only one that is)
   - `src/shared/app-knowledge.ts` — the Feature Guide reference AND what "Ask Conductor" knows; **add a known-issues entry for anything shipping with a live workaround**, so users are not left believing a bug has no fix
   - `src/renderer/tips-library.ts` — a tip for anything discoverable that a user would not find alone; delete tips for removed features
-  - the guided tour + Feature Guide cards — a new page or panel that no card mentions is invisible
+  - the setup + the Feature Guide cards — a new page or panel that no card mentions is invisible
   - `README.md` — screenshots included; a shot of a superseded UI is worse than none
   - the feature map — run `npm run feature-map:page` and render `.ccc-canvas/feature-map/index.html` on the Agent Canvas (the `agent-canvas` skill); its "nothing explains it" report lists the elements that need a tip, a line of guide text, a card or a tour step (`docs/agent-conventions.md`, "Feature map")
   - the release notes in `src/renderer/changelog.ts` — name the CVE (or GHSA) id of every publicly known runtime vulnerability the release fixes, dependency ones included
