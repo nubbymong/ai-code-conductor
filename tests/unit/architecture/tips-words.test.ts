@@ -150,6 +150,7 @@ const TABLE_ROWS: ReadonlyArray<[why: string, lines: string[]]> = [
   ['public model-pricing table', ['Model pricing']],
   ["the app's own list of models", ['Model list']],
   ['Sentinel (off by default)', ['Sentinel']],
+  ["Ask Conductor's answer in place", ['Ask Conductor']],
   ["Codex's own usage check", ['Codex usage check']],
   ["Codex's own model list", ['Codex usage check']],
   ['claude.ai sign-in', ['claude.ai']],
@@ -219,6 +220,27 @@ describe('the network tip says every row of the table in PRIVACY.md', () => {
     for (const [words] of TABLE_ROWS) expect(rows.filter(([, why]) => why.includes(words)).length, words).toBe(1)
     const rowLines = new Set(TABLE_ROWS.flatMap(([, l]) => l))
     expect([...lines.keys()].filter((l) => !rowLines.has(l) && !(l in LINES_WITHOUT_A_ROW))).toEqual([])
+  })
+})
+
+// ── PRIVACY.md and a question answered in place (2.1.3-beta.45) ─────────
+
+describe('PRIVACY.md names a question answered in place wherever it says what runs and what is sent', () => {
+  const flat = readFileSync(join(__dirname, '../../../PRIVACY.md'), 'utf8').replace(/\s+/g, ' ')
+
+  it('among the runs on an account before which your AGENTS.md is copied into it', () => {
+    expect(flat).toContain("(a session, a code review, Sentinel's analysis, a question Ask Conductor answers in place or an Insights report) the app also copies your `AGENTS.md`")
+    expect(flat).toContain("it is never used for a code review, Sentinel's analysis or a question Ask Conductor answers in place")
+  })
+
+  it('in its row: what is sent, what each program adds, and that no conversation is kept', () => {
+    expect(flat).toContain("It is sent your question, the paragraphs of the app's guide picked for it, the app's version, your system and which assistants are on.")
+    expect(flat).toContain("The program may add a short note of its own, such as the empty folder it runs in, and Codex also sends the `AGENTS.md` in its account's folder")
+    expect(flat).toContain('keeps no conversation of it')
+  })
+
+  it('in the closing paragraph on what the list carries', () => {
+    expect(flat).toContain('apart from the question you type to Ask Conductor')
   })
 })
 
