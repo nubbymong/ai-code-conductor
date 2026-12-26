@@ -218,6 +218,21 @@ describe('a package with no way of its own', () => {
     expect(h.doc().journals).toEqual([])
   })
 
+  it('is ended at its program by the call a quit and a hard end make', async () => {
+    let program: AbortSignal | undefined
+    const h = await harness({
+      script: { 'login': (r) => new Promise((resolve) => { program = r.opts.signal; r.opts.signal?.addEventListener('abort', () => resolve({ spawnError: 'cancelled' })) }) },
+    })
+    const running = h.service.firstSignIn({ providerId: 'codex' }, 1)
+    await vi.waitFor(() => expect(program).toBeDefined())
+
+    h.service.stopFirstSignIns()
+
+    // At once, not when the sign-in's own wait ends: a hard end does not wait.
+    expect(program!.aborted).toBe(true)
+    expect(await running).toEqual({ ok: true, signIn: { outcome: 'given-up' } })
+  })
+
   it('is given up before its sign-in has started, and starts none', async () => {
     const h = await harness()
     const running = h.service.firstSignIn({ providerId: 'codex' }, 1)

@@ -20,15 +20,33 @@ describe('the quit teardown', () => {
 })
 
 describe('the exits that skip the quit teardown', () => {
-  it('end the installer and the sign-in by force too', () => {
-    const at = INDEX.indexOf('onHardExit(() => { stopAssistantRun')
-    expect(at, 'a hard-exit step of the setup').toBeGreaterThan(-1)
+  /** The step index.ts registers for the setup, run against these fakes. */
+  const setupStep = (fakes: Record<string, unknown>): void => {
+    const step = [...INDEX.matchAll(/onHardExit\(\(\) => \{/g)].map((m) => block(INDEX, m.index)).find((source) => source.includes('stopAssistantRun'))
+    expect(step, 'a hard-exit step of the setup').toBeDefined()
+    runCut<() => void>(step!.slice('onHardExit('.length), fakes)()
+  }
+
+  it('end the installer, the sign-in terminal and a first sign-in run inside the app, then the kills still under way', () => {
     const ended: string[] = []
-    runCut<() => void>(`() => ${block(INDEX, at + 'onHardExit(() => '.length)}`, {
+    setupStep({
       stopAssistantRun: (now?: boolean) => { ended.push(`installer ${now === true}`) },
       stopSignInTerminals: (now?: boolean) => { ended.push(`sign-in terminals ${now === true}`) },
-    })()
-    expect(ended).toEqual(['installer true', 'sign-in terminals true'])
+      getAccountsService: () => ({ stopFirstSignIns: () => { ended.push('first sign-ins') } }),
+      flushPendingProviderCliKills: () => { ended.push('pending kills') },
+    })
+    expect(ended).toEqual(['installer true', 'sign-in terminals true', 'first sign-ins', 'pending kills'])
+  })
+
+  it('go on to the next where one of those fails', () => {
+    const ended: string[] = []
+    setupStep({
+      stopAssistantRun: () => { throw new Error('nothing to stop') },
+      stopSignInTerminals: () => { throw new Error('nothing to stop') },
+      getAccountsService: () => ({ stopFirstSignIns: () => { throw new Error('no accounts') } }),
+      flushPendingProviderCliKills: () => { ended.push('pending kills') },
+    })
+    expect(ended).toEqual(['pending kills'])
   })
 })
 
