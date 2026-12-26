@@ -8,7 +8,9 @@ that answers and asks the question there. The new parts are in
 `src/renderer/guide/` and `src/shared/guide/`; `FeatureGuidePage.tsx` is the
 frame. The cards, Overview, Reference, the search over every topic and the
 release history are gone from the page. The field and Ask Conductor compare
-words one way (`shared/guide/search.ts`).
+words one way (`shared/guide/search.ts`); the field keeps a feature only when
+its name, line or steps hold every word asked about. While a question is being
+answered a second one waits in the field, and Escape cancels the one asked here.
 
 Choices worth knowing:
 
@@ -30,10 +32,22 @@ Left for later pieces:
 - How the pictures reach a release (accept, fetch, the release gate).
 - `training-steps.ts` stays: `scripts/capture-training-screenshots.ts`, the
   feature map's judge and `tests/release/feature-map-page.ts`, the release-copy
-  tests and a few sentence tests still read it.
+  tests and a few sentence tests still read it. No app code does; its Canvas
+  Explained entry still names a route through the guide that is gone.
+- While a short second word is being typed, the list can be empty until the
+  word is whole, as it already is while the first one is.
 - Two onboarding sentences still say the full notes are in Feature Guide,
   What's New (`CommandBarStep.tsx`, `WhatsNewV2Step.tsx`). The notes are in
   Settings, About, View full changelog.
+
+After review:
+
+- The page tab is as wide as its name and never narrower than it was (136px).
+  Pinned tabs still give way first, so in a short strip a long page name takes
+  their names sooner.
+- "Your first config" rests its last step on the card, the tab and the strip
+  together, and "Session marks" rings the whole list on its first: both walks
+  are recorded again.
 
 ### Lines for the beta.45 entry
 
@@ -42,14 +56,19 @@ What is new:
 - The Feature Guide shows the app itself, step by step, in your theme.
 - Each feature's button opens the thing itself: its page, its Settings tab or
   its place in the sidebar or the session.
+- A page's tab shows its whole name, "Feature Guide" and "Orchestration
+  preview" included.
 
 App knowledge (changed here): the guide lists every feature whichever
 assistants you use; How it works opens its Machines entry; its field asks in
 place and Open as a session takes the question along; full release notes are in
-Settings, About; the Canvas Explained page is no longer in the guide.
+Settings, About; the Canvas Explained page is no longer in the guide; the page
+tab is never narrower than a set width and takes more for a long name.
 
 Tips (changed here): the Feature Guide tip says what the page holds; the Canvas
 Explained tip no longer sends people to the guide.
 
-README (changed here): the Feature Guide line. User guide (changed here): where
-it sent people to the guide's known issues, it says to ask in the Feature Guide.
+README (changed here): the Feature Guide line, and the three sentences that sent
+people to a part of the old guide. User guide (changed here): where it sent
+people to the guide's known issues, it says to ask in the Feature Guide; the
+width of the page tab.
