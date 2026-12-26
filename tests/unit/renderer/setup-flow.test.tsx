@@ -36,8 +36,8 @@ let assistantsAnswered = true
 vi.mock('../../../src/renderer/setup/useAssistants', () => ({
   useAssistants: () => ({ rows: assistantRows, ready: assistantRows.filter((r) => r.view.state === 'ready').map((r) => r.id), answered: assistantsAnswered, dialog: null, closeDialog() {}, press() {}, stop() {}, way() {} }),
 }))
-const switched = vi.fn(async (_ids: string[], _ready: Set<string>, _underWay?: Set<string>): Promise<{ ok: boolean }> => { order.push('switched'); return { ok: true } })
-vi.mock('../../../src/renderer/onboarding/save-provider-choice', () => ({ saveSwitchedOn: (ids: string[], ready: Set<string>, underWay?: Set<string>) => switched(ids, ready, underWay) }))
+const switched = vi.fn(async (_ids: string[], _ready: Set<string>, _underWay?: Set<string>, _unanswered?: Set<string>): Promise<{ ok: boolean }> => { order.push('switched'); return { ok: true } })
+vi.mock('../../../src/renderer/onboarding/save-provider-choice', () => ({ saveSwitchedOn: (ids: string[], ready: Set<string>, underWay?: Set<string>, unanswered?: Set<string>) => switched(ids, ready, underWay, unanswered) }))
 const launch = vi.fn((_config: any) => { order.push('launch'); return 'session-1' })
 vi.mock('../../../src/renderer/hooks/useLaunchConfig', async (actual) => ({ ...(await actual<object>()), useLaunchConfig: () => launch }))
 
@@ -222,6 +222,21 @@ describe('the end of the setup', () => {
     await next()
     expect(said()).toEqual([[['claude', 'codex'], ['claude'], ['codex']]])
   })
+
+  const look = (state: string, f1: string) => ({ ...OTHER, on: false, view: { state, f1, f2: '', lines: [], otherWays: [] } })
+
+  it.each([['still being looked at', look('looking', '')], ['that could not be checked', look('unchecked', 'Could not be checked')]])(
+    'leaves an assistant %s as it was saved, at Start and at the end', async (_what, other) => {
+      useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS, claudeEnabled: true }, isLoaded: true })
+      assistantRows = [READY, other]
+      await toFirst()
+      await next()
+      expect(switched.mock.calls.map((c) => [...(c[3] ?? [])])).toEqual([['codex']])
+      // No answer was given about it, so the end of the setup gives none either.
+      const s = useSettingsStore.getState().settings
+      expect([s.codexAnswered, s.codexEnabled]).toEqual([DEFAULT_SETTINGS.codexAnswered, DEFAULT_SETTINGS.codexEnabled])
+      expect(onDone).toHaveBeenCalledTimes(1)
+    })
 
   it('saves who is on at the end of a setup with no first session, too', async () => {
     useAppMetaStore.setState({ meta: { setupPage: 'name', setupSkipped: true } })

@@ -85,6 +85,13 @@ describe('leaving the page of assistants', () => {
     expect(saved().claudeEnabled).toBe(false)
   })
 
+  it('one whose look has not answered is not asked for at all: it stays as it was saved', async () => {
+    useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS, codexEnabled: true, codexAnswered: true } })
+    expect(await saveSwitchedOn(['claude', 'codex', 'made-up'] as never, new Set(['claude']) as never, new Set() as never, new Set(['codex']) as never)).toEqual({ ok: true })
+    expect(asked()).toEqual(['claude:true', 'made-up:false'])
+    expect(saved().codexEnabled).toBe(true)
+  })
+
   it('with nothing ready nothing is saved: there is nothing to say', async () => {
     expect(await run(both, [])).toEqual({ ok: true })
     expect(setEnabled).not.toHaveBeenCalled()

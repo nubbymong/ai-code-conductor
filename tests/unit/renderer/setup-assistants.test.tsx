@@ -566,6 +566,42 @@ describe('leaving page 1 while something of the other assistant is under way', (
   })
 })
 
+describe('leaving page 1 while the other assistant has not answered', () => {
+  const signedIn = { id: 'a1', providerId: 'claude', identityId: 'i1', lifecycle: 'active', isProviderDefault: true, isReviewerDefault: false, authMethod: 'browser', providerLabel: 'jane@example.com', lastKnownAuthState: 'signed-in', operationalState: 'ready', identityAssurance: 'user-asserted', realmLifecycle: 'active', external: false, unverified: false, legacyLinked: false }
+  beforeEach(() => {
+    nowIs('claude', found('claude'))
+    accounts = [signedIn]
+  })
+  /** The look for Codex answers `answer`; every other look answers as usual. */
+  const codexLook = (answer: () => Promise<unknown>) => providerAccounts.discover.mockImplementation(((id: Id) => (id === 'codex'
+    ? answer()
+    : Promise.resolve({ ok: true, installation: { ...present[id], lastCheckedAt: ++clock }, pathHint: undefined }))) as any)
+  const looked = (over: Record<string, unknown>) => () => Promise.resolve({ ok: true, installation: installation('codex', { ...over, lastCheckedAt: ++clock }) })
+
+  it.each([
+    ['still runs', () => new Promise(() => {}), 'looking'],
+    ['did not answer in time', looked({ discoveryState: 'error' }), 'unchecked'],
+    ['did not run at all', () => Promise.resolve({ ok: false, code: 'internal', message: 'No.' }), 'missing'],
+  ])('a look that %s leaves it as it was saved', async (_what, answer, shown) => {
+    codexLook(answer as () => Promise<unknown>)
+    await open()
+    expect(state('codex')).toBe(shown)
+    await press('setup-next')
+    expect(providerAccounts.setEnabled.mock.calls).toEqual([['claude', true]])
+    expect(onNext).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ['not installed', looked({ discoveryState: 'missing' })],
+    ['a program that did not run', looked({ discoveryState: 'invalid' })],
+  ])('an answer of %s switches it off', async (_what, answer) => {
+    codexLook(answer)
+    await open()
+    await press('setup-next')
+    expect(providerAccounts.setEnabled.mock.calls).toEqual([['claude', true], ['codex', false]])
+  })
+})
+
 describe('Skip for now', () => {
   it('is off as it stands', async () => {
     const real = await vi.importActual<typeof import('../../../src/renderer/setup/skip-for-now')>('../../../src/renderer/setup/skip-for-now')
