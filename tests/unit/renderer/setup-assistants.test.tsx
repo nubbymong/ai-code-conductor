@@ -605,6 +605,62 @@ describe('leaving page 1 while the other assistant has not answered', () => {
   })
 })
 
+describe('the box of a failed install on Windows', () => {
+  /** What Windows PowerShell printed for a host that could not be reached, as main sends the lines of a run. */
+  const RECORDED = [
+    'irm : Unable to connect to the remote server',
+    'At line:1 char:24',
+    '+ $failed = $true; try { irm https://claude.ai/install.ps1 | iex; $fail ...',
+    '+                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~',
+    '    + CategoryInfo          : InvalidOperation: (System.Net.HttpWebRequest:HttpWebRequest) [Invoke',
+    '   -RestMethod], WebException',
+    '    + FullyQualifiedErrorId : WebCmdletWebResponseException,Microsoft.PowerShell.Commands.InvokeRe',
+    '   stMethodCommand',
+  ]
+  const GERMAN = [
+    'irm : Die Verbindung mit dem Remoteserver kann nicht hergestellt werden.',
+    'In Zeile:1 Zeichen:24',
+    '+ $failed = $true; try { irm https://claude.ai/install.ps1 | iex; $fail ...',
+    '+                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~',
+    '    + CategoryInfo          : InvalidOperation: (System.Net.HttpWebRequest:HttpWebRequest) [Invoke',
+    '   -RestMethod], WebException',
+  ]
+  const failedWith = async (lines: string[]) => {
+    await open()
+    await press('assistant-action-claude')
+    for (const line of lines) await emit(listeners.line, { providerId: 'claude', line })
+    await emit(listeners.ended, { providerId: 'claude', outcome: 'not-found' })
+    await flush()
+    expect(state('claude')).toBe('failed')
+    return text('assistant-output-claude')
+  }
+  const box = (lines: string[]) => [`> ${LINE.claude}`, ...lines].join('\n')
+  afterEach(() => { (globalThis as any).window.electronPlatform = 'win32' })
+
+  it('has the command and the error\'s own words: not where in the command it stands', async () => {
+    expect(await failedWith(RECORDED)).toBe(box([RECORDED[0]]))
+  })
+
+  it('goes by the form of a line, so another language reads the same', async () => {
+    expect(await failedWith(GERMAN)).toBe(box([GERMAN[0]]))
+  })
+
+  it('keeps what the program says before and after, and a line of its own that ends in numbers', async () => {
+    const lines = ['Downloading the installer', 'The server answered at 10.0.0.1:443: 502', '  and no more', ...RECORDED, '  Cleaning up', 'The install did not finish']
+    expect(await failedWith(lines)).toBe(box(['Downloading the installer', 'The server answered at 10.0.0.1:443: 502', '  and no more', RECORDED[0], '  Cleaning up', 'The install did not finish']))
+  })
+
+  it('shows the lines as they came when nothing else would be left', async () => {
+    expect(await failedWith(RECORDED.slice(1))).toBe(box(RECORDED.slice(1)))
+  })
+
+  it('keeps every line on another system', async () => {
+    ;(globalThis as any).window.electronPlatform = 'linux'
+    const lines = ['+ curl -fsSL https://claude.ai/install.sh', 'curl: (6) Could not resolve host: claude.ai']
+    expect(await failedWith(lines)).toBe(box(lines))
+  })
+})
+
 describe('Skip for now', () => {
   it('is off as it stands', async () => {
     const real = await vi.importActual<typeof import('../../../src/renderer/setup/skip-for-now')>('../../../src/renderer/setup/skip-for-now')
