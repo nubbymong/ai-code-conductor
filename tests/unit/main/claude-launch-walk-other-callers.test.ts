@@ -222,4 +222,3 @@ describe('the path IPC.CLI_PATH answers', () => {
     expect(h.walksInPlace).toEqual([])
   })
 })
-

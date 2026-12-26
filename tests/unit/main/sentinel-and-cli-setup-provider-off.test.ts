@@ -210,4 +210,3 @@ describe("Sentinel's Claude runs are Claude Code in use while they run", () => {
     expect(s.sentinelClaudeRunsInFlight()).toBe(0)
   })
 })
-
