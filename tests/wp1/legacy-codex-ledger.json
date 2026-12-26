@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "1e6d83546833c942c1cc983a927adf1a464fb6b84e95b97e214d23f27911ab70",
-  "manifestHead": "3db642ca9247076bf29b42ce2a13774eb0e0ffa6",
+  "manifestPathDigest": "7de492e584acba96c341df8d6b3417848e890c6fa7638910510d72c0db607d7e",
+  "manifestHead": "35dc1ca1687818267be2e05ad31b7d77e79436e3",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -7106,19 +7106,6 @@
       "note": "P04: CODEX_HOME is the account folder in the data dir; the VM user's own .codex is only listed read-only"
     },
     {
-      "path": "tests/e2e/codex-reconfirm-upgrade.spec.ts",
-      "predicates": [
-        "P01",
-        "P04",
-        "P05",
-        "P13"
-      ],
-      "category": "TEST",
-      "disposition": "added",
-      "evidence": "WP2 reconfirm (owner decision 2026-09-26, U1): the real-app upgrade walk: three upgraders from an earlier build with no codexAnswered (Claude only, Codex only, both); the earlier codexEnabled never carries over, No cannot be chosen while Claude Code is off, and closing before answering asks again (WP1.5, WP1.60); 2.1.3-beta.42 (issue 825): the question comes before the release notes, and the spec runs in the Snap e2e job as well as on a test VM; tests/e2e/codex-reconfirm-upgrade.spec.ts; docs/wp1/owner-decisions-2026-09-26.md; WP2 P2 review round 1: each absence is asserted only once the app shows uncovered, and every launch sets CODEX_HOME to an empty folder of the run's own, so the VM's ~/.codex is never read (WP1.5); tests/e2e/codex-reconfirm-upgrade.spec.ts; WP2 PR 3 P3.16a main track (WP1.68): launches with the isolated environment (a home inside its data dir); tests/unit/e2e-isolated-env.test.ts",
-      "note": "the P05 hits are its codexEnabled seeds and assertions; the P04 hits set CODEX_HOME to the run's own empty folder (isolation, not a resolver)"
-    },
-    {
       "path": "tests/e2e/codex-right-press.spec.ts",
       "predicates": [
         "P01",
@@ -7170,8 +7157,8 @@
         "P13"
       ],
       "category": "TEST",
-      "disposition": "replace",
-      "evidence": "WP1.58: adapted for the WP2 reconfirm (owner decision 2026-09-26): the seed answers the one-time Codex question (codexAnswered), so the release notes still hand over to the resume prompt as this spec pins; nothing else changed; part of the e2e gate (docs/wp1/evidence/mode-matrix.md); tests/e2e/first-launch-whats-new.spec.ts; WP2 PR 3 P3.16a main track (WP1.68): launches with the isolated environment (a home inside its data dir); tests/unit/e2e-isolated-env.test.ts",
+      "disposition": "delete",
+      "evidence": "2.1.3-beta.45 after an update: the pages it walked went with the two after-update pages (WP1.60); tests/e2e/update-flow.spec.ts",
       "note": ""
     },
     {
@@ -7360,6 +7347,16 @@
       "note": "P04: CODEX_HOME is the spec's own empty folder in its data dir for the app, and the account folder for the CLI's made-up-key sign-in (isolation, not a resolver)"
     },
     {
+      "path": "tests/e2e/update-flow.spec.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.45 after an update: the upgrade row of the mode matrix, a saved Codex config nobody was asked about is used with no question (WP1.5, WP1.60); tests/e2e/update-flow.spec.ts",
+      "note": ""
+    },
+    {
       "path": "tests/e2e/update-keeps-sessions.spec.ts",
       "predicates": [
         "P04",
@@ -7380,17 +7377,6 @@
       "disposition": "added",
       "evidence": "2.1.3-beta.43 lane WEBS43: a real update from the published 2.1.3-beta.42 on a runner with made-up web sign-ins, one of them in a Codex account's browser storage, each read again in the new version; Codex is named only by that storage and its row names, and no provider is compared, run or changed (WP1.68); tests/e2e/web-signin-update.spec.ts",
       "note": ""
-    },
-    {
-      "path": "tests/e2e/whats-new-stamped-ahead.spec.ts",
-      "predicates": [
-        "P05",
-        "P13"
-      ],
-      "category": "TEST",
-      "disposition": "added",
-      "evidence": "new row for an earlier spec (2.1.3-beta.42 lane WAIT42 PR 7, issue 825): the one-time question about Codex now comes before the release notes, so the seed answers it (codexAnswered, Codex off) and the notes are what the spec reads; the Snap e2e job runs it from this release; no Codex code path is added (WP1.68); tests/e2e/whats-new-stamped-ahead.spec.ts; tests/unit/scripts/snap-e2e-job.test.ts",
-      "note": "P05 and P13: its codexEnabled and codexAnswered seeds; nothing here starts Codex"
     },
     {
       "path": "tests/fixtures/codex-rollouts/malformed.jsonl",
@@ -16551,6 +16537,17 @@
       "category": "TEST",
       "disposition": "added",
       "evidence": "2.1.3-beta.45 after an update: the rows left to finish, an assistant switched off among them (WP1.34, WP1.60); tests/unit/renderer/update-finish-rows.test.ts",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/renderer/update-flow.test.tsx",
+      "predicates": [
+        "P05",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.45 after an update: the pages as one turn, the machine rows, and an assistant switched on only where it was used and never answered (WP1.5, WP1.34, WP1.60); tests/unit/renderer/update-flow.test.tsx",
       "note": ""
     },
     {
