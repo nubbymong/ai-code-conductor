@@ -541,6 +541,9 @@ async function drive(kind: Kind, k: number, moment: Moment): Promise<void> {
       })
       await kind.start(id)
       expect(kept, 'the shown tab took the kept session over').not.toBeNull()
+      // The kill left the kept session's status file, and the take-over reads it and takes it away off the main thread
+      // (status-file.ts showKeptStatus): waited for, so the point reads the same on every system.
+      await vi.waitFor(() => expect(fs.existsSync(statusFile(id))).toBe(false))
       at('takenOver')
     }
     check()
