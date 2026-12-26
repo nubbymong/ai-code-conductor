@@ -31,7 +31,9 @@ and opens a plain terminal on the machine, in the session’s place.
 `switch-account` opens Accounts before its first step: the list shows a Codex
 account’s week only once that page has read it. The sample Claude Code reports
 the account of the home it is started with, so after the switch the strip shows
-the new account’s own limits.
+the new account’s own limits. No sample session runs on the second Codex
+account, so its sample history says what its week has used, beside each token
+count as the CLI writes it, and the list shows its share and hours.
 
 **ADR-009 note.** New code runs on a hosted runner only: it downloads pinned
 files, imports a Linux, writes the runner's hosts file and an ssh key, stops
