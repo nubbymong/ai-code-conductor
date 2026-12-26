@@ -11,8 +11,8 @@ still to come.
 file under `scripts/guide-walks/states`: tips (tips are on and the others are
 already seen, so the walk's own tips show in order) and Sentinel (it is on, the
 installed versions count as checked so nothing runs at the start, and it holds
-one made-up warning, worded as the app's own tests word it). Everything on
-screen is made up: the accounts, sessions, usage figures, reports, memory files,
+one made-up warning, whose quoted line is the one the app's own tests use).
+Everything on screen is made up: the accounts, sessions, usage figures, reports, memory files,
 the note and the finding.
 
 **Where the words differ from the plan.** The line of "What is kept, what is

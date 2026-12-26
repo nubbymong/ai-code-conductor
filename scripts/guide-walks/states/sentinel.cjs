@@ -1,7 +1,7 @@
 // The Sentinel walk needs a check that has found something: Sentinel is
 // switched on, and its own state file says the installed versions are checked
 // (so no analysis runs at the start) with one made-up warning about a Claude
-// Code release, worded as the app's own tests word it.
+// Code release. Its quoted line is the one the app's own tests use.
 'use strict'
 
 const fs = require('fs')
