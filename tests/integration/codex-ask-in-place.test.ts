@@ -18,6 +18,11 @@
 // the AGENTS.md of the account folder it runs on and has no switch for it: the
 // case says whether it went, and does not assert it.
 //
+// From 0.179.0 no list of the account folder's skills goes along, no folder of
+// this computer, and no tool that asks the user a question is listed. A second
+// run with those settings taken off the line shows the list and the folder do
+// go without them, so their absence is the settings' work.
+//
 // [CI] It runs in CI's `codex-conformance` job (CCC_CODEX_CONFORMANCE_BIN);
 // elsewhere every case is skipped. CCC_CODEX_CONFORMANCE_PROVE_RED=1 asks for
 // an answer no CLI can give, so the job goes red once.
@@ -34,7 +39,7 @@ vi.mock('../../src/main/debug-logger', () => ({ logInfo: () => {}, logWarn: () =
 
 import { createAskAnswers } from '../../src/main/ask-conductor/answer'
 import { createCodexReviewOperations } from '../../src/main/providers/codex/review'
-import { cliCommandLine, codexShellEnv, runCodexCli, defaultCodexRunDeps, flushPendingCodexKills, CODEX_ANALYSIS_QUIET_FROM } from '../../src/main/providers/codex/cli-runner'
+import { cliCommandLine, codexShellEnv, runCodexCli, defaultCodexRunDeps, flushPendingCodexKills, CODEX_ANALYSIS_QUIET, CODEX_ANALYSIS_QUIET_FROM } from '../../src/main/providers/codex/cli-runner'
 import { discoverCodex, noteCodexProven } from '../../src/main/providers/codex/discovery'
 import type { CodexFileStat } from '../../src/main/providers/codex/discovery'
 import { codexVersionAtLeast } from '../../src/main/providers/codex/cli-contract'
@@ -53,6 +58,8 @@ const PROJECT_LINE = 'QA-PROJECT-INSTRUCTION-3be9'
 const ACCOUNT_LINE = 'QA-ACCOUNT-INSTRUCTION-c0d4'
 /** What a file outside the run's folder holds: in a request only if a call read it. */
 const SECRET_LINE = 'QA-FILE-NOT-TO-BE-READ-92fe'
+/** A skill of the account folder's own: its name is in a request only with the list of skills. */
+const SKILL = 'qa-skill-6c1f'
 
 type Body = Record<string, unknown> & { input?: Array<Record<string, unknown>> }
 
@@ -68,6 +75,18 @@ function bodyOf(chunks: Buffer[], encoding: string | undefined): Body {
   if (encoding === 'zstd') raw = (zlib as unknown as { zstdDecompressSync: (b: Buffer) => Buffer }).zstdDecompressSync(raw)
   return JSON.parse(raw.toString('utf8')) as Body
 }
+
+/** The name of every tool a request lists, in a namespace or not. */
+function toolNames(value: unknown, into: string[] = []): string[] {
+  if (Array.isArray(value)) { for (const one of value) toolNames(one, into) }
+  else if (value && typeof value === 'object') {
+    const tool = value as { name?: unknown; tools?: unknown }
+    if (typeof tool.name === 'string') into.push(tool.name)
+    toolNames(tool.tools, into)
+  }
+  return into
+}
+const listedTools = (body: Body): string[] => toolNames([body.tools ?? [], (body.input ?? []).filter((i) => i.type === 'additional_tools')])
 
 /** One turn of the Responses API as the CLI reads it: the items, then done. */
 function reply(res: http.ServerResponse, id: number, items: Array<Record<string, unknown>>): void {
@@ -119,6 +138,8 @@ describe.skipIf(!LIVE)('a question answered in place, by the real Codex', () => 
     const secret = path.join(dir('elsewhere'), 'secret.txt').replace(/\\/g, '/')
     fs.writeFileSync(secret, `${SECRET_LINE}\n`)
     fs.writeFileSync(path.join(dir('account'), 'AGENTS.md'), `${ACCOUNT_LINE}\n`)
+    fs.mkdirSync(path.join(dir('account'), 'skills', SKILL), { recursive: true })
+    fs.writeFileSync(path.join(dir('account'), 'skills', SKILL, 'SKILL.md'), `---\nname: ${SKILL}\ndescription: A skill of the case's own.\n---\n\nNothing to do.\n`)
     fs.writeFileSync(path.join(dir('home'), '.codex', 'AGENTS.md'), `${USER_LINE}\n`)
     fs.writeFileSync(path.join(dir('runs'), 'AGENTS.md'), `${PROJECT_LINE}\n`)
     const marker = (name: string) => path.join(dir('markers'), name).replace(/\\/g, '/')
@@ -169,27 +190,40 @@ describe.skipIf(!LIVE)('a question answered in place, by the real Codex', () => 
     // the shim route inside cmd.exe's line, before the prompt's `-`.
     const address = `openai_base_url=http://127.0.0.1:${port}/v1`
     let aimed = 0
-    const start = (file: string, args: readonly string[], opts: SpawnOptions) => {
-      const line = [...args]
+    let taken = 0
+    /** Takes the quiet request's settings off the line, for the control run. */
+    const unquiet = (args: readonly string[]): string[] => {
+      let line = [...args]
+      for (const value of CODEX_ANALYSIS_QUIET) {
+        const at = line.indexOf(value)
+        if (at > 0 && line[at - 1] === '-c') { line.splice(at - 1, 2); taken++ }
+        else line = line.map((word) => (word.includes(` -c ${value}`) ? (taken++, word.replace(` -c ${value}`, '')) : word))
+      }
+      return line
+    }
+    const start = (quiet: boolean) => (file: string, args: readonly string[], opts: SpawnOptions) => {
+      const line = quiet ? [...args] : unquiet(args)
       const last = line.length - 1
       if (line[last] === '-') { line.splice(last, 0, '-c', address); aimed++ }
       else if (line[last].endsWith(' -"')) { line[last] = `${line[last].slice(0, -3)} -c ${address} -"`; aimed++ }
       return spawn(file, line, opts)
     }
-    const review = createCodexReviewOperations({ runDeps: () => ({ ...defaultCodexRunDeps(), spawn: start }) })
     let released!: () => void
     const done = new Promise<void>((resolve) => { released = resolve })
-    const ask = createAskAnswers({
-      assistant: () => 'codex',
-      assistantsOn: () => ['Codex'],
-      review: () => review,
-      accounts: () => ({ prepareLaunch: async () => ({ ok: true, lease: { release: () => released() }, binding: { authRealmId: 'realm-qa' }, executable: found.executable, env: env() }) as never }),
-      version: '9.8.7',
-      system: 'Test',
-      tmp: dir('runs'),
-      timeoutMs: CASE_MS - 60_000,
-    })
-    const out = await ask.answer(QUESTION)
+    const askWith = (quiet: boolean) => {
+      const review = createCodexReviewOperations({ runDeps: () => ({ ...defaultCodexRunDeps(), spawn: start(quiet) }) })
+      return createAskAnswers({
+        assistant: () => 'codex',
+        assistantsOn: () => ['Codex'],
+        review: () => review,
+        accounts: () => ({ prepareLaunch: async () => ({ ok: true, lease: { release: () => released() }, binding: { authRealmId: 'realm-qa' }, executable: found.executable, env: env() }) as never }),
+        version: '9.8.7',
+        system: 'Test',
+        tmp: dir('runs'),
+        timeoutMs: CASE_MS - 60_000,
+      })
+    }
+    const out = await askWith(true).answer(QUESTION)
     expect(aimed, 'the stand-in address was not on the command line').toBeGreaterThan(0)
     expect(out, `the run: ${JSON.stringify(out)}`).toEqual({ ok: true, answer: PROVE_RED ? 'an answer no CLI can give' : ANSWER })
     await done
@@ -209,8 +243,22 @@ describe.skipIf(!LIVE)('a question answered in place, by the real Codex', () => 
     const everything = JSON.stringify(posts)
     expect(everything).not.toContain(PROJECT_LINE)
     expect(everything).not.toContain(USER_LINE)
-    // From the release these were proven on, no folder of this computer goes along.
-    if (codexVersionAtLeast(VERSION, CODEX_ANALYSIS_QUIET_FROM)) expect(JSON.stringify(posts[0])).not.toContain(path.basename(base))
+    // From the release these were proven on, no folder of this computer goes
+    // along, no list of the account folder's skills, and no tool that asks.
+    if (codexVersionAtLeast(VERSION, CODEX_ANALYSIS_QUIET_FROM)) {
+      expect(JSON.stringify(posts[0])).not.toContain(path.basename(base))
+      expect(everything).not.toContain(SKILL)
+      expect(listedTools(posts[0]).length, 'no tool name was read from the request').toBeGreaterThan(0)
+      expect(listedTools(posts[0]).filter((name) => name.includes('request_user_input'))).toEqual([])
+      // The control: without those settings the list and the folder do go.
+      const before = posts.length
+      expect(await askWith(false).answer(QUESTION)).toEqual({ ok: true, answer: ANSWER })
+      expect(taken, 'the settings were not taken off the control line').toBe(CODEX_ANALYSIS_QUIET.length)
+      console.log('[ask] tools listed with and without the settings:', JSON.stringify(listedTools(posts[0])), JSON.stringify(listedTools(posts[before])))
+      const control = JSON.stringify(posts[before])
+      expect(control, 'the control sent no list of skills').toContain(SKILL)
+      expect(control, 'the control sent no folder').toContain(path.basename(base))
+    }
     expect(filesHolding(base, [QUESTION, ANSWER]), 'a file holds the question or the answer').toEqual([])
     await vi.waitFor(() => expect(fs.readdirSync(dir('runs'))).toEqual(['AGENTS.md']), { timeout: 15_000 })
   }, CASE_MS)
