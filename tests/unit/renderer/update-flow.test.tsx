@@ -16,6 +16,8 @@ import { useRemoteSignInStore } from '../../../src/renderer/stores/remoteSignInS
 import { usePasteHintStore } from '../../../src/renderer/stores/pasteHintStore'
 import { useHostAccountsStore } from '../../../src/renderer/stores/hostAccountsStore'
 import { resetMachineSetup } from '../../../src/renderer/stores/machineSetupStore'
+import { useDetachedRemotesStore } from '../../../src/renderer/stores/detachedRemotesStore'
+import { readOldData } from '../../../src/shared/upgrade/old-data'
 import { composeRendererProviders } from '../../../src/renderer/providers'
 import { provider, snapshot } from './accounts-snapshot-harness'
 import { LOGGING_CONSENT_VERSION } from '../../../src/shared/logging-consent-version'
@@ -122,8 +124,9 @@ describe('the pages and their marks', () => {
 })
 
 describe('a machine to set up', () => {
-  it('nothing reaches it before the press; one press sets it up, keeps the typed name and lets its session back', async () => {
+  it('nothing reaches it before the press; one press sets it up, keeps the typed name and restarts the tab that waited for it', async () => {
     world()
+    useSessionStore.setState({ sessions: [{ id: 's1', label: 'API tests', configId: 'c1', sessionType: 'ssh', ptyExited: true }] as never })
     useConfigStore.setState({ configs: [SERVER] as never })
     await open(due({ page: 'finish' }))
     expect(remote.prepare).not.toHaveBeenCalled()
@@ -135,13 +138,40 @@ describe('a machine to set up', () => {
     expect(remote.add).toHaveBeenCalledWith('t1')
     expect(remote.rename).toHaveBeenCalledWith('m1', 'Rack')
     expect($('machine-done')).not.toBeNull()
+    expect(restart).toHaveBeenCalledTimes(1)
+    expect(restart).toHaveBeenCalledWith(expect.objectContaining({ id: 's1' }), undefined, { keepPartner: true })
   })
 
-  it('a session left running there is never ended by Set up', async () => {
+  // What 2.1.2 left behind, as the upgrade's own reader reads it: a saved tab whose session is kept there under tmux, and one
+  // left there with no tab. Whether either is at work there is not known before the press (nothing has connected), so there
+  // is one case: it is attached to by the helper (tmux-reattach.test.ts and tmux-reattach-sh.test.ts) and never ended.
+  it('the sessions 2.1.2 left running on the machine are still there after Set up: nothing is ended and its saved tab is restarted', async () => {
+    const seed = (file: string) => JSON.parse(readFileSync(resolve(__dirname, '../../fixtures/upgrade/stable-2.1.2', file), 'utf8'))
+    const configs = seed('configs.json')
+    const state = seed('session-state.json')
+    const read = readOldData({ configs, sessionState: state, settings: seed('settings.json') })
+    const left = read.leftRunning.find((l) => l.sessionId === 'tab-l1-left')!
+    const kept = read.tabs.find((t) => t.id === 'tab-l1-persistent')!
+    expect([left.mux, left.host, kept.configId]).toEqual(['tmux', 'linux1.example', 'cfg-l1-persistent'])
     world()
-    await open(due({ page: 'finish' }))
+    const end = vi.fn(async () => ({ ok: true }))
+    const kill = vi.fn(async () => undefined)
+    Object.assign(window.electronAPI as unknown as Record<string, unknown>, { ssh: { endRemote: end }, pty: { kill } })
+    ;(window.electronAPI.upgradeMove as unknown as { plan: unknown }).plan = vi.fn(async () => ({ due: true, leftRunning: read.leftRunning }))
+    useConfigStore.setState({ configs: configs as never })
+    useDetachedRemotesStore.getState().hydrate(state.detachedRemotes)
+    const before = structuredClone(useDetachedRemotesStore.getState().entries)
+    const saved = state.sessions.filter((s: { id: string }) => s.id === kept.id)
+    useSessionStore.setState({ sessions: saved.map((s: object) => ({ ...s, ptyExited: true })) })
+    await open(due({ page: 'finish' }), saved.map((s: { id: string; label: string; configId: string }) => ({ id: s.id, label: s.label, configId: s.configId })))
     await click($('machine-set-up'))
-    expect(answer).not.toHaveBeenCalledWith(expect.objectContaining({ kind: 'end' }))
+    await click($('setup-next'))
+    expect(remote.prepare).toHaveBeenCalledWith('cfg-l1-persistent')
+    expect(restart).toHaveBeenCalledWith(expect.objectContaining({ id: kept.id }), undefined, { keepPartner: true })
+    expect(end).not.toHaveBeenCalled()
+    expect(kill).not.toHaveBeenCalled()
+    expect(answer.mock.calls.map((c) => c[0].kind)).toEqual(['pass'])
+    expect(useDetachedRemotesStore.getState().entries).toEqual(before)
   })
 
   it('not reachable: it says so and offers to try again, and the sessions can still be opened', async () => {
@@ -202,6 +232,16 @@ describe('the other rows', () => {
     await click($('finish-logs-sure'))
     expect(confirm).toHaveBeenCalledWith()
     expect($('row-done')).not.toBeNull()
+  })
+
+  it('a delete that failed is not ticked: the row offers it again', async () => {
+    world({ setUp: ['dev@build.lan:22'], logs: 5 * 1024 * 1024 })
+    ;(window.electronAPI.logsWipe as unknown as { confirm: unknown }).confirm = vi.fn(async () => { throw new Error('the file is in use') })
+    await open(due({ page: 'finish' }))
+    await click($('finish-logs-delete'))
+    await click($('finish-logs-sure'))
+    expect($('finish-logs-delete')).not.toBeNull()
+    expect(text()).not.toContain('Deleted')
   })
 
   it('while the old logs go, the row says it is Deleting (finish-logs-wait)', async () => {

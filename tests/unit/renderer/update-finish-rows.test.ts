@@ -109,13 +109,12 @@ describe('what a refused step says next', () => {
     expect(failedState({ failure: { reach: 'sign-in' } }, true)).toEqual({ kind: 'password' })
   })
 
-  it('a system with no helper is a notice, and anything else says what the machine said on one short line', () => {
+  it('a system with no helper is a notice, and anything else keeps the app\'s reason whole, on one line', () => {
     const machine = { system: 'FreeBSD', processor: 'x86-64' }
     expect(failedState({ failure: { unsupported: machine } }, false)).toEqual({ kind: 'unsupported', machine })
     const long = failedState({ message: `first\n${'z'.repeat(400)}.` }, false)
     expect(long.kind).toBe('helper')
-    expect((long as { said: string }).said.length).toBeLessThanOrEqual(160)
-    expect((long as { said: string }).said).not.toContain('\n')
+    expect((long as { reason: string }).reason).toBe(`first ${'z'.repeat(400)}`)
   })
 })
 
