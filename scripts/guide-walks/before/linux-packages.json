@@ -1,0 +1,35 @@
+{
+  "what": "What is fetched for the Linux machine of the walks machines and remote-sessions, each with its address and its SHA-256. The image is the one the CI job remote-helper-e2e-wsl takes. The three packages are what that image lacks for an ssh server, as Ubuntu 24.04 was released.",
+  "files": [
+    {
+      "use": "image",
+      "name": "ubuntu-noble-wsl-amd64-wsl.rootfs.tar.gz",
+      "url": "https://cloud-images.ubuntu.com/wsl/releases/24.04/20240423/ubuntu-noble-wsl-amd64-wsl.rootfs.tar.gz",
+      "sha256": "8251e27ffff381a4af5f41dcb94d867de3e0d9774a9241908ab34555d99315ea"
+    },
+    {
+      "use": "node",
+      "name": "node-v22.24.0-linux-x64.tar.xz",
+      "url": "https://nodejs.org/dist/v22.24.0/node-v22.24.0-linux-x64.tar.xz",
+      "sha256": "d97f6cf3dcda8aac8401ffc168b0e6b6debb387a10816752e40e4bc88de33fa2"
+    },
+    {
+      "use": "package",
+      "name": "libwrap0_7.6.q-33_amd64.deb",
+      "url": "https://archive.ubuntu.com/ubuntu/pool/main/t/tcp-wrappers/libwrap0_7.6.q-33_amd64.deb",
+      "sha256": "36118b862539868408ee056411d6e470068d14c46e5296b29bfb744770f5d2ce"
+    },
+    {
+      "use": "package",
+      "name": "openssh-sftp-server_9.6p1-3ubuntu13_amd64.deb",
+      "url": "https://archive.ubuntu.com/ubuntu/pool/main/o/openssh/openssh-sftp-server_9.6p1-3ubuntu13_amd64.deb",
+      "sha256": "7283bf47a1966bd6fa3d1b6eb0ef5b06cf4306c3e7389b6b670f97c3079b7a62"
+    },
+    {
+      "use": "package",
+      "name": "openssh-server_9.6p1-3ubuntu13_amd64.deb",
+      "url": "https://archive.ubuntu.com/ubuntu/pool/main/o/openssh/openssh-server_9.6p1-3ubuntu13_amd64.deb",
+      "sha256": "6fe2467aff7aa8ed1cbe91a3521df69a41b90122143392f94037d4225a7098cb"
+    }
+  ]
+}

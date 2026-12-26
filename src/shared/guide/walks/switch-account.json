@@ -11,5 +11,333 @@
       }
     }
   },
-  "steps": []
+  "steps": [
+    {
+      "title": "Open it from the session",
+      "says": "Press the account under the terminal. The list opens right there.",
+      "words": "open account pill strip list",
+      "view": [
+        "all"
+      ],
+      "shows": [
+        {
+          "file": "src/renderer/components/SessionStatusStrip.tsx",
+          "testid": "strip-account-pill"
+        }
+      ],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/SessionStatusStrip.tsx",
+            "testid": "strip-account-pill"
+          },
+          "expect": {
+            "file": "src/renderer/components/switch-account/SwitchMenu.tsx",
+            "testid": "switch-list"
+          }
+        }
+      ]
+    },
+    {
+      "title": "What each account has used",
+      "says": "Each account shows how much of its week is used and when that resets. The tick marks this session’s.",
+      "words": "usage used week resets limit share",
+      "view": [
+        "menu"
+      ],
+      "shows": [
+        {
+          "file": "src/renderer/components/switch-account/SwitchMenu.tsx",
+          "testid": "switch-list-rows"
+        }
+      ],
+      "acts": [
+        {
+          "do": "rest",
+          "target": {
+            "file": "src/renderer/components/switch-account/SwitchMenu.tsx",
+            "testid": "switch-row-profile-sam-2b9e4d"
+          },
+          "aim": "in"
+        }
+      ]
+    },
+    {
+      "title": "Choose one",
+      "says": "Press an account. The list asks whether this conversation goes with you.",
+      "words": "choose pick account ask conversation carry",
+      "view": [
+        "menu"
+      ],
+      "shows": [
+        {
+          "file": "src/renderer/components/switch-account/SwitchMenu.tsx",
+          "testid": "switch-ask"
+        }
+      ],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/switch-account/SwitchMenu.tsx",
+            "testid": "switch-row-profile-sam-2b9e4d"
+          },
+          "expect": {
+            "file": "src/renderer/components/switch-account/SwitchMenu.tsx",
+            "testid": "switch-ask"
+          }
+        }
+      ],
+      "rest": "after"
+    },
+    {
+      "title": "The session goes on",
+      "says": "Carry conversation starts it again on that account. The status line under the terminal names it.",
+      "words": "carry conversation restart goes on new account status line strip",
+      "view": [
+        "all"
+      ],
+      "shows": [
+        {
+          "file": "src/renderer/components/SessionStatusStrip.tsx",
+          "testid": "strip-account-pill"
+        }
+      ],
+      "rest": "after",
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/switch-account/SwitchMenu.tsx",
+            "testid": "switch-ask-carry"
+          },
+          "expect": [
+            {
+              "gone": {
+                "file": "src/renderer/components/switch-account/SwitchMenu.tsx",
+                "testid": "switch-list"
+              }
+            },
+            {
+              "terminal": "accept edits on"
+            },
+            {
+              "gone": {
+                "file": "src/renderer/components/RestoringCover.tsx",
+                "testid": "restoring-overlay"
+              }
+            },
+            {
+              "gone": {
+                "file": "src/renderer/components/RestoringCover.tsx",
+                "testid": "restoring-cover"
+              }
+            },
+            {
+              "file": "src/renderer/components/SessionStatusStrip.tsx",
+              "testid": "strip-account-pill",
+              "has": "sam"
+            },
+            {
+              "file": "src/renderer/components/terminal/RateLimitBar.tsx",
+              "within": "[data-strip]",
+              "label": "Weekly rate limit used",
+              "titled": true,
+              "has": "20%"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A Codex session too",
+      "says": "A Codex session has the same list, with your Codex accounts.",
+      "words": "codex accounts switch session other assistant",
+      "view": [
+        "all"
+      ],
+      "shows": [
+        {
+          "file": "src/renderer/components/switch-account/SwitchMenu.tsx",
+          "testid": "switch-list"
+        }
+      ],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "map": "tab-strip.session-tab.tab",
+            "text": "docs-site"
+          },
+          "expect": {
+            "map": "tab-strip.session-tab.tab",
+            "text": "docs-site",
+            "attr": [
+              "aria-current",
+              "true"
+            ]
+          }
+        },
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/SessionStatusStrip.tsx",
+            "testid": "strip-account-pill"
+          },
+          "expect": [
+            {
+              "file": "src/renderer/components/switch-account/SwitchMenu.tsx",
+              "testid": "switch-list"
+            },
+            {
+              "file": "src/renderer/components/switch-account/SwitchMenu.tsx",
+              "testid": "switch-row-acct-5ea51de0000000000000c0d1-week",
+              "has": "12%"
+            },
+            {
+              "file": "src/renderer/components/switch-account/SwitchMenu.tsx",
+              "testid": "switch-row-acct-5ea51de0000000000000c0d2-week",
+              "has": "7%"
+            }
+          ]
+        }
+      ],
+      "rest": "after"
+    }
+  ],
+  "words": "switch account accounts change another limit usage week move conversation",
+  "sample": {
+    "setup": [
+      {
+        "do": "press",
+        "target": {
+          "file": "src/renderer/components/ResumeWindow.tsx",
+          "testid": "resume-window-resume"
+        },
+        "expect": [
+          {
+            "gone": {
+              "file": "src/renderer/components/ResumeWindow.tsx",
+              "testid": "resume-window"
+            }
+          },
+          {
+            "terminal": "accept edits on"
+          },
+          {
+            "gone": {
+              "file": "src/renderer/components/RestoringCover.tsx",
+              "testid": "restoring-overlay"
+            }
+          },
+          {
+            "gone": {
+              "file": "src/renderer/components/RestoringCover.tsx",
+              "testid": "restoring-cover"
+            }
+          }
+        ]
+      },
+      {
+        "do": "press",
+        "target": {
+          "map": "tab-strip.session-tab.tab",
+          "text": "docs-site"
+        },
+        "expect": {
+          "map": "tab-strip.session-tab.tab",
+          "text": "docs-site",
+          "attr": [
+            "aria-current",
+            "true"
+          ]
+        }
+      },
+      {
+        "do": "type",
+        "target": {
+          "terminal": "New conversation"
+        },
+        "text": "1"
+      },
+      {
+        "do": "key",
+        "key": "Enter",
+        "expect": [
+          {
+            "terminal": "gpt-5.5 high ·"
+          },
+          {
+            "file": "src/renderer/components/SessionStatusStrip.tsx",
+            "testid": "strip-context"
+          }
+        ]
+      },
+      {
+        "do": "press",
+        "target": {
+          "file": "src/renderer/components/sidebar/SidebarNav.tsx",
+          "tour": "nav-accounts"
+        },
+        "expect": [
+          {
+            "file": "src/renderer/components/accounts/AccountCard.tsx",
+            "testid": "accounts-row",
+            "text": "Website",
+            "has": "12%"
+          }
+        ]
+      },
+      {
+        "do": "press",
+        "target": {
+          "file": "src/renderer/components/PageFrame.tsx",
+          "label": "Close"
+        },
+        "expect": {
+          "gone": {
+            "file": "src/renderer/components/TabBar.tsx",
+            "testid": "page-tab"
+          }
+        }
+      },
+      {
+        "do": "press",
+        "target": {
+          "map": "tab-strip.session-tab.tab",
+          "text": "promo codes"
+        },
+        "expect": {
+          "map": "tab-strip.session-tab.tab",
+          "text": "promo codes",
+          "attr": [
+            "aria-current",
+            "true"
+          ]
+        }
+      }
+    ]
+  },
+  "views": {
+    "all": {
+      "parts": [
+        "window"
+      ],
+      "max": 1
+    },
+    "menu": {
+      "parts": [
+        {
+          "file": "src/renderer/components/switch-account/SwitchMenu.tsx",
+          "testid": "switch-list"
+        },
+        {
+          "file": "src/renderer/components/SessionStatusStrip.tsx",
+          "testid": "strip-account-pill"
+        }
+      ],
+      "max": 1
+    }
+  }
 }

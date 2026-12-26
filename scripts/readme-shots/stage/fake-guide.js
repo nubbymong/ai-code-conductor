@@ -25,6 +25,10 @@ function modelOf(text) {
   const want = String(text || '').replace(/\[1m\]$/i, '')
   return MODELS.find((m) => m.alias === want || m.id === want) || null
 }
+// The same table for what stands in for Claude Code on the walks' Linux machine
+// (scripts/guide-walks/before/linux-statusline.js).
+exports.MODELS = MODELS
+exports.modelOf = modelOf
 
 exports.run = function run({ argv, STAGE }) {
   const argAfter = (name) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : undefined }
@@ -185,7 +189,9 @@ exports.run = function run({ argv, STAGE }) {
   function writeStatus() {
     if (!CCC_SESSION || !STATUS_DIR) return
     try {
-      const session = { ...base, effort, status: { ...base.status, model: model.label, modelId: model.id } }
+      // The account of the home this start was given, not the one the sample
+      // session was first started on: after a switch the limits are its own.
+      const session = { ...base, accountKey: account.key, effort, status: { ...base.status, model: model.label, modelId: model.id } }
       const data = C.statusFor(session, Date.now(), HOME, { seconds: Math.round((Date.now() - t0) / 1000), ctxPlus: 0 })
       data.sessionId = CCC_SESSION
       data.transcriptPath = transcriptPath()

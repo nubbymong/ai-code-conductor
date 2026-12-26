@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "40e7b2e3ddf31dc4ac3947413228c735873483eaf2c446ad88f26d580e775257",
-  "manifestHead": "888637d49f2594f3d8425570795004738625dc9b",
+  "manifestPathDigest": "dc490b4d96580f35cb89568a0357a34f8ed36a7c9ee9b909b19d02c3acf2ec99",
+  "manifestHead": "4acfb9d63590ae6f36e2e557836693f54e4bb5cc",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -2352,6 +2352,26 @@
       "note": "re-dispositioned in WP2 commit 4 (was retain); still reads CODEX_HOME from its env, so the realm is honoured"
     },
     {
+      "path": "scripts/guide-walks/before/linux-assistants.sh",
+      "predicates": [
+        "P14"
+      ],
+      "category": "UI-ONLY",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.45 file (scripts/guide-walks/before/linux-assistants.sh): puts node and the two sample assistants, claude and codex, on the Linux machine the Feature Guide recordings add on a hosted runner; it runs a stand-in for each and no Codex code path, and compares no provider name (WP1.68); tests/unit/scripts/guide-walks-linux.test.ts",
+      "note": "created by the Feature Guide walks of another machine (GUIDE45)"
+    },
+    {
+      "path": "scripts/guide-walks/before/linux-machine.cjs",
+      "predicates": [
+        "P14"
+      ],
+      "category": "UI-ONLY",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.45 file (scripts/guide-walks/before/linux-machine.cjs): makes the Linux machine of the machine walks on a hosted runner and copies the sample assistants onto it, among them the stand-ins named fake-codex.js and fake-guide-codex.js; no provider name compared and no Codex code path (WP1.68); tests/unit/scripts/guide-walks-linux.test.ts",
+      "note": "created by the Feature Guide walks of another machine (GUIDE45)"
+    },
+    {
       "path": "scripts/guide-walks/stand-in/review-turn.cjs",
       "predicates": [
         "P14"
@@ -2419,11 +2439,12 @@
       "path": "scripts/readme-shots/stage/content.js",
       "predicates": [
         "P07",
+        "P10",
         "P14"
       ],
       "category": "SCRIPTS",
       "disposition": "retain",
-      "evidence": "unchanged observable behaviour; baseline suite green at 6bafcc33 (docs/wp1/baseline-2026-09-19.md); runs unchanged in the merge-candidate suite (WP1.33); screenshot-staging fake, not part of the test harness; WP2 PR 4 (c65d0b19): changed by those commits (WP1.33); tests/unit/scripts/readme-stage.test.ts",
+      "evidence": "unchanged observable behaviour; baseline suite green at 6bafcc33 (docs/wp1/baseline-2026-09-19.md); runs unchanged in the merge-candidate suite (WP1.33); screenshot-staging fake, not part of the test harness; WP2 PR 4 (c65d0b19): changed by those commits (WP1.33); tests/unit/scripts/readme-stage.test.ts; predicates now [P07,P10,P14]: P10 is met by the CLI rollout field limit_id in the sample history, which is no onboarding step (2.1.3-beta.45); tests/unit/scripts/guide-stage-history.test.ts",
       "note": ""
     },
     {
@@ -6774,6 +6795,16 @@
       "category": "UI-ONLY",
       "disposition": "added",
       "evidence": "new 2.1.3-beta.45 file (src/shared/guide/walks/status-line.json): the Feature Guide walk of the status line: one step shows the strip of a Codex session, and its sentence names Codex; data read by the guide and by scripts/guide-walks, no provider name compared and no Codex code path (WP1.68); tests/unit/scripts/guide-walks-pick.test.ts",
+      "note": "created by the Feature Guide walk files (GUIDE45)"
+    },
+    {
+      "path": "src/shared/guide/walks/switch-account.json",
+      "predicates": [
+        "P14"
+      ],
+      "category": "UI-ONLY",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.45 file (src/shared/guide/walks/switch-account.json): the Feature Guide walk of the Switch account list: one step shows a Codex session with its list, and its words name Codex; data read by the guide and by scripts/guide-walks, no provider name compared and no Codex code path (WP1.68); tests/unit/scripts/guide-walks-pick.test.ts",
       "note": "created by the Feature Guide walk files (GUIDE45)"
     },
     {
@@ -16680,6 +16711,16 @@
       "disposition": "added",
       "evidence": "new 2.1.3-beta.45 test: the Codex stand-in read by the app's own screen, rollout, model, usage, text-only and hook readers, in a folder and a CODEX_HOME of its own (WP1.68); tests/unit/scripts/fake-guide-codex.test.ts",
       "note": ""
+    },
+    {
+      "path": "tests/unit/scripts/guide-stage-history.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.45 test (tests/unit/scripts/guide-stage-history.test.ts): the sample history of the second Codex account, written into a folder of the test’s own and read by the app’s own last-seen reader; no Codex code path of the app changed (WP1.68)",
+      "note": "created by the Feature Guide walks of another machine (GUIDE45)"
     },
     {
       "path": "tests/unit/scripts/guide-walks-at-work.test.ts",
