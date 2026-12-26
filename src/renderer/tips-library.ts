@@ -1664,7 +1664,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'What the Accounts page figures are',
         title: 'Account usage, without the extra calls',
-        body: 'The **Accounts** page asks Anthropic nothing when you open it: it shows what open sessions report, and a slow check reads idle accounts. A figure more than 6 hours old says its age. Press Refresh on a card to read that account now. A figure marked ~ is an estimate, because that sign-in has lapsed.',
+        body: 'The **Accounts** page asks Anthropic nothing when you open it: it shows what open sessions report, a slow check reads idle accounts, and a figure more than 6 hours old says its age. Press Refresh on a card to read that account now. A figure marked ~ is an estimate, because that sign-in has lapsed.',
         actionLabel: 'Open the Accounts page',
         actionTarget: 'accounts',
       },
