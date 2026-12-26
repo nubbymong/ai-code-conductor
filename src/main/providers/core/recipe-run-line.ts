@@ -152,6 +152,7 @@ export function installRecipeView(r: InstallRecipe, platform: CapabilityPlatform
     method: r.method, needsNetwork: r.needsNetwork, mayElevate: r.mayElevate, autoRunAllowed: r.autoRunAllowed, ...(r.note !== undefined ? { note: r.note } : {}),
     ...(runLine !== undefined ? { runLine } : {}),
     ...(downloadsFrom !== undefined ? { downloadsFrom } : {}),
+    ...(runLine !== undefined && r.addsFolderToPath ? { addsFolderToPath: true as const } : {}),
     ...(opts.nodeFound === false && recipeRunsNpm(r) ? { needsNode: true as const } : {}),
   }
 }

@@ -81,9 +81,13 @@ describe('Not read: a machine that was not read, a read that did not answer, an 
     const m = machinesOf({ claude: claudeRead([account('p1', 'signed-in-here')]) })
     expect(cliSignInOf(onMachine({ sshConfig: { ...SSH, host: 'elsewhere.lan' } }), 'signed-in', m)).toEqual({ kind: 'not-read', place: 'machine' })
   })
-  it('a machine with no read of that assistant\'s accounts says Not read', () => {
-    expect(cliSignInOf(onMachine(), 'signed-in', machinesOf({}))).toEqual({ kind: 'not-read', place: 'machine', machine: 'Rocky' })
-    expect(cliSignInOf(onMachine(), 'signed-in', machinesOf({ codex: claudeRead([account('p1', 'signed-in-here')]) })).kind).toBe('not-read')
+  it('a machine with no read of that assistant\'s accounts yet says nothing until it was read', () => {
+    expect(cliSignInOf(onMachine(), 'signed-in', machinesOf({}))).toEqual({ kind: 'pending', place: 'machine', machine: 'Rocky' })
+    expect(cliSignInOf(onMachine(), 'signed-in', machinesOf({ codex: claudeRead([account('p1', 'signed-in-here')]) })).kind).toBe('pending')
+  })
+  it('before the machines themselves were read, it says nothing', () => {
+    expect(cliSignInOf(onMachine(), 'signed-in', { ...machinesOf({}, []), loaded: false })).toEqual({ kind: 'pending', place: 'machine' })
+    expect(cliSignInOf(onMachine(), 'signed-in', { ...machinesOf({}, []), loaded: true }).kind).toBe('not-read')
   })
   it('a read that did not answer says Not read for every account', () => {
     const m = machinesOf({ claude: claudeRead([account('p1', 'not-read')], { ok: false, why: 'no answer', readAt: 5 }) })

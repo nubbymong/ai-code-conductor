@@ -21,6 +21,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import React from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
+import { APP_NAME } from '../../../src/shared/app-name'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -65,11 +66,11 @@ async function startWalkthrough(version: string, saved: Record<string, unknown>)
   ;(globalThis as any).__APP_VERSION__ = version
   useSettingsStore.getState().hydrate(saved as never)
   await act(async () => {
-    root.render(h(OnboardingShell, { phase: 0 }, h('p', null, 'Welcome')))
+    root.render(h(OnboardingShell, {}, h('p', null, 'Welcome')))
   })
 }
 
-/** The Review page's two buttons save the pick this way (TransparencyStep pickChannel). */
+/** Settings saves a pick of the update channel this way. */
 async function pick(channel: 'beta' | 'stable'): Promise<void> {
   await act(async () => {
     await useSettingsStore.getState().updateSettings({ updateChannel: channel, updateChannelChosen: true })
@@ -88,7 +89,7 @@ describe('the walkthrough shows the Beta mark from its first page', () => {
     await startWalkthrough('2.1.3-beta.24', {})
     expect(shellChip()).toBe('Beta')
     const name = container.querySelector('.ob-root .top .bname')!
-    expect(name.textContent).toBe('AI Code Conductor')
+    expect(name.textContent).toBe(APP_NAME)
     expect(name.nextElementSibling?.textContent).toBe('Beta')
   })
 
@@ -125,7 +126,7 @@ describe('the walkthrough shows the Beta mark from its first page', () => {
     useSettingsStore.getState().hydrate({} as never)
     await act(async () => {
       root.render(h('div', null,
-        h(OnboardingShell, { phase: 0 }, h('p', null, 'Welcome')),
+        h(OnboardingShell, {}, h('p', null, 'Welcome')),
         h('div', { 'data-testid': 'title' }, h(TitleBar, { sidebarOpen: true, onToggleSidebar: () => {} }))))
     })
     const inShell = container.querySelector('.ob-root .top [data-testid="prerelease-chip"]') as HTMLElement | null

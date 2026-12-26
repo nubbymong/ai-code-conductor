@@ -842,6 +842,11 @@ export interface ElectronAPI {
     useFolder: (dir: string) => Promise<import('../shared/first-setup').FolderChoiceAnswer>
     computerName: () => Promise<string>
     folderThere: (dir: string) => Promise<boolean>
+    finished: () => Promise<boolean>
+    screen: () => Promise<import('../shared/first-setup').FirstSetupScreen>
+    askScreen: () => Promise<import('../shared/first-setup').FirstSetupScreen>
+    openScreenSettings: () => Promise<void>
+    reopen: () => Promise<void>
   }
   diagnostics: {
     captureGlyph: (payload: unknown) => Promise<{ ok: boolean; jsonPath?: string; imagePath?: string; error?: string }>
@@ -1014,23 +1019,9 @@ export interface ElectronAPI {
     onAttention: (cb: (p: { sessionId: string; needsAttention: boolean; question?: boolean }) => void) => () => void
   }
   setup: {
-    isComplete: () => Promise<boolean>
-    getDefaultDataDir: () => Promise<string>
-    selectDataDir: () => Promise<string | null>
-    /** true once saved, and only then. Not saved: false, or null when the
-     *  reason is that the settings file did not read
-     *  (shared/setup-folder-save.ts). Neither reads as true. */
-    setDataDir: (dir: string) => Promise<import('../shared/setup-folder-save').FolderSaveAnswer>
-    getDataDir: () => Promise<string>
-    getResourcesDir: () => Promise<string>
-    selectResourcesDir: () => Promise<string | null>
-    /** As setDataDir. */
-    setResourcesDir: (dir: string) => Promise<import('../shared/setup-folder-save').FolderSaveAnswer>
-    isCliReady: () => Promise<boolean>
+    /** Answers once main has checked that the window hears keys; asked before the config is read. */
+    windowHears: () => Promise<void>
     probeCli: () => Promise<{ installed: boolean; path?: string; probe: string; pathHint?: PathHintView }>
-    /** null: closed, or asked for again, before it started (nothing started). */
-    spawnCliSetup: (cols: number, rows: number) => Promise<string | import('../shared/providers').ProviderLaunchRefused | null>
-    killCliSetup: () => Promise<boolean>
   }
   insights: {
     /** `provider` (WP2 PR 4, P4.7): the assistant the run reports on; absent means Claude Code.
@@ -1759,18 +1750,8 @@ const electronAPI: ElectronAPI = {
       onChannel(IPC.UPDATE_SERVER_CONNECTED, callback)
   },
   setup: {
-    isComplete: () => ipcRenderer.invoke(IPC.SETUP_IS_COMPLETE),
-    getDefaultDataDir: () => ipcRenderer.invoke(IPC.SETUP_GET_DEFAULT_DATA_DIR),
-    selectDataDir: () => ipcRenderer.invoke(IPC.SETUP_SELECT_DATA_DIR),
-    setDataDir: (dir: string) => ipcRenderer.invoke(IPC.SETUP_SET_DATA_DIR, dir),
-    getDataDir: () => ipcRenderer.invoke(IPC.SETUP_GET_DATA_DIR),
-    getResourcesDir: () => ipcRenderer.invoke(IPC.SETUP_GET_RESOURCES_DIR),
-    selectResourcesDir: () => ipcRenderer.invoke(IPC.SETUP_SELECT_RESOURCES_DIR),
-    setResourcesDir: (dir: string) => ipcRenderer.invoke(IPC.SETUP_SET_RESOURCES_DIR, dir),
-    isCliReady: () => ipcRenderer.invoke(IPC.SETUP_IS_CLI_READY),
+    windowHears: () => ipcRenderer.invoke(IPC.SETUP_WINDOW_HEARS),
     probeCli: () => ipcRenderer.invoke(IPC.SETUP_PROBE_CLI),
-    spawnCliSetup: (cols: number, rows: number) => ipcRenderer.invoke(IPC.SETUP_SPAWN_CLI_SETUP, cols, rows),
-    killCliSetup: () => ipcRenderer.invoke(IPC.SETUP_KILL_CLI_SETUP),
   },
   firstSetup: {
     runInstaller: (request) => ipcRenderer.invoke(IPC.FIRST_SETUP_RUN, request),
@@ -1785,6 +1766,11 @@ const electronAPI: ElectronAPI = {
     useFolder: (dir) => ipcRenderer.invoke(IPC.FIRST_SETUP_USE_FOLDER, { dir }),
     computerName: () => ipcRenderer.invoke(IPC.FIRST_SETUP_COMPUTER_NAME),
     folderThere: (dir) => ipcRenderer.invoke(IPC.FIRST_SETUP_FOLDER_THERE, { dir }),
+    finished: () => ipcRenderer.invoke(IPC.FIRST_SETUP_FINISHED),
+    screen: () => ipcRenderer.invoke(IPC.FIRST_SETUP_SCREEN),
+    askScreen: () => ipcRenderer.invoke(IPC.FIRST_SETUP_ASK_SCREEN),
+    openScreenSettings: () => ipcRenderer.invoke(IPC.FIRST_SETUP_SCREEN_SETTINGS),
+    reopen: () => ipcRenderer.invoke(IPC.FIRST_SETUP_REOPEN),
   },
   diagnostics: {
     captureGlyph: (payload: unknown) => ipcRenderer.invoke(IPC.DIAGNOSTICS_CAPTURE_GLYPH, payload),

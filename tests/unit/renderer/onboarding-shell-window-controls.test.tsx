@@ -15,8 +15,8 @@
  *   - the controls are tab stops inside the shell's focus trap: Tab from the
  *     page's last control goes round to them, Shift+Tab from them goes back
  *     to the page, and a Tab from outside comes in;
- *   - they sit at the right end of the bar, after the breadcrumb when there is
- *     one; the maximize button follows the window's maximized state;
+ *   - they sit at the right end of the bar; the maximize button follows the
+ *     window's maximized state;
  *   - the title bar shows the same controls (the cluster moved into
  *     WindowControls, with names added for screen readers);
  *   - while the app behind the page is inert (App's appCovered), it declares
@@ -100,8 +100,8 @@ const LABELS = ['Minimize window', 'Maximize window', 'Close window']
 const control = (label: string) => document.querySelector(`[aria-label="${label}"]`) as HTMLButtonElement | null
 const topBar = () => document.querySelector('.ob-root .top') as HTMLElement
 
-function Page({ showPhases = true }: { showPhases?: boolean }) {
-  return h(OnboardingShell, { phase: 1, showPhases },
+function Page() {
+  return h(OnboardingShell, {},
     h('button', { type: 'button', 'data-testid': 'p-back' }, 'Back'),
     h('button', { type: 'button', 'data-testid': 'p-next' }, 'Next'))
 }
@@ -197,19 +197,11 @@ describe('the onboarding shell has the window controls', () => {
     expect(active()).toBe('Minimize window')
   })
 
-  it('they sit at the right end: after the breadcrumb, or pushed right when there is none', async () => {
+  it('they sit at the right end of the bar', async () => {
     await render(h(Page))
     const group = document.querySelector('[data-testid="window-controls"]') as HTMLElement
     expect(topBar().lastElementChild).toBe(group)
-    expect(group.previousElementSibling?.classList.contains('crumbs')).toBe(true)
-    expect(group.classList.contains('ml-auto')).toBe(false)
-    await act(async () => { root.unmount() })
-    root = createRoot(container)
-    await render(h(Page, { showPhases: false }))
-    const alone = document.querySelector('[data-testid="window-controls"]') as HTMLElement
-    expect(topBar().lastElementChild).toBe(alone)
-    expect(document.querySelector('.ob-root .crumbs')).toBeNull()
-    expect(alone.classList.contains('ml-auto')).toBe(true)
+    expect(group.classList.contains('ml-auto')).toBe(true)
   })
 
   it('maximize follows the window: Restore while maximized, Maximize again when it is not', async () => {

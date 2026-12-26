@@ -48,11 +48,12 @@ export const changelog: ChangelogEntry[] = [
     changes: [
       { type: 'feature', description: 'Ask Conductor answers where you ask. Press its card, type your question and read the answer right under it. Open as a session is still there for a longer talk.' },
       { type: 'feature', description: 'The Feature Guide shows the app itself, step by step, in your theme.' },
+      { type: 'feature', description: 'Setting up takes one short walk: your assistants, how sessions work, what the app adds and keeps, the name of this computer, and your first session.' },
       { type: 'improvement', description: 'Each feature\'s button opens the thing itself: its page, its Settings tab or its place in the sidebar or the session.' },
       { type: 'improvement', description: 'The app is now called AI Dev Conductor. Your data and settings stay.' },
       { type: 'improvement', description: 'The installer has its own icon.' },
       { type: 'improvement', description: 'If the account\'s limit is reached, the box says when it is back, where the app already knows.' },
-      { type: 'improvement', description: 'Setup on Windows no longer asks for the data and resources folders. A new install chooses them when the app first opens; an install that has them keeps them.' },
+      { type: 'improvement', description: 'Setup on Windows no longer asks for the data and resources folders. A new install uses the default folder, which its first setup can change; an install that has them keeps them.' },
       { type: 'improvement', description: 'Run it for me shows one line, the one it will type.' },
       { type: 'improvement', description: 'Stricter checks on the folder that is added to PATH and on the fixed install address.' },
       { type: 'improvement', description: 'On a Mac or Linux, Claude Code and Codex are now found where their own installers put them, even when your shell\'s PATH does not include that folder.' },

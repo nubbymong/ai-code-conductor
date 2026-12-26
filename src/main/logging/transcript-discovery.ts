@@ -36,9 +36,9 @@
  *     (dot → hyphen, each non-alnum replaced individually — NO run-collapsing)
  *   C:\Users\jane                                   → C--Users-jane
  *
- * This is the app's one rule for the folder name: the Claude CLI setup check
- * (ipc/setup-handlers.ts isCliReady) and the GitHub Session Context
- * (github/session/transcript-loader.ts) use claudeProjectDirName below too.
+ * This is the app's one rule for the folder name: the Claude launches and the
+ * GitHub Session Context (github/session/transcript-loader.ts) use
+ * claudeProjectDirName below too.
  * An older helper that kept spaces, underscores and dots is gone.
  *
  * ─── Canonicalization ────────────────────────────────────────────────────────

@@ -196,7 +196,7 @@ describe('the close dialog keeps Tab inside itself', () => {
 
   it('over the onboarding pages: Tab stays in the dialog, and a Tab from the page behind comes back to it', async () => {
     await render(h(React.Fragment, null,
-      h(OnboardingShell, { phase: 0 }, h('button', { type: 'button', 'data-testid': 'page-next' }, 'Next')),
+      h(OnboardingShell, {}, h('button', { type: 'button', 'data-testid': 'page-next' }, 'Next')),
       closeDialog()))
     expect(active()).toBe('close-dialog-save')
     await tab()
@@ -234,7 +234,7 @@ describe('the SSH close dialog keeps Tab inside itself', () => {
   it('over the onboarding pages too', async () => {
     ssh.pending = PENDING
     await render(h(React.Fragment, null,
-      h(OnboardingShell, { phase: 0 }, h('button', { type: 'button', 'data-testid': 'page-next' }, 'Next')),
+      h(OnboardingShell, {}, h('button', { type: 'button', 'data-testid': 'page-next' }, 'Next')),
       h(SshCloseDialog)))
     await tab()
     expect(active()).toBe('ssh-close-leave')
@@ -281,7 +281,9 @@ describe('the native panes hide while a window-close surface shows', () => {
     const hook = app.indexOf('useOccludesNativePanes(isClosing)')
     expect(hook, 'App calls useOccludesNativePanes(isClosing)').toBeGreaterThan(0)
     // Rules of Hooks: before the first early return of the component.
-    expect(hook).toBeLessThan(app.indexOf('if (setupComplete === null'))
+    const firstReturn = app.indexOf('if (!configLoaded || logsWipeBytes === null) {')
+    expect(firstReturn, 'App\'s first early return').toBeGreaterThan(0)
+    expect(hook).toBeLessThan(firstReturn)
     expect(app.match(/useOccludesNativePanes\(/g)!.length, 'one call in App').toBe(1)
   })
 })

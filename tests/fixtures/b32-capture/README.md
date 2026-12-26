@@ -19,8 +19,8 @@ dispatched with `b32_capture=true` and `remote_helper_e2e=true`, and was green a
 | `linux-x64/` | `Remote helper e2e (linux-x64)` (job 147499301042) | `Record the beta.32 capture run (plan 2.1.3-beta.32, lane L11.1: facts F11, F13, F14, F15)` | `remote-helper-e2e-linux-x64` (16174825208, deleted on 2026-12-08: it held the piece named under "What was scrubbed"), folder `_temp/remote-helper-e2e/b32-capture` |
 | `second-linux-pinned/` | The conformance job of the second CLI, pinned leg on ubuntu-latest (job 147499300668) | `Record ...'s long commands for the beta.32 capture run (plan 2.1.3-beta.32, lane L11.1: fact F15)`, where `...` is that CLI's name | That job's artifact for the leg (16172807632), folder `b32-capture` |
 
-Each step runs one command: `node scripts/ci/b32-capture.cjs claude|second <out>`. The
-script's header describes what it records.
+Each step ran one command, a driver script of the repository. The driver, its tests and the
+CI input that ran it were removed in 2.1.3-beta.45 (the files here are what it wrote).
 
 `linux-x64-border-name/` comes from a later run of the first step (lane L18b):
 run 48125486280 (under `actions/runs/48125486280`), on commit
@@ -67,7 +67,7 @@ step, artifact `remote-helper-e2e-linux-x64` (16207940437), folder
 ### The long session name (`linux-x64-border-name/`, lane L18b)
 
 - `border-name-claude-80.json`, `border-name-claude-120.json`: Claude Code 2.1.332 started with
-  `--name` and a session name of 200 characters (`LONG_NAME` in the script: `B32-HEAD`, then
+  `--name` and a session name of 200 characters (`LONG_NAME`, now in `tests/integration/b32-capture-border.ts`: `B32-HEAD`, then
   words `nNNN` that each give the index of their `n` in the name, then `B32-TAILEND`). Marks:
   `ready-empty` (the empty prompt under the named border) and `ready-typed` (`check the CI
   runs` typed, not sent).
@@ -91,8 +91,8 @@ screen, and `tests/unit/shared/claude-screen-border-name.test.ts` pins those row
 
 - `border-fit-<length>-claude-<cols>.json`: Claude Code 2.1.332 started with `--name` and a
   name of `<length>` characters, from `cols - 2` to `cols - 11` (78 to 69 at 80 columns, 118 to
-  109 at 120). Each name is the start of `LONG_NAME` and then ` L<length>` (`fitName` in the
-  script), so a row says which name it holds and whether its end was drawn. Marks: `ready-empty`
+  109 at 120). Each name is the start of `LONG_NAME` and then ` L<length>` (`fitName`, in the
+  same file), so a row says which name it holds and whether its end was drawn. Marks: `ready-empty`
   and `ready-typed`, as above.
 - `capture-claude.json`: that run's outcome for every recording (the four long-name runs again,
   the same rows as `linux-x64-border-name/`), with `border` and `lines` as above.
@@ -113,18 +113,8 @@ A recording (format `b32-capture/1`) holds:
   moment);
 - `scrubbed`: what the scrub masked in the chunks.
 
-`tests/integration/b32-capture-lib.ts` reads recordings. To print the facts again:
-
-```sh
-B32_CAPTURE_DIR=<a copy of linux-x64> B32_CAPTURE_EXPECT=claude,sign-in \
-  npx vitest run --config scripts/ci/b32-capture-facts.vitest.config.ts
-B32_CAPTURE_DIR=<a copy of second-linux-pinned> B32_CAPTURE_EXPECT=openai \
-  npx vitest run --config scripts/ci/b32-capture-facts.vitest.config.ts
-```
-
-Use a copy: the test writes its own `facts.json` into that folder. Read again this way, the
-files give back every line of `facts.json`: 106 for `linux-x64`, 13 for `second-linux-pinned`.
-The facts file runs under its own config, so no push or pull request run loads it.
+`tests/integration/b32-capture-lib.ts` reads recordings. The step that printed the facts
+(`facts.json`: 106 lines for `linux-x64`, 13 for `second-linux-pinned`) went with the driver.
 
 ## What was scrubbed
 
@@ -132,7 +122,7 @@ No real account, token, e-mail address, host name or IP address is in these file
 account was signed in: the model stand-in took a made-up key, and the sign-in tabs were
 never completed. Every mask keeps the original length, so no frame moves:
 
-1. In the run, `scripts/ci/b32-capture.cjs` (`scrubText`) masked these, letters and digits
+1. In the run, the driver's scrub (`scrubText`, removed with it) masked these, letters and digits
    turned to `x`:
    - the runner's user name and host name, and the ssh account's name, as whole words;
    - the loopback address;

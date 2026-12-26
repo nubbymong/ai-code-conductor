@@ -6,7 +6,7 @@ import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
 import { atomicWriteFileSync } from './atomic-write'
-import { folderUnusable, getDataDirectory, getDefaultDataDir, getResourcesDirectory, isDevOrE2eRun, type SavedFolderNotUsed } from './data-paths'
+import { folderUnusable, getDataDirectory, getDefaultDataDir, getResourcesDirectory, isDataDirFromRegistry, isDevOrE2eRun, setDataDirectory, setResourcesDirectory, type SavedFolderNotUsed } from './data-paths'
 import { FIRST_RUN_MOVE_PENDING, newFolderRefusal } from './first-run-folder'
 import { newSetupUnderWay, type FirstSetupFolder, type FolderChoiceAnswer, type FolderMoveFailure } from '../shared/first-setup'
 
@@ -69,6 +69,32 @@ async function canChange(ports: FirstSetupFolderPorts): Promise<boolean> {
   return sameFolder(dir, ports.defaultDataDirectory(), ports.platform)
     && sameFolder(ports.resourcesDirectory(), rulesOf(ports.platform).join(dir, 'resources'), ports.platform)
     && setupUnderWay(dir)
+}
+
+export interface RecordFoldersPorts {
+  devRun(): boolean
+  /** A data folder is saved already. */
+  recorded(): boolean
+  dataDirectory(): string
+  resourcesDirectory(): string
+  saveData(dir: string): boolean
+  saveResources(dir: string): boolean
+}
+
+export const realRecordPorts: RecordFoldersPorts = {
+  devRun: () => isDevOrE2eRun(),
+  recorded: () => isDataDirFromRegistry(),
+  dataDirectory: () => getDataDirectory(),
+  resourcesDirectory: () => getResourcesDirectory(),
+  saveData: (dir) => setDataDirectory(dir),
+  saveResources: (dir) => setResourcesDirectory(dir),
+}
+
+/** At the end of the setup the folders in use are written down, as the setup before this one did, so that the installer
+ *  and a later start find them. A dev or end-to-end run keeps its own; a folder chosen on the way is saved already. */
+export function recordFoldersInUse(ports: RecordFoldersPorts = realRecordPorts): boolean {
+  if (ports.devRun() || ports.recorded()) return false
+  return ports.saveData(ports.dataDirectory()) && ports.saveResources(ports.resourcesDirectory())
 }
 
 /** Why this start's move of the chosen folder was not made, for the page that shows the folder. */

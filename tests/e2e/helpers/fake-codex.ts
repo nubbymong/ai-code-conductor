@@ -50,7 +50,7 @@ const CODEX_NAMES = ['codex', 'codex.exe', 'codex.cmd', 'codex.bat', 'codex.ps1'
 
 export const FAKE_CODEX_VERSION = CODEX_PINNED_CLI_VERSION
 
-function fakeScript(version: string, mouse: boolean, answer: boolean): string {
+function fakeScript(version: string, mouse: boolean, answer: boolean, login: boolean): string {
   return [
     "const fs = require('fs'), path = require('path')",
     'const NL = String.fromCharCode(10)',
@@ -87,6 +87,15 @@ function fakeScript(version: string, mouse: boolean, answer: boolean): string {
     'const home = process.env.CODEX_HOME',
     "if (!home) { process.stderr.write('no CODEX_HOME' + NL); process.exit(8) }",
     "const auth = path.join(home, 'auth.fake')",
+    // 2.1.3-beta.45: with `login`, `codex login` prints where to sign in and signs the account folder in (the first
+    // start walk, which has no account).
+    ...(login ? [
+      "if (argv.includes('login') && !argv.includes('status') && !argv.includes('--with-api-key')) {",
+      "  process.stdout.write('If your browser did not open, visit: https://codex.example.invalid/sign-in?state=stand-in' + NL)",
+      "  setTimeout(() => { fs.mkdirSync(home, { recursive: true }); fs.writeFileSync(auth, 'Logged in using ChatGPT' + NL); process.exit(0) }, 2000)",
+      '  return',
+      '}',
+    ] : []),
     "if (a === 'login status') {",
     "  if (fs.existsSync(auth)) { process.stderr.write(fs.readFileSync(auth, 'utf8')); process.exit(0) }",
     "  process.stderr.write('Not logged in' + NL); process.exit(1)",
@@ -168,9 +177,9 @@ function fakeScript(version: string, mouse: boolean, answer: boolean): string {
 }
 
 /** Write the fake into `dir` (created). Returns the folder to put on PATH. */
-export function installFakeCodex(dir: string, version: string = FAKE_CODEX_VERSION, opts: { mouse?: boolean; answer?: boolean } = {}): string {
+export function installFakeCodex(dir: string, version: string = FAKE_CODEX_VERSION, opts: { mouse?: boolean; answer?: boolean; login?: boolean } = {}): string {
   fs.mkdirSync(dir, { recursive: true })
-  fs.writeFileSync(path.join(dir, 'fake-codex.js'), fakeScript(version, opts.mouse === true, opts.answer === true))
+  fs.writeFileSync(path.join(dir, 'fake-codex.js'), fakeScript(version, opts.mouse === true, opts.answer === true, opts.login === true))
   if (IS_WIN) {
     // npm's cmd-shim template (as the wp1 fake uses), `_prog` pinned to this
     // node. %~dp0 ends in a backslash already.

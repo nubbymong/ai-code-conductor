@@ -11,7 +11,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { useNotesRunArm } from '../../../src/renderer/hooks/useNotesRunArm'
-import { harnessRun } from '../../../src/renderer/onboarding/setup-handoff'
+import { harnessRun } from '../../../src/renderer/onboarding/harness-run'
 import { pickBootGate, type BootGateState } from '../../../src/renderer/utils/bootGates'
 import { useUpgradeMoveStore } from '../../../src/renderer/stores/upgradeMoveStore'
 
@@ -31,7 +31,7 @@ function Probe() {
 
 /** The gate as App reads it: the notes run behind the sessions unless it is ahead, with a restore waiting. */
 function gate(): string | null {
-  const harness = harnessRun({ fullFlowDue: false, whatsNewOnly: arm.whatsNewOnly, codexSetupHandOff: false, machinesPageDue: arm.notesRunAhead })
+  const harness = harnessRun({ whatsNewOnly: arm.whatsNewOnly, codexSetupHandOff: false, machinesPageDue: arm.notesRunAhead })
   const state: BootGateState = {
     configLoaded: true, logsWipeBytes: 0, onboardingDue: harness.due, onboardingBehind: harness.kind === 'notes' && !harness.ahead, restoring: true,
     loggingConsentSeen: true, whatsNewDue: false,

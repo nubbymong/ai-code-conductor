@@ -1023,18 +1023,19 @@ describe('installing from setup, in What\'s New (2.1.1-beta.2) and the Feature G
     expect(p).not.toMatch(/the app never runs them/)
   })
 
-  it('the Feature Guide says the setup screen installs Claude Code and carries on, with Check again and Exit, and never a restart that cannot help', () => {
-    expect(body('providers')).toMatch(/If Claude Code is not installed, the first setup screen says so and lists its install commands, Anthropic's native installer first and npm second, each with Run it for me and Copy: Run it for me runs the command in a terminal on that screen once you confirm it, and setup checks again when it ends and carries on as soon as Claude Code is found\./)
+  it('the Feature Guide says the setup installs each assistant from its row, with Stop and Try again, and that one of them must be ready', () => {
+    // 2.1.3-beta.45: the one short setup took the place of the setup screens, and is told in first-run alone.
+    const p = body('first-run')
+    expect(p).toContain('Your assistants: Claude Code and Codex, each on its own row with Install and Sign in. One of them must be ready, installed and signed in, before you can go on')
+    expect(p).toContain("Install runs the maker's own installer and shows its lines, with Stop; one that fails says why on the row, with Try again.")
+    expect(p).toMatch(/have the window's own minimize, maximize and close at the top right on Windows and Linux/)
     const t = body('troubleshooting')
-    expect(t).toMatch(/The page lists the install commands, each with Run it for me and Copy, says which check it ran, and has Check again; setup checks again by itself when a command it ran ends, and carries on once Claude Code is found\./)
-    // 2.1.1-beta.3: the pages after the setup screens have the window's own buttons.
-    expect(t).toMatch(/The setup screens where you choose the app's folders and install and set up Claude Code have Exit, which closes the window \(and quits the app on Windows and Linux\)\. These screens and the pages after them/)
-    expect(t).toMatch(/all have the window's own minimize, maximize and close at the top right on Windows and Linux/)
     expect(t).not.toMatch(/the pages after them do not/)
     expect(t).not.toMatch(/The first-run setup screens that check for Claude Code have Exit/)
     expect(t).not.toMatch(/Every setup screen has Exit/)
     expect(t).not.toMatch(/restart the app so it picks up the new PATH/)
     expect(t).not.toMatch(/gives you the install command to copy/)
+    expect(t).not.toContain('Use Codex only')
   })
 })
 
@@ -1384,8 +1385,8 @@ describe('surfaces after the 2.1.1-beta.3 fixes', () => {
   })
 
   it('still said: Windows launch: [ or ] in a path, node for the npm Claude Code, and a folder setup cannot save', () => {
-    expect(body('providers')).toContain("Setup's first step saves two folders: the data directory and the resources directory.")
-    expect(body('providers')).toContain('If either folder is empty, is not a full path, cannot be created or cannot be saved, setup stays on that step and says which folder could not be saved.')
+    expect(body('first-run')).toContain('A folder that cannot be used, or that holds something else, is refused on that page')
+    expect(body('known-issues')).toContain('The setup page What the app keeps can say a folder could not be saved, or after the restart that the app cannot write to it.')
   })
 })
 
@@ -1454,9 +1455,9 @@ describe('surfaces for the last 2.1.1-beta.3 fixes', () => {
   })
 
   it('the folder step is described for every platform, with no example path that could be one machine\'s', () => {
-    expect(body('providers')).toContain("Each must be a full path, for example one with a drive letter or a network share (\\\\server\\share) on Windows, or one starting with / on macOS and Linux.")
+    expect(body('first-run')).toContain("a full path, for example one with a drive letter or a network share (\\\\server\\share) on Windows, or one starting with / on macOS and Linux.")
     expect(body('providers')).toContain("Windows saves the folders in the registry; macOS and Linux save them in the app's settings file in your home folder.")
-    expect(body('providers')).toContain('Continue, the folder fields and Browse wait while the folders are being saved.')
+    expect(body('first-run')).toContain('After setup the data folder cannot be changed.')
   })
 
   // A Claude account's Make reviewer is a menu item, as a Codex account's is
@@ -1998,7 +1999,7 @@ describe('the 2.1.3-beta.9 sweep', () => {
   it('troubleshooting says a terminal whose program ended by itself has its console host ended while the app runs', () => {
     const t = body('troubleshooting')
     expect(t).toContain("While the app runs, when the program of a terminal on this computer ends by itself and its tab stays open (exit typed in a Terminal only tab, or Claude Code quit from inside), the app ends that terminal's console host too, once the program has ended and no sooner than about 6 seconds after the terminal started; a terminal whose program still runs keeps its console host.")
-    expect(t).toContain("This does not yet cover an SSH tab's terminal or the first-run setup terminal: their console host stays until you quit the app.")
+    expect(t).toContain("This does not yet cover an SSH tab's terminal: its console host stays until you quit the app.")
   })
 
   it('the release notes carry the series warning, the two minutes, the way back and every change line', () => {
@@ -3863,12 +3864,12 @@ describe('the setup of beta.45: what a Mac or Linux needs, and a saved folder th
   it('troubleshooting asks for no line in a shell file where the app finds the program itself', () => {
     const t = body('troubleshooting')
     expect(t).not.toContain('or a command to run once that adds it to your shell file on a Mac or Linux')
-    expect(t).toContain('If Claude Code is installed in Anthropic\'s own folder but that folder is not on your PATH, on Windows the page says so and offers Add it to PATH for me. On a Mac or Linux the app looks in that folder itself and runs the program from there, and it shows a command to run once only when it finds the program there and still cannot use it.')
+    expect(body('first-run')).toContain('Where the installer\'s folder is not on your PATH, on Windows the row offers Add to PATH; on a Mac or Linux the app looks in that folder itself.')
   })
 
-  it('the user guide\'s first step says it checks that Claude Code is installed, not that claude is on your PATH', () => {
+  it('the user guide\'s first step says the setup installs and signs in the assistants, not that claude is on your PATH', () => {
     const guide = doc('docs', 'USER_GUIDE.md')
-    expect(guide).toContain('picks a data directory and checks that Claude Code is installed. If it is not, the screen lists')
+    expect(guide).toContain('**Your assistants** (Claude Code and Codex, each installed and signed in on its row; one must be ready to go on)')
     expect(guide).not.toContain('checks that the `claude` CLI is on your PATH')
     expect(guide).not.toContain('ensure `claude` is on your PATH')
   })
@@ -3952,5 +3953,36 @@ describe('the time a code review is given, and the account an Ask Conductor answ
 
   it('an answer: the reviewer account of the assistant, and its allowance', () => {
     expect(body('ask-conductor')).toContain('by the assistant Ask Conductor runs on. That counts on its reviewer account\'s allowance.')
+  })
+})
+
+// 2.1.3-beta.45, where the one short setup meets the knowledge: the first start is told once, in first-run, as the
+// setup's pages draw it (src/renderer/setup), and nothing tells of the screens that went with the old setup.
+describe('the first start is told once, as the one short setup does it', () => {
+  const body = (id: string) => APP_KNOWLEDGE_SECTIONS.find((s) => s.id === id)!.body
+  const all = APP_KNOWLEDGE_SECTIONS.map((s) => s.body).join('\n')
+
+  it('first-run names each page and what its buttons do, as they stand on screen', () => {
+    const t = body('first-run')
+    for (const heading of ['Your assistants', 'Your sessions', 'What the app adds', 'What the app keeps', 'There is a lot more', 'Permissions on this Mac', 'Name this computer', 'Your first session']) {
+      expect(t, heading).toContain(heading)
+    }
+    expect(t).toContain("Install runs the maker's own installer and shows its lines, with Stop; one that fails says why on the row, with Try again.")
+    expect(t).toContain("Where the installer's folder is not on your PATH, on Windows the row offers Add to PATH")
+    expect(t).toContain('reads Too old for this app, with Update')
+    expect(t).toContain('Change picks another data folder: a full path')
+    expect(t).toContain('A folder that cannot be used, or that holds something else, is refused on that page')
+    expect(t).toContain('After setup the data folder cannot be changed.')
+    expect(t).toContain('GitHub and other machines are only told here, marked Later.')
+    expect(t).toContain('minimize, maximize and close at the top right on Windows and Linux')
+  })
+
+  it("nothing tells of the old setup's screens, and the facts other topics still hold are said for the new one", () => {
+    expect(all).not.toMatch(/Use Codex only|Which assistants will you use\?|first setup screen|Setup's first step|Choosing Codex during setup/)
+    expect(all).not.toMatch(/A setup page, Title bar statuses|one of them is Title bar statuses|Title bar statuses page|first-run Review page|first-run setup terminal/)
+    expect(all).not.toMatch(/setup stays on that step|setup says so|Claude CLI Setup|The folders page|Stop it and continue|right after first setup|If the app stops during setup|First setup checks/)
+    expect(body('providers')).toContain("The app data folder holds the app's settings, configs and transcript index.")
+    expect(body('known-issues')).toContain('The setup page What the app keeps can say a folder could not be saved')
+    expect(all).toContain("as do, beside the app's name in their top bar, the setup's pages, the release notes page and the one-time pages shown after an upgrade, which cover the title bar too.")
   })
 })

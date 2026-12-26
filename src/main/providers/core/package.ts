@@ -64,6 +64,9 @@ export interface InstallRecipe {
    *  address and no other (recipeRunLine), and the confirmation names its
    *  host. Absent on every other recipe. */
   scriptUrl?: string
+  /** Its installer does not put the program's folder on PATH: after the run the app adds that folder to the person's
+   *  PATH (install-folder-path.ts), and the setup says so before the line is run. */
+  addsFolderToPath?: true
   /** Non-secret caveat shown beside the command. */
   note?: string
   /** Questions its installer asks in its terminal, and what the app answers when it runs the recipe itself

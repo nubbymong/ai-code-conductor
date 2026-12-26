@@ -10,5 +10,6 @@ import type { CliSignInMachines } from '../utils/accountChip'
 export function useCliSignInMachines(): CliSignInMachines {
   const machines = useHostAccountsStore((s) => s.machines)
   const byProvider = useHostAccountsStore((s) => s.byProvider)
-  return useMemo(() => ({ machines, byProvider }), [machines, byProvider])
+  const loaded = useHostAccountsStore((s) => s.loaded)
+  return useMemo(() => ({ machines, byProvider, loaded }), [machines, byProvider, loaded])
 }

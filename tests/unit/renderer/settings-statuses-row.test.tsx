@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 /**
- * 2.1.3-beta.40 (lane STAT40, PR 3; the approved "Title bar statuses" v1): the Settings row that changes the choice the
- * setup page asked. One row, Title bar statuses, with the two choices (Hidden, Always shown), in General, Defaults, just
+ * 2.1.3-beta.40 (lane STAT40, PR 3; the approved "Title bar statuses" v1): the Settings row for the choice of title bar
+ * statuses. One row, Title bar statuses, with the two choices (Hidden, Always shown), in General, Defaults, just
  * under Theme: no new section, no new tab.
  *
- *  - It writes what the setup page writes: the one default, replacing the pin of every group.
- *  - It reads the pins as the page does (lib/titleStatus.ts choiceOfPins): with a user's own mix of pins neither choice is
+ *  - It writes the one default, replacing the pin of every group.
+ *  - It reads the pins through lib/titleStatus.ts choiceOfPins: with a user's own mix of pins neither choice is
  *    pressed, and pressing one still writes (it is how a mix is given up).
  *  - It follows the pins. The fly-out's pin writes `statusPins` through the same settings (TitleBar togglePin: the pins with
  *    the group's own flipped, which title-bar-statuses.test.tsx drives), so a press there is a change of the settings the
@@ -42,10 +42,8 @@ const saves: Array<{ key: string; data: any }> = []
 }
 
 const { default: SettingsPage } = await import('../../../src/renderer/components/SettingsPage')
-const { StatusesStep } = await import('../../../src/renderer/onboarding/StatusesStep')
 const { useSettingsStore, DEFAULT_SETTINGS } = await import('../../../src/renderer/stores/settingsStore')
 const { isPinned, statusGroupIdsOn } = await import('../../../src/renderer/lib/titleStatus')
-const { choiceSettings } = await import('../../../src/renderer/onboarding/provider-choice')
 
 let container: HTMLDivElement
 let root: Root
@@ -227,12 +225,10 @@ describe('what a press writes', () => {
   })
 
   // The row reads the choice over the groups that are on, so it can read Always shown while the saved default is still Hidden
-  // (the fly-out pinned every group the bar has). A press of the choice it shows writes then, as the page's Continue does in the
-  // same state: the default is what covers a group added later (an assistant switched on), so it must follow the row.
-  // Setup never leaves no assistant on, so each case starts from the one the settings begin with and adds the second the way the
-  // setup page's choice does (choiceSettings('both')): the group that appears is the one the row's default must cover. The file
+  // (the fly-out pinned every group the bar has). A press of the choice it shows writes then: the default is what covers a group added later (an assistant switched on), so it must follow the row.
+  // Each case starts from the one assistant the settings begin with and switches both on: the group that appears is the one the row's default must cover. The file
   // names no assistant but the first, and reads the new group's id from the groups the bar has.
-  const secondAssistant = () => act(() => { useSettingsStore.setState({ settings: { ...useSettingsStore.getState().settings, ...choiceSettings('both') }, isLoaded: true }) })
+  const secondAssistant = () => act(() => { useSettingsStore.setState({ settings: { ...useSettingsStore.getState().settings, claudeEnabled: true, codexEnabled: true }, isLoaded: true }) })
   const groupsNow = () => statusGroupIdsOn(useSettingsStore.getState().settings)
 
   it('writes the default when the choice it shows is not the default alone, so a group added later follows it', () => {
@@ -275,32 +271,6 @@ describe('what a press writes', () => {
       expect(saves.length, `${choice}: no save`).toBe(before)
       act(() => { root.unmount() })
       root = createRoot(container)
-    }
-  })
-
-  it('writes what the setup page writes, for each choice from each starting point', () => {
-    const starts: Array<Record<string, boolean>> = [{ '*': false }, { '*': true }, { '*': true, claude: false }, { '*': false, aicc: true }]
-    for (const choice of ['hidden', 'shown'] as const) {
-      for (const start of starts) {
-        // The page: choose, then Continue.
-        setPins(start)
-        const host = document.createElement('div')
-        document.body.appendChild(host)
-        const pageRoot = createRoot(host)
-        act(() => { pageRoot.render(React.createElement(StatusesStep, { onNext: vi.fn() })) })
-        act(() => { host.querySelector<HTMLButtonElement>(`[data-testid="statuses-choice-${choice}"]`)!.click() })
-        act(() => { host.querySelector<HTMLButtonElement>('[data-testid="statuses-continue"]')!.click() })
-        const fromPage = pinsNow()
-        act(() => { pageRoot.unmount() })
-        host.remove()
-        // The row (a press of the choice already held writes nothing: the pins already are it).
-        setPins(start)
-        renderGeneral()
-        press(choice)
-        expect(pinsNow(), `${choice} from ${JSON.stringify(start)}`).toEqual(fromPage)
-        act(() => { root.unmount() })
-        root = createRoot(container)
-      }
     }
   })
 })

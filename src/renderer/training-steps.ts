@@ -178,7 +178,7 @@ export const trainingSteps: TrainingStep[] = [
     howToTrigger: [
       { label: 'Providers', value: 'Settings -> Accounts (the Providers card)' },
       { label: 'Add a Codex account', value: 'The Accounts page -> Add account -> Codex account' },
-      { label: 'First run', value: 'A fresh install asks: Which assistants will you use?' },
+      { label: 'First run', value: 'A new install: the setup page Your assistants, with Install and Sign in on each row' },
     ],
     proTip:
       'Only use one assistant? Switch the other off on the Providers card: its configs and tabs then say so plainly instead of failing to start, and you can switch it back on at any time.',
@@ -235,7 +235,7 @@ export const trainingSteps: TrainingStep[] = [
   },
   {
     // Shipped in 2.0 as "Ask Command Center" and renamed to "Ask Conductor",
-    // but it never had a card of its own -- FinishStep promises the Feature
+    // but it never had a card of its own -- the old setup's last page promised the Feature
     // Guide "explains every feature", and the help surface itself was the one
     // missing from it (#372).
     //
@@ -755,8 +755,8 @@ export const trainingSteps: TrainingStep[] = [
       ],
     },
     // 2.1.3-beta.34 (lane MB): step-memory.jpg shows the Memory dashboard this
-    // beta replaced, so the neutral shell shot stands in until a recapture
-    // (scripts/capture-training-screenshots.ts step-memory.jpg).
+    // beta replaced, so the neutral shell shot stands in: nothing captures this
+    // one again now.
     screenshotFilename: 'v2-shell-hero.jpg',
   },
   {
@@ -981,8 +981,8 @@ export const trainingSteps: TrainingStep[] = [
     ],
     // step-tips.jpg shows the old Settings rail, which still lists the Codex
     // page a release retired, and a shortcut list from before two more
-    // shortcuts were added, so the neutral shell shot stands in until a
-    // recapture (scripts/capture-training-screenshots.ts writes step-tips.jpg).
+    // shortcuts were added, so the neutral shell shot stands in: nothing
+    // captures this one again now.
     screenshotFilename: 'v2-shell-hero.jpg',
   },
   {
@@ -1014,8 +1014,8 @@ export const trainingSteps: TrainingStep[] = [
       'Conductor: **Disable Claude Code dynamic workflows** in Settings -> Security if you want it off',
     ],
     // step-dynamic-workflows.jpg shows Settings with the Built-in Tools section
-    // and a Codex page, both gone; the shell shot stands in until it is captured
-    // again (scripts/capture-training-screenshots.ts).
+    // and a Codex page, both gone; the shell shot stands in: nothing captures
+    // this one again now.
     screenshotFilename: 'v2-shell-hero.jpg',
   },
   {

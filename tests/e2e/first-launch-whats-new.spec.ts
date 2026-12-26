@@ -15,7 +15,6 @@ import { test, expect, _electron as electron, ElectronApplication, Page } from '
 import path from 'path'
 import fs from 'fs'
 import os from 'os'
-import { STEPS, ONBOARDING_VERSION } from '../../src/renderer/onboarding/steps'
 import { emptyGitHubConfig } from '../../src/shared/github-constants'
 import { isolatedHomeDir, isolatedLaunchEnv } from './helpers/isolated-env'
 
@@ -27,19 +26,13 @@ const APP_VERSION = JSON.parse(
 /**
  * The build the user came FROM. What decides it:
  *
- * 1. It is at or past the newest step's `sinceVersion` (statuses, 2.1.3-beta.40),
- *    so `stepsNewSince` returns nothing and What's New is the WHOLE upgrade
- *    run: the Resume sessions window, then the notes, then the app.
- * 2. It is past RENAME_SHIPPED_IN (2.1.0-beta.6), so the page on the new name
- *    stays down and the run opens on the list.
- * 3. It is a prerelease of the running release, so the list diffs from the last
+ * 1. It is past RENAME_SHIPPED_IN (2.1.0-beta.6), so no line of the list is
+ *    about the older name.
+ * 2. It is a prerelease of the running release, so the list diffs from the last
  *    final release before it (whatsNewAnchorFor).
  *
- * Bump it when a later step ships with a newer `sinceVersion` (the frozen table
- * in tests/unit/renderer/onboarding-registry.test.ts is where you will see it),
- * or when the build crosses into a new release line: a line crossing forces the
- * full flow, not the notes-only run (#448). The last test guards the coupling:
- * the list's button reads "Continue" only when the list is the whole run.
+ * The list is the whole run (the Resume sessions window, then the notes, then
+ * the app): its button reads "Continue". The last test guards that.
  */
 const PREV_VERSION = '2.1.3-beta.43'
 
@@ -73,8 +66,8 @@ test.beforeAll(async () => {
       lastSeenVersion: PREV_VERSION,
       hasCreatedFirstConfig: true,
       accountGateDecided: true,
-      completedSteps: Object.fromEntries(STEPS.map((s) => [s.id, PREV_VERSION])),
-      onboardingCompletedVersion: ONBOARDING_VERSION,
+      // As an earlier version marked its own setup done.
+      onboardingCompletedVersion: '3',
       onboardingAppVersion: PREV_VERSION,
     }),
   )

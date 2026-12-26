@@ -208,18 +208,9 @@ export const IPC = {
   UPDATE_SERVER_CONNECTED: 'update:serverConnected',
 
   // Setup
-  SETUP_IS_COMPLETE: 'setup:isComplete',
-  SETUP_GET_DEFAULT_DATA_DIR: 'setup:getDefaultDataDir',
-  SETUP_SELECT_DATA_DIR: 'setup:selectDataDir',
-  SETUP_SET_DATA_DIR: 'setup:setDataDir',
-  SETUP_GET_DATA_DIR: 'setup:getDataDir',
-  SETUP_GET_RESOURCES_DIR: 'setup:getResourcesDir',
-  SETUP_SELECT_RESOURCES_DIR: 'setup:selectResourcesDir',
-  SETUP_SET_RESOURCES_DIR: 'setup:setResourcesDir',
-  SETUP_IS_CLI_READY: 'setup:isCliReady',
+  /** The page's first question: answered once main has checked that the window hears keys. */
+  SETUP_WINDOW_HEARS: 'setup:windowHears',
   SETUP_PROBE_CLI: 'setup:probeCli',
-  SETUP_SPAWN_CLI_SETUP: 'setup:spawnCliSetup',
-  SETUP_KILL_CLI_SETUP: 'setup:killCliSetup',
 
   // 2.1.3-beta.45: the one short setup (ipc/first-setup-handlers.ts). The LINE and ENDED channels are main's own sends
   // to the window that asked; the rest are asked by the app's own window.
@@ -235,6 +226,13 @@ export const IPC = {
   FIRST_SETUP_USE_FOLDER: 'firstSetup:useFolder',
   FIRST_SETUP_COMPUTER_NAME: 'firstSetup:computerName',
   FIRST_SETUP_FOLDER_THERE: 'firstSetup:folderThere',
+  /** The setup is done: the folders in use are written down. */
+  FIRST_SETUP_FINISHED: 'firstSetup:finished',
+  // The Mac's permissions page: what Screen Recording says, the request, the pane of System Settings, and a restart.
+  FIRST_SETUP_SCREEN: 'firstSetup:screen',
+  FIRST_SETUP_ASK_SCREEN: 'firstSetup:askScreen',
+  FIRST_SETUP_SCREEN_SETTINGS: 'firstSetup:screenSettings',
+  FIRST_SETUP_REOPEN: 'firstSetup:reopen',
 
   // #374: write a glyph-corruption diagnostic (atlas event log + a window
   // screenshot) so a user who sees the fault can capture and share it.

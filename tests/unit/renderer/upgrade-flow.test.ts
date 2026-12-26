@@ -522,8 +522,8 @@ describe('decideUpgradeFlow — a "seen" stamp no build of that version ever wro
 
   it('a fresh install stays a fresh install even if some build ran before', () => {
     // No stamp at all means setup never finished; setup, not the notes,
-    // is what that user gets (deriveOnboarding has them). lastRunVersion must
-    // not turn that into an upgrade.
+    // is what that user gets. lastRunVersion must not turn that into an
+    // upgrade.
     const d = decideUpgradeFlow({ lastRunVersion: '2.1.0-beta.15', currentVersion: '2.1.0-beta.16' })
     expect(d.kind).toBe('first-install')
     expect(d.showWhatsNew).toBe(false)

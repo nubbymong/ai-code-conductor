@@ -30,7 +30,6 @@
     "update-server": "node scripts/update-server.js",
     "postinstall": "node scripts/postinstall-native.mjs",
     "rebuild": "electron-rebuild",
-    "capture-training": "npx tsx scripts/capture-training-screenshots.ts",
     "typecheck": "tsc -p tsconfig.node.json --noEmit && tsc -p tsconfig.web.json --noEmit && tsc -p tsconfig.bridge.json --noEmit",
     "test:minimal": "electron test/minimal/main.js"
   },

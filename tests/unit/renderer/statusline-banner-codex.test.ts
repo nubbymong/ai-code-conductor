@@ -113,7 +113,7 @@ describe('Statusline tab provider-aware banner', () => {
   // Usage track MP6 (as drawn): the note shows while Codex is in use, whatever
   // session is in front.
   it('renders the Codex banner while Codex is in use, with a Claude session in front', async () => {
-    const { choiceSettings } = await import('../../../src/renderer/onboarding/provider-choice')
+    const choiceSettings = (choice: 'claude' | 'codex' | 'both') => ({ claudeEnabled: choice !== 'codex', codexEnabled: choice !== 'claude' })
     mockChoice = { ...choiceSettings('both'), codexAnswered: true }
     mockSessions = [{ id: 's-1', provider: 'claude', label: 't', workingDirectory: '/', color: '#89b4fa', sessionType: 'local' }]
     mockActiveSessionId = 's-1'

@@ -79,7 +79,7 @@ vi.mock('../../../src/main/debug-logger', () => ({
   logInfo: () => {}, logError: () => {},
   logWarn: (...a: unknown[]) => { h.warns.push(a.map(String).join(' ')) },
 }))
-vi.mock('../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => h.res, getDataDirectory: () => h.res, registerSetupHandlers: () => {}, writeCliSetupPty: () => {} }))
+vi.mock('../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => h.res, getDataDirectory: () => h.res, registerSetupHandlers: () => {} }))
 // The real helper resumes only when the target's folder is a folder (and its
 // transcript is there, taken as there); with none it drops the resume.
 vi.mock('../../../src/main/spawn-claude-command', async (importOriginal) => ({

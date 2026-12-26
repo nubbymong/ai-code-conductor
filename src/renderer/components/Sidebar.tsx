@@ -50,8 +50,7 @@ import ColourMigrationNotice from './ColourMigrationNotice'
 import ConfigHydrationNotice from './ConfigHydrationNotice'
 import ConfigLoadFailedNotice from './ConfigLoadFailedNotice'
 import ConfigLoadFailedRailIndicator from './sidebar/ConfigLoadFailedRailIndicator'
-import { useAppMetaStore } from '../stores/appMetaStore'
-import { deriveOnboarding } from '../onboarding/gate'
+import { setupCoversWindow } from '../setup/due'
 import { useAccountProfilesStore } from '../stores/accountProfilesStore'
 import { useHelperTabHost } from '../hooks/useHelperTabHost'
 import { useCliSignInMachines } from '../hooks/useCliSignInMachines'
@@ -487,9 +486,9 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowTi
   // New config shortcut (configurable)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      // Suppressed while onboarding overlays the shell — Ctrl+T here would
+      // Held while the setup covers the shell (setup/due.ts): Ctrl+T here would
       // open the New Config dialog invisibly underneath it.
-      if (deriveOnboarding(useAppMetaStore.getState().meta, {}).due) return
+      if (setupCoversWindow()) return
       const sc = useSettingsStore.getState().settings.keyboardShortcuts || DEFAULT_SHORTCUTS
       if (matchesShortcut(e, sc.newConfig)) {
         e.preventDefault()

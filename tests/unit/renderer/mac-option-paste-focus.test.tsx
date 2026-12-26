@@ -40,7 +40,7 @@ const h = vi.hoisted(() => ({
   writes: [] as Array<[string, string]>,
   pasteImageByPathRoute: vi.fn(async (..._a: unknown[]) => {}),
 }))
-vi.mock('../../../src/renderer/onboarding/gate', () => ({ deriveOnboarding: () => ({ due: false, steps: [] }) }))
+vi.mock('../../../src/renderer/setup/due', () => ({ setupCoversWindow: () => false }))
 vi.mock('../../../src/renderer/components/terminal/tmuxWheelScroll', () => ({ writeSessionInput: (id: string, data: string) => { h.writes.push([id, data]) } }))
 
 const { useKeyboardShortcuts } = await import('../../../src/renderer/hooks/useKeyboardShortcuts')

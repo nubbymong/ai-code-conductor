@@ -13,6 +13,7 @@ import { GUIDE_FEATURES } from './guide'
 import { LAYERS } from './layers'
 import { MACHINES_FEATURES } from './machines'
 import { SERVICES_FEATURES } from './services'
+import { SETUP_FEATURES } from './setup'
 import { SETTINGS_FEATURES } from './settings'
 import { SIDEBAR_FEATURES } from './sidebar'
 import { STRIP_FEATURES } from './strip'
@@ -39,6 +40,7 @@ export const FEATURE_MAP: readonly MapLayer[] = [
   { ...LAYERS[13], features: COMMAND_ROW_FEATURES },
   { ...LAYERS[14], features: CONFIG_WINDOW_FEATURES },
   { ...LAYERS[15], features: TRANSCRIPTS_FEATURES },
+  { ...LAYERS[16], features: SETUP_FEATURES },
 ]
 
 /** What is not on the map yet. Every other list (menus, settings, pages,
@@ -210,7 +212,6 @@ export const NOT_YET: { readonly elements: Readonly<Record<string, number>> } = 
     'src/renderer/components/settings/TokenomicsSettings.tsx': 2,
     'src/renderer/components/SettingsPage.tsx': 39,
     'src/renderer/components/SettingsRange.tsx': 1,
-    'src/renderer/components/SetupDialog.tsx': 3,
     'src/renderer/components/sidebar/AskConductorDock.tsx': 14,
     'src/renderer/components/sidebar/Badges.tsx': 11,
     'src/renderer/components/sidebar/ConfigLoadFailedRailIndicator.tsx': 3,
@@ -266,25 +267,12 @@ export const NOT_YET: { readonly elements: Readonly<Record<string, number>> } = 
     'src/renderer/components/WebviewPane.tsx': 37,
     'src/renderer/components/WindowControls.tsx': 3,
     'src/renderer/components/WindowPickerModal.tsx': 1,
-    'src/renderer/onboarding/AccountsStep.tsx': 2,
-    'src/renderer/onboarding/AssistantsStep.tsx': 4,
-    'src/renderer/onboarding/BuiltinToolsStep.tsx': 5,
     'src/renderer/onboarding/CodexReconfirmPage.tsx': 3,
     'src/renderer/onboarding/CodexReplacePage.tsx': 2,
     'src/renderer/onboarding/CodexSetupStep.tsx': 8,
-    'src/renderer/onboarding/CommandBarStep.tsx': 2,
-    'src/renderer/onboarding/CompatibilityStep.tsx': 3,
-    'src/renderer/onboarding/FindClaudeStep.tsx': 2,
-    'src/renderer/onboarding/FinishStep.tsx': 1,
-    'src/renderer/onboarding/GitHubStep.tsx': 21,
     'src/renderer/onboarding/InstallRecipeList.tsx': 1,
     'src/renderer/onboarding/MachinesMoveStep.tsx': 4,
     'src/renderer/onboarding/OnboardingHarness.tsx': 2,
-    'src/renderer/onboarding/StatusesStep.tsx': 3,
-    'src/renderer/onboarding/StatusLineStep.tsx': 5,
-    'src/renderer/onboarding/TransparencyStep.tsx': 6,
-    'src/renderer/onboarding/VersionConsentCard.tsx': 1,
-    'src/renderer/onboarding/WelcomeStep.tsx': 2,
     'src/renderer/onboarding/WhatsNewV2Step.tsx': 1,
   },
 }

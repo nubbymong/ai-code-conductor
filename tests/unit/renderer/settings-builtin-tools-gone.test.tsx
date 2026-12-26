@@ -3,8 +3,8 @@
  * One home per switch (2.1.3-beta.39, Agent tools page v2): Settings, General
  * had a Built-in Tools section that held the master, Vision and the review
  * switches, every one of them also a row of the Agent tools page. The section
- * is gone; the page is the one place. Onboarding keeps its step, the first-run
- * choice that writes the same keys, and its off note says where they went.
+ * is gone; the page is the one place. (The first run's own step for them went
+ * with the old setup in 2.1.3-beta.45: the setup only says what the app adds.)
  */
 import React from 'react'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
@@ -46,7 +46,6 @@ if (typeof window !== 'undefined') {
 }
 
 const { default: SettingsPage } = await import('../../../src/renderer/components/SettingsPage')
-const { BuiltinToolsStep } = await import('../../../src/renderer/onboarding/BuiltinToolsStep')
 
 let container: HTMLDivElement
 let root: Root
@@ -94,7 +93,7 @@ describe('Settings, General has no Built-in Tools', () => {
 })
 
 describe('one home per switch', () => {
-  it('the renderer files that write a tool switch are the page, its one writer and onboarding\'s first-run choice', () => {
+  it('the renderer files that write a tool switch are the page and its one writer', () => {
     const walk = (dir: string, out: string[] = []): string[] => {
       for (const name of readdirSync(dir)) {
         const p = join(dir, name)
@@ -109,43 +108,7 @@ describe('one home per switch', () => {
       .sort()
     expect(writers).toEqual([
       'src/renderer/components/AgentToolsPage.tsx',
-      'src/renderer/onboarding/BuiltinToolsStep.tsx',
       'src/renderer/stores/settingsStore.ts',
     ])
-  })
-})
-
-describe('onboarding keeps the step, and says where the tools went', () => {
-  const renderStep = () => act(() => { root.render(React.createElement(BuiltinToolsStep, { onNext: () => {}, onBack: () => {} })) })
-
-  it('three cards (Vision and the two review tools), the master\'s On and Off, and no Agent Canvas card', () => {
-    renderStep()
-    const titles = [...container.querySelectorAll('.tool-card .tc-t')].map((el) => el.firstChild?.textContent)
-    const cards = titles.filter((t) => t !== 'How it works')
-    expect(cards).toHaveLength(3)
-    expect(cards[0]).toMatch(/^Vision/)
-    expect(cards.slice(1).every((t) => /review$/.test(t ?? ''))).toBe(true)
-    expect(titles).not.toContain('Agent Canvas')
-    const buttons = [...container.querySelectorAll<HTMLButtonElement>('.feat-onoff .oo-btn')]
-    expect(buttons.map((b) => b.textContent)).toEqual(['On', 'Off'])
-    act(() => { buttons[1].click() })
-    expect(store.saved.at(-1)).toEqual({ conductorToolsEnabled: false })
-    act(() => { buttons[0].click() })
-    expect(store.saved.at(-1)).toEqual({ conductorToolsEnabled: true })
-  })
-
-  it('the footer names the switch Agent tools, the page\'s name', () => {
-    renderStep()
-    expect(container.querySelector('.feat-onoff .oo-lbl')!.textContent).toBe('Agent tools')
-    expect(container.textContent).not.toMatch(/Built-in Tools/)
-  })
-
-  it('with the master off its note names the Agent tools page, not Settings', () => {
-    store.settings = { conductorToolsEnabled: false }
-    renderStep()
-    const note = container.querySelector('.sl-offnote')!
-    expect(note.textContent).toContain('Agent tools are off.')
-    expect(note.textContent).toContain('Agent tools page')
-    expect(note.textContent).not.toMatch(/Settings|General/)
   })
 })

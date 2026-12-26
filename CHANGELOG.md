@@ -14,13 +14,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - Ask Conductor answers where you ask. Press its card, type your question and read the answer right under it. Open as a session is still there for a longer talk.
 - The Feature Guide shows the app itself, step by step, in your theme.
+- Setting up takes one short walk: your assistants, how sessions work, what the app adds and keeps, the name of this computer, and your first session.
 
 ### Changed
 - Each feature's button opens the thing itself: its page, its Settings tab or its place in the sidebar or the session.
 - The app is now called AI Dev Conductor. Your data and settings stay.
 - The installer has its own icon.
 - If the account's limit is reached, the box says when it is back, where the app already knows.
-- Setup on Windows no longer asks for the data and resources folders. A new install chooses them when the app first opens; an install that has them keeps them.
+- Setup on Windows no longer asks for the data and resources folders. A new install uses the default folder, which its first setup can change; an install that has them keeps them.
 - Run it for me shows one line, the one it will type.
 - Stricter checks on the folder that is added to PATH and on the fixed install address.
 - On a Mac or Linux, Claude Code and Codex are now found where their own installers put them, even when your shell's PATH does not include that folder.

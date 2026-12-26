@@ -9,7 +9,7 @@ import { tmpdir } from 'os'
 import { join, dirname } from 'path'
 
 const h = vi.hoisted(() => ({ resources: '' }))
-vi.mock('../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => h.resources, getDataDirectory: () => h.resources, registerSetupHandlers: () => {}, writeCliSetupPty: () => {} }))
+vi.mock('../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => h.resources, getDataDirectory: () => h.resources, registerSetupHandlers: () => {} }))
 import { migrateConfigToProviderShape, loadAllConfig } from '../../../src/main/config-manager'
 import { AccountRegistryStore } from '../../../src/main/providers/core/account-registry-store'
 import {

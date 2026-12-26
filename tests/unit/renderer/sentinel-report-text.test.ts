@@ -3,7 +3,6 @@ import {
   surfaceLabel,
   formatFindingText,
   formatSentinelReportText,
-  sentinelTransparencyText,
 } from '../../../src/renderer/components/sentinel/sentinel-report-text'
 import type { SentinelFinding, SentinelHarnessRecord, SentinelProvider, SentinelStateSnapshot } from '../../../src/shared/sentinel-types'
 
@@ -156,9 +155,6 @@ describe('formatSentinelReportText', () => {
 // report is a section for each, the open row's first; Claude Code alone is
 // its one section.
 describe('Sentinel for Codex: the lines that name the assistants (P3.9)', () => {
-  const both = { claudeOn: true, codexOn: true }
-  const codexOnly = { claudeOn: false, codexOn: true }
-  const claudeOnly = { claudeOn: true, codexOn: false }
   const withCodex = snap({ harnesses: { claude: rec(), codex: rec({ installed: '0.155.1', tested: '0.155.1' }) } })
 
   it("a Codex surface 3 is its session files, not Claude's statusline hook", () => {
@@ -203,12 +199,5 @@ describe('Sentinel for Codex: the lines that name the assistants (P3.9)', () => 
     const f = finding({ id: 'x', surface: 3, evidence: 'session file layout changed', provider: 'codex' })
     const text = formatSentinelReportText({ ...withCodex, findings: [f] }, BOTH)
     expect(text.indexOf('[BREAKING] Session spawn flag renamed (Codex, session files)')).toBeGreaterThan(text.indexOf('Codex 0.155.1: 1 breaking'))
-  })
-
-  it('the Transparency card says what Sentinel watches and that each is checked on its own account; Claude Code alone reads as before', () => {
-    expect(sentinelTransparencyText(claudeOnly)).toBe('Watches Claude Code updates for changes that could break your setup and proposes fixes. Off by default because it spends Claude tokens when Claude updates. Takes effect after a restart.')
-    expect(sentinelTransparencyText(codexOnly)).toBe('Watches Codex updates for changes that could break your setup and proposes fixes. Off by default because it spends Codex usage when Codex updates. Takes effect after a restart.')
-    expect(sentinelTransparencyText(both)).toBe('Watches Claude Code and Codex updates for changes that could break your setup and proposes fixes. Each is checked on its own account: Claude tokens when Claude Code updates, Codex usage when Codex updates. Off by default. Takes effect after a restart.')
-    expect(sentinelTransparencyText(codexOnly)).not.toMatch(/Claude/)
   })
 })

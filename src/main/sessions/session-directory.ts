@@ -244,8 +244,7 @@ export interface Run {
   /** A sign-in tab on this computer: the provider whose
    *  CLI the app types into it. The tab is shell-only, so `agent` is null.
    *  Read by countUnleasedAgentSessions alone, so the tab counts as that
-   *  provider in use for as long as its process is open, as the CLI setup
-   *  terminal does (setup-handlers countCliSetupInUse). Everything that reads
+   *  provider in use for as long as its process is open. Everything that reads
    *  `agent` or `appStartedCli` (the Watchdog, the canvas marker, Ask, channel
    *  messages, the exit keys at quit) still treats the tab as a terminal. */
   readonly signInProvider?: ProviderId

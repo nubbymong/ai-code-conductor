@@ -22,6 +22,13 @@ export function cardWorking(input: { agent: boolean; outputMoving: boolean; asle
   return input.agent && input.outputMoving && !input.asleep && !input.needsAttention
 }
 
+/** The colour of a card's context bar for the share shown (a whole percent). */
+export function cardMeterClass(pct: number): string {
+  if (pct > 85) return 'meter-danger'
+  if (pct >= 70) return 'meter-warn'
+  return 'meter-neutral'
+}
+
 /** The most a card's count of what runs says (2.1.3-beta.44): the events another machine keeps list no more. */
 export const RUN_SHOWN_MAX = 16
 

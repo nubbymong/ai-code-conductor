@@ -139,6 +139,8 @@ export interface HarnessOpts {
   /** The composition root's check that a session holds a mirrored record (Claude profile). */
   legacyRecordInUse?: (providerId: ProviderId, legacyId: string) => boolean
   preference?: Partial<Record<ProviderId, ProviderPreference | (() => ProviderPreference)>>
+  /** The composition root's answer to "is this computer still in its first setup?". */
+  firstSetupAsks?: () => boolean
   experimental?: ScopedCapabilityKey[]
   script?: CliScript
   /** Claude accounts as its own profiles list would show them. */
@@ -387,6 +389,7 @@ export async function harness(o: HarnessOpts = {}) {
     ...(o.usageReads ? { usageReads: o.usageReads } : {}),
     ...(o.registrySettled ? { registrySettled: o.registrySettled } : {}),
     ...(o.bringSettings ? { bringSettings: o.bringSettings } : {}),
+    ...(o.firstSetupAsks ? { firstSetupAsks: o.firstSetupAsks } : {}),
     ...(o.retiredAdoption ? {} : { beta2ExternalAdoptionForTests: true }),
     log: (m) => logs.push(m),
   })

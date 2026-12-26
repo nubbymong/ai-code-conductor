@@ -4,7 +4,6 @@ import {
   formatUpdateOffer,
   releaseLine,
   isPrereleaseVersion,
-  defaultUpdateChannelForVersion,
 } from '../../../src/renderer/utils/versionLabel'
 
 describe('formatInstalledVersion', () => {
@@ -68,20 +67,5 @@ describe('isPrereleaseVersion', () => {
     expect(isPrereleaseVersion('')).toBe(false)
     expect(isPrereleaseVersion('nonsense')).toBe(false)
     expect(isPrereleaseVersion(undefined as unknown as string)).toBe(false)
-  })
-})
-
-describe('defaultUpdateChannelForVersion', () => {
-  it('puts a prerelease build on the beta channel', () => {
-    expect(defaultUpdateChannelForVersion('2.1.0-beta.10')).toBe('beta')
-    expect(defaultUpdateChannelForVersion('2.2.0-rc.1')).toBe('beta')
-  })
-
-  it('leaves a final release on stable', () => {
-    expect(defaultUpdateChannelForVersion('2.1.0')).toBe('stable')
-  })
-
-  it('degrades to stable when the version is unusable', () => {
-    expect(defaultUpdateChannelForVersion('')).toBe('stable')
   })
 })

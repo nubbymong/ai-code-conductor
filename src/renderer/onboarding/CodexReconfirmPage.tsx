@@ -148,7 +148,7 @@ export function CodexReconfirmPage({ onShown, onAnswered }: {
   }
 
   return (
-    <OnboardingShell phase={0} showPhases={false}>
+    <OnboardingShell>
       <>
         <div className="p2" ref={rootRef} data-testid="codex-reconfirm">
           <div className="p2-inner" style={{ width: 'min(720px, 100%)' }}>

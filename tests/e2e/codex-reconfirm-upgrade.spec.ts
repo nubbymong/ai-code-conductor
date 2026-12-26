@@ -24,7 +24,6 @@ import { test, expect, _electron as electron, ElectronApplication, Page } from '
 import path from 'path'
 import fs from 'fs'
 import os from 'os'
-import { STEPS, ONBOARDING_VERSION } from '../../src/renderer/onboarding/steps'
 import { emptyGitHubConfig } from '../../src/shared/github-constants'
 import { isolatedLaunchEnv } from './helpers/isolated-env'
 
@@ -45,8 +44,8 @@ function seed(settings: Record<string, unknown>): string {
     lastSeenVersion: PREV_VERSION,
     hasCreatedFirstConfig: true,
     accountGateDecided: true,
-    completedSteps: Object.fromEntries(STEPS.map((s) => [s.id, PREV_VERSION])),
-    onboardingCompletedVersion: ONBOARDING_VERSION,
+    // As an earlier version marked its own setup done.
+    onboardingCompletedVersion: '3',
     onboardingAppVersion: PREV_VERSION,
   }))
   fs.writeFileSync(path.join(config, 'settings.json'), JSON.stringify({
@@ -111,11 +110,9 @@ async function questionFirst(page: Page): Promise<void> {
 async function finishNotes(page: Page): Promise<void> {
   await expect(page.locator('[data-ux-id="whatsnew-heading"]')).toBeVisible({ timeout: 20000 })
   const cta = page.locator('.ob-root .cta')
-  // 2.1.3-beta.40: the Title bar statuses page follows the notes (new since it, for PREV_VERSION), and its Continue ends the run.
-  await expect(page.locator('[data-ux-id="whatsnew-hint"]')).toHaveText('Next: the settings this release added, and nothing else.')
-  await expect(cta).toHaveText('Set it up →')
+  await expect(page.locator('[data-ux-id="whatsnew-hint"]')).toHaveText('Your settings carried over.')
+  await expect(cta).toHaveText('Continue')
   await cta.click()
-  await page.getByTestId('statuses-continue').click()
 }
 
 const savedSettings = (dataDir: string): Record<string, unknown> =>
