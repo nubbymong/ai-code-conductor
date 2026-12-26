@@ -330,9 +330,11 @@ export function note(name: string, value: number): void {
   if (summary) fs.appendFileSync(summary, `- ${process.platform}: ${name}: ${value}\n`)
 }
 
-const SIZES: ReadonlyArray<readonly [number, number]> = [[1280, 800], [1440, 900]]
+// The smallest window the app opens (splash-plan.ts), and the drawing's two sizes.
+const SIZES: ReadonlyArray<readonly [number, number]> = [[1280, 720], [1280, 800], [1440, 900]]
 
-/** The page as it stands, dark and light, at both sizes; `name` is the drawing's page and state. */
+/** The page as it stands, dark and light, at each size; `name` is the drawing's page and state. A page of the setup
+ *  must show whole at each, with no scroll bar of its own. */
 export async function shot(walk: Walk, name: string): Promise<void> {
   const dir = path.join(OUT, 'app')
   fs.mkdirSync(dir, { recursive: true })
@@ -341,6 +343,12 @@ export async function shot(walk: Walk, name: string): Promise<void> {
     for (const theme of ['dark', 'light'] as const) {
       await walk.page.evaluate((t) => document.documentElement.setAttribute('data-theme', t), theme)
       await walk.page.screenshot({ path: path.join(dir, `${name}-${theme}-${width}x${height}.png`), animations: 'disabled' })
+      // Read after the picture, so the page has been laid out at this size. Soft: every picture is still taken.
+      const over = await walk.page.evaluate(() => {
+        const s = document.querySelector('.setup-scroll')
+        return s ? Math.max(s.scrollHeight - s.clientHeight, s.scrollWidth - s.clientWidth) : 0
+      })
+      expect.soft(over, `${name} at ${width}x${height}, ${theme}: what the page needs beyond its room`).toBeLessThanOrEqual(1)
     }
   }
   await walk.page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'))
