@@ -8,5 +8,214 @@
       "popover": "services"
     }
   },
-  "steps": []
+  "words": "services health helper machine status running cpu memory log logs problem",
+  "sample": {
+    "setup": [
+      {
+        "do": "press",
+        "target": {
+          "file": "src/renderer/components/ResumeWindow.tsx",
+          "testid": "resume-window-resume"
+        },
+        "expect": [
+          {
+            "gone": {
+              "file": "src/renderer/components/ResumeWindow.tsx",
+              "testid": "resume-window"
+            }
+          },
+          {
+            "terminal": "accept edits on"
+          },
+          {
+            "gone": {
+              "file": "src/renderer/components/RestoringCover.tsx",
+              "testid": "restoring-overlay"
+            }
+          },
+          {
+            "gone": {
+              "file": "src/renderer/components/RestoringCover.tsx",
+              "testid": "restoring-cover"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "views": {
+    "pill": {
+      "parts": [
+        {
+          "file": "src/renderer/components/ConductorHealthPill.tsx",
+          "testid": "status-bar-services"
+        }
+      ],
+      "pad": 24
+    },
+    "panel": {
+      "parts": [
+        {
+          "file": "src/renderer/components/ConductorServicesPanel.tsx",
+          "testid": "services-panel"
+        }
+      ],
+      "pad": 6
+    }
+  },
+  "steps": [
+    {
+      "title": "Open Services",
+      "says": "Services, at the top of the window, says how the app and what it runs are doing.",
+      "words": "services health status light open top",
+      "view": [
+        "pill"
+      ],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/ConductorHealthPill.tsx",
+            "testid": "status-bar-services"
+          },
+          "expect": [
+            {
+              "file": "src/renderer/components/services/MachineCard.tsx",
+              "testid": "services-helper-local",
+              "has": "CPU"
+            },
+            {
+              "file": "src/renderer/components/ConductorServicesPanel.tsx",
+              "testid": "services-counts"
+            }
+          ],
+          "leave": true
+        }
+      ]
+    },
+    {
+      "title": "A card for each machine",
+      "says": "Each machine has one card: its state, its system, and what its sessions use.",
+      "words": "machine card state computer sessions",
+      "view": [
+        "panel"
+      ],
+      "cut": true,
+      "shows": [
+        {
+          "file": "src/renderer/components/services/MachineCard.tsx",
+          "testid": "services-helper-local"
+        }
+      ],
+      "varies": [
+        {
+          "file": "src/renderer/components/ConductorServicesPanel.tsx",
+          "testid": "services-panel"
+        }
+      ],
+      "acts": [
+        {
+          "do": "wait"
+        }
+      ]
+    },
+    {
+      "title": "What runs on this one",
+      "says": "Advanced opens the card: what the app and each session use, and the services of the app.",
+      "words": "advanced long view processes cpu memory services",
+      "view": [
+        "panel"
+      ],
+      "rest": "after",
+      "shows": [
+        {
+          "file": "src/renderer/components/services/MachineCard.tsx",
+          "testid": "svc-helper-this-computer-usage"
+        },
+        {
+          "file": "src/renderer/components/ConductorServicesPanel.tsx",
+          "testid": "services-rows"
+        }
+      ],
+      "varies": [
+        {
+          "file": "src/renderer/components/ConductorServicesPanel.tsx",
+          "testid": "services-panel"
+        }
+      ],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/ConductorServicesPanel.tsx",
+            "testid": "services-view-advanced"
+          },
+          "expect": {
+            "file": "src/renderer/components/services/MachineCard.tsx",
+            "testid": "svc-helper-this-computer-usage",
+            "has": "Started"
+          }
+        }
+      ]
+    },
+    {
+      "title": "Back to the short view",
+      "says": "Simple folds it away again, down to the state and one line of figures.",
+      "words": "simple short view fold",
+      "view": [
+        "panel"
+      ],
+      "rest": "after",
+      "shows": [
+        {
+          "file": "src/renderer/components/services/MachineCard.tsx",
+          "testid": "services-helper-local"
+        }
+      ],
+      "varies": [
+        {
+          "file": "src/renderer/components/ConductorServicesPanel.tsx",
+          "testid": "services-panel"
+        }
+      ],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/ConductorServicesPanel.tsx",
+            "testid": "services-view-simple"
+          },
+          "expect": {
+            "gone": {
+              "file": "src/renderer/components/services/ServicesParts.tsx",
+              "testid": "services-week"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "title": "Open the app log",
+      "says": "Open logs folder opens the folder that holds the app's own log.",
+      "words": "log logs folder file trouble report",
+      "view": [
+        "panel"
+      ],
+      "varies": [
+        {
+          "file": "src/renderer/components/ConductorServicesPanel.tsx",
+          "testid": "services-panel"
+        }
+      ],
+      "acts": [
+        {
+          "do": "rest",
+          "target": {
+            "file": "src/renderer/components/ConductorServicesPanel.tsx",
+            "testid": "services-open-logs"
+          }
+        }
+      ]
+    }
+  ]
 }

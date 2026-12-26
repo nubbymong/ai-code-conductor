@@ -8,7 +8,223 @@
       "page": "tokenomics"
     }
   },
+  "words": "tokenomics cost costs spend price money tokens usage dashboard model account session",
   "since": "1.5",
   "small": "Track every dollar Claude and Codex cost you.",
-  "steps": []
+  "sample": {
+    "setup": [
+      {
+        "do": "press",
+        "target": {
+          "file": "src/renderer/components/ResumeWindow.tsx",
+          "testid": "resume-window-resume"
+        },
+        "expect": [
+          {
+            "gone": {
+              "file": "src/renderer/components/ResumeWindow.tsx",
+              "testid": "resume-window"
+            }
+          },
+          {
+            "terminal": "accept edits on"
+          },
+          {
+            "gone": {
+              "file": "src/renderer/components/RestoringCover.tsx",
+              "testid": "restoring-overlay"
+            }
+          },
+          {
+            "gone": {
+              "file": "src/renderer/components/RestoringCover.tsx",
+              "testid": "restoring-cover"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "views": {
+    "nav": {
+      "parts": [
+        {
+          "file": "src/renderer/components/sidebar/SidebarNav.tsx",
+          "tour": "nav-tokenomics"
+        }
+      ],
+      "max": 1
+    },
+    "page": {
+      "parts": [
+        {
+          "file": "src/renderer/components/tokenomics/FilterBar.tsx",
+          "testid": "tk-provider-filter"
+        },
+        {
+          "file": "src/renderer/components/TokenomicsPage.tsx",
+          "testid": "tk-rescan"
+        },
+        {
+          "file": "src/renderer/components/tokenomics/CostOverTimeChart.tsx",
+          "testid": "tk-chart-title"
+        }
+      ],
+      "pad": 48
+    },
+    "detail": {
+      "parts": [
+        {
+          "file": "src/renderer/components/tokenomics/SessionDetailDrawer.tsx",
+          "label": "Session detail"
+        },
+        {
+          "file": "src/renderer/components/tokenomics/CostOverTimeChart.tsx",
+          "testid": "tk-chart-title"
+        }
+      ],
+      "pad": 8
+    }
+  },
+  "steps": [
+    {
+      "title": "Open Tokenomics",
+      "says": "Tokenomics estimates what your Claude Code and Codex sessions would cost at API prices.",
+      "words": "tokenomics open cost page",
+      "view": [
+        "nav"
+      ],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/sidebar/SidebarNav.tsx",
+            "tour": "nav-tokenomics"
+          },
+          "expect": {
+            "file": "src/renderer/components/tokenomics/KpiRow.tsx",
+            "testid": "tk-kpi-tokens-7d"
+          },
+          "leave": true
+        }
+      ]
+    },
+    {
+      "title": "What it has cost",
+      "says": "Life-to-date and the last 7 days, each with its tokens. The figures are estimates.",
+      "words": "cost total week seven days life tokens estimate",
+      "view": [
+        "page"
+      ],
+      "cut": true,
+      "shows": [
+        {
+          "file": "src/renderer/components/tokenomics/KpiRow.tsx",
+          "testid": "tk-kpi-tokens-life"
+        },
+        {
+          "file": "src/renderer/components/tokenomics/KpiRow.tsx",
+          "testid": "tk-kpi-tokens-7d"
+        }
+      ],
+      "acts": [
+        {
+          "do": "wait"
+        }
+      ]
+    },
+    {
+      "title": "Over time",
+      "says": "Range keeps the last 7 days, the last 30 or everything, and the chart follows it.",
+      "words": "chart time month thirty days range history",
+      "view": [
+        "page"
+      ],
+      "rest": "after",
+      "shows": [
+        {
+          "file": "src/renderer/components/tokenomics/FilterBar.tsx",
+          "button": "30d"
+        },
+        {
+          "file": "src/renderer/components/tokenomics/CostOverTimeChart.tsx",
+          "testid": "tk-chart-title"
+        }
+      ],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/tokenomics/FilterBar.tsx",
+            "button": "30d"
+          },
+          "expect": {
+            "file": "src/renderer/components/tokenomics/CostOverTimeChart.tsx",
+            "testid": "tk-chart-title"
+          }
+        }
+      ]
+    },
+    {
+      "title": "By account",
+      "says": "Account narrows the dashboard to one of your accounts.",
+      "words": "account filter which",
+      "view": [
+        "page"
+      ],
+      "shows": [
+        {
+          "file": "src/renderer/components/tokenomics/FilterBar.tsx",
+          "testid": "tk-account-filter"
+        }
+      ],
+      "acts": [
+        {
+          "do": "wait"
+        }
+      ]
+    },
+    {
+      "title": "By model",
+      "says": "The breakdown shows each model's share of the cost, and what input, output and cache cost.",
+      "words": "model share breakdown donut cache input output",
+      "view": [
+        "page"
+      ],
+      "acts": [
+        {
+          "do": "wait"
+        }
+      ]
+    },
+    {
+      "title": "One session",
+      "says": "Further down, press a row under Sessions to see what that session used.",
+      "words": "session detail row one messages",
+      "view": [
+        "detail"
+      ],
+      "rest": "after",
+      "shows": [
+        {
+          "file": "src/renderer/components/tokenomics/SessionDetailDrawer.tsx",
+          "label": "Session detail"
+        }
+      ],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/tokenomics/SessionsTable.tsx",
+            "testid": "tk-session-account",
+            "nth": 0
+          },
+          "expect": {
+            "file": "src/renderer/components/tokenomics/SessionDetailDrawer.tsx",
+            "label": "Session detail"
+          }
+        }
+      ]
+    }
+  ]
 }

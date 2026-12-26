@@ -8,5 +8,257 @@
       "page": "settings"
     }
   },
-  "steps": []
+  "words": "settings preferences options theme dark light status line font text size panels version about",
+  "sample": {
+    "setup": [
+      {
+        "do": "press",
+        "target": {
+          "file": "src/renderer/components/ResumeWindow.tsx",
+          "testid": "resume-window-resume"
+        },
+        "expect": [
+          {
+            "gone": {
+              "file": "src/renderer/components/ResumeWindow.tsx",
+              "testid": "resume-window"
+            }
+          },
+          {
+            "terminal": "accept edits on"
+          },
+          {
+            "gone": {
+              "file": "src/renderer/components/RestoringCover.tsx",
+              "testid": "restoring-overlay"
+            }
+          },
+          {
+            "gone": {
+              "file": "src/renderer/components/RestoringCover.tsx",
+              "testid": "restoring-cover"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "views": {
+    "nav": {
+      "parts": [
+        {
+          "file": "src/renderer/components/sidebar/SidebarNav.tsx",
+          "tour": "nav-settings"
+        }
+      ],
+      "max": 1
+    },
+    "general": {
+      "parts": [
+        {
+          "file": "src/renderer/components/SettingsPage.tsx",
+          "button": "General"
+        },
+        {
+          "file": "src/renderer/components/SettingsPage.tsx",
+          "testid": "settings-statuses"
+        }
+      ],
+      "pad": 40
+    },
+    "line": {
+      "parts": [
+        {
+          "file": "src/renderer/components/SettingsPage.tsx",
+          "button": "Status Line"
+        },
+        {
+          "file": "src/renderer/components/SettingsPage.tsx",
+          "testid": "status-line-preview-row",
+          "nth": 0
+        }
+      ],
+      "pad": 24
+    },
+    "size": {
+      "parts": [
+        {
+          "file": "src/renderer/components/SettingsPage.tsx",
+          "button": "Font & Size"
+        },
+        {
+          "file": "src/renderer/components/SettingsPage.tsx",
+          "label": "Size"
+        }
+      ],
+      "pad": 110
+    },
+    "panels": {
+      "parts": [
+        {
+          "file": "src/renderer/components/SettingsPage.tsx",
+          "button": "Font & Size"
+        },
+        {
+          "file": "src/renderer/components/SettingsPage.tsx",
+          "label": "Panels size"
+        }
+      ],
+      "pad": 40
+    },
+    "about": {
+      "parts": [
+        {
+          "file": "src/renderer/components/SettingsPage.tsx",
+          "button": "About"
+        },
+        {
+          "file": "src/renderer/components/SettingsPage.tsx",
+          "button": "View full changelog"
+        }
+      ],
+      "pad": 260
+    }
+  },
+  "steps": [
+    {
+      "title": "Open Settings",
+      "says": "Settings holds the app's own choices, in tabs down the left side.",
+      "words": "settings open preferences",
+      "view": [
+        "nav"
+      ],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/sidebar/SidebarNav.tsx",
+            "tour": "nav-settings"
+          },
+          "expect": {
+            "file": "src/renderer/components/SettingsPage.tsx",
+            "testid": "settings-statuses"
+          },
+          "leave": true
+        }
+      ]
+    },
+    {
+      "title": "Dark or light",
+      "says": "Theme, under General, is dark, light or your system's own choice.",
+      "words": "theme dark light appearance colours",
+      "view": [
+        "general"
+      ],
+      "cut": true,
+      "acts": [
+        {
+          "do": "wait"
+        }
+      ]
+    },
+    {
+      "title": "The status line",
+      "says": "Status Line chooses what stands under each session, and shows a preview of it.",
+      "words": "status line strip account context model usage",
+      "view": [
+        "line"
+      ],
+      "rest": "after",
+      "shows": [
+        {
+          "file": "src/renderer/components/SettingsPage.tsx",
+          "testid": "status-line-preview-row",
+          "nth": 0
+        }
+      ],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/SettingsPage.tsx",
+            "button": "Status Line"
+          },
+          "expect": {
+            "file": "src/renderer/components/SettingsPage.tsx",
+            "testid": "status-line-preview-row",
+            "nth": 0
+          }
+        }
+      ]
+    },
+    {
+      "title": "The size of the text",
+      "says": "Font & Size sets the font and the size of the whole app. The terminal keeps its own.",
+      "words": "font size text bigger smaller zoom",
+      "view": [
+        "size"
+      ],
+      "rest": "after",
+      "shows": [
+        {
+          "file": "src/renderer/components/SettingsPage.tsx",
+          "label": "Size"
+        }
+      ],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/SettingsPage.tsx",
+            "button": "Font & Size"
+          },
+          "expect": {
+            "file": "src/renderer/components/SettingsPage.tsx",
+            "label": "Size"
+          }
+        }
+      ]
+    },
+    {
+      "title": "The panels' size",
+      "says": "Under Regions, Panels sizes pages like this one without changing the rest.",
+      "words": "panels regions page size bigger smaller",
+      "view": [
+        "panels"
+      ],
+      "acts": [
+        {
+          "do": "rest",
+          "target": {
+            "file": "src/renderer/components/SettingsPage.tsx",
+            "label": "Panels size"
+          }
+        }
+      ]
+    },
+    {
+      "title": "About this version",
+      "says": "About names the version and build you run, and opens the full changelog.",
+      "words": "about version build changelog update",
+      "view": [
+        "about"
+      ],
+      "rest": "after",
+      "shows": [
+        {
+          "file": "src/renderer/components/SettingsPage.tsx",
+          "button": "View full changelog"
+        }
+      ],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/SettingsPage.tsx",
+            "button": "About"
+          },
+          "expect": {
+            "file": "src/renderer/components/SettingsPage.tsx",
+            "button": "View full changelog"
+          }
+        }
+      ]
+    }
+  ]
 }

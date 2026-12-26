@@ -8,5 +8,191 @@
       "page": "vision"
     }
   },
-  "steps": []
+  "words": "agent tools vision browser canvas codex review claude review switch off on built-in",
+  "sample": {
+    "setup": [
+      {
+        "do": "press",
+        "target": {
+          "file": "src/renderer/components/ResumeWindow.tsx",
+          "testid": "resume-window-resume"
+        },
+        "expect": [
+          {
+            "gone": {
+              "file": "src/renderer/components/ResumeWindow.tsx",
+              "testid": "resume-window"
+            }
+          },
+          {
+            "terminal": "accept edits on"
+          },
+          {
+            "gone": {
+              "file": "src/renderer/components/RestoringCover.tsx",
+              "testid": "restoring-overlay"
+            }
+          },
+          {
+            "gone": {
+              "file": "src/renderer/components/RestoringCover.tsx",
+              "testid": "restoring-cover"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "views": {
+    "nav": {
+      "parts": [
+        {
+          "file": "src/renderer/components/sidebar/SidebarNav.tsx",
+          "tour": "nav-vision"
+        }
+      ],
+      "max": 1
+    },
+    "tray": {
+      "parts": [
+        {
+          "file": "src/renderer/components/AgentToolsPage.tsx",
+          "testid": "mcp-tools"
+        }
+      ],
+      "pad": 16
+    },
+    "page": {
+      "parts": [
+        {
+          "file": "src/renderer/components/AgentToolsPage.tsx",
+          "testid": "mcp-tools"
+        }
+      ],
+      "pad": 3
+    }
+  },
+  "steps": [
+    {
+      "title": "Open Agent tools",
+      "says": "Agent tools holds the app's own tools for a session, each with its switch.",
+      "words": "agent tools spanner open page",
+      "view": [
+        "nav"
+      ],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/sidebar/SidebarNav.tsx",
+            "tour": "nav-vision"
+          },
+          "expect": {
+            "file": "src/renderer/components/AgentToolsPage.tsx",
+            "testid": "tool-vision"
+          },
+          "leave": true
+        }
+      ]
+    },
+    {
+      "title": "What each tool does",
+      "says": "Vision gives a session a real browser. Agent Canvas is where it shows work for you to mark up.",
+      "words": "vision browser canvas what does pages mockup",
+      "view": [
+        "tray",
+        "page"
+      ],
+      "cut": true,
+      "shows": [
+        {
+          "file": "src/renderer/components/AgentToolsPage.tsx",
+          "testid": "tool-vision"
+        },
+        {
+          "file": "src/renderer/components/AgentToolsPage.tsx",
+          "testid": "tool-canvas"
+        }
+      ],
+      "acts": [
+        {
+          "do": "wait"
+        }
+      ]
+    },
+    {
+      "title": "Switch one off",
+      "says": "A switch turns one tool off. Here Vision is off.",
+      "words": "switch off disable tool vision",
+      "view": [
+        "tray",
+        "page"
+      ],
+      "rest": "after",
+      "shows": [
+        {
+          "file": "src/renderer/components/AgentToolsPage.tsx",
+          "testid": "tool-vision"
+        }
+      ],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/AgentToolsPage.tsx",
+            "testid": "tool-vision-switch"
+          },
+          "expect": {
+            "file": "src/renderer/components/AgentToolsPage.tsx",
+            "testid": "tool-vision-state",
+            "has": "Off"
+          }
+        }
+      ]
+    },
+    {
+      "title": "For one assistant only",
+      "says": "Codex review is for Claude Code sessions, Claude review for Codex sessions.",
+      "words": "codex review claude review one assistant second opinion",
+      "view": [
+        "tray",
+        "page"
+      ],
+      "shows": [
+        {
+          "file": "src/renderer/components/AgentToolsPage.tsx",
+          "testid": "tool-codex-review"
+        },
+        {
+          "file": "src/renderer/components/AgentToolsPage.tsx",
+          "testid": "tool-claude-review"
+        }
+      ],
+      "acts": [
+        {
+          "do": "wait"
+        }
+      ]
+    },
+    {
+      "title": "What a session sees",
+      "says": "A switch changes which tools the next session starts with. Vision off also stops its browser.",
+      "words": "running sessions new after change apply restart",
+      "view": [
+        "tray",
+        "page"
+      ],
+      "shows": [
+        {
+          "file": "src/renderer/components/AgentToolsPage.tsx",
+          "testid": "tools-master-switch"
+        }
+      ],
+      "acts": [
+        {
+          "do": "wait"
+        }
+      ]
+    }
+  ]
 }

@@ -8,5 +8,273 @@
       "page": "accounts"
     }
   },
-  "steps": []
+  "words": "accounts account sign in login limits usage weekly reset default primary add claude codex",
+  "sample": {
+    "setup": [
+      {
+        "do": "press",
+        "target": {
+          "file": "src/renderer/components/ResumeWindow.tsx",
+          "testid": "resume-window-resume"
+        },
+        "expect": [
+          {
+            "gone": {
+              "file": "src/renderer/components/ResumeWindow.tsx",
+              "testid": "resume-window"
+            }
+          },
+          {
+            "terminal": "accept edits on"
+          },
+          {
+            "gone": {
+              "file": "src/renderer/components/RestoringCover.tsx",
+              "testid": "restoring-overlay"
+            }
+          },
+          {
+            "gone": {
+              "file": "src/renderer/components/RestoringCover.tsx",
+              "testid": "restoring-cover"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "views": {
+    "nav": {
+      "parts": [
+        {
+          "file": "src/renderer/components/sidebar/SidebarNav.tsx",
+          "tour": "nav-accounts"
+        }
+      ],
+      "max": 1
+    },
+    "page": {
+      "parts": [
+        {
+          "file": "src/renderer/components/accounts/AccountsPage.tsx",
+          "testid": "accounts-page"
+        }
+      ],
+      "pad": 3
+    },
+    "cards": {
+      "parts": [
+        {
+          "file": "src/renderer/components/sidebar/SidebarNav.tsx",
+          "tour": "nav-rail"
+        },
+        {
+          "file": "src/renderer/components/accounts/AccountCard.tsx",
+          "testid": "accounts-row",
+          "text": "jordan@"
+        },
+        {
+          "file": "src/renderer/components/accounts/AccountCard.tsx",
+          "testid": "accounts-row",
+          "text": "Website"
+        },
+        {
+          "file": "src/renderer/components/accounts/AccountCard.tsx",
+          "testid": "accounts-row",
+          "text": "Reviews"
+        }
+      ],
+      "pad": 8
+    },
+    "details": {
+      "parts": [
+        {
+          "file": "src/renderer/components/accounts/AccountsPage.tsx",
+          "testid": "accounts-bar-host"
+        }
+      ],
+      "max": 1,
+      "pad": 3
+    }
+  },
+  "steps": [
+    {
+      "title": "Open Accounts",
+      "says": "The Accounts page shows every account you have added, Claude and Codex.",
+      "words": "accounts account open page sign in",
+      "view": [
+        "nav"
+      ],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/sidebar/SidebarNav.tsx",
+            "tour": "nav-accounts"
+          },
+          "expect": {
+            "file": "src/renderer/components/accounts/AccountCard.tsx",
+            "testid": "accounts-used",
+            "within": "[data-testid=\"accounts-row\"]:has-text(\"alex@example.dev\")"
+          },
+          "leave": true
+        }
+      ]
+    },
+    {
+      "title": "A card for each account",
+      "says": "A card has the assistant, the account, the sessions running on it and its sign-in.",
+      "words": "card assistant sessions sign-in",
+      "view": [
+        "cards",
+        "page"
+      ],
+      "cut": true,
+      "shows": [
+        {
+          "file": "src/renderer/components/accounts/AccountCard.tsx",
+          "testid": "accounts-row",
+          "text": "sam.rivera"
+        }
+      ],
+      "acts": [
+        {
+          "do": "wait"
+        }
+      ]
+    },
+    {
+      "title": "Its limits",
+      "says": "The pie and figure show how much of its weekly limit the account has used.",
+      "words": "limit limits usage used weekly quota pie",
+      "view": [
+        "cards",
+        "page"
+      ],
+      "shows": [
+        {
+          "file": "src/renderer/components/accounts/AccountCard.tsx",
+          "testid": "accounts-line-figure",
+          "within": "[data-testid=\"accounts-row\"]:has-text(\"alex@example.dev\")"
+        }
+      ],
+      "acts": [
+        {
+          "do": "wait"
+        }
+      ]
+    },
+    {
+      "title": "When it resets",
+      "says": "Resets gives the hours until that weekly limit starts again.",
+      "words": "reset resets hours when again",
+      "view": [
+        "cards",
+        "page"
+      ],
+      "shows": [
+        {
+          "file": "src/renderer/components/accounts/AccountCard.tsx",
+          "testid": "accounts-card-reset",
+          "within": "[data-testid=\"accounts-row\"]:has-text(\"alex@example.dev\")"
+        }
+      ],
+      "acts": [
+        {
+          "do": "wait"
+        }
+      ]
+    },
+    {
+      "title": "The default accounts",
+      "says": "Primary is your main Claude account. Default is the Codex account that new Codex sessions use.",
+      "words": "default primary main which account new sessions",
+      "view": [
+        "cards",
+        "page"
+      ],
+      "shows": [
+        {
+          "file": "src/renderer/components/accounts/AccountCard.tsx",
+          "testid": "accounts-card-role",
+          "text": "Primary"
+        },
+        {
+          "file": "src/renderer/components/accounts/AccountCard.tsx",
+          "testid": "accounts-card-role",
+          "text": "Default"
+        }
+      ],
+      "acts": [
+        {
+          "do": "wait"
+        }
+      ]
+    },
+    {
+      "title": "Add an account",
+      "says": "Add account opens here: choose Claude or Codex, a name and a colour, then press Sign in.",
+      "words": "add new another account sign in login",
+      "view": [
+        "page"
+      ],
+      "rest": "after",
+      "shows": [
+        {
+          "file": "src/renderer/components/accounts/bar/AddAccount.tsx",
+          "testid": "accounts-add-sign-in"
+        }
+      ],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/accounts/AccountsPage.tsx",
+            "button": "Add account"
+          },
+          "expect": {
+            "file": "src/renderer/components/accounts/bar/AddAccount.tsx",
+            "testid": "accounts-add-sign-in"
+          }
+        }
+      ]
+    },
+    {
+      "title": "One account's details",
+      "says": "Press a card for its details: each limit, how it signs in and what is running on it.",
+      "words": "details one account usage sign-in running",
+      "view": [
+        "page"
+      ],
+      "rest": "after",
+      "shows": [
+        {
+          "file": "src/renderer/components/accounts/bar/AccountDetails.tsx",
+          "testid": "accounts-bar-usage"
+        },
+        {
+          "file": "src/renderer/components/accounts/bar/AccountDetails.tsx",
+          "testid": "accounts-bar-sign-in"
+        },
+        {
+          "file": "src/renderer/components/accounts/bar/AccountDetails.tsx",
+          "testid": "accounts-bar-running"
+        }
+      ],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/accounts/AccountCard.tsx",
+            "testid": "accounts-row",
+            "text": "sam.rivera"
+          },
+          "expect": {
+            "file": "src/renderer/components/accounts/bar/AccountDetails.tsx",
+            "testid": "accounts-bar-usage"
+          }
+        }
+      ]
+    }
+  ]
 }
