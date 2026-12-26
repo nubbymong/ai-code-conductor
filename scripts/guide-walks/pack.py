@@ -330,7 +330,8 @@ def pack_all(source, out, jobs=None):
 
 
 def self_test():
-    """Two made-up pictures, packed and read back: one plate, then one patch over what changed."""
+    """Two made-up pictures, packed and read back: one plate, then one patch over what changed. Then four small made-up
+    walks, packed by up to three processes side by side and one after the other, and compared."""
     with tempfile.TemporaryDirectory() as folder:
         walk = os.path.join(folder, 'made-up', 'dark')
         os.makedirs(walk)

@@ -95,7 +95,7 @@
     },
     {
       "path": "tests/unit/scripts/guide-walks-pack.test.ts",
-      "reason": "Starts only Python, to ask whether it has Pillow and to run pack.py --self-test, which makes two pictures in a temp folder of its own and removes it. No link, no access list, no other program, no connection."
+      "reason": "Starts only Python: to ask whether it has Pillow, and to run sheets.py --self-test and pack.py --self-test, which make made-up pictures in temp folders of their own and remove them; the packer's also packs made-up walks in up to three Python processes that end with it. No link, no access list, no other program, no connection."
     },
     {
       "path": "tests/unit/scripts/helper-ci-job.test.ts",
