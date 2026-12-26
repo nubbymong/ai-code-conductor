@@ -36,8 +36,11 @@ troubleshooting, known issues and shortcuts lines that told of the old setup scr
 folders step, "Use Codex only" and the Title bar statuses page; the Screen Recording line of Snap; a machine's accounts
 after Add; a header before a machine was read.
 
-User guide (docs/USER_GUIDE.md, changed here): getting started, installing from setup, the Statuses button and
-troubleshooting.
+User guide (docs/USER_GUIDE.md, changed here): getting started, installing from setup, the Providers answer on a new
+install, the Statuses button and troubleshooting.
+
+Privacy page (PRIVACY.md, changed here): the data and resources folders are the defaults unless chosen when the app
+was set up; nothing in Settings changes them.
 
 Tips: none needed.
 
