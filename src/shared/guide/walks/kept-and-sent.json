@@ -87,6 +87,30 @@
   },
   "steps": [
     {
+      "title": "The update channel",
+      "says": "Update Channel picks which releases the app looks for, Stable only or Beta builds too.",
+      "words": "update updates channel stable beta releases check",
+      "view": [
+        "channel"
+      ],
+      "rest": "after",
+      "cut": true,
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/sidebar/SidebarNav.tsx",
+            "tour": "nav-settings"
+          },
+          "expect": {
+            "file": "src/renderer/components/SettingsPage.tsx",
+            "testid": "settings-statuses"
+          },
+          "leave": true
+        }
+      ]
+    },
+    {
       "title": "Conversations kept here",
       "says": "Transcripts indexes your conversations on this computer. Keep for says how long, Size how much.",
       "words": "transcripts conversations kept stored how long size delete indexing",
@@ -107,18 +131,6 @@
         }
       ],
       "acts": [
-        {
-          "do": "press",
-          "target": {
-            "file": "src/renderer/components/sidebar/SidebarNav.tsx",
-            "tour": "nav-settings"
-          },
-          "expect": {
-            "file": "src/renderer/components/settings/LogsSettings.tsx",
-            "testid": "settings-logs"
-          },
-          "leave": true
-        },
         {
           "do": "scroll",
           "target": {
@@ -184,29 +196,6 @@
           "by": [
             0,
             100
-          ]
-        }
-      ]
-    },
-    {
-      "title": "The update channel",
-      "says": "Update Channel picks which releases the app looks for, Stable only or Beta builds too.",
-      "words": "update updates channel stable beta releases check",
-      "view": [
-        "channel"
-      ],
-      "rest": "after",
-      "cut": true,
-      "acts": [
-        {
-          "do": "scroll",
-          "target": {
-            "file": "src/renderer/components/SettingsPage.tsx",
-            "testid": "settings-statuses"
-          },
-          "by": [
-            0,
-            -700
           ]
         }
       ]
