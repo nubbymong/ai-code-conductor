@@ -3614,7 +3614,7 @@ describe('the 2.1.3-beta.38 Codex credits, refresh and Pick a conversation text 
   const file = (f: string) => flatten(fs.readFileSync(path.resolve(__dirname, '../../..', f), 'utf8'))
 
   it('the status line and the Codex section say the credits, the refresh and the warning\'s choice; none points at a caret', () => {
-    expect(body('statusline')).toContain("then the account's credits where a Claude session shows extra usage (credits: 1,250, or credits: Unlimited; a count of Codex credits, never money)")
+    expect(body('statusline')).toContain("Then come the account's credits where a Claude session shows extra usage (credits: 1,250, or credits: Unlimited; a count of Codex credits, never money)")
     expect(body('statusline')).toContain('with neither window, the strip shows the credits alone, or Limits: not reported')
     expect(body('statusline')).toContain("A Codex session's warning also offers Pick a conversation: with it on, Restart opens Codex's own list of recent conversations in the terminal")
     expect(body('codex')).toContain('Its warning offers Pick a conversation: with it on, Restart lists the session\'s recent conversations in the terminal')
