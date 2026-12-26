@@ -664,11 +664,11 @@ describe('the PR 4 user-facing sweep (P4.11)', () => {
 
   it('the README says what PR 3 and PR 4 made true', () => {
     expect(readme).not.toMatch(/Ask Conductor, Cloud Agents and Insights are unavailable/)
-    // 2.1.3-beta.37: cloud agents is retired, and replaced in 2.2.
+    // 2.1.3-beta.37: cloud agents is retired, and replaced in a later version.
     expect(readme).toMatch(/With Claude Code off, Insights runs for Codex accounts only, Ask Conductor runs on Codex, and Terminal only configs still run/)
     expect(readme).not.toMatch(/Cloud Agents runs Codex agents only|dispatch headless agents|cloud-agent dispatch/)
     // 2.1.3-beta.39: its page is the Orchestration preview (orchestration-preview-surfaces.test.ts reads the rest).
-    expect(readme).toMatch(/Cloud agents is being replaced in 2\.2 with new features: in 2\.1\.3 no agent starts, and the agents you saved are kept for 2\.2/)
+    expect(readme).toMatch(/Cloud agents is being replaced in a later version with new features: in this version no agent starts, and the agents you saved are kept for it/)
     expect(readme).not.toMatch(/Insights is unavailable/)
     expect(readme).toMatch(/Ask Conductor opens a real session, on Claude Code or Codex,/)
     expect(readme).not.toMatch(/review what Claude built|giving Claude eighteen|dispatch headless Claude|notices when Claude Code updates|straight into Claude|sends a prompt to Claude|driven by Claude's own hooks/)
@@ -682,10 +682,10 @@ describe('the PR 4 user-facing sweep (P4.11)', () => {
 
   it('the user guide: what runs with Claude Code off, and the Codex known issues PR 4 ships with', () => {
     expect(guide).not.toMatch(/Ask Conductor, Cloud Agents and Insights are\s+unavailable/)
-    // 2.1.3-beta.37: cloud agents is retired, and replaced in 2.2.
+    // 2.1.3-beta.37: cloud agents is retired, and replaced in a later version.
     expect(guide).toMatch(/With Claude Code off, Insights runs for Codex accounts only and Ask Conductor runs\s+on Codex\. \*\*Terminal only\*\* configs still run\./)
     expect(guide).not.toMatch(/Cloud Agents runs Codex agents only|its cloud agents, a code review/)
-    expect(guide.replace(/\s+/g, ' ')).toMatch(/Cloud agents is being replaced in 2\.2 with new features: in this version no agent starts, and the agents you saved are kept\./)
+    expect(guide.replace(/\s+/g, ' ')).toMatch(/Cloud agents is being replaced in a later version with new features: in this version no agent starts, and the agents you saved are kept\./)
     expect(guide).not.toMatch(/for Claude Code also Insights|Insights is unavailable/)
     expect(guide).not.toMatch(/for Claude Code also cloud agents and Insights/)
     // The guide wraps its lines, so a phrase is matched across a line break.
@@ -2615,7 +2615,7 @@ describe('the Feature Guide says what an uninstall removes and what stays on eac
     expect(flat).toContain('If your data folder is not the default one, what CCC made in its default data folder (`%LOCALAPPDATA%\\AI Code Conductor`) goes too: what a first start wrote there before you chose folders, and any sessions and logs from before you moved your data.')
     expect(flat).not.toContain('If you chose other folders at first-run setup')
     expect(flat).toContain('An uninstall for everyone needs administrator rights, and Windows asks for them before the first page; the pages then show the folders of the Windows user who signed in at that prompt.')
-    expect(flat).toContain('Only when the uninstaller is started from its own folder while an install just for you also exists does Windows ask later, after **Your data** and the page that asks which install to remove; if the uninstall then runs as a different Windows user from the one who chose **Remove them**, it removes none of the data, and tells you so before it finishes.')
+    expect(flat).toContain('If an install just for you exists too and you start the uninstaller from its own folder, Windows asks later, after **Your data**. If it then runs as a different Windows user from the one who chose **Remove them**, it removes none of the data and tells you so before it finishes.')
     expect(flat).not.toContain('its details list says so')
     // The same folder rule, message, registry rule and flag as the Feature Guide.
     expect(flat).toContain('From a folder that is not named after AI Code Conductor, such as one you chose, only what no other program makes is removed: names another program could also use (`sessions`, `logs`, `CONFIG`, `scripts`, `skills` and the like) stay there, and so does the folder, whatever else is in it.')

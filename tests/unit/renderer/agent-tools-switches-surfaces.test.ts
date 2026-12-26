@@ -54,7 +54,7 @@ describe('the Vision browser follows its switch: what every surface says', () =>
     expect(readme).toContain('Vision on lets its browser run, starting at the first vision call and ending 15 minutes after the last once no session holding a page in it is working, and Vision off stops it')
     expect(readme).toContain('Start browser says why while Vision or Agent tools is off')
     const guide = read('docs/USER_GUIDE.md')
-    expect(guide).toContain('except while Vision or Agent tools is off, when it says *Vision is off* or *Agent tools are off* (turning either off stops the browser, and turning it back on starts nothing: the next vision call does)')
+    expect(guide).toContain('it is refused while a switch is off (*Vision is off*, *Agent tools are off*). Turning either off stops the browser, and turning it back on starts nothing: the next vision call does.')
   })
 
   it('the training step: the browser rule in its summary, with and without the first assistant', () => {

@@ -342,7 +342,7 @@ describe('the tips, the cards, the user guide and README', () => {
     }
     expect(body).toContain('Give a file or folder as its full path on the machine the session runs on, after the = sign.')
     expect(claudeExtraArgsProblem('--verbose')).toBeNull()
-    expect(body).toContain('Any other option is taken as you type it, such as `--verbose`, or refused with the reason under the field.')
+    expect(body).toContain('Any other option is taken as you type it, such as `--verbose`, or refused with its own reason on hover.')
     expect(claudeExtraArgsProblem('--model=x')).toContain('from Model')
     expect(claudeExtraArgsProblem('--print')).toContain('in a Terminal only tab')
     for (const v of ['--setting-sources=project', '--restricted']) expect(claudeExtraArgsProblem(v), v).toContain('the settings file the app gives every session carries your user settings')
@@ -404,7 +404,7 @@ describe('the tips, the cards, the user guide and README', () => {
     expect(r).toContain('account\'s usage at once, one card each: one pie of the week used with its share, a red 5h mark when the 5-hour window is used up and the week is not, and the hours to its reset as one number.')
     // 2.1.3-beta.32 (lane L10): a state is a word or two, its sentence on hover
     expect(r).toContain('while Anthropic rate-limits those checks, the page says so under its contexts, with a countdown to the next one, once for the whole page.')
-    expect(r).toContain('**Announce**, the megaphone at the start of the Global buttons')
+    expect(r).toContain('**Announce**, the megaphone before the All configs buttons')
     expect(r).toContain('**make inactive** the ones you are not using')
     expect(r).not.toMatch(/Not in use and Not usable now|Resets soonest|Most room now|Usage heading|each bar fills|over the line's bar|Click a line to open it|Rows are named for where a button runs|carries a `global` mark|\*\*park\*\*/)
   })
@@ -421,7 +421,7 @@ describe('the tips, the cards, the user guide and README', () => {
     expect(part).toContain('wear a small inbound-arrow mark: point at it for the channels it loads.')
     // 2.1.3-beta.32 (lane L10): a tab's notices rise as a toast out of its status line (lane L19)
     expect(part).toContain('the tab\'s toast says **CLI arguments left out** (point at it for the reason), and the tab and its row wear a slashed circle that says why.')
-    expect(part).toContain('`--setting-sources` and `--restricted` are refused for now')
+    expect(part).toContain('`--bare`, `--safe-mode`, `--setting-sources` and `--restricted` would switch off, or not keep out, what the app gives every session')
     for (const v of ['--setting-sources=project', '--restricted']) expect(claudeExtraArgsProblem(v), v).not.toBeNull()
     expect(part).not.toMatch(/—/)
     expect(g).toContain('**Accounts** page shows one line in an account\'s details (under Running) when a session was refused or started with something unchecked, and **What to do** there says why and what to change.')

@@ -200,7 +200,8 @@ describe('the surfaces beside the entry say what the merged beta does', () => {
     // 2.1.3-beta.43 (the tips): the accounts tip says what holds from here on; the pages below keep the older case.
     const once = 'An update from 2.1.3-beta.27 or earlier still asks, once, as opening the app again does.'
     expect(read('src/renderer/training-steps.ts')).toContain(`the tab shows the same session again, however long those pages stay open. ${once.slice(0, -1)}',`)
-    expect(read('README.md')).toContain(`even a tab you open later. ${once}`)
+    // GUIDE45: the README names 2.1.2 as the page below does; the tour keeps the older sentence until its own lane.
+    expect(read('README.md')).toContain('even a tab you open later. An update from 2.1.2, or 2.1.3-beta.27 or earlier, asks once.')
     expect(flat(section('updates'))).toContain('An update from 2.1.2, or 2.1.3-beta.27 or earlier, asks once as well.')
   })
 

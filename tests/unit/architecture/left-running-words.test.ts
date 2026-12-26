@@ -186,7 +186,7 @@ describe('the surfaces say the group as it is drawn', () => {
     expect(g).toContain('**All**,\n**Reachable**, **Needs Check** and **Unreachable** choose which machines')
     expect(g).toContain('a machine that is out while a tab is open on')
     const r = read('README.md')
-    expect(r).toContain('**Left running** section docked at the foot of the Running tab')
+    expect(r).toContain('A session you left running is a card under **Left running**, at the foot of the Running tab')
     expect(r).toContain('Needs Check and Unreachable choose which machines are listed')
   })
 

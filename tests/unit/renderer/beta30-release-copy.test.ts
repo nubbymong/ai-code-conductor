@@ -327,7 +327,7 @@ describe('the tour cards and the user guide: a Windows machine, and the preview 
       // F19 measured the logon, not where either CLI keeps its sign-in.
       'reach the machine with its saved password, not a key: a key sign-in cannot unlock Windows\' data protection there, so a CLI that keeps its sign-in that way cannot sign in.',
     ]) expect(w, part).toContain(part)
-    expect(g).toContain('runs on this computer, or, as a preview in the app on every system,')
+    expect(g).toContain('Codex runs on this computer, and a Codex config can also run on a Linux machine, a Mac or a Windows machine you added on the Machines page, through the session helper there.')
     expect(g).not.toContain('with the remote sessions preview turned on')
     expect(g).toContain('An arm64 machine, a Mac or a Windows machine is not offered the review until it is proven there')
     expect(g).not.toMatch(/Windows only, off by default|\(Windows, a preview, off by default\)|On Windows, with \*Remote sessions through the session helper\* on/)
