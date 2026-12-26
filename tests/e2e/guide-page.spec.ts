@@ -28,9 +28,14 @@ const THEMES = ['dark', 'light'] as const
 const QUESTION = 'How do I start another session?'
 const ANSWER = 'Fake answer: press New at the top of the sidebar.'
 
-/** The features this build holds pictures of, in both themes. */
-const pictured = new Set<GuideName>(GUIDE_NAMES.filter((n) => THEMES.every((t) => fs.existsSync(path.join(TEXTS, `${n}-${t}.json`)))))
-const walkOf = (name: GuideName): { steps: unknown[] } => JSON.parse(fs.readFileSync(path.join(ROOT, 'src', 'shared', 'guide', 'walks', `${name}.json`), 'utf8'))
+const readJson = (file: string): { steps: unknown[] } => JSON.parse(fs.readFileSync(file, 'utf8'))
+const walkOf = (name: GuideName) => readJson(path.join(ROOT, 'src', 'shared', 'guide', 'walks', `${name}.json`))
+/** The features this build draws: a pack in both themes with a picture's step for each step of the walk, as the page asks (guide/pictures.ts). A
+ *  pack recorded from a walk this build does not hold yet is not drawn. */
+const pictured = new Set<GuideName>(GUIDE_NAMES.filter((n) => walkOf(n).steps.length > 0 && THEMES.every((t) => {
+  const file = path.join(TEXTS, `${n}-${t}.json`)
+  return fs.existsSync(file) && readJson(file).steps.length === walkOf(n).steps.length
+})))
 /** The first of these that has pictures and that step. */
 function pick(choices: ReadonlyArray<readonly [GuideName, number]>): readonly [GuideName, number] {
   const found = choices.find(([name, step]) => pictured.has(name) && walkOf(name).steps.length >= step)
@@ -81,11 +86,11 @@ const field = () => id('ask-input')
 /** Every recorded picture in the document. */
 const drawn = () => page.evaluate(() => [...document.querySelectorAll('img')].filter((i) => i.src.includes('guide-pictures/')).map((i) => ({ src: i.src, wide: i.naturalWidth })))
 
-/** The app's own window at this size inside (the runner's screen is set wider than the wider one). */
-async function sizeWindow(size: { width: number; height: number }): Promise<void> {
-  const win = await ctx.app.browserWindow(page)
-  await win.evaluate((w, s) => { w.unmaximize(); w.setContentSize(s.width, s.height) }, size)
-  await expect.poll(() => page.evaluate(() => window.innerWidth), { message: `the window is not ${size.width} wide` }).toBe(size.width)
+/** The page laid out at this size. The app's own window is never smaller than 1280 by 720, so the smaller of the two is
+ *  given by the page's view port, as the approved page's is. */
+async function sizePage(size: { width: number; height: number }): Promise<void> {
+  await page.setViewportSize(size)
+  await expect.poll(() => page.evaluate(() => window.innerWidth), { message: `the page is not ${size.width} wide` }).toBe(size.width)
 }
 
 async function openGuide(): Promise<void> {
@@ -130,11 +135,11 @@ test('typing finds a feature, and a step goes by the keys', async () => {
 
 test('a button opens its page, and the pictures of the guide leave with it', async () => {
   test.setTimeout(90_000)
-  const [name] = pick([['canvas', 1], ['first-config', 1], ['session-marks', 1]])
+  // A feature drawn here whose button opens a page, so there are pictures to leave behind.
+  const [name] = pick([['code-review', 1], ['transcripts', 1]])
   await openFeature(name)
-  await openFeature('tokenomics')
   await id('guide-open-real').click()
-  await expect(page.locator('[data-testid="page-tab"]').filter({ hasText: 'Tokenomics' })).toBeVisible()
+  await expect(page.locator('[data-testid="page-tab"]').filter({ hasText: name === 'code-review' ? 'Agent tools' : 'Transcripts' })).toBeVisible()
   await expect.poll(async () => (await drawn()).length, { message: 'a page left still holds pictures' }).toBe(0)
 })
 
@@ -157,7 +162,7 @@ test('what the page looks like at two sizes in both themes', async () => {
   /** The moment on screen, at each size and theme. A paused step holds still through both. */
   const save = async (moment: string): Promise<void> => {
     for (const size of SIZES) {
-      await sizeWindow(size)
+      await sizePage(size)
       for (const theme of THEMES) {
         await page.emulateMedia({ colorScheme: theme })
         await expect(page.locator(`html[data-theme="${theme}"]`)).toHaveCount(1)
@@ -165,7 +170,7 @@ test('what the page looks like at two sizes in both themes', async () => {
         await page.screenshot({ path: path.join(OUT!, `${moment}-${size.width}x${size.height}-${theme}.png`) })
       }
     }
-    await sizeWindow(SIZES[1])
+    await sizePage(SIZES[1])
     await page.emulateMedia({ colorScheme: 'dark' })
   }
   /** A step played to about its middle, then paused. */
@@ -176,7 +181,7 @@ test('what the page looks like at two sizes in both themes', async () => {
     const play = id('guide-play')
     if (await play.count() && await play.getAttribute('data-on') === '1') await play.click()
   }
-  await sizeWindow(SIZES[1])
+  await sizePage(SIZES[1])
   await openGuide()
   const [first] = pick([['canvas', 1], ['first-config', 1], ['session-marks', 1]])
   await openFeature(first)
