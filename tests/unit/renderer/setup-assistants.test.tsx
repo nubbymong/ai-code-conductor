@@ -96,10 +96,13 @@ const onSkip = vi.fn()
 let who: Record<string, string | null> = {}
 /** The account each row's first session would start on. */
 let named: Record<string, string | undefined> = {}
+/** Whether each row says its assistant is switched on. */
+let onRows: Record<string, boolean | undefined> = {}
 function Harness() {
   const assistants = useAssistants()
   who = Object.fromEntries(assistants.rows.map((r) => [r.id, r.signedInAs]))
   named = Object.fromEntries(assistants.rows.map((r) => [r.id, (r as { accountId?: string }).accountId]))
+  onRows = Object.fromEntries(assistants.rows.map((r) => [r.id, (r as { on?: boolean }).on]))
   return <AssistantsPage assistants={assistants} step={1} steps={7} onNext={onNext} onSkip={onSkip} />
 }
 
@@ -521,6 +524,15 @@ describe('Skip for now', () => {
     expect(onSkip).toHaveBeenCalledTimes(1)
     expect(onNext).not.toHaveBeenCalled()
     expect(providerAccounts.setEnabled).not.toHaveBeenCalled()
+  })
+})
+
+describe('what a row says of being switched on', () => {
+  it('is the saved answer of its package', async () => {
+    present.claude = found('claude', { preference: 'on' })
+    present.codex = found('codex', { preference: 'off' })
+    await open()
+    expect(onRows).toEqual({ claude: true, codex: false })
   })
 })
 

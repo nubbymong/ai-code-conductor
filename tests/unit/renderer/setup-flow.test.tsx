@@ -28,8 +28,8 @@ const finished = vi.fn(async () => true)
   window: { isMaximized: () => Promise.resolve(false), onMaximizedChanged: () => () => {}, minimize() {}, maximize() {}, close() {} },
 }
 
-const READY = { id: 'claude', name: 'Claude Code', publisher: 'Anthropic', signedInAs: 'jane@example.com', view: { state: 'ready', f1: '2.0.0', f2: 'Signed in as jane@example.com', lines: [], otherWays: [] } }
-const OTHER = { id: 'codex', name: 'Codex', publisher: 'OpenAI', view: { state: 'missing', f1: 'Not installed', f2: '', action: { word: 'Install', do: 'install', busy: false }, lines: [], otherWays: [] } }
+const READY = { id: 'claude', name: 'Claude Code', publisher: 'Anthropic', signedInAs: 'jane@example.com', on: true, view: { state: 'ready', f1: '2.0.0', f2: 'Signed in as jane@example.com', lines: [], otherWays: [] } }
+const OTHER = { id: 'codex', name: 'Codex', publisher: 'OpenAI', on: true, view: { state: 'missing', f1: 'Not installed', f2: '', action: { word: 'Install', do: 'install', busy: false }, lines: [], otherWays: [] } }
 let assistantRows: any[] = [READY, OTHER]
 /** Every assistant's look, and any account check, has answered. */
 let assistantsAnswered = true
@@ -195,6 +195,16 @@ describe('the end of the setup', () => {
     expect(useAccountGateStore.getState().predetermined).toContain('session-1')
     // The saved config is as New config saves it: it follows the account last used.
     expect(useConfigStore.getState().configs[0].profileId).toBeUndefined()
+  })
+
+  const readyOff = { ...OTHER, on: false, view: { state: 'ready', f1: '1.0.0', f2: 'Signed in, account not checked', lines: [], otherWays: [] } }
+
+  it('offers only an assistant that is ready and on, and switches on one that is ready and off', async () => {
+    assistantRows = [READY, readyOff]
+    await toFirst()
+    expect(container.querySelector('[data-testid="setup-pick-claude"]')).not.toBeNull()
+    expect(container.querySelector('[data-testid="setup-pick-codex"]')).toBeNull()
+    expect(said()).toEqual([[['claude', 'codex'], ['claude', 'codex'], []]])
   })
 
   const said = () => switched.mock.calls.map(([ids, ready, underWay]) => [ids, [...ready], [...(underWay ?? [])]])
