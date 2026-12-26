@@ -29,6 +29,13 @@ export type FirstSignInAnswer =
 export type FolderMoveFailure =
   | 'not-in-setup' | 'nothing-to-move' | 'folder-refused' | 'not-empty' | 'unknown-entry' | 'not-private' | 'copy-failed' | 'changed' | 'record-failed'
 
+/** Screen Recording, as the Mac's permissions page shows it. `older`: macOS 13, which names the pane Screen Recording
+ *  and asks nothing for the local network. */
+export interface FirstSetupScreen {
+  state: 'allowed' | 'none' | 'asked' | 'blocked'
+  older: boolean
+}
+
 /** The app's data folder, as the setup shows it. */
 export interface FirstSetupFolder {
   dir: string

@@ -69,4 +69,15 @@ export const SETUP_FEATURES = [
       { id: 'setup.help.ask-card', name: 'Ask Conductor', anchor: { testid: 'setup-help-ask-card' }, kinds: ['action'], does: 'Puts the cursor in the question field' },
     ],
   },
+  {
+    id: 'setup.mac',
+    name: 'Permissions on this Mac',
+    files: [R + 'setup/MacPage.tsx'],
+    knowledge: [],
+    guide: [],
+    tour: [],
+    elements: [
+      { id: 'setup.mac.act', name: 'Screen recording', anchor: { testid: 'setup-perm-act' }, kinds: ['action'], does: 'Asks macOS, opens its pane of System Settings, then quits and reopens the app' },
+    ],
+  },
 ] as const satisfies readonly MapFeature[]

@@ -296,3 +296,60 @@ describe('the two entry points, on a Mac', () => {
     }
   })
 })
+
+// 2.1.3-beta.45, the permissions page of the one short setup: the same module reads Screen Recording and asks for it.
+describe('the permissions page of the setup', () => {
+  function screen(status: string, asked = false) {
+    const calls: string[] = []
+    let now = status
+    let said = asked
+    const deps: import('../../../src/main/mac-permission').ScreenPermissionDeps = {
+      platform: 'darwin',
+      status: () => now,
+      prompt: async () => { calls.push('prompt') },
+      open: async (url) => { calls.push(`open: ${url}`) },
+      asked: async () => said,
+      noteAsked: async () => { calls.push('noted'); said = true },
+    }
+    return { deps, calls, set: (s: string) => { now = s } }
+  }
+
+  it('reads allowed, not asked, asked and blocked', async () => {
+    expect(await mac.screenPermission(screen('granted').deps)).toBe('allowed')
+    expect(await mac.screenPermission(screen('denied').deps)).toBe('none')
+    expect(await mac.screenPermission(screen('not-determined').deps)).toBe('none')
+    expect(await mac.screenPermission(screen('denied', true).deps)).toBe('asked')
+    expect(await mac.screenPermission(screen('restricted', true).deps)).toBe('blocked')
+  })
+
+  it('a read that fails asks for nothing by itself and says it is not allowed yet', async () => {
+    const f = screen('granted')
+    f.deps.status = () => { throw new Error('no answer') }
+    expect(await mac.screenPermission(f.deps)).toBe('none')
+  })
+
+  it('asks macOS once, noting that it did before it does', async () => {
+    const f = screen('denied')
+    expect(await mac.askScreenPermission(f.deps)).toBe('asked')
+    expect(f.calls).toEqual(['noted', 'prompt'])
+    expect(await mac.askScreenPermission(f.deps)).toBe('asked')
+    expect(f.calls).toEqual(['noted', 'prompt'])
+  })
+
+  it('a request that fails leaves it asked, and asks nothing on another system', async () => {
+    const f = screen('denied')
+    f.deps.prompt = async () => { throw new Error('refused') }
+    expect(await mac.askScreenPermission(f.deps)).toBe('asked')
+    const other = screen('denied')
+    other.deps.platform = 'win32'
+    expect(await mac.askScreenPermission(other.deps)).toBe('allowed')
+    await mac.openScreenSettings(other.deps)
+    expect(other.calls).toEqual([])
+  })
+
+  it('opens the pane of System Settings', async () => {
+    const f = screen('denied', true)
+    await mac.openScreenSettings(f.deps)
+    expect(f.calls).toEqual([`open: ${mac.SCREEN_RECORDING_SETTINGS_URL}`])
+  })
+})

@@ -10,6 +10,7 @@ const h = vi.hoisted(() => ({
   picked: { canceled: false, filePaths: ['/picked'] },
   chosen: { ok: true, restart: true } as unknown,
   dirs: [] as string[],
+  screen: [] as string[],
 }))
 
 vi.mock('electron', () => ({
@@ -26,6 +27,13 @@ vi.mock('../../../src/main/first-setup-folder', () => ({
   chooseSetupFolder: async (dir: string) => { h.dirs.push(dir); return h.chosen },
   computerName: () => 'studio-pc',
   folderThere: async (dir: string) => dir === '/there',
+}))
+
+vi.mock('../../../src/main/mac-permission', () => ({
+  realScreenDeps: () => ({}),
+  screenPermission: async () => { h.screen.push('read'); return 'none' },
+  askScreenPermission: async () => { h.screen.push('ask'); return 'asked' },
+  openScreenSettings: async () => { h.screen.push('open') },
 }))
 
 const { registerFirstSetupHandlers } = await import('../../../src/main/ipc/first-setup-handlers')
@@ -79,9 +87,13 @@ const PAYLOADS: Record<string, unknown> = {
   [IPC.FIRST_SETUP_USE_FOLDER]: { dir: '/chosen' },
   [IPC.FIRST_SETUP_COMPUTER_NAME]: undefined,
   [IPC.FIRST_SETUP_FOLDER_THERE]: { dir: '/there' },
+  [IPC.FIRST_SETUP_SCREEN]: undefined,
+  [IPC.FIRST_SETUP_ASK_SCREEN]: undefined,
+  [IPC.FIRST_SETUP_SCREEN_SETTINGS]: undefined,
+  [IPC.FIRST_SETUP_REOPEN]: undefined,
 }
 
-beforeEach(() => { h.runs.length = 0; h.stops = 0; h.dirs.length = 0; h.chosen = { ok: true, restart: true } })
+beforeEach(() => { h.runs.length = 0; h.stops = 0; h.dirs.length = 0; h.screen.length = 0; h.chosen = { ok: true, restart: true } })
 
 describe('the channels of the setup', () => {
   it('are all registered', () => {
@@ -188,6 +200,23 @@ describe('the folder and the two reads', () => {
         h.chosen = answer
         expect(await w.call(IPC.FIRST_SETUP_USE_FOLDER, { dir: '/chosen' })).toEqual(answer)
       }
+      await vi.runAllTimersAsync()
+      expect(w.restarts()).toBe(1)
+    } finally { vi.useRealTimers() }
+  })
+})
+
+describe('the Mac\'s permissions page', () => {
+  it('reads Screen Recording, asks for it, opens its pane, and starts the app again only when pressed', async () => {
+    vi.useFakeTimers()
+    try {
+      const w = world()
+      expect(await w.call(IPC.FIRST_SETUP_SCREEN)).toMatchObject({ state: 'none' })
+      expect(await w.call(IPC.FIRST_SETUP_ASK_SCREEN)).toMatchObject({ state: 'asked' })
+      await w.call(IPC.FIRST_SETUP_SCREEN_SETTINGS)
+      expect(h.screen).toEqual(['read', 'ask', 'open'])
+      expect(w.restarts()).toBe(0)
+      await w.call(IPC.FIRST_SETUP_REOPEN)
       await vi.runAllTimersAsync()
       expect(w.restarts()).toBe(1)
     } finally { vi.useRealTimers() }

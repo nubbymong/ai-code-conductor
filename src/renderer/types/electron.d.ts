@@ -876,6 +876,10 @@ export interface ElectronAPI {
     useFolder: (dir: string) => Promise<import('../../shared/first-setup').FolderChoiceAnswer>
     computerName: () => Promise<string>
     folderThere: (dir: string) => Promise<boolean>
+    screen: () => Promise<import('../../shared/first-setup').FirstSetupScreen>
+    askScreen: () => Promise<import('../../shared/first-setup').FirstSetupScreen>
+    openScreenSettings: () => Promise<void>
+    reopen: () => Promise<void>
   }
   diagnostics: {
     captureGlyph: (payload: unknown) => Promise<{ ok: boolean; jsonPath?: string; imagePath?: string; error?: string }>

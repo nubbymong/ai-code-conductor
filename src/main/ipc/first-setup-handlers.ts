@@ -7,6 +7,7 @@
 // - Every payload is validated with a strict schema before anything is done. A refusal is thrown and echoes nothing.
 // - Lines of an installer or of a sign-in go only to the window that asked for it.
 // - A window that goes away (destroyed, or its process gone) stops the installer run and gives up the sign-in it asked for.
+import { release } from 'os'
 import { dialog, ipcMain } from 'electron'
 import type { BrowserWindow, IpcMainInvokeEvent, WebContents } from 'electron'
 import { z } from 'zod'
@@ -17,6 +18,7 @@ import type { AccountsService } from '../providers/core'
 import { REAL_PORTS, startAssistantRun, stopAssistantRun, type AssistantRunPorts } from '../assistant-run'
 import { chooseSetupFolder, computerName, firstSetupFolder, folderThere } from '../first-setup-folder'
 import { logError } from '../debug-logger'
+import { askScreenPermission, openScreenSettings, realScreenDeps, screenPermission } from '../mac-permission'
 import { appWindowSender } from './trusted-sender'
 
 const providerId = z.string().max(40).refine((v): v is ProviderId => isProviderId(v)).transform((v) => v as ProviderId)
@@ -115,5 +117,11 @@ export function registerFirstSetupHandlers(deps: FirstSetupHandlerDeps): void {
     return answer
   })
   handle(IPC.FIRST_SETUP_COMPUTER_NAME, S.none, () => computerName())
+  /** Darwin 22 is macOS 13. */
+  const older = (): boolean => process.platform === 'darwin' && Number(release().split('.')[0]) < 23
+  handle(IPC.FIRST_SETUP_SCREEN, S.none, async () => ({ state: await screenPermission(realScreenDeps()), older: older() }))
+  handle(IPC.FIRST_SETUP_ASK_SCREEN, S.none, async () => ({ state: await askScreenPermission(realScreenDeps()), older: older() }))
+  handle(IPC.FIRST_SETUP_SCREEN_SETTINGS, S.none, () => openScreenSettings(realScreenDeps()))
+  handle(IPC.FIRST_SETUP_REOPEN, S.none, () => { setTimeout(() => deps.restart(), RESTART_AFTER_MS) })
   handle(IPC.FIRST_SETUP_FOLDER_THERE, S.dir, ({ dir }) => folderThere(dir))
 }

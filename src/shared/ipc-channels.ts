@@ -235,6 +235,11 @@ export const IPC = {
   FIRST_SETUP_USE_FOLDER: 'firstSetup:useFolder',
   FIRST_SETUP_COMPUTER_NAME: 'firstSetup:computerName',
   FIRST_SETUP_FOLDER_THERE: 'firstSetup:folderThere',
+  // The Mac's permissions page: what Screen Recording says, the request, the pane of System Settings, and a restart.
+  FIRST_SETUP_SCREEN: 'firstSetup:screen',
+  FIRST_SETUP_ASK_SCREEN: 'firstSetup:askScreen',
+  FIRST_SETUP_SCREEN_SETTINGS: 'firstSetup:screenSettings',
+  FIRST_SETUP_REOPEN: 'firstSetup:reopen',
 
   // #374: write a glyph-corruption diagnostic (atlas event log + a window
   // screenshot) so a user who sees the fault can capture and share it.

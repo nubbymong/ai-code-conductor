@@ -5,7 +5,7 @@
  * Not claimed: that a missing Screen Recording permission made Snap close the
  * app on a Mac; the guard is a defence whatever the cause.
  */
-import { app, dialog, shell, type BrowserWindow } from 'electron'
+import { app, desktopCapturer, dialog, shell, systemPreferences, type BrowserWindow } from 'electron'
 import { promises as fs } from 'fs'
 import { isIPv4, isIPv6 } from 'net'
 import * as os from 'os'
@@ -236,6 +236,54 @@ export function beforeLocalNetwork(host: unknown, win: BrowserWindow | null): Pr
     tell: (message, title) => sayOnce('network', win, title, message),
     prompt: async () => {},
   }).then(() => {})
+}
+
+/** What the setup's permissions page shows of Screen Recording. macOS cannot tell a refusal from a question nobody
+ *  answered, so `asked` is this installation's own mark, the same one the notice leaves. */
+export type ScreenPermission = 'allowed' | 'none' | 'asked' | 'blocked'
+
+export interface ScreenPermissionDeps {
+  platform: NodeJS.Platform
+  status: () => string | Promise<string>
+  /** Makes one small request so macOS asks its own question, or lists the app. */
+  prompt: () => Promise<void>
+  open: (url: string) => Promise<void> | void
+  asked: () => Promise<boolean>
+  noteAsked: () => Promise<void>
+}
+
+export function realScreenDeps(): ScreenPermissionDeps {
+  return {
+    platform: process.platform,
+    status: () => systemPreferences.getMediaAccessStatus('screen'),
+    prompt: async () => { await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 0, height: 0 } }) },
+    open: (url) => shell.openExternal(url),
+    asked: () => wasSaid('screen'),
+    noteAsked: () => noteSaid('screen'),
+  }
+}
+
+export async function screenPermission(deps: ScreenPermissionDeps): Promise<ScreenPermission> {
+  if (deps.platform !== 'darwin') return 'allowed'
+  let status = 'unknown'
+  try { status = await deps.status() } catch (err) { logWarn(`[mac-permission] screen: the permission could not be read (${errorName(err)})`) }
+  if (status === 'granted') return 'allowed'
+  if (status === 'restricted') return 'blocked'
+  return (await deps.asked()) ? 'asked' : 'none'
+}
+
+/** The page's Allow: macOS is asked once, and the mark is kept before it is, so a start that follows knows. */
+export async function askScreenPermission(deps: ScreenPermissionDeps): Promise<ScreenPermission> {
+  const now = await screenPermission(deps)
+  if (now !== 'none') return now
+  await deps.noteAsked()
+  try { await deps.prompt() } catch (err) { logWarn(`[mac-permission] screen: the request could not be made (${errorName(err)})`) }
+  return screenPermission(deps)
+}
+
+export async function openScreenSettings(deps: ScreenPermissionDeps): Promise<void> {
+  if (deps.platform !== 'darwin') return
+  await deps.open(SCREEN_RECORDING_SETTINGS_URL)
 }
 
 export function forgetMacNoticesForTest(): void {

@@ -841,6 +841,10 @@ export interface ElectronAPI {
     useFolder: (dir: string) => Promise<import('../shared/first-setup').FolderChoiceAnswer>
     computerName: () => Promise<string>
     folderThere: (dir: string) => Promise<boolean>
+    screen: () => Promise<import('../shared/first-setup').FirstSetupScreen>
+    askScreen: () => Promise<import('../shared/first-setup').FirstSetupScreen>
+    openScreenSettings: () => Promise<void>
+    reopen: () => Promise<void>
   }
   diagnostics: {
     captureGlyph: (payload: unknown) => Promise<{ ok: boolean; jsonPath?: string; imagePath?: string; error?: string }>
@@ -1784,6 +1788,10 @@ const electronAPI: ElectronAPI = {
     useFolder: (dir) => ipcRenderer.invoke(IPC.FIRST_SETUP_USE_FOLDER, { dir }),
     computerName: () => ipcRenderer.invoke(IPC.FIRST_SETUP_COMPUTER_NAME),
     folderThere: (dir) => ipcRenderer.invoke(IPC.FIRST_SETUP_FOLDER_THERE, { dir }),
+    screen: () => ipcRenderer.invoke(IPC.FIRST_SETUP_SCREEN),
+    askScreen: () => ipcRenderer.invoke(IPC.FIRST_SETUP_ASK_SCREEN),
+    openScreenSettings: () => ipcRenderer.invoke(IPC.FIRST_SETUP_SCREEN_SETTINGS),
+    reopen: () => ipcRenderer.invoke(IPC.FIRST_SETUP_REOPEN),
   },
   diagnostics: {
     captureGlyph: (payload: unknown) => ipcRenderer.invoke(IPC.DIAGNOSTICS_CAPTURE_GLYPH, payload),
