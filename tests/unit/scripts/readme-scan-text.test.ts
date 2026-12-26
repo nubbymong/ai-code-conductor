@@ -96,13 +96,20 @@ describe('e-mail addresses', () => {
     }
   })
 
-  // The pictures show the stage's sample data, so the rule holds its files to
-  // the same list. example.io is a domain somebody holds.
-  it('the stage’s sample data holds no address the rule would catch, and none at example.io', () => {
-    const files = readdirSync(STAGE_DIR).filter((f) => /\.(js|ts|py|json)$/.test(f) && f !== 'scan-text.js')
-    const addresses = files.flatMap((f) => readFileSync(join(STAGE_DIR, f), 'utf8').match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g) ?? [])
+  // The pictures show the stage's sample data and what the Feature Guide's walks
+  // set up over it, so the rule holds both to the same list. example.io is a
+  // domain somebody holds.
+  it('the stage’s sample data and the guide’s walks hold no address the rule would catch, and none at example.io', () => {
+    const under = (dir: string) => readdirSync(dir).filter((f) => /\.(js|cjs|ts|py|json|sh)$/.test(f) && f !== 'scan-text.js').map((f) => join(dir, f))
+    const walks = join(STAGE_DIR, '..', '..', '..', 'src', 'shared', 'guide', 'walks')
+    const hooks = join(STAGE_DIR, '..', '..', 'guide-walks')
+    const files = [STAGE_DIR, walks, join(hooks, 'states'), join(hooks, 'before'), join(hooks, 'stand-in')].flatMap(under)
+    // The walks with another machine and another account are among what is read.
+    expect(files.map((f) => basename(f))).toEqual(expect.arrayContaining(['machines.json', 'remote-sessions.json', 'switch-account.json', 'linux-machine.cjs', 'linux-assistants.sh']))
+    const texts = files.map((f) => readFileSync(f, 'utf8'))
+    const addresses = texts.flatMap((t) => t.match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g) ?? [])
     expect(addresses.length).toBeGreaterThan(3)
-    expect(addresses.filter((a) => /@example\.io$/i.test(a))).toEqual([])
+    expect(files.filter((_f, i) => /example\.io\b/i.test(texts[i])).map((f) => basename(f))).toEqual([])
     expect(addresses.filter((a) => hits(a).length)).toEqual([])
   })
 })
