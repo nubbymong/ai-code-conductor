@@ -7,8 +7,10 @@ Memory, Sentinel, accounts, services, agent tools, settings and the
 orchestration preview. Restart is written whole and leaves the list of walks
 still to come.
 
-**Sample states.** Two walks need more than the sample data, each in its own
-file under `scripts/guide-walks/states`: tips (tips are on and the others are
+**Sample states.** Three walks need more than the sample data, each in its own
+file under `scripts/guide-walks/states`: restart (the sample program keeps the
+line typed into its conversation and shows it again after Restart, as the real
+one does), tips (tips are on and the others are
 already seen, so the walk's own tips show in order) and Sentinel (it is on, the
 installed versions count as checked so nothing runs at the start, and it holds
 one made-up warning, whose quoted line is the one the app's own tests use).
