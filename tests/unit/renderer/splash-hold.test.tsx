@@ -363,7 +363,8 @@ describe('App wires it (source)', () => {
 
   it('draws the turn that stands only when the splash is gone; the launch dialogs and the cards wait too', () => {
     expect(APP).toMatch(/const turnGate = pickBootGate\(bootGateState\)\s*\n\s*const bootGate = shownGate\(turnGate, splashUp\)/)
-    expect(nth(/suppressed=\{launchDialogsHeld\(turnGate, splashUp\)\}/g)).toBe(3)
+    // Four launch dialogs since 2.1.3-beta.45: the set-up-this-machine window waits as the others do.
+    expect(nth(/suppressed=\{launchDialogsHeld\(turnGate, splashUp\)\}/g)).toBe(4)
     expect(APP).toMatch(/showTipCard && bootGate === null && !splashUp/)
     expect(APP).toMatch(/newAccountDetected && window\.electronPlatform !== 'darwin' && bootGate === null && !splashUp/)
   })

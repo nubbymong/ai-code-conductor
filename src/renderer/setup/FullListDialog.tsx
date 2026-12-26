@@ -44,11 +44,11 @@ export function FullListDialog({ list, onClose }: { list: FullList; onClose: () 
         <DialogBody className="flex-1">
           {list.summary ? (
             <>
-              <div className="text-lg font-bold text-text mb-2">{list.summary.version}</div>
+              <div className="text-lg font-bold mb-2" style={{ color: 'var(--text-primary)' }}>{list.summary.version}</div>
               {list.summary.groups.map((g) => (
                 <section key={g.title} className="mb-4">
-                  <h3 className="text-sm font-semibold text-text mb-1">{g.title}</h3>
-                  <ul className="list-disc pl-5 space-y-1 text-sm text-subtext0">
+                  <h3 className="text-sm font-semibold mb-1" style={{ color: 'var(--text-primary)' }}>{g.title}</h3>
+                  <ul className="list-disc pl-5 space-y-1 text-sm" style={{ color: 'var(--text-secondary)' }}>
                     {g.lines.map((l) => <li key={l}>{l}</li>)}
                   </ul>
                 </section>

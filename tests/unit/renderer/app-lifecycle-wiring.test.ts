@@ -233,6 +233,7 @@ describe('App.tsx wires the R6/R7 helpers', () => {
       const setPendingRestore = vi.fn()
       const setRestoreAtOnce = vi.fn()
       const setRestoreTally = vi.fn()
+      const setUpdateSessions = vi.fn()
       const reconcile = vi.fn()
       // What this start offers, and whether at once, is
       // the plan's answer for the saved set and this version (restoreOfferAtStart's;
@@ -249,17 +250,19 @@ describe('App.tsx wires the R6/R7 helpers', () => {
       const restoreUnsettledRef = { current: true } // as the component initialises it
       const fn = run<() => Promise<void>>(`async () => { ${stmt} }`, {
         loadSavedStateAtStartup, setPendingRestore, setRestoreAtOnce, setLiveAtOnce, restorePlanAtStart, dropUpdateMarkOnDisk, crashStoppedRef, __APP_VERSION__: '2.1.3-beta.28',
-        setRestoreTally, restoreUnsettledRef, console,
+        setRestoreTally, setUpdateSessions, restoreUnsettledRef, console,
         useCommandBarStore: { getState: () => ({ reconcile }) }, useSessionStore: { getState: () => ({ sessions: [] }) },
         useDetachedRemotesStore: { getState: () => ({ entries: REGISTRY }) },
         window: { electronAPI: { session: { load } } },
       })
       await fn()
-      return { load, loadSavedStateAtStartup, setPendingRestore, setRestoreAtOnce, setLiveAtOnce, restorePlanAtStart, dropUpdateMarkOnDisk, setRestoreTally, reconcile, restoreUnsettledRef, crashStoppedRef }
+      return { load, loadSavedStateAtStartup, setUpdateSessions, setPendingRestore, setRestoreAtOnce, setLiveAtOnce, restorePlanAtStart, dropUpdateMarkOnDisk, setRestoreTally, reconcile, restoreUnsettledRef, crashStoppedRef }
     }
     const REGISTRY = [{ sessionId: 'left-1' }]
     const saved = { sessions: [{ id: 'a' }], activeSessionId: 'a', savedAt: 1 }
     const withCards = await go(saved)
+    // 2.1.3-beta.45: the pages after an update are told which sessions come back, for their machine rows.
+    expect(withCards.setUpdateSessions).toHaveBeenCalledWith([{ id: 'a', label: undefined, configId: undefined }])
     expect(withCards.loadSavedStateAtStartup).toHaveBeenCalledTimes(1)
     expect(withCards.load).toHaveBeenCalledTimes(1)
     expect(withCards.setPendingRestore).toHaveBeenCalledWith(saved)
@@ -508,7 +511,8 @@ describe('App.tsx wires the R6/R7 helpers', () => {
     const gate = APP.slice(at, APP.indexOf('<ResumeWindow', at))
     expect(gate.replace(/\s+/g, ' ')).toContain("{turnGate === 'resume' && pendingRestore && ( bootGate === 'resume' && ")
     expect(APP).not.toContain('RestoreAfterUpdate')
-    const effectAt = APP.indexOf("if (turnGate !== 'restoring' || restoreStartedRef.current || !pendingRestore) return")
+    // 2.1.3-beta.45: behind the pages after an update too, so nothing on them holds a session back.
+    const effectAt = APP.indexOf("if ((turnGate !== 'restoring' && turnGate !== 'update') || restoreStartedRef.current || !pendingRestore) return")
     expect(effectAt, 'the effect that starts the restore').toBeGreaterThan(-1)
     const effect = APP.slice(effectAt, APP.indexOf('}, [turnGate', effectAt))
     expect(effect).toContain("if (restoreAtOnce) {")

@@ -88,10 +88,17 @@ function machines(ssh: FakeSsh, helpers: () => BundledHostHelper[] = () => [X64,
   return { m, readFile, store }
 }
 
-async function addOn(m: RemoteMachines) {
+/** The Add's answer as it came. */
+async function addFull(m: RemoteMachines) {
   const q = await m.prepare(CONFIGS, 'cfg-arm')
   if (!q.ok) throw new Error(q.message)
   return m.add(q.token)
+}
+
+/** Its sentence and its outcome. The kind of failure rides beside them (2.1.3-beta.45) and is held below. */
+async function addOn(m: RemoteMachines) {
+  const { failure: _kind, ...said } = await addFull(m)
+  return said
 }
 
 /** This build's SHA-256 for an architecture, as the handlers hand it to the
@@ -557,4 +564,13 @@ describe('the Pi\'s setup notes 3, 6, 7 and 8, as Add, Check and Remove run them
     }
     for (const name of USED) expect(scriptText(name), name).not.toMatch(/\b(nc|ncat|socat|netcat|listen|bind)\b|\/dev\/tcp/)
   })
+})
+
+describe('a refused Add says which system it has no build for, in known words only (2.1.3-beta.45)', () => {
+  for (const [arch, processor] of [['armv7l', '32-bit ARM'], ['i686', '32-bit x86'], ['x86_64/../linux-arm64', 'other'], ['render@box:/home', 'other']]) {
+    it(`${JSON.stringify(arch)} reads ${processor}`, async () => {
+      const r = await addFull(machines(new FakeSsh(host(arch))).m)
+      expect(r.failure).toEqual({ unsupported: { system: 'Linux', processor } })
+    })
+  }
 })
