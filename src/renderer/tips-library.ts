@@ -1546,7 +1546,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'The Feature Guide shows the app itself',
         title: 'Feature Guide',
-        body: "Open the **Feature Guide** to see each feature step by step in pictures of the app, with a button that opens the thing itself; type to find one, or press Enter to ask. After an update you see a short summary of what is new since the version you came from, and every prerelease of a release shows that release's whole story. The full notes of each version stay in What's New: Settings, About, **View full changelog**.",
+        body: "Open the **Feature Guide** to see each feature step by step in pictures of the app, with a button that opens the thing itself; type to find one, or press Enter to ask. After an update you see a short summary of what is new since the version you came from, and every prerelease of a release shows that release's whole story. The full notes of each version stay in What's New: Settings, About, View full changelog.",
         actionLabel: 'Open Feature Guide',
         actionTarget: 'help',
       },
