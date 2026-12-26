@@ -64,12 +64,15 @@ const api = () => window.electronAPI.firstSetup
 const DID_NOT_WORK = 'That did not work; try again.'
 const runnable = (recipes: InstallRecipeView[] | undefined, purpose: 'install' | 'update') => recipes?.find((r) => r.purpose === purpose && r.runLine !== undefined && !r.needsNode)
 
+/** Whether main will run a check of this assistant's accounts: only one that is switched on. */
+const switchedOn = (snapshot: ReturnType<typeof useProviderAccountsStore.getState>['snapshot'], id: ProviderId) => providerView(snapshot, id)?.preference === 'on'
+
 function accountOf(snapshot: ReturnType<typeof useProviderAccountsStore.getState>['snapshot'], id: ProviderId, local: Local): AccountFact {
   if (local.signedIn) return { kind: 'signed-in', name: local.signedIn.checked ? local.signedIn.name : null }
   const mine = selectProviderAccounts(snapshot, id).filter((a) => a.lifecycle === 'active' && !a.external && !a.unverified && a.operationalState !== 'blocked')
   const yes = mine.find((a) => a.lastKnownAuthState === 'signed-in')
   if (yes) return { kind: 'signed-in', name: yes.providerLabel?.trim() || accountDisplayName(snapshot, yes) }
-  if (local.asking > 0 || mine.some((a) => a.lastKnownAuthState === 'unknown' && !local.asked.includes(a.id))) return { kind: 'checking' }
+  if (local.asking > 0 || (switchedOn(snapshot, id) && mine.some((a) => a.lastKnownAuthState === 'unknown' && !local.asked.includes(a.id)))) return { kind: 'checking' }
   return { kind: 'none' }
 }
 
@@ -128,10 +131,11 @@ export function useAssistants(): Assistants {
 
   const askedRef = useRef(new Set<string>())
   // An account the list holds and whose state nobody has read yet: asked once, so a signed-in one is shown as ready.
+  // One of an assistant that is off is asked once it is switched on.
   useEffect(() => {
     for (const id of ids) {
       const local = locals[id] ?? EMPTY
-      if (local.signedIn) continue
+      if (local.signedIn || !switchedOn(snapshot, id)) continue
       for (const a of selectProviderAccounts(snapshot, id)) {
         if (a.lifecycle !== 'active' || a.external || a.unverified || a.lastKnownAuthState !== 'unknown' || local.asked.includes(a.id)) continue
         if (askedRef.current.has(a.id)) continue
@@ -209,11 +213,12 @@ export function useAssistants(): Assistants {
   }, [patch, switchOn])
 
   const addPath = useCallback(async (id: ProviderId) => {
+    if (!(await switchOn(id))) return
     patch(id, { adding: true, problem: undefined })
     const r = await providerAccountActions.addToPath(id)
     patch(id, r.ok ? { adding: false, looked: true, answer: r.installation, pathHint: r.pathHint } : { adding: false, problem: r.message })
     if (r.ok) void look(id)
-  }, [patch, look])
+  }, [patch, look, switchOn])
 
   const press = useCallback((id: ProviderId, what: RowDo) => {
     if (what === 'sign-in') void signIn(id)

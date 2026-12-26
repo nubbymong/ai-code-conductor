@@ -968,8 +968,9 @@ export class AccountsService {
     // that cannot be read now (no answer is never a yes).
     const refused = this.launchRefusal(p.id)
     // The one exception: the first setup's page shows each assistant as not installed or with its version before
-    // anything is pressed. One switched off, or a setting that cannot be read, is refused there too.
-    const setupLooks = refused?.code === 'provider-not-set-up' && this.deps.firstSetupAsks?.() === true
+    // anything is pressed, whatever was chosen before (one switched off too). A setting that cannot be read is
+    // refused there as well.
+    const setupLooks = (refused?.code === 'provider-not-set-up' || (refused?.code === 'provider-off' && this.savedPreference(p.id).fresh)) && this.deps.firstSetupAsks?.() === true
     // Check again is on Settings, Accounts itself: say what happened, not where to look.
     if (refused && !setupLooks) {
       if (refused.code === 'provider-off') return failure('provider-disabled')

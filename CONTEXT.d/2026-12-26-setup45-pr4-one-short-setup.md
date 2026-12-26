@@ -18,13 +18,14 @@ place of the old setup window and of the old setup pages, which are deleted. One
 
 - A tab on this computer shows the computer's name in its header ("This computer" without one), as the approved
   drawing shows it; the hover still says which computer that is.
-- During the first setup alone, a check for an assistant that has not been said yes to runs its version check, so the
-  first page can show it as not installed or with its version before anything is pressed. Nothing else of it starts
-  until the yes, and one switched off stays unlooked at. The walk on a computer never used found the need.
+- During the first setup alone, main runs the version check of an assistant that has not been said yes to, one
+  switched off too, so the first page can show it as not installed or with its version before anything is pressed.
+  Nothing else of it starts until the yes, which Install, Add to PATH and Sign in on its row save first. A setting that
+  cannot be read is still refused. The walk on a computer never used found the need.
 
 ADR-009 note: this changes IPC channels and the preload bridge (the old setup window's channels are gone, the new walk
 has its own), removes the setup terminal from main and with it its branch in the PTY write path (the SSH branch itself
-is unchanged), changes the macOS permission flow, lets the first setup run the version check of an assistant not yet said yes to, and
+is unchanged), changes the macOS permission flow, lets the first setup run the version check of an assistant not yet said yes to or switched off, and
 adds one read of a machine's accounts after Add. It needs the
 adversarial pass before merge, and a Codex review of the assistants page and of a first Codex session.
 

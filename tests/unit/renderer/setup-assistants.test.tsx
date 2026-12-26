@@ -336,7 +336,8 @@ describe.each<Id>(['claude', 'codex'])('the row of %s', (id) => {
   })
 
   it('an account nobody has read yet is asked once, then shown', async () => {
-    nowIs(id, found(id))
+    // Main runs a check only for an assistant that is switched on.
+    nowIs(id, found(id, { preference: 'on' }))
     accounts = [{ id: 'a1', providerId: id, identityId: 'i1', lifecycle: 'active', isProviderDefault: true, isReviewerDefault: false, authMethod: 'browser', providerLabel: 'jane@example.com', lastKnownAuthState: 'unknown', operationalState: 'ready', identityAssurance: 'user-asserted', realmLifecycle: 'active', external: false, unverified: false, legacyLinked: true }]
     providerAccounts.refreshStatus.mockImplementation(async () => { accounts = [{ ...accounts[0], lastKnownAuthState: 'signed-in' }]; act(() => { useProviderAccountsStore.getState().receive({ ...snapshot(), revision: 2 } as never) }); return { ok: true, state: 'signed-in' } })
     await open()

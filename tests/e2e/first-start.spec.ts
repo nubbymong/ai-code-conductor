@@ -314,7 +314,8 @@ test('closed on the third page, then another data folder: one restart, nothing l
   let walk = await openApp(c, env)
   try {
     await looked(walk, ['signin'])
-    for (const id of ASSISTANTS) await signIn(walk.page, id)
+    // Only one of them: leaving the page switches the other one off.
+    await signIn(walk.page, 'claude')
     await nextTo(walk.page, 'sessions')
     await nextTo(walk.page, 'adds')
 
@@ -322,6 +323,17 @@ test('closed on the third page, then another data folder: one restart, nothing l
     await closeApp(walk)
     walk = await openApp(c, env)
     await onPage(walk.page, 'adds', 90_000)
+    expect(readConfig<{ codexEnabled?: boolean }>(defaultDataDir(c), 'settings.json').codexEnabled).toBe(false)
+    // Back to the first page in the new run: the one switched off shows what is there, with its button, and signs in.
+    for (const id of ['sessions', 'assistants']) {
+      await press(byId(walk.page, 'setup-back'))
+      await onPage(walk.page, id)
+    }
+    await waitRow(walk.page, 'codex', ['signin'], 90_000)
+    await expect(actionOf(walk.page, 'codex')).toHaveText('Sign in')
+    await signIn(walk.page, 'codex')
+    await nextTo(walk.page, 'sessions')
+    await nextTo(walk.page, 'adds')
 
     // D: another data folder on the fourth.
     await nextTo(walk.page, 'yours')
