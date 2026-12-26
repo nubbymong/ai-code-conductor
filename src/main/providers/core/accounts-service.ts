@@ -1535,6 +1535,8 @@ export class AccountsService {
     } finally {
       burn()
       if (this.signIns.get(a.id) === run) this.signIns.delete(a.id)
+      // A reading the page noted while this ran is of the sign-in it replaces.
+      this.dropUsageReadings(a.id)
       lease?.release()
       this.changed()
     }
@@ -2242,6 +2244,8 @@ export class AccountsService {
     const r = await ctx.store.mutate((d, t) => reconcileAccountSignIn(d, a.id, this.checkInput(status), t))
     const bad = this.fromStore(r)
     if (bad) return bad
+    // The record now says what the realm holds, which may be another sign-in.
+    this.dropUsageReadings(a.id)
     if (this.unrecordedSignIns.delete(a.id)) this.changed()
     return { ok: true, state: status.state }
   }
@@ -3041,8 +3045,9 @@ export class AccountsService {
     })
     // Usage track MP8 (#49): held now, so no fresh read starts on the
     // account; one under way is stopped and its process chain has ended
-    // before the launch goes on.
-    if (leased.ok) (await this.settleUsageRead(leased.lease.accountId))()
+    // before the launch goes on. What is held of its allowance stays: a
+    // launch does not change whose account it is.
+    if (leased.ok) (await this.settleUsageRead(leased.lease.accountId, { keepReadings: true }))()
     return leased
   }
 
@@ -3816,18 +3821,26 @@ export class AccountsService {
     }
   }
 
+  /** The readings held of an account's allowance are forgotten: whose
+   *  account it is may have changed. */
+  private dropUsageReadings(accountId: string): void {
+    this.usageFresh.delete(accountId)
+    this.usageSeenAt.delete(accountId)
+    this.usageSeen.delete(accountId)
+  }
+
   /** Stop a fresh read of this account and wait until its process chain has
    *  ended (#49: the read may refresh the realm's sign-in, so a launch,
    *  sign-in, sign-out, archive or inactivate never runs beside it and never
    *  refuses because of it). Until the returned release is called, no new
-   *  read starts on the account. Its kept reading is dropped: whose account
-   *  the realm holds may be about to change. Never rejects. */
-  private async settleUsageRead(accountId: string): Promise<() => void> {
+   *  read starts on the account. Its readings are dropped, as whose account
+   *  the realm holds may be about to change, unless `keepReadings` (a
+   *  launch, which does not change it): then they stay, each with its own
+   *  time. A read under way is never kept either way. Never rejects. */
+  private async settleUsageRead(accountId: string, opts: { keepReadings?: boolean } = {}): Promise<() => void> {
     this.usageBarred.set(accountId, (this.usageBarred.get(accountId) ?? 0) + 1)
     this.usageEpoch.set(accountId, (this.usageEpoch.get(accountId) ?? 0) + 1)
-    this.usageFresh.delete(accountId)
-    this.usageSeenAt.delete(accountId)
-    this.usageSeen.delete(accountId)
+    if (!opts.keepReadings) this.dropUsageReadings(accountId)
     this.usageFailedAt.delete(accountId)
     let open = true
     const unbar = () => {

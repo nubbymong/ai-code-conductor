@@ -18,7 +18,7 @@ export const ASK_TRUTHS: readonly AskTruth[] = [
   { q: 'How do I start another session?', says: 'Every session starts from a saved config' },
   { q: 'How do I use this app?', says: 'multiple sessions in one window, with saved configs' },
   { q: 'What does Needs you mean?', says: 'A bell means needs you: the session asked something and waits for your answer.' },
-  // Answered by the walk of that name, which stands ahead of the Machines page's own paragraph.
+  // Answered by the walk Your other computers, which stands ahead of the Machines page's own paragraph.
   { q: 'How do I use another computer?', says: 'Add a machine: Give its address, your user name there and a name to know it by.' },
   { q: 'What does the green arrow mean?', says: 'A green arrow means working' },
   { q: 'What is the empty ring on a session?', says: 'An empty ring means idle' },

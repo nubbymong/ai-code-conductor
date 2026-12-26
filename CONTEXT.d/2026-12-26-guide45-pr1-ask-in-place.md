@@ -33,6 +33,13 @@
   16:00.", "tomorrow at 08:42", "on 10 Dec at 08:00"). The readings are the
   ones in memory; nothing is read or started for it, and with none, or once
   that time has passed, the box says "Limit reached".
+- A launch on an account, the question's own included, stops a read under way
+  and keeps the readings held, each with its own time: it does not change
+  whose account it is. So the Accounts page, after a session, can show the
+  last background reading with its time where the session history holds no
+  newer one, and the background check counts three hours from it. A sign-in,
+  a sign-out, an inactivate or archive and "This is still my account" drop
+  them.
 - From Codex 0.179.0 the text-only command line also switches off what put
   this computer's folder paths into the request. This applies to Sentinel's
   Codex check too. Older releases keep their command line. The three settings
