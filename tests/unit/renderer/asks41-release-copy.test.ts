@@ -36,7 +36,7 @@ describe('the side of a broadcast and Announce (#819), as the surfaces say it', 
     expect(knowledge).toContain('The chooser has a switch, All, Local or Remote, each with the number of sessions it covers')
     expect(knowledge).toContain('beside Broadcast in the dialog the same switch saves the side the press opens on, All unless you change it')
     expect(knowledge).toContain('A side with no session is off, and a button saved for it is never widened to All')
-    expect(knowledge).toContain('Such a button shows a small pill that says all, local or remote')
+    expect(knowledge).toContain('Such a button shows a small pill that says all, local or remote')
     expect(knowledge).toContain('choose All, Local or Remote above its buttons')
     expect(knowledge).toContain('then press Enter or Send: it goes at once to the sessions of that side, with no question first')
     expect(knowledge).toContain('Choose sessions, beside Send, opens the chooser, titled Send announcement to, on that side')
