@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-26T20:19:07.933Z",
-  "head": "40f5444a10e60e380f5a4035648cba07906f1f67",
-  "tree": "90828bf4feb01b05f840aa0816911731cd083f21",
+  "generatedAt": "2026-12-26T21:37:50.613Z",
+  "head": "0a0dcbdf4a5c03720a56cd07d09e1c9392b87d02",
+  "tree": "6825377250101b06be219be0a41d702b72e5e53c",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,8 +116,8 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 6816,
-  "excludedFileCount": 1212,
+  "trackedFileCount": 6817,
+  "excludedFileCount": 1213,
   "scannedFileCount": 5604,
   "unscopedFileCount": 16,
   "unscoped": [
@@ -1474,7 +1474,7 @@
         "P04",
         "P14"
       ],
-      "lineCount": 6
+      "lineCount": 3
     },
     {
       "path": "scripts/readme-shots/stage/codex-registry.ts",
@@ -11606,7 +11606,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 539,
+      "lineCount": 538,
       "truncated": true
     },
     {
