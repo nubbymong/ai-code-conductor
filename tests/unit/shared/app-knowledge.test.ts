@@ -1013,7 +1013,7 @@ describe('the P4.11 review: images, privacy and the first-launch session', () =>
 
   it('privacy: when the staged skills are written and removed, in a managed account\'s folder and in your own (question 5, answered C)', () => {
     const p = read('PRIVACY.md').replace(/\s+/g, ' ')
-    expect(p).toMatch(/Last updated: 25 December 2026/)
+    expect(p).toMatch(/Last updated: 26 December 2026/)
     // LEFT44 (c): each skill follows its own switch, so the browser one is said to need Vision too.
     expect(p).toMatch(/while the built-in tools are on, the Conductor browser one only while Vision is on too, and removes each at that account's next launch with its switch off/)
     expect(p).not.toMatch(/whichever of them are on|while the matching built-in tool is on/)
@@ -3230,7 +3230,8 @@ describe('the 2.1.3-beta.20 final review', () => {
     const privacy = flat('PRIVACY.md')
     expect(privacy).not.toContain('| `platform.claude.com` |')
     expect(privacy).not.toContain('claude auth status')
-    expect(privacy).not.toContain('press Refresh')
+    // The old trigger of a renewal. Refresh on the Accounts page reads usage and renews nothing, and PRIVACY.md says it (#904).
+    expect(privacy).not.toContain('open the Usage page, press Refresh')
     expect(privacy).not.toContain('so the Usage page can read the account\'s allowance')
   })
 })
@@ -3824,10 +3825,35 @@ describe('the #509 follow-up: no renewal, one slow background check of idle acco
   const issue = (start: string) => body('known-issues').split('\n\n').find((p) => p.startsWith(start))
   const tip = (id: string) => TIPS_LIBRARY.find((x) => x.id === id)!.variants.primary.body
   const EM_DASH = String.fromCharCode(0x2014)
+  // 2.1.3-beta.45 (#904): how often an idle account is read, in the same words wherever it is said.
+  const PACE = 'at most once every 3 hours, or, after a run the app itself made on that account, once 10 minutes have passed since its last reading; and when you press Refresh'
+  const times = (text: string) => text.split(PACE).length - 1
+
+  it('every text that says how often an idle account is read says the same, a run of the app\'s own and Refresh included', () => {
+    const readme = flat('README.md')
+    const privacy = flat('PRIVACY.md')
+    const guide = flat('docs', 'USER_GUIDE.md')
+    const net = tip('tip.transparency.network-activity')
+    expect(times(readme), 'README').toBe(2)
+    expect(times(privacy), 'PRIVACY.md').toBe(2)
+    expect(times(guide), 'the user guide').toBe(1)
+    expect(times(net), 'the network tip').toBe(2)
+    expect(times(body('accounts')), 'the Accounts section').toBe(1)
+    expect(times(body('privacy')), 'the privacy topic').toBe(2)
+    expect(times(body('known-issues')), 'the known issues').toBe(2)
+    for (const text of [readme, privacy, guide, net, ...APP_KNOWLEDGE_SECTIONS.map((s) => s.body)]) {
+      expect(text).not.toMatch(/once every (3|few) hours(?!, or, after)/)
+      expect(text).not.toMatch(/account at most every 3 hours/)
+      // The read is not the background check's alone.
+      expect(text).not.toMatch(/[Oo]nly in the app's slow background check|which runs only in the app/)
+    }
+    expect(privacy).toContain('The Codex usage check runs as part of the app\'s background check of idle accounts, whether or not the Accounts page is open, and when you press Refresh;')
+    expect(readme).toContain('**Refresh** on it reads that one account now, at most once a minute, as it does on a reading more than 6 hours old')
+  })
 
   it('the Account usage page section gives the pace, the back-off and who is read', () => {
     const a = body('accounts')
-    expect(a).toContain('A slow background check reads idle accounts to catch use made elsewhere, and reads their usage only: one request at a time, at least 10 minutes apart, and each account at most once every 3 hours, never while its last reading is newer than that.')
+    expect(a).toContain(`A slow background check reads idle accounts to catch use made elsewhere, and reads their usage only: one request at a time, at least 10 minutes apart. Each account is read ${PACE}.`)
     expect(a).toContain('It reads a Claude Code account only while the sign-in stored for it is still valid.')
     expect(a).toContain('for the time Anthropic names or, when it names none, for a wait that starts at 15 minutes and doubles up to 4 hours')
     expect(a).toContain('A check that fails for another reason is tried again 3 hours later, never over and over; an account whose sign-in Anthropic refused is not checked again until it is signed in again')
@@ -3870,8 +3896,9 @@ describe('the #509 follow-up: no renewal, one slow background check of idle acco
     expect(a).toContain("Sign in again, in a Claude Code account's details menu, resets its forced sign-in countdown and opens a terminal for it.")
     expect(a).not.toContain('a Codex card has no menu.')
     expect(body('privacy')).toContain('the app\'s slow background check of idle accounts can ask Codex to run its own usage check in that account\'s folder')
-    expect(body('privacy')).toContain('That happens at most once every 3 hours for each account')
-    expect(body('known-issues')).toContain('For an account with no session open, the app\'s slow background check reads it again, at most once every 3 hours.')
+    expect(body('privacy')).toContain(`That happens for each account ${PACE}.`)
+    expect(body('known-issues')).toContain(`For an account with no session open, the app\'s slow background check reads it again, ${PACE}.`)
+    expect(body('known-issues')).toContain(`the background check reads each idle account ${PACE}.`)
     for (const s of APP_KNOWLEDGE_SECTIONS) expect(s.body).not.toContain('Read usage again')
   })
 
@@ -3963,8 +3990,8 @@ describe('the #509 follow-up: no renewal, one slow background check of idle acco
     expect(usage).not.toMatch(/renews itself|Read usage again|refreshes a signed-in account/)
     const net = tip('tip.transparency.network-activity')
     expect(net).toContain('at most once every 5 minutes for each account, only when statusline is enabled, and on this computer none while the app waits out a rate limit.')
-    expect(net).toContain('one request at a time, at least 10 minutes apart, each account at most once every 3 hours')
-    expect(net).toContain('only in the app\'s slow background check of idle accounts, at most once every 3 hours for each')
+    expect(net).toContain('(one request at a time, at least 10 minutes apart) reads each')
+    expect(net).toContain(`in the app\'s slow background check of idle accounts, each account ${PACE}`)
     expect(net).not.toMatch(/Read usage again|once per Claude Code command/)
     // platform.claude.com was the renewal's host; since #844 it is named once,
     // for the public model list Sentinel reads.
@@ -3977,11 +4004,11 @@ describe('the #509 follow-up: no renewal, one slow background check of idle acco
     const privacy = flat('PRIVACY.md')
     const guide = flat('docs', 'USER_GUIDE.md')
     expect(readme).toContain('The app never renews a sign-in itself: Claude Code renews an account\'s sign-in when you open a session on it')
-    expect(readme).toContain('the app checks the usage of idle accounts still signed in, Claude Code\'s and Codex\'s, in the background, one at a time, at least 10 minutes apart and each account at most every 3 hours')
-    expect(readme).toContain('which runs only in the app\'s slow background check of idle accounts, at most once every 3 hours for each Codex account you added')
+    expect(readme).toContain(`the app checks the usage of idle accounts still signed in, Claude Code\'s and Codex\'s, in the background, one at a time and at least 10 minutes apart, each account ${PACE}`)
+    expect(readme).toContain('which runs in the app\'s slow background check of idle accounts, for each Codex account you added')
     expect(privacy).toContain('at most once every 5 minutes for each account, and on this computer none while the app waits out a rate limit')
-    expect(privacy).toContain('one request at a time, at least 10 minutes apart, each account at most once every 3 hours, only while the account\'s stored sign-in is still valid')
-    expect(privacy).toContain('| Only in the app\'s slow background check of idle accounts: one request at a time, at least 10 minutes apart, each account at most once every 3 hours, about a second each.')
+    expect(privacy).toContain(`in the app\'s slow background check (one request at a time, at least 10 minutes apart), each account ${PACE}. Only while the account\'s stored sign-in is still valid`)
+    expect(privacy).toContain(`| In the app\'s slow background check of idle accounts (one request at a time, at least 10 minutes apart), each account ${PACE}. About a second each.`)
     expect(guide).toContain('that CCC\'s slow background check of idle accounts asks Codex to run in that account\'s own folder')
     for (const text of [readme, privacy, guide]) {
       expect(text).not.toContain('Read usage again')

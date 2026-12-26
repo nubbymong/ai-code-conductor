@@ -52,6 +52,9 @@ What is new:
   has opened its list of conversations.
 - Ask Conductor says when a limit is over for an account with no session open.
 
-App knowledge, tips and README: the lines this change made untrue are changed
-in this pull request (the Accounts page paragraph, the idle usage paragraph,
-the tested Codex version, one tip).
+App knowledge, tips, README, the user guide and PRIVACY.md: the lines this
+change made untrue are changed in this pull request (the Accounts page
+paragraph, the idle usage paragraph, the tested Codex version, and, in every
+place that says how often an idle account is read, one sentence: at most once
+every 3 hours, or, after a run the app itself made on that account, once 10
+minutes have passed since its last reading; and when you press Refresh).

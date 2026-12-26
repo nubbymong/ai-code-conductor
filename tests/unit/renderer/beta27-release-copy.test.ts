@@ -186,10 +186,10 @@ describe('the surfaces beside the entry name the Accounts page', () => {
 
   it('PRIVACY.md names the Accounts page in the background-check sentence and the network table', () => {
     const privacy = read('PRIVACY.md')
-    expect(privacy).toContain('The Codex usage check runs only as part of the app\'s background check of idle accounts, whether or not the Accounts page is open, and an account with a session open or an API key is never checked.')
+    expect(privacy).toContain('The Codex usage check runs as part of the app\'s background check of idle accounts, whether or not the Accounts page is open, and when you press Refresh; an account with a session open or an API key is never checked.')
     expect(privacy).not.toContain('whether or not the Account usage page is open')
     expect(privacy).toContain('Opening the Accounts page sends nothing.')
-    expect(privacy).toContain('For the Accounts page: only in the app\'s slow background check')
+    expect(privacy).toContain('For the Accounts page: in the app\'s slow background check')
     expect(privacy).not.toMatch(/Account usage page/)
   })
 
