@@ -45,6 +45,23 @@ export const SIDEBAR_FEATURES = [
     ],
   },
   {
+    id: 'sidebar.ask',
+    name: 'Ask Conductor box',
+    files: [R + 'components/ask/AskBox.tsx', R + 'components/sidebar/AskConductorDock.tsx'],
+    knowledge: [{ section: 'ask-conductor', starts: 'Ask Conductor answers your questions about the app', covers: 'a press opens a field under it, Enter asks, and the answer stands under the field' }],
+    guide: [],
+    tour: [],
+    elements: [
+      { id: 'sidebar.ask.card', name: 'Ask Conductor', anchor: { testid: 'sidebar-ask-card' }, kinds: ['action', 'context', 'hover'], does: 'Opens the field under the card, and closes it', hover: 'What a press does, or why it cannot' },
+      { id: 'sidebar.ask.field', name: 'Ask a question', anchor: { testid: 'ask-input' }, kinds: ['input'] },
+      { id: 'sidebar.ask.go', name: 'Ask', anchor: { testid: 'ask-go' }, kinds: ['action'], does: 'Asks what is typed; the answer stands under the field' },
+      { id: 'sidebar.ask.cancel', name: 'Cancel', anchor: { testid: 'ask-cancel' }, kinds: ['action'], does: 'Stops the question being answered' },
+      { id: 'sidebar.ask.try-question', name: 'Question to try', anchor: { testid: 'ask-question-*' }, kinds: ['action'], does: 'Asks that question' },
+      { id: 'sidebar.ask.again', name: 'Try again', anchor: { testid: 'ask-again' }, kinds: ['action'], does: 'Asks the same question again' },
+      { id: 'sidebar.ask.open-session', name: 'Open as session', anchor: { testid: 'ask-open-session' }, kinds: ['action'], does: 'Opens the Ask tab, a session that has read the guide' },
+    ],
+  },
+  {
     id: 'sidebar.cards',
     name: 'Session cards',
     files: [R + 'components/sidebar/Badges.tsx'],
