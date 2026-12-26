@@ -16,7 +16,7 @@ const words = (s: string): number => s.split(/\s+/).filter(Boolean).length
 
 // Only these two topics may name a test build or say "since": what a fault or an update did before.
 const MAY_NAME_A_BUILD = new Set(['known-issues', 'updates'])
-const A_BUILD = /\d+\.\d+\.\d+-(?:beta|rc)\.\d+|\bbeta\.\d+|\bsince\b/i
+const A_BUILD = /\d+\.\d+\.\d+-(?:beta|rc)\.\d+|\b(?:beta|rc)[ .]\d+|\bsince\b/i
 // Words the screen or the log itself writes, and the usage lane's own sentences: they keep their
 // "since".
 const WRITTEN = /No reading since reset|No answer since|Errors since the last report|\bsince:|10 minutes have passed since its last reading|or none since its reset|since a limit can start again early/g
@@ -56,7 +56,9 @@ describe('no topic but the known issues and the updates names a test build or sa
     })
   }
   it('no topic writes a number of the version that is being built', () => {
-    const hits = topics.filter((s) => /\b2\.1\.3\b(?!-beta)|\b2\.2\.0\b/.test(s.body)).map((s) => s.id)
+    // The number of this version is not settled: no topic writes one, a coming one (2.2) included, nor
+    // "from this version on", which is untrue in every later version.
+    const hits = topics.filter((s) => /\b2\.1\.3\b(?!-beta)|(?<![\d.])2\.2(?!\d)|\bfrom this version on\b/i.test(s.body)).map((s) => s.id)
     expect(hits).toEqual([])
   })
 })
