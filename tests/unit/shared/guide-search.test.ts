@@ -15,7 +15,8 @@ function opens(question: string): [string, string | null] | null {
 describe('a typed question opens the step that answers it', () => {
   it.each([
     ['How do I change the colour', 'first-config', 'Pick a colour'],
-    ['when does my limit reset', 'status-line', 'Your account\'s limits'],
+    // The walk has a step of its own for this now; the approved page's list had none.
+    ['when does my limit reset', 'status-line', 'When a limit resets'],
     ['what does the bell mean', 'session-marks', 'Needs you'],
     ['search old conversations', 'transcripts', 'Search them'],
     ['make my own button', 'command-buttons', 'Add a command button'],
@@ -49,7 +50,23 @@ describe('a typed question opens the step that answers it', () => {
     if (bare.includes('saved-configs')) expect(opens('saved configs')).toEqual(['saved-configs', null])
   })
 
-  it('gives each feature once as often as it has a step that fits, best first', () => {
+  it('finds a feature by its words where none of its steps holds them, after the steps that answer', () => {
+    let tried = 0
+    for (const name of GUIDE_NAMES) {
+      const walk = GUIDE_WALKS[name]
+      if (walk.steps.length === 0) continue
+      const stepWords = new Set(walk.steps.flatMap((x) => wordsOf([x.title, x.says, x.words ?? ''].join(' '))))
+      const only = askTokens(walk.words ?? '').find((w) => !holds(stepWords, w) && !holds(new Set(wordsOf(walk.name)), w))
+      if (!only) continue
+      tried++
+      const hits = guideFind(only)!
+      expect(hits.find((h) => h.name === name), name + ': ' + only).toMatchObject({ step: null })
+      expect(hits.findIndex((h) => h.name === name), only).toBeGreaterThanOrEqual(hits.filter((h) => h.step !== null).length)
+    }
+    expect(tried).toBeGreaterThan(0)
+  })
+
+  it('gives the steps that fit, best first', () => {
     const hits = guideFind('conversations')!
     expect(hits.length).toBeGreaterThan(1)
     expect(hits[0].name).toBe('transcripts')
