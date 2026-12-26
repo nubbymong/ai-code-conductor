@@ -66,6 +66,8 @@ async function nextTo(page: Page, id: string): Promise<void> {
 /** Waits until a row's install ended: signed out, or the app's own Add to PATH and then signed out. */
 async function installed(walk: Walk, id: string): Promise<void> {
   const state = await waitRow(walk.page, id, ['signin', 'nopath', 'ready', 'failed'], 8 * 60_000)
+  // What the installer said, so that a failed run can be read from the job's log.
+  if (state === 'failed') console.log(`${id} install, the row says:\n${await byId(walk.page, `assistant-run-${id}`).innerText()}`)
   expect(state, `${id} did not install`).not.toBe('failed')
   if (state === 'nopath') {
     await shot(walk, `assistants-nopath-${id}`)
@@ -331,7 +333,9 @@ test('closed on the third page, then another data folder: one restart, nothing l
     await onPage(walk.page, 'yours', 90_000)
     note('another data folder: the choice to the page again, ms', Date.now() - from)
     await expect(byId(walk.page, 'setup-folder-value')).toContainText('moved data')
-    expect(filesUnder(before), 'files left in the old data folder').toEqual([])
+    // The session helper's own folder is not the move's (first-run-folder.ts `stays`): it is kept where it runs.
+    const left = filesUnder(before).filter((f) => path.relative(before, f).split(path.sep)[0] !== 'helper')
+    expect(left, 'files left in the old data folder').toEqual([])
     for (const file of own) expect(fs.readFileSync(file, 'utf8')).toBe('kept')
     // The sign-ins are still there: back to the first page.
     for (const id of ['adds', 'sessions', 'assistants']) {
