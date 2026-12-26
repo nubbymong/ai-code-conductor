@@ -1,0 +1,122 @@
+/**
+ * [host] The check of the Feature Guide itself in a built app
+ * (scripts/guide-walks/guide-itself.cjs, run on a GitHub-hosted runner): what
+ * it asks of the guide, against a page that is a few functions and no app. Each
+ * fault it is there to catch is a red case here.
+ */
+import { describe, it, expect } from 'vitest'
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'fs'
+import { tmpdir } from 'os'
+import { join, resolve } from 'path'
+import { createRequire } from 'module'
+
+const ROOT = resolve(__dirname, '..', '..', '..')
+const req = createRequire(join(ROOT, 'scripts', 'guide-walks', 'guide-itself.cjs'))
+type Guide = { names: string[]; stillToCome: string[]; themes: string[] }
+const itself = req('./guide-itself.cjs') as {
+  packsOf: (folder: string) => Map<string, Set<string>>
+  lacking: (packs: Map<string, Set<string>>, guide: Guide) => string[]
+  strays: (drawn: { name: string }[], pack: Set<string>) => string[]
+  overNetwork: (urls: string[]) => string[]
+  check: (page: unknown, theme: string, packs: Map<string, Set<string>>, how: { guide: Guide; ms: number }) => Promise<number>
+}
+
+const GUIDE: Guide = { names: ['one', 'two', 'later'], stillToCome: ['later'], themes: ['dark', 'light'] }
+const PACKS = new Map([['one-dark', new Set(['a.avif'])], ['two-dark', new Set(['b.avif'])]])
+
+interface Faults { keepsWhenLeft?: boolean; keepsWhenClosed?: boolean; showsAnother?: boolean; flat?: boolean; asks?: string; drawsLater?: boolean; drawsNone?: boolean }
+
+/** The app as the check sees it: the feature open, and which page is on screen. */
+function fakeApp(faults: Faults = {}) {
+  let open = 'one'
+  let on: 'help' | 'other' | 'closed' = 'other'
+  let listener = (_r: { url: () => string }) => {}
+  const done: string[] = []
+  const pictures = () => {
+    const own = open === 'one' ? 'a.avif' : open === 'two' ? 'b.avif' : faults.drawsLater ? 'a.avif' : null
+    if (on === 'closed' && !faults.keepsWhenClosed) return []
+    if (on === 'other' && !faults.keepsWhenLeft) return []
+    if (!own || faults.drawsNone) return []
+    return [own, ...(faults.showsAnother && open === 'two' ? ['a.avif'] : [])].map((name) => ({ name, wide: 10 }))
+  }
+  const at = (css: string): Record<string, unknown> => ({
+    filter: () => at(css),
+    waitFor: async () => {},
+    click: async () => {
+      done.push(css)
+      const name = /guide-name-([a-z]+)/.exec(css)?.[1]
+      if (name) { open = name; if (faults.asks) listener({ url: () => faults.asks! }) }
+      else if (css.includes('help-button')) on = 'help'
+      else if (css.includes('page-tab-close')) on = 'closed'
+      else if (css.includes('nav-')) on = 'other'
+    },
+    count: async () => {
+      const name = /guide-name-([a-z]+)/.exec(css)?.[1]
+      if (name) return name === open ? 1 : 0
+      return on === 'closed' ? 0 : 1
+    },
+    screenshot: async () => Buffer.from('png'),
+  })
+  const page = {
+    locator: at,
+    context: () => ({ on: (_e: string, fn: typeof listener) => { listener = fn } }),
+    on: () => {},
+    emulateMedia: async (how: { reducedMotion: string }) => { done.push(`motion ${how.reducedMotion}`) },
+    evaluate: async (fn: { name: string }) => {
+      if (fn.name === 'drawnPictures') return pictures()
+      // Pixels: every one alike, or a spread of them.
+      const bytes = Buffer.alloc(4096)
+      if (!faults.flat) for (let i = 0; i < bytes.length; i++) bytes[i] = (i * 37) % 251
+      return bytes.toString('base64')
+    },
+  }
+  return { page, done }
+}
+
+const run = (faults?: Faults) => itself.check(fakeApp(faults).page, 'dark', PACKS, { guide: GUIDE, ms: 1 })
+
+describe('the guide checked in a built app', () => {
+  it('opens every feature at rest, leaves the page, comes back and closes it', async () => {
+    const app = fakeApp()
+    expect(await itself.check(app.page, 'dark', PACKS, { guide: GUIDE, ms: 1 })).toBe(2)
+    expect(app.done[0]).toBe('motion reduce')
+    expect(app.done.filter((d) => d.includes('guide-name-')).map((d) => /guide-name-([a-z]+)/.exec(d)![1])).toEqual(['one', 'two', 'later', 'two'])
+    expect(app.done.at(-1)).toContain('page-tab-close')
+  })
+
+  it.each<[string, Faults, RegExp]>([
+    ['a feature draws no picture', { drawsNone: true }, /one \(dark\): no picture drew/],
+    ['a picture of another feature stays', { showsAnother: true }, /two \(dark\): 1 picture\(s\) of another/],
+    ['the picture is one colour', { flat: true }, /one \(dark\): the stage is 100 % one colour/],
+    ['a feature still to come draws one', { drawsLater: true }, /later \(dark\), still to come/],
+    ['the page left keeps its pictures', { keepsWhenLeft: true }, /the guide left \(dark\): 1 picture\(s\) are still/],
+    ['the page closed keeps its pictures', { keepsWhenClosed: true }, /the guide closed \(dark\)/],
+    ['something is asked of the network', { asks: 'https://example.invalid/x?token=1' }, /asked the network for \d+ address\(es\), the first: https:\/\/example\.invalid\/x$/],
+  ])('fails where %s', async (_what, faults, why) => {
+    await expect(run(faults)).rejects.toThrow(why)
+  })
+})
+
+describe('what it reads and counts', () => {
+  it('the pictures of each laid-out pack; an entry still to come needs none', () => {
+    const folder = mkdtempSync(join(tmpdir(), 'ccc-guide-itself-'))
+    try {
+      mkdirSync(join(folder, 'texts'))
+      writeFileSync(join(folder, 'texts', 'one-dark.json'), JSON.stringify({ images: [{ name: 'a.avif' }, { name: 'c.avif' }] }))
+      writeFileSync(join(folder, 'texts', 'two-dark.json'), JSON.stringify({ images: [] }))
+      const packs = itself.packsOf(join(folder, 'texts'))
+      expect([...packs.keys()].sort()).toEqual(['one-dark', 'two-dark'])
+      expect([...packs.get('one-dark')!]).toEqual(['a.avif', 'c.avif'])
+      expect(itself.lacking(packs, GUIDE)).toEqual(['one-light', 'two-dark', 'two-light'])
+      expect(itself.packsOf(join(folder, 'none')).size).toBe(0)
+    } finally {
+      rmSync(folder, { recursive: true, force: true })
+    }
+  })
+
+  it('a stray is a picture the pack does not name; the network is http, https, ws, wss and ftp', () => {
+    expect(itself.strays([{ name: 'a' }, { name: 'b' }], new Set(['a']))).toEqual(['b'])
+    const urls = ['file:///C:/app/index.html', 'data:image/png;base64,x', 'blob:null/1', 'devtools://x', 'http://a', 'HTTPS://b', 'ws://c', 'wss://d', 'ftp://e', 'ccc-ux://f']
+    expect(itself.overNetwork(urls)).toEqual(['http://a', 'HTTPS://b', 'ws://c', 'wss://d', 'ftp://e'])
+  })
+})

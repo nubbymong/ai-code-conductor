@@ -57,7 +57,9 @@ function planLaunch(env, captureLaunchEnv, opts = {}) {
     exe: installedExe(env),
     // CCC_STAGE_SCALE (the Feature Guide recordings): the app draws at this
     // many pixels to one, as on a sharp display, so a part can be shown large.
-    args: [`--remote-debugging-port=${port}`, `--inspect=${inspectPort}`, `--user-data-dir=${userData}`, ...(env.CCC_STAGE_SCALE ? [`--force-device-scale-factor=${Number(env.CCC_STAGE_SCALE)}`] : [])],
+    // CCC_STAGE_APP_DIR (guide-itself.cjs): the exe is Electron itself, and
+    // this is the built app's folder it runs.
+    args: [...(env.CCC_STAGE_APP_DIR ? [path.resolve(env.CCC_STAGE_APP_DIR)] : []), `--remote-debugging-port=${port}`, `--inspect=${inspectPort}`, `--user-data-dir=${userData}`, ...(env.CCC_STAGE_SCALE ? [`--force-device-scale-factor=${Number(env.CCC_STAGE_SCALE)}`] : [])],
     env: launchEnv,
     cwd: stage.DATA,
     port,

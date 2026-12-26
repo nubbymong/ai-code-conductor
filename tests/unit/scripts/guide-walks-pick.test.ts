@@ -14,10 +14,11 @@ import { GUIDE_GROUPS, GUIDE_NAMES, GUIDE_WALKS, STILL_TO_COME } from '../../../
 
 const REPO = resolve(__dirname, '..', '..', '..')
 const req = createRequire(join(REPO, 'scripts', 'guide-walks', 'lib', 'pick.cjs'))
-const { lists, pick, matrix } = req('./pick.cjs') as {
+const { lists, pick, matrix, checksGuide } = req('./pick.cjs') as {
   lists: (dir?: string) => { all: string[]; whole: string[] }
   pick: (ref: unknown, dir?: string) => string[]
   matrix: (walks: string[]) => { include: { shard: string; walks: string }[] }
+  checksGuide: (ref: unknown) => boolean
 }
 
 describe('the walk files', () => {
@@ -71,6 +72,14 @@ describe('which walks a branch name records', () => {
 
   it('one walk by its name', () => {
     expect(pick('guide-walks/status-line')).toEqual(['status-line'])
+  })
+
+  it('guide: no walk at all, only the check of the guide itself, which all runs too', () => {
+    expect(pick('guide-walks/guide')).toEqual([])
+    expect(matrix([])).toEqual({ include: [] })
+    expect(lists().all).not.toContain('guide')
+    for (const ref of ['guide-walks/guide', 'guide-walks/all']) expect(checksGuide(ref), ref).toBe(true)
+    for (const ref of ['guide-walks/canvas', 'guide-walks/guides', 'main', undefined]) expect(checksGuide(ref), String(ref)).toBe(false)
   })
 
   it('refuses a name that is no walk, a walk with no steps, and a name with anything else in it', () => {
