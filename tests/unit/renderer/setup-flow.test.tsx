@@ -240,6 +240,21 @@ describe('the end of the setup', () => {
     expect(launch).not.toHaveBeenCalled()
   })
 
+  it('drops the words of a refusal once the page is left: a later visit does not show them', async () => {
+    switched.mockImplementationOnce(async () => ({ ok: false, message: 'That did not work; try again.' }) as any)
+    assistantRows = [READY, readyOff]
+    useAppMetaStore.setState({ meta: { setupPage: 'first' } })
+    await open()
+    const problem = () => container.querySelector('[data-testid="setup-first-problem"]')
+    expect(problem()).not.toBeNull()
+    await press('setup-back')
+    // Put right elsewhere meanwhile: nothing is left to save on the way back.
+    assistantRows = [READY, { ...readyOff, on: true }]
+    await next()
+    expect(heading()).toBe('Your first session')
+    expect(problem()).toBeNull()
+  })
+
   it('saves who is on once more at Start, from what is ready then, before the first session starts', async () => {
     await toFirst()
     await next()
