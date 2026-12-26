@@ -231,7 +231,7 @@ function StartSession({ pending, isRestore, selectable, selected, onSelect, onLa
 
   return (
     <DialogOverlay z="z-[60]" dim={0.5} onKeyDown={onDialogKey}>
-      <DialogPanel width="w-[420px]" ariaLabel="Choose account for this session">
+      <DialogPanel width="w-[420px]" ariaLabel="Choose account for this session" testId="account-launch-gate">
         <DialogHeader
           title={isRestore ? 'Resume session' : 'Start session'}
           subtitle={pending.sessionLabel

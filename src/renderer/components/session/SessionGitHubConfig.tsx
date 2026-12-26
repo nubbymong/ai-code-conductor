@@ -167,7 +167,7 @@ export default function SessionGitHubConfig({ sessionId, cwd, initial }: Props) 
       {detected && !repoUrl && (
         <div className="bg-mantle p-2 rounded text-xs">
           Detected <strong>{detected}</strong>.{' '}
-          <button onClick={useDetected} className="text-blue underline">
+          <button data-testid="github-session-use" onClick={useDetected} className="text-blue underline">
             Use this
           </button>
         </div>
@@ -203,6 +203,7 @@ export default function SessionGitHubConfig({ sessionId, cwd, initial }: Props) 
 
       <div className="flex gap-2">
         <button
+          data-testid="github-session-save"
           onClick={save}
           disabled={saving || (!!repoUrl && !slug) || (enabled && !slug)}
           className="bg-blue text-base px-3 py-1 rounded text-sm"

@@ -115,7 +115,7 @@ function UsageRow({ r, testId }: { r: UsageRowModel; testId: string }) {
 function UsageColumn({ c, slug, advanced, usage }: { c: HelperCardModel; slug: string; advanced: boolean; usage: CardUsageView }) {
   const testId = `svc-helper-${slug}-usage`
   return (
-    <div className="svc-use" data-testid={testId} data-reading={usage.reading ? '' : undefined}>
+    <div className="svc-use" data-testid={`svc-helper-${slug}-usage`} data-reading={usage.reading ? '' : undefined}>
       <div className="svc-use-head" data-testid={`${testId}-head`}>
         <span className="svc-kv-i" data-testid={`services-usage-read-${slug}`} title="Read at">
           <span className="svc-k">Read</span>

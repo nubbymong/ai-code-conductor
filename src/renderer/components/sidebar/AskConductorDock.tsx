@@ -285,6 +285,7 @@ export default function AskConductorDock({ collapsed, onOpened, isActive, onShow
           <button
             type="button"
             data-ux-id="sidebar-tip-pill"
+            data-testid="sidebar-tip-pill"
             onClick={onShowTip}
             onContextMenu={openMenu('tips')}
             title={currentTip!.content.shortText}
@@ -434,6 +435,7 @@ export default function AskConductorDock({ collapsed, onOpened, isActive, onShow
                   type="button"
                   className="tip-next"
                   data-ux-id="sidebar-tip-next"
+                  data-testid="sidebar-tip-next"
                   title="Next"
                   aria-label="Next tip"
                   onClick={(e) => { e.stopPropagation(); nextTip() }}

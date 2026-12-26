@@ -34,7 +34,7 @@ export default function GitHubSetupDialog({ sessionId, onClose }: { sessionId: s
           />
         </DialogBody>
         <DialogFooter>
-          <DialogButton variant="ghost" onClick={close} aria-label="Close GitHub configuration">
+          <DialogButton variant="ghost" onClick={close} aria-label="Close GitHub configuration" testId="github-config-close">
             Close
           </DialogButton>
         </DialogFooter>

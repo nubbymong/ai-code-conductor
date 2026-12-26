@@ -143,6 +143,7 @@ export function ModelCacheDonut({ modelSplit, cacheSplit }: Props) {
   return (
     <div
       className="rounded-xl p-4"
+      data-testid="tk-model-cache"
       style={{ background: 'var(--surface-raised)', border: '1px solid var(--border-subtle)' }}
     >
       <div className="text-[11px] text-overlay0 uppercase tracking-wider mb-3">

@@ -254,6 +254,7 @@ function AiUsagePopoverBody({
       ref={ref}
       role="dialog"
       aria-label="AI usage"
+      data-testid="ai-usage-popover"
       tabIndex={-1}
       // D2: fixed at the chip and rising from it (the chip sits at the
       // window's bottom edge), so it enters from below. (Its width, w-80,

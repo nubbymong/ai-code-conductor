@@ -13,13 +13,13 @@ const item = (testId: string, id: string, label: string, run: () => void, more: 
 /** Another machine's bar head (31): whether its transcripts are read (a
  *  tick, 2.1.3-beta.44), then Remove…, refused while a tab runs there or
  *  while the page is busy. */
-export function machineBarMenu(s: { inUse: number; busy: boolean; read: boolean }, act: { remove: () => void; setRead: (read: boolean) => void }, testId: string): MenuEntry[] {
+export function machineBarMenu(s: { inUse: number; busy: boolean; read: boolean }, act: { remove: () => void; setRead: (read: boolean) => void }): MenuEntry[] {
   const why = s.inUse > 0 ? tabsOpenText(s.inUse) : s.busy ? MENU_WHY.busy : null
   return [
     // Written out, not through item(): the feature map reads a mapped menu's entries from these literals.
-    { id: 'transcripts', label: W.readTranscripts, check: s.read, run: () => act.setRead(!s.read), testId: `${testId}-transcripts` },
+    { id: 'transcripts', label: W.readTranscripts, check: s.read, run: () => act.setRead(!s.read), testId: 'machines-bar-menu-transcripts' },
     menuRule('before-remove'),
-    { id: 'remove', label: asks(MENU_WORDS.remove), run: act.remove, red: true, testId: `${testId}-remove`, ...(why ? { why } : {}) },
+    { id: 'remove', label: asks(MENU_WORDS.remove), run: act.remove, red: true, testId: 'machines-bar-menu-remove', ...(why ? { why } : {}) },
   ]
 }
 

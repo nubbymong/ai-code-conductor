@@ -165,6 +165,7 @@ export function FilterBar() {
         <div
           className="flex rounded overflow-hidden"
           style={{ border: '1px solid var(--border-subtle)' }}
+          data-testid="tk-range-filter"
         >
           {RANGE_OPTIONS.map(({ label, value }) => {
             const active = filter.range === value
@@ -172,6 +173,7 @@ export function FilterBar() {
               <button
                 key={value}
                 type="button"
+                data-testid={`tk-range-${value}`}
                 aria-pressed={active}
                 onClick={() => setRange(value)}
                 className="px-2.5 py-0.5 text-xs transition-colors"

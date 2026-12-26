@@ -13,7 +13,7 @@ const CARD: React.CSSProperties = {
 
 function AtAGlance({ s }: { s: Extract<InsightsSection, { kind: 'at-a-glance' }> }) {
   return (
-    <div style={{ ...CARD, borderColor: 'color-mix(in srgb, var(--status-warning) 35%, var(--border-subtle))' }}>
+    <div data-testid="insights-section-glance" style={{ ...CARD, borderColor: 'color-mix(in srgb, var(--status-warning) 35%, var(--border-subtle))' }}>
       <SectionLabel>{s.title || 'At a glance'}</SectionLabel>
       <div style={{ color: 'var(--text-primary)', whiteSpace: 'pre-wrap' }}>{s.body}</div>
     </div>
@@ -22,7 +22,7 @@ function AtAGlance({ s }: { s: Extract<InsightsSection, { kind: 'at-a-glance' }>
 
 function Narrative({ s }: { s: Extract<InsightsSection, { kind: 'narrative' }> }) {
   return (
-    <div style={CARD}>
+    <div data-testid="insights-section-narrative" style={CARD}>
       <SectionLabel>{s.title || 'Narrative'}</SectionLabel>
       {s.paragraphs.map((p, i) => (
         <p key={i} style={{ color: 'var(--text-secondary)', marginBottom: 8 }}>{p}</p>
@@ -33,7 +33,7 @@ function Narrative({ s }: { s: Extract<InsightsSection, { kind: 'narrative' }> }
 
 function BigWins({ s }: { s: Extract<InsightsSection, { kind: 'big-wins' }> }) {
   return (
-    <div style={CARD}>
+    <div data-testid="insights-section-big-wins" style={CARD}>
       <SectionLabel>Big wins</SectionLabel>
       {s.items.map((it, i) => (
         <div key={i} style={{ borderLeft: '2px solid var(--status-success)', paddingLeft: 10, marginBottom: 10 }}>
@@ -47,7 +47,7 @@ function BigWins({ s }: { s: Extract<InsightsSection, { kind: 'big-wins' }> }) {
 
 function Friction({ s }: { s: Extract<InsightsSection, { kind: 'friction' }> }) {
   return (
-    <div style={CARD}>
+    <div data-testid="insights-section-friction" style={CARD}>
       <SectionLabel>Friction</SectionLabel>
       {s.items.map((it, i) => (
         <div key={i} style={{ borderLeft: '2px solid var(--status-danger)', paddingLeft: 10, marginBottom: 10 }}>
@@ -61,7 +61,7 @@ function Friction({ s }: { s: Extract<InsightsSection, { kind: 'friction' }> }) 
 
 function Features({ s }: { s: Extract<InsightsSection, { kind: 'features' }> }) {
   return (
-    <div style={CARD}>
+    <div data-testid="insights-section-features" style={CARD}>
       <SectionLabel>Features</SectionLabel>
       {s.items.map((it, i) => (
         <div key={i} style={{ marginBottom: 12 }}>
@@ -76,7 +76,7 @@ function Features({ s }: { s: Extract<InsightsSection, { kind: 'features' }> }) 
 
 function Patterns({ s }: { s: Extract<InsightsSection, { kind: 'patterns' }> }) {
   return (
-    <div style={CARD}>
+    <div data-testid="insights-section-patterns" style={CARD}>
       <SectionLabel>Patterns</SectionLabel>
       {s.items.map((it, i) => (
         <div key={i} style={{ marginBottom: 12 }}>
@@ -91,7 +91,7 @@ function Patterns({ s }: { s: Extract<InsightsSection, { kind: 'patterns' }> }) 
 
 function Horizon({ s }: { s: Extract<InsightsSection, { kind: 'horizon' }> }) {
   return (
-    <div style={{ ...CARD, borderColor: 'color-mix(in srgb, var(--chart-other) 40%, var(--border-subtle))' }}>
+    <div data-testid="insights-section-horizon" style={{ ...CARD, borderColor: 'color-mix(in srgb, var(--chart-other) 40%, var(--border-subtle))' }}>
       <SectionLabel>{s.title || 'Horizon'}</SectionLabel>
       <div style={{ color: 'var(--text-primary)' }}>{s.body}</div>
     </div>

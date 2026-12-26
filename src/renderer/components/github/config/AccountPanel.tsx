@@ -177,6 +177,7 @@ export default function AccountPanel({ profile, index }: Props) {
         <div
           className="w-8 h-8 rounded-full bg-surface0 text-text text-xs font-semibold flex items-center justify-center shrink-0"
           aria-label={`${profile.username} avatar`}
+          data-testid="github-account-avatar"
           title={profile.username}
         >
           {initials}
@@ -264,6 +265,7 @@ export default function AccountPanel({ profile, index }: Props) {
                 <ToggleSwitch
                   state={on ? 'on' : 'off'}
                   label={meta.label}
+                  testId={`github-account-feature-${key}`}
                   onToggle={() => quietly(setProfileFeature(profile.id, key, !on))}
                 />
                 <div className="flex-1 text-text text-sm">{meta.label}</div>

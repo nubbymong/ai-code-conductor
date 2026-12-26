@@ -550,7 +550,7 @@ export default function MachinesPage({ active = true, focusMachine, onClose }: {
             {barMenu?.did === m.did && barMenu.at.isConnected && (
               <ItemMenu
                 label={`${name}: ${W.actions}`}
-                items={machineBarMenu({ inUse: m.inUse, busy: working, read: !(leftOut ?? []).includes(m.did) }, { remove: () => setRemoving('ask'), setRead: (read) => onRead(m.did, read) }, 'machines-bar-menu')}
+                items={machineBarMenu({ inUse: m.inUse, busy: working, read: !(leftOut ?? []).includes(m.did) }, { remove: () => setRemoving('ask'), setRead: (read) => onRead(m.did, read) })}
                 at={barMenu.at}
                 onClose={() => setBarMenu(null)}
                 testId="machines-bar-menu-menu"

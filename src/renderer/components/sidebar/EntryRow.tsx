@@ -14,7 +14,8 @@ export type EntryConn = 'local' | 'ssh' | 'pssh' | 'box'
 
 /** The test ids a surface gives its rows' parts, so each surface keeps its own. */
 export interface EntryRowIds {
-  row: string
+  /** The row's own, handed on as any part's `testId` is. */
+  testId: string
   tick: string
   lock: string
   dot: string
@@ -27,11 +28,11 @@ export interface EntryRowIds {
 }
 
 export const SAVED_ROW_IDS: EntryRowIds = {
-  row: 'config-row', tick: 'config-row-select-checkbox', lock: 'config-row-select-lock', dot: 'config-row-identity-dot',
+  testId: 'config-row', tick: 'config-row-select-checkbox', lock: 'config-row-select-lock', dot: 'config-row-identity-dot',
   why: 'config-row-provider-off', failed: 'config-row-start-failed', count: 'config-row-running-count', more: 'config-row-more', spawn: 'config-row-multi-spawn',
 }
 export const QUICK_START_ROW_IDS: EntryRowIds = {
-  row: 'quick-start-item', tick: 'quick-start-select-checkbox', lock: 'quick-start-select-lock', dot: 'quick-start-identity-dot',
+  testId: 'quick-start-item', tick: 'quick-start-select-checkbox', lock: 'quick-start-select-lock', dot: 'quick-start-identity-dot',
   why: 'quick-start-why', failed: 'quick-start-start-failed', count: 'quick-start-running-count', more: 'quick-start-more', spawn: 'quick-start-multi-spawn',
 }
 
@@ -172,7 +173,7 @@ export default function EntryRow(p: EntryRowProps) {
       data-locked={p.selectMode && p.spawnBlocked ? '' : undefined}
       data-dim={p.dim ? '' : undefined}
       data-found={p.found ? '' : undefined}
-      data-testid={ids.row}
+      data-testid={ids.testId}
       data-config-id={config.id}
       onClick={(e) => activate(e.currentTarget)}
       onKeyDown={(e) => {
@@ -256,7 +257,7 @@ export default function EntryRow(p: EntryRowProps) {
       <span className="q2-end">
         <DotsButton label="More" className="q2-more" tabIndex={-1} expanded={!!p.menuOpen} onOpen={(el) => p.onMore?.(el)} testId={ids.more} />
         {p.machine && (
-          <span className="q2-mach meta" title={p.machineTitle ?? p.machine} data-testid={`${ids.row}-machine`}>
+          <span className="q2-mach meta" title={p.machineTitle ?? p.machine} data-testid={`${ids.testId}-machine`}>
             <span className="q2-mach-n">{p.machine}</span>
           </span>
         )}
