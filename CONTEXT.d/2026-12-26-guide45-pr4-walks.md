@@ -21,7 +21,9 @@ the note and the finding.
 sent" says where configs, transcripts and usage figures are kept, and does not
 say they stay on this computer: what an assistant, or Insights, sends to its
 provider goes with its use. The last step of the agent tools walk says what a
-switch changes, which is the tools of the next session started.
+switch changes, which is the tools of the next session started. The update
+channel is the first step of "What is kept, what is sent", where the plan has it
+last: the field stands where the page opens, so it can be shown large.
 
 **Left out of the restart walk.** No step shows Restart on a Codex session: it
 is the same button there.
@@ -40,15 +42,16 @@ graphics card, and the last recording of beta 45 takes sample figures.
 the session marks walk comes from the app's terminal after a resume, not from
 the recorder. Neither was changed here.
 
-**ADR-009 note.** Walk data, one list in `src/shared/guide/types.ts` and two
-state files that only run on the recorder's own stage on a hosted runner. No
-app code, no screen and no file of the recorder is changed.
+**ADR-009 note.** Walk data, one list in `src/shared/guide/types.ts`, three
+state files and one stand-in (`scripts/guide-walks/stand-in/kept-turns.cjs`)
+that only run on the recorder's own stage on a hosted runner. No app code, no
+screen and no file the recorder already had is changed.
 
 **Parts the feature map does not have yet**, as the recorder lists them, by file
 under `src/renderer/components/` unless a path is given:
 
 - AccountLaunchGate.tsx: account-launch-confirm
-- AgentToolsPage.tsx: tool-canvas, tool-claude-review, tool-codex-review, tool-vision, tool-vision-switch, tools-master-switch
+- AgentToolsPage.tsx: tool-canvas, tool-claude-review, tool-codex-review, tool-vision, tool-vision-switch
 - BuildIdentityLine.tsx: build-identity-line
 - ConductorHealthPill.tsx: status-bar-services
 - ConductorServicesPanel.tsx: services-rows, services-view-advanced, services-view-simple
@@ -64,7 +67,7 @@ under `src/renderer/components/` unless a path is given:
 - accounts/AccountsPage.tsx: button "Add account"
 - accounts/bar/AccountDetails.tsx: accounts-bar-running, accounts-bar-sign-in, accounts-bar-usage
 - accounts/bar/AddAccount.tsx: accounts-add-sign-in
-- command-bar/NotesTool.tsx: notes-add, notes-popover, notes-row, notes-tool
+- command-bar/NotesTool.tsx: notes-add, notes-popover, notes-tool
 - config-editor/groups.tsx: group-session, session-new-conversation
 - logs/ConversationButtons.tsx: logs-resume
 - logs/ConversationList.tsx: log-conversation
