@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "8e27846102c145126ae53ce4fab49c9c9bc6346ece8c3f82a3a41288b30f7cd1",
-  "manifestHead": "7b74b02612327a0a6abbdd2da022a1dbb2bde5a5",
+  "manifestPathDigest": "9d44fe98c4ff7d84edda8eb0e6bd1fdd03d6574bbb8645a9f6a053c0190cdcfc",
+  "manifestHead": "6defcf02adefec38716a54c3662c78f0f7d11d03",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -10383,6 +10383,16 @@
       "category": "TEST",
       "disposition": "added",
       "evidence": "2.1.3-beta.45: the channels of the one short setup: each answers the app's own window alone and takes what its schema names; an assistant's first sign-in asked by id goes to the accounts service, a stand-in here (tests/unit/main/first-setup-handlers.test.ts). No legacy Codex surface (WP1.68)",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/main/first-setup-move.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.45: the move of the first run's data folder at the next start; one case composes the packages and reads what each declares for its installer folder and for the folders made for one run (tests/unit/main/first-setup-move.test.ts). No legacy Codex surface (WP1.68)",
       "note": ""
     },
     {

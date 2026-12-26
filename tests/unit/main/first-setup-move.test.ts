@@ -220,3 +220,15 @@ describe('the start of the app', () => {
     expect(index).toMatch(/app\.on\('activate', \(\) => \{\s*if \(!movingFolder && BrowserWindow\.getAllWindows\(\)\.length === 0\)/)
   })
 })
+
+describe("what the move takes from the assistants' packages", () => {
+  it('is the folders each says its program makes for one run, and each installer folder is declared with them', async () => {
+    const { realMovePorts } = await import('../../../src/main/first-setup-move')
+    const { installFolderOf } = await import('../../../src/main/assistant-install-folder')
+    const { CODEX_THROWAWAY } = await import('../../../src/main/providers/codex/realm-paths')
+    const { CODEX_INSTALL_FOLDER } = await import('../../../src/main/providers/codex/spawn')
+
+    expect(realMovePorts.throwaway()).toEqual([CODEX_THROWAWAY])
+    expect(installFolderOf(CODEX_INSTALL_FOLDER.program)).toEqual(CODEX_INSTALL_FOLDER)
+  })
+})
