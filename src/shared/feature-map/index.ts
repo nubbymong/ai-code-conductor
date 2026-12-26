@@ -203,7 +203,7 @@ export const NOT_YET: { readonly elements: Readonly<Record<string, number>> } = 
     'src/renderer/components/SettingsRange.tsx': 1,
     'src/renderer/components/SetupDialog.tsx': 3,
     'src/renderer/components/sidebar/AskConductorDock.tsx': 15,
-    'src/renderer/components/sidebar/Badges.tsx': 15,
+    'src/renderer/components/sidebar/Badges.tsx': 12,
     'src/renderer/components/sidebar/ConfigLoadFailedRailIndicator.tsx': 3,
     'src/renderer/components/sidebar/EntryRow.tsx': 11,
     'src/renderer/components/sidebar/GroupBlock.tsx': 1,
