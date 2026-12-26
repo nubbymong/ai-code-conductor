@@ -7,17 +7,18 @@ import { useProviderAccountsStore } from '../stores/providerAccountsStore'
 import askMarkUrl from '../assets/aicc-code-conductor.svg'
 import { ASK_LABEL } from '../lib/askConductor'
 import { useAskConductorChoiceShown, useAskConductorProvider } from '../lib/askConductorGate'
-import { trainingSteps } from '../training-steps'
+import { GUIDE_WALKS, type GuideName } from '../../shared/guide'
 import { SetupPage } from './SetupPage'
 
-/** Four of the guide's own cards, each with the short words and the picture the drawing has for it. */
-const CARDS: ReadonlyArray<{ title: string; say: string; shot: React.ReactNode }> = [
+/** Four of the guide's features, each with the picture the drawing has for it. Their words and the version each came
+ *  with are the guide's own (src/shared/guide, `small` and `since`); two titles are worded as the drawing has them. */
+const FOUR: ReadonlyArray<{ name: GuideName; title?: string; shot: React.ReactNode }> = [
   {
-    title: 'Agent Canvas', say: 'A review surface for anything visual the agent makes.',
+    name: 'canvas',
     shot: <><rect x="9.5" y="11.5" width="41" height="31" rx="3" className="t-b" /><rect x="14" y="17" width="19" height="3.5" rx="1.75" className="t-f" /><rect x="14" y="24" width="27" height="2.5" rx="1.25" className="t-l" /><rect x="14" y="32" width="14" height="6" rx="2" className="t-brand" /><circle cx="31" cy="31" r="4.5" className="t-peach" /></>,
   },
   {
-    title: 'Machines', say: 'Every machine as a card.',
+    name: 'machines', title: 'Machines',
     shot: (
       <>
         {[[9.5, 11.5, 14], [32.5, 11.5, 37], [9.5, 29.5, 14], [32.5, 29.5, 37]].map(([x, y, cx]) => (
@@ -27,20 +28,14 @@ const CARDS: ReadonlyArray<{ title: string; say: string; shot: React.ReactNode }
     ),
   },
   {
-    title: 'Snap Screenshot', say: 'Capture a region of any screen.',
+    name: 'snap', title: 'Snap Screenshot',
     shot: <><rect x="9.5" y="11.5" width="41" height="31" rx="3" className="t-b" /><rect x="18.5" y="18.5" width="24" height="17" rx="1" className="t-crop" /><path d="M15 18.5h3.5V15M46 18.5h-3.5V15M15 35.5h3.5V39M46 35.5h-3.5V39" className="t-acc" /></>,
   },
   {
-    title: 'Tokenomics', say: 'Track every dollar Claude and Codex cost you.',
+    name: 'tokenomics',
     shot: <><rect x="9.5" y="11.5" width="41" height="31" rx="3" className="t-b" /><rect x="12.5" y="26" width="5" height="12" rx="1.2" className="t-l" /><rect x="20" y="31" width="5" height="7" rx="1.2" className="t-l" /><rect x="27.5" y="22" width="5" height="16" rx="1.2" className="t-l" /><rect x="35" y="28" width="5" height="10" rx="1.2" className="t-l" /><rect x="42.5" y="18" width="5" height="20" rx="1.2" className="t-brand" /></>,
   },
 ]
-
-/** "since 2.1", as the guide's own chip says it, from the card's version. */
-function since(title: string): string | null {
-  const version = trainingSteps.find((s) => s.title === title)?.sinceVersion
-  return version ? `since ${version.split('.').slice(0, 2).join('.')}` : null
-}
 
 const Map = ({ lit }: { lit: 'ask' | 'guide' }) => (
   <svg className="setup-hl-map" viewBox="0 0 54 38" aria-hidden="true" focusable="false">
@@ -66,6 +61,7 @@ export function HelpPage({ step, steps, onNext, onBack }: HelpPageProps) {
   const provider = useAskConductorProvider()
   // The assistant's full name, as its package gives it.
   const fullName = useProviderAccountsStore((s) => s.snapshot?.providers.find((p) => p.providerId === provider)?.displayName)
+  const cards = FOUR.map((c) => ({ ...GUIDE_WALKS[c.name], title: c.title ?? GUIDE_WALKS[c.name].name, shot: c.shot }))
   // The page opens with the cursor in the field, where the box draws it.
   const focusRef = useMemo(() => ({ get current() { return askRef.current?.querySelector<HTMLInputElement>('[data-testid="ask-input"]') ?? null } }), [])
   return (
@@ -98,14 +94,14 @@ export function HelpPage({ step, steps, onNext, onBack }: HelpPageProps) {
             <span className="setup-hl-where"><Map lit="guide" /><span>Top of the sidebar</span></span>
           </div>
           <h2 className="setup-hl-verb" id="setup-guide-title">Browse every feature</h2>
-          <p className="setup-hl-what">One card for each.</p>
-          <div className="setup-hl-cards" role="img" aria-label={`Four of its cards: ${CARDS.map((c) => c.title).join(', ')}`}>
-            {CARDS.map((c) => (
+          <p className="setup-hl-what">Each one shown in steps.</p>
+          <div className="setup-hl-cards" role="img" aria-label={`Four of its cards: ${cards.map((c) => c.title).join(', ')}`}>
+            {cards.map((c) => (
               <span key={c.title} className="setup-fgc">
                 <span className="setup-fgc-shot"><svg viewBox="0 0 60 54" aria-hidden="true" focusable="false">{c.shot}</svg></span>
                 <span className="setup-fgc-m">
-                  <span className="setup-fgc-t"><b>{c.title}</b>{since(c.title) && <em>{since(c.title)}</em>}</span>
-                  <span className="setup-fgc-s">{c.say}</span>
+                  <span className="setup-fgc-t"><b>{c.title}</b>{c.since && <em>since {c.since}</em>}</span>
+                  <span className="setup-fgc-s">{c.small}</span>
                 </span>
               </span>
             ))}
