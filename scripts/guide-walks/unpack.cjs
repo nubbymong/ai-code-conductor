@@ -1,12 +1,14 @@
 // Lays a pack (pack.py) out for the build: its pictures as plain files, and one
-// small text that says what lies where. A name that leaves its folder, or a
-// file that is not a pack, is refused before anything is written.
+// small text that says what lies where. A name that leaves its folder, a file
+// that is not a pack, or a pack recorded from another walk than the tree's
+// (lib/walk-hash.cjs) is refused before anything is written.
 //
 //   node unpack.cjs <pack> [<pack> ...] --pictures <folder> --text <folder>
 'use strict'
 
 const fs = require('fs')
 const path = require('path')
+const { walkMismatch } = require('./lib/walk-hash.cjs')
 
 const MAGIC = 'AICCGPK1'
 const PICTURE = /^[0-9a-f]{20}\.avif$/
@@ -40,9 +42,17 @@ function within(folder, name) {
   return file
 }
 
-/** Writes one pack's pictures and its text; how many pictures. */
-function unpack(data, { pictures, text }) {
+/** A pack read and held to its walk (`walks`: the tree's own where none is given). */
+function readForBuild(data, walks) {
   const pack = readPack(data)
+  const wrong = walkMismatch(pack.header, walks)
+  if (wrong) throw new Error(wrong)
+  return pack
+}
+
+/** Writes one pack's pictures and its text; how many pictures. */
+function unpack(data, { pictures, text, walks }) {
+  const pack = readForBuild(data, walks)
   const files = [...pack.pictures].map(([name, bytes]) => [within(pictures, name), bytes])
   const small = within(text, `${pack.header.feature}-${pack.header.theme}.json`)
   fs.mkdirSync(pictures, { recursive: true })
@@ -52,7 +62,7 @@ function unpack(data, { pictures, text }) {
   return files.length
 }
 
-module.exports = { readPack, unpack }
+module.exports = { readPack, readForBuild, unpack }
 
 if (require.main === module) {
   const argv = process.argv.slice(2)
@@ -63,5 +73,8 @@ if (require.main === module) {
     console.error('usage: node unpack.cjs <pack> [<pack> ...] --pictures <folder> --text <folder>')
     process.exit(64)
   }
-  for (const file of argv) console.log(`${path.basename(file)}: ${unpack(fs.readFileSync(file), { pictures, text })} pictures`)
+  // Every pack is checked before the first is written.
+  const packs = argv.map((file) => [file, fs.readFileSync(file)])
+  for (const [, data] of packs) readForBuild(data)
+  for (const [file, data] of packs) console.log(`${path.basename(file)}: ${unpack(data, { pictures, text })} pictures`)
 }

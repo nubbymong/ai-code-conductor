@@ -261,6 +261,8 @@ def pack_walk(folder):
         steps.append(step)
     header = {
         'v': 1, 'feature': record['feature'], 'theme': record['theme'], 'name': record['name'], 'build': record.get('build'),
+        # The walk file this was recorded from (lib/walk-hash.cjs): what lays a pack out refuses another's.
+        'walkSha256': record.get('walkSha256'),
         'window': pick(record['window'], ['width', 'height']), 'views': record['views'],
         'images': chain.images, 'layers': chain.layers, 'steps': steps,
     }
@@ -309,7 +311,7 @@ def self_test():
         act = {'do': 'press', 'before': '01-1-before.webp', 'after': '01-after.webp', 'frames': [], 'target': {'name': 'Launch', 'box': [1, 2, 3, 4], 'anchor': {}}}
         step = {'n': 1, 'title': 'Launch it', 'says': 'Launch starts it.', 'view': ['all'], 'acts': [act], 'shows': [], 'after': '01-after.webp'}
         with open(os.path.join(walk, 'steps.json'), 'w', encoding='utf-8') as f:
-            json.dump({'feature': 'made-up', 'theme': 'dark', 'name': 'Made up', 'build': '0.0.0', 'window': {'width': 160, 'height': 96, 'scale': 2},
+            json.dump({'feature': 'made-up', 'theme': 'dark', 'name': 'Made up', 'build': '0.0.0', 'walkSha256': 'a' * 64, 'window': {'width': 160, 'height': 96, 'scale': 2},
                        'views': {'all': {'b': [0, 0, 160, 96]}}, 'steps': [step], 'toMap': []}, f)
         out = os.path.join(folder, 'packs')
         pack_all(folder, out)
@@ -319,6 +321,7 @@ def self_test():
     length = struct.unpack('<I', data[8:12])[0]
     header = json.loads(data[12:12 + length].decode('utf-8'))
     assert len(data) == 12 + length + sum(i['bytes'] for i in header['images'])
+    assert header['walkSha256'] == 'a' * 64, header
     assert [l.get('plate') for l in header['layers']] == [1, None], header['layers']
     plate, patch = header['layers']
     assert (plate['x'], plate['y'], plate['w'], plate['h']) == (0, 0, 160, 96)
