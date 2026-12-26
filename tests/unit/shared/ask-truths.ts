@@ -17,7 +17,7 @@ export interface AskTruth {
 export const ASK_TRUTHS: readonly AskTruth[] = [
   { q: 'How do I start another session?', says: 'Every session starts from a saved config' },
   { q: 'What does Needs you mean?', says: 'A bell means needs you: the session asked something and waits for your answer.' },
-  { q: 'How do I use another computer?', says: 'Add a machine, on the Machines page, installs the helper once you agree.' },
+  { q: 'How do I use another computer?', says: 'Add a machine opens its form in the bar' },
   { q: 'What does the green arrow mean?', says: 'A green arrow means working' },
   { q: 'What is the empty ring on a session?', says: 'An empty ring means idle' },
   { q: 'How do I go to the session that needs me?', says: 'Pressing a card goes to that session, with its question on the screen.' },

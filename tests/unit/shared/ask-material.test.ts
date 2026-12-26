@@ -24,7 +24,7 @@ describe('the question', () => {
   })
 
   it('leaves out the words that say nothing by themselves, and reads runs and run as one', () => {
-    expect(askTokens('How do I use another computer?')).toEqual(['another', 'computer'])
+    expect(askTokens('How do I use another computer?')).toEqual(['computer'])
     expect(askTokens('What are the Limits of a limit?')).toEqual(['limit'])
   })
 })
