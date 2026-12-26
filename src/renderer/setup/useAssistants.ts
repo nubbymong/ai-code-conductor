@@ -229,8 +229,9 @@ export function useAssistants(): Assistants {
   const press = useCallback((id: ProviderId, what: RowDo) => {
     if (what === 'sign-in') void signIn(id)
     else if (what === 'add-path') void addPath(id)
+    else if (what === 'look') { patch(id, { looked: false, problem: undefined }); void look(id) }
     else void run(id, what)
-  }, [signIn, addPath, run])
+  }, [signIn, addPath, run, look, patch])
 
   const stop = useCallback((id: ProviderId) => {
     if (localsRef.current[id]?.signing) void api().cancelSignIn(id)

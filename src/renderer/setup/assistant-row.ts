@@ -36,8 +36,8 @@ export interface RowFacts {
   problem?: string
 }
 
-export type RowState = 'looking' | 'missing' | 'installing' | 'failed' | 'nopath' | 'adding' | 'update' | 'updating' | 'signin' | 'signing-in' | 'ready'
-export type RowDo = 'install' | 'update' | 'add-path' | 'sign-in'
+export type RowState = 'looking' | 'unchecked' | 'missing' | 'installing' | 'failed' | 'nopath' | 'adding' | 'update' | 'updating' | 'signin' | 'signing-in' | 'ready'
+export type RowDo = 'install' | 'update' | 'add-path' | 'sign-in' | 'look'
 
 /** The states in which something of the assistant runs: an install, an update, its PATH being added, a sign-in. */
 const UNDER_WAY: readonly RowState[] = ['installing', 'updating', 'adding', 'signing-in']
@@ -102,7 +102,10 @@ export function rowView(f: RowFacts): RowView {
     })
   }
 
-  if (!v || v.discoveryState === 'unchecked') return notLooked('')
+  if (!v || v.discoveryState === 'unchecked') {
+    // A look that answered with nothing, or did not answer at all: the row says so and can look again.
+    return f.looked ? view({ state: 'unchecked', f1: 'Could not be checked', f2: '', action: { word: 'Try again', do: 'look', busy: false } }) : notLooked('')
+  }
   if (v.discoveryState !== 'found') {
     if (!f.looked) return notLooked('')
     if (f.pathHint?.kind === 'add-to-path') {
