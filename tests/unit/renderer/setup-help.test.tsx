@@ -93,6 +93,8 @@ describe('the page on where to ask', () => {
   it('shows four of the guide\'s features, with the version each came in', async () => {
     await open()
     expect(all('.setup-fgc-t b').map((e) => e.textContent)).toEqual(['Agent Canvas', 'Machines', 'Snap Screenshot', 'Tokenomics'])
+    // Said to a screen reader as what the guide holds: features, not cards.
+    expect(container.querySelector('.setup-hl-cards')!.getAttribute('aria-label')).toBe('Four of its features: Agent Canvas, Machines, Snap Screenshot, Tokenomics')
     expect(all('.setup-fgc-t em').map((e) => e.textContent)).toEqual(['since 2.1', 'since 2.1', 'since 1.4', 'since 1.5'])
     await act(async () => { get<HTMLButtonElement>('setup-next').click() })
     expect(onNext).toHaveBeenCalledTimes(1)

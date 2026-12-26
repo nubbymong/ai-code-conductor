@@ -4,7 +4,7 @@
 import React, { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { APP_NAME } from '../../../src/shared/app-name'
+import { MAC_FILE_NAME } from '../../../src/shared/app-name'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 ;(globalThis as any).ResizeObserver = class { observe() {} unobserve() {} disconnect() {} }
@@ -48,7 +48,8 @@ const open = async () => {
 }
 const get = <T extends Element = HTMLElement>(id: string) => container.querySelector<T>(`[data-testid="${id}"]`) as T
 const act_ = async () => { await act(async () => { get<HTMLButtonElement>('setup-perm-act').click() }); await flush() }
-const HOW = 'Switch on ' + APP_NAME + ' under Screen & System Audio Recording, then quit and reopen the app. Setup comes back to this page.'
+// The name the list in System Settings shows is the app's file name.
+const HOW = 'Switch on ' + MAC_FILE_NAME + ' under Screen & System Audio Recording, then quit and reopen the app. Setup comes back to this page.'
 
 describe('the permissions page', () => {
   it('says what can be allowed now, with the other two only told', async () => {
