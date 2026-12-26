@@ -21,7 +21,7 @@ import { flat, unionMembers } from './feature-map-world'
 
 /** Features no guide entry is written for, each with why: what a person does not open as a feature, or a walk cannot
  *  show. A new feature is given an entry in the guide; it is not added here to pass. */
-const NOBODY_OPENS: Readonly<Record<string, string>> = {
+const NO_ENTRY: Readonly<Record<string, string>> = {
   'waiting.part': 'the line a part shows while it waits for what does not answer',
   'command-row.artifacts': "opens claude.ai with the person's own sign-in there, which no sample data has, and a picture of a sign-in page explains nothing",
   'terminal.view': "the app's main view: every entry about a session shows it",
@@ -54,7 +54,7 @@ interface GuideWorld {
   features: Feature[]
   pages: string[]
   walks: Record<string, Walk>
-  nobodyOpens: Record<string, string>
+  noEntry: Record<string, string>
 }
 
 const load = (): GuideWorld => ({
@@ -68,7 +68,7 @@ const load = (): GuideWorld => ({
   }))),
   pages: unionMembers('src/renderer/types/views.ts', 'ViewType').filter((p) => !NOT_A_PAGE.has(p)),
   walks: { ...GUIDE_WALKS },
-  nobodyOpens: { ...NOBODY_OPENS },
+  noEntry: { ...NO_ENTRY },
 })
 
 const unmapped = (): string => `This rule sees only what is on the map: ${Object.values(NOT_YET.elements).reduce((a, b) => a + b, 0)} elements in ${Object.keys(NOT_YET.elements).length} files are not mapped, and it is silent about them.`
@@ -77,13 +77,13 @@ const unmapped = (): string => `This rule sees only what is on the map: ${Object
 function featuresWithoutEntry(w: GuideWorld): string[] {
   const out: string[] = []
   for (const f of w.features) {
-    const listed = f.id in w.nobodyOpens
+    const listed = f.id in w.noEntry
     if (!f.entries.length && !listed) out.push(`Feature "${f.name}" (${f.id}, ${f.file}) has no guide entry. Name one in its guide list in src/shared/feature-map. ${unmapped()}`)
-    if (f.entries.length && listed) out.push(`Feature "${f.name}" (${f.id}) has a guide entry: take it off NOBODY_OPENS in tests/unit/architecture/guide-walks.test.ts.`)
+    if (f.entries.length && listed) out.push(`Feature "${f.name}" (${f.id}) has a guide entry: take it off NO_ENTRY in tests/unit/architecture/guide-walks.test.ts.`)
   }
   const known = new Set(w.features.map((f) => f.id))
-  for (const id of Object.keys(w.nobodyOpens)) if (!known.has(id)) out.push(`${id} is listed and is no feature of the map: take it off the list in tests/unit/architecture/guide-walks.test.ts.`)
-  for (const [id, why] of Object.entries(w.nobodyOpens)) if (!why.trim()) out.push(`${id} is listed as something nobody opens, with no reason.`)
+  for (const id of Object.keys(w.noEntry)) if (!known.has(id)) out.push(`${id} is listed on NO_ENTRY and is no feature of the map: take it off the list in tests/unit/architecture/guide-walks.test.ts.`)
+  for (const [id, why] of Object.entries(w.noEntry)) if (!why.trim()) out.push(`${id} is listed as a feature with no guide entry, with no reason.`)
   return out
 }
 
@@ -96,7 +96,7 @@ function entriesThatShowNothing(w: GuideWorld): string[] {
       const walk = w.walks[key]
       if (!walk || (STILL_TO_COME as readonly string[]).includes(key)) continue
       if (parts(walk).some(([, t]) => f.ids.includes(t.map ?? mapIdOf(MAP, t) ?? '') || (!!t.file && f.files.includes(t.file)))) continue
-      out.push(`Feature "${f.name}" (${f.id}) names the guide entry "${walk.name}", and no step of it shows or presses anything of that feature. Take ${key} out of its guide list in src/shared/feature-map; with no entry left, list the feature on WITHOUT_ENTRY.`)
+      out.push(`Feature "${f.name}" (${f.id}) names the guide entry "${walk.name}", and no step of it shows or presses anything of that feature. Take ${key} out of its guide list in src/shared/feature-map; with no entry left, list the feature on NO_ENTRY.`)
     }
   }
   return out
@@ -175,12 +175,12 @@ describe('each rule bites', () => {
     w.features.push({ id: 'new.thing', name: 'New thing', file: 'src/renderer/components/New.tsx', files: ['src/renderer/components/New.tsx'], ids: [], entries: [] })
     expect(featuresWithoutEntry(w)).toEqual([expect.stringMatching(/^Feature "New thing" \(new\.thing, src\/renderer\/components\/New\.tsx\) has no guide entry\..* silent about them\.$/)])
     w.features.at(-1)!.entries.push('tips')
-    w.nobodyOpens['new.thing'] = 'no entry shows it'
+    w.noEntry['new.thing'] = 'no entry shows it'
     expect(featuresWithoutEntry(w)).toEqual([expect.stringContaining('take it off NO_ENTRY')])
     const gone = copy()
-    gone.nobodyOpens['no.such.feature'] = 'gone'
-    gone.nobodyOpens['waiting.part'] = ' '
-    expect(featuresWithoutEntry(gone)).toEqual([expect.stringContaining('no.such.feature is listed and is no feature of the map'), expect.stringContaining('waiting.part is listed as a feature with no guide entry, with no reason')])
+    gone.noEntry['no.such.feature'] = 'gone'
+    gone.noEntry['waiting.part'] = ' '
+    expect(featuresWithoutEntry(gone)).toEqual([expect.stringContaining('no.such.feature is listed on NO_ENTRY and is no feature of the map'), expect.stringContaining('waiting.part is listed as a feature with no guide entry, with no reason')])
   })
 
   it('1: a feature that names an entry which shows nothing of it', () => {
