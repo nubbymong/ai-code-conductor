@@ -171,7 +171,8 @@ describe('the window-close layer', () => {
     expect(app).toMatch(/\{isClosing && \(\s*<DialogOverlay position="absolute" z=\{WINDOW_CLOSE_Z\}/)
     const sshAt = app.indexOf('<SshCloseDialog />')
     const closeAt = app.indexOf('<KeepRunningDialog')
-    for (const surface of ['<OnboardingRun', '<CodexReconfirmPage', '<CodexReplacePage']) {
+    for (const surface of ['<SetupFlow', '<UpdateFlow']) {
+      expect(app.indexOf(surface), `${surface} is rendered`).toBeGreaterThan(-1)
       expect(app.indexOf(surface), `${surface} is rendered before the close dialogs`).toBeLessThan(sshAt)
     }
     // One layer: the later paints above, and has the keys (contain-focus).
