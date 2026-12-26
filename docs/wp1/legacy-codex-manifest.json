@@ -1,9 +1,9 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-26T01:45:08.115Z",
-  "head": "6defcf02adefec38716a54c3662c78f0f7d11d03",
-  "tree": "b9feca426f042282ab522701cfbefb64b5f1214e",
-  "scannedWorkingTree": true,
+  "generatedAt": "2026-12-26T03:31:36.282Z",
+  "head": "02a82a669e438bb1772b58b61a4feb52277bcb7c",
+  "tree": "1030a6547c05aa329e5f3d8ec99754550f8b6970",
+  "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
     {
@@ -116,8 +116,8 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 6676,
-  "excludedFileCount": 1231,
+  "trackedFileCount": 6677,
+  "excludedFileCount": 1232,
   "scannedFileCount": 5445,
   "unscopedFileCount": 16,
   "unscoped": [
@@ -6126,7 +6126,7 @@
         "P05",
         "P13"
       ],
-      "lineCount": 16
+      "lineCount": 17
     },
     {
       "path": "tests/unit/main/app-session-durability.test.ts",
