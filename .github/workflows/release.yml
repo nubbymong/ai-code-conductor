@@ -1403,6 +1403,13 @@ jobs:
           echo "path=${DMG}" >> $GITHUB_OUTPUT
           echo "name=$(basename ${DMG})" >> $GITHUB_OUTPUT
 
+      # The volume, the Info.plist and the app's first log line name the program
+      # as package.json's productName does; the .app keeps its file name.
+      - name: Check the name the Mac shows
+        env:
+          DMG: ${{ steps.dmg.outputs.path }}
+        run: node scripts/ci/shown-name-check.mjs mac --dmg "$DMG"
+
       - name: Upload macOS artifact
         uses: actions/upload-artifact@v7
         with:
@@ -1543,6 +1550,15 @@ jobs:
 
       - name: Package Linux AppImage
         run: npx electron-builder --linux --publish never
+
+      # The menu entry and the app's first log line name the program as
+      # package.json's productName does.
+      - name: Check the name Linux shows
+        run: |
+          set -euo pipefail
+          sudo apt-get update -q && sudo apt-get install -y -q xvfb
+          images=(dist/*.AppImage)
+          xvfb-run -a node scripts/ci/shown-name-check.mjs linux --appimage "${images[0]}"
 
       - name: Verify native modules unpacked
         run: npm run verify:package
