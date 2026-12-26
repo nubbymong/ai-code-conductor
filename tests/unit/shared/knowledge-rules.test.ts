@@ -1,0 +1,153 @@
+// What the app knows about itself is read by people and answers Ask Conductor, so it says what this
+// version does: no past version, nothing that is gone, and short enough to stay true (GUIDE45 PR 2).
+import { describe, it, expect } from 'vitest'
+import { APP_KNOWLEDGE_SECTIONS } from '../../../src/shared/app-knowledge'
+import { GUIDE_WALKS } from '../../../src/shared/guide'
+import { TIPS_LIBRARY, resolveBody } from '../../../src/renderer/tips-library'
+
+const topics = APP_KNOWLEDGE_SECTIONS
+const topic = (id: string): { title: string; body: string } => {
+  const found = topics.find((s) => s.id === id)
+  if (!found) throw new Error(`no topic ${id}`)
+  return found
+}
+const paragraphs = (id: string): string[] => topic(id).body.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean)
+const words = (s: string): number => s.split(/\s+/).filter(Boolean).length
+
+// Only these two topics may name a test build or say "since": what a fault or an update did before.
+const MAY_NAME_A_BUILD = new Set(['known-issues', 'updates'])
+const A_BUILD = /\d+\.\d+\.\d+-(?:beta|rc)\.\d+|\bbeta\.\d+|\bsince\b/i
+
+// Each word with the change that took the thing away. A sentence that holds one says the app has
+// something it does not have.
+const GONE: ReadonlyArray<{ word: RegExp; change: string }> = [
+  { word: /\bguided tour\b|\bthe tour\b|\btake the tour\b/i, change: 'the Feature Guide replaced the tour' },
+  { word: /\bthe Reference\b/, change: 'the Feature Guide replaced the Reference and its search' },
+  { word: /\bhelper switch(?:es)?\b|\bturn the (?:session )?helper (?:on|off)\b|\bwith the session helper (?:on|off)\b|\bwith the helper (?:on|off)\b/i, change: 'every terminal is held, with no switch' },
+  { word: /\busual SSH path\b/i, change: 'every SSH tab goes through the session helper' },
+  { word: /(?<!Under )\btmux\b/, change: 'only a tab that says Under tmux is called so' },
+  { word: /\bPTY\b/, change: 'not a word of the screen' },
+]
+
+// The guide walks' words are the walks' lane's: they are read here too.
+function stringsOf(value: unknown, out: string[] = []): string[] {
+  if (typeof value === 'string') out.push(value)
+  else if (value && typeof value === 'object') for (const v of Object.values(value)) stringsOf(v, out)
+  return out
+}
+const tipWords = (): string[] => {
+  const out: string[] = []
+  for (const tip of TIPS_LIBRARY) {
+    for (const platform of ['win32', 'darwin', 'linux']) out.push(resolveBody(tip as never, platform))
+    stringsOf(tip, out)
+  }
+  return out
+}
+
+describe('no topic but the known issues and the updates names a test build or says since', () => {
+  for (const s of topics) {
+    if (MAY_NAME_A_BUILD.has(s.id)) continue
+    it(s.id, () => {
+      const hit = paragraphs(s.id).map((p) => A_BUILD.exec(p)).find(Boolean)
+      expect(hit?.input.slice(Math.max(0, (hit?.index ?? 0) - 60), (hit?.index ?? 0) + 60)).toBeUndefined()
+    })
+  }
+  it('no topic writes a number of the version that is being built', () => {
+    const hits = topics.filter((s) => /\b2\.1\.3\b|\b2\.2\.0\b/.test(s.body)).map((s) => s.id)
+    expect(hits).toEqual([])
+  })
+})
+
+describe('nothing that is gone is named', () => {
+  for (const { word, change } of GONE) {
+    it(`${word.source} (${change})`, () => {
+      const hits: string[] = []
+      for (const s of topics) if (word.test(s.body)) hits.push(`topic ${s.id}`)
+      for (const [name, walk] of Object.entries(GUIDE_WALKS)) if (stringsOf(walk).some((t) => word.test(t))) hits.push(`guide ${name}`)
+      for (const t of tipWords()) if (word.test(t)) hits.push(`tip: ${t.slice(0, 60)}`)
+      expect([...new Set(hits)]).toEqual([])
+    })
+  }
+})
+
+// Bounds, not targets: a topic may get shorter, and growing one past its bound is a choice to make here.
+const AT_MOST: Readonly<Record<string, number>> = {
+  overview: 1000,
+  sessions: 47000,
+  'remote-sessions': 21000,
+  accounts: 30500,
+  'settings-scope': 7700,
+  'session-watchdog': 4000,
+  services: 14100,
+  github: 2000,
+  statusline: 9300,
+  tools: 3600,
+  providers: 15500,
+  'model-list': 1700,
+  codex: 27000,
+  'code-review': 7200,
+  pages: 13900,
+  machines: 22000,
+  'ask-conductor': 4800,
+  draw: 4000,
+  'canvas-review-model': 4600,
+  sentinel: 7500,
+  privacy: 8000,
+  shortcuts: 14400,
+  troubleshooting: 11400,
+  'known-issues': 30000,
+  'first-start': 7000,
+  updates: 5000,
+  names: 2000,
+}
+
+describe('the lengths are bounds', () => {
+  it('every topic has a bound and no bound is for a topic that is gone', () => {
+    expect(Object.keys(AT_MOST).sort()).toEqual(topics.map((s) => s.id).sort())
+  })
+  for (const s of topics) {
+    it(s.id, () => {
+      expect(s.body.length).toBeLessThanOrEqual(AT_MOST[s.id] ?? 0)
+    })
+  }
+})
+
+// Word for word the Codex usage lane's, so its change and this one meet on the same words. They are
+// longer than the rule allows; shorten them once both are in.
+const FROM_THE_USAGE_LANE = [
+  "An idle account's card on the Accounts page can lag use made outside this app",
+  'This release is tested with Codex up to version',
+  'A Codex usage figure moves only when Codex reports one.',
+  "If Codex cannot check a closed account's allowance",
+]
+
+describe('a known issue says what happens and what to do, briefly', () => {
+  it('there are at most 80', () => {
+    expect(paragraphs('known-issues').length).toBeLessThanOrEqual(80)
+  })
+  it('each is at most 60 words, but the ones another lane words', () => {
+    const long = paragraphs('known-issues')
+      .filter((p) => !FROM_THE_USAGE_LANE.some((o) => p.startsWith(o)) && words(p) > 60)
+      .map((p) => `${words(p)} words: ${p.slice(0, 50)}`)
+    expect(long).toEqual([])
+  })
+  it('each of the other lane\'s openings still begins one paragraph', () => {
+    for (const o of FROM_THE_USAGE_LANE) {
+      expect(paragraphs('known-issues').filter((p) => p.startsWith(o)), o).toHaveLength(1)
+    }
+  })
+})
+
+describe('the three topics that were missing', () => {
+  it('are there', () => {
+    expect(topics.map((s) => s.id)).toEqual(expect.arrayContaining(['first-start', 'updates', 'names']))
+  })
+  it('the overview names both older names in one line', () => {
+    const line = paragraphs('overview').find((p) => p.includes('Claude Command Center'))
+    expect(line).toContain('AI Code Conductor')
+  })
+  it('the names topic says both older names', () => {
+    expect(topic('names').body).toContain('Claude Command Center')
+    expect(topic('names').body).toContain('AI Code Conductor')
+  })
+})
