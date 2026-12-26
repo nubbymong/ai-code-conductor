@@ -61,7 +61,8 @@ export interface Computer { dir: string; home: string }
 function giveKeychain(home: string): void {
   for (const dir of ['Preferences', 'Keychains']) fs.mkdirSync(path.join(home, 'Library', dir), { recursive: true })
   const keychain = path.join(home, 'Library', 'Keychains', 'login.keychain-db')
-  const security = (...args: string[]): void => { execFileSync('security', args, { env: { ...process.env, HOME: home }, stdio: 'ignore', timeout: 20_000 }) }
+  const env = { HOME: home, PATH: '/usr/bin:/bin', USER: process.env.USER ?? '', TMPDIR: process.env.TMPDIR ?? '' }
+  const security = (...args: string[]): void => { execFileSync('security', args, { env, stdio: 'ignore', timeout: 20_000 }) }
   security('create-keychain', '-p', KEYCHAIN_WORD, keychain)
   security('set-keychain-settings', keychain)
   security('unlock-keychain', '-p', KEYCHAIN_WORD, keychain)
