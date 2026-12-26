@@ -12,7 +12,7 @@ import { readFileSync } from 'fs'
 import { resolve } from 'path'
 import yaml from 'js-yaml'
 
-type Step = { name?: string; uses?: string; if?: string; run?: string; with?: { name?: string; path?: string } }
+type Step = { name?: string; uses?: string; if?: string; run?: string; with?: { name?: string; path?: string; 'retention-days'?: number } }
 const flow = yaml.load(readFileSync(resolve(__dirname, '../../..', '.github/workflows/guide-walks.yml'), 'utf8').replace(/\r\n/g, '\n')) as { jobs: Record<string, { steps: Step[]; 'timeout-minutes'?: number }> }
 
 describe('the uploads of a recording', () => {
@@ -24,6 +24,17 @@ describe('the uploads of a recording', () => {
 
   it('happen after a failed walk, and not from a job that was cancelled or ran out of time', () => {
     for (const u of uploads) expect(u.if, u.job).toBe('${{ !cancelled() }}')
+  })
+})
+
+describe('how long a run keeps its files', () => {
+  // The list in git names the packs of one take (src/shared/guide/recorded.json), and until a release's own zip
+  // exists those packs are only in that take's run.
+  it('is 90 days for the packs and 7 for everything else', () => {
+    const uploads = Object.values(flow.jobs).flatMap((j) => j.steps).filter((s) => s.uses?.startsWith('actions/upload-artifact@'))
+    expect(Object.fromEntries(uploads.map((s) => [s.with?.name, s.with?.['retention-days']]))).toEqual({
+      'guide-rec-${{ matrix.shard }}': 7, 'guide-again': 7, 'guide-packs': 90, 'guide-sheets': 7,
+    })
   })
 })
 
