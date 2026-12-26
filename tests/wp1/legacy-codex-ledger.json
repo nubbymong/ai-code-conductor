@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "4d5c7f7a1fe919b42bb302ceb7737b3f1a86f6babc627360f3cd958dea54ad26",
-  "manifestHead": "750816aa8f3a74f25ff49969e2bc28429c421ce7",
+  "manifestPathDigest": "fbf8f89506985b06a9ef5abb511e8a74ad87a90198b42d1755305e41a66d7c24",
+  "manifestHead": "2966a4fa4e6520f6a0c863334457d47912ad2250",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -6753,6 +6753,16 @@
       "disposition": "added",
       "evidence": "new 2.1.3-beta.42 feature map (lane FMAP, PR 1): NOT_YET.elements counts, per screen file of src/renderer, the sites not on the map yet; six of those files carry the second harness name in their path, and those six paths are the only mentions (WP1.68); tests/unit/architecture/feature-map.test.ts",
       "note": "file names in a count table; no Codex code path, nothing here starts or reads Codex"
+    },
+    {
+      "path": "src/shared/feature-map/strip.ts",
+      "predicates": [
+        "P14"
+      ],
+      "category": "UI-ONLY",
+      "disposition": "added",
+      "evidence": "2.1.3 lane GUIDE45 PR 2: the map opening moved to the accounts paragraph that names Claude Code and Codex each; words of a link only, no provider name is compared and no Codex code path is added (WP1.68); tests/unit/architecture/feature-map.test.ts",
+      "note": ""
     },
     {
       "path": "src/shared/feature-map/writers.ts",
@@ -14348,16 +14358,6 @@
       "note": "created by the 2.1.3-beta.28 surface sweep"
     },
     {
-      "path": "tests/unit/renderer/beta29-release-copy.test.ts",
-      "predicates": [
-        "P13"
-      ],
-      "category": "TEST",
-      "disposition": "added",
-      "evidence": "2.1.3-beta.43 lane TIPS43: the Mac tip is three sentences now, so this test reads the Feature Guide for the PATH line, which names Claude Code's and Codex's own installers; test words only, no provider name is compared and no Codex code path is added (WP1.68); tests/unit/renderer/beta29-release-copy.test.ts",
-      "note": ""
-    },
-    {
       "path": "tests/unit/renderer/beta34-release-copy.test.ts",
       "predicates": [
         "P13"
@@ -15264,16 +15264,6 @@
       "disposition": "added",
       "evidence": "2.1.3-beta.44: a new tab on a machine asks which account among those signed in or ticked there, and a program whose accounts sign in by registry (Codex's) asks none there (WP1.68); tests/unit/renderer/machine-start-accounts.test.ts",
       "note": "names Codex for the registry case only; no legacy Codex code path"
-    },
-    {
-      "path": "tests/unit/renderer/machines-nav.test.tsx",
-      "predicates": [
-        "P13"
-      ],
-      "category": "OTHER",
-      "disposition": "added",
-      "evidence": "2.1.3-beta.25 plan phase 4: Codex accounts sign in on a remote machine and reviews run there both ways; new code that names Codex for those, with no legacy Codex code path (WP1.68); tests/unit/renderer/machines-nav.test.tsx",
-      "note": "Codex accounts on a machine (registry account ids as folders, CODEX_HOME), and reviews on the machine"
     },
     {
       "path": "tests/unit/renderer/machines-page-518.test.tsx",
@@ -17419,6 +17409,16 @@
       "category": "TEST",
       "disposition": "added",
       "evidence": "new WP2 PR 4 P4.7 (row 68) test: the stored Codex report rule: versions, card kinds, limits and plain text (WP1.33); tests/unit/shared/insights-codex-report.test.ts",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/shared/knowledge-rules.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3 lane GUIDE45 PR 2: the rules on what the app says of itself name Codex in the openings they hold; test words only (WP1.68); tests/unit/shared/knowledge-rules.test.ts",
       "note": ""
     },
     {
