@@ -150,14 +150,34 @@ describe.each(STORES)('with the saved settings as %s answers them', (_system, an
       expect(await w.notMoved()).toBe('changed')
     })
 
-    it('takes away a note that does not read, and moves nothing', async () => {
+    it('takes away a note that names no folder, moves nothing, and says the choice was not carried out', async () => {
       for (const note of ['{ not json', '{}', '{"to":5}']) {
+        noteFolderNotMoved(undefined)
         const w = world({ note })
         await w.run()
         expect(existsSync(w.note), note).toBe(false)
         expect(holdsOf(w.from)).toEqual(w.files)
         expect(w.seen.writes).toEqual([])
+        expect(await w.notMoved(), note).toBe('folder-refused')
       }
+    })
+
+    it('keeps a note that is there and cannot be read just now, stops, and takes it up once it reads', async () => {
+      const w = world({ note: null })
+      // A folder where the note belongs: something is there, and reading it fails.
+      mkdirSync(w.note)
+
+      expect(await w.run()).toBe(NOT_READ)
+
+      expect(existsSync(w.note)).toBe(true)
+      expect(existsSync(w.to)).toBe(false)
+      expect(w.seen.writes).toEqual([])
+      expect(w.seen.order).not.toContain('release')
+
+      rmSync(w.note, { recursive: true })
+      writeFileSync(w.note, JSON.stringify({ to: w.to }))
+      expect(await w.run()).toBeNull()
+      expect(holdsOf(w.to)).toEqual(w.files)
     })
 
     it('moves nothing after a choice was taken back by choosing the folder already in use', async () => {
