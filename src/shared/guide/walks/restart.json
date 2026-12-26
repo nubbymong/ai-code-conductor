@@ -137,10 +137,6 @@
     "term": {
       "parts": [
         {
-          "map": "tab-strip.session-tab.tab",
-          "text": "api-gateway"
-        },
-        {
           "file": "src/renderer/components/SessionStatusStrip.tsx",
           "testid": "strip-account-pill"
         },
