@@ -587,14 +587,20 @@ describe('the Local group (2.1.3-beta.37, UXS1)', () => {
     expect(s()).toBe('ok')
   })
 
-  it('this computer\'s name, when Settings gives it one, is on the part\'s hover', async () => {
+  // 2.1.3-beta.45, the approved setup drawing ("In each session's header"): the name the setup asks for is what the
+  // header shows, as a session on a machine shows that machine's name.
+  it('this computer\'s name, when it has one, is the part\'s word, and the hover says which computer that is', async () => {
     const { useSettingsStore } = await import('../../../src/renderer/stores/settingsStore')
     const was = useSettingsStore.getState().settings
     try {
       act(() => { useSettingsStore.setState({ settings: { ...was, localMachineName: 'Desk' } }) })
       render(makeSession())
       expect(machine()?.getAttribute('title')).toBe('This computer, Desk')
+      expect(machine()?.querySelector('.cap-name')?.textContent).toBe('Desk')
+      // A name of spaces alone is no name.
+      act(() => { useSettingsStore.setState({ settings: { ...was, localMachineName: '   ' } }) })
       expect(machine()?.querySelector('.cap-name')?.textContent).toBe('This computer')
+      expect(machine()?.getAttribute('title')).toBe('This computer')
     } finally {
       act(() => { useSettingsStore.setState({ settings: was }) })
     }

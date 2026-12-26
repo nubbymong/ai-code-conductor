@@ -392,8 +392,8 @@ const LOCAL_TITLE = 'Local session on this computer; an app update or a crash en
  * 2.1.3-beta.37 (UXS1): the Local group, a local tab's connection group,
  * built as the SSH group is: this computer's mark (the one the sidebar's
  * cards and the command bar draw, CardGlyph 'here') and Local, then one
- * part, This computer, its name from Settings (Local Machine Name) on its
- * hover, its dot its tab's link. While the session helper on this computer
+ * part, this computer's name (asked for at setup, Settings, Local Machine
+ * Name) or "This computer" without one, its dot its tab's link. While the session helper on this computer
  * holds the tab's terminal (main says so on pty:heldLink, utils/heldLink.ts,
  * from its attach until it is over), the group is Local-Persistent, as an
  * SSH tab the helper keeps is SSH-Persistent: the link mark, in green, and
@@ -411,7 +411,7 @@ function LocalGroup({ session }: { session: Session }) {
         <CardGlyph name="here" />
         <span>Local</span>
       </CapLogo>
-      <CapPart name="This computer" s={unavailableAssistantOf(session) === undefined ? dotOf(link, nothing) : 'off'} title={name ? `This computer, ${name}` : 'This computer'} testId="local-machine" />
+      <CapPart name={name || 'This computer'} s={unavailableAssistantOf(session) === undefined ? dotOf(link, nothing) : 'off'} title={name ? `This computer, ${name}` : 'This computer'} testId="local-machine" />
     </Cap>
   )
 }
