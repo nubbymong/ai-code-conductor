@@ -1,0 +1,198 @@
+// @vitest-environment jsdom
+// "After an update" as one boot turn: its pages, its marks, and a machine set up from its row. Main is a stand-in.
+import React from 'react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { $, all, click, install, mount, settle, text, type, unmount } from './update-mount'
+import { UpdateFlow } from '../../../src/renderer/setup/UpdateFlow'
+import { useAppMetaStore } from '../../../src/renderer/stores/appMetaStore'
+import { useConfigStore } from '../../../src/renderer/stores/configStore'
+import { useSettingsStore } from '../../../src/renderer/stores/settingsStore'
+import { useProviderAccountsStore } from '../../../src/renderer/stores/providerAccountsStore'
+import type { UpdateDue } from '../../../src/renderer/setup/update-due'
+
+vi.mock('../../../src/renderer/utils/config-saver', () => ({ saveConfigNow: vi.fn(), saveConfigDebounced: vi.fn() }))
+const restart = vi.hoisted(() => vi.fn())
+vi.mock('../../../src/renderer/hooks/useRestartSession', () => ({ restartSessionNow: restart }))
+
+const CURRENT = '2.1.3-beta.45'
+const due = (over: Partial<UpdateDue> = {}): UpdateDue => ({ page: 'new', road: 'stable', seen: '2.1.2', again: false, ...over })
+
+const SERVER = { id: 'c1', label: 'API tests', sessionType: 'ssh', sshConfig: { host: 'build.lan', port: 22, username: 'dev', remotePath: '/w' } }
+const SESSIONS = [{ id: 's1', label: 'API tests', configId: 'c1' }]
+
+let remote: Record<string, ReturnType<typeof vi.fn>>
+let answer: ReturnType<typeof vi.fn>
+const onDone = vi.fn()
+
+function world(opts: { setUp?: string[]; logs?: number; prepare?: unknown; add?: unknown } = {}) {
+  remote = {
+    state: vi.fn(async () => ({ machines: (opts.setUp ?? []).map((target) => ({ target })) })),
+    prepare: vi.fn(async () => opts.prepare ?? { ok: true, token: 't1' }),
+    add: vi.fn(async () => opts.add ?? { ok: true, message: '', did: 'm1' }),
+    rename: vi.fn(async () => ({ ok: true, message: '' })),
+    connect: vi.fn(async () => ({ ok: false, message: 'no' })),
+    signInAnswer: vi.fn(async () => undefined),
+  }
+  answer = vi.fn(async () => undefined)
+  install({
+    machines: { remote },
+    logsWipe: { detect: vi.fn(async () => ({ present: !!opts.logs, totalBytes: opts.logs ?? 0 })), confirm: vi.fn(async () => undefined) },
+    upgradeMove: { plan: vi.fn(async () => ({ due: false })), answer },
+    providerAccounts: { onChanged: vi.fn(() => () => {}), snapshot: vi.fn(async () => ({ revision: 1, providers: [], accounts: [] })) },
+    firstSetup: { computerName: vi.fn(async () => 'DESK'), screen: vi.fn(async () => ({ state: 'allowed' })), onRunLine: vi.fn(() => () => {}), onRunEnded: vi.fn(() => () => {}), onSignInLine: vi.fn(() => () => {}) },
+  })
+}
+
+const meta = () => useAppMetaStore.getState().meta
+const open = async (d: UpdateDue = due(), sessions = SESSIONS) => {
+  await mount(<UpdateFlow due={d} current={CURRENT} sessions={sessions} onDone={onDone} />)
+  await settle()
+}
+
+beforeEach(() => {
+  onDone.mockReset()
+  restart.mockReset()
+  useAppMetaStore.setState({ meta: {}, isLoaded: true })
+  useConfigStore.setState({ configs: [SERVER] as never })
+  useSettingsStore.setState((s) => ({ settings: { ...s.settings, localMachineName: 'DESK', loggingConsentSeen: true } }))
+  useProviderAccountsStore.setState({ snapshot: null, loaded: false })
+})
+afterEach(unmount)
+
+describe('the pages and their marks', () => {
+  it('page 1, then page 2, then the sessions; the marks say where it was', async () => {
+    world()
+    await open()
+    expect(meta().updateFlow).toEqual({ version: CURRENT, page: 'new' })
+    expect($('setup-next')!.textContent).toBe('Continue')
+    await click($('setup-next'))
+    expect(meta().updateFlow).toEqual({ version: CURRENT, page: 'finish' })
+    expect($('update-finish')).not.toBeNull()
+    expect(onDone).not.toHaveBeenCalled()
+    await click($('setup-next'))
+    expect(meta().lastSeenVersion).toBe(CURRENT)
+    expect(meta().updateFlow).toEqual({ version: CURRENT, page: 'done' })
+    expect(answer).toHaveBeenCalledWith({ kind: 'pass', notReached: [] })
+    expect(onDone).toHaveBeenCalledTimes(1)
+  })
+
+  it('nothing left: one page, its button goes to the sessions, and there is no page 2', async () => {
+    world({ setUp: ['dev@build.lan:22'] })
+    await open()
+    expect($('setup-next')!.textContent).toBe('Open my sessions')
+    await click($('setup-next'))
+    expect($('update-finish')).toBeNull()
+    expect(onDone).toHaveBeenCalledTimes(1)
+  })
+
+  it('closed on page 2: the next start shows page 2, without Back', async () => {
+    world()
+    await open(due({ page: 'finish', again: true }))
+    expect(meta().updateFlow).toEqual({ version: CURRENT, page: 'finish', again: true })
+    expect($('update-finish')).not.toBeNull()
+    expect($('setup-back')).toBeNull()
+  })
+
+  it('closed on page 2 with nothing left now: it is over without a page', async () => {
+    world({ setUp: ['dev@build.lan:22'] })
+    await open(due({ page: 'finish', again: true }))
+    expect(onDone).toHaveBeenCalledTimes(1)
+  })
+
+  it('never says a session status of anything on page 2', async () => {
+    world({ logs: 5 * 1024 * 1024 })
+    await open(due({ page: 'finish' }))
+    expect(text().toLowerCase()).not.toContain('needs you')
+  })
+})
+
+describe('a machine to set up', () => {
+  it('nothing reaches it before the press; one press sets it up, keeps the typed name and lets its session back', async () => {
+    world()
+    useConfigStore.setState({ configs: [SERVER] as never })
+    await open(due({ page: 'finish' }))
+    expect(remote.prepare).not.toHaveBeenCalled()
+    expect(text()).toContain('Adds a helper there that keeps your sessions running.')
+    expect(all('machine-row')).toHaveLength(1)
+    await type($('machine-name'), 'Rack')
+    await click($('machine-set-up'))
+    expect(remote.prepare).toHaveBeenCalledWith('c1')
+    expect(remote.add).toHaveBeenCalledWith('t1')
+    expect(remote.rename).toHaveBeenCalledWith('m1', 'Rack')
+    expect($('machine-done')).not.toBeNull()
+  })
+
+  it('a session left running there is never ended by Set up', async () => {
+    world()
+    await open(due({ page: 'finish' }))
+    await click($('machine-set-up'))
+    expect(answer).not.toHaveBeenCalledWith(expect.objectContaining({ kind: 'end' }))
+  })
+
+  it('not reachable: it says so and offers to try again, and the sessions can still be opened', async () => {
+    world({ add: { ok: false, message: 'ssh: timed out', failure: { reach: 'silent' } } })
+    await open(due({ page: 'finish' }))
+    await click($('machine-set-up'))
+    expect(text()).toContain('It does not answer. Check that it is on, then try again.')
+    expect($('machine-set-up')!.textContent).toBe('Try again')
+    await click($('setup-next'))
+    expect(onDone).toHaveBeenCalled()
+  })
+
+  it('gone: the machine says why on one line', async () => {
+    world({ prepare: { ok: false, message: 'No such folder there.' } })
+    await open(due({ page: 'finish' }))
+    await click($('machine-set-up'))
+    expect(text()).toContain('The helper could not be put there. The machine said: No such folder there.')
+    expect(remote.add).not.toHaveBeenCalled()
+  })
+
+  it('no key taken: a key file is asked for and used', async () => {
+    world({ add: { ok: false, message: 'denied', failure: { reach: 'sign-in' } } })
+    await open(due({ page: 'finish' }))
+    await click($('machine-set-up'))
+    expect(text()).toContain('None of your keys was taken. Choose a key file.')
+    await type($('machine-secret'), '/home/me/.ssh/id_rack')
+    await click($('machine-set-up'))
+    expect(remote.connect).toHaveBeenCalledWith(expect.objectContaining({ signIn: 'key', keyFile: '/home/me/.ssh/id_rack', host: 'build.lan', user: 'dev', port: 22 }))
+  })
+
+  it('a system with no helper is a notice whose button opens an issue with the system and processor only', async () => {
+    const openExternal = vi.fn()
+    world({ add: { ok: false, message: 'no row', failure: { unsupported: { system: 'FreeBSD', processor: 'x86-64' } } } })
+    ;(window.electronAPI as unknown as { shell: unknown }).shell = { openExternal }
+    await open(due({ page: 'finish' }))
+    await click($('machine-set-up'))
+    expect(text()).toContain('This machine runs FreeBSD on x86-64.')
+    expect($('machine-set-up')).toBeNull()
+    await click($('unsupported-ask'))
+    const url = String(openExternal.mock.calls[0][0])
+    expect(url).toContain('github.com/nubbymong/ai-code-conductor/issues/new')
+    expect(decodeURIComponent(url)).not.toMatch(/build\.lan|dev@|API/)
+    expect(text()).toContain('Stays in Saved:')
+  })
+})
+
+describe('the other rows', () => {
+  it('the old terminal logs go only after the second press', async () => {
+    world({ setUp: ['dev@build.lan:22'], logs: 212 * 1024 * 1024 })
+    await open(due({ page: 'finish' }))
+    await click($('finish-logs-delete'))
+    const confirm = window.electronAPI.logsWipe.confirm as unknown as ReturnType<typeof vi.fn>
+    expect(confirm).not.toHaveBeenCalled()
+    expect($('finish-logs-sure')!.textContent).toBe('Delete 212 MB')
+    await click($('finish-logs-sure'))
+    expect(confirm).toHaveBeenCalledWith()
+    expect($('row-done')).not.toBeNull()
+  })
+
+  it('this computer with no name: the field starts with its own name and the typed one is kept on the way on', async () => {
+    world({ setUp: ['dev@build.lan:22'] })
+    useSettingsStore.setState((s) => ({ settings: { ...s.settings, localMachineName: '' } }))
+    await open(due({ page: 'finish' }))
+    expect(($('finish-name') as HTMLInputElement).value).toBe('DESK')
+    await type($('finish-name'), 'Study')
+    await click($('setup-next'))
+    expect(useSettingsStore.getState().settings.localMachineName).toBe('Study')
+  })
+})

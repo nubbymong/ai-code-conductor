@@ -1,0 +1,105 @@
+// Page 2 of "after an update", "Finish setting up" (2.1.3-beta.45, the approved drawing): only what is left to do,
+// machines first, then the assistants, this computer's name and the rows only an update has. Nothing here holds a
+// session back: the button on opens them whatever is left.
+import React, { useCallback, useState } from 'react'
+import { AddProviderAccountDialog } from '../components/settings/accounts/AddProviderAccountDialog'
+import { providerView, selectProviderAccounts, useProviderAccountsStore } from '../stores/providerAccountsStore'
+import { useSettingsStore } from '../stores/settingsStore'
+import type { FirstSetupScreen } from '../../shared/first-setup'
+import { AssistantRow } from './AssistantRow'
+import { MachineCard } from './MachineCard'
+import { SetupPage } from './SetupPage'
+import { LogsRow, NameRow, ScreenRow, TranscriptsRow } from './UpdateRows'
+import { firstUserOf, type MachineRow } from './finish-rows'
+import type { Assistants } from './useAssistants'
+import { ALL_SET, FINISH_HEADING, OPEN_SESSIONS, SET_UP_BOTH, TOO_OLD_FOR_TWO, setUpAll, usesIt } from './update-words'
+import { useConfigStore } from '../stores/configStore'
+import './update.css'
+
+export interface FinishRows {
+  machines: MachineRow[]
+  /** The assistants that had a row when the page opened. */
+  assistants: string[]
+  askName: boolean
+  askTold: boolean
+  logsBytes: number
+  screen: FirstSetupScreen | null
+}
+
+export const hasRows = (r: FinishRows): boolean =>
+  r.machines.length > 0 || r.assistants.length > 0 || r.askName || r.askTold || r.logsBytes > 0 || r.screen !== null
+
+export interface FinishPageProps {
+  rows: FinishRows
+  assistants: Assistants
+  step: number
+  steps: number
+  /** Not given: the page has no Back. */
+  onBack?: () => void
+  /** The sessions come back: the typed name is kept first. */
+  onOpen: () => void
+  /** A machine was set up: its waiting sessions can start. */
+  onMachineDone: (row: MachineRow) => void
+}
+
+export function FinishPage({ rows, assistants, step, steps, onBack, onOpen, onMachineDone }: FinishPageProps) {
+  const saved = useSettingsStore((s) => s.settings.localMachineName)
+  const configs = useConfigStore((s) => s.configs)
+  const snapshot = useProviderAccountsStore((s) => s.snapshot)
+  const [name, setName] = useState(saved)
+  const [machineState, setMachineState] = useState<Record<string, string>>({})
+  const [signal, setSignal] = useState(0)
+
+  React.useEffect(() => {
+    if (!rows.askName || name) return
+    let gone = false
+    void window.electronAPI.firstSetup.computerName().then((n) => { if (!gone) setName((now) => now || n.slice(0, 40)) }).catch(() => undefined)
+    return () => { gone = true }
+  }, [rows.askName]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const keepName = useCallback(() => {
+    if (rows.askName && name.trim()) void useSettingsStore.getState().updateSettings({ localMachineName: name.trim() })
+  }, [rows.askName, name])
+  const onState = useCallback((target: string, state: string) => setMachineState((m) => (m[target] === state ? m : { ...m, [target]: state })), [])
+  const done = useCallback((row: MachineRow) => onMachineDone(row), [onMachineDone])
+
+  const open = rows.machines.filter((m) => (machineState[m.target] ?? 'open') === 'open')
+  const running = rows.machines.some((m) => machineState[m.target] === 'working')
+  const assistantRows = assistants.rows.filter((r) => rows.assistants.includes(r.id))
+  const assistantsLeft = assistantRows.some((r) => r.view.state !== 'ready')
+  const machinesLeft = rows.machines.some((m) => machineState[m.target] !== 'done' && machineState[m.target] !== 'unsupported')
+  const settled = !machinesLeft && !assistantsLeft && (rows.machines.length > 0 || rows.assistants.length > 0)
+  const all = open.length >= 2 ? (open.length === 2 ? SET_UP_BOTH : setUpAll(open.length)) : null
+
+  return (
+    <SetupPage id="finish" heading={settled ? ALL_SET : FINISH_HEADING} step={step} steps={steps} wide
+      onBack={onBack ? () => { keepName(); onBack() } : undefined}
+      nextWord={OPEN_SESSIONS} quiet={machinesLeft || assistantsLeft}
+      onNext={() => { keepName(); onOpen() }}
+      beforeNext={all && !running ? <button type="button" className="setup-cta up-main-cta" data-testid="finish-set-up-all" onClick={() => setSignal((n) => n + 1)}>{all}</button> : undefined}
+    >
+      <div className="up-fin" data-testid="update-finish">
+        {rows.machines.map((m, i) => (
+          <MachineCard key={m.target} row={m} first={i === 0} primary={open.length === 1 && open[0].target === m.target} runSignal={signal} onDone={done} onState={onState} />
+        ))}
+        {assistantRows.map((row) => {
+          const user = firstUserOf(row.id, configs)
+          const twoOrMore = selectProviderAccounts(snapshot, row.id).filter((a) => a.lifecycle === 'active').length >= 2
+          const view = row.view.state === 'signin' && user ? { ...row.view, extra: usesIt(user) }
+            : row.view.state === 'update' && twoOrMore ? { ...row.view, f2: TOO_OLD_FOR_TWO } : row.view
+          return (
+            <AssistantRow key={row.id} row={{ ...row, view }} provider={providerView(snapshot, row.id)}
+              onPress={() => { if (view.action) assistants.press(row.id, view.action.do) }} onStop={() => assistants.stop(row.id)} onWay={(m) => assistants.way(row.id, m)} />
+          )
+        })}
+        {rows.askName && <NameRow value={name} onChange={setName} />}
+        {rows.askTold && <TranscriptsRow />}
+        {rows.logsBytes > 0 && <LogsRow bytes={rows.logsBytes} />}
+        {rows.screen && <ScreenRow screen={rows.screen} />}
+      </div>
+      {assistants.dialog && (
+        <AddProviderAccountDialog provider={assistants.dialog.provider} initialMethod={assistants.dialog.method} overlayZ="z-[110]" onClose={assistants.closeDialog} />
+      )}
+    </SetupPage>
+  )
+}
