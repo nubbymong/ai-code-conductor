@@ -64,6 +64,14 @@
 // clears a choice that is not held. The held-turn cases of the
 // codex-conformance job run this on the real Codex.
 //
+// 2.1.3-beta.45: a busy computer. Where what was typed is taken back only
+// because the reads came late, the text stays a text for this turn: it is
+// typed again inside the turn after a pause that grows (TURN_AGAIN_PAUSES_MS,
+// the run's keys given up meanwhile), until it goes, until something true
+// stops it (a question, a list, the user's text, the run ended, the press
+// taken back) or until its longest wait is over. A "/" that was never read is
+// counted instead (TURN_TRIES), and then the text waits for the turn's end.
+//
 // 2.1.3-beta.31 (plan 3.5): a caller that asks
 // for it (`paste`, the command bar's prompt door) may hand a text holding a
 // line break, a tab or a character outside the BMP. Such a text is written as
@@ -323,8 +331,10 @@ export interface ComposerSubmitDeps {
   /** The Codex version the run was started with; absent or null: not known. */
   startedVersion?: () => string | null | undefined
   /** #853: lets others type into this run while a text waits for a turn to
-   *  end; resolves once `over` says so. Absent: the wait polls here. */
-  whileWaiting?: (over: () => Promise<boolean>) => Promise<void>
+   *  end; resolves once `over` says so. Absent: the wait polls here.
+   *  `pause`: the pause before a text is typed again inside the turn; it takes
+   *  no place among the texts that wait for a turn's end. */
+  whileWaiting?: (over: () => Promise<boolean>, pause?: boolean) => Promise<void>
   /** 2.1.3-beta.43: something else asked of this run waits for its keys and
    *  does not itself wait for a turn. A text held at the prompt for a turn
    *  gives them up (by `whileWaiting`). Absent: nothing does. */
@@ -407,10 +417,15 @@ export interface ComposerSubmitOptions {
   explain?: boolean
 }
 
-/** #880: how many times the "/" is typed for one text: a view that does not
- *  show it gets no more than these, each with its Backspace behind it (unless a
- *  question is up or the user pressed a key), and no text. */
+/** #880: how many times the "/" is typed for one text that is never read
+ *  showing it: a view that does not take it gets no more than these, each with
+ *  its Backspace behind it (unless a question is up or the user pressed a key),
+ *  and no text. A "/" read too late is not counted: that text is typed again
+ *  inside the turn. */
 const TURN_TRIES = 2
+/** The pauses before a text taken back for late reads is typed again inside its
+ *  turn; the last one serves every try after it. */
+const TURN_AGAIN_PAUSES_MS = [1_000, 2_000, 4_000, 8_000, SUBMIT_STILL_COMING_MS] as const
 
 type Ready = 'ready' | 'turn' | 'blocked' | 'waiting'
 
@@ -1057,10 +1072,15 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
     }
   }
 
-  /** #853, #851: the turn rule. 'later': what it typed is taken back, and the
-   *  text goes once the turn has ended. `atRest`: typed at a prompt that read
-   *  ready, with no turn running. */
-  const typeIntoTurn = async (atRest: boolean): Promise<ComposerSubmitResult | 'later'> => {
+  /** When the turn rule first wrote its "/" for this press. */
+  let firstSlashAt: number | null = null
+  /** #853, #851: the turn rule. `atRest`: typed at a prompt that read ready,
+   *  with no turn running. In the last two answers what it typed is taken back:
+   *  'later', the text goes once the turn has ended (a "/" never read, or a
+   *  text too tall for this view); `again`, only the reads were late, so it is
+   *  typed again inside this turn, `again` being the answer if its longest wait
+   *  ends first. */
+  const typeIntoTurn = async (atRest: boolean): Promise<ComposerSubmitResult | 'later' | { again: ComposerSubmitResult }> => {
     const turn = { working: true }
     const written = `${TAKE_BACK_JOIN_KEY}${PASTE_START}${body}${PASTE_END}`
     const own = [body, kept.text, `${PASTE_START}${body}${PASTE_END}`.split(String.fromCharCode(27)).join('')]
@@ -1080,6 +1100,7 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
     const clock = (): number => (turned ? holdMs : SUBMIT_EXACT_CONFIRM_MS)
     const atSlash = userKeys()
     let unseenAt = deps.now()
+    firstSlashAt ??= unseenAt
     deps.write('/')
     let until = unseenAt + SUBMIT_EXACT_CONFIRM_MS
     /** When the read that showed the "/" began. */
@@ -1112,7 +1133,8 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
       const clear = await removeSlash(atSlash)
       log(clear ? 'the "/" was not shown in time; taken back' : 'the "/" was not shown in time; not seen taken back')
       if (!wanted()) return withdrawn()
-      return clear ? 'later' : notDelivered('not-drawn')
+      if (!clear) return notDelivered('not-drawn')
+      return seen ? { again: notDelivered('not-drawn') } : 'later'
     }
 
     // Then Backspace and the text as one paste; a long text's Backspace first
@@ -1157,12 +1179,12 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
         if (codexPromptBoxText(shot.lines, models) === '/') stillAt = from
         if (deps.now() >= backAt + clock()) {
           log('the "/" was not shown gone in time; no text typed')
-          return (await removeSlash(atSlash, true)) ? 'later' : notDelivered('not-drawn')
+          return (await removeSlash(atSlash, true)) ? { again: notDelivered('not-drawn') } : notDelivered('not-drawn')
         }
       }
       if (deps.now() - goneAt > holdMs || deps.now() - stillAt > clock()) {
         log('the screen was read too long ago; no text typed')
-        return (await removeSlash(atSlash, true)) ? 'later' : notDelivered('not-drawn')
+        return (await removeSlash(atSlash, true)) ? { again: notDelivered('not-drawn') } : notDelivered('not-drawn')
       }
       if (!wanted(true)) return withdrawn()
       wroteAt = deps.now()
@@ -1219,8 +1241,10 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
       log('the text was not shown in time; no Enter')
       const back = await takeBackText({ wroteAt, own, entered: false, tallest, turn: true, keys, slash: true })
       if (!back.cleared) return { ...back.answer, typed: true } as ComposerSubmitResult
+      // A text too tall for this view is no late read.
+      if (!back.answer.delivered && back.answer.reason === 'too-tall') return 'later'
       // SLSH44: no second try once the text's longest wait is over.
-      return pressEnds !== null && deps.now() >= pressEnds ? back.answer : 'later'
+      return pressEnds !== null && deps.now() >= pressEnds ? back.answer : { again: back.answer }
     }
 
     // Then Delete and Enter. Delivered only once the composer reads without
@@ -1288,6 +1312,17 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
     if (state === 'blocked') return notDelivered('prompt-on-screen')
     return says ? { delivered: false, reason: 'busy-timeout', why: whyNot(shot, models) } : notDelivered('busy-timeout')
   }
+  /** How many times a text was taken back for late reads, and when its longest wait in this turn ends. */
+  let lateTries = 0
+  let againBy: number | null = null
+  /** The pause before a text is typed again inside the turn, the run's keys
+   *  given up. It ends early once the turn that ran has ended (the text then
+   *  goes at the prompt), and once nothing is left to wait for. */
+  const pauseInTurn = async (until: number, turnRan: boolean): Promise<void> => {
+    const over = async (): Promise<boolean> => !deps.live() || !wanted() || deps.now() >= until || (turnRan && stateOf(await read()) === 'ready')
+    if (deps.whileWaiting) return deps.whileWaiting(over, true)
+    while (!(await over())) await deps.sleep(SUBMIT_READY_POLL_MS)
+  }
   let waitUntil = Math.min(deps.now() + Math.max(0, opts.readyWaitMs), readyBy)
   const typeable = (state: Ready): boolean => state === 'ready' || state === 'turn'
   let startBy: number | null = null
@@ -1321,20 +1356,39 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
         }
         if (state === 'ready' && !turnWay) { atWrite = shot.lines; break }
         if (!wanted()) return withdrawn()
+        const turnRan = turnRunning(shot, models)
         const typed = await typeIntoTurn(state === 'ready')
-        if (typed !== 'later') return typed
+        if (typed !== 'later' && !('again' in typed)) return typed
         wanted(false) // taken back: not written while it waits, so its caller may still take it off
-        if (++turnTries >= TURN_TRIES) return timedOut(state, shot)
-        rule = 'after'
+        if (typed === 'later') {
+          if (++turnTries >= TURN_TRIES) return timedOut(state, shot)
+          rule = 'after'
+          tellWaiting()
+          waitUntil = Math.min(deps.now() + Math.max(0, opts.readyWaitMs), readyBy)
+          continue
+        }
+        // Only the reads were late: it stays a text for this turn, and the tab says that it waits.
         tellWaiting()
-        waitUntil = Math.min(deps.now() + Math.max(0, opts.readyWaitMs), readyBy)
+        againBy ??= pressEnds ?? (firstSlashAt ?? deps.now()) + CODEX_TEXT_LONGEST_MS
+        const pause = TURN_AGAIN_PAUSES_MS[Math.min(lateTries++, TURN_AGAIN_PAUSES_MS.length - 1)]
+        log(`the reads were late; the text is tried again after a pause of ${pause} ms`)
+        await pauseInTurn(Math.min(deps.now() + pause, againBy, readyBy), turnRan)
+        if (!deps.live()) return notDelivered('session-gone')
+        if (!wanted()) return withdrawn()
+        if (deps.now() >= Math.min(againBy, readyBy)) {
+          log('its longest wait is over; not typed again')
+          return typed.again
+        }
+        waitUntil = Math.min(deps.now() + Math.max(0, opts.readyWaitMs), againBy, readyBy)
         continue
       }
     }
     if (rule === 'after' && turnRunning(shot, models)) {
       if (deps.now() >= readyBy) return timedOut(state, shot)
       tellWaiting()
-      pressEnds = null
+      // A wait for the turn's end: the longest wait of what is typed after it starts again.
+      pressEnds = againBy = firstSlashAt = null
+      lateTries = 0
       const from = deps.now()
       const over = async (): Promise<boolean> => !deps.live() || !wanted() || deps.now() >= readyBy || !turnRunning(await read(), models)
       if (deps.whileWaiting) await deps.whileWaiting(over)

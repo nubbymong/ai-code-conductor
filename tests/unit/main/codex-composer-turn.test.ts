@@ -422,22 +422,22 @@ describe('a question is never answered', () => {
 })
 
 describe('when the screen is slow, or the user types', () => {
-  it('a "/" read too long after it was written is taken back, and the text goes after the turn', async () => {
+  it('a "/" read too long after it was written is taken back, and the text is typed again into the turn', async () => {
     const s = codex({ stall: { after: 0, ms: 900 } })
     let waited = 0
-    const result = take(s, TEXT, { onWaiting: () => { waited++; s.endTurnAt(s.now + 20_000) } })
+    const result = take(s, TEXT, { onWaiting: () => { waited++ } })
     expect(await result).toEqual({ delivered: true })
     expect(s.writes).toEqual(['/', TAKE_BACK_JOIN_KEY, '/', `${TAKE_BACK_JOIN_KEY}${paste(TEXT)}`, SEND])
     expect(waited).toBe(1)
-    expect(s.sent).toEqual([{ text: TEXT, inTurn: false }])
+    expect(s.sent).toEqual([{ text: TEXT, inTurn: true }])
   })
 
-  it('a text read too long after it was written gets no Enter: taken back, and it goes after the turn', async () => {
+  it('a text read too long after it was written gets no Enter: taken back, and typed again into the turn', async () => {
     const s = codex({ stall: { after: 1, ms: 900 } })
-    const result = await take(s, TEXT, { onWaiting: () => { s.endTurnAt(s.now + 20_000) } })
+    const result = await take(s)
     expect(result).toEqual({ delivered: true })
     expect(s.writes).toEqual(['/', `${TAKE_BACK_JOIN_KEY}${paste(TEXT)}`, TAKE_BACK_KEY, '/', `${TAKE_BACK_JOIN_KEY}${paste(TEXT)}`, SEND])
-    expect(s.sent).toEqual([{ text: TEXT, inTurn: false }])
+    expect(s.sent).toEqual([{ text: TEXT, inTurn: true }])
   })
 
   it('the user types beside the "/": nothing more is written and their text stays', async () => {
@@ -665,18 +665,18 @@ describe('the turn rule\'s clock runs from the start of the read or write', () =
   it.each([
     ['"/"', 0, ['/', TAKE_BACK_JOIN_KEY, '/', `${TAKE_BACK_JOIN_KEY}${paste(TEXT)}`, SEND]],
     ['text', 1, ['/', `${TAKE_BACK_JOIN_KEY}${paste(TEXT)}`, TAKE_BACK_KEY, '/', `${TAKE_BACK_JOIN_KEY}${paste(TEXT)}`, SEND]],
-  ] as const)('the %s step: a write and a read of 400 ms each, and nothing more is typed into the turn', async (_name, write, writes) => {
-    const s = codex({ slow: { write, ms: 400 }, turnEndsAt: 30_000 })
+  ] as const)('the %s step: a write and a read of 400 ms each, and no key goes on it: taken back, and typed again', async (_name, write, writes) => {
+    const s = codex({ slow: { write, ms: 400 } })
     expect(await take(s)).toEqual({ delivered: true })
     expect(s.writes).toEqual(writes)
-    expect(s.sent).toEqual([{ text: TEXT, inTurn: false }])
+    expect(s.sent).toEqual([{ text: TEXT, inTurn: true }])
   })
 
-  it('a long text: a Backspace and a read of 400 ms each, and the paste is not typed into the turn', async () => {
-    const s = codex({ slow: { write: 1, ms: 400 }, turnEndsAt: 30_000 })
+  it('a long text: a Backspace and a read of 400 ms each, and no paste goes on it: the "/" again, then the paste', async () => {
+    const s = codex({ slow: { write: 1, ms: 400 } })
     expect(await take(s, long, { paste: true })).toEqual({ delivered: true })
     expect(s.writes).toEqual(['/', TAKE_BACK_JOIN_KEY, '/', TAKE_BACK_JOIN_KEY, paste(long), SEND])
-    expect(s.sent).toEqual([{ text: long, inTurn: false }])
+    expect(s.sent).toEqual([{ text: long, inTurn: true }])
   })
 
   it('a long text: with no composer on screen after its Backspace, no paste is typed', async () => {
@@ -687,11 +687,14 @@ describe('the turn rule\'s clock runs from the start of the read or write', () =
   })
 
   it('is shorter where Codex reads the text as keys', async () => {
-    const keys = codex({ stall: { after: 0, ms: 450 }, turnEndsAt: 30_000 })
+    // Taken back and typed again where the hold is the shorter one.
+    const keys = codex({ stall: { after: 0, ms: 450 } })
     expect(await take(keys, TEXT, {}, { textReadsAsKeys: true })).toEqual({ delivered: true })
-    expect(keys.sent).toEqual([{ text: TEXT, inTurn: false }])
-    const other = codex({ stall: { after: 0, ms: 450 }, turnEndsAt: 30_000 })
+    expect(keys.writes).toEqual(['/', TAKE_BACK_JOIN_KEY, '/', `${TAKE_BACK_JOIN_KEY}${paste(TEXT)}`, SEND])
+    expect(keys.sent).toEqual([{ text: TEXT, inTurn: true }])
+    const other = codex({ stall: { after: 0, ms: 450 } })
     expect(await take(other)).toEqual({ delivered: true })
+    expect(other.writes).toEqual(['/', `${TAKE_BACK_JOIN_KEY}${paste(TEXT)}`, SEND])
     expect(other.sent).toEqual([{ text: TEXT, inTurn: true }])
   })
 })
@@ -782,17 +785,17 @@ describe('#868: a screen Codex has only half drawn says nothing about what the b
 
   it('as the "/" is taken back: the box is read again, and no "/" is left at the prompt', async () => {
     // The "/" is read too late, and the take-back's own read is half drawn.
-    const s = codex({ stall: { after: 0, ms: 900 }, half: { write: 0, from: 2, to: 2 }, turnEndsAt: 4_000 })
+    const s = codex({ stall: { after: 0, ms: 900 }, half: { write: 0, from: 2, to: 2 } })
     expect(await take(s)).toEqual({ delivered: true })
     expect(s.writes).toEqual(['/', TAKE_BACK_JOIN_KEY, '/', `${TAKE_BACK_JOIN_KEY}${paste(TEXT)}`, SEND])
-    expect(s.sent).toEqual([{ text: TEXT, inTurn: false }])
+    expect(s.sent).toEqual([{ text: TEXT, inTurn: true }])
   })
 
   it('as the text is taken back: the box is read again before Ctrl+U, and nothing is left at the prompt', async () => {
-    const s = codex({ stall: { after: 1, ms: 900 }, half: { write: 1, from: 2, to: 2 }, turnEndsAt: 8_000 })
+    const s = codex({ stall: { after: 1, ms: 900 }, half: { write: 1, from: 2, to: 2 } })
     expect(await take(s)).toEqual({ delivered: true })
     expect(s.writes).toEqual(['/', `${TAKE_BACK_JOIN_KEY}${paste(TEXT)}`, TAKE_BACK_KEY, '/', `${TAKE_BACK_JOIN_KEY}${paste(TEXT)}`, SEND])
-    expect(s.sent).toEqual([{ text: TEXT, inTurn: false }])
+    expect(s.sent).toEqual([{ text: TEXT, inTurn: true }])
   })
 })
 
@@ -1345,11 +1348,10 @@ describe('an Ask question taken back in a turn, then its Cancel', () => {
     expect(notSent).toEqual([])
   })
 
-  it('with no Cancel it is typed once, when the turn ends', async () => {
-    const { s, result, seen } = await handedOff()
-    expect(seen.waited).toBe(true)
+  it('with no Cancel it is sent once', async () => {
+    const { s, result } = await handedOff()
     expect(result).toEqual({ delivered: true })
-    expect(s.sent).toEqual([{ text: TEXT, inTurn: false }])
+    expect(s.sent).toEqual([{ text: TEXT, inTurn: true }])
   })
 
   it('once it is typed again: refused, as it has gone', async () => {
@@ -1357,7 +1359,7 @@ describe('an Ask question taken back in a turn, then its Cancel', () => {
     const { s, result } = await handedOff({ again: (cancel) => { accepted = cancel() } })
     expect(accepted).toBe(false)
     expect(result).toEqual({ delivered: true })
-    expect(s.sent).toEqual([{ text: TEXT, inTurn: false }])
+    expect(s.sent).toEqual([{ text: TEXT, inTurn: true }])
   })
 
   // The other take-back: a question held at the prompt under a turn is taken out because something else wants the keys.
@@ -1693,10 +1695,10 @@ describe('SLSH44: the app waits as long as its text is still coming', () => {
     expect(s.sent).toEqual([{ text: TEXT86, inTurn: true }])
   })
 
-  it('a text taken back in a turn that runs past the longest wait is waited for as ever once the turn has ended', async () => {
+  it('a text taken back in a long turn, as nothing of it moved for 15 s, is typed again into that turn', async () => {
     const s = codex({ turnEndsAt: 400_000, keysPerSecond: 8, keyPause: { after: 80, ms: 17_000 } })
     expect(await press(s, TEXT86)).toEqual({ outcome: 'sent' })
-    expect(s.sent).toEqual([{ text: TEXT86, inTurn: false }])
+    expect(s.sent).toEqual([{ text: TEXT86, inTurn: true }])
   })
 
   // The first text is not drawn when its wait ends: its take-back goes behind it, and the next press comes after both.
@@ -1838,11 +1840,11 @@ describe('SLSH44: the app waits as long as its text is still coming', () => {
     expect(s.writes).toEqual(['/', TAKE_BACK_JOIN_KEY, paste(LONG), SEND])
   })
 
-  it('in a running turn the turn\'s hold stands: that "/" is taken back and typed again once the turn has ended', async () => {
+  it('in a running turn the turn\'s hold stands: that "/" is taken back and typed again', async () => {
     const s = codex({ turnEndsAt: 20_000, stall: { after: 0, ms: 800 } })
     expect(await press(s, TEXT86)).toEqual({ outcome: 'sent' })
     expect(s.writes).toEqual(['/', TAKE_BACK_JOIN_KEY, '/', withSlash(TEXT86), SEND])
-    expect(s.sent).toEqual([{ text: TEXT86, inTurn: false }])
+    expect(s.sent).toEqual([{ text: TEXT86, inTurn: true }])
   })
 
   it('a turn that starts after the "/" was written brings its hold back', async () => {
@@ -1853,7 +1855,7 @@ describe('SLSH44: the app waits as long as its text is still coming', () => {
     s.deps.write = (d) => { write(d); if (first) { first = false; s.startTurnAt(s.now + 1) } }
     expect(await press(s, TEXT86)).toEqual({ outcome: 'sent' })
     expect(s.writes).toEqual(['/', TAKE_BACK_JOIN_KEY, '/', withSlash(TEXT86), SEND])
-    expect(s.sent).toEqual([{ text: TEXT86, inTurn: false }])
+    expect(s.sent).toEqual([{ text: TEXT86, inTurn: true }])
   })
 
   it.each(['on the screen', 'only through its report that it is asking'] as const)('a question that comes up as the text is still coming, %s: no further key', async (how) => {
