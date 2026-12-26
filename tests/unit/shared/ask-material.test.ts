@@ -44,9 +44,9 @@ describe('the material picked for a question', () => {
     for (const t of ASK_TRUTHS) for (const word of t.not ?? []) expect(askMaterial(t.q) ?? '', `${t.q}: ${word}`).not.toContain(word)
   })
 
-  it('counts the truths still waiting for words, exactly, and there are forty-one of them', () => {
+  it('counts the truths still waiting for words, exactly, and there are forty-four of them', () => {
     expect(ASK_TRUTHS.filter((t) => t.waits).length).toBe(WAITING)
-    expect(ASK_TRUTHS.length).toBe(41)
+    expect(ASK_TRUTHS.length).toBe(44)
   })
 
   it('is within its bound, for each of the truths and for a question that matches everything', () => {

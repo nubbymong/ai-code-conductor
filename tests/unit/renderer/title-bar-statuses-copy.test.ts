@@ -51,14 +51,14 @@ describe('the changelog entry', () => {
 describe('the Feature Guide and Ask Conductor', () => {
   it('Services says the Statuses button holds the groups, and when its part slides out', () => {
     const services = section('services')
-    expect(services).toContain('a Statuses button, just left of the theme toggle, holds them')
+    expect(services).toContain('A Statuses button, just left of the theme toggle, holds them')
     expect(services).toContain('only for Down, Degraded, Fallback, Not answering or Slow, never for Starting or Restarting')
     expect(services).toContain('An update keeps every group pinned; a new install starts with none pinned')
     expect(services).toContain('A setup page, Title bar statuses, asks once whether the groups are Hidden or Always shown, and Settings, General, Defaults has the same two choices under Theme')
   })
 
   it('the pages new after an update include Title bar statuses (the one-time pages are listed with it)', () => {
-    expect(section('shortcuts')).toContain('from 2.1.3-beta.40 one of them is Title bar statuses, which asks once whether the title bar\'s statuses are Hidden or Always shown (the same choice is in Settings, General, Defaults, under Theme)')
+    expect(section('shortcuts')).toContain('one of them is Title bar statuses, which asks once whether the title bar\'s statuses are Hidden or Always shown (the same choice is in Settings, General, Defaults, under Theme)')
     expect(section('troubleshooting')).toContain('question and the Title bar statuses page)')
   })
 

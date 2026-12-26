@@ -368,7 +368,7 @@ describe('the tour cards and the user guide: a Windows machine, and the preview 
     // The usual-path note, in the words the tab shows.
     // 2.1.3-beta.32 (lane L10): a tab's notices rise as a toast out of its status line (lane L19)
     // 2.1.3-beta.38 (the remote cutover): only a shape the helper cannot run yet takes it, and says so every time.
-    expect(knowledge).toContain('No remote tab takes the usual SSH path any more (from 2.1.3-beta.39): a saved shape the session helper cannot run starts nothing and says its state in its terminal and its toast, with the one action that mends it: Opens a shell, with Edit config, for a command that opens a shell as another user or on another machine; No password sign-in, with Edit config, or Update ssh, with Check, for a saved password the app cannot sign in with')
+    expect(knowledge).toContain('A saved shape the session helper cannot run starts nothing and says its state in its terminal and its toast, with the one action that mends it: Opens a shell, with Edit config, for a command that opens a shell as another user or on another machine; No password sign-in, with Edit config, or Update ssh, with Check, for a saved password the app cannot sign in with')
     expect(knowledge).not.toContain('With the preview on, a tab that takes the usual SSH path')
     // 2.1.3-beta.32 (lane L10): the Machines page as cards with a right bar (lane L6)
     expect(section('machines')).toContain('with its architecture. For a Linux machine, the card names the system and its version, as the machine\'s os-release file says it')

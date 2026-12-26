@@ -193,7 +193,7 @@ describe('app knowledge after P3.12', () => {
     expect(body('codex')).toMatch(/read from that session's own Codex account folder, never another account's/)
     expect(body('codex')).toMatch(/the Index transcripts switch in a Codex config's Session behaviour group turns it off for that config/)
     expect(body('codex')).toMatch(/A Codex session's GitHub Session Context reads its own conversation too/)
-    expect(body('pages')).toMatch(/Transcripts \(called Logs before 2\.1\.3\) is a list of your Claude and Codex conversations, with one open beside it and full-text search\. Its switch, Indexing \(called Logging before 2\.1\.3\), is in Settings, General, Transcripts\./)
+    expect(body('pages')).toMatch(/Transcripts \(called Logs in older versions\) is a list of your Claude and Codex conversations, with one open beside it and full-text search\. Its switch, Indexing \(called Logging in older versions\), is in Settings, General, Transcripts\./)
     expect(body('privacy')).toMatch(/reads Claude's and Codex's own transcript files locally/)
   })
   // 2.1.3-beta.40, lane LOGS40 PR 1: the Logs page (Transcripts since 2.1.3-beta.42) lists conversations; what it says is what is built.
@@ -825,7 +825,7 @@ describe('Insights for Codex, said where Ask Conductor reads it (P4.7)', () => {
 describe('Tokenomics says what it counts: this computer and the tabs on the machines added (TK3)', () => {
   const pages = () => APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'pages')!.body
   it('the Feature Guide: what is counted, as the header says; a session started outside the app on a machine is not, and is never said to be Not recorded', () => {
-    expect(pages()).toMatch(/Tokenomics counts the sessions on this computer and, from 2\.1\.3-beta\.44, the Claude Code and Codex tabs on the machines you added/)
+    expect(pages()).toMatch(/Tokenomics counts the sessions on this computer and the Claude Code and Codex tabs on the machines you added/)
     expect(pages()).toMatch(/Its header says This computer, or This computer and machines once usage of a machine is counted\. A session started on a machine outside the app is not counted\./)
     expect(pages()).not.toMatch(/SSH sessions[^.]*listed as Not recorded/)
     expect(pages()).toMatch(/Older usage, sessions run outside the app and sessions with no account profile are listed as Not recorded/)
@@ -1079,7 +1079,7 @@ describe('app knowledge after the 2.1.1-beta.3 sweep', () => {
     const c = body('codex')
     expect(c).not.toMatch(/can be used too, but the app never takes it in on its own/)
     expect(c).toMatch(/a Codex account is always one you add in the app/)
-    expect(c).toMatch(/Only 2\.1\.1-beta\.2 offered Use this sign-in/)
+    expect(c).toMatch(/An older version offered Use this sign-in/)
     expect(c).toMatch(/Replace this sign-in with a Codex account/)
     expect(c).toMatch(/Sign in again is not offered on it\./)
     expect(c).not.toMatch(/signs it in again in place/)
@@ -1963,8 +1963,8 @@ describe('the 2.1.3-beta.8 sweep', () => {
     // 2.1.3-beta.32 (lane L10): the update dialog's buttons are Keep running and Close all (lane L15)
     expect(sessions).toContain('Closing or updating with sessions open. The app asks first, under Close the app, or Update and restart for an update: a chip for each running session (its assistant\'s logo, its name and its machine\'s own name; counts by assistant and by machine when there are many), how many run and how many are kept, and Keep running, Close all and Cancel.')
     expect(sessions).toContain('At a quit, with Keep running, the Claude Code and Codex sessions stop and pick up their conversations at the next launch, except over SSH: an SSH Persistent session keeps running on its host and reconnects, and another SSH session stops and starts again then.')
-    expect(sessions).toContain('keep running through the update and come back in the same tabs (on Windows, the sessions the session helper holds)')
-    expect(sessions).toContain('the other Claude Code and Codex tabs on this computer restart and pick up their conversations')
+    expect(body('updates')).toContain('how many keep running through the update and come back in the same tabs')
+    expect(body('updates')).toContain('The other Claude Code and Codex tabs on this computer restart and pick up their conversations')
     // 2.1.3-beta.32 (lane L10): the update dialog's buttons are Keep running and Close all (lane L15)
     expect(sessions).toContain('A tab that reads Not started (its provider is off, or its start was refused) runs nothing: it comes back as it is, at an update and at a quit alike, and Close all has nothing to end in it.')
     // Fix round 4: only a transient tab is never saved (a local sign-in tab
@@ -1973,16 +1973,16 @@ describe('the 2.1.3-beta.8 sweep', () => {
     expect(sessions).not.toMatch(/sign-in or install tab/)
     // Fix round 4: an update made with the resume prompt unanswered saves the
     // tabs it offers unmarked, so the next start asks.
-    expect(sessions).toContain('A quit, a crash, or the same version starting again still asks with the Resume sessions window. So does the start after an update made while that window was still unanswered: the sessions it offered are saved with the rest, and nobody has said whether to open them.')
+    expect(body('updates')).toContain('A quit, a crash, or the same version starting again still asks with the Resume sessions window.')
     // Fix round 5: the mark is written by the version updated FROM, and
     // 2.1.3-beta.27 and earlier write none, so the first update onto this
     // build still asks once. Every surface that says an update asks nothing
     // in the Feature Guide names that start.
-    expect(sessions).toContain('So does the start after an update from 2.1.3-beta.27 or earlier, once: the version you update from marks the tabs it saves, and those versions do not.')
-    expect(body('accounts')).toContain('each session carries on as it was, on the account it was on. An update from 2.1.3-beta.27 or earlier still asks, once, as opening the app again does.')
+    expect(body('updates')).toContain('after an update from an older version that does not mark the tabs it saves.')
+    expect(body('accounts')).toContain('each session carries on as it was, on the account it was on.')
     // 2.1.3-beta.32 (lane L10): the update dialog's buttons are Keep running and Close all (lane L15)
     expect(sessions).toContain('Close all ends every session and closes its tab')
-    expect(sessions).toContain('each session carries on as it was, on the account it was on.')
+    expect(body('updates')).toContain('each session carries on as it was, on the account it was on.')
     expect(body('accounts')).toContain('each session carries on as it was, on the account it was on.')
     expect(body('machines')).toContain('The new version reopens your tabs by itself, with nothing asked, once the pages that decide how a session starts are done (the release notes come after the sessions are back), and each kept session waits for its tab however long those pages stay open.')
     expect(body('machines')).toContain('If the new version asks with the Resume sessions window instead (an update made while that window was still unanswered, or an update from 2.1.3-beta.27 or earlier), a kept session whose tab is not restored within five minutes of the new version opening is ended.')
@@ -2154,7 +2154,7 @@ describe('the 2.1.3-beta.10 sweep', () => {
     expect(s).toContain("A prompt button sends its text to the session's Claude Code or Codex, by one rule on this computer and over SSH: the text goes in first, and Enter follows about a third of a second later as a key of its own.")
     // 2.1.3-beta.32 (lane L10): a tab's notices rise as a toast out of its status line (lane L19)
     // 2.1.3-beta.42 (#853): a prompt goes into a working Codex too, so the sentence that said it waited for the empty prompt is gone.
-    expect(s).toContain("On Codex the prompt goes in at Codex's empty prompt, and from 2.1.3-beta.42 while Codex works too, into the running turn")
+    expect(s).toContain("On Codex the prompt goes in at Codex's empty prompt, and while Codex works too, into the running turn")
     expect(s).toContain('On Windows, where the session was started with a Codex older than 0.174.0 or one the app does not know, a prompt that holds a digit, a tab or a line break waits for the turn to end and is sent then: the toast says Waiting for Codex, then Prompt sent.')
     // 2.1.3-beta.44: such a prompt is sent, so the section sends nobody to a known issue about it.
     expect(s).not.toContain('for a prompt that starts with /')
@@ -3740,7 +3740,7 @@ describe('2.1.3-beta.38: the Agent tools page', () => {
 
   it('the Services card names the MCP server row\'s Port, Up and Restarts, and says what the services do is in app.log, with no log on the page', () => {
     const s = body('services')
-    expect(s).toContain('The MCP server row keeps Port, Up (since its last start) and Restarts (its relaunches that worked).')
+    expect(s).toContain('The MCP server row keeps Port, Up (after its last start) and Restarts (its relaunches that worked).')
     expect(s).toContain("What the services do (starts, failures with their reason, restarts, a helper's first report and its reports gone or back) is in app.log, not on this page.")
     // #849: the Services page's event log, PTY integrity and Session Watchdog blocks and Show log went.
     expect(s).not.toMatch(/Show log|Event log|PTY integrity|Session Watchdog's list/)
@@ -3941,8 +3941,8 @@ describe('a tab on a machine and its conversation (2.1.3-beta.42, PARI42 PR 4)',
   })
 
   it('says Pick one and Restart and pick a conversation work on a machine for both assistants, kept there or not', () => {
-    expect(all).toContain('A session on another machine offers the same choice for Claude Code and Codex alike, kept there or not (from 2.1.3-beta.42): Restart then ends the assistant there first and opens its own list there')
-    expect(all).toContain('Conversation not found is said by a Claude Code tab on this computer, or a tab running Claude Code or Codex on a machine (from 2.1.3-beta.42)')
+    expect(all).toContain('A session on another machine offers the same choice for Claude Code and Codex alike, kept there or not: Restart then ends the assistant there first and opens its own list there')
+    expect(all).toContain('Conversation not found is said by a Claude Code tab on this computer, or a tab running Claude Code or Codex on a machine,')
     // Review of PARI42 PR 4: a plain Restart on a machine carries no pick and says the word, so the status line's list is a local tab's.
     expect(all).toContain('A tab on this computer that you restart from its status line opens that list instead.')
     expect(all).not.toContain('A tab you restart from its status line opens that list instead.')
@@ -3951,7 +3951,7 @@ describe('a tab on a machine and its conversation (2.1.3-beta.42, PARI42 PR 4)',
   
 
   it('says the dialogs name the SSH session a machine does not keep as one that picks up its conversation', () => {
-    expect(all).toContain('one its machine does not keep restarts and picks up its conversation, another SSH session restarts')
+    expect(all).toContain('one its machine does not keep, and any other SSH session, restarts')
   })
 
   it('What\'s New of 2.1.3-beta.42 says the three changes, once each, in plain words', () => {
@@ -4014,7 +4014,7 @@ describe('2.1.3-beta.44: the texts on signing in on a machine name the setup tok
     expect(all()).not.toContain('signs in on a machine one way')
     expect(all()).toContain('A Claude Code account has a second way, a setup token (a preview): on a machine ticked for it, its sessions start on the token, with no sign-in there (Setup token says which configs take none).')
     expect(all()).toContain('as a Claude Code config does where no setup token signs its account in there;')
-    expect(all()).toContain('Setup token (from 2.1.3-beta.44, Claude Code accounts, a preview):')
+    expect(all()).toContain('Setup token (Claude Code accounts, a preview):')
   })
 
   it('says which account a new tab on a machine starts on, and when nothing starts', () => {

@@ -17,15 +17,18 @@ const words = (s: string): number => s.split(/\s+/).filter(Boolean).length
 // Only these two topics may name a test build or say "since": what a fault or an update did before.
 const MAY_NAME_A_BUILD = new Set(['known-issues', 'updates'])
 const A_BUILD = /\d+\.\d+\.\d+-(?:beta|rc)\.\d+|\bbeta\.\d+|\bsince\b/i
+// Words the screen or the log itself writes, and the usage lane's pace sentence: they keep their
+// "since".
+const WRITTEN = /No reading since reset|No answer since|Errors since the last report|\bsince:|10 minutes have passed since its last reading/g
 
 // Each word with the change that took the thing away. A sentence that holds one says the app has
 // something it does not have.
+// tmux is not on this list: a tab an older version left running still says Under tmux on screen.
 const GONE: ReadonlyArray<{ word: RegExp; change: string }> = [
   { word: /\bguided tour\b|\bthe tour\b|\btake the tour\b/i, change: 'the Feature Guide replaced the tour' },
   { word: /\bthe Reference\b/, change: 'the Feature Guide replaced the Reference and its search' },
   { word: /\bhelper switch(?:es)?\b|\bturn the (?:session )?helper (?:on|off)\b|\bwith the session helper (?:on|off)\b|\bwith the helper (?:on|off)\b/i, change: 'every terminal is held, with no switch' },
   { word: /\busual SSH path\b/i, change: 'every SSH tab goes through the session helper' },
-  { word: /(?<!Under )\btmux\b/, change: 'only a tab that says Under tmux is called so' },
   { word: /\bPTY\b/, change: 'not a word of the screen' },
 ]
 
@@ -48,12 +51,12 @@ describe('no topic but the known issues and the updates names a test build or sa
   for (const s of topics) {
     if (MAY_NAME_A_BUILD.has(s.id)) continue
     it(s.id, () => {
-      const hit = paragraphs(s.id).map((p) => A_BUILD.exec(p)).find(Boolean)
+      const hit = paragraphs(s.id).map((p) => A_BUILD.exec(p.replace(WRITTEN, ''))).find(Boolean)
       expect(hit?.input.slice(Math.max(0, (hit?.index ?? 0) - 60), (hit?.index ?? 0) + 60)).toBeUndefined()
     })
   }
   it('no topic writes a number of the version that is being built', () => {
-    const hits = topics.filter((s) => /\b2\.1\.3\b|\b2\.2\.0\b/.test(s.body)).map((s) => s.id)
+    const hits = topics.filter((s) => /\b2\.1\.3\b(?!-beta)|\b2\.2\.0\b/.test(s.body)).map((s) => s.id)
     expect(hits).toEqual([])
   })
 })
