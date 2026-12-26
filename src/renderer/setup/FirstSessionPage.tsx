@@ -2,7 +2,8 @@
 // assistants that are ready. Start is held until the folder is there and an assistant is chosen; its line speaks of
 // the folder, or says to choose where the chosen assistant is no longer ready (with none ready at all the flow goes
 // back to the assistants). The first ready one is chosen only while the person has chosen none. What Start makes is a
-// saved config like any other (first-session-config.ts), and the flow starts it.
+// saved config like any other (first-session-config.ts), and the flow starts it. A save of who is on that was refused is
+// said here, and Start tries it again.
 import React, { useEffect, useRef, useState } from 'react'
 import { HarnessGlyph } from '../components/sidebar/Badges'
 import { SetupPage } from './SetupPage'
@@ -27,9 +28,12 @@ export interface FirstSessionPageProps {
   steps: number
   onBack?: () => void
   onStart: (choice: { folder: string; providerId: string }) => void | Promise<void>
+  /** The words of a save of who is on that was refused. */
+  problem?: string
+  onRetry?: () => void
 }
 
-export function FirstSessionPage({ assistants, step, steps, onBack, onStart }: FirstSessionPageProps) {
+export function FirstSessionPage({ assistants, step, steps, onBack, onStart, problem, onRetry }: FirstSessionPageProps) {
   const [folder, setFolder] = useState('')
   /** Whether the folder typed is there; null until that is known. */
   const [there, setThere] = useState<boolean | null>(null)
@@ -73,6 +77,7 @@ export function FirstSessionPage({ assistants, step, steps, onBack, onStart }: F
   /** Start pressed while it is held: where the folder is the reason, its line is said at once, as a warning, and the
    *  field takes the focus. */
   const why = () => {
+    if (problem) onRetry?.()
     const reason = !value ? FOLDER_WANTED : there === false ? FOLDER_ABSENT : null
     if (!reason) { if (toChoose) setAsked(true); return }
     setAsked(true)
@@ -137,6 +142,7 @@ export function FirstSessionPage({ assistants, step, steps, onBack, onStart }: F
         </div>
       </div>
       <p className={asked ? 'setup-fs-why why-on' : 'setup-fs-why'} id="setup-first-why" role="status" data-testid="setup-first-why" style={shown ? undefined : { visibility: 'hidden' }}>{shown}</p>
+      {problem && <p className="setup-problem" role="alert" data-testid="setup-first-problem">{problem}</p>}
     </SetupPage>
   )
 }

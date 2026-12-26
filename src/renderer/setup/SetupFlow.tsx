@@ -49,8 +49,15 @@ export function SetupFlow({ onDone }: { onDone: () => void }) {
 
   const savePage = useCallback(() => saveSetupPage(page), [page])
 
+  /** The words of the last refused save, said on the last page. */
+  const [saveProblem, setSaveProblem] = useState<string>()
+
   /** Who is on, from what is ready now. */
-  const saveWho = () => saveSwitchedOn(assistants.rows.map((x) => x.id), new Set(assistants.ready), underWayIds(assistants.rows), unansweredIds(assistants.rows))
+  const saveWho = async () => {
+    const r = await saveSwitchedOn(assistants.rows.map((x) => x.id), new Set(assistants.ready), underWayIds(assistants.rows), unansweredIds(assistants.rows))
+    setSaveProblem(r.ok ? undefined : r.message)
+    return r
+  }
 
   // The last page offers only an assistant that is ready and on: one that became ready after page one saved who is on
   // is switched on when the page is reached.
@@ -103,7 +110,7 @@ export function SetupFlow({ onDone }: { onDone: () => void }) {
     case 'first': return (
       <FirstSessionPage
         assistants={assistants.rows.filter((r) => r.view.state === 'ready' && r.on).map((r) => ({ id: r.id, name: r.name, account: r.signedInAs ?? 'Signed in' }))}
-        step={nav.step} steps={nav.steps} onBack={nav.onBack} onStart={start}
+        step={nav.step} steps={nav.steps} onBack={nav.onBack} onStart={start} problem={saveProblem} onRetry={() => { void saveWho() }}
       />
     )
   }
