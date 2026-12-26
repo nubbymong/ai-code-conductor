@@ -15,6 +15,7 @@ on the right, the changed parts ringed. It is for a person to look at, not a gat
 with 2 where it could not compare.
 """
 import argparse
+import contextlib
 import io
 import json
 import os
@@ -277,6 +278,27 @@ def words_test(folder):
     assert '2 step(s) to look at again, 1 with small differences only, 1 the same (of 4)' in said, said
 
 
+def refusals_test(folder, whole):
+    """What cannot be compared says so and ends with 2: a folder with no pack, a file that is no pack, and a pack cut
+    short at its start, in its header and in its last picture."""
+    with open(whole, 'rb') as f:
+        data = f.read()
+    for k, broken in enumerate([None, b'no pack at all, only words', data[:8], data[:10], data[:40], data[:-1]]):
+        cut_folder = os.path.join(folder, 'cut-%d' % k)
+        os.makedirs(cut_folder)
+        if broken is not None:
+            with open(os.path.join(cut_folder, os.path.basename(whole)), 'wb') as f:
+                f.write(broken)
+        said = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(said):
+                main([cut_folder, cut_folder])
+            code = 0
+        except SystemExit as end:
+            code = end.code
+        assert code == 2 and said.getvalue().startswith('could not compare: '), (k, code, said.getvalue())
+
+
 def self_test():
     """Two takes of a made-up feature. One step is reached the other way round in the second take, so its picture is built
     from other layers: it must not count. One changes in one place, one is new, one is gone, and a pack is only in the
@@ -310,6 +332,7 @@ def self_test():
         with Image.open(os.path.join(out, 'made-up-dark.png')) as drawn:
             assert drawn.width == 2 * WIDTH + 10
         words_test(os.path.join(folder, 'words'))
+        refusals_test(folder, os.path.join(old, 'packs', 'made-up-dark.pack'))
     print('self-test: ok')
 
 
