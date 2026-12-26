@@ -57,6 +57,16 @@
         "whole"
       ],
       "rest": "after",
+      "shows": [
+        {
+          "file": "src/renderer/components/ExcalidrawModal.tsx",
+          "sketch": "rectangle"
+        },
+        {
+          "file": "src/renderer/components/ExcalidrawModal.tsx",
+          "sketch": "red"
+        }
+      ],
       "acts": [
         {
           "do": "press",
