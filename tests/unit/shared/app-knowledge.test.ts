@@ -3981,6 +3981,8 @@ describe('the first start is told once, as the one short setup does it', () => {
     expect(all).not.toMatch(/Use Codex only|Which assistants will you use\?|first setup screen|Setup's first step|Choosing Codex during setup/)
     expect(all).not.toMatch(/A setup page, Title bar statuses|one of them is Title bar statuses|Title bar statuses page|first-run Review page|first-run setup terminal/)
     expect(all).not.toMatch(/setup stays on that step|setup says so|Claude CLI Setup|The folders page|Stop it and continue|right after first setup|If the app stops during setup|First setup checks/)
+    // An update no longer opens pages of its own for what is new: the release notes, and the Machines page where one is due.
+    expect(all).not.toMatch(/pages that are new (after|since) your version/)
     expect(body('providers')).toContain("The app data folder holds the app's settings, configs and transcript index.")
     expect(body('known-issues')).toContain('The setup page What the app keeps can say a folder could not be saved')
     expect(all).toContain("as do, beside the app's name in their top bar, the setup's pages, the release notes page and the one-time pages shown after an upgrade, which cover the title bar too.")
