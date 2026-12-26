@@ -3839,6 +3839,7 @@ describe('the #509 follow-up: no renewal, one slow background check of idle acco
     expect(a).toContain('Refresh, on a card and in its details (with an old reading, or none since its reset), reads that one account now: at most once a minute, never while a rate limit holds its host, and never renewing a sign-in')
     // 2.1.3-beta.45 (#904): an old reading says its age and can be read again.
     expect(a).toContain('Once that reading is more than 6 hours old, its card says the age where the hours to the reset sit')
+    expect(a).toContain('A run the app makes itself on an account with no session open (a Codex or Claude code review, an Ask Conductor answer in place, a Sentinel analysis, a cloud agent, an Insights report) makes that account due at once')
   })
 
   it('the app renews no sign-in, and a lapsed account is shown as an estimate', () => {

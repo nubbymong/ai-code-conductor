@@ -157,6 +157,8 @@ export interface HarnessOpts {
   readOwnerOnly?: (dirs: readonly string[]) => Promise<ReadonlyArray<{ dir: string; ok: boolean; detail?: string }>>
   /** Running sessions that hold no account lease, per provider (Claude's). */
   unleasedSessions?: (providerId: ProviderId) => number
+  /** A review or background run on an account ended (#904). */
+  runEnded?: (account: { accountId: string; profileId?: string }) => void
   /** The Claude reviewer's ports (WP2 5b): absent, Claude has no launch. */
   claudeReview?: ClaudeReviewPorts
   /** Awaited at the start of every Codex CLI discovery (WP2 6g): a test
@@ -378,6 +380,7 @@ export async function harness(o: HarnessOpts = {}) {
     reconcileLegacy: async () => { await store.reconcileLegacy(claudeLegacy) },
     ...(o.legacyRecordInUse ? { legacyRecordInUse: o.legacyRecordInUse } : {}),
     ...(o.unleasedSessions ? { unleasedSessions: o.unleasedSessions } : {}),
+    ...(o.runEnded ? { runEnded: o.runEnded } : {}),
     ...(o.usageReads ? { usageReads: o.usageReads } : {}),
     ...(o.registrySettled ? { registrySettled: o.registrySettled } : {}),
     ...(o.bringSettings ? { bringSettings: o.bringSettings } : {}),

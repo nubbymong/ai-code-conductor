@@ -436,3 +436,122 @@ describe('a read made outside the turns, and the turn hook', () => {
     checker.stop()
   })
 })
+
+// 2.1.3-beta.45 (#904): a run of the app's own (a code review, another run
+// with no session) used the account, so it is due for a read at once, by the
+// checker's own rules.
+describe('a run of the app\'s own ended', () => {
+  /** A checker past its first turn, idle, with the one account's reading `age` old. */
+  async function idleWith(age: number, ids: string[] = ['a']) {
+    const r = rig([])
+    r.checker.start()
+    await vi.advanceTimersByTimeAsync(FIRST_CHECK_DELAY_MS + 3 * MIN)
+    r.candidates.value = ids
+    for (const id of ids) r.readings.set(id, Date.now() - age)
+    return r
+  }
+
+  it.each([[HOUR], [72 * HOUR]])('with a reading %i ms old, it is read at once', async (age) => {
+    const r = await idleWith(age)
+    const ended = Date.now()
+    r.checker.markRan('a')
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(r.starts).toEqual([{ id: 'a', at: ended + 1_000 }])
+    await vi.advanceTimersByTimeAsync(2 * HOUR)
+    expect(r.starts).toHaveLength(1)
+    r.checker.stop()
+  })
+
+  it('with a reading 5 minutes old, not before 10 minutes from it', async () => {
+    const r = await idleWith(5 * MIN)
+    const read = r.readings.get('a')!
+    r.checker.markRan('a')
+    await vi.advanceTimersByTimeAsync(5 * MIN - 1)
+    expect(r.starts).toHaveLength(0)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(r.starts).toEqual([{ id: 'a', at: read + CHECK_SPACING_MS }])
+    r.checker.stop()
+  })
+
+  it('three runs within a minute: one read at once, and one after the spacing, not one each', async () => {
+    const r = await idleWith(HOUR)
+    r.checker.markRan('a')
+    await vi.advanceTimersByTimeAsync(20_000)
+    r.checker.markRan('a')
+    await vi.advanceTimersByTimeAsync(20_000)
+    r.checker.markRan('a')
+    await vi.advanceTimersByTimeAsync(2 * HOUR)
+    expect(r.starts).toHaveLength(2)
+    expect(r.starts[1].at - r.starts[0].at).toBe(CHECK_SPACING_MS)
+    r.checker.stop()
+  })
+
+  it('goes before accounts that are only old, and is shown so in the queue', async () => {
+    const r = await idleWith(30 * HOUR, ['old', 'ran'])
+    r.readings.set('ran', Date.now() - HOUR)
+    r.checker.markRan('ran')
+    expect(r.checker.queueNow().get('ran')!.nextCheckAt).toBeLessThan(r.checker.queueNow().get('old')!.nextCheckAt)
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(r.starts.map((x) => x.id)).toEqual(['ran'])
+    await vi.advanceTimersByTimeAsync(CHECK_SPACING_MS)
+    expect(r.starts.map((x) => x.id)).toEqual(['ran', 'old'])
+    r.checker.stop()
+  })
+
+  it('never sooner than a failed read\'s interval, never a refused sign-in, and not while the host is paused', async () => {
+    const r = await idleWith(HOUR, ['a'])
+    const t = Date.now()
+    r.checker.noteCheck('a', 'failed', t)
+    r.checker.markRan('a')
+    await vi.advanceTimersByTimeAsync(IDLE_CHECK_INTERVAL_MS - MIN)
+    expect(r.starts).toHaveLength(0)
+    r.checker.noteCheck('a', 'refused', Date.now())
+    r.checker.markRan('a')
+    await vi.advanceTimersByTimeAsync(2 * IDLE_CHECK_INTERVAL_MS)
+    expect(r.starts).toHaveLength(0)
+    r.signIns.set('a', Date.now())
+    await vi.advanceTimersByTimeAsync(CHECK_SPACING_MS)
+    expect(r.starts).toHaveLength(1)
+    r.readings.set('a', Date.now() - HOUR)
+    r.pausedUntil.value = Date.now() + HOUR
+    r.checker.markRan('a')
+    await vi.advanceTimersByTimeAsync(HOUR - MIN)
+    expect(r.starts).toHaveLength(1)
+    await vi.advanceTimersByTimeAsync(2 * MIN)
+    expect(r.starts).toHaveLength(2)
+    r.checker.stop()
+  })
+
+  it('an account that is not one to read (off, signed out, in use) is not read', async () => {
+    const r = await idleWith(HOUR)
+    r.candidates.value = []
+    r.checker.markRan('a')
+    await vi.advanceTimersByTimeAsync(2 * HOUR)
+    expect(r.starts).toHaveLength(0)
+    r.checker.stop()
+  })
+
+  it('hands the check when the run ended, once', async () => {
+    const seen: Array<number | undefined> = []
+    const checker = new UsageChecker({ candidates: () => ['a'], lastReadingAt: () => Date.now() - HOUR, pausedUntil: () => null, check: async (_id, ran) => { seen.push(ran); return 'ok' } })
+    checker.start()
+    await vi.advanceTimersByTimeAsync(FIRST_CHECK_DELAY_MS)
+    const ended = Date.now()
+    checker.markRan('a')
+    await vi.advanceTimersByTimeAsync(CHECK_SPACING_MS + 1_000)
+    checker.stop()
+    expect(seen.filter((x) => x !== undefined)).toEqual([ended])
+  })
+
+  it('a run that ended before the first turn does not bring it forward', async () => {
+    const r = rig(['a'])
+    r.readings.set('a', Date.now() - HOUR)
+    r.checker.start()
+    r.checker.markRan('a')
+    await vi.advanceTimersByTimeAsync(FIRST_CHECK_DELAY_MS - 1)
+    expect(r.starts).toHaveLength(0)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(r.starts).toHaveLength(1)
+    r.checker.stop()
+  })
+})

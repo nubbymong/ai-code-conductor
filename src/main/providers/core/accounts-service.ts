@@ -100,6 +100,10 @@ export interface AccountsServiceDeps {
    *  as the provider's own surface refuses it (design 5.3, WP1.16). A
    *  throw counts as in use (fail closed). */
   legacyRecordInUse?: (providerId: ProviderId, legacyId: string) => boolean
+  /** A review or background run on an account ended, however it ended: it
+   *  used the account's allowance with no session open (#904). The program's
+   *  own id goes with it for an account its own list mirrors. */
+  runEnded?: (account: { accountId: string; profileId?: string }) => void
   log?: (message: string) => void
   /** Brings the user's own settings of the program into an account before a program starts in it here (ADR-068):
    *  main's one reader and writer of that file. `leftOut`: the choices the user turned off for the account. Absent:
@@ -552,6 +556,11 @@ export class AccountsService {
   constructor(private readonly deps: AccountsServiceDeps) {
     this.currentStore()
     deps.leases.subscribe(() => this.changed())
+    deps.leases.subscribeReleased((lease) => {
+      if (lease.kind !== 'review' && lease.kind !== 'background') return
+      const profileId = this.currentStore()?.current()?.legacyLinks.find((l) => l.accountId === lease.accountId)?.legacyId
+      this.deps.runEnded?.({ accountId: lease.accountId, ...(profileId !== undefined ? { profileId } : {}) })
+    })
   }
 
   /** The registry for the current resources directory, subscribed once per

@@ -43,7 +43,8 @@ import {
 
 import { startStatuslineWatcher, healGlobalStatusline } from './session-signals/status-file'
 import { setTranscriptPathSink, setStatuslineUsageSink, setStatuslineModelSink } from './session-signals/status'
-import { recordLiveUsageForSession, setClaudeAccountDataAllowed, setClaudeSignInProblem, setClaudeSignInProblems, setLiveUsageTranscriptProfile, setLiveUsageSessionReports, setProviderUsageSource, startAccountUsageChecker, stopAccountUsageChecker } from './usage/account-usage'
+import { recordLiveUsageForSession, setClaudeAccountDataAllowed, setClaudeSignInProblem, setClaudeSignInProblems, setLiveUsageTranscriptProfile, setLiveUsageSessionReports, setProviderUsageSource, startAccountUsageChecker, stopAccountUsageChecker, markRunUsed } from './usage/account-usage'
+import { setRunEndedListener } from './usage/run-ended'
 import { pruneRemovedAccountsUsage, setUsageCheckerTurnHook, setUsageRepairBuild } from './usage/account-usage'
 import { throwawayExpiryTurn, type ThrowawayExpiryDeps, type ThrowawayRegistryAccount } from './throwaway-expiry'
 import { localDay } from '../shared/account-types'
@@ -1913,6 +1914,8 @@ if (!gotTheLock) {
     setUsageRepairBuild(runningBuild())
     pruneRemovedAccountsUsage()
     startAccountUsageChecker()
+    // A run of the app's own that used an account with no session open makes it due for a read (#904).
+    setRunEndedListener(markRunUsed)
     startStatuslineWatcher(getWindow)
 
     // Start polling each provider's public status page, only while it is on;

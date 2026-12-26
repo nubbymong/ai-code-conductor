@@ -56,6 +56,7 @@ import { UsageChecker, IDLE_CHECK_INTERVAL_MS, type CheckOutcome, type CheckSche
 import { USAGE_DETAIL_RENEWING, USAGE_DETAIL_NOT_SIGNED_IN, USAGE_DETAIL_DUPLICATE, USAGE_DETAIL_WRONG_ACCOUNT, USAGE_DETAIL_NO_READING, usageSignInProblem, type UsageSignInProblem, type AccountUsage, type UsageBucket, type CreditsInfo, type UsageRefreshOutcome, type UsageRefreshRequest, type UsageRefreshResult } from '../../shared/usage-types'
 import type { ProviderAccountUsageView } from '../../shared/providers'
 import { newestReadingAt, noReadingSinceReset, oldReading, withWindowTime } from '../../shared/usage-labels'
+import type { RunAccount } from './run-ended'
 import { judgedBucket } from '../../shared/sentinel-account-pick'
 import { isValidProfileId } from '../../shared/profile-id'
 import { isOpaqueId } from '../../shared/providers/ids'
@@ -1569,13 +1570,14 @@ function providerCandidates(): string[] {
 /** One check of another provider's idle account: nothing while its own pause
  *  holds; a reading resets its back-off; any failure pauses its reads on
  *  the back-off ladder (15 minutes doubling to 4 hours), never retried at
- *  once, and the card keeps its last reading with its time. */
-async function checkProviderOne(accountId: string): Promise<CheckOutcome> {
+ *  once, and the card keeps its last reading with its time. A check a run
+ *  made due (`ranAt`) reads unless a session's reading is newer than the run. */
+async function checkProviderOne(accountId: string, ranAt?: number): Promise<CheckOutcome> {
   const src = providerUsageSource
   if (!src) return 'skipped'
   if (usageHostPauses.pausedUntil(PROVIDER_USAGE_HOST) !== null) return 'paused'
   let r: 'ok' | 'skipped' | 'transient' | 'failed'
-  try { r = await src.read(accountId, IDLE_CHECK_INTERVAL_MS) } catch { r = 'failed' }
+  try { r = await src.read(accountId, ranAt === undefined ? IDLE_CHECK_INTERVAL_MS : Math.max(0, Date.now() - ranAt)) } catch { r = 'failed' }
   if (r === 'ok') { usageHostPauses.succeeded(PROVIDER_USAGE_HOST); return 'ok' }
   if (r === 'skipped') return 'skipped'
   providerReadFailed(r)
@@ -1606,7 +1608,7 @@ function checkerOf(): UsageChecker {
         try { return providerUsageSource?.lastReadingAt(providerAccountOf(id)) ?? null } catch { return null }
       },
       signInChangedSince: (id, at) => !isProviderEntry(id) && signInChangedSince(id, at),
-      check: (id) => (isProviderEntry(id) ? checkProviderOne(providerAccountOf(id)) : checkOne(id)),
+      check: (id, ranAt) => (isProviderEntry(id) ? checkProviderOne(providerAccountOf(id), ranAt) : checkOne(id)),
       // Every Claude Code account reads from one host, and another
       // provider's from its own: each pause holds only its own accounts.
       pausedUntil: (id) => usageHostPauses.pausedUntil(isProviderEntry(id) ? PROVIDER_USAGE_HOST : USAGE_HOST),
@@ -1614,6 +1616,14 @@ function checkerOf(): UsageChecker {
     })
   }
   return checker
+}
+
+/** A run of the app's own used an account with no session and ended (#904,
+ *  run-ended.ts): it is due for the background read, by the checker's rules.
+ *  An account the program's own list mirrors is read by that list's id. */
+export function markRunUsed(account: RunAccount): void {
+  if (account.profileId) checkerOf().markRan(account.profileId)
+  else if (account.accountId) checkerOf().markRan(PROVIDER_ID_PREFIX + account.accountId)
 }
 
 /** Start the background checker (main, once the status line sink is wired),
