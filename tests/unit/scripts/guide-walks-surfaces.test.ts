@@ -8,7 +8,7 @@
  *
  * No browser and no app: every page is a few functions that answer as told.
  */
-import { describe, it, expect, afterEach } from 'vitest'
+import { describe, it, expect, afterEach, vi } from 'vitest'
 import { mkdtempSync, mkdirSync, rmSync } from 'fs'
 import { tmpdir } from 'os'
 import { join, resolve } from 'path'
@@ -22,6 +22,7 @@ const { camera, recordWalk, met, stageEnv } = req('./record.cjs') as {
   met: (page: unknown, expect: unknown) => Promise<boolean>
   stageEnv: (root: string, walk?: unknown) => Record<string, string | undefined>
 }
+const surfaces = req('./lib/surfaces.cjs') as { webPageOf: (page: unknown) => Promise<unknown> }
 const privateText = req('./lib/private-text.cjs') as { reader: (page: () => unknown) => { read: () => Promise<void>; text: () => string; unread: () => string[] } }
 
 type Shot = { format: string; clip?: { x: number; y: number; width: number; height: number; scale: number } }
@@ -101,6 +102,29 @@ describe('a web page in a session, in the picture', () => {
       return { ...c, newCDPSession: async (p: unknown) => (p === w.page ? c.newCDPSession(p) : { send: async () => { throw new Error('cdpSession.send: Target page, context or browser has been closed') } }) }
     }
     const cam = await camera(w.page, null)
+    expect(String(await cam[kind]())).toBe(kind === 'still' ? 'window as webp' : 'window as jpeg')
+    expect(w.laid).toEqual([])
+  })
+
+  // The app takes the native view away while anything of its own is over the
+  // pane, and a view taken away gives no picture.
+  it.each([['nothing', true], ['a dialog of the app’s', false]])('with %s over the pane: on the screen %s', async (top, shown) => {
+    const el = { checkVisibility: () => true, getBoundingClientRect: () => BOX, contains: (n: unknown) => n === el }
+    vi.stubGlobal('document', { querySelector: () => el, elementFromPoint: () => (top === 'nothing' ? el : {}) })
+    const page = { context: () => ({ pages: () => [page, other(WEB)] }), evaluate: async (fn: (arg: unknown) => unknown, arg: unknown) => fn(arg) }
+    expect(!!(await surfaces.webPageOf(page))).toBe(shown)
+    vi.unstubAllGlobals()
+  })
+
+  // A view taken away a moment ago may never answer: the run must not stand.
+  it.each(['still', 'quick'] as const)('gives no picture of itself: the %s picture is the window’s alone', async (kind) => {
+    const w = window_([other(WEB)], BOX)
+    const context = w.page.context
+    w.page.context = () => {
+      const c = context()
+      return { ...c, newCDPSession: async (p: unknown) => (p === w.page ? c.newCDPSession(p) : { send: () => new Promise<{ data: string }>(() => {}) }) }
+    }
+    const cam = await camera(w.page, null, { otherMs: 30 })
     expect(String(await cam[kind]())).toBe(kind === 'still' ? 'window as webp' : 'window as jpeg')
     expect(w.laid).toEqual([])
   })
