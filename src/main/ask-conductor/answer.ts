@@ -7,8 +7,9 @@
 //
 // One question at a time. A run ends at ASK_RUN_MS, or at once on Cancel, with
 // everything it started. The account's launch and the folder are given back
-// only once that has ended; while ASK_UNFINISHED_MAX runs are not over yet,
-// no other is started. Nothing of a question or an answer is written to
+// only once that has ended; a launch that arrives after the run was stopped is
+// given back then. While ASK_UNFINISHED_MAX runs are not over yet, no other is
+// started. Nothing of a question or an answer is written to
 // the log or to a file.
 //
 // Which assistant runs it is Ask Conductor's own rule (`assistant`); nothing
@@ -71,6 +72,14 @@ function runReason(message: string): AskFail {
   return 'no-answer'
 }
 
+/** Settles with null when `signal` aborts, or at once when it already has. */
+function stopped(signal: AbortSignal): Promise<null> {
+  return new Promise((resolve) => {
+    if (signal.aborted) resolve(null)
+    else signal.addEventListener('abort', () => resolve(null), { once: true })
+  })
+}
+
 /** The answer as plain characters, or null when there is none. */
 function answerText(text: string): string | null {
   const clean = removeSpoofableText(text.slice(0, ASK_ANSWER_MAX * 2)).trim().slice(0, ASK_ANSWER_MAX)
@@ -89,14 +98,22 @@ export function createAskAnswers(deps: AskAnswerDeps): AskAnswers {
     const failed = (reason: AskFail): AskAnswer => ({ ok: false, reason: late ? 'no-answer' : stop.signal.aborted ? 'cancelled' : reason })
     let release: (() => void) | null = null
     let folder: string | null = null
-    let kill: Promise<void> | undefined
+    /** What the run is not over until: what the program left, or a launch still on its way. */
+    let pending: Promise<void> | undefined
     try {
       const providerId = deps.assistant()
       const review = providerId ? deps.review(providerId) : null
       if (!providerId || !review) return failed('no-assistant')
       const accounts = deps.accounts()
       if (!accounts) return failed('no-answer')
-      const prepared = await accounts.prepareLaunch({ kind: 'review', providerId, ownerId: `ask:${++count}`, remote: false })
+      const launch = accounts.prepareLaunch({ kind: 'review', providerId, ownerId: `ask:${++count}`, remote: false })
+      // A launch takes no signal, so the run does not wait for it once it is stopped.
+      const prepared = await Promise.race([launch, stopped(stop.signal)])
+      if (prepared === null) {
+        // One that arrives later is given back; the run is not over until then.
+        pending = launch.then((late) => { if (late.ok) release = () => late.lease.release() }, () => {})
+        return failed('cancelled')
+      }
       if (!prepared.ok) return failed(LAUNCH_REASON[prepared.code] ?? 'no-answer')
       release = () => prepared.lease.release()
       if (stop.signal.aborted) return failed('cancelled')
@@ -113,7 +130,7 @@ export function createAskAnswers(deps: AskAnswerDeps): AskAnswers {
         realm: { authRealmId: prepared.binding.authRealmId },
         purpose: 'analysis',
       })
-      if (out.killSettled instanceof Promise) kill = out.killSettled
+      if (out.killSettled instanceof Promise) pending = out.killSettled
       if (!out.ok) return failed(out.code === 'timed-out' ? 'no-answer' : out.code === 'cancelled' ? 'cancelled' : runReason(out.message))
       if (stop.signal.aborted) return failed('cancelled')
       const answer = answerText(out.text)
@@ -128,7 +145,7 @@ export function createAskAnswers(deps: AskAnswerDeps): AskAnswers {
         // One that cannot be removed is left in the system's temp folder.
         if (folder) await rm(folder, { recursive: true, force: true, maxRetries: 3 }).catch(() => {})
       }
-      if (kill) void kill.then(letGo, letGo)
+      if (pending) void pending.then(letGo, letGo)
       else await letGo()
     }
   }
