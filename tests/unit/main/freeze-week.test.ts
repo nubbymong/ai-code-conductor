@@ -504,6 +504,14 @@ function files(map: Record<string, string>) {
   return { asked, readTail }
 }
 const lines = (rs: FreezeRecord[]) => rs.map((r) => JSON.stringify(r)).join('\n') + '\n'
+// The week's answer is the rows and the total. A raise shows in one place: which rows keep their place when the rows
+// are cut to eight. These eight causes are an older build's, so the running build never raises them, and each is longer
+// than any cause of a case: beside them, the rows that are left are the raised ones.
+const CROWD_CALLS = ['writeFileSync', 'statSync', 'readdirSync', 'renameSync', 'copyFileSync', 'unlinkSync', 'accessSync', 'mkdirSync']
+const CROWD = new Set(CROWD_CALLS.map((call) => `${call} of settings.json, no stack`))
+const crowd = () => lines(CROWD_CALLS.map((call) => byOld(fsOp(call, 'settings.json', 30 * H, undefined))))
+const outsideCrowd = () => W.freezeWeekNow()!.week.filter((r) => !CROWD.has(r.cause))
+const raisedRows = () => outsideCrowd().map((r) => r.cause)
 /** Seven hours of one hot process, as the minute reading hands them in: one entry an hour. */
 const hotHours = (label: string) => { for (let k = 6; k >= 0; k--) W.noteHourlyProcs({ atMs: NOW - H - k * H, fromMs: NOW - 2 * H - k * H, rows: [[label, 200, 150]] }) }
 
@@ -532,10 +540,13 @@ describe('reading seven days of the files, off the main thread', () => {
       'Not tracked',
       'Utility tokenomics CPU',
     ])
-    expect(s.raise).toEqual(['existsSync of settings.json from silenceWindowMs', 'openSync of rollout-#.jsonl from readNew', 'Not tracked', 'Utility tokenomics CPU'])
     // The read, and each of the seven hours.
     expect(changed).toBe(8)
     expect([...new Set(f.asked.map((a) => a.file))].sort()).toEqual(['freezes.jsonl', 'freezes.jsonl.1', 'freezes.jsonl.2', 'freezes.jsonl.3'])
+    // The four that are raised, by their place in the cut.
+    await W.startFreezeWeek({ logDir: () => 'LOG', version: RUNNING, raise: true, wallNow: () => NOW, readTail: files({ 'freezes.jsonl': lines(recs), 'freezes.jsonl.1': crowd() }).readTail })
+    hotHours('Utility tokenomics')
+    expect(raisedRows()).toEqual(['existsSync of settings.json from silenceWindowMs', 'openSync of rollout-#.jsonl from readNew', 'Not tracked', 'Utility tokenomics CPU'])
   })
 
   it('the file\'s records of older builds, or with no build, give rows and no raise; the running build\'s records and hours give both (#827)', async () => {
@@ -543,15 +554,17 @@ describe('reading seven days of the files, off the main thread', () => {
     const nameless = N(3, () => noApp(fsOp('readFileSync', 'hooks.json', 4_000, undefined)))
     const notText = N(3, () => ({ ...fsOp('readFileSync', 'kpis.json', 4_000, undefined), app: 7 as unknown as string }))
     const mine = N(3, () => fsOp('readFileSync', 'reviews.json', 1_000, undefined))
-    const f = files({ 'freezes.jsonl': lines([...older, ...nameless, ...notText, ...mine]) })
-    await W.startFreezeWeek({ logDir: () => 'LOG', version: RUNNING, raise: true, wallNow: () => NOW, readTail: f.readTail })
+    const records = lines([...older, ...nameless, ...notText, ...mine])
+    const start = (map: Record<string, string>) => W.startFreezeWeek({ logDir: () => 'LOG', version: RUNNING, raise: true, wallNow: () => NOW, readTail: files(map).readTail })
+    await start({ 'freezes.jsonl': records })
     hotHours('Utility mine')
-    const s = W.freezeWeekNow()!
-    expect(s.week.map((r) => r.cause).sort()).toEqual([
+    expect(W.freezeWeekNow()!.week.map((r) => r.cause).sort()).toEqual([
       'readFileSync of configs.json, no stack', 'readFileSync of hooks.json, no stack', 'readFileSync of kpis.json, no stack', 'readFileSync of reviews.json, no stack',
       'Utility mine CPU',
     ].sort())
-    expect(s.raise.slice().sort()).toEqual(['readFileSync of reviews.json, no stack', 'Utility mine CPU'].sort())
+    await start({ 'freezes.jsonl': records, 'freezes.jsonl.1': crowd() })
+    hotHours('Utility mine')
+    expect(raisedRows().sort()).toEqual(['readFileSync of reviews.json, no stack', 'Utility mine CPU'].sort())
   })
 
   it('a version longer than 40 characters still matches, a record naming it whole or cut to its first 40 (the last step of boundRecord): the week compares the first 40 of both sides (#827)', async () => {
@@ -561,17 +574,16 @@ describe('reading seven days of the files, off the main thread', () => {
       { ...fsOp('readFileSync', 'configs.json', 4_000, undefined), app: long.slice(0, 40) },
       { ...fsOp('readFileSync', 'configs.json', 4_000, undefined), app: long },
     ]
-    const f = files({ 'freezes.jsonl': lines(mine) })
+    const f = files({ 'freezes.jsonl': lines(mine), 'freezes.jsonl.1': crowd() })
     await W.startFreezeWeek({ logDir: () => 'LOG', version: long, raise: true, wallNow: () => NOW, readTail: f.readTail })
-    expect(W.freezeWeekNow()!.raise).toEqual(['readFileSync of configs.json, no stack'])
+    expect(raisedRows()).toEqual(['readFileSync of configs.json, no stack'])
   })
 
   it('a live freeze counts for the raise whatever its record says: it was made by this run (#827)', async () => {
-    await W.startFreezeWeek({ logDir: () => 'LOG', version: RUNNING, raise: true, wallNow: () => NOW, readTail: async () => null })
+    await W.startFreezeWeek({ logDir: () => 'LOG', version: RUNNING, raise: true, wallNow: () => NOW, readTail: files({ 'freezes.jsonl': crowd() }).readTail })
     for (let i = 0; i < 3; i++) W.noteFreezeForWeek(fsOp('readFileSync', 'configs.json', 2_000, undefined))
     for (let i = 0; i < 3; i++) W.noteFreezeForWeek(noApp(fsOp('readFileSync', 'hooks.json', 2_000, undefined)))
-    const s = W.freezeWeekNow()!
-    expect(s.raise.slice().sort()).toEqual(['readFileSync of configs.json, no stack', 'readFileSync of hooks.json, no stack'])
+    expect(raisedRows().sort()).toEqual(['readFileSync of configs.json, no stack', 'readFileSync of hooks.json, no stack'])
   })
 
   it('is bounded: each read asks for a tail of at most 4 MB, the first line of a cut tail is dropped, a broken line is skipped', async () => {
@@ -604,16 +616,16 @@ describe('reading seven days of the files, off the main thread', () => {
     const gate = new Promise<void>((r) => { release = r })
     const slow = async (file: string, max: number) => { await gate; return f.readTail(file, max) }
     const done = W.startFreezeWeek({ logDir: () => 'LOG', version: RUNNING, raise: true, wallNow: () => NOW, readTail: slow })
-    expect(W.freezeWeekNow()!.read).toBe(false)
+    expect(W.freezeWeekNow()!.total).toBeUndefined()
     W.noteFreezeForWeek(fsOp('readFileSync', 'kpis.json', 5_000, undefined))
-    expect(W.freezeWeekNow()!.read).toBe(false)
+    expect(W.freezeWeekNow()!.total).toBeUndefined()
     release()
     await done
-    expect(W.freezeWeekNow()!.read).toBe(true)
+    expect(W.freezeWeekNow()!.total).toEqual({ times: 2, ms: 10_000 })
     // A start begins again from nothing.
     const again = W.startFreezeWeek({ logDir: () => 'LOG', version: RUNNING, raise: true, wallNow: () => NOW, readTail: async () => { throw new Error('EBUSY') } })
     await again
-    expect(W.freezeWeekNow()!.read).toBe(false)
+    expect(W.freezeWeekNow()!.total).toBeNull()
   })
 
   it('a freeze recorded after the start joins the week once; the file read does not count it again', async () => {
@@ -646,15 +658,15 @@ describe('reading seven days of the files, off the main thread', () => {
 
   it('a read that fails leaves the week as it was, and says nothing is wrong', async () => {
     await W.startFreezeWeek({ logDir: () => 'LOG', version: RUNNING, raise: true, wallNow: () => NOW, readTail: async () => { throw new Error('EBUSY') } })
-    // Not read whole: the week says so, and the title bar drops nothing it has seen.
-    expect(W.freezeWeekNow()).toEqual({ week: [], raise: [], read: false, total: null })
+    // Not read whole: the week says so, with no total.
+    expect(W.freezeWeekNow()).toEqual({ week: [], total: null })
   })
 
   it('an hour of processes noted live joins the run, and tells the panel', async () => {
     let changed = 0
-    await W.startFreezeWeek({ logDir: () => 'LOG', version: RUNNING, raise: true, wallNow: () => NOW, readTail: async () => null, changed: () => { changed++ } })
+    await W.startFreezeWeek({ logDir: () => 'LOG', version: RUNNING, raise: true, wallNow: () => NOW, readTail: files({ 'freezes.jsonl': crowd() }).readTail, changed: () => { changed++ } })
     for (let k = 6; k >= 1; k--) W.noteHourlyProcs({ atMs: NOW - k * H + H, fromMs: NOW - k * H, rows: [['Utility tokenomics', 200, 150]] })
-    expect(W.freezeWeekNow()!.raise).toEqual(['Utility tokenomics CPU'])
+    expect(raisedRows()).toEqual(['Utility tokenomics CPU'])
     expect(changed).toBeGreaterThan(0)
   })
 })
@@ -685,13 +697,13 @@ describe('the reader the app uses, when a file cannot be opened', () => {
     const open = opens(() => failure(code))
     await start()
     expect(open).toHaveBeenCalled()
-    expect(W.freezeWeekNow()).toEqual({ week: [], raise: [], read: false, total: null })
+    expect(W.freezeWeekNow()).toEqual({ week: [], total: null })
   })
 
   it('a file that is not there (ENOENT) is nothing to read: the week is read whole and empty', async () => {
     opens(() => failure('ENOENT'))
     await start()
-    expect(W.freezeWeekNow()).toEqual({ week: [], raise: [], read: true, total: { times: 0, ms: 0 } })
+    expect(W.freezeWeekNow()).toEqual({ week: [], total: { times: 0, ms: 0 } })
   })
 
   it('the file read and a rotation unopenable: what was read stays, and the week is not said to be read whole', async () => {
@@ -699,7 +711,7 @@ describe('the reader the app uses, when a file cannot be opened', () => {
     await start()
     const w = W.freezeWeekNow()!
     expect(w.week.map((r) => [r.cause, r.times])).toEqual([['readFileSync of configs.json, no stack', 1]])
-    expect(w.read).toBe(false)
+    expect(w.total).toBeNull()
   })
 
   it('the first file unopenable while its rotation is read: the rotation\'s rows stay, and the week is not said to be read whole', async () => {
@@ -709,7 +721,7 @@ describe('the reader the app uses, when a file cannot be opened', () => {
     await start()
     const w = W.freezeWeekNow()!
     expect(w.week.map((r) => r.cause)).toEqual(['readFileSync of configs.json, no stack'])
-    expect(w.read, 'a file was never read: the week is not whole').toBe(false)
+    expect(w.total, 'a file was never read: the week is not whole').toBeNull()
   })
 
   it('every file read, the rotations not there: the week is read whole', async () => {
@@ -717,7 +729,7 @@ describe('the reader the app uses, when a file cannot be opened', () => {
     await start()
     const w = W.freezeWeekNow()!
     expect(w.week.map((r) => r.times)).toEqual([1])
-    expect(w.read).toBe(true)
+    expect(w.total).toEqual({ times: 1, ms: 5_000 })
   })
 })
 
@@ -730,7 +742,10 @@ describe('the minute reading feeds the week once an hour', () => {
     let at = NOW
     let pushes = 0
     let used = 0
-    await W.startFreezeWeek({ logDir: () => 'LOG', version: RUNNING, raise: true, wallNow: () => at, readTail: async () => null, changed: () => { pushes++ } })
+    const started = W.startFreezeWeek({ logDir: () => 'LOG', version: RUNNING, raise: true, wallNow: () => at, readTail: files({ 'freezes.jsonl': crowd() }).readTail, changed: () => { pushes++ } })
+    // The read gives the loop a turn between files, and the timers here are fake.
+    await vi.advanceTimersByTimeAsync(0)
+    await started
     const fromStart = pushes
     const entries: unknown[] = []
     const minute = createLogMinute({
@@ -746,8 +761,7 @@ describe('the minute reading feeds the week once an hour', () => {
     minute.stop()
     expect(entries).toHaveLength(7)
     expect(pushes - fromStart).toBe(7)
-    const week = W.freezeWeekNow()!
-    expect(week.week).toEqual([{ cause: 'Utility ccc-tokenomics CPU', times: 7, ms: 7 * H, sinceStart: true }])
-    expect(week.raise).toEqual(['Utility ccc-tokenomics CPU'])
+    // Beside eight longer causes it keeps its place: it is raised.
+    expect(outsideCrowd()).toEqual([{ cause: 'Utility ccc-tokenomics CPU', times: 7, ms: 7 * H, sinceStart: true }])
   })
 })
