@@ -214,8 +214,8 @@
     },
     {
       "title": "Its card",
-      "says": "Each machine has a card: whether it answers, its system and the assistants on it.",
-      "words": "card state reachable system tools installed",
+      "says": "Each machine has a card: whether it answers, its system and its processor.",
+      "words": "card state reachable system processor",
       "view": [
         "list"
       ],
@@ -235,28 +235,32 @@
           "aim": "in",
           "expect": {
             "file": "src/renderer/components/machines/Cards.tsx",
-            "testid": "remote-machine-tools"
+            "testid": "remote-machine-state"
           }
         }
       ]
     },
     {
       "title": "Its accounts",
-      "says": "The card counts the accounts signed in on the machine. Press the count to see them.",
+      "says": "Accounts, in the machine’s details, lists who a session there may start on.",
       "words": "accounts signed in sign login machine",
       "view": [
-        "all"
+        "bar"
       ],
       "acts": [
         {
           "do": "press",
           "target": {
-            "file": "src/renderer/components/machines/Cards.tsx",
-            "testid": "remote-machine-accounts"
+            "file": "src/renderer/components/machines/BarParts.tsx",
+            "testid": "machines-bar-accounts-toggle"
           },
           "expect": {
-            "file": "src/renderer/components/machines/Bars.tsx",
-            "testid": "machines-bar-accounts"
+            "file": "src/renderer/components/machines/BarParts.tsx",
+            "testid": "machines-bar-accounts-toggle",
+            "attr": [
+              "aria-expanded",
+              "true"
+            ]
           }
         }
       ]

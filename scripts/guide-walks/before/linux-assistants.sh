@@ -29,6 +29,30 @@ user=dev
 home=/srv/dev
 name=studio
 
+# The app reads two things of a Linux machine that WSL 1 cannot answer as a
+# server would: it runs no logind, and its kernel release names WSL, so the app
+# would say its sessions end with WSL and keep none. The walks' machine stands for
+# a plain Ubuntu server, so these two answer as one does: logind with Ubuntu's
+# defaults, and a generic kernel release. The sessions there do go on while this
+# Linux runs, which is what the pictures show.
+stand_in_for_the_system() {
+  cat > /usr/local/bin/loginctl <<'STAND_IN'
+#!/bin/sh
+case "$*" in
+  *KillUserProcesses*) echo no ;;
+  *KillExcludeUsers*) echo root ;;
+  *Linger*) echo no ;;
+  *) exit 1 ;;
+esac
+STAND_IN
+  cat > /usr/local/bin/uname <<'STAND_IN'
+#!/bin/sh
+[ "$*" = "-r" ] && { echo 6.8.0-50-generic; exit 0; }
+exec /usr/bin/uname "$@"
+STAND_IN
+  chmod 755 /usr/local/bin/loginctl /usr/local/bin/uname
+}
+
 install_machine() {
   local port=$1
   export DEBIAN_FRONTEND=noninteractive
@@ -39,6 +63,7 @@ install_machine() {
   printf '#!/bin/sh\nexec /opt/node/bin/node -r /opt/guide/linux-statusline.js /opt/guide/fake-claude.js "$@"\n' > /usr/local/bin/claude
   printf '#!/bin/sh\nexec /opt/node/bin/node /opt/guide/fake-codex.js "$@"\n' > /usr/local/bin/codex
   chmod 755 /usr/local/bin/claude /usr/local/bin/codex
+  stand_in_for_the_system
   useradd -M -d "$home" -s /bin/bash "$user"
   # No password at all, and not a locked account: the key is the only way in.
   usermod -p '*' "$user"

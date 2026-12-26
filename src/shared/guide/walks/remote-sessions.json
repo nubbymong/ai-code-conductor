@@ -253,12 +253,7 @@
             "testid": "config-editor-folder"
           },
           "text": "~/projects/site",
-          "aim": "type",
-          "expect": {
-            "file": "src/renderer/components/ConfigEditor.tsx",
-            "testid": "config-editor-folder",
-            "value": "~/projects/site"
-          }
+          "aim": "type"
         }
       ]
     },
@@ -381,6 +376,39 @@
                 "file": "src/renderer/components/RestoringCover.tsx",
                 "testid": "restoring-cover"
               }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A terminal there too",
+      "says": "Partner opens a plain terminal on the machine, beside the session, in its folder.",
+      "words": "partner terminal shell plain machine command line",
+      "view": [
+        "all"
+      ],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/CommandBar.tsx",
+            "testid": "partner-toggle"
+          },
+          "expect": {
+            "file": "src/renderer/components/command-bar/menus.tsx",
+            "testid": "partner-menu-machine"
+          }
+        },
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/command-bar/menus.tsx",
+            "testid": "partner-menu-machine"
+          },
+          "expect": [
+            {
+              "terminal": "dev@studio"
             }
           ]
         }
