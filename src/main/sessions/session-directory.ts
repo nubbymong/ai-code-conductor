@@ -234,8 +234,10 @@ export interface Run {
   /** What that window named its start, sent back with the pty:exit that ends it (public issue 908). Who sends which:
    *   - a run that ends by itself, or a replaced one that ends before the next start is asked for: its own start's;
    *   - a replaced run that ends while a start waits or once one runs: no exit (a waiting start is handed its end);
-   *   - a start that came to nothing: its own, on the end it was handed, else on a -1 of its own; refused while the
-   *     replaced process has still to end, it sends none and names that end (nameEndingRuns);
+   *   - a start that came to nothing: its own, on the end it was handed, else on a -1 of its own; refused after a wait
+   *     while the replaced process has still to end, it sends none and names that end (nameEndingRuns);
+   *   - refused or failed in the answer to pty:spawn with no end handed to it: no exit; the replaced run's end keeps
+   *     its own mark, and the window ends the tab by the answer;
    *   - a start the window did not name: the exit carries the code alone. */
   readonly startMark?: string
   /** The agent CLI it runs, or null for a plain shell (WP2: a provider

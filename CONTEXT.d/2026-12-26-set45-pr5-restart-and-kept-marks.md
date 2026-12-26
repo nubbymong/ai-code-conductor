@@ -29,8 +29,11 @@ Who sends pty:exit with which mark:
   is asked for: its own start's;
 - a replaced run that ends while a start waits or once one runs: no exit;
 - a start that came to nothing: its own, on the replaced run's end it was
-  handed (a parked end), else on a -1 of its own; refused while the replaced
-  process has still to end, it sends none and names that end.
+  handed (a parked end), else on a -1 of its own; refused after a wait while
+  the replaced process has still to end, it sends none and names that end;
+- a start refused or failed in the answer to pty:spawn itself, with no end
+  handed to it: no exit. The replaced run's end keeps its own mark, and the
+  window ends the tab by the answer.
 
 That last one had no name at first: the window had been told the start was
 started, so a Restart refused after a wait left the tab reading as running.
