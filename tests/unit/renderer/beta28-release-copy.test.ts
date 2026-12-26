@@ -196,10 +196,11 @@ describe('the surfaces beside the entry say what the merged beta does', () => {
     expect(read('src/renderer/components/SettingsPage.tsx')).toContain('After an app update where you chose Keep running, you are not asked: each session keeps the account it was on.')
   })
 
-  it('every surface that says an update with Save sessions asks nothing says an update from beta.27 or earlier still asks once', () => {
-    // GUIDE45: the README names 2.1.2 as the page below does; the tour keeps the older sentence until its own lane.
-    expect(read('README.md')).toContain('even a tab you open later. An update from 2.1.2, or 2.1.3-beta.27 or earlier, asks once.')
-    expect(flat(section('updates'))).toContain('An update from 2.1.2, or 2.1.3-beta.27 or earlier, asks once as well.')
+  // 2.1.3-beta.45: the first start of a new version brings the saved sessions back with no window, whatever saved them.
+  it('every surface that says an update asks nothing says so for an update from beta.27 or earlier too', () => {
+    // GUIDE45: the README names 2.1.2 as the page below does.
+    expect(read('README.md')).toContain('even a tab you open later. The first start of a new version asks nothing, also after an update from 2.1.2, or 2.1.3-beta.27 or earlier.')
+    expect(flat(section('updates'))).toContain('The first start of a new version asks nothing: an update from 2.1.2, or 2.1.3-beta.27 or earlier, brings your saved sessions back too')
   })
 
   it('the README keeps both hand-merged lines: the update restore and the rate limit countdown', () => {
@@ -213,10 +214,10 @@ describe('the surfaces beside the entry say what the merged beta does', () => {
     expect(readme).toContain('while Anthropic rate-limits those checks, the page says so under its contexts, with a countdown to the next one, once for the whole page.')
   })
 
-  it('the Feature Guide says an update from beta.27 or earlier still asks once, and what each dialog line means', () => {
+  it('the Feature Guide says an update from beta.27 or earlier asks nothing either, and what each dialog line means', () => {
     const closing = APP_KNOWLEDGE_SECTIONS.map((s) => flat(s.body)).join('\n')
-    expect(closing).toContain('So does the start after an update made while the Resume sessions window was still unanswered.')
-    expect(closing).toContain('An update from 2.1.2, or 2.1.3-beta.27 or earlier, asks once as well.')
+    expect(closing).toContain('and so does one made while the Resume sessions window was still unanswered.')
+    expect(closing).not.toMatch(/beta\.27 or earlier, asks once/)
     // 2.1.3-beta.32 (lane L10): the update dialog's buttons are Keep running and Close all (lane L15)
     expect(closing).toContain('A tab that reads Not started (its provider is off, or its start was refused) runs nothing: it comes back as it is, at an update and at a quit alike, and Close all has nothing to end in it.')
     expect(closing).toContain('Close all ends every session and closes its tab, except that an SSH Persistent session keeps running on its host while its tab closes.')
