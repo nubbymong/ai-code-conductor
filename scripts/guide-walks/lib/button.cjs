@@ -103,13 +103,18 @@ async function shows(page, opens, { labels = settingsLabels(), timeout = WAIT_MS
   if (at !== 'on') throw new Error(`the ring is not there: it stands on something else than ${selector}`)
 }
 
-/** Closes what the walk left open over the app, as a person would: Escape, then the dialog's own close or Cancel. */
+/** Closes what the walk left open over the app, as a person would: Escape (a menu, a popover, a list), then a
+ *  dialog's own close or Cancel. */
 async function closeOpen(page) {
   const open = () => page.locator(DIALOG).filter({ visible: true })
+  await page.keyboard.press('Escape')
+  await sleep(300)
   for (let i = 0; i < 4 && (await open().count()); i++) {
-    await page.keyboard.press('Escape')
-    await sleep(300)
-    if (!(await open().count())) break
+    if (i > 0) {
+      await page.keyboard.press('Escape')
+      await sleep(300)
+      if (!(await open().count())) break
+    }
     const way = open().last().locator('[data-testid="config-editor-cancel"], [aria-label="Close"]').filter({ visible: true })
     if (await way.count()) await way.first().click()
     else await open().last().getByRole('button', { name: 'Cancel', exact: true }).click({ timeout: 2000 }).catch(() => {})
@@ -139,7 +144,14 @@ async function openGuide(page, timeout) {
     await sleep(300)
     await press(help.first(), 'the help button', timeout)
   }
-  await seen(page, '[data-testid="guide-view"]', 'the Feature Guide', timeout)
+  const view = '[data-testid="guide-view"]'
+  try {
+    await seen(page, view, 'the Feature Guide', Math.min(COVERED_MS, timeout))
+  } catch {
+    // A menu's outside press closes it and reaches nothing under it.
+    await press(help.first(), 'the help button', timeout)
+    await seen(page, view, 'the Feature Guide', timeout)
+  }
 }
 
 /** Null, or the one line that says what is wrong with the entry's button. */

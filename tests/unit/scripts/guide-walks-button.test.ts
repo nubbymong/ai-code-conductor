@@ -30,9 +30,10 @@ const DIALOG = '[role="dialog"][aria-modal="true"], [role="alertdialog"]'
 const TAB = (p: string) => `.tab[data-page="${p}"][data-open="true"]`
 
 /** A page where `visible` holds the selectors on the screen; `says` answers what is asked in the page. */
-function fakePage({ visible = [] as string[], says = (_name: string, _arg: unknown): unknown => false, dialogStaysUntil = '', covered = false } = {}) {
+function fakePage({ visible = [] as string[], says = (_name: string, _arg: unknown): unknown => false, dialogStaysUntil = '', covered = false, swallows = false } = {}) {
   let under = covered
-  const on = new Set([HELP, '[data-testid="guide-view"]', ...visible])
+  let takes = swallows
+  const on = new Set([HELP, ...(swallows ? [] : ['[data-testid="guide-view"]']), ...visible])
   if (dialogStaysUntil) on.add(DIALOG)
   const done: string[] = []
   const at = (css: string): Record<string, unknown> => ({
@@ -45,6 +46,9 @@ function fakePage({ visible = [] as string[], says = (_name: string, _arg: unkno
       // Under a backdrop a person's click reaches the backdrop, which goes.
       if (under && !how?.force) throw new Error('something else takes the pointer')
       if (under) { under = false; done.push(`backdrop at ${css}`); return }
+      // A menu whose outside press closes it and reaches nothing under it.
+      if (takes) { takes = false; done.push(`taken at ${css}`); return }
+      if (css === HELP) on.add('[data-testid="guide-view"]')
       done.push(css); if (css.includes(dialogStaysUntil || '\0')) on.delete(DIALOG)
     },
     locator: (inner: string) => at(`${css} ${inner}`),
@@ -93,7 +97,7 @@ describe('the press', () => {
   it('goes through the guide as a person does: its button, the entry, the entry’s own button', async () => {
     const { page, done } = fakePage({ visible: [TAB('memory')] })
     expect(await fault(page, { page: 'memory' })).toBeNull()
-    expect(done).toEqual([HELP, '[data-testid="guide-name-canvas"]', '[data-testid="guide-open-real"]'])
+    expect(done).toEqual(['key Escape', HELP, '[data-testid="guide-name-canvas"]', '[data-testid="guide-open-real"]'])
   })
 
   it.each<[string, GuideOpens, string[], (name: string, arg: unknown) => unknown, RegExp]>([
@@ -125,7 +129,13 @@ describe('the press', () => {
   it('a backdrop the walk left over the app is pressed away, as a person would', async () => {
     const { page, done } = fakePage({ visible: [TAB('memory')], covered: true })
     expect(await fault(page, { page: 'memory' })).toBeNull()
-    expect(done).toEqual(['key Escape', `backdrop at ${HELP}`, HELP, '[data-testid="guide-name-canvas"]', '[data-testid="guide-open-real"]'])
+    expect(done).toEqual(['key Escape', 'key Escape', `backdrop at ${HELP}`, HELP, '[data-testid="guide-name-canvas"]', '[data-testid="guide-open-real"]'])
+  })
+
+  it('presses the help button again where the first press only closed a menu', async () => {
+    const { page, done } = fakePage({ visible: [TAB('memory')], swallows: true })
+    expect(await fault(page, { page: 'memory' })).toBeNull()
+    expect(done).toEqual(['key Escape', `taken at ${HELP}`, HELP, '[data-testid="guide-name-canvas"]', '[data-testid="guide-open-real"]'])
   })
 
   it('says which press could not be made', async () => {
