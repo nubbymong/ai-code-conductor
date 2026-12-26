@@ -115,6 +115,12 @@ test('the guide opens with all the features listed and the first one drawn in it
   await openFeature(name)
   const box = await id('guide-stage').boundingBox()
   expect(box && box.width > 300 && box.height > 200, `the stage is ${JSON.stringify(box)}`).toBeTruthy()
+  // A name that takes two lines makes its row taller: no row's words run into the rows beside it.
+  for (const size of SIZES) {
+    await sizePage(size)
+    const spilt = await page.locator('[data-testid^="guide-name-"]').evaluateAll((rows) => rows.filter((r) => r.scrollHeight > r.clientHeight).map((r) => r.textContent))
+    expect(spilt, `names that spill out of their rows at ${size.width}`).toEqual([])
+  }
 })
 
 test('typing finds a feature, and a step goes by the keys', async () => {
@@ -173,17 +179,19 @@ test('what the page looks like at two sizes in both themes', async () => {
     await sizePage(SIZES[1])
     await page.emulateMedia({ colorScheme: 'dark' })
   }
-  /** A step played to about its middle, then paused. */
+  /** A step played until its part is ringed, then paused: the middle of the step. */
   const midStep = async (name: GuideName, step: number): Promise<void> => {
     await openFeature(name)
     await id(`guide-step-${name}-${step}`).click()
-    await page.waitForTimeout(1100)
+    await page.waitForTimeout(300)
+    await expect(id('guide-ring').first()).toBeAttached({ timeout: 15_000 })
+    await page.waitForTimeout(300)
     const play = id('guide-play')
     if (await play.count() && await play.getAttribute('data-on') === '1') await play.click()
   }
   await sizePage(SIZES[1])
   await openGuide()
-  const [first] = pick([['canvas', 1], ['first-config', 1], ['session-marks', 1]])
+  const [first] = pick([['session-marks', 1], ['first-config', 1], ['canvas', 1]])
   await openFeature(first)
   await save('opens')
 
@@ -205,6 +213,7 @@ test('what the page looks like at two sizes in both themes', async () => {
   const longest = [...GUIDE_NAMES].sort((a, b) => walkOf(b).steps.length - walkOf(a).steps.length)[0]
   await openFeature(longest)
   await id(`guide-step-${longest}-${walkOf(longest).steps.length}`).click()
+  await expect(id('guide-play'), 'the last step did not come to rest').toHaveAttribute('data-on', '0', { timeout: 30_000 })
   await save('longest-list')
 
   await field().fill(QUESTION)

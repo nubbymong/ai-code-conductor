@@ -8,7 +8,7 @@
 .fg-names { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 8px 12px; }
 .fg-grp { margin: 10px 0 3px; padding: 0 10px; font-size: 11.5px; font-weight: 600; color: var(--text-muted); }
 .fg-names > [role="group"]:first-child .fg-grp { margin-top: 2px; }
-.fg-nm { display: flex; align-items: center; width: 100%; height: 29px; padding: 0 10px; border-radius: 7px; font-size: 13.5px; color: var(--text-secondary); text-align: left; cursor: pointer; }
+.fg-nm { display: flex; align-items: center; width: 100%; min-height: 29px; padding: 4px 10px; line-height: 18px; border-radius: 7px; font-size: 13.5px; color: var(--text-secondary); text-align: left; cursor: pointer; }
 .fg-nm:hover { background: color-mix(in srgb, var(--text-primary) 6%, transparent); }
 .fg-nm[aria-current="true"] { color: var(--text-primary); font-weight: 650; }
 .fg-steps { list-style: none; margin: 1px 0 7px 10px; padding: 0 0 0 4px; border-left: 1px solid var(--border-subtle); }
@@ -55,7 +55,7 @@
   .fg-body { grid-template-columns: 242px minmax(0, 1fr); }
   .fg-names { padding: 6px 5px 8px; }
   .fg-grp { margin-top: 7px; }
-  .fg-nm { height: 25px; font-size: 13px; padding: 0 8px; }
+  .fg-nm { min-height: 25px; font-size: 13px; padding: 3px 8px; line-height: 17px; }
   .fg-st { height: 20px; font-size: 12px; padding: 0 5px; gap: 5px; }
   .fg-st i { min-width: 13px; }
   .fg-steps { margin-left: 6px; margin-bottom: 4px; }

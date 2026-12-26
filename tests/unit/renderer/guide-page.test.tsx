@@ -2,6 +2,8 @@
 // The Feature Guide's page under its field (2.1.3-beta.45, GUIDE45;
 // src/renderer/guide): the list and the open feature, the playing, the keys,
 // less motion, the pictures it holds, and a build without any.
+import fs from 'node:fs'
+import path from 'node:path'
 import React, { act } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createRoot, type Root } from 'react-dom/client'
@@ -315,5 +317,17 @@ describe('the pictures\' addresses', () => {
     expect(await real.loadPack('session-marks', 'dark', n + 1, texts(good))).toBeNull()
     expect(await real.loadPack('session-marks', 'dark', n, texts({ ...good, images: [{ name: '../x.avif', bytes: 1 }] }))).toBeNull()
     expect(await real.loadPack('session-marks', 'dark', n, { './pictures/session-marks-dark.json': async () => { throw new Error('no file') } })).toBeNull()
+  })
+})
+
+describe('the list of features', () => {
+  it('lets a name that takes two lines make its row taller', () => {
+    const css = fs.readFileSync(path.resolve(__dirname, '../../../src/renderer/guide/guide.css'), 'utf8')
+    const rows = [...css.matchAll(/\.fg-nm \{([^}]*)\}/g)].map((m) => m[1])
+    expect(rows.length).toBeGreaterThan(0)
+    for (const row of rows) {
+      expect(row, 'a fixed height lays a wrapped name over the rows beside it').not.toMatch(/(?<![-\w])height:/)
+      expect(row).toMatch(/min-height:/)
+    }
   })
 })
