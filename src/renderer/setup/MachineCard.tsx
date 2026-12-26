@@ -2,7 +2,7 @@
 // the sessions that wait for it, and one press. A step that fails says what to press next. Where it stands is the
 // machine's record (stores/machineSetupStore.ts), so this row can go and come back.
 import React, { useEffect, useState } from 'react'
-import { useMachineSetupStore, type MachineRecord } from '../stores/machineSetupStore'
+import { canStop, useMachineSetupStore, type MachineRecord } from '../stores/machineSetupStore'
 import { useRemoteSignInStore } from '../stores/remoteSignInStore'
 import { remoteSignInText } from '../../shared/remote-sign-in'
 import type { WaitingSession } from './finish-rows'
@@ -99,7 +99,7 @@ export function MachineSteps({ record, primary, button }: {
             {word}
           </button>
         )}
-        {question && <button type="button" className="setup-stopb" data-testid="machine-stop" onClick={() => stop(target)}>Stop</button>}
+        {canStop(record) && <button type="button" className="setup-stopb" data-testid="machine-stop" onClick={() => stop(target)}>Stop</button>}
       </div>
     </>
   )

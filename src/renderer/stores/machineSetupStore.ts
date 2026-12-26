@@ -90,6 +90,11 @@ interface Answer {
 const BACK_WAIT_MS = 30_000
 const BACK_LOOK_MS = 500
 
+/** Whether Stop can be offered: ssh is asking, or the machine is only being looked at, so nothing is written there yet. */
+export function canStop(record: Pick<MachineRecord, 'state' | 'question'>): boolean {
+  return record.state.kind === 'working' && (record.question !== null || (!record.state.bringing && record.state.step !== STEP_HELPER))
+}
+
 /** The steps under way, and the ones the person stopped. */
 const running = new Set<string>()
 const stopped = new Set<string>()
@@ -247,11 +252,13 @@ export const useMachineSetupStore = create<MachineSetupState>((set, get) => {
             ...(typed.keyFile ? { signIn: 'key' as const, keyFile: typed.keyFile } : { signIn: 'password' as const, password: typed.password }),
           })
           if (!c.ok) return failed(c)
+          if (stopped.has(target)) return failed({})
           if (c.kind === 'existing') { await finish(target, c.existing.did); return }
           token = c.ask.token
         } else {
           const q = await remote.prepare(r.configId)
           if (!q.ok) return failed(q)
+          if (stopped.has(target)) return failed({})
           token = q.token
         }
         patch(target, { state: { kind: 'working', step: STEP_HELPER } })
@@ -276,9 +283,12 @@ export const useMachineSetupStore = create<MachineSetupState>((set, get) => {
     },
 
     stop: (target) => {
-      const q = get().records[target]?.question
-      if (!q) return
+      const r = get().records[target]
+      if (!r || !canStop(r)) return
       stopped.add(target)
+      const q = r.question
+      // The step under way ends on its own, and nothing is added after it.
+      if (!q) return
       void Promise.resolve(window.electronAPI.machines.remote.signInAnswer({ id: q.id, answer: null, keep: false })).catch(() => undefined)
       useRemoteSignInStore.getState().drop(q.id)
     },
