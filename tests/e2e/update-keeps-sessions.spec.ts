@@ -704,13 +704,15 @@ test.describe('The update with sessions running (Windows, a GitHub runner only)'
       await next.screenshot(path.join(OUT, 'new-window.png'))
       // For 60 seconds: the pages the new version opens with (What's new) cover
       // the window and are closed by their own buttons, which is not a click on a
-      // tab. Each page's primary button (button.cta: "Continue", "Set it up",
-      // "Next"), and the finish step's skip; never one that starts something else
+      // tab. Each page's primary button (from 2.1.3-beta.45 the pages' own,
+      // setup-next; before it button.cta: "Continue", "Set it up", "Next"),
+      // and the finish step's skip; never one that starts something else
       // (an account to add). Nothing is pressed while the cover stands.
       const pressPage = () => next.page(() => {
         const button = [...document.querySelectorAll<HTMLElement>('button')].filter((e) => e.checkVisibility({ visibilityProperty: true }))
           .find((e) => {
             const words = (e.textContent ?? '').trim()
+            if (e.dataset.testid === 'setup-next') return true
             return e.classList.contains('cta') ? /^(Set it up|Continue|Next|Done|Finish)\b/.test(words) : /^(Continue|Got it|Done|Skip to the app)$/.test(words)
           })
         button?.click()
@@ -729,7 +731,7 @@ test.describe('The update with sessions running (Windows, a GitHub runner only)'
         await sleep(1_000)
       }
       const cover = await next.page(() => (window as unknown as { __cover?: CoverSeen }).__cover ?? null, null)
-      const pageStillUp = await next.page(() => [...document.querySelectorAll<HTMLElement>('.ob-root')].some((e) => e.checkVisibility({ visibilityProperty: true })), null)
+      const pageStillUp = await next.page(() => [...document.querySelectorAll<HTMLElement>('.ob-root, [data-testid^="setup-page-"]')].some((e) => e.checkVisibility({ visibilityProperty: true })), null)
       let quiet = await readWindow(next)
       record('opening-pages', { closed, pageStillUp, cover })
       for (const why of coverFaults({ cover, coverStillUp: quiet.cover, pageStillUp })) fault(why)
