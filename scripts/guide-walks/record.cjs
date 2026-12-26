@@ -3,8 +3,10 @@
 // scripts/readme-shots, and writes for each step the pictures before, while the
 // screen changes and after, the box and on-screen name of everything the step
 // points at, and the box of every view it names. A target that is not there, is
-// hidden or cannot be pressed stops the walk with one line. Runs only on a
-// GitHub-hosted Windows runner.
+// hidden or cannot be pressed stops the walk with one line. Once a walk of a
+// guide entry is recorded, the guide is opened at that entry and its button
+// pressed, and what the walk says the button opens must be on the screen
+// (lib/button.cjs). Runs only on a GitHub-hosted Windows runner.
 //
 //   node scripts/guide-walks/record.cjs --exe <app exe> --app-version <v> --out <dir>
 //        [--walks first-config,canvas] [--themes dark,light] [--walk-file <file>]
@@ -31,6 +33,7 @@ const privateText = require('./lib/private-text.cjs')
 const { walkSha256 } = require('./lib/walk-hash.cjs')
 const boxes = require('./lib/boxes.cjs')
 const clock = require('./lib/clock.cjs')
+const button = require('./lib/button.cjs')
 
 const { chromium } = require(path.join(REPO, 'node_modules', 'playwright-core'))
 const STAGE_DIR = path.join(REPO, 'scripts', 'readme-shots', 'stage')
@@ -882,6 +885,9 @@ async function main() {
           }
         }
         const { steps, views, wrong } = await recordWalk(ctx, walk, dir)
+        const entry = button.entryOf(id, walk)
+        const fault = entry && await button.buttonFault(ctx.page, { entry, walk })
+        if (fault) wrong.push(fault)
         if (!wrong.length) recorded.set(id, { ...(recorded.get(id) || {}), [theme]: { walk, steps, views } })
         const unmapped = toMap(steps)
         // The names, titles and words the file holds are public too.
@@ -924,7 +930,7 @@ async function main() {
   process.exit(0)
 }
 
-module.exports = { camera, recordWalk, stepsFile, heldDirOf, locate, nameOfRef, met, stageEnv }
+module.exports = { camera, recordWalk, stepsFile, heldDirOf, locate, nameOfRef, met, stageEnv, startApp, attach }
 
 // Run as a program, it refuses before anything else: the app starts only on a
 // GitHub-hosted Windows runner.

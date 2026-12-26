@@ -12,6 +12,7 @@
 import { describe, it, expect, afterEach } from 'vitest'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
+import { crc32 } from 'zlib'
 import { dirname, join, resolve } from 'path'
 import { createRequire } from 'module'
 import { entryOf, packOf, picture, sha256, walkText, zipOf } from '../../helpers/guide-packs'
@@ -32,7 +33,7 @@ const lib = () => req('./lib/recorded.cjs') as {
   missingPacks: (recorded: Recorded, guide?: Guide) => string[]
 }
 type Ask = (path: string, how?: { raw?: boolean }) => unknown
-const fetcher = () => req('./fetch.cjs') as { fetchPictures: (of: { repo: string; ask: Ask; print: (line: string) => void }) => number }
+const fetcher = () => req('./fetch.cjs') as { fetchPictures: (of: { repo: string; ask: Ask; print: (line: string) => void; keep?: string; from?: string; zip?: string; output?: string }) => number }
 
 const made: string[] = []
 afterEach(() => { for (const d of made.splice(0)) rmSync(d, { recursive: true, force: true }) })
@@ -254,6 +255,176 @@ describe('the pictures taken into a build', () => {
     expect(got.code).toBe(1)
     expect(got.asked).toEqual([])
     untouched(box)
+  })
+})
+
+// ── the release: one fetch in the gate, the builds from the folder it kept ──
+const NAMED = PACKS.map(([n]) => n).sort()
+const kept = (box: ReturnType<typeof checkout>) => join(box.root, 'kept')
+function keep(box: ReturnType<typeof checkout>, from: Parameters<typeof github>[0], folder = kept(box), output?: string) {
+  const said: string[] = []
+  const hub = github(from)
+  const code = fetcher().fetchPictures({ repo: box.root, ask: hub.ask, print: (line) => said.push(line), keep: folder, output })
+  return { code, said: said.join('\n'), asked: hub.asked }
+}
+/** The builds' and the release job's way: the packs the gate kept, never GitHub. */
+function take(box: ReturnType<typeof checkout>, folder: string, more: { zip?: string } = {}) {
+  const said: string[] = []
+  const hub = github({})
+  const code = fetcher().fetchPictures({ repo: box.root, ask: hub.ask, print: (line) => said.push(line), from: folder, ...more })
+  return { code, said: said.join('\n'), asked: hub.asked }
+}
+
+describe('the gate keeps the packs for the builds', () => {
+  it('writes each pack as a file, says how many, and lays out nothing', () => {
+    const box = checkout()
+    const output = join(box.root, 'github-output')
+    const got = keep(box, { run: zipOf(PACKS) }, kept(box), output)
+    expect(got.said).not.toMatch(/refused/)
+    expect(got.code).toBe(0)
+    expect(readdirSync(kept(box)).sort()).toEqual(NAMED)
+    for (const [name, data] of PACKS) expect(readFileSync(join(kept(box), name)).equals(data), name).toBe(true)
+    expect(readFileSync(output, 'utf8')).toBe('packs=2\n')
+    expect(existsSync(box.pictures)).toBe(false)
+    expect(existsSync(box.texts)).toBe(false)
+  })
+
+  it('says none where no pack is accepted, asks GitHub nothing and makes no folder', () => {
+    const box = checkout({ v: 1, run: null, commit: null, version: null, packs: [] })
+    const output = join(box.root, 'github-output')
+    const got = keep(box, {}, kept(box), output)
+    expect(got.code).toBe(0)
+    expect(got.asked).toEqual([])
+    expect(readFileSync(output, 'utf8')).toBe('packs=0\n')
+    expect(existsSync(kept(box))).toBe(false)
+  })
+
+  // GATE (a): a release after the run's files are gone (GitHub keeps them 90 days).
+  it('takes them from the release’s file when the run’s files are gone', () => {
+    const box = checkout()
+    const got = keep(box, { run: 'expired', release: zipOf(PACKS, { stored: true }) })
+    expect(got.code).toBe(0)
+    expect(readdirSync(kept(box)).sort()).toEqual(NAMED)
+  })
+
+  // GATE (a) and (b): neither has them, or one is missing.
+  it.each([
+    ['the run’s files are gone and no release keeps them', () => ({ run: 'expired' as const }), /neither the run 7 nor the release v1\.2\.3/],
+    ['one pack is missing', () => ({ run: zipOf([PACKS[0]]) }), /transcripts-light\.pack.*missing/],
+    ['a pack is another than the named one', () => ({ run: zipOf([PACKS[0], [PACKS[1][0], PACKS[0][1]]]) }), /transcripts-light\.pack/],
+  ])('keeps nothing and says nothing was kept when %s', (_what, from, why) => {
+    const box = checkout()
+    const output = join(box.root, 'github-output')
+    const got = keep(box, from(), kept(box), output)
+    expect(got.code).toBe(1)
+    expect(got.said).toMatch(why)
+    expect(existsSync(kept(box))).toBe(false)
+    expect(existsSync(output)).toBe(false)
+  })
+
+  it('refuses a folder that already holds something', () => {
+    const box = checkout()
+    box.write('kept/old.pack', 'x')
+    const got = keep(box, { run: zipOf(PACKS) })
+    expect(got.code).toBe(1)
+    expect(got.said).toMatch(/is not empty/)
+    expect(readdirSync(kept(box))).toEqual(['old.pack'])
+  })
+})
+
+describe('a build takes the packs from the folder the gate kept', () => {
+  const folderOf = (box: ReturnType<typeof checkout>, files: Array<[string, Buffer]> = PACKS) => {
+    mkdirSync(kept(box), { recursive: true })
+    for (const [name, data] of files) writeFileSync(join(kept(box), name), data)
+    return kept(box)
+  }
+
+  it('lays them out, and asks GitHub nothing', () => {
+    const box = checkout()
+    const got = take(box, folderOf(box))
+    expect(got.said).not.toMatch(/refused/)
+    expect(got.code).toBe(0)
+    expect(got.asked).toEqual([])
+    expect(readdirSync(box.texts).sort()).toEqual(['canvas-dark.json', 'transcripts-light.json'])
+    expect(readdirSync(box.pictures)).toHaveLength(2)
+  })
+
+  const flip = (d: Buffer) => { const c = Buffer.from(d); c[c.length - 1] ^= 1; return c }
+  it.each<[string, Array<[string, Buffer]>, RegExp]>([
+    ['has another SHA-256', [[PACKS[0][0], flip(PACKS[0][1])], PACKS[1]], /canvas-dark\.pack .*SHA-256/],
+    ['is larger than the text says', [[PACKS[0][0], Buffer.concat([PACKS[0][1], Buffer.from('x')])], PACKS[1]], /canvas-dark\.pack .*larger/],
+    ['is missing', [PACKS[0]], /transcripts-light\.pack.*missing/],
+    ['is not in the text', [...PACKS, ['snap-dark.pack', PACKS[0][1]]], /snap-dark\.pack.*not in recorded\.json/],
+  ])('nothing is written when a file there %s', (_what, files, why) => {
+    const box = checkout()
+    const got = take(box, folderOf(box, files))
+    expect(got.code).toBe(1)
+    expect(got.said).toMatch(why)
+    untouched(box)
+  })
+
+  it('nothing is written when something there is not a file', () => {
+    const box = checkout()
+    folderOf(box)
+    mkdirSync(join(kept(box), 'sub.pack'))
+    const got = take(box, kept(box))
+    expect(got.code).toBe(1)
+    expect(got.said).toMatch(/sub\.pack.*not a file/)
+    untouched(box)
+  })
+
+  it('nothing is written where the folder is not there and packs are accepted', () => {
+    const box = checkout()
+    const got = take(box, kept(box))
+    expect(got.code).toBe(1)
+    expect(got.said).toMatch(/is not there/)
+    untouched(box)
+  })
+
+  it('a build goes on where no pack is accepted and there is no folder', () => {
+    const box = checkout({ v: 1, run: null, commit: null, version: null, packs: [] })
+    const got = take(box, kept(box))
+    expect(got.code).toBe(0)
+    expect(got.said).toMatch(/no pictures are accepted/)
+    untouched(box)
+  })
+
+  it('the release keeps them in one zip, under the name a later fetch asks for, and it reads back', () => {
+    const box = checkout()
+    const into = join(box.root, 'artifacts')
+    const got = take(box, folderOf(box), { zip: into })
+    expect(got.said).not.toMatch(/refused/)
+    expect(got.code).toBe(0)
+    expect(readdirSync(into)).toEqual(['guide-pictures-1.2.3.zip'])
+    untouched(box)
+    // The later fetch: the run is gone, the release's file is this one.
+    const again = checkout()
+    const zip = readFileSync(join(into, 'guide-pictures-1.2.3.zip'))
+    // Each file's checksum is its own, in the directory and in the header before it. This repository's reader never
+    // looks at it; the programs a person opens the release's file with do.
+    const sums: Record<string, number[]> = {}
+    let at = zip.readUInt32LE(zip.length - 22 + 16)
+    for (let i = 0; i < zip.readUInt16LE(zip.length - 22 + 10); i++) {
+      const length = zip.readUInt16LE(at + 28)
+      sums[zip.toString('utf8', at + 46, at + 46 + length)] = [zip.readUInt32LE(at + 16), zip.readUInt32LE(zip.readUInt32LE(at + 42) + 14)]
+      at += 46 + length
+    }
+    expect(sums).toEqual(Object.fromEntries(PACKS.map(([name, data]) => [name, [crc32(data), crc32(data)]])))
+    const hub = github({ run: 'expired', release: zip })
+    expect(fetcher().fetchPictures({ repo: again.root, ask: hub.ask, print: () => {} })).toBe(0)
+    expect(readdirSync(again.texts)).toHaveLength(2)
+  })
+
+  it.each<[string, Array<[string, Buffer]> | null]>([
+    ['one of them is not the named one', [[PACKS[0][0], flip(PACKS[0][1])], PACKS[1]]],
+    ['no pack is accepted', null],
+  ])('writes no zip when %s', (_what, files) => {
+    const box = files ? checkout() : checkout({ v: 1, run: null, commit: null, version: null, packs: [] })
+    if (files) folderOf(box, files)
+    const into = join(box.root, 'artifacts')
+    const got = take(box, kept(box), { zip: into })
+    expect(got.code).toBe(1)
+    expect(existsSync(into)).toBe(false)
   })
 })
 

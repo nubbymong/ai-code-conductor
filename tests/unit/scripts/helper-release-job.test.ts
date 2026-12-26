@@ -471,7 +471,8 @@ describe('release.yml: the macOS and Linux packages carry every host row too, th
       for (const i of [...downloads, hosts, manifest, verify]) expect(job.steps[i].if, job.steps[i].name).toBeUndefined()
       // One manifest, its own package's; the unsigned arm64 Windows helper is never taken, only the signed one.
       expect(job.steps.filter((s) => /write-helper-manifest/.test(s.run ?? ''))).toHaveLength(1)
-      expect(job.steps.filter((s) => /^actions\/download-artifact@/.test(s.uses ?? '')).map((s) => s.with!.name)).toEqual([...HOST_DOWNLOADS.map(([, jobId, up]) => step(release.jobs[jobId], up).with!.name), 'helper-windows-hosts'])
+      // Beside the host files, the Feature Guide's packs (guide-release-job.test.ts), which are none.
+      expect(job.steps.filter((s) => /^actions\/download-artifact@/.test(s.uses ?? '')).map((s) => s.with!.name).filter((n) => n !== 'guide-packs-release')).toEqual([...HOST_DOWNLOADS.map(([, jobId, up]) => step(release.jobs[jobId], up).with!.name), 'helper-windows-hosts'])
     })
   }
 

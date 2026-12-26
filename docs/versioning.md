@@ -105,6 +105,13 @@ no bypass. Two checks, both must pass:
    either model list (check 2's or check 3's) more than 90 days old, or with no
    date, is a **warning** too: read the source again before cutting.
 
+**The Feature Guide's pictures.** `release.yml`'s `gate` job asks one thing
+more, which `release.js` does not: the guide's accepted pictures must show the
+commit being cut. So set the version and write its changelog entry first, then
+record and accept the pictures, then release. Without that take, or after any
+later change to a file of the app, the gate refuses the cut (a dry run goes
+on). How: [`scripts/guide-walks/README.md`](../scripts/guide-walks/README.md#how-a-release-takes-the-pictures).
+
 **Carry-forward (ADR-027).** A targeted stable patch may keep the previous
 stable's WP1 evidence when a committed `tests/wp1/carry-forward.json` (read
 from git at HEAD, never the working tree) declares every non-neutral file
@@ -254,7 +261,10 @@ standalone copy of the comparison and the app's shared one to identical verdicts
    entry. For a beta both go into the last content PR of that beta (`AGENTS.md`,
    "Beta cadence", rule 5): there is no separate version-bump PR or commit.
 2. `npm run changelog` to refresh `CHANGELOG.md`; commit both (CI gate:
-   `Changelog in sync`).
+   `Changelog in sync`). Then record and accept the Feature Guide's pictures and
+   commit `src/shared/guide/recorded.json`
+   ([how](../scripts/guide-walks/README.md#how-a-release-takes-the-pictures)):
+   the release's gate refuses a cut without them.
 3. Release. For a beta, once the owner has merged that PR:
    `gh workflow run release.yml --ref beta -f channel=beta -f skip_vt=false`.
    The version is already bumped, so `scripts/release.js` is not needed here.

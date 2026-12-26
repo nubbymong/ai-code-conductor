@@ -86,4 +86,41 @@ function zipEntries(data) {
   return entries
 }
 
-module.exports = { REPOSITORY, ARTIFACT, releaseFile, askGitHub, runPacks, releasePacks, zipEntries }
+/** A zip of these files ([name, bytes]) kept as they are: packs are pictures, which do not pack smaller. */
+function storedZip(files) {
+  const parts = []
+  const directory = []
+  let at = 0
+  for (const [name, data] of files) {
+    const n = Buffer.from(name)
+    // The fields of a file's two headers: version 2.0, stored, its checksum and twice its length.
+    const header = (bytes, signature, fields) => {
+      bytes.writeUInt32LE(signature, 0)
+      for (const [offset, value] of fields) bytes.writeUInt16LE(value, offset)
+      return bytes
+    }
+    const crc = zlib.crc32(data)
+    const local = header(Buffer.alloc(30), 0x04034b50, [[4, 20], [26, n.length]])
+    local.writeUInt32LE(crc, 14)
+    local.writeUInt32LE(data.length, 18)
+    local.writeUInt32LE(data.length, 22)
+    const entry = header(Buffer.alloc(46), 0x02014b50, [[4, 20], [6, 20], [28, n.length]])
+    entry.writeUInt32LE(crc, 16)
+    entry.writeUInt32LE(data.length, 20)
+    entry.writeUInt32LE(data.length, 24)
+    entry.writeUInt32LE(at, 42)
+    parts.push(local, n, data)
+    directory.push(entry, n)
+    at += local.length + n.length + data.length
+  }
+  const dir = Buffer.concat(directory)
+  const end = Buffer.alloc(22)
+  end.writeUInt32LE(0x06054b50, 0)
+  end.writeUInt16LE(files.length, 8)
+  end.writeUInt16LE(files.length, 10)
+  end.writeUInt32LE(dir.length, 12)
+  end.writeUInt32LE(at, 16)
+  return Buffer.concat([...parts, dir, end])
+}
+
+module.exports = { REPOSITORY, ARTIFACT, releaseFile, askGitHub, runPacks, releasePacks, zipEntries, storedZip }

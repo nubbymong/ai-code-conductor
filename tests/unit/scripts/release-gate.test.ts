@@ -938,7 +938,8 @@ describe('release-gate carry-forward (check 5)', () => {
     const perms = jobLines.slice(at + 1).filter((l, i, all) => all.slice(0, i + 1).every((x) => /^ {6}\S/.test(x))).map((l) => l.trim())
     expect(perms.sort()).toEqual(['actions: read', 'contents: read', 'issues: read', 'pull-requests: read'])
     // The gate reads the WP1 binding, so the job fetches the bound commit a depth-1 checkout lacks before the gate runs.
-    expect(jobLines.map((l) => l.trim()).filter((l) => l.startsWith('run: node scripts/'))).toEqual(['run: node scripts/wp1/fetch-ledger-commit.mjs', 'run: node scripts/release-gate.mjs --version ${{ steps.version.outputs.milestone }}'])
+    // After it, the Feature Guide's pictures (guide-release-job.test.ts).
+    expect(jobLines.map((l) => l.trim()).filter((l) => l.startsWith('run: node scripts/'))).toEqual(['run: node scripts/wp1/fetch-ledger-commit.mjs', 'run: node scripts/release-gate.mjs --version ${{ steps.version.outputs.milestone }}', 'run: node scripts/guide-walks/fits.cjs --fetch', 'run: node scripts/guide-walks/fetch.cjs --keep guide-packs-release'])
   })
 
   it('the gate reads the WP1 binding on its own: with a declaration the boundHead is the one it and its base name and the changed paths are exactly the declared ones, and without one nothing that breaks the binding changed', async () => {

@@ -4,7 +4,10 @@
 // anything of the app counts, the version and the changelog among them, and a
 // document or the list of pictures itself does not.
 //
-//   node scripts/guide-walks/fits.cjs [--repo <checkout>]
+//   node scripts/guide-walks/fits.cjs [--repo <checkout>] [--fetch]
+//
+// With --fetch (release.yml's gate, whose checkout holds one commit) the
+// recorded commit is first asked of origin where it is not there.
 //
 // It ends with 0 when the pictures belong to this commit, 1 when they do not or
 // were never accepted, and 2 when it could not be asked. It installs nothing:
@@ -56,7 +59,7 @@ function guideEntries(repo, differ, usedBy) {
   return lines
 }
 
-function fits({ repo = REPO, git = gitOf(repo), usedBy = usedByLines, print = console.log } = {}) {
+function fits({ repo = REPO, git = gitOf(repo), usedBy = usedByLines, print = console.log, fetch = false } = {}) {
   let list, then, now
   try {
     list = parseRecorded(fs.readFileSync(path.join(repo, RECORDED_FILE), 'utf8'))
@@ -64,6 +67,10 @@ function fits({ repo = REPO, git = gitOf(repo), usedBy = usedByLines, print = co
     const missing = missingPacks(list)
     if (missing.length) { print(`the accepted pictures are not whole, ${missing.length} pack(s) are missing: ${missing.join(', ')}. ${TODO}`); return 1 }
     then = git.tree(list.commit)
+    if (!then && fetch) {
+      git.fetch(list.commit)
+      then = git.tree(list.commit)
+    }
     now = git.tree('HEAD')
   } catch (e) {
     print(e.message)
@@ -93,9 +100,11 @@ if (require.main === module) {
   const argv = process.argv.slice(2)
   const at = argv.indexOf('--repo')
   const repo = at >= 0 ? argv.splice(at, 2)[1] : undefined
+  const fetching = argv.indexOf('--fetch')
+  if (fetching >= 0) argv.splice(fetching, 1)
   if (argv.length || (at >= 0 && !repo)) {
-    console.error('usage: node scripts/guide-walks/fits.cjs [--repo <checkout>]')
+    console.error('usage: node scripts/guide-walks/fits.cjs [--repo <checkout>] [--fetch]')
     process.exit(2)
   }
-  process.exit(fits(repo ? { repo: path.resolve(repo) } : {}))
+  process.exit(fits({ ...(repo ? { repo: path.resolve(repo) } : {}), fetch: fetching >= 0 }))
 }

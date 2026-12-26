@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - Each feature's button opens the thing itself: its page, its Settings tab or its place in the sidebar or the session.
+- The Feature Guide's pictures are taken from the version you run.
 - The app is now called AI Dev Conductor. Your data and settings stay.
 - The installer has its own icon.
 - If the account's limit is reached, the box says when it is back, where the app already knows.
