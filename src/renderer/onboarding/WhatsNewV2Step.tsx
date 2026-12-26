@@ -1,10 +1,9 @@
-import { useId, useState } from 'react'
-import { releaseLine } from '../utils/versionLabel'
+import { useId } from 'react'
 import { compareVersions, finalRelease } from '../../shared/version-order'
 import { useSettingsStore } from '../stores/settingsStore'
 import { changelog, type ChangelogEntry } from '../changelog'
 import { entriesSince, newSince, releaseWarnings } from './upgrade-flow'
-import { RenamePageView } from './RenamePage'
+import { APP_NAME } from '../../shared/app-name'
 import { usesClaude, usesCodex } from './provider-choice'
 import { runningVersion } from './whats-new-gate'
 import { codexAnswered } from './codex-reconfirm-gate'
@@ -57,24 +56,16 @@ export interface WhatsNewSection {
 }
 
 /**
- * The rename/roadmap prelude (#525): one page ahead of the summary. Upgraders
- * arriving from a build that predates the rename open on it — they knew the
- * app as Claude Command Center and are owed the why. `RENAME_SHIPPED_IN` is
- * the release whose changelog entry announced the rename; an upgrader whose
- * anchor is that or later has lived under the new name for their whole
- * tenure, and re-showing the page on every update would wear it out.
- * Fresh installs see the same page under a "Welcome to" lead-in (owner call,
- * canvas R1: the roadmap is the app's own introduction) — their gate is the
- * `fresh` flag, not this function.
+ * The release whose changelog entry announced the rename from Claude Command
+ * Center. The "New name." line is tagged with it, so only an upgrader from
+ * before it reads that line.
  *
- * Declared ahead of the sections: the "New name." line is tagged with it.
+ * Declared ahead of the sections, which use it.
  */
 export const RENAME_SHIPPED_IN = '2.1.0-beta.6'
 
-// The upgrade summary (registry step 0, when(): lastSeenVersion exists).
-// Curated highlights only — the flow's own pages do the actual setup, and the
-// full history stays in the Feature Guide. Fresh installs meet the same page
-// after Welcome, under an introduction heading.
+// The upgrade summary. Curated highlights only: the full history stays in the
+// Feature Guide.
 //
 // SHAPE (user call 2026-08-21, replacing seven equal paragraph cards): named
 // sections, one line per item. The card grid was rejected as "a horrible wall
@@ -165,7 +156,7 @@ const SECTIONS_21: WhatsNewSection[] = [
     items: [
       // O3 C12 follow-up: "nothing else changes" went with the rename bullet's
       // "Nothing changes": the earlier Codex setting does not carry over.
-      { since: RENAME_SHIPPED_IN, title: 'New name.', desc: 'Claude Command Center is now AI Code Conductor; same install, same path.', upgradeOnly: true },
+      { since: RENAME_SHIPPED_IN, title: 'New name.', desc: `Claude Command Center is now ${APP_NAME}; same install, same path.`, upgradeOnly: true },
       { since: '2.1.0-beta.16', title: 'Signed and notarised.', desc: 'Windows signed, macOS notarised, every update SHA-256 checked.' },
     ],
   },
@@ -530,16 +521,6 @@ export function whatsNewSubLine(count: number, fixesOnly: boolean): string {
   return `${count} ${count === 1 ? 'thing' : 'things'} worth knowing.`
 }
 
-export function showRenamePageFor(anchor: string | undefined, currentVersion: string): boolean {
-  if (!anchor) return false // fresh installs are gated by `fresh`, not by version
-  if (releaseLine(currentVersion) === '2.0') return false // the 2.0 line predates the rename
-  // The beta-channel tester arm (owner call, canvas R2 2026-08-27) is gone: it
-  // was scoped to "until we hit stable", and 2.1 is stable. A tester's anchor
-  // already drops to the last final release (whatsNewAnchorFor), which keeps
-  // them on the whole story of the release they test, never on the rename.
-  return compareVersions(anchor, RENAME_SHIPPED_IN) < 0
-}
-
 export function WhatsNewV2Step({
   onNext,
   ctaLabel = 'Set it up →',
@@ -584,17 +565,9 @@ export function WhatsNewV2Step({
   // releases passed over on the way to it (summaryWarnings).
   const warnings = summaryWarnings(changelog, current, fresh, seenVersion)
   const warningsLabelId = useId()
-  // #525: pre-rename upgraders AND fresh installs (owner call, canvas R1)
-  // open on the rename/roadmap page. The 2.0 line predates both the rename
-  // and the roadmap, so it never shows it. That page has one way on, to the
-  // list, so the run is never left before the warnings were on screen.
-  const [onRenamePage, setOnRenamePage] = useState(() => releaseLine(current) !== '2.0' && (fresh || showRenamePageFor(anchor, current)))
   return (
     <>
-      {onRenamePage ? (
-        <RenamePageView fresh={fresh} />
-      ) : (
-        <div className="p2">
+      <div className="p2">
           <div className="p2-inner" style={{ width: 'min(920px, 95vw)' }}>
             <h2 className="h2" data-ux-id="whatsnew-heading">{fresh ? <>What you&apos;re getting</> : whatsNewHeading(anchor, current)}</h2>
             <p className="p2-sub" data-ux-id="whatsnew-sub">{whatsNewSubLine(count, fixesOnly)}</p>
@@ -636,21 +609,18 @@ export function WhatsNewV2Step({
               The detail for any of these lives in <b>Feature Guide &rarr; What&apos;s New</b>, any time.
             </p>
           </div>
-        </div>
-      )}
+      </div>
       <div className="foot">
         <span className="hint" data-ux-id="whatsnew-hint">
-          {/* Only the list may promise what comes next: the harness-supplied
-              `hint` knows whether anything follows. */}
-          {onRenamePage ? 'Page 1 of 2.' : hint}
+          {hint}
         </span>
         <button
           className="cta"
-          onClick={() => (onRenamePage ? setOnRenamePage(false) : onNext())}
+          onClick={onNext}
           type="button"
           data-ux-id="whatsnew-cta"
         >
-          {onRenamePage ? 'Next →' : ctaLabel}
+          {ctaLabel}
         </button>
       </div>
     </>

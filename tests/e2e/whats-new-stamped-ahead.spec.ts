@@ -3,8 +3,8 @@
  * the real app: the stamp names the RUNNING build, but the last build that
  * actually ran was 2.0.x. The stamp is not taken at its word: the launch reads
  * it as stamped ahead, the notes open, and they diff from the 2.0.x that ran.
- * So the run opens on the rename page (2.0.x predates the rename), then the
- * list headed "What's new since 2.0.5", with nothing behind it.
+ * So the run opens on the list headed "What's new since 2.0.5", with nothing
+ * behind it.
  *
  * The seed is as close to first-launch-whats-new.spec.ts's as the case
  * allows. The ONE witness of 2.0.x is `lastRunVersion`: setupVersion and
@@ -98,22 +98,15 @@ test.afterAll(async () => {
   try { fs.rmSync(dataDir, { recursive: true, force: true }) } catch { /* ignore */ }
 })
 
-test('the stamp is read as stamped ahead: the notes open, on the rename page', async () => {
+test('the stamp is read as stamped ahead: the notes open', async () => {
   await expect(page.locator('.ob-root')).toBeVisible({ timeout: 20000 })
-  await expect(page.locator('[data-ux-id="rename-page"]')).toBeVisible()
-})
-
-test('the rename page has one way on: Next, with no dot and no skip beside it', async () => {
-  await expect(page.locator('.ob-root .cta')).toHaveText(/^Next\b/)
-  await expect(page.locator('.ob-root .foot button')).toHaveCount(1)
 })
 
 test('the list diffs from the 2.0.x that last ran, not from the stamp', async () => {
-  await page.locator('.ob-root .cta').click()
   await expect(page.locator('[data-ux-id="whatsnew-heading"]')).toHaveText(`What's new since ${LAST_RUN}`)
 })
 
-test('the list is the last page of the notes: its button leaves them', async () => {
+test('the list is the whole of the notes: one button, with no dot and no skip beside it, leaves them', async () => {
   const cta = page.locator('.ob-root .cta')
   await expect(cta).not.toHaveText(/^Next\b/)
   await expect(page.locator('.ob-root .foot button')).toHaveCount(1)

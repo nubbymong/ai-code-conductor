@@ -52,7 +52,7 @@ vi.mock('../../../src/renderer/stores/settingsStore', () => {
 })
 
 const W = await import('../../../src/renderer/onboarding/WhatsNewV2Step')
-const { WhatsNewV2Step, sectionsFor, showRenamePageFor } = W
+const { WhatsNewV2Step, sectionsFor } = W
 const { changelog } = await import('../../../src/renderer/changelog')
 const { whatsNewAnchorFor, seenVersionFor } = await import('../../../src/renderer/onboarding/upgrade-flow')
 const { finalRelease, compareVersions } = await import('../../../src/shared/version-order')
@@ -62,7 +62,7 @@ const ALL_SECTIONS: readonly any[] = (W as any).WHATS_NEW_SECTIONS ?? []
 // The anchors (what whatsNewAnchorFor hands the page), by cohort.
 const FROM_210 = '2.1.0' //          a stable 2.1.0 user, and every 2.1.1 prerelease tester
 const FROM_20 = '2.0.5' //           a 2.0 user: before the rename
-const POST_RENAME = '2.1.0-beta.6' // a component input: every 2.1 and 2.1.1 item, no rename page
+const POST_RENAME = '2.1.0-beta.6' // a component input: every 2.1 and 2.1.1 item
 
 let container: HTMLDivElement
 let root: Root
@@ -206,7 +206,6 @@ describe('WhatsNewV2Step opens on the list', () => {
   it('an update opens on the list, with the harness hint and CTA, and no dots, chips or skip', () => {
     render()
     expect(q('whatsnew-heading')).not.toBeNull()
-    expect(q('rename-page')).toBeNull()
     expect(container.querySelectorAll('[data-ux-id^="whatsnew-dot"], [data-ux-id^="see-"], [data-ux-id^="showcase-"]').length).toBe(0)
     expect(q('whatsnew-skip')).toBeNull()
     expect(container.querySelectorAll('button').length).toBe(1)
@@ -242,7 +241,7 @@ describe('O1/O2: the summary diffs from the anchor', () => {
     expect(text).toContain('Claude reviews Codex too.')
   })
 
-  it('O2 (owner rule): a beta tester moving beta.2 -> beta.3 sees the whole 2.1.1 story, and no rename page', () => {
+  it('O2 (owner rule): a beta tester moving beta.2 -> beta.3 sees the whole 2.1.1 story', () => {
     // The anchor App hands the page: the boot snapshot's seen version, keyed
     // to the final release (no prerelease counts as having seen its release).
     const anchor = whatsNewAnchorFor({ seenVersion: '2.1.1-beta.2', currentVersion: CURRENT, releases: changelog })
@@ -253,7 +252,6 @@ describe('O1/O2: the summary diffs from the anchor', () => {
     act(() => {
       root.render(<WhatsNewV2Step onNext={() => { nexts++ }} ctaLabel="Continue" hint="h" anchor={anchor} />)
     })
-    expect(q('rename-page'), 'the beta-channel tester arm is gone').toBeNull()
     expect(q('whatsnew-heading')!.textContent).toBe("What's new since 2.1.0")
     expect(container.textContent).toContain('Codex, no longer Beta.')
     for (const t of OLD_21_LINES) expect(container.textContent, t).not.toContain(t)
@@ -280,10 +278,8 @@ describe('O1/O2: the summary diffs from the anchor', () => {
     expect(whatsNewAnchorFor({ seenVersion: seenFinal, currentVersion: '2.1.1', releases: changelog })).toBe('2.1.0')
   })
 
-  it('2.0 -> 2.1.1: the rename page, then the 2.1 story and the 2.1.1 one; nothing from 2.0', () => {
+  it('2.0 -> 2.1.1: the 2.1 story and the 2.1.1 one; nothing from 2.0', () => {
     render({ anchor: '2.0.4' })
-    expect(q('rename-page')).not.toBeNull()
-    click(q('whatsnew-cta'))
     expect(q('whatsnew-heading')!.textContent).toBe("What's new since 2.0.4")
     const text = container.textContent!
     expect(text).toContain('Agent Canvas.')
@@ -979,7 +975,7 @@ describe('O3: the 2.1.1 lines', () => {
   })
 
   it('the "New name." line no longer says nothing else changes, and has no em dash', () => {
-    // It shows to the same pre-rename cohort as the rename bullet (O3 C12),
+    // It shows to the pre-rename cohort alone,
     // just before the one-time Codex question says the Codex setting does
     // not carry over.
     const line = ALL_SECTIONS.flatMap((s) => s.items).find((it: any) => it.title === 'New name.')
@@ -993,12 +989,6 @@ describe('O3: the 2.1.1 lines', () => {
 describe('#463 — since-2.0 coverage and the first-run cohort', () => {
   it('the fresh cohort gets an introduction heading and the FULL story, not a diff', () => {
     render({ fresh: true })
-    // #525: fresh installs open on the rename/roadmap page too, under a
-    // "Welcome to" lead-in; the summary sits one Next behind it.
-    expect(q('rename-page')).not.toBeNull()
-    expect(q('rename-lead-line')!.textContent).toContain('Welcome to')
-    expect(q('rename-lead-line')!.textContent).not.toContain('is now')
-    click(q('whatsnew-cta'))
     expect(q('whatsnew-heading')!.textContent).toContain("What you're getting")
     expect(q('whatsnew-heading')!.textContent).not.toContain("What's new")
     const text = container.textContent!
@@ -1018,7 +1008,6 @@ describe('#463 — since-2.0 coverage and the first-run cohort', () => {
 
   it('the upgrader still sees the upgrade-only lines', () => {
     render({ anchor: FROM_20 })
-    click(q('whatsnew-cta')) // rename -> summary
     expect(container.textContent).toContain('New name.')
   })
 
@@ -1038,114 +1027,27 @@ describe('#463 — since-2.0 coverage and the first-run cohort', () => {
   })
 })
 
-// ── #525: the rename/roadmap prelude ──────────────────────────────────
-describe('#525 — the rename/roadmap page', () => {
-  // A 2.0 stable user: knew the app as Claude Command Center.
-  const fromCCC = () => render({ anchor: FROM_20 })
-
-  it('a 2.0 upgrader opens on the rename page; Next reaches the summary without leaving the run', () => {
-    fromCCC()
-    expect(q('rename-page')).not.toBeNull()
-    expect(q('rename-lead-line')!.textContent).toContain('is now')
-    expect(q('rename-heading')!.textContent).toContain('AI Code Conductor')
-    expect(q('whatsnew-heading')).toBeNull()
-    expect(q('whatsnew-hint')!.textContent).toBe('Page 1 of 2.')
-    expect(container.querySelectorAll('button').length, 'one way on, to the list').toBe(1)
-    click(q('whatsnew-cta'))
-    expect(nexts).toBe(0)
-    expect(q('rename-page')).toBeNull()
+// ── no page stands before the list ────────────────────────────────────
+// 2.1.3-beta.45: the page on the rename from Claude Command Center went. An upgrader from before it, and a fresh
+// framing of this page, open on the list; the "New name." line says the rename.
+describe('no page stands before the list', () => {
+  it('an upgrader from before the rename opens on the list, with the harness hint and CTA, and leaves on the first press', () => {
+    render({ anchor: FROM_20 })
     expect(q('whatsnew-heading')).not.toBeNull()
-  })
-
-  it('the roadmap band names every 2.2 agent, badges the cohorts, and confines 2.2 to itself', () => {
-    fromCCC()
-    for (const id of ['tile-claude', 'tile-codex', 'tile-copilot', 'tile-antigravity', 'tile-qwen', 'tile-opencode', 'tile-ollama']) {
-      expect(q(id), id).not.toBeNull()
-    }
-    expect(q('tile-claude')!.textContent).toContain('NOW')
-    // P4.11 (row 54): Codex is live like Claude Code, so its tile reads NOW.
-    expect(q('tile-codex')!.textContent).toContain('NOW')
-    expect(q('tile-codex')!.textContent).not.toContain('BETA')
-    expect(q('tile-copilot')!.textContent).toContain('2.2')
-    expect(q('roadmap-pill')!.textContent).toContain('2.2 IN DEVELOPMENT')
-    // Owner call R5: this is a 2.1 install — the tagline speaks to today,
-    // and "2.2" appears only inside the labelled roadmap band.
-    expect(q('rename-tagline')!.textContent).not.toContain('2.2')
-    // Owner calls R7/R8 (canvas v8): the approved one-liner, the deep strip
-    // cut, and exactly one reassurance bullet for upgraders.
-    expect(q('rename-tagline')!.textContent).toContain('Same application, exciting new roadmap (tentative preview below).')
-    expect(q('rm-deep')).toBeNull()
-    expect(q('rename-pt-why')).toBeNull()
-    expect(q('rename-where')).toBeNull()
-  })
-
-  it('O3 C12: the carry-over bullet does not promise the Codex setting carries over', () => {
-    // "Nothing changes ... accounts all carry over" was followed by the
-    // one-time Codex question saying the earlier Codex setting does not.
-    fromCCC()
-    const pt = q('rename-pt-nothing')!.textContent!
-    expect(pt).not.toContain('Nothing changes')
-    expect(pt).not.toMatch(/accounts all carry over/)
-    expect(pt).toContain('Same install, same path.')
-    expect(pt).toContain('Claude accounts carry over')
-    expect(pt).toContain('Codex asks you once')
-    expect(pt.includes(EM_DASH)).toBe(false)
-  })
-
-  it('post-rename upgraders never see it; fresh installs DO, under a Welcome lead-in', () => {
-    render() // 2.1.0: lived through the rename
     expect(q('rename-page')).toBeNull()
-    remount()
-    // Owner call R1: the roadmap is the introduction — fresh installs get
-    // the page too, without the "is now" diff framing.
-    render({ fresh: true })
-    expect(q('rename-page')).not.toBeNull()
-    expect(q('rename-lead-line')!.textContent).toContain('Welcome to')
-    expect(q('rename-lead-line')!.textContent).not.toContain('is now')
-    // Spec-review F1/F2: no "Same application" without a before, and no
-    // carry-over bullet for someone with nothing to carry over.
-    expect(q('rename-tagline')!.textContent).toBe('Exciting new roadmap (tentative preview below).')
-    expect(q('rename-tagline')!.textContent).not.toContain('Same application')
-    expect(q('rename-points')).toBeNull()
-  })
-
-  it('the walk is the page on the new name, then the list, which carries the harness CTA', () => {
-    fromCCC()
-    click(q('whatsnew-cta'))
-    expect(q('rename-page')).toBeNull()
+    expect(container.querySelectorAll('button').length).toBe(1)
     expect(q('whatsnew-cta')!.textContent).toBe('Continue')
     expect(q('whatsnew-hint')!.textContent).toBe('Nothing to set up.')
-    expect(nexts).toBe(0)
     click(q('whatsnew-cta'))
     expect(nexts).toBe(1)
   })
 
-  it('the 2.0 line never shows the page for either cohort', () => {
-    ;(globalThis as any).__APP_VERSION__ = '2.0.5'
+  it('so does the fresh framing', () => {
     render({ fresh: true })
-    expect(q('rename-page')).toBeNull()
-  })
-
-  it('showRenamePageFor — the upgrader gate in one place, on the anchor', () => {
-    expect(showRenamePageFor(undefined, '2.1.0')).toBe(false) // fresh installs are gated by `fresh`
-    expect(showRenamePageFor('2.0.5', '2.1.0')).toBe(true)
-    expect(showRenamePageFor('1.9.0', '2.1.0')).toBe(true)
-    expect(showRenamePageFor('2.1.0-beta.5', '2.1.0')).toBe(true) // pre-rename beta tester
-    expect(showRenamePageFor('2.1.0-beta.6', '2.1.0')).toBe(false) // the rename build itself
-    expect(showRenamePageFor('2.1.0-beta.17', '2.1.0')).toBe(false)
-    expect(showRenamePageFor('2.0.1', '2.0.5')).toBe(false) // a 2.0-line build predates the rename
-    expect(showRenamePageFor('2.0.5', '2.2.0')).toBe(true) // straight 2.0 -> 2.2 is still owed the why
-    // A 2.1.1 tester's anchor is 2.1.0 (whatsNewAnchorFor): no rename page.
-    expect(showRenamePageFor('2.1.0', CURRENT)).toBe(false)
-  })
-
-  it('the beta-channel tester arm is gone: a prerelease build on the beta channel shows it only by the anchor', () => {
-    // Owner call R2 (2026-08-27) showed it on EVERY prerelease for testers,
-    // "until we hit stable"; 2.1 is stable, and it replayed on every beta.
-    settingsState.settings = { updateChannel: 'beta' }
-    render({ anchor: FROM_210 })
-    expect(q('rename-page')).toBeNull()
     expect(q('whatsnew-heading')).not.toBeNull()
+    expect(q('rename-page')).toBeNull()
+    click(q('whatsnew-cta'))
+    expect(nexts).toBe(1)
   })
 })
 

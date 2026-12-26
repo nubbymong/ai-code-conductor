@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "65f52a4708c96f6d0c754871e4edea2db6b411a8f6c095a179af5940fab4e551",
-  "manifestHead": "8fe45175b9bd8481f6bc4aaac966376083998f7d",
+  "manifestPathDigest": "0eaa55188ada0faa7055d063088871082a659b65a8096c41d920d0520f4ec0d6",
+  "manifestHead": "3dba5c284f4d0851c689799db8c6af18848a7b80",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -6033,8 +6033,8 @@
         "P11"
       ],
       "category": "UI-ONLY",
-      "disposition": "replace",
-      "evidence": "user-facing copy/labels only, no account/auth/setup logic; baseline suite green at 6bafcc33 (docs/wp1/baseline-2026-09-19.md) (WP1.33); WP2 PR 4 P4.11 (row 54, 4bf3d0ac): the Codex tile reads NOW, as Claude Code's does; the BETA badge and its class are gone (WP1.21); tests/unit/renderer/whats-new-lines.test.tsx",
+      "disposition": "delete",
+      "evidence": "2.1.3-beta.45 one short setup: deleted with the old setup, whose pages the one short setup replaces (WP1.1, WP1.33); tests/unit/renderer/setup-flow.test.tsx",
       "note": "re-dispositioned in WP2 PR 4 P4.11 (was retain): the Codex tile's label changed"
     },
     {

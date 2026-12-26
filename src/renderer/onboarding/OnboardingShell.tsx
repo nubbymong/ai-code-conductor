@@ -1,5 +1,6 @@
 import { useRef } from 'react'
 import type { ReactNode } from 'react'
+import { APP_NAME } from '../../shared/app-name'
 import { BrandMark } from '../components/BrandMark'
 import { WindowControls } from '../components/WindowControls'
 import { PrereleaseChip } from '../components/PrereleaseChip'
@@ -40,7 +41,7 @@ export function OnboardingShell({
           page ends. */}
       <div className="top titlebar-drag">
         <BrandMark className="blogo" />
-        <span className="bname">AI Code Conductor</span>
+        <span className="bname">{APP_NAME}</span>
         <PrereleaseChip />
         <WindowControls className="ml-auto" />
       </div>
