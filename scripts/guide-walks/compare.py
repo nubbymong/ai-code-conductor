@@ -50,9 +50,11 @@ def read_pack(path):
     """A pack's header and its pictures' bytes, in the header's order."""
     with open(path, 'rb') as f:
         data = f.read()
-    if data[:8] != pack.MAGIC:
+    if len(data) < 12 or data[:8] != pack.MAGIC:
         raise ValueError('%s is not a guide pack' % os.path.basename(path))
     length = struct.unpack('<I', data[8:12])[0]
+    if length > len(data) - 12:
+        raise ValueError('%s is not whole' % os.path.basename(path))
     header = json.loads(data[12:12 + length].decode('utf-8'))
     pictures, at = [], 12 + length
     for image in header['images']:
