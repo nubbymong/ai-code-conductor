@@ -6,6 +6,10 @@
 // and the page shows them without pictures, as the app does.
 //
 //   node scripts/guide-walks/newest-fit.cjs <out folder> [<run folder> ...]
+//   node scripts/guide-walks/newest-fit.cjs --own-runs <list.json> <owner/repo>
+//
+// The second prints the ids of that list of runs (GitHub's answer) that are of
+// the repository itself, newest first, one a line.
 //
 // The run folders hold one run's packs each, the newest first. It installs
 // nothing. It ends with 1 only where a case of the check has no walk to look at
@@ -27,6 +31,15 @@ function unmet(needs, fitting, walks) {
   const steps = (walk) => JSON.parse(fs.readFileSync(path.join(walks, `${walk}.json`), 'utf8')).steps.length
   return Object.entries(needs).filter(([name, choices]) => name !== '$comment'
     && !choices.some(([walk, step]) => THEMES.every((theme) => fitting.has(`${walk}-${theme}`)) && steps(walk) >= step))
+}
+
+/** The ids of the runs in GitHub's answer that are this repository's own, newest first. */
+function ownRuns(answer, repository) {
+  return (answer.workflow_runs || [])
+    .filter((run) => run.head_repository?.full_name === repository)
+    .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))
+    .map((run) => run.id)
+    .filter(Number.isInteger)
 }
 
 function newestFit({ out, runs, walks = WALKS, needs = JSON.parse(fs.readFileSync(NEEDS, 'utf8')), summary, print = console.log }) {
@@ -73,9 +86,18 @@ function newestFit({ out, runs, walks = WALKS, needs = JSON.parse(fs.readFileSyn
   return red.length ? 1 : 0
 }
 
-module.exports = { newestFit }
+module.exports = { newestFit, ownRuns }
 
 if (require.main === module) {
+  if (process.argv[2] === '--own-runs') {
+    const [list, repository] = process.argv.slice(3)
+    if (!list || !repository) {
+      console.error('usage: node scripts/guide-walks/newest-fit.cjs --own-runs <list.json> <owner/repo>')
+      process.exit(64)
+    }
+    for (const id of ownRuns(JSON.parse(fs.readFileSync(list, 'utf8')), repository)) console.log(id)
+    process.exit(0)
+  }
   const [out, ...runs] = process.argv.slice(2)
   if (!out) {
     console.error('usage: node scripts/guide-walks/newest-fit.cjs <out folder> [<run folder> ...]')

@@ -3149,16 +3149,18 @@ jobs:
           $ErrorActionPreference = 'Stop'
           Set-DisplayResolution -Width 1920 -Height 1080 -Force
 
-      # The recorder's green runs, newest first: of each walk and theme the newest pack recorded from the walk file of
-      # this tree is taken, and the walks with none are named (scripts/guide-walks/newest-fit.cjs).
+      # This repository's own green runs of the recorder, newest first: of each walk and theme the newest pack recorded
+      # from the walk file of this tree is taken, and the walks with none are named (scripts/guide-walks/newest-fit.cjs).
       - name: Take the recorded pictures
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/workflows/guide-walks.yml/runs?status=success&per_page=60" > "$RUNNER_TEMP/guide-walks-runs.json"
+          runs="$(node scripts/guide-walks/newest-fit.cjs --own-runs "$RUNNER_TEMP/guide-walks-runs.json" "$GITHUB_REPOSITORY")"
           taken=()
-          for run in $(gh run list -R "$GITHUB_REPOSITORY" --workflow guide-walks.yml --status success --limit 60 --json databaseId,createdAt --jq 'sort_by(.createdAt) | reverse | .[].databaseId'); do
+          for run in $runs; do
             if gh run download "$run" -R "$GITHUB_REPOSITORY" -n guide-packs -D "$RUNNER_TEMP/guide-runs/$run"; then
               taken+=("$RUNNER_TEMP/guide-runs/$run")
             fi

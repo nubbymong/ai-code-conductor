@@ -812,10 +812,11 @@ artifact.
 that it neither waits for the Snap job's hours nor adds to them (that job's
 running sum is unchanged). The guide shows recorded pictures, which are not in
 git: the recorder (guide-walks.yml) leaves them as artifacts of its runs. The
-job takes, of each walk and theme, the newest pack of a green run that was
-recorded from the walk file of the tree it checks (a pack holds that file's
-SHA-256), names the walks with none in its summary (the page shows them without
-pictures), and fails only where a case of the check has no walk to look at
+job takes, of each walk and theme, the newest pack of a green run of this
+repository's own recorder that was recorded from the walk file of the tree it
+checks (a pack holds that file's SHA-256), names the walks with none in its
+summary (the page shows them without pictures), and fails only where a case of
+the check has no walk to look at
 (scripts/guide-walks/newest-fit.cjs, guide-page-walks.json). It lays them out with
 scripts/guide-walks/unpack.cjs (which refuses a pack that is not whole, a name
 that leaves its folder, or a pack of another walk), builds the app and runs
