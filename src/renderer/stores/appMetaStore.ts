@@ -32,6 +32,11 @@ export interface AppMeta {
   completedSteps?: Record<string, string>   // onboarding: stepId -> app version at completion (presence = settled)
   onboardingCompletedVersion?: string       // onboarding: set once at the finish step; compared to ONBOARDING_VERSION
   onboardingAppVersion?: string             // app version at last onboarding finish; a crossed release line is read from it
+  /** 2.1.3-beta.45: the page the one short setup is on, so a start after a close, a crash or the restart of a chosen
+   *  data folder comes back to it (setup/due.ts, shared/first-setup.ts newSetupUnderWay). */
+  setupPage?: string
+  /** The version whose one short setup was finished. */
+  setupDone?: string
 }
 
 interface AppMetaState {
