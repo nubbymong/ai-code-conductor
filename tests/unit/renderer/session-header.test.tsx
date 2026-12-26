@@ -286,8 +286,8 @@ describe('SessionHeader', () => {
     useAccountAuthStore.setState({ byProfile: { 'profile-ssh': { cliAuthed: false, web: 'expired', loading: false, fetchedAt: 1 } } })
     render(makeSession({ provider: 'claude', sessionType: 'ssh', sshConfig: { host: 'h', port: 22, username: 'u', remotePath: '~' } as any, accountEmail: 'remote@x.com' }))
     expect(container.querySelector('[data-testid="session-pill-claudeai"] .cap-word[data-on]')?.textContent).toBe('expired')
-    // This computer's signed-out state is no answer for a session on another machine: no read of that machine, so Not read.
-    expect(container.querySelector('[data-testid="session-pill-claudecode"] .cap-word[data-on]')?.textContent).toBe('not read')
+    // This computer's signed-out state is no answer for a session on another machine: that machine is not read yet, so no word.
+    expect(container.querySelector('[data-testid="session-pill-claudecode"] .cap-word[data-on]')).toBeNull()
     expect(container.textContent).not.toContain('signed out')
     // The machine's read says signed out: the word is its own.
     const did = 'a'.repeat(32)

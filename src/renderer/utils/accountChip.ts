@@ -240,6 +240,8 @@ const MACHINE_READ_KIND: Readonly<Record<HostSignInState, CliSignInKind>> = Obje
 export interface CliSignInMachines {
   machines: ReadonlyArray<HostMachineRef>
   byProvider: Readonly<Record<string, Readonly<Record<string, HostMachineAccounts>>>>
+  /** The machines were read once this run (absent: they were). */
+  loaded?: boolean
 }
 
 /** What of a session the rule needs. */
@@ -301,15 +303,16 @@ function machineKind(read: HostMachineAccounts | undefined, accountId: string | 
  * (the caller reads its store: Claude Code's account auth status, a registry account's last known state); it is the answer for a
  * session on this computer and no part of the answer for one on another machine, which is read from `machines` alone. The
  * machine's own words: Not read for a machine this computer does not know, one that was not read, one that did not answer, or
- * an account its read does not list.
+ * an account its read does not list. Before the machines, or this one, were read at all, it says nothing (pending).
  */
 export function cliSignInOf(session: CliSignInSession, here: CliSignInKind, machines: CliSignInMachines): CliSignIn {
   if (session.sessionType !== 'ssh') return { kind: here, place: 'here' }
   const machine = sessionMachine(session, machines.machines)
   // A session on a setup token is signed in by it, whatever the machine's folder holds (what its read would say).
   if (session.tokenSignIn) return { kind: 'signed-in', place: 'machine', ...(machine ? { machine: machineLabel(machine) } : {}) }
-  if (!machine) return { kind: 'not-read', place: 'machine' }
+  if (!machine) return { kind: machines.loaded === false ? 'pending' : 'not-read', place: 'machine' }
   const read = hostAccountsIn(machines.byProvider, session.provider, machine.did)
+  if (!read) return { kind: 'pending', place: 'machine', machine: machineLabel(machine) }
   const kind = machineKind(read, sessionHostAccountId(session), session.accountEmail, !signsInByRegistry(session.provider), session.accountBinding)
   return { kind, place: 'machine', machine: machineLabel(machine) }
 }

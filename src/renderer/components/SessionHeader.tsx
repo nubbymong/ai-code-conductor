@@ -515,6 +515,7 @@ function ClaudeGroup({ session, status, profileId, refresh }: {
   const where = cli.machine ?? 'its machine'
   const codeTitle = onMachine
     ? (cli.kind === 'not-read' ? `Claude Code sign-in on ${where} was not read`
+      : cli.kind === 'pending' ? `Claude Code sign-in on ${where} is not read yet`
       : cli.kind === 'other-account' ? `Claude Code on ${where} is signed in as another account`
       : `Claude Code sign-in on ${where}, as its last read found it`)
     : codeOff ? `Claude Code sign-in for this session's account was not checked: ${codeOff.reason}` : `Claude Code sign-in for this session's account${errorSuffix}`
@@ -640,7 +641,7 @@ function CodexGroup({ session }: { session: Session }) {
         s={cli.s}
         tone={cli.tone}
         word={cli.word}
-        title={signIn.place === 'machine' ? `Codex CLI sign-in on ${signIn.machine ?? 'its machine'}${signIn.kind === 'not-read' ? ' was not read' : ', as its last read found it'}` : "Codex CLI sign-in for this session's account"}
+        title={signIn.place === 'machine' ? `Codex CLI sign-in on ${signIn.machine ?? 'its machine'}${signIn.kind === 'not-read' ? ' was not read' : signIn.kind === 'pending' ? ' is not read yet' : ', as its last read found it'}` : "Codex CLI sign-in for this session's account"}
         testId="session-pill-codexcli"
       >
         {(cliId || webId) && (

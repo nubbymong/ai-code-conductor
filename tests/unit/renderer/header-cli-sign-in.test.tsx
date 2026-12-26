@@ -114,11 +114,12 @@ describe('Claude Code on a machine: the machine\'s last read, never this compute
     expect(word('session-pill-claudecode')).toBe('other account')
   })
 
-  it('a machine that was not read says Not read, whatever this computer says', () => {
+  it('a machine that was not read yet says nothing until it was, whatever this computer says', () => {
     setMachine('claude', null)
     render(mapped({ cliAuthed: true, web: 'active' }))
-    expect(word('session-pill-claudecode')).toBe('not read')
-    expect(part('session-pill-claudecode')!.getAttribute('data-s')).toBe('off')
+    expect(word('session-pill-claudecode')).toBeNull()
+    expect(part('session-pill-claudecode')!.getAttribute('data-s')).toBe('wait')
+    expect(part('session-pill-claudecode')!.getAttribute('title')).toContain('is not read yet')
   })
 
   it('a read that did not answer says Not read', () => {
@@ -182,11 +183,12 @@ describe('Codex CLI on a machine (D16, D38)', () => {
     expect(part('session-pill-account')!.textContent).toContain('dev@rocky.example')
   })
 
-  it('on the machine\'s own sign-in with nothing read: Not read, and no refresh', () => {
+  it('on the machine\'s own sign-in with nothing read yet: no word, and no refresh', () => {
     setMachine('codex', null)
     render(tab())
-    expect(part('session-pill-codexcli')!.getAttribute('data-s')).toBe('off')
-    expect(word('session-pill-codexcli')).toBe('not read')
+    expect(part('session-pill-codexcli')!.getAttribute('data-s')).toBe('wait')
+    expect(word('session-pill-codexcli')).toBeNull()
+    expect(part('session-pill-codexcli')!.getAttribute('title')).toContain('is not read yet')
     expect(part('session-pill-codexcli')!.querySelector('[data-testid="session-pill-refresh"]')).toBeNull()
   })
 
