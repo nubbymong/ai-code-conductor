@@ -175,6 +175,8 @@ describe('the tray icon on Windows', () => {
     // After an ordinary quit the icon goes with the app: it stays only while sessions are held (helper/src/tray.rs).
     expect(card('machines')).toContain('an **AI Code Conductor** icon in the notification area stays while sessions are held after the app closes')
     expect(source('README.md')).toContain('an icon in the notification area stays while sessions are held after the app closes')
+    // The menu's items are quoted by the name the menu shows (helper/src/tray.rs OPEN_ITEM, built from the product name).
+    expect(source('README.md')).toContain(`its menu has Open ${APP_NAME} and End all sessions`)
   })
 })
 
