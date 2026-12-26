@@ -1312,8 +1312,9 @@ export default function App() {
             it is shown when none of these does. */}
         <FrontCover restoreRunOn={restoreRunOn} dialogsHeld={launchDialogsHeld(turnGate, splashUp)} pageDue={pageDueNotDrawn(turnGate, bootGateState)} />
         {bootGate === 'setup' && <SetupFlow onDone={() => setView('sessions')} />}
-        {bootGate === 'update' && updateRun && (
-          <UpdateFlow due={updateRun} current={__APP_VERSION__} sessions={updateSessions} onDone={() => { setUpdateRun(null); setView('sessions') }} />
+        {/* Mounted as soon as its turn stands, so its reads are under way while the splash is up; drawn when the page is. */}
+        {turnGate === 'update' && updateRun && (
+          <UpdateFlow due={updateRun} current={__APP_VERSION__} sessions={updateSessions} shown={bootGate === 'update'} onDone={() => { setUpdateRun(null); setView('sessions') }} />
         )}
         {showTipCard && bootGate === null && !splashUp && <TipCard onClose={() => setShowTipCard(false)} onNavigate={(v) => setView(v)} sidebarCollapsed={!sidebarOpen} />}
         {/* Suppressed while any boot gate is up, the first-config dialog

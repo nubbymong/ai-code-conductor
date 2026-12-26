@@ -12,7 +12,7 @@ import { useMachineSetupStore } from '../stores/machineSetupStore'
 import { LOGGING_CONSENT_VERSION, loggingConsentDue } from '../utils/logging-consent'
 import type { ProviderId } from '../../shared/providers'
 import type { FirstSetupScreen } from '../../shared/first-setup'
-import { FinishPage, hasRows, type FinishRows } from './FinishPage'
+import { FinishPage, hasRows, rowKeys, type FinishRows } from './FinishPage'
 import { WhatsNewPage } from './WhatsNewPage'
 import { useAssistants } from './useAssistants'
 import { assistantDue, assistantsSettled, firstUserOf, machineRows, type WaitingSession } from './finish-rows'
@@ -24,29 +24,31 @@ export interface UpdateFlowProps {
   /** The saved sessions about to come back; null until they are read. */
   sessions: readonly WaitingSession[] | null
   onDone: () => void
+  /** False while the splash stands: the reads run, nothing is drawn. */
+  shown?: boolean
 }
 
 interface Facts {
-  setUp: ReadonlySet<string>
-  logsBytes: number
-  screen: FirstSetupScreen | null
+  /** Null until the machines are read. */
+  setUp: ReadonlySet<string> | null
+  logsBytes: number | null
+  /** Undefined until read. */
+  screen: FirstSetupScreen | null | undefined
+}
+const NOTHING_READ: Facts = { setUp: null, logsBytes: null, screen: undefined }
+
+/** How long a press, or a start that opens on page 2, waits for reads that are still open. */
+const WAIT_FOR_READS_MS = 2000
+
+/** What page 2 asks of main once; each read answers on its own. A read that fails leaves its row out. */
+function readFacts(tell: (part: Partial<Facts>) => void): void {
+  void window.electronAPI.machines.remote.state().catch(() => null).then((r) => tell({ setUp: new Set((r?.machines ?? []).map((m) => m.target)) }))
+  void window.electronAPI.logsWipe.detect().catch(() => null).then((l) => tell({ logsBytes: l?.present ? l.totalBytes : 0 }))
+  if (window.electronPlatform !== 'darwin') tell({ screen: null })
+  else void window.electronAPI.firstSetup.screen().catch(() => null).then((s) => tell({ screen: s && s.state !== 'allowed' ? s : null }))
 }
 
-/** What page 2 asks of main once, when the flow opens. A read that fails leaves its row out. */
-async function readFacts(): Promise<Facts> {
-  const [remote, logs, screen] = await Promise.all([
-    window.electronAPI.machines.remote.state().catch(() => null),
-    window.electronAPI.logsWipe.detect().catch(() => null),
-    window.electronPlatform === 'darwin' ? window.electronAPI.firstSetup.screen().catch(() => null) : Promise.resolve(null),
-  ])
-  return {
-    setUp: new Set((remote?.machines ?? []).map((m) => m.target)),
-    logsBytes: logs?.present ? logs.totalBytes : 0,
-    screen: screen && screen.state !== 'allowed' ? screen : null,
-  }
-}
-
-export function UpdateFlow({ due, current, sessions, onDone }: UpdateFlowProps) {
+export function UpdateFlow({ due, current, sessions, onDone, shown = true }: UpdateFlowProps) {
   const configs = useConfigStore((s) => s.configs)
   const computer = useSettingsStore((s) => s.settings.localMachineName)
   // An assistant that was never answered for, and that this computer uses, is on: what was working goes on working,
@@ -61,7 +63,7 @@ export function UpdateFlow({ due, current, sessions, onDone }: UpdateFlowProps) 
   const assistants = useAssistants(switchOnIfUsed)
   const toldDue = useSettingsStore((s) => loggingConsentDue(s.settings))
   const listRead = useProviderAccountsStore((s) => s.snapshot !== null)
-  const [facts, setFacts] = useState<Facts | null>(null)
+  const [facts, setFacts] = useState<Facts>(NOTHING_READ)
   const [page, setPage] = useState<'new' | 'finish'>(due.page)
   // What the rows are decided on is taken once: a row that is done keeps its place with its tick.
   const atStart = useRef({ askName: !computer.trim() })
@@ -73,24 +75,36 @@ export function UpdateFlow({ due, current, sessions, onDone }: UpdateFlowProps) 
   const pageTwoSeen = useRef(false)
 
   useEffect(() => {
-    useAppMetaStore.getState().update(markShown(current, due.page, due.again))
-    void readFacts().then(setFacts)
+    readFacts((part) => setFacts((f) => ({ ...f, ...part })))
     // The one-time plan of the earlier machines page is read so that its mark is written when nothing is left.
     void window.electronAPI.upgradeMove.plan().catch(() => undefined)
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  // Marked when it shows: closed while the splash stands, the next start shows it as this one would have.
+  const marked = useRef(false)
+  useEffect(() => {
+    if (!shown || marked.current) return
+    marked.current = true
+    useAppMetaStore.getState().update(markShown(current, due.page, due.again))
+  }, [shown]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const settings = useSettingsStore.getState().settings
   const accountsOf = (id: ProviderId) => selectProviderAccounts(useProviderAccountsStore.getState().snapshot, id).filter((a) => a.lifecycle === 'active').length
   for (const r of assistants.rows) if (assistantDue(r, configs, settings, accountsOf(r.id))) seenDue.current.add(r.id)
-  const known = facts !== null && sessions !== null && assistantsSettled(listRead, assistants.rows, configs)
+  const known = facts.setUp !== null && facts.logsBytes !== null && facts.screen !== undefined && sessions !== null && assistantsSettled(listRead, assistants.rows, configs)
   const rows: FinishRows = useMemo(() => ({
-    machines: facts && sessions ? machineRows(sessions, configs, facts.setUp) : [],
+    machines: facts.setUp && sessions ? machineRows(sessions, configs, facts.setUp) : [],
     assistants: [...seenDue.current],
     askName: atStart.current.askName,
     askTold: askTold.current,
-    logsBytes: facts?.logsBytes ?? 0,
-    screen: facts?.screen ?? null,
+    logsBytes: facts.logsBytes ?? 0,
+    screen: facts.screen ?? null,
   }), [facts, sessions, configs, assistants.rows])
+  // Rows found once page 2 has opened come in below the others, and nothing that stands moves.
+  const order = useRef<string[]>([])
+  const present = rowKeys(rows)
+  order.current = pageTwoSeen.current
+    ? [...order.current.filter((k) => present.includes(k)), ...present.filter((k) => !order.current.includes(k))]
+    : present
   // Each row's machine has its record from here on, kept as it is where there is one.
   useEffect(() => { useMachineSetupStore.getState().know(rows.machines) }, [rows.machines])
 
@@ -104,25 +118,48 @@ export function UpdateFlow({ due, current, sessions, onDone }: UpdateFlowProps) 
     onDone()
   }, [current, onDone])
 
-  // Shown page 2 on a later start with nothing left: the flow is over.
   const nothing = known && !hasRows(rows)
+  const inHand = hasRows(rows)
+  const rowsRef = useRef(rows)
+  rowsRef.current = rows
   const opened = useRef(due.page)
-  useEffect(() => { if (opened.current === 'finish' && nothing) finish() }, [nothing, finish])
 
-  const two = !nothing
-  if (page === 'finish' && !nothing) pageTwoSeen.current = true
+  // Page 2 never stands empty: with nothing left once every read has answered, the flow is over.
+  useEffect(() => { if (page === 'finish' && nothing) finish() }, [page, nothing, finish])
+
+  const [waiting, setWaiting] = useState(false)
+  const go = useCallback(() => {
+    setWaiting(false)
+    if (!hasRows(rowsRef.current)) { finish(); return }
+    useAppMetaStore.getState().update(markShown(current, 'finish', false))
+    setPage('finish')
+  }, [current, finish])
+  const goRef = useRef(go)
+  goRef.current = go
+  useEffect(() => { if (waiting && known) goRef.current() }, [waiting, known])
+  // A press while a read is open waits this long, then takes what is in hand. A start that opens on page 2 waits the same.
+  useEffect(() => {
+    if (!waiting) return
+    const late = setTimeout(() => goRef.current(), WAIT_FOR_READS_MS)
+    return () => clearTimeout(late)
+  }, [waiting])
+  useEffect(() => {
+    if (!shown || opened.current !== 'finish') return
+    const late = setTimeout(() => { if (!hasRows(rowsRef.current)) goRef.current() }, WAIT_FOR_READS_MS)
+    return () => clearTimeout(late)
+  }, [shown])
+
+  if (!shown) return null
   if (page === 'new') {
     return (
-      <WhatsNewPage road={due.road} seen={due.seen} current={current} step={1} steps={two ? 2 : 1}
-        onNext={() => {
-          if (!two) { finish(); return }
-          useAppMetaStore.getState().update(markShown(current, 'finish', false))
-          setPage('finish')
-        }} />
+      <WhatsNewPage road={due.road} seen={due.seen} current={current} step={1} steps={nothing ? 1 : 2} busy={waiting}
+        onNext={() => { if (known) go(); else setWaiting(true) }} />
     )
   }
+  if (!inHand) return null
+  pageTwoSeen.current = true
   return (
-    <FinishPage rows={rows} assistants={assistants} step={due.page === 'finish' ? 1 : 2} steps={due.page === 'finish' ? 1 : 2}
+    <FinishPage rows={rows} order={order.current} reading={!known} assistants={assistants} step={due.page === 'finish' ? 1 : 2} steps={due.page === 'finish' ? 1 : 2}
       onBack={due.page === 'finish' ? undefined : () => setPage('new')} onOpen={finish} />
   )
 }

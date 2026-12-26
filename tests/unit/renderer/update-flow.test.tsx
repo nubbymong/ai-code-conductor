@@ -495,6 +495,7 @@ describe('page 1 while the reads are open', () => {
     expect($('setup-next')!.textContent).toBe('Continue')
     await click($('setup-next'))
     expect($('setup-next')!.getAttribute('aria-busy')).toBe('true')
+    expect($('setup-next-wait')!.textContent).toContain('Reading')
     expect($('update-finish')).toBeNull()
     expect(onDone).not.toHaveBeenCalled()
     await act(async () => { h.state.answer({ machines: [{ target: 'dev@build.lan:22' }] }); h.logs.answer({ present: false }) })

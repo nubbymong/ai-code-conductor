@@ -29,11 +29,20 @@ export interface FinishRows {
   screen: FirstSetupScreen | null
 }
 
-export const hasRows = (r: FinishRows): boolean =>
-  r.machines.length > 0 || r.assistants.length > 0 || r.askName || r.askTold || r.logsBytes > 0 || r.screen !== null
+/** One key for each row, in the order the page lists them when they are all found at once. */
+export const rowKeys = (r: FinishRows): string[] => [
+  ...r.machines.map((m) => `m:${m.target}`), ...r.assistants.map((id) => `a:${id}`),
+  ...(r.askName ? ['name'] : []), ...(r.askTold ? ['told'] : []), ...(r.logsBytes > 0 ? ['logs'] : []), ...(r.screen ? ['screen'] : []),
+]
+
+export const hasRows = (r: FinishRows): boolean => rowKeys(r).length > 0
 
 export interface FinishPageProps {
   rows: FinishRows
+  /** The rows in the order they stand: a row found later comes last. */
+  order: readonly string[]
+  /** A read is still open. */
+  reading: boolean
   assistants: Assistants
   step: number
   steps: number
@@ -47,7 +56,7 @@ export interface FinishPageProps {
 /** The states a press brings further with nothing typed: Set up both and Set up all count and run exactly these. */
 const pressable = (s: MachineState): boolean => s.kind === 'ready' || s.kind === 'silent' || s.kind === 'helper'
 
-export function FinishPage({ rows, assistants, step, steps, onBack, onOpen }: FinishPageProps) {
+export function FinishPage({ rows, order, reading, assistants, step, steps, onBack, onOpen }: FinishPageProps) {
   const saved = useSettingsStore((s) => s.settings.localMachineName)
   const configs = useConfigStore((s) => s.configs)
   const snapshot = useProviderAccountsStore((s) => s.snapshot)
@@ -71,10 +80,24 @@ export function FinishPage({ rows, assistants, step, steps, onBack, onOpen }: Fi
   const assistantRows = assistants.rows.filter((r) => rows.assistants.includes(r.id))
   const assistantsLeft = assistantRows.some((r) => r.view.state !== 'ready')
   const machinesLeft = rows.machines.some((m) => !['done', 'unsupported'].includes(stateOf(m.target).kind))
-  const settled = !machinesLeft && !assistantsLeft && (rows.machines.length > 0 || rows.assistants.length > 0)
+  const settled = !reading && !machinesLeft && !assistantsLeft && (rows.machines.length > 0 || rows.assistants.length > 0)
   const eligible = rows.machines.filter((m) => pressable(stateOf(m.target)))
   const all = eligible.length >= 2 ? (eligible.length === 2 ? SET_UP_BOTH : setUpAll(eligible.length)) : null
   const setUpEvery = () => { for (const m of eligible) void useMachineSetupStore.getState().run(m.target) }
+
+  const assistantRow = (key: string) => {
+    const row = assistantRows.find((r) => `a:${r.id}` === key)
+    if (!row) return null
+    const user = firstUserOf(row.id, configs)
+    const twoOrMore = selectProviderAccounts(snapshot, row.id).filter((a) => a.lifecycle === 'active').length >= 2
+    // What uses it is said on the row whatever it asks; a too old program says for what, where only several accounts need it.
+    const said = row.view.state !== 'ready' && user ? { ...row.view, extra: [row.view.extra, usesIt(user)].filter(Boolean).join(' ') } : row.view
+    const view = said.state === 'update' && twoOrMore && (tryGetRendererProvider(row.id)?.versionFloorFromAccounts ?? 0) > 1 ? { ...said, f2: TOO_OLD_FOR_TWO } : said
+    return (
+      <AssistantRow key={key} row={{ ...row, view }} provider={providerView(snapshot, row.id)}
+        onPress={() => { if (view.action) assistants.press(row.id, view.action.do) }} onStop={() => assistants.stop(row.id)} onWay={(m) => assistants.way(row.id, m)} />
+    )
+  }
 
   return (
     <SetupPage id="finish" heading={settled ? ALL_SET : FINISH_HEADING} step={step} steps={steps} wide
@@ -84,24 +107,17 @@ export function FinishPage({ rows, assistants, step, steps, onBack, onOpen }: Fi
       beforeNext={all && !running ? <button type="button" className="setup-cta up-main-cta" data-testid="finish-set-up-all" onClick={setUpEvery}>{all}</button> : undefined}
     >
       <div className="up-fin" data-testid="update-finish">
-        {rows.machines.map((m, i) => (
-          <MachineCard key={m.target} target={m.target} first={i === 0} primary={open.length === 1 && open[0].target === m.target} />
-        ))}
-        {assistantRows.map((row) => {
-          const user = firstUserOf(row.id, configs)
-          const twoOrMore = selectProviderAccounts(snapshot, row.id).filter((a) => a.lifecycle === 'active').length >= 2
-          // What uses it is said on the row whatever it asks; a too old program says for what, where only several accounts need it.
-          const said = row.view.state !== 'ready' && user ? { ...row.view, extra: [row.view.extra, usesIt(user)].filter(Boolean).join(' ') } : row.view
-          const view = said.state === 'update' && twoOrMore && (tryGetRendererProvider(row.id)?.versionFloorFromAccounts ?? 0) > 1 ? { ...said, f2: TOO_OLD_FOR_TWO } : said
-          return (
-            <AssistantRow key={row.id} row={{ ...row, view }} provider={providerView(snapshot, row.id)}
-              onPress={() => { if (view.action) assistants.press(row.id, view.action.do) }} onStop={() => assistants.stop(row.id)} onWay={(m) => assistants.way(row.id, m)} />
-          )
+        {order.map((key) => {
+          if (key.startsWith('m:')) {
+            const target = key.slice(2)
+            return <MachineCard key={key} target={target} first={order.find((k) => k.startsWith('m:')) === key} primary={open.length === 1 && open[0].target === target} />
+          }
+          if (key.startsWith('a:')) return assistantRow(key)
+          if (key === 'name') return <NameRow key={key} value={name} onChange={setName} />
+          if (key === 'told') return <TranscriptsRow key={key} />
+          if (key === 'logs') return <LogsRow key={key} bytes={rows.logsBytes} />
+          return rows.screen ? <ScreenRow key={key} screen={rows.screen} /> : null
         })}
-        {rows.askName && <NameRow value={name} onChange={setName} />}
-        {rows.askTold && <TranscriptsRow />}
-        {rows.logsBytes > 0 && <LogsRow bytes={rows.logsBytes} />}
-        {rows.screen && <ScreenRow screen={rows.screen} />}
       </div>
       {assistants.dialog && (
         <AddProviderAccountDialog provider={assistants.dialog.provider} initialMethod={assistants.dialog.method} overlayZ="z-[110]" onClose={assistants.closeDialog} />

@@ -7,6 +7,7 @@ import { APP_NAME } from '../../shared/app-name'
 import { BrandMark } from '../components/BrandMark'
 import { PrereleaseChip } from '../components/PrereleaseChip'
 import { WindowControls } from '../components/WindowControls'
+import { WaitEdge } from '../components/ui/Waiting'
 import { useContainFocus } from '../onboarding/contain-focus'
 import './setup.css'
 
@@ -28,6 +29,8 @@ export interface SetupPageProps {
   onNext: () => void
   /** The main button's word: Next, or Start on the last page. */
   nextWord?: string
+  /** The main button waits for an answer: it says so, and a press does nothing. */
+  busy?: boolean
   /** The main button is held: it says so, and pressing it asks the page to say why. */
   held?: boolean
   onHeldPress?: () => void
@@ -52,7 +55,7 @@ export interface SetupPageProps {
 const OWN_ENTER = 'button, a, input, textarea, select, [role="button"], [role="radio"], [contenteditable="true"]'
 
 export function SetupPage(props: SetupPageProps) {
-  const { id, heading, headingMark, brand, line, step, steps, onBack, onNext, nextWord = 'Next', held = false, onHeldPress, underNext, focusRef, selectOnFocus, wide, headless, beforeNext, quiet, children } = props
+  const { id, heading, headingMark, brand, line, step, steps, onBack, onNext, nextWord = 'Next', busy = false, held = false, onHeldPress, underNext, focusRef, selectOnFocus, wide, headless, beforeNext, quiet, children } = props
   const rootRef = useRef<HTMLDivElement>(null)
   const headingRef = useRef<HTMLHeadingElement>(null)
   useContainFocus(rootRef, true)
@@ -64,7 +67,7 @@ export function SetupPage(props: SetupPageProps) {
     if (selectOnFocus && to instanceof HTMLInputElement) to.select()
   }, [id, focusRef, selectOnFocus])
 
-  const press = () => { if (held) onHeldPress?.(); else onNext() }
+  const press = () => { if (busy) return; if (held) onHeldPress?.(); else onNext() }
 
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); return }
@@ -111,8 +114,9 @@ export function SetupPage(props: SetupPageProps) {
           {Array.from({ length: steps }, (_, i) => <i key={i} className={i === step - 1 ? 'on' : undefined} />)}
         </span>
         {beforeNext}
-        <span className="setup-next-wrap">
-          <button type="button" className={quiet ? 'setup-cta quiet' : 'setup-cta'} data-testid="setup-next" aria-disabled={held ? true : undefined} onClick={press}>{nextWord}</button>
+        <span className="setup-next-wrap relative">
+          <button type="button" className={quiet ? 'setup-cta quiet' : 'setup-cta'} data-testid="setup-next" aria-disabled={held || busy ? true : undefined} aria-busy={busy ? true : undefined} onClick={press}>{nextWord}</button>
+          {busy && <WaitEdge word="Reading" showWord={false} appearAfterMs={0} testId="setup-next-wait" />}
           {underNext}
         </span>
       </div>

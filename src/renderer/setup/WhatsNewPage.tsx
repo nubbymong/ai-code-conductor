@@ -18,10 +18,12 @@ export interface WhatsNewPageProps {
   current: string
   step: number
   steps: number
+  /** The button was pressed while a read is open. */
+  busy?: boolean
   onNext: () => void
 }
 
-export function WhatsNewPage({ road, seen, current, step, steps, onNext }: WhatsNewPageProps) {
+export function WhatsNewPage({ road, seen, current, step, steps, busy, onNext }: WhatsNewPageProps) {
   const picks = picksFor(road, seen)
   const [lit, setLit] = useState<PickId | undefined>(picks[0]?.id)
   const [full, setFull] = useState(false)
@@ -32,7 +34,7 @@ export function WhatsNewPage({ road, seen, current, step, steps, onNext }: Whats
   return (
     <>
       <SetupPage id="new" heading={WHATS_NEW} headless focusRef={headingRef} step={step} steps={steps} wide
-        nextWord={steps > 1 ? CONTINUE : OPEN_SESSIONS} onNext={onNext}>
+        nextWord={steps > 1 ? CONTINUE : OPEN_SESSIONS} busy={busy} onNext={onNext}>
         <div className="up-new" data-testid="update-new">
           <div className="up-side-col">
             <h1 ref={headingRef} className="up-h" id="setup-h-new" tabIndex={-1} data-testid="setup-heading">

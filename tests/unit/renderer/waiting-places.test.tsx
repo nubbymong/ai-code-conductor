@@ -78,6 +78,7 @@ export const PLACES: readonly Place[] = [
   P('Logs: newer messages', C + 'logs/ChatTranscriptView.tsx', 'edge', 'Loading newer', 'logs-newer-wait', T + 'logs/chat-transcript.test.tsx'),
   P('Logs: Tools and Files', C + 'logs/ConversationParts.tsx', 'column', 'Loading', 'logs-part-wait', A),
   P('Logs: delete', C + 'logs/DeleteDialog.tsx', 'edge', 'Deleting', 'logs-delete-wait', A, { once: 'press', own: 'kept' }),
+  P('The setup: the page button', 'src/renderer/setup/SetupPage.tsx', 'edge', 'Reading', 'setup-next-wait', T + 'update-flow.test.tsx', { once: 'press', own: 'kept' }),
   P('After an update: the old logs', 'src/renderer/setup/UpdateRows.tsx', 'edge', 'Deleting', 'finish-logs-wait', T + 'update-flow.test.tsx', { once: 'press', own: 'changed' }),
   P('Settings, Transcripts export', C + 'settings/LogsSettings.tsx', 'edge', 'Exporting', 'settings-logs-export-wait', T + 'settings-logs.test.tsx', { once: 'press', own: 'kept' }),
   P('Settings, Transcripts reclaim', C + 'settings/LogsSettings.tsx', 'edge', 'Reclaiming', 'settings-logs-reclaim-wait', T + 'settings-logs.test.tsx', { once: 'press' }),
@@ -259,12 +260,12 @@ function proofGaps(p: Place, body: string): string[] {
 }
 
 describe('the places that wait: each mount of the part is one place, held by its id', () => {
-  it('names every one of the 55 mounts in 35 files, once (a mount nobody registered, or one that is gone, fails)', () => {
+  it('names every one of the 56 mounts in 36 files, once (a mount nobody registered, or one that is gone, fails)', () => {
     const mounts = allMounts()
-    expect(mounts.length).toBe(55)
-    expect(new Set(mounts.map((m) => m.file)).size).toBe(35)
-    expect(PLACES.length).toBe(55)
-    expect(new Set(PLACES.map((p) => p.file)).size).toBe(35)
+    expect(mounts.length).toBe(56)
+    expect(new Set(mounts.map((m) => m.file)).size).toBe(36)
+    expect(PLACES.length).toBe(56)
+    expect(new Set(PLACES.map((p) => p.file)).size).toBe(36)
     const problems: string[] = []
     for (const m of mounts) {
       if (m.testIds.length !== 1) problems.push(`${m.file}: a ${m.form} of the part with ${m.testIds.length} test ids (each mount names itself, once): ${m.words.join(' / ')}`)
