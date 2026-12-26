@@ -75,7 +75,7 @@ export function LogsRow({ bytes }: { bytes: number }) {
         </>
       )}
       {step === 'busy' && (
-        <button type="button" className="setup-act relative overflow-hidden" disabled>
+        <button type="button" className="setup-act relative overflow-hidden" data-testid="finish-logs-deleting" disabled>
           {'Deleting…'}
           <WaitEdge word="Deleting" lineOnly appearAfterMs={0} testId="finish-logs-wait" />
         </button>
