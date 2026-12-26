@@ -27,7 +27,14 @@ it. That is the point of the list.
 - `guide-itself.cjs` checks the guide in a built app, both themes: every feature
   draws its own pictures, none stays when the page is left or closed, nothing is
   asked of the network. `guide-walks/all` runs it after packing, and
-  `guide-walks/guide` runs it alone with the newest packs that fit.
+  `guide-walks/guide` runs it alone with the newest packs that fit. A guide tab
+  left for another page is given up unless it is pinned, so the check pins it
+  before it leaves: the question is what a page that is kept holds.
+- A walk can end with something lying over the app (a popover's cover, a list
+  whose outside press only closes it). The button press closes that first, with
+  Escape, and then as a person would. The first whole run, 51981369056, ended red
+  on three such walks; the next, 51989745246, was green, and its packs stand in
+  for the accepted ones until the last take.
 - The older way to take pictures from a test VM is gone (`shoot.js`, its runner
   command and package file, its four lists). The staging stays. New:
   `scripts/guide-walks/README.md`.
@@ -43,6 +50,17 @@ Choices worth knowing:
 - A release's file is looked for under the tag `v<version>`.
 - The take for a release is made after the version and the changelog entry are
   set, and nothing of the app changes between the take and the release.
+
+Installer sizes, from two dry runs of the release (each builds, signs and checks,
+and makes no tag and no release): without pictures, and with the 58 packs of run
+51989745246 (21,264,988 bytes, against the 30 MB limit).
+
+| Installer | without | with | more |
+|---|---|---|---|
+| Windows exe (two apps, x64 and arm64) | 414,685,520 | 451,684,672 | 37.0 MB |
+| Windows store package | 276,637,084 | 295,344,666 | 18.7 MB |
+| macOS dmg | 236,194,478 | 254,878,180 | 18.7 MB |
+| Linux AppImage | 235,927,739 | 254,612,053 | 18.7 MB |
 
 ADR-009 note (a release path). What holds, in the code as it is:
 
@@ -62,7 +80,9 @@ ADR-009 note (a release path). What holds, in the code as it is:
 
 No IPC, preload, updater, window setting, argument building or credential code
 changes. `scripts/readme-shots/stage/launch.js` gains the folder of a built app
-for Electron to run, used only by the check of the guide on a runner.
+for Electron to run, used only by the check of the guide on a runner. The
+recorder's new job reads this repository's own runs and the list's, holds no
+secret and publishes nothing.
 
 ### Lines for the beta.45 entry
 
