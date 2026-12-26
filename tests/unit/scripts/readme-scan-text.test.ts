@@ -99,7 +99,7 @@ describe('e-mail addresses', () => {
   // The invented name must END the domain: a domain that only begins with it, or
   // holds it, is somebody's.
   it('a domain that only begins with, or holds, an invented name is caught', () => {
-    for (const s of ['a@example.com.other.net', 'a@example.co.uk', 'a@example.dev-other.com', 'a@example.company', 'a@example.dev.io', 'a@my-example.dev']) {
+    for (const s of ['a@example.com.other.net', 'a@example.co.uk', 'a@example.dev-other.com', 'a@example.company', 'a@example.dev.io', 'a@my-example.dev', 'a@example.dev_x.net', 'a@example.com._x.org']) {
       expect(hits(s), s).not.toEqual([])
     }
   })
