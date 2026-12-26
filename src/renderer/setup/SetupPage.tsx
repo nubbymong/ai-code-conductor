@@ -76,7 +76,7 @@ export function SetupPage(props: SetupPageProps) {
         <div className="setup-ring r2" />
         <div className="setup-ring r3" />
       </div>
-      <div className="setup-top titlebar-drag">
+      <div className={window.electronPlatform === 'darwin' ? 'setup-top setup-top-mac titlebar-drag' : 'setup-top titlebar-drag'}>
         <BrandMark className="setup-blogo" />
         <span className="setup-bname">{APP_NAME}</span>
         <PrereleaseChip />

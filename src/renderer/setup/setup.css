@@ -28,6 +28,8 @@
 
 /* The top bar: the mark and the name, and the window's own buttons. */
 .setup-root .setup-top { position: relative; z-index: 2; display: flex; align-items: center; gap: 11px; padding: 22px 34px; }
+/* A Mac draws its own window buttons over the top left corner: the mark and name start after them. */
+.setup-root .setup-top-mac { padding-left: 92px; }
 .setup-root .setup-blogo { width: 22px; height: 22px; flex: none; }
 .setup-root .setup-bname { font-size: 13px; font-weight: 600; color: var(--text-secondary); }
 .setup-root .setup-winctl { margin: -8px -22px -8px auto; }

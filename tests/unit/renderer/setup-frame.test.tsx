@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 /** 2.1.3-beta.45, the frame of the short setup: heading, one line, the dots, Back and Next; Tab stays in, Escape does nothing. */
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
 import React, { act, useRef } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
@@ -67,6 +69,23 @@ describe('the setup page', () => {
     await show()
     expect(q('[data-testid="window-controls"]')).not.toBeNull()
     expect(q('[aria-label="Close window"]')).not.toBeNull()
+  })
+
+  it('on a Mac keeps its mark and name clear of the system\'s own window buttons, as drawn', async () => {
+    const top = () => q<HTMLElement>('.setup-top')
+    await show()
+    expect(top().classList.contains('setup-top-mac')).toBe(false)
+    ;(window as unknown as { electronPlatform: string }).electronPlatform = 'darwin'
+    try {
+      act(() => root.unmount())
+      root = createRoot(container)
+      await show()
+      expect(top().classList.contains('setup-top-mac')).toBe(true)
+    } finally {
+      ;(window as unknown as { electronPlatform: string }).electronPlatform = 'win32'
+    }
+    const css = readFileSync(path.resolve(__dirname, '../../../src/renderer/setup/setup.css'), 'utf8')
+    expect(css).toContain('.setup-root .setup-top-mac { padding-left: 92px; }')
   })
 
   it('has no Back on the first page', async () => {
