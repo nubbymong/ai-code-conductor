@@ -22,10 +22,22 @@ macOS: the .app keeps its file name; CFBundleDisplayName names that file and
 LSHasLocalizedDisplayName is on; every language folder of the packaged app gets
 build/mac/en.lproj/InfoPlist.strings (scripts/mac-shown-name.cjs, from the afterPack hook, before
 signing). The release's macOS and Linux jobs run scripts/ci/shown-name-check.mjs on their package.
-Windows: windows-install-check.mjs installs over 2.1.2 and beta.43, per user and for all users,
-the old app closed and open, two legs going back to beta.43, and checks one Apps list entry, one
+Windows: windows-install-check.mjs installs over 2.1.2 and beta.44, per user and for all users,
+the old app closed and open, two legs going back to beta.44, and checks one Apps list entry, one
 link per place under the new name, the same folder and registry key, and that two stand-ins for a
 kept sign-in are unchanged. A script cannot pin a program, so a taskbar pin's fate is not shown.
+The start check reads only the lines this start added to app.log, and the app must still be running
+ten seconds after its boot line.
+
+A held session: in the per-user leg from beta.44 with the app open, the former install's session
+helper holds a terminal before the update; after it the new install's helper lists it, the holder
+and its program are the same processes, the earlier output is shown again and typing is answered
+(scripts/ci/held-session.mjs, windows-install-check.mjs update --held). The helper's own commands
+drive it, not the app: that the new app shows the session in a tab again is read by the job Update
+keeps sessions with update_from, once the beta is out.
+
+A desktop link a person removed comes back at every update, one between two builds of the same name
+too (the updater does not tell Setup to keep shortcuts). It is as before and is not changed here.
 
 The two lockups are in src/renderer/assets (ai-dev-conductor-lockup-dark.png and -light.png, each
 under 60 KB). The setup and the README use them in a later change. The typeface's licence (SIL OFL)
@@ -39,16 +51,17 @@ dist/.icon-ico is missing (makensis must fail, never ship another icon); a langu
 already holds a strings file.
 
 Left for later pull requests: the app's own page texts (the empty stage, first setup, consent and
-tip texts, the resume picker's refusal message, the training step that names the desktop icon), the
-general prose of app-knowledge and the README, and a leg from beta.44 once its installer's SHA-256
-is known.
+tip texts, the resume picker's refusal message, the training step that names the notification-area
+icon and its Open item (src/renderer/training-steps.ts:679)), the permission messages in
+src/main/mac-permission.ts (they write the macOS file name out instead of MAC_FILE_NAME), and the
+general prose of app-knowledge and the README.
 
 Lines for the beta.45 entry:
 
 - What is new: "The app is now called AI Dev Conductor. Your data and settings stay."
 - What is new: "The installer has its own icon."
 - app-knowledge and tips: the tray, notice, keeper and uninstall lines are changed here already.
-- README: the uninstall question it quotes is changed here already.
+- README: the uninstall question and the tray menu's Open item it quotes are changed here already.
 - scripts/gen-changelog.js, the file's head line, with its test
   (tests/unit/scripts/gen-changelog-warnings.test.ts): "All notable changes to AI Dev Conductor
   (formerly AI Code Conductor and Claude Command Center) are documented here." Not changed here,
