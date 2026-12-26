@@ -1,0 +1,379 @@
+// @vitest-environment jsdom
+/**
+ * 2.1.3-beta.45, page 1 of the short setup: one row for each assistant package, its states and the moves between them,
+ * each through main's own doors (stood in here). Ready means installed, a supported version and signed in; Next holds
+ * until one is ready.
+ */
+import React from 'react'
+import { act } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+
+;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
+;(globalThis as any).ResizeObserver = class { observe() {} unobserve() {} disconnect() {} }
+;(globalThis as any).window.electronPlatform = 'win32'
+;(globalThis as any).window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} })
+
+type Id = 'claude' | 'codex'
+const NAME: Record<Id, string> = { claude: 'Claude Code', codex: 'Codex' }
+const HOST: Record<Id, string> = { claude: 'claude.ai', codex: 'chatgpt.com' }
+const LINE: Record<Id, string> = { claude: 'irm https://claude.ai/install.ps1 | iex', codex: 'irm https://chatgpt.com/codex/install.ps1 | iex' }
+const cap = (enabled: boolean) => ({ enabled, labelExperimental: false })
+
+function installation(id: Id, over: Record<string, unknown> = {}) {
+  return {
+    providerId: id, displayName: NAME[id], enabled: true, preference: id === 'codex' ? 'undecided' : 'on', discoveryState: 'missing', compatibility: 'unknown',
+    managedAccounts: id === 'codex', signInMethods: { browser: cap(true), device: cap(id === 'codex'), apiKey: cap(id === 'codex') },
+    status: cap(true), logout: cap(true), inUse: 0, ...over,
+  }
+}
+const found = (id: Id, over: Record<string, unknown> = {}) => installation(id, { discoveryState: 'found', compatibility: 'supported', version: '2.0.0', ...over })
+
+const recipe = (id: Id, purpose: 'install' | 'update' = 'install') => ({
+  id: `${id}-${purpose}`, providerId: id, purpose, publisher: id === 'claude' ? 'Anthropic' : 'OpenAI', sourceUrl: 'https://example.com', displayCommand: purpose === 'install' ? LINE[id] : `${id} update`,
+  method: 'script', needsNetwork: true, mayElevate: false, autoRunAllowed: true, runLine: `${id}; exit`, downloadsFrom: HOST[id],
+  ...(id === 'claude' && purpose === 'install' ? { addsFolderToPath: true } : {}),
+})
+
+let clock = 0
+let present: Record<Id, any>
+let accounts: any[]
+let pathHint: Record<Id, any>
+let recipes: Record<Id, any[]>
+const snapshot = () => ({
+  schema: 1, revision: 1, registry: { mode: 'ready' }, providers: [present.claude, present.codex], identities: [], groups: [], accounts,
+  pendingSetups: [], externalDefaults: [], conflicts: [], reviewerNotices: [],
+})
+
+const listeners = { line: new Set<(d: any) => void>(), ended: new Set<(d: any) => void>(), signIn: new Set<(d: any) => void>() }
+const on = (set: Set<(d: any) => void>) => (cb: (d: any) => void) => { set.add(cb); return () => { set.delete(cb) } }
+const emit = async (set: Set<(d: any) => void>, data: unknown) => { await act(async () => { for (const cb of set) cb(data) }) }
+
+const firstSetup = {
+  runInstaller: vi.fn(async () => ({ started: true }) as any),
+  stopRun: vi.fn(async () => {}),
+  signIn: vi.fn(async () => new Promise<any>(() => {})),
+  cancelSignIn: vi.fn(async () => ({ ok: true })),
+  onRunLine: on(listeners.line),
+  onRunEnded: on(listeners.ended),
+  onSignInLine: on(listeners.signIn),
+}
+const providerAccounts = {
+  snapshot: vi.fn(async () => snapshot()),
+  onChanged: vi.fn(() => () => {}),
+  // Main stamps each check, so the newer answer is told from the older.
+  discover: vi.fn(async (id: Id) => ({ ok: true, installation: { ...present[id], lastCheckedAt: ++clock }, pathHint: pathHint[id] })),
+  installRecipes: vi.fn(async (id: Id) => recipes[id]),
+  addToPath: vi.fn(async () => ({ ok: true }) as any),
+  setEnabled: vi.fn(async () => ({ ok: true }) as any),
+  refreshStatus: vi.fn(async () => ({ ok: true, state: 'signed-in' })),
+  beginSetup: vi.fn(async () => ({ ok: true, accountId: 'new-1' })),
+  signIn: vi.fn(() => new Promise<any>(() => {})),
+  abandonSetup: vi.fn(async () => ({ ok: true })),
+  cancelSignIn: vi.fn(async () => ({ ok: true })),
+  onSignInOutput: vi.fn(() => () => {}),
+}
+;(globalThis as any).window.electronAPI = {
+  firstSetup, providerAccounts,
+  config: { save: vi.fn(async () => true) },
+  window: { isMaximized: async () => false, onMaximizedChanged: () => () => {}, minimize() {}, maximize() {}, close() {} },
+}
+
+const { AssistantsPage, needLine, joined } = await import('../../../src/renderer/setup/AssistantsPage')
+const { useAssistants } = await import('../../../src/renderer/setup/useAssistants')
+const { useProviderAccountsStore } = await import('../../../src/renderer/stores/providerAccountsStore')
+const { useSettingsStore, DEFAULT_SETTINGS } = await import('../../../src/renderer/stores/settingsStore')
+
+const onNext = vi.fn()
+function Harness() {
+  const assistants = useAssistants()
+  return <AssistantsPage assistants={assistants} step={1} steps={7} onNext={onNext} />
+}
+
+let container: HTMLDivElement
+let root: Root
+beforeEach(() => {
+  present = { claude: installation('claude'), codex: installation('codex') }
+  accounts = []
+  pathHint = { claude: undefined, codex: undefined }
+  recipes = { claude: [recipe('claude')], codex: [recipe('codex'), recipe('codex', 'update')] }
+  for (const s of Object.values(listeners)) s.clear()
+  for (const m of [...Object.values(firstSetup), ...Object.values(providerAccounts)]) if (typeof (m as any).mockClear === 'function') (m as any).mockClear()
+  firstSetup.signIn.mockImplementation(async () => new Promise<any>(() => {}))
+  firstSetup.runInstaller.mockImplementation(async () => ({ started: true }))
+  providerAccounts.addToPath.mockImplementation(async () => ({ ok: true }))
+  providerAccounts.setEnabled.mockImplementation(async () => ({ ok: true }))
+  onNext.mockClear()
+  useProviderAccountsStore.setState({ snapshot: null, loaded: false })
+  useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS }, isLoaded: true })
+  container = document.createElement('div')
+  document.body.appendChild(container)
+  root = createRoot(container)
+})
+afterEach(() => {
+  act(() => root.unmount())
+  container.remove()
+  document.body.innerHTML = ''
+})
+
+const flush = async () => { for (let i = 0; i < 8; i++) await act(async () => { await Promise.resolve() }) }
+const open = async () => { await act(async () => { root.render(<Harness />) }); await flush() }
+const get = (testId: string) => container.querySelector<HTMLElement>(`[data-testid="${testId}"]`)
+const text = (testId: string) => get(testId)?.textContent ?? ''
+const row = (id: Id) => get(`assistant-row-${id}`)!
+const state = (id: Id) => row(id).getAttribute('data-state')
+const press = async (testId: string) => { await act(async () => { (get(testId) as HTMLButtonElement).click() }); await flush() }
+const next = () => get('setup-next') as HTMLButtonElement
+
+/** The package's look, answering `now` from here on. */
+const nowIs = (id: Id, value: unknown) => { present[id] = value }
+
+describe('the two lines and the names', () => {
+  it('say what the page needs, and what can wait', () => {
+    expect(joined(['A', 'B', 'C'])).toBe('A, B and C')
+    expect(needLine(0, false, 2)).toEqual({ need: 'Install one and sign in with your account.', rest: ' You can add the other later.' })
+    expect(needLine(0, true, 2).need).toBe('Sign in with your account.')
+    expect(needLine(1, false, 2)).toEqual({ need: 'One is ready, and one is enough.', rest: ' You can add the other now or later.' })
+    expect(needLine(2, false, 2)).toEqual({ need: 'Both are ready.', rest: '' })
+    expect(needLine(3, false, 3).need).toBe('All are ready.')
+  })
+})
+
+describe('page 1 with no assistant at all', () => {
+  it('has a row for each package, the line, and a held Next that says why and starts nothing', async () => {
+    await open()
+    expect(container.querySelector('h1')!.textContent).toBe('Your assistants')
+    expect(text('setup-line')).toBe('AI Code Conductor runs Claude Code and Codex side by side.Install one and sign in with your account. You can add the other later.')
+    expect([state('claude'), state('codex')]).toEqual(['missing', 'missing'])
+    expect(next().getAttribute('aria-disabled')).toBe('true')
+    await press('setup-next')
+    expect(get('setup-assistants-need')!.className).toBe('why-on')
+    expect(onNext).not.toHaveBeenCalled()
+    expect(providerAccounts.setEnabled).not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(get('assistant-claude-action'))
+  })
+})
+
+describe.each<Id>(['claude', 'codex'])('the row of %s', (id) => {
+  it('not installed: the version says so, with the line that Install will run and what it does', async () => {
+    await open()
+    expect(state(id)).toBe('missing')
+    expect(text(`assistant-${id}-version`)).toBe('Not installed')
+    expect(text(`assistant-${id}-action`)).toBe('Install')
+    expect(text(`assistant-${id}-note`)).toBe(id === 'claude' ? 'Install downloads a script from claude.ai, runs it, and adds its folder to your PATH:' : 'Install downloads a script from chatgpt.com and runs it:')
+    expect(text(`assistant-${id}-output`)).toBe(`> ${LINE[id]}`)
+    expect(row(id).textContent).toContain(`${id === 'claude' ? 'Anthropic' : 'OpenAI'}'s coding assistant`)
+  })
+
+  it('Install: the package is switched on first, the row runs it with its lines and Stop, and a found program moves to Sign in', async () => {
+    await open()
+    await press(`assistant-${id}-action`)
+    expect(providerAccounts.setEnabled.mock.calls[0]).toEqual([id, true])
+    expect(firstSetup.runInstaller).toHaveBeenCalledWith({ providerId: id, recipeId: `${id}-install`, method: 'script' })
+    expect(providerAccounts.setEnabled.mock.invocationCallOrder[0]).toBeLessThan(firstSetup.runInstaller.mock.invocationCallOrder[0])
+    expect(state(id)).toBe('installing')
+    expect(get(`assistant-${id}-action`)!.getAttribute('aria-disabled')).toBe('true')
+    expect(text(`assistant-${id}-action`)).toBe('Installing')
+    expect(text(`assistant-${id}-stop`)).toBe('Stop')
+    await emit(listeners.line, { providerId: id, line: 'Downloading' })
+    expect(text(`assistant-${id}-output`)).toBe(`> ${LINE[id]}\nDownloading`)
+    nowIs(id, found(id))
+    await emit(listeners.ended, { providerId: id, outcome: 'installed' })
+    await flush()
+    expect(state(id)).toBe('signin')
+    expect(text(`assistant-${id}-version`)).toBe('2.0.0')
+    expect(text(`assistant-${id}-account`)).toBe('Not signed in')
+    expect(text(`assistant-${id}-action`)).toBe('Sign in')
+  })
+
+  it('a failed install says so with the line why, and Try again runs it once more', async () => {
+    await open()
+    await press(`assistant-${id}-action`)
+    await emit(listeners.line, { providerId: id, line: 'no network' })
+    await emit(listeners.ended, { providerId: id, outcome: 'not-found' })
+    await flush()
+    expect(state(id)).toBe('failed')
+    expect(text(`assistant-${id}-action`)).toBe('Try again')
+    expect(text(`assistant-${id}-note`)).toBe(`The install did not finish, and ${NAME[id]} is not on this computer. The line below says why.`)
+    expect(text(`assistant-${id}-output`)).toContain('no network')
+    await press(`assistant-${id}-action`)
+    expect(state(id)).toBe('installing')
+    expect(firstSetup.runInstaller).toHaveBeenCalledTimes(2)
+  })
+
+  it('Stop ends the run and the row is as before', async () => {
+    await open()
+    await press(`assistant-${id}-action`)
+    await press(`assistant-${id}-stop`)
+    expect(firstSetup.stopRun).toHaveBeenCalledTimes(1)
+    await emit(listeners.ended, { providerId: id, outcome: 'stopped' })
+    await flush()
+    expect(state(id)).toBe('missing')
+  })
+
+  it('a run that could not start says so on the row', async () => {
+    firstSetup.runInstaller.mockImplementation(async () => ({ started: false, reason: 'busy' }))
+    await open()
+    await press(`assistant-${id}-action`)
+    expect(state(id)).toBe('missing')
+    expect(text(`assistant-${id}-note`)).toBe('Another install is still running. Try again when it ends.')
+  })
+
+  it('not on PATH: Add to PATH adds, and the row moves to Sign in', async () => {
+    pathHint[id] = { kind: 'add-to-path', folder: '%USERPROFILE%\\bin' }
+    let finish: (v: unknown) => void = () => {}
+    providerAccounts.addToPath.mockImplementation(() => new Promise((r) => { finish = r }))
+    await open()
+    expect(state(id)).toBe('nopath')
+    expect(text(`assistant-${id}-account`)).toBe('Not on your PATH')
+    expect(text(`assistant-${id}-note`)).toBe(`${NAME[id]} is in %USERPROFILE%\\bin, which is not on your PATH. Add to PATH adds that one folder for your Windows account.`)
+    await press(`assistant-${id}-action`)
+    expect(state(id)).toBe('adding')
+    expect(text(`assistant-${id}-action`)).toBe('Adding')
+    pathHint[id] = undefined
+    nowIs(id, found(id))
+    await act(async () => { finish({ ok: true, added: 'added', installation: found(id, { lastCheckedAt: ++clock }) }) })
+    await flush()
+    expect(state(id)).toBe('signin')
+  })
+
+  it('Add to PATH that does not work leaves the row, with the reason', async () => {
+    pathHint[id] = { kind: 'add-to-path', folder: '%USERPROFILE%\\bin' }
+    providerAccounts.addToPath.mockImplementation(async () => ({ ok: false, code: 'internal', message: 'Windows could not change your PATH.' }))
+    await open()
+    await press(`assistant-${id}-action`)
+    expect(state(id)).toBe('nopath')
+    expect(text(`assistant-${id}-note`)).toBe('Windows could not change your PATH.')
+  })
+
+  it('Sign in: switched on first, the browser note with Cancel and the printed address, then ready with who is signed in', async () => {
+    nowIs(id, found(id))
+    let answer: (v: unknown) => void = () => {}
+    firstSetup.signIn.mockImplementation(() => new Promise((r) => { answer = r }))
+    await open()
+    expect(state(id)).toBe('signin')
+    await press(`assistant-${id}-action`)
+    expect(providerAccounts.setEnabled.mock.calls[0]).toEqual([id, true])
+    expect(firstSetup.signIn).toHaveBeenCalledWith(id)
+    expect(state(id)).toBe('signing-in')
+    expect(text(`assistant-${id}-action`)).toBe('Signing in')
+    expect(text(`assistant-${id}-note`)).toBe('Your browser is open. Finish signing in there.')
+    expect(text(`assistant-${id}-stop`)).toBe('Cancel')
+    await emit(listeners.signIn, { providerId: id, line: 'If the browser did not open, visit https://example.com/authorize?x=1 to sign in' })
+    expect(text(`assistant-${id}-output`)).toContain('https://example.com/authorize?x=1')
+    await act(async () => { answer({ ok: true, signIn: { outcome: 'signed-in', who: { checked: true, name: 'jane@example.com' } } }) })
+    await flush()
+    expect(state(id)).toBe('ready')
+    expect(text(`assistant-${id}-account`)).toBe('Signed in as jane@example.com')
+    expect(get(`assistant-${id}-ready`)).not.toBeNull()
+    expect(get(`assistant-${id}-action`)).toBeNull()
+    expect(next().getAttribute('aria-disabled')).toBeNull()
+  })
+
+  it('an account that was not read is said as not checked', async () => {
+    nowIs(id, found(id))
+    firstSetup.signIn.mockImplementation(async () => ({ ok: true, signIn: { outcome: 'signed-in', who: { checked: false } } }))
+    await open()
+    await press(`assistant-${id}-action`)
+    expect(text(`assistant-${id}-account`)).toBe('Signed in, account not checked')
+  })
+
+  it('a sign-in that was not finished says so and offers only the ways the package has', async () => {
+    nowIs(id, found(id))
+    firstSetup.signIn.mockImplementation(async () => ({ ok: true, signIn: { outcome: 'given-up' } }))
+    await open()
+    await press(`assistant-${id}-action`)
+    expect(state(id)).toBe('signin')
+    expect(text(`assistant-${id}-note`)).toBe('Sign-in was not finished. Press Sign in to try again.')
+    expect(!!get(`assistant-${id}-way-device`)).toBe(id === 'codex')
+    expect(!!get(`assistant-${id}-way-apiKey`)).toBe(id === 'codex')
+    expect(get(`assistant-${id}-way-browser`)).toBeNull()
+  })
+
+  it('Cancel gives the sign-in up', async () => {
+    nowIs(id, found(id))
+    await open()
+    await press(`assistant-${id}-action`)
+    await press(`assistant-${id}-stop`)
+    expect(firstSetup.cancelSignIn).toHaveBeenCalledWith(id)
+  })
+
+  it('a version that is too old is not ready: Update where the package has one, and an update that changed nothing says so', async () => {
+    nowIs(id, found(id, { compatibility: 'too-old', version: '0.1.0' }))
+    accounts = [{ id: 'a1', providerId: id, identityId: 'i1', lifecycle: 'active', isProviderDefault: true, isReviewerDefault: false, authMethod: 'browser', providerLabel: 'jane@example.com', lastKnownAuthState: 'signed-in', operationalState: 'ready', identityAssurance: 'user-asserted', realmLifecycle: 'active', external: false, unverified: false, legacyLinked: false }]
+    await open()
+    expect(state(id)).toBe('update')
+    expect(text(`assistant-${id}-account`)).toBe('Too old for this app')
+    expect(next().getAttribute('aria-disabled')).toBe('true')
+    if (id === 'claude') { expect(get(`assistant-${id}-action`)).toBeNull(); return }
+    expect(text(`assistant-${id}-action`)).toBe('Update')
+    await press(`assistant-${id}-action`)
+    expect(firstSetup.runInstaller).toHaveBeenCalledWith({ providerId: id, recipeId: `${id}-update`, method: 'script' })
+    expect(state(id)).toBe('updating')
+    await emit(listeners.ended, { providerId: id, outcome: 'not-updated' })
+    await flush()
+    expect(text(`assistant-${id}-note`)).toBe(`${NAME[id]} was not updated. Version 0.1.0 is still installed.`)
+    expect(text(`assistant-${id}-action`)).toBe('Update')
+  })
+
+  it('an account signed in by a key is ready', async () => {
+    nowIs(id, found(id))
+    accounts = [{ id: 'a1', providerId: id, identityId: 'i1', lifecycle: 'active', isProviderDefault: true, isReviewerDefault: false, authMethod: 'apiKey', lastKnownAuthState: 'signed-in', operationalState: 'ready', identityAssurance: 'user-asserted', realmLifecycle: 'active', external: false, unverified: false, legacyLinked: false }]
+    await open()
+    expect(state(id)).toBe('ready')
+  })
+
+  it('an account nobody has read yet is asked once, then shown', async () => {
+    nowIs(id, found(id))
+    accounts = [{ id: 'a1', providerId: id, identityId: 'i1', lifecycle: 'active', isProviderDefault: true, isReviewerDefault: false, authMethod: 'browser', providerLabel: 'jane@example.com', lastKnownAuthState: 'unknown', operationalState: 'ready', identityAssurance: 'user-asserted', realmLifecycle: 'active', external: false, unverified: false, legacyLinked: true }]
+    providerAccounts.refreshStatus.mockImplementation(async () => { accounts = [{ ...accounts[0], lastKnownAuthState: 'signed-in' }]; act(() => { useProviderAccountsStore.getState().receive({ ...snapshot(), revision: 2 } as never) }); return { ok: true, state: 'signed-in' } })
+    await open()
+    await flush()
+    expect(providerAccounts.refreshStatus).toHaveBeenCalledTimes(1)
+    expect(state(id)).toBe('ready')
+    expect(text(`assistant-${id}-account`)).toBe('Signed in as jane@example.com')
+  })
+
+  it('the other way to sign in gives the browser one up and opens the add-account dialog for that way', async () => {
+    if (id === 'claude') return
+    nowIs(id, found(id))
+    await open()
+    await press(`assistant-${id}-action`)
+    await press(`assistant-${id}-way-device`)
+    expect(firstSetup.cancelSignIn).toHaveBeenCalledWith(id)
+    expect(document.querySelector('[data-testid="add-account-dialog"]')).not.toBeNull()
+    expect(providerAccounts.beginSetup).toHaveBeenCalledWith({ providerId: id, method: 'device' })
+  })
+
+  it('an app that already holds an account of it signs it in the way Settings adds one', async () => {
+    nowIs(id, found(id))
+    firstSetup.signIn.mockImplementation(async () => ({ ok: false, code: 'already-signed-in', message: 'x' }))
+    await open()
+    await press(`assistant-${id}-action`)
+    expect(document.querySelector('[data-testid="add-account-dialog"]')).not.toBeNull()
+  })
+})
+
+describe('leaving page 1', () => {
+  it('saves the ready ones on before the others off, then goes on', async () => {
+    nowIs('codex', found('codex'))
+    firstSetup.signIn.mockImplementation(async () => ({ ok: true, signIn: { outcome: 'signed-in', who: { checked: false } } }))
+    await open()
+    await press('assistant-codex-action')
+    providerAccounts.setEnabled.mockClear()
+    await press('setup-next')
+    expect(providerAccounts.setEnabled.mock.calls).toEqual([['codex', true], ['claude', false]])
+    expect(onNext).toHaveBeenCalledTimes(1)
+  })
+
+  it('a save main refuses holds the page and says why', async () => {
+    nowIs('codex', found('codex'))
+    firstSetup.signIn.mockImplementation(async () => ({ ok: true, signIn: { outcome: 'signed-in', who: { checked: false } } }))
+    await open()
+    await press('assistant-codex-action')
+    providerAccounts.setEnabled.mockImplementation(async () => ({ ok: false, code: 'internal', message: 'No.' }))
+    await press('setup-next')
+    expect(onNext).not.toHaveBeenCalled()
+    expect(text('setup-assistants-problem')).toBe('No.')
+  })
+})

@@ -3,7 +3,7 @@ import type { ReactNode } from 'react'
 import type { AccountsSnapshot, AccountView, InstallRecipeView, PathHintView, ProviderInstallationView, SignInMethod } from '../../shared/providers'
 import { SIGN_IN_METHODS } from '../../shared/providers'
 import {
-  useProviderAccountsStore, providerAccountActions, providerView, selectProviderAccounts, accountDisplayName,
+  useProviderAccountsStore, providerAccountActions, providerView, newerInstallation, selectProviderAccounts, accountDisplayName,
 } from '../stores/providerAccountsStore'
 import { AddProviderAccountDialog, methodCopy } from '../components/settings/accounts/AddProviderAccountDialog'
 import { useSessionStore } from '../stores/sessionStore'
@@ -59,14 +59,6 @@ export function signedInCodexAccounts(snapshot: AccountsSnapshot | null): Accoun
   return selectProviderAccounts(snapshot, 'codex').filter(
     (a) => a.lifecycle === 'active' && a.lastKnownAuthState === 'signed-in' && a.operationalState !== 'blocked' && !a.external && !a.unverified,
   )
-}
-
-/** The newer of two answers for the same provider: main pushes a snapshot
- *  after each check, but the check's own answer can arrive first. */
-function newer(a: ProviderInstallationView | undefined, b: ProviderInstallationView | undefined): ProviderInstallationView | undefined {
-  if (!a) return b
-  if (!b) return a
-  return (b.lastCheckedAt ?? 0) > (a.lastCheckedAt ?? 0) ? b : a
 }
 
 function CheckRow({ tone, children, testId }: { tone: 'ok' | 'warn' | 'pending'; children: ReactNode; testId?: string }) {
@@ -138,7 +130,7 @@ export function CodexSetupStep({ onNext, onBack, stepAside, returns }: {
     return () => { mounted.current = false }
   }, [])
 
-  const provider = newer(providerView(snapshot, 'codex'), answer)
+  const provider = newerInstallation(providerView(snapshot, 'codex'), answer)
   const install = codexInstallation(provider)
   const signedIn = signedInCodexAccounts(snapshot)
 

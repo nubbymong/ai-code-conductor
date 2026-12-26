@@ -221,6 +221,14 @@ export const providerAccountActions = {
 /** The name shown when an account has neither a friendly name nor a label. */
 export const ACCOUNT_NAME_FALLBACK = 'Unnamed account'
 
+/** The newer of two answers for the same provider: main pushes a snapshot after each check, but the check's own
+ *  answer can arrive first. */
+export function newerInstallation(a: ProviderInstallationView | undefined, b: ProviderInstallationView | undefined): ProviderInstallationView | undefined {
+  if (!a) return b
+  if (!b) return a
+  return (b.lastCheckedAt ?? 0) > (a.lastCheckedAt ?? 0) ? b : a
+}
+
 export function providerView(snapshot: AccountsSnapshot | null, providerId: ProviderId): ProviderInstallationView | undefined {
   return snapshot?.providers.find((p) => p.providerId === providerId)
 }

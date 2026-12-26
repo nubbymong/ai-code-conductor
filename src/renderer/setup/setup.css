@@ -60,3 +60,34 @@
 .setup-root .setup-cta[aria-disabled="true"] { background: var(--surface-raised); color: var(--text-muted); box-shadow: inset 0 0 0 1px var(--border-strong); cursor: default; filter: none; }
 .setup-root .setup-quiet { display: inline-flex; align-items: center; gap: 7px; padding: 10px 8px 0; border: 0; border-radius: 8px; background: none; font-size: 13px; color: var(--text-secondary); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: color-mix(in srgb, var(--text-secondary) 50%, transparent); }
 .setup-root .setup-quiet:hover { color: var(--text-primary); }
+
+/* One row for an assistant, the same for each. */
+.setup-root .setup-arow { border: 1px solid var(--border-subtle); border-radius: 11px; background: var(--surface-raised); margin-bottom: 10px; }
+.setup-root .setup-arow-main { display: grid; grid-template-columns: 34px minmax(0, 1fr) minmax(0, 236px) 108px; align-items: center; column-gap: 13px; min-height: 60px; padding: 11px 15px; }
+.setup-root .setup-pmark { --h: var(--text-muted); display: grid; place-items: center; width: 34px; height: 34px; border-radius: 8.5px; color: var(--h); background: color-mix(in oklab, var(--h) 20%, transparent); }
+.setup-root .setup-pmark[data-harness="claude"] { --h: var(--color-peach); }
+.setup-root .setup-pmark[data-harness="codex"] { --h: var(--color-mauve); }
+.setup-root .setup-pmark svg { display: block; width: 21px; height: 21px; }
+.setup-root .setup-arow-name { font-size: 14px; line-height: 20px; font-weight: 600; }
+.setup-root .setup-arow-kind { font-size: 12px; line-height: 17px; color: var(--text-secondary); margin-top: 1px; }
+.setup-root .setup-facts { min-width: 0; display: grid; gap: 1px; font-size: 12px; line-height: 18px; color: var(--text-secondary); }
+.setup-root .setup-facts > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.setup-root .setup-facts > span:empty { display: none; }
+.setup-root .setup-facts .ver { font-family: var(--setup-mono); font-size: 11.5px; color: var(--text-primary); }
+.setup-root .setup-arow-act { display: flex; justify-content: flex-end; align-items: center; }
+.setup-root .setup-act { display: inline-flex; align-items: center; justify-content: center; min-width: 84px; height: 34px; padding: 0 16px; border-radius: 9px; border: 1px solid var(--ob-line); background: color-mix(in srgb, var(--brand) 12%, transparent); color: var(--text-primary); font-size: 13px; font-weight: 650; white-space: nowrap; }
+.setup-root .setup-act:hover { background: color-mix(in srgb, var(--brand) 22%, transparent); }
+.setup-root .setup-act[aria-disabled="true"] { min-width: 0; height: 24px; padding: 0 11px; border: 0; border-radius: 999px; background: color-mix(in srgb, var(--brand) 8%, transparent); color: var(--brand); font-size: 11.5px; }
+.setup-root .setup-badge { width: 24px; height: 24px; border-radius: 50%; flex: none; display: grid; place-items: center; background: color-mix(in srgb, var(--status-success) 16%, transparent); color: var(--status-success); }
+.setup-root .setup-badge svg { display: block; width: 12px; height: 12px; }
+.setup-root .setup-arow-run { padding: 0 15px 12px; display: grid; gap: 7px; }
+.setup-root .setup-run-note { font-size: 12px; line-height: 17px; color: var(--text-secondary); }
+.setup-root .setup-tbox { margin: 0; max-height: 92px; overflow: auto; padding: 9px 12px; border-radius: 8px; border: 1px solid var(--border-subtle); background: var(--field); font-family: var(--setup-mono); font-size: 11.5px; line-height: 18px; color: var(--text-secondary); white-space: pre-wrap; overflow-wrap: anywhere; }
+.setup-root .setup-tbox b { font-weight: 500; color: var(--text-primary); }
+.setup-root .setup-tbox .pr { color: var(--ob); }
+.setup-root .setup-run-bar { display: flex; align-items: center; gap: 12px; }
+.setup-root .setup-pline { position: relative; flex: 1; display: block; height: 2px; border-radius: 1px; overflow: hidden; background: color-mix(in srgb, var(--text-primary) 10%, transparent); }
+.setup-root .setup-pline > i { position: absolute; inset: 0; background: var(--brand); transform: scaleX(var(--f, 0)); transform-origin: 0 50%; transition: transform 500ms linear; }
+.setup-root .setup-stopb { flex: none; padding: 0 4px; border: 0; background: none; line-height: 18px; border-radius: 6px; font-size: 12px; color: var(--text-secondary); text-decoration: underline; text-underline-offset: 3px; }
+.setup-root .setup-stopb:hover { color: var(--text-primary); }
+.setup-root .setup-problem { margin-top: 8px; font-size: 12.5px; line-height: 18px; color: var(--status-warning); text-align: center; }
