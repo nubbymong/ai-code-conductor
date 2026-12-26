@@ -263,7 +263,7 @@
       ]
     },
     {
-      "title": "Start it",
+      "title": "Create it",
       "says": "Create saves the config and starts its first session on that machine.",
       "words": "start create launch session",
       "view": [

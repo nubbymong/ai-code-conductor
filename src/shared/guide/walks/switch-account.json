@@ -93,8 +93,8 @@
     },
     {
       "title": "The session goes on",
-      "says": "Carry conversation starts it again on that account. The strip under the terminal names it.",
-      "words": "carry conversation restart goes on new account strip",
+      "says": "Carry conversation starts it again on that account. The status line under the terminal names it.",
+      "words": "carry conversation restart goes on new account status line strip",
       "view": [
         "all"
       ],
