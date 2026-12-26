@@ -35,8 +35,8 @@ The map takes both sets, so nothing that was counted on 25 Dec is left behind.
   config editor and its Create button say theirs now.
 - `tests/unit/architecture/guide-walks.test.ts`: every feature has a guide entry (or is on
   a list with why), every page is opened by one, no walk names a part that is gone, every
-  step keeps the rules. A feature names an entry only where the entry shows it. 14 entries
-  are claimed by no feature yet.
+  step keeps the rules. A feature names an entry only where a step shows or presses
+  something of it, and the test holds that. 14 entries are claimed by no feature yet.
 - Walks that named a left panel button or a part of the config window another way name its
   new test id: command buttons, status line, transcripts, assistants, code review, credits,
   GitHub, machines and remote sessions. A session is still named by itself.
@@ -59,7 +59,8 @@ No change to app-knowledge, tips or README: none of their lines became untrue.
   tabs and colour), so the walks can name the test id.
 - Features with no guide entry yet: the More tabs count, the left panel's show or hide
   button, the status line's mode, the row above a terminal's earlier lines, the notice
-  after a launch, the setup token, the question where there is no key store, the window
-  that closes the app, the crash page, and the guide's own page (it is the guide itself).
+  after a launch, the setup token, the question where there is no key store, a machine's
+  Setup section, the page tab, the crash page, and the guide's own page (it is the guide
+  itself).
 - The older sketch pad and the Artifacts button are on no map, so they are not on the list
   of things nobody opens.
