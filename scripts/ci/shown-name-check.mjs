@@ -4,7 +4,8 @@
 //
 //   node scripts/ci/shown-name-check.mjs mac --dmg <file.dmg>
 //       Mounts the image: the volume carries the name people read, the .app keeps its file name, its Info.plist names the program,
-//       and the app, started once from a copy on a data folder of its own, says the name in its first log line.
+//       macOS shows the name for that file in three system languages (the runner's language setting is changed and put back), and the
+//       app, started once from a copy on a data folder of its own, says the name in its first log line.
 //   node scripts/ci/shown-name-check.mjs linux --appimage <file.AppImage>
 //       Unpacks the AppImage: the menu entry names the program, and the program, started once on a data folder of its own, says the
 //       name in its first log line. It needs a display (xvfb-run).
@@ -60,7 +61,35 @@ export function plistProblems(info, { shown, file }) {
   const problems = []
   if (info?.CFBundleName !== shown) problems.push(`CFBundleName is ${JSON.stringify(info?.CFBundleName ?? null)}, not ${shown}`)
   if (info?.CFBundleExecutable !== file) problems.push(`CFBundleExecutable is ${JSON.stringify(info?.CFBundleExecutable ?? null)}, not ${file}`)
+  // With the file's own name here and the flag set, macOS shows the name of the language folders (scripts/mac-shown-name.cjs).
+  if (info?.CFBundleDisplayName !== file) problems.push(`CFBundleDisplayName is ${JSON.stringify(info?.CFBundleDisplayName ?? null)}, not ${file}`)
+  if (info?.LSHasLocalizedDisplayName !== true) problems.push('LSHasLocalizedDisplayName is not true')
   return problems
+}
+
+/** The system languages the shown name is asked for in. */
+export const LANGUAGES = Object.freeze(['en', 'fr', 'ja'])
+
+/** What is wrong with the names macOS showed, `[language, name]` each; an ".app" it adds is not part of the name. */
+export function displayNameProblems(seen, shown) {
+  return seen.filter(([, name]) => String(name).replace(/\.app$/, '') !== shown).map(([language, name]) => `a Mac set to ${language} shows ${JSON.stringify(name)}, not ${shown}`)
+}
+
+/** The name macOS shows for the file `app` with each of LANGUAGES as the user's first language, which is put back afterwards. */
+function displayNames(app) {
+  const defaults = (args) => execFileSync('defaults', args, { encoding: 'utf8', timeout: 60_000 })
+  let before = null
+  try { before = defaults(['read', '-g', 'AppleLanguages']).match(/[A-Za-z0-9_-]+/g) } catch { before = null }
+  const script = `ObjC.import('Foundation'); ObjC.unwrap($.NSFileManager.defaultManager.displayNameAtPath(${JSON.stringify(app)}))`
+  try {
+    return LANGUAGES.map((language) => {
+      defaults(['write', '-g', 'AppleLanguages', '-array', language])
+      return [language, execFileSync('osascript', ['-l', 'JavaScript', '-e', script], { encoding: 'utf8', timeout: 60_000 }).trim()]
+    })
+  } finally {
+    if (before?.length) defaults(['write', '-g', 'AppleLanguages', '-array', ...before])
+    else try { defaults(['delete', '-g', 'AppleLanguages']) } catch { /* it was not set */ }
+  }
 }
 
 /** What is wrong with the mounted image's volume name: the name, then the version. */
@@ -107,6 +136,9 @@ async function mac(dmg, log) {
     const info = JSON.parse(execFileSync('plutil', ['-convert', 'json', '-o', '-', join(app, 'Contents', 'Info.plist')], { encoding: 'utf8', timeout: 60_000 }))
     log(`Info.plist: CFBundleName ${JSON.stringify(info.CFBundleName)}, CFBundleExecutable ${JSON.stringify(info.CFBundleExecutable)}`)
     problems.push(...plistProblems(info, NAMES))
+    const seen = displayNames(app)
+    log(`macOS shows it as ${seen.map(([language, name]) => `${JSON.stringify(name)} (${language})`).join(', ')}`)
+    problems.push(...displayNameProblems(seen, NAMES.shown))
     const program = join(app, 'Contents', 'MacOS', NAMES.file)
     problems.push(...(await startsAndSays(program, [], bootLine(NAMES.shown, NAMES.version, 'darwin', process.arch), log)))
   } finally {

@@ -4,7 +4,7 @@ import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import yaml from 'js-yaml'
-import { NAMES, bootLine, desktopEntry, desktopEntryProblems, parseArgs, plistProblems, volumeProblems } from '../../../scripts/ci/shown-name-check.mjs'
+import { LANGUAGES, NAMES, bootLine, desktopEntry, desktopEntryProblems, displayNameProblems, parseArgs, plistProblems, volumeProblems } from '../../../scripts/ci/shown-name-check.mjs'
 import { APP_NAME, MAC_FILE_NAME } from '../../../src/shared/app-name'
 
 const ROOT = resolve(__dirname, '../../..')
@@ -41,14 +41,22 @@ describe('shown-name-check', () => {
   })
 
   it('wants the program name in the Info.plist and the volume, and the file name unmoved', () => {
-    const good = { CFBundleName: APP_NAME, CFBundleExecutable: MAC_FILE_NAME }
+    const good = { CFBundleName: APP_NAME, CFBundleExecutable: MAC_FILE_NAME, CFBundleDisplayName: MAC_FILE_NAME, LSHasLocalizedDisplayName: true }
     expect(plistProblems(good, NAMES)).toEqual([])
+    expect(plistProblems({ ...good, CFBundleDisplayName: APP_NAME }, NAMES)).toHaveLength(1)
+    expect(plistProblems({ ...good, LSHasLocalizedDisplayName: false }, NAMES)).toHaveLength(1)
     expect(plistProblems({ ...good, CFBundleName: MAC_FILE_NAME }, NAMES)).toHaveLength(1)
     expect(plistProblems({ ...good, CFBundleExecutable: APP_NAME }, NAMES)).toHaveLength(1)
-    expect(plistProblems(undefined, NAMES)).toHaveLength(2)
+    expect(plistProblems(undefined, NAMES)).toHaveLength(4)
     expect(volumeProblems(`${APP_NAME} 2.1.3-beta.45-arm64`, APP_NAME)).toEqual([])
     expect(volumeProblems('AI Code Conductor 2.1.3', APP_NAME)).toHaveLength(1)
     expect(volumeProblems(undefined, APP_NAME)).toHaveLength(1)
+  })
+
+  it('wants the Mac to show the name in each language asked, the extension or not', () => {
+    expect(LANGUAGES).toHaveLength(3)
+    expect(displayNameProblems([['en', APP_NAME], ['fr', `${APP_NAME}.app`]], APP_NAME)).toEqual([])
+    expect(displayNameProblems([['ja', MAC_FILE_NAME]], APP_NAME)).toEqual([`a Mac set to ja shows ${JSON.stringify(MAC_FILE_NAME)}, not ${APP_NAME}`])
   })
 
   it("is run by the release's macOS and Linux jobs on the package each built, after it is built", () => {

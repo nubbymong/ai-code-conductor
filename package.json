@@ -254,7 +254,9 @@
         "NSDownloadsFolderUsageDescription": "Your sessions work in the folders you choose in Downloads.",
         "NSRemovableVolumesUsageDescription": "Your sessions work in the folders you choose on an external disk.",
         "NSNetworkVolumesUsageDescription": "Your sessions work in the folders you choose on a network disk.",
-        "NSLocalNetworkUsageDescription": "AI Dev Conductor connects to the machines you add on your local network."
+        "NSLocalNetworkUsageDescription": "AI Dev Conductor connects to the machines you add on your local network.",
+        "CFBundleDisplayName": "AI Code Conductor",
+        "LSHasLocalizedDisplayName": true
       },
       "extraResources": [
         {
