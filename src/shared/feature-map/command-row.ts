@@ -10,7 +10,7 @@ export const COMMAND_ROW_FEATURES = [
     name: 'Command buttons',
     files: [R + 'CommandBar.tsx', R + 'command-bar/chips.tsx'],
     knowledge: [],
-    guide: [],
+    guide: ['command-buttons'],
     tour: [],
     elements: [
       { id: 'command-row.buttons.add', name: 'Add', anchor: { testid: 'command-add-button' }, kinds: ['action', 'hover'], does: 'Opens the dialog for a new button', hover: 'What a press does' },
@@ -25,7 +25,7 @@ export const COMMAND_ROW_FEATURES = [
     name: 'Button dialog',
     files: [R + 'CommandDialog.tsx'],
     knowledge: [],
-    guide: [],
+    guide: ['command-buttons'],
     tour: [],
     elements: [
       {
@@ -44,7 +44,7 @@ export const COMMAND_ROW_FEATURES = [
     name: 'Partner terminal tool',
     files: [R + 'CommandBar.tsx', R + 'command-bar/menus.tsx'],
     knowledge: [],
-    guide: [],
+    guide: ['remote-sessions'],
     tour: [],
     elements: [
       { id: 'command-row.partner.tool', name: '[data]', anchor: { testid: 'partner-toggle' }, kinds: ['action', 'hover'], does: 'Opens the partner terminal, or goes back', hover: '[data]' },

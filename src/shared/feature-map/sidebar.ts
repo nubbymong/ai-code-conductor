@@ -11,7 +11,7 @@ export const SIDEBAR_FEATURES = [
     name: 'Saved and Running lists',
     files: [R + 'components/sidebar/ListEdges.tsx', R + 'components/Sidebar.tsx', R + 'components/sidebar/LeftRunningSection.tsx', R + 'components/sidebar/SessionContextMenu.tsx', R + 'components/sidebar/sidebarMenus.tsx'],
     knowledge: [{ section: 'sessions', starts: SIDEBAR_PARAGRAPH, covers: 'while there is more above or below, a chevron shows at that edge' }],
-    guide: [],
+    guide: ['saved-configs', 'first-config'],
     tour: [],
     elements: [
       { id: 'sidebar.lists.scroll-up', name: 'Scroll up', anchor: { testid: 'list-edge-up' }, kinds: ['action'], does: 'Moves the list up a page less a card; holding it goes on' },
@@ -58,7 +58,7 @@ export const SIDEBAR_FEATURES = [
     name: 'Ask Conductor box',
     files: [R + 'components/ask/AskBox.tsx', R + 'components/sidebar/AskConductorDock.tsx'],
     knowledge: [{ section: 'ask-conductor', starts: 'Ask Conductor answers your questions about the app', covers: 'a press opens a field under it, Enter asks, and the answer stands under the field' }],
-    guide: [],
+    guide: ['ask'],
     tour: [],
     elements: [
       { id: 'sidebar.ask.card', name: 'Ask Conductor', anchor: { testid: 'sidebar-ask-card' }, kinds: ['action', 'context', 'hover'], does: 'Opens the field under the card, and closes it', hover: 'What a press does, or why it cannot' },
@@ -75,7 +75,7 @@ export const SIDEBAR_FEATURES = [
     name: 'Session cards',
     files: [R + 'components/sidebar/Badges.tsx', R + 'components/sidebar/SessionRow.tsx'],
     knowledge: [{ section: 'sessions', starts: SIDEBAR_PARAGRAPH, covers: 'A number beside that mark says how many agents, shells or watchers the session runs' }],
-    guide: [],
+    guide: ['session-marks'],
     tour: [],
     elements: [
       {
@@ -96,7 +96,7 @@ export const SIDEBAR_FEATURES = [
     name: 'Page buttons',
     files: [R + 'components/sidebar/SidebarNav.tsx'],
     knowledge: [],
-    guide: [],
+    guide: ['transcripts', 'machines'],
     tour: [],
     elements: [
       { id: 'sidebar.pages.page', name: '[data]', anchor: { testid: 'nav-*' }, kinds: ['action'], does: 'Opens its page, such as Transcripts or Machines' },

@@ -10,7 +10,7 @@ export const CANVAS_FEATURES = [
     name: 'Canvas button',
     files: [R + 'AgentCanvasButton.tsx'],
     knowledge: [],
-    guide: [],
+    guide: ['canvas'],
     tour: [],
     elements: [
       {
@@ -24,7 +24,7 @@ export const CANVAS_FEATURES = [
     name: 'Canvas page',
     files: [R + 'AgentCanvasPane.tsx'],
     knowledge: [],
-    guide: [],
+    guide: ['canvas'],
     tour: [],
     elements: [
       { id: 'canvas.page.frame', name: 'Canvas page', anchor: { testid: 'canvas-content-frame' }, kinds: ['status'], states: ['shown'], does: 'The page the agent made, marked up in place' },
@@ -35,7 +35,7 @@ export const CANVAS_FEATURES = [
     name: 'Canvas notes',
     files: [R + 'CanvasNotesPanel.tsx'],
     knowledge: [],
-    guide: [],
+    guide: ['canvas'],
     tour: [],
     elements: [
       { id: 'canvas.notes.text', name: 'Note', anchor: { testid: 'composer-textarea' }, kinds: ['input'] },

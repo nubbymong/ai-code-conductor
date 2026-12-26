@@ -11,7 +11,7 @@ export const CONFIG_WINDOW_FEATURES = [
     name: 'Config editor',
     files: [R + 'ConfigEditor.tsx'],
     knowledge: [],
-    guide: [],
+    guide: ['first-config'],
     tour: [],
     elements: [
       {
@@ -35,7 +35,7 @@ export const CONFIG_WINDOW_FEATURES = [
     name: 'Config groups',
     files: [R + 'config-editor/groups.tsx'],
     knowledge: [],
-    guide: [],
+    guide: ['first-config'],
     tour: [],
     elements: [
       { id: 'config-window.groups.group', name: '[data]', anchor: { testid: 'config-group-*' }, kinds: ['action'], does: 'Opens or shuts Permissions, Startup, Session or Organise' },
@@ -46,7 +46,7 @@ export const CONFIG_WINDOW_FEATURES = [
     name: 'Machine of a config',
     files: [R + 'config-editor/MachineField.tsx'],
     knowledge: [],
-    guide: [],
+    guide: ['first-config', 'remote-sessions'],
     tour: [],
     elements: [
       {
@@ -63,7 +63,7 @@ export const CONFIG_WINDOW_FEATURES = [
     name: 'Model and effort of a config',
     files: [R + 'config-editor/ModelEffortFields.tsx'],
     knowledge: [],
-    guide: [],
+    guide: ['first-config'],
     tour: [],
     elements: [
       { id: 'config-window.model.model', name: 'Model', anchor: { testid: 'model-control' }, kinds: ['action'], does: 'Opens the Model menu', opens: 'status-strip.effort.model-menu' },

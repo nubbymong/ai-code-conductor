@@ -23,7 +23,7 @@ export const TAB_STRIP_FEATURES = [
     name: 'Session tab',
     files: [TAB_BAR, R + 'components/CanvasDecisionNotices.tsx', R + 'stores/tabLinkStore.ts', 'src/shared/extra-args-marks.ts'],
     knowledge: [{ section: 'sessions', starts: SIDEBAR_PARAGRAPH, covers: 'a tab that needs you lights in its own colour, an alert wears its mark at the tab' }],
-    guide: [],
+    guide: ['session-marks'],
     tour: [],
     elements: [
       {

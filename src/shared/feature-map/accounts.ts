@@ -11,7 +11,7 @@ export const ACCOUNTS_FEATURES = [
     name: 'Launch notice',
     files: [R + 'components/settings/AccountIsolationNotice.tsx'],
     knowledge: [],
-    guide: [],
+    guide: ['accounts'],
     tour: [],
     // Among what it says: the user's own settings of the program that could not be given to the account.
     harnessItems: ['settings'],
@@ -25,7 +25,7 @@ export const ACCOUNTS_FEATURES = [
     name: 'Setup token',
     files: [R + 'components/accounts/bar/SetupTokenRow.tsx', R + 'components/accounts/bar/MachinesRow.tsx'],
     knowledge: [{ section: 'accounts', starts: 'Setup token (from 2.1.3-beta.44', covers: 'the machines it signs in' }],
-    guide: [],
+    guide: ['accounts'],
     tour: [],
     elements: [
       // Its buttons are the shared line and dialog buttons, whose own insides the scan reads as theirs.
@@ -42,7 +42,7 @@ export const ACCOUNTS_FEATURES = [
     name: 'Account of a launch',
     files: [R + 'components/AccountLaunchGate.tsx'],
     knowledge: [],
-    guide: [],
+    guide: ['first-config', 'transcripts'],
     tour: [],
     elements: [
       { id: 'accounts.launch-choice.account', name: '[data]', anchor: { testid: 'account-launch-select' }, kinds: ['action'], does: 'Opens the list of accounts to start the session with' },

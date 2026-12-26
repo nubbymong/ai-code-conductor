@@ -235,7 +235,7 @@ shortcut, a drag handle.
   has a test id (an id stub, the anchor, the kinds the scan derived, a slot for what an action does, for
   states and for the hover), every one of them, and lists the line of every site that has none, which wants a
   `data-testid` first. A count that falls is lowered to the
-  number the judge gives. A new screen file starts at zero. A lane that adds a menu, setting, page, shortcut, tip, guide card,
+  number the judge gives. A new screen file starts at zero. A lane that adds a menu, setting, page, shortcut, tip, guide entry,
   tour step or knowledge section adds its node, or the rest of that list rises above its ceiling
   (`CEILINGS` in the judge). A ceiling is lowered by the PR that maps something, and never raised.
 - **The anchor is the test id the element already has** (`data-testid`, or a menu entry's `testId`). Add no
@@ -262,7 +262,7 @@ shortcut, a drag handle.
 - **Names are as the user sees them**: an action is one to three words. Every hover says what it shows. No two
   keys of a layer are one key.
 - **Links live in the map.** A feature links the knowledge section (or one paragraph of it, by its opening
-  words), the guide cards and the tour steps that explain it; a tip names its node with its `map` field (a
+  words), the guide entries (src/shared/guide) and the tour steps that explain it; a tip names its node with its `map` field (a
   tip's id never changes: a user's saved usage is keyed by it). `app-knowledge.ts` is not edited for the map.
   A link by paragraph is `{ section, starts, covers }`: `covers` quotes the words of that paragraph that explain
   the feature, so a reader can see whether they do, and the judge fails the link when the paragraph no longer
@@ -283,6 +283,9 @@ shortcut, a drag handle.
   would become a site if a caller passed a handler or a title, and five sites spread a received prop that may add
   a kind (KeepRunningDialog, rows/RowParts, sidebar/Badges, ui/Dialog, ui/NoticeDialogParts). The walk of the
   running app is what will close it.
+- **Every feature has a guide entry** (`tests/unit/architecture/guide-walks.test.ts`): name its walk in the
+  feature's `guide` list. That test also holds every page of the app to an entry, every walk to parts that are
+  still there and every step to the rules of a step. Something nobody opens goes on its short list, with why.
 - `npm run feature-map:page` draws the map as one page at `.ccc-canvas/feature-map/index.html`; the release
   sweep renders it on the Agent Canvas, and its "nothing explains it" report is the list of elements that need
   a tip or a line of guide text.

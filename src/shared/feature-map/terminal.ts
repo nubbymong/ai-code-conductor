@@ -10,7 +10,7 @@ export const TERMINAL_FEATURES = [
     name: 'Earlier lines',
     files: [R + 'components/TerminalView.tsx'],
     knowledge: [],
-    guide: [],
+    guide: ['transcripts'],
     tour: [],
     elements: [
       {

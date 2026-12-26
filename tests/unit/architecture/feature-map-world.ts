@@ -1,6 +1,6 @@
 // What the feature map's judge reads (2.1.3-beta.42, lane FMAP): the map, the
 // renderer scan, and every list of the app the map is held against (menus,
-// settings, pages, shortcuts, harness items, usage ids, guide cards, tour steps,
+// settings, pages, shortcuts, harness items, usage ids, guide entries, tour steps,
 // knowledge sections, tips), read from the code. The judge (feature-map.test.ts)
 // holds rules over it; the page (tests/release/feature-map-page.ts) draws it.
 // It reads text; nothing is started.
@@ -14,7 +14,7 @@ import { PROVIDER_IDS } from '../../../src/shared/providers/ids'
 import { HARNESS_ITEMS } from '../../../src/shared/providers/harness'
 import { APP_KNOWLEDGE_SECTIONS } from '../../../src/shared/app-knowledge'
 import { TIPS_LIBRARY } from '../../../src/renderer/tips-library'
-import { trainingSteps } from '../../../src/renderer/training-steps'
+import { GUIDE_NAMES } from '../../../src/shared/guide'
 import { DEFAULT_SHORTCUTS } from '../../../src/renderer/utils/shortcuts'
 import { knownFeatureIds } from '../../../src/renderer/stores/tipsStore'
 import { CARD_STATE_SAY } from '../../../src/renderer/components/sidebar/Badges'
@@ -23,7 +23,7 @@ import { ROOT, parseSource, scanRenderer, walk, type Anchor as SiteAnchor, type 
 import { MENUS } from './menu-inventory'
 
 /** The lists the map is held against, each by the name its ceiling has. */
-export type ListName = 'menus' | 'settings' | 'pages' | 'shortcuts' | 'harnessItems' | 'usageIds' | 'guideCards' | 'tourSteps' | 'knowledgeSections' | 'tips'
+export type ListName = 'menus' | 'settings' | 'pages' | 'shortcuts' | 'harnessItems' | 'usageIds' | 'guideEntries' | 'tourSteps' | 'knowledgeSections' | 'tips'
 
 /** Tables of words the map names as "<file>#<TABLE>". A table a layer names is added here. */
 export const TABLES: Record<string, Record<string, string>> = {
@@ -48,7 +48,7 @@ export interface World {
     shortcuts: Record<string, string>
     harnessItems: string[]
     usageIds: string[]
-    guideCards: string[]
+    guideEntries: string[]
     tourSteps: string[]
     knowledge: Record<string, string>
     tips: Array<{ id: string; map?: string }>
@@ -71,7 +71,7 @@ function interfaceKeys(file: string, name: string): string[] {
   return out
 }
 /** The members of one string-union type, read with the parser. */
-function unionMembers(file: string, name: string): string[] {
+export function unionMembers(file: string, name: string): string[] {
   const out: string[] = []
   walk(parseSource(readFile(file)!, file), (n: N) => {
     if (n.type === 'TSTypeAliasDeclaration' && n.id.name === name && n.typeAnnotation.type === 'TSUnionType') {
@@ -111,7 +111,7 @@ export function loadWorld(): World {
       shortcuts: DEFAULT_SHORTCUTS,
       harnessItems: HARNESS_ITEMS.map((i) => i.id),
       usageIds: [...knownFeatureIds()],
-      guideCards: trainingSteps.map((s) => s.id),
+      guideEntries: [...GUIDE_NAMES],
       tourSteps: tourSteps().map((s) => s.id),
       knowledge: Object.fromEntries(APP_KNOWLEDGE_SECTIONS.map((s) => [s.id, s.body])),
       tips: TIPS_LIBRARY.map((t) => ({ id: t.id, map: t.map })),
@@ -215,7 +215,7 @@ export function rests(w: World): Record<ListName, string[]> {
     shortcuts: missing(Object.keys(w.all.shortcuts), shortcuts),
     harnessItems: missing(w.all.harnessItems, harness),
     usageIds: missing(w.all.usageIds, usage),
-    guideCards: missing(w.all.guideCards, guide),
+    guideEntries: missing(w.all.guideEntries, guide),
     tourSteps: missing(w.all.tourSteps, tour),
     knowledgeSections: missing(Object.keys(w.all.knowledge), sections),
     tips: w.all.tips.filter((t) => !t.map).map((t) => t.id),

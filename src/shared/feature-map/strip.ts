@@ -11,7 +11,7 @@ export const STRIP_FEATURES = [
     name: 'Mode',
     files: [R + 'components/strip/ModeControl.tsx'],
     knowledge: [],
-    guide: [],
+    guide: ['status-line'],
     tour: [],
     harnessItems: ['mode'],
     elements: [
@@ -37,7 +37,7 @@ export const STRIP_FEATURES = [
     name: 'Switch account',
     files: [R + 'components/SessionStatusStrip.tsx', R + 'components/switch-account/SwitchMenu.tsx', R + 'components/SessionHeader.tsx', R + 'components/sidebar/SessionContextMenu.tsx', R + 'components/LaunchAckConfirm.tsx'],
     knowledge: [{ section: 'accounts', starts: 'On Windows and Linux you can run each local session', covers: 'Switch account is one list, opened at what you pressed' }],
-    guide: ['multi-account'],
+    guide: ['switch-account', 'status-line'],
     tour: [],
     elements: [
       {
@@ -81,7 +81,7 @@ export const STRIP_FEATURES = [
     // The config window draws the two menus again, beside a config's own model and effort.
     files: [R + 'components/strip/ModelEffortControls.tsx', R + 'components/config-editor/ModelEffortFields.tsx'],
     knowledge: [],
-    guide: [],
+    guide: ['status-line', 'first-config'],
     tour: [],
     elements: [
       {
@@ -112,7 +112,7 @@ export const STRIP_FEATURES = [
     name: 'Context',
     files: [R + 'components/SessionStatusStrip.tsx'],
     knowledge: [],
-    guide: [],
+    guide: ['status-line', 'first-config'],
     tour: [],
     elements: [
       {
@@ -128,7 +128,7 @@ export const STRIP_FEATURES = [
     name: 'Usage limits',
     files: [R + 'components/terminal/RateLimitBar.tsx'],
     knowledge: [],
-    guide: [],
+    guide: ['status-line'],
     tour: [],
     elements: [
       {

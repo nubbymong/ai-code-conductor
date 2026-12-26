@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "231077c20efea59235045adacdab2aee6481834b3b80f897b5d9f73b19800399",
-  "manifestHead": "c801328d933e2b179d0def0d5e0945939000837a",
+  "manifestPathDigest": "d59e399377866eb7a64a7a79834b25a36bd3f5a135e31c0bb781879fbb8c00e4",
+  "manifestHead": "79e3bd12d12b6d62b99bf455337a5e7ae0a85c86",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -8364,6 +8364,16 @@
       "disposition": "added",
       "evidence": "new 2.1.3-beta.44 lane UNI44 test helper: the rows of Codex 0.180.0's /status panel, for the screen reader's and the composer's tests (tests/unit/shared/codex-prompt-rule.test.ts; WP1.68); tests/unit/main/codex-composer-submit.test.ts",
       "note": "created by lane UNI44"
+    },
+    {
+      "path": "tests/helpers/guide-walk-rules.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.45 test helper: the rules a Feature Guide walk keeps and the parts it may name, shared by the two tests of the walks; the word Codex stands in a list of names a title may spell; tests/unit/architecture/guide-walks.test.ts (WP1.68)",
+      "note": ""
     },
     {
       "path": "tests/helpers/home-guard-core.mjs",
@@ -17008,16 +17018,6 @@
       "disposition": "added",
       "evidence": "new 2.1.3-beta.11 CI work: the watch script's version rules, the de-duplication, the dispatch and the reading of the rc legs, with npm, gh, the files and the clock injected (WP1.71); tests/unit/scripts/upstream-cli-watch.test.ts",
       "note": "P04 is a false hit: `.codex` is the property of the table of CLIs, not a Codex home; P13: Codex is one of the two CLIs the watch checks, as a name and a version string; no Codex behaviour is exercised"
-    },
-    {
-      "path": "tests/unit/scripts/walk-files.test.ts",
-      "predicates": [
-        "P13"
-      ],
-      "category": "TEST",
-      "disposition": "added",
-      "evidence": "new 2.1.3-beta.45 test: the rules of a Feature Guide walk file over the files as they are, its parts held to the feature map and the source that draws them; the word Codex stands in a list of names a title may spell; tests/unit/scripts/walk-files.test.ts (WP1.68)",
-      "note": ""
     },
     {
       "path": "tests/unit/scripts/whole-json-lines.test.ts",

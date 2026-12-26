@@ -17,7 +17,7 @@ import { KINDS, PLACES, type MapElement, type MapFeature, type MapLayer } from '
 import { everyElement, loadWorld, readFile, rests, tourSteps, unmappedSites, patternTakes, testIdOf, type Flat } from '../unit/architecture/feature-map-world'
 import { MENUS } from '../unit/architecture/menu-inventory'
 import { TIPS_LIBRARY } from '../../src/renderer/tips-library'
-import { trainingSteps } from '../../src/renderer/training-steps'
+import { GUIDE_NAMES, GUIDE_WALKS } from '../../src/shared/guide'
 import { APP_KNOWLEDGE_SECTIONS } from '../../src/shared/app-knowledge'
 
 export interface PageInput {
@@ -137,7 +137,7 @@ export function renderFeatureMapPage(input: PageInput): string {
     const why = [
       ...ex.tips.map((t) => link(`tip-${t.id}`, `tip: ${t.title}`)),
       ...ex.knowledge.map((k) => link(`knowledge-${k}`, `guide text: ${titleOf(input.knowledge, k)}`)),
-      ...ex.guide.map((g) => link(`guide-${g}`, `card: ${titleOf(input.guide, g)}`)),
+      ...ex.guide.map((g) => link(`guide-${g}`, `guide entry: ${titleOf(input.guide, g)}`)),
       ...ex.tour.map((t) => link(`tour-${t}`, `tour: ${titleOf(input.tour, t)}`)),
     ]
     if (why.length) parts.push(`<div class="sub">explained by ${why.join(' &middot; ')}</div>`)
@@ -174,7 +174,7 @@ export function renderFeatureMapPage(input: PageInput): string {
   const index = `<section id="explainers"><h2>What explains the map</h2>
 <h3>Tips</h3><ul>${input.tips.map((t) => `<li id="tip-${esc(t.id)}">${esc(t.title)} <span class="sub">${esc(t.id)}${t.map ? ` &middot; ${link(t.map, t.map)}` : ' &middot; not on a node yet'}</span></li>`).join('')}</ul>
 <h3>Feature Guide text</h3><ul>${input.knowledge.map((k) => `<li id="knowledge-${esc(k.id)}">${esc(k.title)} <span class="sub">${esc(k.id)}</span></li>`).join('')}</ul>
-<h3>Guide cards</h3><ul>${input.guide.map((g) => `<li id="guide-${esc(g.id)}">${esc(g.title)} <span class="sub">${esc(g.id)}</span></li>`).join('')}</ul>
+<h3>Guide entries</h3><ul>${input.guide.map((g) => `<li id="guide-${esc(g.id)}">${esc(g.title)} <span class="sub">${esc(g.id)}</span></li>`).join('')}</ul>
 <h3>Tour steps</h3><ul>${input.tour.map((t) => `<li id="tour-${esc(t.id)}">${esc(t.title)} <span class="sub">${esc(t.id)}</span></li>`).join('')}</ul></section>`
 
   const options = (name: string, label: string, values: readonly string[], say: (v: string) => string = (v) => v): string =>
@@ -232,7 +232,7 @@ export function readPageInput(): PageInput {
     vocabulary: w.vocabulary,
     tips: TIPS_LIBRARY.map((t) => ({ id: t.id, title: t.variants.primary.title, map: t.map })),
     knowledge: APP_KNOWLEDGE_SECTIONS.map((s) => ({ id: s.id, title: s.title })),
-    guide: trainingSteps.map((s) => ({ id: s.id, title: s.title })),
+    guide: GUIDE_NAMES.map((name) => ({ id: name, title: GUIDE_WALKS[name].name })),
     tour: tourSteps(),
     harnesses: w.all.providers,
     at,

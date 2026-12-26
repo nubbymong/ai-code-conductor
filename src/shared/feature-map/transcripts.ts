@@ -10,7 +10,7 @@ export const TRANSCRIPTS_FEATURES = [
     name: 'Search',
     files: [R + 'GlobalLogsView.tsx'],
     knowledge: [],
-    guide: [],
+    guide: ['transcripts'],
     tour: [],
     elements: [
       { id: 'transcripts.search.field', name: 'Search', anchor: { testid: 'logs-search' }, kinds: ['input'] },
@@ -21,7 +21,7 @@ export const TRANSCRIPTS_FEATURES = [
     name: 'Conversation list',
     files: [R + 'logs/ConversationList.tsx'],
     knowledge: [],
-    guide: [],
+    guide: ['transcripts'],
     tour: [],
     elements: [
       {
@@ -39,7 +39,7 @@ export const TRANSCRIPTS_FEATURES = [
     name: 'Open conversation',
     files: [R + 'logs/OpenConversation.tsx', R + 'logs/ConversationButtons.tsx', R + 'logs/ConversationParts.tsx'],
     knowledge: [],
-    guide: [],
+    guide: ['transcripts'],
     tour: [],
     elements: [
       {

@@ -51,7 +51,7 @@ const CEILINGS = {
   shortcuts: 5,
   harnessItems: 19,
   usageIds: 29,
-  guideCards: 23,
+  guideEntries: 14,
   tourSteps: 0,
   knowledgeSections: 16,
   tips: 128,
@@ -287,7 +287,7 @@ function links(w: World): string[] {
 /** Whitespace squeezed to one space, so a line break in the text does not hide a phrase. */
 const squeeze = (s: string): string => s.replace(/\s+/g, ' ').trim()
 function explainersProblems(w: World, at: string, e: { guide?: readonly string[]; tour?: readonly string[]; knowledge?: readonly (string | { section: string; starts: string; covers: string })[] }, out: string[]): void {
-  for (const g of e.guide ?? []) if (!w.all.guideCards.includes(g)) out.push(`${at}: guide card ${g} does not exist`)
+  for (const g of e.guide ?? []) if (!w.all.guideEntries.includes(g)) out.push(`${at}: guide entry ${g} does not exist`)
   for (const t of e.tour ?? []) if (!w.all.tourSteps.includes(t)) out.push(`${at}: tour step ${t} does not exist`)
   for (const k of e.knowledge ?? []) {
     const section = typeof k === 'string' ? k : k.section
@@ -412,7 +412,7 @@ describe('the feature map holds on the real map', () => {
     expect(world.all.settings.length).toBeGreaterThan(60)
     expect(world.all.pages).toContain('sessions')
     expect(world.all.tourSteps).toEqual([])
-    expect(world.all.guideCards.length).toBeGreaterThan(20)
+    expect(world.all.guideEntries.length).toBeGreaterThanOrEqual(32)
     expect(world.all.tips.length).toBeGreaterThan(100)
     expect(world.all.usageIds.length).toBeGreaterThan(20)
     expect(world.all.menus.length).toBeGreaterThanOrEqual(45)
