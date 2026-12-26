@@ -24,7 +24,7 @@ const itself = req('./guide-itself.cjs') as {
 const GUIDE: Guide = { names: ['one', 'two', 'later'], stillToCome: ['later'], themes: ['dark', 'light'] }
 const PACKS = new Map([['one-dark', new Set(['a.avif'])], ['two-dark', new Set(['b.avif'])]])
 
-interface Faults { pinLost?: boolean; keepsWhenLeft?: boolean; keepsWhenClosed?: boolean; showsAnother?: boolean; flat?: boolean; asks?: string; drawsLater?: boolean; drawsNone?: boolean; socket?: string; viewStays?: boolean; noneOnReturn?: boolean; unloaded?: boolean }
+interface Faults { pinLost?: boolean; keepsWhenLeft?: boolean; keepsWhenClosed?: boolean; showsAnother?: boolean; flat?: boolean; asks?: string; drawsLater?: boolean; drawsNone?: boolean; socket?: string; viewStays?: boolean; noneOnReturn?: boolean; unloaded?: boolean; deaf?: boolean }
 
 /** The app as the check sees it: the feature open, and which page is on screen. */
 function fakeApp(faults: Faults = {}) {
@@ -60,6 +60,8 @@ function fakeApp(faults: Faults = {}) {
         open = name
         if (faults.asks) listener({ url: () => faults.asks! })
         if (faults.socket) socket({ url: () => faults.socket! })
+        // The app asks for each picture it draws, from its own files.
+        if (!faults.deaf) for (const p of pictures()) listener({ url: () => `file:///app/out/renderer/guide-pictures/${p.name}` })
       }
       else if (css.includes('help-button')) { on = 'help'; opened++ }
       else if (css.includes('page-tab-close')) on = 'closed'
@@ -117,6 +119,7 @@ describe('the guide checked in a built app', () => {
     ['the view of the guide is still there once its tab is closed', { viewStays: true }, /the guide closed \(dark\): its view is still there/],
     ['no picture is drawn when the guide is opened again', { noneOnReturn: true }, /the guide opened again \(dark\): no picture drew/],
     ['a picture in the document never loaded', { unloaded: true }, /one \(dark\): no picture drew/],
+    ['it heard no picture asked for, so it cannot say that nothing else was', { deaf: true }, /the guide \(dark\) heard no picture asked for/],
   ])('fails where %s', async (_what, faults, why) => {
     await expect(run(faults)).rejects.toThrow(why)
   })
