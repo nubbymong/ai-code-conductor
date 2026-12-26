@@ -431,6 +431,18 @@ describe('the pictures\' addresses', () => {
   })
 })
 
+describe('the shadows', () => {
+  it('are drawn from the app\'s shade, which a light theme thins', () => {
+    const css = fs.readFileSync(path.resolve(__dirname, '../../../src/renderer/guide/guide.css'), 'utf8')
+    expect(css).not.toMatch(/\bblack\b|rgba?\(\s*0[\s,]+0[\s,]+0|#000/)
+    const shade = /rgb\(var\(--shade\) \/ calc\([.\d]+ \* var\(--shade-k\)\)\)/
+    for (const rule of ['.fg-screen', '.fg-ptr', '.fg-ask .askbox-answer']) {
+      const body = css.split('\n').find((line) => line.startsWith(`${rule} {`))
+      expect(body, rule).toMatch(shade)
+    }
+  })
+})
+
 describe('the list of features', () => {
   it('lets a name that takes two lines make its row taller', () => {
     const css = fs.readFileSync(path.resolve(__dirname, '../../../src/renderer/guide/guide.css'), 'utf8')
