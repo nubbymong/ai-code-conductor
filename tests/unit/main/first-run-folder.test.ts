@@ -5,7 +5,7 @@ import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readdirS
 import * as fsp from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { moveFirstRunFolder, FIRST_RUN_MOVE_MARK, type FirstRunMovePorts, type FirstRunMoveStep } from '../../../src/main/first-run-folder'
+import { moveFirstRunFolder, FIRST_RUN_MOVE_MARK, FIRST_RUN_MOVE_PENDING, type FirstRunMovePorts, type FirstRunMoveStep } from '../../../src/main/first-run-folder'
 import { CODEX_THROWAWAY } from '../../../src/main/providers/codex/realm-paths'
 
 // What was flushed to the disk, in order: the real calls, noted.
@@ -87,6 +87,15 @@ describe('a move', () => {
     expect(w.seen.recorded).toBe(w.to)
     expect(w.seen.relinked).toEqual(['p1'])
     expect(existsSync(join(w.to, FIRST_RUN_MOVE_MARK))).toBe(false)
+  })
+
+  it('does not count the note of the chosen folder as left behind: its caller takes it away after the move', async () => {
+    const w = world()
+    const before = holdsOf(w.from)
+    writeFileSync(join(w.from, FIRST_RUN_MOVE_PENDING), JSON.stringify({ to: w.to }))
+    expect(await w.move()).toEqual({ moved: true, left: [] })
+    expect(holdsOf(w.to)).toEqual(before)
+    expect(readdirSync(w.from)).toEqual([FIRST_RUN_MOVE_PENDING])
   })
 
   it.each(['win32', 'darwin', 'linux'] as const)('the same move with the system set to %s', async (platform) => {
