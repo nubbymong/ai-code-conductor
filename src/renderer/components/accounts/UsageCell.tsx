@@ -463,7 +463,7 @@ function profileParts(p: UsageCellProps): UsageParts {
   if (ok && judged && noReadingSinceReset(judged, now)) {
     body = <><RefreshInstead refresh={p.refresh} judged={judged} readAt={ok.fetchedAt} now={now} /><Meters buckets={ok.buckets} now={now} approx={approx} readAt={ok.fetchedAt} headingAt={headingAt} skip={judged.key} /></>
   }
-  else if (ok && ok.buckets.length > 0 && p.refresh?.busy) body = <MetersReading buckets={ok.buckets} now={now} />
+  else if (ok && p.refresh?.busy) body = ok.buckets.length > 0 ? <MetersReading buckets={ok.buckets} now={now} /> : <MetersPending />
   else if (ok && ok.buckets.length > 0) body = <Meters buckets={ok.buckets} now={now} approx={approx} readAt={ok.fetchedAt} headingAt={headingAt} />
   else if (ok) body = <Instead why={NO_LIMITS_WHY}>{FIGURE_NO_LIMITS}</Instead>
   else if (row?.status === 'waiting') body = <Instead why={`${WAITING_FIRST_LINE}.`} testId="accounts-waiting">{FIGURE_WAITING}</Instead>
@@ -522,7 +522,7 @@ function registryParts(p: UsageCellProps): UsageParts {
   if (ok && judged && noReadingSinceReset(judged, now)) body = <><RefreshInstead refresh={p.refresh} judged={judged} readAt={readAt} now={now} /><Meters buckets={ok.buckets} now={now} approx={false} readAt={readAt} headingAt={headingAt} skip={judged.key} /></>
   else if (ok && p.refresh?.busy) body = <MetersReading buckets={ok.buckets} now={now} />
   else if (ok) body = <Meters buckets={ok.buckets} now={now} approx={false} readAt={readAt} headingAt={headingAt} />
-  else if (balance !== null && p.refresh?.busy) body = <MetersPending line />
+  else if (read && p.refresh?.busy) body = <MetersPending line={balance !== null} />
   else if (balance !== null) body = <p className="text-[12px] leading-5 truncate min-w-0 tabular-nums" style={{ color: 'var(--text-secondary)' }} data-testid="accounts-credits-figure">{balance}</p>
   else if (view?.status === 'no-session-yet') { const n = noSessionYet(item); body = <Instead why={n.why} testId="accounts-no-session-yet">{n.text}</Instead> }
   else if (view?.status === 'per-token') body = <Instead why={PER_TOKEN_LINE}>{FIGURE_PER_TOKEN}</Instead>

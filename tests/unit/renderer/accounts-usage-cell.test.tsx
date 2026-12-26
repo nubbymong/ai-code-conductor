@@ -718,6 +718,17 @@ describe('an old reading in the bar', () => {
     expect(all('accounts-window')).toHaveLength(0)
   })
 
+  it('a reading with no window to hold a place for shows the pending figure while it is read', () => {
+    const research = old()
+    draw(props({ ...research, row: { ...research.row!, buckets: [] } }, { refresh: { offered: false, busy: true, onRefresh: vi.fn() } }))
+    expect(one('accounts-meters-pending')).not.toBeNull()
+    const s = ownerSeed()
+    const base = s.registry.usage[rid(1)]!
+    s.registry.usage[rid(1)] = { ...base, status: 'ok', source: 'last-seen', readingAt: NOW - 8 * HOUR, buckets: [], credits: { hasCredits: true, unlimited: false } }
+    draw(props(itemOf(s, 'Build'), { refresh: { offered: false, busy: true, onRefresh: vi.fn() } }))
+    expect(one('accounts-meters-pending')).not.toBeNull()
+  })
+
   it('offered by no one, the heading has none', () => {
     const p = props(old(), { refresh: { offered: false, busy: false, onRefresh: vi.fn() } })
     expect(usageHeadRefresh(p)).toBeNull()
