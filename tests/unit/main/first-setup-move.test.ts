@@ -9,10 +9,10 @@ import { dirname, join, relative } from 'node:path'
 
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: () => {}, logWarn: () => {}, logError: () => {}, logDebug: () => {}, holdLogFile: async () => {}, releaseLogFile: () => {} }))
 
-const { finishWaitingFolderMove, folderMoveWaiting } = await import('../../../src/main/first-setup-move')
+const { finishWaitingFolderMove, folderMoveWaiting, savedFoldersStopLine } = await import('../../../src/main/first-setup-move')
 const { firstSetupFolder, realFolderPorts, noteFolderNotMoved } = await import('../../../src/main/first-setup-folder')
 const { folderUnusable } = await import('../../../src/main/data-paths')
-const { FIRST_RUN_MOVE_PENDING } = await import('../../../src/main/first-run-folder')
+const { FIRST_RUN_MOVE_PENDING, FIRST_RUN_MOVE_MARK } = await import('../../../src/main/first-run-folder')
 type Ports = import('../../../src/main/first-setup-move').WaitingMovePorts
 
 const made: string[] = []
@@ -33,6 +33,14 @@ function holdsOf(root: string, dir = root): Record<string, string> {
 }
 
 class Crash extends Error {}
+
+/** The short errors a start stops with. */
+const NO_REGISTRY_ANSWER = 'The Windows registry did not answer when asked where your data is. Nothing was changed. Start the app again.'
+const NOT_READ = 'The app cannot read its data folder. Nothing was changed. Start the app again.'
+/** The one for saved folders that cannot be told, on the system these files are on. */
+const SAVED_STOP = process.platform === 'win32' ? NO_REGISTRY_ANSWER : NOT_READ
+/** The default folder of a start that stopped: what it had, with the note. */
+const asChosen = (w: { files: Record<string, string>; to: string }): Record<string, string> => ({ ...w.files, [FIRST_RUN_MOVE_PENDING]: JSON.stringify({ to: w.to }) })
 
 /** A saved setting as each system's store answers it: the settings file of macOS and Linux gives an empty text back as
  *  it was written (platform-config-store.ts), the Windows registry reads one as not there (registry.ts). */
@@ -149,10 +157,10 @@ describe.each(STORES)('with the saved settings as %s answers them', (_system, an
       }
     })
 
-    it('keeps the note for the next start while the saved settings do not read', async () => {
+    it('keeps the note for the next start while the saved settings do not read, and goes no further', async () => {
       const w = world()
       w.ports.read = () => { throw new Error('no answer') }
-      await w.run()
+      expect(await w.run()).toBe(SAVED_STOP)
       expect(existsSync(w.note)).toBe(true)
       expect(existsSync(w.to)).toBe(false)
     })
@@ -188,6 +196,75 @@ describe.each(STORES)('with the saved settings as %s answers them', (_system, an
 
       await w.run()
 
+      expect(holdsOf(w.to)).toEqual(w.files)
+      expect(existsSync(w.from)).toBe(false)
+      expect(w.saved()).toEqual([w.to, join(w.to, 'resources')])
+    })
+  })
+
+  describe('a start that cannot tell where the data is', () => {
+    it.each<[string, () => boolean]>([
+      ['is refused', () => false],
+      ['fails', () => { throw new Error('the store failed') }],
+    ])('does not go on where a record is saved in half and putting it back %s', async (_how, refuse) => {
+      const w = world()
+      const write = w.ports.write
+      let writes = 0
+      w.ports.write = (name, value) => (writes++ === 0 ? write(name, value) : refuse())
+
+      expect(await w.run()).toBe(SAVED_STOP)
+
+      expect(holdsOf(w.from)).toEqual(asChosen(w))
+      expect(existsSync(w.to)).toBe(false)
+      // The log stays held: nothing is written in a folder the settings name by half.
+      expect(w.seen.order).not.toContain('release')
+
+      // The next start, with a store that answers: the settings are put back first, then the move is made.
+      w.ports.write = write
+      let asPutBack: unknown
+      w.ports.checkpoint = (at) => { if (at === 'marked') asPutBack = { saved: w.saved(), from: holdsOf(w.from) } }
+      expect(await w.run()).toBeNull()
+      expect(asPutBack).toEqual({ saved: [null, null], from: asChosen(w) })
+      expect(holdsOf(w.to)).toEqual(w.files)
+      expect(w.saved()).toEqual([w.to, join(w.to, 'resources')])
+    })
+
+    it('does not go on where a setting left by a start that was cut off cannot be put back, until it can', async () => {
+      const w = world({ settings: ({ to }) => ({ DataDirectory: to }) })
+      const write = w.ports.write
+      w.ports.write = () => false
+
+      expect(await w.run()).toBe(SAVED_STOP)
+
+      expect(holdsOf(w.from)).toEqual(asChosen(w))
+      expect(existsSync(w.to)).toBe(false)
+
+      // Put back, and then a disk that is full: the first folder is the one used, with everything it had.
+      w.ports.write = write
+      w.ports.copy = async () => { throw Object.assign(new Error('no space'), { code: 'ENOSPC' }) }
+      expect(await w.run()).toBeNull()
+      expect(w.saved()).toEqual([null, null])
+      expect(holdsOf(w.from)).toEqual(w.files)
+      expect(await w.notMoved()).toBe('copy-failed')
+    })
+
+    it('does not go on where the settings stop reading while a record is put back', async () => {
+      const w = world()
+      const { read, write } = w.ports
+      let broken = false
+      w.ports.write = (name, value) => { if (name === 'ResourcesDirectory') { broken = true; return false } return write(name, value) }
+      w.ports.read = (name) => { if (broken) throw new Error('no answer'); return read(name) }
+
+      expect(await w.run()).toBe(SAVED_STOP)
+
+      expect(w.seen.order).not.toContain('release')
+      expect(holdsOf(w.from)).toEqual(asChosen(w))
+      // Both folders stay as they are while it cannot be told what is saved.
+      expect(existsSync(join(w.to, FIRST_RUN_MOVE_MARK))).toBe(true)
+
+      broken = false
+      w.ports.write = write
+      expect(await w.run()).toBeNull()
       expect(holdsOf(w.to)).toEqual(w.files)
       expect(existsSync(w.from)).toBe(false)
       expect(w.saved()).toEqual([w.to, join(w.to, 'resources')])
@@ -258,13 +335,26 @@ describe.each(STORES)('with the saved settings as %s answers them', (_system, an
   })
 })
 
+describe('the line a start stops with where the saved folders cannot be told', () => {
+  it.each<[NodeJS.Platform, string]>([['win32', NO_REGISTRY_ANSWER], ['darwin', NOT_READ], ['linux', NOT_READ]])('on %s', (platform, line) => {
+    expect(savedFoldersStopLine(platform)).toBe(line)
+  })
+})
+
 describe('the start of the app', () => {
   const index = readFileSync(join(__dirname, '..', '..', '..', 'src', 'main', 'index.ts'), 'utf8')
 
   it('makes a waiting move before the app is ready for anything that opens a file', () => {
-    expect(index).toMatch(/let movingFolder = folderMoveWaiting\(\)\s+const folderMoved = \(movingFolder \? finishWaitingFolderMove\(\) : Promise\.resolve\(\)\)/)
+    expect(index).toMatch(/let movingFolder = folderMoveWaiting\(\)\s+const folderMoved = \(movingFolder \? finishWaitingFolderMove\(\) : Promise\.resolve\(null\)\)/)
     expect(index.indexOf('folderMoved')).toBeLessThan(index.indexOf('app.whenReady().then(() => {'))
     expect(index).toMatch(/folderMoved[\s\S]{0,400}app\.whenReady\(\)\.then\(\(\) => \{/)
+  })
+
+  it('ends there with the line the move answers, before anything reads the folders', () => {
+    expect(index).toMatch(/void folderMoved\.then\(\(folderStop\) => app\.whenReady\(\)\.then\(\(\) => \{/)
+    expect(index).toMatch(/const foldersUnreadable = folderStop \?\? dataFoldersUnreadable\(\)\s+if \(foldersUnreadable\) \{[\s\S]{0,300}app\.exit\(1\)/)
+    // And makes no window of its own on the way there.
+    expect(index).toMatch(/\.then\(\(stop\) => \{ movingFolder = stop !== null; return stop \}\)/)
   })
 
   it('makes no window of its own while the move is under way', () => {
