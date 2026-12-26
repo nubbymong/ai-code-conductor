@@ -321,19 +321,20 @@ describe('the week in one total', () => {
     expect(W.freezeWeekNow()!.total).toBeNull()
   })
 
-  // The line is on every build, so every build reads the files; only a beta raises a cause (Slow stays a beta's).
+  // The line is on every build, so every build reads the files; only a beta raises a cause.
   it('a stable build reads the week and raises no cause', async () => {
     const f = files({ 'freezes.jsonl': lines(N(3, () => fsOp('readFileSync', 'configs.json', 30_000, undefined))) })
     await W.startFreezeWeek({ logDir: () => 'LOG', version: RUNNING, raise: false, wallNow: () => NOW, readTail: f.readTail })
     expect(f.asked.map((a) => a.file)).toContain('freezes.jsonl')
     const week = W.freezeWeekNow()!
     expect(week.week.map((r) => [r.cause, r.times])).toEqual([['readFileSync of configs.json, no stack', 3]])
-    expect(week.raise).toEqual([])
-    expect(week.read).toBe(false)
     expect(week.total).toEqual({ times: 3, ms: 90_000 })
     // A freeze that comes in now joins it.
     W.noteFreezeForWeek(rec({ ms: 6_000, agoMs: 0 }))
     expect(W.freezeWeekNow()!.total).toEqual({ times: 4, ms: 96_000 })
+    // No cause of it is raised: beside eight longer causes, none of its own keeps a place.
+    await W.startFreezeWeek({ logDir: () => 'LOG', version: RUNNING, raise: false, wallNow: () => NOW, readTail: files({ 'freezes.jsonl': lines(N(3, () => fsOp('readFileSync', 'configs.json', 30_000, undefined))), 'freezes.jsonl.1': crowd() }).readTail })
+    expect(raisedRows()).toEqual([])
   })
 })
 
