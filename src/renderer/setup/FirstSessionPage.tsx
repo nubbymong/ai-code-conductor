@@ -1,6 +1,7 @@
 // Page 8 of the setup, "Your first session" (2.1.3-beta.45, the approved drawing): a project folder and one of the
-// assistants that are ready. Start is held until the folder is there. What Start makes is a saved config like any
-// other (first-session-config.ts), and the flow starts it.
+// assistants that are ready. Start is held until the folder is there and one assistant is ready; its line speaks of
+// the folder alone (with no assistant ready the flow goes back to the assistants). What Start makes is a saved config
+// like any other (first-session-config.ts), and the flow starts it.
 import React, { useEffect, useRef, useState } from 'react'
 import { HarnessGlyph } from '../components/sidebar/Badges'
 import { SetupPage } from './SetupPage'
@@ -28,7 +29,8 @@ export interface FirstSessionPageProps {
 
 export function FirstSessionPage({ assistants, step, steps, onBack, onStart }: FirstSessionPageProps) {
   const [folder, setFolder] = useState('')
-  const [there, setThere] = useState(false)
+  /** Whether the folder typed is there; null until that is known. */
+  const [there, setThere] = useState<boolean | null>(null)
   const [picked, setPicked] = useState<string | null>(null)
   const [line, setLine] = useState<string | null>(FOLDER_WANTED)
   const [busy, setBusy] = useState(false)
@@ -43,18 +45,18 @@ export function FirstSessionPage({ assistants, step, steps, onBack, onStart }: F
   useEffect(() => {
     let gone = false
     let say: ReturnType<typeof setTimeout> | undefined
-    setThere(false)
+    setThere(null)
     if (!value) { setLine(FOLDER_WANTED); return }
     setLine(null)
     void window.electronAPI.firstSetup.folderThere(value).then((ok) => {
       if (gone) return
       setThere(ok)
       if (!ok) say = setTimeout(() => setLine(FOLDER_ABSENT), SAY_AFTER_MS)
-    }).catch(() => { if (!gone) setLine(FOLDER_ABSENT) })
+    }).catch(() => { if (!gone) { setThere(false); setLine(FOLDER_ABSENT) } })
     return () => { gone = true; if (say) clearTimeout(say) }
   }, [value])
 
-  const held = !there || !chosen
+  const held = there !== true || !chosen
 
   const start = async () => {
     if (busy || held || !chosen) return
@@ -62,10 +64,13 @@ export function FirstSessionPage({ assistants, step, steps, onBack, onStart }: F
     try { await onStart({ folder: value, providerId: chosen }) } finally { setBusy(false) }
   }
 
-  /** Start pressed while it is held: the line is said at once, as a warning, and the field takes the focus. */
+  /** Start pressed while it is held: where the folder is the reason, its line is said at once, as a warning, and the
+   *  field takes the focus. */
   const why = () => {
+    const reason = !value ? FOLDER_WANTED : there === false ? FOLDER_ABSENT : null
+    if (!reason) return
     setAsked(true)
-    setLine(value ? FOLDER_ABSENT : FOLDER_WANTED)
+    setLine(reason)
     inputRef.current?.focus()
   }
 

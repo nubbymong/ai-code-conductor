@@ -41,6 +41,11 @@ export function SetupFlow({ onDone }: { onDone: () => void }) {
 
   useEffect(() => { void saveSetupPage(page) }, [page])
 
+  // The first session needs an assistant that is ready: with none once every look has answered (the app opened again
+  // here, or a sign-in ended since), back to the page that has the words for it.
+  const noneReady = page === 'first' && assistants.answered && assistants.ready.length === 0
+  useEffect(() => { if (noneReady) setPage('assistants') }, [noneReady])
+
   const savePage = useCallback(() => saveSetupPage(page), [page])
 
   /** Who is on, from what is ready now. */

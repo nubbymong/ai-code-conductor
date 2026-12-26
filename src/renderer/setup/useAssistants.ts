@@ -51,6 +51,8 @@ export interface Assistants {
   rows: AssistantRowModel[]
   /** The assistants that are installed, supported and signed in. */
   ready: ProviderId[]
+  /** Every assistant's look, and any check of its accounts, has answered. */
+  answered: boolean
   /** An add-account dialog asked for by another way to sign in. */
   dialog: { provider: ProviderInstallationView; method: SignInMethod } | null
   closeDialog: () => void
@@ -242,6 +244,7 @@ export function useAssistants(): Assistants {
   return {
     rows,
     ready: rows.filter((r) => r.view.state === 'ready').map((r) => r.id),
+    answered: ids.length > 0 && rows.every((r) => locals[r.id]?.looked === true && (r.view.state !== 'looking' || locals[r.id]?.problem !== undefined)),
     dialog: wanted && wantedProvider ? { provider: wantedProvider, method: wanted.method } : null,
     closeDialog: useCallback(() => setWanted(null), []),
     press,
