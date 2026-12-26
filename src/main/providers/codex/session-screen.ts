@@ -582,6 +582,7 @@ function onRun<T>(sessionId: string, tag: string, gone: T, body: (deps: Composer
     let leaveKeys = await pane.keys()
     if (turn !== 'after') pane.queued--
     // SLSH44: behind a text that was still coming, the time waited for the keys is not counted against a limit of the asker's.
+    // The whole wait of the press before is meant, also what it spent before its text was slow to come.
     const heldUp = pane.lateAt >= asked ? Date.now() - asked : 0
     const waited: { leave?: () => void } = {}
     try {
