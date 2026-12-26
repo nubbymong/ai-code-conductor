@@ -102,6 +102,8 @@ interface Options {
   keyPause?: { after: number; ms: number }
   /** #885: how Codex draws a long text it took in parts. */
   drawsLong?: (composer: string) => string
+  /** The composer never shows the last character of a paste. */
+  losesLast?: boolean
   /** Codex on Windows drops every character outside the BMP from a paste. */
   pasteDropsAstral?: boolean
   /** The row Codex draws in the footer's place once a draft stands in a turn (a narrow pane, 0.155.1). */
@@ -222,7 +224,7 @@ function codex(o: Options = {}) {
       if (data.startsWith(PASTE_START, i)) {
         const end = data.indexOf(PASTE_END, i)
         const pasted = data.slice(i + PASTE_START.length, end)
-        out.push(o.pasteDropsAstral ? pasted.replace(/[\ud800-\udbff][\udc00-\udfff]/g, '') : pasted)
+        out.push(o.pasteDropsAstral ? pasted.replace(/[\ud800-\udbff][\udc00-\udfff]/g, '') : o.losesLast ? pasted.slice(0, -1) : pasted)
         i = end + PASTE_END.length
       } else if (data.startsWith(DELETE, i)) { out.push(DELETE); i += DELETE.length }
       else if (data[i] === ENTER || data[i] === TAKE_BACK_KEY || data[i] === TAKE_BACK_JOIN_KEY) { out.push(data[i]); i++ }
@@ -2129,5 +2131,68 @@ describe('reads that give no screen in a running turn', () => {
     expect(await take(s)).toEqual({ delivered: true })
     expect(s.writes).toEqual(['/', TAKE_BACK_JOIN_KEY, '/', PASTED, SEND])
     expect(s.sent).toEqual([{ text: TEXT, inTurn: true }])
+  })
+})
+
+// CDXB45 review round, finding 2: the other half of the one rule. Where the reads came in time and Codex did not show
+// what it should, the try counts, as a "/" never read does: twice, then the text is said not sent.
+describe('reads in time, and Codex does not show what it should', () => {
+  const LONG = `carry on ${'abcdefghij '.repeat(110).trimEnd()}`
+  const logged = (s: ReturnType<typeof codex>): string[] => {
+    const lines: string[] = []
+    s.deps.log = (msg) => { lines.push(msg) }
+    return lines
+  }
+  const counted = /Codex did not show it though it was read in time/
+  const late = /read late/
+
+  it.each([['in a running turn', 600_000], ['at rest', 0]] as const)('%s, a text whose last character is never shown: typed twice, then not sent, long before its longest wait', async (_when, turnEndsAt) => {
+    const s = codex({ turnEndsAt, losesLast: true })
+    const lines = logged(s)
+    expect(await take(s)).toEqual({ delivered: false, reason: 'not-drawn' })
+    expect(s.writes.filter((w) => w.includes(PASTE_START))).toHaveLength(2)
+    expect(s.writes.filter((w) => w.includes(ENTER))).toEqual([])
+    expect(s.composer).toBe('')
+    expect(s.sent).toEqual([])
+    expect(s.now).toBeLessThan(60_000)
+    expect(lines.filter((l) => counted.test(l))).toHaveLength(2)
+    expect(lines.filter((l) => late.test(l))).toEqual([])
+  })
+
+  it('a long text whose "/" stays after its Backspace, read in time: two tries, no paste, said not sent', async () => {
+    const s = codex({ turnEndsAt: 600_000, backspaceTakes: 900 })
+    const lines = logged(s)
+    expect(await take(s, LONG, { paste: true })).toEqual({ delivered: false, reason: 'not-drawn' })
+    expect(s.writes.filter((w) => w === '/')).toHaveLength(2)
+    expect(s.writes.filter((w) => w.includes(PASTE_START))).toEqual([])
+    await s.deps.sleep(5_000)
+    expect(s.composer).toBe('')
+    expect(s.now).toBeLessThan(60_000)
+    expect(lines.filter((l) => counted.test(l))).toHaveLength(2)
+  })
+
+  // The row under the "/" reads both as the command list's and as a panel's hint, so the app cannot take the "/" as typed.
+  it('a "/" that stands in the box, read in time, and is never confirmed: two tries in the turn, then not sent', async () => {
+    const s = codex({ turnEndsAt: 600_000 })
+    const read = s.deps.readScreen
+    s.deps.readScreen = () => {
+      const lines = read()
+      if (s.composer !== '/' || !lines) return lines
+      return [...lines.filter((l) => !l.text.startsWith('  /') && !l.text.includes('/tmp/work')), plain(`  /exit  leave ${DOT} esc close`)]
+    }
+    const lines = logged(s)
+    expect(await take(s)).toEqual({ delivered: false, reason: 'not-drawn' })
+    expect(s.writes).toEqual(['/', TAKE_BACK_JOIN_KEY, '/', TAKE_BACK_JOIN_KEY])
+    expect(s.composer).toBe('')
+    expect(s.now).toBeLessThan(60_000)
+    expect(lines.filter((l) => counted.test(l))).toHaveLength(2)
+  })
+
+  it('a read that comes late counts no try, and the log says which it was', async () => {
+    const s = codex({ turnEndsAt: 600_000, stall: { after: 1, ms: 900 } })
+    const lines = logged(s)
+    expect(await take(s)).toEqual({ delivered: true })
+    expect(lines.filter((l) => late.test(l))).toHaveLength(1)
+    expect(lines.filter((l) => counted.test(l))).toEqual([])
   })
 })
