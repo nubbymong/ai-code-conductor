@@ -235,6 +235,10 @@ describe('app knowledge after P3.12', () => {
       expect(s.body, s.id).not.toMatch(/does not index Codex|Codex conversations are not indexed/)
     }
   })
+
+  it('still said: says a Codex session\'s name is kept with a conversation the app knows for certain, and the rename workaround', () => {
+    expect(body('codex')).toMatch(/is kept next to that conversation, so the list still shows it after the tab is closed/)
+  })
 })
 
 // P3.14 (row 17): a Codex account on paid credits shows its balance on its
@@ -570,6 +574,33 @@ describe('the PR 3 user-facing sweep (P3.16)', () => {
     expect(change.split(/(?<=\.)\s+/).length, change).toBeLessThanOrEqual(3)
     expect(change).not.toMatch(/\d+\.\d+\.\d+/)
     expect(change).toMatch(/restarts as Standard\.$/)
+  })
+
+  it('still said: Codex sessions (P3.5 to P3.8, P3.13): models, Plan mode, Compact, the model pill, the status line and Multi Spawn', () => {
+    const c = body('codex')
+    expect(c).toMatch(/The model list is the one bundled in your installed Codex, read from it when the app finds it/)
+    expect(c).toMatch(/with the models a signed-in Codex account's own list offers laid over it \(the list OpenAI gives that account, which Codex's own picker shows\)/)
+    expect(c).toMatch(/An account that always has a session open is never read/)
+    expect(c).toMatch(/Both work on a model on no list too/)
+    expect(c).toMatch(/Model and Effort show the model and its reasoning level as Codex's status line names them/)
+    expect(c).toMatch(/the session card shows the same model, with a level only once Codex has shown or reported one/)
+    expect(c).toMatch(/only the effort levels it runs/)
+    expect(c).toMatch(/Default, Read-only, Standard, Plan mode, Approve for me, Auto and Unrestricted, and a new config starts on Default/)
+    expect(c).toMatch(/On Default, a conversation that is already there keeps how it asks, and full access if it was given that in Codex, and takes its sandbox from config\.toml at each restart/)
+    expect(c).toMatch(/a settings file with full access therefore gives full access\. Pick a named choice to fix it whatever the file says/)
+    expect(c).toMatch(/A tab you move from Unrestricted to Default restarts as Standard, every time/)
+    expect(c).toMatch(/on another machine the list is Codex's own, so every conversation picked there on Default starts as Standard/)
+    expect(c).toMatch(/also a tab you left on another machine and open again from Left running/)
+    expect(c).toMatch(/and from Resume on the Transcripts page, that holds for a conversation that last had full access/)
+    expect(c).toMatch(/In a folder that is not a project, a newer Codex on Default does not ask before it refuses a command its sandbox blocks; pick Standard if you want to be asked/)
+    expect(c).toMatch(/Compact on the status line types Codex's own \/compact/)
+    expect(c).toMatch(/On a session that is not running, both list Default first, and a pick is saved on the session for its next start; a saved level the new model cannot run goes back to Default\./)
+    expect(body('statusline')).toContain('and on a model that runs none it is greyed and says Not on this model')
+    expect(body('statusline')).toContain('An effort level shows on Effort only once it was actually sent.')
+    expect(body('statusline')).toMatch(/lines changed \(counted from the edits Codex makes\)/)
+    expect(body('statusline')).toMatch(/carried on across restarts/)
+    expect(body('sessions')).toMatch(/works the same for a Codex config/)
+    expect(body('session-watchdog')).toMatch(/errors in the current turn only/)
   })
 })
 
@@ -1038,6 +1069,10 @@ describe("an installer's folder off PATH, in What's New, the Feature Guide, the 
     expect(tips).toMatch(/each with \*\*Run it for me\*\* and Copy\./)
     expect(tips).not.toMatch(/install or update command to copy, then \*\*Check again\*\*/)
   })
+
+  it('still said: Known issues carries the live workarounds this ships with', () => {
+    expect(body('troubleshooting')).toContain('On macOS and Linux a Claude Code session asks your own shell for node, so a Node.js set up by nvm or Homebrew in your shell files is found, a lazy nvm loader included; a node that is only a shell alias does not count.')
+  })
 })
 
 // The 2.1.1-beta.3 surface sweep: what the beta.3 fixes made true is said where
@@ -1089,6 +1124,10 @@ describe('app knowledge after the 2.1.1-beta.3 sweep', () => {
     expect(p).toMatch(/It asks for no data or resources folder/)
     expect(p).toMatch(/On an upgrade, every one of those pages comes up with the earlier install's choices already selected\./)
     expect(p).not.toMatch(/unless an earlier install already settled it/)
+  })
+
+  it('still said: the other beta.3 known issues carry their workarounds', () => {
+    expect(body('troubleshooting')).toMatch(/Without Node\.js a new session starts Claude Code or Codex directly, with no resume list\./)
   })
 })
 
@@ -1318,6 +1357,33 @@ describe('surfaces after the 2.1.1-beta.3 fixes', () => {
     expect(t).toContain('the app log says the scripts/lib folder is not a real folder.')
     expect(t).toContain('close the app, move that file or folder out of the scripts folder, and start the app again.')
   })
+
+  it('still said: remote project hooks: the lookup is described as it is, and a file the app does not add is never said not to run', () => {
+    const r = body('remote-sessions')
+    const scope = body('settings-scope')
+    expect(r).toContain("The session helper on the machine runs the assistant's hooks and passes each event to the app; nothing is written to the session's terminal and nothing is put in your Claude Code folder there (~/.claude).")
+    expect(r).toContain("Your own hooks on that machine, and the project's, run as well (see Which Claude Code hooks the app adds to a session).")
+    expect(scope).toContain("on a machine you added a .git folder or file nearer the session's folder than the checkout git names marks the checkout, both as Claude Code does.")
+    expect(scope).toContain('On a Windows machine you added, it adds one only when your account or the Administrators group owns the folder and the file, neither is a link, and no one else may write them. When the app does not add a project folder or file, the reason (owner, mode, link or type) is in the app log.')
+    expect(scope).toContain("In every case Claude Code still reads the project's own settings files itself")
+    expect(scope).toContain('so is your user settings file. A session on this computer while the switch is off or the gateway is not running does not get this merge. The HTTP Hooks Gateway,')
+  })
+
+  it('still said: canvas decisions: the Feature Guide and the known issue say where each tab gets one, and that none is dropped', () => {
+    const m = body('canvas-review-model')
+    expect(m).toContain('In a Claude Code tab the session helper holds, the helper keeps the decision and hands it to the agent at the end of its turn.')
+    expect(m).toContain('A decision is never dropped.')
+    expect(m).toContain('its canvas_inbox tool')
+  })
+
+  it('still said: Compact, model and effort: the screens on which nothing is typed, and vim mode in the Claude controls known issue', () => {
+    expect(body('statusline')).toContain("or the screen is one the app does not recognise (for example an earlier Claude Code screen left above a shell, or vim mode's visual mode), nothing is typed")
+  })
+
+  it('still said: Windows launch: [ or ] in a path, node for the npm Claude Code, and a folder setup cannot save', () => {
+    expect(body('providers')).toContain("Setup's first step saves two folders: the data directory and the resources directory.")
+    expect(body('providers')).toContain('If either folder is empty, is not a full path, cannot be created or cannot be saved, setup stays on that step and says which folder could not be saved.')
+  })
 })
 
 // The last user-facing pass for 2.1.1-beta.3: the notes of the fixes that
@@ -1399,6 +1465,10 @@ describe('surfaces for the last 2.1.1-beta.3 fixes', () => {
     expect(guide).toContain("so *This computer's Codex* (the account kept for a 2.1.1-beta.2 **Use this sign-in**) never does.")
     expect(guide).not.toMatch(/on a Claude account's row/)
     expect(guide).not.toMatch(/this computer's own Codex sign-in never does/)
+  })
+
+  it('still said: the scripts folder known issues and the reviewer menu read as the app behaves', () => {
+    expect(body('code-review')).toContain("Choose it with Make reviewer in the account's menu, for a Codex or a Claude account, on the Accounts page.")
   })
 })
 
@@ -1582,6 +1652,22 @@ describe('2.1.1: the stable entry and its known issues', () => {
     const models = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'src', 'renderer', 'codex-models.ts'), 'utf8')
     expect(models).toContain("label: 'Default: follows Codex'")
   })
+
+  it('still said: has a Known issues entry with a workaround for each issue new in the stable text', () => {
+    const updates = APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'updates')!.body
+    expect(updates).toContain('On macOS 12, stay on 2.1.0.')
+    expect(paraStarting('This release is tested with Codex up to version')).toContain('Workaround, if anything misbehaves with it: install Codex')
+  })
+
+  it('still said: the newer-Codex entry says it runs with no notice, as a newer Claude Code does, and what Sentinel\'s version check reads', () => {
+    const section = (id: string) => APP_KNOWLEDGE_SECTIONS.find((x) => x.id === id)!.body
+    const entry = paraStarting('This release is tested with Codex up to version')
+    expect(entry).toContain("A newer Codex runs with no notice, as a newer Claude Code does; Sentinel (when it is on) shows it in Codex's row, whose version check reads newer, or untested until Sentinel has checked that version.")
+    expect(entry).toContain("A closed Codex account's allowance is read on a newer Codex too: an answer the app cannot read gives no figure, and the account keeps the last one, with its age.")
+    expect(section('sentinel')).toContain('A newer version of either assistant raises no finding by itself: the analysis of its release notes says whether it breaks anything. A Codex older than the app supports is a breaking finding (Codex sessions will not start with it); it closes once Codex is updated and Sentinel checks again.')
+    expect(section('providers')).toContain('Codex needs version 0.153.4 or newer. ')
+    expect(entry).toContain("A model a newer Codex adds shows up in the model picker by itself: the picker lists the installed Codex's own models.")
+  })
 })
 
 // 2.1.3-beta.39: persistence is the session helper's, not tmux's, and a host it has no build for starts nothing and says No helper build.
@@ -1734,6 +1820,10 @@ describe('the 2.1.3-beta.7 sweep', () => {
     // #706 and #708 measured no CPU gain, so no line claims the app does less work.
     expect(`${entry.highlights}\n${all}`).not.toMatch(/less work/i)
   })
+
+  it('still said: the Machines section says there is no switch, names the agent rows and their End, and no longer says agents never start through it', () => {
+    expect(body('pages')).toContain('and the Claude Code and Codex sessions it holds, each with End')
+  })
 })
 
 // 2.1.3-beta.8 user-facing sweep: on Windows an update with Save sessions keeps the
@@ -1863,6 +1953,15 @@ describe('the 2.1.3-beta.8 sweep', () => {
     for (const text of [entry.highlights ?? '', ...entry.warnings!, ...entry.changes.map((c) => c.description)]) expect(text, text.slice(0, 40)).not.toMatch(/—/)
     // #710 measured no CPU figure, so no line claims one.
     expect(`${entry.highlights}\n${all}`).not.toMatch(/less work|faster|% CPU/i)
+  })
+
+  it('still said: the Feature Guide and the README say what the dialog says, and that an update with Save sessions asks nothing', () => {
+    const sessions = body('sessions')
+    expect(sessions).toContain('Closing or updating with sessions open. The app asks first, under Close the app, or Update and restart for an update: a chip for each running session (its assistant\'s logo, its name and its machine\'s own name; counts by assistant and by machine when there are many), how many run and how many are kept, and Keep running, Close all and Cancel.')
+    expect(sessions).toContain('At a quit, with Keep running, the Claude Code and Codex sessions stop and pick up their conversations at the next launch, except over SSH: an SSH Persistent session keeps running on its host and reconnects, and another SSH session stops and starts again then.')
+    expect(sessions).toContain('A tab the app opened to sign in on a machine you added, or to install or update a program, is never saved: it closes and does not come back.')
+    expect(body('updates')).toContain('each session carries on as it was, on the account it was on.')
+    expect(body('accounts')).toContain('each session carries on as it was, on the account it was on.')
   })
 })
 
@@ -2375,6 +2474,32 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
   it('still said elsewhere: Codex runs on another machine through the session helper only, on its own sign-in there; a review from a helper tab still runs on its machine; the rest is a known issue', () => {
     expect(TIPS_LIBRARY.find((x) => x.id === 'tip.codex-restart-pick')!.variants.primary.body).toContain("On another machine, Codex's own list opens instead, and Claude Code there offers the same choice.")
   })
+
+  it('still said: the helper-tab image paste known issue says what takes no picture through the helper, and the usual SSH path workaround', () => {
+    expect(body('remote-sessions')).toContain("Its status line, and its card in the sidebar, also name the Codex account it runs on there: the name of your Codex account it runs on, with the email Codex there is signed in as when you point at it, or, on the machine's own Codex sign-in, that email, read at each start from Codex's own sign-in file there (that one field, never the whole file).")
+  })
+
+  it('still said: says a review from a helper tab runs on its machine, on Linux x86-64, and what is refused', () => {
+    const review = body('code-review')
+    expect(review).toContain("uses that machine's own Codex sign-in, not one of your Codex accounts")
+    expect(review).toContain("that review runs on the tab's machine, not on this computer")
+    expect(review).toContain("A Codex session through the session helper on a Linux machine can ask for a Claude review the same way, and that review runs on the session's machine too.")
+    expect(review).toContain("The review uses that machine's own Claude Code sign-in, not one of your Claude accounts signed in there")
+    expect(review).toContain('the last Check of that machine found Claude Code there')
+    expect(review).toContain('Nothing falls back to this computer')
+  })
+
+  it('still said: Codex runs on another machine through the session helper only, on its own sign-in there; a review from a helper tab still runs on its machine; the rest is a known issue', () => {
+    const all = APP_KNOWLEDGE_SECTIONS.map((x) => x.body).join('\n')
+    const guide = fs.readFileSync(path.resolve(__dirname, '../../../docs/USER_GUIDE.md'), 'utf8').replace(/\s+/g, ' ')
+    expect(body('codex')).toContain('A Codex review asked for from a Claude Code tab through the session helper on a Linux x86-64 machine runs on that machine instead')
+    expect(body('remote-sessions')).toContain('A Codex config on another machine runs through the session helper the same way, and only that way')
+    expect(body('remote-sessions')).toContain('A machine with Codex and no Claude Code passes its Check too: a Claude Code tab for it starts nothing and says Launch not made, with Check, and one whose session the session helper keeps starts nothing and says to install Claude Code there.')
+    expect(body('remote-sessions')).toContain('With its hooks trusted, Restart, an SSH Persistent session started again after its machine lost it, and a tab the app brings back when it starts again carry on with the conversation it was on.')
+    expect(body('codex')).toContain("where you type a number to pick one or n for a new one (on another machine, Codex's own list there instead; see Remote sessions)")
+    expect(all).toContain('Where the version of Claude Code there did not read at that Check, or is older than the app runs, the review is refused and the reply says why, with nothing run')
+    expect(guide).toContain('A Codex review asked for from a Claude Code tab through the session helper on a Linux x86-64 machine (a preview) runs on that machine instead, and so does a Claude review asked for from a Codex session there; see Code review between Claude and Codex.')
+  })
 })
 
 // The uninstaller's Your data page, what every real
@@ -2717,6 +2842,14 @@ describe('the #509 follow-up: no renewal, one slow background check of idle acco
     expect(usage).not.toContain('countdown on the lines')
     expect(usage).toContain('A figure marked ~ is an estimate, because that sign-in has lapsed.')
   })
+
+  it('still said: the Accounts page as #517 built it, as the beta.31 dashboard says it: the rate limit once, the estimate marked', () => {
+    const a = body('accounts')
+    expect(a).toContain("the page says Rate limited, retries in, with a countdown, under its contexts (Background check rate limited, when you point at it), once for the whole page, while each idle card keeps its last reading; an account's details say Rate limited, with Next check in and the same countdown")
+    expect(a).toContain('A limit whose reset time has passed with no newer reading is not known, never 0%: it says No reading since reset, with the age of the last reading')
+    expect(a).toContain("the card shows the account's last reading with its figures marked ~, and its details say it is waiting for its session's first reading")
+    expect(body('settings-scope')).toContain("A session that was refused, or that started with its project settings unchecked, shows one line in that account's details on the Accounts page (under Running), and What to do there says why and what to change. What was left out for each launch is written to the app log.")
+  })
 })
 
 // Review F3, F19: each account is on the
@@ -2893,6 +3026,11 @@ describe('the Accounts page sweep', () => {
     expect(knowledge).toContain(NEW)
     expect(tip).toContain(NEW)
     expect(guide).toContain(NEW)
+  })
+
+  it("still said: the chatgpt.com row signs out, and says who it is signed in as (F19, F1)", () => {
+    expect(all).toContain('Sign out on that row clears it, and archiving the account clears it first')
+    expect(all).toContain("Choose Sign in on the chatgpt.com row of the account's details on the Accounts page,")
   })
 })
 
@@ -3169,6 +3307,11 @@ describe('which account takes which settings (2.1.3-beta.43)', () => {
       expect(text).not.toContain('a session launched as one account runs in that account\'s own home and signs in from')
     }
   })
+
+  it('still said: an added account starts from its copy; the first account also takes your own settings file and shell profile', () => {
+    expect(all).toContain('On an account you added, one your shell or PowerShell profile sets on this computer is left out too; on the first account your profile applies, as it does outside the app.')
+    expect(guide).toContain('On an account you added, one your shell or PowerShell profile sets on this computer does not win either; on the first account your profile applies, as it does outside the app.')
+  })
 })
 
 // 2.1.3-beta.34 (the approved "Restart session" mockup v2): the Feature Guide
@@ -3197,6 +3340,11 @@ describe('the one Restart and the harness updates (2.1.3-beta.34)', () => {
     const tip = TIPS_LIBRARY.find((x) => x.id === 'tip.restart-on-machine')!.variants.primary.body
     expect(tip).not.toContain('Restart** menu')
     expect(tip).toContain('Reconnect only attaches to a session the machine kept.')
+  })
+
+  it('still said: a known issue names the update a machine cannot take yet, with its workaround', () => {
+    expect(body('statusline')).toContain('its update is advertised only where its install step can run')
+    expect(body('statusline')).toContain('the warning says newer than tested beside it')
   })
 })
 
@@ -3296,6 +3444,10 @@ describe('a Codex account held because its sign-in is already another account he
 
   it('the guide\'s still-signed-in bullet of Sign in again names what a sign-in as another ChatGPT account does', () => {
     expect(guide()).toContain('A sign-in that fails or is cancelled leaves the account with the sign-in it had; so does one that turns out to be another ChatGPT account, which is added as a new account for you to name, or refused when it is already another account here (for an account set up before this version, ask about it in the Feature Guide).')
+  })
+
+  it('still said: each hold sentence in the Feature Guide points to it, and the no-record clause says it is held', () => {
+    expect(all()).toContain('which checks it again and records the new sign-in, unless that sign-in is already another account here (see Known issues and workarounds).')
   })
 })
 
@@ -3766,5 +3918,12 @@ describe('app knowledge after the PR 4 VM checkpoint (F1)', () => {
     expect(refused.length).toBeGreaterThan(20)
     for (const tool of ['canvas_render', 'open_in_app_browser', 'claude_review']) expect(refused).toContain(tool)
     for (const tool of CODEX_PREALLOWED_TOOLS) expect(['canvas_snapshot', 'canvas_review', 'canvas_inbox']).toContain(tool)
+  })
+})
+
+describe('2.1.3-beta.44: the texts on signing in on a machine name the setup token', () => {
+  it('still said: says what account isolation does on another machine, the token included', () => {
+    const all = () => APP_KNOWLEDGE_SECTIONS.map((x) => x.body).join('\n')
+    expect(all()).toContain('signed in on that machine from the Accounts page (see The Machines page, Accounts on a machine); a config with no account starts on the one account ticked or signed in there where that account is what would sign it in, asks which when there are two or more, and otherwise uses the machine\'s own sign-in.')
   })
 })

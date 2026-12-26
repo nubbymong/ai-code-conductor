@@ -197,6 +197,17 @@ describe('the Feature Guide and what Ask Conductor knows', () => {
   it('keeps the guide\'s rules: no em dash', () => {
     expect(knowledge).not.toContain(String.fromCharCode(0x2014))
   })
+
+  it('still said: says Switch account: one list, the two groups, least used first, and Sign in, opened from the status line too', () => {
+    const a = section('accounts')
+    expect(a).toContain('Switch account is one list, opened at what you pressed: the account at the far left of a session\'s status line')
+    expect(a).toContain('in two groups, Not in use first and then In use, each with the least used of its week at the top')
+    expect(a).toContain('Carry conversation (Claude Code then asks whether to copy it')
+  })
+
+  it('still said: says the carried conversation keeps its workflow journals, in the section', () => {
+    expect(section('accounts')).toContain('the app copies the conversation\'s workflow journals there, so a workflow started before the switch still resumes by its run id')
+  })
 })
 
 describe('the tips', () => {

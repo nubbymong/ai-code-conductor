@@ -151,6 +151,11 @@ describe('the surfaces beside it', () => {
     const tour = trainingSteps.find((s) => s.id === 'machines')!.highlights.join('\n')
     expect(tour).toContain('the Macs and the Windows machines (x86-64 or arm64) you added')
   })
+
+  it('still said: a tip says how to add a Mac (on Windows until beta.30, on every system since), and points at the Machines page', () => {
+    const guideText = APP_KNOWLEDGE_SECTIONS.map((s) => s.body).join('\n')
+    expect(guideText).toContain('code reviews are not available on a Mac or a Windows machine yet')
+  })
 })
 
 // The review round on lane L6: what the first review found, each pinned so a

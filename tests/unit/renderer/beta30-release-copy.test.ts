@@ -264,6 +264,10 @@ describe('the known issues beta.30 adds, each with its workaround', () => {
   it('still said elsewhere: names the instruction-file copies, the hooks of a project anyone can write, leftover folders, WSL, encoded commands and a Mac\'s Local Network permission', () => {
     expect(read('src/main/remote-helper/scripts-windows.ts')).toContain('is a COPY of the same name in')
   })
+
+  it('still said: names the instruction-file copies, the hooks of a project anyone can write, leftover folders, WSL, encoded commands and a Mac\'s Local Network permission', () => {
+    expect(issue('reaching a machine on your local network needs macOS\'s Local Network permission')).toContain('System Settings, Privacy and Security, Local Network, then press Check')
+  })
 })
 
 // Item E: the Feature Guide cards and the user guide take
@@ -327,6 +331,10 @@ describe('the tour cards and the user guide: a Windows machine, and the preview 
     expect(g).not.toContain('with the remote sessions preview turned on')
     expect(g).toContain('An arm64 machine, a Mac or a Windows machine is not offered the review until it is proven there')
     expect(g).not.toMatch(/Windows only, off by default|\(Windows, a preview, off by default\)|On Windows, with \*Remote sessions through the session helper\* on/)
+  })
+
+  it('still said: the Feature Guide\'s remote paragraphs say every system, and name a Linux machine\'s os-release card apart', () => {
+    expect(knowledge).toContain('On a Mac or a Windows machine, signing a Claude Code account in there has not been tried with a real account yet')
   })
 })
 

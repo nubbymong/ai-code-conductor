@@ -276,4 +276,9 @@ describe('the surface sweep for the Machines page', () => {
     expect(tour).not.toContain('Codex accounts do not sign in on machines yet')
     expect(tour).not.toContain('**Sign in on that machine** runs')
   })
+
+  it('still said: the Feature Guide, the tips and the tour say what each card shows now, and how the list filters and sorts', () => {
+    const body = APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'machines')!.body
+    expect(body).toContain('The contexts above the list, All, Reachable, Needs Check and Unreachable, each with its count, choose which machines are listed')
+  })
 })

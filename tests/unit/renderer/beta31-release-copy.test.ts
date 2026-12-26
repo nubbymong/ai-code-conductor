@@ -280,6 +280,14 @@ describe('the Feature Guide says what beta.31 changed', () => {
     expect(bar).not.toContain('PROMPT_TYPED_REFUSED')
     expect(bar).not.toContain('so it was left in the prompt. Check it, then press Enter.')
   })
+
+  it('still said: canvas decisions: never dropped, where each tab gets one, and where the gateway note\'s advice works', () => {
+    expect(section('canvas-review-model')).toContain('A decision is never dropped.')
+  })
+
+  it('still said: Announce, the neutral row, the pills, line breaks, reordering and drive paths', () => {
+    expect(section('shortcuts')).toContain('press Alt+Up or Alt+Down to move the one with the focus up or down a place.')
+  })
 })
 
 describe('the tips, the cards, the user guide and README', () => {
