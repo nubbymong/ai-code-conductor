@@ -472,12 +472,12 @@ type Mutant = { name: string; rule: keyof typeof RULES; mutate: (w: World) => vo
 /** A screen file the real renderer does not have, with n loose sites, and NOT_YET saying how many. */
 const FIXTURE = 'src/renderer/components/FixtureScreen.tsx'
 const counted = (w: World, sites: number, says: number): void => {
-  w.scan.set(FIXTURE, { sites: Array.from({ length: sites }, (_, i) => site(FIXTURE, 10 + i)), testIds: [], functions: [] })
+  w.scan.set(FIXTURE, { sites: Array.from({ length: sites }, (_, i) => site(FIXTURE, 10 + i)), testIds: [], handed: [], functions: [] })
   w.notYet = { elements: { ...w.notYet.elements, [FIXTURE]: says } }
 }
 /** The same screen file, with n sites that each have a test id of their own (fixture-id-0 ...), and NOT_YET saying how many. */
 const countedWithIds = (w: World, sites: number, says: number): void => {
-  w.scan.set(FIXTURE, { sites: Array.from({ length: sites }, (_, i) => site(FIXTURE, 10 + i, { anchors: [{ value: `fixture-id-${i}`, prefix: false }], loose: false })), testIds: [], functions: [] })
+  w.scan.set(FIXTURE, { sites: Array.from({ length: sites }, (_, i) => site(FIXTURE, 10 + i, { anchors: [{ value: `fixture-id-${i}`, prefix: false }], loose: false })), testIds: [], handed: [], functions: [] })
   w.notYet = { elements: { ...w.notYet.elements, [FIXTURE]: says } }
 }
 const site = (file: string, line: number, extra: Partial<Site> = {}): Site => ({ file, line, tag: 'button', part: false, anchors: [], loose: true, kinds: ['action'], emptyTitle: false, ...extra })
@@ -610,6 +610,36 @@ const MUTANTS: Mutant[] = [
   { name: 'a feature with a file that does not exist', rule: 'shape', says: 'does not exist', mutate: (w) => { feature(w, 'tab-strip.more-tabs').files.push('src/renderer/components/NoSuchFile.tsx'); w.texts['src/renderer/components/NoSuchFile.tsx'] = null } },
   { name: 'an id not nested under its feature', rule: 'shape', says: 'not nested under', mutate: (w) => { find(w, 'tab-strip.more-tabs.count').id = 'tab-strip.session-tab.count' } },
 ]
+
+describe('what the judge cannot read at a call site', () => {
+  const TAB = 'src/renderer/components/TabBar.tsx'
+  /** An element on the session tab, with its file's scan holding the id as given. */
+  const added = (w: World, anchor: Anchor, kinds: readonly Kind[], handed: boolean): string[] => {
+    const id = 'testid' in anchor ? anchor.testid! : ''
+    const scan = w.scan.get(TAB)!
+    scan.testIds.push({ value: id, prefix: false })
+    if (handed) scan.handed.push({ value: id, prefix: false })
+    feature(w, 'tab-strip.session-tab').elements.push({ id: 'tab-strip.session-tab.given', name: 'Given', anchor, kinds, does: 'Does it' })
+    return kinds_(w).filter((line) => line.startsWith('tab-strip.session-tab.given'))
+  }
+  const kinds_ = (w: World): string[] => RULES.kinds(w)
+
+  it('an id a file hands on to a shared part (testId) is drawn there, so what it does is the element\'s to say', () => {
+    expect(added(clone(world), { testid: 'tab-given' }, ['action'], true)).toEqual([])
+  })
+
+  it('an id the file writes itself still needs a site that shows what the element says', () => {
+    expect(added(clone(world), { testid: 'tab-given' }, ['action'], false)).toEqual(['tab-strip.session-tab.given: the element says action and no site of tab-given shows it'])
+  })
+
+  it('a menu entry is held by its menu: the id it writes on its row asks for no site', () => {
+    const w = clone(world)
+    w.scan.get(TAB)!.testIds.push({ value: 'tab-menu-rename', prefix: false })
+    find(w, 'tab-strip.session-tab.menu.rename').anchor = { menu: 10, item: 'rename', testid: 'tab-menu-rename' }
+    expect(RULES.kinds(w)).toEqual([])
+    expect(RULES.links(w)).toEqual([])
+  })
+})
 
 describe('the judge refuses its own mutants (each a map or a source a rule exists to refuse)', () => {
   it.each(MUTANTS.map((m) => [m.name, m] as const))('%s', (_name, m) => {
