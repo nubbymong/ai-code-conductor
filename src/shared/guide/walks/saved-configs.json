@@ -128,14 +128,7 @@
       "view": [
         "all"
       ],
-      "rest": "after",
       "cut": true,
-      "shows": [
-        {
-          "file": "src/renderer/components/sidebar/SessionRow.tsx",
-          "session": "auth-service"
-        }
-      ],
       "acts": [
         {
           "do": "press",
@@ -214,14 +207,12 @@
       "says": "To move a config, right click it and choose a group under Move to group.",
       "words": "move group",
       "view": [
-        "all"
+        "rowmenu"
       ],
-      "rest": "after",
       "shows": [
         {
-          "file": "src/renderer/components/sidebar/EntryRow.tsx",
-          "testid": "config-row",
-          "text": "notes"
+          "file": "src/renderer/components/Sidebar.tsx",
+          "label": "Config"
         }
       ],
       "acts": [
@@ -240,7 +231,17 @@
         {
           "do": "key",
           "key": "ArrowUp"
-        },
+        }
+      ]
+    },
+    {
+      "title": "Start the whole group",
+      "says": "Start all, on a group heading, starts what is in the group and not running yet.",
+      "words": "start all group whole",
+      "view": [
+        "list"
+      ],
+      "acts": [
         {
           "do": "key",
           "key": "Enter",
@@ -258,25 +259,7 @@
               "within": ".grp-block[data-group-id=\"grp-platform\"]"
             }
           ]
-        }
-      ]
-    },
-    {
-      "title": "Start the whole group",
-      "says": "Start all, on a group heading, starts what is in the group and not running yet.",
-      "words": "start all group whole",
-      "view": [
-        "all"
-      ],
-      "rest": "after",
-      "cut": true,
-      "shows": [
-        {
-          "file": "src/renderer/components/sidebar/SessionRow.tsx",
-          "session": "notes"
-        }
-      ],
-      "acts": [
+        },
         {
           "do": "rest",
           "target": {
@@ -296,7 +279,30 @@
             "file": "src/renderer/components/AccountLaunchGate.tsx",
             "testid": "account-launch-confirm"
           }
+        }
+      ]
+    },
+    {
+      "title": "What you started",
+      "says": "What you start is listed under Running, each with a card of its own.",
+      "words": "running cards sessions",
+      "view": [
+        "all"
+      ],
+      "rest": "after",
+      "shows": [
+        {
+          "file": "src/renderer/components/sidebar/SessionRow.tsx",
+          "session": "auth-service",
+          "view": "running"
         },
+        {
+          "file": "src/renderer/components/sidebar/SessionRow.tsx",
+          "session": "notes",
+          "view": "running"
+        }
+      ],
+      "acts": [
         {
           "do": "press",
           "target": {
@@ -319,30 +325,6 @@
               ]
             }
           ]
-        }
-      ]
-    },
-    {
-      "title": "What you started",
-      "says": "What you start is listed under Running, each with a card of its own.",
-      "words": "running cards sessions",
-      "view": [
-        "running"
-      ],
-      "cut": true,
-      "shows": [
-        {
-          "file": "src/renderer/components/sidebar/SessionRow.tsx",
-          "session": "auth-service"
-        },
-        {
-          "file": "src/renderer/components/sidebar/SessionRow.tsx",
-          "session": "notes"
-        }
-      ],
-      "acts": [
-        {
-          "do": "wait"
         }
       ]
     },
