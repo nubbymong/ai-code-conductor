@@ -270,7 +270,7 @@ export const trainingSteps: TrainingStep[] = [
       'Ask Conductor answers from this app\'s own guide: press its card at the foot of the sidebar and the answer appears under your question. **Open as a session** goes on in the help session, a real session on Claude Code or Codex that has already read this app\'s documentation. That session also answers questions about the assistant it runs on, and tells you which of the two it is answering.',
     highlights: [
       'Press the card, ask in **plain English** and press **Enter**: the answer appears under your question',
-      'Covers **both** the Conductor and the assistant it runs on, **Claude Code** or **Codex**, and says which one it is answering',
+      'As a session it covers **both** the Conductor and the assistant it runs on, **Claude Code** or **Codex**, and says which one it is answering',
       'With both on, **Settings > General > Ask Conductor runs on** picks the assistant -- Claude Code by default',
       'Type your question into the Feature Guide first and the session opens with it **already asked**',
       'As a session it gets its **own tab** and behaves like any other -- leave it open and come back to it',
@@ -298,7 +298,7 @@ export const trainingSteps: TrainingStep[] = [
     withoutClaude: {
       highlights: [
         'Press the card, ask in **plain English** and press **Enter**: the answer appears under your question',
-        'Covers **both** the Conductor and the assistant it runs on, **Codex** here, and says which one it is answering',
+        'As a session it covers **both** the Conductor and the assistant it runs on, **Codex** here, and says which one it is answering',
         'Type your question into the Feature Guide first and the session opens with it **already asked**',
         'As a session it gets its **own tab** and behaves like any other -- leave it open and come back to it',
         'Use **Past discussions** in its header to reopen an earlier conversation',
