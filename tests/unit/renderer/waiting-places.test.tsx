@@ -336,7 +336,7 @@ describe('how each place is held: at once, a long late point for the user\'s own
     // The reasons are the three of the plan's rule, and the presses are the most of them.
     const by = { press: 0, status: 0, step: 0 }
     for (const p of PLACES) if (p.once) by[p.once]++
-    expect(by).toEqual({ press: 16, status: 8, step: 0 })
+    expect(by).toEqual({ press: 17, status: 8, step: 0 })
   })
 
   it('a wait the user is doing is late after a minute, not five seconds, and no other place sets its own late point', () => {
