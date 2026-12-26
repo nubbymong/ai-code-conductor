@@ -1617,10 +1617,10 @@ describe('SLSH44: the app waits as long as its text is still coming', () => {
       expect(s.sent).toEqual([{ text: words(n), inTurn: false }])
     })
 
-    it('one key every 4 seconds, 86 characters: ends at the longest wait, not sent, and the box is empty once Codex has taken everything in', async () => {
-      const s = slow({ keysPerSecond: 0.25 })
-      expect(await press(s, TEXT86)).toEqual(UNSENT)
-      expect(s.writes).toEqual(['/', withSlash(TEXT86), TAKE_BACK_KEY])
+    it('one key every 2 seconds, 200 characters: ends at the longest wait, not sent, and the box is empty once Codex has taken everything in', async () => {
+      const s = slow({ keysPerSecond: 0.5 })
+      expect(await press(s, words(200))).toEqual(UNSENT)
+      expect(s.writes).toEqual(['/', withSlash(words(200)), TAKE_BACK_KEY])
       expect(s.now).toBeGreaterThan(300_000)
       expect(s.now).toBeLessThan(320_000)
       expect(await drained(s)).toBe('')
@@ -1749,10 +1749,10 @@ describe('SLSH44: the app waits as long as its text is still coming', () => {
       expect(s.sent).toEqual([{ text: TEXT86, inTurn: false }])
     })
 
-    it('one key every 4 seconds: not sent at the longest wait, and nothing is left', async () => {
-      const s = atRest({ keysPerSecond: 0.25 })
-      expect(await plainWay(s, TEXT86)).toEqual({ delivered: false, reason: 'not-drawn', typed: true })
-      expect(s.writes).toEqual([TEXT86, TAKE_BACK_KEY])
+    it('one key every 2 seconds, 200 characters: not sent at the longest wait, and nothing is left', async () => {
+      const s = atRest({ keysPerSecond: 0.5 })
+      expect(await plainWay(s, words(200))).toEqual({ delivered: false, reason: 'not-drawn', typed: true })
+      expect(s.writes).toEqual([words(200), TAKE_BACK_KEY])
       expect(s.now).toBeGreaterThan(300_000)
       expect(await drained(s)).toBe('')
       expect(s.sent).toEqual([])
