@@ -10,7 +10,7 @@
 // The gates are read from the union in src/renderer/utils/bootGates.ts, in
 // the order it lists them, which is the order of the chain.
 import { describe, it, expect } from 'vitest'
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
 const SOURCE = readFileSync(resolve(__dirname, '../../../src/renderer/utils/bootGates.ts'), 'utf8').replace(/\r\n/g, '\n')
@@ -34,5 +34,19 @@ describe('nothing opens by itself', () => {
       'resume',
       'codexReplace',
     ])
+  })
+})
+
+// A person who never saw one of the pages that went gets no mark, no dot and no count for it: nothing in the window
+// reads what those pages stored as seen. The fields stay in the files, so an earlier version still finds them.
+const SEEN = /(\.|\[['"])(multiSpawnIntroVersion|lastTrainingVersion|seenOnboardingVersion|hello\w*SeenVersion)\b/
+
+const renderer = resolve(__dirname, '../../../src/renderer')
+const sources = (readdirSync(renderer, { recursive: true }) as string[]).filter((f) => /\.tsx?$/.test(f))
+
+describe('what a page that went had stored as seen', () => {
+  it('is read by nothing in the window, so no mark, dot or count can come from it', () => {
+    expect(sources.length).toBeGreaterThan(200)
+    expect(sources.filter((f) => SEEN.test(readFileSync(resolve(renderer, f), 'utf8')))).toEqual([])
   })
 })
