@@ -46,7 +46,7 @@ import type { Site } from './renderer-scan'
 
 const CEILINGS = {
   menus: 38,
-  settings: 81,
+  settings: 80,
   pages: 11,
   shortcuts: 5,
   harnessItems: 19,
