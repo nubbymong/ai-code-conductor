@@ -193,7 +193,7 @@ import { PageCloseScope, TabOnScreen } from '../../../src/renderer/stores/paneOc
 import { SNIPPET_MARK_CLOSE as C, SNIPPET_MARK_OPEN as O } from '../../../src/shared/logs-conversations'
 
 // Real waits: `wait`, `mount` and `click` below run on real timers, and so do most tests of this file, WAIT42 PR 4's other tests
-// among them (short waits: 20 to 60 ms, and the 330 ms the search's debounce takes). The list's build refreshes every 2 s, so the
+// among them (short waits: 20 to 60 ms; a search is waited for itself, however long the page's debounce takes). The list's build refreshes every 2 s, so the
 // two tests that wait for that (mountOnFakeClock, further down) run on a fake clock and wait for nothing.
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const roots: Array<() => void> = []
@@ -208,13 +208,26 @@ const mount = async (el: React.ReactElement) => {
   return { container, cleanup }
 }
 const click = async (el: Element) => { await act(async () => { (el as HTMLElement).click(); await wait(30) }) }
-const typeInto = async (input: HTMLInputElement, value: string, ms = 360) => {
+// The page searches on a timer of its own once the typing stops: the search itself is waited for, never a fixed time.
+const searched = async (n: number) => {
+  await act(async () => {
+    await vi.waitFor(() => expect(search.mock.calls.length).toBeGreaterThanOrEqual(n), { timeout: 4_000 })
+    await Promise.resolve(search.mock.results[n - 1]!.value).catch(() => {}) // its answer, or its failure, is in
+  })
+}
+/** Longer than the page waits before it searches: for the cases that expect no search. */
+const QUIET_MS = 360
+/** Types into the search field, and returns once the search that makes is answered and drawn. A case that expects no search
+ *  says how long it gives the page instead (`quietMs`). */
+const typeInto = async (input: HTMLInputElement, value: string, quietMs?: number) => {
+  const next = search.mock.calls.length + 1
   await act(async () => {
     const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
     setter.call(input, value)
     input.dispatchEvent(new Event('input', { bubbles: true }))
-    await wait(ms)
+    if (quietMs !== undefined) await wait(quietMs)
   })
+  if (quietMs === undefined) await searched(next)
 }
 const byId = (c: ParentNode, id: string) => c.querySelector(`[data-testid="${id}"]`) as HTMLElement | null
 const allById = (c: ParentNode, id: string) => Array.from(c.querySelectorAll(`[data-testid="${id}"]`)) as HTMLElement[]
@@ -508,9 +521,7 @@ describe('GlobalLogsView: search', () => {
   it('typing reads the search once the typing stops, and the matches replace the list: the line with the word marked, the time, the project', async () => {
     search.mockResolvedValue([hit(), hit({ idx: 9, machineId: 'pi', snippet: `second ${O}needle${C}` })])
     const { container } = await mount(<GlobalLogsView />)
-    await typeInto(searchBox(container), 'needle', 0)
-    // The page searches on a timer of its own once the typing stops: the search itself is waited for, not a fixed time.
-    await act(async () => { await vi.waitFor(() => expect(search).toHaveBeenCalled()) })
+    await typeInto(searchBox(container), 'needle')
     expect(search).toHaveBeenCalledTimes(1)
     expect(search).toHaveBeenCalledWith({ query: 'needle', limit: 101 }) // one more than is shown, so "100+" is true
     const hits = allById(container, 'log-hit')
@@ -593,7 +604,8 @@ describe('GlobalLogsView: search', () => {
     await click(button(container, 'Retry')!)
     // The page searches again on a timer it sets only once it has drawn the press. A draw slower than the press's own
     // wait ends that wait first, so what is waited for here is the second search itself.
-    await act(async () => { await vi.waitFor(() => expect(search).toHaveBeenCalledTimes(2)) })
+    await searched(2)
+    expect(search).toHaveBeenCalledTimes(2)
     expect(allById(container, 'log-hit')).toHaveLength(1)
     expect(container.textContent).not.toContain('Search failed')
   })
@@ -1110,7 +1122,7 @@ describe('GlobalLogsView: while the one-time build runs, and when it fails', () 
     groupsFn.mockResolvedValueOnce({ building: true, groups: [] })
     search.mockResolvedValue([hit()])
     const { container } = await mount(<GlobalLogsView />)
-    await typeInto(searchBox(container), 'needle')
+    await typeInto(searchBox(container), 'needle', QUIET_MS)
     expect(search).not.toHaveBeenCalled()
     expect(container.querySelector('[data-testid="logs-list"] [data-testid="logs-search-wait"]')).toBeTruthy()
     await act(async () => { await wait(330) })
@@ -1118,7 +1130,7 @@ describe('GlobalLogsView: while the one-time build runs, and when it fails', () 
     expect(container.textContent).not.toContain('No matches')
     // the build ends: the list is read again, and the search with it
     await act(async () => { push({ sessionId: '', configId: null, count: 0, built: true }); await wait(40) })
-    await act(async () => { await wait(400) })
+    await searched(1)
     expect(search).toHaveBeenCalledTimes(1)
     expect(allById(container, 'log-hit')).toHaveLength(1)
     expect(container.textContent).not.toContain('No matches')
@@ -1129,10 +1141,10 @@ describe('GlobalLogsView: while the one-time build runs, and when it fails', () 
     groupsFn.mockImplementationOnce(() => new Promise((r) => { release = r }))
     search.mockResolvedValue([])
     const { container } = await mount(<GlobalLogsView />)
-    await typeInto(searchBox(container), 'needle')
+    await typeInto(searchBox(container), 'needle', QUIET_MS)
     expect(search).not.toHaveBeenCalled()
     await act(async () => { release(recentGroups()); await wait(40) })
-    await act(async () => { await wait(400) })
+    await searched(1)
     expect(search).toHaveBeenCalledTimes(1)
     expect(container.textContent).toContain('No matches')
   })
@@ -1155,7 +1167,7 @@ describe('GlobalLogsView: while the one-time build runs, and when it fails', () 
   it('while the build is stopped, a search says the same, and reads nothing', async () => {
     groupsFn.mockResolvedValue({ building: true, failed: true, groups: [] })
     const { container } = await mount(<GlobalLogsView />)
-    await typeInto(searchBox(container), 'needle')
+    await typeInto(searchBox(container), 'needle', QUIET_MS)
     expect(search).not.toHaveBeenCalled()
     expect(container.querySelector('[data-testid="logs-state"]')?.textContent).toContain('Could not load')
     expect(container.textContent).not.toContain('No matches')
