@@ -24,6 +24,7 @@ const { default: AskConductorDock } = await import('../../../src/renderer/compon
 const { useSettingsStore } = await import('../../../src/renderer/stores/settingsStore')
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
 const { useAskAnswerStore } = await import('../../../src/renderer/stores/askAnswerStore')
+const { AskBox } = await import('../../../src/renderer/components/ask/AskBox')
 const { ASK_NOT_FOUND } = await import('../../../src/shared/ask-answer')
 
 let container: HTMLDivElement
@@ -220,6 +221,40 @@ describe('asking', () => {
     expect(calls).toEqual([Q, Q])
     await end({ ok: false, reason: 'not-signed-in' })
     expect(pane()).toContain('Not signed in')
+  })
+
+  it.each([
+    ['not-installed', 'Not installed'],
+    ['update-needed', 'Update needed'],
+    ['program-unavailable', 'The assistant could not be started. Check it in Settings, Accounts.'],
+  ])('a program refused as %s says so, with Try again', async (reason, words) => {
+    render()
+    click(card())
+    ask(Q)
+    await end({ ok: false, reason })
+    expect(pane()).toBe(`> ${Q}\n\n${words}`)
+    expect(t('ask-again')).not.toBeNull()
+  })
+
+  it('a sign-in that must be confirmed names the way out, and offers no Try again for it', async () => {
+    render()
+    click(card())
+    ask(Q)
+    await end({ ok: false, reason: 'unverified' })
+    const words = 'This sign-in needs your confirmation each time. Open as a session to confirm it.'
+    expect(pane()).toBe(`> ${Q}\n\n${words}`)
+    expect(said()).toBe(words)
+    expect(t('ask-again')).toBeNull()
+    expect(t('ask-open-session')).not.toBeNull()
+  })
+
+  it('a box with no Open as a session does not tell the person to press it', async () => {
+    act(() => { root.render(<AskBox place="guide" />) })
+    ask(Q)
+    await end({ ok: false, reason: 'unverified' })
+    expect(pane()).toBe(`> ${Q}\n\nThis sign-in needs your confirmation each time.`)
+    expect(t('ask-again')).toBeNull()
+    expect(t('ask-open-session')).toBeNull()
   })
 
   it('a reply that never comes back is no answer', async () => {

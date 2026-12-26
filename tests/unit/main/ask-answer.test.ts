@@ -30,7 +30,7 @@ function held() {
   return { promise, end }
 }
 
-function setup(over: Partial<AskAnswerDeps> & { run?: (input: ReviewRunInput) => Promise<ReviewRunResult>; refuse?: { code: string; message: string } } = {}) {
+function setup(over: Partial<AskAnswerDeps> & { run?: (input: ReviewRunInput) => Promise<ReviewRunResult>; refuse?: { code: string; message: string }; installation?: { discoveryState: string; compatibility: string } } = {}) {
   const runs: ReviewRunInput[] = []
   const folders: Array<{ cwd: string; emptyAtStart: boolean }> = []
   const release = vi.fn()
@@ -47,6 +47,7 @@ function setup(over: Partial<AskAnswerDeps> & { run?: (input: ReviewRunInput) =>
       },
     }),
     accounts: () => ({
+      snapshot: () => ({ providers: over.installation ? [{ providerId: 'codex', ...over.installation }] : [] }) as never,
       prepareLaunch: async (req: Record<string, unknown>) => {
         prepared.push(req)
         if (over.refuse) return { ok: false, ...over.refuse } as never
@@ -272,7 +273,6 @@ describe('one question at a time, and Cancel', () => {
 
 describe('a run that cannot start, or ends without an answer', () => {
   it.each([
-    ['cli-unavailable', 'x', 'not-installed'],
     ['not-found', 'x', 'not-signed-in'],
     ['lifecycle', 'x', 'not-signed-in'],
     ['provider-not-set-up', 'x', 'not-signed-in'],
@@ -287,6 +287,26 @@ describe('a run that cannot start, or ends without an answer', () => {
     expect(await h.ask.answer(QUESTION)).toEqual({ ok: false, reason })
     expect(h.runs).toEqual([])
     expect(fs.readdirSync(tmp)).toEqual([])
+  })
+
+  // A program that cannot be run is named by what the service found of it: absent, too old, or neither.
+  it.each([
+    ['missing', 'unknown', 'not-installed'],
+    ['found', 'too-old', 'update-needed'],
+    ['found', 'unsupported', 'update-needed'],
+    ['found', 'supported', 'program-unavailable'],
+    ['error', 'unknown', 'program-unavailable'],
+    ['invalid', 'unknown', 'program-unavailable'],
+  ])('a program that cannot be run, discovery %s and compatibility %s, says %s', async (discoveryState, compatibility, reason) => {
+    const h = setup({ refuse: { code: 'cli-unavailable', message: 'x' }, installation: { discoveryState, compatibility } })
+    expect(await h.ask.answer(QUESTION)).toEqual({ ok: false, reason })
+    expect(h.runs).toEqual([])
+    expect(fs.readdirSync(tmp)).toEqual([])
+  })
+
+  it('a program that cannot be run, with nothing found of it, is not called missing', async () => {
+    const h = setup({ refuse: { code: 'cli-unavailable', message: 'x' } })
+    expect(await h.ask.answer(QUESTION)).toEqual({ ok: false, reason: 'program-unavailable' })
   })
 
   it.each([
