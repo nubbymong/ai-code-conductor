@@ -11,21 +11,24 @@ import { isIPv4, isIPv6 } from 'net'
 import * as os from 'os'
 import * as path from 'path'
 import { logWarn } from './debug-logger'
+import { APP_NAME, MAC_FILE_NAME } from '../shared/app-name'
 
 export type MacKind = 'screen' | 'folder' | 'network'
 
 export const SCREEN_RECORDING_SETTINGS_URL = 'x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture'
 export const FILES_SETTINGS_URL = 'x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders'
 
+/* The app is named by its own name; a sentence that sends a person to a list in System Settings names it as that list
+ * may still show it (shared/app-name.ts). */
 export const SCREEN_RECORDING_BEFORE_MESSAGE =
-  'macOS may ask whether AI Code Conductor can record your screen. Choose Open System Settings, switch it on, then quit and reopen the app. Snap needs it to take a picture.'
+  `macOS may ask whether ${APP_NAME} can record your screen. Choose Open System Settings, switch it on, then quit and reopen the app. Snap needs it to take a picture.`
 export const SCREEN_RECORDING_NEEDED_MESSAGE =
-  'Snap needs permission to record your screen, and this app does not have it yet. Open System Settings, Privacy and Security, Screen Recording, switch on AI Code Conductor, then quit and reopen the app and press Snap again.'
+  `Snap needs permission to record your screen, and this app does not have it yet. Open System Settings, Privacy and Security, Screen Recording, switch on ${MAC_FILE_NAME}, then quit and reopen the app and press Snap again.`
 export const SCREEN_RECORDING_RESTRICTED_MESSAGE =
-  'Snap cannot record your screen because a policy on this Mac blocks it. Ask whoever manages this Mac to allow Screen Recording for AI Code Conductor.'
-export const FOLDER_BEFORE_MESSAGE = 'macOS may ask whether AI Code Conductor can open this folder. Choose Allow so that a session can work in it.'
-export const FOLDER_REFUSED_MESSAGE = 'AI Code Conductor cannot open this folder. In System Settings, Privacy and Security, Files and Folders, switch it on for AI Code Conductor.'
-export const NETWORK_BEFORE_MESSAGE = 'macOS may ask whether AI Code Conductor can use your local network. Choose Allow to reach a machine on it.'
+  `Snap cannot record your screen because a policy on this Mac blocks it. Ask whoever manages this Mac to allow Screen Recording for ${MAC_FILE_NAME}.`
+export const FOLDER_BEFORE_MESSAGE = `macOS may ask whether ${APP_NAME} can open this folder. Choose Allow so that a session can work in it.`
+export const FOLDER_REFUSED_MESSAGE = `${APP_NAME} cannot open this folder. In System Settings, Privacy and Security, Files and Folders, switch it on for ${MAC_FILE_NAME}.`
+export const NETWORK_BEFORE_MESSAGE = `macOS may ask whether ${APP_NAME} can use your local network. Choose Allow to reach a machine on it.`
 
 /* Said before macOS asks, once it has refused (none where its answer cannot be read), and where a policy blocks it.
  * `askedApart`: macOS asks in a window of its own and does not wait for the answer, so the press that asked ends
