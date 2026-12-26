@@ -107,10 +107,17 @@ describe('every row of the table: each name is refused, or taken, by its own row
     expect(WHY('continue')).toMatch(/the resume list a session opens with, and with Restart$/)
     // Review fix round (MINOR): the plan's reason, the control that makes no
     // worktree, and what to do instead.
-    expect(WHY('worktree')).toMatch(/^starts the session in a new git worktree, a folder other than the config's, and the app has no control that makes one: .* Working directory \(Remote directory over SSH\)\. Make the worktree first, and set its folder as the Working directory$/)
+    expect(WHY('worktree')).toMatch(/^starts the session in a new git worktree, a folder other than the config's, and the app has no control that makes one: .* in the config's Folder\. Make the worktree first, and set it as the Folder$/)
     for (const r of CLAUDE_ARG_TABLE.filter((x) => x.decision === 'app-control')) {
       expect(r.why, r.names[0]).toMatch(/Model|Effort|Permissions|the resume list a session opens with/)
     }
+  })
+  // The field is called Folder on every machine (ConfigEditor.tsx), so no refusal names it by another name.
+  it('a refusal names the folder field as the screen does', () => {
+    const whys = [...CLAUDE_ARG_TABLE.map((r) => r.why ?? ''), codexExtraArgsProblem('--cd=/x') ?? '', codexExtraArgsProblem('--worktree') ?? '']
+    expect(whys.filter((w) => /Working directory|Remote directory/.test(w))).toEqual([])
+    for (const option of ['--worktree', '--project-config-root=x']) expect(claudeExtraArgsProblem(option), option).toContain('the config\'s Folder')
+    expect(codexExtraArgsProblem('--cd=/x')).toContain('the config\'s Folder')
   })
   it('a row with its own pointer says where to go instead', () => {
     expect(WHY('settings')).toMatch(/\.claude\/settings\.local\.json$/)
@@ -392,7 +399,7 @@ describe('a Codex session\'s refused options each say their family\'s own reason
     ['--yolo', /changes the sandbox/], ['--full-auto', /changes the sandbox/], ['--dangerously-bypass-approvals-and-sandbox', /changes the sandbox/],
     ['-s', /changes the sandbox/], ['-a', /changes the sandbox/], ['-A', /is refused beside -a, which changes the sandbox/],
     ['--last', /resumes the folder's last conversation; the app picks the conversation a session resumes$/],
-    ['--cd=/x', /starts Codex in another folder; the app starts it in the config's Working directory/], ['-C', /^"-C" starts Codex in another folder/],
+    ['--cd=/x', /starts Codex in another folder; the app starts it in the config's Folder,/], ['-C', /^"-C" starts Codex in another folder/],
     ['--worktree', /starts Codex in another folder/],
     ['--profile=x', /changes the settings profile, the model provider or the server Codex runs with; the app runs each session on the config's Codex account$/],
     ['--oss', /changes the settings profile/], ['--local-provider=x', /changes the settings profile/], ['--remote=x', /changes the settings profile/],

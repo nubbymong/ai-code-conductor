@@ -3005,7 +3005,7 @@ describe('channels in a Claude Code session, where the Feature Guide, Ask Conduc
     "--channels loads channels on the approved list (Anthropic's, or your organisation's where it sets one); --dangerously-load-development-channels also loads ones that are not, such as a server of your own, and Claude Code then shows its own warning when the session starts and waits until you choose to go on or to exit.",
     "Claude Code's startup notice lists the channels you gave it, and says why when one does not load.",
     'Either channel option is taken only spelled exactly so, and every other option that starts with --dangerously, such as --dangerously-skip-permissions, is still refused.',
-    'A refused argument says why under the field: what that option does and, where the app has its own control for the same thing, which one to use instead, such as Model, Effort, Permissions, the Working directory (Remote directory over SSH), or the resume list a session opens with and Restart.',
+    'A refused argument says why under the field: what that option does and, where the app has its own control for the same thing, which one to use instead, such as Model, Effort, Permissions, the Folder, or the resume list a session opens with and Restart.',
   ]
 
   it('the Sessions section says where a channel goes, what it does, the development option\'s warning, and that a refusal says why', () => {
@@ -3044,7 +3044,7 @@ describe('channels in a Claude Code session, where the Feature Guide, Ask Conduc
       ['Model', '--model=x'],
       ['Effort', '--effort=high'],
       ['Permissions', '--permission-mode=plan'],
-      ['Working directory (Remote directory over SSH)', '--worktree'],
+      ['Folder', '--worktree'],
       ['the resume list a session opens with', '--resume'],
       ['Restart', '--continue'],
     ] as const) {
@@ -3151,8 +3151,8 @@ describe('extra CLI arguments by the table, where the Feature Guide and Ask Cond
     expect(problem('--settings=x')).toContain('put settings of your own in the project\'s .claude/settings.local.json')
     expect(s).toContain('(put each agent in a file in the project\'s .claude/agents folder, and run one with --agent=<name>)')
     expect(problem('--agents=x')).toContain('put each agent in a file in the project\'s .claude/agents folder, and run one with --agent=<name>')
-    expect(s).toContain('(make the worktree first, and set its folder as the Working directory)')
-    expect(problem('--worktree')).toContain('Make the worktree first, and set its folder as the Working directory')
+    expect(s).toContain('(make the worktree first, and set its folder as the Folder)')
+    expect(problem('--worktree')).toContain('Make the worktree first, and set it as the Folder')
     // Every kept option the Feature Guide names gives the reason the app shows
     // under the field: [the option as typed, the guide's words, the words of the
     // rule's own reason that the guide's carry].
@@ -3166,7 +3166,7 @@ describe('extra CLI arguments by the table, where the Feature Guide and Ask Cond
       ['--plugin-url=x', '--plugin-url downloads a plugin at every start (download it once and give its folder with --plugin-dir=<folder>)', 'download it once, and give its folder with --plugin-dir=<folder>'],
       ['--messaging-socket-path=x', '--messaging-socket-path lets another program send messages into the conversation through a socket that nothing in the tab shows (a channel does that in the open)', 'a channel does that in the open'],
       ['--watch-artifact=x', "--watch-artifact puts a Claude artifact's new versions and comments into the conversation, text nobody in the session typed", 'text nobody in the session typed'],
-      ['--project-config-root=x', "--project-config-root reads the project's settings and .mcp.json from another folder than the Working directory", "reads the project's settings and .mcp.json from another folder"],
+      ['--project-config-root=x', "--project-config-root reads the project's settings and .mcp.json from another folder than the Folder", "reads the project's settings and .mcp.json from another folder"],
       ['--managed-settings=x', '--managed-settings gives policy settings, which only a program that starts Claude Code for its own use passes', 'gives policy settings, which only a program that starts Claude Code for its own use passes'],
       ['--client-data-url=x', '--client-data-url loads a signed configuration document from a web address and stops the start when it cannot', 'loads a signed configuration document from a web address, and stops the start when it cannot'],
     ]
