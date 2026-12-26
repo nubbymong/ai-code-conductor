@@ -30,6 +30,7 @@ import { PROGRAM_COPY_GESTURE_MS, PROGRAM_COPY_MAX_BYTES } from '../../../src/sh
 import { PICTURE_ROWS } from '../../../src/shared/picture-words'
 import { HELPER_CODEX_NO_PLACEHOLDER_NOTE } from '../../../src/main/paste/helper-route'
 import { PARTNER_NOT_TYPED } from '../../../src/renderer/lib/tab-toast-words'
+import { CODEX_ANALYSIS_QUIET_FROM } from '../../../src/main/providers/codex/cli-runner'
 import { DEV_CHANNELS_WARNING } from './claude-screens'
 
 describe('app knowledge is publishable', () => {
@@ -5367,6 +5368,12 @@ describe('2.1.3-beta.45: what goes with a question answered in place', () => {
     expect(body).toContain("The app gives the assistant only your question, the guide text picked for it, the app's version, your system and which assistants are on")
     expect(body).toContain("The assistant's own program may add a short note of its own, such as the empty folder it runs in, and Codex also sends the AGENTS.md in its account's folder, if there is one.")
     expect(body).not.toContain('With the question go only')
+  })
+
+  // Below the release the app can leave it out from, the list of skills goes along too.
+  it('says which list an older Codex also sends', () => {
+    const body = APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'ask-conductor')!.body
+    expect(body).toContain(`Before Codex ${CODEX_ANALYSIS_QUIET_FROM} the request also carries the list of the account folder's skills with where they are kept.`)
   })
 
   // The box answers one question from the guide: covering the assistant too is the session's.

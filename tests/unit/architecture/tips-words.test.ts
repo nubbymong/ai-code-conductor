@@ -14,6 +14,7 @@ import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { TIPS_LIBRARY, type TipContent } from '../../../src/renderer/tips-library'
+import { CODEX_ANALYSIS_QUIET_FROM } from '../../../src/main/providers/codex/cli-runner'
 
 /** Tips whose words are a list on purpose, or are left to a later change; each with its reason. */
 const SHAPE_EXEMPT: Record<string, string> = {
@@ -237,6 +238,15 @@ describe('PRIVACY.md names a question answered in place wherever it says what ru
     expect(flat).toContain("It is sent your question, the paragraphs of the app's guide picked for it, the app's version, your system and which assistants are on.")
     expect(flat).toContain("The program may add a short note of its own, such as the empty folder it runs in, and Codex also sends the `AGENTS.md` in its account's folder")
     expect(flat).toContain('keeps no conversation of it')
+  })
+
+  // Below the release the app can leave it out from (cli-runner.ts), the list of skills goes along: both runs' rows say so.
+  it('in its row, and in Sentinel\'s, the list of skills a Codex before that release also sends', () => {
+    const rows = readFileSync(join(__dirname, '../../../PRIVACY.md'), 'utf8').split('\n').filter((l) => l.startsWith('|'))
+    const sentence = `Before Codex ${CODEX_ANALYSIS_QUIET_FROM} the request also carries the list of the account folder's skills with where they are kept.`
+    for (const words of ["Ask Conductor's answer in place", 'Sentinel (off by default)']) {
+      expect(rows.filter((r) => r.includes(words) && r.includes(sentence)), words).toHaveLength(1)
+    }
   })
 
   it('in the closing paragraph on what the list carries', () => {
