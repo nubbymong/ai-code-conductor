@@ -213,11 +213,15 @@ function textFiles(dir) {
   })
 }
 
+/** The walk file's SHA-256 a steps.json holds is a number, not words of the run:
+ *  a short name of a list could stand in it by chance. */
+const WALK_HASH = /("walkSha256"\s*:\s*")[0-9a-f]{64}(")/g
+
 /** Every file of a run that holds something private, with the rules. */
 function checkRun(dir, terms) {
   const out = []
   for (const file of textFiles(dir)) {
-    const text = fs.readFileSync(file, 'utf8')
+    const text = fs.readFileSync(file, 'utf8').replace(WALK_HASH, '$1$2')
     // A JSON file writes a line end inside a string as two characters.
     let inside = []
     if (/\.json$/i.test(file)) try { inside = stringsOf(JSON.parse(text)) } catch { /* judged as it stands */ }
