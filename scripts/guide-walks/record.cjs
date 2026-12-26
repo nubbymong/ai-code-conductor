@@ -24,7 +24,9 @@ const { execFileSync } = require('child_process')
 const { hostedRunnerRefusal } = require('../perf/lib/guard.cjs')
 const { REPO, loadMap, selectorOf, mapIdOf } = require('./lib/map.cjs')
 const hooks = require('./lib/hooks.cjs')
-const mainProcess = require('./lib/main-process.cjs')
+// The one client of the app's main process (the performance harness's), on the port stage/launch.js starts the app with.
+const { withMain, mainEval } = require('../perf/main-inspector.cjs')
+const inMain = (body) => withMain((cdp) => mainEval(cdp, body), 9229)
 const actions = require('./lib/actions.cjs')
 const surfaces = require('./lib/surfaces.cjs')
 const again = require('./lib/again.cjs')
@@ -874,7 +876,7 @@ async function main() {
         ctx.page = got.page
         ctx.cam = await camera(got.page, ctx.zone)
       }
-      ctx.running = () => hooks.run('running', id, { id, theme, env: ctx.env, main: mainProcess.inMain })
+      ctx.running = () => hooks.run('running', id, { id, theme, env: ctx.env, main: inMain })
       try {
         ctx.env = await startApp(id, walk, theme)
         await ctx.running()

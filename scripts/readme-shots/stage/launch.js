@@ -25,6 +25,7 @@ const path = require('path')
 const http = require('http')
 const { spawn, execFileSync } = require('child_process')
 const S = require('./stage-root')
+const { withMain, mainEval } = require('../../perf/main-inspector.cjs')
 
 const REPO = path.resolve(__dirname, '..', '..', '..')
 const DEAD_PROXY = { HTTPS_PROXY: 'http://127.0.0.1:9', HTTP_PROXY: 'http://127.0.0.1:9', ALL_PROXY: 'http://127.0.0.1:9', NO_PROXY: '127.0.0.1,localhost' }
@@ -88,17 +89,8 @@ function appRunning() {
 
 /** The main window resized from the main process (the inspector), as the VM run did. */
 async function sizeWindow(inspectPort, w, h) {
-  const list = await getJson(`http://127.0.0.1:${inspectPort}/json/list`)
-  const ws = new WebSocket(list[0].webSocketDebuggerUrl)
-  await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = reject })
   const body = `const bw = require("electron").BrowserWindow.getAllWindows().filter(b => b.isVisible()).sort((a, b) => b.getBounds().width - a.getBounds().width)[0]; bw.unmaximize(); bw.setBounds({ x: 0, y: 0, width: ${Number(w)}, height: ${Number(h)} }); return JSON.stringify(bw.getContentBounds())`
-  const expr = `(() => { const require = process.mainModule ? process.mainModule.require.bind(process.mainModule) : globalThis.require; ${body} })()`
-  const r = await new Promise((resolve) => {
-    ws.addEventListener('message', (ev) => { const m = JSON.parse(ev.data); if (m.id === 1) resolve(m) })
-    ws.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression: expr, returnByValue: true, includeCommandLineAPI: true } }))
-  })
-  ws.close()
-  return r.result && r.result.result && r.result.result.value
+  return withMain((cdp) => mainEval(cdp, body), inspectPort)
 }
 
 async function start(argv) {
