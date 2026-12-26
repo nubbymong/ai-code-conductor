@@ -19,7 +19,7 @@
   everything it started. No further run is started while four are unfinished.
 - From Codex 0.179.0 the text-only command line also switches off what put
   this computer's folder paths into the request. This applies to Sentinel's
-  Codex check too.
+  Codex check too. Older releases keep their command line.
 
 **What each program adds or still lists**, read by the conformance cases:
 
