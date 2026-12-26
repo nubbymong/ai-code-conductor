@@ -52,7 +52,8 @@ const CEILINGS = {
   harnessItems: 19,
   usageIds: 29,
   guideEntries: 0,
-  knowledgeSections: 0,
+  // The Overview: one paragraph about the whole app, which is no one part's explanation.
+  knowledgeSections: 1,
   tips: 128,
 } satisfies Record<ListName, number>
 
@@ -448,6 +449,24 @@ describe('the feature map holds on the real map', () => {
     }
     // The toast paragraph explains the needs-you mark's notices, and that mark only.
     expect(find(world, 'tab-strip.session-tab.needs-you-mark').explainedBy.knowledge.map((k: any) => k.starts)).toEqual(["A tab's notices rise as a toast"])
+  })
+
+  it('a help topic is linked from the part it explains, in words that name the part', () => {
+    /** The words a part's link to a topic says it covers: a feature's own link, or an element's. */
+    const covers = (id: string, section: string): string => {
+      const whole = everyFeature(world).some((f) => f.feature.id === id)
+      const links: any[] = (whole ? feature(world, id).knowledge : find(world, id).explainedBy?.knowledge) ?? []
+      return links.find((k) => k.section === section)?.covers ?? ''
+    }
+    expect(covers('sidebar.lists.session-menu.watchdog', 'session-watchdog')).toContain('Watchdog')
+    expect(covers('status-strip.limits', 'statusline')).toContain('weekly rate limits')
+    expect(covers('app.name', 'names')).toContain('It was called')
+    expect(covers('accounts.page', 'codex')).toContain('Accounts page')
+    expect(covers('app.minute', 'troubleshooting')).toContain('App log')
+    expect(covers('command-row.snap', 'draw')).toContain('Snap screenshot')
+    expect(covers('setup.frame', 'first-run')).toContain('Back')
+    // The Overview says what the whole app is: it explains no one part.
+    expect(JSON.stringify(feature(world, 'sidebar.lists').knowledge)).not.toContain('overview')
   })
 
   it('the session tab lists the states its code draws: in front, and stepped back while asleep or ended, in the card table\'s words', () => {
