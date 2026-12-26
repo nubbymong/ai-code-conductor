@@ -27,6 +27,7 @@ vi.mock('../../../src/main/first-setup-folder', () => ({
   chooseSetupFolder: async (dir: string) => { h.dirs.push(dir); return h.chosen },
   computerName: () => 'studio-pc',
   folderThere: async (dir: string) => dir === '/there',
+  recordFoldersInUse: () => { h.dirs.push('recorded'); return true },
 }))
 
 vi.mock('../../../src/main/mac-permission', () => ({
@@ -91,6 +92,7 @@ const PAYLOADS: Record<string, unknown> = {
   [IPC.FIRST_SETUP_ASK_SCREEN]: undefined,
   [IPC.FIRST_SETUP_SCREEN_SETTINGS]: undefined,
   [IPC.FIRST_SETUP_REOPEN]: undefined,
+  [IPC.FIRST_SETUP_FINISHED]: undefined,
 }
 
 beforeEach(() => { h.runs.length = 0; h.stops = 0; h.dirs.length = 0; h.screen.length = 0; h.chosen = { ok: true, restart: true } })
@@ -177,6 +179,12 @@ describe('the first sign-in', () => {
 })
 
 describe('the folder and the two reads', () => {
+  it('writes down the folders in use when the setup is done', async () => {
+    const w = world()
+    expect(await w.call(IPC.FIRST_SETUP_FINISHED)).toBe(true)
+    expect(h.dirs).toContain('recorded')
+  })
+
   it('answers the folder, the picked folder, the computer\'s name and whether a folder is there', async () => {
     const w = world()
     expect(await w.call(IPC.FIRST_SETUP_FOLDER)).toEqual({ dir: '/data', isDefault: true, canChange: true })

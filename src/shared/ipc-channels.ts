@@ -208,7 +208,8 @@ export const IPC = {
   UPDATE_SERVER_CONNECTED: 'update:serverConnected',
 
   // Setup
-  SETUP_IS_COMPLETE: 'setup:isComplete',
+  /** The page's first question: answered once main has checked that the window hears keys. */
+  SETUP_WINDOW_HEARS: 'setup:windowHears',
   SETUP_GET_DEFAULT_DATA_DIR: 'setup:getDefaultDataDir',
   SETUP_SELECT_DATA_DIR: 'setup:selectDataDir',
   SETUP_SET_DATA_DIR: 'setup:setDataDir',
@@ -235,6 +236,8 @@ export const IPC = {
   FIRST_SETUP_USE_FOLDER: 'firstSetup:useFolder',
   FIRST_SETUP_COMPUTER_NAME: 'firstSetup:computerName',
   FIRST_SETUP_FOLDER_THERE: 'firstSetup:folderThere',
+  /** The setup is done: the folders in use are written down. */
+  FIRST_SETUP_FINISHED: 'firstSetup:finished',
   // The Mac's permissions page: what Screen Recording says, the request, the pane of System Settings, and a restart.
   FIRST_SETUP_SCREEN: 'firstSetup:screen',
   FIRST_SETUP_ASK_SCREEN: 'firstSetup:askScreen',

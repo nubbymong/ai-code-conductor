@@ -132,7 +132,7 @@ describe('App\'s loading screen has the window controls and a drag bar', () => {
     const APP = readFileSync(resolve(__dirname, '../../../src/renderer/App.tsx'), 'utf8').replace(/\r\n/g, '\n')
 
     it('the loading early return renders this screen, and the old bare markup is gone', () => {
-      const gate = APP.indexOf('if (setupComplete === null || (setupComplete && (!configLoaded || logsWipeBytes === null))) {')
+      const gate = APP.indexOf('if (!configLoaded || logsWipeBytes === null) {')
       expect(gate, 'the loading early return').toBeGreaterThan(0)
       const body = APP.slice(gate, APP.indexOf('\n  }\n', gate))
       expect(body).toContain('return <AppLoadingScreen />')

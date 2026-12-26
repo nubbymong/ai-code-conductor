@@ -370,7 +370,7 @@ export async function launchIsolatedApp(opts?: {
     await bounded(() => page.evaluate(installPageWatch), READING_LIMIT_MS)
     // Deterministic readiness: the sidebar's Saved TAB (which carries the
     // data-tour="new-config" tour anchor since the two-mode panel) renders once
-    // the shell has hydrated and setup is complete (env hook → isSetupComplete).
+    // the shell has hydrated and no setup covers it (the seeded marks say none is due).
     // NOT button[title="Settings"] — that title no longer exists on the nav item,
     // so the wait could only ever time out.
     await page.waitForSelector('[data-tour="new-config"]', { timeout: 20000 })

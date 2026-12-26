@@ -37,6 +37,8 @@ export interface AppMeta {
   setupPage?: string
   /** The version whose one short setup was finished. */
   setupDone?: string
+  /** Skip for now was pressed: the setup has no first session page. */
+  setupSkipped?: boolean
 }
 
 interface AppMetaState {

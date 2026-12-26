@@ -4,6 +4,7 @@
 import { newSetupUnderWay } from '../../shared/first-setup'
 import { useAppMetaStore } from '../stores/appMetaStore'
 import { useConfigStore } from '../stores/configStore'
+import { configWritesLocked } from '../stores/configWriteLockStore'
 
 /** `meta` is app-meta.json as loaded (an older version's marks included); `savedConfigs` is how many configs are saved. */
 export function setupDue(meta: object, savedConfigs: number): boolean {
@@ -17,7 +18,13 @@ export function setupDue(meta: object, savedConfigs: number): boolean {
   return savedConfigs === 0
 }
 
-/** Whether the setup covers the window now, as the stores say: nothing under it takes a shortcut then. */
+/** Whether the setup covers the window: it is due, and the config could be read. A read that failed leaves every
+ *  store empty, which says nothing about this computer: no setup then, and nothing is asked twice. */
+export function setupCovers(meta: object, savedConfigs: number, writesLocked: boolean): boolean {
+  return !writesLocked && setupDue(meta, savedConfigs)
+}
+
+/** As the stores say now: nothing under the setup takes a shortcut then. */
 export function setupCoversWindow(): boolean {
-  return setupDue(useAppMetaStore.getState().meta, useConfigStore.getState().configs.length)
+  return setupCovers(useAppMetaStore.getState().meta, useConfigStore.getState().configs.length, configWritesLocked() !== null)
 }

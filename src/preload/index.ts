@@ -841,6 +841,7 @@ export interface ElectronAPI {
     useFolder: (dir: string) => Promise<import('../shared/first-setup').FolderChoiceAnswer>
     computerName: () => Promise<string>
     folderThere: (dir: string) => Promise<boolean>
+    finished: () => Promise<boolean>
     screen: () => Promise<import('../shared/first-setup').FirstSetupScreen>
     askScreen: () => Promise<import('../shared/first-setup').FirstSetupScreen>
     openScreenSettings: () => Promise<void>
@@ -1017,7 +1018,7 @@ export interface ElectronAPI {
     onAttention: (cb: (p: { sessionId: string; needsAttention: boolean; question?: boolean }) => void) => () => void
   }
   setup: {
-    isComplete: () => Promise<boolean>
+    windowHears: () => Promise<void>
     getDefaultDataDir: () => Promise<string>
     selectDataDir: () => Promise<string | null>
     /** true once saved, and only then. Not saved: false, or null when the
@@ -1762,7 +1763,7 @@ const electronAPI: ElectronAPI = {
       onChannel(IPC.UPDATE_SERVER_CONNECTED, callback)
   },
   setup: {
-    isComplete: () => ipcRenderer.invoke(IPC.SETUP_IS_COMPLETE),
+    windowHears: () => ipcRenderer.invoke(IPC.SETUP_WINDOW_HEARS),
     getDefaultDataDir: () => ipcRenderer.invoke(IPC.SETUP_GET_DEFAULT_DATA_DIR),
     selectDataDir: () => ipcRenderer.invoke(IPC.SETUP_SELECT_DATA_DIR),
     setDataDir: (dir: string) => ipcRenderer.invoke(IPC.SETUP_SET_DATA_DIR, dir),
@@ -1788,6 +1789,7 @@ const electronAPI: ElectronAPI = {
     useFolder: (dir) => ipcRenderer.invoke(IPC.FIRST_SETUP_USE_FOLDER, { dir }),
     computerName: () => ipcRenderer.invoke(IPC.FIRST_SETUP_COMPUTER_NAME),
     folderThere: (dir) => ipcRenderer.invoke(IPC.FIRST_SETUP_FOLDER_THERE, { dir }),
+    finished: () => ipcRenderer.invoke(IPC.FIRST_SETUP_FINISHED),
     screen: () => ipcRenderer.invoke(IPC.FIRST_SETUP_SCREEN),
     askScreen: () => ipcRenderer.invoke(IPC.FIRST_SETUP_ASK_SCREEN),
     openScreenSettings: () => ipcRenderer.invoke(IPC.FIRST_SETUP_SCREEN_SETTINGS),

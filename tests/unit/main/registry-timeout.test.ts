@@ -323,9 +323,8 @@ describe('the data and resources folders: a registry that does not answer is nev
     expect(err?.name).toBe('RegistryTimeoutError')
     expect(err).toBeInstanceOf(registry.RegistryTimeoutError)
     expect(queried()).toEqual([[BRAND, FIRST], [BRAND, SECOND]])
-    // isSetupComplete (src/main/ipc/setup-handlers.ts) is getDataDirectory(),
-    // then isDataDirFromRegistry(): it throws here, and never answers the
-    // false that shows first-run setup.
+    // Reading the data folder and whether it is saved: it throws here, and
+    // never answers as a computer where nothing is saved.
     expect(thrown(() => { paths.getDataDirectory(); return paths.isDataDirFromRegistry() })?.name).toBe('RegistryTimeoutError')
     // The resources folder is not read as the data folder's either.
     expect(thrown(() => paths.getResourcesDirectory())?.name).toBe('RegistryTimeoutError')

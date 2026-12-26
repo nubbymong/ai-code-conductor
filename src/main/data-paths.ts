@@ -234,7 +234,7 @@ export function getDataDirectory(): string {
   // not a full path, in a run that is not installed (devFolder): a `dev`
   // folder inside that folder, treated as configured, as a root is. A
   // registry that did not answer throws (readFolderSetting): no folder is
-  // cached, and isSetupComplete throws rather than answer "not set".
+  // cached, and the read that asked fails rather than answer "not set".
   const regVal = readFolderSetting('DataDirectory')
   // A run that uses a dev folder changes nothing that is saved (maySave).
   const saved = readSaved('DataDirectory', regVal, !devFolder)
@@ -459,7 +459,7 @@ export function setResourcesDirectory(resourcesDir: string): boolean {
   }
 }
 
-// Accessor for the dataDirFromRegistry flag (used by isSetupComplete in the IPC layer)
+// Accessor for the dataDirFromRegistry flag (first-setup-folder.ts: a folder already saved is not saved again)
 export function isDataDirFromRegistry(): boolean {
   return dataDirFromRegistry
 }

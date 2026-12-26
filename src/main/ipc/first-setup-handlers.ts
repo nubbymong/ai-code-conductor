@@ -16,7 +16,7 @@ import { isProviderId } from '../../shared/providers'
 import type { ProviderId } from '../../shared/providers'
 import type { AccountsService } from '../providers/core'
 import { REAL_PORTS, startAssistantRun, stopAssistantRun, type AssistantRunPorts } from '../assistant-run'
-import { chooseSetupFolder, computerName, firstSetupFolder, folderThere } from '../first-setup-folder'
+import { chooseSetupFolder, computerName, firstSetupFolder, folderThere, recordFoldersInUse } from '../first-setup-folder'
 import { logError } from '../debug-logger'
 import { askScreenPermission, openScreenSettings, realScreenDeps, screenPermission } from '../mac-permission'
 import { appWindowSender } from './trusted-sender'
@@ -124,4 +124,5 @@ export function registerFirstSetupHandlers(deps: FirstSetupHandlerDeps): void {
   handle(IPC.FIRST_SETUP_SCREEN_SETTINGS, S.none, () => openScreenSettings(realScreenDeps()))
   handle(IPC.FIRST_SETUP_REOPEN, S.none, () => { setTimeout(() => deps.restart(), RESTART_AFTER_MS) })
   handle(IPC.FIRST_SETUP_FOLDER_THERE, S.dir, ({ dir }) => folderThere(dir))
+  handle(IPC.FIRST_SETUP_FINISHED, S.none, () => recordFoldersInUse())
 }

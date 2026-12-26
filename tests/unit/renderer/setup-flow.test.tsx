@@ -1,0 +1,160 @@
+// @vitest-environment jsdom
+/** 2.1.3-beta.45, the one short setup from its first page to its end: the order of its pages, the mark it comes back
+ *  to, Back, what the first session makes, and what the end writes (read by this version and by one before it). */
+import React, { act } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+
+;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
+;(globalThis as any).__APP_VERSION__ = '2.1.3-beta.45'
+;(globalThis as any).ResizeObserver = class { observe() {} unobserve() {} disconnect() {} }
+;(globalThis as any).window.electronPlatform = 'win32'
+;(globalThis as any).window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} })
+
+const order: string[] = []
+const saved: Array<[string, any]> = []
+const finished = vi.fn(async () => true)
+;(globalThis as any).window.electronAPI = {
+  config: { save: vi.fn(async (key: string, data: unknown) => { saved.push([key, JSON.parse(JSON.stringify(data))]); return true }) },
+  dialog: { openFolder: vi.fn(async () => '/work/checkout-flow') },
+  ask: { answer: vi.fn(), cancel: vi.fn() },
+  firstSetup: {
+    finished,
+    folder: vi.fn(async () => ({ dir: '/data', isDefault: true, canChange: true })),
+    computerName: vi.fn(async () => 'STUDIO-PC'),
+    folderThere: vi.fn(async () => true),
+    screen: vi.fn(async () => ({ state: 'none', older: false })),
+  },
+  window: { isMaximized: () => Promise.resolve(false), onMaximizedChanged: () => () => {}, minimize() {}, maximize() {}, close() {} },
+}
+
+const READY = { id: 'claude', name: 'Claude Code', publisher: 'Anthropic', view: { state: 'ready', f1: '2.0.0', f2: 'jane@example.com', lines: [], otherWays: [] } }
+const OTHER = { id: 'codex', name: 'Codex', publisher: 'OpenAI', view: { state: 'missing', f1: 'Not installed', f2: '', action: { word: 'Install', do: 'install', busy: false }, lines: [], otherWays: [] } }
+let assistantRows: any[] = [READY, OTHER]
+vi.mock('../../../src/renderer/setup/useAssistants', () => ({
+  useAssistants: () => ({ rows: assistantRows, ready: assistantRows.filter((r) => r.view.state === 'ready').map((r) => r.id), dialog: null, closeDialog() {}, press() {}, stop() {}, way() {} }),
+}))
+const switched = vi.fn(async (_ids: string[], _ready: Set<string>) => ({ ok: true }))
+vi.mock('../../../src/renderer/onboarding/save-provider-choice', () => ({ saveSwitchedOn: (ids: string[], ready: Set<string>) => switched(ids, ready) }))
+const launch = vi.fn((_config: any) => { order.push('launch'); return 'session-1' })
+vi.mock('../../../src/renderer/hooks/useLaunchConfig', async (actual) => ({ ...(await actual<object>()), useLaunchConfig: () => launch }))
+
+const { SetupFlow } = await import('../../../src/renderer/setup/SetupFlow')
+const { useAppMetaStore } = await import('../../../src/renderer/stores/appMetaStore')
+const { useSettingsStore, DEFAULT_SETTINGS } = await import('../../../src/renderer/stores/settingsStore')
+const { useConfigStore } = await import('../../../src/renderer/stores/configStore')
+const { useProviderAccountsStore } = await import('../../../src/renderer/stores/providerAccountsStore')
+const { EARLIER_SETUP_STEPS } = await import('../../../src/renderer/setup/finish')
+const { setupDue } = await import('../../../src/renderer/setup/due')
+
+let container: HTMLDivElement
+let root: Root
+const onDone = vi.fn()
+beforeEach(() => {
+  order.length = 0
+  saved.length = 0
+  assistantRows = [READY, OTHER]
+  for (const f of [finished, switched, launch, onDone]) (f as any).mockClear()
+  useAppMetaStore.setState({ meta: {}, isLoaded: true })
+  useConfigStore.setState({ configs: [], groups: [], isLoaded: true } as any)
+  useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS, claudeEnabled: true, codexEnabled: false, codexAnswered: true }, isLoaded: true })
+  useProviderAccountsStore.setState({ snapshot: { providers: [], accounts: [] } as any })
+  ;(globalThis as any).window.electronPlatform = 'win32'
+  container = document.createElement('div')
+  document.body.appendChild(container)
+  root = createRoot(container)
+})
+afterEach(() => {
+  act(() => root.unmount())
+  container.remove()
+  document.body.innerHTML = ''
+})
+
+const flush = async () => { for (let i = 0; i < 12; i++) await act(async () => { await Promise.resolve() }) }
+const open = async () => { await act(async () => { root.render(<SetupFlow onDone={onDone} />) }); await flush() }
+const press = async (id: string) => { await act(async () => { container.querySelector<HTMLButtonElement>('[data-testid="' + id + '"]')!.click() }); await flush() }
+const heading = () => container.querySelector('[data-testid="setup-heading"]')!.textContent
+const next = () => press('setup-next')
+const mark = () => useAppMetaStore.getState().meta.setupPage
+const dots = () => container.querySelectorAll('[data-testid="setup-steps"] > *').length
+
+describe('the pages, in order', () => {
+  it('walks Windows from the assistants to the first session, marking each page it is on', async () => {
+    await open()
+    const seen = [[heading(), mark()]]
+    expect(dots()).toBe(7)
+    for (let i = 0; i < 6; i++) { await next(); seen.push([heading(), mark()]) }
+    expect(seen).toEqual([
+      ['Your assistants', 'assistants'], ['Your sessions', 'sessions'], ['What the app adds', 'adds'], ['What the app keeps', 'yours'],
+      ['There is a lot more', 'help'], ['Name this computer', 'name'], ['Your first session', 'first'],
+    ])
+    expect(switched).toHaveBeenCalledTimes(1)
+    expect([...switched.mock.calls[0][1]]).toEqual(['claude'])
+    expect(saved.filter(([k]) => k === 'appMeta').map(([, m]) => m.setupPage)).toContain('yours')
+  })
+
+  it('has the Mac permissions page before the name, on a Mac', async () => {
+    ;(globalThis as any).window.electronPlatform = 'darwin'
+    await open()
+    expect(dots()).toBe(8)
+    for (let i = 0; i < 5; i++) await next()
+    expect(heading()).toBe('Permissions on this Mac')
+    await next()
+    expect(heading()).toBe('Name this computer')
+  })
+
+  it('comes back to the page it was on, and goes back from it', async () => {
+    useAppMetaStore.setState({ meta: { setupPage: 'yours' } })
+    await open()
+    expect(heading()).toBe('What the app keeps')
+    await press('setup-back')
+    expect(heading()).toBe('What the app adds')
+    expect(mark()).toBe('adds')
+  })
+
+  it('starts at the first page where the mark names no page of this platform', async () => {
+    useAppMetaStore.setState({ meta: { setupPage: 'mac' } })
+    await open()
+    expect(heading()).toBe('Your assistants')
+  })
+})
+
+describe('the end of the setup', () => {
+  const toFirst = async () => {
+    useAppMetaStore.setState({ meta: { setupPage: 'first' } })
+    await open()
+    await press('setup-project-browse')
+  }
+
+  it('makes the first config of the chosen folder and assistant, starts it, then writes the setup done', async () => {
+    finished.mockImplementation(async () => { order.push('finished'); return true })
+    onDone.mockImplementation(() => order.push('done'))
+    await toFirst()
+    await next()
+    const [config] = useConfigStore.getState().configs
+    expect(config).toMatchObject({ label: 'checkout-flow', workingDirectory: '/work/checkout-flow', sessionType: 'local', provider: 'claude' })
+    expect(launch).toHaveBeenCalledWith(expect.objectContaining({ id: config.id }))
+    expect(order).toEqual(['launch', 'finished', 'done'])
+  })
+
+  it('writes the marks in one write, with what an earlier version reads, so it opens no setup either', async () => {
+    useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS, claudeEnabled: true }, isLoaded: true })
+    await toFirst()
+    await next()
+    const meta = useAppMetaStore.getState().meta
+    expect(meta).toMatchObject({ setupDone: '2.1.3-beta.45', lastSeenVersion: '2.1.3-beta.45', setupVersion: '2.1.3-beta.45' })
+    expect(meta.onboardingCompletedVersion).toBeUndefined()
+    expect(Object.keys(meta.completedSteps ?? {})).toEqual([...EARLIER_SETUP_STEPS])
+    expect(saved.filter(([k, m]) => k === 'appMeta' && m.setupDone && !m.completedSteps)).toEqual([])
+    const s = useSettingsStore.getState().settings
+    expect([s.loggingConsentSeen, typeof s.loggingConsentVersion, s.codexAnswered, s.codexEnabled]).toEqual([true, 'number', true, false])
+    expect(setupDue(meta, useConfigStore.getState().configs.length)).toBe(false)
+  })
+
+  it('keeps the answer about an assistant where one was given', async () => {
+    useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS, claudeEnabled: true, codexEnabled: true, codexAnswered: true }, isLoaded: true })
+    await toFirst()
+    await next()
+    expect(useSettingsStore.getState().settings.codexEnabled).toBe(true)
+  })
+})

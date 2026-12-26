@@ -7,7 +7,7 @@ import { join, parse } from 'node:path'
 
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: () => {}, logWarn: () => {}, logError: () => {}, logDebug: () => {} }))
 
-const { firstSetupFolder, chooseSetupFolder, realFolderPorts, computerName, folderThere, startFolderLine } = await import('../../../src/main/first-setup-folder')
+const { firstSetupFolder, chooseSetupFolder, realFolderPorts, computerName, recordFoldersInUse, folderThere, startFolderLine } = await import('../../../src/main/first-setup-folder')
 const { FIRST_RUN_MOVE_PENDING } = await import('../../../src/main/first-run-folder')
 type Ports = import('../../../src/main/first-setup-folder').FirstSetupFolderPorts
 
@@ -166,5 +166,41 @@ describe('the line at start for a saved folder that cannot be used', () => {
     const index = readFileSync(join(__dirname, '..', '..', '..', 'src', 'main', 'index.ts'), 'utf8')
     expect(index).toMatch(/startFolderLine\(savedFoldersNotUsed\(\)\)/)
     expect(index).toMatch(/showMessageBox\(mainWindow, \{ type: 'none', title: APP_NAME, message: folderLine \}\)/)
+  })
+})
+
+describe('the folders in use, written down at the end of the setup', () => {
+  const ports = (over: Partial<Record<'devRun' | 'recorded' | 'saveData' | 'saveResources', boolean>> = {}) => {
+    const written: string[] = []
+    return {
+      written,
+      ports: {
+        devRun: () => over.devRun ?? false,
+        recorded: () => over.recorded ?? false,
+        dataDirectory: () => '/data',
+        resourcesDirectory: () => '/data/resources',
+        saveData: (dir: string) => { written.push(`data ${dir}`); return over.saveData ?? true },
+        saveResources: (dir: string) => { written.push(`resources ${dir}`); return over.saveResources ?? true },
+      },
+    }
+  }
+
+  it('saves both where none is saved yet', () => {
+    const p = ports()
+    expect(recordFoldersInUse(p.ports)).toBe(true)
+    expect(p.written).toEqual(['data /data', 'resources /data/resources'])
+  })
+
+  it('saves nothing where one is saved already, or in a development or end-to-end run', () => {
+    for (const over of [{ recorded: true }, { devRun: true }]) {
+      const p = ports(over)
+      expect(recordFoldersInUse(p.ports)).toBe(false)
+      expect(p.written).toEqual([])
+    }
+  })
+
+  it('answers no where a folder was not saved', () => {
+    expect(recordFoldersInUse(ports({ saveData: false }).ports)).toBe(false)
+    expect(recordFoldersInUse(ports({ saveResources: false }).ports)).toBe(false)
   })
 })

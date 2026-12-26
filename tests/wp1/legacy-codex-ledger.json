@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "231077c20efea59235045adacdab2aee6481834b3b80f897b5d9f73b19800399",
-  "manifestHead": "c801328d933e2b179d0def0d5e0945939000837a",
+  "manifestPathDigest": "8161f17d95dba7775d388a7e37a53af2d2ebb5f325e8afb4df1cf8b161dd7ca6",
+  "manifestHead": "367f7cfc6a0522b1d021723f1e940216b6adfd8e",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -6102,6 +6102,16 @@
       "note": "existing gate adapted; Codex named in a comment"
     },
     {
+      "path": "src/renderer/onboarding/harness-run.ts",
+      "predicates": [
+        "P11"
+      ],
+      "category": "SETUP",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.45 one short setup: which run of the full-screen pages an update opens (the Codex sign-in page or the notes), moved out of the old setup hand-off (WP1.34); tests/unit/renderer/harness-run.test.ts",
+      "note": "names Codex only for its one sign-in page"
+    },
+    {
       "path": "src/renderer/onboarding/onboarding.css",
       "predicates": [
         "P11"
@@ -6249,6 +6259,37 @@
       "adaptsTests": [
         "tests/unit/renderer/session-persistence-restore.test.ts"
       ]
+    },
+    {
+      "path": "src/renderer/setup/HelpPage.tsx",
+      "predicates": [
+        "P11"
+      ],
+      "category": "UI-ONLY",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.45 one short setup: page five names the assistant Ask Conductor runs on, from the accounts snapshot (WP1.33); tests/unit/renderer/setup-help.test.tsx",
+      "note": "no provider conditional"
+    },
+    {
+      "path": "src/renderer/setup/finish.ts",
+      "predicates": [
+        "P05",
+        "P11"
+      ],
+      "category": "SETUP",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.45 one short setup: the end of the setup writes the marks an earlier version reads, and answers the Codex question where no page did; tests/unit/renderer/setup-flow.test.tsx (WP1.1, WP1.2)",
+      "note": "step ids of earlier versions are data"
+    },
+    {
+      "path": "src/renderer/setup/setup.css",
+      "predicates": [
+        "P11"
+      ],
+      "category": "UI-ONLY",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.45 one short setup: styles of the setup, which mark each assistant by its id (WP1.33); tests/unit/renderer/setup-assistants.test.tsx",
+      "note": "style only"
     },
     {
       "path": "src/renderer/stores/appMetaStore.ts",
@@ -14948,6 +14989,16 @@
       "resolvedEvidence": "2.1.3-beta.40 rewrote this test with the Logs page: the case on the words that named a Codex account's sessions folder went with the browser's own question they were in (WP1.68); tests/unit/renderer/global-logs-view.test.tsx"
     },
     {
+      "path": "tests/unit/renderer/harness-run.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.45 one short setup: new test of the setup: which run an update opens; tests/unit/renderer/harness-run.test.ts (WP1.33)",
+      "note": ""
+    },
+    {
       "path": "tests/unit/renderer/header-cli-sign-in.test.tsx",
       "predicates": [
         "P05",
@@ -16086,6 +16137,28 @@
       "note": ""
     },
     {
+      "path": "tests/unit/renderer/setup-adds.test.tsx",
+      "predicates": [
+        "P10",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.45 one short setup: new test of the setup: what the app adds; tests/unit/renderer/setup-adds.test.tsx (WP1.33)",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/renderer/setup-assistants.test.tsx",
+      "predicates": [
+        "P04",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.45 one short setup: new test of the setup: the rows of each assistant; tests/unit/renderer/setup-assistants.test.tsx (WP1.33)",
+      "note": ""
+    },
+    {
       "path": "tests/unit/renderer/setup-cli-install.test.tsx",
       "predicates": [
         "P13"
@@ -16105,6 +16178,73 @@
       "category": "TEST",
       "disposition": "added",
       "evidence": "WP2 commit 6e first-run setup without Claude (WP1.2); tests/unit/renderer/setup-codex-only.test.tsx; WP2 reconfirm (owner decision 2026-09-26): Use Codex only records the answer (WP1.34); tests/unit/renderer/setup-codex-only.test.tsx",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/renderer/setup-due.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.45 one short setup: new test of the setup: when the setup is due; tests/unit/renderer/setup-due.test.ts (WP1.33)",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/renderer/setup-first-session.test.tsx",
+      "predicates": [
+        "P10",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.45 one short setup: new test of the setup: the first session page; tests/unit/renderer/setup-first-session.test.tsx (WP1.33)",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/renderer/setup-flow.test.tsx",
+      "predicates": [
+        "P05",
+        "P10",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.45 one short setup: new test of the setup: the pages in order and the end; tests/unit/renderer/setup-flow.test.tsx (WP1.33)",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/renderer/setup-help.test.tsx",
+      "predicates": [
+        "P05",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.45 one short setup: new test of the setup: where to ask; tests/unit/renderer/setup-help.test.tsx (WP1.33)",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/renderer/setup-switched-on.test.ts",
+      "predicates": [
+        "P05",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.45 one short setup: new test of the setup: which assistants are saved as on; tests/unit/renderer/setup-switched-on.test.ts (WP1.33)",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/renderer/setup-words.test.tsx",
+      "predicates": [
+        "P05",
+        "P10",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.45 one short setup: new test of the setup: the words of the approved drawing; tests/unit/renderer/setup-words.test.tsx (WP1.33)",
       "note": ""
     },
     {

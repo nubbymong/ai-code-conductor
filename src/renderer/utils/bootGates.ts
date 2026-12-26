@@ -10,6 +10,9 @@
  * Priority (highest first):
  *   1. logsWipe          — blocking + destructive decision; nothing shows
  *                          until detection has resolved AND any wipe is done.
+ *      setup             — the one short setup of a computer the app was never
+ *                          used on (2.1.3-beta.45, setup/due.ts). It covers the
+ *                          window over every turn below.
  *   2. onboarding        — the full-screen harness, and since 2026-08-21 the
  *                          ONLY release-notes surface too (the `whatsNew`
  *                          modal gate is gone; a notes-only launch opens the
@@ -74,6 +77,7 @@
 
 export type BootGate =
   | 'logsWipe'
+  | 'setup'
   | 'onboarding'
   | 'guidedConfig'
   | 'codexReconfirm'
@@ -92,6 +96,8 @@ export interface BootGateState {
   configLoaded: boolean
   /** null = wipe detection still running, 0 = nothing to wipe, >0 = wipe pending. */
   logsWipeBytes: number | null
+  /** The one short setup is due (setup/due.ts). Optional: absent === false. */
+  setupDue?: boolean
   /** The harness is due: deriveOnboarding(...).due, a forced re-onboard, OR a
    *  release-notes-only run. Optional: absent === false. */
   onboardingDue?: boolean
@@ -124,6 +130,7 @@ export function pickBootGate(s: BootGateState): BootGate | null {
   if (!s.configLoaded) return null
   if (s.logsWipeBytes === null) return null
   if (s.logsWipeBytes > 0) return 'logsWipe'
+  if (s.setupDue) return 'setup'
   // The harness runs that decide how a session starts: the full first-run flow, the Codex sign-in page, a notes run that carries the machines
   // page. The run that only brings the release notes waits behind the restore (onboardingBehind, below).
   if (s.onboardingDue && !s.onboardingBehind) return 'onboarding'
@@ -175,14 +182,10 @@ export function pageDueNotDrawn(turnGate: BootGate | null, s: Pick<BootGateState
 }
 
 /**
- * What App knows when it says app:ready (2.1.3-beta.42, WAIT42 PR 6, #825): the two answers it holds before any boot gate is read, the
- * boot gates' own state, and whether the restoring turn's run is under way (PR 7: true from the run's start to its end, not for the hold).
+ * What App knows when it says app:ready (2.1.3-beta.42, WAIT42 PR 6, #825): the boot gates' own state, and whether the restoring turn's
+ * run is under way (PR 7: true from the run's start to its end, not for the hold).
  */
 export interface AppReadyState {
-  /** null while the setup state loads. */
-  setupComplete: boolean | null
-  /** The command-line set-up page is up. */
-  needsCliSetup: boolean
   boot: BootGateState
   /** The restoring turn is the one that stands and its run is under way. */
   restoring: boolean
@@ -190,8 +193,8 @@ export interface AppReadyState {
 
 /**
  * The word the window says to the splash, as one pure function beside pickBootGate:
- *   null   nothing yet: the setup state, the config or the check for old transcripts is still loading
- *   false  no restore is under way: a screen that needs the user is due (the first-run set-up, the command-line set-up, any boot gate, or one
+ *   null   nothing yet: the config or the check for old transcripts is still loading
+ *   false  no restore is under way: a screen that needs the user is due (the setup, any boot gate, or one
  *          that is a timer away), or there is nothing to restore
  *   true   a restore is under way and nothing needs the user first
  * The first word says the window is ready; the splash hands over on the last word it has when its time is up, and a restore never outranks a
@@ -199,11 +202,7 @@ export interface AppReadyState {
  * says what its run says: true while it is under way, false from its end (its cover may stand a little longer), whatever is due after it.
  */
 export function appReadyWord(s: AppReadyState): boolean | null {
-  if (s.setupComplete === null) return null
-  // The first-run set-up is returned early by App, before any boot gate is read.
-  if (s.setupComplete === false) return false
   if (!s.boot.configLoaded || s.boot.logsWipeBytes === null) return null
-  if (s.needsCliSetup) return false
   const gate = pickBootGate(s.boot)
   if (gate === 'restoring') return s.restoring
   if (gate !== null) return false

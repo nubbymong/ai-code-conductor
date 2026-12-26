@@ -4,7 +4,7 @@
 import { describe, it, expect } from 'vitest'
 import * as fs from 'fs'
 import * as path from 'path'
-import { setupDue } from '../../../src/renderer/setup/due'
+import { setupCovers, setupDue } from '../../../src/renderer/setup/due'
 import { setupPages, pageToShow, nextHeld, type HoldState } from '../../../src/renderer/setup/pages'
 
 const fixture = (folder: string, file: string): Record<string, unknown> =>
@@ -101,5 +101,13 @@ describe('the pages, in order, each with the one thing that holds its Next', () 
     for (const page of ['sessions', 'adds', 'yours', 'help', 'mac'] as const) {
       expect(nextHeld(page, state({ readyAssistants: 0, computerName: '', folderThere: false })), page).toBe(false)
     }
+  })
+})
+
+describe('the setup covers the window only where the config was read', () => {
+  it('is due on a clean computer, and not while a read that failed holds the writes', () => {
+    expect(setupCovers({}, 0, false)).toBe(true)
+    expect(setupCovers({}, 0, true)).toBe(false)
+    expect(setupCovers({ setupDone: '2.1.3-beta.45' }, 0, false)).toBe(false)
   })
 })

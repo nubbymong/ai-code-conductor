@@ -1,5 +1,5 @@
 /**
- * The page's first question (setup:isComplete) waits for the check that its window hears keys (window-hears.ts, issue 816), and only the app's own page
+ * The page's first question (setup:windowHears) waits for the check that its window hears keys (window-hears.ts, issue 816), and only the app's own page
  * is held. The REAL handler; the check's window is a stand-in.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -48,7 +48,7 @@ function appWindow() {
 
 const ask = (event: IpcMainInvokeEvent): { answer: unknown } => {
   const got: { answer: unknown } = { answer: 'none yet' }
-  void Promise.resolve(handlers.get('setup:isComplete')!(event)).then((v) => { got.answer = v })
+  void Promise.resolve(handlers.get('setup:windowHears')!(event)).then(() => { got.answer = 'answered' })
   return got
 }
 
@@ -64,7 +64,7 @@ describe('the page\'s first question', () => {
     expect(got.answer).toBe('none yet')
     w.hear()
     await tick()
-    expect(got.answer).toBe(true)
+    expect(got.answer).toBe('answered')
   })
 
   it('of a frame inside the page, or of another window, is not held and touches nothing', async () => {
@@ -73,7 +73,7 @@ describe('the page\'s first question', () => {
     for (const event of [{ sender: w.webContents, senderFrame: {} }, { sender: {}, senderFrame: w.webContents.mainFrame }]) {
       const got = ask(event as unknown as IpcMainInvokeEvent)
       await tick()
-      expect(got.answer).toBe(true)
+      expect(got.answer).toBe('answered')
     }
     expect(w.webContents.executeJavaScriptInIsolatedWorld).not.toHaveBeenCalled()
   })
@@ -82,7 +82,7 @@ describe('the page\'s first question', () => {
     registerSetupHandlers()
     const got = ask({} as IpcMainInvokeEvent)
     await tick()
-    expect(got.answer).toBe(true)
+    expect(got.answer).toBe('answered')
   })
 
   it('has the check in the app itself, for the app\'s own window', () => {
@@ -90,9 +90,10 @@ describe('the page\'s first question', () => {
     expect(index).toContain('registerSetupHandlers(windowHearing(() => mainWindow))')
   })
 
-  it('comes before the page reads its config: nothing is loaded in the effect that asks before the answer', () => {
+  it('comes before the page reads its config: the one place the config is loaded waits for the answer', () => {
     const app = fs.readFileSync(path.resolve(__dirname, '../../../src/renderer/App.tsx'), 'utf8').replace(/\r\n/g, '\n')
-    expect(app).toContain('window.electronAPI.setup.isComplete().then(async (complete) => {\n      setSetupComplete(complete)\n      if (complete) {\n        await loadAndHydrateConfig()')
-    expect(app.match(/loadAndHydrateConfig\(\)/g)!.length).toBeGreaterThan(1)
+    expect(app).toContain('void window.electronAPI.setup.windowHears().catch(() => undefined).then(() => loadAndHydrateConfig())')
+    // Its declaration and that one call: nothing else reads the config.
+    expect(app.match(/loadAndHydrateConfig\(\)/g)!.length).toBe(2)
   })
 })

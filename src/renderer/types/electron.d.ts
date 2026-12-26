@@ -842,7 +842,8 @@ export interface ElectronAPI {
     onSourceConfigured: (callback: (configured: boolean) => void) => () => void
   }
   setup: {
-    isComplete: () => Promise<boolean>
+    /** Answers once main has checked that the window hears keys; asked before the config is read. */
+    windowHears: () => Promise<void>
     getDefaultDataDir: () => Promise<string>
     selectDataDir: () => Promise<string | null>
     /** true once saved, and only then. Not saved: false, or null when the
@@ -876,6 +877,8 @@ export interface ElectronAPI {
     useFolder: (dir: string) => Promise<import('../../shared/first-setup').FolderChoiceAnswer>
     computerName: () => Promise<string>
     folderThere: (dir: string) => Promise<boolean>
+    /** The setup is done: main writes down the folders in use. */
+    finished: () => Promise<boolean>
     screen: () => Promise<import('../../shared/first-setup').FirstSetupScreen>
     askScreen: () => Promise<import('../../shared/first-setup').FirstSetupScreen>
     openScreenSettings: () => Promise<void>

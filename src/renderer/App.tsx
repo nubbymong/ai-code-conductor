@@ -32,7 +32,9 @@ import { useLogsStore } from './stores/useLogsStore'
 import BottomBar from './components/BottomBar'
 import { openSettingsHandler, type SettingsSection, type SettingsTab, type SettingsTabRequest } from './components/SettingsPage'
 import { PageHost, PageBody, type PageActions } from './components/PageHost'
-import SetupDialog from './components/SetupDialog'
+import { SetupFlow } from './setup/SetupFlow'
+import { setupCovers } from './setup/due'
+import { createAndStartConfig } from './components/config-editor/create-config'
 import { AppLoadingScreen } from './components/AppLoadingScreen'
 import { shouldShowWhatsNew, seenVersionOf } from './onboarding/whats-new-gate'
 import AccountLaunchGate from './components/AccountLaunchGate'
@@ -41,7 +43,6 @@ import RemoteSignInDialog from './components/RemoteSignInDialog'
 import { useUpgradeMoveStore } from './stores/upgradeMoveStore'
 import { AskAppStatePublisher } from './components/AskAppStatePublisher'
 import LaunchAckConfirm from './components/LaunchAckConfirm'
-import { grantLaunchAcknowledgement } from './stores/launchAckStore'
 import NewAccountPrompt from './components/NewAccountPrompt'
 import { useAddAccount } from './hooks/useAddAccount'
 import ConfigEditor from './components/ConfigEditor'
@@ -74,8 +75,7 @@ import { decideCodexReconfirm, codexAnswered, codexReconfirmDue } from './onboar
 import { CodexReplacePage } from './onboarding/CodexReplacePage'
 import { decideCodexReplace } from './onboarding/codex-replace-gate'
 import { noteCodexChosenOnUpgrade } from './onboarding/provider-choice'
-import { deriveOnboarding, shouldReonboardForVersion } from './onboarding/gate'
-import { finishSetup, harnessRun, cliSetupAtStart } from './onboarding/setup-handoff'
+import { harnessRun } from './onboarding/harness-run'
 import { bootWhatsNewSurface, lastRunVersionOf } from './onboarding/upgrade-flow'
 import { useAccountProfilesStore } from './stores/accountProfilesStore'
 import { useProviderAccountsStore } from './stores/providerAccountsStore'
@@ -120,7 +120,6 @@ import { useSessionAutosave, cancelSessionAutosave } from './hooks/useSessionAut
 import { useTellFrontShown, useFrontCovered } from './hooks/useTellFrontShown'
 import { listenGoToSession } from './lib/goToSession'
 import { loggingConsentDue } from './utils/logging-consent'
-import { saveConfigSecrets, tellSecretsNotSaved } from './utils/configSecrets'
 
 import type { ViewType } from './types/views'
 import { usePageTabs } from './hooks/usePageTabs'
@@ -169,12 +168,10 @@ export default function App() {
     useSessionStore.getState().setActiveSession(id)
     show('sessions')
   }
-  const [setupComplete, setSetupComplete] = useState<boolean | null>(null)
   const [configLoaded, setConfigLoaded] = useState(false)
   // Logs v2 first-run wipe gate: null = not yet detected, >0 = old artifacts
   // present (show the blocking modal), 0 = nothing to wipe (or already wiped).
   const [logsWipeBytes, setLogsWipeBytes] = useState<number | null>(null)
-  const [needsCliSetup, setNeedsCliSetup] = useState(false)
   // 2.1.3-beta.42 (WAIT42 PR 6, #825): the splash is up while the address says so and main has not said splash-gone. Under it the window draws
   // its ground and its buttons, the app, or the Restoring cover, and nothing that waits for the user (lib/splash-hold.ts).
   const splashUp = useSplashUp()
@@ -402,10 +399,11 @@ export default function App() {
   // it never shows.
   const codexAnsweredNow = useSettingsStore((s) => codexAnswered(s.settings))
   // Reactive onboarding-gate input. MUST be a top-level hook (above the
-  // Loading/SetupDialog early returns) — the reactive subscription is what lets
-  // the finish step's completion stamp dismiss the harness, but a hook placed
-  // after a conditional return breaks the Rules of Hooks and blanks the app.
+  // Loading early return) — the reactive subscription is what lets the setup's
+  // end take it down, but a hook placed after a conditional return breaks the
+  // Rules of Hooks and blanks the app.
   const onboardingMeta = useAppMetaStore((s) => s.meta)
+  const configReadFailed = useConfigWriteLockStore((s) => s.lockedReason !== null)
   // Whether the onboarding pages have stepped aside for a terminal they
   // opened: it decides whether the app behind the window-covering surfaces is
   // inert (appCovered, below).
@@ -547,14 +545,9 @@ export default function App() {
   // opened (adversarial review, #188).
   const togglePartner = (sessionId: string) => partnerView.toggle(sessionId)
 
-  // Load config and hydrate stores after setup is complete
+  // Load config and hydrate stores, once main says the window hears keys (window-hears.ts).
   useEffect(() => {
-    window.electronAPI.setup.isComplete().then(async (complete) => {
-      setSetupComplete(complete)
-      if (complete) {
-        await loadAndHydrateConfig()
-      }
-    })
+    void window.electronAPI.setup.windowHears().catch(() => undefined).then(() => loadAndHydrateConfig())
   }, [])
 
   async function loadAndHydrateConfig() {
@@ -686,34 +679,11 @@ export default function App() {
       // in place by the render that mounts the harness.
       setBootSeenVersion(seenVersionOf(appMeta))
 
-      // Re-fire the first-run setup when the VERSION warrants it: an
-      // ONBOARDING_VERSION bump, or a crossed release line (2.0.x → 2.1.x) on
-      // any channel — see shouldReonboardForVersion; a beta bump alone no
-      // longer does (2026-08-21). Clearing completedSteps +
-      // onboardingCompletedVersion flips deriveOnboarding back to due (the
-      // harness re-runs); its finish step re-stamps onboardingAppVersion so it
-      // will not re-fire until the next one that qualifies. A first install
-      // runs through deriveOnboarding already.
-      const reonboard = shouldReonboardForVersion(appMeta, __APP_VERSION__, useSettingsStore.getState().settings.updateChannel)
-      if (reonboard) {
-        useAppMetaStore.getState().update({ completedSteps: {}, onboardingCompletedVersion: undefined })
-      }
-
-      // Release notes. ONE surface — the full-screen harness — for both the
-      // cohort that is walking the flow anyway and the far commoner one that
-      // has already finished it and only needs the notes. The second case used
-      // to fall to a wall-of-text modal, and did so on every build whose
-      // changelog head sat ahead of its own version (see whats-new-gate.ts).
+      // Release notes: the one full-screen harness is their surface. A computer
+      // the app was never used on has none due (no version was seen there).
       //
-      // Read BEFORE the harness can stamp anything.
-      const alreadyRunning = reonboard || deriveOnboarding(useAppMetaStore.getState().meta, {}).due
-      const surface = bootWhatsNewSurface({
-        tourWillRun: alreadyRunning,
-        whatsNewDue: shouldShowWhatsNew(),
-      })
-      // Only arm the notes-only mode when the harness is not already coming up
-      // for its own reasons; there, whatsNewV2 is simply its first page.
-      if (surface === 'tour' && !alreadyRunning) setWhatsNewOnly(true)
+      // Read BEFORE anything stamps.
+      if (bootWhatsNewSurface({ tourWillRun: false, whatsNewDue: shouldShowWhatsNew() }) === 'tour') setWhatsNewOnly(true)
 
       // "Do you use Codex?" (owner decision 2026-09-26). From the same pre-stamp
       // `appMeta` snapshot, for the same reason: a fresh install is told apart
@@ -739,22 +709,9 @@ export default function App() {
         useAppMetaStore.getState().update({ lastRunVersion: __APP_VERSION__ })
       }
 
+      // Which version's start this is: main reads it too.
       if (appMeta.setupVersion !== __APP_VERSION__) {
-        const hasExistingConfig = useConfigStore.getState().configs.length > 0 ||
-          useCommandStore.getState().commands.length > 0
-        // Claude Code turned off (a Codex-only install, WP2): there is no
-        // Claude CLI whose folder trust this step would set up, so it would
-        // only show the "not installed" screen again on every new version.
-        // Nor in the run that has just come through first-run setup: its CLI
-        // step was offered there, and this start-up runs inside that setup's
-        // config load, before its stamp (setup-handoff.ts).
-        const cliStep = await cliSetupAtStart({
-          hasExistingConfig,
-          settings: useSettingsStore.getState().settings,
-          isCliReady: () => window.electronAPI.setup.isCliReady(),
-        })
-        if (cliStep === 'stamp') useAppMetaStore.getState().update({ setupVersion: __APP_VERSION__ })
-        else setNeedsCliSetup(true)
+        useAppMetaStore.getState().update({ setupVersion: __APP_VERSION__ })
       }
 
       // Resume opt-out: LOAD the saved state but do not auto-restore — the
@@ -1308,40 +1265,14 @@ export default function App() {
     )
   }
 
-  // Show loading while checking setup status or loading config. Also hold
+  // Show loading while loading config. Also hold
   // until logsWipe detection resolves: pickBootGate returns null while
   // logsWipeBytes === null, so rendering the shell here would flash an
-  // ungated, interactive app for a few frames before a due gate (onboarding,
-  // wipe) pops over it. No title bar here, so the screen draws the window's
-  // own buttons and a drag bar (AppLoadingScreen).
-  if (setupComplete === null || (setupComplete && (!configLoaded || logsWipeBytes === null))) {
+  // ungated, interactive app for a few frames before a due gate (the setup,
+  // onboarding, wipe) pops over it. No title bar here, so the screen draws the
+  // window's own buttons and a drag bar (AppLoadingScreen).
+  if (!configLoaded || logsWipeBytes === null) {
     return <AppLoadingScreen />
-  }
-
-  // Show setup dialog on first run
-  if (!setupComplete) {
-    if (splashUp) return <><AppLoadingScreen /><AppReady word={false} /></>
-    // "Use Codex only" is saved once the stores hold the loaded config, and
-    // hands this run to the Codex setup page (setup-handoff.ts): a fresh
-    // install meets it in the full flow anyway; a new computer pointed at an
-    // existing resources folder is an upgrader, who never sees the
-    // assistants page.
-    return <SetupDialog onComplete={(outcome) => finishSetup(outcome, {
-      loadConfig: loadAndHydrateConfig,
-      handOffCodexSetup: () => setCodexSetupHandOff(true),
-      stampSetupVersion: () => useAppMetaStore.getState().update({ setupVersion: __APP_VERSION__ }),
-      close: () => { setSetupComplete(true); setNeedsCliSetup(false) },
-    })} />
-  }
-
-  // Show setup dialog on version change — CLI not trusted
-  if (needsCliSetup) {
-    if (splashUp) return <><AppLoadingScreen /><AppReady word={false} /></>
-    return <SetupDialog initialStep={2} onComplete={(outcome) => finishSetup(outcome, {
-      handOffCodexSetup: () => setCodexSetupHandOff(true),
-      stampSetupVersion: () => useAppMetaStore.getState().update({ setupVersion: __APP_VERSION__ }),
-      close: () => setNeedsCliSetup(false),
-    })} />
   }
 
   // The restore of the saved set: the Resume sessions window's Resume, and
@@ -1454,21 +1385,17 @@ export default function App() {
   // version compare, settings flags, staggered boot timers); without a shared
   // priority they mount simultaneously and stack, with DOM order deciding who
   // paints on top. Exactly one gate renders at a time — see pickBootGate.
-  // Forced first-run harness gate. onboardingMeta is subscribed at the top of
-  // the component (reactive) so the finish step's completion stamp
-  // (settleOnboardingFinish) flips due->false and unmounts the harness on the
-  // next render. Settings view kept minimal — the provider-choice when()s
-  // only narrow the applicable set, never the due decision.
-  // harnessRun: due for the full flow; or for the release notes (the harness
-  // is also the notes surface), even though no step is outstanding; or for
-  // this run's "Use Codex only", which hands the user to the Codex setup
-  // page. 2.1.3-beta.42 (#825): the Codex page and the release notes are two
-  // runs (the page first, ahead of the sessions; the notes after them), and a
-  // notes run that carries an upgrade's machines page stays ahead whole.
-  const harness = harnessRun({ fullFlowDue: deriveOnboarding(onboardingMeta, {}).due, whatsNewOnly, codexSetupHandOff, machinesPageDue: notesRunAhead })
+  // The pages an update opens. harnessRun: the release notes (the harness is
+  // their surface), or this run's "Yes" to "Do you use Codex?", which hands the
+  // user to the Codex setup page. 2.1.3-beta.42 (#825): the Codex page and the
+  // release notes are two runs (the page first, ahead of the sessions; the notes
+  // after them), and a notes run that carries an upgrade's machines page stays
+  // ahead whole.
+  const harness = harnessRun({ whatsNewOnly, codexSetupHandOff, machinesPageDue: notesRunAhead })
   const onboardingDue = harness.due
   const bootGateState = {
     configLoaded,
+    setupDue: setupCovers(onboardingMeta, configs.length, configReadFailed),
     onboardingDue,
     onboardingBehind: harness.kind === 'notes' && !harness.ahead,
     savedSessionsUnread: !savedSessionsRead,
@@ -1494,7 +1421,7 @@ export default function App() {
   // controls), and the hidden title bar declares no drag regions over the
   // page's own bar and window buttons (styles.css). The
   // dialogs that open above them (the close dialogs) are outside it.
-  const appCovered = (bootGate === 'onboarding' && !onboardingAside) || bootGate === 'resume' || bootGate === 'restoring' || bootGate === 'codexReconfirm' || bootGate === 'codexReplace'
+  const appCovered = bootGate === 'setup' || (bootGate === 'onboarding' && !onboardingAside) || bootGate === 'resume' || bootGate === 'restoring' || bootGate === 'codexReconfirm' || bootGate === 'codexReplace'
 
   return (
     <>
@@ -1502,13 +1429,14 @@ export default function App() {
       <div className="flex flex-col h-screen bg-base text-text">
         {/* What the splash is told (app:ready): a screen that needs the user is due, or nothing is restoring, or the run is under way (true while it is, false
             from its end: the cover stands a little longer). A restore decided and not yet landed counts as under way. */}
-        <AppReady word={appReadyWord({ setupComplete, needsCliSetup, boot: bootGateState, restoring: restoreRunOn && (restoreView === null || restoreView.running) })} />
+        <AppReady word={appReadyWord({ boot: bootGateState, restoring: restoreRunOn && (restoreView === null || restoreView.running) })} />
         {bootGate === 'restoring' && restoreView !== null && <RestoringCover view={restoreView} />}
         <RestoreCoverHold restoreRunOn={restoreRunOn} restoreView={restoreView} splashUp={splashUp} setRestoreRunOn={setRestoreRunOn} />
         <RestoreStarter turnGate={turnGate} pendingRestore={pendingRestore} restoreAtOnce={restoreAtOnce} liveAtOnce={liveAtOnce} restoreStartedRef={restoreStartedRef} resumeSaved={resumeSaved} resumeLive={resumeLive} />
         {/* What stands over the front tab: the run's cover, then whatever holds the launch dialogs, or a page due and not yet drawn. The tab says
             it is shown when none of these does. */}
         <FrontCover restoreRunOn={restoreRunOn} dialogsHeld={launchDialogsHeld(turnGate, splashUp)} pageDue={pageDueNotDrawn(turnGate, bootGateState)} />
+        {bootGate === 'setup' && <SetupFlow onDone={() => setView('sessions')} />}
         {bootGate === 'logsWipe' && logsWipeBytes !== null && (
           <LogsWipeModal totalBytes={logsWipeBytes} onComplete={() => setLogsWipeBytes(0)} />
         )}
@@ -1668,17 +1596,10 @@ export default function App() {
           <ConfigEditor
             onCancel={() => setShowGuidedConfig(false)}
             onConfirm={async (data, password, sudoPassword, argSecret, launchAck) => {
-              const { generateId } = await import('./utils/id')
-              const config = { ...data, id: generateId() }
-              useConfigStore.getState().addConfig(config)
-              const notSaved = await saveConfigSecrets(config.id, { password, sudoPassword, argSecret })
-              trackUsage('sessions.create-config')
-              setShowGuidedConfig(false)
-              const sessionId = launchConfig(useConfigStore.getState().configs.find((c) => c.id === config.id) ?? config)
-              if (notSaved.length) tellSecretsNotSaved(sessionId)
-              // The editor's ticked "confirm sign-in" covers exactly this
-              // launch, never a later one.
-              if (sessionId && launchAck) grantLaunchAcknowledgement(sessionId, launchAck.accountId)
+              await createAndStartConfig(
+                { config: data, password, sudoPassword, argSecret, launchAck },
+                { launch: launchConfig, saved: () => setShowGuidedConfig(false) },
+              )
               setView('sessions')
             }}
           />

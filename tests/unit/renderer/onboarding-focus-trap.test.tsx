@@ -225,10 +225,10 @@ describe('the app behind is inert while a covering surface shows', () => {
   describe('App wiring (source: App is too large to render here)', () => {
     const APP = readFileSync(resolve(__dirname, '../../../src/renderer/App.tsx'), 'utf8').replace(/\r\n/g, '\n')
 
-    it('appCovered is the onboarding pages (unless aside), the one-time Codex question, or the one-time replace page (O5)', () => {
+    it('appCovered is the setup, the onboarding pages (unless aside), the one-time Codex question, or the one-time replace page (O5)', () => {
       // 2.1.3-beta.42 (#825): and the Restoring cover, which has no button: the app under it takes nothing while sessions come back.
       // 2.1.3-beta.43 (PR 8): and the Resume sessions window before it.
-      expect(APP).toContain("const appCovered = (bootGate === 'onboarding' && !onboardingAside) || bootGate === 'resume' || bootGate === 'restoring' || bootGate === 'codexReconfirm' || bootGate === 'codexReplace'\n")
+      expect(APP).toContain("const appCovered = bootGate === 'setup' || (bootGate === 'onboarding' && !onboardingAside) || bootGate === 'resume' || bootGate === 'restoring' || bootGate === 'codexReconfirm' || bootGate === 'codexReplace'\n")
       expect(APP).toContain('onAsideChange={setOnboardingAside}')
     })
 

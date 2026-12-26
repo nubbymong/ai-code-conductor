@@ -27,7 +27,6 @@ import {
   getResourcesDirectory,
   setDataDirectory,
   setResourcesDirectory,
-  isDataDirFromRegistry,
 } from '../data-paths'
 import { platformConfigUnreadable } from '../platform-config-store'
 import { SETTINGS_FILE_UNREADABLE, type FolderSaveAnswer } from '../../shared/setup-folder-save'
@@ -69,13 +68,6 @@ export function folderSaveAnswer(saved: boolean, platform: NodeJS.Platform = pro
  */
 export function setupTerminalEnv(env: Record<string, string>, platform: NodeJS.Platform = process.platform): Record<string, string> {
   return platform === 'win32' ? withFullyQualifiedProgramLookup(env) : env
-}
-
-// Check if setup is complete (uses cached registry/config check)
-export function isSetupComplete(): boolean {
-  // Ensure getDataDirectory() has been called at least once to populate cache
-  getDataDirectory()
-  return isDataDirFromRegistry()
 }
 
 /**
@@ -246,13 +238,12 @@ export function killCliSetupPty(): void {
 }
 
 /**
- * `beforeFirstAnswer`: the app's page asks setup:isComplete at each start, and reads its config, saves it or opens a tab only after the
+ * `beforeFirstAnswer`: the app's page asks setup:windowHears at each start, and reads its config, saves it or opens a tab only after the
  * answer. index.ts hands in the check that the window hears keys (window-hears.ts, issue 816), which the answer waits for.
  */
 export function registerSetupHandlers(beforeFirstAnswer: (event: IpcMainInvokeEvent) => Promise<void> = async () => {}): void {
-  ipcMain.handle('setup:isComplete', async (event) => {
+  ipcMain.handle('setup:windowHears', async (event) => {
     await beforeFirstAnswer(event)
-    return isSetupComplete()
   })
 
   ipcMain.handle('setup:getDefaultDataDir', async () => {
