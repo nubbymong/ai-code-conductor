@@ -200,6 +200,27 @@ describe('the playing', () => {
     expect(caption()).toBe(second)
   })
 
+  it('keeps a step at rest at rest when the window changes size', async () => {
+    // A ring with a view of its own: at the small size it is the whole window's
+    // view, so the step is short; at the larger one the view moves to it, so the
+    // same step comes to rest later.
+    vi.mocked(loadPack).mockImplementation(async (name, theme) => {
+      const pack = packOf(name, theme)
+      return { ...pack, views: { ...pack.views, near: { b: [0, 0, 1500, 940], min: 0, max: 0.5 } }, steps: pack.steps.map((s) => ({ ...s, shows: [{ box: [10, 10, 50, 20], view: 'near' }] })) }
+    })
+    await open()
+    await resize(576, 400)
+    await press('guide-step-session-marks-2')
+    await run(30_000)
+    expect(button('Play')).not.toBeNull()
+    const before = byId('guide-screen').style.transform
+    await resize(948, 618)
+    expect(byId('guide-screen').style.transform).not.toBe(before)
+    expect(caption()).toBe(`Step 2 of ${first.steps.length}`)
+    expect(button('Play')).not.toBeNull()
+    expect([...document.querySelectorAll<HTMLElement>('[data-testid="guide-ring"]')].map((e) => e.style.opacity), 'the ring is there, as at rest').toEqual(['1'])
+  })
+
   it('pauses and goes on', async () => {
     await open()
     await press('guide-play')
