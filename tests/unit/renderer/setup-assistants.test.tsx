@@ -645,3 +645,54 @@ describe.each<Id>(['claude', 'codex'])('which account of %s the row names, and i
     expect(named[id]).toBe('a2')
   })
 })
+
+describe.each<Id>(['claude', 'codex'])('what the list says of %s after a sign-in here', (id) => {
+  let revision = 1
+  const account = (lastKnownAuthState: string, over: Record<string, unknown> = {}) => ({ id: 'a1', providerId: id, identityId: 'i1', lifecycle: 'active', isProviderDefault: true, isReviewerDefault: false, authMethod: 'browser', providerLabel: 'jane@example.com', lastKnownAuthState, operationalState: 'ready', identityAssurance: 'user-asserted', realmLifecycle: 'active', external: false, unverified: false, legacyLinked: false, ...over })
+  /** Main publishes its list again. */
+  const published = async () => {
+    await act(async () => { useProviderAccountsStore.getState().receive({ ...snapshot(), revision: ++revision } as never) })
+    await flush()
+  }
+  const signInHere = async () => {
+    nowIs(id, found(id, { preference: 'on' }))
+    firstSetup.signIn.mockImplementation(async () => ({ ok: true, signIn: { outcome: 'signed-in', who: { checked: true, name: 'jane@example.com' } } }))
+    await open()
+    await press(`assistant-action-${id}`)
+    expect(state(id)).toBe('ready')
+    expect(text(`assistant-account-${id}`)).toBe('Signed in as jane@example.com')
+  }
+
+  it.each([
+    ['signed out', () => [account('signed-out')]],
+    ['blocked', () => [account('signed-in', { operationalState: 'blocked' })]],
+    ['gone', () => []],
+  ])('later says the account is %s: the list wins', async (_how, later) => {
+    accounts = [account('signed-in')]
+    firstSetup.signIn.mockImplementation(async () => ({ ok: true, signIn: { outcome: 'signed-in', who: { checked: true, name: 'jane@example.com' } } }))
+    // Nothing was there before the sign-in: the list holds the account once it ended.
+    accounts = []
+    const answer = firstSetup.signIn.getMockImplementation()!
+    firstSetup.signIn.mockImplementation((async () => { accounts = [account('signed-in')]; return answer() }) as any)
+    nowIs(id, found(id, { preference: 'on' }))
+    await open()
+    await press(`assistant-action-${id}`)
+    expect(state(id)).toBe('ready')
+    accounts = later()
+    await published()
+    expect(state(id)).toBe('signin')
+  })
+
+  it('still holds from before the sign-in that it is signed out: the sign-in just made stands', async () => {
+    accounts = [account('signed-out')]
+    providerAccounts.refreshStatus.mockImplementation(async () => ({ ok: false, code: 'internal', message: 'No.' }) as any)
+    await signInHere()
+    expect(named[id]).toBe('a1')
+  })
+
+  it('has not read the account yet: it is asked once after the sign-in', async () => {
+    accounts = [account('signed-out')]
+    await signInHere()
+    expect(providerAccounts.refreshStatus).toHaveBeenCalledWith('a1')
+  })
+})
