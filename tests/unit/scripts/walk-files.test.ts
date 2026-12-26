@@ -292,3 +292,13 @@ describe('the last step of Your first config', () => {
     for (const part of ringed) expect(wide.parts).toContainEqual(part)
   })
 })
+
+describe('the first step of Session marks', () => {
+  // "Every session has a card": the picture rings the whole list, so no card reads as having none.
+  it('rings every card of the sample sessions, as one list', () => {
+    const shows = GUIDE_WALKS['session-marks'].steps[0].shows ?? []
+    expect(shows).toHaveLength(1)
+    const ringed = shows.flatMap((t) => [t, ...(t.with ?? [])]).map((t) => t.session)
+    expect([...ringed].sort()).toEqual(CONTENT.SESSIONS.map((c) => c.label).sort())
+  })
+})
