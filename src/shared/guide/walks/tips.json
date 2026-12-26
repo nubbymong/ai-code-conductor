@@ -141,8 +141,8 @@
       "says": "The card's button takes you there. This one opens Memory.",
       "words": "tip button open page act",
       "view": [
-        "went",
-        "card"
+        "card",
+        "went"
       ],
       "cut": true,
       "acts": [
