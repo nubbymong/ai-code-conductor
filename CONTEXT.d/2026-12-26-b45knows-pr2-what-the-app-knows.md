@@ -32,15 +32,17 @@ What changed:
   the text picked, as "quit" is its only word that counts.
 
 Tests. A test that pinned a sentence that went was removed or moved to the new
-one; a check of another text or of code inside such a test stayed. Where a removed
-test also held words that still stand, those checks are back under their old
-blocks (30 tests, 88 checks): the 84 sentences were altered at once, then put
-back, and each was noticed. Counted by a run of each changed file as it was beside
-the file as it is: 2,193 tests before, 2,072 after, in 53 files;
-`knowledge-rules.test.ts` adds 93. Files with fewer: app-knowledge 346 to 277;
-the release-copy files of betas 25, 26, 29 to 33, 35 and 36: 28 to 24, 24 to 23,
-26 to 22, 35 to 34, 28 to 27, 36 to 30, 25 to 24, 13 to 10, 14 to 13;
-container-surfaces 27 to 21; codex-settings-words 18 to 13;
+one; a check of another text or of code inside such a test stayed, or is back.
+Where a removed test also held words that still stand, those checks are back
+under their old blocks (44 tests, 108 checks). For the first 88 of them, the 84
+sentences were altered at once, then put back, and each was noticed. The check of
+the merge then found twenty more, in the topics, the user guide, the README and
+two tips; each of those was seen to fail with its sentence altered. Counted by a
+run of each changed file as it was beside the file as it is: 2,193 tests before,
+2,086 after, in 53 files; `knowledge-rules.test.ts` adds 93. Files with fewer:
+app-knowledge 346 to 289; the release-copy files of betas 25, 26, 29, 30, 32,
+33, 35 and 36: 28 to 24, 24 to 23, 26 to 22, 35 to 34, 36 to 31, 25 to 24, 13 to
+10, 14 to 13; container-surfaces 27 to 21; codex-settings-words 18 to 13;
 post-connect-opens-surfaces 8 to 4; electron-44-release-copy 7 to 5;
 post-connect-cli 5 to 4; remote-sudo-surfaces 8 to 6; remote-logind-surfaces 5 to
 3; helper-tab-defects 4 to 2; password-sign-in 4 to 2;

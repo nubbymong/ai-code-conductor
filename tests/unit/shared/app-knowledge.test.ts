@@ -142,6 +142,10 @@ describe('app knowledge after P3.10 (round 1, S2)', () => {
     expect(w).toMatch(/gives up after two hours of waiting in all/)
     expect(w).not.toMatch(/capped number of attempts/)
   })
+
+  it('still said: the newer model Codex may offer in a first session, and what each answer does', () => {
+    expect(body('remote-sessions')).toContain("Codex may also offer a newer model in an account's first session: Try new model moves the session to it, and Use existing model keeps the model the session was set up with.")
+  })
 })
 
 // P3.11 (row 62): a Codex config takes extra CLI arguments; the Feature Guide
@@ -603,6 +607,13 @@ describe('the PR 3 user-facing sweep (P3.16)', () => {
     expect(body('sessions')).toMatch(/works the same for a Codex config/)
     expect(body('session-watchdog')).toMatch(/errors in the current turn only/)
   })
+
+  it('still said: an account\'s own list of models is read from OpenAI when the guide says, and only names and levels are kept', () => {
+    expect(body('codex')).toMatch(/in an account no session is open on, right after that account's usage check and at most once every 6 hours for each account, and whenever you press Re-run in Sentinel's panel or the app checks for Codex and finds it \(see Privacy and data\); it keeps the models it lists for 7 days, never which account listed them/)
+    const checks = 'whenever you press Re-run in Sentinel\'s panel or the app checks for Codex and finds it: Check again or Add it to PATH for me, the Set up Codex page opening or your return to it from its terminal, the end of a Codex install or update tab, the app\'s own update of Codex, and the Codex row in Settings, Accounts looking again by itself while it shows Codex as not found'
+    expect(body('privacy')).toContain(`Right after such a check, at most once every 6 hours for each account, and in one account no session is open on ${checks}, Codex is also asked in that folder`)
+    expect(body('privacy')).toMatch(/Codex is also asked in that folder for the account's own list of models, which it fetches from OpenAI with that account's sign-in unless it fetched it in the last few minutes; the app keeps only the models' names and levels, for 7 days, never which account listed them\./)
+  })
 })
 
 // [host] PR 4 ADR-009 round 2: a log_dir folder is shown selected in the
@@ -795,6 +806,10 @@ describe('the P4.11 review: images, privacy and the first-launch session', () =>
     expect(p).toMatch(/In either folder it rewrites or removes only the skill folders it marked as its own, never through a link, and never a skill of yours with the same name\./)
     // Option A's settings scan is gone, and PRIVACY no longer lists it.
     expect(p).not.toMatch(/cloud-config-bundle-cache\.json|without reading them|ProgramData\\OpenAI\\Codex/)
+  })
+
+  it('still said: the user guide carries the known issue of the first session in a new folder', () => {
+    expect(read('docs', 'USER_GUIDE.md').replace(/\s+/g, ' ')).toMatch(/\*\*The first Codex session in a new folder may not stay read-only\.\*\*/)
   })
 })
 
@@ -1231,6 +1246,11 @@ describe('surfaces after the 2.1.1-beta.3 text pass', () => {
   it("still said elsewhere: What's New for 2.1.1-beta.3 says a folder path holding %, ! or a backtick is saved as chosen, and the status line limit stays", () => {
     expect(beta3()).toContainEqual({ type: 'fix', description: 'On Windows, a data or resources folder whose path holds a percent sign (%), an exclamation mark (!) or a backtick is now saved exactly as you chose it. Before, the app left those characters out when it saved the folder, so after a restart it could look in a different folder.' })
   })
+
+  it('still said: the restart after installing Node.js, in troubleshooting and in its tip', () => {
+    expect(tip('tip.resume-list-needs-node').body).toContain(`On Windows, restart the app after installing (or press Check again ${when}), then open a new session to get the list back.`)
+    expect(all).toContain(`after you install Node.js, restart the app before you open a new session (or press Check again ${when})`)
+  })
 })
 
 // The 2.1.1-beta.3 fixes: one coherent pass over the user-facing text of
@@ -1388,6 +1408,10 @@ describe('surfaces after the 2.1.1-beta.3 fixes', () => {
     expect(body('first-run')).toContain('A folder that cannot be used, or that holds something else, is refused on that page')
     expect(body('known-issues')).toContain('The setup page What the app keeps can say a folder could not be saved, or after the restart that the app cannot write to it.')
   })
+
+  it('still said: a script the app could not bring up to date at start, and what to do', () => {
+    expect(all).toContain("If the app could not bring one of these scripts up to date at start (for example another program held the old copy open), it does not run that copy: the log says the script could not be brought up to date this run, and sessions start without what it serves until the app starts again. Close the other program, or let it finish, then restart the app.")
+  })
 })
 
 // The last user-facing pass for 2.1.1-beta.3: the notes of the fixes that
@@ -1473,6 +1497,11 @@ describe('surfaces for the last 2.1.1-beta.3 fixes', () => {
 
   it('still said: the scripts folder known issues and the reviewer menu read as the app behaves', () => {
     expect(body('code-review')).toContain("Choose it with Make reviewer in the account's menu, for a Codex or a Claude account, on the Accounts page.")
+  })
+
+  it('still said: the README says which drive the resources folder needs', () => {
+    const readme = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'README.md'), 'utf8')
+    expect(readme).toContain('| **Resources folder** | On a drive that keeps file permissions (NTFS on Windows), not a FAT or exFAT drive or a network share that does not keep them; otherwise the app\'s status line, the resume list and the Codex hooks are not used |')
   })
 })
 
@@ -1671,6 +1700,12 @@ describe('2.1.1: the stable entry and its known issues', () => {
     expect(section('sentinel')).toContain('A newer version of either assistant raises no finding by itself: the analysis of its release notes says whether it breaks anything. A Codex older than the app supports is a breaking finding (Codex sessions will not start with it); it closes once Codex is updated and Sentinel checks again.')
     expect(section('providers')).toContain('Codex needs version 0.153.4 or newer. ')
     expect(entry).toContain("A model a newer Codex adds shows up in the model picker by itself: the picker lists the installed Codex's own models.")
+  })
+
+  it('still said: the user guide and the README say a newer Codex runs with no notice', () => {
+    const read = (...p: string[]) => fs.readFileSync(path.resolve(__dirname, '..', '..', '..', ...p), 'utf8')
+    expect(read('docs', 'USER_GUIDE.md')).toContain('(0.180.0) runs with no notice')
+    expect(read('README.md')).toContain("tested up to 0.180.0 (a newer one runs with no notice; Sentinel's Codex row shows the version found against the newest tested)")
   })
 })
 
@@ -2333,6 +2368,10 @@ describe('the 2.1.3-beta.20 final review', () => {
     expect(machines).not.toContain('From a refused start, Restart the tab')
     expect(machines).not.toContain('From a Switch Account notice')
   })
+
+  it('still said: the user guide says the app renews no sign-in', () => {
+    expect(flat('docs', 'USER_GUIDE.md')).toContain('The app never renews a sign-in itself either: Claude Code renews an account\'s sign-in when a session opens on it.')
+  })
 })
 
 // 2.1.3-beta.21 (ADR-032): every picture goes in through the assistant's own
@@ -2853,6 +2892,10 @@ describe('the #509 follow-up: no renewal, one slow background check of idle acco
     expect(a).toContain('A limit whose reset time has passed with no newer reading is not known, never 0%: it says No reading since reset, with the age of the last reading')
     expect(a).toContain("the card shows the account's last reading with its figures marked ~, and its details say it is waiting for its session's first reading")
     expect(body('settings-scope')).toContain("A session that was refused, or that started with its project settings unchecked, shows one line in that account's details on the Accounts page (under Running), and What to do there says why and what to change. What was left out for each launch is written to the app log.")
+  })
+
+  it('still said: an idle account whose sign-in has lapsed has its own known issue', () => {
+    expect(issue('An idle Claude Code account whose sign-in has lapsed is not read in the background')).toBeDefined()
   })
 })
 
@@ -3466,6 +3509,10 @@ describe('a Terminal only tab on another machine opens in its config\'s folder t
     expect(k).not.toContain("A Terminal only SSH tab on the usual SSH path opens in the config's remote folder")
     expect(k).not.toContain("An SSH session's partner shell opens in your home folder there")
   })
+
+  it('still said: a Terminal only tab and a partner go through the session helper, with no cd line typed', () => {
+    expect(body('remote-sessions')).toContain("A Terminal only SSH tab, and the partner terminal beside an SSH tab, go through the session helper on such a machine too: the machine's login shell, in the config's folder there with no cd line typed into it (in your home folder when that folder is not on the machine; a Terminal only tab whose config runs in a container is that container's login shell), ended when you close the tab. A Claude Code tab's After connecting command goes with it: it runs first, in its login shell in your home folder,")
+  })
 })
 
 // 2.1.3-beta.38, crash recovery phase 3, RECP3 PR 2 (the helper says so): on
@@ -3758,6 +3805,11 @@ describe('2.1.3-beta.40 (the release sweep): known issues with a workaround, and
       expect(text).not.toContain('when the last start was more than a week ago')
     }
   })
+
+  it('still said: a press on a Left running card that reads Checking does nothing', () => {
+    const all = APP_KNOWLEDGE_SECTIONS.map((s) => s.body).join('\n')
+    expect(all).toContain('A click on a card that reads Checking does nothing')
+  })
 })
 
 // 2.1.3-beta.40, lane WINPS40: this merge's CI read the cold-cache cost of a first Windows PowerShell 5.1 start on windows-11-arm
@@ -3929,6 +3981,12 @@ describe('2.1.3-beta.44: the texts on signing in on a machine name the setup tok
   it('still said: says what account isolation does on another machine, the token included', () => {
     const all = () => APP_KNOWLEDGE_SECTIONS.map((x) => x.body).join('\n')
     expect(all()).toContain('signed in on that machine from the Accounts page (see The Machines page, Accounts on a machine); a config with no account starts on the one account ticked or signed in there where that account is what would sign it in, asks which when there are two or more, and otherwise uses the machine\'s own sign-in.')
+  })
+
+  it('still said: the user guide says a Claude Code account can use its setup token there, a preview', () => {
+    const guide = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'docs', 'USER_GUIDE.md'), 'utf8').replace(/\s+/g, ' ')
+    expect(guide).toContain('A Claude Code account can also use its setup token there, a preview (see Setup token below).')
+    expect(guide).toContain('without signing in on each one. It is a preview.')
   })
 })
 

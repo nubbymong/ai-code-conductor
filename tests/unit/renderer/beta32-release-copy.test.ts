@@ -202,6 +202,11 @@ describe('the Machines and Accounts pages as merged, in the tips, the cards and 
     expect(tips).not.toContain('its **three dots** copy the line')
     expect(tipText('tip.tab-toast')).toContain('A prompt or announcement that was not sent, and a canvas decision, have three dots with **Copy line**.')
   })
+
+  it('still said: the Machines tip and the README say what Running lists', () => {
+    expect(tipText('tip.machines-page')).toContain('it lists the terminals and sessions running here')
+    expect(read('README.md')).toContain('lists the terminals and sessions on it, each open tab and what the helper holds that no tab shows')
+  })
 })
 
 describe('the ADRs of this beta', () => {

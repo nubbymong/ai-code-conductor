@@ -288,6 +288,10 @@ describe('the Feature Guide says what beta.31 changed', () => {
   it('still said: Announce, the neutral row, the pills, line breaks, reordering and drive paths', () => {
     expect(section('shortcuts')).toContain('press Alt+Up or Alt+Down to move the one with the focus up or down a place.')
   })
+
+  it('still said: a session\'s Permissions pill is on its status strip', () => {
+    expect(section('sessions')).toContain('session\'s Permissions pill is on its status strip, beside the Model and Effort every session has there, not on the command bar.')
+  })
 })
 
 describe('the tips, the cards, the user guide and README', () => {
