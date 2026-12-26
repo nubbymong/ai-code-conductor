@@ -2,7 +2,7 @@
 // what a start that was cut off leaves for the next one. Real files in folders this file makes; the saved settings are
 // a map, and no folder's rights are touched.
 import { describe, it, expect, afterEach, vi } from 'vitest'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import * as fsp from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join, relative } from 'node:path'
@@ -268,6 +268,52 @@ describe.each(STORES)('with the saved settings as %s answers them', (_system, an
       expect(holdsOf(w.to)).toEqual(w.files)
       expect(existsSync(w.from)).toBe(false)
       expect(w.saved()).toEqual([w.to, join(w.to, 'resources')])
+    })
+  })
+
+  describe('a start with the chosen folder recorded and away', () => {
+    it.each<[string, (disk: string) => void]>([
+      ['its drive is not there', () => {}],
+      ['an empty folder is where its drive was', (disk) => mkdirSync(disk)],
+      ['a file is where its drive was', (disk) => writeFileSync(disk, 'x')],
+    ])('when %s, stops, keeps the note and makes nothing there, and finishes once the folder is back', async (_how, leave) => {
+      const w = world({ note: null })
+      const disk = join(w.root, 'disk')
+      mkdirSync(disk)
+      const to = join(disk, 'chosen')
+      writeFileSync(w.note, JSON.stringify({ to }))
+      w.ports.checkpoint = (at) => { if (at === 'recorded') throw new Crash() }
+      await w.run()
+      delete w.ports.checkpoint
+      renameSync(disk, `${disk}-away`)
+      leave(disk)
+      w.seen.order.length = 0
+
+      expect(await w.run()).toBe(NOT_READ)
+
+      expect(existsSync(to)).toBe(false)
+      expect(holdsOf(w.from)).toEqual(asChosen({ files: w.files, to }))
+      expect(w.saved()).toEqual([to, join(to, 'resources')])
+      expect(w.seen.order).not.toContain('release')
+
+      rmSync(disk, { recursive: true, force: true })
+      renameSync(`${disk}-away`, disk)
+      expect(await w.run()).toBeNull()
+      expect(existsSync(w.from)).toBe(false)
+      expect(holdsOf(to)).toEqual(w.files)
+    })
+
+    it('keeps the note while the chosen folder still holds a note of the move', async () => {
+      const w = world()
+      w.ports.checkpoint = (at) => { if (at === 'recorded') throw new Crash() }
+      await w.run()
+      delete w.ports.checkpoint
+      // One that does not read: what of the old folder is left to take cannot be told.
+      writeFileSync(join(w.to, FIRST_RUN_MOVE_MARK), '{ not json')
+
+      expect(await w.run()).toBeNull()
+
+      expect(holdsOf(w.from)).toEqual(asChosen(w))
     })
   })
 
