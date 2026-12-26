@@ -1,6 +1,8 @@
-// README staging: start or stop the INSTALLED app on a seeded staging root
-// (WP2 PR 4, P4.11 review C-4). The only way the README pipeline starts the
-// app: there is no start on the operator's real environment.
+// README staging: start or stop the app on a seeded staging root (WP2 PR 4,
+// P4.11 review C-4), the installed app or a built folder run by Electron. It is
+// how the Feature Guide is recorded and checked (scripts/guide-walks) and how
+// the app is measured (scripts/perf): there is no start on the operator's real
+// environment.
 //
 //   CCC_STAGE_ROOT=<root> node launch.js start [--port 9335] [--size 1600x1100]
 //   CCC_STAGE_ROOT=<root> node launch.js stop

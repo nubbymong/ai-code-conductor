@@ -52,8 +52,8 @@ depends on them.
 the asar, but `__APP_VERSION__` is a **build-time define** baked into the JS by
 electron-vite from `package.json` at `electron-vite build` time. Build with
 `package.json` still at `beta.14` and the shipped renderer believes it is beta.14
-whatever the installer says: the footer, the tour's version gates, and any
-app-meta seed keyed on the version all follow the baked value. Real releases are
+whatever the installer says: the footer and any app-meta seed keyed on the
+version follow the baked value. Real releases are
 unaffected (the release workflow bumps `package.json` first); for a capture
 build, bump `package.json` before `electron-vite build`, or seed app-meta with the
 version the renderer actually reports.
