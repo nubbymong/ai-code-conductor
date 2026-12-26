@@ -39,7 +39,7 @@ describe('nothing opens by itself', () => {
 
 // A person who never saw one of the pages that went gets no mark, no dot and no count for it: nothing in the window
 // reads what those pages stored as seen. The fields stay in the files, so an earlier version still finds them.
-const SEEN = /(\.|\[['"])(multiSpawnIntroVersion|lastTrainingVersion|seenOnboardingVersion|hello\w*SeenVersion)\b/
+const SEEN = /(\.|\[['"])(multiSpawnIntroVersion|lastTrainingVersion|firstRunCardDismissed|hasCreatedFirstConfig|seenOnboardingVersion|hello\w*SeenVersion)\b/
 
 const renderer = resolve(__dirname, '../../../src/renderer')
 const sources = (readdirSync(renderer, { recursive: true }) as string[]).filter((f) => /\.tsx?$/.test(f))
