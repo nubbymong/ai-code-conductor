@@ -17,13 +17,12 @@ next to your install see [`dev-alongside-prod.md`](./dev-alongside-prod.md).
    **Permissions on this Mac**, **Name this computer** and **Your first
    session**, where **Start** saves your first config and opens it. The setup
    pages and the ones after it
-   (the release notes page, and the one-time pages shown after an upgrade, such
-   as the **Do you use Codex?** question) all have the window's own minimize,
+   and the pages after an update all have the window's own minimize,
    maximize and close at the top right on Windows and Linux, and the bar along
    their top moves the window; on a Mac the window's usual buttons stay at the
    top left. While the beta channel is in effect (the default on a beta or rc
-   build), the bar of the setup pages, the release notes page and the one-time
-   pages shows a Beta
+   build), the bar of the setup pages and of the pages after an
+   update shows a Beta
    (or RC) mark beside the app's name, as the title bar does. No mark shows
    anywhere while the stable channel is in effect: a stable build with nothing
    else saved, or any build where you chose Stable only.
@@ -513,18 +512,12 @@ are listed.
   attaches to its session (it starts nothing by itself). A new tab that has
   not run there yet still says it, with **Retry**. Until a tab starts there,
   the machine reads **Needs Check**, and **Check** does the same install.
-- **Your saved SSH configs after an update** (from 2.1.3-beta.38). Once, at
-  the first start after an update from 2.1.2 or an earlier beta, a
-  **Machines** page follows the release notes, listing each machine your
-  saved SSH configs reach, with its configs beside it. Nothing connects to a
-  machine until you press its **Install**, which asks **Install helper on**
-  the machine, with **Details**, as Add a machine does; **Install all** asks
-  for each machine in turn. **Skip** leaves a machine for its tabs' own
-  **Install**. Under **Sessions**, a session an older version left running
-  under tmux has **End**. **Continue** records what you did not answer as
-  skipped, and the page is not shown again on this computer. Nothing an
-  older version saved is rewritten, except that **End** removes the session
-  it ended from the saved list of running sessions.
+- **Your machines after an update** (from 2.1.3-beta.45). **Finish setting
+  up** lists each machine that a session about to come back runs on and that
+  is not set up, with the sessions that wait for it. **Set up** connects, asks
+  for a password only if the machine does, adds the session helper and brings
+  those sessions back. A session left running there is not ended. A config
+  started later on such a machine asks first, with **Set up and start**.
 - **Accounts on a machine.** An account signs in on a machine from the
   **Accounts** page: open it, and choose **Sign in on** the machine in its
   **Machines** row's menu. The tab that runs the sign-in closes itself once
@@ -1031,23 +1024,16 @@ A fresh install's setup begins with **Your assistants**: the ones that are ready
 when you go on from that page are switched on, and the others off. You can
 change this at any time on the Providers card.
 
-Coming from an earlier version? After updating, before your sessions come
-back, CCC asks you once **Do you use Codex?**: **Yes, set up Codex** or **No,
-I don't use Codex**. Codex now has accounts of its own, so nothing carries
-over from your earlier Codex setting: everyone who updates answers again, and until
-you answer, Codex is *not set up* and nothing of it starts (the Providers card
-says so, and a Codex config says *Codex is not set up yet*). **Yes** turns Codex
-on and opens the **Set up Codex** page, where you sign in to a Codex account in
-CCC. Codex now signs in inside CCC's own folder for each account, so a 2.1.0
-Codex user signs in once more. The Codex CLI's own sign-in in `~/.codex` is left
-as it is, and your earlier Codex conversations stay there, for the Codex CLI to
-resume; CCC does not resume them. To pick one up, open a terminal in its
-project folder and run `codex resume`, which offers the Codex CLI's own
+Coming from an earlier version? The app does not ask whether you use Codex.
+Where a saved config or a sign-in here already uses it and you never switched
+it off, Codex is on, and **Finish setting up** after the update shows what it
+still needs. Codex now signs in inside CCC's own folder for each account, so a
+2.1.0 Codex user signs in once more. The Codex CLI's own sign-in in `~/.codex`
+is left as it is, and your earlier Codex conversations stay there, for the
+Codex CLI to resume; CCC does not resume them. To pick one up, open a terminal
+in its project folder and run `codex resume`, which offers the Codex CLI's own
 earlier conversations; it runs on the Codex CLI's own sign-in, not on an
-account in CCC. **No** turns Codex off; you can set it
-up later in Settings → Accounts. With Claude Code off, **No** cannot be chosen,
-because one assistant always stays on. Your Claude Code setting is not
-changed. The old Settings Codex tab is gone: its switch and install commands
+account in CCC. The old Settings Codex tab is gone: its switch and install commands
 are on this Providers card, your Codex accounts are on the **Accounts** page,
 and *Test connection* is now **Check sign-in**, in the Sign-in part of each
 account's details. The ChatGPT plan label is no longer shown.
@@ -1162,9 +1148,7 @@ Claude and Codex.
   lists **Archive** first; **Sign Codex out on this computer...**, at the end, signs
   the Codex CLI out everywhere on this computer, so do not choose it to move
   off the sign-in.
-- At a start after updating to 2.1.1-beta.3, CCC shows one page, once:
-  *Replace this sign-in with a Codex account*, with **Add a Codex account**
-  and **Not now**. It signs nothing out. When a session on that sign-in
+- When a session on that sign-in
   next starts, its confirmation marks the account retiring, and its
   **More** menu has **Use another account**, which opens **Switch account**
   for that tab. A saved config starts on the account it last ran on, so once

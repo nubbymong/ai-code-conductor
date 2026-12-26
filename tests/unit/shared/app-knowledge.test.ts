@@ -1100,7 +1100,8 @@ describe('app knowledge after the 2.1.1-beta.3 sweep', () => {
     // Said as the exception it is, after "does not use": an account of an older version's, which no screen adds now.
     expect(c).toMatch(/The one exception is an account listed as This computer's Codex, which cannot be added any more: it uses that sign-in and keeps working\. A sign-in this app did not create must be confirmed at each launch/)
     expect(c).not.toMatch(/An older version offered|If you chose it/)
-    expect(c).toMatch(/Replace this sign-in with a Codex account/)
+    // 2.1.3-beta.45: the one-time page that offered to replace it went with the old update pages.
+    expect(c).not.toMatch(/Replace this sign-in with a Codex account/)
     expect(c).toMatch(/Sign in again is not offered on it\./)
     expect(c).not.toMatch(/signs it in again in place/)
     expect(c).toMatch(/Sign Codex out on this computer\.\.\., at the end, signs the Codex CLI out everywhere on this computer/)
@@ -1146,12 +1147,11 @@ describe('tips after the 2.1.1-beta.3 sweep', () => {
     expect(all).not.toMatch(/already on this computer \(in `~\/\.codex`/)
     expect(all).not.toMatch(/on its row, which first signs out every app that uses that sign-in/)
   })
-  it("the Feature Guide tip says an update shows a short summary, and the full notes stay in What's New", () => {
+  it("the Feature Guide tip says an update shows one page of what is new, and the full notes stay in Settings", () => {
     const b = titled('Feature Guide').body
     expect(b).not.toMatch(/the same notes you are shown after an update/)
-    // Owner rule (2026-10-11): every prerelease of a release shows its whole
-    // story, so the tip says so, as the Feature Guide and the README do.
-    expect(b).toMatch(/After an update you see a short summary of what is new since the version you came from, and every prerelease of a release shows that release's whole story/)
+    // 2.1.3-beta.45: one page, and the full list behind it.
+    expect(b).toMatch(/After an update you see one page of what is new since the version you came from; Everything that changed opens the full list/)
     expect(b).not.toMatch(/since your last version/)
     const top = changelog.find((e) => e.version === '2.1.1-beta.3')!
     expect(top.highlights).toMatch(/What's New shows what is new since the release you came from, and every prerelease of 2\.1\.1 shows the whole 2\.1\.1 story\./)
@@ -1862,13 +1862,13 @@ describe('the 2.1.3-beta.8 sweep', () => {
     expect(`${all}\n${notes}`).not.toMatch(/\bchoos(?:e|ing) (?:\*\*)?Save\b(?! sessions)/)
   })
 
-  it('the one-time Codex question is put before the sessions, never after the release notes', () => {
-    // 2.1.3-beta.42 (WAIT42 PR 7, #825): the question decides how a session starts, so it comes before the sessions; the release notes come after them.
+  it('after an update no question about Codex is asked: the guide and the user guide say what happens instead', () => {
+    // 2.1.3-beta.45: the question went with the old update pages; Codex is on where a saved config or a sign-in uses it.
     const userGuide = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'docs', 'USER_GUIDE.md'), 'utf8').replace(/\s+/g, ' ')
     const guide = APP_KNOWLEDGE_SECTIONS.map((s) => s.body).join(' ')
-    expect(guide).toContain('After updating, the app asks you once whether you use Codex, before your sessions come back: Yes, set up Codex, or No')
-    expect(userGuide).toContain('After updating, before your sessions come back, CCC asks you once **Do you use Codex?**:')
-    expect(`${guide} ${userGuide}`).not.toMatch(/after the release notes,? (?:the app|CCC) asks/i)
+    expect(guide).toContain('The app does not ask whether you use Codex.')
+    expect(userGuide).toContain('The app does not ask whether you use Codex.')
+    expect(`${guide} ${userGuide}`).not.toMatch(/asks you (?:once )?whether you use Codex|Do you use Codex\?/)
   })
 
   it('a Windows tip for Save sessions at an update, and the cards and the README say it', () => {
@@ -1897,7 +1897,7 @@ describe('the 2.1.3-beta.8 sweep', () => {
     // reopens the tabs by itself (no Resume to press); fix round 4: main hears
     // at the start which tabs come back, so there is no five-minute limit.
     // 2.1.3-beta.32 (lane L10): the update dialog's buttons are Keep running and Close all (lane L15)
-    expect(machines).toContain('On Windows, **Keep running** at an update keeps it running: the new version reopens its tab by itself, with nothing asked, once the pages that decide how a session starts are done (the release notes come after the sessions are back), and the tab shows the same session again, however long those pages stay open')
+    expect(machines).toContain('On Windows, **Keep running** at an update keeps it running: the new version reopens its tab by itself, with nothing asked, behind the pages after an update, and the tab shows the same session again, however long those pages stay open')
     // 2.1.3-beta.38 (RECP3): it waits 30 minutes for the new version, not a terminal's two.
     expect(t.variants.primary.body).toContain('a Claude Code or Codex session waits 30 minutes for the new version, a plain terminal two minutes')
     expect([machines, t.variants.primary.body].join(' ')).not.toMatch(/five minutes/)
@@ -3976,6 +3976,6 @@ describe('the first start is told once, as the one short setup does it', () => {
     expect(all).not.toMatch(/setup stays on that step|setup says so|Claude CLI Setup|The folders page|Stop it and continue|right after first setup|If the app stops during setup|First setup checks/)
     expect(body('providers')).toContain("The app data folder holds the app's settings, configs and transcript index.")
     expect(body('known-issues')).toContain('The setup page What the app keeps can say a folder could not be saved')
-    expect(all).toContain("as do, beside the app's name in their top bar, the setup's pages, the release notes page and the one-time pages shown after an upgrade, which cover the title bar too.")
+    expect(all).toContain("as do, beside the app's name in their top bar, the setup's pages and the pages after an update, which cover the title bar too.")
   })
 })
