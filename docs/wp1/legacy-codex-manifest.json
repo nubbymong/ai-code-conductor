@@ -1,9 +1,9 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-26T06:30:28.136Z",
-  "head": "8a8c53e9b368770ee4b48cd5210745c4bbfa8a42",
-  "tree": "3bc13f452efc487b2cf567d356070e63339c9d03",
-  "scannedWorkingTree": true,
+  "generatedAt": "2026-12-26T06:51:21.531Z",
+  "head": "522a26db738c190709070ca75b950e98da3de63b",
+  "tree": "c6cef1ac377e52b62cdc299c0cfee0a7297f87ad",
+  "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
     {
@@ -5792,7 +5792,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 7
+      "lineCount": 10
     },
     {
       "path": "tests/unit/architecture/waiting-exceptions.ts",
@@ -6179,7 +6179,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 7
+      "lineCount": 8
     },
     {
       "path": "tests/unit/main/ask-conductor-handoff-ipc.test.ts",
@@ -6748,7 +6748,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 166
+      "lineCount": 169
     },
     {
       "path": "tests/unit/main/codex-user-keys.test.ts",
@@ -11558,7 +11558,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 827,
+      "lineCount": 830,
       "truncated": true
     },
     {
