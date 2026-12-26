@@ -212,6 +212,8 @@ const FACTS: ReadonlyArray<readonly [string, string, RegExp]> = [
   ['ending a held session ends every program it started', 'sessions', /ends every program it started/],
   // Codex may not take a prompt on a very busy computer: the sentence says what to do then.
   ['a prompt Codex does not take has a way out', 'sessions', /If it ends Not sent, look at Codex's prompt before you press again/],
+  // The guide is a list of features shown in steps: it has no cards.
+  ['the first run topic says how the Feature Guide shows a feature', 'first-run', /Feature Guide at its top shows each feature step by step/],
 ]
 
 describe('a fact that left the known issues stands in its topic', () => {

@@ -45,7 +45,7 @@ Your sessions: what a saved config and a running session are, what the marks on 
 
 What the app keeps: configs, transcripts and usage figures are kept on this computer, in the app data folder, and the app sends none of it to us. Here you can change that folder: it must be empty or new and one the app can write to, and the app restarts once and comes back to this page. After setup the data folder cannot be changed.
 
-There is a lot more: Ask Conductor at the foot of the sidebar answers from this app\'s own guide, and Feature Guide at its top has one card for each feature. On a Mac, Permissions on this Mac then asks for Screen Recording, which only Snap needs, and you can go on without it. Name this computer: a name is needed, and it shows in each local session's header and on the Machines page. Your first session: choose a project folder and an assistant, and Start saves your first config and opens it.
+There is a lot more: Ask Conductor at the foot of the sidebar answers from this app\'s own guide, and Feature Guide at its top shows each feature step by step. On a Mac, Permissions on this Mac then asks for Screen Recording, which only Snap needs, and you can go on without it. Name this computer: a name is needed, and it shows in each local session's header and on the Machines page. Your first session: choose a project folder and an assistant, and Start saves your first config and opens it.
 
 Each choice can be changed later: assistants in Settings, Accounts; the status line in Settings, Status Line; GitHub in Settings, GitHub; this computer\'s name in Settings, General (Local Machine Name); your other machines on the Machines page. The app data folder is the one thing setup decides for good.`
   },
