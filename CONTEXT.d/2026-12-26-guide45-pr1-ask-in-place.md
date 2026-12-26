@@ -28,10 +28,11 @@
   their room. Closing the card and opening it again brings them back. The
   setup's and the guide's pages keep them.
 - Where the app already holds the reading of the account that was asked, a
-  limit reached reads "This account's limit is reached." and then when it is
-  back, worded as on the Accounts page ("Back Today 16:00."). The readings are
-  the ones in memory; nothing is read or started for it, and with none the box
-  says "Limit reached".
+  limit reached reads "This account's limit is reached." and then when it
+  resets, with the day and time of the Accounts page ("It resets today at
+  16:00.", "tomorrow at 08:42", "on 10 Dec at 08:00"). The readings are the
+  ones in memory; nothing is read or started for it, and with none, or once
+  that time has passed, the box says "Limit reached".
 - From Codex 0.179.0 the text-only command line also switches off what put
   this computer's folder paths into the request. This applies to Sentinel's
   Codex check too. Older releases keep their command line. The three settings

@@ -15,7 +15,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import { useAskAnswerStore } from '../../stores/askAnswerStore'
 import { ASK_QUESTION_MAX } from '../../../shared/ask-material'
 import { ASK_FAIL_WORDS, ASK_LIMIT_OWN } from '../../../shared/ask-answer'
-import { resetTitle } from '../accounts/UsageCell'
+import { resetDayTime } from '../accounts/UsageCell'
 import { WaitEdge } from '../ui/Waiting'
 import { ListEdges } from '../sidebar/ListEdges'
 
@@ -25,6 +25,16 @@ const QUESTIONS: ReadonlyArray<{ id: string; words: string }> = [
   { id: 'needs-you', words: 'What does Needs you mean?' },
   { id: 'machine', words: 'How do I use another computer?' },
 ]
+
+/** A reset's day and time as the Accounts page words them ("Today 08:42",
+ *  "10 Dec 08:00"), said inside a sentence: "today at 08:42", "on 10 Dec at
+ *  08:00". */
+function spokenReset(dayTime: string): string {
+  const cut = dayTime.lastIndexOf(' ')
+  const day = dayTime.slice(0, cut)
+  const near = day === 'Today' || day === 'Tomorrow'
+  return `${near ? day.toLowerCase() : `on ${day}`} at ${dayTime.slice(cut + 1)}`
+}
 
 export interface AskBoxProps {
   /** Where the box stands: the ux ids of its parts start with it. */
@@ -55,9 +65,9 @@ export function AskBox({ place, onClose, onOpenSession, autoFocus }: AskBoxProps
   const asking = phase === 'asking'
   // A sign-in that asks at each launch cannot ask here: a session can, so the box says so and offers no Try again.
   const confirm = reason === 'unverified'
-  // A limit whose end is known is said as the Accounts page says a used-up window's: "Back Today 16:00".
-  const back = reason === 'limit-reached' && resetsAt ? resetTitle({ resetsAt }, Date.now(), true) : ''
-  const failure = back ? `${ASK_LIMIT_OWN} ${back}.` : reason ? ASK_FAIL_WORDS[reason] + (confirm && onOpenSession ? ' Open as a session to confirm it.' : '') : ''
+  // A limit whose end is known, and still ahead, is said in a whole sentence, with the Accounts page's day and time.
+  const ends = reason === 'limit-reached' && Date.parse(resetsAt) > Date.now() ? resetDayTime(resetsAt, Date.now()) : ''
+  const failure = ends ? `${ASK_LIMIT_OWN} It resets ${spokenReset(ends)}.` : reason ? ASK_FAIL_WORDS[reason] + (confirm && onOpenSession ? ' Open as a session to confirm it.' : '') : ''
   const words = phase === 'failed' ? failure : ''
   const whole = phase === 'answered' ? answer : words
 
