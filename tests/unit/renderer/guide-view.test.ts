@@ -5,13 +5,15 @@
 import { describe, it, expect } from 'vitest'
 import { createRequire } from 'node:module'
 import { join, resolve } from 'node:path'
-import { pickView, sameView, mixView, wholeView, inside, type PackView } from '../../../src/renderer/guide/view'
+import { pickView, sameView, mixView, wholeView, inside, stepViews, type Box, type PackView } from '../../../src/renderer/guide/view'
 
 const LIB = resolve(__dirname, '../../../scripts/guide-walks/lib')
 const boxes = createRequire(join(LIB, 'boxes.cjs'))('./boxes.cjs') as {
   STAGE: { w: number; h: number }
   WINDOW: { width: number; height: number }
   pickView: (names: string[], views: Record<string, PackView>, stage: { w: number; h: number }) => unknown
+  STAGE_SMALL: { w: number; h: number }
+  stepViews: (step: unknown, views: Record<string, PackView>, stage: { w: number; h: number }) => unknown
 }
 
 const WINDOW = { width: 1500, height: 940 }
@@ -108,5 +110,103 @@ describe('the view a step is looked at through', () => {
     expect(mid.s).toBeCloseTo(Math.sqrt(a.s * b.s), 6)
     expect(sameView(a, b)).toBe(false)
     expect(sameView(a, { ...a })).toBe(true)
+  })
+})
+
+/** The stage at the smallest window the app takes, 1280 by 720, as the built page measures it. */
+const MIN = { w: 756, h: 420 }
+const HELD: Record<string, PackView> = {
+  pane: { b: [200, 200, 1000, 600], pad: 10 },
+  side: { b: [0, 40, 256, 800] },
+  wide: { b: [0, 0, 1600, 300], min: 0 },
+}
+type HeldStep = Parameters<typeof stepViews>[0]
+const shows = (box: Box, more: Partial<HeldStep> = {}): HeldStep => ({ view: ['pane'], acts: [{ do: 'wait' }], shows: [{ box }], ...more })
+const picked = (name = 'pane') => pickView([name], HELD, MIN, WINDOW)!
+const held = (step: HeldStep) => stepViews(step, HELD, MIN, WINDOW)
+
+describe('what a step points at is always in the picture', () => {
+  it('changes nothing, to the pixel, where everything it points at is inside already', () => {
+    const at = held(shows([600, 450, 100, 40]))
+    expect(at.view).toEqual(picked())
+    expect(at.ofRing).toEqual([picked()])
+  })
+
+  it('moves the picture by the least that brings a cut ring in, with the view\'s edge, at the same size', () => {
+    const ring: Box = [600, 800, 100, 40]
+    expect(inside(ring, picked(), MIN)).toBe(false)
+    const v = held(shows(ring)).view
+    expect([v.s, v.tx, v.name]).toEqual([picked().s, picked().tx, 'pane'])
+    expect(v.ty + (ring[1] + ring[3]) * v.s).toBeCloseTo(MIN.h - 10, 6)
+  })
+
+  it('goes down in size until a ring wider than the stage fits it', () => {
+    const ring: Box = [60, 400, 1400, 40]
+    const v = held(shows(ring)).view
+    expect(v.s).toBeCloseTo((MIN.w - 20) / 1400, 6)
+    expect(inside(ring, v, MIN)).toBe(true)
+  })
+
+  it('never goes under half the real size: there the upper left of what it points at is shown', () => {
+    const v = held(shows([0, 0, 1500, 940])).view
+    expect(v).toEqual({ s: 0.5, tx: 3, ty: 0, name: 'pane' })
+  })
+
+  it('leaves a view that is smaller than half already at its size', () => {
+    const low: Box = [0, 930, 100, 10]
+    const before = picked('wide')
+    expect(before.s).toBeLessThan(0.5)
+    const v = held(shows(low, { view: ['wide'] })).view
+    expect(v.s).toBe(before.s)
+    expect(inside(low, v, MIN)).toBe(true)
+  })
+
+  it('holds an open list and the part the pointer goes to, but not the part pressed where the step cuts or rests after', () => {
+    const list: Box = [600, 780, 150, 60]
+    expect(inside(list, held(shows([600, 450, 50, 20], { lists: [{ box: list }] })).view, MIN)).toBe(true)
+    const press: Box = [600, 820, 80, 30]
+    const pressing = (more: Partial<HeldStep>) => held(shows([600, 450, 50, 20], { acts: [{ do: 'press', over: 2, target: { box: press } }], ...more })).view
+    expect(inside(press, pressing({}), MIN)).toBe(true)
+    expect(pressing({ cut: true })).toEqual(picked())
+    expect(pressing({ rest: 'after' })).toEqual(picked())
+  })
+
+  it('takes a ring where it stands in the picture at rest', () => {
+    const moved = { box: [1400, 900, 10, 10] as Box, boxBefore: [600, 450, 10, 10] as Box }
+    // A step that rests on a press is looked at before it: the ring's place then.
+    const onPress = held({ view: ['pane'], acts: [{ do: 'press', over: 2, target: { box: [600, 450, 10, 10] } }], shows: [moved] })
+    expect(onPress.view).toEqual(picked())
+    expect(held({ view: ['pane'], rest: 'after', acts: [{ do: 'wait' }], shows: [moved] }).view).not.toEqual(picked())
+  })
+
+  it('holds each ring that has a view of its own in that view, rings of one view together', () => {
+    const at = held({ view: ['pane'], acts: [{ do: 'wait' }], shows: [{ box: [600, 450, 50, 20] }, { box: [10, 500, 100, 40], view: 'side' }, { box: [10, 820, 100, 40], view: 'side' }] })
+    expect(at.view).toEqual(picked())
+    expect(at.ofRing[0]).toEqual(picked())
+    expect(at.ofRing[1]).toEqual(at.ofRing[2])
+    for (const box of [[10, 500, 100, 40], [10, 820, 100, 40]] as Box[]) expect(inside(box, at.ofRing[1], MIN)).toBe(true)
+    expect(at.ofRing[1].s).toBe(picked('side').s)
+  })
+
+  it('is the recorder\'s own rule at both of its stages, on many made-up steps', () => {
+    expect(boxes.STAGE_SMALL).toEqual(MIN)
+    let seed = 7
+    const rand = (n: number) => { seed = (seed * 48271) % 2147483647; return seed % n }
+    const box = (): Box => [rand(1400), rand(860), 20 + rand(rand(2) ? 200 : 1400), 12 + rand(rand(2) ? 120 : 900)]
+    const views: Record<string, PackView> = { a: { b: [0, 0, 1500, 940], min: 0, max: 1 }, b: { b: [262, 318, 790, 588] }, c: { b: [0, 316, 1056, 590], max: 1, min: 0.8, pad: 2 }, d: { b: [600, 500, 40, 20] }, gone: {} }
+    const names = ['a', 'b', 'c', 'd', 'gone']
+    for (let i = 0; i < 600; i++) {
+      const step = {
+        view: [names[rand(4)], names[rand(5)]],
+        ...(rand(4) === 0 ? { cut: true } : {}),
+        ...(rand(3) === 0 ? { rest: 'after' as const } : {}),
+        acts: Array.from({ length: 1 + rand(3) }, () => ({ do: (['press', 'wait', 'type', 'right-press'] as const)[rand(4)], ...(rand(2) ? { over: 'o.webp' } : {}), ...(rand(3) ? { target: { box: box() } } : {}) })),
+        shows: Array.from({ length: rand(4) }, () => ({ box: box(), ...(rand(3) === 0 ? { boxBefore: box() } : {}), ...(rand(3) === 0 ? { view: names[rand(5)] } : {}) })),
+        ...(rand(5) === 0 ? { lists: [{ box: box() }] } : {}),
+      }
+      for (const stage of [boxes.STAGE, boxes.STAGE_SMALL]) {
+        expect(boxes.stepViews(step, views, stage), JSON.stringify(step)).toEqual(stepViews(step, views, stage, boxes.WINDOW))
+      }
+    }
   })
 })
