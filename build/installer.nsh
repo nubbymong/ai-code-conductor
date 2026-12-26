@@ -874,7 +874,7 @@
   Push $R0
   !insertmacro CccPendingRemovalIn "${DIR}" $R0
   ${If} $R0 == 1
-    MessageBox MB_OK|MB_ICONEXCLAMATION "Restart Windows before you install AI Code Conductor in this folder again.$\n$\nAn earlier uninstall set files in ${DIR} to be removed when Windows next restarts, and that would remove the new ones too." /SD IDOK
+    MessageBox MB_OK|MB_ICONEXCLAMATION "Restart Windows before you install ${PRODUCT_NAME} in this folder again.$\n$\nAn earlier uninstall set files in ${DIR} to be removed when Windows next restarts, and that would remove the new ones too." /SD IDOK
     !if ${DETAILS} == 1
       DetailPrint "An earlier uninstall set files in ${DIR} to be removed when Windows next restarts, so nothing was installed. Restart Windows, then run Setup again."
     !endif
@@ -966,18 +966,18 @@
     !insertmacro CccCloseAppCopies ""
   !endif
   ${If} $R0 == 1
-    MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "AI Code Conductor is still running.$\n$\nIf it is asking whether to save your sessions, answer it first. Otherwise close it yourself.$\n$\nThen click Retry." /SD IDCANCEL IDRETRY cccAppStillRunning
+    MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "${PRODUCT_NAME} is still running.$\n$\nIf it is asking whether to save your sessions, answer it first. Otherwise close it yourself.$\n$\nThen click Retry." /SD IDCANCEL IDRETRY cccAppStillRunning
     !ifndef BUILD_UNINSTALLER
-      DetailPrint "AI Code Conductor is still running, so nothing was installed."
+      DetailPrint "${PRODUCT_NAME} is still running, so nothing was installed."
     !else
-      DetailPrint "AI Code Conductor is still running, so nothing was removed."
+      DetailPrint "${PRODUCT_NAME} is still running, so nothing was removed."
     !endif
   ${ElseIf} $R0 == 2
-    MessageBox MB_OKCANCEL|MB_ICONEXCLAMATION "Could not check whether AI Code Conductor is running.$\n$\nClose it if it is open, then click OK to carry on." /SD IDCANCEL IDOK cccAppCheckCarryOn
+    MessageBox MB_OKCANCEL|MB_ICONEXCLAMATION "Could not check whether ${PRODUCT_NAME} is running.$\n$\nClose it if it is open, then click OK to carry on." /SD IDCANCEL IDOK cccAppCheckCarryOn
     !ifndef BUILD_UNINSTALLER
-      DetailPrint "Could not check whether AI Code Conductor is running, so nothing was installed."
+      DetailPrint "Could not check whether ${PRODUCT_NAME} is running, so nothing was installed."
     !else
-      DetailPrint "Could not check whether AI Code Conductor is running, so nothing was removed."
+      DetailPrint "Could not check whether ${PRODUCT_NAME} is running, so nothing was removed."
     !endif
   ${EndIf}
   ${If} $R0 != 0
@@ -989,7 +989,7 @@
   ${EndIf}
   cccAppCheckCarryOn:
   ${If} $R0 == 0
-    DetailPrint "No copy of AI Code Conductor is running from this install's folder. Proceeding."
+    DetailPrint "No copy of ${PRODUCT_NAME} is running from this install's folder. Proceeding."
   ${Else}
     DetailPrint "Carrying on without the check, as chosen in the box."
   ${EndIf}
@@ -1235,9 +1235,9 @@
       ${EndIf}
     ${EndIf}
     ${If} $R0 == 1
-      MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "AI Code Conductor is still running.$\n$\nIf it is asking whether to save your sessions, answer it first. Otherwise close it yourself.$\n$\nThen click Retry." /SD IDCANCEL IDRETRY cccInnerAppStillRunning
+      MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "${PRODUCT_NAME} is still running.$\n$\nIf it is asking whether to save your sessions, answer it first. Otherwise close it yourself.$\n$\nThen click Retry." /SD IDCANCEL IDRETRY cccInnerAppStillRunning
     ${ElseIf} $R0 == 2
-      MessageBox MB_OKCANCEL|MB_ICONEXCLAMATION "Could not check whether AI Code Conductor is running.$\n$\nClose it if it is open, then click OK to carry on." /SD IDCANCEL IDOK cccInnerAppCheckCarryOn
+      MessageBox MB_OKCANCEL|MB_ICONEXCLAMATION "Could not check whether ${PRODUCT_NAME} is running.$\n$\nClose it if it is open, then click OK to carry on." /SD IDCANCEL IDOK cccInnerAppCheckCarryOn
     ${EndIf}
     ${If} $R0 != 0
       Call CccRestoreInstallLocation
@@ -1516,8 +1516,8 @@
 
   ; ---- Page 1: Welcome (new) ----
   ; At file scope, with the hooks it needs, not as a customWelcomePage.
-  !define MUI_WELCOMEPAGE_TITLE "Welcome to AI Code Conductor"
-  !define MUI_WELCOMEPAGE_TEXT "Setup will install AI Code Conductor ${VERSION}. If an earlier version is installed, Setup updates it and keeps your data and resources folders.$\r$\n$\r$\nClick Next to continue."
+  !define MUI_WELCOMEPAGE_TITLE "Welcome to ${PRODUCT_NAME}"
+  !define MUI_WELCOMEPAGE_TEXT "${PRODUCT_NAME}, formerly AI Code Conductor$\r$\n$\r$\nSetup will install ${PRODUCT_NAME} ${VERSION}. If an earlier version is installed, Setup updates it and keeps your data and resources folders.$\r$\n$\r$\nClick Next to continue."
   !define MUI_PAGE_CUSTOMFUNCTION_PRE CccWelcomePre
   !define MUI_PAGE_CUSTOMFUNCTION_SHOW CccWelcomeShow
   !define MUI_PAGE_CUSTOMFUNCTION_DESTROYED CccAnimStop
@@ -1736,8 +1736,8 @@
 ;   - Started with /currentuser, as Settings, Apps starts an install for this
 ;     user: it never asks for administrator rights.
 !macro customUnWelcomePage
-  !define MUI_WELCOMEPAGE_TITLE "Uninstall AI Code Conductor"
-  !define MUI_WELCOMEPAGE_TEXT "Setup will remove AI Code Conductor from this computer.$\r$\n$\r$\nDownloaded updates and the in-app browser's temporary files are always removed.$\r$\n$\r$\nOn the next page you choose whether to keep your settings and sessions.$\r$\n$\r$\nAny terminals the app is still running are ended.$\r$\n$\r$\nClick Next to continue."
+  !define MUI_WELCOMEPAGE_TITLE "Uninstall ${PRODUCT_NAME}"
+  !define MUI_WELCOMEPAGE_TEXT "Setup will remove ${PRODUCT_NAME} from this computer.$\r$\n$\r$\nDownloaded updates and the in-app browser's temporary files are always removed.$\r$\n$\r$\nOn the next page you choose whether to keep your settings and sessions.$\r$\n$\r$\nAny terminals the app is still running are ended.$\r$\n$\r$\nClick Next to continue."
   !define MUI_PAGE_CUSTOMFUNCTION_PRE un.CccUnWelcomePre
   !insertmacro MUI_UNPAGE_WELCOME
   UninstPage custom un.CccDataPage un.CccDataPageLeave
@@ -2485,7 +2485,7 @@
   ${Else}
     StrCpy $R1 ""
     !if ${REPORT} != 0
-      DetailPrint "Could not list the running programs, so no copy of AI Code Conductor was looked for."
+      DetailPrint "Could not list the running programs, so no copy of ${PRODUCT_NAME} was looked for."
     !endif
   ${EndIf}
 !macroend
@@ -2613,7 +2613,7 @@
 
   StrCpy $R1 ","
   ${If} $R6 == 0
-    DetailPrint "Could not tell which user this is, so no copy of AI Code Conductor was looked for."
+    DetailPrint "Could not tell which user this is, so no copy of ${PRODUCT_NAME} was looked for."
     StrCpy $R1 ""
   ${Else}
     StrCpy $9 ","
@@ -2657,9 +2657,9 @@
           ${EndIf}
         ${Loop}
         ${If} $R2 > 0
-          DetailPrint "Windows of AI Code Conductor asked to close: $R2."
+          DetailPrint "Windows of ${PRODUCT_NAME} asked to close: $R2."
         ${Else}
-          DetailPrint "No window of AI Code Conductor could be reached from here (over a remote or scheduled sign-in its windows are on another desktop), so none was asked to close."
+          DetailPrint "No window of ${PRODUCT_NAME} could be reached from here (over a remote or scheduled sign-in its windows are on another desktop), so none was asked to close."
         ${EndIf}
 
         ; 2. Up to 5 seconds, looking every 250 ms.
@@ -2694,7 +2694,7 @@
             ${Loop}
           ${EndIf}
           ${If} $5 == 1
-            DetailPrint "AI Code Conductor was asked to close and is still open. It may be asking whether to save your sessions, so it was not ended."
+            DetailPrint "${PRODUCT_NAME} was asked to close and is still open. It may be asking whether to save your sessions, so it was not ended."
           ${Else}
             ; Each copy the first look found that the last one still saw: $3
             ; its pid, $4 its start.
@@ -4256,9 +4256,9 @@
   !insertmacro CccIsOwnFolder "${DIR}" "${KIND}" $6
   StrCpy $3 $6
   ${If} $3 == 0
-    DetailPrint "${DIR} is not named after AI Code Conductor, so only what no other program makes is removed from it."
+    DetailPrint "${DIR} is not named after the app, so only what no other program makes is removed from it."
   ${Else}
-    DetailPrint "Removing what AI Code Conductor made in ${DIR}"
+    DetailPrint "Removing what ${PRODUCT_NAME} made in ${DIR}"
   ${EndIf}
   ClearErrors
   FindFirst $4 $5 "${DIR}\*.*"
@@ -4277,7 +4277,7 @@
       ${AndIf} $3 == 0
         StrCpy $6 0
         StrCpy ${KEPT} 1
-        DetailPrint "Kept ${DIR}\$5, because another program could use that name and the folder is not named after AI Code Conductor."
+        DetailPrint "Kept ${DIR}\$5, because another program could use that name and the folder is not named after the app."
       ${EndIf}
       ${If} $6 == 1
       ${OrIf} $6 == 2
@@ -4339,7 +4339,7 @@
       DetailPrint "Removed the folder ${DIR}"
     ${EndIf}
   ${ElseIf} ${FileExists} "${DIR}\*.*"
-    DetailPrint "Left the folder ${DIR} in place: you chose it, and it is not named after AI Code Conductor."
+    DetailPrint "Left the folder ${DIR} in place: you chose it, and it is not named after the app."
   ${EndIf}
   Pop $6
   Pop $5
@@ -4572,9 +4572,9 @@
     DeleteRegKey HKCU "Software\AI Code Conductor"
     DeleteRegKey HKCU "Software\Claude Command Center"
     DeleteRegKey HKCU "Software\Claude Conductor"
-    DetailPrint "Removed AI Code Conductor's settings from the registry."
+    DetailPrint "Removed ${PRODUCT_NAME}'s settings from the registry."
   ${Else}
-    DetailPrint "Kept AI Code Conductor's settings in the registry, because a data or resources folder was left as it is, so a reinstall finds it again."
+    DetailPrint "Kept ${PRODUCT_NAME}'s settings in the registry, because a data or resources folder was left as it is, so a reinstall finds it again."
   ${EndIf}
   ClearErrors
   Pop $R7
@@ -4732,7 +4732,7 @@
     ${NSD_CreateRadioButton} 0 74u 100% 10u "Remove them."
     Pop $cccUnDrop
     SendMessage $cccUnDrop ${WM_SETFONT} $cccUnBold 1
-    ${NSD_CreateLabel} 12u 85u 288u 40u "Deletes what AI Code Conductor made in these folders. Accounts you added in the app will need signing in again. Nothing else in these folders is touched, and your Claude Code, Codex and SSH folders are never touched."
+    ${NSD_CreateLabel} 12u 85u 288u 40u "Deletes what ${PRODUCT_NAME} made in these folders. Accounts you added in the app will need signing in again. Nothing else in these folders is touched, and your Claude Code, Codex and SSH folders are never touched."
     Pop $0
     ${If} $cccUnRemove == 1
       ${NSD_Check} $cccUnDrop
@@ -5293,7 +5293,7 @@
         ${ElseIf} ${Errors}
           DetailPrint "Windows could not set them all to be removed at the next restart, so some stay until they are removed by hand."
         ${ElseIf} ${RebootFlag}
-          DetailPrint "They are removed when Windows next restarts. Restart before you install AI Code Conductor in this folder again."
+          DetailPrint "They are removed when Windows next restarts. Restart before you install ${PRODUCT_NAME} in this folder again."
         ${Else}
           DetailPrint "Windows could not set them to be removed at the next restart, so they stay until they are removed by hand."
         ${EndIf}

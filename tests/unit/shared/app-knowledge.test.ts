@@ -2790,10 +2790,10 @@ describe('the 2.1.3-beta.9 sweep', () => {
     expect(k).toContain('The same goes for a copy running from a folder you choose on the folder page instead of the one the installer first shows.')
     expect(k).toContain('Workaround: quit AI Code Conductor before you run the installer for everyone.')
     // The box's own words (build/installer.nsh).
-    expect(k).toContain('an install for everyone into the same folder stops with Restart Windows before you install AI Code Conductor in this folder again, and installs nothing')
+    expect(k).toContain(`an install for everyone into the same folder stops with Restart Windows before you install ${APP_NAME} in this folder again, and installs nothing`)
     expect(k).toContain('Workaround: restart Windows, then run the installer again.')
     const nsh = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'build', 'installer.nsh'), 'utf8')
-    expect(nsh).toContain('"Restart Windows before you install AI Code Conductor in this folder again.')
+    expect(nsh).toContain('"Restart Windows before you install ${PRODUCT_NAME} in this folder again.')
   })
 
   it('the vision known issue applies to an update from 2.1.3-beta.8 or earlier, and later ones end the recorded browser at the next start (#727)', () => {
@@ -3665,7 +3665,7 @@ describe('the Feature Guide says what an uninstall removes and what stays on eac
     expect(p).not.toContain("If you chose Remove them and something of the app's could not be removed safely")
     const nshText = read('build', 'installer.nsh')
     expect(nshText).toContain('MessageBox MB_OK|MB_ICONINFORMATION "Some of your data was kept because it could not be removed safely:')
-    expect(nshText).toContain(`DetailPrint "Kept AI Code Conductor's settings in the registry, because a data or resources folder was left as it is, so a reinstall finds it again."`)
+    expect(nshText).toContain(`DetailPrint "Kept \${PRODUCT_NAME}'s settings in the registry, because a data or resources folder was left as it is, so a reinstall finds it again."`)
     // The CONFIG question it replaced is gone, here and in the uninstaller.
     expect(p).not.toContain('the uninstaller asks whether to remove that too')
     const nsh = read('build', 'installer.nsh')
