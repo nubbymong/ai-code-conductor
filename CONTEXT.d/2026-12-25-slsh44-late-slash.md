@@ -52,7 +52,7 @@ Change.
   text has come and gone, or nothing of it has moved for 15 s, and only then
   types the next one. A question or a key of the user's ends the look.
 - The same button pressed again while its text is still being typed is not sent
-  a second time.
+  a second time, unless another was pressed in between, which is on purpose.
 - The app types on a fresh read of the screen only, at rest as in a turn.
 - The log says "taken back" only where the key went and the composer read clear
   after it.

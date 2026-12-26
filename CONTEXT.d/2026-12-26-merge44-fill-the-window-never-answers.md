@@ -15,3 +15,9 @@
   through `clickOrRead`.
 - Tests only; the cause stays open (issue 816's class) and no app code changes.
   Unit tests were red first (`tests/unit/e2e-config-editor-presses.test.ts`).
+- The Settings card said the session helper holds every terminal on this
+  computer; it now names the three it does not (3f20545e6).
+- The forced splash check (`tests/e2e/splash-forced.spec.ts`) now reads the
+  splash's time from main's own clock, from its show to its close. It counted
+  from the page's first paint, which a slow runner draws later than main begins
+  to count (run 51887221973: 1,272 ms read, 1,400 expected). Test only.
