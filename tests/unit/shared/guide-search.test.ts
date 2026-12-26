@@ -96,6 +96,11 @@ describe('a question as a person types it', () => {
     if (GUIDE_WALKS[feature].steps.length) expect(hits[0].step, 'a feature with steps opens one').not.toBeNull()
     for (const hit of hits) expect(holdsAll(hit.name, question), `${hit.name} is left without all of the question`).toBe(true)
   })
+
+  // A word written whole counts for more than one that only starts another: without that, a later step is opened.
+  it('How do I start another session? opens the step where a session starts', () => {
+    expect(opens('How do I start another session?')).toEqual(['first-config', 'Press New, then Config'])
+  })
 })
 
 describe('a question no feature holds every word of', () => {
