@@ -239,6 +239,14 @@ describe('both sizes of the stage', () => {
     expect(B.faultsAt(apart, near).join()).toMatch(/at the small stage: "Foot" is not wholly inside/)
   })
 
+  // A view that may show the whole window (min 0) is under half the real size on the small stage, and the page shows it
+  // so, with everything in the picture. That is the view's own size, not one the page brought it down to.
+  it('a whole window view with no floor is no fault of the small stage', () => {
+    const all = { whole: { b: [0, 0, 1500, 940] as Box, min: 0 } }
+    const s = step({ view: ['whole'], acts: [{ do: 'wait' }], shows: [{ box: [1400, 900, 100, 40] as Box, name: 'Foot', in: ['before', 'after'] }] })
+    expect(B.faultsAt(s, all)).toEqual([])
+  })
+
   it('the large stage is judged by the view as it is picked, so a walk still says where to look', () => {
     const out = step({ acts: [press([1150, 300, 200, 30])] })
     expect(B.faultsAt(out, views).join()).toMatch(/^"Launch" is not wholly inside the picture/)

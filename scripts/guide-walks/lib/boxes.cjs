@@ -184,7 +184,8 @@ function ringsOf(step) {
 }
 
 /** What is wrong with a recorded step, or nothing. `held`: judged as the page holds it on a smaller stage (each view
- *  moved to what the step points at, down to half the real size), not by the view as it is picked. */
+ *  moved to what the step points at, down to half the real size), not by the view as it is picked. A view that is picked
+ *  smaller than that there (one that may show the whole window) stands at its own size. */
 function faultsOf(step, views, stage = STAGE, { held = false } = {}) {
   const moved = held ? stepViews(step, views, stage) : null
   const view = held ? moved && moved.view : pickView(step.view, views, stage)
@@ -223,7 +224,9 @@ function faultsOf(step, views, stage = STAGE, { held = false } = {}) {
     if (!seen(list.box, view)) faults.push(`the open list "${list.name}" is not wholly inside the picture`)
   }
   for (const [name, v] of used) {
-    if (v.s < least - 0.001 || v.s > SCALE.most + 0.001) faults.push(`the view ${name} is at size ${v.s.toFixed(2)}, not between ${least} and ${SCALE.most}`)
+    const picked = held && pickView([name], views, stage)
+    const floor = picked ? Math.min(least, picked.s) : least
+    if (v.s < floor - 0.001 || v.s > SCALE.most + 0.001) faults.push(`the view ${name} is at size ${v.s.toFixed(2)}, not between ${least} and ${SCALE.most}`)
   }
   // The pointer goes to each part pressed: it is in view, but where the step
   // cuts to another screen, or rests on the screen after.
