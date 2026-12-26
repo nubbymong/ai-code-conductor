@@ -14,7 +14,7 @@ function step(walk: GuideName, title: string): WalkStep {
 }
 
 /** What finds a part, short. */
-const named = (p: PartRef) => [p.testid ?? p.label ?? p.button ?? p.section ?? p.map, p.text].filter(Boolean).join(':')
+const named = (p: PartRef) => [p.testid ?? p.label ?? p.button ?? p.section ?? p.sketch ?? p.map, p.text].filter(Boolean).join(':')
 
 /** Each ring of a step, as the parts it goes round. */
 const rings = (s: WalkStep) => (s.shows ?? []).map((r) => [r, ...(r.with ?? [])].map(named))
@@ -77,6 +77,14 @@ describe('AI credits: a step is only true when what it says is on the screen', (
 describe('assistants: the last step says what the line holds', () => {
   it('names the account, the context, the model and the effort', () => {
     expect(step('assistants', 'Under a Claude Code session').says).toBe('The same line under a Claude Code session: its own account, context, model and effort.')
+  })
+})
+
+// The sentence names the rectangle and red. Without a ring of its own the step
+// ringed the drag's target, which is the whole drawing surface.
+describe('the Excalidraw walk: draw on it', () => {
+  it('rings the rectangle tool and the red pick, each alone, and not the drawing surface', () => {
+    expect(rings(step('excalidraw', 'Draw on it'))).toEqual([['rectangle'], ['red']])
   })
 })
 
