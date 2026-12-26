@@ -379,11 +379,37 @@ describe('the first setup\'s look at an assistant not answered for', () => {
     expect(h.discoveries()).toBe(1)
   })
 
-  it('never looks at one that is switched off, or while the saved settings cannot be read', async () => {
+  it('looks at one that is switched off too, whatever was chosen before, and still nothing else of it runs', async () => {
+    const h = await harness({ preference: { codex: 'off' }, firstSetupAsks: () => true })
+    const writes = h.port.writes
+    expect(await h.service.checkAgain('codex')).toMatchObject({ ok: true, installation: { discoveryState: 'found', preference: 'off' } })
+    expect(h.discoveries()).toBe(1)
+    for (const run of h.runs) expect(run.args).toContain('--version')
+    const runs = h.runs.length
+    const OFF = { ok: false, code: 'provider-disabled' }
+    expect(h.service.launchRefusal('codex')).toMatchObject({ code: 'provider-off' })
+    expect(await h.service.beginSetup({ providerId: 'codex', method: 'browser' })).toMatchObject(OFF)
+    expect(await h.service.probeExternalDefault({ providerId: 'codex' })).toMatchObject(OFF)
+    expect(await h.service.prepareLaunch({ kind: 'session', providerId: 'codex', ownerId: 's1' })).toMatchObject(OFF)
+    expect(h.runs.length).toBe(runs)
+    expect(h.port.writes).toBe(writes)
+  })
+
+  it('after the setup, one switched off is refused as switched off, and nothing of it is looked for', async () => {
+    const h = await harness({ preference: { codex: 'off' }, firstSetupAsks: () => false })
+    expect(await h.service.discover('codex')).toMatchObject({ ok: false, code: 'provider-disabled' })
+    expect(h.discoveries()).toBe(0)
+  })
+
+  it('never looks while the saved settings cannot be read, switched off or not', async () => {
     let readable = true
     let pref: ProviderPreference = 'off'
     const h = await harness({ preference: { codex: () => { if (!readable) throw new Error('unreadable'); return pref } }, firstSetupAsks: () => true })
+    // The saved value is read once, as off, before the file stops reading.
+    expect(h.service.preferenceOf('codex')).toBe('off')
+    readable = false
     expect(await h.service.discover('codex')).toMatchObject({ ok: false, code: 'provider-disabled' })
+    readable = true
     pref = 'undecided'
     expect(h.service.preferenceOf('codex')).toBe('undecided')
     readable = false

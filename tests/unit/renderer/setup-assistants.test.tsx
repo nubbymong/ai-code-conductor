@@ -367,6 +367,50 @@ describe.each<Id>(['claude', 'codex'])('the row of %s', (id) => {
   })
 })
 
+describe('an assistant that was switched off', () => {
+  const account = (id: Id, lastKnownAuthState: string) => ({ id: 'a1', providerId: id, identityId: 'i1', lifecycle: 'active', isProviderDefault: true, isReviewerDefault: false, authMethod: 'browser', providerLabel: 'jane@example.com', lastKnownAuthState, operationalState: 'ready', identityAssurance: 'user-asserted', realmLifecycle: 'active', external: false, unverified: false, legacyLinked: true })
+  /** Main keeps the switch, and the next snapshot says so. */
+  const keepsTheSwitch = () => {
+    let revision = 1
+    providerAccounts.setEnabled.mockImplementation((async (id: Id, enabled: boolean) => {
+      present[id] = { ...present[id], preference: enabled ? 'on' : 'off' }
+      act(() => { useProviderAccountsStore.getState().receive({ ...snapshot(), revision: ++revision } as never) })
+      return { ok: true }
+    }) as any)
+  }
+
+  it('shows what main found, and Add to PATH switches it on before anything is added', async () => {
+    present.codex = installation('codex', { preference: 'off' })
+    pathHint.codex = { kind: 'add-to-path', folder: '%USERPROFILE%\\bin' }
+    await open()
+    expect(state('codex')).toBe('nopath')
+    await press('assistant-action-codex')
+    expect(providerAccounts.setEnabled.mock.calls[0]).toEqual(['codex', true])
+    expect(providerAccounts.setEnabled.mock.invocationCallOrder[0]).toBeLessThan(providerAccounts.addToPath.mock.invocationCallOrder[0])
+  })
+
+  it('a switch-on main refuses adds nothing to PATH and says why', async () => {
+    present.codex = installation('codex', { preference: 'off' })
+    pathHint.codex = { kind: 'add-to-path', folder: '%USERPROFILE%\\bin' }
+    providerAccounts.setEnabled.mockImplementation(async () => ({ ok: false, code: 'internal', message: 'No.' }))
+    await open()
+    await press('assistant-action-codex')
+    expect(providerAccounts.addToPath).not.toHaveBeenCalled()
+    expect(text('assistant-note-codex')).toBe('No.')
+  })
+
+  it('has its account asked only once it is switched on, so a signed-in one is not shown as signed out', async () => {
+    present.claude = found('claude', { preference: 'off' })
+    accounts = [account('claude', 'unknown')]
+    keepsTheSwitch()
+    await open()
+    expect(providerAccounts.refreshStatus).not.toHaveBeenCalled()
+    expect(state('claude')).toBe('signin')
+    await press('assistant-action-claude')
+    expect(providerAccounts.refreshStatus).toHaveBeenCalledWith('a1')
+  })
+})
+
 describe('leaving page 1', () => {
   it('saves the ready ones on before the others off, then goes on', async () => {
     nowIs('codex', found('codex'))
