@@ -277,7 +277,7 @@ async function describe(page, t) {
   return {
     id,
     file: t.map ? element.files[0] : t.file || null,
-    // A session card has no test id of its own: it is found by the session it carries.
+    // A card is found by its session, and its place on the map comes from its test id.
     anchor: element ? element.anchor : own.length ? Object.fromEntries(own) : { attribute: 'data-session-id' },
     ...(t.session ? { session: t.session } : {}),
     ...(t.frame ? { insidePage: t.frame } : {}),
