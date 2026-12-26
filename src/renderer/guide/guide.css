@@ -67,7 +67,7 @@
 }
 
 /* The one ring a button of the guide leaves on the thing it went to (opens.ts). */
-.fg-found { position: fixed; z-index: 1000; box-sizing: border-box; border: 2px solid var(--accent); border-radius: 8px; box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 30%, transparent); pointer-events: none; }
+.fg-found { position: fixed; z-index: 40; box-sizing: border-box; border: 2px solid var(--accent); border-radius: 8px; box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 30%, transparent); pointer-events: none; }
 
 /* The field in the page's head (Field.tsx): Ask Conductor's box, of which the head shows the field alone; the answer
    stands under it, over the page. */
