@@ -112,6 +112,8 @@ beforeEach(() => {
   firstSetup.signIn.mockImplementation(async () => new Promise<any>(() => {}))
   firstSetup.runInstaller.mockImplementation(async () => ({ started: true }))
   providerAccounts.addToPath.mockImplementation(async () => ({ ok: true }))
+  providerAccounts.discover.mockImplementation(async (id: Id) => ({ ok: true, installation: { ...present[id], lastCheckedAt: ++clock }, pathHint: pathHint[id] }))
+  providerAccounts.refreshStatus.mockImplementation(async () => ({ ok: true, state: 'signed-in' }))
   providerAccounts.setEnabled.mockImplementation(async () => ({ ok: true }))
   onNext.mockClear()
   onSkip.mockClear()
@@ -516,5 +518,25 @@ describe('Skip for now', () => {
     expect(onSkip).toHaveBeenCalledTimes(1)
     expect(onNext).not.toHaveBeenCalled()
     expect(providerAccounts.setEnabled).not.toHaveBeenCalled()
+  })
+})
+
+describe('a look that failed', () => {
+  it.each<Id>(['claude', 'codex'])('says %s could not be checked and offers Try again, which looks again', async (id) => {
+    nowIs(id, installation(id, { discoveryState: 'unchecked' }))
+    let broken = true
+    providerAccounts.discover.mockImplementation((async (asked: Id) => (asked === id && broken
+      ? { ok: false, code: 'internal', message: 'That did not work; try again.' }
+      : { ok: true, installation: { ...present[asked], lastCheckedAt: ++clock }, pathHint: pathHint[asked] })) as any)
+    await open()
+    expect(state(id)).toBe('unchecked')
+    expect(text(`assistant-version-${id}`)).toBe('Could not be checked')
+    expect(text(`assistant-note-${id}`)).toBe('That did not work; try again.')
+    expect(text(`assistant-action-${id}`)).toBe('Try again')
+    broken = false
+    nowIs(id, found(id))
+    await press(`assistant-action-${id}`)
+    expect(state(id)).toBe('signin')
+    expect(get(`assistant-note-${id}`)).toBeNull()
   })
 })
