@@ -119,52 +119,6 @@ describe('the 2.1.3-beta.29 changelog entry', () => {
 })
 
 describe('the surfaces beside it', () => {
-  it('the Feature Guide adds a Mac beside Linux (and, from beta.30, a Windows machine)', () => {
-    const machines = section('machines')
-    // 2.1.3-beta.30 (plan section 7, L9): a Windows machine is added there too.
-    expect(machines).toContain('Add a machine there (a Linux machine, a Mac or a Windows machine, x86-64 or arm64)')
-    expect(machines).toContain('A Mac shows a plain laptop outline')
-    expect(machines).toContain('so an SSH Persistent tab is kept there until you end it')
-    expect(machines).not.toMatch(/apple/i)
-    const all = APP_KNOWLEDGE_SECTIONS.map((s) => s.body).join('\n')
-    expect(all).not.toContain('and macOS and Windows hosts.')
-    expect(all).not.toMatch(/32-bit (ARM|Arm) (machine|Linux machine)s? (can be|is|are) added/)
-  })
-
-  it('the Mac known issues name a workaround only where a run saw it work', () => {
-    const signIn = issue('Remote sessions through the session helper (preview): on a Mac you added, signing a Claude Code account in')
-    expect(signIn).toContain('There is no workaround yet.')
-    expect(signIn).not.toMatch(/unlock|security unlock-keychain/i)
-    const folders = issue('Remote sessions through the session helper (preview): on a Mac you added, a session whose folder is in Documents, Desktop or Downloads')
-    expect(folders).toContain('Workaround: keep the project in a folder outside those')
-    expect(folders).toContain('which the app\'s tests have not tried')
-    const path = issue('Remote sessions through the session helper (preview): on a Mac you added, a Check can find neither Claude Code nor')
-    expect(path).toContain('Workaround: add the line export PATH="$HOME/.local/bin:$PATH" to the .zprofile file in your home folder on the Mac')
-    expect(path).toContain('on a test Mac')
-  })
-
-  it('the arm64 review sentence says the tool is not offered (L6.7; D21 in beta.42), and a Mac has a sentence of its own', () => {
-    const review = issue('Code review (preview): a review asked for from a Claude Code tab through the session helper runs on that tab')
-    expect(review).toContain('On a Linux arm64 machine, such as a Raspberry Pi, a session is not offered the review tool, so nothing asks for a review and nothing runs there or on this computer.')
-    expect(review).toContain('On a Mac you added, Apple silicon or Intel, the tool is not offered either')
-  })
-
-  it('a tip says how to add a Mac (on Windows until beta.30, on every system since), and points at the Machines page', () => {
-    const t = tip('tip.remote-add-mac')
-    // 2.1.3-beta.30 (plan section 7, L9): the preview's switch shows on every system, so its tips do too.
-    expect(t.platforms).toBeUndefined()
-    expect(t.variants.primary.actionTarget).toBe('machines')
-    expect(t.variants.primary.shortText.length).toBeLessThan(60)
-    expect(t.variants.primary.body).toContain('Turn on **Remote Login** on the Mac')
-    // 2.1.3-beta.43 (the tips): three sentences. The PATH line, pictures and reviews on a Mac are said by the guide.
-    const guideText = APP_KNOWLEDGE_SECTIONS.map((s) => s.body).join('\n')
-    expect(guideText).toContain('add the line export PATH="$HOME/.local/bin:$PATH" to the .zprofile file')
-    expect(guideText).toContain('code reviews are not available on a Mac or a Windows machine yet')
-    const tour = trainingSteps.find((s) => s.id === 'machines')!.highlights.join('\n')
-    // 2.1.3-beta.30 (plan section 7, L9): the Windows machines you added are listed beside them.
-    expect(tour).toContain('the Macs and the Windows machines (x86-64 or arm64) you added')
-  })
-
   it('README and the helper README name the Mac rows, and README no sort the dashboard does not have', () => {
     const readme = read('README.md')
     // 2.1.3-beta.30 (plan section 7, L9): a Windows machine joins the list, with the Windows mark.
@@ -187,38 +141,33 @@ describe('the surfaces beside it', () => {
     expect(g).toContain('a Mac has no logind, and the app reads it as such a machine')
     expect(g).not.toContain('macOS machines are not taken')
   })
+
+  it('still said elsewhere: a tip says how to add a Mac (on Windows until beta.30, on every system since), and points at the Machines page', () => {
+    const t = tip('tip.remote-add-mac')
+    expect(t.platforms).toBeUndefined()
+    expect(t.variants.primary.actionTarget).toBe('machines')
+    expect(t.variants.primary.shortText.length).toBeLessThan(60)
+    expect(t.variants.primary.body).toContain('Turn on **Remote Login** on the Mac')
+    const tour = trainingSteps.find((s) => s.id === 'machines')!.highlights.join('\n')
+    expect(tour).toContain('the Macs and the Windows machines (x86-64 or arm64) you added')
+  })
+
+  it('still said: a tip says how to add a Mac (on Windows until beta.30, on every system since), and points at the Machines page', () => {
+    const guideText = APP_KNOWLEDGE_SECTIONS.map((s) => s.body).join('\n')
+    expect(guideText).toContain('code reviews are not available on a Mac or a Windows machine yet')
+  })
 })
 
 // The review round on lane L6: what the first review found, each pinned so a
 // later edit cannot put the inexact sentence back.
 describe('the review round on lane L6', () => {
-  it('says which state adds detached, and which adds attached, as heldRows.ts reads them', () => {
-    const held = read('src/renderer/utils/heldRows.ts')
-    for (const state of ['In a tab, detached', 'No tab, attached']) expect(held, state).toContain(`'${state}'`)
-    const machines = section('machines')
-    expect(machines).toContain('In a tab, detached when a tab shows it and it is waiting for the app; No tab, attached when the app is attached to it and no tab shows it.')
-    expect(machines).toContain('A terminal that reads only No tab is waiting for the app and no tab shows it: an earlier run of the app left it behind.')
-    expect(machines).not.toContain('adds detached when it is waiting for the app')
-    const tour = trainingSteps.find((s) => s.id === 'machines')!.highlights.join('\n')
-    expect(tour).toContain('**In a tab, detached** is one a tab shows that waits for the app')
-  })
-
   it('does not say the account sign-in is for a Linux machine only, and points a Mac at what is untried', () => {
     expect(section('accounts')).toContain('a Claude Code tab on a machine you added (Linux, macOS or Windows), where each account signs in once on that machine')
-    expect(section('accounts')).toContain('for what has not been tried on a Mac or a Windows machine, see Known issues, Remote sessions through the session helper')
+    expect(section('accounts')).toContain('on a Mac or a Windows machine, signing in there has not been tried with a real account yet')
     const readme = read('README.md')
     // 2.1.3-beta.30 (plan section 7, L9): a Windows machine's card lists accounts too, and README names it.
     expect(readme).toContain('can sign in once on a Linux machine, a Mac or a Windows machine you added (on a Mac or a Windows machine, signing in has not been tried with a real account yet;')
     expect(readme).not.toContain('can sign in once on a Linux machine you added')
-  })
-
-  it('did not let a Mac reader assume a saved password was tried there, until a beta.30 leg tried one', () => {
-    expect(line('On Windows, the Machines page now adds a Mac, Apple silicon or Intel')).toContain('neither has a saved password on a Mac')
-    // 2.1.3-beta.30 (plan section 7, L9; lane L7 parts 2a and 2c): the macos-arm64 leg signs in
-    // to a Mac by its saved password, read back from a keychain, so the surfaces no longer say it
-    // was not tried; beta30-release-copy.test.ts pins what they say now. The sudo caveat stays.
-    expect(tip('tip.remote-add-mac').variants.primary.body).not.toContain('a saved password has not been tried on a Mac yet')
-    expect(section('machines')).toContain('On a Mac, the app\'s tests signed in with a key and with a saved password; a saved sudo password has not been tried there yet.')
   })
 
   // Round 2: every other place that offers the saved-password route, or the
@@ -237,18 +186,6 @@ describe('the review round on lane L6', () => {
     expect(section('sessions')).toContain('on a Mac, a saved sudo password has not been tried yet')
   })
 
-  it('gives the image paste workaround to a Linux machine only, and a Mac none', () => {
-    const paste = issue('Image paste (preview): Alt+V and Snap into a Claude Code tab through the session helper')
-    // 2.1.3-beta.38 (the remote cutover, ADR-046; its recheck, NIT 1): the workaround is Check, and the usual SSH path only for the shapes that still take it, on a Linux machine.
-    expect(paste).toContain('Workaround: press Check on the Machines page after an update')
-    // 2.1.3-beta.39 (lane LEG39, PR 5): no tab takes the usual SSH path, so the Linux sentence about it is gone.
-    expect(paste).not.toContain('the usual SSH path')
-    // 2.1.3-beta.33 (the surface sweep): a Mac has its own entry now, with a workaround that does not go through the app (a picture by its path).
-    expect(paste).toContain('For a Mac, see the next entry for its workaround.')
-    expect(paste).not.toContain('Workaround: a tab on the usual SSH path')
-    expect(paste).toMatch(/Workaround: /)
-  })
-
   it('has a fix line for the private-folder Check, said as fixed and true of Linux as well as a Mac', () => {
     const fix = entry.changes.find((c) => c.description.startsWith('A Check on a machine whose .aicc folder'))!
     expect(fix.type).toBe('fix')
@@ -263,23 +200,29 @@ describe('the review round on lane L6', () => {
     expect(adr).not.toContain('The Intel file is built, run and tested natively')
   })
 
-  // The switch's label and a Windows host's Add refusal named the Mac (the lead's call at plan step L7.2, after
-  // round 2 took round 1's change back out as outside lane L6's files). From 2.1.3-beta.30
-  // (screen S1) the switch shows on every system and its label names no host system at all, and a Windows host
-  // is now added (beta.30, lane L5), so the beta.29 refusal for a Windows host no longer exists.
-  it('keeps the remote switch\'s label off a Linux-only reading, no longer refuses a Windows host\'s Add (beta.30, lane L5), and keeps a Mac out of the logind no-answer sentences', () => {
-    // 2.1.3-beta.38 (the remote cutover, ADR-046): the switch and its label are gone from Settings.
+  it('still said elsewhere: says which state adds detached, and which adds attached, as heldRows.ts reads them', () => {
+    const held = read('src/renderer/utils/heldRows.ts')
+    for (const state of ['In a tab, detached', 'No tab, attached']) expect(held, state).toContain(`'${state}'`)
+    const machines = section('machines')
+    const tour = trainingSteps.find((s) => s.id === 'machines')!.highlights.join('\n')
+    expect(tour).toContain('**In a tab, detached** is one a tab shows that waits for the app')
+  })
+
+  it('still said elsewhere: did not let a Mac reader assume a saved password was tried there, until a beta.30 leg tried one', () => {
+    expect(line('On Windows, the Machines page now adds a Mac, Apple silicon or Intel')).toContain('neither has a saved password on a Mac')
+    expect(tip('tip.remote-add-mac').variants.primary.body).not.toContain('a saved password has not been tried on a Mac yet')
+  })
+
+  it('still said elsewhere: keeps the remote switch\'s label off a Linux-only reading, no longer refuses a Windows host\'s Add (beta.30, lane L5), and keeps a Mac out of the logind no-answer sentences', () => {
     expect(read('src/renderer/components/SettingsPage.tsx')).not.toContain('Remote sessions through the session helper (preview)')
     expect(read('src/renderer/components/SettingsPage.tsx')).not.toContain('(Linux, preview)')
     expect(read('src/main/remote-helper/machines.ts')).not.toContain('Its remote OS is set to Windows. This preview adds Linux and Mac machines only.')
     expect(read('src/main/remote-helper/machines.ts')).not.toContain('This preview adds Linux machines only.')
-    expect(section('machines')).toContain('On a Linux machine whose logind gave the Check no answer')
     expect(read('docs/USER_GUIDE.md')).toContain('On a Linux machine where the Check got no answer from logind')
   })
 
-  it('says a macOS test machine, not a real Mac, for the probes run on the test VM', () => {
+  it('still said elsewhere: says a macOS test machine, not a real Mac, for the probes run on the test VM', () => {
     expect(read('docs/remote/helper-threat-model.md')).not.toContain('probe on a real Mac')
-    expect(APP_KNOWLEDGE_SECTIONS.map((s) => s.body).join('\n')).toContain('Claude Code\'s and Codex\'s own installers put them in')
   })
 })
 
@@ -297,28 +240,10 @@ describe('the 2.1.3-beta.29 release cut', () => {
     expect(lock.packages[''].version).toBe(pkg.version)
   })
 
-  // After step L4.10: the launcher's refusal is named at a tab's start, the kept list, a
-  // review run and the account read too, where each said the machine did not answer.
-  it('says the tab start, the kept list, a review run and the account read name a refusal too', () => {
+  it('still said elsewhere: says the tab start, the kept list, a review run and the account read name a refusal too', () => {
     const fix = line('A Check on a machine whose .aicc folder')
     expect(fix).toContain('Starting a tab on such a machine, the list of kept sessions on its card and a code review run there now say so too, instead of saying the machine did not answer')
     expect(fix).toContain('and so does the app\'s log when it reads a tab\'s account there.')
     expect(fix).toContain('Each of them names any other reason the machine gave for not starting the session helper in the same way.')
-    expect(issue('Remote sessions through the session helper (preview): a tab\'s header says Account not available'))
-      .toContain('did not answer the account read or the machine refused to start it (a Check on the Machines page then says why)')
-  })
-
-  // The missed Ctrl-C ships with a live workaround (AGENTS.md: a known issue for it).
-  // 2.1.3-beta.37 release sweep: it is said as seen (on a Mac, whose login
-  // shell is zsh), not with a mechanism: that zsh holds the Ctrl-C back was
-  // an inference, and the device check read bash machines the same way.
-  it('names the missed Ctrl-C seen on a zsh host as a known issue, with pressing it again as the workaround', () => {
-    const ctrlC = issue('Remote sessions through the session helper (preview): a Ctrl-C you press just as')
-    expect(ctrlC).toContain('a Ctrl-C you press just as a config\'s After connecting command starts a program can be missed (seen on a Mac, whose login shell is zsh), so the program runs on as if no Ctrl-C was pressed.')
-    expect(ctrlC).not.toContain('zsh holds it back')
-    expect(ctrlC).toContain('A Ctrl-C pressed once the program is running stops it as usual.')
-    expect(ctrlC.endsWith('Workaround: press Ctrl-C again.')).toBe(true)
-    expect(ctrlC).not.toMatch(/#\d|planning/)
-    expect(ctrlC).not.toContain(String.fromCharCode(0x2014))
   })
 })

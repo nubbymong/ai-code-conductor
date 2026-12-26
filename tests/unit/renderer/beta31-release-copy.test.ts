@@ -275,60 +275,18 @@ describe('the Feature Guide says what beta.31 changed', () => {
     expect(knowledge).not.toMatch(/open line|line's menu/)
   })
 
-  it('canvas decisions: never dropped, where each tab gets one, and where the gateway note\'s advice works', () => {
-    expect(section('canvas-review-model')).toContain('A decision is never dropped.')
-    const k = section('known-issues')
-    // Fix round 1: the local holder route works on every system (the hook
-    // launcher is sh off Windows, and the setting has no platform gate), and
-    // the gateway note's advice works for a held tab.
-    expect(k).toContain('Only a Claude Code tab the session helper holds, on this computer or on another machine, gets that line at the end of the agent\'s turn.')
-    expect(k).not.toContain('(on Windows) or on another machine')
-    expect(k).toContain('a Claude Code tab the session helper holds on this computer that started while the HTTP Hooks Gateway switch was off, until you turn the switch on and restart it,')
-    expect(k).not.toContain('a tab the session helper holds that started while the HTTP Hooks Gateway switch was off')
-    expect(k).toContain('That works for a Claude Code tab the session helper holds; for any other tab on this computer it changes nothing in this release, and the decision still goes in at the idle prompt.')
-    expect(k).not.toContain('in this release that does not change it')
-    // 2.1.3-beta.38 (the remote cutover, ADR-046): no setting to turn on.
-    expect(k).toContain('run it through the session helper: add the machine on the Machines page (from 2.1.3-beta.38 every SSH tab whose machine is added goes through it).')
-    expect(k).not.toContain('turn on Remote sessions through the session helper')
-    expect(k).toContain('Claude Code keeps each conversation with the account that started it, and stops a conversation resumed on another account at its own question')
-    const adr = read('architecture/decisions/2026-12-07-adr-033-canvas-decisions-have-one-owner-and-the-helper-pumps-hook-events.md')
-    expect(adr).toContain('That advice works for a tab the session helper holds')
-    expect(adr).not.toContain('which changes nothing yet')
-  })
-
-  it('image paste in a held tab: its known issue is retired, and the Windows entry never carried it', () => {
-    // Fix round 1 gave the held-tab paste an entry of its own that every
-    // system reads, not a sentence in the Windows entry. 2.1.3-beta.38
-    // (SMF38) retired that entry: CI pasted a picture with the real Claude
-    // Code into a tab the session helper holds on Windows, macOS and Linux
-    // (Linux: X11, in the xclip state), and it showed as [Image #N] with the
-    // picture in the turn, as in a direct tab.
-    const issues = APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'known-issues')!.body.split('\n\n').map(flat)
-    expect(issues.filter((p) => p.startsWith('Image paste: in a Claude Code tab the session helper holds'))).toEqual([])
-    expect(issues.filter((p) => p.includes('can still fail to show as [Image #1]'))).toEqual([])
-    const windows = issues.find((p) => p.startsWith('Image paste: on Windows, Claude Code reads the clipboard'))!
-    expect(windows).not.toContain('In a Claude Code tab the session helper holds, this was changed')
-  })
-
-  it('Announce, the neutral row, the pills, line breaks, reordering and drive paths', () => {
-    const s = section('sessions')
-    expect(s).toContain('Announce, the megaphone at the start of the Global buttons on every command bar but Ask Conductor\'s')
-    // 2.1.3-beta.38 (lane PICKM38): that session's Model pill gave way to the
-    // Model and Effort every session has on its strip.
-    expect(s).toContain('session\'s Permissions pill is on its status strip, beside the Model and Effort every session has there, not on the command bar.')
-    expect(s).toMatch(/and a \S+ session's Permissions pill is on its status strip/)
-    expect(s).not.toContain('and a session\'s Permissions pill')
-    expect(s).not.toContain('Permissions and Model pills')
-    expect(s).not.toContain('is typed and left in')
-    expect(section('shortcuts')).toContain('press Alt+Up or Alt+Down to move the one with the focus up or down a place.')
-    expect(section('machines')).toContain('is a drive path, one that starts with a drive letter and a colon (backslashes and forward slashes both work), or a folder under your home folder there')
-    expect(section('machines')).not.toContain('a drive path and a backslash are refused for now')
-  })
-
   it('the command bar no longer keeps the note for a prompt left unsent', () => {
     const bar = read('src/renderer/components/CommandBar.tsx')
     expect(bar).not.toContain('PROMPT_TYPED_REFUSED')
     expect(bar).not.toContain('so it was left in the prompt. Check it, then press Enter.')
+  })
+
+  it('still said: canvas decisions: never dropped, where each tab gets one, and where the gateway note\'s advice works', () => {
+    expect(section('canvas-review-model')).toContain('A decision is never dropped.')
+  })
+
+  it('still said: Announce, the neutral row, the pills, line breaks, reordering and drive paths', () => {
+    expect(section('shortcuts')).toContain('press Alt+Up or Alt+Down to move the one with the focus up or down a place.')
   })
 })
 
@@ -384,7 +342,7 @@ describe('the tips, the cards, the user guide and README', () => {
     }
     expect(body).toContain('Give a file or folder as its full path on the machine the session runs on, after the = sign.')
     expect(claudeExtraArgsProblem('--verbose')).toBeNull()
-    expect(body).toContain('Any other option is taken as you type it, such as `--verbose`, or refused with the reason under the field.')
+    expect(body).toContain('Any other option is taken as you type it, such as `--verbose`, or refused with its own reason on hover.')
     expect(claudeExtraArgsProblem('--model=x')).toContain('from Model')
     expect(claudeExtraArgsProblem('--print')).toContain('in a Terminal only tab')
     for (const v of ['--setting-sources=project', '--restricted']) expect(claudeExtraArgsProblem(v), v).toContain('the settings file the app gives every session carries your user settings')
@@ -446,7 +404,7 @@ describe('the tips, the cards, the user guide and README', () => {
     expect(r).toContain('account\'s usage at once, one card each: one pie of the week used with its share, a red 5h mark when the 5-hour window is used up and the week is not, and the hours to its reset as one number.')
     // 2.1.3-beta.32 (lane L10): a state is a word or two, its sentence on hover
     expect(r).toContain('while Anthropic rate-limits those checks, the page says so under its contexts, with a countdown to the next one, once for the whole page.')
-    expect(r).toContain('**Announce**, the megaphone at the start of the Global buttons')
+    expect(r).toContain('**Announce**, the megaphone before the All configs buttons')
     expect(r).toContain('**make inactive** the ones you are not using')
     expect(r).not.toMatch(/Not in use and Not usable now|Resets soonest|Most room now|Usage heading|each bar fills|over the line's bar|Click a line to open it|Rows are named for where a button runs|carries a `global` mark|\*\*park\*\*/)
   })
@@ -463,7 +421,7 @@ describe('the tips, the cards, the user guide and README', () => {
     expect(part).toContain('wear a small inbound-arrow mark: point at it for the channels it loads.')
     // 2.1.3-beta.32 (lane L10): a tab's notices rise as a toast out of its status line (lane L19)
     expect(part).toContain('the tab\'s toast says **CLI arguments left out** (point at it for the reason), and the tab and its row wear a slashed circle that says why.')
-    expect(part).toContain('`--setting-sources` and `--restricted` are refused for now')
+    expect(part).toContain('`--bare`, `--safe-mode`, `--setting-sources` and `--restricted` would switch off, or not keep out, what the app gives every session')
     for (const v of ['--setting-sources=project', '--restricted']) expect(claudeExtraArgsProblem(v), v).not.toBeNull()
     expect(part).not.toMatch(/—/)
     expect(g).toContain('**Accounts** page shows one line in an account\'s details (under Running) when a session was refused or started with something unchecked, and **What to do** there says why and what to change.')

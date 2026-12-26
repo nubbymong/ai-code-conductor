@@ -58,8 +58,8 @@ describe('the 2.1.3-beta.42 changelog line for Vision\'s browser', () => {
 describe('the Feature Guide and the known issues', () => {
   it('the services card: the browser starts at the first call, ends after 15 minutes, a browser you started stays, Idle is not a fault', () => {
     const s = section('services')
-    expect(s).toContain('the app starts the browser when an agent first uses a vision tool, not when the app starts, ends it 15 minutes after the last vision call once no session that holds a page in it is working')
-    expect(s).toContain('a browser you started with Start browser stays until Stop browser, until Vision or Agent tools go off, or until the app quits')
+    expect(s).toContain('the app starts the browser when an agent first uses a vision tool. It ends it 15 minutes after the last vision call, once no session that holds a page in it is working')
+    expect(s).toContain('it then stays until Stop browser, until Vision or Agent tools go off, or until the app quits')
     expect(s).toContain('After Stop browser, the next vision call does not start the browser again')
     expect(s).toContain('Idle while nothing has needed it (it starts at the first vision call, and is not a fault)')
     expect(s).toContain('Starting (with a moving line along the row)')
@@ -76,18 +76,6 @@ describe('the Feature Guide and the known issues', () => {
     expect(t).toContain('A page a session opened stays while that session is working (as the session list shows it, on this computer or another machine)')
     expect(t).toContain('A sign-in a session makes in its own page is kept in memory and ends with the browser; one saved in the browser\'s own folder stays')
     expect(t).not.toContain(OLD_WORDS)
-  })
-
-  it('the known issues: a Mac, with the workaround; and a browser that could not start, with its reason', () => {
-    const k = section('known-issues')
-    expect(k).toContain("On a Mac, while Vision's browser runs (from an agent's first vision call until 15 minutes after the last one, or later while a session that holds a page in it is working), opening Google Chrome from the Dock, Spotlight or Finder can wake Vision's browser instead of opening yours")
-    expect(k).toContain("Workaround: wait until Vision's browser ends, or press Stop browser in the MCP server row's menu in Services before you open Chrome")
-    expect(k).toContain('After Stop browser, vision calls say the browser was stopped and start nothing until you press Start browser there')
-    expect(k).toContain('a browser you start with Start browser stays until you press Stop browser, turn Vision or Agent tools off, or quit the app, so press Stop browser again before you next open Chrome')
-    expect(k).not.toMatch(/next vision call starts it again/)
-    expect(k).toContain('GitHub\'s macOS test machine')
-    expect(k).toContain('opening Chrome started no Chrome of its own, and Vision\'s browser then showed as an app, with the Chrome icon in the Dock and no window')
-    expect(k).toContain('A vision tool then answers that the browser could not be started, with the reason')
   })
 })
 

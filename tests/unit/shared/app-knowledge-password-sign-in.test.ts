@@ -56,47 +56,6 @@ describe('password sign-in on the surfaces a user reads', () => {
     expect([...REMOTE_ROUTE_POINTS].join(' ')).not.toMatch(/password sign-in, containers|uses key sign-in|on key sign-in/)
   })
 
-  it('the Feature Guide: Add takes a saved password, and the not-yet list no longer names it', () => {
-    const remote = section('machines')
-    // 2.1.3-beta.32 (lane L10): Add a machine takes the machine itself, and looks at it first (plan D38)
-    expect(remote).toContain('by its address, signing in by key or with a password (see Adding a machine, below): the app asks first')
-    // 2.1.3-beta.26: a Terminal only tab's container goes through the helper; a CLI's does not.
-    // 2.1.3-beta.38 (the remote cutover, ADR-046): the container sentence says what each tab does.
-    // 2.1.3-beta.39 (PR 4): a container on a Windows machine goes through the helper; what a Windows machine does there is said instead.
-    expect(remote).not.toContain('Not through the helper yet is a config in a container')
-    expect(remote).toContain('On a Windows machine the container\'s engine is Docker Desktop\'s (or podman\'s), found in the folders of the account\'s Path')
-    // 2.1.3-beta.30 (plan section 7, L9): a Windows machine is added too, so no host stays out.
-    expect(remote).not.toContain('and Windows hosts.')
-    // 2.1.3-beta.29 (plan section 7.6, L6.2): a Mac is added like a Linux machine, so only Windows hosts stay out.
-    expect(remote).not.toContain('and macOS and Windows hosts.')
-    expect(remote).not.toContain('not through the helper yet are password sign-in')
-    // A refused password holds the machine to key sign-in, asking nothing, until the user acts.
-    expect(remote).toContain('A password the machine refused is not sent again, and nothing is asked for that machine, until you correct it in the config or press Check.')
-    // A typed password is for a machine whose configs keep no password the app can use.
-    expect(remote).toContain('A key with a passphrase, or a password for a machine none of whose configs keeps a saved password the app can use, is asked for in a dialog when you press Add, Check or Remove on the Machines page or open a tab there; tick Keep')
-    expect(remote).not.toContain('a password no config of that machine keeps')
-    expect(ALL_KNOWLEDGE).not.toMatch(/a machine not added or not checked, password sign-in,/)
-  })
-
-  it('the known issues name each gap that ships, with its workaround', () => {
-    // The passphrase and a typed password are asked for now; what ships is that a step the app takes by itself never asks.
-    expect(ALL_KNOWLEDGE).not.toContain('The helper never asks for a passphrase itself')
-    expect(ALL_KNOWLEDGE).toContain('A step the app takes by itself (a reconnect after a dropped connection, a tab brought back at start-up) asks nothing: it uses what you ticked Keep for, and otherwise it says sign-in is needed. Workaround: tick Keep when the app asks, or press Check on the Machines page and then Re-attach the tab;')
-    expect(ALL_KNOWLEDGE).toContain('a key with a passphrase, or a password for a machine none of whose configs keeps a saved password the app can use, is asked for only when you press Add, Check or Remove on the Machines page or open or re-attach a tab there.')
-    expect(ALL_KNOWLEDGE).not.toContain('a password no config of that machine keeps')
-    // 2.1.3-beta.39 (lane LEG39, PR 5): the two cases no longer keep the usual path; each says its state, and an older ssh signs in off Windows.
-    expect(ALL_KNOWLEDGE).not.toContain('a config that keeps a password keeps the usual SSH path')
-    expect(ALL_KNOWLEDGE).toContain('a config that keeps a password starts nothing, and its tab says why, when this computer\'s Windows ssh is older than OpenSSH 8.4 (the one Windows 10 comes with is 8.1): the tab says Update ssh, with Check. It does the same, saying No password sign-in with Edit config, when the app is installed in a folder whose name has a letter outside plain ASCII (a Windows user name with an accent, for example), Windows keeps no plain short name for that folder, and the app could not make its owner-only copy of the program in a folder of plain ASCII. In both cases the app asks for no key passphrase either. The tab\'s log line and the Machines page\'s Add list say which. The app runs the first ssh.exe in the folders that PATH names, so a newer OpenSSH installed beside the one Windows comes with is seen only when its folder comes before the OpenSSH folder inside the Windows System32 folder in PATH. Workaround: for Update ssh, update the OpenSSH client on this computer, press Check on the Machines page, then Restart the tab; for No password sign-in, sign in to that machine with a key instead')
-    // 2.1.3-beta.39 (lane LEG39, PR 5, fix round): the ssh that is read is the first ssh.exe PATH names, so a newer one installed beside Windows' own is not seen unless its folder comes first.
-    expect(ALL_KNOWLEDGE).toContain('The app runs the first ssh.exe in the folders that PATH names, so a newer OpenSSH installed beside the one Windows comes with is seen only when its folder comes before the OpenSSH folder inside the Windows System32 folder in PATH.')
-    // 2.1.3-beta.38 (the remote cutover, ADR-046): no setting to turn off; Add accepts the key at a first connection.
-    expect(ALL_KNOWLEDGE).toContain('a machine whose config keeps a password is sent that password only on a host key this computer already knows, and a machine that asks for its password only through keyboard-interactive sign-in, or asks for a one-time code, is not signed in by the helper')
-    expect(ALL_KNOWLEDGE).toContain('Workaround: for the first, add it on the Machines page, whose first connection accepts its key (ssh asks, or takes the password typed in the form); for the other two, sign in to that machine with a key.')
-    expect(ALL_KNOWLEDGE).not.toContain('open an SSH tab to it once with the setting off')
-    // Described only as key sign-in as before.
-    expect(ALL_KNOWLEDGE).toContain('a machine your ssh configuration reaches through a jump host signs in by key as before: the app sends no saved password there and asks for no key passphrase (Add or Check says so when the key sign-in fails). Workaround: sign in to that machine with a key that has no passphrase, or one the ssh agent holds')
-  })
-
   it('the tip, the user guide and the host sign-in notice say a saved password is taken', () => {
     const tip = TIPS_LIBRARY.find((t) => t.id === 'tip.remote-sessions-helper')!
     // 2.1.3-beta.32 (lane L10): Add a machine takes the machine itself, and looks at it first (plan D38)

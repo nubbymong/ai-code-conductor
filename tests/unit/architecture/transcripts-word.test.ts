@@ -165,9 +165,9 @@ const ALLOWED: Record<string, Array<[string, string]>> = {
   'src/renderer/training-steps.ts': [['watch logs', 'a user\'s own logs, watched in a side shell'], ['called Logs before 2.1.3', OLD_NAME], ['called Logging before 2.1.3', OLD_NAME]],
   'src/shared/app-knowledge.ts': [
     ['sign-in log', 'an assistant\'s own log file'], ['its session log', 'an assistant\'s own log file'],
-    ['called Logs before 2.1.3', OLD_NAME], ['called Logging before 2.1.3', OLD_NAME], ['Open logs', MENU],
-    ['logs nothing from it', 'the verb: the app writes nothing of it to its log'], ['now logs the rule', 'the verb: the app writes it to its own log'],
-    ['sessions and logs from before', OWN], ['(sessions, logs, CONFIG', OWN], ['sessions, logs and resources folders', OWN],
+    ['called Logging in older versions', OLD_NAME], ['Open logs', MENU],
+    ['logs nothing from it', 'the verb: the app writes nothing of it to its log'],
+    ['sessions and logs from before', OWN], ['(sessions, logs, CONFIG', OWN],
   ],
   'docs/USER_GUIDE.md': [['logs nothing from it', 'the verb: the app writes nothing of it to its log'], ['sessions and logs from before', OWN], ['`logs`, `CONFIG`', OWN], ['called Logs before 2.1.3', OLD_NAME], ['called Logging before 2.1.3', OLD_NAME]],
   'README.md': [['called Logs before 2.1.3', OLD_NAME]],

@@ -38,7 +38,7 @@ describe('the Feature Guide on a session\'s name', () => {
   it('a name given to the tab reaches Claude Code at the next start; the resumed conversation that may keep its own name is said as not checked', () => {
     const s = nameSentences()
     expect(s).toContain('so a name you give the tab reaches it at the next start;')
-    expect(s).toContain('after you rename a tab in the app, a conversation Claude Code resumes may keep the name it already holds (not checked yet), and then a /rename in that run does not reach the tab.')
+    expect(s).toContain('after you rename a tab in the app, a conversation Claude Code resumes may keep the name it already holds, and then a /rename in that run does not reach the tab.')
     expect(s).not.toContain('reaches it at the next Restart')
   })
 

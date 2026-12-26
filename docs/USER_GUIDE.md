@@ -105,16 +105,16 @@ instance of it. You can run many sessions from the same config.
 - **The header bar** (below the tabs) shows the active session's name, working
   directory, and — if the repo is wired to GitHub — the repo + connection state.
 - **One remote path (from 2.1.3-beta.38).** Every SSH tab runs through the
-  session helper on its machine (a preview, in the app on every system), with
-  no setting for it and no old path to choose. A tab that cannot start starts
-  nothing and says its state on the tab, with the one action that mends it:
-  *Needs helper*, with *Install*, when its machine is not added (Install opens
-  *Add a machine* on the Machines page, filled from the tab's config; nothing
-  connects until you press Add, and nothing is installed until you agree);
-  *Not checked*, with *Check*; *Helper update failed*, with *Retry*; *No
-  helper build*; *Saved password not usable* or *Runtime not valid*, with
-  *Edit config*; *Launch not made*, with *Check*. Point at the tab's toast for
-  the whole reason. From 2.1.3-beta.39 no tab takes the usual SSH path any more:
+  session helper on its machine, in the app on every system, with no setting
+  for it and no old path to choose. A tab that cannot start starts nothing and
+  says its state in its terminal and its toast, with the one action that mends
+  it on the toast's button; point at the toast for the whole reason. *Needs
+  helper*, with *Install*: its machine is not added; Install opens *Add a
+  machine*, filled from the tab's config, and nothing is installed until you
+  agree. *Not checked*, or *Launch not made*, with *Check*. *Helper update
+  failed*, with *Retry*. *Saved password not usable*, or *Runtime not valid*,
+  with *Edit config*. *No helper build* has no button. From 2.1.3-beta.39 no
+  tab takes the usual SSH path any more:
   a saved shape the helper cannot run starts nothing and says why (a post-connect
   command that opens a shell as another user or on another machine says *Opens a
   shell*, with *Edit config*; a password sign-in the app cannot run says *No
@@ -126,15 +126,16 @@ instance of it. You can run many sessions from the same config.
   whose tmux session is gone starts again by itself, as a new tab of its config
   does (kept until you end it where its machine keeps SSH Persistent tabs; a tab
   in a container is not kept yet).
-- **Plain terminals on another machine.** Through the session helper (a
-  preview, in the app on every system),
+- **Plain terminals on another machine.** Through the session helper, in the
+  app on every system,
   a **Terminal only** SSH tab, and the **partner terminal** beside any SSH tab
   (on the machine itself, also for a container config), to a Linux machine, a
   Mac or a Windows machine you added and checked on the Machines page, run
-  through the session helper there: the machine's login shell (on a Windows
-  machine, its SSH shell), in the config's folder there (in your home folder
-  when that folder is not on the machine), with nothing typed into it, ended when you
-  close the tab. A Terminal only tab's *After connecting* command (a
+  through the session helper there. Each opens the machine's login shell (on a
+  Windows machine, its SSH shell), in the config's folder there, or in your
+  home folder when that folder is not on the machine. Nothing is typed into
+  it, and it ends when you close the tab. A Terminal only tab's *After
+  connecting* command (a
   `tmux attach`, for example) runs first in that login shell, and you are at
   your shell when it ends or when you stop it with Ctrl-C. A machine whose
   login shell is fish, csh or tcsh runs that command in that shell, as it reads
@@ -203,7 +204,8 @@ instance of it. You can run many sessions from the same config.
   secret, **Broadcast** (a prompt in All configs with no arguments, with a
   switch beside it for the side it goes to: **All**, **Local** or **Remote**) and
   **Page watch**; closed, its
-  line names what it holds beyond the defaults. **Secret** is for a
+  line names which of section, arguments, secret, Broadcast and Page watch are
+  set. **Secret** is for a
   Command (on a Prompt or a Page it says *Command only*), names the shell
   that reads it, and a new value says *Next shell start*: restart the
   partner to use it. Settings, **Custom Commands** lists each button's kind,
@@ -383,16 +385,16 @@ instance of it. You can run many sessions from the same config.
   not kept, as a Codex session there does, and the tab says *Not kept* (before
   2.1.3-beta.38 they took the usual SSH path, where tmux kept them); the Check reads logind's own settings, so no setting of
   the machine's ssh server changes that answer. A machine last checked by an
-  older version of the app, which did not read logind, starts no SSH
-  Persistent tab until you press Check: the tab says *Not checked*, with
-  *Check*.
+  older app, which did not read logind, starts no new Persistent tab until you
+  press Check: its tab says *Not checked*, with *Check*.
 - **Restart, on this computer or on its machine.** **Restart**, at the right
   of every session's status line, ends Claude Code or Codex where it runs and
   starts it again on the same conversation (by its id; a tab with none of its
   own yet starts a new one, and so does a config with **New conversation each
   time** on, under Session behaviour), with the tab's account, folder, model
-  and partner terminal kept. A session card's right-click menu has the same
-  **Restart**. Every press opens a short warning first, *Restart
+  and partner terminal kept. A session card's right-click menu has
+  **Restart** too: the same warning, opened beside the card, for every kind of
+  session, without changing the tab on show. Every press opens a short warning first, *Restart
   session*, with the session's state; **Tell session** asks a busy session to
   stop its background agents and commands, then write a resume prompt, and nothing restarts
   until you press **Restart**. When an update is waiting, Restart says so,
@@ -419,13 +421,14 @@ instance of it. You can run many sessions from the same config.
   app already knows of its machine, which the app tries by itself (one try at
   a time, and again when the window comes to the front), so the window pings
   nothing and opening the section or clicking a card asks no host first. A
-  card has its config's colour, its name, the machine it is on (named as the
-  Machines page names it, with no user name and no address) and one status:
-  *Ready* (the machine listed the session at its last look; the card's button
-  says Open), *Checking*, *Unreachable* (the app keeps trying, and the card
-  says Next try 4 min, counting down; point at it for how far the last try
-  got), *Needs Check* or *Ended* (the machine answered and no longer holds
-  the session; the button says Continue). Click a card that is Ready and you
+  card has its config's colour, its name, its machine, the assistant's mark
+  and one status. *Ready*: the machine listed the session at its last look; the
+  button says Open. *Checking*: the app is trying the machine now.
+  *Unreachable*: the machine did not answer, and the app keeps trying
+  (Next try 4 min, counting down; point at it for how far the last try got).
+  *Needs Check*: the app has stopped trying until you press the card or Check
+  the machine. *Ended*: the machine answered and no longer holds the session; the
+  button says Continue. Click a card that is Ready and you
   are back in the same session, which can only attach and never starts a
   program; a click on one that is Checking does nothing, a try is open
   already; click one that is Unreachable or Needs Check and the app tries the
@@ -494,10 +497,10 @@ are listed.
   file**, type a key's path or press **Browse**; left empty, the app uses
   your own SSH keys. With **Saved password**, type the password, or leave it
   empty and ssh asks the first time the app connects; either way the app
-  keeps it in its credential store. A form filled from a config that keeps
-  a password uses that config's password when you type none. Where this
-  computer has no credential store the app can use, Saved password is
-  refused, and **Key file** still works. On a Linux computer with no key store
+  keeps the password encrypted, never in the machine's record. A form filled
+  from a config that keeps a password uses that config's password when you type
+  none. Where nothing can be encrypted, Saved password is refused, and **Key
+  file** still works. On a Linux computer with no key store
   the app says so first, and saves the password with a fixed key if you go on.
 - **After an app update.** The helper on each machine you added updates
   itself when a tab next starts there: the tab's screen is held back while
@@ -614,12 +617,14 @@ helper measured meanwhile.
   restarting the app.
 - **The MCP server row** shows **Port**, **Up** (since its last start) and
   **Restarts** (its relaunches that worked) in Advanced. Its menu has **Start
-  browser** and **Stop browser** for Vision's browser: Start ends the one the
-  app started, if it still runs, and starts it again, except while Vision or
-  Agent tools is off, when it says *Vision is off* or *Agent tools are off*
-  (turning either off stops the browser, and turning it back on starts nothing: the next vision call does);
-  Stop ends it for this run. One that failed says Not started or Not stopped, with the reason under
-  those words in the note. The row's **Browser** figure reads *Idle* until an
+  browser** and **Stop browser** for Vision's browser. *Start browser* starts it
+  now, in place of one that still runs, and it then stays until *Stop browser*,
+  until Vision or Agent tools go off, or until the app quits; it is refused
+  while a switch is off
+  (*Vision is off*, *Agent tools are off*). Turning either off stops the
+  browser, and turning it back on starts nothing: the next vision call does.
+  *Stop browser* ends it for this run. One that failed says Not started or Not
+  stopped, with the reason under it. The row's **Browser** figure reads *Idle* until an
   agent first uses a vision tool: the browser starts then (that call waits for
   it, up to 30 seconds) and ends 15 minutes after the last vision call, once no
   session that holds a page in it is working; while it starts the row draws a
@@ -649,8 +654,7 @@ helper measured meanwhile.
   goes 10 minutes after the last such freeze: a cause that keeps coming back
   over the week puts nothing on the title bar. On a beta, the week's causes
   also list a background process of the app over 5 percent of a core for six
-  hours in a row, counted since the app started. A stable build also shows the
-  next start's **Not responding**.
+  hours in a row, counted since the app started.
 
 ### The tray icon (Windows)
 
@@ -739,7 +743,7 @@ runs, are neither counted nor ended there. The icon goes by itself once the app 
 
 ### Announce, and the order of the sidebar
 
-- **Announce**, the megaphone at the start of the Global buttons on every
+- **Announce**, the megaphone before the All configs buttons on every
   command bar but Ask Conductor's, sends one message you write to the open
   sessions. Write it in its box (**Shift+Enter** starts a new line; a message
   holds up to 8,000 characters), pick **All**, **Local** (this computer) or
@@ -797,8 +801,8 @@ Ask in the Feature Guide which tabs get it at the end of the turn.
 A Claude Code config's **Arguments** row (in the config editor,
 under **More**, in **Startup**) adds options to the `claude` command, after the
 app's own. Start with an option. Each of Claude Code's options is either
-taken, with its value checked, or refused with its own reason under the
-field; other options, such as `--verbose`, `--add-dir=docs` or
+taken, with its value checked, or refused with its own reason on hover; other
+options, such as `--verbose`, `--add-dir=docs` or
 `--allowedTools=Bash,Edit`, are taken as typed.
 
 - **Taken**, each spelled exactly, with its value after an `=` sign:
@@ -827,16 +831,15 @@ field; other options, such as `--verbose`, `--add-dir=docs` or
   session starts: the tab's toast says **CLI arguments left out** (point at
   it for the reason), and the tab and its row wear a slashed circle that
   says why.
-- **Refused**, each with its own reason under the field. An option the app
+- **Refused**, each with its own reason on hover. An option the app
   sets from a control of its own names that control (`--model` is
   **Model**, `--permission-mode` is **Permissions**, `--resume`
   is the resume list); one that would not be a conversation in the tab,
   such as `--print`, says to run it in a **Terminal only** tab; one to do
   once, such as `--fork-session`, says a saved config would do it again at
-  every start. `--setting-sources` and `--restricted` are refused for now:
-  the settings file the app gives every session carries your user settings
-  and the hooks of your user, project and local settings files, so neither
-  would keep out what it names.
+  every start. `--bare`, `--safe-mode`, `--setting-sources` and
+  `--restricted` would switch off, or not keep out, what the app gives every
+  session: run `claude` with them in a **Terminal only** tab.
 - A prompt button, **Type it only** and **Announce** go into a Claude Code
   session only while its prompt is on the screen. While Claude Code asks
   a question of its own, such as that warning, nothing is typed, and the
@@ -951,8 +954,8 @@ account:
   checkout you are in (the main checkout, for a linked worktree), so that file
   is checked as well. CCC never edits a project's files, and it has no way to
   make a session safe to start under such a file, so it does not start one.
-  Remove the key, or move it to your own shared settings, and start the session
-  again. A session that is not tied to a managed account is not gated.
+  Remove the key or move it to your personal settings file, then start the
+  session again; a session on no added account is not checked.
 
 **What it does not cover**, so you are not relying on something it never
 promised: settings edited after a session has started; settings your
@@ -1049,13 +1052,12 @@ are on this Providers card, your Codex accounts are on the **Accounts** page,
 and *Test connection* is now **Check sign-in**, in the Sign-in part of each
 account's details. The ChatGPT plan label is no longer shown.
 
-Codex runs on this computer, or, as a preview in the app on every system,
-on a Linux
-machine, a Mac or a Windows machine you added on the Machines page (a Mac not
-tried yet, and on a Windows machine only its start), through the session
-helper only, on its Codex
-account signed in on that machine, or that machine's own Codex sign-in for a
-config with no account. A Codex session never takes the usual SSH path:
+Codex runs on this computer, and a Codex config can also run on a Linux
+machine, a Mac or a Windows machine you added on the Machines page, through
+the session helper there. A Codex session on a Mac, and a whole one on
+Windows, have not been tried yet. It runs on its Codex account signed in on
+that machine, or on the machine's own Codex sign-in when the config has no
+account. A Codex session never takes the usual SSH path:
 where the helper cannot take it, nothing starts and the tab says what to
 change. A Codex review asked for from a Claude Code tab through the session helper
 on a Linux x86-64 machine (a preview) runs on that machine instead, and so does
@@ -1317,9 +1319,9 @@ sign-in is copied.
   in use cannot be signed in again.
   - A signed-out or expired account signs in again inside its own folder.
   - An account that is still signed in signs in again inside a new folder, and
-    moves there only once the new sign-in is verified, with its earlier
-    conversations carried over (*Carrying your earlier conversations over...*;
-    with a long history this can take a few minutes). A sign-in that fails or
+    moves there, with its earlier conversations, only once the new sign-in is
+    verified (*Carrying your earlier conversations over...*; with a long history
+    this can take a few minutes). A sign-in that fails or
     is cancelled leaves the account with the sign-in it had; so does one that
     turns out to be another ChatGPT account, which is added as a new account
     for you to name, or refused when it is already another account here (for
@@ -1483,8 +1485,8 @@ Linux), then `npm install -g @anthropic-ai/claude-code`.
 - Each direction has its own switch on the **Agent tools** page (the spanner on
   the rail): *Codex review* (Claude sessions can ask Codex) and *Claude
   review* (Codex sessions can ask Claude). When a review cannot run, its row
-  says why in one word (*Checking*, *Codex off*, *Claude off*, *Not set up*,
-  *No account* or *Unavailable*), and pointing at the switch says the whole
+  says why in a word or two (*Checking*, *Codex off*, *Claude off*, *Not set
+  up*, *No account* or *Unavailable*); point at the switch for the whole
   reason. Changes there, or to the reviewer account on the Accounts page,
   apply to sessions started after them.
 - Code review runs on this computer for a session on this computer, and is
@@ -1661,9 +1663,10 @@ that config, with the conversation's summary (or its first prompt and its last
 On Windows, with a Claude Code that is not a native .exe, that message is cut to
 what its command line has room for, and ends in an ellipsis; where hardly any
 room is left the tab opens without it and says **Not sent: text refused**. The
-button is off before you press it, with its reason beside the button: **No config**,
+button is off, with its reason beside it, for: **No config**,
 **Other machine**, **Live**, **Already running** (a config that runs one
-session at a time), or **No folder**. **Export**, beside it, saves the
+session at a time), **No folder**, **File gone**, **Codex off**, **Codex not set
+up** or **Claude Code off**. **Export**, beside it, saves the
 conversation as **Markdown** or **JSON** through the save dialog, or **Copy
 text** copies exactly what Plain shows; an export takes the place of a file
 only when it is whole, and the page keeps answering while an
@@ -1788,10 +1791,12 @@ weekly allowance and its plan:
   Opening the page asks for nothing. It never runs for an API-key account,
   for *This computer's Codex*, or for an account a session or review is
   using;
-- otherwise from the account's latest session, marked **As of** with its age.
+- otherwise from the account's latest session. Point at the age beside Usage for
+  where the reading is from: **Updated** for that check, **As of** for the
+  account's latest session.
 
-An account with no session yet says its allowance shows after the first one;
-an API-key account is billed per token, so it has no plan allowance. An
+An account with no session yet says **No session** until its first one, and an
+API-key account says **Per token**: it has no plan allowance. An
 account on paid credits shows its credits in its details, in Codex credits (a
 count, not money): *N credits*, or *Unlimited*. The
 usage strip at the foot of the window shows one pill per person, grouped by
@@ -1810,8 +1815,8 @@ Tokenomics shows Claude Code and Codex apart once both have usage:
   view. The cost chart draws a line for each when both have spend in the
   range.
 - Codex usage belongs to the account whose folder it was written in, and
-  Claude usage to the account profile a local session runs under, from this
-  version on. A session resumed under another account profile counts toward
+  Claude usage to the account profile a local session runs under. A session
+  resumed under another account profile counts toward
   that one from then on; what it used before keeps its account.
 - Tokenomics counts this computer and the Claude Code and Codex tabs on the
   machines you added, as its header says (*This computer*, or *This computer and
@@ -1842,8 +1847,8 @@ Status), drawn from sample data. Walk the chapters with their buttons or the
 arrow keys and press a card to inspect it. Nothing in it is real, nothing
 starts or is sent, and **Close** in its header goes back to your sessions.
 
-Cloud agents is being replaced in 2.2 with new features: in this version
-no agent starts, and the agents you saved are kept. If you saved any, **Earlier
+Cloud agents is being replaced in a later version with new features: in this
+version no agent starts, and the agents you saved are kept. If you saved any, **Earlier
 agents**, with its count, is in the preview's header and opens a read-only
 list: each agent's name, how it ended (Completed, Failed, Cancelled or Stopped;
 an agent still saved as running reads Stopped) and its date, and,
@@ -1910,9 +1915,8 @@ An item that asks something before it acts ends in **…**; **End**,
 **Windows.** Uninstall from Settings → Apps. The uninstaller always removes
 the program, the updates CCC downloaded (`ccc-upd-*` in the data folder's
 `updates` folder), the in-app browser's temporary profile
-(`%TEMP%\chrome-debug-9222` or `edge-debug-9222`) and the copy of the
-installer that Setup leaves in `%LOCALAPPDATA%\claude-conductor-updater`
-(Setup now also removes that copy right after each install). It ends the
+(`%TEMP%\chrome-debug-9222` or `edge-debug-9222`) and any copy of the
+installer left in `%LOCALAPPDATA%\claude-conductor-updater`. It ends the
 terminals the session helper still holds and removes the helper's folder.
 
 Its second page, **Your data**, names your data and resources folders and
@@ -1947,12 +1951,11 @@ uninstall shows no message.
 
 An uninstall for everyone needs administrator rights, and Windows asks for
 them before the first page; the pages then show the folders of the Windows
-user who signed in at that prompt. Only when the uninstaller is started from
-its own folder while an install just for you also exists does Windows ask
-later, after **Your data** and the page that asks which install to remove; if
-the uninstall then runs as a different Windows user from the one who chose
-**Remove them**, it removes none of the data, and tells you so before it
-finishes.
+user who signed in at that prompt. If an install just for you exists too and
+you start the uninstaller from its own folder, Windows asks later, after
+**Your data**. If it then runs as a different Windows
+user from the one who chose **Remove them**, it removes none of the data and
+tells you so before it finishes.
 
 A silent uninstall (`/S`) keeps your data unless you add `--delete-app-data`,
 which then removes what **Remove them** removes and nothing more. An update

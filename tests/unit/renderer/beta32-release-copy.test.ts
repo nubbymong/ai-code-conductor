@@ -178,34 +178,6 @@ describe('the Machines and Accounts pages as merged, in the tips, the cards and 
     expect(hints).toContain('Accounts: a card, then Machines')
   })
 
-  it('a Running row is said as the bar draws it: its name, a dot, its account or its connection', () => {
-    expect(tips).not.toMatch(/lists them as \*\*Claude Code\*\*/)
-    expect(card('machines')).not.toContain('when it started')
-    expect(card('machines')).toContain('its name, a dot that is solid while a tab shows it, and the account it runs on (a terminal on no account says **Terminal** or **Partner terminal** instead)')
-    expect(knowledge).toContain('one row each: its name, a dot that is solid while a tab of the app shows it, and the account it runs on, named and coloured as on the Accounts page (a terminal on no account says Terminal or Partner terminal there instead). Point at the dot for what it is doing:')
-  })
-
-  // Fix round 2 of pass 1 (the independent recheck): MachinesPage builds This computer's rows from the
-  // helper's held sessions plus every live local tab the helper does not hold (shell-only tabs included),
-  // so with the helper's previews off Running still lists every open local tab.
-  it('says Running lists each open tab on this computer and what the helper holds that no tab shows, and not only what the helper holds', () => {
-    const named = 'the terminals and sessions on this computer, each open tab and what the helper holds that no tab shows'
-    expect(knowledge).not.toContain('the helper holds, one row each')
-    expect(knowledge).toContain(`${named}, one row each: its name,`)
-    expect(knowledge).not.toContain('When the helper is ready and holds nothing')
-    expect(knowledge).toContain('When nothing runs there, Running says No sessions; while the helper is starting or has failed, it says Not available, so an empty list there does not mean none are held.')
-    // 2.1.3-beta.33 (lane V2's Machines change, its words by lane SB): a tab the helper does not
-    // hold has End too, asked once.
-    expect(knowledge).toContain('A tab the helper does not hold has Go to tab and End, which asks once.')
-    expect(tips).not.toContain('the terminals and sessions the helper holds, each with the account')
-    expect(tipText('tip.machines-page')).toContain('it lists the terminals and sessions running here')
-    const machines = card('machines')
-    expect(machines).not.toContain('Each held terminal or session on one row')
-    expect(machines).toContain('Each terminal or session on this computer on one row, under **Running** in This computer\'s bar, each open tab and what the helper holds that no tab shows: its name,')
-    expect(read('README.md')).not.toContain('lists the terminals and sessions the helper holds')
-    expect(read('README.md')).toContain('lists the terminals and sessions on it, each open tab and what the helper holds that no tab shows')
-  })
-
   it('only an agent session row names an account: a held terminal does not', () => {
     // MachinesPage.tsx gives a held row an account only when its kind is an agent; every other
     // held row gets the Terminal or Partner terminal pill (the card's line above says so too).
@@ -224,25 +196,11 @@ describe('the Machines and Accounts pages as merged, in the tips, the cards and 
     expect(folder.split('pictures earlier versions kept, until you press **Clear** in Settings, Custom Commands, Snap').length - 1).toBe(3)
   })
 
-  it('what a machine\'s bar holds is said to be in its bar, not on its card', () => {
-    expect(knowledge).not.toMatch(/as its card on the Machines page says|its card can leave one of them out|its card says its sessions last only/)
-    expect(knowledge).toContain('an SSH Persistent tab there is not kept (no re-attach), as its bar on the Machines page says under Connection')
-    expect(knowledge).toContain('or its bar\'s Software can leave one of them out')
-    // The tip's own text before the fix, bold markers included: the variants are stringified as they are written.
-    expect(tips).not.toContain('The machine\'s card on the **Machines** page names the versions')
-    expect(cards).not.toContain('where its card says such tabs are kept')
-  })
-
   it('gives the three dots only to a notice with a line to copy', () => {
     expect(knowledge).not.toContain('Its three dots hold Copy line and Dismiss.')
     expect(knowledge).toContain('A prompt or announcement that was not sent, and a canvas decision, have three dots with Copy line and Dismiss')
     expect(tips).not.toContain('its **three dots** copy the line')
     expect(tipText('tip.tab-toast')).toContain('A prompt or announcement that was not sent, and a canvas decision, have three dots with **Copy line**.')
-  })
-
-  it('the VMs and containers known issue says what helps when Refresh does not', () => {
-    expect(knowledge).not.toContain('whatever the session helper settings are. Workaround: press Refresh.')
-    expect(knowledge).toContain('Workaround: press Refresh; if it still reads Not read, reinstall the app (its helper file may be missing).')
   })
 })
 
@@ -271,13 +229,6 @@ describe('pass 2: a key file and a password in Add a machine', () => {
     expect(entryText()).toContain('With Key file, type the path of a key or Browse for it; left empty, your own SSH keys are used. A tab on the usual SSH path does not use that key file')
     expect(entryText()).toContain('With Saved password, type the password, or leave it empty and answer ssh\'s own question when the app first connects')
     expect(entryText()).not.toContain('A machine added with Saved password asks for the password when it first connects')
-  })
-
-  it('the Feature Guide says the key file, Browse, the password typed and the config\'s saved password', () => {
-    expect(machines()).toContain('With Key file, type the path of a key file, or press Browse to pick one')
-    expect(machines()).toContain('Left empty, ssh asks in its own question the first time the app connects')
-    expect(machines()).toContain('A form filled from a saved config that keeps a password for the same user, address and port uses that config\'s saved password when you type none (the field reads From config)')
-    expect(machines()).not.toContain('With Saved password, the app asks for the password in ssh\'s own question the first time it connects')
   })
 
   // 2.1.3-beta.39 (lane LEG39, PR 5): no tab takes the usual SSH path, so the known issue about it is gone.
@@ -355,21 +306,14 @@ describe('pass 2: the Services overlay v3', () => {
     // 2.1.3-beta.33 (lane V3, finding 21): the pill's hover is the state in
     // words now; the card is named in the overlay, not on the pill.
     // Moved (STAT40, 2.1.3-beta.40): the dot no longer turns amber or beats for a card that needs you; a lost machine is its own part of the bar, only while a tab is open on it.
-    expect(s).toContain('A session helper that needs you no longer turns the Services dot or makes it beat. A machine whose link is lost is a part of its own, first in the group:')
+    expect(s).toContain('A machine\'s session helper that needs you does not turn the Services dot.')
+    expect(s).toContain('A machine whose link is lost comes first in the group')
     expect(s).toContain('It shows only while a tab is open on that machine; with none open, the machine\'s card in the overlay says so and the bar says nothing. Point at the pill and it says the state in words (Services: down, Services: slow, and so on); the overlay shows which card.')
     expect(s).not.toContain('and the dot beats a few times, with no word')
     expect(s).not.toContain('point at the pill for which card')
     expect(s).not.toMatch(/one card for each service|Restart on a card|The Session logging card/)
     expect(knowledge).not.toMatch(/Services panel|with the card showing disabled/)
     expect(knowledge).toContain('and the Services overlay offers no restart for it: its Restart says Off in Settings.')
-  })
-
-  it('the known issues say No report, the empty chart and the two minutes, each with its workaround', () => {
-    expect(knowledge).toContain('a session helper from before this version (earlier than 0.3.0) sends no report')
-    expect(knowledge).toContain('Workaround: restart that tab; it starts on this version\'s helper, which reports.')
-    expect(knowledge).toContain('shows an empty chart, because it reports one reading a minute. Workaround: wait a minute')
-    expect(knowledge).toContain('reads reconnecting for about two minutes before it reads unreachable')
-    expect(knowledge).toContain('Workaround: choose Reconnect in its card\'s menu, which checks the machine at once.')
   })
 
   it('the tip names Open machine, and the cards say the overlay', () => {

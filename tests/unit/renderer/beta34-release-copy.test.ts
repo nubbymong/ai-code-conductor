@@ -111,7 +111,7 @@ describe('the Feature Guide and what Ask Conductor knows (beta.34)', () => {
     const s = section('services')
     // Moved (STAT40, 2.1.3-beta.40): on every build. (Services v2, 2.1.3-beta.43: the week's line in place of the list.)
     expect(s).toContain('ends with one line, This week: Times, the freezes of the last seven days')
-    expect(s).toContain('The line is on every build.')
+    expect(section('troubleshooting')).toContain('On every build, Services, Advanced ends with This week')
     expect(s).toContain('Window when the window itself stopped answering, Not tracked when nothing could be named')
     expect(s).toContain('See A freeze, under Troubleshooting basics.')
   })
@@ -129,7 +129,7 @@ describe('the Feature Guide and what Ask Conductor knows (beta.34)', () => {
     // 2.1.3-beta.37 (crash recovery phase 1): a stable build now says the
     // last run's hang at the next start, and an error box is no freeze.
     // Moved (Services v2, 2.1.3-beta.43): a stable build has This week too.
-    expect(t).toContain('A stable build also shows the next start\'s Not responding.')
+    expect(t).toContain('When the app was ended during a freeze, the next start says Not responding')
     expect(t).toContain('Nor is the time an error box waits for you.')
     expect(t).toContain('Not responding 9 min from 01:54')
     // Every reason the record can give (freeze-watchdog.ts, freeze-record.ts):

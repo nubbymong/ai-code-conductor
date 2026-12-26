@@ -185,16 +185,15 @@ describe('inactiveAccountRefusal: a switched-off account starts no session', () 
 })
 
 describe('Ask Conductor and the Feature Guide quote the sentences users are shown', () => {
-  const known = APP_KNOWLEDGE_SECTIONS.find((x) => x.id === 'known-issues')!.body
+  const known = APP_KNOWLEDGE_SECTIONS.find((x) => x.id === 'accounts')!.body
   it('knows the Mac refusal, word for word, and that the account shows as not checked', () => {
     expect(known).toContain(MAC_NON_PRIMARY_REFUSAL)
     // 2.1.3-beta.32 (lane L10): a state is a word or two, its sentence on hover
-    expect(known).toContain("such an account reads Can't check here (point at it for why), not Signed out")
+    expect(known).toContain("reads Can't check here (point at it for why), not Signed out")
   })
   it('knows the switched-off refusal, word for word with the account name as NAME', () => {
     const sentence = inactiveAccountRefusal('p2', () => [profile({ id: 'p2', name: 'NAME', active: false })])!
     expect(known).toContain(sentence)
-    expect(known).toContain("Workaround: use Switch Account in the tab's right-click menu")
   })
 })
 

@@ -91,14 +91,12 @@ const count = (n: number) => new Intl.NumberFormat(undefined, { maximumFractionD
 const money = (n: number, currency: string) => new Intl.NumberFormat(undefined, { style: 'currency', currency }).format(n)
 
 describe('the windows a line shows', () => {
-
   it('open: every window but the 5h one, which has a row only while it blocks (lane V2)', () => {
     draw(props(itemOf(ownerSeed(), 'Work')))
     expect(labels()).toEqual(['Weekly', 'Opus', 'Sonnet'])
     draw(props(itemOf(ownerSeed(), 'Client A')))
     expect(labels()).toEqual(['5h', 'Weekly'])
   })
-
 })
 
 // (The owner, on beta.27: "one of the most important
@@ -227,7 +225,6 @@ describe('the Resets column', () => {
     // At its reset time exactly, it has reset.
     expect(resetTitle({ resetsAt: iso(NOW) }, NOW, false)).toBe(`Reset Today ${time(NOW)}`)
   })
-
 })
 
 describe('the Usage heading\'s aside and the bar\'s rows (#517; the Usage read row merged into the heading, 2.1.3-beta.32)', () => {
