@@ -36,6 +36,8 @@ const h = vi.hoisted(() => ({
   pushed: [] as Array<[string, boolean]>,
   /** The real Codex run screen, for the cases that read what a new run opens; null: the stand-in alone. */
   real: null as any,
+  /** A start that fails between its kill and its take-over's decision (the folder's resolution stands in for any step there). */
+  cwdThrows: false,
   removedFiles: [] as string[],
   records: [] as Array<[string, string]>,
   urlWrites: [] as Array<[string, string]>,
@@ -130,6 +132,10 @@ vi.mock('../../../src/main/ipc/channel-handlers', async (importOriginal) => ({
   pushAttention: (sid: string, waits: boolean) => { h.pushed.push([sid, waits]); h.journal.push(waits ? 'needsYou' : 'needsYouOver') },
 }))
 vi.mock('../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => os.tmpdir(), getDataDirectory: () => os.tmpdir(), registerSetupHandlers: () => {}, writeCliSetupPty: () => {} }))
+vi.mock('../../../src/main/path-utils', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../../src/main/path-utils')>()
+  return { ...real, resolveCwd: (cwd: string | undefined) => { if (h.cwdThrows) throw new Error('the stand-in folder failed'); return real.resolveCwd(cwd) } }
+})
 vi.mock('electron', () => ({
   app: { getPath: () => '/mock/userData', getAppPath: () => process.cwd(), on: () => {}, quit: () => {} },
   ipcMain: { handle: () => {}, on: () => {} },
@@ -1357,6 +1363,7 @@ describe('what a tab waited on is let go of before a new run opens anything of i
   })
   afterEach(() => {
     h.real = null
+    h.cwdThrows = false
     setKeptTabSignals(null)
     attention._resetAttentionSourceForTest()
     try { killPty(TERM_SID) } catch { /* none */ }
@@ -1405,6 +1412,15 @@ describe('what a tab waited on is let go of before a new run opens anything of i
     start()
     expect(h.journal.indexOf('needsYouOver'), 'the question of the run before is over').toBeGreaterThanOrEqual(0)
     expect(h.journal.indexOf('needsYouOver')).toBeLessThan(h.journal.indexOf('spawn'))
+  })
+
+  // The kill a start opens with lets go by itself where nothing is kept: a start that fails before its take-over is
+  // decided never reaches the other release.
+  it('a start that fails before its take-over is decided holds nothing of the run before', () => {
+    asked(CLAUDE_SID)
+    h.cwdThrows = true
+    expect(() => spawnPty(fakeWin, CLAUDE_SID, { cwd: os.tmpdir() } as never)).toThrow('the stand-in folder failed')
+    expect(state.isAsking(CLAUDE_SID)).toBe(false)
   })
 
   it('a take-over that fails after it attached lets go too: the tab waits on nothing', () => {
