@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "b6bd528d46bd0ee26780a9672441c3f0613653273a8bd31d4959ac19b7d3b032",
-  "manifestHead": "05ccfe1541b1013467d9db18dac63ae327b4d686",
+  "manifestPathDigest": "e8140abcbe551105720e01c1aa402acaca23d6cbd01328712b283d37cff93eeb",
+  "manifestHead": "d6a959ac24d228465ec2e1d70b2520f580880655",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -7248,18 +7248,6 @@
       "disposition": "added",
       "evidence": "2.1.3-beta.43 (issue 871): what the update check judges, readings in and fault sentences out, pure so it runs without the app (WP1.67); tests/unit/scripts/update-keeps-sessions-judges.test.ts",
       "note": "names a Codex tab and program only as data in comments and test shapes"
-    },
-    {
-      "path": "tests/e2e/onboarding-provider-select.spec.ts",
-      "predicates": [
-        "P04",
-        "P05",
-        "P13"
-      ],
-      "category": "TEST",
-      "disposition": "added",
-      "evidence": "new WP2 PR 4 P4.9 with P4.10: a fresh install's assistants choice, Claude only with no Codex, both, Codex only, VM only (WP1.1, WP1.3); docs/wp1/evidence/mode-matrix.md",
-      "note": "P04: CODEX_HOME an empty folder of the spec's; P05: codexEnabled assertions"
     },
     {
       "path": "tests/e2e/paste-unix.spec.ts",
