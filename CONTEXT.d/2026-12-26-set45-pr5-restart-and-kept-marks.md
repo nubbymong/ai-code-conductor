@@ -84,6 +84,16 @@ the branches that start a process, and the call that lets go of the row there.
 The SSH branch's own lines, the sentinel parsers and the status line routing did
 not change. The line cap came down.
 
+### After the recheck
+
+- A view that held another start's end and then starts the tab itself no longer
+  counts it as its own start's (utils/spawnExitHold.ts, begin()).
+- The conformance case that reads 900 ms late in a held turn ends the turn after
+  45 s, so it and the send no longer wait for each other. Test only.
+- The Windows PowerShell row of the machine step judges its four starts by their
+  median against the same limit and prints each: one stalled start no longer
+  fails it, a cost at every start still does. Test only.
+
 ### Lines for the beta.45 entry
 
 - Fixed: a session you restart no longer reads as ended while it is running,
@@ -93,15 +103,11 @@ not change. The line cap came down.
 - Fixed: Remove on a Left running card whose saved config now points elsewhere
   ends the session on the machine it was left on, not only the card.
 
-### Lines for app-knowledge
+### What the app knows
 
-In the paragraph on sessions left running, in place of the sentence on a
-retargeted card: "If you later change where its saved config connects, its card
-shows as retargeted and offers only Remove. For a session the session helper
-keeps, Remove ends it on the machine it was left on. For one an older version
-kept under tmux, Remove only forgets the card, and the dialog names the command
-that ends it there. The app never probes or ends a session of that name on the
-new host."
+The paragraph on sessions left running says the same of a retargeted card: for a
+session the helper keeps, Remove ends it on the machine it was left on; for one
+kept under tmux, Remove only forgets the card and the dialog names the command.
 
 No known-issue entry for 906 or 908: both are mended here.
 
