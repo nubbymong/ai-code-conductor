@@ -37,11 +37,13 @@
   and keeps the readings held, each with its own time: it does not change
   whose account it is. So the Accounts page, after a session, can show the
   last background reading with its time where the session history holds no
-  newer one, and the background check counts three hours from it. A sign-in,
-  a sign-out, an inactivate or archive and "This is still my account" drop
-  them. Sentinel's automatic choice of a Codex account, and the strip of a tab
-  on another machine for the first 90 seconds, read the same view and so see
-  the kept reading too.
+  newer one, and the background check counts three hours from it. After a run
+  of the app's own, the question included, the account is due instead once 10
+  minutes have passed since its last reading. A sign-in, a sign-out, an
+  inactivate or archive and "This is still my account" drop them. Sentinel's
+  automatic choice of a Codex account, and the strip of a tab on another
+  machine for the first 90 seconds, read the same view and so see the kept
+  reading too.
 - From Codex 0.179.0 the text-only command line also switches off what put
   this computer's folder paths into the request. This applies to Sentinel's
   Codex check too. Older releases keep their command line. The three settings
