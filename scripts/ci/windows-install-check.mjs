@@ -602,12 +602,39 @@ function checkProbe(installDir, arch, log) {
   return problems
 }
 
+/** The app's log and the older copies it keeps beside it when it fills (src/main/debug-logger.ts rotateLogFiles), oldest first. */
+export const APP_LOGS = Object.freeze(['app.log.3', 'app.log.2', 'app.log.1', 'app.log'])
+/** One log file is told from another by how it starts: each begins with its own first line and that line's time. */
+const LOG_HEAD = 512
+/** How long the app must still run after its own boot line. */
+export const APP_UP_MS = 10_000
+
+const logBytes = (file) => { try { return readFileSync(file) } catch { return null } }
+
+/** What the log files in `dir` hold now: each one's length and first bytes. Read before a start. */
+export function logMark(dir) {
+  return APP_LOGS.map((name) => logBytes(join(dir, name))).filter((b) => b?.length).map((b) => ({ size: b.length, head: Buffer.from(b.subarray(0, LOG_HEAD)) }))
+}
+
+/**
+ * What the app's log gained since `mark`, oldest first. A file that starts as a marked one did, and is no shorter, is that
+ * file, under its own name or (the log rotated) a later one, so only what it gained counts; any other file is new.
+ */
+export function logSince(dir, mark) {
+  return APP_LOGS.map((name) => {
+    const b = logBytes(join(dir, name))
+    if (!b) return ''
+    const seen = Math.max(0, ...mark.filter((m) => b.length >= m.size && b.subarray(0, m.head.length).equals(m.head)).map((m) => m.size))
+    return b.subarray(seen).toString('utf8')
+  }).join('')
+}
+
 /** What the start check does on the machine; a test gives its own, with a clock of its own. */
 export const SYSTEM = Object.freeze({
   start: (exe, data) => {
     const child = spawn(exe, [], { stdio: 'ignore', windowsHide: false, env: cleanEnv(process.env, { CCC_E2E_DATA_DIR: data }) })
     let exited = null
-    child.on('exit', (code) => { exited = code })
+    child.on('exit', (code, signal) => { exited = code ?? signal })
     return { pid: child.pid, exited: () => exited }
   },
   stopTree,
@@ -616,44 +643,59 @@ export const SYSTEM = Object.freeze({
   now: () => Date.now(),
 })
 
-/** Check 6: the app starts, says its version and architecture, and opens its log database. */
 /**
+ * Check 6: the app starts, says its version and architecture, opens its log
+ * database, and is still running APP_UP_MS after its boot line. Only what this
+ * start added to the log is read: a data folder an earlier start used holds that
+ * start's lines, the same boot line and counts line among them.
+ *
  * `seeded` (2.1.3-beta.38, the upgrade migration): the app starts on that
  * data folder instead of a fresh one, which is kept, and once it is up its
  * counts line of the old configs is read from its log (`seeded.counts`).
  */
 export async function checkAppStarts(installDir, arch, version, log, seeded = null, name = SHOWN_NAME, system = SYSTEM) {
   const data = seeded ? seeded.data : mkdtempSync(join(tmpdir(), 'aicc-install-data-'))
-  const appLog = join(data, 'debug', 'app.log')
+  const logDir = join(data, 'debug')
+  const appLog = join(logDir, 'app.log')
   const db = join(data, 'transcripts.db')
   const want = bootLine(version, arch, name)
+  // Both read before the start: what an earlier start left is not this start's.
+  const mark = logMark(logDir)
+  const dbWas = existsSync(db)
   const app = system.start(join(installDir, APP_EXE), data)
   const started = system.now()
   let line = null
+  let lineAt = 0
   let dbOk = false
   while (system.now() - started < 180_000 && app.exited() === null && !(line && dbOk)) {
     await system.sleep(2000)
-    if (!line && existsSync(appLog)) line = readFileSync(appLog, 'utf8').split(/\r?\n/).find((l) => l.includes(want)) ?? null
+    if (!line) {
+      line = logSince(logDir, mark).split(/\r?\n/).find((l) => l.includes(want)) ?? null
+      if (line) lineAt = system.now()
+    }
     if (!dbOk && existsSync(db)) { try { dbOk = isSqliteHeader(readFileSync(db).subarray(0, 16)) } catch { dbOk = false } }
   }
   if (seeded && line && app.exited() === null) {
     while (system.now() - started < 270_000 && app.exited() === null && seeded.counts === null) {
       await system.sleep(2000)
-      try { seeded.counts = countsLineOf(readFileSync(appLog, 'utf8')) } catch { seeded.counts = null }
+      seeded.counts = countsLineOf(logSince(logDir, mark))
     }
     log(`app: the counts line: ${seeded.counts ?? 'none'}`)
   }
+  // An app that ends soon after its boot line did not start.
+  while (line && app.exited() === null && system.now() - lineAt < APP_UP_MS) await system.sleep(1000)
   const exited = app.exited()
   const seconds = Math.round((system.now() - started) / 1000)
+  const afterLine = line ? `, ${Math.round((system.now() - lineAt) / 1000)} s after its boot line` : ''
   log(`app: ${line ? `app.log says: ${line.trim()}` : `no line "${want}" in ${appLog}`} (after ${seconds} s)`)
-  log(`app: ${dbOk ? `the log database ${db} is a SQLite file` : `the log database ${db} is ${existsSync(db) ? 'not a SQLite file' : 'missing'}`}`)
+  log(`app: ${dbOk ? `the log database ${db} is a SQLite file` : `the log database ${db} is ${existsSync(db) ? 'not a SQLite file' : 'missing'}`}${dbWas ? ' (it was there before this start)' : ''}`)
+  if (line) log(`app: ${exited === null ? `still running${afterLine}` : `ended (${exited})${afterLine}`}`)
   const problems = []
-  if (exited !== null) problems.push(`the app exited ${exited} within ${seconds} s`)
+  if (exited !== null) problems.push(`the app exited ${exited} within ${seconds} s of its start${afterLine}`)
   if (!line) problems.push(`the app did not write "${want}" to app.log in ${seconds} s`)
   if (!dbOk) problems.push(`the app did not open its log database (${db}) in ${seconds} s`)
   if (!line || !dbOk) {
-    const tail = existsSync(appLog) ? readFileSync(appLog, 'utf8').trim().split(/\r?\n/).slice(-15) : []
-    for (const l of tail) log(`app: app.log | ${l}`)
+    for (const l of logSince(logDir, mark).trim().split(/\r?\n/).filter(Boolean).slice(-15)) log(`app: app.log | ${l}`)
   }
   if (app.exited() === null) system.stopTree(app.pid)
   await system.sleep(3000)
