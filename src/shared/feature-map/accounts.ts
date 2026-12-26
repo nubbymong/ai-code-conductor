@@ -1,6 +1,7 @@
-// Layer: Accounts (2.1.3-beta.42, #846). Only the line in an account's details that says a launch could not be what it
-// should, and with it the settings part of the session contract (ADR-068), and (2.1.3-beta.44) the Setup token row, its
-// windows and the Machines ticks are mapped here. The rest of the Accounts page is counted in NOT_YET until a lane maps it.
+// Layer: Accounts (2.1.3-beta.42, #846). This file holds the line in an account's details that says a launch could not
+// be what it should (with it the settings part of the session contract, ADR-068), the Setup token row, its windows and
+// the Machines ticks (2.1.3-beta.44), the choice of account at a launch, the Accounts page and the accounts group of
+// Settings. The rest is counted in NOT_YET until a lane maps it.
 import type { MapFeature } from './types'
 
 const R = 'src/renderer/'

@@ -1,6 +1,6 @@
-// Layer: Settings (2.1.3-beta.42, #824). Only what the rename of the page called Logs put on screen is mapped
-// here: the hover on the heading of the Transcripts group, which says what the group was called before 2.1.3.
-// The rest of Settings is counted in NOT_YET until a lane maps it.
+// Layer: Settings (2.1.3-beta.42, #824). This file holds the Transcripts group of Settings (its heading's hover says
+// what the group was called before 2.1.3), the Settings page itself (its tabs and the parts the guide shows) and the
+// group of the usage figures. The rest of Settings is counted in NOT_YET until a lane maps it.
 import type { MapFeature } from './types'
 
 const R = 'src/renderer/'
