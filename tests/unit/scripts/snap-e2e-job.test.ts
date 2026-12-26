@@ -1695,6 +1695,10 @@ describe('ci.yml: the Snap e2e dispatch also runs the Feature Guide page, in a j
     expect(take).toContain('--workflow guide-walks.yml --status success')
     expect(take).toContain('-R "$GITHUB_REPOSITORY"')
     expect(take).toContain('-n guide-packs')
+    // Newest first, and of each walk and theme only a pack recorded from the walk file of this tree (newest-fit.cjs).
+    expect(take).toContain("--jq 'sort_by(.createdAt) | reverse | .[].databaseId'")
+    expect(take).toContain('node scripts/guide-walks/newest-fit.cjs "$RUNNER_TEMP/guide-packs" "${taken[@]}"')
+    expect(take).not.toMatch(/\bcp\b/)
     expect(String(stepOf('Lay the pictures out for the build').run)).toBe('node scripts/guide-walks/unpack.cjs "$RUNNER_TEMP"/guide-packs/*.pack --pictures src/renderer/public/guide-pictures --text src/renderer/guide/pictures')
     const order = guide.steps.map((s) => String(s.name ?? s.uses))
     const at = (name: string) => order.indexOf(name)
