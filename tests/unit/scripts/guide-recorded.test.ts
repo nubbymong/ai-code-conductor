@@ -12,6 +12,7 @@
 import { describe, it, expect, afterEach } from 'vitest'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
+import { crc32 } from 'zlib'
 import { dirname, join, resolve } from 'path'
 import { createRequire } from 'module'
 import { entryOf, packOf, picture, sha256, walkText, zipOf } from '../../helpers/guide-packs'
@@ -399,6 +400,16 @@ describe('a build takes the packs from the folder the gate kept', () => {
     // The later fetch: the run is gone, the release's file is this one.
     const again = checkout()
     const zip = readFileSync(join(into, 'guide-pictures-1.2.3.zip'))
+    // Each file's checksum is its own, in the directory and in the header before it. This repository's reader never
+    // looks at it; the programs a person opens the release's file with do.
+    const sums: Record<string, number[]> = {}
+    let at = zip.readUInt32LE(zip.length - 22 + 16)
+    for (let i = 0; i < zip.readUInt16LE(zip.length - 22 + 10); i++) {
+      const length = zip.readUInt16LE(at + 28)
+      sums[zip.toString('utf8', at + 46, at + 46 + length)] = [zip.readUInt32LE(at + 16), zip.readUInt32LE(zip.readUInt32LE(at + 42) + 14)]
+      at += 46 + length
+    }
+    expect(sums).toEqual(Object.fromEntries(PACKS.map(([name, data]) => [name, [crc32(data), crc32(data)]])))
     const hub = github({ run: 'expired', release: zip })
     expect(fetcher().fetchPictures({ repo: again.root, ask: hub.ask, print: () => {} })).toBe(0)
     expect(readdirSync(again.texts)).toHaveLength(2)
