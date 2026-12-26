@@ -53,7 +53,6 @@ describe('the 2.1.3-beta.42 words for what makes Services say Slow', () => {
     expect(line).not.toContain('\u2014')
     expect(flat(readFileSync(resolve(ROOT, 'CHANGELOG.md'), 'utf8'))).toContain(flat(line))
   })
-
 })
 
 // 2.1.3-beta.45: the word on the title bar is for the app being slow now. The changelog lines above stay as history.

@@ -34,12 +34,6 @@ describe('2.1.3-beta.40: the window that took no click', () => {
     expect(d).not.toMatch(/was not seen|no longer|never|every started window/)
   })
 
-  
-
-  
-
-  
-
   it('CHANGELOG.md carries the same sentence', () => {
     expect(read('CHANGELOG.md')).toContain(entry!.changes[0].description)
   })

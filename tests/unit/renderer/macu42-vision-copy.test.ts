@@ -77,8 +77,6 @@ describe('the Feature Guide and the known issues', () => {
     expect(t).toContain('A sign-in a session makes in its own page is kept in memory and ends with the browser; one saved in the browser\'s own folder stays')
     expect(t).not.toContain(OLD_WORDS)
   })
-
-  
 })
 
 describe('the other surfaces', () => {

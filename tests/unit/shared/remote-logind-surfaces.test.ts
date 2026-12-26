@@ -27,10 +27,6 @@ const EM_DASH = String.fromCharCode(0x2014)
 const KNOWN = 'Remote sessions through the session helper (preview): on a Linux machine whose logind ends your processes when you log out (KillUserProcesses),'
 
 describe('SSH Persistent where logind ends your processes at logout: what the surfaces say', () => {
-  
-
-  
-
   // 2.1.3-beta.38 (the remote cutover): the Settings switch text went with
   // the switch; where logind gave no answer a tab goes through the helper
   // not kept, and where no Check of this build read it, nothing starts.

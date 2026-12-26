@@ -275,12 +275,6 @@ describe('the Feature Guide says what beta.31 changed', () => {
     expect(knowledge).not.toMatch(/open line|line's menu/)
   })
 
-  
-
-  
-
-  
-
   it('the command bar no longer keeps the note for a prompt left unsent', () => {
     const bar = read('src/renderer/components/CommandBar.tsx')
     expect(bar).not.toContain('PROMPT_TYPED_REFUSED')

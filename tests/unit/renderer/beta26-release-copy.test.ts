@@ -216,8 +216,6 @@ describe('the surfaces beside the entry name the page and the sign-in as the app
     for (const s of APP_KNOWLEDGE_SECTIONS) expect(s.body, s.id).not.toContain('never writes one')
   })
 
-  
-
   it('PRIVACY.md no longer says a closed page avoids the Codex usage check: the background check runs either way', () => {
     const privacy = read('PRIVACY.md')
     expect(privacy).not.toMatch(/leave the (Account usage|Usage) page closed/)

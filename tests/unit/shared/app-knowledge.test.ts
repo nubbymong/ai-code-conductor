@@ -141,8 +141,6 @@ describe('app knowledge after P3.10 (round 1, S2)', () => {
     expect(w).toMatch(/gives up after two hours of waiting in all/)
     expect(w).not.toMatch(/capped number of attempts/)
   })
-
-  
 })
 
 // P3.11 (row 62): a Codex config takes extra CLI arguments; the Feature Guide
@@ -206,7 +204,7 @@ describe('app knowledge after P3.12', () => {
     expect(pages).toMatch(/Delete is off while a conversation is live/)
     expect(pages).not.toMatch(/timeline rail/)
   })
-  
+
   // 2.1.3-beta.44 (UNI44 PR 4): a conversation of another machine is read now, so it is no known limit, and the guide says how.
   it('says how a conversation of another machine is read, and no longer lists it as missing', () => {
     expect(body('known-issues')).not.toMatch(/A conversation on another machine is not in Transcripts yet/)
@@ -231,7 +229,7 @@ describe('app knowledge after P3.12', () => {
     expect(issues).not.toMatch(/attaches to the program still running there, so it keeps the old version and the app does not say Updated/)
     expect(issues).not.toMatch(/once the tab runs again, press Restart on it/)
   })
-  
+
   it('no longer says Codex conversations are not indexed', () => {
     for (const s of APP_KNOWLEDGE_SECTIONS) {
       expect(s.body, s.id).not.toMatch(/does not index Codex|Codex conversations are not indexed/)
@@ -244,7 +242,7 @@ describe('app knowledge after P3.12', () => {
 // the row was missing is gone.
 describe('app knowledge after P3.14', () => {
   const body = (id: string) => APP_KNOWLEDGE_SECTIONS.find((x) => x.id === id)!.body
-  
+
   it('says the Account usage page shows a Codex balance in Codex credits, under the bars, from the newest main report that states them', () => {
     // 2.1.3-beta.31 (#534): the dashboard has no bars; the balance is on the
     // Credits row of the account's details.
@@ -300,11 +298,6 @@ describe('app knowledge and tips after P3.15', () => {
     expect(codexGuide).toMatch(/the app presses Codex.s own paste key, so the image shows as \[Image #1\] and no path is typed/)
     expect(codexGuide).not.toMatch(/Claude/)
   })
-  
-
-  
-
-  
 
   // #854 (ADR-069): a program's copy from another machine is taken, by one rule
   // the guide states whole, and what is still not taken is a known issue.
@@ -322,10 +315,7 @@ describe('app knowledge and tips after P3.15', () => {
     expect(PROGRAM_COPY_GESTURE_MS).toBe(2_000)
     expect(PROGRAM_COPY_MAX_BYTES).toBe(100_000)
   })
-  
 
-  
-  
   it('round 2 (J6): the command named is the one both supported CLIs list in their slash popup', () => {
     for (const v of ['0.153.4', '0.155.1']) {
       const popup = fs.readFileSync(path.resolve(__dirname, '..', '..', 'fixtures', 'codex', 'cli', v, 'tui-slash-popup.txt'), 'utf8')
@@ -433,8 +423,6 @@ describe('the PR 3 user-facing sweep (P3.16)', () => {
     expect(recovery).not.toMatch(/signs a signed-out or expired account back in/)
   })
 
-  
-
   it('Alt+V (ADR-032): no path is typed anywhere; a plain terminal and a partner shell get the key; the copied-file route; in the Feature Guide, the tip and the guide card', () => {
     const k = body('shortcuts')
     expect(k).toMatch(/Alt\+V pastes a picture from the clipboard into a Claude Code or Codex session, with the focus in the session or anywhere else in the app \(on a Mac, Option\+V\)\. The app never types the picture's path\./)
@@ -452,8 +440,6 @@ describe('the PR 3 user-facing sweep (P3.16)', () => {
     expect(guide).toMatch(/In a plain terminal, or a session's partner shell in a partner view, Alt\+V goes to the program there as a key/)
     expect(guide).not.toMatch(/quoted path|sh, bash, zsh, dash or ksh/)
   })
-
-  
 
   it('privacy: what is written while indexing is off is never indexed, for both; the Codex name file', () => {
     const p = body('privacy')
@@ -596,11 +582,7 @@ describe('app knowledge after PR 4 (ADR-009 round 2)', () => {
     expect(body).toMatch(/the app says so when it will not open or show it/)
     expect(body).not.toMatch(/The app opens only a plain folder/)
   })
-
-  
 })
-
-
 
 // [host] P4.11 (row 54, the PR 4 user-facing sweep): the Codex "Beta" labels
 // come off in the release where parity lands (recorded 2026-09-26), in the
@@ -782,8 +764,6 @@ describe('the P4.11 review: images, privacy and the first-launch session', () =>
     // Option A's settings scan is gone, and PRIVACY no longer lists it.
     expect(p).not.toMatch(/cloud-config-bundle-cache\.json|without reading them|ProgramData\\OpenAI\\Codex/)
   })
-
-  
 })
 
 // [host] WP2 PR 4, P4.7 (row 68): what the app says about Insights for Codex,
@@ -980,12 +960,6 @@ describe('app knowledge for the 2.1.1-beta.2 hardening', () => {
     expect(a).not.toMatch(/only type \/login/)
     expect(a).toMatch(/A sign-in tab whose account is no longer set up here, because it was removed while the tab was open for example, starts nothing and says to add the account again on the Accounts page\./)
   })
-
-  
-
-  
-
-  
 })
 
 // [host] Installing from setup (owner decisions D1 to D4, 2026-10-10;
@@ -1056,8 +1030,6 @@ describe("an installer's folder off PATH, in What's New, the Feature Guide, the 
     expect(p).toMatch(/The app advises quitting and starting it again only when that would help/)
   })
 
-  
-
   it('the tour and the tips say each command has Run it for me and Copy, not only Copy', () => {
     const highlights = trainingSteps.flatMap((t) => (t as { highlights?: string[] }).highlights ?? []).join('\n')
     expect(highlights).toMatch(/Its row lists the install or update commands, the publisher's own installer first, each with \*\*Run it for me\*\* and \*\*Copy\*\*/)
@@ -1066,8 +1038,6 @@ describe("an installer's folder off PATH, in What's New, the Feature Guide, the 
     expect(tips).toMatch(/each with \*\*Run it for me\*\* and Copy\./)
     expect(tips).not.toMatch(/install or update command to copy, then \*\*Check again\*\*/)
   })
-
-  
 })
 
 // The 2.1.1-beta.3 surface sweep: what the beta.3 fixes made true is said where
@@ -1110,10 +1080,6 @@ describe('app knowledge after the 2.1.1-beta.3 sweep', () => {
     expect(body('sessions')).toMatch(/On an SSH session it is a plain shell on the session's host/)
     expect(body('shortcuts')).toMatch(/an SSH session's partner shell \(it runs on the host\)/)
   })
-
-  
-
-  
 
   // The installer (O4): what it asks, that it asks for no data or resources folder,
   // and that an upgrade preselects every page rather than skipping any.
@@ -1214,22 +1180,10 @@ describe('surfaces after the 2.1.1-beta.3 text pass', () => {
   const when = 'on the Claude Code row in Settings, Accounts when it shows one'
   const body = (id: string) => APP_KNOWLEDGE_SECTIONS.find((s) => s.id === id)!.body
 
-  
-
-  
-
   const beta3 = () => changelog.find((e) => e.version === '2.1.1-beta.3')!.changes
   it("What's New for 2.1.1-beta.3 says the gh fallback of the update check finds new releases", () => {
     expect(beta3()).toContainEqual({ type: 'fix', description: 'Update checks that fall back to the GitHub command-line tool (gh) now find new releases.' })
   })
-
-  
-
-  
-
-  
-
-  
 
   it("still said elsewhere: What's New for 2.1.1-beta.3 says a folder path holding %, ! or a backtick is saved as chosen, and the status line limit stays", () => {
     expect(beta3()).toContainEqual({ type: 'fix', description: 'On Windows, a data or resources folder whose path holds a percent sign (%), an exclamation mark (!) or a backtick is now saved exactly as you chose it. Before, the app left those characters out when it saved the folder, so after a restart it could look in a different folder.' })
@@ -1288,8 +1242,6 @@ describe('surfaces after the 2.1.1-beta.3 fixes', () => {
     for (const d of rows()) expect(/^[\x20-\x7e]*$/.test(d), `non-ASCII: ${d.slice(0, 60)}`).toBe(true)
   })
 
-  
-
   it("What's New for 2.1.1-beta.3 is grouped by area", () => {
     const sentinel = /^(Sentinel |The same goes for Codex model notices|A copied Sentinel |A Sentinel model notice|With Codex on and no Codex check|When Sentinel's )/
     expect(rows().filter((d) => sentinel.test(d)).length).toBe(6)
@@ -1324,8 +1276,6 @@ describe('surfaces after the 2.1.1-beta.3 fixes', () => {
     expect(PARTNER_NOT_TYPED.nothingStarted.text).toBe('Not typed: partner not started')
   })
 
-  
-
   it("local project hooks: the checkout's own file is the only parent folder file said to be read, and the host's log is named one way", () => {
     const row = rows().find((d) => d.startsWith('While the HTTP Hooks Gateway switch is on, a session now adds to its settings file'))!
     expect(row).toContain("the checkout's own .claude/settings.local.json (for a worktree, the main checkout's). No other file in a parent folder's .claude is added, as Claude Code does not read those either")
@@ -1346,8 +1296,6 @@ describe('surfaces after the 2.1.1-beta.3 fixes', () => {
     expect(card).not.toMatch(/recognises the host's shell prompt/)
   })
 
-  
-
   // 2.1.3-beta.37 (canvas merge check NIT): an approval that was a mistake is
   // undone from chat (canvas_version_verdict reopen with the completed
   // canvas's id, canvas-mcp-tool.ts reopenCompleted); with another canvas of
@@ -1362,14 +1310,6 @@ describe('surfaces after the 2.1.1-beta.3 fixes', () => {
     // The card's rule on notes and rounds still holds beside it.
     expect(m).toContain('only you can reopen a note or a whole round, never the agent.')
   })
-
-  
-
-  
-
-  
-
-  
 
   it('the scripts folder: what the app will not run, and how to clear what sits in a script\'s place or the lib folder\'s', () => {
     const t = body('troubleshooting')
@@ -1450,12 +1390,6 @@ describe('surfaces for the last 2.1.1-beta.3 fixes', () => {
     expect(body('providers')).toContain('Continue, the folder fields and Browse wait while the folders are being saved.')
   })
 
-  
-
-  
-
-  
-
   // A Claude account's Make reviewer is a menu item, as a Codex account's is
   // (the menu on its line on the Accounts page), so the User Guide says so too.
   it('the User Guide names Make reviewer in the account\'s menu for both providers, as the Feature Guide does', () => {
@@ -1466,7 +1400,6 @@ describe('surfaces for the last 2.1.1-beta.3 fixes', () => {
     expect(guide).not.toMatch(/on a Claude account's row/)
     expect(guide).not.toMatch(/this computer's own Codex sign-in never does/)
   })
-
 })
 
 // The Codex reviewer is sent the change itself and runs no commands; the
@@ -1548,14 +1481,10 @@ describe('surfaces for GPT-6-Sol and GPT-6-Luna, and the GPT-5.5 retirement', ()
     expect(beta3().find((c) => c.description === ROW)!.type).toBe('improvement')
   })
 
-  
-
   it('names models and a choice the Codex picker offers, under the labels it shows, GPT-5.5 still among them', () => {
     const labels = codexModelOptions(registryJson as unknown as ModelRegistry).map((o) => o.label)
     for (const l of ['GPT-6-Sol', 'GPT-6-Luna', 'GPT-5.5', 'Default: follows Codex']) expect(labels, l).toContain(l)
   })
-
-  
 
   it('still said elsewhere: Known issues has the GPT-5.5 retirement, read exactly as written, in plain ASCII, after the Codex on another machine entry', () => {
     expect(ENTRY).toMatch(/^[\x20-\x7E]+$/)
@@ -1617,8 +1546,6 @@ describe('2.1.1: the stable entry and its known issues', () => {
     }
   })
 
-  
-
   it('every line that names the macOS 13 floor says what a Mac on macOS 12 does', () => {
     const texts = [stable().highlights ?? '', ...rows()].filter((t) => /macOS 13/.test(t))
     expect(texts.length).toBeGreaterThanOrEqual(3)
@@ -1638,10 +1565,6 @@ describe('2.1.1: the stable entry and its known issues', () => {
     expect(row).toContain(`a new folder ${disk} whose full path holds only plain English letters`)
   })
 
-  
-
-  
-
   // 2.1.3-beta.40 (lane LEG39, PR 6): the 2.1.1 What's New rows keep what they said; the Feature Guide paragraphs they pointed at (the remote
   // attention hook, the zsh partner) described the old SSH path and are gone, so the guide no longer carries those limits.
   it('the 2.1.1 SSH rows are still there, and the Feature Guide no longer carries the old path\'s limits', () => {
@@ -1652,8 +1575,6 @@ describe('2.1.1: the stable entry and its known issues', () => {
     const zsh = rows().find((d) => d.startsWith('Known issue: on an SSH host whose shell is zsh'))
     expect(zsh).toContain('and possibly on another host whose shell is zsh, at least when the app runs on Windows, the SSH session')
   })
-
-  
 
   it('still said elsewhere: the newer-Codex entry says it runs with no notice, as a newer Claude Code does, and what Sentinel\'s version check reads', () => {
     const src = (...p: string[]) => fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'src', ...p), 'utf8')
@@ -1671,8 +1592,6 @@ it('no issue says a 32-bit ARM or FreeBSD host runs an SSH Persistent session wi
   expect(APP_KNOWLEDGE_SECTIONS.map((s) => s.body).join('\n')).toContain('No helper build')
 })
 
-
-
 // The saved configs paragraph and the training card say what a dropped link does: the app's own tries (about 95 seconds, the release notes' words), or Persistent.
 it('a session on a machine is not said to end when the connection drops unless Persistent is on', () => {
   const sessions = APP_KNOWLEDGE_SECTIONS.find((x) => x.id === 'sessions')!.body
@@ -1684,8 +1603,6 @@ it('a session on a machine is not said to end when the connection drops unless P
   expect(card).toContain('with **Persistent** on, a machine that can keep sessions holds it until you end it, and the app goes on trying the machine after a dropped link; without it, the session comes back when the link returns within about 95 seconds')
 })
 
-
-
 // 2.1.3-beta.6 user-facing sweep: the Machines page and the session helper
 // (#693, #697) and Codex resume by real folder (#696), said where a user looks,
 // so a later edit cannot drop them silently.
@@ -1695,10 +1612,6 @@ describe('the 2.1.3-beta.6 sweep', () => {
   const card = (id: string) => (trainingSteps.find((s) => s.id === id)!.highlights ?? []).join('\n')
   const entry = changelog.find((e) => e.version === '2.1.3-beta.6')!
 
-  
-
-  
-
   it('the Services section says This computer\'s card reads failed or not installed and turns the pill Down', () => {
     const s = body('services')
     expect(s).toContain('session helper')
@@ -1706,8 +1619,6 @@ describe('the 2.1.3-beta.6 sweep', () => {
     expect(s).toContain('It reads failed or not installed, with the reason, while the helper has failed or is not installed, and Services in the title bar then reads Down')
     expect(s).not.toContain('holder')
   })
-
-  
 
   it('the Codex section says a conversation in a linked folder resumes by the folder the link leads to', () => {
     expect(body('codex')).toContain('reached through a link (a symbolic link, or a junction on Windows) counts as the folder the link leads to')
@@ -1754,8 +1665,6 @@ describe('the 2.1.3-beta.7 sweep', () => {
   const step = (id: string) => trainingSteps.find((s) => s.id === id)!
   const entry = changelog.find((e) => e.version === '2.1.3-beta.7')!
 
-  
-
   it('the Services section counts the held sessions and names no switch', () => {
     const s = body('services')
     expect(s).toContain('Claude Code and Codex sessions included.')
@@ -1763,8 +1672,6 @@ describe('the 2.1.3-beta.7 sweep', () => {
     expect(s).not.toContain(AGENT_SWITCH)
     expect(s).not.toContain('holder')
   })
-
-  
 
   it('the installer paragraph says the uninstaller removes the helper folder and the pages share one look', () => {
     const p = APP_KNOWLEDGE_SECTIONS.map((s) => s.body).find((b) => b.includes('On Windows the installer opens with a Welcome page'))!
@@ -1849,12 +1756,6 @@ describe('the 2.1.3-beta.8 sweep', () => {
     expect(p).toContain("while the app shows its save dialog, the installer waits, so answer the dialog, and choose Retry if the installer's box is showing")
   })
 
-  
-
-  
-
-  
-
   it('no surface says the helper needs the Visual C++ runtime, or that Save sessions at an update ends a terminal a crash kept', () => {
     const all = [
       ...APP_KNOWLEDGE_SECTIONS.map((s) => s.body),
@@ -1936,10 +1837,6 @@ describe('the 2.1.3-beta.8 sweep', () => {
     expect(said).not.toContain('Closing asks each session to exit')
   })
 
-  
-
-  
-
   it('the release notes carry the update warning, the way back and every change line', () => {
     const w = entry.warnings!.join('\n')
     expect(w).toContain("This beta series begins moving the app's background services")
@@ -1982,8 +1879,6 @@ describe('the 2.1.3-beta.9 sweep', () => {
   const entry = changelog.find((e) => e.version === '2.1.3-beta.9')!
   const notes = () => [entry.highlights ?? '', ...entry.warnings!, ...entry.changes.map((c) => c.description)]
 
-  
-
   it('the installer paragraph says the elevated install checks, why a copy was not ended, and what an uninstall left (#725)', () => {
     const p = body('providers')
     expect(p).toContain('An install for everyone that you approve with your own administrator account runs the same check before it writes any file.')
@@ -1991,10 +1886,6 @@ describe('the 2.1.3-beta.9 sweep', () => {
     // The #720 sentences are still there, unchanged.
     expect(p).toContain("and choose Retry if the installer's box is showing")
   })
-
-  
-
-  
 
   it('troubleshooting says the next start ends the console hosts a run ended from outside left (#725)', () => {
     const t = body('troubleshooting')
@@ -2180,8 +2071,6 @@ describe('the 2.1.3-beta.11 sweep', () => {
     expect(body('code-review')).toContain("If Codex is signed in on this computer outside the app but you have added no Codex account, the Codex review switch stays off and reads No account: Codex's own sign-in on this computer cannot run reviews, so add a Codex account with Add account on the Accounts page.")
   })
 
-  
-
   it('the release notes carry the series warning, the two minutes, the way back and every change line', () => {
     const w = entry.warnings!.join('\n')
     expect(w).toContain("This beta series begins moving the app's background services")
@@ -2231,12 +2120,6 @@ describe('the 2.1.3-beta.12 known issues', () => {
   const warningCount = 'While Codex shows a warning count on the line under its prompt'
   const movedKey = 'With Codex 0.157.1 or 0.170.0, when your Codex config moves the shortcuts key'
 
-  
-
-  
-
-  
-
   it('the Resources folder is no longer made with a skills folder, so it is no known issue (2.1.3-beta.43)', () => {
     expect(body('known-issues')).not.toContain('is created with a skills folder inside it')
   })
@@ -2257,10 +2140,6 @@ describe('the 2.1.3-beta.12 sweep', () => {
   // How long the relay holds a call for the app, from the same file, so the
   // Guide and the notes cannot keep saying 30 seconds after HOLD changes.
   const holdSeconds = () => root('helper', 'src', 'relay.rs').match(/pub const HOLD: Duration = Duration::from_secs\((\d+)\);/)![1]
-
-  
-
-  
 
   it('the release notes carry the series warning, the two minutes, the way back and every change line', () => {
     const w = entry.warnings!.join('\n')
@@ -2351,8 +2230,6 @@ describe('the 2.1.3-beta.20 final review', () => {
     expect(machines).not.toContain('From a refused start, Restart the tab')
     expect(machines).not.toContain('From a Switch Account notice')
   })
-
-  
 })
 
 // 2.1.3-beta.21 (ADR-032): every picture goes in through the assistant's own
@@ -2392,23 +2269,11 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     expect(snap).not.toContain('a tab on the usual SSH path')
   })
 
-  
-
-  
-
   it('the Agent tools card no longer says code review runs in local sessions only, and names the helper tab review on Linux x86-64', () => {
     const tools = body('tools')
     expect(tools).not.toContain('Code review runs in local sessions only')
     expect(tools).toContain('Code review runs in sessions on this computer, and is skipped when the config working directory is missing or resolves to your home folder; a Claude Code tab through the session helper on a Linux x86-64 machine can also ask for a Codex review, and a Codex session through it for a Claude review, each run on that machine (see Code review between Claude and Codex).')
   })
-
-  
-
-  
-
-  
-
-  
 
   it('the Feature Guide says Broadcast from a right-click, and where it is greyed out', () => {
     const k = body('shortcuts')
@@ -2467,8 +2332,6 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     }
     for (const text of [...REMOTE_ROUTE_POINTS]) expect(text).not.toMatch(/\bCodex tab\b|—/)
   })
-
-  
 
   it('the summary lines limit a review on a machine to Linux x86-64', () => {
     const b21 = changelog.find((e) => e.version === '2.1.3-beta.21')!
@@ -2652,8 +2515,7 @@ describe('the Feature Guide says what an uninstall removes and what stays on eac
  */
 describe('a held terminal and a frozen app', () => {
   const body = (id: string) => APP_KNOWLEDGE_SECTIONS.find((x) => x.id === id)!.body
-  
-  
+
   it('the sessions-through-the-helper tip says a lost session starts again once a minute at most, and one lost again within that minute is not restarted, the note pointing to Restart', () => {
     const tip = TIPS_LIBRARY.find((t) => t.id === 'tip.agent-sessions-helper')!.variants.primary
     // 2.1.3-beta.32 (lane L10): a tab's notices rise as a toast out of its status line (lane L19)
@@ -2783,10 +2645,6 @@ describe('the #509 follow-up: no renewal, one slow background check of idle acco
     expect(body('known-issues')).toContain(`the background check reads each idle account ${PACE}.`)
     for (const s of APP_KNOWLEDGE_SECTIONS) expect(s.body).not.toContain('Read usage again')
   })
-
-  
-
-  
 
   it('the tips say the same', () => {
     const usage = TIPS_LIBRARY.find((x) => x.variants.primary.title === 'Account usage, without the extra calls')!.variants.primary.body
@@ -2938,8 +2796,6 @@ describe('the Accounts page sweep', () => {
     expect(readme).not.toContain('The old Settings Codex tab is now part of **Settings → Accounts**.')
   })
 
-  
-
   it('the training steps: adding an account, the Providers and Accounts card, and a card for the page', () => {
     expect(stepText('multi-account')).toContain('run /login in a session, or Add account on the Accounts page')
     expect(stepText('multi-account')).not.toMatch(/Settings → Accounts → Add/)
@@ -2992,8 +2848,6 @@ describe('the Accounts page sweep', () => {
     expect(guide).toContain('choose **Add account** on the Accounts page, choose **Make default**')
     expect(bullets).toContain('**Add account** for Codex, with ChatGPT or an API key')
   })
-
-  
 
   // Round 3, F4: one complete sweep of the surfaces the branch touches for the
   // old page name, card, row and menu wording.
@@ -3270,8 +3124,6 @@ describe('extra CLI arguments by the table, where the Feature Guide and Ask Cond
     expect(readClaudeScreenWhy(DEV_CHANNELS_WARNING).screen).toBe('blocked')
   })
 
-  
-
   it('still said elsewhere: Known issues: what was not started for real, the warning the app does not answer, the path limits, and arguments left out', () => {
     expect(CLAUDE_ALLOWED.size).toBe(7)
     expect(claudeTabArgMarks({ extraArgs: '--mcp-config=C:\\mcp\\mcp.json', sessionType: 'ssh', sshConfig: { host: 'box', user: 'me' } as never }, 'win32')).not.toBeNull()
@@ -3292,10 +3144,6 @@ describe('image paste and the Accounts entry after the lanes merged after L11', 
     return found[0]
   }
 
-  
-
-  
-
   it('the Accounts entry: the email is the account, and settings are shared less what picks the account', () => {
     const a = body('accounts')
     expect(a).toContain('Logins never mix between accounts, while memory, projects, history and your settings are shared (less, on an account you added, anything that could change which account a session signs in as; see Which settings apply where), so switching never loses your place.')
@@ -3313,8 +3161,6 @@ describe('image paste and the Accounts entry after the lanes merged after L11', 
 describe('which account takes which settings (2.1.3-beta.43)', () => {
   const all = APP_KNOWLEDGE_SECTIONS.map((s) => s.body).join('\n')
   const guide = fs.readFileSync(path.join(__dirname, '../../../docs/USER_GUIDE.md'), 'utf8').replace(/\s+/g, ' ')
-
-  
 
   it('no sentence says the rule of an added account of every account', () => {
     for (const text of [all, guide]) {
@@ -3352,8 +3198,6 @@ describe('the one Restart and the harness updates (2.1.3-beta.34)', () => {
     expect(tip).not.toContain('Restart** menu')
     expect(tip).toContain('Reconnect only attaches to a session the machine kept.')
   })
-
-  
 })
 
 // 2.1.3-beta.36 (lane SVS), Sentinel beside Services: the account each
@@ -3403,8 +3247,6 @@ describe('the second partner terminal (Command buttons v1)', () => {
   const body = (id: string) => APP_KNOWLEDGE_SECTIONS.find((x) => x.id === id)!.body
   const guide = () => JSON.stringify(trainingSteps)
 
-  
-
   it('no sentence promises a Restart of the partner in view: the Retry of the connection screen, and the session\'s Restart, are what exist', () => {
     const k = body('sessions')
     expect(k).not.toContain('Restart in the partner view restarts the partner in view')
@@ -3428,10 +3270,6 @@ describe('a Codex account held because its sign-in is already another account he
   const adr = () => fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'architecture', 'decisions', '2026-12-12-adr-043-a-sign-in-link-opens-in-a-private-window-and-a-local-sign-in-is-checked-against-its-account.md'), 'utf8').replace(/\s+/g, ' ')
   const row = () => changelog.find((e) => e.version === '2.1.3-beta.37')!.changes.map((c) => c.description)
     .find((d) => d.startsWith('A Codex sign-in is now checked against its account by the ChatGPT account it names'))!
-
-  
-
-  
 
   it('the tip, the training step, the guide and the changelog say the same', () => {
     expect(tip()).toContain('nothing runs on it until you confirm it with Still my account.')
@@ -3466,8 +3304,6 @@ describe('a Codex account held because its sign-in is already another account he
 // says that and nothing about a line typed at the first prompt, which only the old route did.
 describe('a Terminal only tab on another machine opens in its config\'s folder there', () => {
   const body = (id: string) => APP_KNOWLEDGE_SECTIONS.find((s) => s.id === id)!.body
-
-  
 
   it('no known issue speaks of where such a tab or a partner opens', () => {
     const k = body('known-issues')
@@ -3510,10 +3346,6 @@ describe('sessions outlive the app and the helper says so (2.1.3-beta.38)', () =
   const TOUR_HELD = 'A Claude Code or Codex session has **End** only. After a crash on Windows it waits 30 minutes for the app, and the next start takes it back in its tab; on macOS and Linux it is ended, reading **No tab, ending** until it is gone, and its tab resumes the conversation.'
   const OLD = ['or when it opens', 'until it opens', 'opening ends', 'opening the app ends them', 'just under two minutes', 'end in 1 min', 'does not survive an app crash yet', 'does not survive a crash yet', 'or at once when you open it again']
 
-  
-
-  
-
   it('reopening after a crash says a held tab comes back on its running session', () => {
     const all = APP_KNOWLEDGE_SECTIONS.map((s) => s.body).join('\n')
     const para = all.split('\n').find((l) => l.startsWith('Reopening after a crash.'))!
@@ -3550,12 +3382,6 @@ describe('sessions outlive the app and the helper says so (2.1.3-beta.38)', () =
     expect(notice).toContain('"{PRODUCT} is not responding"')
     expect(notice).toContain('"{PRODUCT} closed"')
   })
-
-  
-
-  
-
-  
 
   it('the guided tour\'s Machines card says a session outlives a crash on Windows, and the tray\'s states as they are', () => {
     const card = trainingSteps.find((s) => s.id === 'machines')!
@@ -3638,8 +3464,6 @@ describe('2.1.3-beta.38: the Agent tools page', () => {
     expect(b38.changes.map((c) => c.description).join('\n')).toContain('The Vision row also has the Host screenshots switch, which keeps an off you saved in Settings or onboarding.')
   })
 
-  
-
   it('the Services card names the MCP server row\'s Port, Up and Restarts, and says what the services do is in app.log, with no log on the page', () => {
     const s = body('services')
     expect(s).toContain('The MCP server row keeps Port, Up (after its last start) and Restarts (its relaunches that worked).')
@@ -3703,8 +3527,6 @@ describe('the 2.1.3-beta.38 Codex credits, refresh and Pick a conversation text 
     for (const id of ['statusline', 'codex', 'remote-sessions']) expect(body(id), id).not.toMatch(/caret/i)
   })
 
-  
-
   it('the tip, the cards, the onboarding pages, the user guide and the README say the warning\'s Pick a conversation', () => {
     const tip = TIPS_LIBRARY.find((x) => x.id === 'tip.codex-restart-pick')!.variants.primary
     expect(tip.body).toContain('its warning offers Pick a conversation: with it on, Restart lists the session\'s recent conversations in the terminal')
@@ -3723,8 +3545,6 @@ describe('the 2.1.3-beta.38 Codex credits, refresh and Pick a conversation text 
     expect(lines[0].description).toContain('Pick a conversation is now a choice in the Restart warning')
   })
 })
-
-
 
 // 2.1.3-beta.40 (lane LEG39, PR 6): the old SSH start is deleted, so the Feature Guide holds none of its words: not the hook, the key
 // files and the settings tidy its setup wrote on a host, not the tmux the app fetched or pushed, and not the typed cd or the typed
@@ -3764,8 +3584,6 @@ describe('2.1.3-beta.40: the Feature Guide holds no word of the old SSH start', 
 describe('2.1.3-beta.40 (the release sweep): known issues with a workaround, and Keep for after a gap', () => {
   const issues = () => APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'known-issues')!.body.split('\n\n')
 
-  
-
   // 2.1.3-beta.42 (REACH41 PRs 3 and 4): Reconnect never starts a program, so the known issue that it did (beta.40) is gone, and what replaced it is
   // said in the sessions paragraph: a session that is over reads Ended, Restart starts it on its conversation, and the tab says Conversation resumed.
   it('no known issue says that Reconnect starts a program anew, and the sessions paragraph says Ended, Restart and Conversation resumed', () => {
@@ -3773,10 +3591,6 @@ describe('2.1.3-beta.40 (the release sweep): known issues with a workaround, and
     const sessions = APP_KNOWLEDGE_SECTIONS.find((s) => s.body.includes('Reconnect on a tab attaches it again to the session its machine keeps'))!.body
     for (const must of ['it never starts a program', 'Conversation resumed', 'A press on a card in Left running, and Re-attach, only attach too', 'an update the machine answered and failed keeps Retry']) expect(sessions, must).toContain(must)
   })
-
-  
-
-  
 
   it('Keep for counts from when the app was last open, and a gap of more than 60 days waits again', () => {
     const flat = (s: string) => s.replace(/\s+/g, ' ')
@@ -3796,12 +3610,6 @@ describe('2.1.3-beta.40 (the release sweep): known issues with a workaround, and
 describe('2.1.3-beta.40 (lane WINPS40): the known issue of a Windows machine with a very large set of PowerShell modules', () => {
   const issues = APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'known-issues')!.body
   const entry = issues.split('\n\n').filter((para) => para.includes('a very large set of modules'))
-
-  
-
-  
-
-  
 
   it('is told in What\'s New as a warning of 2.1.3-beta.40, in the words of the entry\'s workaround', () => {
     const w = changelog.find((e) => e.version === '2.1.3-beta.40')!.warnings ?? []
@@ -3829,8 +3637,6 @@ describe('a tab on a machine and its conversation (2.1.3-beta.42, PARI42 PR 4)',
     expect(all).not.toMatch(/reconnecting resumes via --continue/)
   })
 
-  
-
   it('says Pick one and Restart and pick a conversation work on a machine for both assistants, kept there or not', () => {
     expect(all).toContain('A session on another machine offers the same choice for Claude Code and Codex alike, kept there or not: Restart then ends the assistant there first and opens its own list there')
     expect(all).toContain('Conversation not found is said by a Claude Code tab on this computer, or a tab running Claude Code or Codex on a machine,')
@@ -3838,8 +3644,6 @@ describe('a tab on a machine and its conversation (2.1.3-beta.42, PARI42 PR 4)',
     expect(all).toContain('A tab on this computer that you restart from its status line opens that list instead.')
     expect(all).not.toContain('A tab you restart from its status line opens that list instead.')
   })
-
-  
 
   it('says the dialogs name the SSH session a machine does not keep as one that picks up its conversation', () => {
     expect(all).toContain('one its machine does not keep, and any other SSH session, restarts')
@@ -3864,8 +3668,6 @@ describe('a tab on a machine and its conversation (2.1.3-beta.42, PARI42 PR 4)',
 // 2.1.3-beta.42 (#845): the warning Codex 0.179.0 shows for the two keys the app passes with -c (the Effort and,
 // for a permissions choice other than Default, who answers Codex's questions), and what Sentinel says.
 describe('the startup warning of Codex 0.179.0 about the effort and the permissions choice (#845)', () => {
-  
-
   it('the Sentinel entry says a handled change raises no warning, and a deprecation that still works is listed as info', () => {
     const sentinel = APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'sentinel')!.body
     // The finding's note is quoted word for word: it says what was read.
@@ -3893,11 +3695,7 @@ describe('2.1.3-beta.43: known issues after the fault fixes', () => {
     expect(body).toContain('could not be sent, on Claude Code as on Codex, stays on the Ask Conductor card with Send again and Copy')
     expect(body).toContain("the Ask tab's own notice says it instead")
   })
-
-  
 })
-
-
 
 // 2.1.3-beta.45: off Windows the app finds Claude Code in its installer's folder
 // itself and runs it from there (claude-cli-probe.ts), so no text may still send

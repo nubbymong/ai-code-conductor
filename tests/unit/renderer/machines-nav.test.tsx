@@ -243,12 +243,6 @@ describe('the surface sweep for the Machines page', () => {
     expect(`${tip.variants.primary.title} ${body}`).not.toMatch(/—/)
   })
 
-  
-
-  
-
-  
-
   it('the list of rail pages, which Ask Conductor answers from, names Machines', () => {
     const pages = APP_KNOWLEDGE_SECTIONS.find((s) => s.id !== 'machines' && s.title === 'The pages on the left rail')!
     expect(pages).toBeTruthy()

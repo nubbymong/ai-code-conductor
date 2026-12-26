@@ -54,12 +54,6 @@ describe('the 2.1.3-beta.28 changelog entry', () => {
     for (const c of entry.changes) expect(['feature', 'fix', 'improvement']).toContain(c.type)
   })
 
-  
-
-  
-
-  
-
   it('carries beta.27\'s standing warnings forward, each as it was, and drops only the four notices of where the page\'s parts went', () => {
     const standing = (previous.warnings ?? []).filter((x) => !x.startsWith('To go back to '))
     const moved = (previous.warnings ?? []).filter((x) => x.startsWith('The Account usage page is now') || x.startsWith('A card\'s On machines lines') || x.startsWith('Settings, Accounts no longer lists') || x.startsWith('Machines\' Manage button'))
@@ -84,8 +78,6 @@ describe('the 2.1.3-beta.28 changelog entry', () => {
     expect(line('The close and update dialogs said that sessions you close are gone.')).toContain('An SSH Persistent session keeps running on its host when you choose Close sessions, and the dialog now says so.')
     expect(entry.changes.find((c) => c.description.startsWith('The close and update dialogs said'))!.type).toBe('fix')
   })
-
-  
 
   it('says a Claude Code tab over SSH counts toward its account, as the page and the sink do', () => {
     const ssh = line('A Claude Code tab over SSH, on the usual SSH path rather than through the session helper, now counts toward its account')

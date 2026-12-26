@@ -101,8 +101,6 @@ describe('the 2.1.3-beta.35 changelog entry', () => {
     expect(s).toContain('on another Windows machine always gets it')
   })
 
-  
-
   it('says the Restart on the new toasts is not the status line\'s, in the words those toasts show', () => {
     const r = warnings()[2]
     // beta.34's Restart warning as it stands now: the status line's Restart
@@ -225,5 +223,4 @@ describe('the 2.1.3-beta.35 changelog entry', () => {
     expect(source('src/renderer/stores/cloudAgentStore.ts')).toContain('edits and commands can fail (PowerShell does not start there)')
   })
 })
-
 

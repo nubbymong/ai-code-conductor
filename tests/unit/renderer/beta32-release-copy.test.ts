@@ -178,10 +178,6 @@ describe('the Machines and Accounts pages as merged, in the tips, the cards and 
     expect(hints).toContain('Accounts: a card, then Machines')
   })
 
-  
-
-  
-
   it('only an agent session row names an account: a held terminal does not', () => {
     // MachinesPage.tsx gives a held row an account only when its kind is an agent; every other
     // held row gets the Terminal or Partner terminal pill (the card's line above says so too).
@@ -200,16 +196,12 @@ describe('the Machines and Accounts pages as merged, in the tips, the cards and 
     expect(folder.split('pictures earlier versions kept, until you press **Clear** in Settings, Custom Commands, Snap').length - 1).toBe(3)
   })
 
-  
-
   it('gives the three dots only to a notice with a line to copy', () => {
     expect(knowledge).not.toContain('Its three dots hold Copy line and Dismiss.')
     expect(knowledge).toContain('A prompt or announcement that was not sent, and a canvas decision, have three dots with Copy line and Dismiss')
     expect(tips).not.toContain('its **three dots** copy the line')
     expect(tipText('tip.tab-toast')).toContain('A prompt or announcement that was not sent, and a canvas decision, have three dots with **Copy line**.')
   })
-
-  
 })
 
 describe('the ADRs of this beta', () => {
@@ -238,8 +230,6 @@ describe('pass 2: a key file and a password in Add a machine', () => {
     expect(entryText()).toContain('With Saved password, type the password, or leave it empty and answer ssh\'s own question when the app first connects')
     expect(entryText()).not.toContain('A machine added with Saved password asks for the password when it first connects')
   })
-
-  
 
   // 2.1.3-beta.39 (lane LEG39, PR 5): no tab takes the usual SSH path, so the known issue about it is gone.
   it('the known issues no longer say a tab on the usual SSH path ignores the key file', () => {
@@ -325,8 +315,6 @@ describe('pass 2: the Services overlay v3', () => {
     expect(knowledge).not.toMatch(/Services panel|with the card showing disabled/)
     expect(knowledge).toContain('and the Services overlay offers no restart for it: its Restart says Off in Settings.')
   })
-
-  
 
   it('the tip names Open machine, and the cards say the overlay', () => {
     const tip = tipText('tip.services-panel')

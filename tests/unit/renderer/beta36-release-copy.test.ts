@@ -74,8 +74,6 @@ describe('a partner on this computer whose shell is slow to start', () => {
     expect(source('src/renderer/components/CommandBar.tsx')).toContain('const SHELL_UP_CAP_MS = 10_000')
     expect(source('src/renderer/lib/tab-toast-words.ts')).toContain('notUp: { text: \'Not typed: partner not up\', hint: \'press again\' }')
   })
-
-  
 })
 
 describe('the short button dialog, by its own names', () => {

@@ -64,16 +64,6 @@ describe('the rights sentence names every choice that has the workspace-write sa
 describe('the known issues of this release', () => {
   const issues = body('known-issues')
 
-  
-
-  
-
-  
-
-  
-
-  
-
   it('a dropped link without Persistent is waited for about 95 seconds, as the release notes say', () => {
     for (const s of APP_KNOWLEDGE_SECTIONS) expect(s.body, s.id).not.toMatch(/(connection|link) (returns|comes back|drops).{0,20}within two minutes/)
     expect(card('session-options')).not.toContain('within two minutes')

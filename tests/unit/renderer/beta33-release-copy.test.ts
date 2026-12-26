@@ -167,8 +167,6 @@ describe('the 2.1.3-beta.33 changelog entry', () => {
 })
 
 describe('the Feature Guide and what Ask Conductor knows', () => {
-  
-
   it('says the Accounts card and its details as v2 draws them, with no part v2 took away', () => {
     const a = section('accounts')
     expect(a).toContain('A card has the account\'s name with its role (Primary, or a provider\'s Default), its sessions, one pie of its week with the share used beside it (a red 5h mark follows it only while the 5-hour window is used up and the week is not)')
@@ -179,8 +177,6 @@ describe('the Feature Guide and what Ask Conductor knows', () => {
     expect(a).toContain('In its details a used-up limit counts the hours until it is back.')
     expect(a).not.toContain('show every limit')
   })
-
-  
 
   it('says the tab order, the header\'s groups, the re-attach lamps and the one-row footer', () => {
     const s = section('sessions')
@@ -197,8 +193,6 @@ describe('the Feature Guide and what Ask Conductor knows', () => {
     expect(section('github')).toContain('GitHub is the last group in each tab\'s header')
     expect(section('github')).toContain('Configure GitHub for this session')
   })
-
-  
 
   it('keeps the guide\'s rules: no em dash', () => {
     expect(knowledge).not.toContain(String.fromCharCode(0x2014))

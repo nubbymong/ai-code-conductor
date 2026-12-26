@@ -30,13 +30,9 @@ describe('a command that opens a shell: a failed or stopped command ends the tab
     expect(points).toContain(ENDS)
   })
 
-  
-
   it('the user guide says it', () => {
     expect(guide).toContain(ENDS)
   })
-
-  
 })
 
 describe('a command that opens a shell, on a machine whose login shell is fish, csh or tcsh: a shell of the closed table is refused the same way', () => {
@@ -44,11 +40,7 @@ describe('a command that opens a shell, on a machine whose login shell is fish, 
     expect(points).toContain('so does a shell of that table on a machine whose login shell is fish, csh or tcsh, which read the command as their own text')
   })
 
-  
-
   it('the user guide says it', () => {
     expect(guide).toContain('machine whose login shell is fish, csh or tcsh, which read the command as their own text, a shell of that few is refused the same way')
   })
-
-  
 })

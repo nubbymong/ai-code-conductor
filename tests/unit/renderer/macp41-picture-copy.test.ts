@@ -77,10 +77,6 @@ describe('the 2.1.3-beta.42 changelog entry for a picture into a tab on another 
 describe('the known issues, the guide, the tip, the README and the log say the same', () => {
   const known = section('known-issues')
 
-  
-
-  
-
   it('the tip says a picture reaches another machine too', () => {
     const t = TIPS_LIBRARY.find((x) => x.id === 'tip.paste-image')!
     // 2.1.3-beta.43 (the tips): every system an added machine runs is taken, so the tip names none.

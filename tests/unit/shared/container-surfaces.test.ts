@@ -122,20 +122,10 @@ describe('the Feature Guide', () => {
     const next = rest.search(/(?<=\.) [A-Z][^:]{8,120} \(from 2\.1\.3-beta\.\d+\): /)
     return known.slice(at, next < 0 ? at + title.length + 2400 : at + title.length + next)
   }
-
-  
-
-  
-
-  
-
-  
 })
 
 // 2.1.3-beta.39 (PR 4): a container on a Windows machine is not on the usual SSH path any more, anywhere a reader finds it.
 describe('the Feature Guide, the route points and the guides after PR 4', () => {
-  
-
   it('has no known issue that sends a container on a Windows machine to the usual SSH path', () => {
     const known = flat(APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'known-issues')!.body)
     expect(known).not.toContain('does not run in a container on a Windows machine yet')
@@ -145,8 +135,6 @@ describe('the Feature Guide, the route points and the guides after PR 4', () => 
     expect(known).not.toContain('which a container config takes only with a command of its own from 2.1.3-beta.39')
     expect(known).not.toContain('which a container config takes only where the session helper cannot take its tab')
   })
-
-  
 
   it('the route points: a container on a Windows machine is off the not-yet list, and on the list of what goes through the helper', () => {
     expect(REMOTE_ROUTE_POINTS[0]).toContain('runs through the session helper the app places in the container, on a Linux machine, a Mac or a Windows machine with a Linux container')

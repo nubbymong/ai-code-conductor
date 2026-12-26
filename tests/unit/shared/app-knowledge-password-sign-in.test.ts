@@ -56,10 +56,6 @@ describe('password sign-in on the surfaces a user reads', () => {
     expect([...REMOTE_ROUTE_POINTS].join(' ')).not.toMatch(/password sign-in, containers|uses key sign-in|on key sign-in/)
   })
 
-  
-
-  
-
   it('the tip, the user guide and the host sign-in notice say a saved password is taken', () => {
     const tip = TIPS_LIBRARY.find((t) => t.id === 'tip.remote-sessions-helper')!
     // 2.1.3-beta.32 (lane L10): Add a machine takes the machine itself, and looks at it first (plan D38)

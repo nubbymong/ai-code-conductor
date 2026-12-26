@@ -119,14 +119,6 @@ describe('the 2.1.3-beta.29 changelog entry', () => {
 })
 
 describe('the surfaces beside it', () => {
-  
-
-  
-
-  
-
-  
-
   it('README and the helper README name the Mac rows, and README no sort the dashboard does not have', () => {
     const readme = read('README.md')
     // 2.1.3-beta.30 (plan section 7, L9): a Windows machine joins the list, with the Windows mark.
@@ -164,8 +156,6 @@ describe('the surfaces beside it', () => {
 // The review round on lane L6: what the first review found, each pinned so a
 // later edit cannot put the inexact sentence back.
 describe('the review round on lane L6', () => {
-  
-
   it('does not say the account sign-in is for a Linux machine only, and points a Mac at what is untried', () => {
     expect(section('accounts')).toContain('a Claude Code tab on a machine you added (Linux, macOS or Windows), where each account signs in once on that machine')
     expect(section('accounts')).toContain('on a Mac or a Windows machine, signing in there has not been tried with a real account yet')
@@ -174,8 +164,6 @@ describe('the review round on lane L6', () => {
     expect(readme).toContain('can sign in once on a Linux machine, a Mac or a Windows machine you added (on a Mac or a Windows machine, signing in has not been tried with a real account yet;')
     expect(readme).not.toContain('can sign in once on a Linux machine you added')
   })
-
-  
 
   // Round 2: every other place that offers the saved-password route, or the
   // saved sudo password, says what no macOS leg showed (every macOS leg signed
@@ -193,8 +181,6 @@ describe('the review round on lane L6', () => {
     expect(section('sessions')).toContain('on a Mac, a saved sudo password has not been tried yet')
   })
 
-  
-
   it('has a fix line for the private-folder Check, said as fixed and true of Linux as well as a Mac', () => {
     const fix = entry.changes.find((c) => c.description.startsWith('A Check on a machine whose .aicc folder'))!
     expect(fix.type).toBe('fix')
@@ -208,10 +194,6 @@ describe('the review round on lane L6', () => {
     expect(adr).toContain('the macos-x64 end-to-end leg builds the same target natively on `macos-15-intel`')
     expect(adr).not.toContain('The Intel file is built, run and tested natively')
   })
-
-  
-
-  
 
   it('still said elsewhere: says which state adds detached, and which adds attached, as heldRows.ts reads them', () => {
     const held = read('src/renderer/utils/heldRows.ts')
@@ -252,10 +234,6 @@ describe('the 2.1.3-beta.29 release cut', () => {
     expect(lock.version).toBe(pkg.version)
     expect(lock.packages[''].version).toBe(pkg.version)
   })
-
-  
-
-  
 
   it('still said elsewhere: says the tab start, the kept list, a review run and the account read name a refusal too', () => {
     const fix = line('A Check on a machine whose .aicc folder')

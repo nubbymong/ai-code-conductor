@@ -74,10 +74,6 @@ describe('the route says the same in its own words', () => {
 })
 
 describe('the Feature Guide, the known issue, the tip and the user guide (the sudo review)', () => {
-  
-
-  
-
   it('the tip: a container config is left out, and any other sudo asks in the terminal', () => {
     const tip = TIPS_LIBRARY.find((t) => t.id === 'tip.remote-sudo-and-containers')!
     const body = flat(tip.variants.primary.body)

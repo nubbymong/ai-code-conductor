@@ -28,13 +28,9 @@ describe('the helper-tab defects fixed in 2.1.3-beta.25 are not known issues any
     expect(k).not.toContain('type /resume in the tab to pick the earlier conversation up')
   })
 
-  
-
   it('a canvas note sent as an SSH Persistent tab closes: no known issue says it can stay typed and unsent at the prompt', () => {
     const k = body('known-issues')
     expect(k).not.toContain('an Agent Canvas note sent just as you close, quit or restart an SSH Persistent tab can stay typed, unsent')
     expect(k).not.toContain('press Enter there to send that line')
   })
-
-  
 })

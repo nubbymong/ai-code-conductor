@@ -203,10 +203,6 @@ describe('the 2.1.3-beta.30 changelog entry', () => {
 // Windows hosts were not taken; after beta.30 the app on a Mac or Linux runs it,
 // and a Windows machine is added, so each surface says what is true now.
 describe('the surfaces beside it: the remote preview on every system, and a Windows machine', () => {
-  
-
-  
-
   it('How remote tabs work takes a Windows machine, and only a review off Linux x86-64 stays out', () => {
     const notYet = REMOTE_ROUTE_POINTS.find((p) => p.startsWith('Not through the helper yet: '))!
     for (const text of [notYet]) {
@@ -241,8 +237,6 @@ describe('the surfaces beside it: the remote preview on every system, and a Wind
   })
 })
 
-
-
 // Item D: the known issues a beta.30 user can meet, each with its workaround, in
 // the Feature Guide's Known issues (and what Ask Conductor knows). No planning
 // number, drive path or source file name is in them (app-knowledge.test.ts).
@@ -254,10 +248,6 @@ describe('the known issues beta.30 adds, each with its workaround', () => {
     return found[0]
   }
 
-  
-
-  
-
   // L9 fix round (the review's MINOR 6): lane L7 part 2g's open points 2 and
   // 6. On the usual SSH path, a home with a space keeps the app's own tmux from
   // being used (the wrapper's tmux path and the stage sentinel take only
@@ -266,8 +256,6 @@ describe('the known issues beta.30 adds, each with its workaround', () => {
   it('names no known issue for the usual SSH path to a home with a space (no tab takes that path now)', () => {
     expect(knowledge).not.toContain('whose home folder\'s path holds a space (an account from a directory service, for example) runs without tmux persistence')
   })
-
-  
 
   it('still said elsewhere: names the login names ssh refuses, what the app does for them, and the one ssh that cannot', () => {
     expect(read('src/main/remote-helper/ssh-exec.ts')).toContain('(OpenSSH 10.0) refuses this user name even from a configuration file')
@@ -315,8 +303,6 @@ describe('the tour cards and the user guide: a Windows machine, and the preview 
     expect(card('settings')).toContain('(on a Windows machine, where its bar\'s **Connection** says such tabs are kept)')
     for (const id of ['code-review', 'settings', 'machines']) expect(card(id), id).not.toMatch(/\(a preview, Windows\)|On Windows a third preview/)
   })
-
-  
 
   it('the user guide has a bullet for a Windows machine, with the folder rule, the refused names and the password for account sign-in', () => {
     const g = read('docs/USER_GUIDE.md')

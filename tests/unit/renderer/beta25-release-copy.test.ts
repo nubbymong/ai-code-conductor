@@ -41,14 +41,10 @@ describe('Settings help for remote sessions through the helper', () => {
 })
 
 describe('app-knowledge says the same', () => {
-  
-
   it('Snap reaches a Codex session on a machine too', () => {
     // 2.1.3-beta.30 (plan section 7, L9): and a Windows machine.
     expect(ALL_KNOWLEDGE).toContain('a Claude Code or Codex session, on this computer or, through the session helper, on a Linux, Mac or Windows machine')
   })
-
-  
 
   it('the uninstaller keeps and names a folder whose path is 260 characters or more', () => {
     expect(ALL_KNOWLEDGE).toContain('whose path is 260 characters or more is too long for the uninstaller to read: it is kept and named too, and its registry settings stay')
@@ -145,8 +141,6 @@ describe('the remote Codex preview is named as one, in the app on every system',
     }
     expect(read('src/renderer/tips-library.ts')).not.toContain('a Codex config runs on Linux through the session helper only')
   })
-
-  
 })
 
 describe('the user guide', () => {
@@ -200,7 +194,6 @@ describe('README and the Hello Codex page', () => {
     // 2.1.3-beta.30 (plan section 7, L9): Codex starts on a Windows machine too, so the line names it.
     expect(read('README.md')).toContain('and so does a Codex config (through the helper only): it has run on Linux x86-64, and on a Windows machine it starts and shows its own sign-in screen; Codex on an arm64 Linux machine has not been tried yet.')
   })
-
 })
 
 describe('a whole Codex session on a machine is named as not tried yet (cut condition, final recheck)', () => {
@@ -224,6 +217,4 @@ describe('a whole Codex session on a machine is named as not tried yet (cut cond
   it('the what-a-session-has change says it', () => {
     expect(change('A Codex session on a machine now has what one on this computer has.')).toContain('So far only parts of this were tried on a Linux x86-64 machine; ' + NOT_TRIED + '.')
   })
-
-  
 })

@@ -24,8 +24,6 @@ const issue = (start: string): string | undefined => body('known-issues').split(
 describe('a post-connect command on fish, csh or tcsh: what is not as the sh family has it (LEG39 PR 2, review round 1)', () => {
   const text = issue('An After connecting command on fish, csh or tcsh')
 
-  
-
   it('the pages that say a stopped command leaves you at your shell name the one exception', () => {
     const points = REMOTE_ROUTE_POINTS.join('\n')
     expect(points).toContain('the tab leaves you at your shell there')
@@ -33,8 +31,6 @@ describe('a post-connect command on fish, csh or tcsh: what is not as the sh fam
     expect(body('sessions')).toContain('Debian\'s own csh package, the Berkeley csh, is the exception')
   })
 })
-
-
 
 describe('the Machines page names what a post-connect command does on each kind of login shell', () => {
   // A saved sudo password no longer stops a Codex

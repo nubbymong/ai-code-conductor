@@ -49,6 +49,4 @@ describe('the known issues that ship with a workaround', () => {
     expect(known).not.toMatch(/Restart to Update on a tab on another machine that had ended/)
     expect(known).not.toMatch(/once the tab runs again, press Restart on it/)
   })
-
-  
 })

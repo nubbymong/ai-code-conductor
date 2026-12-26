@@ -85,8 +85,6 @@ describe('a link in a terminal (#788), as the surfaces say it', () => {
     expect(shortcuts).not.toContain('opens when you click it, https only')
   })
 
-  
-
   it('the tip: http and https, a dev server\'s address, the other machine\'s localhost; no "https-only by design"', () => {
     const tip = tipBody('tip.terminal-links')
     expect(tip).toContain('**Click** an http or https link in a session to open it in your default browser')
