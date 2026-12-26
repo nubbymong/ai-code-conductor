@@ -178,6 +178,10 @@
               "text": "            project_doc_fallback_filenames project_doc_max_bytes project_root_markers projects realtime"
             },
             {
+              "line": 30,
+              "text": "            service_tier shell_environment_policy show_raw_agent_reasoning skills sqlite_home"
+            },
+            {
               "line": 32,
               "text": "            tools tui web_search windows\","
             },
@@ -188,6 +192,10 @@
             {
               "line": 35,
               "text": "            job_max_runtime_seconds max_concurrent_threads_per_session max_depth max_threads\","
+            },
+            {
+              "line": 40,
+              "text": "        | \"skills.bundled\" | \"tools.experimental_request_user_input\" | \"tools.update_plan\" => \"enabled\","
             },
             {
               "line": 50,
@@ -250,8 +258,16 @@
               "text": "        \"permissions.*.filesystem\" => \"* glob_scan_max_depth\","
             },
             {
+              "line": 295,
+              "text": "        \"profiles.*.tools\" | \"tools\" => \"experimental_request_user_input update_plan web_search\","
+            },
+            {
               "line": 299,
               "text": "        \"profiles.*.windows\" | \"windows\" => \"allow_mxc sandbox\","
+            },
+            {
+              "line": 306,
+              "text": "        \"skills\" => \"bundled config include_instructions max_context_tokens\","
             }
           ]
         }
@@ -1057,6 +1073,10 @@
               "text": "            project_doc_fallback_filenames project_doc_max_bytes project_root_markers projects realtime"
             },
             {
+              "line": 30,
+              "text": "            service_tier shell_environment_policy show_raw_agent_reasoning skills sqlite_home"
+            },
+            {
               "line": 32,
               "text": "            tools tui web_search windows\","
             },
@@ -1067,6 +1087,10 @@
             {
               "line": 35,
               "text": "            job_max_runtime_seconds max_concurrent_threads_per_session max_depth max_threads\","
+            },
+            {
+              "line": 40,
+              "text": "        | \"skills.bundled\" | \"tools.experimental_request_user_input\" | \"tools.update_plan\" => \"enabled\","
             },
             {
               "line": 50,
@@ -1129,8 +1153,16 @@
               "text": "        \"permissions.*.filesystem\" => \"* glob_scan_max_depth\","
             },
             {
+              "line": 295,
+              "text": "        \"profiles.*.tools\" | \"tools\" => \"experimental_request_user_input update_plan web_search\","
+            },
+            {
               "line": 299,
               "text": "        \"profiles.*.windows\" | \"windows\" => \"allow_mxc sandbox\","
+            },
+            {
+              "line": 306,
+              "text": "        \"skills\" => \"bundled config include_instructions max_context_tokens\","
             }
           ]
         },
@@ -1622,6 +1654,10 @@
               "text": "            project_doc_fallback_filenames project_doc_max_bytes project_root_markers projects realtime"
             },
             {
+              "line": 30,
+              "text": "            service_tier shell_environment_policy show_raw_agent_reasoning skills sqlite_home"
+            },
+            {
               "line": 32,
               "text": "            tools tui web_search windows\","
             },
@@ -1632,6 +1668,10 @@
             {
               "line": 35,
               "text": "            job_max_runtime_seconds max_concurrent_threads_per_session max_depth max_threads\","
+            },
+            {
+              "line": 40,
+              "text": "        | \"skills.bundled\" | \"tools.experimental_request_user_input\" | \"tools.update_plan\" => \"enabled\","
             },
             {
               "line": 50,
@@ -1694,8 +1734,16 @@
               "text": "        \"permissions.*.filesystem\" => \"* glob_scan_max_depth\","
             },
             {
+              "line": 295,
+              "text": "        \"profiles.*.tools\" | \"tools\" => \"experimental_request_user_input update_plan web_search\","
+            },
+            {
               "line": 299,
               "text": "        \"profiles.*.windows\" | \"windows\" => \"allow_mxc sandbox\","
+            },
+            {
+              "line": 306,
+              "text": "        \"skills\" => \"bundled config include_instructions max_context_tokens\","
             }
           ]
         },
@@ -2093,6 +2141,111 @@
       },
       "route": "-c",
       "reason": "No supported version of the CLI has a dedicated flag for it, and the one per-launch config layer, --profile, cannot carry it without changing what the launch does (layer findings F1 to F4); where a review, analysis or Insights run gives it, --ignore-user-config drops a profile too (F5)",
+      "liftedBy": "no published version (read to 0.177.4): it needs a dedicated flag, or a per-launch layer that ranks with -c, takes none of the CLI's own writes and keeps a hook's trust from one launch to the next"
+    },
+    {
+      "key": "include_environment_context",
+      "family": "simple",
+      "securityBearing": false,
+      "emittedBy": [
+        "analysis"
+      ],
+      "versions": {
+        "0.153.4": {
+          "legacy": "no-list",
+          "flag": null,
+          "layer": "profile"
+        },
+        "0.155.1": {
+          "legacy": "no-list",
+          "flag": null,
+          "layer": "profile"
+        },
+        "0.177.1": {
+          "legacy": "listed",
+          "field": "include_environment_context",
+          "flag": null,
+          "layer": "profile"
+        },
+        "0.177.4": {
+          "legacy": "listed",
+          "field": "include_environment_context",
+          "flag": null,
+          "layer": "profile"
+        }
+      },
+      "route": "-c",
+      "reason": "No supported version of the CLI has a dedicated flag for it, and the one per-launch config layer, --profile, cannot carry it: the text-only analysis that gives it passes --ignore-user-config, under which no profile is read (F5). Dated 2026-12-26 (2.1.3-beta.45): given to the text-only analysis alone, from 0.179.0, where it leaves the environment block, with the folder the run is in, out of the request; an older or unread version keeps its line.",
+      "liftedBy": "no published version (read to 0.177.4): it needs a dedicated flag, or a per-launch layer that ranks with -c, takes none of the CLI's own writes and keeps a hook's trust from one launch to the next"
+    },
+    {
+      "key": "skills.include_instructions",
+      "family": "simple",
+      "securityBearing": false,
+      "emittedBy": [
+        "analysis"
+      ],
+      "versions": {
+        "0.153.4": {
+          "legacy": "no-list",
+          "flag": null,
+          "layer": "profile"
+        },
+        "0.155.1": {
+          "legacy": "no-list",
+          "flag": null,
+          "layer": "profile"
+        },
+        "0.177.1": {
+          "legacy": "listed",
+          "field": "skills.include_instructions",
+          "flag": null,
+          "layer": "profile"
+        },
+        "0.177.4": {
+          "legacy": "listed",
+          "field": "skills.include_instructions",
+          "flag": null,
+          "layer": "profile"
+        }
+      },
+      "route": "-c",
+      "reason": "No supported version of the CLI has a dedicated flag for it, and the one per-launch config layer, --profile, cannot carry it: the text-only analysis that gives it passes --ignore-user-config, under which no profile is read (F5). Dated 2026-12-26 (2.1.3-beta.45): given to the text-only analysis alone, from 0.179.0, where it leaves the list of the account folder's skills out of the request; an older or unread version keeps its line.",
+      "liftedBy": "no published version (read to 0.177.4): it needs a dedicated flag, or a per-launch layer that ranks with -c, takes none of the CLI's own writes and keeps a hook's trust from one launch to the next"
+    },
+    {
+      "key": "tools.experimental_request_user_input.enabled",
+      "family": "simple",
+      "securityBearing": false,
+      "emittedBy": [
+        "analysis"
+      ],
+      "versions": {
+        "0.153.4": {
+          "legacy": "no-list",
+          "flag": null,
+          "layer": "profile"
+        },
+        "0.155.1": {
+          "legacy": "no-list",
+          "flag": null,
+          "layer": "profile"
+        },
+        "0.177.1": {
+          "legacy": "listed",
+          "field": "tools.experimental_request_user_input.enabled",
+          "flag": null,
+          "layer": "profile"
+        },
+        "0.177.4": {
+          "legacy": "listed",
+          "field": "tools.experimental_request_user_input.enabled",
+          "flag": null,
+          "layer": "profile"
+        }
+      },
+      "route": "-c",
+      "reason": "No supported version of the CLI has a dedicated flag for it, and the one per-launch config layer, --profile, cannot carry it: the text-only analysis that gives it passes --ignore-user-config, under which no profile is read (F5). Dated 2026-12-26 (2.1.3-beta.45): given to the text-only analysis alone, from 0.179.0, where it leaves the tool that asks the user a question out of the request; an older or unread version keeps its line.",
       "liftedBy": "no published version (read to 0.177.4): it needs a dedicated flag, or a per-launch layer that ranks with -c, takes none of the CLI's own writes and keeps a hook's trust from one launch to the next"
     },
     {
