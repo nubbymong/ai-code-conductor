@@ -581,3 +581,45 @@ describe.each<Id>(['claude', 'codex'])('two presses on the button of %s before i
     expect(providerAccounts.addToPath).toHaveBeenCalledTimes(1)
   })
 })
+
+describe.each<Id>(['claude', 'codex'])('an account %s holds is asked only of a program that is there', (id) => {
+  const unknown = { id: 'a1', providerId: id, identityId: 'i1', lifecycle: 'active', isProviderDefault: true, isReviewerDefault: false, authMethod: 'browser', providerLabel: 'jane@example.com', lastKnownAuthState: 'unknown', operationalState: 'ready', identityAssurance: 'user-asserted', realmLifecycle: 'active', external: false, unverified: false, legacyLinked: false }
+  beforeEach(() => { accounts = [unknown] })
+
+  it('not before the look has answered', async () => {
+    present[id] = found(id, { preference: 'on' })
+    providerAccounts.discover.mockImplementation((() => new Promise(() => {})) as any)
+    await open()
+    expect(providerAccounts.refreshStatus).not.toHaveBeenCalled()
+  })
+
+  it('not while it is not installed, and once an install has put it there', async () => {
+    present[id] = installation(id, { preference: 'on' })
+    await open()
+    expect(providerAccounts.refreshStatus).not.toHaveBeenCalled()
+    nowIs(id, found(id, { preference: 'on' }))
+    await emit(listeners.ended, { providerId: id, outcome: 'installed' })
+    await flush()
+    expect(providerAccounts.refreshStatus).toHaveBeenCalledWith('a1')
+  })
+
+  it('not while it is too old, and once an update has mended that', async () => {
+    present[id] = found(id, { preference: 'on', compatibility: 'too-old' })
+    await open()
+    expect(providerAccounts.refreshStatus).not.toHaveBeenCalled()
+    nowIs(id, found(id, { preference: 'on' }))
+    await emit(listeners.ended, { providerId: id, outcome: 'installed' })
+    await flush()
+    expect(providerAccounts.refreshStatus).toHaveBeenCalledWith('a1')
+  })
+
+  it('again after an install, when the first answer told nothing', async () => {
+    present[id] = found(id, { preference: 'on' })
+    providerAccounts.refreshStatus.mockImplementation(async () => ({ ok: false, code: 'internal', message: 'No.' }) as any)
+    await open()
+    expect(providerAccounts.refreshStatus).toHaveBeenCalledTimes(1)
+    await emit(listeners.ended, { providerId: id, outcome: 'installed' })
+    await flush()
+    expect(providerAccounts.refreshStatus).toHaveBeenCalledTimes(2)
+  })
+})
