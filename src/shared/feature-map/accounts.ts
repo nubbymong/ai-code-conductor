@@ -51,7 +51,7 @@ export const ACCOUNTS_FEATURES = [
     id: 'accounts.page',
     name: 'Accounts page',
     files: [R + 'components/accounts/AccountsPage.tsx', R + 'components/accounts/AccountCard.tsx', R + 'components/accounts/bar/AccountDetails.tsx', R + 'components/accounts/bar/AddAccount.tsx'],
-    knowledge: [{ section: 'codex', starts: 'Each Codex account has its own sign-in folder', covers: 'so sessions never mix identities' }],
+    knowledge: [{ section: 'codex', starts: 'Each Codex account has its own sign-in folder', covers: 'The menu in each account\'s details on the Accounts page' }],
     guide: ['accounts'],
     elements: [
       { id: 'accounts.page.page', name: 'Accounts', anchor: { page: 'accounts', testid: 'accounts-page' }, kinds: ['status'], states: ['shown'] },

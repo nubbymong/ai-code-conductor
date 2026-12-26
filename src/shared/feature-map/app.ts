@@ -1,5 +1,6 @@
 // Layer: App (2.1.3-beta.43, #849): what the app does behind its screens. It starts with the minute line of the app log,
-// whose writer the log's table (writers.ts) calls app.minute; what a user touches of it is the way to the log.
+// whose writer the log's table (writers.ts) calls app.minute; what a user touches of it is the way to the log. The app's
+// name at the top of the window is here too.
 import type { MapFeature } from './types'
 
 const R = 'src/renderer/'
@@ -9,13 +10,23 @@ export const APP_FEATURES = [
     id: 'app.minute',
     name: 'Minute line',
     files: ['src/main/log-minute.ts', R + 'components/SettingsPage.tsx'],
-    knowledge: ['services', { section: 'troubleshooting', starts: 'A freeze, when the app stops answering for a moment', covers: 'The app records each one' }],
+    knowledge: ['services', { section: 'troubleshooting', starts: 'If a session tab reads Not started', covers: 'Settings, General, App log opens the app\'s own logs folder' }],
     guide: ['kept-and-sent'],
     elements: [
       {
         id: 'app.minute.open-logs', name: 'Open logs folder', anchor: { testid: 'settings-open-logs' }, kinds: ['action'],
         does: 'Opens the folder the app log and its minute lines are in', calls: ['DEBUG_OPEN_FOLDER'],
       },
+    ],
+  },
+  {
+    id: 'app.name',
+    name: 'App name',
+    files: [R + 'components/TitleBar.tsx'],
+    knowledge: [{ section: 'names', starts: 'This app is', covers: 'It was called AI Code Conductor before' }],
+    guide: [],
+    elements: [
+      { id: 'app.name.title', name: 'App name', anchor: { testid: 'titlebar-app-name' }, kinds: ['status'], states: ['shown'] },
     ],
   },
   {

@@ -23,7 +23,7 @@ export const SETTINGS_FEATURES = [
     id: 'settings.page',
     name: 'Settings page',
     files: [R + 'components/SettingsPage.tsx', R + 'components/BuildIdentityLine.tsx'],
-    knowledge: [{ section: 'names', starts: 'Some things still carry the name', covers: 'the program file on Windows' }],
+    knowledge: [],
     guide: ['settings'],
     elements: [
       { id: 'settings.page.page', name: 'Settings', anchor: { page: 'settings' }, kinds: ['status'], states: ['shown'] },

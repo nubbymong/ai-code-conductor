@@ -10,7 +10,7 @@ export const SIDEBAR_FEATURES = [
     id: 'sidebar.lists',
     name: 'Saved and Running lists',
     files: [R + 'components/sidebar/ListEdges.tsx', R + 'components/Sidebar.tsx', R + 'components/sidebar/LeftRunningSection.tsx', R + 'components/sidebar/SessionContextMenu.tsx', R + 'components/sidebar/sidebarMenus.tsx', R + 'components/sidebar/EntryRow.tsx', R + 'components/sidebar/GroupHeader.tsx'],
-    knowledge: [{ section: 'sessions', starts: SIDEBAR_PARAGRAPH, covers: 'while there is more above or below, a chevron shows at that edge' }, 'overview'],
+    knowledge: [{ section: 'sessions', starts: SIDEBAR_PARAGRAPH, covers: 'while there is more above or below, a chevron shows at that edge' }],
     guide: ['saved-configs', 'first-config'],
     elements: [
       { id: 'sidebar.lists.scroll-up', name: 'Scroll up', anchor: { testid: 'list-edge-up' }, kinds: ['action'], does: 'Moves the list up a page less a card; holding it goes on' },
@@ -31,7 +31,7 @@ export const SIDEBAR_FEATURES = [
         items: [
           { id: 'sidebar.lists.session-menu.rename', name: 'Rename…', anchor: { menu: 1, item: 'rename' }, kinds: ['action'], does: 'Renames the session in place' },
           { id: 'sidebar.lists.session-menu.pin', name: '[data]', anchor: { menu: 1, item: 'pin' }, kinds: ['action'], does: 'Pins or unpins the session\'s config' },
-          { id: 'sidebar.lists.session-menu.watchdog', name: '[data]', anchor: { menu: 1, item: '*' }, kinds: ['action'], does: 'Turns one Watchdog check on or off for the session' },
+          { id: 'sidebar.lists.session-menu.watchdog', name: '[data]', anchor: { menu: 1, item: '*' }, kinds: ['action'], does: 'Turns one Watchdog check on or off for the session', explainedBy: { knowledge: [{ section: 'session-watchdog', starts: 'The Session Watchdog is an opt-in helper', covers: 'right-click the session and use the Watchdog auto-retry block' }] } },
           { id: 'sidebar.lists.session-menu.ungroup', name: 'Remove from group', anchor: { menu: 1, item: 'ungroup' }, kinds: ['action'], does: 'Takes the session out of its group' },
           { id: 'sidebar.lists.session-menu.artifacts', name: 'Open artifacts', anchor: { menu: 1, item: 'artifacts' }, kinds: ['action'], does: 'Opens the account\'s artifacts on claude.ai' },
           { id: 'sidebar.lists.session-menu.web', name: '[data]', anchor: { menu: 1, item: 'web' }, kinds: ['action'], does: 'Signs the account in to claude.ai' },

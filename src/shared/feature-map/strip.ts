@@ -124,7 +124,7 @@ export const STRIP_FEATURES = [
     id: 'status-strip.limits',
     name: 'Usage limits',
     files: [R + 'components/terminal/RateLimitBar.tsx'],
-    knowledge: [{ section: 'session-watchdog', starts: 'The Session Watchdog is an opt-in helper', covers: 'it reads the limit banner' }],
+    knowledge: [{ section: 'statusline', starts: 'Each Claude session can show a live status line', covers: 'your 5-hour and weekly rate limits' }],
     guide: ['status-line'],
     elements: [
       {

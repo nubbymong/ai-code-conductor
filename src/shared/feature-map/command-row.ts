@@ -70,7 +70,7 @@ export const COMMAND_ROW_FEATURES = [
     id: 'command-row.snap',
     name: 'Snap',
     files: [R + 'ScreenshotButton.tsx', R + 'CommandBar.tsx'],
-    knowledge: [{ section: 'known-issues', starts: 'On a Mac, Snap can say it has no Screen Recording permission', covers: 'until the app is quit and opened again' }],
+    knowledge: [{ section: 'known-issues', starts: 'On a Mac, Snap can say it has no Screen Recording permission', covers: 'until the app is quit and opened again' }, { section: 'draw', starts: 'In a session you can swap the terminal for a browser pane', covers: 'take a Snap screenshot that lands in the conversation' }],
     guide: ['snap'],
     elements: [
       { id: 'command-row.snap.button', name: 'Snap', anchor: { testid: 'snap-button' }, kinds: ['action', 'hover'], does: 'Takes a picture of part of the screen', hover: 'What Snap does' },

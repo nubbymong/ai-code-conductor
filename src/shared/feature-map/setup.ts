@@ -8,7 +8,7 @@ export const SETUP_FEATURES = [
     id: 'setup.frame',
     name: 'Back and Next',
     files: [R + 'setup/SetupPage.tsx'],
-    knowledge: [{ section: 'first-run', starts: 'What happens on the first start of the app', covers: 'a new install opens on setup' }],
+    knowledge: [{ section: 'first-run', starts: 'What happens on the first start of the app', covers: 'one short walk with one thing on each page and Back to return' }],
     guide: [],
     elements: [
       { id: 'setup.frame.back', name: 'Back', anchor: { testid: 'setup-back' }, kinds: ['action'], does: 'Goes to the page before' },
