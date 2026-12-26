@@ -123,22 +123,13 @@ describe('the upgrade migration\'s doors', () => {
     expect(plan().due).toBe(false)
   })
 
-  it('End: only on the press, only a session the plan offers, through the ender', async () => {
-    expect(runner.commands).toEqual([])
-    expect(await answer({ kind: 'end', sessionId: 'tab-unknown' })).toEqual({ kind: 'moved' })
+  // 2.1.3-beta.45: nothing in the app ends a session an older build left under tmux from here, so the door takes no such request.
+  it('a request to end a session left under tmux is refused, and nothing runs', async () => {
+    plan()
+    expect(await answer({ kind: 'end', sessionId: 'tab-l1-left' })).toEqual({ kind: 'refused' })
     expect(runner.commands).toEqual([])
     expect(runner.pressed).toEqual([])
-    expect(await answer({ kind: 'end', sessionId: 'tab-l1-left' })).toEqual({ kind: 'ended' })
-    expect(runner.commands).toHaveLength(1)
-    expect(runner.commands[0]).toContain("kill-session -t '=ccc-tab-l1-left'")
-    // The press reaches the sign-in as Add's does, once, for that machine.
-    expect(runner.pressed).toEqual(['retry dev@linux1.example:22'])
-  })
-
-  it('End after the page is passed: nothing runs', async () => {
-    await answer({ kind: 'pass', notReached: [] })
-    expect(await answer({ kind: 'end', sessionId: 'tab-l1-left' })).toEqual({ kind: 'moved' })
-    expect(runner.commands).toEqual([])
+    expect(ssh.calls).toEqual([])
   })
 
   it('configs that did not read: not due, no mark', async () => {
@@ -152,7 +143,7 @@ describe('the upgrade migration\'s doors', () => {
 describe('the schema check', () => {
   it('takes exactly the two shapes', () => {
     expect(upgradeMoveRequestOf({ kind: 'pass', notReached: ['dev@linux3.example:22'] })).toEqual({ kind: 'pass', notReached: ['dev@linux3.example:22'] })
-    expect(upgradeMoveRequestOf({ kind: 'end', sessionId: 'tab-1' })).toEqual({ kind: 'end', sessionId: 'tab-1' })
+    expect(upgradeMoveRequestOf({ kind: 'end', sessionId: 'tab-1' })).toBeNull()
   })
 
   it.each([
