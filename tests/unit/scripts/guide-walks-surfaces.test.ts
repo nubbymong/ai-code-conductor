@@ -22,16 +22,19 @@ const privateText = req('./lib/private-text.cjs') as { reader: (page: () => unkn
 type Shot = { format: string }
 type Layer = { data: string; x: number; y: number }
 
-/** A page that is not the window: its address, what it says, how big it is and whether it is on screen. */
+/** A page that is not the window: its address, what it says, how big it is and
+ *  whether it is on screen. What it is asked to run, it runs over a document of
+ *  its own, so that the code's own questions are the ones answered. */
 function other(url: string, { text = '', width = 1244, height = 686, visible = true } = {}) {
+  const inPage = (fn: () => unknown) => {
+    const g = globalThis as Record<string, unknown>
+    const was = { document: g.document, innerWidth: g.innerWidth, innerHeight: g.innerHeight }
+    Object.assign(g, { document: { visibilityState: visible ? 'visible' : 'hidden', body: { innerText: text } }, innerWidth: width, innerHeight: height })
+    try { return fn() } finally { Object.assign(g, was) }
+  }
   return {
     url: () => url,
-    evaluate: async (fn: unknown) => {
-      const src = String(fn)
-      if (src.includes('innerWidth')) return visible ? { width, height } : null
-      if (src.includes('innerText')) return text
-      return visible
-    },
+    evaluate: async (fn: () => unknown) => inPage(fn),
     frames: () => [{ evaluate: async () => ({ title: '', text, values: [], terminals: [], sizes: [], drawn: [] }) }],
     mainFrame: () => null,
   }
