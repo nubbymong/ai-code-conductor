@@ -211,4 +211,3 @@ describe('the Feature Guide page', () => {
     expect(note()).toContain('Opens a Codex session already primed with this guide')
   })
 })
-

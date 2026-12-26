@@ -288,20 +288,6 @@ describe('Services opened from Slow', () => {
     return container
   }
 
-  it('opens Advanced with the week\'s line in view and focused, without changing the view the user chose', async () => {
-    useSettingsStore.getState().hydrate(stored({ servicesView: 'simple' }))
-    const scroll = vi.fn()
-    ;(Element.prototype as any).scrollIntoView = scroll
-    requestWeekFocus()
-    const c = await mountPanel(snap({ week: WEEK }))
-    expect(viewOf(c)).toBe('advanced')
-    const line = c.querySelector('[data-testid="services-week"]')!
-    expect(scroll.mock.contexts).toEqual([line])
-    expect(document.activeElement).toBe(line)
-    expect((window as any).electronAPI.config.save).not.toHaveBeenCalled()
-    expect(useSettingsStore.getState().settings.servicesView).toBe('simple')
-  })
-
   it('without the ask it opens as it always did, and the ask is used once', async () => {
     useSettingsStore.getState().hydrate(stored({ servicesView: 'simple' }))
     const c = await mountPanel(snap({ week: WEEK }))

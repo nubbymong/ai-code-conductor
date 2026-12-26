@@ -71,7 +71,7 @@ describe('appReadyWord: false for every screen that needs the user', () => {
 
 describe('appReadyWord: the restoring turn (#825)', () => {
   const turn = { restoring: true } as unknown as Partial<BootGateState>
-  it('the turn that stands, with its run under way: true, even while the release notes and the GitHub page are due (they come after the sessions)', () => {
+  it('the turn that stands, with its run under way: true, even while the release notes are due (they come after the sessions)', () => {
     expect(appReadyWord(state({ restoring: true, boot: { ...turn, whatsNewDue: true } }))).toBe(true)
     expect(appReadyWord(state({ restoring: true, boot: { ...turn, onboardingDue: true, onboardingBehind: true, whatsNewDue: true } as unknown as Partial<BootGateState> }))).toBe(true)
   })
