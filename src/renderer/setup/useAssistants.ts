@@ -226,11 +226,15 @@ export function useAssistants(): Assistants {
     if (r.ok) void look(id)
   }, [patch, look, switchOn])
 
+  /** The assistants whose press is being carried out, taken at the press itself: the row is busy before anything is
+   *  awaited, so a second press starts nothing. */
+  const pressed = useRef(new Set<ProviderId>())
   const press = useCallback((id: ProviderId, what: RowDo) => {
-    if (what === 'sign-in') void signIn(id)
-    else if (what === 'add-path') void addPath(id)
-    else if (what === 'look') { patch(id, { looked: false, problem: undefined }); void look(id) }
-    else void run(id, what)
+    if (what === 'look') { patch(id, { looked: false, problem: undefined }); void look(id); return }
+    if (pressed.current.has(id)) return
+    pressed.current.add(id)
+    const under = what === 'sign-in' ? signIn(id) : what === 'add-path' ? addPath(id) : run(id, what)
+    void under.finally(() => pressed.current.delete(id))
   }, [signIn, addPath, run, look, patch])
 
   const stop = useCallback((id: ProviderId) => {
