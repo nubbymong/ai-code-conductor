@@ -267,13 +267,13 @@ export const trainingSteps: TrainingStep[] = [
     sinceVersion: '2.1.1',
     section: 'getting-started',
     summary:
-      'Ask Conductor is the help session: a real session, on Claude Code or Codex, that has already read this app\'s documentation, so you can ask how something works in plain English instead of hunting through Settings. It answers questions about the Conductor and about the assistant it runs on, and tells you which of the two it is answering.',
+      'Ask Conductor answers from this app\'s own guide: press its card at the foot of the sidebar and the answer appears under your question. **Open as a session** goes on in the help session, a real session on Claude Code or Codex that has already read this app\'s documentation. That session also answers questions about the assistant it runs on, and tells you which of the two it is answering.',
     highlights: [
-      'Ask in **plain English** -- "how do I run two accounts?" beats hunting through Settings',
+      'Press the card, ask in **plain English** and press **Enter**: the answer appears under your question',
       'Covers **both** the Conductor and the assistant it runs on, **Claude Code** or **Codex**, and says which one it is answering',
       'With both on, **Settings > General > Ask Conductor runs on** picks the assistant -- Claude Code by default',
       'Type your question into the Feature Guide first and the session opens with it **already asked**',
-      'Gets its **own tab** and behaves like any other session -- leave it open and come back to it',
+      'As a session it gets its **own tab** and behaves like any other -- leave it open and come back to it',
       'Use **Past discussions** in its header to reopen an earlier conversation',
       'It reads the **documentation, not your data** -- it cannot see your code, and will say so',
       'On Claude Code 2.1.337 or later, a **band** above its prompt shows your machines, their helpers and your accounts by their week, live; **/machines** and **/accounts** open the same figures as a pane',
@@ -288,7 +288,7 @@ export const trainingSteps: TrainingStep[] = [
     bullets: [
       'A **session primed with this app\'s docs**, on Claude Code or Codex -- ask about the Conductor in plain English',
       'Also answers questions about the assistant it runs on, and tells you which of the two it is answering',
-      'Open it from the **sidebar card**, the **Feature Guide** Ask box, or **Discuss** on any tip',
+      'Ask on the **sidebar card**; open the session from there, the **Feature Guide** Ask box, or **Discuss** on any tip',
       'Reads the **documentation only** -- not your code',
       'On Claude Code 2.1.337 or later: a **band** of your machines and accounts above its prompt, and **/machines** and **/accounts** panes',
     ],
@@ -297,17 +297,17 @@ export const trainingSteps: TrainingStep[] = [
     // variant has its own lists without them.
     withoutClaude: {
       highlights: [
-        'Ask in **plain English** -- "how do I run two accounts?" beats hunting through Settings',
+        'Press the card, ask in **plain English** and press **Enter**: the answer appears under your question',
         'Covers **both** the Conductor and the assistant it runs on, **Codex** here, and says which one it is answering',
         'Type your question into the Feature Guide first and the session opens with it **already asked**',
-        'Gets its **own tab** and behaves like any other session -- leave it open and come back to it',
+        'As a session it gets its **own tab** and behaves like any other -- leave it open and come back to it',
         'Use **Past discussions** in its header to reopen an earlier conversation',
         'It reads the **documentation, not your data** -- it cannot see your code, and will say so',
       ],
       bullets: [
         'A **session primed with this app\'s docs**, on Claude Code or Codex -- ask about the Conductor in plain English',
         'Also answers questions about the assistant it runs on, and tells you which of the two it is answering',
-        'Open it from the **sidebar card**, the **Feature Guide** Ask box, or **Discuss** on any tip',
+        'Ask on the **sidebar card**; open the session from there, the **Feature Guide** Ask box, or **Discuss** on any tip',
         'Reads the **documentation only** -- not your code',
       ],
     },

@@ -560,7 +560,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Teach every session about this app',
         title: 'Let your sessions answer about this app',
-        body: 'Open **Ask Conductor** and say install the helper skill, then approve the file it writes. Your sessions of that assistant on this computer can then answer questions about the app (on Codex, the sessions of that account).',
+        body: 'Open **Ask Conductor** as a session and say install the helper skill, then approve the file it writes. Your sessions of that assistant on this computer can then answer questions about the app (on Codex, the sessions of that account).',
         actionLabel: 'Open Ask Conductor',
         actionTarget: 'ask-conductor',
       },
@@ -967,7 +967,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Ask the app how it works',
         title: 'Ask Conductor',
-        body: 'Press **Ask Conductor** at the foot of the sidebar to open a session whose subject is this app. Ask it how to do something or why something happened; Discuss on a tip opens the same session.',
+        body: 'Press **Ask Conductor** at the foot of the sidebar, type a question and press Enter: the answer appears under it. Open as a session there, or Discuss on a tip, opens a session whose subject is this app.',
         focusHint: 'Bottom of the sidebar: the Ask Conductor card',
       },
     },
