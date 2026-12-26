@@ -44,9 +44,9 @@ describe('the material picked for a question', () => {
     for (const t of ASK_TRUTHS) for (const word of t.not ?? []) expect(askMaterial(t.q) ?? '', `${t.q}: ${word}`).not.toContain(word)
   })
 
-  it('counts the truths still waiting for words, exactly, and there are forty of them', () => {
+  it('counts the truths still waiting for words, exactly, and there are forty-one of them', () => {
     expect(ASK_TRUTHS.filter((t) => t.waits).length).toBe(WAITING)
-    expect(ASK_TRUTHS.length).toBe(40)
+    expect(ASK_TRUTHS.length).toBe(41)
   })
 
   it('is within its bound, for each of the truths and for a question that matches everything', () => {
@@ -65,7 +65,14 @@ describe('the material picked for a question', () => {
   })
 
   it('is nothing when nothing in the guide matches: no run is made then', () => {
-    for (const q of ['zzqx vvorp', 'what is it?', '???', 'quokka saxophone marmalade']) expect(askMaterial(q), q).toBeNull()
+    for (const q of ['zzqx vvorp', '???', '...', 'quokka saxophone marmalade']) expect(askMaterial(q), q).toBeNull()
+  })
+
+  it('is the guide\'s opening topic for a question made of small words alone, which is about the app itself', () => {
+    for (const q of ['How do I use this app?', 'What can I do here?', 'What is this?', 'what is it?']) {
+      expect(askMaterial(q), q).toContain('multiple sessions in one window')
+      expect(askMaterial(q), q).toMatch(/^## /)
+    }
   })
 })
 

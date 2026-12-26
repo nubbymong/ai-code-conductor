@@ -16,6 +16,7 @@ export interface AskTruth {
 
 export const ASK_TRUTHS: readonly AskTruth[] = [
   { q: 'How do I start another session?', says: 'Every session starts from a saved config' },
+  { q: 'How do I use this app?', says: 'multiple sessions in one window, with saved configs' },
   { q: 'What does Needs you mean?', says: 'A bell means needs you: the session asked something and waits for your answer.' },
   { q: 'How do I use another computer?', says: 'Add a machine opens its form in the bar' },
   { q: 'What does the green arrow mean?', says: 'A green arrow means working' },
