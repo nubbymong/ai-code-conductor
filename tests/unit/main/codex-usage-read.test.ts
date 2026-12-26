@@ -454,6 +454,8 @@ describe('who is read (ADR-022, bound 2)', () => {
     const s = await stream(t)
     expect(s.got.map((v) => [v.accountId, v.status, v.source])).toEqual(expect.arrayContaining([[k, 'per-token', undefined], [adopted.accountId, 'ok', 'last-seen']]))
     expect(await t.h.service.readAccountUsage({ accountId: adopted.accountId }, READ)).toMatchObject({ ok: true, usage: { source: 'last-seen' } })
+    // #904: its view says main reads it no afresh, so no Refresh is offered.
+    expect(s.got.find((v) => v.accountId === adopted.accountId)).toMatchObject({ readable: false })
     expect(helperRuns(t.h)).toEqual([])
     // Not even tried: no lease was taken for a read of either.
     expect(leasedExt()).toBe(false)

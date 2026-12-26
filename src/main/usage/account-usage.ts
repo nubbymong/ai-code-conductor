@@ -12,8 +12,9 @@
 //  - The page asks for a read only through Refresh (ACCOUNTS_USAGE_REFRESH,
 //    readUsageOnAsk; owner, 12 Dec 2026): one idle, active account whose
 //    judged window is past its reset with no newer reading (No reading since
-//    reset), outside the checker's spacing but at most once a minute per
-//    account, never while a rate limit pauses the host, and by the checker's
+//    reset), or whose newest reading is old (over 6 hours, 2.1.3-beta.45:
+//    usage-labels.ts oldReading), outside the checker's spacing but at most
+//    once a minute per account, never while a rate limit pauses the host, and by the checker's
 //    own read (the stored sign-in, never renewed). Main decides all of it.
 // A session launched without the app's status line reports no figure, so its
 // account is checked as one no session uses (setLiveUsageSessionReports).
@@ -54,7 +55,7 @@ import { USAGE_HOST, usageHostPauses } from './usage-rate-limit'
 import { UsageChecker, IDLE_CHECK_INTERVAL_MS, type CheckOutcome, type CheckSchedule } from './usage-checker'
 import { USAGE_DETAIL_RENEWING, USAGE_DETAIL_NOT_SIGNED_IN, USAGE_DETAIL_DUPLICATE, USAGE_DETAIL_WRONG_ACCOUNT, USAGE_DETAIL_NO_READING, usageSignInProblem, type UsageSignInProblem, type AccountUsage, type UsageBucket, type CreditsInfo, type UsageRefreshOutcome, type UsageRefreshRequest, type UsageRefreshResult } from '../../shared/usage-types'
 import type { ProviderAccountUsageView } from '../../shared/providers'
-import { noReadingSinceReset, withWindowTime } from '../../shared/usage-labels'
+import { newestReadingAt, noReadingSinceReset, oldReading, withWindowTime } from '../../shared/usage-labels'
 import { judgedBucket } from '../../shared/sentinel-account-pick'
 import { isValidProfileId } from '../../shared/profile-id'
 import { isOpaqueId } from '../../shared/providers/ids'
@@ -1412,10 +1413,11 @@ export function usageAskOf(raw: unknown): UsageRefreshRequest | null {
   return { source: r.source as UsageRefreshRequest['source'], id: r.id as string }
 }
 
-/** Whether a reading is in the state Refresh is for: the window the account
- *  is judged by is past its reset, with no newer reading (the shared rule). */
-function inNoReadingState(buckets: readonly UsageBucket[], now: number): boolean {
-  return noReadingSinceReset(judgedBucket(buckets, now), now)
+/** Whether a reading is one Refresh is for (the card's two states, cards.ts
+ *  canRefresh, by the shared rules): the window the account is judged by past
+ *  its reset with no newer reading, or its newest figure old. */
+function toReadAgain(buckets: readonly UsageBucket[], readAt: number | undefined, now: number): boolean {
+  return noReadingSinceReset(judgedBucket(buckets, now), now) || oldReading(newestReadingAt(buckets, readAt), now)
 }
 
 /**
@@ -1423,7 +1425,7 @@ function inNoReadingState(buckets: readonly UsageBucket[], now: number): boolean
  * user's ask, outside the background checker's pacing. It decides
  * everything here: the request checked; one read per account at a time (a
  * second ask gets the first's answer); only an active account, not in use,
- * whose held reading is in the state (No reading since reset); at most one
+ * whose held reading is in one of its states (toReadAgain); at most one
  * read per account per ASKED_READ_FLOOR_MS; nothing while a rate limit pauses
  * its host; never a sign-in renewal, and never a sign-in the service refused
  * sent again before it is written again (either is said as a lapsed sign-in,
@@ -1463,7 +1465,7 @@ async function askedProfileRead(profileId: string, key: string, now: number, too
   if (!claudeAccountDataAllowed()) return answer('unavailable')
   hydrateSnapshots()
   const held = newestFigure(profileId)
-  if (!isAccountActive(profile) || hasRunningSession(profileId) || !held || !inNoReadingState(held.buckets, now)) return answer('not-in-state')
+  if (!isAccountActive(profile) || hasRunningSession(profileId) || !held || !toReadAgain(held.buckets, held.fetchedAt, now)) return answer('not-in-state')
   // The service refused its sign-in at a read (a check's or a Refresh's):
   // that sign-in is not sent again until it is written again (the background checker's rule, usage-checker.ts), so
   // nothing goes out, and the line offers Sign in.
@@ -1494,12 +1496,12 @@ async function askedRegistryRead(accountId: string, key: string, now: number, to
   // What the page shows for it, with nothing read.
   const held = await src.view(accountId)
   if (!held) return { ok: false, code: 'not-found', error: ASKED_NOT_FOUND }
-  if (held.status !== 'ok' || held.source === 'live' || !inNoReadingState(held.buckets, now)) return { ok: true, outcome: 'not-in-state', view: held }
+  if (held.status !== 'ok' || held.source === 'live' || held.readable === false || !toReadAgain(held.buckets, held.readingAt, now)) return { ok: true, outcome: 'not-in-state', view: held }
   if (tooSoon()) return { ok: true, outcome: 'too-soon', view: held }
   if (usageHostPauses.pausedUntil(PROVIDER_USAGE_HOST) !== null) return { ok: true, outcome: 'paused', view: held }
   // The background check's own read of the account (checkProviderOne), with
   // no wait for a younger reading: the state says its newest is from before
-  // its reset. Its answer says whether anything went out.
+  // its reset, or old. Its answer says whether anything went out.
   let r: 'ok' | 'skipped' | 'transient' | 'failed'
   try { r = await src.read(accountId, 0) } catch { r = 'failed' }
   const view = (await src.view(accountId)) ?? held

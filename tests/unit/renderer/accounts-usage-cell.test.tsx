@@ -685,6 +685,33 @@ describe('the right bar windows: a pie, "N%", hours to the reset under "Resets i
   })
 })
 
+// 2.1.3-beta.45 (#904): an old reading keeps its windows; Refresh stands at
+// the left of their head row, and its pending figure while it runs.
+describe('an old reading in the bar', () => {
+  const old = () => {
+    const research = itemOf(ownerSeed(), 'Research')
+    return { ...research, row: { ...research.row!, fetchedAt: NOW - 8 * HOUR, buckets: [weekly(40, NOW + 2 * DAY)] } }
+  }
+
+  it('offers Refresh over the windows it keeps, and the pending figure while it runs', () => {
+    const onRefresh = vi.fn()
+    draw(props(old(), { refresh: { offered: true, busy: false, onRefresh } }))
+    expect(all('accounts-window')).toHaveLength(1)
+    expect(one('accounts-no-reading-since-reset')).toBeNull()
+    act(() => { one('accounts-refresh')!.click() })
+    expect(onRefresh).toHaveBeenCalledTimes(1)
+    draw(props(old(), { refresh: { offered: false, busy: true, onRefresh } }))
+    expect(all('accounts-refresh')).toHaveLength(0)
+    expect(one('accounts-meters-pending')).not.toBeNull()
+  })
+
+  it('offered by no one, shows none', () => {
+    draw(props(old(), { refresh: { offered: false, busy: false, onRefresh: vi.fn() } }))
+    expect(all('accounts-refresh')).toHaveLength(0)
+    expect(all('accounts-window')).toHaveLength(1)
+  })
+})
+
 describe('the line figure: one per account (#534 point 4)', () => {
   const figure = (name: string, s: Seed = ownerSeed()) => lineFigure(itemOf(s, name), NOW, false)
 

@@ -3251,6 +3251,7 @@ export class AccountsService {
         if (r.credits) view.credits = r.credits
       }
       if (!view.planLabel && a.planLabel) view.planLabel = a.planLabel
+      if (!inUse && !this.usageReadable(p, a, realm)) view.readable = false
       return view
     }
     try {
