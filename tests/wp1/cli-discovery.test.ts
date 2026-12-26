@@ -10,7 +10,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import {
   parseCodexVersion, classifyCodexVersion,
-  CODEX_MIN_SUPPORTED_VERSION, CODEX_PINNED_CLI_VERSION, CODEX_MAX_TESTED_VERSION,
+  CODEX_MIN_SUPPORTED_VERSION, CODEX_PINNED_CLI_VERSION, CODEX_MAX_TESTED_VERSION, createCodexPackage,
 } from '../../src/main/providers/codex'
 import { EventEmitter } from 'node:events'
 import { readFileSync } from 'node:fs'
@@ -3144,5 +3144,116 @@ describe('POSIX leftovers: the process group in the table', () => {
     expect(await endOfRun('linux', ran, await table(stat(902, 1, ROOT, ROOT, 5)), over)).toMatchObject({ groups: [ROOT], pids: [] })
     expect(await endOfRun('linux', ran, await table(stat(902, 1, ROOT, 555, 5)), over)).toMatchObject(NOTHING)
     expect(await endOfRun('linux', ran, await table(stat(902, 1, ROOT, ROOT, 60)), over)).toMatchObject(NOTHING)
+  })
+})
+
+// 2.1.3-beta.45: a busy computer. A version read that is slow does not leave the program unproven: an answer the very
+// same file gave before stands, and where there is none the read is given longer, once.
+describe('a slow version read (a busy computer)', () => {
+  const FOUND = expect.objectContaining({ state: 'found', version: '0.155.1', compatibility: 'supported' })
+  const STAT = { size: 100, mtimeMs: 5, ctimeMs: 6, dev: '1', ino: '2', isFile: true }
+  type Answer = Partial<CodexRunResult>
+  /** A `--version` that answers after `takes()` ms, inside the time it is given (10 s where none is said). */
+  function slow(takes: () => number, answer: () => Answer = () => ({}), stat: () => typeof STAT = () => STAT) {
+    const given: number[] = []
+    const run = async (_cmd: unknown, _env: unknown, timeoutMs?: number): Promise<CodexRunResult> => {
+      given.push(timeoutMs ?? 10_000)
+      return takes() > (timeoutMs ?? 10_000)
+        ? { exitCode: null, stdout: '', stderr: '', timedOut: true, truncated: false }
+        : { exitCode: 0, stdout: 'codex-cli 0.155.1\n', stderr: '', timedOut: false, truncated: false, ...answer() }
+    }
+    return { ...discoveryDeps({ run: run as CodexDiscoveryDeps['run'], stat }), given }
+  }
+  /** The package's own check, as the app runs it, over `deps`; `store`: where answers are kept between runs. */
+  const checker = (deps: CodexDiscoveryDeps, store?: unknown) => {
+    const pkg = createCodexPackage({ discoveryDeps: async () => deps, ...(store ? { versionStore: store } : {}) } as Parameters<typeof createCodexPackage>[0])
+    return () => pkg.setup!.discover()
+  }
+
+  it('with no answer known of the program yet it is given longer, and is found', async () => {
+    const d = slow(() => 30_000)
+    expect(await checker(d.deps)()).toEqual(FOUND)
+    expect(d.given).toEqual([60_000])
+  })
+
+  it('where the same file has answered before, that answer stands when the new read runs out of its time', async () => {
+    let takes = 500
+    const d = slow(() => takes)
+    const check = checker(d.deps)
+    await check()
+    takes = 5 * 60_000
+    expect(await check()).toEqual(FOUND)
+    expect(d.given).toEqual([60_000, 10_000])
+  })
+
+  it.each(['size', 'mtimeMs', 'ctimeMs', 'dev', 'ino'] as const)('a file that has changed (%s) is read as a new one: given longer, and nothing kept answers for it', async (what) => {
+    let takes = 500
+    let stat = STAT
+    const d = slow(() => takes, undefined, () => stat)
+    const check = checker(d.deps)
+    await check()
+    takes = 5 * 60_000
+    stat = { ...STAT, [what]: typeof STAT[what] === 'number' ? (STAT[what] as number) + 7 : '9' }
+    expect(await check()).toMatchObject({ state: 'error', detail: 'the Codex CLI did not answer --version in time' })
+    expect(d.given).toEqual([60_000, 60_000])
+  })
+
+  it('an answer with an error of its own is read as before, and drops what was kept', async () => {
+    let takes = 500
+    let answer: Answer = {}
+    const d = slow(() => takes, () => answer)
+    const check = checker(d.deps)
+    await check()
+    answer = { exitCode: 1 }
+    expect(await check()).toMatchObject({ state: 'invalid' })
+    takes = 5 * 60_000
+    expect(await check()).toMatchObject({ state: 'error' })
+    takes = 500
+    answer = { spawnError: 'EACCES', exitCode: null }
+    expect(await check()).toMatchObject({ state: 'error', detail: 'the Codex CLI could not be started' })
+  })
+
+  it('what a file answered is kept between runs of the app, and a damaged file of them is read as nothing', async () => {
+    let saved: unknown = null
+    const store = { load: async () => saved, save: async (data: unknown) => { saved = JSON.parse(JSON.stringify(data)) } }
+    await checker(slow(() => 500).deps, store)()
+    expect(await checker(slow(() => 5 * 60_000).deps, store)()).toEqual(FOUND)
+    const good = saved as { answers: Array<Record<string, unknown>> }
+    for (const bad of [null, 'nonsense', { schemaVersion: 2, answers: good.answers }, { schemaVersion: 1, answers: [{ ...good.answers[0], version: '0.155.1 extra' }] }, { schemaVersion: 1, answers: [{ identity: 'x', version: '0.155.1' }] }]) {
+      saved = bad
+      expect(await checker(slow(() => 5 * 60_000).deps, store)(), JSON.stringify(bad)).toMatchObject({ state: 'error' })
+    }
+    const broken = { load: async () => { throw new Error('unreadable') }, save: async () => { throw new Error('full') } }
+    expect(await checker(slow(() => 500).deps, broken)()).toEqual(FOUND)
+  })
+
+  const settle = async () => { for (let i = 0; i < 60; i++) await Promise.resolve() }
+  it('a launch held by a slow check tells its caller that it waits, once', async () => {
+    let release = (): void => {}
+    let hold = false
+    const gate = new Promise<void>((r) => { release = r })
+    const h = await harness({ beforeDiscovery: async () => { if (hold) await gate } })
+    await addCodexAccount(h)
+    vi.useFakeTimers()
+    try {
+      // A check that answers at once says nothing.
+      let said = 0
+      const quick = await h.service.prepareLaunch({ kind: 'session', providerId: 'codex', ownerId: 'w0', onWaiting: () => { said++ } } as Parameters<typeof h.service.prepareLaunch>[0])
+      expect(quick.ok).toBe(true)
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(said).toBe(0)
+      hold = true
+      void h.service.discover('codex')
+      await settle()
+      const launch = h.service.prepareLaunch({ kind: 'session', providerId: 'codex', ownerId: 'w1', onWaiting: () => { said++ } } as Parameters<typeof h.service.prepareLaunch>[0])
+      await vi.advanceTimersByTimeAsync(2_900)
+      expect(said).toBe(0)
+      await vi.advanceTimersByTimeAsync(200)
+      expect(said).toBe(1)
+      release()
+      expect((await launch).ok).toBe(true)
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(said).toBe(1)
+    } finally { vi.useRealTimers() }
   })
 })

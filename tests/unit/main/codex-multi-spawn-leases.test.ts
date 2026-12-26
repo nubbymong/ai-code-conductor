@@ -38,6 +38,10 @@ const h = vi.hoisted(() => ({
   configs: [] as unknown[],
   prepared: [] as Array<{ ownerId: string; sessionId: string; providerAccountId?: string }>,
   prepareGate: null as null | Promise<void>,
+  /** The preparation says it waits for its check of the CLI. */
+  sayWaiting: false,
+  /** What main sent the window. */
+  sent: [] as unknown[][],
   /** Added to the account's launch environment for one case. */
   launchEnv: {} as Record<string, string>,
   /** The resources folder the setup-handlers mock made (this file's own mkdtemp). */
@@ -160,8 +164,9 @@ vi.mock('../../../src/main/provider-accounts', () => ({
     remoteLaunchRefusal: () => ({ ok: false, code: 'unsupported', message: 'Codex runs on this computer only in this release; it is not available in SSH sessions.' }),
     // Each provider's sessions start on this computer (the PTY manager asks).
     localLaunchRefusal: () => null,
-    prepareLaunch: async (input: { ownerId: string; sessionId: string; providerAccountId?: string }) => {
+    prepareLaunch: async (input: { ownerId: string; sessionId: string; providerAccountId?: string; onWaiting?: () => void }) => {
       h.prepared.push({ ownerId: input.ownerId, sessionId: input.sessionId, providerAccountId: input.providerAccountId })
+      if (h.sayWaiting) input.onWaiting?.()
       if (h.prepareGate) await h.prepareGate
       const added = registry.add(input.providerAccountId ?? ACCOUNT, 'codex', { kind: 'session', ownerId: input.ownerId, sessionId: input.sessionId })
       if (!added.ok) return { ok: false, code: added.code, message: 'held' }
@@ -175,7 +180,7 @@ const { killPty, killAllPty, holdsCodexLaunchLease, isSessionLiveOrStarting } = 
 const { registerPtyHandlers } = await import('../../../src/main/ipc/pty-handlers')
 const { _resetConfigLaunchClaimsForTest, seedRestoredSessions } = await import('../../../src/main/launch-one-at-a-time')
 
-const fakeWin = { isDestroyed: () => false, webContents: { send: () => {} } }
+const fakeWin = { isDestroyed: () => false, webContents: { send: (...args: unknown[]) => { h.sent.push(args) } } }
 registerPtyHandlers(() => fakeWin as never)
 const spawnAs = (id: string, over: Record<string, unknown> = {}) =>
   h.handlers.get('pty:spawn')!({}, id, { cwd: os.tmpdir(), provider: 'codex', codexOptions: { permissionsPreset: 'read-only' }, configId: 'cfgcodex', ...over })
@@ -208,6 +213,8 @@ beforeEach(() => {
   h.prepared = []
   h.prepareGate = null
   h.launchEnv = {}
+  h.sayWaiting = false
+  h.sent = []
   h.configs = [savedConfig()]
   _resetConfigLaunchClaimsForTest()
 })
@@ -459,5 +466,15 @@ describe('isSessionLiveOrStarting', () => {
     expect(isSessionLiveOrStarting(S1)).toBe(true) // running
     closeTab(S1)
     expect(isSessionLiveOrStarting(S1)).toBe(false)
+  })
+})
+
+// 2.1.3-beta.45: a launch held by a slow check of the program says so on the tab's own start-note channel.
+describe('a launch that waits for its check', () => {
+  it('tells its tab, with one word', async () => {
+    const { ptyUsualPathNoteChannel } = await import('../../../src/shared/ipc-channels')
+    h.sayWaiting = true
+    expect(await spawnAs(S1)).toMatchObject({ started: true })
+    expect(h.sent.filter(([channel]) => channel === ptyUsualPathNoteChannel(S1))).toEqual([[ptyUsualPathNoteChannel(S1), 'cli-check-waiting']])
   })
 })
