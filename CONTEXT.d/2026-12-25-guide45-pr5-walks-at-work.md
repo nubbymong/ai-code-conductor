@@ -21,7 +21,13 @@ app on the hosted runners.
 **What the recorder learned.** A session's web page is a page of its own: it is
 photographed where the screen has it, read for private text like the window's,
 and a walk may wait for words on it. A view the app has hidden under a dialog is
-not pictured. The web page shown is a made-up shop served inside the run.
+not pictured. A page that is still on the screen and gives no picture fails the
+step, for its pane would show empty; a frame of a move is left out instead and
+counted in the log. The web page shown is a made-up shop served inside the run.
+
+**The sample data's addresses.** The second sample account is at example.com, a
+name kept for examples. The scan of what a picture may show allows it and no
+longer example.io, which somebody holds.
 
 **What the pictures leave out.** The credits walk's status line leaves off the
 reset times and the cost, token, changed-line and duration figures, so the
