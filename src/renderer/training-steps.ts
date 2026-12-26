@@ -700,9 +700,8 @@ export const trainingSteps: TrainingStep[] = [
       'The terminals the helper holds, each with **Re-attach** and **End**, and its Claude Code and Codex sessions, with **End**',
       'Every terminal on this computer is held by the session helper; one it cannot take says **Not held**',
     ],
-    // 2.1.3-beta.32 (lane L10): step-machines.jpg shows the Machines page and the
-    // sidebar as they were before this beta, so the neutral shell shot stands in
-    // until a recapture (scripts/readme-shots, guide-images.json step-machines).
+    // 2.1.3-beta.32 (lane L10): the neutral shell shot stands in for the Machines
+    // page's own, which no longer showed the page as it is.
     screenshotFilename: 'v2-shell-hero.jpg',
   },
   {

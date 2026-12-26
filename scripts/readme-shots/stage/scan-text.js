@@ -1,4 +1,5 @@
-// README staging: the anonymisation scan behind shoot.js's "scan" step. Plain
+// The staging's check for private text in what a picture shows, read by the
+// Feature Guide's recorder (scripts/guide-walks/lib/private-text.cjs). Plain
 // CommonJS with no dependencies, so it can be tested on its own.
 //
 // The repo holds only generic patterns: a user-folder path on a drive (either
@@ -9,8 +10,8 @@
 // the staging uses (content.js): accepted only where that name ends the domain. Names that are private to the operator
 // (people, companies, machines) are never written here: they come from a
 // deny-list file read at run time from OUTSIDE the checkout, named by
-// CCC_SHOTS_DENYLIST, which has no default. A capture whose shot list scans
-// refuses to start without it (fail closed).
+// CCC_SHOTS_DENYLIST, which has no default. Nothing is accepted without it
+// (accept.cjs, fail closed).
 'use strict'
 
 const fs = require('fs')

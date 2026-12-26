@@ -1,6 +1,6 @@
 // README staging: seed a throwaway staging root with the fictional workspace
-// in content.js, for the installed app to run on (launch.js) and shoot.js to
-// capture. Runs ON the screenshot VM, from a checkout with node_modules.
+// in content.js, for the app to run on (launch.js) while the Feature Guide is
+// recorded (scripts/guide-walks) or the app is measured (scripts/perf).
 //
 //   CCC_STAGE_ROOT=<root> node seed.js --app-version 2.1.1-beta.2   stage everything (app closed)
 //   CCC_STAGE_ROOT=<root> node seed.js --restore                    undo it (and the C:\dev projects)
