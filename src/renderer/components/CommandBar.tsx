@@ -1501,7 +1501,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
             type="button"
             onClick={() => setShowDialog({ scope: configId ? 'config' : 'global' })}
             className="flex items-center gap-1 px-2.5 h-7 text-xs font-semibold focus-ring"
-            style={{ color: 'var(--brand)' }}
+            style={{ color: 'var(--text-on-brand-wash)' }}
             title="Add a command button"
             aria-label="Add command"
             data-testid="command-add-button"
@@ -1513,7 +1513,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
             type="button"
             onClick={(e) => openMenuAt(e.currentTarget as HTMLElement, { kind: 'add' })}
             className="px-1 text-xs focus-ring"
-            style={{ color: 'var(--brand)', borderLeft: '1px solid color-mix(in srgb, var(--brand) 45%, transparent)' }}
+            style={{ color: 'var(--text-on-brand-wash)', borderLeft: '1px solid color-mix(in srgb, var(--brand) 45%, transparent)' }}
             title="Add command · Add section · Add note · Manage commands"
             aria-label="More ways to add"
             aria-haspopup="menu"

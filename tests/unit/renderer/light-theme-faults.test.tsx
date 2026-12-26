@@ -8,9 +8,10 @@
  * knows the theme: scrim() of components/ui/Dialog.tsx, over --scrim.
  *
  * "+ Add" and its arrow on the command bar had one pale blue of their own,
- * which cannot be read on the light command row. They take the token of the
- * brand's words, and this reads both themes' values out of styles.css and
- * computes the contrast of the words on the wash they sit on.
+ * which cannot be read on the light command row. They take the token of words
+ * on the brand's pale wash (that pale blue in the dark theme, the brand's own
+ * value in the light one), and this reads both themes' values out of styles.css
+ * and computes the contrast of the words on the wash they sit on.
  */
 import React from 'react'
 import fs from 'node:fs'
