@@ -1738,6 +1738,21 @@ describe('SLSH44: the app waits as long as its text is still coming', () => {
     expect(asked.answered).toBe(false)
   })
 
+  // No key of theirs is counted, but the prompt holds text the app did not type: the look ends there too.
+  it('other text at the prompt, with no key of the user\'s counted, ends that wait at once', async () => {
+    const s = atRest({ keysPerSecond: 8, keyPause: { after: 1, ms: 200_000 } })
+    const read = s.deps.readScreen
+    s.deps.readScreen = () => {
+      const lines = read()
+      if (s.now < 9_000 || !lines) return lines
+      const at = lines.map((l) => l.text.startsWith(P)).lastIndexOf(true)
+      return [...lines.slice(0, at), plain(`${P} words of someone else`), ...lines.slice(at + 1)]
+    }
+    expect(await press(s, 'carry on please')).toEqual(UNSENT)
+    expect(s.now).toBeLessThan(9_500)
+    expect(s.writes).toEqual(['/', withSlash('carry on please'), TAKE_BACK_KEY])
+  })
+
   // The box reads whole, with a row of Codex's command list under it: a text is not confirmed over one.
   it('a text that comes slowly, stands there whole and is not confirmed is given up after the shorter wait', async () => {
     const s = atRest({ keysPerSecond: 4 })
