@@ -232,7 +232,7 @@ describe('one read for each card, as the page opens', () => {
     const block = q(c, 'svc-helper-this-computer-usage')!
     expect(block.hasAttribute('data-reading')).toBe(true)
     expect(text(q(c, 'svc-helper-this-computer-usage-time'))).toBe('')
-    expect(text(q(c, 'svc-helper-this-computer-usage-app-total'))).toBe('AICC app')
+    expect(text(q(c, 'svc-helper-this-computer-usage-app-total'))).toBe('App')
     expect(cells(q(c, 'svc-helper-this-computer-usage-app-main'))).toEqual(['', ''])
     expect(cells(q(c, 'svc-helper-this-computer-usage-helper-total'))).toEqual(['', ''])
     expect(text(c.querySelector('[data-helper="this-computer"] [data-stats]'))).toBe('2 sessions')
@@ -484,7 +484,7 @@ describe('the model and the code', () => {
     expect(usageCells({ cpu: 30, mem: 76 * MB })).toEqual({ cpu: '0.3%', mem: '76 MB' })
     expect(addUsage([{ cpu: null, mem: 1 }, { cpu: 5, mem: null }, null])).toEqual({ cpu: 5, mem: 1 })
     expect(addUsage([{ cpu: null, mem: null }])).toEqual({ cpu: null, mem: null })
-    expect(appUsageGroups(null)[0].rows.map((r) => [r.name, r.cpu, r.mem])).toEqual([['AICC app', '', ''], ['main', '', ''], ['window', '', ''], ['GPU', '', '']])
+    expect(appUsageGroups(null)[0].rows.map((r) => [r.name, r.cpu, r.mem])).toEqual([['App', '', ''], ['main', '', ''], ['window', '', ''], ['GPU', '', '']])
     expect(machineUsageGroups(null, () => null).map((g) => g.rows.length)).toEqual([1, 1])
   })
 

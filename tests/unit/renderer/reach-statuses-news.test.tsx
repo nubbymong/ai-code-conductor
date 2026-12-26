@@ -23,6 +23,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 import type { RemoteMachineView } from '../../../src/shared/remote-machines'
 import { EMPTY_REACH_VIEW, type ReachView, type ReachViewState } from '../../../src/shared/reach-view'
+import { APP_NAME } from '../../../src/shared/app-name'
 
 const { applyReachView, _resetReachForTest } = await import('../../../src/renderer/stores/reachStore')
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
@@ -125,7 +126,7 @@ describe('what slides Statuses out for a machine tabs wait for', () => {
 })
 
 describe('what the live region says of a machine', () => {
-  const saysOf = (state: string) => announcementsOf([{ id: 'aicc', label: 'AI Code Conductor', on: true, parts: [machineStatusPart({ key: DID, name: 'build-box', word: state, state })] }])
+  const saysOf = (state: string) => announcementsOf([{ id: 'aicc', label: APP_NAME, on: true, parts: [machineStatusPart({ key: DID, name: 'build-box', word: state, state })] }])
 
   it('one key for a machine\'s Reconnecting and Checking: a try says nothing again', () => {
     expect(saysOf('reconnecting')[0].key).toBe(saysOf('checking')[0].key)

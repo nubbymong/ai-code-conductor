@@ -329,7 +329,7 @@ describe('Providers card: a CLI in its publisher\'s folder, off PATH', () => {
     expect(byTest('provider-status-claude')).toBeNull()
     expect(byTest('provider-install-commands-claude')).toBeNull()
     expect(byTest('provider-checked-again-claude')!.textContent).toBe('Checked again just now: Claude Code was still not found.')
-    expect(container.textContent).not.toContain('quit AI Code Conductor')
+    expect(container.textContent).not.toContain('quit the app')
     await click('provider-claude-path-add')
     expect(pa.addToPath).toHaveBeenCalledTimes(1)
     expect(pa.addToPath.mock.calls[0]).toEqual(['claude'])
@@ -386,7 +386,7 @@ describe('Providers card: a CLI in its publisher\'s folder, off PATH', () => {
     )
     const note = byTest('provider-codex-path-restart')
     expect(note, 'the note shows too').not.toBeNull()
-    expect(note!.textContent).toContain('If you installed Codex there, quit AI Code Conductor and start it again.')
+    expect(note!.textContent).toContain('If you installed Codex there, quit the app and start it again.')
     expect(line!.compareDocumentPosition(note!) & Node.DOCUMENT_POSITION_FOLLOWING, 'the note comes after the line').toBeTruthy()
     // The not-found status line and the install commands stay too, before the note.
     const status = byTest('provider-status-codex')

@@ -26,6 +26,7 @@ import { useSessionStore } from '../../../src/renderer/stores/sessionStore'
 import { useAccountAuthStore, _resetAccountAuthForTest } from '../../../src/renderer/stores/accountAuthStore'
 import { useAccountProfilesStore } from '../../../src/renderer/stores/accountProfilesStore'
 import { useHostAccountsStore, resetHostAccountsStore } from '../../../src/renderer/stores/hostAccountsStore'
+import { APP_NAME } from '../../../src/shared/app-name'
 
 function makeSession(over: Partial<Session> = {}): Session {
   return {
@@ -448,37 +449,37 @@ describe('the order of the groups in every tab (2.1.3-beta.37, UXS1)', () => {
 
   it('a local Claude Code tab: AICC, Claude, Local, GitHub', () => {
     render(makeSession({ profileId: 'p1', provider: 'claude', watchdog: armed }))
-    expect(names()).toEqual(['AI Code Conductor', 'Claude', 'Local', 'GitHub'])
+    expect(names()).toEqual([APP_NAME, 'Claude', 'Local', 'GitHub'])
   })
 
   it('an SSH tab, plain: AICC, Claude, SSH, GitHub; no Local group', () => {
     render(makeSession({ provider: 'claude', sessionType: 'ssh', sshConfig: sshCfg, accountEmail: 'me@work.co', watchdog: armed }))
-    expect(names()).toEqual(['AI Code Conductor', 'Claude', 'SSH', 'GitHub'])
+    expect(names()).toEqual([APP_NAME, 'Claude', 'SSH', 'GitHub'])
     expect(container.querySelector('[data-testid="local-connection-pill"]')).toBeNull()
   })
 
   it('an SSH tab, Persistent: AICC, Claude, SSH-Persistent, GitHub', () => {
     render(makeSession({ provider: 'claude', sessionType: 'ssh', sshTmuxPersistent: true, sshConfig: sshCfg, accountEmail: 'me@work.co' }))
-    expect(names()).toEqual(['AI Code Conductor', 'Claude', 'SSH-Persistent', 'GitHub'])
+    expect(names()).toEqual([APP_NAME, 'Claude', 'SSH-Persistent', 'GitHub'])
     expect(container.querySelector('[data-testid="ssh-persistent-pill"]')).not.toBeNull()
   })
 
   it('an SSH tab in a container: AICC, Claude, Container over SSH, GitHub', () => {
     render(makeSession({ provider: 'claude', sessionType: 'ssh', sshConfig: { ...sshCfg, dockerContainer: 'dev' }, accountEmail: 'me@work.co' }))
-    expect(names()).toEqual(['AI Code Conductor', 'Claude', 'Container over SSH', 'GitHub'])
+    expect(names()).toEqual([APP_NAME, 'Claude', 'Container over SSH', 'GitHub'])
     expect(container.querySelector('[data-testid="ssh-docker-pill"]')).not.toBeNull()
   })
 
   it('an SSH tab whose account is still loading: the loading groups, then SSH, then GitHub', () => {
     useAccountProfilesStore.setState({ profiles: [] })
     render(makeSession({ provider: 'claude', sessionType: 'ssh', sshConfig: sshCfg, accountEmail: undefined, profileId: undefined }))
-    expect(names()).toEqual(['AI Code Conductor', 'Claude', 'SSH', 'GitHub'])
+    expect(names()).toEqual([APP_NAME, 'Claude', 'SSH', 'GitHub'])
   })
 
   it('Ask Conductor: unchanged, the app\'s group alone, no connection group', () => {
     ;(globalThis as any).__APP_VERSION__ = '0.0.0-test'
     render(makeSession({ id: 'ask', kind: 'ask', label: 'Ask Conductor', configId: undefined, profileId: 'p1', provider: 'claude' }))
-    expect(names()).toEqual(['AI Code Conductor'])
+    expect(names()).toEqual([APP_NAME])
     expect(container.querySelector('[data-testid="local-connection-pill"]')).toBeNull()
   })
 })
@@ -819,7 +820,7 @@ describe('the joined groups (lane V3, mockup v8)', () => {
     useAccountProfilesStore.setState({ profiles: [{ id: 'p1', name: 'Work', accountEmail: 'me@work.co' } as any] })
     useAccountAuthStore.setState({ byProfile: { p1: { cliAuthed: true, web: 'active', loading: false, fetchedAt: 1 } } })
     render(makeSession({ profileId: 'p1', provider: 'claude', watchdog: armed }))
-    expect(names()).toEqual(['AI Code Conductor', 'Claude', 'Local', 'GitHub'])
+    expect(names()).toEqual([APP_NAME, 'Claude', 'Local', 'GitHub'])
     const [aicc, claude, local, github] = groups()
     expect(partsOf(local)).toEqual(['logo', 'This computer'])
     expect(local.querySelector('.cap-logo')?.getAttribute('data-conn')).toBe('local')
@@ -910,7 +911,7 @@ describe('the joined groups (lane V3, mockup v8)', () => {
     useAccountProfilesStore.setState({ profiles: [{ id: 'p1', name: 'Work', accountEmail: 'remote@x.com' } as any] })
     useAccountAuthStore.setState({ byProfile: { p1: { cliAuthed: true, web: 'active', loading: false, fetchedAt: 1 } } })
     render(makeSession({ provider: 'claude', sessionType: 'ssh', sshConfig: sshCfg, accountEmail: 'remote@x.com' }))
-    expect(names()).toEqual(['AI Code Conductor', 'Claude', 'SSH', 'GitHub'])
+    expect(names()).toEqual([APP_NAME, 'Claude', 'SSH', 'GitHub'])
     expect(partsOf(groups()[2])).toEqual(['logo', 'box'])
     expect(groups()[2].getAttribute('data-testid')).toBe('ssh-connection-pill')
   })
@@ -918,7 +919,7 @@ describe('the joined groups (lane V3, mockup v8)', () => {
   it('SSH, unmapped: the app\'s group with its account, SSH, and GitHub; no sign-in parts', () => {
     useAccountProfilesStore.setState({ profiles: [{ id: 'p9', name: 'Other', accountEmail: 'other@work.example' } as any] })
     render(makeSession({ provider: 'claude', sessionType: 'ssh', sshConfig: sshCfg, accountEmail: 'remote@x.com' }))
-    expect(names()).toEqual(['AI Code Conductor', 'SSH', 'GitHub'])
+    expect(names()).toEqual([APP_NAME, 'SSH', 'GitHub'])
   })
 
   it('the machine\'s dot is its tab\'s link: grey while it re-attaches, red when it is off, green when live', async () => {
@@ -964,7 +965,7 @@ describe('the joined groups (lane V3, mockup v8)', () => {
     useAccountProfilesStore.setState({ profiles: [{ id: 'p1', name: 'Work', accountEmail: 'me@work.co' } as any] })
     ;(globalThis as any).__APP_VERSION__ = '0.0.0-test'
     render(makeSession({ id: 'ask', kind: 'ask', label: 'Ask Conductor', configId: undefined, profileId: 'p1', provider: 'claude' }))
-    expect(names()).toEqual(['AI Code Conductor'])
+    expect(names()).toEqual([APP_NAME])
     expect(partsOf(groups()[0])).toEqual(['logo', 'Work'])
   })
 
@@ -1081,7 +1082,7 @@ describe('the joined groups (lane V3, mockup v8)', () => {
       provider: 'claude', sessionType: 'ssh', sshTmuxPersistent: true, sshConfig: { ...sshCfg, host: long }, accountEmail: 'remote@x.com',
       githubIntegration: { enabled: false, repoSlug: 'octocat/web', autoDetected: true } as any,
     }))
-    expect(names()).toEqual(['AI Code Conductor', 'Claude', 'SSH-Persistent', 'GitHub'])
+    expect(names()).toEqual([APP_NAME, 'Claude', 'SSH-Persistent', 'GitHub'])
     const parts = Array.from(container.querySelectorAll('[data-testid="session-header-groups"] .cap-part')) as HTMLElement[]
     expect(parts.length).toBeGreaterThanOrEqual(5)
     for (const p of parts) {

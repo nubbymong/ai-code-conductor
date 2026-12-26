@@ -468,7 +468,7 @@ test.describe('The Services overlay\'s usage reads, beside mockup v4 (beta.36 la
     for (const part of ['total', 'main', 'window']) await expect(use.locator(`[data-testid="svc-helper-this-computer-usage-app-${part}"] [data-cell="mem"]`)).toHaveText(/\d/)
     const rows = await use.locator('.svc-use-r').evaluateAll((els) => els.map((e) => Array.from(e.children).map((c) => (c.textContent ?? '').trim())))
     // The app's own figures are real; the helper's and the sessions' are answered, so their numbers are held.
-    expect(rows.map((r) => r[0])).toEqual(['AICC app', 'main', 'window', 'GPU', 'Helper', 'Sessions', 'App Dev', 'Docs'])
+    expect(rows.map((r) => r[0])).toEqual(['App', 'main', 'window', 'GPU', 'Helper', 'Sessions', 'App Dev', 'Docs'])
     expect(rows.slice(4)).toEqual([['Helper', '0.3%', '76 MB'], ['Sessions', '6.6%', '1.4 GB'], ['App Dev', '6.4%', '1.2 GB'], ['Docs', '0.2%', '210 MB']])
     // Each session has its sidebar colour (its row carries --own: an identity colour, not the muted grey a session with no tab gets), and the two differ.
     await expect(use.locator('.svc-use-r[style*="--own"]')).toHaveCount(2)

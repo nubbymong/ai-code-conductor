@@ -25,7 +25,7 @@ import { ResetHours, RowDot, RowName, SharePill, useRowColour } from '../switch-
 // 2db7e0ab91292cecba6c3577; the owner: "We should probably uplift the
 // sentinel UX as well to align with services location/format"): Sentinel
 // opens where Services opens, in the same frame (services/useOverlayFrame,
-// services/servicesCss), from its part in the title bar's AI Code Conductor
+// services/servicesCss), from its part in the title bar's app
 // group, or from an assistant's mark with that assistant's row open. One row
 // for each assistant in use (Claude Code, Codex): its mark, name, version,
 // one result and a chevron. Open, a row shows why its check could not run

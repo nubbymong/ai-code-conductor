@@ -223,7 +223,7 @@ describe('one card for each machine, this computer first', () => {
     const card = byId(c, 'services-helper-local')!
     const rows = (group: string) => all(byId(card, `svc-helper-this-computer-usage-${group}`)!, '.svc-use-r').map((r) => [text(q(r, '.svc-use-l, .svc-use-n')), text(q(r, '[data-cell="cpu"]')), text(q(r, '[data-cell="mem"]'))])
     expect(text(byId(card, 'svc-helper-this-computer-usage-head'))).toMatch(/^Read ?\d\d:\d\d:\d\d ?CPU ?Memory$/)
-    expect(rows('app')).toEqual([['AICC app', '4.0%', '1.9 GB'], ['main', '1.3%', '377 MB'], ['window', '2.1%', '950 MB'], ['GPU', '0.6%', '647 MB']])
+    expect(rows('app')).toEqual([['App', '4.0%', '1.9 GB'], ['main', '1.3%', '377 MB'], ['window', '2.1%', '950 MB'], ['GPU', '0.6%', '647 MB']])
     expect(rows('helper')).toEqual([['Helper', '0.4%', '63 MB']])
     // The sidebar's order (App Dev first), whatever order main read them in.
     expect(rows('sessions')).toEqual([['Sessions', '2.0%', '680 MB'], ['App Dev', '1.8%', '412 MB'], ['Demo Project', '0.2%', '268 MB']])
@@ -277,7 +277,7 @@ describe('one card for each machine, this computer first', () => {
     for (const name of ['App Dev', 'Demo Project', 'Build tab', 'Shop tab']) {
       expect(all(c, '.svc-use-n').filter((el) => text(el) === name), name).toHaveLength(1)
     }
-    for (const word of ['AICC app', 'This week', 'Services']) {
+    for (const word of ['App', 'This week', 'Services']) {
       expect(all(c, '.svc-use-l, .svc-label-t').filter((el) => text(el) === word), word).toHaveLength(1)
     }
   })

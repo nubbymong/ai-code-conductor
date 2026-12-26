@@ -41,6 +41,7 @@ const { restartSessionNow } = await import('../../../src/renderer/hooks/useResta
 const { useRestartFlowStore } = await import('../../../src/renderer/stores/restartFlowStore')
 const { runRestart } = await import('../../../src/renderer/lib/restartRun')
 import type { Session } from '../../../src/renderer/stores/sessionStore'
+import { APP_NAME } from '../../../src/shared/app-name'
 
 function makeSession(over: Partial<Session> = {}): Session {
   return {
@@ -227,7 +228,7 @@ describe('the Codex group (lane V3, mockup v8)', () => {
     act(() => { web.useCodexWebStore.setState({ signIn, refresh: vi.fn(async () => {}) } as never) })
     renderWith(makeSession({ watchdog: { status: 'monitoring', waitUntil: null, gaveUp: false, unavailable: ['safeguard'] } as Session['watchdog'] }))
     // 2.1.3-beta.37 (UXS1): [AICC], the harness group, the connection group, then [GitHub].
-    expect(names()).toEqual(['AI Code Conductor', 'Codex', 'Local', 'GitHub'])
+    expect(names()).toEqual([APP_NAME, 'Codex', 'Local', 'GitHub'])
     expect(part('session-pill-account')).not.toBeNull()
     expect(part('session-pill-watchdog')).not.toBeNull()
     const chat = part('session-pill-chatgpt')!
