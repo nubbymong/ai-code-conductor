@@ -2,7 +2,10 @@
  * [host] Which recorded pictures the guide-page check builds with
  * (scripts/guide-walks/newest-fit.cjs): of each walk and theme the newest pack
  * that was recorded from the walk file of this tree, never one of another walk
- * with the same number of steps, and it names the walks that have none.
+ * with the same number of steps, and it names the walks that have none, in the
+ * job's summary too. It fails only where a case of that check
+ * (scripts/guide-walks/guide-page-walks.json) has no walk to look at, and then
+ * says how to record one.
  *
  * The runs, the walks and the packs are folders of each test's own.
  */
@@ -14,7 +17,8 @@ import { createRequire } from 'module'
 import { packOf, walkText, walkValue } from '../../helpers/guide-packs'
 
 const req = createRequire(resolve(__dirname, '..', '..', '..', 'scripts', 'guide-walks', 'newest-fit.cjs'))
-const tool = () => req('./newest-fit.cjs') as { newestFit: (of: { out: string; runs: string[]; walks: string; print: (line: string) => void }) => number }
+type Needs = Record<string, Array<[string, number]>>
+const tool = () => req('./newest-fit.cjs') as { newestFit: (of: { out: string; runs: string[]; walks: string; needs: Needs; summary?: string; print: (line: string) => void }) => number }
 
 const made: string[] = []
 afterEach(() => { for (const d of made.splice(0)) rmSync(d, { recursive: true, force: true }) })
@@ -23,8 +27,15 @@ const folder = () => { const d = mkdtempSync(join(tmpdir(), 'guide-fit-')); made
 const NOW = walkText('canvas', ['One', 'Two'])
 const BEFORE = walkText('canvas', ['One', 'The same number of steps'])
 
+/** A case that looks at canvas, or else memory. */
+const NEEDS: Needs = { opens: [['canvas', 2], ['memory', 1]] }
+
 /** A walks folder (canvas, memory, and one with no steps yet) and runs, newest first. */
 function world(...runs: Array<Record<string, Buffer>>) {
+  return worldOf(NEEDS, ...runs)
+}
+
+function worldOf(needs: Needs, ...runs: Array<Record<string, Buffer>>) {
   const root = folder()
   const walks = join(root, 'walks')
   mkdirSync(walks)
@@ -39,8 +50,9 @@ function world(...runs: Array<Record<string, Buffer>>) {
   })
   const out = join(root, 'out')
   const said: string[] = []
-  const code = tool().newestFit({ out, runs: dirs, walks, print: (line) => said.push(line) })
-  return { code, said: said.join('\n'), out, taken: existsSync(out) ? readdirSync(out).sort() : [] }
+  const summary = join(root, 'summary.md')
+  const code = tool().newestFit({ out, runs: dirs, walks, needs, summary, print: (line) => said.push(line) })
+  return { code, said: said.join('\n'), out, taken: existsSync(out) ? readdirSync(out).sort() : [], summary: existsSync(summary) ? readFileSync(summary, 'utf8') : '' }
 }
 
 const canvas = (walk: string, words: string, theme: 'dark' | 'light' = 'dark') => packOf({ feature: 'canvas', theme, walk, extra: { name: words } })
@@ -75,5 +87,62 @@ describe('the newest recording that fits', () => {
   it('ends red where nothing fits any walk, and with no run at all', () => {
     expect(world({ 'canvas-dark.pack': canvas(BEFORE, 'x') }).code).toBe(1)
     expect(world().code).toBe(1)
+  })
+})
+
+describe('the choice between a red job and a page without pictures', () => {
+  const both = (walk: string) => ({ 'canvas-dark.pack': canvas(walk, 'x'), 'canvas-light.pack': canvas(walk, 'x', 'light') })
+  const memories = () => ({ 'memory-dark.pack': memory('dark'), 'memory-light.pack': memory('light') })
+
+  it('goes on where each case has a walk to look at, and names the walks without one in the summary', () => {
+    const got = world(both(NOW))
+    expect(got.code).toBe(0)
+    expect(got.summary).toMatch(/- memory-dark \(no run holds it\)/)
+    expect(got.summary).toMatch(/- memory-light \(no run holds it\)/)
+    expect(got.summary).not.toMatch(/- canvas/)
+  })
+
+  it('goes on where the case is met by its second walk, whatever the first lacks', () => {
+    const got = world(memories())
+    expect(got.code).toBe(0)
+    expect(got.said).not.toMatch(/cannot run/)
+  })
+
+  it.each<[string, Array<Record<string, Buffer>>, Needs]>([
+    ['none of its walks has a recording', [both(BEFORE)], NEEDS],
+    ['its walk has a recording in one theme only', [{ 'canvas-dark.pack': canvas(NOW, 'x') }], NEEDS],
+    ['its walk has fewer steps than the case takes', [both(NOW)], { opens: [['canvas', 3]] }],
+  ])('is red where %s, and says which and how to record it', (_what, runs, needs) => {
+    const got = worldOf(needs, ...runs)
+    expect(got.code).toBe(1)
+    const line = got.said.split('\n').find((l) => l.includes('cannot run'))!
+    expect(line).toContain('"opens"')
+    expect(line).toContain('canvas')
+    expect(line).toContain('push this commit to a branch guide-walks/all')
+    expect(got.summary).toContain(line)
+  })
+})
+
+describe('the walks the guide page check looks at', () => {
+  const REPO = resolve(__dirname, '..', '..', '..')
+  const needs = () => JSON.parse(readFileSync(join(REPO, 'scripts', 'guide-walks', 'guide-page-walks.json'), 'utf8')) as Needs
+
+  it('are walks of this tree with the steps each case takes, so each case can be met', () => {
+    const cases = Object.entries(needs()).filter(([k]) => k !== '$comment')
+    expect(cases.length).toBeGreaterThan(0)
+    for (const [name, choices] of cases) {
+      expect(choices.length, name).toBeGreaterThan(0)
+      for (const [walk, step] of choices) {
+        const file = JSON.parse(readFileSync(join(REPO, 'src', 'shared', 'guide', 'walks', `${walk}.json`), 'utf8')) as { steps: unknown[] }
+        expect(file.steps.length, `${name}: ${walk}`).toBeGreaterThanOrEqual(step)
+      }
+    }
+  })
+
+  it('are the ones the check itself takes: it picks from this list and names no walk of its own for it', () => {
+    const spec = readFileSync(join(REPO, 'tests', 'e2e', 'guide-page.spec.ts'), 'utf8')
+    expect(spec).toContain('guide-page-walks.json')
+    expect(spec).not.toMatch(/pick\(\[/)
+    for (const name of Object.keys(needs()).filter((k) => k !== '$comment')) expect(spec, name).toContain(`pick(NEEDS.${name})`)
   })
 })
