@@ -148,6 +148,26 @@ describe('the playing', () => {
     expect(caption()).toBe(`Step 1 of ${first.steps.length}`)
   })
 
+  it('keeps the step shown while the other theme\'s pictures come, and plays no further until they have', async () => {
+    await open()
+    await run(12_000)
+    const at = caption()!
+    expect(at).not.toBe(`Step 1 of ${first.steps.length}`)
+    const step = Number(at.split(' ')[1])
+    let come: () => void = () => {}
+    vi.mocked(loadPack).mockImplementation((name, theme) => new Promise((give) => { come = () => give(packOf(name, theme)) }))
+    const lit = () => byId('guide-names').querySelector('[aria-current="step"] i')!.textContent
+    await redraw({ theme: 'light' })
+    for (const ms of [0, 30_000]) {
+      await run(ms)
+      expect(caption(), `after ${ms} ms without pictures`).toBe(at)
+      expect(lit()).toBe(String(step))
+      expect(q('[role="img"]')!.getAttribute('aria-label')).toContain(`, step ${step}: `)
+    }
+    await act(async () => come())
+    expect(caption()).toBe(at)
+  })
+
   it('pauses and goes on', async () => {
     await open()
     await press('guide-play')
