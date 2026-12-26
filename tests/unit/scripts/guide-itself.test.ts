@@ -24,7 +24,7 @@ const itself = req('./guide-itself.cjs') as {
 const GUIDE: Guide = { names: ['one', 'two', 'later'], stillToCome: ['later'], themes: ['dark', 'light'] }
 const PACKS = new Map([['one-dark', new Set(['a.avif'])], ['two-dark', new Set(['b.avif'])]])
 
-interface Faults { pinLost?: boolean; keepsWhenLeft?: boolean; keepsWhenClosed?: boolean; showsAnother?: boolean; flat?: boolean; asks?: string; drawsLater?: boolean; drawsNone?: boolean }
+interface Faults { pinLost?: boolean; keepsWhenLeft?: boolean; keepsWhenClosed?: boolean; showsAnother?: boolean; flat?: boolean; asks?: string; drawsLater?: boolean; drawsNone?: boolean; socket?: string; viewStays?: boolean; noneOnReturn?: boolean; unloaded?: boolean }
 
 /** The app as the check sees it: the feature open, and which page is on screen. */
 function fakeApp(faults: Faults = {}) {
@@ -35,13 +35,16 @@ function fakeApp(faults: Faults = {}) {
   // A tab's Close takes the pointer only while the pointer is on the tab.
   let hovered = ''
   let listener = (_r: { url: () => string }) => {}
+  let socket = (_ws: { url: () => string }) => {}
+  // How often the guide was opened: the second time is the way back to it.
+  let opened = 0
   const done: string[] = []
   const pictures = () => {
     const own = open === 'one' ? 'a.avif' : open === 'two' ? 'b.avif' : faults.drawsLater ? 'a.avif' : null
     if (on === 'closed' && !faults.keepsWhenClosed) return []
     if (on === 'other' && !faults.keepsWhenLeft) return []
-    if (!own || faults.drawsNone) return []
-    return [own, ...(faults.showsAnother && open === 'two' ? ['a.avif'] : [])].map((name) => ({ name, wide: 10 }))
+    if (!own || faults.drawsNone || (faults.noneOnReturn && opened > 1)) return []
+    return [own, ...(faults.showsAnother && open === 'two' ? ['a.avif'] : [])].map((name) => ({ name, wide: faults.unloaded ? 0 : 10 }))
   }
   const at = (css: string): Record<string, unknown> => ({
     filter: () => at(css),
@@ -53,14 +56,19 @@ function fakeApp(faults: Faults = {}) {
       if (css.includes('page-tab-close') && hovered !== '.tab[data-page="help"]') throw new Error('locator.click: Timeout 30000ms exceeded.')
       if (css.includes('page-tab-menu-pin')) pinned = !faults.pinLost
       const name = /guide-name-([a-z]+)/.exec(css)?.[1]
-      if (name) { open = name; if (faults.asks) listener({ url: () => faults.asks! }) }
-      else if (css.includes('help-button')) on = 'help'
+      if (name) {
+        open = name
+        if (faults.asks) listener({ url: () => faults.asks! })
+        if (faults.socket) socket({ url: () => faults.socket! })
+      }
+      else if (css.includes('help-button')) { on = 'help'; opened++ }
       else if (css.includes('page-tab-close')) on = 'closed'
       else if (css.includes('nav-')) on = 'other'
     },
     count: async () => {
       const name = /guide-name-([a-z]+)/.exec(css)?.[1]
       if (name) return name === open ? 1 : 0
+      if (on === 'closed' && faults.viewStays) return 1
       return on === 'closed' || (on === 'other' && !pinned) ? 0 : 1
     },
     screenshot: async () => Buffer.from('png'),
@@ -68,7 +76,7 @@ function fakeApp(faults: Faults = {}) {
   const page = {
     locator: at,
     context: () => ({ on: (_e: string, fn: typeof listener) => { listener = fn } }),
-    on: () => {},
+    on: (event: string, fn: typeof socket) => { if (event === 'websocket') socket = fn },
     emulateMedia: async (how: { reducedMotion: string }) => { done.push(`motion ${how.reducedMotion}`) },
     evaluate: async (fn: { name: string }) => {
       if (fn.name === 'drawnPictures') return pictures()
@@ -105,6 +113,10 @@ describe('the guide checked in a built app', () => {
     ['the page left is given up and so was never kept', { pinLost: true }, /the guide left \(dark\): the page left is not kept/],
     ['the page closed keeps its pictures', { keepsWhenClosed: true }, /the guide closed \(dark\)/],
     ['something is asked of the network', { asks: 'https://example.invalid/x?token=1' }, /asked the network for \d+ address\(es\), the first: https:\/\/example\.invalid\/x$/],
+    ['the page opens a web socket', { socket: 'wss://example.invalid/s' }, /asked the network for \d+ address\(es\), the first: wss:\/\/example\.invalid\/s$/],
+    ['the view of the guide is still there once its tab is closed', { viewStays: true }, /the guide closed \(dark\): its view is still there/],
+    ['no picture is drawn when the guide is opened again', { noneOnReturn: true }, /the guide opened again \(dark\): no picture drew/],
+    ['a picture in the document never loaded', { unloaded: true }, /one \(dark\): no picture drew/],
   ])('fails where %s', async (_what, faults, why) => {
     await expect(run(faults)).rejects.toThrow(why)
   })
