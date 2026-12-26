@@ -26,6 +26,12 @@ switch changes, which is the tools of the next session started.
 **Left out of the restart walk.** No step shows Restart on a Codex session: it
 is the same button there.
 
+**The processor figures of the Services walk.** Its pictures show the app and
+This computer above 100 % CPU. That is the one reading the panel takes as it
+opens, in the first seconds of the app, on a build machine without a graphics
+card. The panel does not read again, so the recording cannot wait for a lower
+figure, and no view of the window holds a machine's card without it.
+
 **Seen on the way.** The one-row difference once seen between the two themes of
 the session marks walk comes from the app's terminal after a resume, not from
 the recorder. Neither was changed here.
