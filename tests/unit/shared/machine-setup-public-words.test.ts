@@ -21,10 +21,11 @@ const lineWith = (file: string, sentence: string): string => {
 const knowledge = (): string => {
   for (const s of APP_KNOWLEDGE_SECTIONS) {
     const body = JSON.stringify(s)
-    const at = body.indexOf('What a machine needs (part of')
+    // The paragraph's own start: other paragraphs point to it by name.
+    const at = body.indexOf('\\nWhat a machine needs. ')
     if (at >= 0) {
-      const end = body.indexOf('\\n', at)
-      return body.slice(at, end < 0 ? undefined : end)
+      const end = body.indexOf('\\n', at + 2)
+      return body.slice(at + 2, end < 0 ? undefined : end)
     }
   }
   throw new Error('the paragraph is not in the guide')

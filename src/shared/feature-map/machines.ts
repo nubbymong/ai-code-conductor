@@ -15,8 +15,8 @@ export const MACHINES_FEATURES = [
     name: 'Machine setup',
     files: [R + 'components/machines/SetupParts.tsx', R + 'lib/pictureToast.ts', 'src/shared/machine-setup-rows.ts', 'src/shared/machine-reason-words.ts'],
     knowledge: [
-      { section: 'machines', starts: 'What a machine needs (part of the remote sessions preview)', covers: 'Setup has one row for each missing setting' },
-      { section: 'machines', starts: 'What a machine needs (part of the remote sessions preview)', covers: 'has one button, Open Machines, which shows the Machines page' },
+      { section: 'machines', starts: 'What a machine needs', covers: 'Setup has one row for each missing setting' },
+      { section: 'machines', starts: 'What a machine needs', covers: 'has one button, Open Machines, which shows the Machines page' },
     ],
     guide: [],
     tour: [],
@@ -42,7 +42,7 @@ export const MACHINES_FEATURES = [
     name: 'Transcripts of a machine',
     files: [R + 'components/machines/Bars.tsx', R + 'components/machines/machineMenus.ts', R + 'components/MachinesPage.tsx', 'src/main/logging/machine-conversations.ts'],
     knowledge: [
-      { section: 'machines', starts: 'Transcripts and Tokenomics of a machine (part of the remote sessions preview)', covers: 'turn off Transcripts and usage in its bar, or untick Read transcripts and usage in the menu at the head of the bar' },
+      { section: 'machines', starts: 'Transcripts and Tokenomics of a machine', covers: 'turn off Transcripts and usage in its bar, or untick Read transcripts and usage in the menu at the head of the bar' },
     ],
     guide: ['machines'],
     tour: [],
