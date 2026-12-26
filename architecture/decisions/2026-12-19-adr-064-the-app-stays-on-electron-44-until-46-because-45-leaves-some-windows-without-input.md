@@ -79,6 +79,11 @@ Point 3 was decided on one case in some thousands of starts. Before 2.1.3-beta.4
 hosted Windows machines for 50 minutes each: 2.1.3-beta.43 gave 3 windows without input in 5,148 starts, the beta.44 candidate 12 in
 5,118. A person who meets one can only close the app from the taskbar and start it again.
 
+Two more runs ended afterwards. With the check below, the candidate gave no window without input, 0 of 5,757 starts against 37 of 5,751
+without it, in turns on ten machines (run 51892665221). And seven states of the code between the two betas, started in turns, show the
+fault becoming about twice as often from the change with which the session helper holds every terminal on this computer: 14 of 3,285
+starts before it, 73 of 8,266 from it on (run 51890834554). What causes it inside the browser engine is not known.
+
 **On Windows, the page's first question to main (`setup:isComplete`) waits until the page has heard a key.** Main sends one that has
 no meaning (F24, down and up) with `sendInputEvent` and asks the page, in an isolated world of its own, whether one came. A page
 that is drawn, visible and answering, in a window that is shown, and that got none of ten keys, each with 100 ms of its own, is loaded
