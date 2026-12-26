@@ -1743,7 +1743,7 @@ describe('the 2.1.3-beta.7 sweep', () => {
   it('the installer paragraph says the uninstaller removes the helper folder and the pages share one look', () => {
     const p = APP_KNOWLEDGE_SECTIONS.map((s) => s.body).find((b) => b.includes('On Windows the installer opens with a Welcome page'))!
     // 2.1.3-beta.18 section 7.1: the uninstall also removes the Codex pick folders.
-    expect(p).toContain("removes the session helper's own folder, with its copies and records, and the folders a Codex session's resume list left in your temp folder when that temp folder is inside your user folder; an update leaves all of them in place")
+    expect(p).toContain("removes the session helper's own folder, and the folders a Codex session's resume list left in your temp folder when that temp folder is inside your user folder; an update leaves all of them in place")
     expect(p).toContain('Every page of the installer and the uninstaller has the same light look')
   })
 
@@ -1819,7 +1819,7 @@ describe('the 2.1.3-beta.8 sweep', () => {
 
   it('the installer paragraph says the app check closes only your own copy and waits at its save dialog (#720)', () => {
     const p = body('providers')
-    expect(p).toContain('If your own copy of AI Code Conductor is still running from the folder being installed, the installer asks it to close')
+    expect(p).toContain('If your own copy of AI Dev Conductor is still running from the folder being installed, the installer asks it to close')
     expect(p).toContain("while the app shows its save dialog, the installer waits, so answer the dialog, and choose Retry if the installer's box is showing")
   })
 
@@ -1961,8 +1961,6 @@ describe('the 2.1.3-beta.9 sweep', () => {
   it('the installer paragraph says the elevated install checks, why a copy was not ended, and what an uninstall left (#725)', () => {
     const p = body('providers')
     expect(p).toContain('An install for everyone that you approve with your own administrator account runs the same check before it writes any file.')
-    expect(p).toContain('When the installer cannot end a copy, its details say why: the copy had already exited, access was denied, or the Windows error number.')
-    expect(p).toContain("The uninstaller's details name each file it could not remove from the install folder")
     expect(p).toContain('After an uninstall for everyone from the Program Files folder, those files are removed when Windows next restarts, and until then an install for everyone into that folder stops and says to restart Windows first.')
     // The #720 sentences are still there, unchanged.
     expect(p).toContain("and choose Retry if the installer's box is showing")
@@ -2070,10 +2068,10 @@ describe('the 2.1.3-beta.10 sweep', () => {
 
   it('the providers section says a Codex that npm installed off PATH on Windows is offered Add it to PATH for me (#732)', () => {
     const p = body('providers')
-    expect(p).toContain('On Windows it does the same for a Codex installed with npm, which npm, unless its prefix is set to another folder, puts in a folder of its own for each Windows account: the Node.js installer adds that folder to the PATH of the account that installed Node.js only')
+    expect(p).toContain('On Windows it does the same for a Codex installed with npm. npm puts it in a folder of each Windows account, and the Node.js installer adds that folder to PATH only for the account that installed Node.js.')
     // In place of the not-found words and the commands, and on a row's first
     // view with nothing pressed (the beta.10 VM smoke).
-    expect(p).toContain('so on another account the Set up Codex page and the Codex row in Settings, Accounts say Codex is installed but its folder is not on PATH, in place of the not-found message and the install commands, and offer Add it to PATH for me. A row in Settings, Accounts that shows Claude Code or Codex as not found checks once by itself when you first see it, so a message like this one shows there without pressing Check again. The app advises')
+    expect(p).toContain('On another account the Codex row in Settings, Accounts says Codex is installed but its folder is not on PATH, and offers Add it to PATH for me. A row in Settings, Accounts that shows Claude Code or Codex as not found checks once by itself when you first see it, so a message like this one shows there without pressing Check again. The app advises')
   })
 
   // 2.1.3-beta.44: it is sent, as one of Codex's commands, so no such known issue is left.
@@ -2484,7 +2482,7 @@ describe('the Feature Guide says what an uninstall removes and what stays on eac
 
   it('the installer paragraph names what every uninstall removes, the Your data page and its two answers, the administrator prompt, and the silent and update rules', () => {
     const p = installer()
-    expect(p).toContain("Uninstalling always removes the program, the updates the app downloaded, the in-app browser's temporary files, and the copy of the installer that Setup leaves in the claude-conductor-updater folder")
+    expect(p).toContain("Uninstalling always removes the program, the updates the app downloaded, the in-app browser's temporary files, and any copy of the installer left in the claude-conductor-updater folder")
     expect(p).toContain('Its second page, Your data, names your data and resources folders and asks whether to keep them, which is the default, or remove them.')
     expect(p).toContain('so the next install opens on first-run setup and accounts you added in the app need signing in again')
     // What the app made in its default data folder goes too whenever the data
@@ -2499,7 +2497,9 @@ describe('the Feature Guide says what an uninstall removes and what stays on eac
     // asks later), and the elevated copy that will not act on another Windows
     // user's Remove them (customUnInit), which now says so in a message.
     expect(p).toContain('An uninstall for everyone needs administrator rights, and Windows asks for them before the first page; the pages then show the folders of the Windows user who signed in at that prompt.')
-    expect(p).toContain('Only when the uninstaller is started from its own folder while an install just for you also exists does Windows ask later, after Your data and the page that asks which install to remove, and if the uninstall then runs as a different Windows user from the one who chose Remove them, it removes none of the data and tells you so before it finishes.')
+    expect(p).toContain('If an install just for you exists too and you start the uninstaller from its own folder, Windows asks later, after Your data. If it then runs as a different Windows user from the one who chose Remove them, it removes none of the data and tells you so before it finishes.')
+    // Said once, here: what the last message names.
+    expect(p).toContain("Before it finishes, the uninstaller names in one message any folder it kept: whichever you chose, one with a downloaded update or the in-app browser's profile it could not remove")
     expect(p).not.toContain('If you also have an install just for you, Windows asks after Your data')
     expect(p).not.toContain('its details say so')
     // The flag removes what Remove them removes and no more: electron-builder's
@@ -2539,7 +2539,6 @@ describe('the Feature Guide says what an uninstall removes and what stays on eac
     expect(p).toContain('stays behind, because a running program cannot delete itself: Windows removes it at the next restart only when the uninstall was started as administrator, and otherwise it stays until your temp folder is cleaned.')
     expect(p).not.toContain('stays until Windows next restarts')
     // What the message names, not a details list nobody is shown.
-    expect(p).toContain("Before it finishes, the uninstaller names in a message any downloaded update or in-app browser profile it could not remove, and, after Remove them, each folder where something of the app's stayed.")
     expect(p).not.toContain("The uninstaller's details name anything else it could not remove.")
     expect(p).toContain('A Mac and Linux have no uninstaller')
     expect(p).toContain('On a Mac they are AI Code Conductor and claude-conductor, both in Library, Application Support in your home folder, and the hidden .ai-code-conductor folder in your home folder')
