@@ -171,8 +171,12 @@
             "button": "30d"
           },
           "expect": {
-            "file": "src/renderer/components/tokenomics/CostOverTimeChart.tsx",
-            "testid": "tk-chart-title"
+            "file": "src/renderer/components/tokenomics/FilterBar.tsx",
+            "button": "30d",
+            "attr": [
+              "aria-pressed",
+              "true"
+            ]
           }
         }
       ]
