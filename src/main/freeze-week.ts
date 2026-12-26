@@ -368,8 +368,8 @@ let hours: HourlyProcs[] = []
 let freezeKeys = new Set<string>()
 let hourKeys = new Set<number>()
 let version = 0
-/** The freeze files: null while they are read, then whether every one of them was. Read whole, the week is whole: a
- *  cause not raised has left the raise, and the total (the freeze files' alone) is said. */
+/** The freeze files: null while they are read, then whether every one of them was. Only then is the total (the freeze
+ *  files' alone) said. */
 let freezesRead: boolean | null = null
 let cached: { v: number; minute: number; value: WeekReading } | null = null
 
@@ -474,15 +474,13 @@ export function noteHourlyProcs(p: { atMs: number; fromMs: number; rows: Readonl
 
 /** The week as the snapshot carries it: null before the start. `total` is absent while the files are read and null when
  *  the freeze files could not all be read. */
-export function freezeWeekNow(): { week: WeekRow[]; raise: string[]; read: boolean; total?: WeekTotal | null } | null {
+export function freezeWeekNow(): { week: WeekRow[]; total?: WeekTotal | null } | null {
   if (!deps) return null
   const now = wall()
   const minute = Math.floor(now / 60_000)
   if (!cached || cached.v !== version || cached.minute !== minute) cached = { v: version, minute, value: weekOf(freezes, hours, now, deps.raise ? deps.version : '') }
   return {
     week: cached.value.rows.map((r) => ({ ...r })),
-    raise: [...cached.value.raise],
-    read: deps.raise && freezesRead === true,
     ...(freezesRead === null ? {} : { total: freezesRead ? { ...cached.value.total } : null }),
   }
 }
