@@ -21,6 +21,7 @@ import { secretsRideWords, widenedSecretReach, type SecretReach } from '../lib/c
 import { configListOf } from '../../shared/command-shows-in'
 import type { CardConn } from './sidebar/Badges'
 import { savingASecret } from './NoKeyStoreAsk'
+import { scrim } from './ui/Dialog'
 
 /**
  * The command button dialog, as Command buttons v1 draws it (approved
@@ -784,7 +785,7 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
   const swatches = swatchesFor(initial?.color)
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60" data-testid="command-dialog">
+    <div className="fixed inset-0 z-50 flex items-center justify-center" style={{ background: scrim(0.6) }} data-testid="command-dialog">
       <div
         className="nd-dlg cb-dlg border flex flex-col"
         style={{ background: 'var(--surface-raised)', borderColor: 'var(--border-subtle)' }}
