@@ -56,7 +56,7 @@ export interface FirstRunMovePorts {
    *  record is put back by the caller). Its answer is not read: isRecorded says what was saved. */
   record(to: string): unknown
   /** Whether `to` is the recorded data folder now. The old folder is taken away only while it is, and a recorded
-   *  folder is never copied over. */
+   *  folder is never copied over. Throws where that cannot be read, and then nothing more is taken from either folder. */
   isRecorded(to: string): boolean
   links: HomeLinks
   /** What the assistants' packages say their programs make in an account home for one run (homeThrowaway). */

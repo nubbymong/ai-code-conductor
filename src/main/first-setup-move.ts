@@ -6,7 +6,7 @@ import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
 import { mirrorsHomeEntry, setupProfileLinks, sharedRoot } from './account-profiles'
-import { folderUnusable, forgetFolderSettings, getDefaultDataDir, isDevOrE2eRun } from './data-paths'
+import { DATA_FOLDERS_NO_ANSWER, DATA_FOLDER_NOT_READ, folderUnusable, forgetFolderSettings, getDefaultDataDir, isDevOrE2eRun } from './data-paths'
 import { holdLogFile, logError, logInfo, logWarn, releaseLogFile } from './debug-logger'
 import { FIRST_RUN_MOVE_PENDING, moveFirstRunFolder, type FirstRunMovePorts, type HomeLinks } from './first-run-folder'
 import { chosenFolderRefusal, noteFolderNotMoved, rulesOf, sameFolder, setupUnderWay } from './first-setup-folder'
@@ -75,19 +75,32 @@ export function folderMoveWaiting(ports: WaitingMovePorts = realMovePorts): bool
   return !ports.devRun() && fs.existsSync(noteIn(ports.defaultDataDirectory(), ports.platform))
 }
 
-/** Makes the move that waits, or gives it up with everything where it was. Never throws. */
-export async function finishWaitingFolderMove(ports: WaitingMovePorts = realMovePorts): Promise<void> {
-  if (!folderMoveWaiting(ports)) return
+/** The short error of a start that cannot tell what is saved as its folders: on Windows they are the registry's. */
+export const savedFoldersStopLine = (platform: NodeJS.Platform): string => (platform === 'win32' ? DATA_FOLDERS_NO_ANSWER : DATA_FOLDER_NOT_READ)
+
+/** Thrown where a start cannot go on: `line` is the short error it stops with. */
+class StartStops extends Error {
+  constructor(readonly line: string, why: string) { super(why) }
+}
+
+/** Makes the move that waits, or gives it up with everything where it was. Never throws. Answers null where the start
+ *  goes on, else the short error it stops with, where the saved folders cannot be read or a half saved record cannot be
+ *  put back: the note and both folders are then left for a later start, and the log stays held, so no file is written. */
+export async function finishWaitingFolderMove(ports: WaitingMovePorts = realMovePorts): Promise<string | null> {
+  if (!folderMoveWaiting(ports)) return null
   await ports.holdLog()
+  let stop: string | null = null
   try {
     await move(ports)
   } catch (err) {
+    if (err instanceof StartStops) stop = err.line
     // Cut off where it could not say: the note stays, and the next start takes it up.
     logError(`[first-setup] the data folder was not moved: ${said(err)}`)
   } finally {
     ports.forgetFolders()
-    ports.releaseLog()
+    if (stop === null) ports.releaseLog()
   }
+  return stop
 }
 
 async function move(ports: WaitingMovePorts): Promise<void> {
@@ -99,7 +112,13 @@ async function move(ports: WaitingMovePorts): Promise<void> {
   const is = (saved: string | null, dir: string): boolean => saved !== null && sameFolder(saved, dir, platform)
   /** A saved folder; an empty value is one that is not set (a put back writes one where nothing was saved, and the
    *  settings file of macOS and Linux keeps it as it was written). */
-  const saved = (name: Setting): string | null => ports.read(name) || null
+  const saved = (name: Setting): string | null => {
+    try {
+      return ports.read(name) || null
+    } catch (err) {
+      throw new StartStops(savedFoldersStopLine(platform), `the saved folders do not read: ${said(err)}`)
+    }
+  }
   /** The note is done with; the old folder goes when nothing else is left in it. */
   const done = async (): Promise<void> => {
     await fs.promises.rm(note, { force: true })
@@ -115,18 +134,10 @@ async function move(ports: WaitingMovePorts): Promise<void> {
   }
   const target = to
 
-  let data: string | null, resources: string | null
-  try {
-    data = saved('DataDirectory')
-    resources = saved('ResourcesDirectory')
-  } catch (err) {
-    logWarn(`[first-setup] the saved folders do not read, so the data folder is moved at a later start: ${said(err)}`)
-    return
-  }
-  /** Both saved folders are those of `dir`. */
-  const recorded = (dir: string): boolean => {
-    try { return is(saved('DataDirectory'), dir) && is(saved('ResourcesDirectory'), resourcesIn(dir)) } catch { return false }
-  }
+  const data = saved('DataDirectory')
+  const resources = saved('ResourcesDirectory')
+  /** Both saved folders are those of `dir`; throws where that cannot be read. */
+  const recorded = (dir: string): boolean => is(saved('DataDirectory'), dir) && is(saved('ResourcesDirectory'), resourcesIn(dir))
   // What was saved before the move: nothing, or the default folder by name. A start that was cut off between the two
   // writes left one of them at the new folder.
   const unset = data === null || resources === null
@@ -134,14 +145,15 @@ async function move(ports: WaitingMovePorts): Promise<void> {
     DataDirectory: is(data, target) ? (unset ? '' : from) : data ?? '',
     ResourcesDirectory: is(resources, resourcesIn(target)) ? (unset ? '' : resourcesIn(from)) : resources ?? '',
   }
-  /** Both settings as they were; false when one could not be saved. */
-  const putBack = (): boolean => {
+  /** Both settings as they were. A record left half saved stops the start until it can be put back. */
+  const putBack = (): void => {
+    const write = (name: Setting, value: string): boolean => { try { return ports.write(name, value) } catch { return false } }
     let ok = true
-    if (is(saved('DataDirectory'), target)) ok = ports.write('DataDirectory', before.DataDirectory) && ok
-    if (is(saved('ResourcesDirectory'), resourcesIn(target))) ok = ports.write('ResourcesDirectory', before.ResourcesDirectory) && ok
-    return ok
+    if (is(saved('DataDirectory'), target)) ok = write('DataDirectory', before.DataDirectory) && ok
+    if (is(saved('ResourcesDirectory'), resourcesIn(target))) ok = write('ResourcesDirectory', before.ResourcesDirectory) && ok
+    if (!ok) throw new StartStops(savedFoldersStopLine(platform), 'a half saved folder record could not be put back')
   }
-  if (!recorded(target)) {
+  if (!(is(data, target) && is(resources, resourcesIn(target)))) {
     const oneOf = (value: string | null, a: string, b: string): boolean => value === null || is(value, a) || is(value, b)
     if (!oneOf(data, from, target) || !oneOf(resources, resourcesIn(from), resourcesIn(target))) {
       logWarn('[first-setup] the folders were saved as others since one was chosen: nothing is moved')
@@ -149,10 +161,7 @@ async function move(ports: WaitingMovePorts): Promise<void> {
       noteFolderNotMoved('changed')
       return
     }
-    if (!putBack()) {
-      logWarn('[first-setup] a half saved folder record could not be put back; the next start tries again')
-      return
-    }
+    putBack()
   }
 
   const underWay = await setupUnderWay(from)
@@ -162,8 +171,7 @@ async function move(ports: WaitingMovePorts): Promise<void> {
     folderRefusal: (dir) => chosenFolderRefusal(dir, ports),
     makePrivate: (dir) => ports.makePrivate(dir),
     record: (dir) => {
-      const saved = ports.write('DataDirectory', dir) && ports.write('ResourcesDirectory', resourcesIn(dir))
-      if (!saved) putBack()
+      if (!(ports.write('DataDirectory', dir) && ports.write('ResourcesDirectory', resourcesIn(dir)))) putBack()
     },
     isRecorded: recorded,
     links: ports.links,
@@ -179,7 +187,8 @@ async function move(ports: WaitingMovePorts): Promise<void> {
   } else if (recorded(target)) {
     // A move that had finished before, its note still there.
     await done()
-  } else if (putBack()) {
+  } else {
+    putBack()
     await fs.promises.rm(note, { force: true })
     noteFolderNotMoved(result.why)
     logWarn(`[first-setup] the data folder was not moved (${result.why}${result.detail ? `: ${result.detail}` : ''})`)

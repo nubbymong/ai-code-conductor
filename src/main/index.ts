@@ -651,19 +651,20 @@ if (!gotTheLock) {
   app.on('session-created', (made) => keepSpellCheckLocal(made))
 
   // 2.1.3-beta.45: a data folder the setup chose is moved to now, before anything opens a file. With none waiting,
-  // nothing of it runs.
+  // nothing of it runs. A move this start cannot go on from answers the short error it stops with.
   let movingFolder = folderMoveWaiting()
-  const folderMoved = (movingFolder ? finishWaitingFolderMove() : Promise.resolve())
-    .catch((err) => logError('[first-setup] the waiting folder move failed:', err))
-    .finally(() => { movingFolder = false })
-  void folderMoved.then(() => app.whenReady().then(() => {
+  const folderMoved = (movingFolder ? finishWaitingFolderMove() : Promise.resolve(null))
+    .catch((err) => { logError('[first-setup] the waiting folder move failed:', err); return null })
+    // A start that stops makes no window either.
+    .then((stop) => { movingFolder = stop !== null; return stop })
+  void folderMoved.then((folderStop) => app.whenReady().then(() => {
     // 2.1.3-beta.36: the data and resources folders, before anything reads or
     // writes them. When the Windows registry did not answer for either, on a
     // second and longer try too (registry.ts readRegistry), the start stops
     // here with a short error: read as "not set", the data folder would show
     // first-run setup over the user's data, and the resources folder would
     // put CONFIG in another folder. No window has been made yet.
-    const foldersUnreadable = dataFoldersUnreadable()
+    const foldersUnreadable = folderStop ?? dataFoldersUnreadable()
     if (foldersUnreadable) {
       logError(`[main] ${foldersUnreadable}`)
       dialog.showErrorBox(`${APP_NAME} cannot start`, foldersUnreadable)

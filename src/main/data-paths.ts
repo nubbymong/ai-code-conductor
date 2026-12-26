@@ -147,6 +147,10 @@ function readSaved(setting: FolderSetting, saved: string | null, maySave: boolea
  *  for the data or resources folder. */
 export const DATA_FOLDERS_NO_ANSWER = 'The Windows registry did not answer when asked where your data is. Nothing was changed. Start the app again.'
 
+/** The same where no registry was asked: a start of the chosen folder's move cannot read what says where its data is,
+ *  or the folder it names (first-setup-move.ts). */
+export const DATA_FOLDER_NOT_READ = 'The app cannot read its data folder. Nothing was changed. Start the app again.'
+
 /** The start's check of its data and resources folders, made before
  *  anything reads or writes them (index.ts, first thing once the app is
  *  ready): null when both resolved, DATA_FOLDERS_NO_ANSWER when the registry
