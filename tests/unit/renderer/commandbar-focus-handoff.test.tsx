@@ -229,6 +229,19 @@ describe('a prompt button is typed by main (#333)', () => {
     expect(usePasteHintStore.getState().held['pty-1']).toBeUndefined()
   })
 
+  it('Send again of a prompt that is typed only answers the refusal and says nothing was sent', async () => {
+    SUBMIT_ANSWER = { outcome: 'not-sent', reason: 'busy-timeout' }
+    COMMANDS = [PROMPT]
+    await press()
+    const notice = usePasteHintStore.getState().notices['pty-1']!
+    SUBMIT_ANSWER = { outcome: 'typed' }
+    await act(async () => { notice.action!.run(); await Promise.resolve(); await Promise.resolve() })
+    expect(submitPrompt).toHaveBeenCalledTimes(2)
+    expect(note()).not.toBe('Prompt sent')
+    expect(usePasteHintStore.getState().notices['pty-1']).toBeUndefined()
+    expect(usePasteHintStore.getState().held['pty-1']).toBeUndefined()
+  })
+
   it('a Claude Code tab held back by a question of its own (2.1.3-beta.31, #544 L16.4: the development channels warning): the note says a question is on the screen and names no assistant', async () => {
     SESSIONS = [{ ...ONE_SESSION[0], provider: 'claude' }]
     SUBMIT_ANSWER = { outcome: 'not-sent', reason: 'prompt-on-screen' }

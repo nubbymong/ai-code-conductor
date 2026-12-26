@@ -188,6 +188,25 @@ afterEach(async () => {
   try { rmSync(tmpRoot, { recursive: true, force: true }) } catch { /* ignore */ }
 })
 
+// 2.1.3-beta.45 (#904): a report run used the account, so it says so as it ends.
+describe('a report that ends says which account it used', () => {
+  it('its profile, when the run is over', async () => {
+    const { setRunEndedListener } = await import('../../../src/main/usage/run-ended')
+    const heard: unknown[] = []
+    setRunEndedListener((a) => { heard.push(a) })
+    try {
+      const { run, pty, profileId } = await reportRunning()
+      expect(heard).toEqual([])
+      pty.exit({ exitCode: 1 })
+      await run
+      await new Promise((r) => setTimeout(r, 20))
+      expect(heard).toContainEqual({ profileId })
+    } finally {
+      setRunEndedListener(null)
+    }
+  })
+})
+
 describe('a normal quit ends the Insights report terminal that is running', () => {
   it('the quit teardown kills it exactly once, before killAllPty and before the debug logger closes', async () => {
     const { pty } = await reportRunning()

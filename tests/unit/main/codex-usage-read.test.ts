@@ -25,7 +25,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { harness, addCodexAccount, managedHome, EXT_HOME } from '../../wp1/accounts-harness'
 import type { Harness, CliRun, CliScript } from '../../wp1/accounts-harness'
-import { createCodexLiveUsage, createCodexUsageOperations, codexExecutableKey, CODEX_DEFAULT_LIMIT_ID } from '../../../src/main/providers/codex'
+import { createCodexLiveUsage, createCodexUsageOperations, codexExecutableKey, CODEX_DEFAULT_LIMIT_ID, CODEX_MAX_TESTED_VERSION } from '../../../src/main/providers/codex'
 import type { CodexUsageFsPort, CodexRunResult, CodexUsageRead, CodexUsageReadOptions } from '../../../src/main/providers/codex'
 import { USAGE_READ_TRANSIENT_LIMIT } from '../../../src/main/providers/core'
 import { recordAuthCheck } from '../../../src/shared/providers'
@@ -59,13 +59,14 @@ const READING: AllowanceReading = {
   planType: 'pro', readingAt: 5000,
 }
 
-function port(o: { version?: string | null; key?: string; answers?: CodexUsageRead[]; noRead?: boolean; throws?: boolean } = {}) {
+function port(o: { version?: string | null; key?: string; answers?: CodexUsageRead[]; noRead?: boolean; throws?: boolean; log?: (message: string) => void } = {}) {
   const exe = { key: o.key ?? 'exe-1', version: o.version === undefined ? '0.155.1' : o.version }
   const calls: CodexUsageReadOptions[] = []
   const answers = [...(o.answers ?? [])]
   const ops = createCodexUsageOperations({
     sessionsDir: async () => null, fs: EMPTY_FS, live: createCodexLiveUsage('win32'),
     executable: () => exe,
+    ...(o.log ? { log: o.log } : {}),
     ...(o.noRead ? {} : {
       readUsage: async (_realm, opts) => {
         calls.push(opts)
@@ -110,16 +111,40 @@ describe('the usage port\'s fresh read (MP8)', () => {
     expect(settled).toBe(true)
   })
 
-  // 2.1.3-beta.19 (0.171.0 from 2.1.3-beta.11, #185, #347):
-  // 0.172.0 was the newest tested Codex; 0.177.1 is from 2.1.3-beta.37, so a
-  // closed account's usage is read on it; the next patch above is too-new.
-  it('a CLI on 0.177.1, the newest tested version, is asked', async () => {
-    const t = port({ version: '0.177.1' })
-    expect((await t.ops.read!(REALM)).outcome).toMatchObject({ ok: true })
-    expect(t.calls).toHaveLength(1)
+  // 2.1.3-beta.45 (#904): the newest tested Codex is read, and so is one newer
+  // than the tested range.
+  it('a CLI at the newest tested version or newer is asked', async () => {
+    for (const version of [CODEX_MAX_TESTED_VERSION, '0.999.0']) {
+      const t = port({ version })
+      expect((await t.ops.read!(REALM)).outcome, version).toMatchObject({ ok: true })
+      expect(t.calls, version).toHaveLength(1)
+    }
   })
 
-  for (const version of ['0.177.2', '0.153.3', 'banana', null]) {
+  it('a read refused for the version says so once, with no account and no figure', async () => {
+    const said: string[] = []
+    const t = port({ version: '0.153.3', log: (m) => said.push(m) })
+    await t.ops.read!(REALM)
+    await t.ops.read!(REALM)
+    t.exe.key = 'exe-2'
+    await t.ops.read!(REALM)
+    expect(said).toHaveLength(1)
+    expect(said[0]).toContain('version')
+    expect(said[0]).not.toContain(REALM.authRealmId)
+    expect(said[0]).not.toMatch(/%|\b44\b/)
+  })
+
+  it('a refusal for the version that the auth operations give is said once too; another refusal says nothing', async () => {
+    const said: string[] = []
+    const t = port({ log: (m) => said.push(m), answers: [{ ok: false, kind: 'refused', reason: 'busy' }, { ok: false, kind: 'refused', reason: 'version' }, { ok: false, kind: 'refused', reason: 'version' }] })
+    await t.ops.read!(REALM)
+    expect(said).toEqual([])
+    await t.ops.read!(REALM)
+    await t.ops.read!(REALM)
+    expect(said).toHaveLength(1)
+  })
+
+  for (const version of ['0.153.3', 'banana', null]) {
     it(`a CLI whose version is ${version === null ? 'not known' : version} is never asked`, async () => {
       const t = port({ version })
       expect((await t.ops.read!(REALM)).outcome).toEqual({ ok: false, failure: 'refused' })
@@ -203,6 +228,8 @@ describe('the usage port\'s fresh read (MP8)', () => {
 // ---------------------------------------------------------------------------
 
 interface HelperOpts {
+  /** The version the helper reports itself (default 0.155.1, the harness's). */
+  version?: string
   percent?: number
   plan?: string
   /** The answer's own rateLimits.credits (P3.14), as the helper writes it. */
@@ -239,7 +266,7 @@ function appServer(o: HelperOpts = {}) {
         const m = JSON.parse(line) as { id?: number; method: string }
         if (o.hold) return true
         queueMicrotask(() => {
-          if (m.method === 'initialize') say({ id: m.id, result: { codexHome: r.home, platformFamily: 'windows', platformOs: 'windows', userAgent: 'codex_cli_rs/0.155.1' } })
+          if (m.method === 'initialize') say({ id: m.id, result: { codexHome: r.home, platformFamily: 'windows', platformOs: 'windows', userAgent: `codex_cli_rs/${o.version ?? '0.155.1'}` } })
           if (m.method === 'account/rateLimits/read') {
             const answer = () => say(o.error ? { id: m.id, error: o.error } : { id: m.id, result: { rateLimits: { limitId: CODEX_DEFAULT_LIMIT_ID, primary: { usedPercent: o.percent ?? 21, windowDurationMins: 300, resetsAt: Math.floor(Date.now() / 1000) + 3600 }, planType: o.plan ?? 'pro', ...(o.credits === undefined ? {} : { credits: o.credits }) }, ...(o.mapCredits === undefined ? {} : { rateLimitsByLimitId: { codex_spark: { limitId: 'codex_spark', primary: { usedPercent: 3, windowDurationMins: 300 }, credits: o.mapCredits } } }) } })
             if (o.gate) void o.gate.then(answer)
@@ -427,6 +454,8 @@ describe('who is read (ADR-022, bound 2)', () => {
     const s = await stream(t)
     expect(s.got.map((v) => [v.accountId, v.status, v.source])).toEqual(expect.arrayContaining([[k, 'per-token', undefined], [adopted.accountId, 'ok', 'last-seen']]))
     expect(await t.h.service.readAccountUsage({ accountId: adopted.accountId }, READ)).toMatchObject({ ok: true, usage: { source: 'last-seen' } })
+    // #904: its view says main reads it no afresh, so no Refresh is offered.
+    expect(s.got.find((v) => v.accountId === adopted.accountId)).toMatchObject({ readable: false })
     expect(helperRuns(t.h)).toEqual([])
     // Not even tried: no lease was taken for a read of either.
     expect(leasedExt()).toBe(false)
@@ -512,8 +541,19 @@ describe('who is read (ADR-022, bound 2)', () => {
     expect(helperRuns(t.h)).toEqual([])
   })
 
-  it('a too-new or unknown CLI is never read: the last-seen reading, with its time', async () => {
-    for (const version of ['codex-cli 0.177.2', 'codex-cli banana']) {
+  it('a CLI newer than the tested range is read like any other (#904)', async () => {
+    const t = await setup()
+    const a = await addCodexAccount(t.h, 'A')
+    t.use(appServer({ version: '0.999.0', percent: 12 }))
+    t.h.state.cliVersion = 'codex-cli 0.999.0'
+    await t.h.service.discover('codex')
+    const r = await t.h.service.readAccountUsage({ accountId: a }, READ)
+    expect(r).toMatchObject({ ok: true, usage: { status: 'ok', source: 'read', buckets: [expect.objectContaining({ percent: 12 })] } })
+    expect(helperRuns(t.h)).toHaveLength(1)
+  })
+
+  it('a too-old or unknown CLI is never read: the last-seen reading, with its time', async () => {
+    for (const version of ['codex-cli 0.100.0', 'codex-cli banana']) {
       const t = await setup()
       const a = await addCodexAccount(t.h, 'A')
       t.fs.rollout(sessionsOf(t.h, a), 33)
@@ -852,6 +892,24 @@ describe('settling an account (#49): what is kept, what is bounded', () => {
     t.use(appServer())
     await stream(t)
     expect(helperRuns(t.h)).toHaveLength(2)
+  })
+
+  // A launch keeps what is held, but a reading still landing as it settles is not taken.
+  it('a reading that lands while a launch settles the account is not kept, and the one held before still is', async () => {
+    const t = await setup()
+    const a = await addCodexAccount(t.h, 'A')
+    t.use(appServer({ percent: 30 }))
+    expect(await t.h.service.readAccountUsage({ accountId: a }, READ)).toMatchObject({ ok: true, usage: { source: 'read' } })
+    await until(() => t.h.leases.count(a) === 0, 'the read lease to go')
+    let letExit: () => void = () => {}
+    t.use(appServer({ percent: 60, exitGate: new Promise<void>((r) => { letExit = r }) }))
+    const retry = t.h.service.readAccountUsage({ accountId: a }, READ)
+    await until(() => t.helper().seen[0]?.stdinClosed === true, 'the read to be answered')
+    const launch = t.h.service.prepareLaunch({ kind: 'session', providerId: 'codex', providerAccountId: a, ownerId: 'sess-1' })
+    expect(await retry).toMatchObject({ ok: true, usage: { source: 'read' } })
+    letExit()
+    expect((await launch).ok).toBe(true)
+    expect((await t.h.service.heldUsage(a)).map((r) => r.buckets[0].percent)).toEqual([30])
   })
 
   it('a package read that never answers, even when stopped, never holds a launch forever', async () => {
@@ -1468,7 +1526,11 @@ describe('the readings held in memory', () => {
   it('gives the last one read, with nothing read or started, and none for an account that is not there', async () => {
     const t = await setup()
     const a = await addCodexAccount(t.h, 'A')
+    const disk = vi.spyOn(t.h.codex.usage!, 'lastSeen')
     expect(await t.h.service.heldUsage(a)).toEqual([])
+    // Codex's last-seen reading is in its session files, so none of this reads it.
+    expect(disk).not.toHaveBeenCalled()
+    disk.mockRestore()
     expect(await t.h.service.backgroundUsageRead(a, 3 * HOUR)).toBe('ok')
     await until(() => t.h.leases.count(a) === 0, 'the read lease to go')
     const runs = t.h.runs.length

@@ -451,6 +451,10 @@ export type ProviderAccountUsageView = {
   /** The account's Codex credits, a count and not money, when the shown
    *  reading carries them; the key is omitted when it does not. */
   credits?: AllowanceCredits
+  /** False for an account with no session open that main does not read afresh
+   *  (accounts-service.ts usageReadable), so no Refresh is offered; the key is
+   *  omitted otherwise. */
+  readable?: false
 } & ProviderUsageAllowance
 
 /** A usage stream's answer: `off` streams nothing (D5); `accounts` is how

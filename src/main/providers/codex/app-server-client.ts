@@ -29,6 +29,12 @@
  * the normaliser, never a schema mismatch, so it can not make this CLI
  * unsupported.
  *
+ * A figure needs a window length the normaliser reads (2.1.3-beta.45: the
+ * read runs on a Codex newer than any tested here): a window with none in the
+ * account's own limit is no reading at all, so the account keeps the last one
+ * it had, with its age; in a further limit that window alone is left out. A
+ * share below 0, in any limit, is no reading at all either.
+ *
  * The verdict, once, fails closed: `unsupported` (sticky for that CLI until it
  * changes; only an answer about the CLI's version or protocol: method not
  * found, an invalid request to `initialize`, a schema mismatch, a version
@@ -41,8 +47,8 @@
  * closes the helper's stdin (`finish`), and the caller ends the process chain.
  */
 
-import type { AllowanceReading } from '../../../shared/usage-types'
-import { creditsShowAFigure, normaliseCodexRateLimits } from './rate-limits'
+import type { AllowanceReading, AllowanceWindow } from '../../../shared/usage-types'
+import { CODEX_DEFAULT_LIMIT_ID, creditsShowAFigure, normaliseCodexRateLimits } from './rate-limits'
 
 /** The longest line (one message) the client reads, in characters. */
 export const APP_SERVER_MAX_LINE = 64 * 1024
@@ -147,6 +153,28 @@ function readResultOk(r: unknown): boolean {
   return Object.keys(byId).every((k) => snapshotOk(byId[k]))
 }
 
+/** A window of any limit that says less than nothing is used: a broken
+ *  answer, never an empty allowance, so it is no reading at all. A share over
+ *  100 stands as 100 (the normaliser's clamp): past the limit is used up. */
+function shareBelowZero(r: unknown): boolean {
+  const below = (s: unknown): boolean => isPlain(s) && [own(s, 'primary'), own(s, 'secondary')].some((w) => isPlain(w) && (own(w, 'usedPercent') as number) < 0)
+  if (!isPlain(r)) return false
+  const byId = own(r, 'rateLimitsByLimitId')
+  return below(own(r, 'rateLimits')) || (isPlain(byId) && Object.keys(byId).some((k) => below(byId[k])))
+}
+
+/** The reading with no window under a guessed name (readingToBuckets would
+ *  name one with no known length 5h or Weekly): see the header. */
+function knownWindows(r: AllowanceReading | null): AllowanceReading | null {
+  if (!r) return null
+  const guessed = (w: AllowanceWindow | null): boolean => w !== null && w.windowMinutes === null
+  if (r.limits.some((l) => l.limitId === CODEX_DEFAULT_LIMIT_ID && (guessed(l.primary) || guessed(l.secondary)))) return null
+  const limits = r.limits
+    .map((l) => ({ ...l, primary: guessed(l.primary) ? null : l.primary, secondary: guessed(l.secondary) ? null : l.secondary }))
+    .filter((l) => l.primary !== null || l.secondary !== null)
+  return { ...r, limits }
+}
+
 /** The `initialize` answer: its four required strings. */
 function initializeResultOk(r: unknown): r is Record<string, unknown> & { codexHome: string; userAgent: string } {
   return isPlain(r) && ['codexHome', 'platformFamily', 'platformOs', 'userAgent'].every((k) => isStr(own(r, k)) && (k !== 'codexHome' || (own(r, k) as string).length > 0))
@@ -212,10 +240,11 @@ export function createAppServerUsageClient(deps: AppServerClientDeps): AppServer
       return
     }
     if (!readResultOk(result)) { fail('schema'); return }
+    if (shareBelowZero(result)) { fail('no-reading'); return }
     let now = Date.now()
     try { const n = deps.now(); if (Number.isFinite(n)) now = n } catch { /* the wall clock */ }
     let reading: AllowanceReading | null = null
-    try { reading = normaliseCodexRateLimits(result, 'app-server', now, now) } catch { reading = null }
+    try { reading = knownWindows(normaliseCodexRateLimits(result, 'app-server', now, now)) } catch { reading = null }
     // A credits figure alone is a reading too (CXF38 part 2, 2.1.3-beta.38):
     // the Accounts page shows the account's credits as its figure.
     if (!reading || (reading.limits.length === 0 && !creditsShowAFigure(reading.credits))) { fail('no-reading'); return }

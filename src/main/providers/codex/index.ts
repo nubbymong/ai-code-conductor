@@ -917,6 +917,7 @@ function withRealms(ops: CodexAuthOperations, usageFs: CodexUsageFsPort, liveUsa
       // CXF38 (ADR-052): the account's own model list, under the same bounds.
       readModels: (realm, opts) => ops.readModels(realm, opts),
       executable: () => codexExecutableKey(proven()),
+      log: (message) => logWarn(message),
     }),
   }
 }

@@ -1373,7 +1373,7 @@ Claude account can be to claude.ai:
 ### Installing or updating Codex
 
 CCC needs Codex 0.153.4 or newer. A version newer than CCC was tested with
-(0.177.1) runs with no notice; Sentinel's Codex row, when it is on, shows the
+(0.180.0) runs with no notice; Sentinel's Codex row, when it is on, shows the
 version found against the newest tested. When the Providers card finds
 Codex missing or too old, its row shows the commands from OpenAI's own README,
 OpenAI's installer first, each with **Run it for me** and **Copy**:
@@ -1780,8 +1780,11 @@ weekly allowance and its plan:
 - from an open session on the account, when there is one (**Updated**);
 - otherwise, for an account signed in with ChatGPT, from a short check
   that CCC's slow background check of idle accounts asks Codex to run in
-  that account's own folder (about a second; one request at a time, at
-  least 10 minutes apart, each account at most once every 3 hours).
+  that account's own folder (about a second). The background check sends
+  one request at a time, at least 10 minutes apart, and runs it for each
+  account at most once every 3 hours, or, after a run the app itself made
+  on that account, once 10 minutes have passed since its last reading; and
+  when you press Refresh.
   Opening the page asks for nothing. It never runs for an API-key account,
   for *This computer's Codex*, or for an account a session or review is
   using;

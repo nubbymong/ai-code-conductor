@@ -705,6 +705,9 @@ export interface ProviderUsageOperations {
   /** The last allowance in the realm's own session history: a bounded read of
    *  its transcripts only, nothing else in the realm. */
   lastSeen(realm: RealmRef): Promise<UsageLookup>
+  /** `lastSeen` answers from memory the app holds: no file is read and no
+   *  process started, so a caller that may read nothing can ask it too. */
+  lastSeenHeld?: true
   /** A fresh reading of a closed account (usage track MP8; ADR-022): it
    *  starts the provider's own tool in the realm, so the accounts service
    *  asks for it only for an enabled, signed-in, managed account nothing

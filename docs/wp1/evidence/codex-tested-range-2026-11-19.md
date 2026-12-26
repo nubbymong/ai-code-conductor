@@ -1,6 +1,6 @@
-# The newest tested Codex raised to 0.157.1, then to 0.170.0 and 0.171.0 (2.1.3-beta.11), then to 0.172.0 (2.1.3-beta.19), then to 0.177.1 (2.1.3-beta.37)
+# The newest tested Codex raised to 0.157.1, then to 0.170.0 and 0.171.0 (2.1.3-beta.11), then to 0.172.0 (2.1.3-beta.19), then to 0.177.1 (2.1.3-beta.37), then to 0.180.0 (2.1.3-beta.45)
 
-The evidence for moving `CODEX_MAX_TESTED_VERSION` (`src/main/providers/codex/cli-contract.ts`) from 0.156.1 to 0.157.1, then to 0.170.0 ("Then 0.170.0", below), then to 0.171.0 ("Then 0.171.0"), in 2.1.3-beta.19 to 0.172.0 ("Then 0.172.0"), and in 2.1.3-beta.37 to 0.177.1 ("Then 0.177.1", at the end). The minimum (0.153.4) and the pinned version (0.155.1) did not move.
+The evidence for moving `CODEX_MAX_TESTED_VERSION` (`src/main/providers/codex/cli-contract.ts`) from 0.156.1 to 0.157.1, then to 0.170.0 ("Then 0.170.0", below), then to 0.171.0 ("Then 0.171.0"), in 2.1.3-beta.19 to 0.172.0 ("Then 0.172.0"), in 2.1.3-beta.37 to 0.177.1 ("Then 0.177.1"), and in 2.1.3-beta.45 to 0.180.0 ("Then 0.180.0", at the end). The minimum (0.153.4) and the pinned version (0.155.1) did not move.
 
 It is a file of its own, not new rows in `ci-matrix.md`: that file is the 2.1.1 record, bound by its sha256 to the WP1.30 evidence record taken at the 2.1.1 head (`tests/wp1/traceability.json`), and a row added there would re-sign that record at a head it was not taken at. The job, its checks and its columns are the ones `ci-matrix.md` describes ("The real-CLI conformance job").
 
@@ -118,6 +118,33 @@ The same run's fact F6 checks (a written message in Codex's composer) passed on 
 
 ### What it shows
 
-0.177.1 passed every check on all three systems and is the newest tested version. Versions between 0.172.0 and 0.177.1 were not run. Codex 0.175.0 deprecated `-c`; every `-c` key the checks pass on 0.177.1 was accepted (the lane's fragment lists them).
+0.177.1 passed every check on all three systems and was the newest tested version until 0.180.0 (below). Versions between 0.172.0 and 0.177.1 were not run. Codex 0.175.0 deprecated `-c`; every `-c` key the checks pass on 0.177.1 was accepted (the lane's fragment lists them).
 
 What CI cannot show: a Codex account's usage reading on 0.177.1 needs a signed-in account. 0.177.1's app-server schema was neither generated nor compared with 0.172.0's. The owner's test of the release checks the reading itself.
+
+## Then 0.180.0 (2.1.3-beta.45)
+
+2.1.3-beta.45 raises `CODEX_MAX_TESTED_VERSION` from 0.177.1 to 0.180.0, on the runs made for 2.1.3-beta.44. The minimum and the pinned version did not move. In the same release the app's two reads of a closed account (its allowance and its model list) run on a Codex newer than the tested version too (ADR-022, amendment of 2026-12-26).
+
+### The run
+
+A `workflow_dispatch` run of `ci.yml` on the branch `loop/beta/beta44-aggregate` at 5a1f0c6cd89f2364fa98e5700cff7de9ef640b42, on 2026-12-26, with `codex_rc_version` 0.180.0, attempt 1, conclusion success.
+
+| Run | OS | Version class | Version | Job | Detection | Flags | Model list | Features | Help | Flag-drift suite | Own home untouched |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| CI run 51901741958 (conclusion success) | Windows (win32-x64) | rc | 0.180.0 | 160466570796 | Found, version 0.180.0, too-new under the range at that commit (up to 0.177.1); `codex.cmd` by PATH | Every flag defined, each in its subcommand help | 12 ids, the same as 0.177.4's; each offered with its own levels; covered by the registry; no recorded list for 0.180.0 | 253 listed; the 14 the analysis turns off all named | 15 captured; 0 differ | 5 passed | Yes |
+| CI run 51901741958 | macOS (darwin-arm64) | rc | 0.180.0 | 160466570996 | Found, version 0.180.0; `codex.js` by PATH | Every flag defined | The same 12 ids; covered; no recorded list | 253 listed; the 14 all named | 15 captured; 0 differ | 5 passed | Yes |
+| CI run 51901741958 | Linux (linux-x64) | rc | 0.180.0 | 160466570882 | Found, version 0.180.0; `codex.js` by PATH | Every flag defined | The same 12 ids; covered; no recorded list | 253 listed; the 14 all named | 15 captured; 0 differ | 5 passed | Yes |
+| CI run 51901741958 | Windows / macOS / Linux | minimum / pinned | 0.153.4 / 0.155.1 | 160466570846 / 160466570868; 160466570914 / 160466570719; 160466570737 / 160466570732 | Every step green | | | | | | |
+
+The same run's conformance suite drove the real 0.180.0 against the app's prompt door, its screen readings and its turn states: 136 passed, 1 skipped on Windows; 129 passed, 8 skipped on macOS and on Linux.
+
+### The usage read's schema, 0.177.1 and 0.180.0
+
+`codex app-server generate-json-schema` was run for both versions in CI run 51933306634 (ubuntu-latest, an empty `CODEX_HOME`; the app-server was never started). The five messages the read sends or reads (`initialize` and its answer, `initialized`, `account/rateLimits/read` and its answer), with every definition they reference, are the same on both apart from description texts. The excerpt for 0.180.0 is `tests/fixtures/codex/app-server/0.180.0/usage-schema.json`. Against the recorded 0.157.1 excerpt, 0.180.0 adds the plans `promax`, `hc_consumption`, `law`, `finserv`, `sci` and `sci_plus` (the app named `promax`, `sci` and `sci_plus` already; `hc_consumption`, `law` and `finserv` are named now, as 0.180.0's own display names give them, `protocol/src/auth.rs`), a unit for a spend limit (`SpendControlUnit`), and fields the read ignores. The read takes the same three window fields as before: `usedPercent`, `windowDurationMins` and `resetsAt`.
+
+### What it shows
+
+0.180.0 passed every check on all three systems and is the newest tested version. Versions between 0.177.1 and 0.180.0 were not run (0.177.4 was run for its model list only, on Windows).
+
+What CI cannot show: a Codex account's usage reading on 0.180.0 needs a signed-in account, which CI does not have. The schema says what the answer may hold, not what a real account's answer holds; a window with no length in it gives no figure, and the card then keeps the last one with its age. The test of the release checks the reading itself.

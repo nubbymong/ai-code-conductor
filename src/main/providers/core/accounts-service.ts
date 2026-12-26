@@ -100,6 +100,10 @@ export interface AccountsServiceDeps {
    *  as the provider's own surface refuses it (design 5.3, WP1.16). A
    *  throw counts as in use (fail closed). */
   legacyRecordInUse?: (providerId: ProviderId, legacyId: string) => boolean
+  /** A review or background run on an account ended, however it ended: it
+   *  used the account's allowance with no session open (#904). The program's
+   *  own id goes with it for an account its own list mirrors. */
+  runEnded?: (account: { accountId: string; profileId?: string }) => void
   log?: (message: string) => void
   /** Brings the user's own settings of the program into an account before a program starts in it here (ADR-068):
    *  main's one reader and writer of that file. `leftOut`: the choices the user turned off for the account. Absent:
@@ -551,7 +555,16 @@ export class AccountsService {
 
   constructor(private readonly deps: AccountsServiceDeps) {
     this.currentStore()
-    deps.leases.subscribe(() => this.changed())
+    deps.leases.subscribe((_id, released) => {
+      this.changed()
+      if (released?.kind === 'review' || released?.kind === 'background') this.tellRunEnded(released.accountId)
+    })
+  }
+
+  /** A review or background run ended: its account's usage is due for a read (#904). */
+  private tellRunEnded(accountId: string): void {
+    const profileId = this.currentStore()?.current()?.legacyLinks.find((l) => l.accountId === accountId)?.legacyId
+    this.deps.runEnded?.({ accountId, ...(profileId !== undefined ? { profileId } : {}) })
   }
 
   /** The registry for the current resources directory, subscribed once per
@@ -3122,8 +3135,8 @@ export class AccountsService {
    *  never from a kept reading; `read` is in-process only: the IPC carries no
    *  such key, and main's own read of an idle account is
    *  backgroundUsageRead (the background check's, and a Refresh's, which the
-   *  renderer asks for on one account that says No reading since reset and
-   *  main decides on: account-usage.ts readUsageOnAsk). A provider that is off, not set
+   *  renderer asks for on one account whose reading is old or says No reading
+   *  since reset, and main decides on: account-usage.ts readUsageOnAsk). A provider that is off, not set
    *  up, or whose setting cannot be read reads nothing at all (D5). An
    *  archived account is not served. */
   async readAccountUsage(input: { accountId: string }, opts: { read?: boolean; signal?: AbortSignal } = {}): Promise<AccountsResult<{ usage: ProviderAccountUsageView }>> {
@@ -3251,6 +3264,7 @@ export class AccountsService {
         if (r.credits) view.credits = r.credits
       }
       if (!view.planLabel && a.planLabel) view.planLabel = a.planLabel
+      if (!inUse && !this.usageReadable(p, a, realm)) view.readable = false
       return view
     }
     try {
@@ -3316,8 +3330,9 @@ export class AccountsService {
   // the background check (account-usage.ts,
   // usage-checker.ts) reads idle accounts; the page starts one only through
   // Refresh (account-usage.ts readUsageOnAsk), the same read of one account
-  // that says No reading since reset, outside the check's spacing, at most
-  // once a minute, never during its host's pause.
+  // whose reading is more than 6 hours old or says No reading since reset,
+  // outside the check's spacing, at most once a minute, never during its
+  // host's pause.
   // Its read is the MP8 read above, unchanged: a usage read only, one at a
   // time app-wide, under the account's own lease and its realm, the helper's
   // end waited for, every rule asked again right before the process starts.
@@ -3332,15 +3347,18 @@ export class AccountsService {
   }
 
   /** The readings of an account's allowance held in memory now: the last one
-   *  read, the newest one shown from its sessions and what its open sessions
-   *  report (Ask Conductor's "limit reached"). Nothing is read or started. */
+   *  read, the newest one shown from its sessions, what its open sessions
+   *  report and, where the package holds it in memory, its last-seen one
+   *  (Ask Conductor's "limit reached"). Nothing is read or started. */
   async heldUsage(accountId: string): Promise<UsageReading[]> {
     const ready = this.ready()
     const a = 'ok' in ready ? undefined : findAccount(ready.doc, accountId)
     const p = a ? this.usagePackage(a.providerId) : null
     if (!a || !p) return []
-    const live = await p.usage.live({ authRealmId: a.authRealmId }).catch(() => null)
-    return [this.usageFresh.get(a.id)?.reading, this.usageSeen.get(a.id), live?.ok ? live.reading : null].filter((r): r is UsageReading => !!r)
+    const ref = { authRealmId: a.authRealmId }
+    const live = await p.usage.live(ref).catch(() => null)
+    const kept = p.usage.lastSeenHeld ? await p.usage.lastSeen(ref).catch(() => null) : null
+    return [this.usageFresh.get(a.id)?.reading, this.usageSeen.get(a.id), live?.ok ? live.reading : null, kept?.ok ? kept.reading : null].filter((r): r is UsageReading => !!r)
   }
 
   /** The accounts the background check may read now: of a provider that is
