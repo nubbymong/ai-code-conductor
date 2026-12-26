@@ -87,3 +87,25 @@ describe('page 1', () => {
     expect(hits.map((e) => e.textContent)).toEqual([drawn.picks[0].words])
   })
 })
+
+describe('the warnings after an update', () => {
+  const entry = (version: string, warnings?: string[]) => ({ version, date: '2026-12-01', highlights: 'x', changes: [], ...(warnings ? { warnings } : {}) })
+  const entries = [entry('2.1.3-beta.45', ['Of this release.']), entry('2.1.3-beta.44', ['Of an earlier beta.']), entry('2.1.2')] as never
+
+  it('a person from a beta of this line sees the warnings of the release being installed, and no earlier beta\'s', () => {
+    const list = fullListFor({ road: 'beta', seen: '2.1.2', current: '2.1.3-beta.45' }, entries)
+    expect(list.entries.map((e) => e.warnings ?? [])).toEqual([['Of this release.'], []])
+  })
+
+  it('the full changelog Settings opens keeps them all', () => {
+    const list = fullListFor({ road: 'stable', current: '2.1.3-beta.45', all: true }, entries)
+    expect(list.entries.flatMap((e) => e.warnings ?? [])).toEqual(['Of this release.', 'Of an earlier beta.'])
+  })
+
+  it('a person from another release line is shown none, and no beta is named', () => {
+    const list = fullListFor({ road: 'stable', seen: '2.1.2', current: '2.1.3-beta.45' })
+    expect(list.summary).toBeDefined()
+    expect(list.entries).toEqual([])
+    expect(JSON.stringify(list.summary)).not.toMatch(/beta/i)
+  })
+})

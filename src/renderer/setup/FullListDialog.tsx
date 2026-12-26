@@ -14,6 +14,14 @@ export interface FullList {
   entries: ChangelogEntry[]
 }
 
+/** After an update no wall of warnings: only the release being installed keeps its own. The earlier betas' stay in
+ *  CHANGELOG.md and in the full changelog Settings opens. */
+function ownWarningsOnly(entry: ChangelogEntry, current: string): ChangelogEntry {
+  if (entry.version === current || !entry.warnings) return entry
+  const { warnings: _earlier, ...rest } = entry
+  return rest
+}
+
 export function fullListFor(input: { road: Road; seen?: string; current: string; all?: boolean }, entries: readonly ChangelogEntry[] = changelog): FullList {
   const { road, seen, current, all } = input
   if (all) return { entries: [...entries] }
@@ -24,7 +32,7 @@ export function fullListFor(input: { road: Road; seen?: string; current: string;
     if (summary) return { summary: { version: line, groups: summary.groups }, entries: [] }
   }
   const since = entriesSince(entries, seen, current)
-  return { entries: since.length > 0 ? since : entries.slice(0, 1) }
+  return { entries: (since.length > 0 ? since : entries.slice(0, 1)).map((e) => ownWarningsOnly(e, current)) }
 }
 
 export function FullListDialog({ list, onClose }: { list: FullList; onClose: () => void }) {
