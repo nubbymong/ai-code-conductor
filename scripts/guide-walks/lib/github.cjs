@@ -17,12 +17,13 @@ const releaseFile = (version) => `guide-pictures-${version}.zip`
 
 /** One answer of GitHub's REST API about this repository, with the gh program:
  *  the parsed JSON, the bytes of a download (`raw`), or null where there is
- *  nothing (not found, or gone). */
-function askGitHub(pathname, { raw = false, accept } = {}) {
+ *  nothing (not found, or gone). `run` starts the program; the tests give their
+ *  own. */
+function askGitHub(pathname, { raw = false, accept, run = execFileSync } = {}) {
   const args = ['api', `repos/${REPOSITORY}/${pathname}`, ...(accept ? ['-H', `Accept: ${accept}`] : [])]
   let out
   try {
-    out = execFileSync('gh', args, { maxBuffer: MOST, stdio: ['ignore', 'pipe', 'pipe'] })
+    out = run('gh', args, { maxBuffer: MOST, stdio: ['ignore', 'pipe', 'pipe'] })
   } catch (e) {
     const said = String(e.stderr || '')
     if (/HTTP (404|410)\b/.test(said)) return null
