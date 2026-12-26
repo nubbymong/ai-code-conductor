@@ -182,6 +182,27 @@
       ]
     },
     {
+      "title": "From another machine",
+      "says": "A conversation from one of your other machines is here too, marked with its name.",
+      "words": "machine machines remote server elsewhere",
+      "view": [
+        "page",
+        "tl"
+      ],
+      "shows": [
+        {
+          "file": "src/renderer/components/logs/ConversationList.tsx",
+          "testid": "log-conversation",
+          "text": "studio"
+        }
+      ],
+      "acts": [
+        {
+          "do": "wait"
+        }
+      ]
+    },
+    {
       "title": "Search them",
       "says": "Search looks through what was said, not only the titles.",
       "words": "search find look said titles matches old past conversations",
