@@ -56,7 +56,7 @@ describe('every reason key has a state and at most one action', () => {
 
   it('the states by class, as the brief names them', () => {
     const want: Record<RemoteRouteReason, [string, string | null]> = {
-      notAdded: ['Needs helper', 'Install'],
+      notAdded: ['Not set up', 'Set up and start'],
       notChecked: ['Not checked', 'Check'],
       cleanUpUnknown: ['Not checked', 'Check'],
       oldHelper: ['Helper update failed', 'Retry'],
@@ -98,7 +98,7 @@ describe('every reason key has a state and at most one action', () => {
 
 describe('one state, one wording, across the surfaces', () => {
   it('the terminal line is the state, then its action', () => {
-    expect(routeStateLine('notAdded')).toBe('Needs helper: Install')
+    expect(routeStateLine('notAdded')).toBe('Not set up: Set up and start')
     expect(routeStateLine('noHelper')).toBe('No helper build')
     for (const k of KEYS) expect(routeStateLine(k).startsWith(REMOTE_ROUTE_STATES[k].state), k).toBe(true)
   })

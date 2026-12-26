@@ -26,7 +26,7 @@ import { ASKPASS_TEXT } from '../../../src/main/remote-helper/askpass'
 import { accountBinding } from '../../../src/main/remote-helper/host-accounts'
 import { tabAccountId } from '../../../src/main/remote-helper'
 import { savedSshOf } from '../../../src/main/update-handover'
-import { REMOTE_ROUTE_REASONS, REMOTE_ROUTE_STATES, type RemoteRouteReason } from '../../../src/shared/remote-machines'
+import { REMOTE_ROUTE_REASONS, REMOTE_ROUTE_STATES, routeStateLine, type RemoteRouteReason } from '../../../src/shared/remote-machines'
 import type { HostMachineAccounts } from '../../../src/shared/host-accounts'
 import { ACCOUNT_ACTION_WORDS, ACCOUNT_STATE_WORDS } from '../../../src/shared/account-state-words'
 import { APP_KNOWLEDGE_SECTIONS } from '../../../src/shared/app-knowledge'
@@ -165,8 +165,9 @@ describe('every config type after the page, by hand', () => {
     }
   })
 
-  it('a machine the page did not add says Needs helper, with Install', () => {
-    expect(REMOTE_ROUTE_STATES.notAdded).toEqual({ state: 'Needs helper', action: 'install' })
+  it('a machine the page did not add says Not set up, with Set up and start', () => {
+    expect(REMOTE_ROUTE_STATES.notAdded).toEqual({ state: 'Not set up', action: 'install' })
+    expect(routeStateLine('notAdded')).toBe('Not set up: Set up and start')
   })
 })
 

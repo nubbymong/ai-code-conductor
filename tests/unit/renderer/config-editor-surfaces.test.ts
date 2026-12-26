@@ -82,13 +82,13 @@ describe('the surfaces say a container is set in the container rows (Runs on), n
 })
 
 // A config that names a machine the user has not added shows it as its own row in the Machine tray. The row's state
-// word is the route's own (REMOTE_ROUTE_STATES.notAdded.state, "Needs helper"), the one the Machines page, the tab's toast and
+// word is the route's own (REMOTE_ROUTE_STATES.notAdded.state, "Not set up"), the one the Machines page, the tab's toast and
 // What's New say; the Feature Guide (and so Ask Conductor) must say the same word.
 describe('the Feature Guide names the own machine row\'s state in the route\'s words', () => {
-  it('says Needs helper (REMOTE_ROUTE_STATES.notAdded.state) for a config\'s own row, and not Not added', () => {
+  it('says Not set up (REMOTE_ROUTE_STATES.notAdded.state) for a config\'s own row, and not Not added', () => {
     const knowledge = readFileSync(resolve(ROOT, 'src/shared/app-knowledge.ts'), 'utf8')
     const word = REMOTE_ROUTE_STATES.notAdded.state
-    expect(word).toBe('Needs helper')
+    expect(word).toBe('Not set up')
     expect(knowledge).toContain(`shows it as its own row, ${word})`)
     expect(knowledge).not.toMatch(/its own row,\s*Not added/)
   })

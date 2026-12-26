@@ -393,14 +393,14 @@ describe('REVIEW MACHINE: the tray', () => {
     expect(n.ux('machine-dev-lab')!.getAttribute('aria-checked')).toBe('true')
   })
 
-  it('while the machines load, a saved target that is not in the list says Checking, not Needs helper', async () => {
+  it('while the machines load, a saved target that is not in the list says Checking, not Not set up', async () => {
     const bridge = stubBridge()
     const w = window as unknown as { electronAPI: { machines: { remote: { accounts: unknown } } } }
     w.electronAPI.machines.remote.accounts = vi.fn(() => new Promise(() => undefined))
     void bridge
     const n = await mount({ machines: [], loaded: false, initial: remote() })
     const own = n.ux('machine-own')!
-    expect(own.textContent).not.toContain('Needs helper')
+    expect(own.textContent).not.toContain('Not set up')
     expect(own.querySelector('[data-ux-id="machine-state"]')!.textContent).toBe('Checking')
     expect(own.querySelector('[data-ux-id="machine-state"]')!.getAttribute('data-tone')).not.toBe('warn')
   })
