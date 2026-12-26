@@ -97,6 +97,9 @@ async function move(ports: WaitingMovePorts): Promise<void> {
   const note = noteIn(from, platform)
   const resourcesIn = (dir: string): string => rules.join(dir, 'resources')
   const is = (saved: string | null, dir: string): boolean => saved !== null && sameFolder(saved, dir, platform)
+  /** A saved folder; an empty value is one that is not set (a put back writes one where nothing was saved, and the
+   *  settings file of macOS and Linux keeps it as it was written). */
+  const saved = (name: Setting): string | null => ports.read(name) || null
   /** The note is done with; the old folder goes when nothing else is left in it. */
   const done = async (): Promise<void> => {
     await fs.promises.rm(note, { force: true })
@@ -114,15 +117,15 @@ async function move(ports: WaitingMovePorts): Promise<void> {
 
   let data: string | null, resources: string | null
   try {
-    data = ports.read('DataDirectory')
-    resources = ports.read('ResourcesDirectory')
+    data = saved('DataDirectory')
+    resources = saved('ResourcesDirectory')
   } catch (err) {
     logWarn(`[first-setup] the saved folders do not read, so the data folder is moved at a later start: ${said(err)}`)
     return
   }
   /** Both saved folders are those of `dir`. */
   const recorded = (dir: string): boolean => {
-    try { return is(ports.read('DataDirectory'), dir) && is(ports.read('ResourcesDirectory'), resourcesIn(dir)) } catch { return false }
+    try { return is(saved('DataDirectory'), dir) && is(saved('ResourcesDirectory'), resourcesIn(dir)) } catch { return false }
   }
   // What was saved before the move: nothing, or the default folder by name. A start that was cut off between the two
   // writes left one of them at the new folder.
@@ -134,15 +137,16 @@ async function move(ports: WaitingMovePorts): Promise<void> {
   /** Both settings as they were; false when one could not be saved. */
   const putBack = (): boolean => {
     let ok = true
-    if (is(ports.read('DataDirectory'), target)) ok = ports.write('DataDirectory', before.DataDirectory) && ok
-    if (is(ports.read('ResourcesDirectory'), resourcesIn(target))) ok = ports.write('ResourcesDirectory', before.ResourcesDirectory) && ok
+    if (is(saved('DataDirectory'), target)) ok = ports.write('DataDirectory', before.DataDirectory) && ok
+    if (is(saved('ResourcesDirectory'), resourcesIn(target))) ok = ports.write('ResourcesDirectory', before.ResourcesDirectory) && ok
     return ok
   }
   if (!recorded(target)) {
-    const oneOf = (saved: string | null, a: string, b: string): boolean => saved === null || is(saved, a) || is(saved, b)
+    const oneOf = (value: string | null, a: string, b: string): boolean => value === null || is(value, a) || is(value, b)
     if (!oneOf(data, from, target) || !oneOf(resources, resourcesIn(from), resourcesIn(target))) {
       logWarn('[first-setup] the folders were saved as others since one was chosen: nothing is moved')
       await fs.promises.rm(note, { force: true })
+      noteFolderNotMoved('changed')
       return
     }
     if (!putBack()) {
