@@ -225,6 +225,16 @@ describe('the script that puts node and the stand-ins on the Linux machine', () 
     expect(got.said).toContain('refusing: a process of dev was still there 10 seconds after it was ended')
   })
 
+  // pgrep ends with 1 when it found none. Any other code but 0 says it could not ask (127: the program is not there).
+  it.skipIf(process.platform === 'win32')('takes only that answer for none left, and refuses when it could not be asked', () => {
+    for (const code of [2, 3, 127]) {
+      const got = call(`pkill() { :; }; pgrep() { return ${code}; }; sleep() { :; }; end_processes dev; echo gone`)
+      expect(got.code, String(code)).toBe(3)
+      expect(got.out, String(code)).toBe('')
+      expect(got.said, String(code)).toContain(`refusing: could not ask whether a process of dev was still there (pgrep ended with ${code})`)
+    }
+  })
+
   it('is handed to Linux with LF line ends, whatever the checkout gave it', () => {
     expect(machine.forLinux('set -e\r\nexit 0\r\n')).toBe('set -e\nexit 0\n')
     expect(machine.forLinux(text)).not.toContain('\r')
