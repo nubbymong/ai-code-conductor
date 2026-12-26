@@ -56,6 +56,10 @@ describe('pickBootGate', () => {
     expect(pickBootGate(makeState({ updateUndecided: true, resumePending: true, loggingConsentSeen: false }))).toBeNull()
   })
 
+  it('old terminal logs take no turn of the start: no window asks about them', () => {
+    expect(pickBootGate({ ...makeState(), logsWipeBytes: 12345 } as BootGateState)).toBeNull()
+  })
+
   it('logs wipe outranks every other pending gate', () => {
     expect(pickBootGate(makeState({ logsWipeBytes: 12345, loggingConsentSeen: false, resumePending: true }))).toBe('logsWipe')
   })
