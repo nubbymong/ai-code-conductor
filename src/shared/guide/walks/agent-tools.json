@@ -189,7 +189,7 @@
       "shows": [
         {
           "file": "src/renderer/components/AgentToolsPage.tsx",
-          "testid": "tools-master-switch"
+          "testid": "tool-vision"
         }
       ],
       "acts": [
