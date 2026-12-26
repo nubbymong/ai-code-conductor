@@ -1584,8 +1584,8 @@ describe('SLSH44: a press that ends unsent leaves none of its text at the prompt
 })
 
 // SLSH44 (R2): on a busy computer Codex takes its keys in a few a second, or one. The app waits as long as its text is
-// still coming: each read that finds more of it in the box starts the confirm step's clock again, up to a longest wait
-// for the text, five minutes whatever its length: only a stop for a box that never comes to rest. At a prompt at rest the
+// still coming: each read that finds more of it in the box gives it 15 s more (a typed space shows nothing, so at 2 s and
+// more a key a pause of over 5 s is an ordinary one), up to a longest wait for the text, five minutes whatever its length: only a stop for a box that never comes to rest. At a prompt at rest the
 // "/" has that clock too; before the Enter, and in a running turn, the turn's hold stands as it was.
 describe('SLSH44: the app waits as long as its text is still coming', () => {
   it('the longest wait for a text is five minutes', () => {
@@ -1609,7 +1609,7 @@ describe('SLSH44: the app waits as long as its text is still coming', () => {
   describe.each([['Windows', true], ['the other systems', false]] as const)('%s', (_where, textReadsAsKeys) => {
     const slow = (o: Options) => { const s = atRest(o); s.deps.textReadsAsKeys = textReadsAsKeys; return s }
 
-    it.each([['8 a second, 86 characters', 8, 86], ['2 a second, 86 characters', 2, 86], ['8 a second, 300 characters', 8, 300], ['1 a second, 86 characters', 1, 86], ['2 a second, 300 characters', 2, 300], ['1 every 2 seconds, 86 characters', 0.5, 86]] as const)('%s: sent once, whole', async (_what, keysPerSecond, n) => {
+    it.each([['8 a second, 86 characters', 8, 86], ['2 a second, 86 characters', 2, 86], ['8 a second, 300 characters', 8, 300], ['1 a second, 86 characters', 1, 86], ['2 a second, 300 characters', 2, 300], ['1 every 2 seconds, 86 characters', 0.5, 86], ['1 every 4 seconds, 40 characters', 0.25, 40]] as const)('%s: sent once, whole', async (_what, keysPerSecond, n) => {
       const s = slow({ keysPerSecond })
       expect(await press(s, words(n))).toEqual({ outcome: 'sent' })
       expect(s.writes).toEqual(['/', withSlash(words(n)), SEND])
@@ -1648,23 +1648,23 @@ describe('SLSH44: the app waits as long as its text is still coming', () => {
     expect(s.sent).toEqual([])
   })
 
-  it('a stall of 4 s in the middle: sent', async () => {
-    const s = atRest({ keysPerSecond: 8, keyPause: { after: 45, ms: 4_000 } })
+  it.each([4_000, 7_000, 13_000])('a stall of %i ms in the middle: sent', async (ms) => {
+    const s = atRest({ keysPerSecond: 8, keyPause: { after: 45, ms } })
     expect(await press(s, TEXT86)).toEqual({ outcome: 'sent' })
     expect(s.writes).toEqual(['/', withSlash(TEXT86), SEND])
     expect(s.sent).toEqual([{ text: TEXT86, inTurn: false }])
   })
 
-  it('a stall of 7 s in the middle: not sent, and nothing is left once Codex has taken everything in', async () => {
-    const s = atRest({ keysPerSecond: 8, keyPause: { after: 45, ms: 7_000 } })
+  it('a stall of 17 s in the middle: not sent, and nothing is left once Codex has taken everything in', async () => {
+    const s = atRest({ keysPerSecond: 8, keyPause: { after: 45, ms: 17_000 } })
     expect(await press(s, TEXT86)).toEqual(UNSENT)
     expect(s.writes).toEqual(['/', withSlash(TEXT86), TAKE_BACK_KEY])
     expect(await drained(s)).toBe('')
     expect(s.sent).toEqual([])
   })
 
-  it('a stall of 7 s near the end: the take-back is waited for while Codex draws, and the second try sends the text, once', async () => {
-    const s = atRest({ keysPerSecond: 8, keyPause: { after: 80, ms: 7_000 } })
+  it('a stall of 17 s near the end: the take-back is waited for while Codex draws, and the second try sends the text, once', async () => {
+    const s = atRest({ keysPerSecond: 8, keyPause: { after: 80, ms: 17_000 } })
     expect(await press(s, TEXT86)).toEqual({ outcome: 'sent' })
     expect(s.writes).toEqual(['/', withSlash(TEXT86), TAKE_BACK_KEY, '/', withSlash(TEXT86), SEND])
     expect(s.sent).toEqual([{ text: TEXT86, inTurn: false }])
