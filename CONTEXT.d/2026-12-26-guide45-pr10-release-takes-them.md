@@ -28,7 +28,11 @@ it. That is the point of the list.
   (`lib/button.cjs`). A red walk whose button's place is gone proves it.
 - `guide-itself.cjs` checks the guide in a built app, both themes: every feature
   draws its own pictures, none stays when the page is left or closed, nothing is
-  asked of the network. `guide-walks/all` runs it after packing, and
+  asked of the network. A theme also ends red where no picture was heard asked
+  for, so that last answer cannot come from hearing nothing. It opens the built
+  app from its folder with Electron, not a packed or installed one: nothing yet
+  opens the guide with its pictures inside `app.asar`, and the packed apps are
+  checked byte for byte. `guide-walks/all` runs it after packing, and
   `guide-walks/guide` runs it alone with the newest packs that fit. A guide tab
   left for another page is given up unless it is pinned, so the check pins it
   before it leaves: the question is what a page that is kept holds.
