@@ -1714,6 +1714,17 @@ describe('SLSH44: the app waits as long as its text is still coming', () => {
     expect(await drained(s)).toBe('')
   })
 
+  it('that wait has its 15 s also where the text had used up its five minutes', async () => {
+    const s = atRest({ keysPerSecond: 0.25 })
+    const read = s.deps.readScreen
+    const empty = read()
+    // The box reads empty for a moment, just as the five minutes end.
+    s.deps.readScreen = () => { const lines = read(); return s.now >= 303_000 && s.now < 312_000 ? empty : lines }
+    expect(await press(s, TEXT86)).toMatchObject({ outcome: 'not-sent', typed: true })
+    expect(s.writes.at(-1)).toBe(TAKE_BACK_KEY)
+    expect(s.now).toBeGreaterThan(315_000)
+  })
+
   it('a key of the user\'s, or a question, ends that wait at once', async () => {
     const keyed = atRest({ keysPerSecond: 8, keyPause: { after: 1, ms: 200_000 } })
     keyed.userPressesQueued('x', 9_000)
@@ -1721,7 +1732,7 @@ describe('SLSH44: the app waits as long as its text is still coming', () => {
     expect(keyed.now).toBeLessThan(9_500)
     const asked = atRest({ keysPerSecond: 8, keyPause: { after: 1, ms: 200_000 } })
     asked.asksAt(9_000)
-    await press(asked, 'carry on please')
+    expect(await press(asked, 'carry on please')).toMatchObject({ outcome: 'not-sent', reason: 'prompt-on-screen', typed: true })
     expect(asked.now).toBeLessThan(9_500)
     expect(asked.writes).toEqual(['/', withSlash('carry on please'), TAKE_BACK_KEY])
     expect(asked.answered).toBe(false)

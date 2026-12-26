@@ -914,26 +914,28 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
     // SLSH44: a take-back that went behind a text not drawn yet. The keys stay
     // with this run until the text has come and gone again, or nothing of it
     // has moved for SUBMIT_STILL_COMING_MS: the next text would else be typed
-    // among what is still on its way. A question, a key of the user's or
-    // anything else at the prompt ends the look; no key goes from here.
-    const seenGone = async (held: string): Promise<void> => {
+    // among what is still on its way. A question (the answer then: true), a key
+    // of the user's or anything else at the prompt ends the look; no key goes
+    // from here.
+    const seenGone = async (held: string): Promise<boolean> => {
       let box = held
       let shown = false
       let until = deps.now() + SUBMIT_STILL_COMING_MS
-      const latest = pressEnds ?? deps.now() + CODEX_TEXT_LONGEST_MS
+      const latest = Math.max(pressEnds ?? deps.now() + CODEX_TEXT_LONGEST_MS, until)
       while (deps.now() < until && deps.now() < latest && !theirs()) {
         deps.late?.()
         await deps.sleep(SUBMIT_CONFIRM_POLL_MS)
-        if (!deps.live()) return
+        if (!deps.live()) return false
         const shot = await read()
-        if (stateOf(shot) === 'blocked') return
+        if (stateOf(shot) === 'blocked') return true
         const now = codexPromptBoxText(shot.lines, models)
         if (now === null || now === box) continue
-        if (now === '' ? shown : now !== '/' && !holdsOnlyOwnText(now, own, folded)) return
+        if (now === '' ? shown : now !== '/' && !holdsOnlyOwnText(now, own, folded)) return false
         shown ||= now !== '' && now !== '/'
         box = now
         until = deps.now() + SUBMIT_STILL_COMING_MS
       }
+      return false
     }
     // In a turn, and after an Enter either way, an empty box has left on its own:
     // a text is typed again only where the composer is read still
@@ -949,7 +951,7 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
       if (behind) deps.write(takeBack)
       log(behind ? 'the composer does not show the text; its take-back goes behind it, and it is not typed again'
         : 'the composer holds none of the text; nothing taken back and nothing typed again')
-      if (behind) await seenGone(held as string)
+      if (behind && await seenGone(held as string)) return answer(promptAfterWrite())
       return answer(entered ? { delivered: true } : { delivered: false, reason, typed: true })
     }
     const goneAtFirst = await leftOnItsOwn(draft)
