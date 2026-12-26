@@ -2,7 +2,8 @@
 
 A computer the app was never used on opens one walk: Your assistants, Your sessions, What the app adds, What the app
 keeps, There is a lot more, Permissions on this Mac (macOS only), Name this computer, Your first session. It takes the
-place of the old setup window and of the old setup pages, which are deleted. One rule says when it is due
+place of the old setup window and of the old setup pages, which are deleted, with the 342 lines of onboarding.css
+only they used. One rule says when it is due
 (src/renderer/setup/due.ts): never for a person who updates, and no later version walks anybody through a setup again.
 
 - A person who updates from 2.1.2, beta.43 or beta.44 meets no new setup; one who stopped in the middle of the old setup
@@ -37,6 +38,16 @@ After review:
 - The smallest window (1280x720) is pictured too, and the walk holds that no page of the setup needs a scroll bar
   there or at the drawing's sizes.
 - The sign-in address shows as one line, cut at its end, whole when copied.
+- An assistant that is off, its account never read, says nothing of who is signed in. Its button switches it on, reads
+  the account, and starts a sign-in only when that says it is not signed in.
+- Only an answer switches an assistant off, on leaving page one and at the end: one still being looked at, or that
+  could not be checked, stays as it was saved, and no answer is made up for it.
+- The last page says why a save of who is on was refused, and Start tries it again.
+- On Windows the box of a failed install shows the command and the error's own words, without the lines that only say
+  where in the command the error stands.
+- On a Mac the permissions page names the app as the list in System Settings does.
+- Gone with their last callers: platformConfigUnreadable, src/main/account-identity.ts, sentinelTransparencyText,
+  defaultUpdateChannelForVersion and the renderer's copy of brand-icon.png.
 
 ADR-009 note: this changes IPC channels and the preload bridge (the old setup window's channels are gone, the new walk
 has its own), removes the setup terminal from main and with it its branch in the PTY write path (the SSH branch itself
