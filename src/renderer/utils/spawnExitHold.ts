@@ -17,7 +17,9 @@
 //
 // While the view's own spawn is pending or in flight an exit is HELD, and one of
 // the session's current start is never replaced by one told after it, whether the
-// view made that start or adopts it. When the spawn settles:
+// view made that start or adopts it. A view that goes on to call pty:spawn
+// itself no longer counts anything it held before as its own start's: the
+// next exit told replaces it. When the spawn settles:
 //   - it started a PTY: the held exit was the replaced run's, and is dropped,
 //     unless it names this very start (its run ended before the answer came);
 //   - it started nothing (main answered { started: false }, or the user
@@ -94,6 +96,8 @@ export function createSpawnExitHold(willSpawn: boolean): SpawnExitHold {
     },
     begin() {
       if (state === 'pending' || state === 'none') state = 'in-flight'
+      // What was held before this view's own spawn is not that spawn's.
+      heldCurrent = false
     },
     settle(outcome) {
       if (state === 'settled') return { end: false, code: null }
