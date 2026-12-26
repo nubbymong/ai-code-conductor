@@ -4,6 +4,8 @@
  * each through main's own doors (stood in here). Ready means installed, a supported version and signed in; Next holds
  * until one is ready.
  */
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
 import React from 'react'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
@@ -279,6 +281,22 @@ describe.each<Id>(['claude', 'codex'])('the row of %s', (id) => {
     expect(get(`assistant-ready-${id}`)).not.toBeNull()
     expect(get(`assistant-action-${id}`)).toBeNull()
     expect(next().getAttribute('aria-disabled')).toBeNull()
+  })
+
+  it('shows the sign-in address as one line, cut at its end and whole when copied, the same for each', async () => {
+    nowIs(id, found(id))
+    await open()
+    await press(`assistant-action-${id}`)
+    const address = `https://example.com/authorize?response_type=code&state=${'a'.repeat(300)}`
+    // Of two addresses printed, the one printed last is the one to open.
+    await emit(listeners.signIn, { providerId: id, line: 'Reading https://example.com/terms first.' })
+    await emit(listeners.signIn, { providerId: id, line: 'If your browser did not open, open this address:' })
+    await emit(listeners.signIn, { providerId: id, line: address })
+    const box = get(`assistant-output-${id}`)!
+    expect(box.textContent).toBe(address)
+    expect(box.classList.contains('one')).toBe(true)
+    const css = readFileSync(path.resolve(__dirname, '../../../src/renderer/setup/setup.css'), 'utf8')
+    expect(css).toContain('.setup-root .setup-tbox.one { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }')
   })
 
   it('an account that was not read is said as not checked', async () => {
