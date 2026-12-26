@@ -87,7 +87,7 @@ without it, in turns on ten machines (run 51892665221). And seven states of the 
 fault becoming about twice as often from the change with which the session helper holds every terminal on this computer: 14 of 3,285
 starts before it, 73 of 8,266 from it on (run 51890834554). What causes it inside the browser engine is not known.
 
-**On Windows, the page's first question to main (`setup:isComplete`) waits until the page has heard a key.** Main sends one that has
+**On Windows, the question the page asks before it reads its config (`setup:isComplete`) waits until the page has heard a key.** Main sends one that has
 no meaning (F24, down and up) with `sendInputEvent` and asks the page, in an isolated world of its own, whether one came. A page
 that is drawn, visible and answering, in a window that is shown, and that got none of ten keys, each with 100 ms of its own, is loaded
 again; twice in a row at most. Anything else (a page that has not drawn, that does not answer, an error) is not judged, and the page

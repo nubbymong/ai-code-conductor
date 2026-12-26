@@ -4,10 +4,11 @@
   windows-11-arm), 50 minutes each, every start pressed as a user presses (run 51884778408): 2.1.3-beta.43
   (e870059f9) 3 windows without input in 5,148 starts, the beta.44 candidate (7714d5135) 12 in 5,118. Nine of the
   12 came on one machine; six machines had none for either build. In all 15 the page ran and had seen no press.
-- **What is done.** `src/main/window-hears.ts`: on Windows the answer to the page's first question
-  (`setup:isComplete`, `src/main/ipc/setup-handlers.ts`) waits until the page has heard a key main sent it (F24). A
-  page that is drawn, visible and answering and that heard none of ten is loaded again, twice in a row at most. By
-  then the page has read no config and opened no tab. Every other case is left unjudged, five seconds at most.
+- **What is done.** `src/main/window-hears.ts`: on Windows the answer to the question the page asks before
+  it reads its config (`setup:isComplete`, `src/main/ipc/setup-handlers.ts`) waits until the page has heard a key main
+  sent it (F24). A page that is drawn, visible and answering and that heard none of ten is loaded again, twice in a row
+  at most. By then the page has read no config and opened no tab. Every other case is left unjudged, five seconds at
+  most.
 - **What it costs.** In the built app on both Windows versions the healthy page answered 3 to 14 ms after its
   question, under the splash too (run 51892210555, ten starts as a user makes them). Over 5,713 healthy starts of the
   proof run below the check held the answer 8 ms at the median, 37 ms at the 95th of 100, over 100 ms in 119 and
