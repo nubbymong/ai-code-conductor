@@ -104,6 +104,11 @@ function gitOf(repo = REPO) {
   const failed = (what, out) => new Error(`git ${what} failed: ${String(out.stderr).trim().split('\n')[0]}`)
   const here = (commit) => git(['cat-file', '-e', `${commit}^{commit}`]).status === 0
   return {
+    /** Asks origin for one commit (the callers have checked it is a SHA-1), for a checkout that holds one only. */
+    fetch(commit) {
+      const out = git(['fetch', '--no-tags', '--depth=1', 'origin', commit])
+      if (out.status !== 0) throw failed('fetch', out)
+    },
     /** Each file of a commit with its mode and content id, or null where the commit is not here. */
     tree(commit) {
       if (!here(commit)) return null

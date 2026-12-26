@@ -1,5 +1,8 @@
 import { describe, it, expect, afterAll } from 'vitest'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs'
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'fs'
+import { spawnSync } from 'child_process'
+import { createHash } from 'crypto'
+import { createRequire } from 'module'
 import { tmpdir } from 'os'
 import { dirname, join, resolve } from 'path'
 import { buildPe } from './pe-image'
@@ -208,4 +211,121 @@ describe('verify-native-unpack: each package by its own architecture (L10.3)', (
     expect(ok, out).toBe(true)
     expect(out).toContain("custom-out: its name does not say its architecture; checked as this machine's (win32-x64)")
   })
+})
+
+// 2.1.3-beta.45 (GUIDE45 PR 10): the Feature Guide's pictures are in the packed
+// app of each system, in both apps of the Windows installer. The check reads
+// each app.asar beside the unpacked tree, against what the build was given (the
+// texts and pictures fetch.cjs laid out) and, in a release, against recorded.json.
+describe('verify-native-unpack: the guide’s pictures are in each packed app', () => {
+  // (createPackageFromFiles, not createPackage: the latter lists files with glob 7, which this repository's
+  // minimatch override leaves unable to. electron-builder writes app.asar itself; the check only reads it.)
+  const asar = createRequire(__filename)('@electron/asar') as { createPackageFromFiles: (from: string, to: string, files: string[]) => Promise<void> }
+  /** Every folder and file under `dir`, a folder before what it holds. */
+  const under = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((e) => [join(dir, e.name), ...(e.isDirectory() ? under(join(dir, e.name)) : [])])
+  const ONE = Buffer.from('\0\0\0\x20ftypavif\0\0\0\0the first picture', 'latin1')
+  const TWO = Buffer.from('\0\0\0\x20ftypavif\0\0\0\0the second picture', 'latin1')
+  const nameOf = (b: Buffer) => `${createHash('sha256').update(b).digest('hex').slice(0, 20)}.avif`
+  const PICTURES: Array<[string, Buffer]> = [[nameOf(ONE), ONE], [nameOf(TWO), TWO]]
+
+  /** A folder of this test's own, with these files. */
+  function folder(files: Record<string, Buffer | string>): string {
+    const root = mkdtempSync(join(tmpdir(), 'ccc-guide-asar-'))
+    made.push(root)
+    for (const [rel, bytes] of Object.entries(files)) {
+      mkdirSync(dirname(join(root, rel)), { recursive: true })
+      writeFileSync(join(root, rel), bytes)
+    }
+    return root
+  }
+
+  /** A checkout as fetch.cjs leaves it: the texts, the pictures and recorded.json. */
+  function given({ texts = [['canvas-dark', PICTURES]] as Array<[string, Array<[string, Buffer]>]>, accepted = ['canvas-dark.pack'] } = {}) {
+    const files: Record<string, Buffer | string> = {
+      'src/shared/guide/recorded.json': JSON.stringify(accepted.length
+        ? { v: 1, run: 7, commit: 'a'.repeat(40), version: '1.2.3', packs: accepted.map((name) => ({ name, size: 10, sha256: 'b'.repeat(64) })) }
+        : { v: 1, run: null, commit: null, version: null, packs: [] }),
+    }
+    for (const [pack, pictures] of texts) {
+      files[`src/renderer/guide/pictures/${pack}.json`] = JSON.stringify({ images: pictures.map(([name, b]) => ({ name, bytes: b.length })) })
+      for (const [name, b] of pictures) files[`src/renderer/public/guide-pictures/${name}`] = b
+    }
+    return folder(files)
+  }
+
+  /** Windows apps, each with an app.asar holding these pictures. */
+  async function packed(apps: Record<string, Array<[string, Buffer]> | null>): Promise<string> {
+    const archOf = (app: string) => (app.includes('arm64') ? 'arm64' : 'x64')
+    const out = dist(Object.fromEntries(Object.keys(apps).map((app) => [app, windowsApp(archOf(app))])))
+    for (const [app, pictures] of Object.entries(apps)) {
+      if (!pictures) continue
+      const source = folder({ 'out/main/index.js': 'x', ...Object.fromEntries(pictures.map(([n, b]) => [`out/renderer/guide-pictures/${n}`, b])) })
+      await asar.createPackageFromFiles(source, join(out, app, 'resources', 'app.asar'), under(source))
+    }
+    return out
+  }
+
+  function check(out: string, root: string, required: boolean) {
+    const lines: string[] = []
+    const ok = verifyDist(out, { log: (l: string) => lines.push(l), fallback: { platform: 'win32', arch: 'x64' }, pictures: { root, required } })
+    return { ok, out: lines.join('\n') }
+  }
+
+  const BOTH = { 'win-unpacked': PICTURES, 'win-arm64-unpacked': PICTURES }
+
+  it('passes a release’s build where both Windows apps hold every picture, and says how many', async () => {
+    const got = check(await packed(BOTH), given(), true)
+    expect(got.ok, got.out).toBe(true)
+    for (const app of ['win-unpacked', 'win-arm64-unpacked']) expect(got.out).toContain(`${app}: the guide: 2 pictures of 1 pack(s)`)
+  }, 60_000)
+
+  it.each<[string, Record<string, Array<[string, Buffer]> | null>, RegExp]>([
+    ['the arm64 app holds one picture less', { ...BOTH, 'win-arm64-unpacked': [PICTURES[0]] }, /win-arm64-unpacked.*missing/],
+    ['a picture is other bytes of the same length', { ...BOTH, 'win-unpacked': [PICTURES[0], [PICTURES[1][0], Buffer.from(PICTURES[1][1].map((b, i) => (i === 14 ? b ^ 1 : b)))]] }, /win-unpacked.*other bytes/],
+    ['an app holds a picture no text names', { ...BOTH, 'win-unpacked': [...PICTURES, ['f'.repeat(20) + '.avif', ONE]] }, /win-unpacked.*no text names/],
+    ['an app has no app.asar', { ...BOTH, 'win-arm64-unpacked': null }, /win-arm64-unpacked.*app\.asar/],
+  ])('fails when %s', async (_what, apps, why) => {
+    const got = check(await packed(apps), given(), true)
+    expect(got.ok).toBe(false)
+    expect(got.out).toMatch(why)
+  }, 60_000)
+
+  it.each<[string, Parameters<typeof given>[0], RegExp]>([
+    ['nothing was laid out', { texts: [] }, /canvas-dark\.pack.*not laid out/],
+    ['one accepted pack was not laid out', { accepted: ['canvas-dark.pack', 'canvas-light.pack'] }, /canvas-light\.pack.*not laid out/],
+    ['no pack is accepted', { accepted: [], texts: [] }, /no pictures are accepted/],
+    ['a pack is laid out that is not accepted', { texts: [['canvas-dark', PICTURES], ['memory-dark', PICTURES]] }, /memory-dark.*not in recorded\.json/],
+  ])('a release’s build fails when %s', async (_what, what, why) => {
+    const got = check(await packed(BOTH), given(what), true)
+    expect(got.ok).toBe(false)
+    expect(got.out).toMatch(why)
+  }, 60_000)
+
+  it('a build that is no release goes on with no pictures, and says so', async () => {
+    const got = check(await packed({ 'win-unpacked': null }), given({ texts: [] }), false)
+    expect(got.ok, got.out).toBe(true)
+    expect(got.out).toContain('the guide: no pictures in this build')
+  }, 60_000)
+
+  it('a build that is no release is still held to what it was given', async () => {
+    const got = check(await packed({ 'win-unpacked': [PICTURES[0]] }), given(), false)
+    expect(got.ok).toBe(false)
+    expect(got.out).toMatch(/missing/)
+  }, 60_000)
+
+  it('run as the release runs it, GUIDE_PICTURES_REQUIRED=true demands them and nothing else does', async () => {
+    const root = given({ texts: [] })
+    const apps = await packed({ 'win-unpacked': null })
+    cpSync(apps, join(root, 'dist'), { recursive: true })
+    const script = resolve(__dirname, '../../../scripts/verify-native-unpack.mjs')
+    const run = (required: string | undefined) => {
+      const env = { ...process.env }
+      delete env.GUIDE_PICTURES_REQUIRED
+      if (required !== undefined) env.GUIDE_PICTURES_REQUIRED = required
+      return spawnSync(process.execPath, [script], { cwd: root, env, encoding: 'utf8' })
+    }
+    expect(run('true').status).toBe(1)
+    expect(run('true').stdout).toMatch(/not laid out/)
+    for (const other of [undefined, 'false', '']) expect(run(other).status, String(other)).toBe(0)
+  }, 60_000)
 })

@@ -17,17 +17,18 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSyn
 import { tmpdir } from 'os'
 import { dirname, join, resolve } from 'path'
 import { createRequire } from 'module'
+import { pathToFileURL } from 'url'
 
 const REPO = resolve(__dirname, '..', '..', '..')
 const req = createRequire(join(REPO, 'scripts', 'guide-walks', 'fits.cjs'))
 
-type Git = { tree: (commit: string) => Map<string, string> | null }
-type Fits = (of: { repo: string; git: Git; usedBy?: (files: string[]) => string[] | null; print: (line: string) => void }) => number
+type Git = { tree: (commit: string) => Map<string, string> | null; fetch?: (commit: string) => void }
+type Fits = (of: { repo: string; git: Git; usedBy?: (files: string[]) => string[] | null; print: (line: string) => void; fetch?: boolean }) => number
 const gate = () => req('./fits.cjs') as { fits: Fits; usedByLines: (files: string[]) => string[] | null }
 const lib = () => req('./lib/recorded.cjs') as {
   RECORDED_FILE: string
   requiredPacks: () => string[]
-  gitOf: (repo: string) => { tree: (commit: string) => Map<string, string> | null }
+  gitOf: (repo: string) => { tree: (commit: string) => Map<string, string> | null; fetch: (commit: string) => void }
 }
 
 const made: string[] = []
@@ -141,6 +142,65 @@ describe('pictures that are not accepted', () => {
     const pkg = JSON.parse(readFileSync(join(REPO, 'package.json'), 'utf8')) as { scripts: Record<string, string> }
     for (const [name, line] of Object.entries(pkg.scripts)) expect(line, name).not.toMatch(/guide-walks/)
   })
+})
+
+// release.yml's gate checks out one commit only, so it asks for the recorded one (fits.cjs --fetch).
+describe('a checkout of one commit', () => {
+  const map = (t: Record<string, string>) => new Map(Object.entries(t))
+  function oneCommit({ fails = false } = {}) {
+    let there = false
+    const asked: string[] = []
+    const git: Git = {
+      tree: (c) => (c === 'HEAD' || there ? map(BASE) : null),
+      fetch: (c) => { asked.push(c); if (fails) throw new Error('git fetch failed: no such ref'); there = true },
+    }
+    return { git, asked }
+  }
+  const run = (of: { git: Git }, fetch: boolean) => {
+    const said: string[] = []
+    const code = gate().fits({ repo: checkout(), git: of.git, usedBy: () => [], print: (line) => said.push(line), fetch })
+    return { code, said: said.join('\n') }
+  }
+
+  it('asks for the recorded commit when told to, and answers', () => {
+    const one = oneCommit()
+    expect(run(one, true)).toMatchObject({ code: 0 })
+    expect(one.asked).toEqual([COMMIT])
+  })
+
+  it('asks for nothing unless told to', () => {
+    const one = oneCommit()
+    expect(run(one, false)).toMatchObject({ code: 2 })
+    expect(one.asked).toEqual([])
+  })
+
+  it('ends 2 where the commit cannot be had', () => {
+    const got = run(oneCommit({ fails: true }), true)
+    expect(got.code).toBe(2)
+    expect(got.said).toContain('git fetch failed')
+  })
+
+  it('git’s own fetch brings a commit of the remote that a checkout of one commit has not', () => {
+    const box = realpathSync.native(mkdtempSync(join(tmpdir(), 'guide-fits-remote-')))
+    made.push(box)
+    const origin = join(box, 'origin')
+    const clone = join(box, 'clone')
+    const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-C', cwd, '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', '-c', 'init.defaultBranch=main', ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+    mkdirSync(origin)
+    git(origin, 'init', '--quiet')
+    writeFileSync(join(origin, 'a.txt'), 'one')
+    git(origin, 'add', 'a.txt')
+    git(origin, 'commit', '--quiet', '-m', 'one')
+    const first = git(origin, 'rev-parse', 'HEAD').trim()
+    writeFileSync(join(origin, 'a.txt'), 'two')
+    git(origin, 'commit', '--quiet', '-am', 'two')
+    git(box, 'clone', '--quiet', '--depth=1', pathToFileURL(origin).href, clone)
+    const asked = lib().gitOf(clone)
+    expect(asked.tree(first)).toBeNull()
+    asked.fetch(first)
+    expect(asked.tree(first)!.has('a.txt')).toBe(true)
+    expect(() => asked.fetch('0'.repeat(40))).toThrow(/git fetch failed/)
+  }, 60_000)
 })
 
 describe('the real answers the gate reads', () => {
