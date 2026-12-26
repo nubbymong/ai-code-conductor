@@ -58,8 +58,9 @@ as 44's needs several thousand starts to be seen at all.
 
 ## Consequences
 
-- A user can still meet a window without input, on Windows, about once in some thousands of starts instead of
-  a few times in a thousand. 2.1.2, on 44.5.1, was not measured.
+- A user can still meet a window without input, on Windows. At 2.1.3-beta.40 it was about once in some thousands
+  of starts instead of a few times in a thousand; later builds on the same Electron met it more often,
+  2.1.3-beta.44's about twice in a thousand (the amendment below). 2.1.2, on 44.5.1, was not measured.
 - The end-to-end checks that now fail on it can, very rarely, go red for this cause and no other. Their
   message names it.
 - A data folder of beta.33 to beta.39 opens on 44.13.3 with everything in it, on Windows, macOS and
@@ -93,9 +94,13 @@ Why this is not what point 3 refused:
 - **It costs a healthy start a few milliseconds** (3 to 14 in the built app on both hosted Windows versions).
 - **It is for Windows alone**, where the fault is.
 
-What it does not do: it does not mend the fault, which is Chromium's, and it does not look at a window later in its life. The key ends at the
-check's own listener, before any code of the app, and that listener is gone a second after the first key. No channel and nothing in the
-preload was added.
+What it does not do: it does not mend the fault, which is Chromium's, and it does not look at a window later in its life. No channel and
+nothing in the preload was added.
+
+Who else meets the key. In the page it goes no further than the check's own listener, which is gone a second after the first key. One listener
+of the app is set up before that one and hears the key first: the keyboard shortcuts' capture listener on the window (useKeyboardShortcuts). It
+has no shortcut for F24, and at a start the user's own shortcuts are not read yet. In main, window-home.ts watches the window's input too; it
+acts on input only while the window's own screen is gone.
 
 A move to Electron 46 still needs the two readings named above. The first is then read with the check taken out, or from the check's own
 line in the log, which says each time a page was loaded again.

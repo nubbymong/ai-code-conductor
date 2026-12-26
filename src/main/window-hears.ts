@@ -1,8 +1,9 @@
 /**
  * Does the app's window hear a key or a click? Asked once at each start of its page, on Windows (issue 816, ADR-064 point 3 as amended).
  *
- * THE FAULT: once in some thousands of starts on Windows the window draws and its page runs, and no key and no click ever reaches the page. They are
- * lost inside Chromium, between the browser process and the page's. Only loading the page again frees such a window.
+ * THE FAULT: now and then on Windows (from once in several thousand starts to a few in a thousand, by version) the window draws and its page runs, and
+ * no key and no click ever reaches the page. They are lost inside Chromium, between the browser process and the page's. Only loading the page again
+ * frees such a window.
  *
  * WHAT IS DONE: the page's first question to main (setup:isComplete) waits for this check, so nothing of the app has been asked for yet and no tab is
  * open or starting: a page loaded again here loses nothing. Main sends the page a key that has no meaning (F24, down and up) and asks the page,
@@ -11,8 +12,9 @@
  * at most MAX_RELOADS times in a row. In every other case (a page that has not drawn, that does not answer, an error) nothing is judged, and the
  * page has its answer LIMIT_MS after its question at the latest.
  *
- * The key ends at the check's own listener: no code of the app sees it. The listener goes away LISTENER_STAYS_MS after a key was heard, so a real
- * F24 of the user's is theirs.
+ * In the page the key goes no further than the check's own listener. One listener of the app is set up before that one and hears the key first, the
+ * shortcuts' capture listener on the window (useKeyboardShortcuts): it has no shortcut for F24, and at a start the user's own shortcuts are not read
+ * yet. The check's listener goes away LISTENER_STAYS_MS after a key was heard, so a real F24 of the user's is theirs.
  */
 import type { BrowserWindow, IpcMainInvokeEvent } from 'electron'
 import { logInfo, logWarn } from './debug-logger'
