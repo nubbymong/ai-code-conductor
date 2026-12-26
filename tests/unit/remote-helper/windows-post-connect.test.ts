@@ -615,7 +615,7 @@ describe('the post-connect file: what is written, for which tab, and what the st
     const none = (name: string): boolean => name !== 'files'
     expect(windowsStartGap(WINDOWS, undefined)).toBeNull()
     expect(windowsStartGap({ ...WINDOWS, local: 'C:\\Users\\ops\\AppData\\Local' }, undefined, undefined, 1)).toBeNull()
-    expect(windowsStartGap({ ...WINDOWS, local: 'C:\\Users\\ops\\AppData\\Local' }, undefined, none as never, 1)).toBe('The terminal\'s launch needs the session helper to write the session\'s own files there, which it does not do on a Windows machine in this preview')
+    expect(windowsStartGap({ ...WINDOWS, local: 'C:\\Users\\ops\\AppData\\Local' }, undefined, none as never, 1)).toBe('The terminal\'s launch needs the session helper to write the session\'s own files there, which it does not do on a Windows machine')
     expect(windowsStartGap(WINDOWS, undefined, undefined, 1)).toBe("The terminal's launch names files in the session helper's folder on win.lan, and its record does not keep where that folder is (its local application data folder); press Check on its card")
     // A POSIX machine is never held back by it.
     expect(windowsStartGap(POSIX, undefined, undefined, 1)).toBeNull()
@@ -665,7 +665,7 @@ describe('the route rules follow the shell that runs the command (plan step L6.5
     // A container's login shell is the container's: a machine whose own is not of the sh family still takes the tab there.
     expect(route({ shellOnly: true, machine: FISH, ssh: { ...PLAIN, runtime: { type: 'container', container: 'dev' } } })).toEqual({ ...helper(FISH), container: expect.objectContaining({ entry: expect.objectContaining({ name: 'dev' }) }) })
     expect(Object.keys(ROUTE_WHY)).not.toContain('postCommandShell')
-    expect(ROUTE_WHY.windowsShell).toBe('its Windows machine\'s ssh shell (its OpenSSH DefaultShell) is one the session helper does not run through in this preview')
+    expect(ROUTE_WHY.windowsShell).toBe('its Windows machine\'s ssh shell (its OpenSSH DefaultShell) is one the session helper does not run through')
     expect(HELPER_ONLY_STEP.windowsShell).toBe('set that machine\'s OpenSSH DefaultShell to a shell the session helper runs through, press Check on the Machines page, then Restart')
     // PR 4 lifted the Windows machine's container: it has no words of its own any more.
     expect(Object.keys(ROUTE_WHY)).not.toContain('windowsContainer')

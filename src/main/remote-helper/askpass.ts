@@ -1,7 +1,7 @@
 /**
  * Sign-in through the app's askpass for the session helper's ssh
  * (2.1.3-beta.26; ADR-030 probe P2;
- * docs/remote/helper-protocol.md section 3, as built in this preview).
+ * docs/remote/helper-protocol.md section 3, as built).
  *
  * The ssh the remote module starts (an exec, a session's bridge) may be given
  * the app's askpass: `SSH_ASKPASS` names this computer's own session helper

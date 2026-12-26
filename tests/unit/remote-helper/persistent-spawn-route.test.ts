@@ -310,7 +310,7 @@ describe('a Windows machine: no session there is under tmux', () => {
   const GAP = 'Claude\'s launch names files in the session helper\'s folder on ubuntu.lan, and its record does not keep where that folder is (its local application data folder); press Check on its card'
   /** The reason with a table that has no host reads (`table.lacking`), a
    *  launch this build would not do there, which no Check mends. */
-  const LATER_GAP = 'Claude\'s launch needs the session helper to read its settings files on the machine, which it does not do on a Windows machine in this preview'
+  const LATER_GAP = 'Claude\'s launch needs the session helper to read its settings files on the machine, which it does not do on a Windows machine'
   afterEach(() => { table.lacking.clear() })
   /** The tab was routed past the standing rules, to the helper, whose
    *  launch there refused it for GAP alone: no exec ran on the machine, and

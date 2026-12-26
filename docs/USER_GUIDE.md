@@ -442,7 +442,7 @@ instance of it. You can run many sessions from the same config.
 
 The **Machines** page (on the left rail) shows every machine as a card:
 **This computer** full width on top, and the machines you added for remote
-sessions (a preview) two to a row below it. A card names the
+sessions two to a row below it. A card names the
 machine, says its state, shows a stamp for each tool it has (Hyper-V, WSL,
 Docker Desktop, Docker, Podman, UTM), and counts its sessions and its
 accounts; a machine that needs a Check wears a **Check** pill. **All**,
@@ -971,7 +971,7 @@ written to the app log.
 everything else in your settings still run, and a session can read and write
 whatever you can. A hook you configure runs under whichever account the session
 uses, so treat it as shared across accounts. Isolation also stops at this
-machine: a Claude Code tab on another machine (preview) uses its account's own
+machine: a Claude Code tab on another machine uses its account's own
 sign-in there, or, on a machine ticked for it, the account's setup token (a
 preview, see Setup token below). A config with no account starts on the one
 account ticked or signed in there where that account is what would sign it in,
@@ -1492,7 +1492,7 @@ Linux), then `npm install -g @anthropic-ai/claude-code`.
 - Code review runs on this computer for a session on this computer, and is
   skipped for a session whose working directory is missing or resolves to your
   home folder.
-- Through the session helper (a preview, in the app on every system), a
+- Through the session helper (in the app on every system), a
   Claude Code tab on a Linux x86-64 machine can ask for a Codex review, and it
   runs on that machine: the app reads the change there and starts Codex there,
   on the machine's own Codex sign-in, not one of your Codex accounts. Codex must
