@@ -23,6 +23,9 @@ say they stay on this computer: what an assistant, or Insights, sends to its
 provider goes with its use. The last step of the agent tools walk says what a
 switch changes, which is the tools of the next session started.
 
+**Left out of the restart walk.** No step shows Restart on a Codex session: it
+is the same button there.
+
 **Seen on the way.** The one-row difference once seen between the two themes of
 the session marks walk comes from the app's terminal after a resume, not from
 the recorder. Neither was changed here.
