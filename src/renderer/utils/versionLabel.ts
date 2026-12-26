@@ -1,6 +1,5 @@
 import type { UpdateChannel } from '../stores/settingsStore'
 import { releaseLine as sharedReleaseLine, isPrerelease } from '../../shared/version-order'
-import { channelForVersion } from '../../shared/build-identity'
 
 // "current installed version + channel" label for the update UI -- the Settings
 // Check-for-Updates field and the BottomBar update-pill tooltip (#250). Pure so
@@ -48,21 +47,4 @@ export function releaseLine(version: string): string {
  */
 export function isPrereleaseVersion(version: string): boolean {
   return isPrerelease(String(version || ''))
-}
-
-/**
- * The update channel a build should arrive on: beta for a beta or rc build,
- * stable otherwise.
- *
- * The channel in effect is effectiveUpdateChannel (src/shared/build-identity.ts):
- * the user's own choice when they made one, else a saved 'beta', else this. The
- * settings store applies that rule when settings load and main's updater applies
- * the same one, so a beta build checks the beta channel from
- * its first update check. The onboarding Review page shows it and lets the user
- * choose.
- */
-export function defaultUpdateChannelForVersion(version: string): UpdateChannel {
-  // One definition of "which channel is this build on" (#384): the splash and
-  // Settings → About derive it the same way via the shared helper.
-  return channelForVersion(version)
 }

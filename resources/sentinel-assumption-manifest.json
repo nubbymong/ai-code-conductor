@@ -92,7 +92,7 @@
     "area": "accounts",
     "contract": "The active Claude account identity lives in ~/.claude.json at oauthAccount.emailAddress (string) and optionally oauthAccount.displayName, oauthAccount.accountUuid. This file follows USERPROFILE on Windows (not CLAUDE_CONFIG_DIR). Per-account isolation in the Conductor sets USERPROFILE to a profile-specific directory containing a private .claude.json.",
     "files": [
-      "src/main/account-identity.ts",
+      "src/main/claude-account-identity.ts",
       "src/main/providers/claude/statusline.ts"
     ],
     "failureMode": "Renamed identity fields lose account email from the session strip and statusline; account switching stops working",

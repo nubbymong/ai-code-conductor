@@ -9,23 +9,18 @@ import { findOnWindowsPathAsync, findWithPowerShellProfile, folderFileTest, isRe
 /**
  * Is the `claude` CLI actually INSTALLED on this machine?
  *
- * Not to be confused with `isCliReady()` in setup-handlers, which asks a
- * different question -- "has Claude CLI setup been done for the setup
- * terminal's folder (the install folder, else the home folder)?" -- and
- * answers it from a folder under `~/.claude/projects/` and from Claude Code's
- * own `~/.claude.json`. That check cannot tell a missing
- * Claude Code from a setup not yet done: it answers not ready for both, and
- * ready where Claude Code's own files were left behind after it was removed.
- * So it says nothing about the binary. First-run setup used to push straight
- * past step 2 on a machine with no Claude Code, spawn a PTY that printed
- * "'claude' is not recognized", and drop the user into an app in which nothing
+ * Claude Code's own files (`~/.claude/projects`, `~/.claude.json`) say nothing
+ * about the binary: they stay after it is removed, and are not there before its
+ * first use. First-run setup once pushed straight past its Claude Code step on
+ * a machine with no Claude Code, spawned a PTY that printed
+ * "'claude' is not recognized", and dropped the user into an app in which nothing
  * can ever launch (#, phase 7 item B).
  *
  * `resolveClaudeBinary()` cannot answer it either: off Windows it returns a
  * name or a path without asking whether the file exists, which is the right
  * answer for a spawn and the wrong one for a gate.
  *
- * So probe for real, and probe the way the setup PTY will actually launch it:
+ * So probe for real, and probe the way Claude Code will actually be launched:
  *   - Windows: claude.exe / claude.cmd / claude.bat found in-process in the
  *     folders PATH names (windows-programs.ts), no process at all. When none
  *     is there, Windows PowerShell is asked with the user's profile, which a

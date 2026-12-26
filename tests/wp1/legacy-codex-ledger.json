@@ -388,6 +388,11 @@
       "evidence": "WP1.33 mapping: the focus case was renamed and now asserts the strong keyboard focus ring (a 2px full-strength ring set off from the track) on every track state, after the VM capture at 38cbc9d7 found the 1px 50% ring invisible on the blue \"on\" track (WP2 final fixes); the other cases are kept; tests/unit/renderer/toggle-switch.test.tsx"
     },
     {
+      "path": "tests/unit/renderer/version-label.test.ts",
+      "disposition": "replace",
+      "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.45 removed defaultUpdateChannelForVersion and its three cases, the old setup's Review page having been its only caller; the channel a version names is held by tests/unit/shared/build-identity.test.ts, and the other cases are kept; tests/unit/renderer/version-label.test.ts"
+    },
+    {
       "path": "tests/unit/renderer/vision-sub-tool.test.ts",
       "disposition": "delete",
       "evidence": "WP1.33 mapping: 2.1.3-beta.38 deleted this file with the Conductor MCP page's Vision card; the card is the Vision row of the Agent tools page, its switch and the machines whose sessions use it now, tests/unit/renderer/agent-tools-page.test.tsx (\"four rows in order: Vision, Agent Canvas, the two review tools; each name is visible text\", since 2.1.3-beta.40); the vision tools the row counts are the ones its switch registers, tests/unit/main/agent-tools-in-use.test.ts (\"a row's tools are the ones its switch registers\", \"a vision tool notes Vision, a canvas tool Agent Canvas, nothing else\"); its Stopped, Connected and Browser launching states and its Start and Stop browser went with the card (Start and Stop browser go to the Services tool server row in the page's next PR)"
@@ -2580,14 +2585,9 @@
         "P14"
       ],
       "category": "ACCOUNT",
-      "disposition": "replace",
-      "evidence": "tests/unit/main/account-identity.test.ts adapted: Claude cases retained, Codex auth.json cases removed with the decoder (WP1.57)",
-      "note": "readCodexAccountEmail deleted (decodes tokens from auth.json, prohibited by design 9.2); readClaudeAccountEmail unchanged",
-      "adaptsTests": [
-        "tests/unit/main/account-identity.test.ts"
-      ],
-      "resolved": true,
-      "resolvedEvidence": "WP1.57 landed in WP2 commit 6g: readCodexAccountEmail (the auth.json token decoder) deleted, so the file no longer names Codex; Claude cases green in tests/unit/main/account-identity.test.ts; no production string (literals, and + chains and templates folded where every part is constant) names auth.json except realm-folders.ts's one CODEX_AUTH_FILE constant, used as the path an isAbsent probe checks and as the path of one bounded read of who a sign-in names (CODEXID, 2.1.3-beta.37: readCodexSignInIdentity hands the file readCodexSignInFile reads straight to the pure parser parseCodexSignInIdentity, and nowhere else; the guard admits only that one shape): tests/wp1/legacy-codex-retired.test.ts"
+      "disposition": "delete",
+      "evidence": "2.1.3-beta.45 one short setup: the file is deleted, with nothing left in src that imports it; Claude Code's account is read by src/main/claude-account-identity.ts (WP1.33); tests/unit/claude-account-identity.test.ts",
+      "note": "its Codex reader went first, in WP2 commit 6g (design 9.2); readClaudeAccountEmail, the rest of the file, had no caller left"
     },
     {
       "path": "src/main/account-memories.ts",
@@ -5539,7 +5539,7 @@
       ],
       "category": "UI-ONLY",
       "disposition": "replace",
-      "evidence": "WP2 PR 3 P3.9 (rows 39, 42): pure copy helpers name the assistants in use (version line, all-clear, analysing line), Codex's surface 3 is its session files, a Codex finding is tagged as Codex's, and the Settings and Transparency lines say what Sentinel watches and what its analysis spends (WP1.68); tests/unit/renderer/sentinel-report-text.test.ts; WP2 PR 3 fixer 11 (gate 3 F10, row 42): the doc says the panel names the version installed at the last completed check (comment only) (WP1.68); tests/unit/main/sentinel-codex-service.test.ts",
+      "evidence": "WP2 PR 3 P3.9 (rows 39, 42): pure copy helpers name the assistants in use (version line, all-clear, analysing line), Codex's surface 3 is its session files, a Codex finding is tagged as Codex's, and the Settings and Transparency lines say what Sentinel watches and what its analysis spends (WP1.68); tests/unit/renderer/sentinel-report-text.test.ts; WP2 PR 3 fixer 11 (gate 3 F10, row 42): the doc says the panel names the version installed at the last completed check (comment only) (WP1.68); tests/unit/main/sentinel-codex-service.test.ts; 2.1.3-beta.45: the Transparency page of the old setup went, and its line (sentinelTransparencyText) with it (WP1.33)",
       "note": "renderer only, pure; Claude Code alone reads exactly as before"
     },
     {
@@ -9497,11 +9497,9 @@
         "P13"
       ],
       "category": "TEST",
-      "disposition": "replace",
-      "evidence": "WP1.58: Claude cases retained; Codex auth.json cases removed with the decoder; adapted in place: tests/unit/main/account-identity.test.ts",
-      "note": "",
-      "resolved": true,
-      "resolvedEvidence": "WP1.58 landed in WP2 commit 6g: the Codex auth.json cases were removed with the decoder and the file no longer names Codex; the Claude cases stay in tests/unit/main/account-identity.test.ts"
+      "disposition": "delete",
+      "evidence": "2.1.3-beta.45 one short setup: this baseline test is deleted with src/main/account-identity.ts, which nothing imports; the reading of Claude Code's account is held by tests/unit/claude-account-identity.test.ts (WP1.33)",
+      "note": ""
     },
     {
       "path": "tests/unit/main/account-log-folders.test.ts",
@@ -15770,7 +15768,7 @@
       ],
       "category": "TEST",
       "disposition": "replace",
-      "evidence": "WP2 PR 3 P3.9 (rows 39, 42): new cases pin the copy helpers for Codex (surface labels, the Codex tag, the report's version line and all-clear per assistants in use, the analysing line, the Settings and Transparency lines); the existing cases are unchanged (WP1.68); tests/unit/renderer/sentinel-report-text.test.ts",
+      "evidence": "WP2 PR 3 P3.9 (rows 39, 42): new cases pin the copy helpers for Codex (surface labels, the Codex tag, the report's version line and all-clear per assistants in use, the analysing line, the Settings and Transparency lines); the existing cases are unchanged (WP1.68); tests/unit/renderer/sentinel-report-text.test.ts; 2.1.3-beta.45: the Transparency page of the old setup went, and its line (sentinelTransparencyText) and that case with it (WP1.33)",
       "note": ""
     },
     {

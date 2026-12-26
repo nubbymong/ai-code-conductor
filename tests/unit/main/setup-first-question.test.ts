@@ -24,7 +24,6 @@ vi.mock('../../../src/main/pty-input-guard', () => ({ guardPtyIo: vi.fn() }))
 vi.mock('../../../src/main/data-paths', () => ({
   getDataDirectory: () => '', getResourcesDirectory: () => '', isDataDirFromRegistry: () => true, setDataDirectory: vi.fn(), setResourcesDirectory: vi.fn(),
 }))
-vi.mock('../../../src/main/platform-config-store', () => ({ platformConfigUnreadable: () => false }))
 vi.mock('../../../src/main/claude-cli-probe', () => ({ probeClaudeCli: vi.fn(async () => ({ installed: false, probe: 'PATH walk' })) }))
 vi.mock('../../../src/main/windows-path-refresh', () => ({ afterPathRefresh: vi.fn(async (check: () => Promise<unknown>) => check()) }))
 vi.mock('../../../src/main/install-folder-path', () => ({ pathHintFor: vi.fn(async () => undefined) }))
