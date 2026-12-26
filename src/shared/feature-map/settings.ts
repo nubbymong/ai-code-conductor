@@ -11,7 +11,7 @@ export const SETTINGS_FEATURES = [
     name: 'Transcripts group',
     files: [R + 'components/SettingsPage.tsx', R + 'components/settings/LogsSettings.tsx'],
     knowledge: [],
-    guide: ['settings'],
+    guide: ['kept-and-sent'],
     tour: [],
     elements: [
       { id: 'settings.transcripts-group.heading', name: 'Transcripts', anchor: { testid: 'settings-section-hover' }, kinds: ['hover'], hover: 'Logs before 2.1.3' },

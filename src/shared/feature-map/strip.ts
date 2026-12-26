@@ -11,7 +11,7 @@ export const STRIP_FEATURES = [
     name: 'Mode',
     files: [R + 'components/strip/ModeControl.tsx'],
     knowledge: [],
-    guide: ['status-line'],
+    guide: [],
     tour: [],
     harnessItems: ['mode'],
     elements: [

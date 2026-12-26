@@ -24,7 +24,7 @@ export const APP_FEATURES = [
     name: 'No key store on this computer',
     files: [R + 'components/NoKeyStoreAsk.tsx'],
     knowledge: [{ section: 'privacy', starts: 'On a Linux computer with no key store', covers: 'you save it or stop' }],
-    guide: ['kept-and-sent'],
+    guide: [],
     tour: [],
     elements: [
       { id: 'app.key-store.question', name: 'Before a secret is saved', anchor: { testid: 'no-key-store' }, kinds: ['notice'] },
@@ -36,7 +36,7 @@ export const APP_FEATURES = [
     name: 'Close the app, and Update and restart',
     files: [R + 'components/KeepRunningDialog.tsx', R + 'components/SessionChips.tsx', R + 'components/CloseSessionRow.tsx'],
     knowledge: [{ section: 'sessions', starts: 'Closing or updating with sessions open', covers: 'a chip for each running session' }],
-    guide: ['coming-back'],
+    guide: [],
     tour: [],
     elements: [
       { id: 'app.close.session-chip', name: '[data]', anchor: { testid: 'keep-running-chip' }, kinds: ['hover'], hover: '[data]' },

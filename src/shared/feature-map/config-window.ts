@@ -11,7 +11,7 @@ export const CONFIG_WINDOW_FEATURES = [
     name: 'Config editor',
     files: [R + 'ConfigEditor.tsx'],
     knowledge: [],
-    guide: ['first-config'],
+    guide: ['first-config', 'assistants'],
     tour: [],
     elements: [
       {

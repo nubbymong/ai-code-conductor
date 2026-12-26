@@ -88,7 +88,7 @@ export const SIDEBAR_FEATURES = [
         says: { table: R + 'components/sidebar/Badges.tsx#CARD_STATE_SAY', keys: { 'working': 'working', 'sleeping': 'sleeping', 'needs-you': 'waiting', 'idle': 'idle', 'ended': 'ended', 'error': 'error', 'disconnected': 'disconnected', 'watchdog-retry': 'retry', 'watchdog-gave-up': 'gaveup', 'attaching': null } },
         does: 'Where the session runs and what it is doing', hover: 'Where it runs and its state',
       },
-      { id: 'sidebar.cards.run-count', name: 'Running count', anchor: { testid: 'card-run-count' }, kinds: ['hover'], hover: 'What the session runs, by kind' },
+      { id: 'sidebar.cards.run-count', name: 'Running count', anchor: { testid: 'card-run-count' }, kinds: ['hover'], hover: 'What the session runs, by kind', explainedBy: { guide: ['dynamic-workflows'] } },
     ],
   },
   {

@@ -11,7 +11,7 @@ export const ACCOUNTS_FEATURES = [
     name: 'Launch notice',
     files: [R + 'components/settings/AccountIsolationNotice.tsx'],
     knowledge: [],
-    guide: ['accounts'],
+    guide: [],
     tour: [],
     // Among what it says: the user's own settings of the program that could not be given to the account.
     harnessItems: ['settings'],
@@ -25,7 +25,7 @@ export const ACCOUNTS_FEATURES = [
     name: 'Setup token',
     files: [R + 'components/accounts/bar/SetupTokenRow.tsx', R + 'components/accounts/bar/MachinesRow.tsx'],
     knowledge: [{ section: 'accounts', starts: 'Setup token (from 2.1.3-beta.44', covers: 'the machines it signs in' }],
-    guide: ['accounts'],
+    guide: [],
     tour: [],
     elements: [
       // Its buttons are the shared line and dialog buttons, whose own insides the scan reads as theirs.
