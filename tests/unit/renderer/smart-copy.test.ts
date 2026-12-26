@@ -9,7 +9,7 @@
  * mark `reply-drawn`; the replay must give back the recorded screen. Then rows
  * are selected with xterm's own select(), and copied as the tab's copy paths
  * copy them (lib/smartCopy.ts). The text each CLI was sent is the stand-in's
- * reply (scripts/ci/b32-capture.cjs, `F15`), so the copied text is compared
+ * reply (the capture run's stand-in, `F15`), so the copied text is compared
  * with what the agent printed.
  *
  * The rows each recording puts where (both CLIs draw the reply the same way;
@@ -28,7 +28,7 @@ import {
   CLAUDE_CODE_WRAP, SECOND_CLI_WRAP, type CopyCell, type CopyRow, type CopyTerminal, type TuiWrap,
 } from '../../../src/renderer/lib/smartCopy'
 
-// The stand-in's reply (scripts/ci/b32-capture.cjs, F15 and REPLY_F15).
+// The stand-in's reply (the capture run's, F15 and REPLY_F15).
 const PROSE = 'Get-ChildItem -Path C:\\b32\\prose\\logs -Recurse -Filter b32.log | Where-Object Length -gt 1048576 | Sort-Object -Property Length -Descending | Select-Object -First 20 -Property FullName,Length,LastWriteTime | Format-Table -AutoSize'
 const BLOCK = 'Get-ChildItem -Path C:\\b32\\block\\logs -Recurse -Filter b32.log | Where-Object Length -gt 1048576 | Sort-Object -Property Length -Descending | Select-Object -First 20 -Property FullName,Length,LastWriteTime | Format-Table -AutoSize'
 const BLOCK_TWO = 'Write-Output b32-block-line-two'

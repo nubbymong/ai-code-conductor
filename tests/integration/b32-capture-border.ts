@@ -1,6 +1,6 @@
 /**
  * Lane L18b of plan 2.1.3-beta.32: the reader of the capture
- * run's border recordings (scripts/ci/b32-capture.cjs: border-name-claude-*
+ * run's border recordings (border-name-claude-*
  * and border-rename-claude-*, Claude Code with a session name of 200
  * characters, longer than the row, set with --name and with /rename; and
  * border-fit-*, names that fit the row or only just do not, set with
@@ -16,6 +16,35 @@
 import { Terminal } from '@xterm/headless'
 import { readXtermScreen, type ScreenLine } from '../../src/renderer/components/terminal/screenRegistry'
 import { chunksOf, markAt, type Recording } from './b32-capture-lib'
+
+// The names the recordings were made with, and what was typed at the prompt (the capture run's driver set
+// them; it was removed with its CI input in 2.1.3-beta.45, so the values are kept here for the tests).
+
+/** A session name of 200 characters, longer than the row: words `nNNN` that each give the index of their `n`. */
+export const LONG_NAME = (() => {
+  let s = 'B32-HEAD'
+  for (let k = 0; k < 36; k++) s += ` n${String(s.length + 1).padStart(3, '0')}`
+  s += ' B32-TAILEND'
+  if (s.length !== 200) throw new Error(`the long session name is ${s.length} characters, not 200`)
+  return s
+})()
+
+/** How many cells short of the row each name that fits (or only just does not) is. */
+export const FIT_SHORTFALLS: readonly number[] = Object.freeze([2, 3, 4, 5, 6, 7, 8, 9, 10, 11])
+
+/** A session name of exactly `n` characters: the start of LONG_NAME, then a space, "L" and `n` in three digits,
+ *  so a row says which name it holds and whether its end was drawn. No space at either end. */
+export function fitName(n: number): string {
+  const tail = ` L${String(n).padStart(3, '0')}`
+  let head = LONG_NAME.slice(0, n - tail.length)
+  if (head.endsWith(' ')) head = `${head.slice(0, -1)}-`
+  const s = `${head}${tail}`
+  if (s.length !== n || s.trim() !== s) throw new Error(`the name of ${n} characters came out as ${JSON.stringify(s)}`)
+  return s
+}
+
+/** What the border recordings type at the prompt. */
+export const BORDER_TYPED = 'check the CI runs'
 
 /** One cell of a row: its characters, its width (2 for a wide character),
  *  and whether it is drawn dim or inverse. */

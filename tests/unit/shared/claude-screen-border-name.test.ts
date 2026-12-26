@@ -33,8 +33,7 @@
 import { describe, it, expect } from 'vitest'
 import * as fs from 'fs'
 import * as path from 'path'
-import { createRequire } from 'module'
-import { screenAtMark, topBorderOf } from '../../integration/b32-capture-border'
+import { screenAtMark, topBorderOf, LONG_NAME, BORDER_TYPED, FIT_SHORTFALLS, fitName } from '../../integration/b32-capture-border'
 import type { Recording } from '../../integration/b32-capture-lib'
 import {
   TOP_BORDER_ROW_RE,
@@ -197,25 +196,23 @@ describe('every other reader of the rule takes the long name too', () => {
 // Lane L18b: the capture runs' recordings of names near and past the row's
 // width (the long name in linux-x64-border-name/, the names that fit or only
 // just do not in linux-x64-border-fit/).
-const req = createRequire(__filename)
-const cap = req('../../../scripts/ci/b32-capture.cjs') as { LONG_NAME: string; BORDER_TYPED: string; FIT_SHORTFALLS: readonly number[]; fitName: (n: number) => string }
 const FIXTURES = path.join(__dirname, '../../fixtures/b32-capture')
 const recording = (name: string): Recording =>
   JSON.parse(fs.readFileSync(path.join(FIXTURES, name.startsWith('border-fit-') ? 'linux-x64-border-fit' : 'linux-x64-border-name', `${name}.json`), 'utf8')) as Recording
 const RECORDINGS = ['border-name-claude-80', 'border-name-claude-120', 'border-rename-claude-80', 'border-rename-claude-120']
 /** The names that fit the row or only just do not: `cols - k` characters for
- *  each k of the driver's FIT_SHORTFALLS, at 80 and 120 columns. */
-const FIT = [80, 120].flatMap((cols) => cap.FIT_SHORTFALLS.map((k) => ({ cols, k, file: `border-fit-${cols - k}-claude-${cols}`, name: cap.fitName(cols - k) })))
+ *  each k of FIT_SHORTFALLS, at 80 and 120 columns. */
+const FIT = [80, 120].flatMap((cols) => FIT_SHORTFALLS.map((k) => ({ cols, k, file: `border-fit-${cols - k}-claude-${cols}`, name: fitName(cols - k) })))
 const ELLIPSIS = '…'
 
 describe('a session name longer than the row, as Claude Code 2.1.332 drew it (capture run 48125486280, lane L18b)', () => {
   it('the name: 200 characters, letters, digits, hyphens and spaces; /rename took it whole', async () => {
-    expect(cap.LONG_NAME).toHaveLength(200)
-    expect(cap.LONG_NAME).toMatch(/^B32-HEAD( n\d{3}){36} B32-TAILEND$/)
+    expect(LONG_NAME).toHaveLength(200)
+    expect(LONG_NAME).toMatch(/^B32-HEAD( n\d{3}){36} B32-TAILEND$/)
     for (const name of RECORDINGS.filter((n) => n.includes('rename'))) {
       const screen = (await screenAtMark(recording(name), 'ready-empty'))!
       const answer = screen.rows.map((r) => r.text.trim()).join(' ').replace(/\s+/g, ' ')
-      expect(answer, name).toContain(`Session renamed to: ${cap.LONG_NAME}`)
+      expect(answer, name).toContain(`Session renamed to: ${LONG_NAME}`)
     }
   })
 
@@ -228,15 +225,15 @@ describe('a session name longer than the row, as Claude Code 2.1.332 drew it (ca
         // The replay is the screen the driver kept at that mark.
         expect(screen.rows.map((r) => r.text)).toEqual(screen.kept.map((r) => r.replace(/\s+$/, '')))
         const top = topBorderOf(screen)!
-        expect(top.text).toBe(` ${cap.LONG_NAME.slice(0, rec.cols - 4)}${ELLIPSIS} ${H}`)
-        expect(top.text).toBe(S.cutTopBorder(cap.LONG_NAME, rec.cols))
+        expect(top.text).toBe(` ${LONG_NAME.slice(0, rec.cols - 4)}${ELLIPSIS} ${H}`)
+        expect(top.text).toBe(S.cutTopBorder(LONG_NAME, rec.cols))
         expect(top.cells.map((c) => c.ch).join('')).toBe(top.text)
         expect(top.cells).toHaveLength(rec.cols)
         expect(top.cells.every((c) => c.width === 1)).toBe(true)
         expect({ leading: top.leadingRules, trailing: top.trailingRules }).toEqual({ leading: 0, trailing: 1 })
         expect(TOP_BORDER_ROW_RE.test(top.text)).toBe(true)
         expect(screen.rows[top.at + 2].text).toBe(H.repeat(rec.cols))
-        expect(readClaudeScreenWhy(screen.rows)).toMatchObject({ screen: 'ready', text: mark === 'ready-empty' ? '' : cap.BORDER_TYPED, why: null })
+        expect(readClaudeScreenWhy(screen.rows)).toMatchObject({ screen: 'ready', text: mark === 'ready-empty' ? '' : BORDER_TYPED, why: null })
       })
     }
   }
@@ -252,12 +249,12 @@ describe('a session name longer than the row, as Claude Code 2.1.332 drew it (ca
 
 describe('names that fit the row or only just do not, as Claude Code 2.1.332 drew them (capture run 48139820044, lane L18b\'s review)', () => {
   it('the names: cols - 2 to cols - 11 characters at 80 and 120 columns, each ending in its own length, no space at either end; one recording each', () => {
-    expect([...cap.FIT_SHORTFALLS]).toEqual([2, 3, 4, 5, 6, 7, 8, 9, 10, 11])
+    expect([...FIT_SHORTFALLS]).toEqual([2, 3, 4, 5, 6, 7, 8, 9, 10, 11])
     for (const f of FIT) {
       expect(f.name, f.file).toHaveLength(f.cols - f.k)
       expect(f.name.trim(), f.file).toBe(f.name)
       expect(f.name.endsWith(` L${String(f.cols - f.k).padStart(3, '0')}`), f.file).toBe(true)
-      expect(cap.LONG_NAME.startsWith(f.name.slice(0, -6)), f.file).toBe(true)
+      expect(LONG_NAME.startsWith(f.name.slice(0, -6)), f.file).toBe(true)
     }
     const kept = fs.readdirSync(path.join(FIXTURES, 'linux-x64-border-fit')).filter((n) => n.startsWith('border-fit-')).sort()
     expect(kept).toEqual(FIT.map((f) => `${f.file}.json`).sort())
@@ -282,7 +279,7 @@ describe('names that fit the row or only just do not, as Claude Code 2.1.332 dre
         expect({ leading: top.leadingRules, trailing: top.trailingRules }).toEqual({ leading: Math.max(f.k - 3, 0), trailing: 1 })
         expect(TOP_BORDER_ROW_RE.test(top.text)).toBe(true)
         expect(screen.rows[top.at + 2].text).toBe(H.repeat(f.cols))
-        expect(readClaudeScreenWhy(screen.rows)).toMatchObject({ screen: 'ready', text: mark === 'ready-empty' ? '' : cap.BORDER_TYPED, why: null })
+        expect(readClaudeScreenWhy(screen.rows)).toMatchObject({ screen: 'ready', text: mark === 'ready-empty' ? '' : BORDER_TYPED, why: null })
       })
     }
   }
@@ -320,7 +317,7 @@ describe('the owner\'s footer under a long name (the beta.31 screenshot of 2026-
 })
 
 describe('rows L18b first refused that Claude Code draws (capture run 48139820044)', () => {
-  const name = cap.LONG_NAME
+  const name = LONG_NAME
   const W = 120
   const theBorder = (what: string, top: string): void => {
     it(`${what}: the top border, and the ready prompt under it`, () => {
@@ -335,7 +332,7 @@ describe('rows L18b first refused that Claude Code draws (capture run 4813982004
 })
 
 describe('the border keeps its own shape at a name near or past the row\'s width (lane L18b)', () => {
-  const name = cap.LONG_NAME
+  const name = LONG_NAME
   const W = 120
   const cut = `${name.slice(0, W - 4)}${ELLIPSIS}`
   /** A piece of the name, with no space at either end (a space there would
@@ -395,7 +392,7 @@ describe('the border keeps its own shape at a name near or past the row\'s width
 })
 
 describe('every other reader of the rule takes the measured border too (lane L18b)', () => {
-  const name = cap.LONG_NAME
+  const name = LONG_NAME
   const screen = texts(S.namedBorderScreen(name, 120, S.cutTopBorder(name, 120)))
   const AT = promptRowOf(screen)
   const CUT_TOP = screen[AT - 1]
