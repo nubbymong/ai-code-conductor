@@ -143,11 +143,29 @@ describe('a known issue says what happens and what to do, briefly', () => {
   const WAY_OUT = new RegExp(`(?:(?:^|[.;:]\\s+)(?:then\\s+)?(?:(?:if|on|when|after|before|for|with|to|in|without)\\b[^.;:]*?,\\s+)?|,\\s+(?:and|or|then|so)\\s+|\\b(?:until you|you can|or)\\s+)(?:${VERBS})\\b`, 'i')
   // The Codex usage lane's words: its way out is the last sentence, Refresh reads that account now.
   const NO_WAY_OUT = ['A Codex usage figure moves only when Codex reports one.']
+  // The first sentence says what happens, so a way out is read from the sentences after it: a word of
+  // the fault ("until that command or turn ends") is no action. These say theirs in the first one.
+  const WAY_OUT_IN_FIRST = [
+    'On Windows, give a Claude config its folder',
+    'If you ran a test build, a session it left running',
+    'The Machines page shown after an update',
+    'With a screen reader or the keyboard',
+  ]
+  const sentences = (p: string) => p.split(/(?<=[.!?])\s+/)
+  const saidLater = (p: string) => sentences(p).slice(1).some((s) => WAY_OUT.test(s))
   it('each says what to do, but the ones named', () => {
     const none = paragraphs('known-issues')
-      .filter((p) => !WAY_OUT.test(p) && !NO_WAY_OUT.some((o) => p.startsWith(o)))
+      .filter((p) => ![...NO_WAY_OUT, ...WAY_OUT_IN_FIRST].some((o) => p.startsWith(o)) && !saidLater(p))
       .map((p) => p.slice(0, 80))
     expect(none).toEqual([])
+  })
+  it('each one named for its first sentence says it there, and in no later one', () => {
+    for (const o of WAY_OUT_IN_FIRST) {
+      const found = paragraphs('known-issues').filter((p) => p.startsWith(o))
+      expect(found, o).toHaveLength(1)
+      expect(WAY_OUT.test(sentences(found[0])[0]), o).toBe(true)
+      expect(saidLater(found[0]), o).toBe(false)
+    }
   })
   it('the setup token entry says what is not tried and the way back to a sign-in on the machine', () => {
     const p = paragraphs('known-issues').find((x) => x.startsWith('Setup token'))
