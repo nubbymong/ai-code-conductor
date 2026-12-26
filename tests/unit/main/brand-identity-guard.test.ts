@@ -667,6 +667,11 @@ describe("the installer's own icon", () => {
   })
 })
 
+/** Every place `src` sets a user agent header, with the value it sets. */
+function userAgentSets(src: string): string[] {
+  return [...src.matchAll(/['"]user-agent['"]\s*:\s*([^,}\n]+)/gi)].map((m) => m[1].trim())
+}
+
 describe('the name the app gives itself in a request', () => {
   const root = join(__dirname, '../../..')
   const read = (rel: string): string => readFileSync(join(root, rel), 'utf-8').split('\r\n').join('\n')
@@ -676,7 +681,7 @@ describe('the name the app gives itself in a request', () => {
   it('every user agent the app sets in src/main is made from REQUEST_NAME, and there is no other', () => {
     const found = sources().flatMap((file) => {
       const src = read(file)
-      return [...src.matchAll(/['"]user-agent['"]\s*:\s*([^,}\n]+)/gi)].map((m) => ({ file, src, value: m[1].trim() }))
+      return userAgentSets(src).map((value) => ({ file, src, value }))
     })
     // The updater's two, the GitHub features' five, the model list, the three update-note reads and the two Claude usage reads.
     expect(found.length).toBeGreaterThanOrEqual(13)
@@ -684,6 +689,13 @@ describe('the name the app gives itself in a request', () => {
       || (value === 'UA' && /^const UA = REQUEST_NAME$/m.test(src))
       || (value === 'requestAgent()' && /^const requestAgent = .*REQUEST_NAME/m.test(src))
     expect(found.filter((f) => !made(f)).map((f) => `${f.file}: ${f.value}`)).toEqual([])
+  })
+
+  it('sees a user agent set as a header member, with setHeader and by index, and not one that is only read', () => {
+    expect(userAgentSets("const h = { 'User-Agent': 'a', Accept: 'b' }")).toEqual(["'a'"])
+    expect(userAgentSets("req.setHeader('User-Agent', 'b')\nrequest.setHeader(\n  'user-agent', requestAgent());")).toEqual(["'b'", 'requestAgent()'])
+    expect(userAgentSets("headers['User-Agent'] = 'c'\nheaders[\"user-agent\"] = REQUEST_NAME;")).toEqual(["'c'", 'REQUEST_NAME'])
+    expect(userAgentSets("const ua = req.headers['user-agent']\nif (req.headers['user-agent'] === 'x') return\nif (h['User-Agent'] !== y) return")).toEqual([])
   })
 
   it('the name is AI-Dev-Conductor, the shown name written for a header', () => {
