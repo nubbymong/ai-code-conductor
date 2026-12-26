@@ -12,7 +12,7 @@
 //
 // Which assistant runs it is Ask Conductor's own rule (`assistant`); nothing
 // here names one.
-import * as fs from 'node:fs'
+import { mkdtemp, rm } from 'node:fs/promises'
 import * as path from 'node:path'
 import type { ProviderId } from '../../shared/providers'
 import type { AccountsService, ProviderReviewOperations, ReviewRunResult } from '../providers/core'
@@ -94,7 +94,8 @@ export function createAskAnswers(deps: AskAnswerDeps): AskAnswers {
       if (!prepared.ok) return failed(LAUNCH_REASON[prepared.code] ?? 'no-answer')
       release = () => prepared.lease.release()
       if (stop.signal.aborted) return failed('cancelled')
-      folder = fs.mkdtempSync(path.join(deps.tmp, FOLDER_PREFIX))
+      folder = await mkdtemp(path.join(deps.tmp, FOLDER_PREFIX))
+      if (stop.signal.aborted) return failed('cancelled')
       const out: ReviewRunResult = await review.run({
         executable: prepared.executable,
         // No git walks up out of the folder, and none stops to ask for anything.
@@ -115,12 +116,13 @@ export function createAskAnswers(deps: AskAnswerDeps): AskAnswers {
       return failed('no-answer')
     } finally {
       clearTimeout(deadline)
-      const letGo = () => {
+      const letGo = async (): Promise<void> => {
         try { release?.() } catch { /* a release never replaces the result */ }
-        try { if (folder) fs.rmSync(folder, { recursive: true, force: true, maxRetries: 3 }) } catch { /* left in the system's temp folder */ }
+        // One that cannot be removed is left in the system's temp folder.
+        if (folder) await rm(folder, { recursive: true, force: true, maxRetries: 3 }).catch(() => {})
       }
       if (kill) void kill.then(letGo, letGo)
-      else letGo()
+      else await letGo()
     }
   }
 

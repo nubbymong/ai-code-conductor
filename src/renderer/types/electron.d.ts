@@ -1084,6 +1084,13 @@ export interface ElectronAPI {
      *  read-only app_state tool (shared/ask-app-state.ts); true when main kept it. */
     publishState: (state: import('../../shared/ask-app-state').AskAppState) => Promise<boolean>
   }
+  /** 2.1.3-beta.45 (GUIDE45): a question about the app, answered where it was
+   *  asked: one at a time, nothing kept (main ask-conductor/answer.ts). */
+  ask: {
+    answer: (question: string) => Promise<import('../../shared/ask-answer').AskAnswer>
+    /** Ends the question being answered, with everything it started. */
+    cancel: () => Promise<boolean>
+  }
   tokenomics: {
     summary: (filter?: import('../../shared/types').TkSummaryFilter) => Promise<import('../../shared/types').TkSummary | null>
     sessions: (query?: import('../../shared/types').TkSessionsQuery) => Promise<import('../../shared/types').TkSessionsPage>
