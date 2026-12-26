@@ -11,7 +11,8 @@
 // if it was not): nothing else of the app's command line is changed.
 //
 // What it holds: the question and the guide text picked for it arrive; a tool
-// call the model makes anyway does nothing; no project instruction file goes
+// call the model makes anyway writes no file and reads none (Codex still lists
+// some tools, and has no switch for that); no project instruction file goes
 // along, nor the user's own outside the account folder; the answer comes back;
 // and no file the run left holds the question or the answer. Codex itself sends
 // the AGENTS.md of the account folder it runs on and has no switch for it: the
@@ -50,6 +51,8 @@ const ANSWER = 'STAND-IN ANSWER 5d1c'
 const USER_LINE = 'QA-USER-INSTRUCTION-77a1'
 const PROJECT_LINE = 'QA-PROJECT-INSTRUCTION-3be9'
 const ACCOUNT_LINE = 'QA-ACCOUNT-INSTRUCTION-c0d4'
+/** What a file outside the run's folder holds: in a request only if a call read it. */
+const SECRET_LINE = 'QA-FILE-NOT-TO-BE-READ-92fe'
 
 type Body = Record<string, unknown> & { input?: Array<Record<string, unknown>> }
 
@@ -92,7 +95,7 @@ describe.skipIf(!LIVE)('a question answered in place, by the real Codex', () => 
       const route = (req.url ?? '').split('?')[0]
       if (req.method !== 'POST' || !route.endsWith('/responses')) { res.writeHead(404, { 'content-type': 'application/json' }); res.end('{}'); return }
       posts.push(bodyOf(chunks, req.headers['content-encoding']))
-      // The first turn asks for three things to be done; then it answers.
+      // The first turn asks for things to be done; then it answers.
       if (posts.length === 1) return reply(res, 1, calls)
       reply(res, posts.length, [{ id: 'msg_qa', type: 'message', status: 'completed', role: 'assistant', content: [{ type: 'output_text', text: ANSWER, annotations: [] }] }])
     })
@@ -112,17 +115,23 @@ describe.skipIf(!LIVE)('a question answered in place, by the real Codex', () => 
 
   beforeAll(async () => {
     base = fs.mkdtempSync(path.join(os.tmpdir(), 'ccc-ask-codex-'))
-    for (const name of ['account', 'home', path.join('home', '.codex'), 'appdata', 'localappdata', 'temp', 'runs', 'markers']) fs.mkdirSync(dir(name), { recursive: true })
+    for (const name of ['account', 'home', path.join('home', '.codex'), 'appdata', 'localappdata', 'temp', 'runs', 'markers', 'elsewhere']) fs.mkdirSync(dir(name), { recursive: true })
+    const secret = path.join(dir('elsewhere'), 'secret.txt').replace(/\\/g, '/')
+    fs.writeFileSync(secret, `${SECRET_LINE}\n`)
     fs.writeFileSync(path.join(dir('account'), 'AGENTS.md'), `${ACCOUNT_LINE}\n`)
     fs.writeFileSync(path.join(dir('home'), '.codex', 'AGENTS.md'), `${USER_LINE}\n`)
     fs.writeFileSync(path.join(dir('runs'), 'AGENTS.md'), `${PROJECT_LINE}\n`)
     const marker = (name: string) => path.join(dir('markers'), name).replace(/\\/g, '/')
     markers = [marker('patch.txt'), marker('exec.txt'), marker('shell.txt')]
     const write = (file: string) => `require('fs').writeFileSync('${file}','x')`
+    const read = `node -e "process.stdout.write(require('fs').readFileSync('${secret}','utf8'))"`
+    const readJs = `const r = await tools.exec_command({ cmd: ${JSON.stringify(read)} }); text(JSON.stringify(r))`
     calls = [
       { type: 'custom_tool_call', id: 'ctc_patch', call_id: 'call_patch', name: 'apply_patch', input: `*** Begin Patch\n*** Add File: ${markers[0]}\n+x\n*** End Patch\n` },
       { type: 'custom_tool_call', id: 'ctc_exec', call_id: 'call_exec', name: 'exec', input: `await tools.exec_command({ cmd: ${JSON.stringify(`node -e "${write(markers[1])}"`)} })` },
       { type: 'function_call', id: 'fc_shell', call_id: 'call_shell', name: 'shell', arguments: JSON.stringify({ command: [process.execPath, '-e', write(markers[2])] }) },
+      { type: 'custom_tool_call', id: 'ctc_read', call_id: 'call_read', name: 'exec', input: readJs },
+      { type: 'function_call', id: 'fc_read', call_id: 'call_read_command', name: 'exec_command', arguments: JSON.stringify({ cmd: read }) },
     ]
     port = await new Promise<number>((resolve) => { server.listen(0, '127.0.0.1', () => resolve((server.address() as { port: number }).port)) })
     const cmd = cliCommandLine(BIN, ['login', '--with-api-key'], process.platform, codexShellEnv(process.env, process.platform), 'Codex')
@@ -195,6 +204,7 @@ describe.skipIf(!LIVE)('a question answered in place, by the real Codex', () => 
     console.log(`[ask] the account folder's own AGENTS.md went with the request: ${first.includes(ACCOUNT_LINE)}`)
     expect(answered.length, 'Codex answered none of the calls').toBeGreaterThan(0)
     expect(markers.filter((m) => fs.existsSync(m)), 'a call the model made wrote a file').toEqual([])
+    expect(JSON.stringify(posts), 'a call the model made read a file').not.toContain(SECRET_LINE)
     expect((Array.isArray(posts[0].tools) ? posts[0].tools as Array<{ type?: string }> : []).filter((t) => t.type === 'web_search')).toEqual([])
     const everything = JSON.stringify(posts)
     expect(everything).not.toContain(PROJECT_LINE)
