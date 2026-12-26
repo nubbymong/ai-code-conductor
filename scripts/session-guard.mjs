@@ -24,7 +24,7 @@
 //
 // Escape hatch: CCC_SESSION_GUARD=off disables the hook's blocking.
 //
-// Under CCC (AI Code Conductor), CCC_SESSION_WORKTREE names the directory the
+// Under the app (CCC), CCC_SESSION_WORKTREE names the directory the
 // app has designated for THIS session's worktree -- the one path the Agent
 // Canvas will serve, so a mockup written there is renderable by htmlPath
 // (ADR-016). `claim` creates the worktree there, or adopts the one an earlier

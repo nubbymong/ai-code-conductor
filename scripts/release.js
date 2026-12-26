@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Claude Command Center Release Script (workflow-dispatch edition)
+ * AI Dev Conductor release script (workflow-dispatch edition)
  *
  * Unified release pipeline. Local script does fast checks + version bump + push,
  * then dispatches the GitHub Actions workflow for the canonical dual-platform
@@ -355,7 +355,7 @@ const TOTAL_STEPS = 9
 let exitCode = 0
 
 const channel = await pickChannel()
-header(`Claude Command Center Beta\n  Release channel: ${channel.toUpperCase()}`)
+header(`AI Dev Conductor Beta\n  Release channel: ${channel.toUpperCase()}`)
 
 // --- Pre-release reminder (must be acknowledged) ---
 console.log('')
