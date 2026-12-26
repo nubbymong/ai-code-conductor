@@ -227,7 +227,7 @@ describe('App.tsx wires the R6/R7 helpers', () => {
     // starts TRUE (startup is unsettled) and is cleared only once the load
     // POSITIVELY resolves -- never in the catch.
     expect(APP, 'restoreUnsettledRef initialised true').toContain('const restoreUnsettledRef = useRef(true)')
-    const go = async (returned: unknown, throws = false, atOnce = false, live: ReadonlySet<string> | null = null) => {
+    const go = async (returned: unknown, throws = false, atOnce = false, live: ReadonlySet<string> | null = null, updateNow: { again: boolean } | null = null) => {
       const load = vi.fn(async () => { if (throws) throw new Error('synthetic load failure'); return returned })
       const loadSavedStateAtStartup = vi.fn(async (deps: { load: () => Promise<unknown> }) => { const r = await deps.load(); return r })
       const setPendingRestore = vi.fn()
@@ -241,7 +241,7 @@ describe('App.tsx wires the R6/R7 helpers', () => {
       // with the tabs main kept live after a crash (`live`), and main told at
       // this load which tabs come back (its own cases are in
       // session-persistence-crash-restore.test.ts).
-      const restorePlanAtStart = vi.fn(async (s: unknown, _v: string) => ({ offer: atOnce ? { ...(s as object), unmarked: true } : s, atOnce, live: live ?? null, stopped: live ? new Set(['stopped-1']) : null }))
+      const restorePlanAtStart = vi.fn(async (s: unknown, _v: string, _u: boolean) => ({ offer: atOnce ? { ...(s as object), unmarked: true } : s, atOnce, live: live ?? null, stopped: live ? new Set(['stopped-1']) : null }))
       // The mark is used up by this start, whatever the offer (its own cases
       // are in restore-after-update.test.tsx).
       const dropUpdateMarkOnDisk = vi.fn(async () => {})
@@ -250,7 +250,7 @@ describe('App.tsx wires the R6/R7 helpers', () => {
       const restoreUnsettledRef = { current: true } // as the component initialises it
       const fn = run<() => Promise<void>>(`async () => { ${stmt} }`, {
         loadSavedStateAtStartup, setPendingRestore, setRestoreAtOnce, setLiveAtOnce, restorePlanAtStart, dropUpdateMarkOnDisk, crashStoppedRef, __APP_VERSION__: '2.1.3-beta.28',
-        setRestoreTally, setUpdateSessions, restoreUnsettledRef, console,
+        setRestoreTally, setUpdateSessions, restoreUnsettledRef, updateNow, console,
         useCommandBarStore: { getState: () => ({ reconcile }) }, useSessionStore: { getState: () => ({ sessions: [] }) },
         useDetachedRemotesStore: { getState: () => ({ entries: REGISTRY }) },
         window: { electronAPI: { session: { load } } },
@@ -266,7 +266,12 @@ describe('App.tsx wires the R6/R7 helpers', () => {
     expect(withCards.loadSavedStateAtStartup).toHaveBeenCalledTimes(1)
     expect(withCards.load).toHaveBeenCalledTimes(1)
     expect(withCards.setPendingRestore).toHaveBeenCalledWith(saved)
-    expect(withCards.restorePlanAtStart).toHaveBeenCalledWith(saved, '2.1.3-beta.28')
+    expect(withCards.restorePlanAtStart).toHaveBeenCalledWith(saved, '2.1.3-beta.28', false)
+    // 2.1.3-beta.45: the start after an update says so, and the sessions that ran come back with nothing asked; a start that only
+    // shows the page again is an ordinary one.
+    expect((await go(saved, false, false, null, { again: false })).restorePlanAtStart).toHaveBeenCalledWith(saved, '2.1.3-beta.28', true)
+    expect((await go(saved, false, false, null, { again: true })).restorePlanAtStart).toHaveBeenCalledWith(saved, '2.1.3-beta.28', false)
+    expect(APP).toContain('setUpdateRun(updateNow)')
     expect(withCards.setRestoreAtOnce).toHaveBeenCalledWith(false)
     expect(withCards.setLiveAtOnce).toHaveBeenCalledWith(null)
     expect(withCards.dropUpdateMarkOnDisk).toHaveBeenCalledWith(saved, saved)
