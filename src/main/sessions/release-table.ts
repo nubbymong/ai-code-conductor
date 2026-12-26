@@ -120,7 +120,7 @@ export const RELEASE_ROWS = [
   { row: 'telemetry', block: 'cleanup' },
   /** A turn's pending idle mark goes with the run it was for (P3.10 Q1), with the approval and the open call. Held:
    *  the attention source says so where it sets each (attention-source.ts routeAttentionEvent). The kill a spawn opens
-   *  with leaves it: whether the spawn's process is a new run is known only once it runs (letGoAtNewRun). */
+   *  with leaves it where the start may go on with the same session (goesOn); letGoAtNewRun lets go where it did not. */
   { row: 'idleMarks', block: 'cleanup', held: true },
   /** The windows the status line script last read for a local tab, kept to be drawn under its live figures (PARI42
    *  D24): they are the run's, an account's, so the next run of the id (a Restart, a Switch account) starts without
@@ -370,12 +370,17 @@ export function walkRunEnd<E extends { readonly id: string; readonly leaves?: He
   }
 }
 
-/** A spawn's process runs. What the tab waited on (idleMarks) is let go of here when the process is a new run: not one
- *  the spawn took over (an app update kept it running), nor one it came back to on another machine (the session helper
- *  there keeps it). The same session goes on in both, so what it asked and the mark its last turn armed stay. */
-export function letGoAtNewRun(tabId: string, tookOver: boolean, start: { readonly ssh?: unknown; readonly remoteVia?: string } | undefined): void {
-  if (tookOver || (start?.ssh !== undefined && start.remoteVia === 'helper')) return
-  walkRow('idleMarks', () => letGo('idleMarks', tabId))
+/** Whether a start goes on with the session before it, rather than starting a new one: a session kept for this tab, to
+ *  be taken over or already taken over (`keptOrTaken`: an app update kept it running), or one on another machine that it
+ *  comes back to (the session helper there keeps it). What that session asked, and the mark its last turn armed, stay. */
+export function goesOn(keptOrTaken: boolean, start: { readonly ssh?: unknown; readonly remoteVia?: string } | undefined): boolean {
+  return keptOrTaken || (start?.ssh !== undefined && start.remoteVia === 'helper')
+}
+
+/** A spawn's process runs: where it goes on with no session after all (a take-over that was refused), what the tab
+ *  waited on (idleMarks), which the spawn's own kill left, is let go of now. */
+export function letGoAtNewRun(tabId: string, tookOver: boolean, start: Parameters<typeof goesOn>[1]): void {
+  if (!goesOn(tookOver, start)) walkRow('idleMarks', () => letGo('idleMarks', tabId))
 }
 
 /** The cleanup block alone, in its order, once: the session's end walks it

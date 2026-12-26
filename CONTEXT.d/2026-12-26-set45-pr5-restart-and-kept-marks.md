@@ -26,11 +26,12 @@ restart walk waits for the idle card after Restart again.
 Public issue 906, a take-over after an app update let go of what the session
 waited on. Every spawn opens with a kill of what it replaces, and that walk let
 go of the armed waiting mark, the questions and the open calls, also when the
-spawn then took over the session the update had kept. The kill now leaves them
-(release table row idleMarks) and letGoAtNewRun lets go once the spawn's
-process runs as a new run: not one it took over, nor one it came back to on
-another machine. A Restart, a close and a new launch let go as before. No
-condition names an assistant; a plain terminal waits on nothing of this kind.
+spawn then took over the session the update had kept. Where the start goes on
+with that session (kept for the tab's take-over, or on another machine whose
+helper keeps it), the kill now leaves them (release table row idleMarks), and
+letGoAtNewRun lets go where the take-over was refused. A Restart, a close and a
+new launch let go as before. No condition names an assistant; a plain terminal
+waits on nothing of this kind.
 
 A Left running card whose saved config now points elsewhere. For a session the
 session helper keeps, its dialog named a tmux command that ends nothing there,
@@ -47,8 +48,9 @@ add no channel and no input.
 src/main/pty-manager.ts (on the live SSH matrix's path list): changed are the
 start's mark (spawn options, the pending start, the adopted run, the session's
 end and the parked and cancelled ends), the exit senders moved to
-sessions/exit-notice.ts, the spawn's own kill leaving one release row, and the
-call that lets go of it after the adoption. The SSH branch, the sentinel
+sessions/exit-notice.ts, the spawn's own kill leaving one release row where the
+start goes on with its session, and the call that lets go of it after the
+adoption. The SSH branch, the sentinel
 parsers and the status line routing did not change. The line cap came down.
 
 ### Lines for the beta.45 entry

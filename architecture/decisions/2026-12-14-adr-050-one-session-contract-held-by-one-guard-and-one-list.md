@@ -3,11 +3,11 @@
 - Status: Accepted (part of the approved beta.38 scope plan: the unified
   session's last step, S2.10). Built by the S2.10 lane.
 - Date: 2026-12-14
-- Changed: 2026-12-26 (#906): the kill a spawn opens with leaves the held row
-  `idleMarks` (`walkRunEnd`, `end.leaves`). `letGoAtNewRun` lets go of it once
-  the spawn's process runs, unless the spawn took the session over (an app
-  update kept it running) or came back to one another machine's helper keeps:
-  the same session goes on, so what it waits on stays.
+- Changed: 2026-12-26 (#906): where a start goes on with the session before it
+  (`goesOn`: one an app update kept for the tab's take-over, or one another
+  machine's helper keeps), its own kill leaves the held row `idleMarks`
+  (`walkRunEnd`, `end.leaves`), so what that session waits on stays.
+  `letGoAtNewRun` lets go of the row where the start went on with none.
 - Related: ADR-009 (adversarial review; tabled to the round before stable),
   ADR-030 (the pty-manager.ts line cap), ADR-045 (the harness contract),
   ADR-046 (one remote path), ADR-048 (a held agent session outlives the app),

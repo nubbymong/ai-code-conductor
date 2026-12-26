@@ -72,7 +72,7 @@ import { emitDeferredSpawnFailure, sendSessionExit, writeDeferredSpawnFailureRea
 export { emitDeferredSpawnFailure, writeDeferredSpawnFailureReason }
 import { walkingEnd, adoptRun, clearPendingStart, currentRun, currentRuns, dropRun, dropSpawnClaims, awaitedEndOf, indexedOf, indexedSessions, isCurrent, keyHeldByNewer, spawnSeq, takeKey, isLiveOrStarting, markRestart, openSession, runFolders, setIndexed, setNotIndexed, setRunFolder, pendingStart, pendingStarts, closeSessionKeys, runningIds, setAccount, holdProfile, takeProfileHold, setPendingStart, takeRestart, beginLaunch, sayLaunch, type LaunchOwnFacts, type ParkedEnd, type PendingStart, type Run, type RunInput } from './sessions/session-directory'
 import { repeatOf } from './sessions/run-input'
-import { letGoAtNewRun, walkCleanup, walkRunEnd, walkSessionEnd, type CleanupCalls, type RunEndCalls, type SessionEndCalls } from './sessions/release-table'
+import { goesOn, letGoAtNewRun, walkCleanup, walkRunEnd, walkSessionEnd, type CleanupCalls, type RunEndCalls, type SessionEndCalls } from './sessions/release-table'
 import { questionScreenKey } from './question-watch'
 import { armSessionExit, awaitRunEnded, checkWhenGone, closeWhenGone, confirmEndAtGrace, EXIT_GRACE_MS, holdRunFolder, letGoOfRunKeys, onQuitGone, releaseLeaseWhenGone, sessionEndedBeforeExit } from './sessions/process-gone'
 import { setLaunchBindingPorts, lifecycleCore, noteLaunchProvider, mintCodexHooks, keepCodexHooks, bindCodexLease, bindCodexPane, bindLoggingRun, unbindLaunchFiles, unbindLaunchProvider, unbindLaunchTelemetry, unbindLaunchRegistrations, takeOverKeptLaunch, removeFailedLaunchFiles, keepServedToken, keptForItsTab, releaseRunFiles, releaseRunToken, type KeptSessionTakenOver } from './sessions/launch-bindings'
@@ -1413,7 +1413,7 @@ function spawnPtyResolved(
   // Claude non-shell, non-SSH sessions. Kept (the Claude Code tab slot) AFTER
   // killPty (whose cleanup row lets go of it), so a fresh capture survives its own kill.
   const capturedResumeTarget = captureResumeTarget(sessionId, !options?.ssh && !options?.shellOnly && (options?.provider ?? 'claude') === 'claude')
-  killPty(sessionId, { leaves: 'idleMarks' }) // what the tab waits on goes only where a new run starts (letGoAtNewRun, below)
+  killPty(sessionId, goesOn(keptForItsTab(sessionId), options) ? { leaves: 'idleMarks' } : {}) // a session that goes on keeps what it waits on
   openSession(sessionId) // S2.6 H1: before this spawn acquires anything; its keys are claimed in the record's key table
 
   if (capturedResumeTarget) {
@@ -1912,7 +1912,7 @@ function spawnPtyResolved(
   const launchAgent = options?.provider ?? 'claude'
   run = adoptRun(sessionId, { ptyProcess, window: win, agent: options?.shellOnly ? null : launchAgent, appStartedCli: localLaunch !== null, startMark: options?.startMark, ...(signInPtyProvider !== null ? { signInProvider: signInPtyProvider } : {}) }, launchWriteScheduled)
   if (!takenOver) dropResumeAtFreshStart(sessionId, options) // a new conversation: the old one is let go of now a process runs, not while the start was held
-  letGoAtNewRun(sessionId, takenOver !== null, options) // and what the tab waited on, where this process is a new run
+  letGoAtNewRun(sessionId, takenOver !== null, options) // and what the tab waited on, where this process went on with none
   const exiting = run // S2.6 H3: its exit point armed first; a throw before the live mark ends it as `failed`, then the session
   try {
     armSessionExit(exiting, (exitCode) => runExited(exiting, exitCode))
