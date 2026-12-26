@@ -3631,8 +3631,10 @@ describe('ci.yml: the real app on the windows-x64 entry (plan 2.1.3-beta.30, ste
     const door = read('src/main/ipc/pty-handlers.ts')
     // Lane L7 part 2f's fix round: the shared rule for a config that names Windows, the door's
     // earlier rule widened for any other (usualPathUserNameProblem), asked with the folder's.
-    expect(door).toContain("const user = usualPathUserNameProblem(s.username, s.remoteOs === 'windows')")
-    expect(door).toContain("if (user) ctx.addIssue({ code: 'custom', path: ['username'], message: `username has invalid characters: ${user}` })")
+    expect(door).toContain('for (const issue of sshDoorIssues(s)) ctx.addIssue(')
+    const rule = read('src/shared/remote-names.ts')
+    expect(rule).toContain('const user = usualPathUserNameProblem(s.username, windows)')
+    expect(rule).toContain("if (user) issues.push({ path: 'username', message: `username has invalid characters: ${user}` })")
     expect(door).not.toContain("username: z.string().min(1).regex(sshFieldRe, 'username has invalid characters')")
     for (const name of ['aicc-std', 'aicc sp', "aicc O'Brien", 'aicc-\u00e9l\u00e9ve', 'aicc-prof', 'aicc darcy']) {
       for (const remoteOs of [undefined, 'windows'] as const) {
