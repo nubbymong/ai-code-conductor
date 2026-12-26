@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-26T13:56:01.370Z",
-  "head": "473ef1d4a429c3d3d089bb1e32a78ce9883414c7",
-  "tree": "e878c9ffd9516b789c2d9a04a4c4391b298ec9d1",
+  "generatedAt": "2026-12-26T14:29:37.061Z",
+  "head": "ebb9324af3d6820428a0760ae4cf84907eb68d3a",
+  "tree": "1c224f3a0a2116ce4fa62c7a7b150b755e39d8e7",
   "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -10803,7 +10803,7 @@
         "P10",
         "P13"
       ],
-      "lineCount": 10
+      "lineCount": 11
     },
     {
       "path": "tests/unit/renderer/setup-help.test.tsx",
