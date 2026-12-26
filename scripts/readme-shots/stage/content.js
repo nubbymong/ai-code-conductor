@@ -26,15 +26,12 @@ const ACCOUNTS = [
     buckets: { session: 4, weekly: 55, model: 91 }, sessionResetsInMin: 288, weeklyResetsInDays: 4.6 },
 ]
 
-// ── Workspace: sections → groups → configs ─────────────────────────────────
-// Sections and groups are separate files (config-sections.json / config-groups.json).
-const SECTIONS = [
-  { id: 'sec-platform', name: 'Platform' },
-  { id: 'sec-web', name: 'Website' },
-  { id: 'sec-data', name: 'Data' },
-]
+// ── Workspace: groups → configs ────────────────────────────────────────────
 const GROUPS = [
-  { id: 'grp-core', name: 'Core services', collapsed: false, sectionId: 'sec-platform' },
+  { id: 'grp-core', name: 'Core services', collapsed: false },
+  { id: 'grp-platform', name: 'Platform', collapsed: false },
+  { id: 'grp-web', name: 'Website', collapsed: false },
+  { id: 'grp-data', name: 'Data', collapsed: false },
 ]
 
 // Colours are Catppuccin Mocha; identityColorKey is the app's own key set.
@@ -46,22 +43,22 @@ const CONFIGS = [
     sessionType: 'local', provider: 'claude', groupId: 'grp-core', profileKey: 'sam',
     claudeOptions: { model: 'opus', effortLevel: 'high', permissionMode: 'acceptEdits', loggingEnabled: true, agentIds: [] } },
   { id: 'cfg-infra', label: 'infra', workingDirectory: 'C:\\dev\\platform\\infra', color: '#94e2d5', identityColorKey: 'periwinkle',
-    sessionType: 'local', provider: 'claude', shellOnly: true, sectionId: 'sec-platform',
+    sessionType: 'local', provider: 'claude', shellOnly: true, groupId: 'grp-platform',
     terminalOptions: { command: '', args: '', elevated: false } },
   { id: 'cfg-store', label: 'storefront', workingDirectory: 'C:\\dev\\web\\storefront', color: '#cba6f7', identityColorKey: 'mauve',
-    sessionType: 'local', provider: 'claude', pinned: true, sectionId: 'sec-web', profileKey: 'alex',
+    sessionType: 'local', provider: 'claude', pinned: true, groupId: 'grp-web', profileKey: 'alex',
     claudeOptions: { model: 'fable', effortLevel: 'max', permissionMode: 'acceptEdits', loggingEnabled: true, agentIds: [] } },
   { id: 'cfg-docs', label: 'docs-site', workingDirectory: 'C:\\dev\\web\\docs-site', color: '#f5c2e7', identityColorKey: 'pink',
-    sessionType: 'local', provider: 'codex', sectionId: 'sec-web', codexAccountKey: 'website',
+    sessionType: 'local', provider: 'codex', groupId: 'grp-web', codexAccountKey: 'website',
     codexOptions: { model: 'gpt-5.5', reasoningEffort: 'high', permissionsPreset: 'standard' } },
   { id: 'cfg-pipe', label: 'pipeline', workingDirectory: 'C:\\dev\\data\\pipeline', color: '#a6e3a1', identityColorKey: 'violet',
-    sessionType: 'local', provider: 'claude', sectionId: 'sec-data', profileKey: 'jordan',
+    sessionType: 'local', provider: 'claude', groupId: 'grp-data', profileKey: 'jordan',
     claudeOptions: { model: 'opus', effortLevel: 'max', permissionMode: 'acceptEdits', loggingEnabled: true, agentIds: [] } },
   { id: 'cfg-wh', label: 'warehouse', workingDirectory: '/home/deploy/warehouse', color: '#fab387', identityColorKey: 'plum',
-    sessionType: 'ssh', provider: 'claude', sectionId: 'sec-data', profileKey: 'jordan',
+    sessionType: 'ssh', provider: 'claude', groupId: 'grp-data', profileKey: 'jordan',
     sshConfig: { host: 'build-box', port: 22, username: 'deploy', remotePath: '/home/deploy/warehouse', hasPassword: false, detachable: true, remoteOs: 'auto', postCommand: '', dockerContainer: '' },
     claudeOptions: { model: 'opus', effortLevel: 'high', permissionMode: 'acceptEdits', loggingEnabled: true, agentIds: [] } },
-  // loose (no section, no group) — the divider row sits above these
+  // loose (no group) — the divider row sits above these
   { id: 'cfg-notes', label: 'notes', workingDirectory: 'C:\\dev\\notes', color: '#f9e2af', identityColorKey: 'indigo',
     sessionType: 'local', provider: 'claude', profileKey: 'alex',
     claudeOptions: { model: 'sonnet', effortLevel: 'medium', permissionMode: 'acceptEdits', loggingEnabled: true, agentIds: [] } },
@@ -648,6 +645,6 @@ function statusFor(session, nowMs, homeDir, drift) {
 
 module.exports = {
   DAY, HOUR, MIN,
-  ACCOUNTS, SECTIONS, GROUPS, CONFIGS, SESSIONS, ACTIVE_SESSION_ID,
+  ACCOUNTS, GROUPS, CONFIGS, SESSIONS, ACTIVE_SESSION_ID,
   SCENARIOS, CODEX, CODEX_ACCOUNTS, CODEX_MEMORIES, history, CODEX_HISTORY, CODEX_LOG_RUNS, MEMORY, PAD_TITLES, INSIGHTS, CODEX_INSIGHTS, CANVAS, canvasHtml, statusFor,
 }

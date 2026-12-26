@@ -5,11 +5,6 @@
 //   CCC_STAGE_ROOT=<root> node seed.js --app-version 2.1.1-beta.2   stage everything (app closed)
 //   CCC_STAGE_ROOT=<root> node seed.js --restore                    undo it (and the C:\dev projects)
 //
-// --helper-terminals also switches on "Plain terminals through the session
-// helper" (Settings, General), so the restored Terminal only tab (infra) starts
-// inside the session helper and the Machines page lists it. The Feature Guide
-// run uses it; the README run does not.
-//
 // --dom-terminals turns the terminal's GPU rendering off (Settings, Terminal),
 // so xterm draws with its DOM renderer. For a run started from SSH: the app is
 // then in session 0, where the WebGL renderer draws the terminal text in a sans
@@ -49,7 +44,6 @@ const argv = process.argv.slice(2)
 const flag = (name) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : undefined }
 const RESTORE = argv.includes('--restore')
 const APP_VERSION = flag('--app-version') || '2.1.0-beta.15'
-const HELPER_TERMINALS = argv.includes('--helper-terminals')
 const DOM_TERMINALS = argv.includes('--dom-terminals')
 
 // The guard, before anything else touches the file system (exit 2, fail closed).
@@ -227,7 +221,6 @@ function seedConfig() {
   })
   writeJson(`${CONFIG}/configs.json`, configs)
   writeJson(`${CONFIG}/config-groups.json`, C.GROUPS)
-  writeJson(`${CONFIG}/config-sections.json`, C.SECTIONS)
 
   const sessions = C.SESSIONS.map((s) => {
     const c = cfg(s.configKey)
@@ -276,8 +269,6 @@ function seedConfig() {
     statusLineEnabled: true, conductorToolsEnabled: true, codexEnabled: true, sentinelEnabled: false,
     githubAiUsageEnabled: false, theme: 'dark', hooksEnabled: true,
     defaultModel: 'fable', configPanelPinned: true,
-    // 2.1.3-beta.6: off unless --helper-terminals (the Machines image).
-    plainTerminalsThroughHelper: HELPER_TERMINALS,
     // --dom-terminals: GPU rendering off. gpuDefaultOnMigrated keeps the app's
     // one-time default-on migration from turning it back on.
     terminal: { ...(settings.terminal || {}), gpuRendering: !DOM_TERMINALS },

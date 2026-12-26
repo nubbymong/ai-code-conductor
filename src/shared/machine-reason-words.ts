@@ -68,7 +68,6 @@ export const MACHINE_REASON_CODES = Object.freeze([
   'no-answer',
   // 2.1.3-beta.42 (MACP41 stage 8): the Machines page's Copy command, where the clipboard refuses.
   'not-copied',
-  'helper-off',
   'resumes-in-tab',
   'app-updating',
   'refused',
@@ -172,9 +171,9 @@ export const MACHINE_REASON_WORDS: Readonly<Record<MachineReasonCode, MachineRea
   'self-test-no-answer': { place: 'software', row: 'Self-test', line: 'No answer' },
   // The failed checks' names follow as data.
   'self-test-failed': { place: 'software', row: 'Self-test', line: 'Failed', withData: true },
-  // HELPER_SENTENCES.selfTestOff and selfTestUnavailable,
-  // MACHINES_OFF_SELF_TEST (ipc/machines-handlers.ts). The action is not
-  // offered while the helper is off.
+  // HELPER_SENTENCES.selfTestUnavailable, MACHINES_NOT_READY_SELF_TEST
+  // (ipc/machines-handlers.ts). The action is not offered while the helper is
+  // not running.
   'self-test-not-available': { place: 'software', row: 'Self-test', line: 'Not available' },
   // HELPER_SENTENCES.notHeld, MACHINES_BAD_ID.
   'not-held': { place: 'action', line: 'No longer held' },
@@ -185,9 +184,6 @@ export const MACHINE_REASON_WORDS: Readonly<Record<MachineReasonCode, MachineRea
   'no-answer': { place: 'action', line: 'No answer' },
   // The page's Copy command, where the clipboard refuses or the window has none (renderer only; main never sends it).
   'not-copied': { place: 'action', line: 'Not copied' },
-  // HELPER_SENTENCES.offNothingToEnd and offNothingToReattach,
-  // MACHINES_OFF_END and MACHINES_OFF_REATTACH.
-  'helper-off': { place: 'action', line: 'Helper is off' },
   // HELPER_SENTENCES.agentNotReattached.
   'resumes-in-tab': { place: 'action', line: 'Resumes in its own tab' },
   // HELPER_SENTENCES.updating (the app's own update).
@@ -356,7 +352,6 @@ export function reasonDataText(text: unknown): string {
  */
 export const HELPER_STATE_WORDS: Readonly<Record<HelperState, string>> = Object.freeze({
   ready: 'Ready',
-  off: 'Off',
   'not-installed': 'Not installed',
   starting: 'Starting',
   failed: 'Failed',
@@ -377,7 +372,6 @@ export const MACHINE_CONTEXT_WORDS: readonly string[] = Object.freeze(['All', 'R
 export const MACHINE_ACTIONS = Object.freeze({
   refresh: 'Refresh',
   check: 'Check',
-  openSettings: 'Open Settings',
   addMachine: 'Add a machine',
   goToTab: 'Go to tab',
   reattach: 'Re-attach',
@@ -472,7 +466,7 @@ export function signOutQuestion(account: string): string {
  * A new word goes in this table, never inline in the page.
  */
 export type SetupNeedId =
-  | 'mac.connect' | 'mac.stay-awake' | 'mac.image-paste' | 'mac.hooks' | 'mac.containers'
+  | 'mac.connect' | 'mac.stay-awake' | 'mac.image-paste' | 'mac.paste-asks' | 'mac.hooks' | 'mac.containers'
   | 'windows.connect' | 'windows.connect-key' | 'windows.keep' | 'windows.stay-awake' | 'windows.hooks' | 'windows.containers'
   | 'linux.keep' | 'linux.stay-awake' | 'linux.containers'
 
@@ -531,6 +525,16 @@ export const MACHINE_SETUP_WORDS: Readonly<Record<SetupNeedId, SetupWords>> = fr
     places: [
       { path: ["Mac's own screen", 'Sign in'] },
       { lead: 'After a restart', path: ['System Settings', 'Users & Groups', 'Automatically log in as'], hover: 'Not with FileVault on, on a managed Mac, or with an Apple Account password' },
+    ],
+  },
+  // 2.1.3-beta.44: what macOS asks on the Mac's own screen before a paste.
+  'mac.paste-asks': {
+    name: 'Image paste',
+    hover: 'Image paste and Snap',
+    state: 'macOS may ask',
+    places: [
+      { lead: 'If macOS asks, accept it on that Mac', path: ['On its own screen, or through Screen Sharing'] },
+      { lead: 'The setting on that Mac', path: ['System Settings', 'Privacy and Security', 'Paste from Other Apps'] },
     ],
   },
   'mac.hooks': { name: 'Status line and hooks' },

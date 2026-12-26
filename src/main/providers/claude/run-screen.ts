@@ -225,9 +225,11 @@ export async function claudePromptRefusal(sessionId: string, typing: RunScreenTy
  * Code's prompt box is up (claudePromptRefusal); otherwise nothing is typed
  * and the answer says why.
  */
-async function sendClaudePrompt(sessionId: string, text: string, opts: { enterDelayMs: number }, typing: RunScreenTyping): Promise<PromptButtonResult> {
+async function sendClaudePrompt(sessionId: string, text: string, opts: { enterDelayMs: number; stillWanted?: (writing?: boolean) => boolean }, typing: RunScreenTyping): Promise<PromptButtonResult> {
   const refusal = await claudePromptRefusal(sessionId, typing, true)
   if (refusal) return refusal
+  // Taken back while its prompt was read: nothing is typed.
+  if (opts.stillWanted?.(true) === false) return { outcome: 'not-sent', reason: 'session-gone' }
   const data = `${typing.leave}${text}`
   typing.write(data)
   await typing.settled(data, opts.enterDelayMs)
@@ -516,7 +518,7 @@ export async function pasteClaudeClipboard(key: string, sentence: string | null,
       }
       if (deps.seen) deps.seen.unsure = true
       // A sentence still owed, and the user sent nothing themselves: the stop is said.
-      return { outcome: sentence !== null && !sent ? 'sentence-not-sent' : 'placeholder' }
+      return { outcome: sentence !== null && !sent ? 'sentence-not-sent' : 'placeholder', unsure: true }
     }
   }
   if (sentence === null) return { outcome: 'placeholder' }

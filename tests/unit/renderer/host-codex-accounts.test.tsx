@@ -28,6 +28,7 @@ import type { AccountsSnapshot } from '../../../src/shared/providers/accounts-vi
 
 const { composeRendererProviders } = await import('../../../src/renderer/providers')
 const { default: MachinesPage } = await import('../../../src/renderer/components/MachinesPage')
+const { endHush, openSwitchMenu, useSwitchMenuStore } = await import('../../../src/renderer/components/switch-account/switchMenuStore')
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
 const { useConfigStore } = await import('../../../src/renderer/stores/configStore')
 const { useAccountProfilesStore } = await import('../../../src/renderer/stores/accountProfilesStore')
@@ -119,7 +120,9 @@ const codexTab = (over: Record<string, unknown> = {}) => ({
 })
 
 beforeEach(() => {
+  endHush()
   resetHostAccountsStore()
+  useSwitchMenuStore.getState().close()
   useAccountProfilesStore.setState({ profiles: [{ id: 'p1', name: 'Claude work', accountEmail: 'w@x.io', active: true } as never] })
   useProviderAccountsStore.setState({ snapshot: SNAPSHOT } as never)
   useConfigStore.setState({ configs: [{ id: 'cfg-rocky', label: 'Rocky', workingDirectory: '', color: '#fff', sessionType: 'ssh', sshConfig: { ...SSH } } as never] })
@@ -281,8 +284,8 @@ describe('Codex\'s own words on every surface where a Codex account signs in on 
     expect(document.body.textContent).not.toMatch(/Remote Control|device sign-in/)
   })
 
-  // 2.1.3-beta.33: the notice is the Switch Account dialog,
-  // with no sentence; its Sign in runs Codex's own sign-in on that machine.
+  // The notice is the one Switch account list, with no sentence; its Sign in
+  // runs Codex's own sign-in on that machine.
   it('the not-signed-in notice of a Codex session: the Codex accounts, Sign in runs Codex\'s own sign-in there; no Remote Control, no Claude Code account', async () => {
     useHostAccountsStore.setState({ machines: [ROCKY as never] })
     useHostAccountsStore.getState().setAccounts({ machines: [CLAUDE_READ, CODEX_READ] })
@@ -291,15 +294,23 @@ describe('Codex\'s own words on every surface where a Codex account signs in on 
     await mount(<HostSignInNotice />)
     await act(async () => { switchHelperTabAccount(tab as never, SPARE, vi.fn(() => true)) })
     await settle()
-    const dialog = byId('switch-account-dialog')
+    const dialog = byId('switch-list')
     expect(dialog).not.toBeNull()
     expect(byId(`switch-row-${WORK}`)?.getAttribute('aria-current')).toBe('true')
     expect(byId('switch-row-p1')).toBeNull()
     expect(dialog!.textContent).not.toMatch(/Remote Control|Claude/)
+    // Past the moment presses are ignored for as the list appears.
+    const later = Date.now() + 1000
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(later)
     await press(byId(`switch-row-${SPARE}-action`))
+    clock.mockRestore()
     const signIn = useSessionStore.getState().sessions.find((s) => s.remoteAccountSignIn)
     expect(signIn).toMatchObject({ provider: 'codex', providerAccountId: SPARE })
     expect(useHostAccountsStore.getState().waiting[0]).toMatchObject({ sessionId: 'tab-1', profileId: SPARE, mode: 'switch' })
+    // The list has gone; opened again, the row reads Signing in.
+    expect(byId('switch-list')).toBeNull()
+    await act(async () => { openSwitchMenu('tab-1', 'strip', null, false) })
+    await settle()
     expect(byId(`switch-row-${SPARE}-action`)?.textContent).toBe('Signing in')
   })
 
@@ -319,5 +330,34 @@ describe('Codex\'s own words on every surface where a Codex account signs in on 
     expect(byId('machines-remove-question-line')?.textContent).toBe('Unreachable: its helper stays there')
     expect(byId('machines-remove-question-confirm')?.textContent).toBe('Remove anyway')
     expect(document.body.textContent).not.toMatch(/chatgpt\.com|claude\.ai/)
+  })
+})
+
+describe('a Sign in the list started on a machine for a Codex tab', () => {
+  it('once it ends signed in there, the tab goes on to that account by itself', async () => {
+    useHostAccountsStore.setState({ machines: [ROCKY as never] })
+    useHostAccountsStore.getState().setAccounts({ machines: [CLAUDE_READ, CODEX_READ] })
+    let notify: (n: unknown) => void = () => {}
+    const signedIn = { ...CODEX_READ, accounts: [CODEX_READ.accounts[0], { ...CODEX_READ.accounts[1], state: 'signed-in-here' as const }] }
+    install()
+    remote.onAccountNotice = vi.fn((cb: (n: unknown) => void) => { notify = cb; return () => {} })
+    remote.endTab = vi.fn(async () => ({ ok: true, message: 'Ended.' }))
+    Object.assign((window as any).electronAPI, { session: { save: vi.fn(async () => ({ ok: true })) }, pty: { kill: vi.fn() } })
+    useSessionStore.setState({ sessions: [codexTab({ remoteVia: 'helper', remoteDid: DID, sshConfig: { ...SSH } }) as never], activeSessionId: 'tab-1' })
+    await mount(<HostSignInNotice />)
+    await act(async () => { openSwitchMenu('tab-1', 'strip', null, false) })
+    await settle()
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 1000)
+    await press(byId(`switch-row-${SPARE}-action`))
+    clock.mockRestore()
+    const signIn = useSessionStore.getState().sessions.find((s) => s.remoteAccountSignIn)!
+    expect(useHostAccountsStore.getState().waiting).toMatchObject([{ sessionId: 'tab-1', signInTabId: signIn.id, did: DID, profileId: SPARE, mode: 'pick' }])
+    // Main reads the machine before it says the sign-in ended.
+    await act(async () => { useHostAccountsStore.getState().applyAccounts(signedIn) })
+    remote.accounts.mockResolvedValue({ machines: [CLAUDE_READ, signedIn] })
+    await act(async () => { notify({ kind: 'sign-in-ended', sessionId: signIn.id, did: DID, profileId: SPARE, state: 'signed-in-here' }) })
+    await settle()
+    expect(useHostAccountsStore.getState().waiting).toEqual([])
+    expect(useSessionStore.getState().getSession('tab-1')?.providerAccountId).toBe(SPARE)
   })
 })

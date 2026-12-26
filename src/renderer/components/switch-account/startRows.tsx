@@ -71,7 +71,7 @@ export function startGroups(accounts: readonly StartAccount[], rows: readonly Sw
     now: 0,
   }).map((r, n) => ({ ...r, colourKey: colourOf.get(r.id) ?? r.colourKey, order: after + n }))
   const byId = new Map([...listed, ...alone.map((r) => [r.id, r] as const)])
-  return switchGroups(accounts.map((a) => byId.get(a.id)!), false).map((g) => ({ id: g.id, rows: g.rows.map(startRow) }))
+  return switchGroups(accounts.map((a) => byId.get(a.id)!)).map((g) => ({ id: g.id, rows: g.rows.map(startRow) }))
 }
 
 /** One account's row: its dot, its name and role, `mark` (the shortcut's

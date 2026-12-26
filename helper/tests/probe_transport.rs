@@ -623,6 +623,130 @@ fn list_removes_records_whose_holder_is_gone_and_skips_unreadable_ones() {
     let _ = fs::remove_dir_all(&store_dir);
 }
 
+/// `launch` asking for the usual end, as the app asks for a plain terminal.
+fn with_usual_end(launch: Value) -> Value {
+    match launch {
+        Value::Obj(mut members) => {
+            members.push(("usualEnd".to_string(), Value::Bool(true)));
+            Value::Obj(members)
+        }
+        other => other,
+    }
+}
+
+/// Has the fake CLI start a program that leaves the terminal; its process id.
+fn left_running(app: &mut App) -> u32 {
+    app.type_line(if cfg!(windows) { "spawn-own-console" } else { "spawn-own-group" });
+    app.wait_text("grandchild: ");
+    let until = Instant::now() + WAIT;
+    loop {
+        let all = app.text();
+        let rest = &all[all.find("grandchild: ").expect("the line") + "grandchild: ".len()..];
+        let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
+        if !digits.is_empty() && rest.len() > digits.len() {
+            return digits.parse().expect("a process id");
+        }
+        assert!(app.pump(until), "no whole process id after grandchild: {all:?}");
+    }
+}
+
+/// Ends a process from outside, that one alone.
+fn end_process(pid: u32) {
+    #[cfg(unix)]
+    let _ = Command::new("/bin/kill").args(["-9", &pid.to_string()]).status();
+    #[cfg(windows)]
+    let _ = Command::new("taskkill").args(["/F", "/PID", &pid.to_string()]).output();
+    assert!(gone(pid, WAIT), "process {pid} could not be ended");
+}
+
+/// The console hosts that are children of `parent`, as the process list has
+/// them now.
+#[cfg(windows)]
+fn console_hosts_of(parent: u32) -> Vec<u32> {
+    use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS};
+    let mut found = Vec::new();
+    unsafe {
+        let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if snap == INVALID_HANDLE_VALUE {
+            panic!("the process list could not be read");
+        }
+        let mut entry: PROCESSENTRY32W = std::mem::zeroed();
+        entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
+        let mut more = Process32FirstW(snap, &mut entry) != 0;
+        while more {
+            let len = entry.szExeFile.iter().position(|c| *c == 0).unwrap_or(entry.szExeFile.len());
+            if entry.th32ParentProcessID == parent && String::from_utf16_lossy(&entry.szExeFile[..len]).eq_ignore_ascii_case("conhost.exe") {
+                found.push(entry.th32ProcessID);
+            }
+            more = Process32NextW(snap, &mut entry) != 0;
+        }
+        CloseHandle(snap);
+    }
+    found
+}
+
+/// A plain terminal's holder (`usualEnd`, 2.1.3-beta.44) leaves nothing of
+/// its own once its terminal is over, neither a process, a console host nor
+/// a record, while a program that left the terminal runs on.
+#[test]
+fn a_usual_end_leaves_nothing_of_the_holders_own_behind() {
+    let _serial = one_at_a_time();
+    let store_dir = temp_dir("store-usual");
+    let work = temp_dir("work-usual");
+    let sid = "probe-usual-1";
+    let rec = hold(&store_dir, sid, 60);
+    let mut app = App::connect(&rec, true);
+    let id = app.id();
+    expect_t(&app.call(with_usual_end(launch_msg(id, FAKE, &work))), "term.launched");
+    let id = app.id();
+    expect_t(&app.call(msg("term.attach", id, vec![("from", Value::uint(0))])), "term.attached");
+    app.wait_text("FAKE-CLI READY");
+    let left = left_running(&mut app);
+    app.type_line("exit 0");
+    app.event("term.exit");
+    let id = app.id();
+    expect_t(&app.call(msg("term.end", id, vec![])), "term.ended");
+    assert!(gone(rec.pid, WAIT), "the holder outlived term.end");
+    assert!(list(&store_dir).sessions.iter().all(|r| r.session != sid), "the session's record outlived its end");
+    #[cfg(windows)]
+    {
+        let until = Instant::now() + WAIT;
+        while !console_hosts_of(rec.pid).is_empty() {
+            assert!(Instant::now() < until, "the holder left a console host behind");
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+    assert!(pids::alive(left), "a program that had left the terminal was ended with it");
+    end_process(left);
+    let _ = fs::remove_dir_all(&store_dir);
+    let _ = fs::remove_dir_all(&work);
+}
+
+/// A plain terminal's holder that is itself ended takes nothing with it that
+/// the app's own end would leave the usual way: a program that had left the
+/// terminal runs on.
+#[test]
+fn a_usual_end_holder_that_is_killed_leaves_what_left_the_terminal() {
+    let _serial = one_at_a_time();
+    let store_dir = temp_dir("store-usual-kill");
+    let work = temp_dir("work-usual-kill");
+    let rec = hold(&store_dir, "probe-usual-2", 60);
+    let mut app = App::connect(&rec, true);
+    let id = app.id();
+    expect_t(&app.call(with_usual_end(launch_msg(id, FAKE, &work))), "term.launched");
+    let id = app.id();
+    expect_t(&app.call(msg("term.attach", id, vec![("from", Value::uint(0))])), "term.attached");
+    app.wait_text("FAKE-CLI READY");
+    let left = left_running(&mut app);
+    end_process(rec.pid);
+    std::thread::sleep(Duration::from_secs(2));
+    assert!(pids::alive(left), "a program that had left the terminal ended with its holder");
+    end_process(left);
+    let _ = fs::remove_dir_all(&store_dir);
+    let _ = fs::remove_dir_all(&work);
+}
+
 #[test]
 fn a_second_holder_for_a_live_session_is_refused() {
     let _serial = one_at_a_time();
@@ -1704,4 +1828,30 @@ fn the_command_line_refuses_what_it_does_not_know() {
         assert!(!ran.ok, "{args:?} was accepted");
         assert!(!Path::new("x").exists(), "{args:?} made a store");
     }
+}
+
+/// The detached start waits for this line rather than for its next look at
+/// the record: a holder asked to say it is ready writes it once its record is
+/// there.
+#[test]
+fn a_holder_asked_to_say_it_is_ready_does_so_once_its_record_is_written() {
+    let _serial = one_at_a_time();
+    let store_dir = temp_dir("store-ready");
+    let arg = store_dir.to_string_lossy().into_owned();
+    let mut child = Command::new(HELPER)
+        .args(["hold", "--announce", "--store", arg.as_str(), "--session", "probe-ready-1", "--away", "1"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("the holder starts");
+    let mut said = [0u8; 11];
+    let read = child.stderr.take().expect("its standard error").read_exact(&mut said);
+    let recorded = store::read(&store_dir, "probe-ready-1").is_some();
+    let _ = child.kill();
+    let _ = child.wait();
+    read.expect("the line");
+    assert_eq!(&said, b"AICC-READY\n");
+    assert!(recorded, "the line came before the record");
+    let _ = fs::remove_dir_all(&store_dir);
 }

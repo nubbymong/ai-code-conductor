@@ -51,26 +51,28 @@ export function Question({ action, name, confirm, onConfirm, onKeep, line, more,
               {more && <span className="text-[11px] leading-4" style={{ color: 'var(--text-muted)' }} data-testid={testId ? `${testId}-more` : undefined}>{more}</span>}
             </span>
           )}
-      <span className="flex-1" />
-      <button
-        type="button"
-        onClick={onConfirm}
-        className="h-6 px-2.5 rounded-[6px] text-[12px] font-semibold focus-ring"
-        style={{ background: 'var(--status-danger)', color: 'var(--text-on-brand)' }}
-        data-testid={testId ? `${testId}-confirm` : undefined}
-      >
-        {confirm}
-      </button>
-      <button
-        ref={keep}
-        type="button"
-        onClick={onKeep}
-        className="h-6 px-2.5 rounded-[6px] text-[12px] font-medium focus-ring"
-        style={{ background: 'var(--surface-overlay)', color: 'var(--text-secondary)' }}
-        data-testid={testId ? `${testId}-keep` : undefined}
-      >
-        {MACHINE_ACTIONS.keepIt}
-      </button>
+      {/* The two buttons stay in one row, at the right, however long the words are. */}
+      <span className="ml-auto flex items-center gap-2">
+        <button
+          type="button"
+          onClick={onConfirm}
+          className="h-6 px-2.5 rounded-[6px] text-[12px] font-semibold focus-ring"
+          style={{ background: 'var(--status-danger)', color: 'var(--text-on-brand)' }}
+          data-testid={testId ? `${testId}-confirm` : undefined}
+        >
+          {confirm}
+        </button>
+        <button
+          ref={keep}
+          type="button"
+          onClick={onKeep}
+          className="h-6 px-2.5 rounded-[6px] text-[12px] font-medium focus-ring"
+          style={{ background: 'var(--surface-overlay)', color: 'var(--text-secondary)' }}
+          data-testid={testId ? `${testId}-keep` : undefined}
+        >
+          {MACHINE_ACTIONS.keepIt}
+        </button>
+      </span>
     </div>
   )
 }

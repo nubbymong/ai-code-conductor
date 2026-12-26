@@ -8,7 +8,7 @@ import {
 import { redactHookPayload } from './hook-payload-redactor'
 import { boundPayloadForFeed } from './bound-feed-payload'
 import { IPC } from '../../shared/ipc-channels'
-import { hookEventSignal } from '../../shared/hook-types'
+import { hookEventSignal, runningReadingOf } from '../../shared/hook-types'
 import type {
   HookEvent,
   HookEventKind,
@@ -756,6 +756,10 @@ export function feedEntryOf(sessionId: string, eventName: string, parsed: Record
       ? (parsed.payload as Record<string, unknown>)
       : (parsed as Record<string, unknown>)
 
+  // What is still running is read from the whole payload: the bounded one below
+  // can lose the list (a long command in it).
+  const running = runningReadingOf(event, rawPayload, agentId)
+
   let redacted: Record<string, unknown>
   try {
     redacted = redactHookPayload(rawPayload)
@@ -768,6 +772,7 @@ export function feedEntryOf(sessionId: string, eventName: string, parsed: Record
     event,
     toolName,
     ...(agentId !== undefined ? { agentId } : {}),
+    ...(running ? { running } : {}),
     // Summary is built from the FULL redacted payload (so it stays accurate),
     // THEN the payload is bounded to ~8 KiB: what crosses the utilityProcess
     // transport (structured-cloned) and what the consumers in main are handed.

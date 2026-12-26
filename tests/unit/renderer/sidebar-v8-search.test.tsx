@@ -2,8 +2,8 @@
 // 2.1.3-beta.33 lane SB: the sidebar's search, as the approved "Sidebar and
 // title bar" mockup v8 draws it (canvas 5b62f2d2c19a90a247b94b0e, .t-search
 // and .t-sug). It is there ONLY while the list holds more than the panel can
-// show: a live measure of the list (scrollHeight against clientHeight), never
-// a count of its rows. It names up to six matches under the field, best
+// show: a live measure of the list (ListEdges, scrollHeight against
+// clientHeight), never a count of its rows. It names up to six matches under the field, best
 // first; Up and Down walk them, Enter or a click goes to one, Escape clears.
 // In Saved, going brings the entry into view, lit, with the focus on it; in
 // Running it opens the session. It dims what does not match: nothing moves.
@@ -11,6 +11,7 @@ import React from 'react'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
+import { fakeResizeObservers, type FakeResizeObservers } from '../../helpers/fake-resize-observer'
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
 const settings: any = { configPanelPinned: false, theme: 'dark', keyboardShortcuts: undefined }
@@ -35,7 +36,7 @@ vi.mock('../../../src/renderer/components/ConfigEditor', () => ({ default: () =>
 
 const { default: Sidebar } = await import('../../../src/renderer/components/Sidebar')
 const { default: SidebarSearch } = await import('../../../src/renderer/components/sidebar/SidebarSearch')
-const { matchRank, suggestionsFor, listOverflows, SUGGEST_MAX } = await import('../../../src/renderer/components/sidebar/listSearch')
+const { matchRank, suggestionsFor, SUGGEST_MAX } = await import('../../../src/renderer/components/sidebar/listSearch')
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
 const { useConfigStore } = await import('../../../src/renderer/stores/configStore')
 
@@ -70,13 +71,6 @@ describe('the pure rules (listSearch.ts)', () => {
     expect(got.map((s) => s.name)).toEqual(['api one', 'api two', 'apis', 'api 3', 'api 4', 'my api'])
     expect(got[5].at).toBe(3)
     expect(suggestionsFor(items, '')).toEqual([])
-  })
-
-  it('a list overflows when its rows are taller than its box, by more than a pixel', () => {
-    expect(listOverflows({ scrollHeight: 400, clientHeight: 300 })).toBe(true)
-    expect(listOverflows({ scrollHeight: 301, clientHeight: 300 })).toBe(false)
-    expect(listOverflows({ scrollHeight: 302, clientHeight: 300 })).toBe(true)
-    expect(listOverflows(null)).toBe(false)
   })
 })
 
@@ -157,16 +151,16 @@ describe('the field and its suggestions (SidebarSearch)', () => {
 })
 
 describe('in the sidebar: present only while the list overflows (mockup v8)', () => {
-  let container: HTMLDivElement; let root: Root
+  let container: HTMLDivElement; let root: Root; let observers: FakeResizeObservers
   beforeEach(() => {
     vi.useFakeTimers()
+    observers = fakeResizeObservers()
     container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container)
     Object.defineProperty(HTMLElement.prototype, 'scrollHeight', { configurable: true, get() { return sizes.get(this)?.scroll ?? 0 } })
     Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get() { return sizes.get(this)?.client ?? 0 } })
     useSessionStore.setState({ sessions: [], activeSessionId: null })
     useConfigStore.setState({
       groups: [{ id: 'home', name: 'Home', collapsed: true }],
-      sections: [],
       configs: [cfg('c1', { groupId: 'home', label: 'alpha one' }), cfg('c2', { label: 'beta' }), cfg('c3', { label: 'alpha three' })],
     } as any)
   })
@@ -174,6 +168,7 @@ describe('in the sidebar: present only while the list overflows (mockup v8)', ()
     act(() => root.unmount()); container.remove()
     if (realScroll) Object.defineProperty(HTMLElement.prototype, 'scrollHeight', realScroll)
     if (realClient) Object.defineProperty(HTMLElement.prototype, 'clientHeight', realClient)
+    observers.restore()
     vi.useRealTimers()
   })
   const side = () => container.querySelector('[data-testid="sidebar"]') as HTMLElement
@@ -184,22 +179,23 @@ describe('in the sidebar: present only while the list overflows (mockup v8)', ()
   })
   const render = () => act(() => root.render(React.createElement(Sidebar, { currentView: 'sessions', onViewChange: () => {} } as any)))
   const saved = () => act(() => { (container.querySelector('[data-testid="panel-tab-saved"]') as HTMLButtonElement).click() })
-  const settle = () => act(() => { vi.advanceTimersByTime(100) })
+  /** The list's size changed, as its ResizeObserver tells it. */
+  const resize = () => act(() => { observers.fire() })
 
   it('a list that fits has no search; the same list grown past its box has one, measured again on a resize', () => {
     render(); saved()
     const list = container.querySelector('[data-testid="saved-list"]') as HTMLElement
     measureAs(list, 200, 400)
-    act(() => { window.dispatchEvent(new Event('resize')) }); settle()
+    resize()
     expect(side().hasAttribute('data-search')).toBe(false)
     expect(container.querySelector('[data-testid="sidebar-search"]')!.hasAttribute('inert')).toBe(true)
     // Three rows either way: it is the measure that counts, not how many.
     measureAs(list, 600, 400)
-    act(() => { window.dispatchEvent(new Event('resize')) }); settle()
+    resize()
     expect(side().hasAttribute('data-search')).toBe(true)
     expect(container.querySelector('[data-testid="sidebar-search"]')!.hasAttribute('inert')).toBe(false)
     measureAs(list, 400, 400)
-    act(() => { window.dispatchEvent(new Event('resize')) }); settle()
+    resize()
     expect(side().hasAttribute('data-search')).toBe(false)
   })
 
@@ -208,10 +204,10 @@ describe('in the sidebar: present only while the list overflows (mockup v8)', ()
     render(); saved()
     const list = container.querySelector('[data-testid="saved-list"]') as HTMLElement
     measureAs(list, 600, 400)
-    act(() => { window.dispatchEvent(new Event('resize')) }); settle()
+    resize()
     type('alpha')
     measureAs(list, 300, 400)
-    act(() => { window.dispatchEvent(new Event('resize')) }); settle()
+    resize()
     expect(side().hasAttribute('data-search')).toBe(true)
     const rows = [...container.querySelectorAll('[data-testid="saved-tab"] [data-config-id]')] as HTMLElement[]
     expect(rows.map((r) => r.getAttribute('data-config-id'))).toEqual(['c1', 'c2', 'c3'])
@@ -222,7 +218,7 @@ describe('in the sidebar: present only while the list overflows (mockup v8)', ()
     render(); saved()
     const list = container.querySelector('[data-testid="saved-list"]') as HTMLElement
     measureAs(list, 600, 400)
-    act(() => { window.dispatchEvent(new Event('resize')) }); settle()
+    resize()
     act(() => { input().focus() })
     type('alpha o')
     act(() => { input().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })) })
@@ -240,7 +236,7 @@ describe('in the sidebar: present only while the list overflows (mockup v8)', ()
     render()
     const list = container.querySelector('[data-testid="running-list"]') as HTMLElement
     measureAs(list, 600, 400)
-    act(() => { window.dispatchEvent(new Event('resize')) }); settle()
+    resize()
     expect(side().hasAttribute('data-search')).toBe(true)
     act(() => { input().focus() })
     type('web')
@@ -252,7 +248,7 @@ describe('in the sidebar: present only while the list overflows (mockup v8)', ()
     render(); saved()
     const list = container.querySelector('[data-testid="saved-list"]') as HTMLElement
     measureAs(list, 600, 400)
-    act(() => { window.dispatchEvent(new Event('resize')) }); settle()
+    resize()
     type('alpha')
     act(() => { (container.querySelector('[data-testid="panel-tab-running"]') as HTMLButtonElement).click() })
     expect(input().value).toBe('')

@@ -86,7 +86,7 @@ describe('the 2.1.3-beta.28 changelog entry', () => {
     // through an update waits 30 minutes on Windows (manager.ts
     // AGENT_AWAY_SECS); only one a version before 2.1.3-beta.38 started still
     // has the terminals' two minutes, and its tab resumes if it ends.
-    expect(flat(section('known-issues'))).toContain('With Claude Code and Codex sessions through the session helper on, a Claude Code or Codex session the helper keeps through an app update waits 30 minutes; one that a version before 2.1.3-beta.38 started waits the same two minutes, and if it ends, its tab resumes its conversation in a new session.')
+    expect(flat(section('known-issues'))).toContain('A Claude Code or Codex session the helper keeps through an app update waits 30 minutes; one that a version before 2.1.3-beta.38 started waits the same two minutes, and if it ends, its tab resumes its conversation in a new session.')
     // 2.1.3-beta.32 (lane L10): the update dialog's buttons are Keep running and Close all (lane L15)
     expect(flat(section('machines'))).toContain('you choose Keep running on the update dialog and the new version opens within 30 minutes of the old one closing (two minutes for a session that a version before 2.1.3-beta.38 started)')
   })

@@ -27,6 +27,9 @@ export interface PictureRow {
 const PRESS_KEY: readonly PictureHintPart[] = ['press ', { pasteKey: true }]
 const NOT_AVAILABLE = 'Image paste into this session is not available yet.'
 
+/** 2.1.3-beta.44: said after "not shown" for a tab on a Mac whose macOS asks, as something to check (the app reads neither). */
+export const PICTURE_MAC_ASK_NOTE = 'If macOS asked on that Mac, accept it there. The setting is in System Settings, Privacy and Security, Paste from Other Apps.'
+
 export const PICTURE_ROWS: Readonly<Record<PasteNotPastedReason, PictureRow>> = {
   'no-picture': { text: 'No image in clipboard', hint: ['copy an image'], note: 'No image in clipboard: copy an image or an image file, then press Alt+V.' },
   'too-large': { text: 'Image too large', hint: [`max ${mb(PASTE_COPIED_IMAGE_MAX_BYTES)} MB`], note: `Image too large to paste (max ${mb(PASTE_COPIED_IMAGE_MAX_BYTES)} MB).` },

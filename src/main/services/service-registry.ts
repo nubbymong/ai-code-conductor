@@ -74,7 +74,7 @@ export interface McpServerState {
 
 /** What the session helper says of itself (src/main/session-helper/manager.ts). */
 export interface SessionHelperRowState {
-  state: 'off' | 'not-installed' | 'starting' | 'ready' | 'failed'
+  state: 'not-installed' | 'starting' | 'ready' | 'failed'
   /** The terminals it holds now. */
   held: number
   lastError: { message: string; ts: number } | null
@@ -94,7 +94,7 @@ export interface ServiceRegistrySources {
    *  while it is down (services/mcp-relaunch.ts). Absent: the row has no
    *  restart. */
   mcpRelaunch?: () => ServiceRestartResult
-  /** The session helper; null (or absent) while it was never switched on. */
+  /** The session helper; null (or absent) until the app makes it at start-up. */
   helper?: () => SessionHelperRowState | null
   /** Today's freezes (2.1.3-beta.34 freeze tracking): every build from
    *  2.1.3-beta.40; the snapshot has no list while there are none. */
@@ -105,6 +105,8 @@ export interface ServiceRegistrySources {
   /** The week (2.1.3-beta.40, FRZ40 PR 4; freeze-week.ts): its causes, the raised ones and its total; null before
    *  the week was started. Only a beta raises a cause. */
   week?: () => { week: WeekRow[]; raise: string[]; read?: boolean; total?: WeekTotal | null } | null
+  /** The terminals whose width is out of step (2.1.3-beta.44; pty-integrity-monitor.ts). */
+  outOfStep?: () => string[]
   /** Injectable clock for tests. */
   now?: () => number
 }
@@ -181,7 +183,7 @@ export function mcpServerRow(m: McpServerState): ServiceHealth {
  *  one holder per terminal, and has no restart: the app starts it. */
 export function sessionHelperRow(h: SessionHelperRowState): ServiceHealth {
   const row = createInitialHealth(SERVICE_ID.helper, SERVICE_LABEL.helper, 'helper')
-  row.state = h.state === 'ready' ? 'listening' : h.state === 'starting' ? 'starting' : h.state === 'off' ? 'stopped' : 'crashed'
+  row.state = h.state === 'ready' ? 'listening' : h.state === 'starting' ? 'starting' : 'crashed'
   row.heldSessions = h.held
   // A last error shows on a row that is not working; a working one is clean.
   if (row.state === 'crashed' && h.lastError) row.lastError = { message: h.lastError.message, ts: h.lastError.ts }
@@ -222,16 +224,18 @@ export function createServiceStateLog(write: (line: string) => void): (services:
 
 /** What a person can see of a picture outside the open Services page: each service's state (a stopped one that only
  *  sleeps, and the hooks row fallen back into the app, are states), the reason the helper card gives, each watched
- *  session's quiet, monitor and sub-flow marks, today's freezes (Slow), the causes the week raised, and the last run
- *  that did not answer. Everything else in the picture (counters, ports, costs, the week's rows) is the page's alone. */
+ *  session's quiet and monitor marks, today's freezes (Slow), the causes the week raised, the last run
+ *  that did not answer, and the terminals out of step (their tabs say it). Everything else in the picture (counters,
+ *  ports, costs, the week's rows) is the page's alone. */
 export function shownOutsidePage(s: DiagnosticsSnapshot): string {
   return JSON.stringify([
     s.services.map((r) => [r.id, r.state, r.onDemand === true, r.host, r.id === SERVICE_ID.helper ? r.lastError?.message ?? '' : '']),
-    (s.watchdog?.sessions ?? []).map((w) => [w.sessionId, w.silent === true, w.hasMonitors === true, w.hasSubflows === true]).sort(),
+    (s.watchdog?.sessions ?? []).map((w) => [w.sessionId, w.silent === true, w.hasMonitors === true]).sort(),
     [s.freezes?.length ?? 0, s.freezes?.[s.freezes.length - 1]?.at ?? 0],
     s.raise ?? [],
     s.weekRead === true,
     s.hang?.fromMs ?? null,
+    [...(s.outOfStep ?? [])].sort(),
   ])
 }
 
@@ -340,7 +344,7 @@ export function createServiceRegistry(sources: ServiceRegistrySources): ServiceR
       ...(sources.mcpRelaunch ? { restart: sources.mcpRelaunch } : {}),
     },
     {
-      // The session helper (2.1.3-beta.6). Off in Settings: stopped.
+      // The session helper (2.1.3-beta.6).
       id: SERVICE_ID.helper,
       label: SERVICE_LABEL.helper,
       host: 'helper',
@@ -393,6 +397,8 @@ export function createServiceRegistry(sources: ServiceRegistrySources): ServiceR
       // The last run's hang: on a stable build too.
       let hang: HangNotice | null = null
       try { hang = sources.hang?.() ?? null } catch { hang = null }
+      let outOfStep: string[] = []
+      try { outOfStep = sources.outOfStep?.() ?? [] } catch { outOfStep = [] }
       // The week: its causes are left out when there are none or they cannot be read.
       let week: { week: WeekRow[]; raise: string[]; read?: boolean; total?: WeekTotal | null } | null = null
       try { week = sources.week?.() ?? null } catch { week = null }
@@ -402,6 +408,7 @@ export function createServiceRegistry(sources: ServiceRegistrySources): ServiceR
         ...(watchdog ? { watchdog } : {}),
         ...(freezes && freezes.length > 0 ? { freezes } : {}),
         ...(hang ? { hang } : {}),
+        ...(outOfStep.length > 0 ? { outOfStep } : {}),
         ...(week && week.week.length > 0 ? { week: week.week.slice(0, WEEK_ROWS_MAX) } : {}),
         ...(week && week.raise.length > 0 ? { raise: week.raise.slice(0, WEEK_ROWS_MAX) } : {}),
         ...(week?.read === true ? { weekRead: true as const } : {}),

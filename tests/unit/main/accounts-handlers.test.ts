@@ -139,6 +139,12 @@ describe('the three channels', () => {
     expect(stores.listings).toEqual([{ helper: { state: 'ready' }, sessions: [] }])
   })
 
+  it('the page\'s re-read of the record asks quietly: no listing of This computer is begun', async () => {
+    const before = stores.status.mock.calls.length
+    for (let i = 0; i < 10; i++) expect(await handlers.get(IPC.ACCOUNTS_SESSIONS)!({}, true)).toEqual(stores.entries)
+    expect(stores.status.mock.calls.length).toBe(before)
+  })
+
   it('a listing that throws is passed on as none, which removes nothing', async () => {
     stores.status.mockRejectedValueOnce(new Error('no answer'))
     await listThisComputerForRecord()

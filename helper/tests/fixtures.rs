@@ -220,6 +220,10 @@ fn described(req: &Request) -> Value {
             if let Some(reader) = l.pictures {
                 m.push(("pictures", Value::str(reader.word())));
             }
+            // A plain terminal's end (2.1.3-beta.44), only when the launch asked for it.
+            if l.usual_end {
+                m.push(("usualEnd", Value::Bool(true)));
+            }
             Value::obj(m)
         }
         Request::Attach { id, from, app_pid } => {
@@ -1180,11 +1184,11 @@ fn the_inbox_limits_match_the_constants() {
     // A holder offers it on every system, last until `health` came after it
     // (helper 0.3.0, the holder's own report), and `usage` after that
     // (helper 0.4.0, the usage read), then `limits`, `hook-http` and
-    // `reading`.
-    assert_eq!(serve::HOLDER_CAPS[serve::HOLDER_CAPS.len() - 6], inbox::CAP);
-    assert_eq!(serve::HOLDER_CAPS[serve::HOLDER_CAPS.len() - 5], serve::HEALTH_CAP);
-    assert_eq!(serve::HOLDER_CAPS[serve::HOLDER_CAPS.len() - 4], serve::USAGE_CAP);
-    assert_eq!(serve::HOLDER_CAPS[serve::HOLDER_CAPS.len() - 3], serve::LIMITS_CAP);
+    // `reading`, `conversation` and `usual-end` last.
+    assert_eq!(serve::HOLDER_CAPS[serve::HOLDER_CAPS.len() - 8], inbox::CAP);
+    assert_eq!(serve::HOLDER_CAPS[serve::HOLDER_CAPS.len() - 7], serve::HEALTH_CAP);
+    assert_eq!(serve::HOLDER_CAPS[serve::HOLDER_CAPS.len() - 6], serve::USAGE_CAP);
+    assert_eq!(serve::HOLDER_CAPS[serve::HOLDER_CAPS.len() - 5], serve::LIMITS_CAP);
     assert_eq!(strings(part, "ack"), vec!["core", "local", inbox::CAP]);
     assert_eq!(strings(part, "hook_ack"), hook::INBOX_ACK_CAPS.to_vec());
     let l = part.get("limits").expect("limits");
@@ -1317,8 +1321,8 @@ fn a_launch_asks_for_the_inbox_as_the_fixtures_say() {
 /// The usage read (helper 0.4.0, plan 2.1.3-beta.36 lane SVB; protocol
 /// section 15, "The usage read"): the capability, the two messages and the
 /// report's bounds the app reads by are the helper's own, the report of the
-/// frames file is the one `src/usage.rs` pins, and the holder offers it last
-/// but for `limits` (from helper 0.5.0).
+/// frames file is the one `src/usage.rs` pins, and the holder offers it before
+/// `limits` (from helper 0.5.0) and what came after that.
 #[test]
 fn the_usage_limits_match_the_constants_and_its_frames_read() {
     let doc = load("limits.json");
@@ -1328,7 +1332,7 @@ fn the_usage_limits_match_the_constants_and_its_frames_read() {
     assert_eq!(text(u, "read"), aicc_helper::usage::READ);
     assert_eq!(text(u, "report"), aicc_helper::usage::REPORT);
     assert_eq!(serve::USAGE_CAP, aicc_helper::usage::CAP);
-    assert_eq!(serve::HOLDER_CAPS[serve::HOLDER_CAPS.len() - 4], serve::USAGE_CAP);
+    assert_eq!(serve::HOLDER_CAPS[serve::HOLDER_CAPS.len() - 6], serve::USAGE_CAP);
     assert_eq!(serve::LIMITS_CAP, aicc_helper::limits::CAP);
     assert_eq!(n("report_bytes"), aicc_helper::usage::MAX_REPORT_BYTES as u64);
     assert_eq!(n("number_max"), aicc_helper::usage::MAX_NUMBER);

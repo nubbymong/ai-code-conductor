@@ -35,6 +35,9 @@ export const READING_DONE = 'reading.done'
 export const READING_WAIT_MS = 75_000
 /** The one path the port takes, and the header its token goes in (helper/src/hook_http.rs). */
 export const HOOK_HTTP_PATH = '/event'
+/** Section 15, from 2.1.3-beta.44: a holder that offers it takes `usualEnd` in a launch, so a plain terminal ends as it does
+ *  without the helper. The app reads it from the hello and need not ack it. */
+export const USUAL_END_CAP = 'usual-end'
 /** The kinds a holder takes from that port (helper/src/hook_http.rs). */
 export const HOOK_HTTP_KINDS: readonly string[] = Object.freeze(['PreToolUse', 'PostToolUse'])
 export const HOOK_HTTP_TOKEN_HEADER = 'X-CCC-Hook-Token'
@@ -279,7 +282,9 @@ export class HelloError extends Error {
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v)
-const isWhole = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0
+/** A whole number from `least` to `most`. */
+const whole = (v: unknown, least: number, most: number = Number.MAX_SAFE_INTEGER): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= least && v <= most
+const isWhole = (v: unknown): v is number => whole(v, 0)
 
 function shortText(v: unknown, max: number): string | null {
   if (typeof v !== 'string' || v.length === 0 || chars(v) > max) return null
@@ -431,6 +436,63 @@ export const PASTE_CAP = 'paste'
 /** A picture's bytes travel on this channel, as raw frames, while its
  *  `file.put` is open; at most RAW_MAX a frame. */
 export const PASTE_CHANNEL = 2
+
+// The session's own conversation files (section 15, "The conversation files", capability `conversation`, from 2.1.3-beta.44,
+// helper 0.7.0; helper/src/conversation.rs). A request is a number and a generation: no path is sent, and none is read back.
+/** Offered last by a holder; acked wherever it is offered, last. It allows the two reads below and nothing else. */
+export const CONVERSATION_CAP = 'conversation'
+export const CONVERSATION_LIST = 'conversation.list'
+export const CONVERSATION_LISTING = 'conversation.listing'
+export const CONVERSATION_READ = 'conversation.read'
+export const CONVERSATION_CHUNK = 'conversation.chunk'
+/** A read's bytes travel on this channel, from the holder only. */
+export const CONVERSATION_CHANNEL = 3
+/** The most bytes one read asks for, and the most entries a list holds. */
+export const CONVERSATION_READ_MAX = 1024 * 1024
+export const CONVERSATION_ENTRIES_MAX = 512
+/** A `conversation.listing` is at most this: 512 entries are about half of it. */
+const CONVERSATION_LISTING_MAX_BYTES = 128 * 1024
+export type ConversationKind = 'conversation' | 'agent' | 'beside'
+const CONVERSATION_KINDS: ReadonlySet<string> = new Set<ConversationKind>(['conversation', 'agent', 'beside'])
+const CONVERSATION_ID_RE = /^[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$/
+/** One entry of a list: its number in that generation, what it is, its size, when it last changed (ms), and the conversation's
+ *  own id where an event gave one. */
+export interface ConversationEntry { n: number; kind: ConversationKind; size: number; time: number; id: string | null }
+export interface ConversationListing { gen: number; cut: boolean; entries: ConversationEntry[] }
+/** What one read asks: entry `n` of list generation `gen`, at most `max` bytes from `from`. */
+export interface ConversationAsk { gen: number; n: number; from: number; max: number }
+
+/** True when `ask` is one a holder would read. */
+export function conversationAskFits(ask: ConversationAsk): boolean {
+  return whole(ask.gen, 1) && whole(ask.n, 1) && whole(ask.from, 0) && whole(ask.max, 1, CONVERSATION_READ_MAX)
+}
+
+/** A `conversation.listing`, read strictly: exactly its members and each entry's, no number twice; null for any other shape. */
+export function readConversationListing(m: Record<string, unknown>, size: number): ConversationListing | null {
+  const { gen, cut, entries } = m
+  if (size > CONVERSATION_LISTING_MAX_BYTES || Object.keys(m).length !== 5 || m.t !== CONVERSATION_LISTING) return null
+  if (!whole(gen, 1) || typeof cut !== 'boolean' || !Array.isArray(entries) || entries.length > CONVERSATION_ENTRIES_MAX) return null
+  const numbers = new Set<number>()
+  const out: ConversationEntry[] = []
+  for (const e of entries as unknown[]) {
+    if (e === null || typeof e !== 'object' || Array.isArray(e)) return null
+    const { n, kind, size: length, time, id } = e as Record<string, unknown>
+    if (Object.keys(e).length !== (id === undefined ? 4 : 5)) return null
+    if (!whole(n, 1) || numbers.has(n) || typeof kind !== 'string' || !CONVERSATION_KINDS.has(kind) || !whole(length, 0) || !whole(time, 0)) return null
+    if (id !== undefined && (typeof id !== 'string' || !CONVERSATION_ID_RE.test(id))) return null
+    numbers.add(n)
+    out.push({ n, kind: kind as ConversationKind, size: length, time, id: id ?? null })
+  }
+  return { gen, cut, entries: out }
+}
+
+/** A read's closing `conversation.chunk`, read strictly against what was asked and how many bytes came: the file's length, or
+ *  null when it does not match. */
+export function readConversationChunk(m: Record<string, unknown>, ask: ConversationAsk, got: number): { size: number } | null {
+  if (Object.keys(m).length !== 7 || m.t !== CONVERSATION_CHUNK) return null
+  if (m.gen !== ask.gen || m.n !== ask.n || m.from !== ask.from || m.len !== got || got > ask.max) return null
+  return whole(m.size, 0) ? { size: m.size } : null
+}
 /** A picture's name: `paste-<n>.png` or `paste-<n>.jpg`, `<n>` 1 to 9
  *  decimal digits with no leading zero. No other name goes into `paste/`. */
 export const PASTE_NAME_RE = /^paste-[1-9][0-9]{0,8}\.(?:png|jpg)$/
@@ -1152,6 +1214,26 @@ export interface LaunchSpec {
    * `pathFirst`; it runs in the launch's folder.
    */
   reading?: { argv: string[]; env: Record<string, string>; line?: string }
+  /**
+   * A plain terminal (`term.launch` `usualEnd`, 2.1.3-beta.44): it ends as it
+   * ends without the helper, and what that leaves running runs on. Only a
+   * holder that offers `usual-end` takes it; with an older one the terminal
+   * starts the usual way.
+   */
+  usualEnd?: true
+  /**
+   * The session's own conversation files (`conversation`, helper 0.7.0,
+   * section 15): the hook members that name them, the files beside, and a
+   * first line that says one belongs. Sent only to a holder that offers
+   * `conversation`; an older one refuses the field.
+   */
+  conversation?: { named: readonly string[]; beside?: true; firstLine?: { readonly type: string; readonly id: string } }
+}
+
+/** The two reads of a session's conversation files, on a connection that acked `conversation`. */
+export interface ConversationFiles {
+  list(): Promise<ConversationListing>
+  read(ask: ConversationAsk): Promise<{ bytes: Buffer; size: number }>
 }
 
 /** The most folders a launch may put in front of Path (`pathFirst`; the
@@ -1215,8 +1297,10 @@ export function checkLaunch(spec: LaunchSpec, os: HelperOs): { code: 'bad-field'
     if (typeof value !== 'string') return bad('a variable value that is not text')
     if (chars(value) > LAUNCH_LIMITS.envValueChars) return big('a variable value over 32767 characters')
     if (value.includes('\0')) return bad('a variable value with a NUL character')
+    // Windows reads names without case, so two that differ only in case are
+    // one variable there; macOS and Linux have both (the helper's env_of).
     const upper = name.toUpperCase()
-    if (folded.has(upper)) return bad(`two variable names that differ only in case (${name})`)
+    if (os === 'windows' && folded.has(upper)) return bad('two variable names that differ only in case')
     folded.add(upper)
   }
   if (!isCells(spec.cols) || !isCells(spec.rows)) return bad('a terminal size out of range')

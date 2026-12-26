@@ -19,8 +19,8 @@ vi.mock('../../../src/renderer/stores/sessionStore', () => {
   return { useSessionStore }
 })
 vi.mock('../../../src/renderer/stores/configStore', () => {
-  const STATE: any = { configs: [], groups: [], sections: [] }
-  ;['addConfig','updateConfig','removeConfig','addGroup','renameGroup','removeGroup','toggleGroupCollapsed','moveConfigToGroup','addSection','renameSection','removeSection','toggleSectionCollapsed','moveGroupToSection','moveConfigToSection','togglePinned','duplicateConfig','reorderConfigs'].forEach(k => STATE[k] = () => {})
+  const STATE: any = { configs: [], groups: [] }
+  ;['addConfig','updateConfig','removeConfig','addGroup','renameGroup','removeGroup','toggleGroupCollapsed','moveConfigToGroup','togglePinned','duplicateConfig','reorderConfigs'].forEach(k => STATE[k] = () => {})
   const useConfigStore: any = (sel?: any) => (sel ? sel(STATE) : STATE)
   useConfigStore.getState = () => STATE
   return { useConfigStore }
@@ -91,7 +91,7 @@ describe('Sidebar panel tabs (two-mode left panel)', () => {
     expect(disclosures).toEqual([newButton])
   })
 
-  it('the New menu offers Config and Section, and each option does its job (#483)', async () => {
+  it('the New menu offers Config and Group, and each option does its job (#483)', async () => {
     render()
     act(() => { tabs().saved!.click() })
     const newButton = () => container.querySelector('[data-testid="new-button"]') as HTMLButtonElement
@@ -99,16 +99,16 @@ describe('Sidebar panel tabs (two-mode left panel)', () => {
     act(() => { newButton().click() })
     expect(newButton().getAttribute('aria-expanded')).toBe('true')
     expect(document.querySelector('[data-testid="new-menu-config"]')).toBeTruthy()
-    expect(document.querySelector('[data-testid="new-menu-section"]')).toBeTruthy()
+    expect(document.querySelector('[data-testid="new-menu-group"]')).toBeTruthy()
 
-    // Section: menu closes, the inline section-name input appears and takes
+    // Group: menu closes, the inline group-name input appears and takes
     // focus (the focus hop rides a setTimeout(0) — flush it before asserting).
-    act(() => { (document.querySelector('[data-testid="new-menu-section"]') as HTMLButtonElement).click() })
+    act(() => { (document.querySelector('[data-testid="new-menu-group"]') as HTMLButtonElement).click() })
     expect(document.querySelector('[data-testid="new-menu"]')).toBeNull()
-    const sectionInput = container.querySelector('input[placeholder="Section name"]')
-    expect(sectionInput).toBeTruthy()
+    const groupInput = container.querySelector('input[placeholder="Group name"]')
+    expect(groupInput).toBeTruthy()
     await act(async () => { await new Promise((r) => setTimeout(r, 0)) })
-    expect(document.activeElement).toBe(sectionInput)
+    expect(document.activeElement).toBe(groupInput)
 
     // Config: menu closes, the New Config dialog opens.
     act(() => { newButton().click() })
@@ -379,7 +379,7 @@ describe('Sidebar width (#461)', () => {
 // count; Saved's own bar under it (the search, + New, Select), every control
 // the same height and radius; no "Active Sessions" label above the list
 // (Services v3 a3: "I dont thik we need the 'ACTIVE SESIONS' header ot the
-// 'QUICK START' HEADER labels"); and every group and section header's name at
+// 'QUICK START' HEADER labels"); and every group header's name at
 // 10px on 16px (Accounts+Machines v3 a3: "reduce the group header fgont size
 // to be the sane as quick start").
 describe('the sidebar top, as mockup v7 draws it', () => {
@@ -464,25 +464,20 @@ describe('the sidebar top, as mockup v7 draws it', () => {
   })
 })
 
-describe('group and section header names: 10px on 16px, as Quick Start\'s', () => {
+describe('group header names: 10px on 16px, as Quick Start\'s', () => {
   let container: HTMLDivElement; let root: Root
   beforeEach(() => { container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container) })
   afterEach(() => { act(() => root.unmount()); container.remove() })
   const noop = () => {}
 
-  it('each of the four headers, running and saved', async () => {
+  it('both headers, running and saved', async () => {
     const { default: SessionGroupHeader } = await import('../../../src/renderer/components/sidebar/SessionGroupHeader')
-    const { default: SessionSectionHeader } = await import('../../../src/renderer/components/sidebar/SessionSectionHeader')
     const { default: GroupHeader } = await import('../../../src/renderer/components/sidebar/GroupHeader')
-    const { default: SectionHeader } = await import('../../../src/renderer/components/sidebar/SectionHeader')
-    const section = { id: 'sec', name: 'Work', collapsed: false, order: 0 } as any
     const group = { id: 'g', name: 'Api', collapsed: false, order: 0 } as any
     const rename = { isRenaming: false, renameValue: '', renameRef: { current: null }, onRenameChange: noop, onRenameFinish: noop, onRenameCancel: noop, onToggleCollapse: noop, onStartRename: noop, onLaunchAll: noop, onDelete: noop }
     const cases: [string, React.ReactElement][] = [
       ['running group', React.createElement(SessionGroupHeader as any, { name: 'Api', onToggleCollapse: noop, onCloseAll: noop })],
-      ['running section', React.createElement(SessionSectionHeader as any, { section, onToggleCollapse: noop, onCloseAll: noop })],
-      ['saved group', React.createElement(GroupHeader as any, { group, ...rename, onContextMenu: noop })],
-      ['saved section', React.createElement(SectionHeader as any, { section, ...rename })],
+      ['saved group', React.createElement(GroupHeader as any, { group, ...rename })],
     ]
     for (const [what, el] of cases) {
       act(() => root.render(el))

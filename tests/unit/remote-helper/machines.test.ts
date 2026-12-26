@@ -17,12 +17,13 @@ import { RemoteMachines, MACHINE_TEXT, NO_CLI_FOUND, RECORDS_UNREAD, fileStore, 
 import { hostHelperRow, hostHelperRowById, type BundledHostHelper, type HostHelperRow, type HostRowId } from '../../../src/main/remote-helper/manifest'
 import { HELPER_ONLY_STEP, routeSshTab, ROUTE_WHY } from '../../../src/main/remote-helper/route'
 import { SWEEP_SESSIONS_MAX } from '../../../src/main/remote-helper/scripts'
+import { SID_RE } from '../../../src/main/session-helper/protocol'
 import { remoteHelperCommands } from '../../../src/main/remote-helper/session'
 import { claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
 import { REMOTE_NO_CLAUDE_NOTE, REMOTE_NO_CLI_NOTE, REMOTE_OTHER_HELPER } from '../../../src/shared/remote-machines'
 import { DeviceTree, FakeSsh, result, type ExecCall, type FakeAnswer } from './fake-ssh'
 import { ASKING_WINDOW_MS, ASKPASS_TEXT, ASKPASS_TOKEN_ENV, AskpassBroker, type LeaseOptions, type SavedPassword, type SshSignIn } from '../../../src/main/remote-helper/askpass'
-import { KEY_SIGN_IN_REFUSED, USER_BACKSLASH_REFUSED, newNonce, runScript, sshFailure, type SshTarget } from '../../../src/main/remote-helper/ssh-exec'
+import { KEY_SIGN_IN_REFUSED, USER_SSH_10_REFUSED, newNonce, runScript, sshFailure, type SshTarget } from '../../../src/main/remote-helper/ssh-exec'
 import type { RemoteSignInQuestion } from '../../../src/shared/remote-sign-in'
 
 const SHA = 'a'.repeat(64)
@@ -1650,32 +1651,97 @@ describe('a Windows record\'s Codex is read with the Windows path rules', () => 
   })
 })
 
-describe('remote machines: a backslash user name and an ssh of 10.6 or later (2.1.3-beta.30, C14)', () => {
+describe('remote machines: a user name the ssh here does not take (2.1.3-beta.30, C14)', () => {
+  const ODD = [{ id: 'cfg-odd', label: 'Odd', sessionType: 'ssh', sshConfig: { host: 'corp.lan', port: 22, username: "o'brien" } }]
   const CORP = [{ id: 'cfg-corp', label: 'Corp', sessionType: 'ssh', sshConfig: { host: 'corp.lan', port: 22, username: 'CORP\\dev' } }]
 
-  it('Add asks its question with an ssh before 10.6, and with 10.6 says why in the app\'s words, reaching nothing', async () => {
-    const old = new FakeSsh(linuxHost())
-    old.version = async () => [10, 5]
-    expect((await machines(old).prepare(CORP, 'cfg-corp')).ok).toBe(true)
+  it('Add asks its question for a name its command line refuses (named in a file there), and for a backslash from 10.6', async () => {
+    for (const [configs, id, version] of [[ODD, 'cfg-odd', [9, 5]], [ODD, 'cfg-odd', [10, 1]], [CORP, 'cfg-corp', [10, 6]]] as const) {
+      const ssh = new FakeSsh(linuxHost())
+      ssh.version = async () => [...version] as [number, number]
+      expect((await machines(ssh).prepare(configs, id)).ok, `${id} ${version}`).toBe(true)
+    }
+  })
+
+  it('with 10.0, which checks the file too, says why in the app\'s words, reaching nothing', async () => {
     const ssh = new FakeSsh(linuxHost())
-    ssh.version = async () => [10, 6]
-    expect(await machines(ssh).prepare(CORP, 'cfg-corp')).toEqual({ ok: false, message: `It cannot be added: ${USER_BACKSLASH_REFUSED}.`, messageCode: 'target-refused', messageData: USER_BACKSLASH_REFUSED.replace(/\.$/, '') })
+    ssh.version = async () => [10, 0]
+    expect(await machines(ssh).prepare(ODD, 'cfg-odd')).toEqual({ ok: false, message: `It cannot be added: ${USER_SSH_10_REFUSED}.`, messageCode: 'target-refused', messageData: USER_SSH_10_REFUSED.replace(/\.$/, '') })
     expect(ssh.calls).toEqual([])
   })
 
-  it('a Check of such a machine after ssh was updated to 10.6 fails with those words, not a thrown error', async () => {
+  it('a Check of such a machine after ssh was updated to 10.0 fails with those words, not a thrown error', async () => {
     const ssh = new FakeSsh(linuxHost())
     const m = machines(ssh)
-    const q = await m.prepare(CORP, 'cfg-corp')
+    const q = await m.prepare(ODD, 'cfg-odd')
     if (!q.ok) throw new Error(q.message)
     expect((await m.add(q.token)).ok).toBe(true)
     const calls = ssh.calls.length
-    ssh.version = async () => [10, 6]
+    ssh.version = async () => [10, 0]
     const did = m.list()[0].did
     const r = await m.check(did)
     expect(r.ok).toBe(false)
-    expect(r.message.endsWith(` did not pass its check: corp.lan could not be reached: ${USER_BACKSLASH_REFUSED}.`), r.message).toBe(true)
-    expect(m.list()[0].check).toMatchObject({ ok: false, detail: `corp.lan could not be reached: ${USER_BACKSLASH_REFUSED}.` })
+    expect(r.message.endsWith(` did not pass its check: corp.lan could not be reached: ${USER_SSH_10_REFUSED}.`), r.message).toBe(true)
+    expect(m.list()[0].check).toMatchObject({ ok: false, detail: `corp.lan could not be reached: ${USER_SSH_10_REFUSED}.` })
     expect(ssh.calls).toHaveLength(calls)
+  })
+})
+
+// LEFT44 (c): the skills an assistant takes from its own folder on a machine (`homeskills` with no names takes the app's own
+// marked ones away): Remove does it in every such folder, a Check in those of the assistants that are off in the app.
+describe('remote machines: the app\'s skills on a machine', () => {
+  const HOMES = [{ home: '.codex', on: true }, { home: '.other', on: false }]
+  const taken = (ssh: FakeSsh): string[][] => ssh.calls.filter((c) => c.script === 'homeskills').map((c) => c.values.slice(4))
+  async function added(homeskills: (c: ExecCall) => FakeAnswer = (c) => ({ stdout: result(c.values[0], {}) })) {
+    const host = linuxHost({ homeskills })
+    const ssh = new FakeSsh(host)
+    const m = new RemoteMachines({ runner: ssh, store: memoryStore(), bundled: async () => ({ ok: true, helpers: [HELPER] }), readFile: async () => BYTES, inUse: () => inUse, log: (line) => { logs.push(line) }, skillHomes: () => HOMES })
+    const q = await m.prepare(CONFIGS, 'cfg-key')
+    if (!q.ok) throw new Error(q.message)
+    await m.add(q.token)
+    expect(taken(ssh), 'an Add takes nothing away').toEqual([])
+    ssh.calls.length = 0
+    logs = []
+    return { ssh, m, did: m.list()[0].did }
+  }
+
+  it('Remove takes them out of every such folder, after the removal, and then forgets the machine', async () => {
+    const { ssh, m, did } = await added()
+    expect((await m.remove(did)).ok).toBe(true)
+    expect(ssh.scripts()).toEqual(['list', 'remove', 'homeskills', 'homeskills'])
+    expect(taken(ssh)).toEqual([['.codex', '-'], ['.other', '-']])
+    expect(m.list()).toEqual([])
+    expect(logs.filter((l) => l.includes('the app\'s skills'))).toEqual([])
+  })
+
+  it.each([
+    ['the machine refuses', (c: ExecCall): FakeAnswer => ({ stdout: result(c.values[0], {}, 'refused home-open-to-others') }), 'not all taken away'],
+    ['one could not be removed', (c: ExecCall): FakeAnswer => ({ stdout: result(c.values[0], { left: 'skill' }) }), 'a skill folder of the app could not be removed'],
+    ['a skills folder is a link', (c: ExecCall): FakeAnswer => ({ stdout: result(c.values[0], { skills: 'linked' }) }), 'the skills folder there is a link'],
+    ['there is no answer', (): FakeAnswer => ({ code: 1 }), 'not all taken away'],
+  ])('a Remove where %s is logged, and the machine is still removed', async (_what, answer, words) => {
+    const { m, did } = await added(answer)
+    expect((await m.remove(did)).ok).toBe(true)
+    expect(m.list()).toEqual([])
+    expect(logs.some((l) => l.includes('the app\'s skills') && l.includes(words)), logs.join('\n')).toBe(true)
+  })
+
+  it('a removal the machine refuses takes nothing away', async () => {
+    const { ssh, m, did } = await added()
+    ssh.host = linuxHost({ remove: (c) => ({ stdout: result(c.values[0], {}, 'refused not-this-install') }) })
+    expect((await m.remove(did)).ok).toBe(false)
+    expect(taken(ssh)).toEqual([])
+  })
+
+  it('a Check takes them out of the folders of the assistants that are off in the app, and of no other', async () => {
+    const { ssh, m, did } = await added()
+    expect((await m.check(did)).ok).toBe(true)
+    expect(taken(ssh)).toEqual([['.other', '-']])
+  })
+
+  it('a session id the script takes goes with it', async () => {
+    const { ssh, m, did } = await added()
+    await m.remove(did)
+    for (const c of ssh.calls.filter((x) => x.script === 'homeskills')) expect(c.values[3]).toMatch(SID_RE)
   })
 })

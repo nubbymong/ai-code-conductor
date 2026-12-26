@@ -5,8 +5,9 @@
  * 2.1.3-beta.42 (PARI42 PR 4, D4) a tab on a machine is told the first one the same way (remote-helper/index.ts), so
  * what a start says is said once, in one place, on one channel.
  *
- * A word, never a sentence: the tab draws its own state and action from it (renderer/lib/conversationNotFoundToast.ts),
- * and no text of main's reaches the screen.
+ * A word, not a sentence: the tab draws its own state and action from it (renderer/lib/conversationNotFoundToast.ts),
+ * and no text of main's reaches the screen. One sentence goes this way too (2.1.3-beta.44): that of a start the session
+ * helper did not take, known only after its answer (session-helper/helper-pty.ts), in the words the answer would carry.
  */
 import { ptyUsualPathNoteChannel } from '../shared/ipc-channels'
 

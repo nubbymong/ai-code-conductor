@@ -253,7 +253,7 @@ const SECTIONS_213: WhatsNewSection[] = [
       { since: '2.1.3-beta.36', upgradeOnly: true, title: 'Sentinel beside Services.', desc: 'Turn it on in Settings, General: one row for each assistant, and a count on its group in the title bar.' },
       // 2.1.3-beta.37 (the release sweep before the cut): the session
       // helper's icon in the notification area, worded from the changelog.
-      { since: '2.1.3-beta.37', upgradeOnly: true, title: 'A tray icon on Windows.', desc: 'With the session helper on, an icon by the clock says what became of your sessions if the app closes.' },
+      { since: '2.1.3-beta.37', upgradeOnly: true, title: 'A tray icon on Windows.', desc: 'An icon by the clock says what became of your sessions if the app closes.' },
       // 2.1.3-beta.38 (the release sweep before the cut): Agent tools and the
       // one menu, worded from the changelog highlights.
       { since: '2.1.3-beta.38', upgradeOnly: true, title: 'Agent tools.', desc: 'The Conductor MCP page is now Agent tools, behind a spanner, with a switch for each tool but the Agent Canvas.' },
@@ -264,12 +264,15 @@ const SECTIONS_213: WhatsNewSection[] = [
       // 2.1.3-beta.40 (the release sweep before the cut), worded from the changelog highlights.
       { since: '2.1.3-beta.40', upgradeOnly: true, title: 'One Statuses button.', desc: 'The title bar\'s statuses can fold into one button; then a part slides out beside it only for news.' },
       { since: '2.1.3-beta.40', upgradeOnly: true, title: 'One page tab.', desc: 'A page from the left rail opens in one tab at the right of the strip; right-click it for Pin tab.' },
-      { since: '2.1.3-beta.40', upgradeOnly: true, title: 'Transcripts by conversation.', desc: 'Transcripts lists your conversations, each one to read, search, resume in a tab or export.' },
+      { since: '2.1.3-beta.40', upgradeOnly: true, title: 'Transcripts by conversation.', desc: 'Transcripts lists your conversations to read, search and export; those of this computer also resume in a tab.' },
       // 2.1.3-beta.43: Services as it draws the machines now (#850; the first
       // build with one card for each), and the built-in browser's sign-ins, in
       // the agreed words and no more.
       { since: '2.1.3-beta.43', upgradeOnly: true, title: 'One card per machine.', desc: 'In Services, each machine has one card: everything that runs there, with its CPU and memory.' },
       { since: '2.1.3-beta.43', upgradeOnly: true, title: 'Browser sign-ins.', desc: 'The built-in browser keeps its sign-ins encrypted with this computer\'s own key store, where it has one.' },
+      // 2.1.3-beta.44 (the release sweep before the cut), worded from the changelog.
+      { since: '2.1.3-beta.44', upgradeOnly: true, title: 'No more scrollbar.', desc: 'The left panel has groups only; a chevron shows at an edge when there is more above or below.' },
+      { since: '2.1.3-beta.44', upgradeOnly: true, title: 'Transcripts from your machines.', desc: 'Transcripts and Tokenomics include your tabs on other machines; each machine has a switch for it.' },
     ],
   },
   // 2.1.3-beta.33 (the VM review of the candidate, finding 1): the release's
@@ -286,6 +289,10 @@ const SECTIONS_213: WhatsNewSection[] = [
       // 2.1.3-beta.38: a Codex account's credits. It names no Claude Code
       // setting, so it shows with Claude Code off (no needsClaude).
       { since: '2.1.3-beta.38', upgradeOnly: true, title: 'Codex credits.', desc: 'A Codex session\'s status bar shows the account\'s credits after its 5-hour and weekly meters.' },
+      // 2.1.3-beta.44: the one Switch account list, what a switch keeps, and the setup token.
+      { since: '2.1.3-beta.44', upgradeOnly: true, title: 'Switch account, one list.', desc: 'It opens at what you pressed; after a sign-in the session goes on to that account by itself.' },
+      { since: '2.1.3-beta.44', upgradeOnly: true, title: 'Your MCP servers come along.', desc: 'Switching account keeps a Claude Code session\'s MCP servers, here and on your machines.', needsClaude: true },
+      { since: '2.1.3-beta.44', upgradeOnly: true, title: 'A setup token for machines.', desc: 'A Claude Code account can sign in on your machines with a token Claude Code makes: a preview.', needsClaude: true },
     ],
   },
   {
@@ -325,6 +332,10 @@ const SECTIONS_213: WhatsNewSection[] = [
       { since: '2.1.3-beta.43', upgradeOnly: true, title: 'Resume sessions window.', desc: 'After a quit, a window lists your saved sessions with their machines; untick any you do not want.' },
       { since: '2.1.3-beta.43', upgradeOnly: true, title: 'Earlier lines, on scroll.', desc: 'A terminal keeps 1,000 lines on screen; scroll to the top to read the earlier ones.' },
       { since: '2.1.3-beta.43', upgradeOnly: true, title: 'Persistent in Codex.', desc: 'In a Codex session, the Effort menu ends with Persistent where Codex offers it for the model.' },
+      // 2.1.3-beta.44: New conversation each time, the running count and the terminals the helper holds.
+      { since: '2.1.3-beta.44', upgradeOnly: true, title: 'A new conversation each time.', desc: 'A saved config can start a new conversation at every start, not the last one.' },
+      { since: '2.1.3-beta.44', upgradeOnly: true, title: 'What a session is running.', desc: 'A session\'s card counts the agents, shells and watchers it has running.' },
+      { since: '2.1.3-beta.44', upgradeOnly: true, title: 'Plain terminals, kept too.', desc: 'The session helper holds plain terminals too, and is always on; on Windows they outlive a crash.' },
     ],
   },
 ]

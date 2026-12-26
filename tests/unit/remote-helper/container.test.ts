@@ -24,7 +24,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { CONTAINER_END_POLL_MS, containerDidOf, leftoverContainers, openContainer, readContainerFacts, resetContainers, sudoPolicyOf, sweepContainers, sweepContainersWithin, type ContainerDeps, type ContainerOpen } from '../../../src/main/remote-helper/container'
 import { SUDO_STDIN_HEAD } from '../../../src/main/remote-helper/host-scripts'
-import type { BundledHelpers, RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
+import { RemoteMachines, type BundledHelpers, type RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
 import { hostHelperRow, type BundledHostHelper } from '../../../src/main/remote-helper/manifest'
 import type { ContainerEntry } from '../../../src/shared/container-entries'
 import { FakeSsh, result, type ExecCall } from './fake-ssh'
@@ -73,6 +73,8 @@ interface Scene {
   dead: boolean
   /** The helper's list exec fails (its answer cannot be read), the helper being there. */
   listFails: boolean
+  /** The `homeskills` script refuses (the app's skills cannot be taken out). */
+  skillsRefused?: boolean
   /** The password sudo would take, when it asks. */
   password?: string
   /** A refusal word the machine's script answers with, whatever is asked (a sudo that keeps no ticket: no-ticket). */
@@ -112,6 +114,8 @@ function inBox(c: ExecCall): { stdout?: string; code?: number } {
       const sessions = Array.from({ length: scene.sessions[Math.min(k, scene.sessions.length - 1)] }, (_, i) => ({ sid: `s${i}` }))
       return { stdout: `AICC-HASH ${n} ok ${SHA}\n${JSON.stringify({ v: 1, sessions, removed: 0, skipped: 0 })}\n` }
     }
+    case 'homeskills':
+      return { stdout: scene.skillsRefused ? `AICC-RESULT ${n} end refused home-open-to-others\n` : result(n, {}) }
     case 'remove':
       scene.placed = false
       return { stdout: result(n, {}) }
@@ -583,3 +587,71 @@ describe('the leftover sweep at a Check and a Remove', () => {
     expect(ssh.calls).toHaveLength(0)
   })
 })
+
+// LEFT44 (c): the skills a CLI lists from its own folder in a container are taken out again when the app's own folder is (the
+// last tab's end, the sweep at a Check, the Remove of the machine), by the script a machine's Remove runs, with no names.
+describe('the app\'s skills leave a container with the helper\'s folder', () => {
+  const HOMES = [{ home: '.codex', on: true }, { home: '.other', on: false }]
+  const withSkills = (): ContainerDeps => deps({ skillHomes: () => HOMES })
+  const scripts = (): string[] => scene.boxCalls.map((c) => c.script)
+  const taken = (): string[][] => scene.boxCalls.filter((c) => c.script === 'homeskills').map((c) => c.values.slice(4))
+  const BOTH = [['.codex', '-'], ['.other', '-']]
+  const openedWithSkills = async (): Promise<Extract<ContainerOpen, { ok: true }>> => {
+    const r = await openContainer(withSkills(), HOST_WITH(ENTRY), ENTRY)
+    if (!r.ok) throw new Error(`not opened: ${r.why}`)
+    return r
+  }
+
+  it('the last tab\'s end takes them out of every such folder before the helper\'s folder goes', async () => {
+    const r = await openedWithSkills()
+    scene.boxCalls.length = 0
+    r.release()
+    await settle()
+    expect(scripts()).toEqual(['list', 'homeskills', 'homeskills', 'remove'])
+    expect(taken()).toEqual(BOTH)
+    expect(logs.filter((l) => l.includes('the app\'s skills'))).toEqual([])
+  })
+
+  it('a second tab still running keeps them; its own end takes them', async () => {
+    const one = await openedWithSkills()
+    const two = await openedWithSkills()
+    scene.boxCalls.length = 0
+    one.release()
+    await settle()
+    expect(scripts()).toEqual([])
+    two.release()
+    await settle()
+    expect(taken()).toEqual(BOTH)
+  })
+
+  it('a Check\'s sweep takes them with a folder a session left, and leaves them where a session is still there', async () => {
+    scene.placed = true
+    scene.sessions = [1]
+    await sweepContainers(withSkills(), HOST_WITH(ENTRY))
+    expect(taken()).toEqual([])
+    scene.sessions = [0]
+    scene.boxCalls.length = 0
+    await sweepContainers(withSkills(), HOST_WITH(ENTRY))
+    expect(scripts()).toEqual(['probe', 'sweep', 'list', 'homeskills', 'homeskills', 'remove'])
+    expect(taken()).toEqual(BOTH)
+  })
+
+  it('a Remove of the machine takes them by what the machines list gives its containers', async () => {
+    let stored: unknown = { v: 1, installId: 'f'.repeat(32), machines: [] }
+    const m = new RemoteMachines({ runner: ssh, store: { read: () => stored, write: (f) => { stored = f } }, bundled: async () => BUNDLED, inUse: () => 0, log: (l) => { logs.push(l) }, skillHomes: () => HOMES })
+    scene.placed = true
+    expect(await sweepContainersWithin(m.containerDeps(), HOST_WITH(ENTRY), 5_000)).toMatchObject({ checked: 1, removed: 1 })
+    expect(taken()).toEqual(BOTH)
+  })
+
+  it('a script that refuses is logged in one line with no path, and the helper\'s folder still goes', async () => {
+    const r = await openedWithSkills()
+    scene.skillsRefused = true
+    r.release()
+    await settle()
+    expect(scene.placed).toBe(false)
+    expect(logs.filter((l) => l.includes('the app\'s skills in its .codex folder there were not all taken away'))).toHaveLength(1)
+    expect(leftoverContainers(HOST_DID)).toEqual([])
+  })
+})
+

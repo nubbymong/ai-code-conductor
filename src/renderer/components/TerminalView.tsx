@@ -54,6 +54,7 @@ import { focusUnlessSplash } from '../lib/splash-hold'
 import { sayConversationNotFound } from '../lib/conversationNotFoundToast'
 import { readResumeNotFoundNote } from '../../shared/resume-not-found'
 import { OPENING_TEXT_NOT_SENT_NOTE } from '../../shared/opening-text-note'
+import { NOT_HELD_LEAD } from '../../shared/not-held-note'
 import { listenForHeldLinks } from '../utils/heldLink'
 import { keptLinkEndsExit, listenForKeptLinks } from '../utils/keptLink'
 import { listenForReach } from '../stores/reachStore'
@@ -68,6 +69,7 @@ import { shouldUseResumePicker } from '../utils/resumePicker'
 import { takeFreshConversation } from '../utils/freshConversation'
 import { attachOnlyOption, takeAttachOnly } from '../utils/attachOnly'
 import { shouldGateAccountChoice, resumedSessionOwnAccount } from '../utils/sessionLaunch'
+import { machineStart, type MachineStart } from '../utils/machineStart'
 import { resolveLaunchAccount, launchStep, accountsSnapshotWhenLoaded, describeLaunchFailure, providerOffForLaunch, machineAccountLaunchRefusal, machineTabMayAttach, launchStepRunsHere, type LaunchAccountFields, type LaunchAccountPlan, type LaunchFailureContext, type LaunchStep } from '../utils/launchAccount'
 import { createSpawnExitHold, processExitLine, type SpawnExitHold, type SpawnOutcome } from '../utils/spawnExitHold'
 import { useProviderAccountsStore, providerView, accountDisplayName } from '../stores/providerAccountsStore'
@@ -263,9 +265,11 @@ const startNoteOrigin = (ptyId: string): string => `start:${ptyId}`
  * on its title. Raised with the tab's run, so a Restart of the tab resolves
  * it; it waits behind another start note up (queue), and its time starts
  * once the tab is on show and the sessions column is on screen (untilSeen),
- * as the bar it replaces stayed until it was read.
+ * as the bar it replaces stayed until it was read. `behind`: it also waits
+ * behind another giver's notice already up (the last run's hang, with its Copy
+ * report), in place of taking its place (2.1.3-beta.44, the not-held line).
  */
-function sayStartNote(ptyId: string, sentence: string): void {
+function sayStartNote(ptyId: string, sentence: string, behind = false): void {
   const line = terminalNoteLine(sentence)
   if (!line) return
   const tabId = parentOfPartnerPtyId(ptyId) ?? ptyId
@@ -280,6 +284,7 @@ function sayStartNote(ptyId: string, sentence: string): void {
     run: tabRunStamp(tab),
     queue: true,
     untilSeen: true,
+    ...(behind ? { behind: true } : {}),
   })
 }
 
@@ -507,11 +512,12 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
     if (!ssh) return
     // How the session helper holds the session its
     // start started (any other flow state, the usual path's, says neither).
-    const noteHold = (msg: { state: string; nothing?: true; unreached?: true; clear?: true; anchored?: true; noReattach?: true }) => {
+    const noteHold = (msg: { state: string; nothing?: true; unreached?: true; clear?: true; anchored?: true; noReattach?: true; conversations?: boolean; copyFull?: true }) => {
       // A clear says only that a tab that waited attached: how the helper holds its session is not in it (2.1.3-beta.42).
       if (msg.clear === true) return
       const through = msg.state === SSH_THROUGH_HELPER && msg.nothing !== true
-      noteHelperHold(sessionId, through ? { anchored: msg.anchored === true, notKept: msg.noReattach === true } : {})
+      // The usual SSH way copies no conversation (2.1.3-beta.44); the helper with nothing started yet says nothing of it.
+      noteHelperHold(sessionId, through ? { anchored: msg.anchored === true, notKept: msg.noReattach === true, conversations: msg.conversations, copyFull: msg.copyFull === true } : msg.state === SSH_THROUGH_HELPER ? {} : { conversations: false })
     }
     let pushed = false
     let cancelled = false
@@ -936,6 +942,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
           sessionId,
           bytesReceived,
           cols: size?.cols ?? 0,
+          rows: size?.rows,
           generation: integrityGeneration,
         })
       }, 1000)
@@ -1527,7 +1534,12 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
           // Spent here, as the picker's mark is, it resumes none: not a
           // restored tab's exact target, not the one main would carry on with
           // (the spawn option `freshConversation`; main's resumeUnlessFresh).
-          const freshConversation = takeFreshConversation(sessionId) && !shellOnly
+          // 'when-started' (a config's New conversation each time): the start
+          // carries the saved conversation as any start does, and main leaves
+          // it out only of a start that really happens.
+          const freshMark = takeFreshConversation(sessionId)
+          const freshStart = !shellOnly && freshMark
+          const freshConversation = freshStart === true
           // 2.1.3-beta.42 (lane REACH41, PR 4): a start that can only attach (a Re-attach, a press on a left-running card, the start after
           // a helper update): spent here, as the fresh conversation's is; sent below only where the door takes it (utils/attachOnly.ts).
           const attachOnlyMark = takeAttachOnly(sessionId)
@@ -1586,7 +1598,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
               : () => {}
             // Asked yes or no, naming the account asked about (the confirm
             // draws its colour). Its Use another account answers No and
-            // opens the Switch Account dialog for the tab (2.1.3-beta.34).
+            // opens the Switch account list for the tab.
             let yes: boolean
             try {
               yes = await acks.request({ sessionId, sessionLabel: configLabel, ...step.question, accountId: plan.accountId })
@@ -1749,7 +1761,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
             const { cols, rows } = fitted
             terminalSize.spawned(sessionId, cols, rows)
             window.electronAPI.pty
-              .spawn(sessionId, { cwd, cols, rows, ssh: sshWithReconnect, remoteVia: ssh && session?.remoteVia === 'helper' ? 'helper' : undefined, shellOnly, plainTerminal, ...(remoteAccountSignIn ? { remoteAccountSignIn } : {}), ...(localAccountSignIn ? { localAccountSignIn } : {}), elevated, terminalOptions, configId, configLabel, useResumePicker, ...(freshConversation ? { freshConversation: true } : {}), ...attachOnlyOption(attachOnlyMark, { keptOnMachine: !!ssh && session?.remoteVia === 'helper', shellOnly: !!shellOnly, signIn: !!remoteAccountSignIn || !!localAccountSignIn }), legacyVersion, effortLevel, permissionMode, extraArgs, disableAutoMemory, enableCodexReview, loggingEnabled, model, provider, codexOptions, profileId: resolvedProfileId, resume, askPrompt, ...(startFrom ? { startFrom: true } : {}), isAsk: session?.kind === 'ask', ...account, ...rights?.request })
+              .spawn(sessionId, { cwd, cols, rows, ssh: sshWithReconnect, remoteVia: ssh && session?.remoteVia === 'helper' ? 'helper' : undefined, shellOnly, plainTerminal, ...(remoteAccountSignIn ? { remoteAccountSignIn } : {}), ...(localAccountSignIn ? { localAccountSignIn } : {}), elevated, terminalOptions, configId, configLabel, useResumePicker, ...(freshStart ? { freshConversation: freshStart } : {}), ...attachOnlyOption(attachOnlyMark, { keptOnMachine: !!ssh && session?.remoteVia === 'helper', shellOnly: !!shellOnly, signIn: !!remoteAccountSignIn || !!localAccountSignIn }), legacyVersion, effortLevel, permissionMode, extraArgs, disableAutoMemory, enableCodexReview, loggingEnabled, model, provider, codexOptions, profileId: resolvedProfileId, resume, askPrompt, ...(startFrom ? { startFrom: true } : {}), isAsk: session?.kind === 'ask', ...account, ...rights?.request })
               .then((result) => {
                 const nothingStarted = !!result && typeof result === 'object' && result.started === false
                 // WP2: main refused the launch because its provider is off
@@ -1816,8 +1828,14 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
                 // turn behind the first.
                 const leftOut = !nothingStarted && result && typeof result === 'object' && 'extraArgsLeftOut' in result && typeof result.extraArgsLeftOut === 'string'
                   ? terminalNoteLine(result.extraArgsLeftOut) : ''
+                // 2.1.3-beta.44: a start the session helper did not take
+                // says so here too: written into the terminal it would be
+                // erased by the new terminal's first screen.
+                const notHeld = !nothingStarted && result && typeof result === 'object' && 'notHeld' in result && typeof result.notHeld === 'string'
+                  ? terminalNoteLine(result.notHeld) : ''
                 if (startNote) sayStartNote(sessionId, startNote)
                 if (leftOut) sayStartNote(sessionId, leftOut)
+                if (notHeld) sayStartNote(sessionId, notHeld, true)
                 // 2.1.3-beta.35: a start main
                 // could not give its token files (the batch of owner-only
                 // files failed) went without the app's hooks and tools: the
@@ -1887,68 +1905,85 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
           // BUG-1: account isolation is Claude-only (Codex auth lives in
           // ~/.codex, not profile-scoped), so the picker must never fire for a
           // Codex launch even when >=2 Claude account profiles exist.
-          const eligible = shouldGateAccountChoice({ shellOnly, hasSession: !!session, profileCount: profilesCount, provider, isSsh: !!session?.sshConfig })
-          // Consume the predetermined flag only for eligible sessions so a
-          // restart/switch re-spawn skips the gate and uses its chosen account.
-          const predetermined = eligible && gate.consumePredetermined(sessionId)
-          // WP2: not while Claude Code is off either: no account question for
-          // a launch main refuses anyway; its refusal says why in the tab.
-          const needGate = eligible && !predetermined && !providerOffForLaunch('claude', useProviderAccountsStore.getState().snapshot)
-          if (!needGate) {
-            doSpawn(session?.profileId)
-          } else {
-            // O9: the picker names the session by its work name when it has
-            // one (the same rule as configLabel above), so the sessions of one
-            // config can be told apart when several resume together.
-            gate
-              .requestChoice(sessionId, session?.customName?.trim() || session?.label || '', session?.profileId)
-              .then((chosen) => {
-                // Not now (#820), a resumed session's third answer: nothing
-                // starts. No spawn, so nothing of the session is spent: the
-                // restore target (resumeUuid, resumeCwd) stays on its record
-                // for the next start, which asks again, and so does the
-                // account it was saved with. The tab reads Not started through
-                // the one function that says it (settleOwnStart). A view torn
-                // down while the dialog was open ends the start for the view
-                // that took the tab over (endStartElsewhere), and the mark the
-                // store set with the answer stops a later mount asking again.
-                if (chosen === GATE_NOT_NOW) {
-                  if (!disposed) settleOwnStart('nothing-started', NOT_NOW_LINE)
-                  else endStartElsewhere(`\r\n\x1b[90m${NOT_NOW_LINE}\x1b[0m`)
-                  return
-                }
-                if (chosen === GATE_CANCELLED) {
-                  // Cancelled is a NEW tab's Cancel and nothing else: the
-                  // store answers a cancel of a RESTORED session as Not now
-                  // (above; #446, a session the user chose to restore is never
-                  // thrown away, nor started on an answer nobody gave), so
-                  // this branch is only ever a brand-new tab, discarded (its
-                  // browser profile goes with it — a no-op for a pane that
-                  // never opened, #371).
-                  forgetSessionBrowserProfile(sessionId)
-                  useSessionStore.getState().removeSession(sessionId)
-                  return
-                }
-                // Persist the chosen account eagerly so a crash can't lose it
-                // (the gate pre-selects session.profileId on the next launch).
-                // O9: a RESUMED session confirmed on its own account (its pin,
-                // or the primary it ran on with no pin) is not a new choice:
-                // pin the session only and leave the global "Most recent"
-                // account alone, or after a multi-session resume it would
-                // just name the last session answered.
-                const confirmedOwn = gate.wasRestored(sessionId) && !!chosen
-                  && chosen === resumedSessionOwnAccount(session?.profileId, useAccountProfilesStore.getState().profiles).id
-                void persistLastUsedAccount(sessionId, chosen, { recordMostRecent: !confirmedOwn })
-                if (!disposed) {
-                  doSpawn(chosen)
-                } else {
-                  // View unmounted while the gate was open: the choice is saved,
-                  // so the remount spawns it without re-prompting.
-                  gate.markPredetermined(sessionId)
-                }
-              })
-              .catch(() => doSpawn(session?.profileId))
+          const ask = (eligible: boolean, only?: readonly string[]) => {
+            // Consume the predetermined flag only for eligible sessions so a
+            // restart/switch re-spawn skips the gate and uses its chosen account.
+            const predetermined = eligible && gate.consumePredetermined(sessionId)
+            // WP2: not while Claude Code is off either: no account question for
+            // a launch main refuses anyway; its refusal says why in the tab.
+            const needGate = eligible && !predetermined && !providerOffForLaunch('claude', useProviderAccountsStore.getState().snapshot)
+            if (!needGate) {
+              doSpawn(session?.profileId)
+            } else {
+              // O9: the picker names the session by its work name when it has
+              // one (the same rule as configLabel above), so the sessions of one
+              // config can be told apart when several resume together.
+              gate
+                .requestChoice(sessionId, session?.customName?.trim() || session?.label || '', session?.profileId, only)
+                .then((chosen) => {
+                  // Not now (#820), a resumed session's third answer: nothing
+                  // starts. No spawn, so nothing of the session is spent: the
+                  // restore target (resumeUuid, resumeCwd) stays on its record
+                  // for the next start, which asks again, and so does the
+                  // account it was saved with. The tab reads Not started through
+                  // the one function that says it (settleOwnStart). A view torn
+                  // down while the dialog was open ends the start for the view
+                  // that took the tab over (endStartElsewhere), and the mark the
+                  // store set with the answer stops a later mount asking again.
+                  if (chosen === GATE_NOT_NOW) {
+                    if (!disposed) settleOwnStart('nothing-started', NOT_NOW_LINE)
+                    else endStartElsewhere(`\r\n\x1b[90m${NOT_NOW_LINE}\x1b[0m`)
+                    return
+                  }
+                  if (chosen === GATE_CANCELLED) {
+                    // Cancelled is a NEW tab's Cancel and nothing else: the
+                    // store answers a cancel of a RESTORED session as Not now
+                    // (above; #446, a session the user chose to restore is never
+                    // thrown away, nor started on an answer nobody gave), so
+                    // this branch is only ever a brand-new tab, discarded (its
+                    // browser profile goes with it — a no-op for a pane that
+                    // never opened, #371).
+                    forgetSessionBrowserProfile(sessionId)
+                    useSessionStore.getState().removeSession(sessionId)
+                    return
+                  }
+                  // Persist the chosen account eagerly so a crash can't lose it
+                  // (the gate pre-selects session.profileId on the next launch).
+                  // O9: a RESUMED session confirmed on its own account (its pin,
+                  // or the primary it ran on with no pin) is not a new choice:
+                  // pin the session only and leave the global "Most recent"
+                  // account alone, or after a multi-session resume it would
+                  // just name the last session answered.
+                  const confirmedOwn = gate.wasRestored(sessionId) && !!chosen
+                    && chosen === resumedSessionOwnAccount(session?.profileId, useAccountProfilesStore.getState().profiles).id
+                  void persistLastUsedAccount(sessionId, chosen, { recordMostRecent: !confirmedOwn })
+                  if (!disposed) {
+                    doSpawn(chosen)
+                  } else {
+                    // View unmounted while the gate was open: the choice is saved,
+                    // so the remount spawns it without re-prompting.
+                    gate.markPredetermined(sessionId)
+                  }
+                })
+                .catch(() => doSpawn(session?.profileId))
+            }
           }
+          // 2.1.3-beta.44: a new tab on a machine asks between the accounts signed in or ticked there. Not a restored one, or one
+          // that has started there before (it attaches to what it runs), nor a sign-in tab.
+          const isSsh = !!session?.sshConfig
+          const onMachine = isSsh && !shellOnly && !session.remoteAccountSignIn && session.remoteVia === undefined && !gate.wasRestored(sessionId)
+          if (!onMachine) ask(shouldGateAccountChoice({ shellOnly, hasSession: !!session, profileCount: profilesCount, provider, isSsh }))
+          else void machineStart(session).catch((): MachineStart => ({ accounts: [] })).then(({ accounts, by }) => {
+            if (disposed) return
+            // One account may start there and nothing was chosen: the tab starts on it. It stays on the tab as a chosen one does,
+            // but it is no choice of the person's, so it is not the Most recent account.
+            if (by && !session.profileId && !providerOffForLaunch('claude', useProviderAccountsStore.getState().snapshot) && !gate.consumePredetermined(sessionId)) {
+              void persistLastUsedAccount(sessionId, by, { recordMostRecent: false })
+              doSpawn(by)
+              return
+            }
+            ask(shouldGateAccountChoice({ shellOnly, hasSession: true, profileCount: profilesCount, provider, isSsh: true, machineAccounts: accounts.length }), accounts)
+          })
         } else if (exitHold.state === 'pending') {
           // Something else started this session's PTY between the mount and
           // now: this view spawns nothing, so it stops holding exits.
@@ -2352,9 +2387,14 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       // key's state and action (lib/routeStateToast.ts), the sentence on the
       // toast's title (2.1.3-beta.38, the remote cutover, ADR-046; the older
       // usual-path start it also named was deleted in 2.1.3-beta.40).
-      if ((ssh || !shellOnly) && typeof window.electronAPI.pty.onUsualPathNote === 'function') {
+      // 2.1.3-beta.44: every terminal listens, a terminal-only one too, for a
+      // start the session helper did not take whose answer had already gone.
+      if (typeof window.electronAPI.pty.onUsualPathNote === 'function') {
         unsubUsualPathNote = window.electronAPI.pty.onUsualPathNote(sessionId, (note) => {
           if (disposed) return
+          if (note.startsWith(NOT_HELD_LEAD)) { sayStartNote(sessionId, note, true); return }
+          // A terminal-only tab on this computer is told nothing else here.
+          if (shellOnly && !ssh) return
           // A tab is told two things on this channel in exact words (main: start-notes.ts): the conversation it was asked to resume is nowhere (two words: whether the resume list can start; a tab on this computer from providers/claude/local-launch.ts, a tab on a machine since 2.1.3-beta.42 from remote-helper/index.ts), or it started without its opening text (a tab on this computer). Any other text on a tab on this computer is no note.
           const word = readResumeNotFoundNote(note)
           if (word) { sayConversationNotFound(sessionId, word); return }

@@ -2,8 +2,8 @@
 // drag to reorder inside a group, in the sidebar.
 //
 // The owner (2026-12-07): "I want to beable to drag to reorder items within a
-// group." Rows are dragged inside their own list only (a group, a section's
-// loose list, the loose list); a drop on another list does nothing and is not
+// group." Rows are dragged inside their own list only (a group, or the loose
+// list); a drop on another list does nothing and is not
 // even offered. The real session and config stores are used, so each case
 // reads the order the store ends with and the order the sidebar then draws.
 import React from 'react'
@@ -67,7 +67,6 @@ describe('Sidebar drag to reorder: the Running tab', () => {
     // Two groups, interleaved in the array as launches in any order leave them.
     useConfigStore.setState({
       groups: [{ id: 'home', name: 'Home' }, { id: 'work', name: 'Work' }],
-      sections: [],
       configs: [cfg('c1', { groupId: 'home' }), cfg('c2', { groupId: 'home' }), cfg('c3', { groupId: 'home' }), cfg('cw', { groupId: 'work' }), cfg('cl')],
     })
     useSessionStore.setState({ sessions: [sess('s1', 'c1'), sess('w1', 'cw'), sess('s2', 'c2'), sess('l1', 'cl'), sess('s3', 'c3')], activeSessionId: null })
@@ -151,17 +150,17 @@ describe('Sidebar drag to reorder: the Running tab', () => {
   })
 
   it('the group is the config\'s group: a session follows its config\'s group, not its own launch order', () => {
-    // A section's loose list is its own scope too.
+    // A group added above the others is a list of its own too.
     useConfigStore.setState({
-      sections: [{ id: 'sec', name: 'Sec' }],
-      configs: [...useConfigStore.getState().configs, cfg('cs1', { sectionId: 'sec' }), cfg('cs2', { sectionId: 'sec' })],
+      groups: [{ id: 'third', name: 'Third' }, ...useConfigStore.getState().groups],
+      configs: [...useConfigStore.getState().configs, cfg('cs1', { groupId: 'third' }), cfg('cs2', { groupId: 'third' })],
     })
     useSessionStore.setState({ sessions: [sess('t1', 'cs1'), ...useSessionStore.getState().sessions, sess('t2', 'cs2')] })
     render()
     expect(drawn()).toEqual(['t1', 't2', 's1', 's2', 's3', 'w1', 'l1'])
     expect(dragAndDrop('t2', 't1', TOP).defaultPrevented).toBe(true)
     expect(drawn()).toEqual(['t2', 't1', 's1', 's2', 's3', 'w1', 'l1'])
-    // The section's loose list and the unsectioned loose list are not one list.
+    // That group's list and the loose list are not one list.
     expect(dragAndDrop('t1', 'l1', TOP).defaultPrevented).toBe(false)
   })
 })
@@ -174,7 +173,6 @@ describe('Sidebar drag to reorder: the Saved tab', () => {
     useSessionStore.setState({ sessions: [], activeSessionId: null })
     useConfigStore.setState({
       groups: [{ id: 'home', name: 'Home' }, { id: 'work', name: 'Work' }],
-      sections: [],
       configs: [
         cfg('c1', { groupId: 'home', label: 'alpha one' }), cfg('cw', { groupId: 'work' }), cfg('c2', { groupId: 'home', label: 'beta' }),
         cfg('l1'), cfg('c3', { groupId: 'home', label: 'alpha three' }), cfg('l2'),
@@ -228,10 +226,10 @@ describe('Sidebar drag to reorder: the Saved tab', () => {
     expect(stored()).toEqual(['c1', 'cw', 'c2', 'l2', 'c3', 'l1'])
   })
 
-  it('a section\'s loose list is a list of its own', () => {
+  it('a third group, above the others, is a list of its own', () => {
     useConfigStore.setState({
-      sections: [{ id: 'sec', name: 'Sec' }],
-      configs: [...useConfigStore.getState().configs, cfg('s1', { sectionId: 'sec' }), cfg('s2', { sectionId: 'sec' })],
+      groups: [{ id: 'third', name: 'Third' }, ...useConfigStore.getState().groups],
+      configs: [...useConfigStore.getState().configs, cfg('s1', { groupId: 'third' }), cfg('s2', { groupId: 'third' })],
     })
     render()
     expect(drawn()).toEqual(['s1', 's2', 'c1', 'c2', 'c3', 'cw', 'l1', 'l2'])
@@ -300,7 +298,6 @@ describe('Sidebar Alt+Up and Alt+Down: the Running tab', () => {
     restoreFocusRule = loseFocusOnMove()
     useConfigStore.setState({
       groups: [{ id: 'home', name: 'Home' }, { id: 'work', name: 'Work' }],
-      sections: [],
       configs: [cfg('c1', { groupId: 'home' }), cfg('c2', { groupId: 'home' }), cfg('c3', { groupId: 'home' }), cfg('cw', { groupId: 'work' }), cfg('cl')],
     })
     useSessionStore.setState({ sessions: [sess('s1', 'c1'), sess('w1', 'cw'), sess('s2', 'c2'), sess('l1', 'cl'), sess('s3', 'c3')], activeSessionId: null })
@@ -503,7 +500,6 @@ describe('Sidebar Alt+Up and Alt+Down: the Saved tab', () => {
     useSessionStore.setState({ sessions: [], activeSessionId: null })
     useConfigStore.setState({
       groups: [{ id: 'home', name: 'Home' }, { id: 'work', name: 'Work' }],
-      sections: [],
       configs: [cfg('c1', { groupId: 'home' }), cfg('cw', { groupId: 'work' }), cfg('c2', { groupId: 'home' }), cfg('l1'), cfg('c3', { groupId: 'home' }), cfg('l2')],
     })
   })
@@ -575,7 +571,6 @@ describe('Sidebar drop line (L9.5)', () => {
     container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container)
     useConfigStore.setState({
       groups: [{ id: 'home', name: 'Home' }, { id: 'work', name: 'Work' }],
-      sections: [],
       configs: [cfg('c1', { groupId: 'home' }), cfg('c2', { groupId: 'home' }), cfg('c3', { groupId: 'home' }), cfg('cw', { groupId: 'work' }), cfg('cl')],
     })
     useSessionStore.setState({ sessions: [sess('s1', 'c1'), sess('w1', 'cw'), sess('s2', 'c2'), sess('l1', 'cl'), sess('s3', 'c3')], activeSessionId: null })
@@ -672,5 +667,282 @@ describe('Sidebar drop line (L9.5)', () => {
     fire(crow('c3'), 'dragstart')
     fire(crow('c1'), 'dragover', TOP)
     expect(container.querySelector('[data-testid="saved-tab"] .border-t-2')).toBeNull()
+  })
+})
+
+// 2.1.3-beta.44, lane SIDE44: the lists draw no scrollbar, so a card a key has ringed or moved must not stay out of sight
+// with nothing to say so. Every move of the ring, a closed card's neighbour and a card moved with Alt and an arrow are
+// brought into view: the nearest edge, at once.
+describe('the card a key rings or moves is brought into sight', () => {
+  let container: HTMLDivElement; let root: Root
+  let brought: Array<[string | null, unknown]> = []
+  const real = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollIntoView')
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+    brought = []
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+      configurable: true,
+      value(this: HTMLElement, opts: unknown) { brought.push([this.getAttribute('data-session-id') ?? this.getAttribute('data-config-id'), opts]) },
+    })
+    container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container)
+    useConfigStore.setState({
+      groups: [{ id: 'home', name: 'Home' }],
+      configs: [cfg('c1', { groupId: 'home' }), cfg('c2', { groupId: 'home' }), cfg('c3', { groupId: 'home' })],
+    })
+    useSessionStore.setState({ sessions: [sess('s1', 'c1'), sess('s2', 'c2'), sess('s3', 'c3')], activeSessionId: null })
+  })
+  afterEach(() => {
+    act(() => root.unmount()); container.remove()
+    if (real) Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', real)
+    else delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView
+    vi.useRealTimers()
+  })
+
+  const render = () => act(() => root.render(React.createElement(Sidebar, { currentView: 'sessions', onViewChange: () => {} } as any)))
+  const list = () => container.querySelector('[data-testid="running-list"]') as HTMLElement
+  const press = (el: Element, k: string, mods: { altKey?: boolean } = {}) => { key(el, k, mods); act(() => { vi.advanceTimersByTime(1) }) }
+  /** What was brought into view since the last read, and how. */
+  const since = () => brought.splice(0)
+  const nearest = { block: 'nearest', inline: 'nearest' }
+
+  it('every move of the ring brings the ringed card in, at the ends too', () => {
+    render()
+    press(list(), 'ArrowDown')
+    expect(since()).toEqual([['s1', nearest]])
+    press(list(), 'ArrowDown')
+    expect(since()).toEqual([['s2', nearest]])
+    press(list(), 'ArrowUp')
+    expect(since()).toEqual([['s1', nearest]])
+    // Already on the first: the ring stays, and the card still comes in (the list may have been scrolled away from it).
+    press(list(), 'ArrowUp')
+    expect(since()).toEqual([['s1', nearest]])
+  })
+
+  it('Alt and an arrow bring the card it moved', () => {
+    render()
+    press(list(), 'ArrowDown')
+    since()
+    press(list(), 'ArrowDown', { altKey: true })
+    expect(since()).toEqual([['s1', nearest]])
+    press(container.querySelector('[data-session-id="s3"]')!, 'ArrowUp', { altKey: true })
+    expect(since()).toEqual([['s3', nearest]])
+  })
+
+  it('a card closed with Delete hands its place to the card next to it, which comes in', () => {
+    render()
+    press(list(), 'ArrowDown'); press(list(), 'ArrowDown')
+    since()
+    press(list(), 'Delete')
+    expect(since()).toEqual([['s3', nearest]])
+  })
+
+  it('a saved row moved with Alt and an arrow comes in', () => {
+    render()
+    act(() => { (container.querySelector('[data-testid="panel-tab-saved"]') as HTMLButtonElement).click() })
+    const row = () => container.querySelector('[data-testid="saved-tab"] [data-config-id="c1"]') as HTMLElement
+    act(() => row().focus())
+    since()
+    press(row(), 'ArrowDown', { altKey: true })
+    expect(since()).toEqual([['c1', nearest]])
+  })
+})
+
+// 2.1.3-beta.44, lane SIDE44: a chevron lies over the edge a person drags to, and takes no drop. While a card, a config or
+// a group of a list is dragged its chevrons take no pointer events, so the whole edge scrolls the list and takes the drop.
+describe('while something of a list is dragged its chevrons take no pointer events', () => {
+  let container: HTMLDivElement; let root: Root
+
+  beforeEach(() => {
+    container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container)
+    useConfigStore.setState({
+      groups: [{ id: 'home', name: 'Home' }],
+      configs: [cfg('c1', { groupId: 'home' }), cfg('c2', { groupId: 'home' }), cfg('l1')],
+    })
+  })
+  afterEach(() => { act(() => root.unmount()); container.remove() })
+
+  /** Draws the sidebar on `tab` and gives its list more than its box holds, so its bottom chevron stands. */
+  const overflowing = (tab: 'saved' | 'running'): HTMLElement => {
+    const testid = `${tab}-list`
+    act(() => root.render(React.createElement(Sidebar, { currentView: 'sessions', onViewChange: () => {} } as any)))
+    act(() => { (container.querySelector(`[data-testid="panel-tab-${tab}"]`) as HTMLButtonElement).click() })
+    const list = container.querySelector<HTMLElement>(`[data-testid="${testid}"]`)!
+    Object.defineProperty(list, 'scrollHeight', { configurable: true, get: () => 1400 })
+    Object.defineProperty(list, 'clientHeight', { configurable: true, get: () => 400 })
+    act(() => { list.dispatchEvent(new Event('scroll')) })
+    return list
+  }
+  const events = () => (container.querySelector('[data-testid="list-edge-down"]') as HTMLButtonElement).style.pointerEvents
+
+  it('a card in Running: none while it is dragged, its own again once the drag is over', () => {
+    useSessionStore.setState({ sessions: [sess('s1', 'c1'), sess('s2', 'c2')], activeSessionId: null })
+    overflowing('running')
+    const card = container.querySelector('[data-testid="running-tab"] [data-session-id="s1"]')!
+    expect(events()).toBe('')
+    fire(card, 'dragstart')
+    expect(events()).toBe('none')
+    fire(card, 'dragend')
+    expect(events()).toBe('')
+  })
+
+  it('a config and a group in Saved, the same; a drop ends it, and so does the first pointer move after', () => {
+    useSessionStore.setState({ sessions: [], activeSessionId: null })
+    const list = overflowing('saved')
+    const row = container.querySelector('[data-testid="saved-tab"] [data-config-id="c1"]')!
+    const head = container.querySelector('[data-testid="saved-tab"] .grp-head')!
+    for (const source of [row, head]) {
+      fire(source, 'dragstart')
+      expect(events()).toBe('none')
+      fire(source, 'dragend')
+      expect(events()).toBe('')
+    }
+    // A drop can draw the dragged row anew, and then its dragend reaches no list.
+    fire(row, 'dragstart')
+    fire(row, 'drop')
+    expect(events()).toBe('')
+    // No pointer moves while a drag is under way, so the first one says it is over.
+    fire(row, 'dragstart')
+    act(() => { list.dispatchEvent(new MouseEvent('pointermove', { bubbles: true })) })
+    expect(events()).toBe('')
+  })
+})
+
+// 2.1.3-beta.44, lane SIDE44: with sections gone, New, Group is the way to make a group, and a name typed with nothing then
+// on the screen reads as a failure. Saved draws a group that holds no config too, and it takes a config dropped on it.
+describe('a group with no config in Saved', () => {
+  let container: HTMLDivElement; let root: Root
+  let brought: Array<string | null> = []
+  const real = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollIntoView')
+
+  beforeEach(() => {
+    brought = []
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+      configurable: true,
+      value(this: HTMLElement) { brought.push(this.getAttribute('data-group-id')) },
+    })
+    container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container)
+    saveConfigNow.mockClear()
+    useSessionStore.setState({ sessions: [], activeSessionId: null })
+    useConfigStore.setState({
+      groups: [{ id: 'a', name: 'Alpha' }, { id: 'e', name: 'Empty' }, { id: 'b', name: 'Beta' }],
+      configs: [cfg('c1', { groupId: 'a' }), cfg('c2', { groupId: 'b' }), cfg('l1')],
+    })
+  })
+  afterEach(() => {
+    act(() => root.unmount()); container.remove()
+    if (real) Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', real)
+    else delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView
+  })
+
+  const render = (tab: 'saved' | 'running' = 'saved') => {
+    act(() => root.render(React.createElement(Sidebar, { currentView: 'sessions', onViewChange: () => {} } as any)))
+    act(() => { (container.querySelector(`[data-testid="panel-tab-${tab}"]`) as HTMLButtonElement).click() })
+  }
+  const block = (id: string) => container.querySelector(`[data-testid="saved-tab"] [data-group-id="${id}"]`)!
+  const inBlock = (id: string, testid: string) => block(id).querySelector<HTMLButtonElement>(`[data-testid="${testid}"]`)!
+  const names = (tab: 'saved' | 'running') => Array.from(container.querySelectorAll(`[data-testid="${tab}-tab"] [data-testid="group-header-name"]`)).map((el) => el.textContent)
+  const press = async (el: Element | null) => { await act(async () => { (el as HTMLElement).click() }) }
+  const settled = async () => { await act(async () => { await new Promise((r) => setTimeout(r, 5)) }) }
+  const typeName = async (field: HTMLInputElement, value: string) => act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, value)
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  const menuItem = (testid: string) => document.querySelector<HTMLElement>(`[role="menu"] [data-testid="${testid}"]`)
+  const newest = () => useConfigStore.getState().groups[useConfigStore.getState().groups.length - 1]
+
+  it('is drawn at its place with its heading, its count 0 and Start all off; the others have neither', () => {
+    render()
+    expect(names('saved')).toEqual(['Alpha', 'Empty', 'Beta'])
+    expect(block('e').querySelector('.q2-count')!.textContent).toBe('0')
+    expect(inBlock('e', 'group-header-start-all').disabled).toBe(true)
+    expect(inBlock('e', 'group-header-delete').disabled).toBe(false)
+    expect(block('a').querySelector('.q2-count')).toBeNull()
+    expect(inBlock('a', 'group-header-start-all').disabled).toBe(false)
+  })
+
+  it('is not drawn in Running', () => {
+    useSessionStore.setState({ sessions: [sess('s1', 'c1'), sess('s2', 'c2')], activeSessionId: null })
+    render('running')
+    expect(names('running')).toEqual(['Alpha', 'Beta'])
+  })
+
+  it('takes a config dropped on it; a group with configs takes none from another list', () => {
+    render()
+    const row = (id: string) => container.querySelector(`[data-testid="saved-tab"] [data-config-id="${id}"]`)!
+    const head = (id: string) => block(id).querySelector('.grp-head')!
+    fire(row('c1'), 'dragstart')
+    expect(fire(head('b'), 'dragover').defaultPrevented).toBe(false)
+    const over = fire(head('e'), 'dragover')
+    expect(over.defaultPrevented).toBe(true)
+    expect(block('e').querySelector('[data-testid="group-drop-line"]')).not.toBeNull()
+    fire(head('e'), 'drop')
+    expect(useConfigStore.getState().configs.find((c) => c.id === 'c1')!.groupId).toBe('e')
+    expect(block('e').querySelector('[data-config-id="c1"]')).not.toBeNull()
+    expect(container.querySelector('[data-testid="group-drop-line"]')).toBeNull()
+    // The row was drawn anew, so its drag end never came: the next drag is a new one all the same.
+    fire(row('c2'), 'dragstart')
+    expect(fire(head('a'), 'dragover').defaultPrevented).toBe(true)
+    fire(head('a'), 'drop')
+    expect(useConfigStore.getState().configs.find((c) => c.id === 'c2')!.groupId).toBe('a')
+  })
+
+  it('a config held over it draws the sidebar no more, however often the drag says it is there', () => {
+    let draws = 0
+    act(() => root.render(React.createElement(React.Profiler, { id: 'side', onRender: () => { draws += 1 } },
+      React.createElement(Sidebar, { currentView: 'sessions', onViewChange: () => {} } as any))))
+    act(() => { (container.querySelector('[data-testid="panel-tab-saved"]') as HTMLButtonElement).click() })
+    const head = () => block('e').querySelector('.grp-head')!
+    fire(container.querySelector('[data-testid="saved-tab"] [data-config-id="c1"]')!, 'dragstart')
+    fire(head(), 'dragover')
+    expect(block('e').querySelector('[data-testid="group-drop-line"]')).not.toBeNull()
+    draws = 0
+    for (let i = 0; i < 10; i += 1) fire(head(), 'dragover')
+    // React may draw once more before it finds that nothing changed.
+    expect(draws).toBeLessThanOrEqual(1)
+  })
+
+  it('its heading has a menu: Start all off, Rename and Delete; Delete leaves the configs', async () => {
+    render()
+    // On the name, which fills most of the heading: the right-click is the menu's there too, never a rename of its own.
+    const openMenu = async () => {
+      await act(async () => { inBlock('e', 'group-header-name').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 10, clientY: 10 })) })
+      await settled()
+    }
+    await openMenu()
+    expect(block('e').querySelector('.grp-edit')).toBeNull()
+    expect(menuItem('head-menu-start-all')!.getAttribute('aria-disabled')).toBe('true')
+    await press(menuItem('head-menu-rename'))
+    await settled()
+    const field = block('e').querySelector<HTMLInputElement>('.grp-edit')!
+    expect(document.activeElement).toBe(field)
+    await act(async () => { field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
+    await openMenu()
+    await press(menuItem('head-menu-delete'))
+    await settled()
+    expect(useConfigStore.getState().groups.map((g) => g.id)).toEqual(['a', 'b'])
+    expect(useConfigStore.getState().configs.map((c) => c.id)).toEqual(['c1', 'c2', 'l1'])
+  })
+
+  it('a group just made is drawn and scrolled into sight, from New and from Move to group', async () => {
+    render()
+    await press(container.querySelector('[data-testid="new-button"]'))
+    await press(menuItem('new-menu-group'))
+    await settled()
+    await typeName(container.querySelector<HTMLInputElement>('[data-testid="new-group-name"]')!, 'Ops')
+    await press(container.querySelector('[data-testid="new-group-ok"]'))
+    await settled()
+    expect(names('saved')).toEqual(['Alpha', 'Empty', 'Beta', 'Ops'])
+    expect(brought).toEqual([newest().id])
+    brought = []
+    await act(async () => { container.querySelector('[data-config-id="l1"]')!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 10, clientY: 10 })) })
+    await settled()
+    await press(Array.from(document.querySelectorAll('[role="menu"] [role^="menuitem"]')).find((el) => /new group/i.test(el.textContent ?? ''))!)
+    const field = document.querySelector<HTMLInputElement>('[role="menu"] input')!
+    await typeName(field, 'Data')
+    await press(field.parentElement!.querySelector('button'))
+    await settled()
+    expect(newest().name).toBe('Data')
+    expect(brought).toContain(newest().id)
   })
 })

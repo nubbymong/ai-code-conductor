@@ -623,15 +623,15 @@ function clickPageWords(value: unknown): string {
 }
 
 /** The click stall's readings on one line: which click and where it stopped, the renderer's round trip with its page state and dialog text, the
- *  frames, the sightings it is the same as, and what is done next. */
-export function clickWords(r: ClickReadings): string {
+ *  frames, the sightings it is the same as, and what is done next. A fill's (fillOrRead) is the same line in its own words. */
+export function clickWords(r: ClickReadings, input: 'click' | 'fill' = 'click'): string {
   const page = r.renderer.outcome === 'answered' ? clickPageWords(r.renderer.value) : ''
   return [
-    `[click-stall] ${r.label}: the click did not answer in ${r.limitMs} ms (stopped at: ${r.stoppedAt})`,
+    `[${input}-stall] ${r.label}: the ${input} did not answer in ${r.limitMs} ms (stopped at: ${r.stoppedAt})`,
     said('renderer', r.renderer, page),
     framesSaid(r.frames),
     CLICK_SIGHTINGS,
-    'clicking through the DOM',
+    input === 'click' ? 'clicking through the DOM' : 'setting the value through the DOM',
   ].join('; ').replace(/[\r\n]+/g, ' ')
 }
 
@@ -652,11 +652,11 @@ function callLogOf(err: unknown): string[] {
 /** What one try of the click came to. `delivered`: the call log shows the input went through (a navigation is waited on after `performing click action`). */
 type ClickTry = { kind: 'answered' } | { kind: 'no answer' } | { kind: 'timeout'; error: unknown; stoppedAt: string; delivered: boolean }
 
-/** One click with `limitMs`, and whether it answered, ran out its own timeout (and where its call log stopped), or did not even do that in time
- *  (limit plus the readings' limit). An error that is not a timeout is thrown as it is. */
-async function tryClick(target: ClickTarget, limitMs: number): Promise<ClickTry> {
+/** One click or fill with `limitMs`, and whether it answered, ran out its own timeout (and where its call log stopped), or did not even do that
+ *  in time (limit plus the readings' limit). An error that is not a timeout is thrown as it is. */
+async function tryInput(act: () => Promise<unknown>, limitMs: number): Promise<ClickTry> {
   let timer: ReturnType<typeof setTimeout> | undefined
-  const pending = Promise.resolve().then(() => target.click({ timeout: limitMs }))
+  const pending = Promise.resolve().then(act)
   // A click that settles after the race is lost is never an unhandled rejection.
   pending.catch(() => {})
   const late = new Promise<'no answer'>((resolve) => { timer = setTimeout(() => resolve('no answer'), limitMs + READING_LIMIT_MS) })
@@ -688,9 +688,9 @@ export async function clickOrRead(target: ClickTarget, label: string, effect: ()
   const t0 = Date.now()
   let stoppedAt = ''
   for (;;) {
-    const tried = await tryClick(target, limitMs)
+    const tried = await tryInput(() => target.click({ timeout: limitMs }), limitMs)
     if (tried.kind === 'answered') {
-      // Outside tryClick's try: an effect that fails with a timeout of its own is never read as the click's.
+      // Outside tryInput's try: an effect that fails with a timeout of its own is never read as the click's.
       await effect()
       return { via: 'click', ms: Date.now() - t0 }
     }
@@ -700,12 +700,7 @@ export async function clickOrRead(target: ClickTarget, label: string, effect: ()
     // Still waiting for the element, or past the click and waiting on a navigation: not the stall. Try again, or give the timeout as it came.
     if (tried.delivered || Date.now() - t0 >= actionableMs) throw tried.error
   }
-  const at = new Date().toISOString()
-  const [renderer, frames] = await Promise.all([
-    bounded(() => target.page().evaluate(readClickPage), READING_LIMIT_MS, scrub),
-    bounded(() => target.page().evaluate(countFrames, FRAME_WINDOW_MS), READING_LIMIT_MS, scrub),
-  ])
-  const readings: ClickReadings = { label, limitMs, at, stoppedAt, renderer, frames }
+  const readings = await stallReadings(target, label, limitMs, stoppedAt, scrub)
   ;(opts.log ?? console.log)(clean(clickWords(readings)))
   const head = `clickOrRead ${label}: the click did not answer in ${limitMs} ms (stopped at: ${stoppedAt})`
   const dom = await bounded(() => target.evaluate(domClick, undefined, { timeout: READING_LIMIT_MS }), READING_LIMIT_MS + 1_000, scrub)
@@ -718,6 +713,63 @@ export async function clickOrRead(target: ClickTarget, label: string, effect: ()
     throw new Error(clean(`${head}, the DOM click ran, and its effect did not follow: ${oneLine(err, 600)}`))
   }
   return { via: 'dom click', ms: Date.now() - t0, readings }
+}
+
+/** What a stalled click or fill reads of the page: the renderer's round trip with what it says of itself, and its frames. */
+async function stallReadings(target: Pick<ClickTarget, 'page'>, label: string, limitMs: number, stoppedAt: string, scrub?: (text: string) => string): Promise<ClickReadings> {
+  const at = new Date().toISOString()
+  const [renderer, frames] = await Promise.all([
+    bounded(() => target.page().evaluate(readClickPage), READING_LIMIT_MS, scrub),
+    bounded(() => target.page().evaluate(countFrames, FRAME_WINDOW_MS), READING_LIMIT_MS, scrub),
+  ])
+  return { label, limitMs, at, stoppedAt, renderer, frames }
+}
+
+/** The call log's last line of a fill whose text was sent and never answered: Playwright logs nothing between its own check of the field and
+ *  the typing, so a fill still waiting for its field says more after this line, and a stalled one does not. */
+const FILL_SENT = 'waiting for element to be visible, enabled and editable'
+
+/** What fillOrRead uses of a Playwright Locator. */
+export interface FillTarget extends Pick<ClickTarget, 'page'> {
+  fill(value: string, options: { timeout: number }): Promise<unknown>
+  evaluate(fn: (el: HTMLElement, value: string) => unknown, value: string, options?: { timeout: number }): Promise<unknown>
+}
+
+/**
+ * clickOrRead's way for a field (2.1.3-beta.44): typing goes the input path a click goes, so a window that answers no click answers no fill
+ * either. A fill that is not answered is read once and the value set through the DOM, and `effect` must then fail unless it stands. A fill that
+ * answers is left as it is, and one still waiting for its field is tried again and its timeout thrown as it came. The line never holds the value.
+ */
+export async function fillOrRead(target: FillTarget, value: string, label: string, effect: () => Promise<unknown> | unknown, opts: ClickOptions = {}): Promise<'fill' | 'dom fill'> {
+  const limitMs = opts.limitMs ?? CLICK_LIMIT_MS
+  const actionableMs = opts.actionableMs ?? CLICK_ACTIONABLE_MS
+  const scrub = opts.scrub
+  const clean = (text: string): string => {
+    if (!scrub) return text
+    try { return scrub(text) } catch { return '[scrub failed]' }
+  }
+  const t0 = Date.now()
+  let stoppedAt = ''
+  for (;;) {
+    const tried = await tryInput(() => target.fill(value, { timeout: limitMs }), limitMs)
+    if (tried.kind === 'answered') return 'fill'
+    if (tried.kind === 'no answer') { stoppedAt = 'no answer'; break }
+    if (tried.stoppedAt === FILL_SENT || tried.stoppedAt === 'no call log') { stoppedAt = tried.stoppedAt; break }
+    if (Date.now() - t0 >= actionableMs) throw tried.error
+  }
+  const readings = await stallReadings(target, label, limitMs, stoppedAt, scrub)
+  ;(opts.log ?? console.log)(clean(clickWords(readings, 'fill')))
+  const head = `fillOrRead ${label}: the fill did not answer in ${limitMs} ms (stopped at: ${stoppedAt})`
+  const dom = await bounded(() => target.evaluate(domFill, value, { timeout: READING_LIMIT_MS }), READING_LIMIT_MS + 1_000, scrub)
+  if (dom.outcome !== 'answered') {
+    throw new Error(clean(`${head} and the DOM fill did not run: ${dom.outcome === 'threw' ? dom.error : `no answer in ${dom.ms} ms`}`))
+  }
+  try {
+    await effect()
+  } catch (err) {
+    throw new Error(clean(`${head}, the DOM fill ran, and its value did not follow: ${oneLine(err, 600)}`))
+  }
+  return 'dom fill'
 }
 
 /** Where clickKept keeps what a stalled click read, and for which app. */
@@ -846,6 +898,18 @@ export function readClickPage(): { visibility: string; hasFocus: boolean; dialog
     .slice(0, 3)
     .map((e) => ((e as HTMLElement).innerText ?? e.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 160))
   return { visibility: document.visibilityState, hasFocus: document.hasFocus(), dialogs }
+}
+
+/** In the page (fillOrRead): a field's value set through the DOM, past the DevTools input path. A field that takes no text throws. */
+export function domFill(el: HTMLElement, value: string): string {
+  // The element's own setter and an input event: how the app reads typing.
+  const field = el as HTMLInputElement
+  if (field.disabled || field.readOnly) throw new Error('the field takes no text')
+  const proto = field.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype
+  field.focus()
+  Object.getOwnPropertyDescriptor(proto, 'value')?.set?.call(field, value)
+  field.dispatchEvent(new Event('input', { bubbles: true }))
+  return 'set'
 }
 
 /** In the page (SNAP39, clickOrRead): the click made through the DOM, past the DevTools input path. Playwright's own checks come first, made

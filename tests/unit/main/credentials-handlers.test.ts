@@ -52,8 +52,15 @@ beforeEach(() => {
 })
 
 describe('the two doors are wired to the app window', () => {
-  it('exactly the two doors are registered here (a new channel cannot go unchecked)', () => {
-    expect([...handlers.keys()].sort()).toEqual(['credentials:delete', 'credentials:save'])
+  it('exactly the two doors and the key store question are registered here (a new channel cannot go unchecked)', () => {
+    expect([...handlers.keys()].sort()).toEqual(['credentials:delete', 'credentials:save', 'keyStore:kind'])
+  })
+
+  // 2.1.3-beta.44: the question carries no value and answers only the app window.
+  it('the key store question answers only the app window', async () => {
+    const ask = handlers.get('keyStore:kind')!
+    expect(await ask(APP)).toBe('closed')
+    for (const [shape, event] of FOREIGN) expect(await ask(event), shape).toBeNull()
   })
 
   // Pinned from main's source (comments removed): a getter that resolved to

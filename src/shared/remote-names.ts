@@ -29,6 +29,9 @@
  * layer behind the folder rule.
  */
 
+/** The host rule of the spawn's IPC door and of the config editor. */
+export const SSH_HOST_RE = /^[^-\s]\S*$/
+
 /** The most characters (code points) a remote user name may hold. */
 export const REMOTE_USER_MAX = 64
 

@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { saveConfigDebounced, saveConfigNow } from '../utils/config-saver'
+import { logCanvasPane } from '../utils/logMarks'
 import { readFailureLockReason, useConfigWriteLockStore } from './configWriteLockStore'
 import { generateId } from '../utils/id'
 
@@ -351,3 +352,11 @@ export const useExcalidrawStore = create<State & Actions>((set, get) => ({
     persist(ns, true)
   },
 }))
+
+// #849: the pane opening and closing are marks of the app log's minute line, whatever opened or closed it (its button, its
+// own Close, another surface opening over it, the hand-back after a submit). A tab that went away is no close.
+useExcalidrawStore.subscribe((now, before) => {
+  for (const [sid, pane] of Object.entries(now.bySessionId)) {
+    if (pane.isOpen !== !!before.bySessionId[sid]?.isOpen) logCanvasPane(pane.isOpen)
+  }
+})

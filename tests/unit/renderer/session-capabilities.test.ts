@@ -102,6 +102,16 @@ describe('sessionCapabilities', () => {
     expect(partnerWord(c, 'here')).toBe('This computer')
   })
 
+  it('a tab on a machine whose conversation is copied here has transcripts; one with no copy, or a machine left out, has none', () => {
+    const copied = sessionCapabilities(ssh({ remoteConversations: true }))
+    expect(copied.logsEmptyReason).toBeNull()
+    expect(copied.canIndexLogs).toBe(true)
+    expect(copied.mainRunsOn).toBe('remote')
+    expect(sessionCapabilities(ssh({ remoteConversations: false })).logsEmptyReason).toBe('ssh')
+    expect(sessionCapabilities(ssh()).logsEmptyReason).toBe('ssh')
+    expect(sessionCapabilities(ssh({ shellOnly: true, remoteConversations: true })).logsEmptyReason).toBe('shell-only')
+  })
+
   it('shell-only takes precedence over ssh and codex for the logs reason, as LogsPane does', () => {
     expect(sessionCapabilities(ssh({ shellOnly: true })).logsEmptyReason).toBe('shell-only')
     expect(sessionCapabilities(local({ provider: 'codex', shellOnly: true })).logsEmptyReason).toBe('shell-only')

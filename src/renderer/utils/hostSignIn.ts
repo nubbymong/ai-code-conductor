@@ -56,9 +56,10 @@ export function hostSignInTabLabel(machine: string, who: string): string {
  * Refused, saying why, when no saved SSH config that the session helper
  * takes reaches that machine. 2.1.3-beta.25 plan phase 4: `provider`, whose
  * account it is (absent: Claude Code's): a Codex account's tab names it by
- * `providerAccountId` and runs Codex's own device sign-in there.
+ * `providerAccountId` and runs Codex's own device sign-in there. `who`: how
+ * the tab's name says the account, where its name alone does not.
  */
-export function openHostSignInTab(machine: HostMachineRef, profileId: string, provider?: ProviderId): { ok: true; sessionId: string } | { ok: false; why: string } {
+export function openHostSignInTab(machine: HostMachineRef, profileId: string, provider?: ProviderId, who?: string): { ok: true; sessionId: string } | { ok: false; why: string } {
   const config = signInConfigFor(machine, useConfigStore.getState().configs)
   const where = machineLabel(machine)
   if (!config?.sshConfig) {
@@ -68,7 +69,7 @@ export function openHostSignInTab(machine: HostMachineRef, profileId: string, pr
   const id = generateId()
   useSessionStore.getState().addSession({
     id,
-    label: hostSignInTabLabel(where, hostAccountName(profileId, provider)),
+    label: hostSignInTabLabel(where, who ?? hostAccountName(profileId, provider)),
     workingDirectory: '',
     model: '',
     // The default colour of tabs the app opens itself (as useReauthAccount).

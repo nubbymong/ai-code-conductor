@@ -13,6 +13,7 @@ import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
 import bundledJson from '../../resources/model-registry.json'
+import servedJson from '../../resources/model-registry-where-served.json'
 
 const logged = vi.hoisted(() => ({ lines: [] as string[] }))
 vi.mock('../../src/main/debug-logger', () => ({
@@ -26,6 +27,8 @@ import {
 import { resolveModelInfo, buildModelPickerRows } from '../../src/shared/model-registry'
 
 type Loose = Record<string, any>
+/** The list the build ships: the file, and the rows offered only where served beside it. */
+const BUILT = [...bundledJson.models, ...servedJson.models]
 const NEW_MODEL = { id: 'claude-fable-6', patterns: ['fable-6'], family: 'fable', label: 'Fable 6', fallbackPricing: { input: 6, output: 30, cacheRead: 0.15, cacheWrite: 7.5 } }
 const fileText = (change?: (f: Loose) => void): string => {
   const f = JSON.parse(JSON.stringify(bundledJson)) as Loose
@@ -59,7 +62,7 @@ describe('a good model file', () => {
     expect(await refreshModelRegistry({ fetchText: answers(fileText()) })).toBe(true)
     off()
     expect(has('claude-fable-6')).toBe(true)
-    expect(reloads).toEqual([bundledJson.models.length + 1])
+    expect(reloads).toEqual([BUILT.length + 1])
     expect(resolveModelInfo(getRegistry(), 'claude-fable-6')).toMatchObject({ known: true, label: 'Fable 6' })
     expect(buildModelPickerRows(getRegistry()).some((r) => r.value === 'claude-fable-6')).toBe(true)
     // The baseline the overlay goes on top of carries it; the file shipped
@@ -165,7 +168,7 @@ describe('the last good copy follows the CONFIG folder in use', () => {
 describe('a read that fails', () => {
   it('no last good copy: the bundled file, and one line that says why', async () => {
     expect(await refreshModelRegistry({ fetchText: fails('no answer within 5 s') })).toBe(false)
-    expect(getRegistry().models.map((m) => m.id)).toEqual(bundledJson.models.map((m) => m.id))
+    expect(getRegistry().models.map((m) => m.id)).toEqual(BUILT.map((m) => m.id))
     expect(registryLines()).toEqual(['[registry] model data not read (no answer within 5 s); using the bundled file'])
     expect(fs.existsSync(modelDataFile()!)).toBe(false)
   })
@@ -219,14 +222,14 @@ describe('the last good copy is checked like a fetched file', () => {
     plant('{broken')
     logged.lines.length = 0
     _initRegistryForTest(dir)
-    expect(getRegistry().models.map((m) => m.id)).toEqual(bundledJson.models.map((m) => m.id))
+    expect(getRegistry().models.map((m) => m.id)).toEqual(BUILT.map((m) => m.id))
     expect(registryLines()).toEqual(['[registry] the last good model data is not usable (not JSON); using the bundled file'])
   })
 
   it('a copy edited to carry what a fetched file may not is ignored', () => {
     plant(fileText((f) => { f.models.unshift({ ...NEW_MODEL, id: 'x\n/exit' }) }))
     _initRegistryForTest(dir)
-    expect(getRegistry().models).toHaveLength(bundledJson.models.length)
+    expect(getRegistry().models).toHaveLength(BUILT.length)
   })
 
   it('a copy larger than 256 KB is not read', () => {
@@ -264,7 +267,7 @@ describe('a model file older than this build\'s own is never used', () => {
     logged.lines.length = 0
     _initRegistryForTest(dir)
     expect(latestFable()).toMatchObject({ id: 'claude-fable-5-2', label: 'Fable 5.2', fallbackPricing: { input: 8, output: 40 } })
-    expect(getRegistry().models.map((m) => m.id)).toEqual(bundledJson.models.map((m) => m.id))
+    expect(getRegistry().models.map((m) => m.id)).toEqual(BUILT.map((m) => m.id))
     expect(fs.existsSync(modelDataFile()!)).toBe(false)
     expect(registryLines()).toEqual([`[registry] the last good model data is older than this build's own (revision ${REVISION - 1}, this build's ${REVISION}); removed, using the bundled file`])
   })

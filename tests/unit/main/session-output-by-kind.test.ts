@@ -219,7 +219,7 @@ function localKinds(family: 'node-pty' | 'helper-here', project: () => string): 
 
 /** The session helper on this computer, faked: every spawn routed to it, each a stand-in process. */
 const fakeManager = new Proxy({
-  routesPlain: () => true, routesAgents: () => true, holdsFor: () => false, endingFor: () => false,
+  holdsNew: () => true, holdsFor: () => false, endingFor: () => false,
   spawn: (_ctx: unknown, file: string) => h.make(file).handle,
   spawnAgent: (_ctx: unknown, file: string) => h.make(file).handle,
   kept: new Map<string, unknown>(),

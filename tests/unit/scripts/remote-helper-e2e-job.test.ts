@@ -11,7 +11,8 @@ import { TEST_JOB_RE } from '../../../scripts/release-gate.mjs'
 import { judge } from '../../../scripts/ci/vitest-ran.mjs'
 import { LINUX_HELPER_SOURCE, MANIFEST_SOURCE } from '../../../scripts/verify-bundled-helper.mjs'
 import { isAllowedCredentialKey } from '../../../src/main/credential-key'
-import { sshUserProblem, userNameFits, USER_SSH_REFUSED } from '../../../src/main/remote-helper/ssh-exec'
+import { sshUserProblem, userNameFits } from '../../../src/main/remote-helper/ssh-exec'
+import { userNeedsFile } from '../../../src/main/remote-helper/ssh-user-file'
 import { spawnOptionsSchema } from '../../../src/main/ipc/pty-handlers'
 import { remoteFolderRefusal } from '../../../src/shared/remote-names'
 import { DEV_MANIFEST, HOST_HELPER_ROWS, hostHelperRowById, type HostHelperRow, type HostRowId } from '../../../src/main/remote-helper/manifest'
@@ -1730,7 +1731,10 @@ describe('ci.yml: the Remote helper e2e macOS job, its second part (plan section
     expect(live).not.toContain('&& echo killed`).out.trim()).toBe(\'killed\')')
     // Every Ctrl-C the file sends (the two plain-tab tests and the Claude Code tab's D8 test) waits for the command's program on the host first: zsh runs its INT trap only after a program it started ends (run 47359658149).
     // 2.1.3-beta.37: so does the Ctrl-C reading's (ctrlCThenShell, its two calls), each after the wait for its sleep.
-    expect(live.match(/pty\.write\('\\x03'\)/g)).toHaveLength(3)
+    // 2.1.3-beta.44: the token start's case sends one, to the sh that took the login shell's place, once that program has said it waits.
+    expect(live.match(/pty\.write\('\\x03'\)/g)).toHaveLength(4)
+    expect(live).toContain("await until(`the program under ${shell}`, () => run.out.includes('ready-to-read'))")
+    expect(live.match(/const run = await begin\(shell\)\n(?:(?![^\n]*pty\.write)[^\n]*\n)*\s+run\.pty\.write\('\\x03'\)/g)).toHaveLength(1)
     expect(live.match(/await untilHost\('the command\\'s sleep to run on the host', 'pgrep -u "\$\(id -u\)" -f -- "\^sleep 120\$" \| wc -l', '1'\)\n\s+pty\.write\('\\x03'\)/g)).toHaveLength(2)
     expect(live.match(/const ctrlCThenShell = async \(line: string, marker: string\): Promise<number> => \{\n\s+const from = out\.length\n\s+const at = Date\.now\(\)\n\s+pty\.write\('\\x03'\)/g)).toHaveLength(1)
     expect(live.match(/await ctrlCThenShell\(/g)).toHaveLength(2)
@@ -2493,21 +2497,23 @@ describe('ci.yml: the Remote helper e2e Windows job, its first part (plan 2.1.3-
     expect(setup).toContain('foreach ($a in @($Accounts | Where-Object { $ProfileKeyRoles -notcontains $_.role })) {')
     // The profile made before the rename: the folder keeps the apostrophe.
     expect(setup.indexOf('$ap.profileFolder = New-ProfileOrNote $ap')).toBeLessThan(setup.indexOf('Rename-LocalUser -Name $ap.user -NewName $RenamedApostrophe'))
-    // The ssh on this computer refuses the first's name on its command line, and the session helper says why first.
-    expect(sshUserProblem("aicc O'Brien", [9, 5])).toBe(USER_SSH_REFUSED)
-    expect(sshUserProblem('aicc darcy', [9, 5])).toBeNull()
+    // The ssh on this computer refuses the first's name on its command line; the session helper names it in a file of its own.
+    expect(userNeedsFile("aicc O'Brien", [9, 5])).toBe(true)
+    expect(userNeedsFile('aicc darcy', [9, 5])).toBe(false)
+    expect(sshUserProblem("aicc O'Brien", [9, 5])).toBeNull()
     const file = read('tests/live/remote-windows-host.live.ts')
     expect(file).toContain("const ROUND_ACCOUNTS: readonly string[] = !X64_NODE_ROUND && LEG.id === 'windows-x64' ? ['administrator', 'non-ascii-name', 'space-name', 'non-ascii-profile', 'apostrophe-profile'] : []")
     expect(file).toContain("const mustSignIn = (role: string): boolean => role === 'standard' || role === 'administrator' || (LEG.id === 'windows-x64' && (role === 'apostrophe-name' || role === 'apostrophe-profile'))")
     expect(file).toContain('const r = byConfig ? onHostByConfig(a, TOOLS.hostFacts) : onHost(a, TOOLS.hostFacts)')
     expect(file).toContain('if (!mustSignIn(a.role) && r.status !== 0) continue')
-    expect(file).toContain("const nameRefusedOnCommandLine = (a: Account): boolean => sshUserProblem(a.user, null) !== null")
+    expect(file).toContain("const nameRefusedOnCommandLine = (a: Account): boolean => userNeedsFile(a.user, null)")
     const t1b = file.slice(file.indexOf("it('1b. "), file.indexOf("it('2. the Windows host tools"))
     expect(t1b).toContain("expect(String(g.stderr ?? '')).toContain('remote username contains invalid characters')")
-    // 2.1.3-beta.32 (plan D57): with its code, and the ssh's refusal as its bounded data.
-    expect(t1b).toContain("expect(q).toEqual({ ok: false, message: `It cannot be added: ${USER_SSH_REFUSED}.`, messageCode: 'target-refused', messageData: reasonDataText(USER_SSH_REFUSED) })")
-    expect(t1b).toContain('const r = onHostByConfig(a, TOOLS.hostFacts)')
-    expect(t1b).toContain('expect(r.status, r.err).toBe(0)')
+    // 2.1.3-beta.44: the app's question is asked, and its own ssh signs in by the file that names the user.
+    expect(t1b).toContain('expect(q.ok, JSON.stringify(q)).toBe(true)')
+    expect(t1b).toContain("useKey(a)")
+    expect(t1b).toContain("const r = await runScript(runner, { host: hosts.host, port: hosts.port, user: a.user }, 'probe'")
+    expect(t1b).toContain('expect(res?.ok, JSON.stringify(reading.probe)).toBe(true)')
     expect(file).toContain("if (parity) await parityOn(r)")
     expect(file).toContain("const parity = role === 'apostrophe-profile'")
     expect(file).toContain("expect(cmd.hook('Stop'), 'the hook command gives the apostrophe in double quotes').toContain(`\"'\"`)")
@@ -3257,8 +3263,15 @@ describe('ci.yml: the real app on the linux-x64 and macos-arm64 entries (plan 2.
     // dispatch). Since 2.1.3-beta.32 (lane L6) Add is the Add panel: it waits for Fill from config to offer the saved config.
     expect(spec).toContain("  }, { message: `${what}: Fill from config does not offer the saved config`, timeout: 20_000 }).toBe(1)")
     const pwCase = spec.slice(spec.indexOf('const saved = await page.evaluate('))
-    expect(pwCase.indexOf("await openPage(page, 'insights')")).toBeGreaterThan(0)
-    expect(pwCase.indexOf("await openPage(page, 'insights')")).toBeLessThan(pwCase.indexOf('await addMachine(page, PASSWORD.id, '))
+    // That press is the first of the second start and goes through clickKept (issue #816): once, under its own label,
+    // judged by the page's tab coming to the front, before Add, and no plain press of the page from that start to it.
+    const firstPress = "await clickKept(page.locator('aside [data-tour=\"nav-insights\"]'), 'saved-password-first-press', () => expect(page.locator('[data-testid=\"page-tab\"][data-page=\"insights\"][aria-current=\"page\"]')).toBeVisible({ timeout: 10_000 }), {"
+    const secondStart = pwCase.indexOf("live = await relaunch('3')")
+    expect(secondStart).toBeGreaterThan(0)
+    expect(pwCase.split(firstPress)).toHaveLength(2)
+    expect(pwCase.indexOf(firstPress)).toBeGreaterThan(secondStart)
+    expect(pwCase.indexOf(firstPress)).toBeLessThan(pwCase.indexOf('await addMachine(page, PASSWORD.id, '))
+    expect(pwCase.slice(secondStart, pwCase.indexOf(firstPress))).not.toContain("openPage(page, 'insights')")
     // The case runs on a Linux and a macOS app machine, and the password one start saved is read back by the next (lane L7 part 2c);
     // from lane L7 part 2e on a Windows app machine too.
     expect(spec).toContain('const SAVED_PASSWORD_CASE = IS_LINUX || IS_MAC || IS_WIN\n')
@@ -3601,7 +3614,7 @@ describe('ci.yml: the real app on the windows-x64 entry (plan 2.1.3-beta.30, ste
     }
     expect(spec).toContain("{ ...base, id: AMPERSAND.id, label: AMPERSAND.label, shellOnly: true, sshConfig: ssh(hosts.port, { detachable: false, remotePath: `${remoteFolder()}&x` }) },")
     expect(spec).toContain("test('E8: a Terminal only config whose folder holds & is refused at the spawn\\'s door with its sentence, and its tab starts nothing (lane L7 part 2g)'")
-    expect(spec).toContain('const want = flat(JSON.stringify(AMPERSAND_REFUSED).slice(1, -1))')
+    expect(spec).toContain('const want = flat(`ssh.remotePath: ${AMPERSAND_REFUSED}`)')
     expect(spec).toContain("expect(started, 'a main-process line says the refused tab started').toEqual([])")
     expect(spec).toContain("  if (IS_WIN) {\n    test('E9: with the machine removed, a Terminal only tab starts nothing and says Needs helper, with Install (lane L7 part 2g; 2.1.3-beta.38, the remote cutover)'")
     expect(spec).toContain('const nothingLine = `[remote-helper] ${id}: nothing started, because its machine is not added on the Machines page`')
@@ -3627,8 +3640,9 @@ describe('ci.yml: the real app on the windows-x64 entry (plan 2.1.3-beta.30, ste
       expect(userNameFits(name), `the session helper refuses ${JSON.stringify(name)}`).toBe(true)
     }
     // The ssh on this computer refuses an apostrophe on its command line (the 9.5p2 Windows ships too), so
-    // the session helper says why for that one name, before ssh starts (the live file reads both).
-    expect(sshUserProblem("aicc O'Brien", [9, 5])).toBe(USER_SSH_REFUSED)
+    // the session helper names that one user in a file of its own (the live file reads both).
+    expect(userNeedsFile("aicc O'Brien", [9, 5])).toBe(true)
+    expect(sshUserProblem("aicc O'Brien", [9, 5])).toBeNull()
   })
 
   it('lists the app check, its minutes and the storage the app used in the Windows summary, on the windows-x64 entry; the other entry says it is not on it', () => {

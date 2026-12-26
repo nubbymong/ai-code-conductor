@@ -10,7 +10,7 @@
 // the conversation with the same words never counts, and a narrow pane that
 // cuts or wraps the line gives the number it still shows, or none.
 import { describe, it, expect } from 'vitest'
-import { codexBackgroundTerminals, type ScreenLine } from '../../../src/shared/codex-screen'
+import { codexBackgroundTerminals, codexRunningOnScreen, type ScreenLine } from '../../../src/shared/codex-screen'
 import { stateChipWords } from '../../../src/renderer/lib/restartControl'
 
 const { composeRendererProviders } = await import('../../../src/renderer/providers')
@@ -192,7 +192,7 @@ describe('no composer, no screen', () => {
 
 describe('the warnings\' one reader (signOf), for a Codex tab', () => {
   const codexTab = { provider: 'codex' as const }
-  const NONE = { title: null, moving: false, subflow: false }
+  const NONE = { title: null, moving: false }
 
   it('says the background terminals as it says Claude Code\'s background tasks', () => {
     const sign = signOf(codexTab, { ...NONE, lines: screen(idle(2)) })
@@ -206,5 +206,32 @@ describe('the warnings\' one reader (signOf), for a Codex tab', () => {
 
   it('Claude Code\'s words on a Codex screen are not Codex\'s line', () => {
     expect(signOf(codexTab, { ...NONE, lines: screen(plain('  ? for shortcuts   2 background tasks')) })).toMatchObject({ background: 0 })
+  })
+})
+
+describe('a pane too narrow for the line', () => {
+  /** The composer and Codex's row under it, at `width` columns. */
+  const narrow = (width: number, ...above: ScreenLine[]): ScreenLine[] => [
+    plain(`${BULLET} Done.`, width), ...above, plain('', width),
+    { text: `${P} Ask Codex to do`.slice(0, width), typed: P, width, end: width - 1 },
+    plain(`  gpt-5.5 ${DOT} C:\\dev`.slice(0, width), width),
+  ]
+
+  it('says nothing of the terminals where their line is cut too short to read: a count held stands', () => {
+    for (const width of [20, 16, 8]) {
+      expect(codexRunningOnScreen(narrow(width, idle(2, width))), `${width} columns`).toEqual({ agents: null, shells: null, watchers: null, total: 0 })
+    }
+  })
+
+  it('and while a turn runs, where the status row is cut before the number is whole', () => {
+    for (const text of [`${BULLET} Working (12s ${BULLET} esc to inte${ELLIPSIS}`, `${BULLET} Working (12s) ${DOT} 2 backgr${ELLIPSIS}`, `${BULLET} Working (12s) ${DOT}${ELLIPSIS}`]) {
+      const row: ScreenLine = { text, typed: `${BULLET} Working`, width: text.length, end: text.length }
+      expect(codexRunningOnScreen(narrow(40, row))?.shells, text).toBeNull()
+    }
+  })
+
+  it('still says none where the pane is wide and no line is there', () => {
+    expect(codexRunningOnScreen(screen())?.shells).toBe(0)
+    expect(codexRunningOnScreen(narrow(20))?.shells).toBe(0)
   })
 })

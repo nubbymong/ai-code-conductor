@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // #363 — an "Ungrouped" header over the loose running sessions, shown only
-// when there is a group (or section) above them, so a sidebar of nothing but
+// when there is a group above them, so a sidebar of nothing but
 // loose sessions stays clean. Collapsible like the group headers; as the
 // approved "Sidebar and title bar" mockup v8 draws it (2.1.3-beta.33 lane SB,
 // its data-plain header) it has no Close and no menu of its own.
@@ -26,9 +26,9 @@ vi.mock('../../../src/renderer/stores/sessionStore', () => {
   return { useSessionStore }
 })
 
-const CONFIG_STATE: any = { configs: [], groups: [], sections: [] }
+const CONFIG_STATE: any = { configs: [], groups: [] }
 vi.mock('../../../src/renderer/stores/configStore', () => {
-  ;['addConfig','updateConfig','removeConfig','addGroup','renameGroup','removeGroup','toggleGroupCollapsed','moveConfigToGroup','addSection','renameSection','removeSection','toggleSectionCollapsed','moveGroupToSection','moveConfigToSection','togglePinned','duplicateConfig','reorderConfigs'].forEach(k => CONFIG_STATE[k] = () => {})
+  ;['addConfig','updateConfig','removeConfig','addGroup','renameGroup','removeGroup','toggleGroupCollapsed','moveConfigToGroup','togglePinned','duplicateConfig','reorderConfigs'].forEach(k => CONFIG_STATE[k] = () => {})
   const useConfigStore: any = (sel?: any) => (sel ? sel(CONFIG_STATE) : CONFIG_STATE)
   useConfigStore.getState = () => CONFIG_STATE
   return { useConfigStore }
@@ -56,7 +56,7 @@ describe('Sidebar "Ungrouped" sessions header (#363)', () => {
   let container: HTMLDivElement; let root: Root
   beforeEach(() => {
     container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container)
-    CONFIG_STATE.configs = []; CONFIG_STATE.groups = []; CONFIG_STATE.sections = []
+    CONFIG_STATE.configs = []; CONFIG_STATE.groups = []
     SESSION_STATE.sessions = []
     removeSession.mockClear(); killSessionPty.mockClear()
   })
@@ -65,7 +65,7 @@ describe('Sidebar "Ungrouped" sessions header (#363)', () => {
   const render = () => act(() => root.render(React.createElement(Sidebar, { currentView: 'sessions', onViewChange: () => {} } as any)))
   const rowLabels = () => Array.from(container.querySelectorAll('[title^="session "]')).map(el => el.textContent)
   // The Saved Configs panel (above the session list) renders the same group /
-  // section names; the LAST match is the one in the session list.
+  // names; the LAST match is the one in the session list.
   const lastSpan = (text: string) => Array.from(container.querySelectorAll('span')).filter(s => s.textContent === text).at(-1)!
 
   it('shows the header over the loose sessions when a group sits above them', () => {
@@ -133,44 +133,6 @@ describe('Sidebar "Ungrouped" sessions header (#363)', () => {
     expect(removeSession.mock.calls.map(c => c[0])).toEqual(['s1'])
   })
 
-  it('gets the same treatment inside a section: header only when the section also has a group', () => {
-    CONFIG_STATE.sections = [{ id: 'sec1', name: 'Work' }, { id: 'sec2', name: 'Play' }]
-    CONFIG_STATE.groups = [{ id: 'g1', name: 'Backend', sectionId: 'sec1' }]
-    CONFIG_STATE.configs = [
-      cfg('c1', { groupId: 'g1' }),           // grouped, in sec1 via the group
-      cfg('c2', { sectionId: 'sec1' }),       // loose in sec1
-      cfg('c3', { sectionId: 'sec2' })        // loose in sec2 (no group there)
-    ]
-    SESSION_STATE.sessions = [sess('s1', 'c1'), sess('s2', 'c2'), sess('s3', 'c3')]
-    render()
-    const headers = container.querySelectorAll(HEADER)
-    expect(headers.length).toBe(1)
-    // The one header is inside the Work section — after the Backend group,
-    // before "session s2" — and before the Play section's header.
-    const play = lastSpan('Play')
-    expect(headers[0].compareDocumentPosition(play) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    const s2 = container.querySelector('[title="session s2"]')!
-    expect(headers[0].compareDocumentPosition(s2) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    // Collapsing the section's ungrouped header hides s2 only.
-    const toggle = container.querySelector<HTMLButtonElement>(`${HEADER} button[aria-label="Collapse ungrouped sessions"]`)!
-    act(() => toggle.click())
-    expect(rowLabels()).toEqual(['session s1', 'session s3'])
-  })
-
-  it('shows the unsectioned header when only a SECTION sits above the loose sessions', () => {
-    // Mirrors the loose-configs divider: anything organised above the loose
-    // tail is enough, otherwise the tail reads as part of the section.
-    CONFIG_STATE.sections = [{ id: 'sec1', name: 'Work' }]
-    CONFIG_STATE.configs = [cfg('c1', { sectionId: 'sec1' }), cfg('c2')]
-    SESSION_STATE.sessions = [sess('s1', 'c1'), sess('s2', 'c2')]
-    render()
-    // sec1 has only loose sessions (no group) -> no in-section header; the
-    // unsectioned tail gets one because the section is above it.
-    const headers = container.querySelectorAll(HEADER)
-    expect(headers.length).toBe(1)
-    const s1 = container.querySelector('[title="session s1"]')!
-    expect(s1.compareDocumentPosition(headers[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-  })
 })
 
 // Lane L16; review finding 6: closed, a heading says how many
@@ -179,7 +141,7 @@ describe('a closed heading says what its cards out of sight say', () => {
   let container: HTMLDivElement; let root: Root
   beforeEach(() => {
     container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container)
-    CONFIG_STATE.configs = []; CONFIG_STATE.groups = []; CONFIG_STATE.sections = []
+    CONFIG_STATE.configs = []; CONFIG_STATE.groups = []
     SESSION_STATE.sessions = []; SESSION_STATE.activeSessionId = null
   })
   afterEach(() => { act(() => root.unmount()); container.remove() })
@@ -205,10 +167,9 @@ describe('a closed heading says what its cards out of sight say', () => {
     expect(flags()).toEqual([])
   })
 
-  it('the open session does not count as needing you; a section and the loose tail say theirs too', () => {
-    CONFIG_STATE.sections = [{ id: 'sec1', name: 'Work' }]
-    CONFIG_STATE.groups = [{ id: 'g1', name: 'Backend' }]
-    CONFIG_STATE.configs = [cfg('c1', { sectionId: 'sec1' }), cfg('c2', { sectionId: 'sec1' }), cfg('c3', { groupId: 'g1' }), cfg('c4')]
+  it('the open session does not count as needing you; a second group and the loose tail say theirs too', () => {
+    CONFIG_STATE.groups = [{ id: 'sec1', name: 'Work' }, { id: 'g1', name: 'Backend' }]
+    CONFIG_STATE.configs = [cfg('c1', { groupId: 'sec1' }), cfg('c2', { groupId: 'sec1' }), cfg('c3', { groupId: 'g1' }), cfg('c4')]
     SESSION_STATE.sessions = [
       { ...sess('s1', 'c1'), needsAttention: true },
       { ...sess('s2', 'c2'), needsAttention: true },
@@ -217,7 +178,7 @@ describe('a closed heading says what its cards out of sight say', () => {
     ]
     SESSION_STATE.activeSessionId = 's2'
     render()
-    act(() => last('button[aria-label="Collapse section"]').click())
+    act(() => Array.from(container.querySelectorAll<HTMLElement>('button[aria-label="Collapse group"]'))[0].click())
     expect(flags()).toEqual(['1 needs you|'])
     act(() => last('button[aria-label="Collapse ungrouped sessions"]').click())
     expect(flags()).toEqual(['1 needs you|', '1 alert, disconnected|disconnected'])

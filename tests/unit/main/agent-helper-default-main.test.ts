@@ -5,24 +5,15 @@ import { join } from 'path'
 import type { IPty } from 'node-pty'
 
 /**
- * 2.1.3-beta.38 (RECP3 PR 3; crash recovery phase 7, moved into beta.38 by
- * the owner's 13 Dec decision): main's side of the local default. Agent
- * sessions on this computer go through the session helper by default, on
- * every system the helper runs on:
- *  - nothing saved (a new install, or a settings file that predates the
- *    setting): main reads the route on, the helper comes up carrying agent
- *    sessions, and a Claude Code start and a start of the other provider each
- *    go through the helper's agent spawn (a spy on the real manager's
- *    spawnAgent, reached through spawnAgentPty as the PTY manager reaches it);
- *  - a saved false without the one-time move's guard (the old baked default,
- *    or an off under the preview) reads on too, from the first start after the
- *    update, before the window's hydrate saves the move;
- *  - a saved false with the guard (an off chosen after the move) reads off,
- *    and a start then goes the usual way (node-pty's own spawn);
- *  - main and the window agree on every saved shape: main's read equals what
- *    the window's hydrate leaves (the renderer's own migration, run here).
- * The plain terminals' setting keeps its own default (off), whatever this one
- * says.
+ * 2.1.3-beta.44: every terminal on this computer is held by the session
+ * helper, and no saved setting says otherwise. The two settings earlier builds
+ * saved (plain terminals, and since beta.38 agent sessions) are neither read
+ * nor written:
+ *  - whatever the settings file holds, or when it cannot be read, one manager
+ *    is made at start-up and started;
+ *  - with it, a start of each provider's CLI (spawnAgentPty) and of a plain
+ *    terminal (spawnPlainPty), reached as the PTY manager reaches them, is the
+ *    real manager's own spawn, never node-pty's.
  */
 
 const h = vi.hoisted(() => ({
@@ -79,31 +70,31 @@ vi.mock('../../../src/main/account-profiles', async (importOriginal) => {
 vi.mock('../../../src/main/session-helper/manager', async (importOriginal) => {
   const real = await importOriginal<typeof import('../../../src/main/session-helper/manager')>()
   class SessionHelperManager {
-    enabled = false
-    start = vi.fn(async (o: { plain?: boolean; agents?: boolean }) => { this.enabled = (o.plain ?? true) || (o.agents ?? false) })
-    setRouting = vi.fn()
-    stopRouting = vi.fn()
+    start = vi.fn(async () => {})
     constructor(readonly deps: Record<string, unknown>) { h.made.push(this as never) }
     onChange() {}
-    isEnabled() { return this.enabled }
   }
   return {
     ...real,
     SessionHelperManager,
     getSessionHelper: () => h.current,
     setSessionHelper: (m: unknown) => { h.current = m },
-    crashMarkIn: () => false,
-    agentRecordsIn: () => false,
-    removeOldCopiesWithHelperOff: async () => [],
   }
 })
 
-import { AGENT_DEFAULT_ON_GUARD, AGENT_SESSIONS_SETTING, agentSessionsThroughHelperIn, applySessionHelperSettings, initSessionHelper, plainTerminalsThroughHelperIn } from '../../../src/main/session-helper/app-wiring'
+import { initSessionHelper } from '../../../src/main/session-helper/app-wiring'
 import { PROVIDER_IDS } from '../../../src/shared/providers/ids'
 import { FakeHelper } from './session-helper-fake-holder'
 
-/** The agent sessions' setting saved off past the one-time move: the only off main reads. */
-const AGENTS_OFF = { [AGENT_SESSIONS_SETTING]: false, [AGENT_DEFAULT_ON_GUARD]: true }
+/** What a settings file may hold of the two settings earlier builds saved. */
+const SAVED: ReadonlyArray<[string, Record<string, unknown> | undefined]> = [
+  ['nothing saved', undefined],
+  ['a file with no such setting', { theme: 'dark' }],
+  ['plain terminals saved off', { plainTerminalsThroughHelper: false }],
+  ['agent sessions saved off (beta.38 to beta.43)', { agentSessionsThroughHelper: false, agentHelperDefaultOnMigrated: true }],
+  ['both saved off', { plainTerminalsThroughHelper: false, agentSessionsThroughHelper: false, agentHelperDefaultOnMigrated: true }],
+  ['both saved on', { plainTerminalsThroughHelper: true, agentSessionsThroughHelper: true }],
+]
 
 beforeEach(() => {
   h.settings = undefined
@@ -113,92 +104,31 @@ beforeEach(() => {
   h.current = null
 })
 
-describe('main reads the local default (the wiring)', () => {
-  it('nothing saved: the helper comes up at start-up carrying agent sessions, and plain terminals keep their own default (off)', () => {
+describe('the helper comes up at every start, whatever is saved (the wiring)', () => {
+  it.each(SAVED)('%s: one manager, started', (_what, saved) => {
+    h.settings = saved
     initSessionHelper(() => {})
     expect(h.made).toHaveLength(1)
-    expect(h.made[0].start).toHaveBeenCalledWith({ atStartup: true, plain: false, agents: true })
+    expect(h.made[0].start).toHaveBeenCalledWith({ atStartup: true })
   })
 
-  it('a settings file with no such setting (one that predates it): on', () => {
-    h.settings = { theme: 'dark' }
-    initSessionHelper(() => {})
-    expect(h.made[0].start).toHaveBeenCalledWith({ atStartup: true, plain: false, agents: true })
-  })
-
-  // A default taken (owner away): a settings file that is there and cannot be
-  // read answers null for any failed read, and reads agents on for that start,
-  // as the window reads it (it hydrates the defaults). Before 2.1.3-beta.38 it
-  // read off. It lasts one start: the next readable file decides.
-  it('a settings file that is there and cannot be read (it does not parse, or the read fails) reads agents on, as the window\'s defaults do', () => {
-    for (const outcome of ['unparseable', 'failed'] as const) {
+  it('a settings file that is there and cannot be read, and a read that throws: the same', () => {
+    for (const outcome of ['unparseable', 'failed', 'throws'] as const) {
       h.made.length = 0
       h.current = null
       h.settings = null
-      h.outcome = outcome
+      h.outcome = outcome === 'throws' ? undefined : outcome
+      h.throws = outcome === 'throws'
       initSessionHelper(() => {})
       expect(h.made, outcome).toHaveLength(1)
-      expect(h.made[0].start, outcome).toHaveBeenCalledWith({ atStartup: true, plain: false, agents: true })
-    }
-  })
-
-  it('a read that throws reads agents on as well, and plain terminals off', () => {
-    h.throws = true
-    initSessionHelper(() => {})
-    expect(h.made).toHaveLength(1)
-    expect(h.made[0].start).toHaveBeenCalledWith({ atStartup: true, plain: false, agents: true })
-  })
-
-  it('a saved false without the guard (the old baked default) reads on from the first start after the update, before the window saves the move', () => {
-    h.settings = { [AGENT_SESSIONS_SETTING]: false }
-    initSessionHelper(() => {})
-    expect(h.made[0].start).toHaveBeenCalledWith({ atStartup: true, plain: false, agents: true })
-  })
-
-  it('a saved false with the guard (an off chosen after the move) stays off: nothing is made', () => {
-    h.settings = { ...AGENTS_OFF }
-    initSessionHelper(() => {})
-    expect(h.made).toHaveLength(0)
-    // The next settings save with the same off: still nothing.
-    applySessionHelperSettings()
-    expect(h.made).toHaveLength(0)
-  })
-
-  it('a user\'s off survives the next update: the saved pair reads off at every later start', () => {
-    h.settings = { ...AGENTS_OFF, theme: 'dark', lastSeenVersion: 'next' }
-    for (let start = 0; start < 3; start++) initSessionHelper(() => {})
-    expect(h.made).toHaveLength(0)
-    expect(agentSessionsThroughHelperIn(h.settings)).toBe(false)
-  })
-})
-
-describe('main and the window read the same route for every saved shape', () => {
-  it('main\'s read equals what the window\'s hydrate leaves, and the guard is the window\'s own field', async () => {
-    vi.doMock('../../../src/renderer/utils/config-saver', () => ({ saveConfigNow: vi.fn(async () => true) }))
-    const { useSettingsStore } = await import('../../../src/renderer/stores/settingsStore')
-    const shapes: Array<Record<string, unknown>> = [
-      {},
-      { [AGENT_SESSIONS_SETTING]: true },
-      { [AGENT_SESSIONS_SETTING]: false },
-      { [AGENT_SESSIONS_SETTING]: true, [AGENT_DEFAULT_ON_GUARD]: true },
-      { ...AGENTS_OFF },
-    ]
-    for (const saved of shapes) {
-      useSettingsStore.getState().hydrate(saved as never)
-      const hydrated = useSettingsStore.getState().settings as unknown as Record<string, unknown>
-      expect(hydrated[AGENT_SESSIONS_SETTING] !== false, JSON.stringify(saved)).toBe(agentSessionsThroughHelperIn(saved))
-      // The window saved the guard under the name main reads.
-      expect(hydrated[AGENT_DEFAULT_ON_GUARD], JSON.stringify(saved)).toBe(true)
-      // And main reads what the window saved the same way.
-      expect(agentSessionsThroughHelperIn(hydrated), JSON.stringify(saved)).toBe(agentSessionsThroughHelperIn(saved))
+      expect(h.made[0].start, outcome).toHaveBeenCalledWith({ atStartup: true })
     }
   })
 })
 
-// The real manager, started as initSessionHelper starts it from what main
-// read, and a start of each provider's CLI through spawnAgentPty (the PTY
-// manager's spawn for a local agent session).
-describe('a start of each provider goes through the helper with nothing saved', () => {
+// The real manager, started as initSessionHelper starts it, and a start of each
+// kind of terminal through the doors the PTY manager uses.
+describe('a start of each terminal goes through the helper', () => {
   let dir: string
   let helper: FakeHelper
   const managers: Array<{ shutdown(): unknown }> = []
@@ -222,7 +152,7 @@ describe('a start of each provider goes through the helper with nothing saved', 
     rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 25 })
   })
 
-  async function startedFrom(saved: Record<string, unknown> | undefined) {
+  async function started() {
     const real = await vi.importActual<typeof import('../../../src/main/session-helper/manager')>('../../../src/main/session-helper/manager')
     const m = new real.SessionHelperManager({
       platform: 'win32',
@@ -237,33 +167,29 @@ describe('a start of each provider goes through the helper with nothing saved', 
     })
     managers.push(m)
     real.setSessionHelper(m)
-    // What initSessionHelper hands start(), from the settings main read.
-    void m.start({ atStartup: true, plain: plainTerminalsThroughHelperIn(saved), agents: agentSessionsThroughHelperIn(saved) })
+    // What initSessionHelper hands start().
+    void m.start({ atStartup: true })
     const spawnAgent = vi.spyOn(m, 'spawnAgent').mockImplementation(() => fakePty())
-    return { real, m, spawnAgent }
+    const spawn = vi.spyOn(m, 'spawn').mockImplementation(() => fakePty())
+    return { real, m, spawnAgent, spawn }
   }
 
-  it('nothing saved: each provider\'s start is the helper\'s agent spawn, never node-pty\'s own', async () => {
-    const { real, spawnAgent } = await startedFrom(undefined)
+  it('each provider\'s start is the helper\'s agent spawn, a plain terminal\'s its plain spawn, never node-pty\'s own', async () => {
+    const { real, spawnAgent, spawn } = await started()
     PROVIDER_IDS.forEach((kind, i) => {
       real.spawnAgentPty({ sessionId: `abcdef0123456789abcdef0${i}`, kind }, 'C:\\tools\\cli.exe', [], opts())
     })
+    real.spawnPlainPty({ sessionId: 'abcdef0123456789abcdef10', plain: true }, 'C:\\Windows\\cmd.exe', [], opts())
     expect(spawnAgent.mock.calls.map(([ctx]) => ctx.kind)).toEqual([...PROVIDER_IDS])
     expect(PROVIDER_IDS.length).toBeGreaterThanOrEqual(2)
+    expect(spawn).toHaveBeenCalledTimes(1)
     expect(ptySpawn).not.toHaveBeenCalled()
   })
 
-  it('a saved false without the guard: the same', async () => {
-    const { real, spawnAgent } = await startedFrom({ [AGENT_SESSIONS_SETTING]: false })
-    PROVIDER_IDS.forEach((kind, i) => real.spawnAgentPty({ sessionId: `abcdef0123456789abcdef1${i}`, kind }, 'C:\\tools\\cli.exe', [], opts()))
-    expect(spawnAgent).toHaveBeenCalledTimes(PROVIDER_IDS.length)
-    expect(ptySpawn).not.toHaveBeenCalled()
-  })
-
-  it('an off saved past the move: each start goes the usual way (node-pty\'s own spawn), not through the helper', async () => {
-    const { real, spawnAgent } = await startedFrom({ ...AGENTS_OFF })
-    PROVIDER_IDS.forEach((kind, i) => real.spawnAgentPty({ sessionId: `abcdef0123456789abcdef2${i}`, kind }, 'C:\\tools\\cli.exe', [], opts()))
-    expect(spawnAgent).not.toHaveBeenCalled()
-    expect(ptySpawn).toHaveBeenCalledTimes(PROVIDER_IDS.length)
+  it('a terminal that is not a plain one (an SSH session, a sign-in tab) is node-pty\'s own, as before', async () => {
+    const { real, spawn } = await started()
+    real.spawnPlainPty({ sessionId: 'abcdef0123456789abcdef11', plain: false }, 'C:\\Windows\\cmd.exe', [], opts())
+    expect(spawn).not.toHaveBeenCalled()
+    expect(ptySpawn).toHaveBeenCalledTimes(1)
   })
 })

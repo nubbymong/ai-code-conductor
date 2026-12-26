@@ -681,6 +681,39 @@ describe('pty-manager.ts: a restored tab takes over the session an update kept r
 // provider (each provider's part is made by its own launch's bind).
 // #871: a session an earlier version started has a record with no run start, so nothing says what mode it is in until Codex
 // writes a line. The tab is told so as it takes the session over, rather than left to read as started.
+// A start for a new conversation: what main kept of the tab's conversation
+// goes where the start becomes a run of a new process, and nowhere else.
+describe('a start for a new conversation lets go of the kept one only where a new process runs', () => {
+  const told: string[] = []
+  beforeEach(async () => {
+    const { onFreshStart } = await import('../../../src/main/fresh-conversation')
+    onFreshStart(tellTold)
+    told.length = 0
+  })
+  const tellTold = (id: string): void => { told.push(id) }
+  const start = (extra: Record<string, unknown> = {}): void => spawnPty(fakeWin, CLAUDE_SID, { cwd: os.tmpdir(), freshConversation: true, ...extra } as never)
+
+  it('a new process: once', () => {
+    keepFor('cl0000000000000000000099')
+    start()
+    expect(h.journal).toContain('spawn')
+    expect(told).toEqual([CLAUDE_SID])
+  })
+
+  it('a session the helper kept, taken over, keeps its conversation', () => {
+    keepFor(CLAUDE_SID)
+    start()
+    expect(h.takenOver).not.toBeNull()
+    expect(told).toEqual([])
+  })
+
+  it('a start that starts nothing keeps it', () => {
+    keepFor(CLAUDE_SID, LAUNCH_FOLDER, { account: 'profile-a' })
+    expect(() => start({ profileId: 'profile-b' })).toThrow(REMOVED_ACCOUNT_REFUSAL)
+    expect(told).toEqual([])
+  })
+})
+
 describe('a Codex take-over of a session whose record names no run start', () => {
   const recording = () => {
     const sent: Array<[string, unknown]> = []

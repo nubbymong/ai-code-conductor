@@ -259,6 +259,16 @@ export class SentinelState {
     this.state = { ...this.state, findings: kept }
     this.persist()
   }
+  /** Drops the findings among `ids` whatever their status: what they are about
+   *  is gone (a machine off the list). Written only when something was dropped. */
+  forget(ids: readonly string[]): void {
+    if (ids.length === 0) return
+    const drop = new Set(ids)
+    const kept = this.state.findings.filter((f) => !drop.has(f.id))
+    if (kept.length === this.state.findings.length) return
+    this.state = { ...this.state, findings: kept }
+    this.persist()
+  }
   /** A completed check of Claude Code `v`: the panel names it, and (fixer
    *  11) the highest version checked rises to it when it is higher, never
    *  going down for a start (a downgrade seen there) or a start-up analysis

@@ -167,15 +167,31 @@ describe('the 2.1.3-beta.33 changelog entry', () => {
 })
 
 describe('the Feature Guide and what Ask Conductor knows', () => {
-  it('says Switch account v3: the two groups, least used first, Other accounts and Sign in, opened from the status line too', () => {
+  it('says Switch account: one list, the two groups, least used first, and Sign in, opened from the status line too', () => {
+    // 2.1.3-beta.44: the menu's list and the dialog behind it are one list,
+    // and the two questions are one.
     const a = section('accounts')
-    expect(a).toContain('Switch account lists the accounts signed in on the tab\'s machine in two groups, Not in use first and then In use, each with the least used of its week at the top')
-    expect(a).toContain('Other accounts, at the end of the list, and the account on the status line open the same list as a dialog with every account')
-    expect(a).toContain('three answers: Carry conversation')
+    expect(a).toContain('Switch account is one list, opened at what you pressed: the account at the far left of a session\'s status line')
+    expect(a).toContain('in two groups, Not in use first and then In use, each with the least used of its week at the top')
+    expect(a).toContain('Carry conversation (Claude Code then asks whether to copy it')
+    expect(a).not.toContain('Other accounts')
     expect(a).not.toContain('from the account pill, which sits at the far left')
     expect(section('statusline')).toContain('the account, kept at the far left (press it for Switch account)')
     expect(knowledge).not.toContain('Carry this conversation')
     expect(knowledge).not.toContain('one that is not signed in opens the same notice')
+    // 2.1.3-beta.44: a start on an account not signed in on the machine opens
+    // that same list, with no button of the old notice's.
+    const m = section('machines')
+    // 2.1.3-beta.44: a setup token a start takes is the one case with no sign-in there, so the sentence starts with Otherwise
+    expect(m).toContain('Otherwise, if the account the tab is to run on is not signed in on the machine, nothing starts and the Switch account list opens: Sign in beside that account (the tab starts once it is signed in;')
+    expect(m).toContain('a press on another account that is signed in there starts the tab on it, and closing the list starts nothing.')
+    expect(knowledge).not.toContain('Use this account')
+    // The known issue of the update's Machines page says that list too.
+    const k = section('known-issues')
+    expect(k).toContain('its tab says so, and the Switch account list opens, with Sign in beside that account (the tab starts once it is signed in there).')
+    expect(k).not.toContain('a notice asks how to go on, with Sign in on that machine')
+    expect(k).not.toContain('press Sign in on that notice')
+    expect(k).not.toContain('sign the account in from its machine\'s Accounts on the Machines page')
   })
 
   it('says the Accounts card and its details as v2 draws them, with no part v2 took away', () => {
@@ -234,8 +250,14 @@ describe('the Feature Guide and what Ask Conductor knows', () => {
 describe('the tips', () => {
   it('has a tip for Switch account from the status line, and the v8 sidebar\'s two', () => {
     // 2.1.3-beta.43 (the tips): the two tips on switching an account are one.
-    expect(tipText('tip.multi-account')).toContain('Click the **account** at the left of a session\'s status line')
-    expect(tipText('tip.switch-account-helper-tab')).toContain('Other accounts lists the rest, each with Sign in there.')
+    expect(tipText('tip.multi-account')).toContain('Click the **account** at the left of a session\'s status line or in its header')
+    // 2.1.3-beta.44: one list, so a tab on a machine has no second list behind it.
+    expect(tipText('tip.switch-account-helper-tab')).toContain('One not signed in on that machine has Sign in')
+    expect(tipText('tip.switch-account-helper-tab')).not.toContain('Other accounts')
+    // 2.1.3-beta.44: the list holds every account, so the tip on a remote
+    // session's account tools no longer says it lists the signed in ones.
+    expect(tipText('tip.ssh-account-tools')).toContain('Switch account, which lists every account, with Sign in beside one that is not signed in on that machine.')
+    expect(tips).not.toContain('lists the accounts signed in on that machine')
     expect(tipText('tip.sidebar-search')).toContain('press **Search** and type part of a name')
     expect(tipText('tip.sidebar-compact')).toContain('Right-click the sidebar and tick **Compact view**')
   })

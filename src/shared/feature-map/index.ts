@@ -10,6 +10,7 @@ import { LAYERS } from './layers'
 import { MACHINES_FEATURES } from './machines'
 import { SERVICES_FEATURES } from './services'
 import { SETTINGS_FEATURES } from './settings'
+import { SIDEBAR_FEATURES } from './sidebar'
 import { STRIP_FEATURES } from './strip'
 import { TAB_STRIP_FEATURES } from './tab-strip'
 import { TERMINAL_FEATURES } from './terminal'
@@ -27,6 +28,7 @@ export const FEATURE_MAP: readonly MapLayer[] = [
   { ...LAYERS[7], features: SERVICES_FEATURES },
   { ...LAYERS[8], features: APP_FEATURES },
   { ...LAYERS[9], features: BROWSER_FEATURES },
+  { ...LAYERS[10], features: SIDEBAR_FEATURES },
 ]
 
 /** What is not on the map yet. Every other list (menus, settings, pages,
@@ -157,7 +159,7 @@ export const NOT_YET: { readonly elements: Readonly<Record<string, number>> } = 
     'src/renderer/components/machines/Bars.tsx': 4,
     'src/renderer/components/machines/Cards.tsx': 6,
     'src/renderer/components/machines/parts.tsx': 14,
-    'src/renderer/components/MachinesPage.tsx': 2,
+    'src/renderer/components/MachinesPage.tsx': 1,
     'src/renderer/components/memory/AccountMemoriesSection.tsx': 1,
     'src/renderer/components/memory/MemoryReadingDrawer.tsx': 5,
     'src/renderer/components/memory/MemorySearchResults.tsx': 2,
@@ -188,7 +190,7 @@ export const NOT_YET: { readonly elements: Readonly<Record<string, number>> } = 
     'src/renderer/components/services/ServicesParts.tsx': 8,
     'src/renderer/components/session/SessionGitHubConfig.tsx': 5,
     'src/renderer/components/SessionHeader.tsx': 15,
-    'src/renderer/components/SessionStatusStrip.tsx': 9,
+    'src/renderer/components/SessionStatusStrip.tsx': 8,
     'src/renderer/components/settings/AccountLogFoldersPanel.tsx': 2,
     'src/renderer/components/settings/accounts/accounts-ui.tsx': 3,
     'src/renderer/components/settings/accounts/AccountsSurface.tsx': 2,
@@ -200,7 +202,7 @@ export const NOT_YET: { readonly elements: Readonly<Record<string, number>> } = 
     'src/renderer/components/settings/CustomCommandsTab.tsx': 9,
     'src/renderer/components/settings/LogsSettings.tsx': 5,
     'src/renderer/components/settings/TokenomicsSettings.tsx': 2,
-    'src/renderer/components/SettingsPage.tsx': 42,
+    'src/renderer/components/SettingsPage.tsx': 40,
     'src/renderer/components/SettingsRange.tsx': 1,
     'src/renderer/components/SetupDialog.tsx': 3,
     'src/renderer/components/sidebar/AskConductorDock.tsx': 15,
@@ -213,13 +215,11 @@ export const NOT_YET: { readonly elements: Readonly<Record<string, number>> } = 
     'src/renderer/components/sidebar/MultiSpawnPopover.tsx': 2,
     'src/renderer/components/sidebar/QuickStartPanel.tsx': 5,
     'src/renderer/components/sidebar/LeftRunningSection.tsx': 5,
-    'src/renderer/components/sidebar/SectionHeader.tsx': 1,
-    'src/renderer/components/sidebar/SessionContextMenu.tsx': 1,
     'src/renderer/components/sidebar/SessionRow.tsx': 8,
     'src/renderer/components/sidebar/sidebarMenus.tsx': 2,
     'src/renderer/components/sidebar/SidebarNav.tsx': 2,
     'src/renderer/components/sidebar/SidebarSearch.tsx': 2,
-    'src/renderer/components/Sidebar.tsx': 18,
+    'src/renderer/components/Sidebar.tsx': 14,
     'src/renderer/components/StageEmptyState.tsx': 3,
     'src/renderer/components/statuses/ProviderCap.tsx': 2,
     'src/renderer/components/statuses/StatusesButton.tsx': 1,
@@ -228,9 +228,8 @@ export const NOT_YET: { readonly elements: Readonly<Record<string, number>> } = 
     'src/renderer/components/statuses/StatusPin.tsx': 1,
     'src/renderer/components/strip/ModelEffortControls.tsx': 3,
     'src/renderer/components/strip/stripParts.tsx': 1,
-    'src/renderer/components/switch-account/SwitchAccountDialog.tsx': 5,
     'src/renderer/components/switch-account/SwitchRows.tsx': 3,
-    'src/renderer/components/SwitchAccountChoice.tsx': 3,
+    'src/renderer/components/SwitchAccountChoice.tsx': 2,
     'src/renderer/components/TabToast.tsx': 4,
     'src/renderer/components/terminal/RateLimitBar.tsx': 6,
     'src/renderer/components/terminal/ScrollToBottomButton.tsx': 1,

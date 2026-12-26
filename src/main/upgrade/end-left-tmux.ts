@@ -32,7 +32,7 @@ import { CONTAINER_NAME_RE, ENTRY_NONCE_RE, containerSessionStopScript, manualCo
 import { quoteArgForShell } from '../../shared/shell-quote'
 import type { SshRuntime } from '../../shared/types'
 import type { OldConfig, OldLeftRunning } from '../../shared/upgrade/old-data'
-import { EXEC_TIMEOUT_MS, execArgv, keyFileOf, signInSpawnOptions, sshFailure, type SshRunner, type SshTarget } from '../remote-helper/ssh-exec'
+import { EXEC_TIMEOUT_MS, checkExecTarget, execArgv, keyFileOf, signInSpawnOptions, sshFailure, sshUserFileFor, type SshRunner, type SshTarget, type SshUserFile } from '../remote-helper/ssh-exec'
 import { leftDestinationAgrees } from './move-plan'
 
 // ── The frozen builders (copies of the old session code's) ─────────────────
@@ -158,13 +158,14 @@ async function execEnd(deps: Pick<EndDeps, 'runner' | 'timeoutMs'>, target: SshT
   const { runner } = deps
   let args: string[]
   let lease: Awaited<ReturnType<NonNullable<SshRunner['signIn']>['lease']>> = null
+  let userFile: SshUserFile | null = null
   try {
     const version = await runner.version()
     const keyFile = keyFileOf(runner, target)
     // The address the helper path takes, before any sign-in: execArgv throws
     // for one it refuses (a space in the host, say), so no press reaches the
     // sign-in and nothing runs.
-    execArgv(target, { version, ...(keyFile !== undefined ? { keyFile } : {}) }, command)
+    checkExecTarget(target, { version, ...(keyFile !== undefined ? { keyFile } : {}) })
     // The user's own press, as Add's is (machines.ts add): its ssh may ask
     // them for a key's passphrase in the sign-in dialog, and a saved password
     // the machine refused earlier this run is tried again (askpass.ts retry),
@@ -173,12 +174,15 @@ async function execEnd(deps: Pick<EndDeps, 'runner' | 'timeoutMs'>, target: SshT
     else runner.signIn?.retry(target)
     lease = runner.signIn ? await runner.signIn.lease(target, version, ownPassword ? { ownPassword: true } : {}) : null
     const signIn = lease && !('keyOnly' in lease) ? lease : null
-    args = execArgv(target, { version, password: signIn !== null, acceptNew: signIn?.acceptNew === true, userOnly: signIn?.userOnly === true, noPassword: signIn?.noPassword === true, ...(keyFile !== undefined ? { keyFile } : {}) }, command)
+    userFile = await sshUserFileFor(target, version)
+    args = execArgv(target, { version, password: signIn !== null, acceptNew: signIn?.acceptNew === true, userOnly: signIn?.userOnly === true, noPassword: signIn?.noPassword === true, ...(keyFile !== undefined ? { keyFile } : {}), ...(userFile ? { userFile: userFile.path } : {}) }, command)
   } catch (err) {
+    await userFile?.remove()
+    if (lease && !('keyOnly' in lease)) lease.end({ code: null, stderr: '' })
     return { ran: false, why: (err as Error).message }
   }
   const signIn = lease && !('keyOnly' in lease) ? lease : null
-  return new Promise<ExecEnd>((resolve) => {
+  const ended = await new Promise<ExecEnd>((resolve) => {
     let out = ''
     let err = ''
     let timedOut = false
@@ -196,6 +200,7 @@ async function execEnd(deps: Pick<EndDeps, 'runner' | 'timeoutMs'>, target: SshT
       child = runner.spawn(runner.sshPath(), args, signInSpawnOptions(runner.env(), signIn))
     } catch (e) {
       settled = true
+      signIn?.end({ code: null, stderr: '' })
       resolve({ ran: false, why: (e as Error).message })
       return
     }
@@ -206,6 +211,8 @@ async function execEnd(deps: Pick<EndDeps, 'runner' | 'timeoutMs'>, target: SshT
     child.on('close', (code: number | null) => finish(code))
     try { child.stdin?.end() } catch { /* gone */ }
   })
+  await userFile?.remove()
+  return ended
 }
 
 /** Ends `left` through `config` (its saved config), on a Windows machine when `windows`. */

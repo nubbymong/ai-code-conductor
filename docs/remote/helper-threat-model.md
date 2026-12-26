@@ -56,7 +56,7 @@ the two share one home folder (3.4). Each claim holds from its step in 2.1.
 | Budgets per connection; consent per target with a hash of the agreed list | app, helper | R6 |
 | Payloads filtered; host paths and CLI session ids typed remote-only; remote resume runs on the host | app | R6 (status), R7 (events) |
 | A session's identity comes from its connection alone | app | R6, kept through R8 and after |
-| One closed named edit outside `~/.aicc`; no CLI token or app secret on the host and no forwarded port | helper; app | R7; R8 |
+| One closed named edit outside `~/.aicc`, the app's own marked skill folders in a CLI's skills folder (protocol 1, `homeskills`) and, from 2.1.3-beta.44, what `carryservers` adds to the machine user's own settings file when a tab switches to the machine's own sign-in: MCP servers by name, with the start folder's approvals of its own server file, never replacing an entry there (protocol 1). What `account`, `signout` and `journals` also write outside it is named in the header of `remote-helper/scripts.ts`. No CLI token or app secret on the host and no forwarded port | helper; app | R7; R8 |
 | The helper opens no TCP or UDP socket (one exception, on the app's own computer only: the tool events port, 3.13) | dependency review; build checks; seccomp on Linux | R5 (checks, helper dark), R6 (shipped roles), R9 (holder) |
 | Nothing typed into a shell; no tmux; the terminal is not parsed | app | R3 (setup), R9 (no tmux), R10 (launch), R11 (sudo, no parsing) |
 | sudo release rules (3.7); shared homes found from the host side (3.4) | app, helper | R11 |
@@ -171,17 +171,11 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   `hold`, `list` and `selftest`) the app hashes the copy and compares it with
   the installed file's SHA-256, taken at start; a mismatch is copied again
   once, and a second mismatch marks the helper failed and starts nothing
-  through it. A start with both helper settings off, no running mark and no
-  agent record makes no copy; when the per-user folder holds a version or
-  staging folder, the app runs the installed file itself once, for `list` (as
-  it runs `version`), and removes every version folder whose version no
-  listed holder names, with the staging folders. From 2.1.3-beta.19 that start
-  also runs when the per-user folder holds an empty kept folder or a store
-  holding no more than its lock, and, when the listing names no holder and no
-  running mark is there, it removes those two and then the per-user folder if
-  it is then empty; a record, a link or any other entry in either keeps both.
-  A listing that fails or does not read, or a settings file that cannot be
-  read, removes nothing (from 2.1.3-beta.15). A holder's hello must name the
+  through it. From 2.1.3-beta.44 the helper is always on: there is no setting
+  for it, every start makes the copy, and every terminal on this computer is
+  started through it (a tab that cannot be says so and runs the usual way).
+  Once it is up, the start removes every other version folder whose version no
+  holder listed or held reports. A holder's hello must name the
   nonce from its record, and the app writes nothing to the endpoint before
   that hello has been read. This catches a corrupted or swapped copy; like the
   remote case it does not stop the same user, who can already run any program
@@ -385,7 +379,7 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   person, a clipboard manager or a local session on that Mac copying something
   in the one to four seconds between `file.stored` and the assistant's read
   replaces the picture, and a clipboard manager may keep it; and macOS may ask
-  the person before an assistant reads the clipboard (macOS 15.4 and later).
+  the person before an assistant reads the clipboard (macOS 26 and later).
   An assistant that does not read its terminal for 15 to 30 s (the key may go
   up to 15 s after `file.stored`, and the turn ends 30 s after it), and then
   takes the key, may read another picture.
@@ -1000,6 +994,14 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   own test, and a test of each way of closing.
 - The holder also runs in the store folder, never the app's, so it keeps no
   folder of the app's open (protocol 15).
+- **A plain terminal's end (capability `usual-end`, from 2.1.3-beta.44).** Its
+  holder ends only what a terminal without the helper ends: a program with a
+  window or a console of its own (Windows), or one kept from a hangup (macOS,
+  Linux), runs on after the tab closes, after `exit` and after a quit, outside
+  any holder and listed by nothing in the app. The holder then removes its
+  record and its endpoint and exits. A Claude Code or Codex session keeps the
+  whole-tree end. The ask is a field of the app's own launch, behind the
+  capability, and the holder takes only `true`.
 - **Hook events through a holder (capability `hooks`, from 2.1.3-beta.8).**
   Any process of the same user can post a hook event to a holder
   (`aicc-helper hook`, or a `hook.event` of its own on the endpoint). That is
@@ -1007,7 +1009,9 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   session's gateway token from its settings file and post to the hooks
   gateway. The holder only numbers an event and passes it on: it runs, opens
   and writes nothing for it, and keeps at most 256 events and 2 MiB while no
-  connection takes them. The app treats every hook payload as untrusted text,
+  connection takes them (with a launch's `conversation` word it also keeps the
+  names of files its events give, and opens them only for a list or a read,
+  3.14). The app treats every hook payload as untrusted text,
   and a transcript path from one passes `sanitiseTranscriptPath` before it is
   used, in the app-side change that sends hooks through the helper (ADR-030
   slice S12). The hook mode reads untrusted input on its standard input, keeps
@@ -1106,8 +1110,8 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   `a_holder_from_before_tool_streams_is_sent_nothing`. An adversarial pass of
   it is owed to the security round before 2.1 stable.
 - **A held session's Conductor tools through its holder (from 2.1.3-beta.11,
-  behind the agent sessions' setting, off by default).** With the setting on,
-  a held Claude Code session's per-session MCP config file, and the launch of
+  on this computer for every held agent session from 2.1.3-beta.44).**
+  A held Claude Code session's per-session MCP config file, and the launch of
   a held session whose CLI names its tool servers in its launch flags, name a
   program to start as the session's `conductor` tool server: the helper copy,
   by its path, with `mcp --store <folder> --session <sid>`, in place of the
@@ -1424,6 +1428,29 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   a process named so that a holder outlives the app on purpose, a look
   that reads as running when it should not, and a look that blocks the
   holder's clock.
+
+### 3.14 The conversation files (capability `conversation`, from helper 0.7.0; protocol 15)
+
+- **What it gives, and to whom.** The bytes of the session's own conversation
+  files, to a connection to the session's holder that acks `conversation`
+  beside `local`: whoever can do that already holds the record's nonce and can
+  read and type into the session's terminal. Nothing else is opened: no new
+  listener, no new process, and nothing at rest.
+- **What a request can reach.** A request is a number and a list's generation;
+  no path is sent or answered. A file is listed only when an event of this
+  session named it (or, where the launch says so, it lies in the folder of the
+  same name beside one, or in the named file's own folder with a first line that
+  names that conversation), ends in `.jsonl`, and is a regular file of the
+  user's own that is no link, pipe or device. A read opens that very file (its
+  volume and file id) or answers `not-found`, so a link or a folder exchanged
+  between the list and the read is refused.
+- **What is not defended.** A process of the same user can post a hook event
+  (the boundary of the hook events above) and so name a `.jsonl` file of that
+  user's for this session's list; it can already read that file. Folders above
+  a named file may be links, and on Windows the file's owner is not read.
+  A list is at most 512 entries and 8192 directory entries looked at, a read at
+  most 1 MiB, one at a time, on a thread of its own, with terminal output first.
+  An app given bytes it did not ask for closes the connection.
 
 ## 4 Review
 

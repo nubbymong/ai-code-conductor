@@ -538,7 +538,7 @@ describe('the names a merge with the hooks lane keeps free', () => {
     const src = lines('run-matrix.cjs')
     const from = src.findIndex((l) => /^function parseOptions\(/.test(l))
     const body = src.slice(from, from + 120).join('\n')
-    expect(body).toMatch(/\n {2}const D = day \? DAY\.defaults : drawing \? DRAWING\.defaults : probes \? DEFAULTS\.probes : DEFAULTS\.b1\n/)
+    expect(body).toMatch(/\n {2}const D = terminals \? TERM\.DEFAULTS : day \? DAY\.defaults : drawing \? DRAWING\.defaults : probes \? DEFAULTS\.probes : DEFAULTS\.b1\n/)
     expect(body).not.toMatch(/\bDEF\b/)
   })
 

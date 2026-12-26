@@ -66,7 +66,7 @@ describe('the compact view (mockup v8)', () => {
     useSettingsStore.setState({ isLoaded: true } as any)
     setCompact(undefined)
     useSessionStore.setState({ sessions: [], activeSessionId: null })
-    useConfigStore.setState({ groups: [{ id: 'g', name: 'Home' }], sections: [], configs: [cfg('a', { groupId: 'g' }), cfg('b')] } as any)
+    useConfigStore.setState({ groups: [{ id: 'g', name: 'Home' }], configs: [cfg('a', { groupId: 'g' }), cfg('b')] } as any)
   })
   afterEach(() => {
     act(() => root.unmount()); container.remove()

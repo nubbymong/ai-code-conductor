@@ -12,7 +12,6 @@ import { resolve } from 'path'
 import { useSessionStore } from '../../../src/renderer/stores/sessionStore'
 import { listenGoToSession } from '../../../src/renderer/lib/goToSession'
 import { showHeldTerminalTab } from '../../../src/renderer/utils/heldTerminalTab'
-import { DEFAULT_SETTINGS } from '../../../src/renderer/stores/settingsStore'
 
 describe('Re-attach shows the tab the helper named', () => {
   let show: ReturnType<typeof vi.fn>
@@ -75,38 +74,9 @@ describe('Re-attach shows the tab the helper named', () => {
   })
 })
 
-describe('the setting', () => {
-  it('is off by default, and Settings, General names it as the plan does', () => {
-    expect(DEFAULT_SETTINGS.plainTerminalsThroughHelper).toBe(false)
+describe('there is no setting (2.1.3-beta.44)', () => {
+  it('Settings, General names no switch for the session helper', () => {
     const page = readFileSync(resolve(__dirname, '../../../src/renderer/components/SettingsPage.tsx'), 'utf8')
-    expect(page).toContain('Plain terminals through the session helper')
-    expect(page).toContain('data-testid="setting-plain-terminals-helper"')
-    // Its note sends Claude Code and Codex to the switch below it (2.1.3-beta.7, PR review).
-    const plain = page.indexOf('data-testid="setting-plain-terminals-helper"')
-    const block = page.slice(plain, page.indexOf('</label>', plain))
-    expect(block).toContain('Claude Code and Codex sessions have their own switch below, and SSH sessions are not affected.')
-    expect(block).not.toContain('Claude Code, Codex and SSH sessions are not affected.')
-  })
-
-  it('the agent sessions\' setting (2.1.3-beta.7) sits beside it, on by default from 2.1.3-beta.38, and its note says the default and what a crash and an update keep', () => {
-    // 2.1.3-beta.38 (crash recovery phase 7, moved into beta.38): on by
-    // default; absent reads on (as main reads it), so the box is checked
-    // unless an off is saved.
-    expect(DEFAULT_SETTINGS.agentSessionsThroughHelper).toBe(true)
-    const page = readFileSync(resolve(__dirname, '../../../src/renderer/components/SettingsPage.tsx'), 'utf8')
-    const plain = page.indexOf('data-testid="setting-plain-terminals-helper"')
-    const agents = page.indexOf('data-testid="setting-agent-sessions-helper"')
-    expect(plain).toBeGreaterThan(0)
-    expect(agents).toBeGreaterThan(plain)
-    const block = page.slice(agents, page.indexOf('</label>', agents))
-    expect(block).toContain('checked={settings.agentSessionsThroughHelper !== false}')
-    expect(block).toContain('onChange={(e) => save({ agentSessionsThroughHelper: e.target.checked })}')
-    expect(block).toContain('Claude Code and Codex sessions through the session helper')
-    // The row says what is true now, in a few words: the default, the
-    // 30 minutes a crash or an update keeps a session on Windows (RECP3
-    // PR 1), and that quitting ends them.
-    expect(block).toContain('On by default. On Windows: kept 30 minutes after a crash or an update. Quitting ends them.')
-    // What the row said before PR 3 and is no longer true.
-    for (const gone of ['Preview, off by default', 'does not survive a crash yet', 'within two minutes', 'five minutes']) expect(block).not.toContain(gone)
+    for (const gone of ['setting-plain-terminals-helper', 'setting-agent-sessions-helper', 'terminals through the session helper', 'sessions through the session helper', 'ThroughHelper']) expect(page).not.toContain(gone)
   })
 })

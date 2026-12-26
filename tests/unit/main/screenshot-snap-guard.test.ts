@@ -53,8 +53,8 @@ vi.mock('../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: 
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn() }))
 
 const { captureRectangle, listWindows } = await import('../../../src/main/screenshot-capture')
-const { screenCaptureAllowed, SCREEN_RECORDING_SETTINGS_URL, SCREEN_RECORDING_NEEDED_MESSAGE, SCREEN_RECORDING_RESTRICTED_MESSAGE, PROMPT_SETTLE_MS } = await import('../../../src/main/screenshot-permission')
-type Deps = import('../../../src/main/screenshot-permission').ScreenPermissionDeps
+const { screenCaptureAllowed, SCREEN_RECORDING_SETTINGS_URL, SCREEN_RECORDING_NEEDED_MESSAGE, SCREEN_RECORDING_RESTRICTED_MESSAGE, PROMPT_SETTLE_MS } = await import('../../../src/main/mac-permission')
+type Deps = import('../../../src/main/mac-permission').MacPermissionDeps
 
 const win = { isDestroyed: () => false } as never
 

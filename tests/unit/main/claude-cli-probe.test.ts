@@ -620,11 +620,11 @@ describe('a login shell whose profile prints (POSIX)', () => {
   })
 
   // One rule with the CLI check: found means the marked answer names something, so a program that is only an alias or
-  // a function starts no interactive shell.
+  // a function starts no interactive shell. It is found with no path: a bare name is not a program the app runs.
   it('a program the shell names by its name alone (an alias or a function) is found, and no interactive shell is asked', async () => {
     const p = probeClaudeCli()
     answer(0, marked('claude', '/ccc-none/usr'))
-    expect(await p).toEqual({ installed: true, path: 'claude', probe: "/bin/zsh -lc 'command -v claude'" })
+    expect(await p).toEqual({ installed: true, probe: "/bin/zsh -lc 'command -v claude'" })
     expect(rc.calls).toEqual([])
     expect(calls()).toHaveLength(1)
   })
@@ -656,4 +656,42 @@ describe('a login shell whose profile prints (POSIX)', () => {
       vi.useRealTimers()
     }
   })
+})
+
+// What a shell names may be an alias's line, a bare name, a path under the folder it ran in, or a line with a
+// control character. None of those is a program the app starts, whoever asks to run it.
+describe('a program a shell names is handed on to be run only when it is a full path', () => {
+  const NOT_A_PROGRAM = ["alias claude='/ccc-none/claude'", 'claude', './claude', '../bin/claude', '/ccc-none/cl\u001baude']
+  for (const os of ['darwin', 'linux']) {
+    it(`${os}: the login shell's answer`, async () => {
+      platform.value = os
+      process.env.SHELL = '/bin/zsh'
+      for (const said of NOT_A_PROGRAM) {
+        exec.calls.length = 0
+        _resetClaudeCliProbeForTest()
+        const p = probeClaudeCli()
+        answer(0, marked(said, '/ccc-none/usr'))
+        const result = await p
+        expect(result.path, said).toBeUndefined()
+        expect(result.installed, said).toBe(true)
+        expect(claudeFoundByLastProbe(), said).toBeNull()
+      }
+    })
+
+    it(`${os}: the answer of \`which\``, async () => {
+      platform.value = os
+      process.env.SHELL = '/bin/zsh'
+      for (const said of NOT_A_PROGRAM) {
+        exec.calls.length = 0
+        _resetClaudeCliProbeForTest()
+        const p = probeClaudeCli()
+        answer(0, null)
+        await settle()
+        answer(1, `${said}\n`)
+        const result = await p
+        expect(result.path, said).toBeUndefined()
+        expect(result.installed, said).toBe(false)
+      }
+    })
+  }
 })

@@ -32,7 +32,7 @@ import { pathWalkDeadline, sharedFileLook } from './windows-programs'
 import { claudeVersionRunEnv } from './providers/review-support'
 import { warmFirstStart } from './first-start-warmup'
 import { timedStart } from './main-thread-ops'
-import { withLoginShellFolders } from './login-shell'
+import { withLoginShellFolders, programAShellNamed } from './login-shell'
 
 /** The version on Claude Code's own line of `claude --version`: "2.1.278
  *  (Claude Code)", whole, alone on its line. A version on any other line is
@@ -184,6 +184,9 @@ export async function findClaudeOnWindowsPath(
  *  cmd.exe" test before using these switches, which mean something else to
  *  any other shell).
  *
+ *  Off Windows the path is a shell's answer, and only a full one is run
+ *  (login-shell.ts programAShellNamed, the one check).
+ *
  *  Exported for the test. */
 export function versionProbeCommand(
   resolved: string,
@@ -192,6 +195,7 @@ export function versionProbeCommand(
 ):
   | { file: string; args: string[]; verbatim: boolean; viaCmd: boolean; cwd?: string; env?: Record<string, string> }
   | { refused: string } {
+  if (platform !== 'win32' && programAShellNamed(resolved) !== resolved) return { refused: 'the path is not a full path' }
   if (platform !== 'win32' || !/\.(cmd|bat)$/i.test(resolved)) {
     return { file: resolved, args: ['--version'], verbatim: false, viaCmd: false }
   }

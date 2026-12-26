@@ -277,6 +277,16 @@ describe('Linux: the kind of key store, kept for each store', () => {
     expect(kept()).toEqual({})
   })
 
+  it('says when a store is kept back by its own record alone, in a run that has a key', async () => {
+    onDisk(ONE)
+    expect((await at('v11', 'gnome_libsecret')).door.keptBackByItsRecord(ONE)).toBe(false)
+    expect((await at('v11', 'kwallet6')).door.keptBackByItsRecord(ONE)).toBe(false)
+    expect((await at('v11', 'gnome_libsecret')).stands).toBe('open')
+    const { door, stands } = await at('v10', 'basic_text')
+    expect(stands).toBe('refused')
+    expect(door.keptBackByItsRecord(ONE)).toBe(true)
+  })
+
   it('stays closed when the record cannot be read', async () => {
     mkdirSync(record())
     const { door, stands } = await at('v11', 'gnome_libsecret')

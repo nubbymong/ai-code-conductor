@@ -19,7 +19,6 @@ import {
   pinMenuLabel,
   runningCountLabel,
   launchableInGroup,
-  launchableInSection,
 } from '../../../src/renderer/components/sidebar/sessionsPanelState'
 import { runningConfigCounts } from '../../../src/renderer/components/sidebar/savedConfigsView'
 import type { TerminalConfig } from '../../../src/renderer/stores/configStore'
@@ -109,11 +108,9 @@ describe('launch-all fills in what is missing (bring-up, not doubling)', () => {
   const configs = [
     cfg('g1', { groupId: 'G' }),
     cfg('g2', { groupId: 'G' }),
-    cfg('loose', { sectionId: 'S' }),
+    cfg('loose'),
     cfg('other'),
   ]
-  const groups = [{ id: 'G', name: 'Group', sectionId: 'S' }]
-
   it('group launch-all filters the running config out', () => {
     expect(launchableInGroup(configs, 'G', counts([['g1', 1]])).map((c) => c.id)).toEqual(['g2'])
     expect(launchableInGroup(configs, 'G', new Map()).map((c) => c.id)).toEqual(['g1', 'g2'])
@@ -123,10 +120,6 @@ describe('launch-all fills in what is missing (bring-up, not doubling)', () => {
     expect(launchableInGroup(configs, 'G', counts([['g1', 1], ['g2', 2]]))).toEqual([])
   })
 
-  it("section launch-all covers the section's groups + loose configs, minus running", () => {
-    expect(launchableInSection(configs, groups, 'S', counts([['g2', 1]])).map((c) => c.id)).toEqual(['g1', 'loose'])
-    expect(launchableInSection(configs, groups, 'S', new Map()).map((c) => c.id)).toEqual(['g1', 'g2', 'loose'])
-  })
 })
 
 describe('pin menu + count labels', () => {

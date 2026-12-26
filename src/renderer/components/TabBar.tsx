@@ -21,6 +21,7 @@ import { injectAttentionStyles } from '../utils/injectAttentionStyles'
 import { claudeTabArgMarks, extraArgsMark, extraArgsTitleLines, type ExtraArgsMarks } from '../../shared/extra-args-marks'
 import { isClaudeCodeTab } from '../hooks/useSwitchAccount'
 import { isAsleep, useSleepStore } from '../stores/sleepStore'
+import { useActiveStore } from '../stores/activeStore'
 import { CARD_STATE_SAY, CardGlyph, rgbChannels, type CardGlyphName, type CardState } from './sidebar/Badges'
 import { attentionShown, cardStateOf } from './sidebar/cardState'
 import { useTabLinkStore } from '../stores/tabLinkStore'
@@ -388,10 +389,9 @@ export default function TabBar({ activeView, openPageTabs, pinnedPages, onActiva
   // bottom is this strip's left to right, live as sessions move or regroup.
   const configs = useConfigStore((s) => s.configs)
   const groups = useConfigStore((s) => s.groups)
-  const sections = useConfigStore((s) => s.sections)
   const orderedSessions = React.useMemo(
-    () => sidebarSessionOrder(sessions, { configs, groups, sections }),
-    [sessions, configs, groups, sections],
+    () => sidebarSessionOrder(sessions, { configs, groups }),
+    [sessions, configs, groups],
   )
   const renamingSessionId = useSessionStore((s) => s.renamingSessionId)
   const beginRename = useSessionStore((s) => s.beginRename)
@@ -401,6 +401,7 @@ export default function TabBar({ activeView, openPageTabs, pinnedPages, onActiva
   // Asleep, for a tab's name (a sleeping tab steps back as its card does).
   const silentSince = useSleepStore((s) => s.silentSince)
   const dismissedAt = useSleepStore((s) => s.attentionDismissedAt)
+  const running = useActiveStore((s) => s.running)
   useSleepStore((s) => s.graceTick)
   const theme = useResolvedTheme()
   const headerType = useRegionTypography('header')
@@ -516,7 +517,7 @@ export default function TabBar({ activeView, openPageTabs, pinnedPages, onActiva
         // or an ended process outranks needs you here as on the card, so the
         // needs-you mark is drawn only while it is the tab's state.
         const asks = needsAttention || needsYou
-        const asleep = !session.shellOnly && isAsleep({ silentSince: silentSince[session.id], dismissedAt: dismissedAt[session.id], needsAttention: asks || session.needsAttention === true, now: Date.now() })
+        const asleep = !session.shellOnly && isAsleep({ silentSince: silentSince[session.id], dismissedAt: dismissedAt[session.id], needsAttention: asks || session.needsAttention === true, running: !!running[session.id], now: Date.now() })
         const state: CardState = cardStateOf(session, { needsAttention: asks, working: false, asleep })
         const askOn = state === 'waiting'
         // The Ask Conductor session is the app answering, not a project: its

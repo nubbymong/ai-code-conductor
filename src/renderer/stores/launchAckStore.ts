@@ -17,7 +17,7 @@ import { create } from 'zustand'
 // A question is answered yes or no, nothing else. (O5's third answer,
 // "launch on this other account instead", went with the confirm's in-place
 // account picker in 2.1.3-beta.34: the confirm's Use another account now
-// answers No and opens the Switch Account dialog for the tab.)
+// answers No and opens the Switch account list for the tab.)
 
 /** Session id -> the account id its one launch was acknowledged for. */
 const grants = new Map<string, string>()

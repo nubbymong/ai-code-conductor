@@ -35,7 +35,7 @@ vi.mock('node-pty', () => ({ spawn: vi.fn() }))
 vi.mock('../../../src/main/provider-launch-gate', () => ({ providerLaunchRefusal: () => null, providerProbeRefusal: () => null }))
 vi.mock('../../../src/main/pty-manager', () => ({ resolveClaudeForPty: () => ({ cmd: 'claude', args: [] }) }))
 vi.mock('../../../src/main/update-watcher', () => ({ getInstallPath: () => '', getProjectRootPath: () => '' }))
-vi.mock('../../../src/main/login-shell', () => ({ defaultLoginShell: () => '/bin/zsh' }))
+vi.mock('../../../src/main/login-shell', () => ({ defaultLoginShell: () => '/bin/zsh', programAShellNamed: () => null }))
 vi.mock('../../../src/main/pty-input-guard', () => ({ guardPtyIo: vi.fn() }))
 vi.mock('../../../src/main/data-paths', () => ({
   getDataDirectory: () => '', getResourcesDirectory: () => '', isDataDirFromRegistry: () => false,

@@ -15,6 +15,7 @@ import {
   DIALOG_INPUT_STYLE,
 } from '../../ui/Dialog'
 import OAuthDeviceFlow from './OAuthDeviceFlow'
+import { savingASecret } from '../../NoKeyStoreAsk'
 
 interface OAuthFlowStart {
   flowId: string
@@ -225,7 +226,7 @@ export default function AddProfileModal({ onClose }: Props) {
               variant="primary"
               size="md"
               block
-              onClick={startOAuth}
+              onClick={() => savingASecret(() => void startOAuth())}
               disabled={starting}
               className="mb-2"
             >
@@ -303,7 +304,7 @@ export default function AddProfileModal({ onClose }: Props) {
                   )}
                   <DialogButton
                     variant="primary"
-                    onClick={submitPat}
+                    onClick={() => savingASecret(() => void submitPat())}
                     disabled={patSaving || !patToken}
                   >
                     {patSaving ? 'Verifying' : 'Save PAT'}

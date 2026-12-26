@@ -203,6 +203,8 @@ export const DEFAULT_TERMINAL_SETTINGS: TerminalSettings = {
 }
 
 export interface AppSettings {
+  /** 2.1.3-beta.44: the person went on after being told this computer has no key store (NoKeyStoreAsk). */
+  noKeyStoreAccepted?: boolean
   defaultWorkingDirectory: string
   terminalFontSize: number
   terminal: TerminalSettings
@@ -395,13 +397,6 @@ export interface AppSettings {
   statusPins?: Record<string, boolean>
   fontMigratedV2?: boolean  // one-time guard: existing installs moved off the old Cascadia Code/14 default
   gpuDefaultOnMigrated?: boolean  // one-time guard (#374): existing installs that had GPU rendering off (incl. the value auto-persisted while it was opt-in) moved to the new default-on
-  /** 2.1.3-beta.38 (crash recovery phase 7, moved into beta.38): one-time
-   *  guard. A saved agentSessionsThroughHelper false from before the local
-   *  default (the old baked default, or an opt-out under the preview) is
-   *  moved to on once (migrateAgentHelperDefaultOn); an off chosen after it
-   *  stays. Main reads the same pair (session-helper/app-wiring.ts
-   *  AGENT_DEFAULT_ON_GUARD). */
-  agentHelperDefaultOnMigrated?: boolean
   identityColorMigratedV2?: boolean      // one-time guard: saved-config colours migrated to identity keys
   colourMigrationNoticePending?: boolean // a colour migration changed records and the notice should show
   colourMigrationNoticeDismissed?: boolean
@@ -439,6 +434,9 @@ export interface AppSettings {
    *  Settings Logs group. Absent or empty = every assistant is indexed. Main reads this key from the saved settings
    *  (readConfig('settings').loggingOffProviders); an id it does not know is kept and does nothing. */
   loggingOffProviders?: string[]
+  /** 2.1.3-beta.44: the machines (their device ids) left out of Transcripts and Tokenomics, set by the Machines page. Main reads it
+   *  from the saved settings (logging/machine-conversations.ts leftOutMachines): nothing is copied from one, and what was goes. */
+  transcriptsMachinesOff?: string[]
   /** LOGS40 PR 4: index a conversation's subagents (the sidechain messages). Absent = on; false applies to
    *  sessions started after the change (a run already going keeps what it started with, even if a new tab resumes
    *  its conversation). */
@@ -477,19 +475,6 @@ export interface AppSettings {
    *  (wheel scroll unaffected) -- the clickable layer misfires inside xterm.
    *  Set true to restore CC's clickable prompts. New sessions only. */
   clickableQuestions?: boolean
-  /** 2.1.3-beta.6 (preview): a Terminal only tab and a partner terminal start
-   *  inside the session helper, so they survive an app crash. OFF by default
-   *  (absent/false). Claude Code and Codex sessions have their own switch
-   *  (agentSessionsThroughHelper), and SSH sessions are not affected.
-   *  Applies to terminals opened after the change. */
-  plainTerminalsThroughHelper?: boolean
-  /** 2.1.3-beta.7: a local Claude Code or Codex session starts inside the
-   *  session helper, launched as before. 2.1.3-beta.38: ON by default (absent
-   *  reads on, here and in main); only a saved false the one-time move has
-   *  passed (agentHelperDefaultOnMigrated) is off. On Windows a held session
-   *  waits 30 minutes for the app after a crash or an update, and its tab
-   *  takes it back. Applies to sessions started after the change. */
-  agentSessionsThroughHelper?: boolean
   /** 2.1.3-beta.32 (Windows): a local Claude Code tab starts
    *  inside Windows PowerShell, which types its launch line and stays under
    *  it, as before beta.32. OFF by default (absent/false): a native
@@ -597,8 +582,6 @@ export const DEFAULT_SETTINGS: AppSettings = {
   tokenomicsEnabled: true,
   classicTerminalCopyPaste: true,
   clickableQuestions: false,
-  plainTerminalsThroughHelper: false,
-  agentSessionsThroughHelper: true,
   startClaudeInPowerShell: false,
   commandPromptButtons: 'send',
   sentinelEnabled: false,
@@ -643,19 +626,6 @@ export function migrateGpuDefaultOn(settings: AppSettings): { settings: AppSetti
   const terminal = { ...settings.terminal }
   if (terminal.gpuRendering === false) terminal.gpuRendering = true
   return { settings: { ...settings, terminal, gpuDefaultOnMigrated: true }, changed: true }
-}
-
-// 2.1.3-beta.38 (crash recovery phase 7, moved into beta.38 by the owner's
-// 13 Dec decision: everyone moves to the helper): agent sessions through the
-// session helper flipped from opt-in to default-on. A saved false cannot be
-// told from the old baked default the hydrate merge persisted, so, as GPU
-// rendering did (#374), it is moved to on exactly ONCE, guarded by
-// agentHelperDefaultOnMigrated; an off chosen after that stays. Main reads the
-// same rule before this save lands (app-wiring.ts agentSessionsThroughHelperIn),
-// so the first start after the update is already on.
-export function migrateAgentHelperDefaultOn(settings: AppSettings): { settings: AppSettings; changed: boolean } {
-  if (settings.agentHelperDefaultOnMigrated === true) return { settings, changed: false }
-  return { settings: { ...settings, agentSessionsThroughHelper: true, agentHelperDefaultOnMigrated: true }, changed: true }
 }
 
 // 2.1.3-beta.39 (Agent tools): Agent Canvas is always on while the master is
@@ -801,13 +771,12 @@ export const useSettingsStore = create<SettingsState>((set) => ({
     const codex = migrateCodexAnswer(gpu.settings)
     const footer = migrateFooterHiddenBuckets(codex.settings)
     const views = migrateAccountViews(footer.settings)
-    const agents = migrateAgentHelperDefaultOn(views.settings)
-    const canvas = migrateCanvasAlwaysOn(agents.settings)
+    const canvas = migrateCanvasAlwaysOn(views.settings)
     // Told which kind of install this is (the config hydration does), or it is left as it is: a caller from before the fold, or
     // a test, does not decide a user's pins.
     const pins = options?.upgrader === undefined ? { settings: canvas.settings, changed: false } : migrateStatusPins(canvas.settings, { upgrader: options.upgrader })
     const migrated = pins.settings
-    if (font.changed || gpu.changed || codex.changed || footer.changed || views.changed || agents.changed || canvas.changed || pins.changed) {
+    if (font.changed || gpu.changed || codex.changed || footer.changed || views.changed || canvas.changed || pins.changed) {
       // Persist the one-time migrations (including their guard flags) so they run once.
       saveConfigNow('settings', migrated).catch(() => {})
     }

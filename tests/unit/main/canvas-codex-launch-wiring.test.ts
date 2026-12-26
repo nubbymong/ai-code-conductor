@@ -251,16 +251,23 @@ describe('managed or not follows the account\'s realm (A-2)', () => {
   })
 })
 
-describe('the realm skills follow the master switch only, as Claude\'s --plugin-dir (review RA-1)', () => {
+describe('the realm skills follow each its own switch, as Claude\'s plugin does (LEFT44 (c))', () => {
+  it('[host] a Canvas off saved by an earlier build, the built-in tools on: all three are staged and kept (the Agent Canvas has no switch of its own)', () => {
+    stageAll()
+    h.settings = { conductorTools: { canvas: false } }
+    start(managedHome, 'conductor-managed')
+    for (const name of SKILL_NAMES) expect(fs.existsSync(skill(managedHome, name))).toBe(true)
+    expect(codexSessionGuidance(SID)).toEqual({ guidance: 'full' })
+  })
+
   it.each([
-    ['a Canvas off saved by an earlier build', { conductorTools: { canvas: false } }],
     ['the Vision switch off', { conductorTools: { vision: false } }],
     ['a Canvas off saved by an earlier build, and Vision off', { conductorTools: { canvas: false, vision: false } }],
-  ])('[host] %s, the built-in tools on: all three skills are staged and kept', (_name, settings) => {
+  ])('[host] %s, the built-in tools on: the canvas skills stay and the browser skill is taken away', (_name, settings) => {
     stageAll()
     h.settings = settings
     start(managedHome, 'conductor-managed')
-    for (const name of SKILL_NAMES) expect(fs.existsSync(skill(managedHome, name))).toBe(true)
+    for (const name of SKILL_NAMES) expect(fs.existsSync(skill(managedHome, name)), name).toBe(name !== 'conductor-vision')
     expect(codexSessionGuidance(SID)).toEqual({ guidance: 'full' })
   })
 })

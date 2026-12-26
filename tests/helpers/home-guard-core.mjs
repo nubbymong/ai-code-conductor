@@ -44,7 +44,9 @@
 //     RUNNER_TEMP a caller sets in it is checked like TEMP;
 //   - worker_threads Workers: one whose script is in this project's node_modules (a
 //     toolchain worker such as esbuild's) starts guarded, without preloads in its
-//     execArgv (one the caller names is refused), every other one is refused;
+//     execArgv (one the caller names is refused); so does eval code that is exactly
+//     the text of one of the app's own worker files named here (APP_EVAL_WORKERS),
+//     which the app starts that way; every other one is refused;
 //   - process.execve: refused in a vitest worker; in a probe or node child it is
 //     checked as a spawn of that program (working folder, arguments, environment,
 //     the preload and marker added) and refused while a refusal is unreported;
@@ -1842,7 +1844,19 @@ function withoutPreloads(args) {
   return out
 }
 
-/** Workers get fresh, unpatched builtins: start a toolchain worker guarded, refuse the rest. @param {GuardState} state */
+/** The app's own eval workers a unit test may start as the app does: each is the
+ *  text of one committed file, byte for byte, and it starts guarded. */
+const APP_EVAL_WORKERS = ['src/main/first-start-worker.cjs']
+
+/** Whether `code` is exactly the text of one of them. @param {unknown} code */
+function isAppEvalWorker(code) {
+  if (typeof code !== 'string') return false
+  return APP_EVAL_WORKERS.some((rel) => {
+    try { return fs.readFileSync(path.join(PROJECT_ROOT, rel), 'utf8') === code } catch { return false }
+  })
+}
+
+/** Workers get fresh, unpatched builtins: start a toolchain worker or one of the app's own guarded, refuse the rest. @param {GuardState} state */
 function patchWorkers(state) {
   const wt = /** @type {any} */ (workerThreads)
   const Orig = wt.Worker
@@ -1864,7 +1878,8 @@ function patchWorkers(state) {
         file = undefined
       }
     }
-    if (file !== undefined && toolchain.isProtected(file)) {
+    const own = o.eval === true && isAppEvalWorker(filename)
+    if (own || (file !== undefined && toolchain.isProtected(file))) {
       // A preload in the worker's execArgv would run before the guard preamble: refuse one
       // the caller names, and drop the ones a worker would inherit from this thread.
       /** @type {unknown[] | undefined} */ const given = Array.isArray(o.execArgv) ? o.execArgv : undefined
@@ -1877,10 +1892,15 @@ function patchWorkers(state) {
       }
       const execArgv = given ?? withoutPreloads(process.execArgv)
       const src = o.env === undefined || o.env === wt.SHARE_ENV ? process.env : o.env
-      const env = { ...src, [MARKER_ENV]: markerValue(state, state.isolated) }
-      // The guard first, then the script (import() loads CommonJS and ES modules alike).
-      // A failure is an unhandled rejection, which ends the worker with an error.
-      const code = `import(${JSON.stringify(PROBE_GUARD_URL)}).then(() => import(${JSON.stringify(pathToFileURL(file).href)}))`
+      // The app hands its own worker an empty environment: the guard in it still
+      // needs this thread's temp and home folders, as a child is given them.
+      const held = own ? Object.fromEntries([...TEMP_VARS, ...FILL_VARS].flatMap((n) => (process.env[n] === undefined ? [] : [[n, process.env[n]]]))) : {}
+      const env = { ...held, ...src, [MARKER_ENV]: markerValue(state, state.isolated) }
+      // The guard first, then the script (import() loads CommonJS and ES modules alike;
+      // the app's own text runs where `require` is, as it does in the app). A failure
+      // is an unhandled rejection, which ends the worker with an error.
+      const load = own ? `{\n${String(filename)}\n}` : `import(${JSON.stringify(pathToFileURL(/** @type {string} */ (file)).href)})`
+      const code = `import(${JSON.stringify(PROBE_GUARD_URL)}).then(() => ${load})`
       return new Orig(code, { ...o, eval: true, env, execArgv })
     }
     throw violation(state, 'worker_threads.Worker', String(filename).slice(0, 120), {

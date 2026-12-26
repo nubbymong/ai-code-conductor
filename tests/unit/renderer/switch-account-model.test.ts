@@ -104,7 +104,7 @@ describe('the figures are the Accounts page\'s', () => {
     const r = rowOf(rows, 'res3arch')
     expect(r).toMatchObject({ used: null, band: 'none', hours: null, approx: false })
     expect(r.usedTitle).toBe('No reading since reset · 4 days ago')
-    const free = switchGroups(rows, false).find((g) => g.id === 'free')!
+    const free = switchGroups(rows).find((g) => g.id === 'free')!
     const at = names(free.rows).indexOf('Research')
     expect(at).toBeGreaterThan(0)
     // After every row with a known share; only rows with none come after it.
@@ -115,7 +115,7 @@ describe('the figures are the Accounts page\'s', () => {
 
 describe('two groups, each the least used first', () => {
   it('Not in use first, then In use; within each, the least of its share first, no share last', () => {
-    const groups = switchGroups(profileRows(data()), false)
+    const groups = switchGroups(profileRows(data()))
     expect(groups.map((g) => g.id)).toEqual(['free', 'used'])
     expect(names(groups[0].rows)).toEqual(['Research', 'Family', 'Personal', 'Hobby', 'Lab', 'Client A', 'Client C', 'Teaching'])
     expect(names(groups[1].rows)).toEqual(['Studio', 'Work'])
@@ -129,14 +129,14 @@ describe('two groups, each the least used first', () => {
     expect(switchOrder({ used: null, hours: 1, order: 0 }, a)).toBeGreaterThan(0)
   })
 
-  it('a group with no row is left out; the menu keeps only the accounts ready there', () => {
+  it('a group with no row is left out', () => {
     const rows = profileRows(data(), machine({ did: 'd', readAt: 1, ok: true, own: null, others: [], accounts: [
       { profileId: pid('stud10'), state: 'signed-in-here', facts: null, folder: true },
       { profileId: pid('res3arch'), state: 'not-signed-in', facts: null, folder: false },
     ] }))
-    const menu = switchGroups(rows, true)
-    expect(menu.map((g) => g.id)).toEqual(['used'])
-    expect(names(menu[0].rows)).toEqual(['Studio'])
+    const used = rows.filter((r) => r.inUse)
+    expect(used.length).toBeGreaterThan(0)
+    expect(switchGroups(used).map((g) => g.id)).toEqual(['used'])
   })
 })
 
@@ -175,45 +175,62 @@ describe('each account\'s action on the tab\'s machine', () => {
   const read = (state: string, marks: Partial<HostMachineAccounts> = {}): HostMachineAccounts => ({ did: 'd', readAt: 1, ok: true, own: null, others: [], accounts: [{ profileId: 'p', state: state as never, facts: null, folder: state === 'signed-in-here' }], ...marks })
 
   it('another machine: signed in there, a press; not signed in there, Sign in, then Signing in while its sign-in tab runs', () => {
-    expect(switchAction(undefined, allowed('p'), machine(read('signed-in-here')), NOW)).toEqual({ ready: true, action: 'switch' })
-    expect(switchAction(undefined, allowed('p'), machine(read('not-signed-in')), NOW)).toEqual({ ready: false, action: 'sign-in' })
-    expect(switchAction(undefined, allowed('p'), machine(read('not-signed-in'), ['p']), NOW)).toEqual({ ready: false, action: 'signing-in' })
-    expect(switchAction(undefined, allowed('p'), machine(read('someone-else')), NOW)).toEqual({ ready: false, action: 'sign-in', reason: 'Other account' })
+    expect(switchAction(undefined, allowed('p'), machine(read('signed-in-here')), NOW)).toEqual({ action: 'switch' })
+    expect(switchAction(undefined, allowed('p'), machine(read('not-signed-in')), NOW)).toEqual({ action: 'sign-in' })
+    expect(switchAction(undefined, allowed('p'), machine(read('not-signed-in'), ['p']), NOW)).toEqual({ action: 'signing-in' })
+    expect(switchAction(undefined, allowed('p'), machine(read('someone-else')), NOW)).toEqual({ action: 'sign-in', reason: 'Other account' })
+  })
+
+  it('another machine: an account ticked there for a setup token a start would take is a press, signed in there or not; one signed in there as another stays as it is', () => {
+    const token = (state: string): SwitchPlace => ({ kind: 'machine', read: read(state), signingIn: new Set(), token: new Set(['p']) })
+    expect(switchAction(undefined, allowed('p'), token('not-signed-in'), NOW)).toEqual({ action: 'switch' })
+    expect(switchAction(undefined, allowed('p'), token('someone-else'), NOW)).toEqual({ action: 'sign-in', reason: 'Other account' })
   })
 
   it('another machine: a folder there that is another computer\'s: nothing to press, D54\'s one reason line', () => {
     const elsewhere = switchAction(undefined, allowed('p'), machine(read('not-signed-in', { elsewhere: ['p'] })), NOW)
-    expect(elsewhere).toEqual({ ready: false, action: 'none', reason: 'Used by the app on another computer' })
+    expect(elsewhere).toEqual({ action: 'none', reason: 'Used by the app on another computer' })
   })
 
   it('another machine: a folder that carries an earlier install\'s mark: nothing to press, no Adopt, and a line that is true either way (it may be this computer\'s own), with no earlier-install or migration word', () => {
     const earlier = switchAction(undefined, allowed('p'), machine(read('not-signed-in', { elsewhere: ['p'], mayBeEarlierInstall: true })), NOW)
-    expect(earlier).toEqual({ ready: false, action: 'none', reason: USED_BY_ANOTHER_INSTALL })
+    expect(earlier).toEqual({ action: 'none', reason: USED_BY_ANOTHER_INSTALL })
     expect(USED_BY_ANOTHER_INSTALL).toBe('Used by another install')
     expect(USED_BY_ANOTHER_INSTALL).not.toMatch(/earlier|migrat|adopt|another computer/i)
   })
 
   it('another machine: the machine\'s own sign-in as that account is a switch, like a sign-in in its own folder', () => {
-    expect(switchAction(undefined, allowed('p'), machine(read('machine-own')), NOW)).toEqual({ ready: true, action: 'switch' })
-    expect(switchAction(undefined, allowed('p'), machine(read('machine-own', { elsewhere: ['p'] })), NOW)).toEqual({ ready: true, action: 'switch' })
+    expect(switchAction(undefined, allowed('p'), machine(read('machine-own')), NOW)).toEqual({ action: 'switch' })
+    expect(switchAction(undefined, allowed('p'), machine(read('machine-own', { elsewhere: ['p'] })), NOW)).toEqual({ action: 'switch' })
   })
 
   it('another machine not read (an upgrader\'s first run, or a machine that did not answer): the switch\'s own route, "Not read"', () => {
-    expect(switchAction(undefined, allowed('p'), machine(undefined), NOW)).toEqual({ ready: false, action: 'open', reason: 'Not read' })
-    expect(switchAction(undefined, allowed('p'), machine({ did: 'd', readAt: 1, ok: false, own: null, others: [], accounts: [] } as HostMachineAccounts), NOW)).toEqual({ ready: false, action: 'open', reason: 'Not read' })
+    expect(switchAction(undefined, allowed('p'), machine(undefined), NOW)).toEqual({ action: 'open', reason: 'Not read' })
+    expect(switchAction(undefined, allowed('p'), machine({ did: 'd', readAt: 1, ok: false, own: null, others: [], accounts: [] } as HostMachineAccounts), NOW)).toEqual({ action: 'open', reason: 'Not read' })
   })
 
   it('an account the switch refuses (inactive, needs attention): drawn, nothing to press, its state as the hover', () => {
-    expect(switchAction(undefined, allowed('p', { disabled: true, state: 'needs attention' }), machine(read('signed-in-here')), NOW)).toEqual({ ready: false, action: 'none', reason: 'Needs attention' })
-    expect(switchAction(undefined, allowed('p', { disabled: true }), here(), NOW)).toMatchObject({ ready: false, action: 'none' })
+    expect(switchAction(undefined, allowed('p', { disabled: true, state: 'needs attention' }), machine(read('signed-in-here')), NOW)).toEqual({ action: 'none', reason: 'Needs attention' })
+    expect(switchAction(undefined, allowed('p', { disabled: true }), here(), NOW)).toMatchObject({ action: 'none' })
   })
 
   it('This computer: the Accounts page\'s rule for signed in here', () => {
     const rows = profileRows(data(), here([pid('cl1entc')]))
-    expect(rowOf(rows, 'res3arch')).toMatchObject({ ready: true, action: 'switch' })
+    expect(rowOf(rows, 'res3arch')).toMatchObject({ action: 'switch' })
     // Client C's sign-in ended: Sign in; its sign-in tab running: Signing in.
-    expect(rowOf(rows, 'cl1entc')).toMatchObject({ ready: false, action: 'signing-in' })
-    expect(rowOf(profileRows(data()), 'cl1entc')).toMatchObject({ ready: false, action: 'sign-in' })
+    expect(rowOf(rows, 'cl1entc')).toMatchObject({ action: 'signing-in' })
+    expect(rowOf(profileRows(data()), 'cl1entc')).toMatchObject({ action: 'sign-in' })
+  })
+
+  it('a registry account signed out or expired here has Sign in where it can sign in again; else it switches as before', () => {
+    const item = ledgerItems(data()).find((it) => it.providerId === REGISTRY && it.account.id === rid(1))!
+    const as = (over: Partial<NonNullable<LedgerItem['registry']>>): LedgerItem => ({ ...item, registry: { ...item.registry!, ...over } })
+    for (const state of ['signed-out', 'expired'] as const) {
+      expect(switchAction(as({ lastKnownAuthState: state }), allowed(rid(1)), here(), NOW)).toEqual({ action: 'sign-in' })
+      // A sign-in that is not the app's to make: the list's way as it was, and the launch asks.
+      expect(switchAction(as({ lastKnownAuthState: state, external: true }), allowed(rid(1)), here(), NOW)).toEqual({ action: 'open' })
+      expect(switchAction(as({ lastKnownAuthState: state, operationalState: 'blocked' }), allowed(rid(1)), here(), NOW)).toEqual({ action: 'open' })
+    }
   })
 
   it('the current account carries the tick, whatever its state', () => {
@@ -241,7 +258,7 @@ describe('upgraders: no account hidden, no figure made up', () => {
 
   it('an account the page has no line for yet: drawn by the switch list\'s name for it, with no figure', () => {
     const rows = switchRows({ allowed: [{ id: 'p-new', label: 'New one', current: false, disabled: false }], items: [] as LedgerItem[], providerId: PROFILES, source: 'profile', place: here(), now: NOW })
-    expect(rows).toEqual([expect.objectContaining({ id: 'p-new', name: 'New one', used: null, band: 'none', hours: null, action: 'open', ready: false })])
+    expect(rows).toEqual([expect.objectContaining({ id: 'p-new', name: 'New one', used: null, band: 'none', hours: null, action: 'open' })])
     // No colour is known for it: none is made up (the dot is drawn neutral).
     expect(rows[0].colourKey).toBeNull()
   })

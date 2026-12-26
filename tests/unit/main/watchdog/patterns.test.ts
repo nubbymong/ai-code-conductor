@@ -1278,3 +1278,52 @@ describe('the send gate on a screen reader\'s screen (FLT43 PR 6)', () => {
     expect(canSendNow(['  run this:', '$', '  and then that', rule, '\u276f ', rule, '  auto mode on'].join('\n'))).toEqual({ ok: true })
   })
 })
+
+// 2.1.3-beta.44: your own words are left out in a screen reader's screen too, by the same rule as the box screen.
+// There your sent message is "you: " and its text, wrapped rows and further paragraphs at column 0, and your draft is
+// the input row "$" and the rows under it (recorded by probe P19). A notice Claude Code itself draws has a speaker or
+// a mark in front of it, and is still read.
+describe('your own words on a screen reader\'s screen are no notice', () => {
+  const NB = String.fromCharCode(0xa0)
+  const HEAD = ['auto mode on (shift+tab to cycle)', 'effort: medium \u00b7 /effort']
+  const NOTICE = "API Error: 529 Overloaded \u00b7 You've hit your limit \u00b7 resets 3pm"
+  const read = (rows: string[]) => ({
+    limit: isRateLimited(rows.join('\n'), [], TAIL),
+    overload: detectOverload(rows.join('\n'), OVERLOAD_PATTERNS),
+    message: findRateLimitMessage(rows.join('\n')),
+  })
+  const NONE = { limit: false, overload: false, message: null }
+
+  it('a notice quoted in a sent message, on a wrapped row or a further paragraph', () => {
+    const rows = [
+      ...HEAD,
+      'you: I saw this line in the log on the day the run stopped by itself, tell me what it means, it says',
+      NOTICE,
+      '',
+      NOTICE,
+      'claude: That is an error from the server.',
+      `$${NB}`,
+    ]
+    expect(read(rows)).toEqual(NONE)
+    expect(read(['you: ' + NOTICE, 'auto mode on (shift+tab to cycle)', '$'])).toEqual(NONE)
+  })
+
+  it('a notice quoted in the draft, on the prompt\'s row or under it', () => {
+    expect(read([...HEAD, `$${NB}` + NOTICE])).toEqual(NONE)
+    expect(read([...HEAD, `$${NB}look at this line, then say what it means:`, NOTICE])).toEqual(NONE)
+    expect(read([...HEAD, '$', NOTICE])).toEqual(NONE)
+  })
+
+  it('Claude Code\'s own notice under your message is read, with a speaker or a mark in front', () => {
+    const error = read(['you: p19 error 429 say anything', "error: API Error: Request rejected (429) \u00b7 You've hit your limit \u00b7 resets 3pm (p19)", ...HEAD, `$${NB}`])
+    expect(error.limit).toBe(true)
+    expect(error.message).not.toBeNull()
+    expect(read(['you: go on', 'error: API Error: 529 Overloaded (p19). This is a server-side issue', ...HEAD, '$']).overload).toBe(true)
+    expect(read(['you: go on', "\u26a0 You've hit your session limit \u00b7 resets 3pm (Europe/London)", ...HEAD, '$']).limit).toBe(true)
+  })
+
+  it('a "$" line above the input box is no draft: what follows it is read', () => {
+    const rule = String.fromCharCode(0x2500).repeat(41)
+    expect(read(['$', "You've hit your session limit \u00b7 resets 3pm", rule, '\u276f ', rule]).limit).toBe(true)
+  })
+})

@@ -269,19 +269,35 @@ export const RATE_LIMITED_PAGE_TITLE = 'Background check rate limited'
 // rule: one number, rounded up). No state words, no sentence: a hover holds
 // the one reason line where a row offers nothing.
 
-/** The menu item that opens the list, and the dialog's title. */
+/** The menu item that opens the list, and the list's name. */
 export const SWITCH_ACCOUNT = 'Switch account'
+/** 2.1.3-beta.44: the question before a switch ends running work, and the
+ *  card's menu while a switch waits for that work to end. */
+export const WORK_RUNNING = 'Work is still running'
+/** That question's title where the assistant's open question is the only sign. */
+export const QUESTION_OPEN = 'A question is open'
+export const WAIT_FOR_IT = 'Wait for it'
+/** The chip of the one panel for what a session keeps running behind. */
+export const backgroundTasksChip = (n: number): string => `${n} background ${n === 1 ? 'task' : 'tasks'}`
+export const SWITCH_NOW = 'Switch now'
+export const SWITCH_WAITING = 'Switch waiting'
+/** 2.1.3-beta.44 (the approved drawing "Switch account" v4): what the list's
+ *  two columns of figures are, and its chevrons' names. */
+export const COL_USED_WEEK = 'Used this week'
+export const COL_RESETS_IN = 'Resets in'
+export const SHOW_ACCOUNTS_ABOVE = 'Show the accounts above'
+export const SHOW_ACCOUNTS_BELOW = 'Show the accounts below'
+/** A row read out: its figures and, for the tab's own account, that it is. */
+export const usedWeekSpoken = (percent: number): string => `${percent}% used this week`
+export const resetsInSpoken = (hours: number): string => `resets in ${hours} hours`
+export const THIS_SESSION_SPOKEN = 'this session'
 /** The two groups, the accounts not in use first. */
 export const NOT_IN_USE = 'Not in use'
 export const IN_USE = 'In use'
-/** The menu's last item: the dialog with every account. */
-export const OTHER_ACCOUNTS = `Other accounts${String.fromCharCode(0x2026)}`
 /** A row's action where the account is not signed in on the tab's machine,
  *  and its state while the sign-in tab runs (SIGNING_IN). D54's one table
  *  holds the word. */
 export const SIGN_IN = ACCOUNT_ACTION_WORDS['sign-in']
-/** The dialog's one way out. */
-export const CLOSE = 'Close'
 /** In place of a share or of the hours, where there is none. */
 export const NO_FIGURE = '-'
 /** The pill's figure: "20%", "~20%" for an estimate. */
@@ -346,3 +362,34 @@ export const USED_PERCENT = '%'
 export const CREDITS_WORD = 'credits'
 /** The 5h window's mark after the week's figure, while it blocks. */
 export const FIVE_HOUR_MARK = '5h'
+
+// 2.1.3-beta.44: the setup token's row, its two windows and the machines' ticks.
+export const SETUP_TOKEN = 'Setup token'
+export const SETUP_TOKEN_WHY = 'Signs in other machines from here'
+export const SETUP_TOKEN_MAKE_TITLE = 'One approval in your browser signs in Claude Code on other machines as this account, for a year.'
+export const approveInBrowser = (email: string | null): string => (email ? `Approve in your browser as ${email}` : 'Approve in your browser')
+export const SETUP_TOKEN_NO_KEY_STORE = 'No key store on this computer'
+export const validUntil = (date: string): string => `Valid until ${date}`
+/** What the row says of a token no start takes. */
+export const tokenLapsed = (stands: 'ended' | 'other-account' | 'unreadable', date: string): string =>
+  stands === 'ended' ? `Ended on ${date}` : stands === 'other-account' ? 'Made for another account' : 'Could not be read on this computer'
+export const SETUP_TOKEN_KEPT_TITLE = 'Kept in this computer\'s own key store'
+export const SETUP_TOKEN_KEPT = 'Kept encrypted on this computer, never saved on a machine.'
+export const SETUP_TOKEN_UNCHECKED = 'Not checked'
+/** Why nothing was made or kept; a cancel says nothing. */
+export const SETUP_TOKEN_REFUSALS: Readonly<Record<string, string>> = {
+  'no-key-store': SETUP_TOKEN_NO_KEY_STORE, busy: 'Another one is being made', 'not-saved': 'Not saved', refused: 'Refused',
+  'no-token': 'No token came', broken: 'The token could not be read', 'other-account': 'Other account', timeout: 'Timed out',
+}
+export const TICK_HINT = 'Tick the machines the token signs in'
+export const TICK_HOVER = 'Remote Control and the claude.ai connectors do not work in a session that uses the token.'
+export const USES_THE_TOKEN = 'Uses the token'
+export const IN_THE_MACS_KEYCHAIN = 'In the Mac\'s keychain'
+export const useTheTokenOn = (machine: string): string => `Use the setup token on ${machine}`
+export const setupTokenFor = (name: string): string => `Setup token for ${name}`
+export const SHOWN_ONLY_NOW = 'Shown only now. Machines you tick get it, so copy it for elsewhere.'
+export const DELETE_TOKEN_ASK = 'Delete the setup token?'
+export const noLongerSignsIn = (machines: readonly string[]): string =>
+  machines.length === 0 ? 'No machine uses it.'
+    : machines.length <= 2 ? `It no longer signs in ${machines.join(' and ')}.`
+      : `It no longer signs in the ${machines.length} ticked machines.`

@@ -437,6 +437,13 @@ describe('the logging run', () => {
     expect(dir.indexedOf(SID)).toEqual({ configId: 'cfg-1', provider: 'codex' })
   })
 
+  it('2.1.3-beta.44: a tab on another machine records no run at its spawn, though the switches index it (its run begins with its copy)', () => {
+    const r = lb.bindLoggingRun({ ...base, options: { ...base.options, ssh: { host: 'h' } }, sessionId: 'ssh1', runProvider: 'claude', codexRunProvider: false, claudeRunProvider: false, provider: 'claude' })
+    expect(r).toEqual({ logSup: null })
+    expect(h.lastRunStart).toBeNull()
+    expect(h.calls.slice(3)).toEqual(['runEnd ssh1 exited'])
+  })
+
   it('a run the switches leave out ends the run the id still had and is marked not indexed under its own assistant, from its own launch', () => {
     h.registers = false
     dir.setIndexed(SID, { provider: 'codex' })

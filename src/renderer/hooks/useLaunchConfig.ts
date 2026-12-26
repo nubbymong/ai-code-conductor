@@ -5,6 +5,7 @@ import { TerminalConfig } from '../stores/configStore'
 import { generateId } from '../utils/id'
 import { markSessionForResumePicker } from '../utils/resumePicker'
 import { markAttachOnly } from '../utils/attachOnly'
+import { markFreshConversation, startsNewConversation } from '../utils/freshConversation'
 import { isClaudeOff, useClaudeOff, CLAUDE_OFF_LAUNCH_REASON, CLAUDE_OFF_WORDS, PERSISTENT_CLAUDE_OFF } from '../lib/claudeOff'
 import { providerOffMessage, providerNotSetUpMessage, refusedTabText } from '../../shared/providers'
 import { unavailableAssistantMessage, unavailableAssistantOf, UNAVAILABLE_ASSISTANT_TAG } from '../../shared/providers/ids'
@@ -301,6 +302,7 @@ export function buildLaunchSession(config: TerminalConfig, opts?: LaunchSessionO
     // main refuses the field on any other provider's spawn.
     providerAccountId: config.provider === 'codex' ? (recorded.providerAccountId ?? config.providerAccountId) : undefined,
     githubIntegration: config.githubIntegration,
+    ...(config.alwaysNewConversation === true && !config.shellOnly ? { alwaysNewConversation: true } : {}),
   }
   // SSH Persistent (Phase 3): a reattach spawns with reconnect set. TerminalView
   // computes SSHOptions.reconnect from sshReachedClaudeRunning, so pre-latching it
@@ -340,7 +342,13 @@ export function useLaunchSessionAction(): (config: TerminalConfig, opts?: Launch
     // (which reuses an id and is SSH, so this is inert there anyway), and never
     // one that already knows what it opens on (a conversation to resume, or words
     // to start from): a picker would stand between it and its first spawn.
-    if (!opts?.sessionId && !session.shellOnly && session.sessionType === 'local' && !session.resumeUuid && !session.askPrompt) {
+    // A config that starts a new conversation each time opens no list either:
+    // its start is marked as a new conversation, on either machine, once it
+    // really starts (utils/freshConversation.ts).
+    const choosesNothing = !session.resumeUuid && !session.askPrompt
+    if (choosesNothing && startsNewConversation(session)) {
+      markFreshConversation(session.id, 'when-started')
+    } else if (!opts?.sessionId && !session.shellOnly && session.sessionType === 'local' && choosesNothing) {
       markSessionForResumePicker(session.id)
     }
     // 2.1.3-beta.42 (lane REACH41, PR 4): a start that brings back a session its machine keeps (a Re-attach on the Machines page, a

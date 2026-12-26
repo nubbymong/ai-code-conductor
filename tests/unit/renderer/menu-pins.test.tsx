@@ -65,6 +65,7 @@ const { useExcalidrawStore } = await import('../../../src/renderer/stores/excali
 const { useWebviewStore } = await import('../../../src/renderer/stores/webviewStore')
 const { useLaunchAckStore } = await import('../../../src/renderer/stores/launchAckStore')
 const { useTipsStore } = await import('../../../src/renderer/stores/tipsStore')
+const { markSpawned, clearSpawned } = await import('../../../src/renderer/ptyTracker')
 const { TIPS_LIBRARY } = await import('../../../src/renderer/tips-library')
 const { TabOnScreen } = await import('../../../src/renderer/stores/paneOcclusionStore')
 const { forgetSwitchListReads } = await import('../../../src/renderer/components/switch-account/useSwitchList')
@@ -343,9 +344,9 @@ const itemByText = (re: RegExp): HTMLElement | null => Array.from(document.query
 const sideCfg = (id: string, over: Record<string, unknown> = {}) =>
   ({ id, label: `cfg ${id}`, workingDirectory: 'C:\\w', color: '#fff', sessionType: 'local', provider: 'claude', ...over }) as never
 /** The sidebar, on its Saved or its Running tab, with these configs and sessions. */
-async function sidebar(s: { configs: unknown[]; groups?: unknown[]; sections?: unknown[]; sessions?: Session[]; tab?: 'saved' | 'running'; settings?: Record<string, unknown> }): Promise<void> {
+async function sidebar(s: { configs: unknown[]; groups?: unknown[]; sessions?: Session[]; tab?: 'saved' | 'running'; settings?: Record<string, unknown> }): Promise<void> {
   ;(window as any).electronAPI = { update: { check: () => Promise.resolve(false), onAvailable: () => () => {}, getVersion: () => Promise.resolve('') }, pty: { kill: () => {} } }
-  useConfigStore.setState({ groups: s.groups ?? [], sections: s.sections ?? [], configs: s.configs } as never)
+  useConfigStore.setState({ groups: s.groups ?? [], configs: s.configs } as never)
   useSessionStore.setState({ sessions: s.sessions ?? [], activeSessionId: s.sessions?.[0]?.id ?? null } as never)
   useSettingsStore.setState((st: any) => ({ isLoaded: true, settings: { ...st.settings, sidebarCompact: false, claudeEnabled: true, ...s.settings } }) as never)
   await draw(<Sidebar currentView="sessions" onViewChange={() => {}} />)
@@ -353,7 +354,6 @@ async function sidebar(s: { configs: unknown[]; groups?: unknown[]; sections?: u
 }
 const configRow = (id: string) => one(`[data-config-id="${id}"]`)
 const GROUPS = [{ id: 'g1', name: 'Backend' }, { id: 'g2', name: 'Frontend' }]
-const SECTIONS = [{ id: 's1', name: 'Work' }, { id: 's2', name: 'Home' }]
 /** A sidebar session of config `configId`. */
 const sideSession = (id: string, configId: string, over: Partial<Session> = {}) => tabSession(id, { configId, provider: 'claude', ...over } as Partial<Session>)
 
@@ -367,7 +367,9 @@ const sessionMenuProps = (over: Record<string, unknown> = {}) => ({
   hasWebSession: false, codeSignedIn: false,
   ...over,
 })
-async function sessionMenu(over: Record<string, unknown> = {}): Promise<Element | null> {
+async function sessionMenu(over: Record<string, unknown> = {}, running = true): Promise<Element | null> {
+  if (running) markSpawned('s1')
+  else clearSpawned('s1')
   useSettingsStore.setState((st: any) => ({ settings: { ...st.settings, sidebarCompact: false } }) as never)
   await draw(<SessionContextMenu {...(sessionMenuProps(over) as any)} />)
   return menuAround(itemByText(/^rename/i))
@@ -395,7 +397,7 @@ async function switchMenu(): Promise<Element | null> {
   const session = sideSession('s1', 'a', { profileId: pid('w0rk'), label: 'web-app' })
   useSessionStore.setState({ sessions: [session] } as never)
   const items = switchAccountItems(session, { profiles: useAccountProfilesStore.getState().profiles, aliases: {}, snapshot: useProviderAccountsStore.getState().snapshot })
-  return sessionMenu({ session, canSwitchAccount: true, switchItems: items, onSwitchAccount: () => {}, watchdogChecks: undefined, onPinConfig: undefined, onOpenArtifacts: undefined, onAuthenticateWeb: undefined, onSignInCode: undefined })
+  return sessionMenu({ session, canSwitchAccount: true, switchItems: items, watchdogChecks: undefined, onPinConfig: undefined, onOpenArtifacts: undefined, onAuthenticateWeb: undefined, onSignInCode: undefined })
 }
 
 /** A small registry for the Model and Effort menus (15, 42): two models of one family, one of another. */
@@ -694,8 +696,8 @@ const PINS: Pin[] = [
         await M.click(M.$('machines-bar-menu'))
         return M.$('machines-bar-menu-menu')
       },
-      read: (m: Element) => items(m, firstText),
-      lines: state === 'no tabs' ? ['Remove…'] : ['Remove… · off'],
+      read: (m: Element) => partLines(m),
+      lines: state === 'no tabs' ? ['Read transcripts and usage · on', '---', 'Remove…'] : ['Read transcripts and usage · on', '---', 'Remove… · off', '(2 tabs open)'],
     })),
   },
   {
@@ -889,54 +891,41 @@ const PINS: Pin[] = [
     n: 1, menu: 'Session row', setup: switchAccounts,
     states: [
       { state: 'a Claude row out of a group, signed in to neither', open: () => sessionMenu(), read: menuLines,
-        lines: ['Rename\u2026', 'Pin to Quick Start', '---', '[Watchdog auto-retry]', 'Rate-limit resume \u00b7 on', 'API overload \u00b7 on', 'Safeguard', '---', 'Open artifacts \u00b7 off', '(Not signed in)', 'Sign in to claude.ai\u2026', 'Sign in to Claude Code', '---', 'Close session \u00b7 red'] },
+        lines: ['Rename\u2026', 'Pin to Quick Start', '---', '[Watchdog auto-retry]', 'Rate-limit resume \u00b7 on', 'API overload \u00b7 on', 'Safeguard', '---', 'Open artifacts \u00b7 off', '(Not signed in)', 'Sign in to claude.ai\u2026', 'Sign in to Claude Code', '---', 'Restart\u2026', 'Close session \u00b7 red'] },
       { state: 'in a group, pinned, signed in to both, a check not available', open: () => sessionMenu({ hasGroup: true, configPinned: true, hasWebSession: true, codeSignedIn: true, watchdogUnavailable: ['safeguard'] }), read: menuLines,
-        lines: ['Rename\u2026', 'Unpin from Quick Start', '---', '[Watchdog auto-retry]', 'Rate-limit resume \u00b7 on', 'API overload \u00b7 on', 'Safeguard \u00b7 off', '(Not available)', '---', 'Remove from group \u00b7 red', '---', 'Open artifacts', 'Sign in to claude.ai again\u2026', 'Sign in to Claude Code \u00b7 off', '(Signed in)', '---', 'Close session \u00b7 red'] },
+        lines: ['Rename\u2026', 'Unpin from Quick Start', '---', '[Watchdog auto-retry]', 'Rate-limit resume \u00b7 on', 'API overload \u00b7 on', 'Safeguard \u00b7 off', '(Not available)', '---', 'Remove from group \u00b7 red', '---', 'Open artifacts', 'Sign in to claude.ai again\u2026', 'Sign in to Claude Code \u00b7 off', '(Signed in)', '---', 'Restart\u2026', 'Close session \u00b7 red'] },
       { state: 'Claude Code not checked', open: () => sessionMenu({ watchdogChecks: undefined, onPinConfig: undefined, codeNotChecked: { label: 'Claude Code not checked', reason: 'The app did not check this account' } }), read: menuLines,
-        lines: ['Rename\u2026', '---', 'Open artifacts \u00b7 off', '(Not signed in)', 'Sign in to claude.ai\u2026', 'Sign in to Claude Code \u00b7 off', '(Claude Code not checked)', '---', 'Close session \u00b7 red'] },
+        lines: ['Rename\u2026', '---', 'Open artifacts \u00b7 off', '(Not signed in)', 'Sign in to claude.ai\u2026', 'Sign in to Claude Code \u00b7 off', '(Claude Code not checked)', '---', 'Restart\u2026', 'Close session \u00b7 red'] },
+      { state: 'nothing running in the tab', open: () => sessionMenu({ watchdogChecks: undefined, onPinConfig: undefined, onOpenArtifacts: undefined, onAuthenticateWeb: undefined, onSignInCode: undefined }, false), read: menuLines,
+        lines: ['Rename\u2026', '---', 'Restart\u2026 \u00b7 off', '(Nothing is running)', 'Close session \u00b7 red'] },
       ...(['none', 'active', 'newer'] as const).map((web) => ({
         state: web === 'none' ? 'the other harness, not signed in to chatgpt.com' : web === 'active' ? 'the other harness, signed in to chatgpt.com' : 'the other harness, its chatgpt.com records newer',
         open: () => sessionMenu({ session: sideSession('s1', 'a', { provider: REGISTRY as never }), watchdogChecks: undefined, onPinConfig: undefined, ...chatgptSignIn(web) }),
         read: menuLines,
         lines: ['Rename\u2026', '---',
           ...(web === 'none' ? ['Sign in to chatgpt.com\u2026'] : web === 'active' ? ['Sign in to chatgpt.com again\u2026'] : ['Sign in to chatgpt.com\u2026 \u00b7 off', '(Needs newer app)']),
-          '---', 'Close session \u00b7 red'],
+          '---', 'Restart\u2026', 'Close session \u00b7 red'],
       })),
-      { state: 'accounts to switch to (Switch account pressed: its layer to the side)', open: async () => { const m = await switchMenu(); await press(byTest('session-ctx-switch')); return m }, read: menuLines,
-        lines: ['Rename\u2026', '---', 'Switch account', '> {Not in use}', '> Research 3% 132h', '> Family ~18% 78h', '> Personal 20% 46h', '> Hobby 27% 32h', '> Studio 29% 117h', '> Lab 59% 43h', '> Client A 100% 5h', '> ---', '> {In use}', '> Work 36% 89h \u00b7 on', '> ---', '> Other accounts\u2026', '---', 'Close session \u00b7 red'] },
+      { state: 'accounts to switch to (Switch account is one item: a press opens the one list)', open: async () => switchMenu(), read: menuLines,
+        lines: ['Rename\u2026', '---', 'Switch account', '---', 'Restart\u2026', 'Close session \u00b7 red'] },
     ],
   },
   {
     n: 2, menu: 'Config row',
     states: [
-      { state: 'a saved config, out of a group and a section', open: async () => { await sidebar({ configs: [sideCfg('a')], groups: GROUPS, sections: SECTIONS }); await rightClick(configRow('a')); return menuAround(byTest('ctx-pin')) }, read: menuLines,
-        lines: ['Start', '---', 'Pin to Quick Start', 'Edit\u2026', 'Duplicate', 'Delete \u00b7 red', '---', '[Move to group]', 'Backend', 'Frontend', '---', 'New group\u2026', '---', '[Move to section]', 'Work', 'Home', '---', 'New section\u2026'] },
-      { state: 'running', open: async () => { await sidebar({ configs: [sideCfg('a')], groups: GROUPS, sections: SECTIONS, sessions: [sideSession('s1', 'a')] }); await rightClick(configRow('a')); return menuAround(byTest('ctx-pin')) }, read: menuLines,
-        lines: ['Open', 'Start another', '---', 'Pin to Quick Start', 'Edit\u2026', 'Duplicate', 'Delete \u00b7 off \u00b7 red', '(Running)', '---', '[Move to group]', 'Backend', 'Frontend', '---', 'New group\u2026', '---', '[Move to section]', 'Work', 'Home', '---', 'New section\u2026'] },
-      { state: 'in a group', open: async () => { await sidebar({ configs: [sideCfg('a', { groupId: 'g1' })], groups: GROUPS, sections: SECTIONS }); await rightClick(configRow('a')); return menuAround(byTest('ctx-pin')) }, read: menuLines,
+      { state: 'a saved config, out of a group', open: async () => { await sidebar({ configs: [sideCfg('a')], groups: GROUPS }); await rightClick(configRow('a')); return menuAround(byTest('ctx-pin')) }, read: menuLines,
+        lines: ['Start', '---', 'Pin to Quick Start', 'Edit\u2026', 'Duplicate', 'Delete \u00b7 red', '---', '[Move to group]', 'Backend', 'Frontend', '---', 'New group\u2026'] },
+      { state: 'running', open: async () => { await sidebar({ configs: [sideCfg('a')], groups: GROUPS, sessions: [sideSession('s1', 'a')] }); await rightClick(configRow('a')); return menuAround(byTest('ctx-pin')) }, read: menuLines,
+        lines: ['Open', 'Start another', '---', 'Pin to Quick Start', 'Edit\u2026', 'Duplicate', 'Delete \u00b7 off \u00b7 red', '(Running)', '---', '[Move to group]', 'Backend', 'Frontend', '---', 'New group\u2026'] },
+      { state: 'in a group', open: async () => { await sidebar({ configs: [sideCfg('a', { groupId: 'g1' })], groups: GROUPS }); await rightClick(configRow('a')); return menuAround(byTest('ctx-pin')) }, read: menuLines,
         lines: ['Start', '---', 'Pin to Quick Start', 'Edit\u2026', 'Duplicate', 'Delete \u00b7 red', '---', '[Move to group]', 'Remove from group \u00b7 red', 'Frontend', '---', 'New group\u2026'] },
-      { state: 'in a section', open: async () => { await sidebar({ configs: [sideCfg('a', { sectionId: 's1' })], groups: GROUPS, sections: SECTIONS }); await rightClick(configRow('a')); return menuAround(byTest('ctx-pin')) }, read: menuLines,
-        lines: ['Start', '---', 'Pin to Quick Start', 'Edit\u2026', 'Duplicate', 'Delete \u00b7 red', '---', '[Move to group]', 'Backend', 'Frontend', '---', 'New group\u2026', '---', '[Move to section]', 'Remove from section \u00b7 red', 'Home', '---', 'New section\u2026'] },
       { state: 'its harness off', open: async () => { await sidebar({ configs: [sideCfg('a')], settings: { claudeEnabled: false } }); await rightClick(configRow('a')); return menuAround(byTest('ctx-pin')) }, read: menuLines,
-        lines: ['Start \u00b7 off', '(Claude Code off)', '---', 'Pin to Quick Start', 'Edit\u2026', 'Duplicate', 'Delete \u00b7 red', '---', '[Move to group]', 'New group\u2026', '---', '[Move to section]', 'New section\u2026'] },
+        lines: ['Start \u00b7 off', '(Claude Code off)', '---', 'Pin to Quick Start', 'Edit\u2026', 'Duplicate', 'Delete \u00b7 red', '---', '[Move to group]', 'New group\u2026'] },
       { state: 'naming a new group', open: async () => { await sidebar({ configs: [sideCfg('a')], groups: GROUPS }); await rightClick(configRow('a')); await press(itemByText(/new group/i)); return menuAround(byTest('ctx-pin')) }, read: menuLines,
-        lines: ['Start', '---', 'Pin to Quick Start', 'Edit\u2026', 'Duplicate', 'Delete \u00b7 red', '---', '[Move to group]', 'Backend', 'Frontend', '---', '{Group name | OK}', '---', '[Move to section]', 'New section\u2026'] },
+        lines: ['Start', '---', 'Pin to Quick Start', 'Edit\u2026', 'Duplicate', 'Delete \u00b7 red', '---', '[Move to group]', 'Backend', 'Frontend', '---', '{Group name | OK}'] },
       { state: 'a Quick Start row', open: async () => { await sidebar({ configs: [sideCfg('a', { pinned: true }), sideCfg('b', { pinned: true })], tab: 'running' }); await rightClick(one('[data-config-id="a"]')); return menuAround(byTest('ctx-pin')) }, read: menuLines,
-        lines: ['Start', 'Select', '---', 'Unpin from Quick Start', 'Edit\u2026', '---', '[Move to group]', 'New group\u2026', '---', '[Move to section]', 'New section\u2026'] },
+        lines: ['Start', 'Select', '---', 'Unpin from Quick Start', 'Edit\u2026', '---', '[Move to group]', 'New group\u2026'] },
     ],
-  },
-  {
-    n: 3, menu: 'Saved group header',
-    states: (['out of a section', 'in a section'] as const).map((state) => ({
-      state,
-      open: async () => {
-        await sidebar({ configs: [sideCfg('a', { groupId: 'g1' })], groups: [{ id: 'g1', name: 'Backend', ...(state === 'in a section' ? { sectionId: 's1' } : {}) }], sections: SECTIONS })
-        await rightClick(byTest('group-header-name')?.parentElement)
-        return menuAround(itemByText(/new section/i))
-      },
-      read: menuLines,
-      lines: ['[Move to section]', ...(state === 'in a section' ? ['Remove from section \u00b7 red', 'Home'] : ['Work', 'Home']), '---', 'New section\u2026'],
-    })),
   },
   {
     n: 4, menu: 'Quick Start header',
@@ -965,6 +954,19 @@ const PINS: Pin[] = [
       read: menuLines,
       lines: ['Rename\u2026', 'Close all \u00b7 red'],
     }],
+  },
+  {
+    n: 48, menu: 'Saved group header',
+    states: (['a group with configs', 'a group with none'] as const).map((state) => ({
+      state,
+      open: async () => {
+        await sidebar({ configs: state === 'a group with none' ? [] : [sideCfg('a', { groupId: 'g1' })], groups: [GROUPS[0]] })
+        await rightClick(one('[data-testid="group-header-name"]'))
+        return menuAround(byTest('head-menu-start-all'))
+      },
+      read: menuLines,
+      lines: state === 'a group with configs' ? ['Start all', 'Rename\u2026', 'Delete \u00b7 red'] : ['Start all \u00b7 off', '(Nothing to start)', 'Rename\u2026', 'Delete \u00b7 red'],
+    })),
   },
   {
     n: 6, menu: "The sidebar's own",
@@ -1020,7 +1022,7 @@ const PINS: Pin[] = [
       state: 'the New button',
       open: async () => { await sidebar({ configs: [] }); await press(byTest('new-button')); return byTest('new-menu') },
       read: menuLines,
-      lines: ['Config\u2026 \u00b7 Ctrl+T', 'Section\u2026'],
+      lines: ['Config\u2026 \u00b7 Ctrl+T', 'Group\u2026'],
     }],
   },
   {
@@ -1338,10 +1340,10 @@ function startTickColour(row: Element): string {
 }
 
 describe('the menu pins', () => {
-  it('every live menu of the inventory, 1 to 43 (14, the conversation caret, is retired; 41 the Start session dialog\'s Account menu, 42 the status strip\'s Effort menu, 43 a page tab\'s menu), is pinned, each once', () => {
+  it('every live menu of the inventory, 1 to 43 and 48 (3, the saved group\'s section menu, and 14, the conversation caret, are retired; 41 the Start session dialog\'s Account menu, 42 the status strip\'s Effort menu, 43 a page tab\'s menu, 48 a saved group\'s heading), is pinned, each once', () => {
     const ns = PINS.map((p) => p.n)
     expect(new Set(ns).size).toBe(ns.length)
-    expect(ns.sort((a, b) => a - b)).toEqual(Array.from({ length: 43 }, (_, i) => i + 1).filter((n) => n !== 14))
+    expect(ns.sort((a, b) => a - b)).toEqual([...Array.from({ length: 43 }, (_, i) => i + 1).filter((n) => n !== 3 && n !== 14), 48])
   })
 
   for (const pin of PINS) {

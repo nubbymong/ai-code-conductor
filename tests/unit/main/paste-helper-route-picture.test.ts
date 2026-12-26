@@ -143,6 +143,15 @@ describe('the machine\'s turn is taken: asked again every 500 ms for up to 10 s,
 })
 
 describe('the closed answers of the holder, each its own row, none with the holder\'s text', () => {
+  it('a Mac whose clipboard another program took that moment: not pasted, try again; any other "io" answer says it was not sent', async () => {
+    putErrors = [new HolderError('io', 'the pasteboard refused the picture')]
+    expect(await paste()).toEqual({ outcome: 'not-pasted', reason: 'not-written', note: 'Another program took that machine\'s clipboard in the same moment, so nothing was pasted.' })
+    putErrors = [new HolderError('io', 'the clipboard mode did not put the picture')]
+    expect(await paste()).toEqual({ outcome: 'not-pasted', reason: 'not-written', note: HELPER_NOT_SENT_NOTE })
+    expect(Object.keys(PICTURE_ROWS)).not.toContain('mac-refused')
+    expect(doorCalls).toEqual([])
+  })
+
   it('signed-out: "Nobody signed in there", the sentence for the hover', async () => {
     putErrors = [new HolderError('signed-out', 'secret text of the machine /Users/x')]
     const r = await paste()
@@ -176,6 +185,36 @@ describe('the closed answers of the holder, each its own row, none with the hold
     const r = helperPasteRoute({ ...deps(), readPicture: async () => picture(big, JPG) })
     putErrors = [new HolderError('wrong-type', 'x')]
     expect(await r.paste('h1', { press: { sessionId: 'h1', chord: 'image', focused: false } })).toEqual({ outcome: 'not-pasted', reason: 'too-large-to-send', note: HELPER_TOO_LARGE_NOTE })
+  })
+})
+
+describe('a picture that did not show in a tab on a Mac that asks: one sentence more in the hover, as something to check', () => {
+  const CHECK = 'If macOS asked on that Mac, accept it there. The setting is in System Settings, Privacy and Security, Paste from Other Apps.'
+  it.each([[false], [true]])('its placeholder did not show (png only: %s)', async (pngOnly) => {
+    doorAnswer = { outcome: 'no-placeholder' }
+    tab = { ...tab, pngOnly }
+    const elsewhere = (await paste()) as { note: string }
+    tab = { ...tab, asksFirst: true }
+    expect(await paste()).toEqual({ outcome: 'not-pasted', reason: 'no-placeholder', note: `${elsewhere.note} ${CHECK}` })
+  })
+  it.each([[{ outcome: 'busy' }], [{ outcome: 'sentence-not-sent' }], [{ outcome: 'not-connected' }], [{ outcome: 'prompt-on-screen' }]])('no other answer says it: %j', async (answer) => {
+    doorAnswer = answer
+    tab = { ...tab, asksFirst: true }
+    expect(JSON.stringify(await paste())).not.toContain('macOS')
+  })
+})
+
+describe('the tab is told a picture showed only when its placeholder was seen', () => {
+  it.each([
+    [{ outcome: 'placeholder' }, 1], [{ outcome: 'sent' }, 1], [{ outcome: 'sentence-not-sent' }, 1],
+    [{ outcome: 'placeholder', unsure: true }, 0], [{ outcome: 'sentence-not-sent', unsure: true }, 0],
+    [{ outcome: 'no-placeholder' }, 0], [{ outcome: 'busy' }, 0],
+  ])('the door answers %j: told %i times', async (answer, times) => {
+    let told = 0
+    tab = { ...tab, shown: () => { told++ } }
+    doorAnswer = answer
+    await paste()
+    expect(told).toBe(times)
   })
 })
 

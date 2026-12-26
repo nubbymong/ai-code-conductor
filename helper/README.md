@@ -4,11 +4,9 @@ The Rust program that holds a terminal session on every machine (ADR-029,
 ADR-030). Since 2.1.3-beta.6 the installer ships one file of it: the release
 build (`target/release/aicc-helper`, `.exe` on Windows), which the release
 workflow builds before packaging and electron-builder copies to
-`resources/helper/`. On This computer the app runs it for plain and partner
-terminals when Settings has "Plain terminals through the session helper" on,
-and, since 2.1.3-beta.7, for local Claude Code sessions and the other agent
-sessions (each assistant's CLI in its tab) when the agent sessions' switch
-below it is on (`agentSessionsThroughHelper`). Both are off by default; the
+`resources/helper/`. On This computer the app runs it for every terminal
+(from 2.1.3-beta.44): plain and partner terminals, and local Claude Code
+sessions and the other agent sessions (each assistant's CLI in its tab). The
 app side is `src/main/session-helper/`. From 2.1.3-beta.17 the Windows
 installer also carries the static Linux build (`resources/helper/linux-x64/aicc-helper`),
 from 2.1.3-beta.19 the arm64 one too (`resources/helper/linux-arm64/aicc-helper`),

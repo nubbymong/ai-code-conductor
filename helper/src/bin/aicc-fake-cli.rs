@@ -8,9 +8,12 @@
 //! pwd                 ->  cwd: <its working folder>
 //! env NAME            ->  env NAME=<value>, or env NAME unset
 //! spawn-grandchild    ->  starts a copy of itself that sleeps, then
-//!                         grandchild: <its process id>
+//!                         grandchild: <its process id> (on Windows once that
+//!                         one is on this console)
 //! spawn-own-group     ->  (Unix) the same, in a process group of its own
 //!                         and deaf to hangups, as a shell job can be
+//! spawn-own-console   ->  (Windows) the same, with no console of this
+//!                         terminal's, as a program with its own window has
 //! flood <n>           ->  line 000001 .. line <n>, in one write, then
 //!                         flood done
 //! title <text>        ->  the window title set to <text> (OSC 0), then
@@ -157,6 +160,15 @@ fn main() {
             }
             all.push_str("flood done");
             let _ = writeln!(out, "{all}");
+        } else if text == "spawn-own-console" {
+            match spawn_own_console() {
+                Ok(pid) => {
+                    let _ = writeln!(out, "grandchild: {pid}");
+                }
+                Err(e) => {
+                    let _ = writeln!(out, "grandchild error: {e}");
+                }
+            }
         } else if text == "spawn-own-group" {
             match spawn_own_group() {
                 Ok(pid) => {
@@ -170,10 +182,10 @@ fn main() {
             let started = std::env::current_exe().and_then(|exe| {
                 Command::new(exe).args(["--sleep", "600"]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn()
             });
-            match started {
-                // Not waited for: it is meant to outlive this line.
-                Ok(child) => {
-                    let _ = writeln!(out, "grandchild: {}", child.id());
+            // Not waited for: it is meant to outlive this line.
+            match started.and_then(|child| once_on_the_console(child.id())) {
+                Ok(pid) => {
+                    let _ = writeln!(out, "grandchild: {pid}");
                 }
                 Err(e) => {
                     let _ = writeln!(out, "grandchild error: {e}");
@@ -302,6 +314,56 @@ fn spawn_own_group() -> io::Result<u32> {
 #[cfg(not(unix))]
 fn spawn_own_group() -> io::Result<u32> {
     Err(io::Error::new(io::ErrorKind::Unsupported, "process groups are a Unix idea; the job object holds every process on Windows"))
+}
+
+/// A sleeping copy with no console of this terminal's (`DETACHED_PROCESS`):
+/// closing the terminal's pseudoconsole does not reach it. Its process id.
+#[cfg(windows)]
+fn spawn_own_console() -> io::Result<u32> {
+    use std::os::windows::process::CommandExt;
+    const DETACHED_PROCESS: u32 = 0x0000_0008;
+    let child = Command::new(std::env::current_exe()?)
+        .args(["--sleep", "600"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .creation_flags(DETACHED_PROCESS)
+        .spawn()?;
+    // Not waited for: it is meant to outlive this line.
+    Ok(child.id())
+}
+
+#[cfg(not(windows))]
+fn spawn_own_console() -> io::Result<u32> {
+    Err(io::Error::new(io::ErrorKind::Unsupported, "consoles are a Windows idea; a process group leaves a terminal elsewhere"))
+}
+
+/// `pid`, once that program is on this one's console. It joins the console as it starts, which can be after the call that
+/// started it has returned, and closing a terminal reaches only what has joined. A test that ends the terminal as soon as
+/// it reads the id would else, on a slow machine, end a terminal the program was not on yet, and find it still running.
+/// Where this program has no console there is none to wait for.
+#[cfg(windows)]
+#[allow(unsafe_code)]
+fn once_on_the_console(pid: u32) -> io::Result<u32> {
+    use windows_sys::Win32::System::Console::GetConsoleProcessList;
+    let began = std::time::Instant::now();
+    loop {
+        let mut list = [0u32; 64];
+        // SAFETY: the call writes at most as many ids as `list` holds, into `list`, and keeps nothing.
+        let on = unsafe { GetConsoleProcessList(list.as_mut_ptr(), list.len() as u32) } as usize;
+        if on == 0 || list.iter().take(on).any(|&listed| listed == pid) {
+            return Ok(pid);
+        }
+        if began.elapsed() > Duration::from_secs(10) {
+            return Err(io::Error::new(io::ErrorKind::TimedOut, "the program never joined this console"));
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[cfg(not(windows))]
+fn once_on_the_console(pid: u32) -> io::Result<u32> {
+    Ok(pid)
 }
 
 /// The Claude Code stand-in (the module comment above; 2.1.3-beta.31, lane

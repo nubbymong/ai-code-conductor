@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest'
-import { useConfigStore, TerminalConfig, ConfigGroup, ConfigSection } from '../../../src/renderer/stores/configStore'
+import { useConfigStore, TerminalConfig, ConfigGroup } from '../../../src/renderer/stores/configStore'
 
 function makeConfig(overrides: Partial<TerminalConfig> = {}): TerminalConfig {
   return {
@@ -15,20 +15,18 @@ function makeConfig(overrides: Partial<TerminalConfig> = {}): TerminalConfig {
 
 describe('configStore', () => {
   beforeEach(() => {
-    useConfigStore.setState({ configs: [], groups: [], sections: [], isLoaded: false })
+    useConfigStore.setState({ configs: [], groups: [], isLoaded: false })
   })
 
   describe('hydrate', () => {
-    it('hydrates configs, groups, sections and marks loaded', () => {
+    it('hydrates configs and groups and marks loaded', () => {
       const configs = [makeConfig({ id: 'c1' })]
       const groups: ConfigGroup[] = [{ id: 'g1', name: 'Group 1' }]
-      const sections: ConfigSection[] = [{ id: 's1', name: 'Section 1' }]
-      useConfigStore.getState().hydrate(configs, groups, sections)
+      useConfigStore.getState().hydrate(configs, groups)
       const state = useConfigStore.getState()
       expect(state.isLoaded).toBe(true)
       expect(state.configs).toHaveLength(1)
       expect(state.groups).toHaveLength(1)
-      expect(state.sections).toHaveLength(1)
     })
   })
 
@@ -128,43 +126,6 @@ describe('configStore', () => {
       expect(config.effortLevel).toBeUndefined()
       expect(config.disableAutoMemory).toBeUndefined()
       expect(config.machineName).toBeUndefined()
-    })
-  })
-
-  describe('section operations', () => {
-    it('adds a section', () => {
-      useConfigStore.getState().addSection({ id: 's1', name: 'Prod' })
-      expect(useConfigStore.getState().sections).toHaveLength(1)
-    })
-
-    it('renames a section', () => {
-      useConfigStore.getState().addSection({ id: 's1', name: 'Old' })
-      useConfigStore.getState().renameSection('s1', 'New')
-      expect(useConfigStore.getState().sections[0].name).toBe('New')
-    })
-
-    it('removes section and clears sectionId from groups and configs', () => {
-      useConfigStore.getState().addSection({ id: 's1', name: 'S' })
-      useConfigStore.getState().addGroup({ id: 'g1', name: 'G', sectionId: 's1' })
-      useConfigStore.getState().addConfig(makeConfig({ id: 'c1', sectionId: 's1' }))
-      useConfigStore.getState().removeSection('s1')
-      expect(useConfigStore.getState().sections).toHaveLength(0)
-      expect(useConfigStore.getState().groups[0].sectionId).toBeUndefined()
-      expect(useConfigStore.getState().configs[0].sectionId).toBeUndefined()
-    })
-
-    it('moves group to section', () => {
-      useConfigStore.getState().addGroup({ id: 'g1', name: 'G' })
-      useConfigStore.getState().addSection({ id: 's1', name: 'S' })
-      useConfigStore.getState().moveGroupToSection('g1', 's1')
-      expect(useConfigStore.getState().groups[0].sectionId).toBe('s1')
-    })
-
-    it('moves config to section', () => {
-      useConfigStore.getState().addConfig(makeConfig({ id: 'c1' }))
-      useConfigStore.getState().addSection({ id: 's1', name: 'S' })
-      useConfigStore.getState().moveConfigToSection('c1', 's1')
-      expect(useConfigStore.getState().configs[0].sectionId).toBe('s1')
     })
   })
 

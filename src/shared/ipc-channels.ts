@@ -72,6 +72,7 @@ export const IPC = {
   // Credentials
   CREDENTIALS_SAVE: 'credentials:save',
   CREDENTIALS_DELETE: 'credentials:delete',
+  KEY_STORE_KIND: 'keyStore:kind',
 
   // PTY
   PTY_SPAWN: 'pty:spawn',
@@ -391,6 +392,7 @@ export const IPC = {
   // A), or a question not delivered and why.
   ASK_CONDUCTOR_HAND_OFF: 'askConductor:handOff', // renderer -> main: { sessionId, question } -> SubmitTextResult
   ASK_CONDUCTOR_NOTICE: 'askConductor:notice',    // push: main -> renderer: AskConductorNotice
+  ASK_CONDUCTOR_CANCEL: 'askConductor:cancel',    // renderer -> main: { sessionId, question } -> boolean (a waiting question taken back)
   // 2.1.3-beta.34 (the approved "Ask Conductor with mods" v2): the window's
   // newest app state for Ask Conductor (shared/ask-app-state.ts), kept by
   // main for the Conductor MCP server's read-only app_state tool; main keeps
@@ -701,6 +703,18 @@ export const IPC = {
    *  (usage/account-usage.ts readUsageOnAsk). Ids and figures only;
    *  never a sign-in renewal. */
   ACCOUNTS_USAGE_REFRESH: 'accounts:usage-refresh',
+  // 2.1.3-beta.44: the setup token (setup-token.ts). No request carries a token and no answer does: Copy puts it on the
+  // clipboard in main, while the window that shows it once is open.
+  /** renderer -> main: () -> SetupTokensState. */
+  ACCOUNTS_SETUP_TOKEN_STATE: 'accounts:setup-token-state',
+  /** renderer -> main: ({ accountId }) -> SetupTokenMade, with the shown start when it is made. */
+  ACCOUNTS_SETUP_TOKEN_MAKE: 'accounts:setup-token-make',
+  ACCOUNTS_SETUP_TOKEN_CANCEL: 'accounts:setup-token-cancel',
+  ACCOUNTS_SETUP_TOKEN_DELETE: 'accounts:setup-token-delete',
+  /** renderer -> main: ({ accountId, machineId, on }) -> boolean. */
+  ACCOUNTS_SETUP_TOKEN_TICK: 'accounts:setup-token-tick',
+  ACCOUNTS_SETUP_TOKEN_COPY: 'accounts:setup-token-copy',
+  ACCOUNTS_SETUP_TOKEN_COPY_CLOSE: 'accounts:setup-token-copy-close',
 
   // Reliable per-session account identity (main -> renderer push at spawn; renderer pull on mount)
   ACCOUNT_IDENTITY_UPDATE: 'identity:accountUpdate',
@@ -715,7 +729,7 @@ export const IPC = {
   CANVAS_SNAPSHOT_REQUEST: 'canvas:snapshotRequest',   // push: main -> renderer: capture the live frame (id-correlated)
   CANVAS_SNAPSHOT_RESULT: 'canvas:snapshotResult',     // renderer -> main: the reply to one snapshotRequest
   CANVAS_RECLAIM: 'canvas:reclaim',                    // renderer -> main: OPEN HERE — point this session at a canvas IT ALREADY OWNS. Transfers nothing; a foreign canvas is refused (M4: the transfer path is canvas:resume)
-  CANVAS_LIST_ALL: 'canvas:listAll',                   // renderer -> main: { openTileSessionIds?, sessionId? } -> CanvasLibraryEntry[] (the totals sweep, scoped to that session's project; read-only, and subject to the SAME privacy rule as libraryList)
+  CANVAS_TOTALS: 'canvas:totals',                      // renderer -> main: { sessionIds, openTileSessionIds? } -> CanvasTotalsAnswer (what the Canvas button of each tab asked about shows, in one answer; the listing's own ownership, privacy and resume rules; no path, no note text)
   CANVAS_DELETE: 'canvas:delete',                      // renderer -> main: the USER deletes a canvas and its files (refused when a LIVE other session owns it; a completed canvas is its owner's alone)
   CANVAS_ARCHIVE_ARTIFACT: 'canvas:archiveArtifact',   // renderer -> main: { sessionId, canvasId, versionId, archived } -> tuck an artifact into (or out of) the Archived history group (reversible; owner-scoped)
   CANVAS_DELETE_ARTIFACT: 'canvas:deleteArtifact',     // renderer -> main: { sessionId, canvasId, versionId } -> permanently delete an artifact, its versions and their review notes (owner-scoped)
@@ -723,10 +737,9 @@ export const IPC = {
   // Agent Canvas M4 — the ownership lease: the project Library, resume/dismiss
   // of ownerless in-flight work, and the read-only view of somebody else's
   // memorialised canvas. The PRIVACY RULE — an in-flight canvas whose owner is
-  // LIVE and is not the caller is invisible — is enforced in MAIN, on both
-  // listing channels, never left to the renderer.
+  // LIVE and is not the caller is invisible — is enforced in MAIN, on the
+  // library and the totals channels, never left to the renderer.
   CANVAS_LIBRARY_LIST: 'canvas:libraryList',           // renderer -> main: { sessionId, openTileSessionIds, query?, tab?, filter?, sort? } -> { rows: CanvasLibraryRow[]; truncated }
-  CANVAS_LIST_RESUMABLES: 'canvas:listResumables',     // renderer -> main: { sessionId, openTileSessionIds } -> ResumableRow[] (ownerless in-flight, same project; independent of what the caller already owns)
   CANVAS_RESUME: 'canvas:resume',                      // renderer -> main: { sessionId, canvasId, expectedOwnerSessionId, openTileSessionIds } -> compare-and-set adoption; first wins, everyone else gets 'changed'
   CANVAS_DISMISS: 'canvas:dismiss',                    // renderer -> main: { sessionId, canvasId, openTileSessionIds } -> DISCARD an ownerless (or own) in-flight canvas and its evidence
   CANVAS_GET_READONLY: 'canvas:getReadonly',           // renderer -> main: { sessionId, canvasId } -> CanvasState | null; COMPLETED canvases only for a non-owner, same project

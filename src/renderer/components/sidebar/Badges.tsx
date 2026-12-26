@@ -1,8 +1,11 @@
 import React, { useState, useEffect, useLayoutEffect, useRef } from 'react'
+import { createPortal } from 'react-dom'
+import type { CardRun } from './cardState'
 import type { PersistentKeeper, TransportBadgeKind } from './transportBadge'
 import { linkSay, type TabLinkState } from '../../stores/tabLinkStore'
 import { DEFAULT_PROVIDER_ID, isProviderId, unknownAssistantName } from '../../../shared/providers'
 import { tryGetRendererProvider } from '../../providers/core'
+import { PortalOnScreen, useOnChange } from '../../stores/paneOcclusionStore'
 
 /** How long an exiting chip stays mounted for its fade-out. Slightly over the
  *  220ms CSS animation so the last frame always paints before unmount. */
@@ -453,8 +456,14 @@ export function cardStateLabel(conn: CardConn, state: CardState, time?: string, 
  * Watchdog's retry in. Working and asleep come and go often, so each eases
  * in and out through its presence slot (FadeSlot), as the chips did; nothing
  * loops (#555).
+ *
+ * 2.1.3-beta.44 (the approved "card count" drawing v1): how many things the
+ * session runs (`run`) stands after the play mark while it works, and in a
+ * quiet grey part before the bell while it needs you; no other state says
+ * one. A rest of the pointer on it says what runs, in one hover of the app's
+ * own: the part has an empty title, so the pill's does not show too.
  */
-export function CardStatePill({ conn, state, time, container, agent, link }: { conn: CardConn; state: CardState; time?: string; container?: string; agent?: string; link?: TabLinkState }) {
+export function CardStatePill({ conn, state, time, container, agent, link, run: runs }: { conn: CardConn; state: CardState; time?: string; container?: string; agent?: string; link?: TabLinkState; run?: CardRun }) {
   // 2.1.3-beta.33 (lane V1; the approved "Notices and dialogs" mockup v1, its
   // re-attaching): while the session is not there yet (re-attaching or
   // restarting: stores/tabLinkStore.ts) the state is the grey dots, said
@@ -463,7 +472,23 @@ export function CardStatePill({ conn, state, time, container, agent, link }: { c
   const linking = link === 'attaching' || link === 'restarting'
   const shown: CardState = link === 'off' ? 'disconnected' : state
   const at = linking || link === 'off' ? undefined : time
-  const label = linking ? `${CARD_CONN_SAY[conn]}${conn === 'box' && container ? `: ${container}` : ''}, ${linkSay(link)}` : cardStateLabel(conn, shown, at, container)
+  const run = !linking && (shown === 'working' || shown === 'waiting') ? runs : undefined
+  const label = linking ? `${CARD_CONN_SAY[conn]}${conn === 'box' && container ? `: ${container}` : ''}, ${linkSay(link)}` : `${cardStateLabel(conn, shown, at, container)}${run ? `, ${run.words}` : ''}`
+  // Where the hover stands: under the count, ending where the pill ends.
+  const [hover, setHover] = useState<{ top: number; right: number } | null>(null)
+  const counting = run !== undefined
+  useOnChange(() => { if (!counting) setHover(null) }, [counting])
+  const counted = run && {
+    'data-testid': 'card-run-count',
+    'data-run': run.words,
+    title: '',
+    onPointerEnter: (e: React.PointerEvent<HTMLElement>) => {
+      const at = e.currentTarget.getBoundingClientRect()
+      const pill = (e.currentTarget.closest('.st-pill') ?? e.currentTarget).getBoundingClientRect()
+      setHover({ top: Math.round(at.bottom + 4), right: Math.max(6, Math.round(window.innerWidth - pill.right)) })
+    },
+    onPointerLeave: () => setHover(null),
+  }
   const still = !linking && shown !== 'working' && shown !== 'sleeping'
   // The first still state back from the dots fades in (st-v-in). Only that
   // one (lane V1 review, NIT): a mark that mounts later (working back to idle)
@@ -479,15 +504,22 @@ export function CardStatePill({ conn, state, time, container, agent, link }: { c
   return (
     <span className="st-pill" data-conn={conn} data-state={linking ? 'attaching' : shown} data-link={link} role="img" aria-label={label} title={label} data-testid="card-state-pill">
       <CardConnMark conn={conn} testId={CONN_TEST_ID[conn]} />
-      <span className={shown === 'waiting' && !linking ? 'st-mark tab-toast-beat' : 'st-mark'}>
+      {run && shown === 'waiting' && (
+        <span className="st-run" {...counted}>
+          <CardGlyph name="play" className="st-ico st-ico-play st-run-i" />
+          <span className="st-run-n">{run.n}</span>
+        </span>
+      )}
+      <span className={shown === 'waiting' && !linking ? 'st-mark tab-toast-beat' : 'st-mark'} {...(shown === 'working' ? counted : undefined)}>
         <FadeSlot show={linking}>
           <span className="st-v" data-testid="card-link-dots">
             <CardGlyph name="dots" className="st-ico st-ico-dots" />
           </span>
         </FadeSlot>
         <FadeSlot show={!linking && shown === 'working'}>
-          <span className="st-v" data-testid="working-badge" title={`${agent ?? 'It'} is working`}>
+          <span className="st-v" data-testid="working-badge" title={run ? undefined : `${agent ?? 'It'} is working`}>
             <CardGlyph name="play" className="st-ico st-ico-play" />
+            {run && <span className="st-run-n">{run.n}</span>}
           </span>
         </FadeSlot>
         <FadeSlot show={!linking && shown === 'sleeping'}>
@@ -503,9 +535,12 @@ export function CardStatePill({ conn, state, time, container, agent, link }: { c
           </span>
         )}
       </span>
-      {/* Lane L13: what still runs under a session (its
-          sub-agents and workflows, as one count) is its own part here, after
-          the state, when the card is given it. */}
+      {hover && run && createPortal(
+        <PortalOnScreen>
+          <div className="st-hov" role="tooltip" style={hover}>{run.words}</div>
+        </PortalOnScreen>,
+        document.body,
+      )}
     </span>
   )
 }

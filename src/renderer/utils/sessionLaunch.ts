@@ -22,6 +22,8 @@ export function sessionAgentName(provider?: ProviderId): string {
  * Codex home, resolved at launch by utils/launchAccount.ts, and an SSH
  * session runs under the REMOTE host's own login, so neither must ever show
  * the Claude account picker.
+ * 2.1.3-beta.44: a tab on a machine asks too, between the accounts signed in
+ * or ticked there (utils/machineStart.ts), when there are two or more.
  * The old gate checked only `shellOnly` + a session record + `profileCount >= 2`
  * and so fired for Codex (BUG-1) and SSH (BUG-13) sessions whenever a second
  * Claude account profile existed. Provider- + SSH-gating fixes that.
@@ -32,9 +34,12 @@ export function shouldGateAccountChoice(opts: {
   profileCount: number
   provider?: ProviderId
   isSsh?: boolean
+  /** For a tab on a machine: how many accounts it may start on there. */
+  machineAccounts?: number
 }): boolean {
+  if (opts.isSsh) return !opts.shellOnly && opts.hasSession && (opts.machineAccounts ?? 0) >= 2
   const provider = opts.provider ?? 'claude'
-  return !opts.shellOnly && opts.hasSession && opts.profileCount >= 2 && provider === 'claude' && !opts.isSsh
+  return !opts.shellOnly && opts.hasSession && opts.profileCount >= 2 && provider === 'claude'
 }
 
 /**

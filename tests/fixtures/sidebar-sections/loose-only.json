@@ -1,0 +1,54 @@
+{
+  "about": "A section with loose configs only: they become one group with the section name, its id section-<section id>.",
+  "input": {
+    "configs": [
+      {
+        "id": "a",
+        "label": "Config a",
+        "sectionId": "s1"
+      },
+      {
+        "id": "u",
+        "label": "Config u"
+      },
+      {
+        "id": "b",
+        "label": "Config b",
+        "sectionId": "s1"
+      }
+    ],
+    "groups": [],
+    "sections": [
+      {
+        "id": "s1",
+        "name": "Website"
+      }
+    ]
+  },
+  "expected": {
+    "configs": [
+      {
+        "id": "a",
+        "label": "Config a",
+        "sectionId": "s1",
+        "groupId": "section-s1"
+      },
+      {
+        "id": "u",
+        "label": "Config u"
+      },
+      {
+        "id": "b",
+        "label": "Config b",
+        "sectionId": "s1",
+        "groupId": "section-s1"
+      }
+    ],
+    "groups": [
+      {
+        "id": "section-s1",
+        "name": "Website"
+      }
+    ]
+  }
+}

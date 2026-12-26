@@ -62,7 +62,6 @@ const PLAN: Record<MachineReasonCode, { text: string; state?: string; action?: s
   'not-held': { text: 'No longer held' },
   'already-showing': { text: 'Already in a tab' },
   'no-answer': { text: 'No answer' },
-  'helper-off': { text: 'Helper is off' },
   'resumes-in-tab': { text: 'Resumes in its own tab' },
   'app-updating': { text: 'Updating: re-attach after' },
   'refused': { text: 'Refused' },
@@ -225,7 +224,7 @@ describe('the owner\'s UI text rule', () => {
 
   // 2.1.3-beta.42 (lane MACP41, stage 8): the Setup section's words, one entry for each need.
   it('every setup word: a name and a state of at most four words, a lead, a step and a command of at most 60 characters, none with a full stop', () => {
-    expect(Object.keys(MACHINE_SETUP_WORDS).length).toBe(14)
+    expect(Object.keys(MACHINE_SETUP_WORDS).length).toBe(15)
     for (const [id, w] of Object.entries(MACHINE_SETUP_WORDS)) {
       for (const t of [w.name, w.worksName, w.state, w.stateTimed?.replace('{time}', '10 min')]) {
         if (t === undefined) continue
@@ -286,7 +285,7 @@ describe('the owner\'s UI text rule', () => {
   })
 
   it('section 3.4\'s words are the plan\'s, and the approved mockup\'s where they differ', () => {
-    expect(HELPER_STATE_WORDS).toEqual({ ready: 'Ready', off: 'Off', 'not-installed': 'Not installed', starting: 'Starting', failed: 'Failed' })
+    expect(HELPER_STATE_WORDS).toEqual({ ready: 'Ready', 'not-installed': 'Not installed', starting: 'Starting', failed: 'Failed' })
     expect(MACHINE_CONTEXT_WORDS).toEqual(['All', 'Reachable', 'Needs Check', 'Unreachable'])
     // Step L0.1 (D4): the approved Accounts and Machines mockup v3 draws this
     // spot as the Software row "Last seen" and its time, with Check, where the
@@ -302,7 +301,6 @@ describe('the owner\'s UI text rule', () => {
     expect(MACHINE_WORDS.removeUnreachable).toBe('Unreachable: its helper stays there')
     expect(MACHINE_WORDS.noMachines).toBe('No other machines')
     expect(MACHINE_ACTIONS.keepIt).toBe('Keep it')
-    expect(MACHINE_ACTIONS.openSettings).toBe('Open Settings')
   })
 })
 

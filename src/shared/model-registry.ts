@@ -20,6 +20,8 @@ export interface ModelEntry {
   color?: string                             // optional per-model override of families[family].color
   efforts?: string[]
   fallbackPricing?: ModelPricingSpec
+  /** Where `fallbackPricing` was read, and on which day (the rows built into the app that are offered only where served). */
+  priceSource?: { page: string; read: string }
   /** false = never offer this entry as a pinned model-picker row (#385). For
    *  catch-all entries whose `id` is not a launchable model id (`codex-family`),
    *  or a retired model kept for its name and price (#844).
@@ -30,6 +32,8 @@ export interface ModelEntry {
    *  model list does not name it, so neither the release gate
    *  nor the Sentinel check reports it as possibly-retired (#385). */
   articleExempt?: boolean
+  /** 2.1.3-beta.44: no menu offers it, unless the account asked about is served it (registryForAccount). */
+  onlyWhereServed?: boolean
 }
 
 export interface OverlayProvenance {
@@ -805,7 +809,7 @@ export function buildModelPickerRows(registry: ModelRegistry, provider: ModelPro
 
   const pinsByFamily = new Map<string, ModelPickerRow[]>()
   for (const m of registry.models ?? []) {
-    if (!m || m.pickable === false) continue
+    if (!m || m.pickable === false || m.onlyWhereServed) continue
     // `registry-overlay.json` is a hand-editable user file: loadOverlay only
     // fails open on invalid JSON and validateProposal runs on APPLY, not on
     // load, so a malformed entry reaches here intact. Before #385 the pickers
@@ -976,6 +980,56 @@ export function codexModelShown(registry: ModelRegistry, sources: CodexModelSour
     ? str(footer.level)
     : (str(sources.reportedLevel) ?? (opts.configuredLevel ? str(sources.configuredLevel) : null))
   return { name, level }
+}
+
+// ── What an account is served ──
+
+/** What the app knows an account of `provider` is served: model ids. `whole`: the account's own list, so a model of
+ *  that program's that is not on it is not served; else only what a session on it was seen to run, which takes
+ *  nothing away. */
+export interface ServedModels { provider: ModelProvider; ids: readonly string[]; whole: boolean }
+
+/** Rows built into the app that are offered only where served (resources/model-registry-where-served.json). */
+export interface ServedRows { families: Record<string, FamilySpec>; models: ModelEntry[] }
+
+/** The registry with those rows beside it: added for an id it does not hold, so no list takes one away. */
+export function withServedRows(registry: ModelRegistry, rows: ServedRows): ModelRegistry {
+  const held = new Set(registry.models.map((m) => m.id))
+  return {
+    ...registry,
+    models: [...registry.models, ...rows.models.filter((m) => !held.has(m.id))],
+    families: { ...rows.families, ...registry.families },
+  }
+}
+
+/**
+ * The registry as a menu for one account reads it, and the one function that decides what such a menu offers: a marked
+ * model the account is served loses the mark, and a model its whole list lacks gains it. Nothing else of any row
+ * changes, so names, levels, colours and prices read the same for every account. No list: the registry as it is.
+ */
+export function registryForAccount(registry: ModelRegistry, served: ServedModels | null | undefined): ModelRegistry {
+  if (!served || !Array.isArray(served.ids) || served.ids.length === 0) return registry
+  const ids = new Set(served.ids)
+  const listed = (m: ModelEntry): boolean => served.whole && familyProvider(m.family) === served.provider
+  return {
+    ...registry,
+    models: registry.models.map((m) => {
+      if (ids.has(m.id)) {
+        if (!m.onlyWhereServed) return m
+        const { onlyWhereServed: _mark, ...offered } = m
+        void _mark
+        return offered
+      }
+      return listed(m) && !m.onlyWhereServed ? { ...m, onlyWhereServed: true } : m
+    }),
+  }
+}
+
+/** The id of the marked model a running session's model name is, or null: its id or an alias of it, as written or with a
+ *  date or a context size after it (isDatedOrBracketedForm). A name a pattern would place on a row is not that model. */
+export function whereServedModelOf(registry: ModelRegistry, name: string): string | null {
+  const is = (own: string): boolean => name === own || isDatedOrBracketedForm(name, own)
+  return registry.models.find((m) => m.onlyWhereServed && (is(m.id) || (Array.isArray(m.aliases) && m.aliases.some(is))))?.id ?? null
 }
 
 // ── The Codex models from the installed Codex's own list ──

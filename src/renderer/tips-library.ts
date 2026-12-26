@@ -136,7 +136,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Keep notes and secrets beside a session',
         title: 'Encrypted notes',
-        body: "Click the small **lock** on the command bar, then Add note, to keep a key, a query or an address beside a session. Each note is stored encrypted, with your desktop's keyring (libsecret or KWallet) when it finds one. A note's text reaches the app window only while you have that note open.",
+        body: "Click the small **lock** on the command bar, then Add note, to keep a key, a query or an address beside a session. Each note is stored encrypted with your desktop's keyring (libsecret or KWallet), or, where there is none, with a fixed key, which the app says first. A note's text reaches the app window only while you have that note open.",
         bodyMac: "Click the small **lock** on the command bar, then Add note, to keep a key, a query or an address beside a session. Each note is stored encrypted with the macOS Keychain. A note's text reaches the app window only while you have that note open.",
         bodyWin: "Click the small **lock** on the command bar, then Add note, to keep a key, a query or an address beside a session. Each note is stored encrypted for your Windows account. A note's text reaches the app window only while you have that note open.",
         actionLabel: 'Got it',
@@ -356,7 +356,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: "A remote session gets your account's tools",
         title: 'Account tools on a remote session',
-        body: 'When a session on another machine is signed in as an account you also use here, its header has the **claude.ai** and Claude Code pills a local one has. Its right-click menu also has Switch account, which lists the accounts signed in on that machine.',
+        body: 'When a session on another machine is signed in as an account you also use here, its header has the **claude.ai** and Claude Code pills a local one has. Its right-click menu also has Switch account, which lists every account, with Sign in beside one that is not signed in on that machine.',
         focusHint: "A remote session's header, and its right-click menu",
       },
     },
@@ -410,7 +410,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'See what your sessions cost',
         title: 'See where your money goes',
-        body: 'Open **Tokenomics** from the sidebar to see what Claude Code and Codex on this computer cost in the last 7 days, the last 30 days and in all. Sessions on another machine are not counted. A model with no price yet reads no price, not $0.',
+        body: 'Open **Tokenomics** from the sidebar to see what Claude Code and Codex on this computer cost in the last 7 days, the last 30 days and in all. Tabs on the machines you added are counted too. A model with no price yet reads no price, not $0.',
         actionLabel: 'Open Tokenomics',
         actionTarget: 'tokenomics',
       },
@@ -719,7 +719,7 @@ export const TIPS_LIBRARY: Tip[] = [
         shortText: 'How your saved passwords are kept',
         title: 'Your saved passwords',
         // `body` is the Linux text: bodyMac and bodyWin cover the other two.
-        body: "SSH and sudo passwords, the secrets of your terminals and command buttons, and GitHub tokens are encrypted with your desktop's keyring (libsecret or KWallet) when it finds one, and are never handed back to the app window. They are kept under your resources folder, in `~/.ai-code-conductor/data/resources/CONFIG/` on a new install, `~/.claude-conductor/data/...` if you upgraded. That folder holds the passwords and secret arguments in `ssh-credentials.json` and the GitHub tokens in `github-config.json`; on a new computer you type them again.",
+        body: "SSH and sudo passwords, the secrets of your terminals and command buttons, and GitHub tokens are encrypted with your desktop's keyring (libsecret or KWallet), or, where there is none, with a fixed key, which the app says before it saves, and are never handed back to the app window. They are kept under your resources folder, in `~/.ai-code-conductor/data/resources/CONFIG/` on a new install, `~/.claude-conductor/data/...` if you upgraded. That folder holds the passwords and secret arguments in `ssh-credentials.json` and the GitHub tokens in `github-config.json`; on a new computer you type them again.",
         bodyMac: 'SSH and sudo passwords, the secrets of your terminals and command buttons, and GitHub tokens are encrypted with the macOS **Keychain** and are never handed back to the app window. They are kept under your resources folder, in `~/Library/Application Support/AI Code Conductor/resources/CONFIG/` on a new install, `.../Claude Conductor/...` if you upgraded. That folder holds the passwords and secret arguments in `ssh-credentials.json` and the GitHub tokens in `github-config.json`; on a new computer you type them again.',
         bodyWin: 'SSH and sudo passwords, the secrets of your terminals and command buttons, and GitHub tokens are encrypted with **Windows DPAPI**, tied to your Windows account, and are never handed back to the app window. They are kept under your resources folder, in `%LOCALAPPDATA%\\AI Code Conductor\\resources\\CONFIG\\` on a new install, `...\\Claude Command Center\\...` if you upgraded. That folder holds the passwords and secret arguments in `ssh-credentials.json` and the GitHub tokens in `github-config.json`; on a new computer you type them again.',
       },
@@ -1070,6 +1070,43 @@ export const TIPS_LIBRARY: Tip[] = [
   },
 
   {
+    id: 'tip.setup-token',
+    map: 'accounts.setup-token',
+    category: 'sessions',
+    complexity: 'intermediate',
+    priority: 61,
+    provider: 'claude',
+    requires: ['sessions.session-type'],
+    variants: {
+      primary: {
+        shortText: 'Sign your machines in from here',
+        title: 'Setup token',
+        body: 'Open a Claude Code account on Accounts and press **Make** beside Setup token. Approve once in your browser, then tick the machines it signs in. It is a preview.',
+        actionLabel: 'Open Accounts',
+        actionTarget: 'accounts',
+      },
+    },
+  },
+
+  {
+    id: 'tip.machine-transcripts',
+    map: 'machines.transcripts',
+    category: 'sessions',
+    complexity: 'intermediate',
+    priority: 74,
+    requires: ['sessions.session-type'],
+    variants: {
+      primary: {
+        shortText: 'Transcripts of your machines',
+        title: 'Conversations from your machines',
+        body: 'The conversations of your tabs on other machines are in Transcripts and Tokenomics. To leave a machine out, turn off **Transcripts and usage** on the Machines page.',
+        actionLabel: 'Open Machines',
+        actionTarget: 'machines',
+      },
+    },
+  },
+
+  {
     id: 'tip.remote-resumable',
     category: 'sessions',
     complexity: 'intermediate',
@@ -1112,6 +1149,23 @@ export const TIPS_LIBRARY: Tip[] = [
         title: 'Run several copies at once',
         body: 'Turn on **Multi spawn** under More, Session behaviour, and set how many copies one click starts. Without it, a click on a running config opens its session instead of starting a second one.',
         focusHint: 'Edit config: More, Session behaviour, Multi spawn',
+      },
+    },
+  },
+
+  {
+    id: 'tip.new-conversation-each-time',
+    map: 'sidebar.lists',
+    category: 'sessions',
+    complexity: 'intermediate',
+    priority: 24,
+    requires: ['sessions.create-config'],
+    variants: {
+      primary: {
+        shortText: 'Start a config on a new conversation each time',
+        title: 'New conversation each time',
+        body: 'Turn on **New conversation each time** in a config\'s Session behaviour group, and every start of its sessions begins a new conversation, for Claude Code and Codex alike. Earlier conversations are not deleted: Pick a conversation in the Restart warning still lists them where it is offered, and you can resume one from the Transcripts page. A Switch account keeps the conversation you are on, and a session the app only attaches to again goes on as it was.',
+        focusHint: 'Edit config: Session behaviour, New conversation each time',
       },
     },
   },
@@ -1285,7 +1339,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Pick an earlier Codex conversation',
         title: 'Restart into an earlier conversation',
-        body: "**Restart** on a Codex session's status line warns first, and its warning offers Pick a conversation: with it on, Restart lists the session's recent conversations in the terminal. On another machine, Codex's own list opens instead, and Claude Code there offers the same choice.",
+        body: "**Restart** on a Codex session's status line, or in its card's right-click menu, warns first, and its warning offers Pick a conversation: with it on, Restart lists the session's recent conversations in the terminal. On another machine, Codex's own list opens instead, and Claude Code there offers the same choice. A config with New conversation each time starts a new one on Restart.",
         focusHint: "A Codex session's status line: Restart",
       },
     },
@@ -1433,7 +1487,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Move a session to another account',
         title: 'Use more than one account',
-        body: "Click the **account** at the left of a session's status line, or right-click the session and choose Switch account. The accounts not in use come first, the least used of the week at the top. With two or more Claude accounts, Settings, Accounts, Resuming sessions decides whether a reopened app asks which to use; after an update with Keep running it never asks.",
+        body: "Click the **account** at the left of a session's status line or in its header, or right-click the session and choose Switch account. The accounts not in use come first, the least used of the week at the top. With two or more Claude accounts, Settings, Accounts, Resuming sessions decides whether a reopened app asks which to use; after an update with Keep running it never asks.",
         focusHint: 'Right-click a session in the sidebar',
       },
     },
@@ -1680,7 +1734,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Mark an account that drops to the free plan',
         title: 'Mark an account you will not renew',
-        body: 'Right-click an account card, choose **Mark as throwaway** and enter the date it drops to the free plan in its details. The card counts the days left, and on that day the account turns inactive, unless it is your primary or your last active one.',
+        body: 'Right-click an account card, choose **Mark as throwaway** and enter the date it drops to the free plan in its details. The card counts the days left, and at midnight after that day the account turns inactive, unless it is your primary or your last active one.',
         actionLabel: 'Open the Accounts page',
         actionTarget: 'accounts',
       },
@@ -1805,10 +1859,10 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Claude Code and Codex sessions run in the session helper',
         title: 'Sessions through the session helper',
-        body: '**On by default** from 2.1.3-beta.38: **Settings, General, Terminal, Claude Code and Codex sessions through the session helper** starts each Claude Code or Codex session on this computer inside the **session helper**, launched exactly as before. Turn it off there, and an off stays off. The **Machines** page lists them under their tab names, each with its account and **End**.\n\nOn Windows such a session outlives a crash: it waits 30 minutes for the app, and when you open it again the tab comes back on the same running session. On a Mac or Linux it is ended after a crash and its tab resumes the conversation. It does keep running if the app only freezes for a while, and each tab shows it again once the app answers. If a tab\'s session was lost all the same, the tab starts it again by itself, at most once a minute, with nothing said, and a Claude Code tab resumes its conversation. Lost again within that minute, it is not restarted: its status line says **Disconnected**, with **Reconnect**. On Windows, ending one also ends every program it started, even one in a window of its own. SSH sessions are not affected, and Terminal only tabs and partner terminals have their own switch just above it.',
-        actionLabel: 'Open Settings',
-        actionTarget: 'settings',
-        focusHint: 'Settings, General, under Terminal',
+        body: 'Each Claude Code or Codex session on this computer runs inside the **session helper**, launched exactly as before. The **Machines** page lists them under their tab names, each with its account and **End**.\n\nOn Windows such a session outlives a crash: it waits 30 minutes for the app, and when you open it again the tab comes back on the same running session. On a Mac or Linux it is ended after a crash and its tab resumes the conversation. It does keep running if the app only freezes for a while, and each tab shows it again once the app answers. If a tab\'s session was lost all the same, the tab starts it again by itself, at most once a minute, with nothing said, and a Claude Code tab resumes its conversation. Lost again within that minute, it is not restarted: its status line says **Disconnected**, with **Reconnect**. On Windows, ending one also ends every program it started, even one in a window of its own. SSH sessions are not affected; Terminal only tabs and partner terminals on this computer are held by the session helper too.',
+        actionLabel: 'Open Machines',
+        actionTarget: 'machines',
+        focusHint: 'The Machines page, under This computer',
       },
     },
   },
@@ -1876,7 +1930,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Restart applies a waiting update',
         title: 'Restart to update',
-        body: "Press **Restart** on a session's status line to start Claude Code or Codex again on the same conversation, installing a waiting update first. It warns you before anything stops. Reconnect only attaches to a session the machine kept.",
+        body: "Press **Restart** on a session's status line, or in its card's right-click menu, to start Claude Code or Codex again on the same conversation (a new one if its config has New conversation each time), installing a waiting update first. It warns you before anything stops. Reconnect only attaches to a session the machine kept.",
         focusHint: 'A session: Restart, at the right of its status line',
       },
     },
@@ -1908,7 +1962,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Switch account works on a machine too',
         title: 'Switch account on a machine',
-        body: 'Right-click a session on another machine and choose **Switch account** to pick an account signed in there. Other accounts lists the rest, each with Sign in there.',
+        body: 'Right-click a session on another machine and choose **Switch account**, or press the account at the left of its status line. One not signed in on that machine has Sign in, and once you have signed in the session goes on to it by itself.',
         actionLabel: 'Got it',
         focusHint: 'Right-click a session on another machine',
       },
@@ -1925,10 +1979,8 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Keep running keeps sessions through an update',
         title: 'Sessions that live through an update',
-        body: 'Choose **Keep running** when the app asks before an update, then finish the installer soon: a Claude Code or Codex session waits 30 minutes for the new version, a plain terminal two minutes. Each kind has its switch in Settings, General, Terminal: Claude Code and Codex is on by default, plain terminals off. Close all ends them instead.',
-        actionLabel: 'Open Settings',
-        actionTarget: 'settings',
-        focusHint: 'Settings, General: under Terminal',
+        body: 'Choose **Keep running** when the app asks before an update, then finish the installer soon: a Claude Code or Codex session waits 30 minutes for the new version, a plain terminal two minutes. Close all ends them instead.',
+        actionLabel: 'Got it',
       },
     },
   },
@@ -1945,10 +1997,8 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'The tray icon says how your sessions are',
         title: 'The icon by the clock',
-        body: 'With either session helper setting on, an **AI Code Conductor** icon sits in the notification area by the clock, and stays while sessions are held after the app closes. Green means running, amber means the app is not answering or sessions are waiting for it, and red means one ends within 5 minutes. Right-click it to open the app, or to end all sessions, which asks first.',
-        actionLabel: 'Open Settings',
-        actionTarget: 'settings',
-        focusHint: 'The icons by the clock',
+        body: 'An **AI Code Conductor** icon sits in the notification area by the clock, and stays while sessions are held after the app closes. Green means running, amber means the app is not answering or sessions are waiting for it, and red means one ends within 5 minutes. Right-click it to open the app, or to end all sessions, which asks first.',
+        actionLabel: 'Got it',
       },
     },
   },
@@ -2122,7 +2172,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Switch account: carry on, or start anew',
         title: 'Take a conversation to another account',
-        body: 'Switching the account of a Claude Code tab asks whether to **Carry conversation** or start a New conversation. Carrying copies its history, including files Claude read, to that account. Cancel changes nothing.',
+        body: 'Switching the account of a Claude Code tab asks whether to **Carry conversation** or start a New conversation; your MCP servers come along either way. Carrying copies its history, including files Claude read, to that account. While work runs there or a question is open, the switch asks about that first, and Cancel changes nothing.',
       },
     },
   },

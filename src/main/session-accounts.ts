@@ -314,15 +314,14 @@ export function noteMachineListing(did: string, appSessionIds: Iterable<string |
 /**
  * This computer was listed (the Machines page's status of its session
  * helper): a closed tab's entry here whose session the helper does not hold
- * goes. A listing is taken as complete only with the helper off (nothing is
- * held but what this run knows) or ready; one starting, failed or not
- * installed removes nothing. Never throws.
+ * goes. A listing is taken as complete only with the helper ready; one
+ * starting, failed or not installed removes nothing. Never throws.
  */
 export function noteThisComputerListing(status: { helper?: { state?: unknown }; sessions?: ReadonlyArray<{ id?: unknown }> } | null | undefined): void {
   try {
     if (!deps || !status || !Array.isArray(status.sessions)) return
     const state = status.helper?.state
-    if (state !== 'off' && state !== 'ready') return
+    if (state !== 'ready') return
     load()
     if (openTabs === null) return
     const held = new Set<string>()

@@ -198,16 +198,13 @@ function codexSignIn(root: string, realm: string): void {
 /** Each tab's own work folder: a second Codex tab in one folder is asked which of its conversations to resume (run 51496803543). */
 const projectOf = (root: string, t: Tab): string => path.join(root, `project-${t.id}`)
 
-/** The old version's folder: the shared seed, stamped with the old version, with the helper's route at its default, one command button and the tabs its question about saved sessions offers. */
+/** The old version's folder: the shared seed, stamped with the old version, one command button and the tabs its question about saved sessions offers. */
 function seed(root: string, codexPort: number): void {
   fs.mkdirSync(root, { recursive: true })
   seedCleanConfig(root)
   const config = path.join(root, 'resources', 'CONFIG')
   const metaFile = path.join(config, 'app-meta.json')
   fs.writeFileSync(metaFile, JSON.stringify({ ...readJson(metaFile), setupVersion: FROM, lastSeenVersion: FROM, onboardingAppVersion: FROM }, null, 2))
-  const settingsFile = path.join(config, 'settings.json')
-  const { agentSessionsThroughHelper: _route, agentHelperDefaultOnMigrated: _moved, ...settings } = readJson(settingsFile) ?? {}
-  fs.writeFileSync(settingsFile, JSON.stringify(settings, null, 2))
   seedCodexAccount(root, { fake: false, domTerminal: true, method: 'apiKey' })
   // The OLD app reads this file first, and takes a schema newer than its own as
   // damage (recovery: no account, no start). Schema 4 is what 2.1.3-beta.39 and

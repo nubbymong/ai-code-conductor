@@ -14,7 +14,10 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
-const H = vi.hoisted(() => ({ notice: undefined as undefined | ((sessionId: string) => void) }))
+const H = vi.hoisted(() => ({
+  notice: undefined as undefined | ((sessionId: string) => void),
+  notHeld: undefined as undefined | ((sessionId: string, sentence: string) => void),
+}))
 
 vi.mock('electron', () => ({
   ipcMain: { handle: vi.fn(), on: vi.fn() },
@@ -35,6 +38,7 @@ vi.mock('../../../src/main/config-manager', () => ({ readConfig: () => null }))
 vi.mock('../../../src/main/session-helper/helper-pty', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/main/session-helper/helper-pty')>()),
   setHeldTerminalLostNotice: (notice: (sessionId: string) => void) => { H.notice = notice },
+  setNotHeldNotice: (notice: (sessionId: string, sentence: string) => void) => { H.notHeld = notice },
 }))
 
 const send = vi.fn()
@@ -65,6 +69,22 @@ describe('a held terminal that could not be attached again', () => {
     expect(() => H.notice!('s-1')).not.toThrow()
     win = null
     expect(() => H.notice!('s-1')).not.toThrow()
+    expect(send).not.toHaveBeenCalled()
+  })
+})
+
+describe('a start the session helper did not take, known only after its answer (2.1.3-beta.44)', () => {
+  it('is told to the app\'s window on the tab\'s start-note channel, in the sentence a start\'s answer carries', () => {
+    expect(H.notHeld).toBeTypeOf('function')
+    H.notHeld!('s-1', 'Not held by the session helper. This tab runs the usual way and ends when the app closes.')
+    expect(send.mock.calls).toEqual([['pty:usualPathNote:s-1', 'Not held by the session helper. This tab runs the usual way and ends when the app closes.']])
+  })
+
+  it('no window, or one destroyed: nothing is sent, and nothing throws', () => {
+    destroyed = true
+    expect(() => H.notHeld!('s-1', 'x')).not.toThrow()
+    win = null
+    expect(() => H.notHeld!('s-1', 'x')).not.toThrow()
     expect(send).not.toHaveBeenCalled()
   })
 })

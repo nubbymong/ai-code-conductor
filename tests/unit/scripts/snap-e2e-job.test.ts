@@ -341,10 +341,11 @@ describe('ci.yml: the Snap e2e job only reads, runs Playwright once per test, an
     expect(splash.ms / MIN).toBe(1.5)
     // 2.1.3-beta.42, WAIT42 PR 7: the session restore check, which no job ran before: its start hook (120 s) and close hook (60 s), and four tests of 90 s
     // (the hard crash's restore, a corrupt file recovered from its mirror, one with no mirror, and the update's way); 2.1.3-beta.43 (WAIT42 PR 8) adds a
-    // fifth of 90 s, a choice of some in the Resume sessions window.
+    // fifth of 90 s, a choice of some in the Resume sessions window; 2.1.3-beta.44 a sixth of 150 s, with two starts of an app of its own (a card's
+    // Restart, and a config with New conversation each time).
     const sessionRestore = slots('tests/e2e/session-restore.spec.ts')
-    expect({ hooks: sessionRestore.hooks, tests: sessionRestore.tests, own: sessionRestore.own }, 'the session restore spec: its start hook, its close hook and five tests, each with a bound of its own').toEqual({ hooks: 2, tests: 5, own: [120_000, 60_000, 90_000, 90_000, 90_000, 90_000, 90_000] })
-    expect(sessionRestore.ms / MIN).toBe(10.5)
+    expect({ hooks: sessionRestore.hooks, tests: sessionRestore.tests, own: sessionRestore.own }, 'the session restore spec: its start hook, its close hook and six tests, each with a bound of its own').toEqual({ hooks: 2, tests: 6, own: [120_000, 60_000, 90_000, 90_000, 90_000, 90_000, 90_000, 150_000] })
+    expect(sessionRestore.ms / MIN).toBe(13)
     // 2.1.3-beta.42, WAIT42 PR 7: the first launch after an update, which no job ran either: its start hook, its close hook and five tests, none with a
     // bound of its own.
     const firstLaunch = slots('tests/e2e/first-launch-whats-new.spec.ts')
@@ -404,12 +405,22 @@ describe('ci.yml: the Snap e2e job only reads, runs Playwright once per test, an
     expect({ hooks: startMeasure.hooks, tests: startMeasure.tests, own: startMeasure.own }, 'the start measure spec: one test with a bound of its own, and no hooks').toEqual({ hooks: 0, tests: 1, own: [600_000] })
     expect(startMeasure.ms / MIN).toBe(10)
 
-    const checks = accounts.ms + motion.ms + toast.ms + sidebar.ms + services.ms + sentinel.ms + logs.ms + commandButtons.ms + cloudAgents.ms + groupDrag.ms + hangRecord.ms + crashKeepers.ms + configEditor.ms + statuses.ms + agentTools.ms + strip.ms + splash.ms + sessionRestore.ms + firstLaunch.ms + upgradeQuestion.ms + stampedAhead.ms + rightPress.ms + startMeasure.ms
-    expect(checks / MIN).toBe(224.5)
+    // 2.1.3-beta.44: the account view accessibility check, one test with a bound of its own (150 s) and no hooks.
+    const accessibility = slots('tests/e2e/account-view-accessibility.spec.ts')
+    expect({ hooks: accessibility.hooks, tests: accessibility.tests, own: accessibility.own }, 'the account view accessibility spec: one test with a bound of its own, and no hooks').toEqual({ hooks: 0, tests: 1, own: [150_000] })
+    expect(accessibility.ms / MIN).toBe(2.5)
+
+    // 2.1.3-beta.44 (#816): the window hears check, three tests with bounds of their own (90, 90 and 120 s) and no hooks.
+    const windowHears = slots('tests/e2e/window-hears.spec.ts')
+    expect({ hooks: windowHears.hooks, tests: windowHears.tests, own: windowHears.own }, 'the window hears spec: three tests, each with a bound of its own, and no hooks').toEqual({ hooks: 0, tests: 3, own: [90_000, 90_000, 120_000] })
+    expect(windowHears.ms / MIN).toBe(5)
+
+    const checks = windowHears.ms + accounts.ms + motion.ms + toast.ms + sidebar.ms + services.ms + sentinel.ms + logs.ms + commandButtons.ms + cloudAgents.ms + groupDrag.ms + hangRecord.ms + crashKeepers.ms + configEditor.ms + statuses.ms + agentTools.ms + strip.ms + splash.ms + sessionRestore.ms + firstLaunch.ms + upgradeQuestion.ms + stampedAhead.ms + rightPress.ms + startMeasure.ms + accessibility.ms
+    expect(checks / MIN).toBe(234.5)
     expect(minutes('')).toBe(Math.ceil((build + checks) / MIN))
     expect(minutes('probe')).toBe(Math.ceil((build + pw2 + 2 * pw1 + checks) / MIN))
     expect(minutes('gate')).toBe(Math.ceil((build + gate + checks) / MIN))
-    expect([minutes(''), minutes('probe'), minutes('gate')]).toEqual([270, 302, 317])
+    expect([minutes(''), minutes('probe'), minutes('gate')]).toEqual([280, 312, 327])
     for (const s of job.steps) expect((s as { 'timeout-minutes'?: unknown })['timeout-minutes'], String(s.name)).toBeUndefined()
   })
 })
@@ -458,10 +469,10 @@ describe('ci.yml: the Snap e2e dispatch\'s clipboard paste part', () => {
   // held group puts the build the spec is handed (SNAP_E2E_HELPER) there for
   // itself, and takes away only what it put, after its holders are ended, so
   // every check after it meets the job as before.
-  it('runs GATE C4 held: the route on, the tab in a holder of the run\'s store, the helper put beside out/main and taken away after', () => {
+  it('runs GATE C4 held: the tab in a holder of the run\'s store, the helper put beside out/main and taken away after', () => {
     const spec = read(SPEC)
     const c4 = spec.slice(spec.indexOf('for (const held of [false, true] as const) {'))
-    expect(spec).toContain('agentSessionsThroughHelper: true, agentHelperDefaultOnMigrated: true')
+    expect(spec).not.toMatch(/ThroughHelper|agentHelperDefaultOnMigrated/)
     expect(spec).toContain("const APP_HELPER = path.resolve(__dirname, '../../out/main/helper/target/release/aicc-helper.exe')")
     expect(spec).toContain("path.join(dataDir, 'helper', 'store')")
     expect(spec).toContain('r.label === sid')
@@ -626,6 +637,35 @@ describe('ci.yml: the Snap e2e dispatch also runs the forced splash spec', () =>
   })
 })
 
+// 2.1.3-beta.44 (#816): the same dispatch runs the spec of the check that the app's window hears a key at its start, after the forced splash check, with
+// retries off, and fails on a retried or flaky test as they do.
+describe('ci.yml: the Snap e2e dispatch also runs the window hears spec', () => {
+  const RUN = 'Run the window hears check'
+  const CHECK = 'Fail a window hears run Playwright retried or reported flaky'
+
+  it('runs that one spec with retries off and one worker, after the forced splash check, whatever the checks before it answered', () => {
+    const run = step(RUN)
+    const cmd = String(run.run).trim()
+    expect(cmd.startsWith('npx playwright test tests/e2e/window-hears.spec.ts '), cmd).toBe(true)
+    expect(cmd.split(/\s+/)).toContain('--retries=0')
+    expect(cmd.split(/\s+/)).toContain('--workers=1')
+    expect(cmd).not.toMatch(/--repeat-each|--last-failed|\|\|/)
+    expect(run.if).toBe('${{ !cancelled() }}')
+    expect(names().indexOf('Fail a forced splash run Playwright retried or reported flaky')).toBeLessThan(names().indexOf(RUN))
+  })
+
+  it('fails the job when its report shows a retried, flaky or failed test, and keeps its report in the uploaded folder', () => {
+    const run = step(RUN)
+    const check = step(CHECK)
+    expect(String(check.run).trim()).toBe('node scripts/ci/playwright-no-retry.mjs "$REPORT"')
+    expect(check.if).toBe('${{ !cancelled() }}')
+    expect(check.env?.REPORT).toBe(run.env?.PLAYWRIGHT_JSON_OUTPUT_NAME)
+    expect(String(run.env?.PLAYWRIGHT_JSON_OUTPUT_NAME).startsWith(`${String(step('Run the Snap end-to-end check').env?.SNAP_E2E_OUT)}/`)).toBe(true)
+    expect(names().indexOf(RUN)).toBeLessThan(names().indexOf(CHECK))
+    expect(names().indexOf(CHECK)).toBeLessThan(names().indexOf('Upload the readings and the report'))
+  })
+})
+
 // Plan 2.1.3-beta.32, lane L19; recheck MAJOR 1: the same
 // dispatch runs the tab toast spec against the built app, after the motion
 // check and whatever the checks before it answered, with retries off, and
@@ -765,7 +805,7 @@ describe('ci.yml: the Snap e2e dispatch also runs the Services usage spec', () =
     expect(out.startsWith(`${String(step('Run the Snap end-to-end check').env?.SNAP_E2E_OUT)}/`)).toBe(true)
     const spec = read(SERVICES_SPEC)
     expect(spec).toContain('process.env.SERVICES_E2E_OUT')
-    for (const file of ['services-sentinel-v4-readings.json', 'services-simple.png', 'services-simple-light.png', 'services-advanced.png', 'services-advanced-light.png', 'services-in-titlebar.png', 'services-short.png', 'services-short-end.png', 'services-helper-off.png']) expect(spec, file).toContain(`'${file}'`)
+    for (const file of ['services-sentinel-v4-readings.json', 'services-simple.png', 'services-simple-light.png', 'services-advanced.png', 'services-advanced-light.png', 'services-in-titlebar.png', 'services-short.png', 'services-short-end.png', 'services-helper-failed.png']) expect(spec, file).toContain(`'${file}'`)
   })
 
   it('fails the job when its report shows a retried, flaky or failed test, and uploads that report', () => {

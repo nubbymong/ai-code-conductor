@@ -41,6 +41,7 @@ export function codexVersionFindings(
   facts: CodexVersionFacts | null | undefined,
   range: Pick<SupportedVersions, 'minimum'> | null | undefined,
   now: number = Date.now(),
+  onMachine = false,
 ): SentinelFinding[] {
   if (!facts || facts.discoveryState !== 'found' || typeof facts.version !== 'string' || !VERSION_RE.test(facts.version)) return []
   const v = facts.version
@@ -51,7 +52,7 @@ export function codexVersionFindings(
       kind: 'compat',
       severity: 'high',
       title: `Codex ${v} is older than AI Code Conductor supports`,
-      evidence: `The installed Codex CLI reports version ${v}.${min ? ` AI Code Conductor needs Codex ${min} or newer.` : ''} Codex sessions and sign-ins will not start with it until Codex is updated (Settings, Accounts lists the update command).`,
+      evidence: `The installed Codex CLI reports version ${v}.${min ? ` AI Code Conductor needs Codex ${min} or newer.` : ''} Codex sessions and sign-ins will not start with it until Codex is updated ${onMachine ? 'there' : '(Settings, Accounts lists the update command)'}.`,
       affectedFeature: 'sessions',
       badgeText: min ? `Needs Codex ${min} or newer, currently ${v}` : `Codex ${v} is too old`,
       surface: 1,

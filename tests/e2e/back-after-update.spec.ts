@@ -82,7 +82,7 @@ const keepLog = (dataDir: string, tag: string): void => {
 const windowState = (dataDir: string, size: { width: number; height: number }) =>
   fs.writeFileSync(path.join(dataDir, 'resources', 'CONFIG', 'window-state.json'), JSON.stringify({ ...size, x: 0, y: 0, isMaximized: false }))
 
-/** The set the first start restores by itself: three tabs on one account (no sign-in: the stand-in reads none), agent sessions through the helper. */
+/** The set the first start restores by itself: three tabs on one account (no sign-in: the stand-in reads none). */
 function seed(dataDir: string): void {
   const resources = path.join(dataDir, 'resources')
   const config = path.join(resources, 'CONFIG')
@@ -91,8 +91,8 @@ function seed(dataDir: string): void {
   fs.writeFileSync(path.join(profiles, 'profiles.json'), JSON.stringify({ profiles: [{ id: ACCOUNT, name: 'Account A', accountEmail: '', createdAt: 1, isPrimary: true }] }))
   const settingsFile = path.join(config, 'settings.json')
   const settings = JSON.parse(fs.readFileSync(settingsFile, 'utf8')) as Record<string, unknown>
-  // The DOM renderer, so the terminal's rows can be read; agent sessions through the session helper.
-  fs.writeFileSync(settingsFile, JSON.stringify({ ...settings, agentSessionsThroughHelper: true, terminal: { gpuRendering: false }, gpuDefaultOnMigrated: true }, null, 2))
+  // The DOM renderer, so the terminal's rows can be read.
+  fs.writeFileSync(settingsFile, JSON.stringify({ ...settings, terminal: { gpuRendering: false }, gpuDefaultOnMigrated: true }, null, 2))
   const sessions = TABS.map((id, i) => {
     const work = path.join(dataDir, 'work', id)
     fs.mkdirSync(work, { recursive: true })

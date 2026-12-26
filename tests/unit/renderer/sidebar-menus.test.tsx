@@ -13,7 +13,7 @@ import { resolve } from 'node:path'
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
 import { ItemMenu, type MenuEntry } from '../../../src/renderer/components/ui/ItemMenu'
-import { configMenu, dockRowMenu, groupMenu, newMenu, quickStartMenu, runningHeadMenu, sidebarMenu } from '../../../src/renderer/components/sidebar/sidebarMenus'
+import { configMenu, dockRowMenu, newMenu, quickStartMenu, runningHeadMenu, sidebarMenu } from '../../../src/renderer/components/sidebar/sidebarMenus'
 import { leftRunningMenu } from '../../../src/renderer/components/sidebar/LeftRunningSection'
 import { sessionMenu, type SessionMenuView } from '../../../src/renderer/components/sidebar/SessionContextMenu'
 import type { SwitchRow } from '../../../src/renderer/components/switch-account/model'
@@ -53,13 +53,12 @@ const typeInto = async (input: HTMLInputElement, value: string) => act(async () 
 })
 const key = async (el: Element, k: string) => act(async () => { el.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true })) })
 
-const HANDLERS = ['onStart', 'onOpen', 'onStartAnother', 'onSelect', 'onPin', 'onEdit', 'onDuplicate', 'onDelete', 'onMoveToGroup', 'onNameGroup', 'onCreateGroup', 'onMoveToSection', 'onNameSection', 'onCreateSection', 'onStopNaming'] as const
+const HANDLERS = ['onStart', 'onOpen', 'onStartAnother', 'onSelect', 'onPin', 'onEdit', 'onDuplicate', 'onDelete', 'onMoveToGroup', 'onNameGroup', 'onCreateGroup', 'onStopNaming'] as const
 type Spies = Record<(typeof HANDLERS)[number], ReturnType<typeof vi.fn>>
 const spies = (): Spies => Object.fromEntries(HANDLERS.map((h) => [h, vi.fn()])) as Spies
 const GROUPS = [{ id: 'g1', name: 'Backend' }, { id: 'g2', name: 'Frontend' }]
-const SECTIONS = [{ id: 's1', name: 'Work' }, { id: 's2', name: 'Home' }]
 const config = (s: Spies, over: Partial<Parameters<typeof configMenu>[0]> = {}) =>
-  configMenu({ running: false, groups: GROUPS, sections: SECTIONS, ...s, ...over } as Parameters<typeof configMenu>[0])
+  configMenu({ running: false, groups: GROUPS, ...s, ...over } as Parameters<typeof configMenu>[0])
 /** Only `name` was called, once, with `args`; and the menu closed (or did not). */
 function only(s: Spies, name: keyof Spies, args: unknown[], closes = true): void {
   for (const h of HANDLERS) {
@@ -81,8 +80,6 @@ describe("2 a config row's menu: each press runs its one handler", () => {
     ['Delete', {}, 'Delete', 'onDelete', []],
     ['a group', {}, 'Frontend', 'onMoveToGroup', ['g2']],
     ['Remove from group', { groupId: 'g1' }, 'Remove from group', 'onMoveToGroup', [undefined]],
-    ['a section', {}, 'Home', 'onMoveToSection', ['s2']],
-    ['Remove from section', { sectionId: 's1' }, 'Remove from section', 'onMoveToSection', [undefined]],
   ]
   for (const [name, over, label, handler, args] of cases) {
     it(name, async () => {
@@ -133,50 +130,25 @@ describe("2 a config row's menu: each press runs its one handler", () => {
     expect(document.activeElement).toBe(item('New group…'))
   })
 
-  it('New section… the same, and its OK makes it', async () => {
+  it('New group…\'s OK makes it too', async () => {
     const s = spies()
-    await mount(config(s))
-    await press('New section…')
-    only(s, 'onNameSection', [], false)
-    await mount(config(s, { naming: 'section' }), true)
-    const field = document.querySelector('input[placeholder="Section name"]') as HTMLInputElement
+    await mount(config(s, { naming: 'group' }))
+    const field = document.querySelector('input[placeholder="Group name"]') as HTMLInputElement
     await typeInto(field, 'Later')
     await act(async () => { (field.nextElementSibling as HTMLButtonElement).click() })
-    expect(s.onCreateSection).toHaveBeenCalledWith('Later')
-    expect(s.onCreateSection).toHaveBeenCalledTimes(1)
+    expect(s.onCreateGroup).toHaveBeenCalledWith('Later')
+    expect(s.onCreateGroup).toHaveBeenCalledTimes(1)
   })
 
-  it('a config in a group has no section to move to (it lives in its group\'s)', async () => {
-    await mount(config(spies(), { groupId: 'g1' }))
-    expect(item('Work')).toBeUndefined()
-    expect(document.body.textContent).not.toContain('Move to section')
+  it('a config\'s menu says nothing of sections, in a group or out of one', async () => {
+    for (const over of [{}, { groupId: 'g1' }]) {
+      await mount(config(spies(), over))
+      expect(document.body.textContent).not.toContain('section')
+    }
   })
 })
 
 describe("the sidebar's other menus: each press runs its one handler", () => {
-  it('3 a saved group\'s: a section, Remove from section, New section… (its field)', async () => {
-    const s = spies()
-    const group = (over: Partial<Parameters<typeof groupMenu>[0]> = {}) => groupMenu({ sections: SECTIONS, naming: false, ...s, ...over })
-    await mount(group())
-    await press('Home')
-    only(s, 'onMoveToSection', ['s2'])
-    s.onMoveToSection.mockClear()
-    await mount(group({ sectionId: 's1' }))
-    await press('Remove from section')
-    only(s, 'onMoveToSection', [undefined])
-    s.onMoveToSection.mockClear()
-    await mount(group())
-    await press('New section\u2026')
-    only(s, 'onNameSection', [], false)
-    await mount(group({ naming: true }), true)
-    const field = document.querySelector('input[placeholder="Section name"]') as HTMLInputElement
-    expect(document.activeElement).toBe(field)
-    await typeInto(field, 'Later')
-    await key(field, 'Enter')
-    expect(s.onCreateSection).toHaveBeenCalledWith('Later')
-    expect(s.onCreateSection).toHaveBeenCalledTimes(1)
-  })
-
   it('4 Start all', async () => {
     const go = vi.fn()
     await mount(quickStartMenu({ startable: 2, picking: false, onStartAll: go }))
@@ -226,33 +198,26 @@ describe("the sidebar's other menus: each press runs its one handler", () => {
     expect(leftRunningMenu({ config: 'paired', press: null, onPress, onRemove }).map((e: any) => e.label)).toEqual(['Remove'])
   })
 
-  it('9 Config… and Section…', async () => {
-    const onConfig = vi.fn(); const onSection = vi.fn()
-    await mount(newMenu({ onConfig, onSection }))
+  it('9 Config… and Group…', async () => {
+    const onConfig = vi.fn(); const onGroup = vi.fn()
+    await mount(newMenu({ onConfig, onGroup }))
     await press('Config…')
-    await mount(newMenu({ onConfig, onSection }))
-    await press('Section…')
+    await mount(newMenu({ onConfig, onGroup }))
+    await press('Group…')
     expect(onConfig).toHaveBeenCalledTimes(1)
-    expect(onSection).toHaveBeenCalledTimes(1)
+    expect(onGroup).toHaveBeenCalledTimes(1)
   })
 })
 
 describe("1 a session row's menu: each press runs its one handler", () => {
-  const SESSION = ['onRename', 'onPinConfig', 'onToggleWatchdogCheck', 'onRemoveFromGroup', 'onOpenArtifacts', 'onAuthenticateWeb', 'onSignInCode', 'onClose', 'onSwitch', 'onOtherAccounts'] as const
+  const SESSION = ['onRename', 'onPinConfig', 'onToggleWatchdogCheck', 'onRemoveFromGroup', 'onOpenArtifacts', 'onAuthenticateWeb', 'onSignInCode', 'onClose', 'onOpenSwitch'] as const
   type S = Record<(typeof SESSION)[number], ReturnType<typeof vi.fn>>
-  const row = (id: string, name: string, over: Partial<SwitchRow> = {}): SwitchRow => ({
-    key: `claude:${id}`, id, providerId: 'claude', source: 'profile', name, role: null, colourKey: null, used: 10, approx: false, band: 'green',
-    usedTitle: 'Weekly 10% used', hours: 5, hoursTitle: 'Resets', signInProblem: null, current: false, inUse: false, ready: true, action: 'none' as never, order: 0, ...over,
-  })
   const view = (s: S, over: Partial<SessionMenuView> = {}): SessionMenuView => ({
     provider: 'claude', hasGroup: true, onRename: s.onRename, onRemoveFromGroup: s.onRemoveFromGroup, onClose: s.onClose,
     configPinned: false, onPinConfig: s.onPinConfig,
     watchdogChecks: { rateLimit: true, overload: false, safeguard: true }, onToggleWatchdogCheck: s.onToggleWatchdogCheck,
     onOpenArtifacts: s.onOpenArtifacts, onAuthenticateWeb: s.onAuthenticateWeb, onSignInCode: s.onSignInCode, hasWebSession: true, codeSignedIn: false,
-    switchAccount: {
-      groups: [{ id: 'free', rows: [{ row: row('p2', 'Personal'), colour: '#a6e3a1' }] }, { id: 'used', rows: [{ row: row('p1', 'Work', { current: true, inUse: true }), colour: '#89b4fa' }] }],
-      onSwitch: s.onSwitch, onOtherAccounts: s.onOtherAccounts,
-    },
+    switchAccount: { open: s.onOpenSwitch },
     ...over,
   })
   const sessionSpies = (): S => Object.fromEntries(SESSION.map((h) => [h, vi.fn()])) as S
@@ -286,22 +251,28 @@ describe("1 a session row's menu: each press runs its one handler", () => {
 
   // The other harness's chatgpt.com sign-in: sidebar-context-menus.test.tsx.
 
-  it('Switch account opens its layer and runs nothing; the current account runs nothing and keeps the menu; another switches to it; Other accounts… opens the dialog', async () => {
-    let s = sessionSpies()
-    const none = () => { for (const h of SESSION) expect(s[h], h).not.toHaveBeenCalled(); expect(onClose).not.toHaveBeenCalled() }
+  it('Switch account is one item: it opens the one list, told whether a key pressed it, and the menu goes', async () => {
+    const s = sessionSpies()
     await mount(sessionMenu(view(s)))
+    await act(async () => { byId('session-ctx-switch').dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 })) })
+    onlyOne(s, 'onOpenSwitch', [false])
+    expect(byId('session-ctx-switch-list')).toBeNull()
+    const k = sessionSpies()
+    onClose.mockClear()
+    await mount(sessionMenu(view(k)))
     await press('Switch account')
-    none()
-    expect(byId('session-ctx-switch-list')).not.toBeNull()
-    await act(async () => { byId('session-ctx-switch-row-p1').click() })
-    none()
-    await act(async () => { byId('session-ctx-switch-row-p2').click() })
-    onlyOne(s, 'onSwitch', ['p2'])
-    s = sessionSpies()
-    await mount(sessionMenu(view(s)))
-    await press('Switch account')
-    await press('Other accounts\u2026')
-    onlyOne(s, 'onOtherAccounts', [])
+    onlyOne(k, 'onOpenSwitch', [true])
+  })
+
+  it('a switch that waits: Switch waiting stands in its place, a press cancels it', async () => {
+    const s = sessionSpies()
+    const cancel = vi.fn()
+    await mount(sessionMenu(view(s, { switchWaiting: { cancel } })))
+    const waiting = byId('session-ctx-switch')
+    expect(waiting.textContent).toBe('Switch waitingCancel')
+    await act(async () => { waiting.click() })
+    expect(cancel).toHaveBeenCalledTimes(1)
+    expect(s.onOpenSwitch).not.toHaveBeenCalled()
   })
 })
 

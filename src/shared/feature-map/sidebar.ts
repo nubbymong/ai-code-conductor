@@ -1,0 +1,58 @@
+// Layer: Left panel (2.1.3-beta.44, lane SIDE44). It starts with the lists' two chevrons, which stand where a scrollbar
+// stood, and the new group's field; the panel's rows, cards and heads are mapped as their lanes reach them.
+import type { MapFeature } from './types'
+
+const R = 'src/renderer/'
+const SIDEBAR_PARAGRAPH = 'The sidebar. Saved and Running are one switch'
+
+export const SIDEBAR_FEATURES = [
+  {
+    id: 'sidebar.lists',
+    name: 'Saved and Running lists',
+    files: [R + 'components/sidebar/ListEdges.tsx', R + 'components/Sidebar.tsx', R + 'components/sidebar/LeftRunningSection.tsx', R + 'components/sidebar/SessionContextMenu.tsx'],
+    knowledge: [{ section: 'sessions', starts: SIDEBAR_PARAGRAPH, covers: 'while there is more above or below, a chevron shows at that edge' }],
+    guide: [],
+    tour: [],
+    elements: [
+      { id: 'sidebar.lists.scroll-up', name: 'Scroll up', anchor: { testid: 'list-edge-up' }, kinds: ['action'], does: 'Moves the list up a page less a card; holding it goes on' },
+      { id: 'sidebar.lists.scroll-down', name: 'Scroll down', anchor: { testid: 'list-edge-down' }, kinds: ['action'], does: 'Moves the list down a page less a card; holding it goes on' },
+      { id: 'sidebar.lists.group-name', name: 'Group name', anchor: { testid: 'new-group-name' }, kinds: ['input'] },
+      { id: 'sidebar.lists.group-ok', name: 'OK', anchor: { testid: 'new-group-ok' }, kinds: ['action'], does: 'Makes the group' },
+      {
+        id: 'sidebar.lists.session-menu', name: 'Session menu', anchor: { menu: 1, testid: 'session-ctx-menu' }, kinds: [],
+        items: [
+          { id: 'sidebar.lists.session-menu.rename', name: 'Rename…', anchor: { menu: 1, item: 'rename' }, kinds: ['action'], does: 'Renames the session in place' },
+          { id: 'sidebar.lists.session-menu.pin', name: '[data]', anchor: { menu: 1, item: 'pin' }, kinds: ['action'], does: 'Pins or unpins the session\'s config' },
+          { id: 'sidebar.lists.session-menu.watchdog', name: '[data]', anchor: { menu: 1, item: '*' }, kinds: ['action'], does: 'Turns one Watchdog check on or off for the session' },
+          { id: 'sidebar.lists.session-menu.ungroup', name: 'Remove from group', anchor: { menu: 1, item: 'ungroup' }, kinds: ['action'], does: 'Takes the session out of its group' },
+          { id: 'sidebar.lists.session-menu.artifacts', name: 'Open artifacts', anchor: { menu: 1, item: 'artifacts' }, kinds: ['action'], does: 'Opens the account\'s artifacts on claude.ai' },
+          { id: 'sidebar.lists.session-menu.web', name: '[data]', anchor: { menu: 1, item: 'web' }, kinds: ['action'], does: 'Signs the account in to claude.ai' },
+          { id: 'sidebar.lists.session-menu.code', name: '[data]', anchor: { menu: 1, item: 'code' }, kinds: ['action'], does: 'Runs the sign-in in the session\'s terminal' },
+          { id: 'sidebar.lists.session-menu.chatgpt', name: '[data]', anchor: { menu: 1, item: 'chatgpt' }, kinds: ['action'], does: 'Signs the account in to chatgpt.com' },
+          { id: 'sidebar.lists.session-menu.switch', name: 'Switch account', anchor: { menu: 1, item: 'switch' }, kinds: ['action'], does: 'Opens the Switch account list beside the card, or takes back a waiting switch', opens: 'status-strip.account.list' },
+          { id: 'sidebar.lists.session-menu.restart', name: 'Restart', anchor: { menu: 1, item: 'restart' }, kinds: ['action'], does: 'Restarts the session, after the restart warning' },
+          { id: 'sidebar.lists.session-menu.close', name: 'Close session', anchor: { menu: 1, item: 'close' }, kinds: ['action'], does: 'Closes the session, after the close question' },
+        ],
+      },
+      {
+        id: 'sidebar.lists.group-menu', name: 'Group menu', anchor: { menu: 48, testid: 'head-menu' }, kinds: [],
+        items: [
+          { id: 'sidebar.lists.group-menu.start-all', name: 'Start all', anchor: { menu: 48, item: 'start-all' }, kinds: ['action'], does: 'Starts the group\'s configs that are not running' },
+          { id: 'sidebar.lists.group-menu.rename', name: 'Rename…', anchor: { menu: 48, item: 'rename' }, kinds: ['action'], does: 'Renames the group in place' },
+          { id: 'sidebar.lists.group-menu.delete', name: 'Delete', anchor: { menu: 48, item: 'delete' }, kinds: ['action'], does: 'Deletes the group and keeps its configs' },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'sidebar.cards',
+    name: 'Session cards',
+    files: [R + 'components/sidebar/Badges.tsx'],
+    knowledge: [{ section: 'sessions', starts: SIDEBAR_PARAGRAPH, covers: 'A number beside that mark says how many agents, shells or watchers the session runs' }],
+    guide: [],
+    tour: [],
+    elements: [
+      { id: 'sidebar.cards.run-count', name: 'Running count', anchor: { testid: 'card-run-count' }, kinds: ['hover'], hover: 'What the session runs, by kind' },
+    ],
+  },
+] as const satisfies readonly MapFeature[]

@@ -19,9 +19,9 @@ import {
   sweepLeftoverWebviewProfiles,
 } from '../webview-manager'
 import { readSavedTabIds } from '../session-state'
-import { closeAccountPane, closeAllAccountPanes } from '../account-web/account-pane'
+import { closeAccountPane, closeAllAccountPanes, webSignInOnRecord } from '../account-web/account-pane'
 import { ownAddressOfAnotherMachine } from './terminal-link-handlers'
-import { openKeyStore } from '../browser-store/door'
+import { openKeyStore, keptBackByItsRecord } from '../browser-store/door'
 import { webviewPartition } from '../../shared/browser-store'
 import { webPartitionForCodexAccount, webPartitionForProfile } from '../../shared/account-web-session'
 import { appWindowSender } from './trusted-sender'
@@ -75,7 +75,12 @@ export function registerWebviewHandlers(getWindow: () => BrowserWindow | null): 
     if (!fromAppWindow(e)) return 'refused'
     let partition: string
     try { partition = partitionOfPage(page) } catch { return 'refused' }
-    return openKeyStore(partition)
+    const stands = await openKeyStore(partition)
+    if (stands !== 'refused' || !keptBackByItsRecord(partition)) return stands
+    // Closed for its key store with nothing signed in on it: the page offers Start again, as there is nothing to lose.
+    // A tab's own browser may hold a sign-in no record knows of.
+    const asked = keptPageSchema.parse(page)
+    return 'sessionId' in asked || webSignInOnRecord(asked) ? stands : 'nothing-kept'
   })
   ipcMain.handle(IPC.WEBVIEW_CHECK, async (_event, url: string) => {
     try {

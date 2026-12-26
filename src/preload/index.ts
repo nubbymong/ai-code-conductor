@@ -11,6 +11,7 @@ import { isIpcStreamEnd, IPC_STREAM_END_WAIT_MS } from '../shared/ipc-stream'
 import type { HookEventSignal, HooksGatewayStatus } from '../shared/hook-types'
 import { PLAN_MODE_WHYS, type PlanModeWhy } from '../shared/types'
 import type { StatuslineData, SubmitTextResult, PromptButtonResult, CliBarCommand, AskConductorNotice, CanvasMarkerUndelivered, ClaudeMarkerAsk, ClaudeMarkerAnswer, CanvasSessionGuidance, AccountLogFolders, AccountLogFolderKind, AccountLogFolderOpenResult } from '../shared/types'
+import type { KeyStoreKind } from '../shared/setup-token'
 import type { WebviewNavState } from '../shared/browser-url'
 import type { WindowMarkKind } from '../shared/log-marks'
 import type { PasteKeyPress, PasteKeyResult, SnapPasteAnswer } from '../shared/clipboard-paste'
@@ -38,8 +39,7 @@ import type {
   CanvasLibraryResult,
   CanvasLibraryTab,
   CanvasResumeResult,
-  ResumableRow,
-  CanvasLibraryEntry,
+  CanvasTotalsAnswer,
   CanvasSnapshotRequestEvent,
   CanvasState,
   ComposerDraftInput,
@@ -246,6 +246,8 @@ export interface ElectronAPI {
     /** Refresh: one account's usage read now, only while it says No reading
      *  since reset. Ids and figures only. */
     refreshUsage: (req: import('../shared/usage-types').UsageRefreshRequest) => Promise<import('../shared/usage-types').UsageRefreshResult>
+    /** 2.1.3-beta.44: the setup token for other machines. No answer carries a token. */
+    setupToken: import('../shared/setup-token').SetupTokenBridge
   }
   window: {
     minimize: () => void
@@ -283,6 +285,10 @@ export interface ElectronAPI {
     save: (configId: string, password: string) => Promise<boolean>
     delete: (configId: string) => Promise<boolean>
   }
+  /** 2.1.3-beta.44: whether this computer has a key store of its own (main's key-store.ts). */
+  keyStore: {
+    kind: () => Promise<KeyStoreKind>
+  }
   pty: {
     spawn: (sessionId: string, options?: {
       cwd?: string
@@ -317,14 +323,10 @@ export interface ElectronAPI {
       configLabel?: string
       loggingEnabled?: boolean
       useResumePicker?: boolean
-      /** 2.1.3-beta.31 (plan D32; the main side of PR #651):
-       *  start a new conversation, resuming none. It can only remove a resume,
-       *  never add one. Nothing sends it, and main reads nothing of it until
-       *  lane L5. The door's schema only validates the request (the parsed
-       *  copy is discarded, so a key it does not name still travels on to the
-       *  spawn): L5 names it in the schema AND in the spawn's options type,
-       *  and reads it. */
-      freshConversation?: boolean
+      /** Start a new conversation, resuming none. It can only remove a resume,
+       *  never add one (main's fresh-conversation.ts). 'when-started' (a config's
+       *  New conversation each time): the same, once the start is real. */
+      freshConversation?: boolean | 'when-started'
       agentsConfig?: Array<{
         name: string; description: string; prompt: string
         model?: string; tools?: string[]
@@ -363,7 +365,7 @@ export interface ElectronAPI {
        *  account (ADR-041 decision 8). Main honours it only while that
        *  account is the provider default in its own registry. */
       accountFromDefault?: boolean
-    }) => Promise<{ started: false } | ({ started: false } & import('../shared/providers').SpawnRefused) | { started: true; carry?: import('../shared/providers').ConversationCarryNotice; launched?: { codexPreset?: import('../shared/types').CodexPermissionsPreset; cliVersion?: string }; extraArgsLeftOut?: string; withoutAppTools?: boolean; keptAtStart?: boolean } | void>
+    }) => Promise<{ started: false } | ({ started: false } & import('../shared/providers').SpawnRefused) | { started: true; carry?: import('../shared/providers').ConversationCarryNotice; launched?: { codexPreset?: import('../shared/types').CodexPermissionsPreset; cliVersion?: string }; extraArgsLeftOut?: string; withoutAppTools?: boolean; keptAtStart?: boolean; notHeld?: string } | void>
     write: (sessionId: string, data: string) => void
     /** #333: a command bar prompt button's text for the agent in the main
      *  pane; main types it by one rule and reads the Send or Type it only
@@ -459,12 +461,12 @@ export interface ElectronAPI {
     /** One-shot query of the current flow state, used to recover from
      * a missed initial push (renderer subscribes after main has already
      * emitted). */
-    getState: (sessionId: string) => Promise<{ state: string; info?: string; kept?: { did: string }; nothing?: true; unreached?: true; clear?: true; anchored?: true; noReattach?: true }>
+    getState: (sessionId: string) => Promise<{ state: string; info?: string; kept?: { did: string }; nothing?: true; unreached?: true; clear?: true; anchored?: true; noReattach?: true; conversations?: boolean; copyFull?: true }>
     /** Subscribe to flow-state changes for a session. A tab through the
      *  session helper: `anchored`, its session is
      *  held by a connection kept open for it and ends with it; `noReattach`,
      *  an SSH Persistent tab its machine does not keep. */
-    onFlowState: (sessionId: string, callback: (msg: { state: string; info?: string; kept?: { did: string }; nothing?: true; waits?: true; unreached?: true; clear?: true; resumed?: true; running?: true; anchored?: true; noReattach?: true }) => void) => () => void
+    onFlowState: (sessionId: string, callback: (msg: { state: string; info?: string; kept?: { did: string }; nothing?: true; waits?: true; unreached?: true; clear?: true; resumed?: true; running?: true; anchored?: true; noReattach?: true; conversations?: boolean; copyFull?: true }) => void) => () => void
     /** SSH tmux enhancement (items 8/9/10): subscribe to per-session
      *  persistence + remote-account descriptors pushed by main. */
     onSessionInfo: (sessionId: string, callback: (msg: { tmuxPersistent?: boolean; remoteAccount?: string }) => void) => () => void
@@ -643,10 +645,6 @@ export interface ElectronAPI {
       filter?: CanvasLibraryFilter
       sort?: 'recent'
     }) => Promise<CanvasLibraryResult>
-    /** OWNERLESS IN-FLIGHT canvases on this project. Pure read; nothing moves
-     *  until the user picks one. Each row carries the owner it was listed
-     *  with — pass it straight back to `resume`. */
-    listResumables: (args: { sessionId: string; openTileSessionIds?: string[] }) => Promise<ResumableRow[]>
     /** RESUME one, first-wins. `expectedOwnerSessionId` is the row's own
      *  `expectedOwnerSessionId`: main compares and sets in one synchronous
      *  step, so a second session racing you is told 'changed'. */
@@ -666,11 +664,10 @@ export interface ElectronAPI {
     /** READ a COMPLETED canvas owned by another session in this project, for
      *  the read-only view. Never transfers ownership and grants no write. */
     getReadonly: (args: { sessionId: string; canvasId: string }) => Promise<CanvasState | null>
-    /** The canvases for this session's PROJECT, for the totals sweep. Pure
-     *  read: listing a canvas never binds it to a session. sessionId scopes the
-     *  list to that project AND names the caller for the privacy rule; main
-     *  resolves the directory itself. */
-    listAll: (args?: { openTileSessionIds?: string[]; sessionId?: string }) => Promise<CanvasLibraryEntry[]>
+    /** What the Canvas button of each tab asked about shows, in one answer: the canvases it
+     *  owns with what is owed on each, and the ownerless ones it may resume. The open tabs
+     *  are the ones on screen. */
+    totals: (args: { sessionIds: string[]; openTileSessionIds?: string[] }) => Promise<CanvasTotalsAnswer>
     /** The user deletes a canvas and its files. The only destructive canvas
      *  call, and OWNER-GUARDED since M4: `sessionId` says who is asking, and a
      *  canvas a live other session owns — or somebody else's signed-off one —
@@ -1170,6 +1167,7 @@ export interface ElectronAPI {
     /** Give a live Ask tab its next question through main's submit primitive
      *  (never raw keystrokes and a carriage return). */
     handOff: (args: { sessionId: string; question: string }) => Promise<SubmitTextResult>
+    cancel: (args: { sessionId: string; question: string }) => Promise<boolean>
     /** Main's one-line notices for the dock: characters removed, or a question not delivered. */
     onNotice: (cb: (notice: AskConductorNotice) => void) => () => void
     /** 2.1.3-beta.34: the window's newest app state for Ask Conductor's
@@ -1398,11 +1396,20 @@ const electronAPI: ElectronAPI = {
   accounts: {
     usageHistory: () => ipcRenderer.invoke(IPC.ACCOUNTS_USAGE_HISTORY),
     setThrowaway: (req) => ipcRenderer.invoke(IPC.ACCOUNTS_SET_THROWAWAY, req),
-    sessions: () => ipcRenderer.invoke(IPC.ACCOUNTS_SESSIONS),
+    sessions: (quiet?: boolean) => ipcRenderer.invoke(IPC.ACCOUNTS_SESSIONS, quiet),
     configAccounts: () => ipcRenderer.invoke(IPC.ACCOUNTS_CONFIG_ACCOUNTS),
     forgetConfigAccount: (req) => ipcRenderer.invoke(IPC.ACCOUNTS_CONFIG_ACCOUNT_FORGET, req),
     onConfigAccountsChanged: (cb) => onChannel(IPC.ACCOUNTS_CONFIG_ACCOUNTS_CHANGED, cb),
     refreshUsage: (req) => ipcRenderer.invoke(IPC.ACCOUNTS_USAGE_REFRESH, req),
+    setupToken: {
+      state: () => ipcRenderer.invoke(IPC.ACCOUNTS_SETUP_TOKEN_STATE),
+      make: (accountId) => ipcRenderer.invoke(IPC.ACCOUNTS_SETUP_TOKEN_MAKE, { accountId }),
+      cancel: (accountId) => ipcRenderer.invoke(IPC.ACCOUNTS_SETUP_TOKEN_CANCEL, { accountId }),
+      remove: (accountId) => ipcRenderer.invoke(IPC.ACCOUNTS_SETUP_TOKEN_DELETE, { accountId }),
+      tick: (accountId, machineId, on) => ipcRenderer.invoke(IPC.ACCOUNTS_SETUP_TOKEN_TICK, { accountId, machineId, on }),
+      copy: (accountId) => ipcRenderer.invoke(IPC.ACCOUNTS_SETUP_TOKEN_COPY, { accountId }),
+      copyClose: (accountId) => ipcRenderer.invoke(IPC.ACCOUNTS_SETUP_TOKEN_COPY_CLOSE, { accountId }),
+    },
   },
   window: {
     minimize: () => ipcRenderer.send(IPC.WINDOW_MINIMIZE),
@@ -1436,6 +1443,9 @@ const electronAPI: ElectronAPI = {
   credentials: {
     save: (configId, password) => ipcRenderer.invoke(IPC.CREDENTIALS_SAVE, configId, password),
     delete: (configId) => ipcRenderer.invoke(IPC.CREDENTIALS_DELETE, configId)
+  },
+  keyStore: {
+    kind: () => ipcRenderer.invoke(IPC.KEY_STORE_KIND)
   },
   pty: {
     spawn: (sessionId, options) =>
@@ -1498,7 +1508,7 @@ const electronAPI: ElectronAPI = {
       ipcRenderer.invoke(IPC.SSH_FLOW_SKIP, sessionId),
     getState: (sessionId: string) =>
       ipcRenderer.invoke(IPC.SSH_FLOW_GET_STATE, sessionId),
-    onFlowState: (sessionId: string, callback: (msg: { state: string; info?: string; kept?: { did: string }; nothing?: true; waits?: true; unreached?: true; clear?: true; resumed?: true; running?: true; anchored?: true; noReattach?: true }) => void) =>
+    onFlowState: (sessionId: string, callback: (msg: { state: string; info?: string; kept?: { did: string }; nothing?: true; waits?: true; unreached?: true; clear?: true; resumed?: true; running?: true; anchored?: true; noReattach?: true; conversations?: boolean; copyFull?: true }) => void) =>
       onChannel(`${IPC.SSH_FLOW_STATE}:${sessionId}`, callback),
     onSessionInfo: (sessionId: string, callback: (msg: { tmuxPersistent?: boolean; remoteAccount?: string }) => void) =>
       onChannel(`${IPC.SSH_SESSION_INFO}:${sessionId}`, callback),
@@ -1631,8 +1641,6 @@ const electronAPI: ElectronAPI = {
       filter?: CanvasLibraryFilter
       sort?: 'recent'
     }) => ipcRenderer.invoke(IPC.CANVAS_LIBRARY_LIST, args),
-    listResumables: (args: { sessionId: string; openTileSessionIds?: string[] }) =>
-      ipcRenderer.invoke(IPC.CANVAS_LIST_RESUMABLES, args),
     resume: (args: { sessionId: string; canvasId: string; expectedOwnerSessionId: string; openTileSessionIds?: string[] }) =>
       ipcRenderer.invoke(IPC.CANVAS_RESUME, args),
     dismiss: (args: { sessionId: string; canvasId: string; openTileSessionIds?: string[] }) =>
@@ -1640,8 +1648,7 @@ const electronAPI: ElectronAPI = {
     getReadonly: (args: { sessionId: string; canvasId: string }) => ipcRenderer.invoke(IPC.CANVAS_GET_READONLY, args),
     reclaim: (args: { sessionId: string; canvasId: string; openTileSessionIds?: string[] }) =>
       ipcRenderer.invoke(IPC.CANVAS_RECLAIM, args),
-    listAll: (args?: { openTileSessionIds?: string[]; sessionId?: string }) =>
-      ipcRenderer.invoke(IPC.CANVAS_LIST_ALL, args ?? {}),
+    totals: (args: { sessionIds: string[]; openTileSessionIds?: string[] }) => ipcRenderer.invoke(IPC.CANVAS_TOTALS, args),
     deleteCanvas: (args: { sessionId: string; canvasId: string; openTileSessionIds?: string[] }) =>
       ipcRenderer.invoke(IPC.CANVAS_DELETE, args),
     archiveArtifact: (args: { sessionId: string; canvasId: string; versionId: string; archived: boolean; openTileSessionIds?: string[] }) =>
@@ -1861,8 +1868,8 @@ const electronAPI: ElectronAPI = {
       ipcRenderer.invoke(IPC.MACHINE_USAGE_GET, typeof machine === 'string' ? machine.slice(0, USAGE_MACHINE_KEY_MAX) : ''),
   },
   machines: {
-    status: (): Promise<import('../shared/machines').MachineStatus> =>
-      ipcRenderer.invoke(IPC.MACHINES_STATUS),
+    status: (quiet?: boolean): Promise<import('../shared/machines').MachineStatus> =>
+      ipcRenderer.invoke(IPC.MACHINES_STATUS, quiet),
     runSelfTest: (): Promise<import('../shared/machines').SelfTestResult> =>
       ipcRenderer.invoke(IPC.MACHINES_SELF_TEST),
     endSession: (id: string): Promise<import('../shared/machines').MachineActionResult> =>
@@ -1942,6 +1949,7 @@ const electronAPI: ElectronAPI = {
   },
   askConductor: {
     handOff: (args: { sessionId: string; question: string }) => ipcRenderer.invoke(IPC.ASK_CONDUCTOR_HAND_OFF, args),
+    cancel: (args: { sessionId: string; question: string }) => ipcRenderer.invoke(IPC.ASK_CONDUCTOR_CANCEL, args),
     onNotice: (cb: (notice: AskConductorNotice) => void) => onChannel(IPC.ASK_CONDUCTOR_NOTICE, cb),
     publishState: (state: import('../shared/ask-app-state').AskAppState) => ipcRenderer.invoke(IPC.ASK_CONDUCTOR_STATE, state),
   },

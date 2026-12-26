@@ -123,6 +123,9 @@ pub struct Pty {
     /// left (seen empty, or every member sent a kill): from then on its id
     /// may name an unrelated process, and nothing is sent to it.
     tree_gone: bool,
+    /// A plain terminal (`SpawnOptions::usual_end`): its end is a hangup to
+    /// the child, with no kill after it.
+    usual_end: bool,
     /// How a signal reaches the session: always `signal_session`; a test
     /// records what is sent through it.
     signal: fn(libc::pid_t, libc::c_int),
@@ -143,7 +146,7 @@ fn winsize(size: PtySize) -> libc::winsize {
 impl Pty {
     /// Start `argv` with the holder's own folder and environment.
     pub fn spawn(argv: &[String], size: PtySize) -> io::Result<(Pty, Box<dyn Read + Send>)> {
-        Pty::spawn_with(&SpawnOptions { argv, cwd: None, env: None, size, line: None, conpty: Conpty::System, own_env: None })
+        Pty::spawn_with(&SpawnOptions { argv, cwd: None, env: None, size, line: None, conpty: Conpty::System, own_env: None, usual_end: false })
     }
 
     pub fn spawn_with(opts: &SpawnOptions) -> io::Result<(Pty, Box<dyn Read + Send>)> {
@@ -244,6 +247,7 @@ impl Pty {
             pid,
             exit: None,
             tree_gone: false,
+            usual_end: opts.usual_end,
             signal: signal_session,
             session_left,
             #[cfg(test)]
@@ -329,6 +333,10 @@ impl Pty {
     /// go, then kill whatever is left of it. Once the tree is gone this does
     /// nothing (see the module comment).
     pub fn end_tree(&mut self, grace: Duration) {
+        if self.usual_end {
+            self.hang_up(grace);
+            return;
+        }
         // The only check that keeps an id another process holds by now from
         // being signalled: `over` reports what the session looks like now.
         if self.tree_gone {
@@ -365,6 +373,24 @@ impl Pty {
         // that is sure to reach only this tree.
         if self.reaped() {
             self.tree_gone = true;
+        }
+    }
+
+    /// The end of a plain terminal (`usual_end`), as it ends without the
+    /// helper: a hangup to the child alone (node-pty's kill) and no kill. The
+    /// rest is the shell's and the system's to hang up, as they do without
+    /// the helper, and what outlives that runs on.
+    fn hang_up(&mut self, grace: Duration) {
+        let pid = self.pid;
+        // Only a child not yet reaped is signalled: until then its id is its
+        // own.
+        if pid <= 1 || self.reaped() {
+            return;
+        }
+        unsafe { libc::kill(pid, libc::SIGHUP) };
+        let deadline = Instant::now() + grace;
+        while !self.reaped() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
         }
     }
 

@@ -339,10 +339,10 @@ export function elsewhereStayText(n: number): string {
 
 /** Round 2 (R2-1): Remove's sentence for folders that may be this computer's
  *  own from an earlier install, in main's words (its Remove answer), with the
- *  step that works before Remove: Adopt on this card. */
+ *  step that works before Remove: Adopt, in the account's Machines row. */
 export function earlierInstallStayText(names: readonly string[]): string {
   const one = names.length === 1
-  return `${sentenceStart(joinNames(names))}: ${one ? 'its folder' : 'their folders'} there ${one ? 'carries' : 'carry'} another install's mark, and may be this computer's own from an earlier install of the app; Remove leaves ${one ? 'it as it is' : 'them as they are'}. To sign ${one ? 'it' : 'them'} out from here, choose Adopt on this card first.`
+  return `${sentenceStart(joinNames(names))}: ${one ? 'its folder' : 'their folders'} there ${one ? 'carries' : 'carry'} another install's mark, and may be this computer's own from an earlier install of the app; Remove leaves ${one ? 'it as it is' : 'them as they are'}. To sign ${one ? 'it' : 'them'} out from here, choose Adopt on the machine in ${one ? 'the' : 'each'} account's Machines row on the Accounts page first.`
 }
 
 /** Round 2 (R2-1): Remove's sentence for the `n` folders an earlier build

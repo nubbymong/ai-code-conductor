@@ -9,6 +9,7 @@ import { resolveCapability } from '../../../shared/providers'
 import { joinNames, type HostSignInWords } from '../../../shared/host-accounts'
 import type { ModelControl } from '../../../shared/providers/model-control'
 import type { ModeControl } from '../../../shared/providers/mode-control'
+import type { ScreenRunning } from '../../../shared/hook-types'
 import type { ModelRegistry } from '../../../shared/model-registry'
 import type { HarnessIcon } from '../../../shared/providers/harness'
 import type { RendererConfigForm } from './config-form'
@@ -83,7 +84,6 @@ export type AssistantTerminalSetting = (typeof ASSISTANT_TERMINAL_SETTINGS)[numb
  *  still saved beside it). */
 export const EVERY_TERMINAL_SETTINGS = [
   'cursorStyle', 'cursorBlink', 'gpuRendering', 'fontFamily', 'fontSize', 'lineHeight', 'terminalFontSize',
-  'plainTerminalsThroughHelper', 'agentSessionsThroughHelper',
 ] as const
 /** true: the switch reaches the assistant's sessions. Else what it does
  *  instead, in a few words that follow its name. */
@@ -225,10 +225,27 @@ export interface RendererProviderDescriptor {
    *  harness has no such notice (Codex's asks for an install first, which a
    *  restart does not do); its update is read from versions instead. */
   readonly updateInstalledOnScreen?: (lines: readonly ProviderScreenRow[] | null | undefined) => boolean
-  /** 2.1.3-beta.34 (Restart session v2, D3): how many background tasks the
-   *  harness's screen says it runs, which a restart ends (the warning's
-   *  chip). Absent: none is read. */
-  readonly backgroundTasksOnScreen?: (lines: readonly ProviderScreenRow[] | null | undefined) => number
+  /** 2.1.3-beta.34 (Restart session v2, D3): what the harness's screen says it
+   *  runs, which a restart ends (the warning's chip: `total`). null: its prompt
+   *  is not on this screen, so a count the app holds stands (2.1.3-beta.44: the
+   *  screen may lower the kinds it speaks of, never raise them,
+   *  stores/activeStore.ts). Absent: none is read. */
+  readonly backgroundTasksOnScreen?: (lines: readonly ProviderScreenRow[] | null | undefined) => ScreenRunning | null
+  /** 2.1.3-beta.44: the harness's events list nothing of what it keeps
+   *  running, so its screen's count is the count: read for every open tab
+   *  (stores/activeStore.ts readTabScreen), it raises and lowers, and the
+   *  session works while it is above none. Absent: its events say it, and the
+   *  screen only lowers a count of a turn that has ended. */
+  readonly runningFromScreenOnly?: true
+  /** 2.1.3-beta.44: what the harness calls a shell it keeps running, one of
+   *  them; the card's count says it so. Absent: a shell. */
+  readonly shellCalled?: string
+  /** 2.1.3-beta.44: what the harness's screen says of the session and the app
+   *  keeps on its record (its footer's model, level and mode), read for every
+   *  open tab (stores/activeStore.ts readTabScreen): the patch for the record,
+   *  or null where nothing new is read. Absent: the harness says these
+   *  elsewhere. */
+  readonly footerShown?: (lines: readonly ProviderScreenRow[], sessionId: string, record: object) => object | null
   /** QWARN40: whether the harness's screen (and its window title, where it
    *  keeps one) shows a turn running. The close dialog and the Restart warning
    *  say "working" by it (renderer/lib/sessionSign.ts), where nothing in the

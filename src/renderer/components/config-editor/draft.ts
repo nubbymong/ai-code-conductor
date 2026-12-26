@@ -20,7 +20,8 @@ import { resolveAllowMultiSpawnOnSave, resolveMultiSpawnCount, MULTI_SPAWN_DEFAU
 import { secretValueProblem, secretPlacementProblem } from '../../../shared/command-secret'
 import { CONTAINER_NAME_MAX } from '../../../shared/container-entries'
 import { parseDockerPostCommand } from '../../../shared/container-command'
-import { configFolderRefusal, type MachineSystem } from '../../../shared/remote-os'
+import { configFolderRefusal, resolveRemoteOs, type MachineSystem } from '../../../shared/remote-os'
+import { SSH_HOST_RE, usualPathUserNameProblem } from '../../../shared/remote-names'
 import { mirrorRuntime, type EntryFound, type RuntimeForm } from './container-entry'
 import type { Harness, Where } from './places'
 
@@ -83,12 +84,13 @@ export interface Draft {
   machineAccountPick: string | null
   /** The account the per-launch confirmation was ticked for. */
   ackFor: string | null
+  /** New conversation each time (utils/freshConversation.ts); a plain terminal has none. */
+  alwaysNew: boolean
   multi: boolean
   /** The remembered copy count; undefined = never set. */
   copies: number | undefined
   pinned: boolean
   groupId: string | undefined
-  sectionId: string | undefined
   /** The first harness is switched off when the editor opened (a Terminal config cannot choose Persistent then). */
   firstHarnessOff: boolean
   /** The config opened as a Terminal config on a machine that was already Persistent: it may keep that and leave it. */
@@ -100,6 +102,8 @@ export interface Draft {
 /** What opening a draft reads from outside. */
 export interface OpenInput {
   registry: ModelRegistry
+  /** 2.1.3-beta.44: the registry as the account a harness's new config starts on reads it; absent: `registry`. */
+  registryOf?: (harness: ProviderId) => ModelRegistry
   /** The harness a new config starts on: the one asked for up front (the guided first config) while it can be chosen, else the first that can. */
   firstChoosable: Harness
   /** Settings' Default Working Directory: where a new config's Folder starts. */
@@ -119,7 +123,7 @@ export function openDraft(initial: Partial<TerminalConfig> | undefined, o: OpenI
   const values: Record<string, FormValues> = {}
   for (const id of PROVIDER_IDS) {
     const form = tryGetRendererProvider(id)?.configForm
-    if (form) values[id] = form.read(initial, o.registry)
+    if (form) values[id] = form.read(initial, o.registryOf?.(id) ?? o.registry)
   }
   return {
     harness: initial ? harnessOfConfig(initial) : o.firstChoosable,
@@ -160,11 +164,11 @@ export function openDraft(initial: Partial<TerminalConfig> | undefined, o: OpenI
     accountPick: null,
     machineAccountPick: null,
     ackFor: null,
+    alwaysNew: initial?.alwaysNewConversation === true,
     multi: initial?.allowMultiSpawn === true,
     copies: initial?.multiSpawnCount,
     pinned: initial?.pinned === true,
     groupId: initial?.groupId,
-    sectionId: initial?.sectionId,
     firstHarnessOff: o.firstHarnessOff === true,
     persistStored: !!initial && initial.shellOnly === true && initial.sessionType === 'ssh' && ssh?.detachable !== false,
     was: initial?.sessionType === 'ssh' && ssh ? { host: (ssh.host ?? '').trim(), port: ssh.port, user: (ssh.username ?? '').trim() } : null,
@@ -370,6 +374,15 @@ export function problems(d: Draft, c: RulesCtx): Problem[] {
     out.push({ row: 'field-folder', word: 'Full path needed', title: 'A working directory must be a full path, such as C:\\projects\\app' })
   }
   if (!local && !d.host.trim()) out.push({ row: 'field-machine', word: 'Machine needed', tone: 'danger' })
+  // The host and user name, checked when you save (the start's rules, shared/remote-names.ts). An empty user name is `root`.
+  if (!local && d.host.trim() && !SSH_HOST_RE.test(d.host.trim())) {
+    out.push({ row: 'field-machine', word: 'Host refused', title: 'A host name cannot start with a dash or hold a space.', tone: 'danger' })
+  }
+  if (!local) {
+    const windows = resolveRemoteOs(sshFields(d, c.initial), c.systems ?? []) === 'windows'
+    const why = usualPathUserNameProblem(d.user.trim() || 'root', windows)
+    if (why) out.push({ row: 'field-machine', word: 'User name refused', title: `The user name is refused: ${why}.`, tone: 'danger' })
+  }
   if (!local && d.remotePath.trim()) {
     const r = configFolderRefusal(d.remotePath.trim(), sshFields(d, c.initial), c.systems)
     if (r) out.push({ row: 'field-folder', word: c.systems === null ? 'Checking' : 'Folder refused', title: r })
@@ -499,7 +512,6 @@ export function toConfig(d: Draft, c: SaveCtx): SaveOut {
     shellOnly: terminal,
     terminalOptions,
     groupId: d.groupId,
-    sectionId: d.groupId ? undefined : d.sectionId,
     sshConfig: isSsh ? {
       // The spread keeps what the editor does not set (dockerContainer, containerRef, remoteOs).
       ...prev,
@@ -532,6 +544,8 @@ export function toConfig(d: Draft, c: SaveCtx): SaveOut {
     // The account a start last ran on is the start's to set; carried.
     profileId: initial?.profileId,
     pinned: d.pinned ? true : undefined,
+    // Only true is stored; a plain terminal has no conversation.
+    alwaysNewConversation: d.alwaysNew && d.harness !== 'terminal' ? true : undefined,
   }
 
   return {

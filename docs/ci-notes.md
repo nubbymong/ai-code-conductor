@@ -338,7 +338,15 @@ rounded up; 45 + 46.8 + 213 = 304.8, rounded up). The session restore spec's fif
 choice of some, bound 90 s: 1.5 min) makes the checks 214.5, so 260, 292 and 307 (45 + 214.5 = 259.5, rounded up;
 45 + 3.5 + 29 + 214.5 = 292; 45 + 46.8 + 214.5 = 306.3, rounded up). The start measure (2.1.3-beta.43: one test bound 600 s,
 10 min) makes the checks 224.5, so 270, 302 and 317 (45 + 224.5 = 269.5, rounded up; 45 + 3.5 + 29 + 224.5 = 302;
-45 + 46.8 + 224.5 = 316.3, rounded up).
+45 + 46.8 + 224.5 = 316.3, rounded up). The session restore spec's sixth test (2.1.3-beta.44: a card's Restart and a config
+with New conversation each time, bound 150 s: 2.5 min) makes the checks 227, so 272, 305 and 319 (45 + 227 = 272;
+45 + 3.5 + 29 + 227 = 304.5, rounded up; 45 + 46.8 + 227 = 318.8, rounded up). The account view accessibility check
+(2.1.3-beta.44: one test bound 150 s, 2.5 min: a link in the account view pressed through UI Automation opens in the
+browser once, on a made-up account and a page of the spec's own) makes the checks 229.5, so 275, 307 and 322
+(45 + 229.5 = 274.5, rounded up; 45 + 3.5 + 29 + 229.5 = 307; 45 + 46.8 + 229.5 = 321.3, rounded up). The window
+hears check (2.1.3-beta.44, #816: a start as a user makes it and a page that gets no key, each bound 90 s, and a window
+that never gets one, bound 120 s: 5 min) makes the checks 234.5, so 280, 312 and 327 (45 + 234.5 = 279.5, rounded up;
+45 + 3.5 + 29 + 234.5 = 312; 45 + 46.8 + 234.5 = 326.3, rounded up).
 tests/unit/scripts/snap-e2e-job.test.ts reads these figures from the
 specs.
 
@@ -426,7 +434,7 @@ its presses (about 4 min for `probe`; for `readings` 9 with xclip and
 3 without): 60 and 50 minutes. The crash resume check (2.1.3-beta.38,
 crash recovery phase 3: two tabs resumed, the app killed with SIGKILL,
 each tab offered at the next start and resumed on its own account; two
-tests, agent sessions through the helper off and on, each bound 240 s)
+tests, one with no helper beside the app and one with it, each bound 240 s)
 adds 8: 68 and 58. Never raised to answer a red run. (The 80 and 70 now
 set add RECP3 PR 3's third crash test and the helper's release build.)
 The held readings (2.1.3-beta.38, SMF38: a new leg, not a red run's
@@ -739,8 +747,8 @@ loss can be read against what the runner's own chain was.
 
 The Rust session helper (helper/; ADR-029, ADR-030). The installers carry
 its release build (release.yml builds it, and so do the release/* packaging
-steps above), and the app runs plain terminals through it only when the
-setting is on. This job is NOT a required check and nothing waits on it.
+steps above), and the app runs every terminal on this computer through it
+(from 2.1.3-beta.44; it is no longer a setting). This job is NOT a required check and nothing waits on it.
 It builds and tests the helper on the three OSes it runs on, and uploads
 the Windows build. On Windows it also fails if the release build imports a
 C runtime DLL (scripts/check-pe-imports.mjs). From 2.1.3-beta.30 (plan
@@ -783,3 +791,14 @@ Linux job) and FAILS, saying to commit it. Once it is committed, every build
 and test runs with --locked.
 
 Actions are pinned by commit (threat model 3.10); the comment names the tag.
+
+## plain-terminal-limits: a plain terminal through the session helper, read both ways
+
+A dispatch with `helper` runs it on Windows, macOS and Linux (`tests/live/plain-terminal-limits.live.ts`).
+It builds the helper in release and runs the same programs in a plain terminal the usual way (node-pty
+alone) and through the helper: a key to its echo, a paste of 1 MiB sent in the app's slices, 20,000
+lines at once, a full-screen editor, Ctrl+C in a build and a program that ends at once. It fails when
+the helper loses output or changes an exit code, or a program or shell is not left as expected; never
+for a time. The 20,000 lines are asserted on macOS and Linux; on Windows they are only recorded, as
+its console redraws rather than passing bytes on. The readings, with their spread, are in the job summary and the `plain-terminal-limits-*`
+artifact.

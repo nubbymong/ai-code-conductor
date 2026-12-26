@@ -1,0 +1,77 @@
+{
+  "about": "A collapsed section: its new group comes back collapsed, and so does a group inside it.",
+  "input": {
+    "configs": [
+      {
+        "id": "a",
+        "label": "Config a",
+        "groupId": "g1"
+      },
+      {
+        "id": "l",
+        "label": "Config l",
+        "sectionId": "s1"
+      },
+      {
+        "id": "x",
+        "label": "Config x",
+        "groupId": "gx"
+      }
+    ],
+    "groups": [
+      {
+        "id": "g1",
+        "name": "Api",
+        "sectionId": "s1"
+      },
+      {
+        "id": "gx",
+        "name": "Other"
+      }
+    ],
+    "sections": [
+      {
+        "id": "s1",
+        "name": "Platform",
+        "collapsed": true
+      }
+    ]
+  },
+  "expected": {
+    "configs": [
+      {
+        "id": "a",
+        "label": "Config a",
+        "groupId": "g1"
+      },
+      {
+        "id": "l",
+        "label": "Config l",
+        "sectionId": "s1",
+        "groupId": "section-s1"
+      },
+      {
+        "id": "x",
+        "label": "Config x",
+        "groupId": "gx"
+      }
+    ],
+    "groups": [
+      {
+        "id": "g1",
+        "name": "Api",
+        "sectionId": "s1",
+        "collapsed": true
+      },
+      {
+        "id": "section-s1",
+        "name": "Platform",
+        "collapsed": true
+      },
+      {
+        "id": "gx",
+        "name": "Other"
+      }
+    ]
+  }
+}

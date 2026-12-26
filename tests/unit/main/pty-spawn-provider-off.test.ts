@@ -411,3 +411,73 @@ describe('pty:spawn lets go of the tab\'s conversation before it can refuse a st
     expect(spawnPty).not.toHaveBeenCalled()
   })
 })
+
+// A config's New conversation each time (the spawn option `freshConversation:
+// 'when-started'`): on this computer the door turns it into a new conversation
+// behind every refusal, and lets go of the kept one only once the start has
+// happened. A session the helper kept for the tab is taken over instead.
+describe('pty:spawn lets go of the tab\'s conversation for \'when-started\' only once the start happens', () => {
+  const told: string[] = []
+  it('a refused start tells no keeper: the conversation stays the tab\'s', async () => {
+    const { onFreshStart } = await import('../../../src/main/fresh-conversation')
+    onFreshStart((id) => { told.push(id) })
+    told.length = 0
+    set('off')
+    await expect(spawn({}, SID, { cwd: 'C:/w', freshConversation: 'when-started' })).resolves.toEqual(CLAUDE_OFF)
+    expect(told).toEqual([])
+    expect(spawnPty).not.toHaveBeenCalled()
+  })
+
+  // Letting go is the start's own, where its process runs (pty-manager; launch-bindings-take-over.test.ts), so a
+  // held start that is refused after its wait has let go of nothing.
+  it('a start that goes ahead is one for a new conversation; the door itself lets go of nothing', async () => {
+    told.length = 0
+    await spawn({}, SID, { cwd: 'C:/w', freshConversation: 'when-started' })
+    expect((spawnPty.mock.calls[0] as unknown[])[2]).toMatchObject({ freshConversation: true })
+    expect(told).toEqual([])
+  })
+
+  // A restored tab's start carries the conversation it was saved on, in the folder that ran in.
+  const SAVED = { uuid: '0f8fad5b-d9cb-469f-a165-70867728950e', cwd: 'C:/old-folder' }
+  async function canvasToldOf(freshConversation: true | 'when-started'): Promise<{ told: unknown; launched: Record<string, unknown> }> {
+    const { noteSessionSpawnForCanvas } = await import('../../../src/main/canvas/canvas-session-link')
+    const note = vi.mocked(noteSessionSpawnForCanvas)
+    note.mockClear()
+    spawnPty.mockClear()
+    await spawn({}, SID, { cwd: 'C:/w', resume: SAVED, freshConversation })
+    return { told: note.mock.calls[0]?.[1], launched: (spawnPty.mock.calls[0] as unknown[])[2] as Record<string, unknown> }
+  }
+
+  it('from the door on it is a start for a new conversation: the canvas is told the tab\'s folder and no conversation', async () => {
+    const { told: note, launched } = await canvasToldOf('when-started')
+    expect(note).toMatchObject({ cwd: 'C:/w' })
+    expect((note as { resumeUuid?: string }).resumeUuid).toBeUndefined()
+    expect(launched.freshConversation).toBe(true)
+    expect(launched.resume).toBeUndefined()
+  })
+
+  it('a session the helper kept keeps its saved conversation on the start and on the canvas', async () => {
+    const { setKeptTabSignals } = await import('../../../src/main/sessions/kept-launches')
+    setKeptTabSignals({ restored: () => {}, shown: () => {}, closed: () => {}, waits: (id) => id === SID })
+    try {
+      const { told: note, launched } = await canvasToldOf('when-started')
+      expect(note).toMatchObject({ cwd: SAVED.cwd, resumeUuid: SAVED.uuid })
+      expect(launched.resume).toEqual(SAVED)
+    } finally {
+      setKeptTabSignals(null)
+    }
+  })
+
+  it('a session the helper kept for the tab is taken over: nothing is let go of', async () => {
+    const { setKeptTabSignals } = await import('../../../src/main/sessions/kept-launches')
+    setKeptTabSignals({ restored: () => {}, shown: () => {}, closed: () => {}, waits: (id) => id === SID })
+    try {
+      told.length = 0
+      await spawn({}, SID, { cwd: 'C:/w', freshConversation: 'when-started' })
+      expect(spawnPty).toHaveBeenCalledTimes(1)
+      expect(told).toEqual([])
+    } finally {
+      setKeptTabSignals(null)
+    }
+  })
+})

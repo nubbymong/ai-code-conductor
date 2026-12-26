@@ -64,7 +64,7 @@ describe("a Feature Guide card's summary", () => {
     expect(p.textContent).not.toContain('**')
     // 2.1.3-beta.32 (lane L10): the summary names the machines' VMs and containers too.
     expect(Array.from(p.querySelectorAll('strong')).map((s) => s.textContent)).toEqual([
-      'This computer', 'VMs and containers', 'session helper', 'Plain terminals through the session helper', 'Claude Code and Codex sessions through the session helper',
+      'This computer', 'VMs and containers', 'session helper',
     ])
   })
 

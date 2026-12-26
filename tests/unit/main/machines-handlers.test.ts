@@ -23,7 +23,7 @@ vi.mock('../../../src/main/this-computer-system', () => ({ readThisComputerSyste
 
 const {
   registerMachinesHandlers, defaultMachinesSource, setMachinesSource, getMachinesSource,
-  MACHINES_OFF_SELF_TEST, MACHINES_OFF_END, MACHINES_OFF_REATTACH,
+  MACHINES_NOT_READY_SELF_TEST,
   MACHINES_BAD_ID, MACHINES_NOT_APP,
   MACHINES_STATUS_TIMEOUT_MS, MACHINES_ACTION_TIMEOUT_MS, MACHINES_SELF_TEST_TIMEOUT_MS,
 } = await import('../../../src/main/ipc/machines-handlers')
@@ -74,43 +74,39 @@ afterEach(() => {
 })
 
 describe('the default source', () => {
-  it('says the helper is off and holds nothing; the page\'s own sentence says how to switch it on', async () => {
+  it('says the helper is starting and holds nothing: it is not plugged in yet', async () => {
     const s = await defaultMachinesSource().status()
     expect(s).toEqual({
       id: 'this-computer',
       name: 'This computer',
-      helper: { state: 'off' },
+      helper: { state: 'starting' },
       sessions: [],
     })
-    // No detail: it would only repeat what the page already says for Off.
-    expect(s.helper.detail).toBeUndefined()
   })
 
   it('refuses the self-test, End and Re-attach with a plain sentence each', async () => {
     const src = defaultMachinesSource()
     const test = await src.runSelfTest()
     expect(test.ok).toBe(false)
-    expect(test.detail).toBe('The session helper is off, so there is nothing to test.')
+    expect(test.detail).toBe('The session helper is not ready yet, so there is nothing to test.')
+    expect(MACHINES_NOT_READY_SELF_TEST).toBe(test.detail)
     expect(Number.isFinite(test.at)).toBe(true)
-    expect(await src.endSession('x')).toEqual({ ok: false, message: 'The session helper is off, so it holds no terminal to end.' })
-    expect(await src.reattach('x')).toEqual({ ok: false, message: 'The session helper is off, so it holds no terminal to re-attach.' })
-    expect([MACHINES_OFF_SELF_TEST, MACHINES_OFF_END, MACHINES_OFF_REATTACH]).toEqual([
-      test.detail, 'The session helper is off, so it holds no terminal to end.', 'The session helper is off, so it holds no terminal to re-attach.',
-    ])
+    expect(await src.endSession('x')).toEqual({ ok: false, message: MACHINES_BAD_ID })
+    expect(await src.reattach('x')).toEqual({ ok: false, message: MACHINES_BAD_ID })
   })
 
   it('is what the handlers answer from until another source is plugged in', async () => {
     register(getMachinesSource)
     const s = (await call(IPC.MACHINES_STATUS)) as MachineStatus
-    expect(s.helper.state).toBe('off')
+    expect(s.helper.state).toBe('starting')
     expect(s.sessions).toEqual([])
-    expect(await call(IPC.MACHINES_END_SESSION, HELD)).toEqual({ ok: false, message: MACHINES_OFF_END, messageCode: 'helper-off' })
-    // 2.1.3-beta.32 (plan D57, section 3.4): the self-test while off is its row's Not available, not the action's Helper is off.
-    expect(await call(IPC.MACHINES_SELF_TEST)).toMatchObject({ ok: false, detail: MACHINES_OFF_SELF_TEST, detailCode: 'self-test-not-available' })
+    expect(await call(IPC.MACHINES_END_SESSION, HELD)).toEqual({ ok: false, message: MACHINES_BAD_ID, messageCode: 'not-held' })
+    // 2.1.3-beta.32 (plan D57, section 3.4): the self-test while the helper cannot run it is its row's Not available.
+    expect(await call(IPC.MACHINES_SELF_TEST)).toMatchObject({ ok: false, detail: MACHINES_NOT_READY_SELF_TEST, detailCode: 'self-test-not-available' })
   })
 
   it('uses no em dash in any sentence it shows', () => {
-    for (const sentence of [MACHINES_OFF_SELF_TEST, MACHINES_OFF_END, MACHINES_OFF_REATTACH, MACHINES_NO_ANSWER, MACHINES_BAD_ID, MACHINES_NOT_APP]) {
+    for (const sentence of [MACHINES_NOT_READY_SELF_TEST, MACHINES_NO_ANSWER, MACHINES_BAD_ID, MACHINES_NOT_APP]) {
       expect(sentence).not.toMatch(/—/)
     }
   })
@@ -152,7 +148,7 @@ describe('registerMachinesHandlers', () => {
 
   it('reads the source on every call, so a later setMachinesSource shows at once', async () => {
     register(getMachinesSource)
-    expect(((await call(IPC.MACHINES_STATUS)) as MachineStatus).helper.state).toBe('off')
+    expect(((await call(IPC.MACHINES_STATUS)) as MachineStatus).helper.state).toBe('starting')
     setMachinesSource(fakeSource())
     expect(((await call(IPC.MACHINES_STATUS)) as MachineStatus).helper.state).toBe('ready')
     expect(getMachinesSource()).not.toBe(undefined)

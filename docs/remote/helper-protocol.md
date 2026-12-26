@@ -62,8 +62,10 @@ probe (ADR) must confirm. R5 fixtures fix field types, lengths and refusals.
   `src/main/remote-helper/scripts.ts`; the script's own `case` judges every name
   before anything is made or moved, `bad-plugin-name`). Each folder is made 0700
   and checked private one by one (`plugin-folder-not-private`), each file moved
-  with `mv -f` over the one a Restart of the tab left, and nothing is deleted:
-  the plugin folder goes with the session's folder, by `unsession` or `sweep`.
+  with `mv -f` over the one a Restart of the tab left. A skill file an earlier
+  start of the tab placed there and this one is not given is removed, and
+  nothing else is deleted: the plugin folder goes with the session's folder, by
+  `unsession` or `sweep`.
   A name whose file is not a plain file of the session folder
   (`plugin-file-missing`), a folder where a file goes (`file-is-a-folder`) and a
   session folder that is not there or not private (`no-session-folder`,
@@ -83,6 +85,48 @@ probe (ADR) must confirm. R5 fixtures fix field types, lengths and refusals.
   `oauthAccount.emailAddress`); its one string is the tab's account label
   after the app's display gate, and a read with no answer leaves the tab
   with no label and never fails the start.
+- **Skills in a CLI's own folder** (2.1.3-beta.44, the fixed `homeskills`
+  script). A CLI that lists skills only from its own folder in the home
+  (Codex: `.codex`) is given the app's skills there, at each launch of its tab,
+  after `files`. Its two values besides the session's own are that folder's
+  name (`CLI_HOME_RE`) and the comma list of the skill files to place, among
+  the session's files (`sk-canvas.md`, `sk-plan.md`, `sk-vision.md`), or `-`
+  for none (`SKILL_FILES_RE`). Each named file goes to
+  `skills/<name>/SKILL.md` there, beside the mark file
+  `.ai-code-conductor-skill` (the session's `sk-mark`), and a folder carrying
+  the mark whose skill is not named is taken away. It writes only a folder it
+  makes itself or one that carries the mark: a folder of that name without the
+  mark (`own skill`), a link at one (`linked skill`), and a linked CLI or
+  skills folder (`skills linked`) are left as they are and said, and a folder
+  of the app's that could not be removed says `left skill`. Taking away removes
+  the skill file, then the mark, then the folder only if that left it empty.
+  With `-` the script takes away only and needs neither the app's folder nor a
+  session: it runs that way at a launch with the CLI's skills switched off,
+  after the removal script at a machine's Remove, at a Check while that CLI is
+  off in the app, and in a container before its removal script. A Windows host
+  runs the script's twin by the same rules, a junction told from its own
+  attributes.
+- **MCP servers at an account change** (2.1.3-beta.44, the fixed
+  `carryservers` script). For a CLI that keeps MCP servers in each sign-in's
+  own settings file (Claude Code: `.claude.json`), it runs before a tab's
+  program starts on another sign-in than the one it last ran on there; not for
+  a start that only attaches, a sign-in tab or a tab in a container. Its values
+  besides the device's ids are the sign-in it comes from and the one it goes to
+  (`ACCOUNT_SOURCE_RE`: a profile id, or `-`, the machine's own) and the
+  settings file's name (`PLAIN_NAME_RE`); it is given the folder the next start
+  runs in as well. It reads two files of that name, one for each sign-in: the
+  machine's own is in the home folder, an account's in its folder under
+  `~/.aicc/accounts/`, marked this install's. To the file of the sign-in the
+  tab goes to it adds what that one lacks by name: the servers of the top level
+  and of the start folder's entry, and that folder's approvals of its own
+  server file. Nothing there is replaced, another folder's entry is left alone
+  and the app's own old entries are not carried. It prints words and the
+  servers' names (hex of each name's JSON string), never an entry. The new file
+  is staged beside the target and moved over it only while the target is as it
+  was read (`carried changed` when it is not). A link or a folder at the target,
+  a file over 4 MiB or one that is not JSON is left as it is, and a carry that
+  could not be made stops no start. A Windows host runs the script's twin by
+  the same rules.
 - **Accounts signed in on the machine** (2.1.3-beta.20 section 3, Sign in
   on this machine). Each account of the app signed in there has a folder of
   its own, `~/.aicc/accounts/<profile id>/` (0700; beside the device
@@ -94,9 +138,9 @@ probe (ADR) must confirm. R5 fixtures fix field types, lengths and refusals.
   signed in on the same host login) is that computer's: `accounts` names it
   `AICC-FIELD <nonce> <profile id> elsewhere` and reads nothing of it, and
   `account` and `signout` refuse it (`account-folder-elsewhere`), but for
-  `account adopt`, the user's own choice on the machine's card for a folder
-  of one of this computer's accounts (its own from an earlier install whose
-  id was lost), which rewrites only its marker. A folder with the marker of
+  `account adopt`, the user's own choice in the account's Machines row on the
+  Accounts page for a folder of one of this computer's accounts (its own from
+  an earlier install whose id was lost), which rewrites only its marker. A folder with the marker of
   the 2.1.3-beta.20 builds before the install id was in it (`aicc-account 1
   <profile id>`) is read after `AICC-FIELD <nonce> <profile id> old`; one
   whose profile id the app names (one of its accounts) is this computer's,
@@ -236,12 +280,18 @@ character, white space at either end, a dash first or right after a space,
 more than one backslash or one at either end, `@` first, a name of dots
 alone, or a character Windows forbids in one (`" / [ ] : ; | = , + * ? < >`).
 The ssh on this computer refuses more when the user is named on its command
-line, as the app names it (`ssh-exec.ts` `sshUserProblem`, by its `ssh -V`):
-an apostrophe, a backtick, `&`, `(`, `)`, `{` or `}` under OpenSSH 9.6 and
-later and the earlier builds with the same fix (the 9.5p2 Windows ships among
-them), and a backslash or a `$` under 10.6 and later (a domain account is
-then written `user@domain`). Add and Check say so before connecting, and a
-tab starts nothing and says the reason. The target (name, address or
+line: an apostrophe, a backtick, `&`, `(`, `)`, `{` or `}` under OpenSSH 9.6
+and later and the earlier builds with the same fix (the 9.5p2 Windows ships
+among them), and a backslash or a `$` under 10.6 and later. For such a name
+only, the app writes a configuration file of its own for that one ssh (`Host
+<target>`, `User "<name>"`, then `Host *` with an `Include` of the user's own
+and the system's file) and gives it with `-F`, with no `-l`; the file is in a
+folder of its own that only the user can read, and is removed when the machine
+answers or ssh ends (`ssh-user-file.ts`). What the file may hold is an allowed
+list, so a `%` or a `${` refuses the name, and OpenSSH 10.0, which checks the
+file's name too, refuses it (`ssh-exec.ts` `sshUserProblem`, by `ssh -V`); Add
+and Check say so before connecting. Every other name goes after `-l`. The
+target (name, address or
 config alias) `^[A-Za-z0-9][A-Za-z0-9._:-]{0,252}$`,
 the port 1 to 65535; a value that breaks its pattern stops before ssh starts.
 
@@ -1813,11 +1863,16 @@ is the next-to-last two.
   a new exec attaches to it again. The app counts the tabs it holds in a
   container, so a second tab places nothing.
 - **Removal.** When the last tab in a container ends, the app waits for its
-  holder to be gone (`list` shows none, up to 20 seconds), then runs the
-  removal script, so nothing of the app stays in a container between sessions.
-  A container stopped or silent at that moment is named as left, and swept
-  (the same `list`, then removal) at the next start in it, at a machine's
-  Check, and at its Remove.
+  holder to be gone (`list` shows none, up to 20 seconds), then runs
+  `homeskills` with `-` for each CLI folder the app places skills in (the
+  marked skill folders in the container's home go; what stays is logged and
+  holds nothing up) and then the removal script, so nothing of the app stays in
+  a container between sessions. A container stopped or silent at that moment is
+  named as left. A container that runs has the same done, after its `list` shows
+  no session, at a machine's Check, at its Remove, and at the end of the next
+  session in it. A container that shares the home folder of the machine's user
+  shares these skill folders too, and the next Codex start on the machine puts
+  them back.
 - **sudo.** The saved sudo password is the container engine's alone: read by
   the machine's shell and handed to its sudo from the first line of the exec's
   input, never in a command line, a saved record, a log line, or the container.
@@ -1927,7 +1982,10 @@ handle list that names only its standard error pipe, and on macOS and Linux it
 closes every descriptor from 3 up as it starts. `--hook-port` (from helper
 0.6.0, ADR-061), given only for a session on the app's own computer, lets the
 holder open the tool events port when asked (below), and `--detach` passes it
-on; without it the holder opens no port.
+on; without it the holder opens no port. `--announce` (from 2.1.3-beta.44),
+which `--detach` gives the holder it starts, has the holder write the line
+`AICC-READY` on stderr once its record is written, so `--detach` waits for
+that line rather than for its next look at the record.
 
 The holder runs in a new session (Unix `setsid`). On Windows it runs as a
 detached process outside the app's job when that job lets a process leave it;
@@ -2225,10 +2283,8 @@ the hello proves it: the app connects, and the hello must carry the record's
 exit recorded first is never written over, and each write of `attached` says
 what is true at that moment.
 
-The helper never removes the store's lock file, `<store>/.lock`; from
-2.1.3-beta.19 the app removes it, with the store, at a start with both helper
-settings off when the store holds nothing else (below). It is held with the
-OS's own file lock while a holder checks for a live holder of its session and
+The helper never removes the store's lock file, `<store>/.lock`; it is held
+with the OS's own file lock while a holder checks for a live holder of its session and
 writes its record, while list mode removes a stale record, and while a holder
 removes its own. So of two holders started for one session at the same moment
 one finds the other's record and live endpoint and exits, and list mode never
@@ -2270,16 +2326,9 @@ rule either: a crashed holder's socket there is refused or missing, and both
 are stale. A missing store lists nothing and is not made. An until-ended
 holder's record is listed with its `lifetime`.
 The app uses list mode at start-up, to attach every held terminal again, and
-for the Machines page. From 2.1.3-beta.15 it also runs it once at a start with
-both helper settings off, no running mark and no agent record, when the
-helper's per-user folder holds a version or staging folder: from the install
-folder (a one-shot run, so no copy is made), and every version folder no
-listed record's `helper` names goes, with the staging folders; a listing that
-fails or does not read removes nothing. From 2.1.3-beta.19 that start also runs
-when the per-user folder holds an empty kept folder or a store holding no more
-than its lock, and, when the listing names no holder and no running mark is
-there, it removes those two and then the per-user folder if it is then empty;
-a record, a link or any other entry in either keeps both.
+for the Machines page. From 2.1.3-beta.44 the helper is always on: every
+start copies it, and once it is up removes every other version folder whose
+version no listed or held record's `helper` names.
 
 **Reading one field (from 2.1.3-beta.19).** `aicc-helper field --file <path
 under home> --key <dotted key>` (macOS and Linux; on Windows it prints
@@ -2333,7 +2382,10 @@ after `health`, last (the usage read, below), and from helper 0.5.0
 (2.1.3-beta.42) the same with `limits` after `usage`, last (the limits read,
 below), and from helper 0.6.0 (2.1.3-beta.43) the same with `hook-http` after
 `limits` (the tool events port, below), and from helper 0.6.0 too the same
-with `reading` after `hook-http`, last (the limits reading, below),
+with `reading` after `hook-http` (the limits reading, below), and from helper
+0.7.0 (2.1.3-beta.44) the same with `conversation` after `reading` (the
+conversation files, below), and from 2.1.3-beta.44 the same with `usual-end`
+after `conversation`, last (the usual end, below),
 `session.state` is `new` before a launch and `live`
 after. `app` is only offered: it says the holder takes `appPid` in a
 launch and in an attach (below), and an ack of it allows nothing more.
@@ -2355,7 +2407,9 @@ asker's own, and `inbox`, beside `local`, the session's inbox, and `health`,
 with or without `local`, the holder's report, and `usage`, with or without
 `local`, the usage read, and `limits`, with or without `local`, the limits
 read, and `hook-http`, beside `local`, the tool events port, and `reading`,
-beside `local`, the limits reading (all below). A
+beside `local`, the limits reading, and `conversation`, beside `local`, the
+session's conversation files (all below). `usual-end` is only offered: it
+says the holder takes `usualEnd` in a launch, and the app need not ack it. A
 first frame that is raw, or JSON off channel 0, gets `bad-frame`; another type
 `unknown-type`, another version `proto-mismatch`, anything else `bad-field`;
 then the holder closes the connection. With no `hello.ack` in 10 s it sends
@@ -2387,16 +2441,16 @@ the last column of section 8's table):
 | `timeout` | yes: no `hello.ack` in 10 s, or no frame in 60 s |
 | `bad-field` | yes for the first frame; otherwise no, within the budget of 20 in 60 s |
 | `too-large` | no, within that budget |
-| `busy` | yes when 16 connections are served already, the connection fell 256 chunks behind, or no thread could be started to carry its live output; no for typed input not taken, a second launch, a limits reading while one runs (from helper 0.6.0), a ninth tool stream, a second picture while one is being sent, a sudo ask past the four open (from 2.1.3-beta.26), or a put of a new key into a full inbox (from 2.1.3-beta.31) |
+| `busy` | yes when 16 connections are served already, the connection fell 256 chunks behind, or no thread could be started to carry its live output; no for typed input not taken, a second launch, a limits reading while one runs (from helper 0.6.0), a ninth tool stream, a second picture while one is being sent, a sudo ask past the four open (from 2.1.3-beta.26), a put of a new key into a full inbox (from 2.1.3-beta.31), or a second conversation list or read while one runs (from helper 0.7.0) |
 | `not-found`, `not-connected`, `io`, `declined` (from 2.1.3-beta.26, to an asker) | no |
 
 | Type | Reply | Fields and rules |
 | --- | --- | --- |
-| `term.launch` | `term.launched` `{re, pid}`, and `wayland` for a launch that asked for it (from 2.1.3-beta.25) | `{id, argv, cwd, env, cols, rows}`, `hookKinds` if wanted (from 2.1.3-beta.18), `appPid` if wanted (from 2.1.3-beta.24), on Windows `line` and `conpty` if wanted, on Linux `wayland` if wanted (from 2.1.3-beta.25), and `inbox` if wanted (from 2.1.3-beta.31), and `reading` if wanted (from helper 0.6.0; the limits reading) (below); once per holder, then `busy`; a program that does not start gets `io`, and a later launch may try again; while the session is ending, `not-found` |
+| `term.launch` | `term.launched` `{re, pid}`, and `wayland` for a launch that asked for it (from 2.1.3-beta.25) | `{id, argv, cwd, env, cols, rows}`, `hookKinds` if wanted (from 2.1.3-beta.18), `appPid` if wanted (from 2.1.3-beta.24), on Windows `line` and `conpty` if wanted, on Linux `wayland` if wanted (from 2.1.3-beta.25), `inbox` if wanted (from 2.1.3-beta.31), `reading` if wanted (from helper 0.6.0; the limits reading), `conversation` if wanted (from helper 0.7.0), and `usualEnd` if wanted (from 2.1.3-beta.44; the usual end) (below); once per holder, then `busy`; a program that does not start gets `io`, and a later launch may try again; while the session is ending, `not-found` |
 | `term.attach` | `term.attached` `{re, from, ring_start, ring_end, truncated, running, code?}` | `{id, from}`, `appPid` if wanted (from 2.1.3-beta.24, below); then the output from `from` on channel 1, then live output; before a launch, or while the session is ending, `not-found` |
 | `term.resize` | `term.resized` `{re}` | `{id, cols, rows}`; only the attached connection, else `not-connected` |
 | `term.detach` | `term.detached` `{re}` | `{id}`; only the attached connection, else `not-connected`; the holder then closes the connection and the session keeps running |
-| `term.end` | `term.ended` `{re, code?}` | `{id}`; ends the session's whole process tree, removes the record and the endpoint, and the holder exits; a `term.end` from another connection while the session is ending gets its own `term.ended`; from 2.1.3-beta.42 the record is removed before any `term.ended` or `term.exit` is sent, waiting for the store's lock up to 5 s and then removing it without the lock |
+| `term.end` | `term.ended` `{re, code?}` | `{id}`; ends the session's whole process tree (a launch with `usualEnd`: the usual end, below; `code` is then left out if the program still runs), removes the record and the endpoint, and the holder exits; a `term.end` from another connection while the session is ending gets its own `term.ended`; from 2.1.3-beta.42 the record is removed before any `term.ended` or `term.exit` is sent, waiting for the store's lock up to 5 s and then removing it without the lock |
 | `term.exit` | none | `{code}`, from the holder to the attached connection, once: after the program's last output, and also when another connection ended the session, which then closes this one |
 | `hook.event` | `hook.taken` `{re, seq, offer?}` | `{id, kind, payload, spent?}`; only on a connection that acked `hooks`, attached or not; while the session is ending, `not-found` (hook events, below); `spent` and `offer` from 2.1.3-beta.31 (hook events and the session's inbox, below) |
 | `event` | none | `{seq, kind, payload, lost?, spent?, held?, refused?}`, from the holder to the attached connection, only if that connection acked `hooks`; the last three from 2.1.3-beta.31, only if it acked `inbox` too (hook events, below) |
@@ -2422,6 +2476,8 @@ the last column of section 8's table):
 | `limits.read` | `limits.report` `{re, now, copy, account}` | from helper 0.5.0, `limits` (the limits read, below): `{id, file}`; on any connection that acked `limits`, with or without `local`, attached or not, before a launch and after; read-only |
 | `hook.listen` | `hook.listening` `{re, port, token}` | from helper 0.6.0, `hook-http` (the tool events port, below): `{id}`; only on a connection that acked `hook-http` beside `local`, in a holder started with `--hook-port`, once, before the launch |
 | `reading.run` | `reading.done` `{re, code}` | from helper 0.6.0, `reading` (the limits reading, below): `{id}`; only on a connection that acked `reading` beside `local`; one at a time, else `busy`; with none declared, before a launch, while launching or ending, or once the program has exited, `not-found`; a program that does not start, `io` |
+| `conversation.list` | `conversation.listing` `{re, gen, cut, entries}` | from helper 0.7.0, `conversation` (the conversation files, below): `{id}`; only on a connection that acked `conversation` beside `local`, attached or not; one list or read at a time per session, else `busy` |
+| `conversation.read` | raw frames on channel 3, then `conversation.chunk` `{re, gen, n, from, len, size}` | from helper 0.7.0, `conversation`: `{id, gen, n, from, max}`; as `conversation.list`; an entry that is not the newest list's, or no longer that file, `not-found` |
 
 Ids are even, as in section 9, and at most 2^53 - 1. Every message has exactly
 its fields; `code` is present only once the program has exited. The tool
@@ -2434,7 +2490,9 @@ stream messages carry no id: a refusal of one has no `re`.
   is added, except `TERM=xterm-256color` on macOS and Linux when `env` has no
   `TERM`. It has at most 1024 entries; a name is 1 to 255 characters with no
   `=` or NUL character, a value at most 32767 characters with no NUL
-  character, and two names that differ only in case are refused on every OS.
+  character. On Windows, where a name is read without case, two names that
+  differ only in case are refused; on macOS and Linux they are two variables
+  (from 2.1.3-beta.44; an earlier holder refuses them on every OS).
   `cols` and `rows` are whole numbers from 1 to 1000.
 - **Launch on Windows: `line` and `conpty`.** A launch may carry two more
   fields, on Windows only; on macOS and Linux either is `bad-field`, and a
@@ -2614,6 +2672,19 @@ stream messages carry no id: a refusal of one has no `re`.
   to reach it. The holder stays, so the app can read the last output and the
   exit code: it waits up to 2 s for the output that is still coming before it
   reports the exit.
+- **The usual end (capability `usual-end`, from 2.1.3-beta.44).** A launch with
+  `usualEnd: true` (the only value; otherwise the field is left out) is a plain
+  terminal's. It ends as the app's own terminal would without the helper, not
+  by the tree rule above. On Windows the job ends nothing when it closes and
+  lets a process leave it; ending closes the pseudoconsole, which ends what is
+  attached to that console, and a process with a window or a console of its
+  own runs on. The console is closed when the program exits on its own too, so
+  a process still attached to it ends then. On macOS and Linux ending sends
+  hangup to the first process only, as a closed terminal does, and no kill: a
+  process kept from a hangup (`nohup`), or in another session, runs on. A
+  holder that is itself ended takes what a closed terminal would: on Windows
+  what is attached to its console, on macOS and Linux what the system's
+  hangup reaches.
 - **The away clock.** With no connection attached, the holder ends its session
   after `away` seconds, counted from its start, from each detach and from each
   attached connection that drops. An attach stops the clock. The clock and an
@@ -2659,7 +2730,8 @@ of section 8 (R7) is a separate capability that also carries
 holder instead of the hooks gateway. A holder from 2.1.3-beta.8 offers `hooks`
 in its hello. The app acks `["core","local","hooks"]` only on the connections
 of a Claude Code session, or (from 2.1.3-beta.18) a Codex session, it started
-through the holder (the agent sessions' setting, off by default), and only
+through the holder (on this computer, every such session it holds, from
+2.1.3-beta.44), and only
 when the hello offers `hooks`; every other connection acks `["core","local"]`
 and is never sent a hook event. For such a Claude Code session, while the
 hooks gateway is on and listening, the app switches the session's settings
@@ -3007,8 +3079,7 @@ through its holder to the app, so the Conductor tools no longer depend on a
 port of one app run. These are the three messages section 8 names for R8, on
 a holder's own endpoint. A holder from 2.1.3-beta.10 offers `mcp` in its
 hello. From 2.1.3-beta.11 the app acks it and names the relay to a held
-session's CLI, behind the agent sessions' setting ("What the app wires",
-below). The holder only numbers a stream
+session's CLI ("What the app wires", below). The holder only numbers a stream
 and passes its messages on: it reads no message, and runs, opens and writes
 nothing for one. Fixtures: the `mcp` part of `helper/fixtures/local.json`, and
 for kept streams (capability `away`, from 2.1.3-beta.12, the tool half of
@@ -3099,8 +3170,9 @@ protocol change 9) its `away` part.
   acked `away`, which is kept (below); it is not told itself, and no tool
   message follows its last word, as no hook event does. A holder that ends
   tells no one: each relay reads the end of its connection.
-- **What the app wires (2.1.3-beta.11).** With the agent sessions' setting
-  on (it is off by default), each connection of a held agent session acks
+- **What the app wires (2.1.3-beta.11).** Each connection of a held agent
+  session (on this computer, from 2.1.3-beta.44, every one the helper can
+  hold) acks
   `mcp`, and the session's CLI is given the relay as its `conductor` tool
   server: the helper copy's path, then `mcp --store <folder> --session
   <sid>`. A Claude Code session's per-session MCP config file is switched to
@@ -3723,7 +3795,12 @@ last until `usage` (helper 0.4.0). The `usage` capability (helper 0.4.0,
 2.1.3-beta.36) is new and only offered, last: a connection from before it acks
 none and never asks. `usage.read` and `usage.report` are frozen with it,
 field for field and in order (the usage read's table, below); a new field
-needs a new capability.
+needs a new capability. `limits`, `hook-http` and `reading` came after it,
+each new and only offered. The `conversation` capability (helper 0.7.0,
+2.1.3-beta.44) is new and only offered, last: a connection from before it acks
+none and never asks. `conversation.list`, `conversation.listing`,
+`conversation.read`, `conversation.chunk`, channel 3 and the launch's
+`conversation` field are frozen with it (the conversation files, below).
 
 **Sudo asks (capability `sudo`, from 2.1.3-beta.26).** A
 holder offers `sudo` last (from 2.1.3-beta.31, before `inbox`). A
@@ -4094,6 +4171,79 @@ of its output.
 Code: `helper/src/reading.rs`, `helper/src/serve.rs`, `helper/src/request.rs`;
 tests: `helper/tests/reading.rs`. The app's side: the provider package's
 `limitsReading` and `src/main/remote-helper/machine-limits.ts`.
+
+**The conversation files (capability `conversation`, from helper 0.7.0,
+2.1.3-beta.44).** A holder offers `conversation` on every system. A
+connection that acks it beside `local` may list and read the conversation
+files of its own session; no helper mode acks it, and a connection that did not
+gets `unknown-type` and a close. A holder from before 0.7.0 does not offer it
+and refuses a launch that has a `conversation` field (`bad-field`), so the app
+sends the field and asks only where the hello offers it. A path is never sent
+in a request and never answered, in an error text either.
+
+- **The launch's word.** `term.launch` may carry `conversation`, on every
+  system: `{named, beside, firstLine}`. `named` is 1 to 4 names of hook event
+  members, none twice, each 1 to 64 of `a` to `z` and `_`; the first names the
+  conversation's own file. `beside`, `true` or left out: the folder of the same
+  name beside each named file counts. `firstLine`, `{type, id}` or left out:
+  `type` a name by the same rule and `id` 1 to 4 such names joined by dots.
+  Anything else is `bad-field`. The word says what the session's assistant
+  does: the holder knows no assistant by name. With no word nothing of an event
+  is read or kept.
+- **What can be named.** Only what this session's own events say, whichever way
+  an event came (the hook mode or the tool events port), noted where the holder
+  keeps an event: the string at each `named` member that is an absolute path of
+  plain parts ending in `.jsonl` (on Windows a drive path: no share, device or
+  reserved name), at most 4096 bytes and no control character. The holder keeps
+  512 names: past that the oldest that is not a conversation's own goes, and a
+  conversation's own only when nothing else is left. The event's `session_id`,
+  when a UUID, is the file's conversation id; an `agent_id` on the event makes
+  the file an agent's, unless it was already named as the conversation's own.
+- **What is listed.** A regular file of the user's own that is no link, pipe or
+  device (on Windows no reparse point, and the owner is not read): each named
+  file; with `beside`, each `.jsonl` file of the folder of the same name
+  (the file's path without `.jsonl`), 4 levels down, no linked folder entered;
+  with `firstLine`, each `.jsonl` file of a named file's own folder whose first
+  line is a JSON object of that `type` whose `id` member is a conversation id
+  that the events of that folder's files gave (a first line not yet whole, or
+  over 256 KiB, names none). A list looks at 8192 directory entries at most.
+  The folders above a named file may be links.
+- **`conversation.list`** `{t, id}` is answered `conversation.listing`
+  `{t, re, gen, cut, entries}`: `gen` is one more for each list; `cut` is true
+  when more than 512 files were found or the walk stopped at its bound; each
+  entry is `{n, kind, size, time, id}`: `n` the file's number; `kind`
+  `conversation`, `agent` or `beside`; `size` in bytes; `time` its last change
+  in milliseconds since 1970; `id`, only where an event gave one. The named
+  files come first, the others newest first. A file keeps its number while it
+  stays the same file under the same name and the holder remembers it: it
+  remembers the numbers of the 2048 files it listed last, those of the newest
+  list always among them.
+- **`conversation.read`** `{t, id, gen, n, from, max}`: entry `n` of list
+  `gen`, which must be the newest list; `gen` and `n` from 1, `from` from 0,
+  `max` 1 to 1048576, anything else `bad-field`. An entry of no such list, or a
+  file that is no longer the one listed (replaced, removed, a link, another
+  user's), is `not-found`. The bytes from `from` come as raw frames on channel 3
+  (from the holder only), at most 64 KiB each, then `conversation.chunk`
+  `{t, re, gen, n, from, len, size}`: `len` the bytes sent, 0 past the end;
+  `size` the file's length after them. A file that could not be read ends with
+  `error` `io`.
+- **One at a time.** One list or read runs for a session; another asked
+  meanwhile is `busy`. It runs on a thread of its own that ends with it, a read
+  holds one 64 KiB buffer, and terminal output being written to the same
+  connection goes first (a frame of a read waits for it up to 50 ms). Nothing
+  runs or is kept at rest but the names, the numbers and what first lines said.
+
+The app takes a read's bytes only up to what it asked: more, an empty piece (the
+holder never sends one), or any with no read open, end the connection. Code: `helper/src/conversation.rs`,
+`helper/src/serve.rs`; tests: `helper/tests/conversation.rs`,
+`helper/tests/hook_http.rs`, the cases in `helper/src/conversation.rs`,
+`tests/unit/main/helper-conversation-files.test.ts`, and on real machines
+`tests/live/conversation-files.ts`. The app's two calls are
+`listConversation` and `readConversation` in
+`src/main/session-helper/connection.ts`. From 2.1.3-beta.44 the app asks them for a
+tab's conversation on a machine (`src/main/logging/machine-conversations.ts`): at a
+turn's end, a sub-agent's end and once its connection is up after a start or an attach, from the byte its copy
+has, one answer at a time for a machine.
 
 **The session's picture (capability `picture`, from helper 0.5.0; lane
 MACP41, issue #813; ADR-032 amended).** One request for every system:

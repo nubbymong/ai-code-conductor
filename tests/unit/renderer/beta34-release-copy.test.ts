@@ -150,12 +150,10 @@ describe('the Feature Guide and what Ask Conductor knows (beta.34)', () => {
 
   it('the known issues give each live workaround', () => {
     const k = section('known-issues')
-    // (a) the list is one machine's accounts
-    expect(k).toContain('Switch account lists only the accounts signed in on the tab\'s machine')
-    expect(k).toContain('Workaround: press Other accounts, at the end of the list (or the account on the status line): it lists every account, and Sign in beside one signs it in on that machine.')
-    // (b) Sign in leaves the dialog open
-    expect(k).toContain('Pressing Sign in in the Other accounts dialog leaves the dialog open over the tab')
-    expect(k).toContain('Workaround: close the dialog to reach the sign-in prompt in the tab')
+    // (a) and (b) 2.1.3-beta.44: Switch account is one list of every account, and it closes on Sign in, so
+    // the entries about the one machine's list and about the dialog that stayed open are gone.
+    expect(k).not.toContain('Switch account lists only the accounts signed in on the tab\'s machine')
+    expect(k).not.toContain('Other accounts')
     // (c) 2.1.3-beta.39 (lane LEG39, PR 5): no tab takes the usual SSH path, so the entry about one closed at its password prompt is gone.
     expect(k).not.toContain('Closing an SSH tab on the usual SSH path')
   })
@@ -277,9 +275,10 @@ describe('the cards, the onboarding pages, the README and the user guide (beta.3
     expect(s.withoutClaude!.bullets).toEqual((s.bullets ?? []).filter((b) => !b.includes('2.1.337')))
   })
 
-  it('the Tokenomics card counts this computer only', () => {
+  // 2.1.3-beta.44 (UNI44 PR 4): the tabs on the machines the user added are counted too, so these three say so.
+  it('the Tokenomics card counts this computer and the tabs on the machines added', () => {
     const s = trainingSteps.find((x) => x.id === 'tokenomics')!
-    expect(flat(s.summary)).toContain('cost you on this computer, as its header says (**This computer**)')
+    expect(flat(s.summary)).toContain('cost you on this computer and in tabs on your machines, as its header says (**This computer**, or **This computer and machines**)')
     expect(flat(s.summary)).not.toContain('across every session')
     expect(flat((s.bullets ?? []).join('\n'))).toContain('sessions on this computer')
   })
@@ -318,9 +317,9 @@ describe('the cards, the onboarding pages, the README and the user guide (beta.3
     expect(tipText('tip.memory-visualiser')).toContain('one tree')
   })
 
-  it('the README says Tokenomics counts this computer only, and no longer says SSH sessions read Not recorded', () => {
+  it('the README says what Tokenomics counts, and no longer says SSH sessions read Not recorded', () => {
     const r = read('README.md')
-    expect(r).toContain('Tokenomics counts this computer only, as its header says (*This computer*)')
+    expect(r).toContain('Tokenomics counts this computer and the Claude Code and Codex tabs on the machines you added, as its header says (*This computer*, or *This computer and machines*)')
     expect(r).toContain('older usage and sessions with no account profile read *Not recorded*')
     expect(r).not.toContain('older usage, SSH sessions and sessions with no account profile read *Not recorded*')
   })
@@ -338,14 +337,14 @@ describe('the cards, the onboarding pages, the README and the user guide (beta.3
     expect(raw).toContain('docs/screenshots/shot-sidebar.png')
   })
 
-  it('the user guide says the one Restart, the freeze record, /rename and that Tokenomics counts this computer only', () => {
+  it('the user guide says the one Restart, the freeze record, /rename and what Tokenomics counts', () => {
     const g = read('docs/USER_GUIDE.md')
     expect(g).toContain('**Restart**, at the right of every session\'s status line, ends Claude Code or')
     expect(g).toContain('**Tell session** asks a busy session to stop its background agents and commands, then write a resume prompt')
     expect(g).toContain('**Freezes.** The app records each freeze')
     expect(g).toContain('**A server that could not start** says why')
     expect(g).toContain('**`/rename`** in Claude Code: the tab takes the new name too')
-    expect(g).toContain('Tokenomics counts this computer only, as its header says (*This computer*)')
+    expect(g).toContain('Tokenomics counts this computer and the Claude Code and Codex tabs on the machines you added, as its header says (*This computer*, or *This computer and machines*)')
     expect(g).toContain('Older usage, sessions run outside the app and sessions with no account profile read *Not recorded*')
     expect(g).not.toContain('Older usage, SSH sessions, sessions run outside the app')
   })

@@ -10,6 +10,7 @@
  *                   an ability, Image paste or Connect, only while the machine answers; No idle sleep either way)
  *   already         a name in Works, where the machine's own record says it works (no row, ever)
  *   failure-words   a name in Works while the machine answers; its failure's words are the built ones
+ *   asks            a row on a Mac whose macOS asks first, until a picture has shown there
  *   wait, never, none   never drawn
  * A reading that was NOT READ draws nothing at all: no row, no name, no count.
  *
@@ -23,24 +24,25 @@ import type { RemoteMachineView } from './remote-machines'
 import { MACHINE_REFUSAL_PLACES, MACHINE_SETUP_WORDS, sleepTimeText, type SetupNeedId, type SetupPlaceWords, type SetupWords } from './machine-reason-words'
 import type { PasteNotPastedReason } from './clipboard-paste'
 import type { ReachState, SignInMissed } from './machine-reach'
-import { SLEEP_SECONDS_MAX, readSetup, setupReadingsOf, setupStateOf, type MachineSetup, type SetupReading } from './machine-setup'
+import { SLEEP_SECONDS_MAX, macAsksFirst, readSetup, setupReadingsOf, setupStateOf, type MachineSetup, type SetupReading } from './machine-setup'
 
 export type SetupSystem = 'mac' | 'windows' | 'linux'
 
-/** What main sends of a machine's readings: its system, its own system's readings and the time beside a missing sleep. */
-export type MachineSetupView = MachineSetup & { system: SetupSystem }
+/** What main sends of a machine's readings: its system, its own system's readings and the time beside a missing sleep.
+ *  `asksFirst`: a Mac whose macOS asks, on its own screen, before the first paste. */
+export type MachineSetupView = MachineSetup & { system: SetupSystem; asksFirst?: true }
 
 const SYSTEMS: Readonly<Record<string, SetupSystem>> = Object.freeze({ Darwin: 'mac', Windows: 'windows', Linux: 'linux' })
 
 /** The view of a record's field (main side): none where the record has none, or its system has no readings. */
-export function setupViewOf(os: string | undefined, setup: unknown): MachineSetupView | undefined {
+export function setupViewOf(os: string | undefined, setup: unknown, version?: string): MachineSetupView | undefined {
   const system = typeof os === 'string' && Object.prototype.hasOwnProperty.call(SYSTEMS, os) ? SYSTEMS[os] : undefined
   if (!system) return undefined
   const read = readSetup(setup, os)
-  return read ? { system, ...read } : undefined
+  return read ? { system, ...read, ...(system === 'mac' && macAsksFirst(version) ? { asksFirst: true as const } : {}) } : undefined
 }
 
-export type SetupPage = 'reading' | 'already' | 'failure-words' | 'wait' | 'never' | 'none'
+export type SetupPage = 'reading' | 'asks' | 'already' | 'failure-words' | 'wait' | 'never' | 'none'
 
 /** When a need that works is named in Works (a need that is not read from a reading). It also holds back a reading row whose name
  *  is an ability (Image paste and Snap on a Mac, Connect on Windows), as the comment on the `works` field below says. */
@@ -82,7 +84,7 @@ export const SETUP_TABLE: readonly SetupTableRow[] = Object.freeze([
   row('mac', 'Read and write project folders', 'never'),
   row('mac', 'Image paste', 'reading', { need: 'mac.image-paste', reading: 'desktop', works: 'answers', breaks: true }),
   row('mac', 'Snap', 'reading', { need: 'mac.image-paste', reading: 'desktop', works: 'answers', breaks: true }),
-  row('mac', 'Image paste: macOS asking first', 'never'),
+  row('mac', 'Image paste: macOS asking first', 'asks', { need: 'mac.paste-asks' }),
   row('mac', 'Status line and hooks', 'already', { need: 'mac.hooks', works: 'assistant' }),
   row('mac', 'Sign in: Claude Code', 'none'),
   row('mac', 'Sign in: Codex', 'none'),
@@ -114,7 +116,7 @@ export const SETUP_TABLE: readonly SetupTableRow[] = Object.freeze([
 ])
 
 /** What the model reads of a machine: its readings and the flags of its record that say what works. */
-export type SetupInput = Pick<RemoteMachineView, 'checked' | 'reachable'> & Partial<Pick<RemoteMachineView, 'signIn' | 'persistentCode' | 'persistentNote' | 'noClaudeNote' | 'noCliNote' | 'tools'>> & {
+export type SetupInput = Pick<RemoteMachineView, 'checked' | 'reachable'> & Partial<Pick<RemoteMachineView, 'signIn' | 'persistentCode' | 'persistentNote' | 'noClaudeNote' | 'noCliNote' | 'tools' | 'pictureShown'>> & {
   readonly setup?: MachineSetupView
 }
 
@@ -136,6 +138,10 @@ export interface SetupRow {
   /** warn: it stops the ability outright. plain: it only narrows it. */
   readonly tone: 'warn' | 'plain'
   readonly places: readonly SetupPlace[]
+  /** Drawn with no Check again: a Check does not read what it says. */
+  readonly noCheck?: true
+  /** Said beforehand, not found missing: it adds nothing to the count. */
+  readonly uncounted?: true
 }
 
 export interface SetupWork {
@@ -146,7 +152,7 @@ export interface SetupWork {
 export interface SetupModel {
   readonly rows: readonly SetupRow[]
   readonly works: readonly SetupWork[]
-  /** The number of rows: what the card says, "N to set up". */
+  /** The number of rows found missing: what the card says, "N to set up". */
   readonly count: number
 }
 
@@ -204,12 +210,22 @@ export function setupModelOf(m: SetupInput, table: readonly SetupTableRow[] = SE
   const has = setupReadingsOf(system === 'mac' ? 'Darwin' : system === 'windows' ? 'Windows' : 'Linux')
   const seen = new Set<SetupNeedId>()
   const missing: SetupRow[] = []
-  const met: SetupWork[] = []
+  let met: SetupWork[] = []
   for (const r of table) {
     if (r.system !== system || !r.need || seen.has(r.need)) continue
     const w = words[r.need]
     if (!w) continue
-    if (r.page === 'reading' && r.reading && has.includes(r.reading)) {
+    if (r.page === 'asks') {
+      // What may be asked is said until a first picture, and not while nobody is signed in there, whose own row already says
+      // why no paste can work.
+      if (!setup.asksFirst || m.pictureShown || setupStateOf(setup, 'desktop') === 'missing') continue
+      missing.push({
+        id: r.need, name: w.name, ...(w.hover !== undefined ? { hover: w.hover } : {}), state: w.state ?? w.name,
+        tone: 'plain', places: placesOf(w), noCheck: true, uncounted: true,
+      })
+      // Image paste is not named as working beside a row that says it may not.
+      met = met.filter((x) => x.name !== w.name)
+    } else if (r.page === 'reading' && r.reading && has.includes(r.reading)) {
       const state = setupStateOf(setup, r.reading)
       if (state === 'not-read') continue
       seen.add(r.need)
@@ -225,7 +241,7 @@ export function setupModelOf(m: SetupInput, table: readonly SetupTableRow[] = SE
   }
   if (missing.length === 0) return null
   const rows = [...missing.filter((x) => x.tone === 'warn'), ...missing.filter((x) => x.tone === 'plain')]
-  return { rows, works: met, count: rows.length }
+  return { rows, works: met, count: rows.filter((x) => !x.uncounted).length }
 }
 
 /**

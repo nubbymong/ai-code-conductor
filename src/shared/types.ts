@@ -230,6 +230,8 @@ export interface CodexOptions {
 export interface SavedSession {
   id: string
   configId?: string
+  /** Its config's New conversation each time, as launched; true or absent. */
+  alwaysNewConversation?: boolean
   /** Mirrors Session.kind so a restored Ask Conductor session comes back AS one
    *  (docked pill, tab monogram, banded header) instead of a plain config-less
    *  session. The opening question is NOT part of this record -- see the
@@ -263,6 +265,8 @@ export interface SavedSession {
   remoteVia?: 'helper'
   /** The device id of the machine that keeps it, with remoteVia. */
   remoteDid?: string
+  /** 2.1.3-beta.44: the tab's conversation on its machine is copied here (stores/sessionStore.ts). */
+  remoteConversations?: true
   machineName?: string
   githubIntegration?: import('./github-types').SessionGitHubIntegration
   // Provider discriminator + sub-options
@@ -596,6 +600,8 @@ export interface StatuslineData {
   /** 2.1.3-beta.42 (PARI42 PR 8): such a tab runs on its account's own folder on its machine, or on the machine's own sign-in
    *  (the start's binding, so the header judges its sign-in as main does). Set and dropped as `remoteAccountNotShown` is. */
   remoteAccountBinding?: 'own' | 'folder'
+  /** 2.1.3-beta.44: main's word that the start runs on the account's setup token (an attach: its launch did). */
+  remoteTokenSignIn?: boolean
   /** 2.1.3-beta.42 (PARI42 PR 8, D15): how the CLI on a tab's machine is signed in (main's own read): an API key has no limits. */
   remoteSignInMethod?: 'apiKey' | 'account'
   /** Active-account email surfaced by the bridge script. Renderer displays it left of the model name. */
@@ -960,10 +966,15 @@ export type PromptButtonResult =
  *  `removed` counts the characters taken out of a question before it was
  *  typed, because the prompt would have dropped them (question 6, default
  *  A); `not-delivered` says the question was not sent and why, and the dock
- *  keeps the question. */
+ *  keeps the question; `waiting` says it waits for the assistant (with
+ *  `cancel` where it can still be taken back), and `sent` that a question
+ *  once told as waiting went. `question`: which question it is about, where
+ *  main knows the session is Ask Conductor's. */
 export type AskConductorNotice =
-  | { sessionId: string; kind: 'removed'; count: number }
-  | { sessionId: string; kind: 'not-delivered'; reason: SubmitNotDeliveredReason; typed?: true }
+  | { sessionId: string; kind: 'removed'; count: number; question?: string }
+  | { sessionId: string; kind: 'not-delivered'; reason: SubmitNotDeliveredReason; typed?: true; question?: string }
+  | { sessionId: string; kind: 'waiting'; question: string; cancel?: true }
+  | { sessionId: string; kind: 'sent'; question: string }
 
 /** A queued Agent Canvas marker the submit primitive could not deliver
  *  (P4.1), or a Claude Code marker dropped untyped
@@ -1247,6 +1258,8 @@ export interface TkDailyPoint {
 }
 
 export interface TkSummary {
+  /** 2.1.3-beta.44: the figures hold usage of another machine. */
+  machines?: boolean
   kpis: TkKpis
   /** Usage track MP11: the same figures for each provider. */
   kpisByProvider: Record<TkProvider, TkKpis>
@@ -1264,6 +1277,8 @@ export interface TkSummary {
 
 export interface TkSessionRow {
   sessionId: string
+  /** 2.1.3-beta.44: what the session is asked for by, where that is not its id (one of another machine). */
+  key?: string
   provider: TkProvider
   configId: string | null
   configLabel: string

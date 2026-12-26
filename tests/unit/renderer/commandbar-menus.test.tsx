@@ -93,7 +93,7 @@ const notesApi = { list: vi.fn(() => Promise.resolve([])), load: vi.fn(() => Pro
 // assert that nothing reaches for it.
 const canvasDismissAll = vi.fn()
 const canvasApi = {
-  listAll: vi.fn(() => Promise.resolve([])),
+  totals: vi.fn(() => Promise.resolve({ bySessionId: {} })),
   getState: vi.fn(() => Promise.resolve(null)),
   reviewGetState: vi.fn(() => Promise.resolve(null)),
 }

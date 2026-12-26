@@ -60,7 +60,10 @@ const { carryNote, terminalNoteLine } = await import('../../../src/renderer/util
 const { switchOrigin, noteSwitchOrigin, forgetSwitchOrigin } = await import('../../../src/renderer/utils/switchOrigin')
 const { useLaunchAckStore } = await import('../../../src/renderer/stores/launchAckStore')
 const { default: SessionContextMenu } = await import('../../../src/renderer/components/sidebar/SessionContextMenu')
-const { useSwitchDialogStore } = await import('../../../src/renderer/components/switch-account/SwitchAccountDialog')
+const { SwitchMenuHost } = await import('../../../src/renderer/components/switch-account/SwitchMenu')
+const { default: HostSignInNotice } = await import('../../../src/renderer/components/HostSignInNotice')
+const { useSwitchMenuStore, openSwitchMenu } = await import('../../../src/renderer/components/switch-account/switchMenuStore')
+const { useHostAccountsStore, resetHostAccountsStore } = await import('../../../src/renderer/stores/hostAccountsStore')
 const { composeRendererProviders } = await import('../../../src/renderer/providers')
 const { snapshot, work, personal, local, old, parked, gone } = await import('./accounts-snapshot-harness')
 const { middleTruncateEmail } = await import('../../../src/shared/account-chip-color')
@@ -349,47 +352,214 @@ describe('the sidebar\'s right-click Switch Account lists them too', () => {
   beforeEach(() => { container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container) })
   afterEach(() => { act(() => { root.unmount() }); container.remove() })
 
-  // 2.1.3-beta.33 (the approved mockup v3): the list opens with
-  // the menu and shows the accounts signed in on the tab's machine (the
-  // Accounts page's rule), the current one ticked; "Other accounts..." opens
-  // the dialog with every account, the greyed ones included.
-  it('shows the list for a Codex session and switches on a pick; greyed ones are not offered there, Other accounts opens the dialog', async () => {
-    const onSwitch = vi.fn()
+  // 2.1.3-beta.44 (the approved drawing "Switch account" v4): the card's menu
+  // has one item, which opens the one list beside the card; the list holds the
+  // provider's accounts, one that cannot be chosen with nothing to press.
+  it('opens the list for a Codex session, which switches on a press; the current one and the greyed ones take none', async () => {
     const onDismiss = vi.fn()
     const items = switchAccountItems(codexSession(), { profiles: [], aliases: {}, snapshot: snapshot() })
-    useSwitchDialogStore.getState().close()
+    useSwitchMenuStore.getState().close()
+    useSessionStore.setState({ sessions: [codexSession()], activeSessionId: 'sess-x' })
     await act(async () => {
       root.render(React.createElement(SessionContextMenu, {
         x: 0, y: 0, session: codexSession(), hasGroup: false,
         onRename: () => {}, onRemoveFromGroup: () => {}, onClose: () => {}, onDismiss,
-        canSwitchAccount: true, switchItems: items, onSwitchAccount: onSwitch,
+        canSwitchAccount: true, switchItems: items,
       }))
     })
     const byTest = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`)
-    // Its accounts are a layer to the side (the owner's note of 14 Dec 2026).
-    expect(byTest('session-ctx-switch-list')).toBeNull()
     act(() => { byTest('session-ctx-switch')!.click() })
-    expect(byTest('session-ctx-switch-list')).not.toBeNull()
-    expect(byTest(`session-ctx-switch-row-${work.id}`)?.getAttribute('aria-checked')).toBe('true')
-    expect(byTest(`session-ctx-switch-row-${parked.id}`)).toBeNull()
-    expect(byTest(`session-ctx-switch-row-${old.id}`)).toBeNull()
-    act(() => { byTest(`session-ctx-switch-row-${work.id}`)!.click() })
-    expect(onSwitch).not.toHaveBeenCalled()
-    act(() => { byTest(`session-ctx-switch-row-${personal.id}`)!.click() })
-    expect(onSwitch).toHaveBeenCalledWith(personal.id)
+    expect(useSwitchMenuStore.getState().open).toMatchObject({ sessionId: 'sess-x', from: 'card' })
     expect(onDismiss).toHaveBeenCalledTimes(1)
-    // A fresh menu (the sidebar takes the closed one away), its layer opened again.
-    await act(async () => { root.render(React.createElement('div')) })
+    await act(async () => { root.render(React.createElement(SwitchMenuHost, { notice: null })) })
+    for (let k = 0; k < 8; k++) await act(async () => { await Promise.resolve() })
+    expect(byTest(`switch-row-${work.id}`)?.getAttribute('aria-current')).toBe('true')
+    expect(byTest(`switch-row-${parked.id}`)?.getAttribute('aria-disabled')).toBe('true')
+    expect(byTest(`switch-row-${gone.id}`)).toBeNull()
+    // Past the moment presses are ignored for as the list appears.
+    const later = Date.now() + 1000
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(later)
+    try {
+      act(() => { byTest(`switch-row-${work.id}`)!.click() })
+      act(() => { byTest(`switch-row-${parked.id}`)!.click() })
+      expect(killSessionPtyMock).not.toHaveBeenCalled()
+      await act(async () => { byTest(`switch-row-${personal.id}`)!.click() })
+    } finally { clock.mockRestore() }
+    expect(useSessionStore.getState().getSession('sess-x')?.providerAccountId).toBe(personal.id)
+    expect(killSessionPtyMock).toHaveBeenCalledTimes(1)
+    expect(byTest('switch-list')).toBeNull()
+  })
+
+})
+
+// The provider's own "Sign in again" dialog, the real one: it says how the
+// sign-in ended, and only that decides. Main answers the sign-in first and
+// publishes the snapshot after it (provider-accounts-handlers: setImmediate).
+describe('Sign in from the list for a Codex account, through its own dialog', () => {
+  let container: HTMLDivElement
+  let root: Root
+  let answer: (r: unknown) => void
+  const byTest = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`)
+  const settle = async () => { for (let k = 0; k < 8; k++) await act(async () => { await Promise.resolve() }) }
+  const press = async (id: string) => {
+    expect(byTest(id), id).not.toBeNull()
+    await act(async () => { byTest(id)!.click() })
+    await settle()
+  }
+  const personalReads = (state: 'signed-out' | 'signed-in') => {
+    const snap = snapshot()
+    useProviderAccountsStore.setState({ snapshot: { ...snap, accounts: snap.accounts.map((a) => (a.id === personal.id ? { ...a, lastKnownAuthState: state } : a)) }, loaded: true })
+  }
+  const api = () => (window as any).electronAPI
+  const before = (globalThis as any).window.electronAPI.providerAccounts
+  const signInAgain = vi.fn()
+  const cancelSignIn = vi.fn()
+  const account = () => useSessionStore.getState().getSession('sess-x')?.providerAccountId
+
+  beforeAll(() => { composeRendererProviders() })
+  beforeEach(async () => {
+    signInAgain.mockReset().mockImplementation(() => new Promise((r) => { answer = r }))
+    cancelSignIn.mockReset().mockResolvedValue({ ok: true })
+    api().providerAccounts = { signInAgain, cancelSignIn, onSignInOutput: () => () => {}, completeSetup: vi.fn() }
+    resetHostAccountsStore()
+    useSwitchMenuStore.getState().close()
+    personalReads('signed-out')
+    useSessionStore.setState({ sessions: [codexSession()], activeSessionId: 'sess-x' })
+    container = document.createElement('div')
+    document.body.appendChild(container)
+    root = createRoot(container)
+    await act(async () => { root.render(React.createElement(HostSignInNotice)) })
+    await act(async () => { openSwitchMenu('sess-x', 'strip', null, false) })
+    await settle()
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 1000)
+    try { await press(`switch-row-${personal.id}`) } finally { clock.mockRestore() }
+    expect(byTest('switch-list')).toBeNull()
+  })
+  /** "The same account as before", then Sign in: main's sign-in runs. */
+  const signInAsBefore = async () => {
+    await press('sign-in-again-same')
+    await press('sign-in-again-continue')
+    expect(signInAgain).toHaveBeenCalledTimes(1)
+  }
+  afterEach(() => { act(() => { root.unmount() }); container.remove(); api().providerAccounts = before })
+
+  it('signed in: the tab goes on to the account as the dialog says so, before the snapshot does', async () => {
+    await signInAsBefore()
+    expect(useHostAccountsStore.getState().waiting).toMatchObject([{ sessionId: 'sess-x', did: '', profileId: personal.id, mode: 'pick' }])
+    await act(async () => { answer({ ok: true, state: 'signed-in' }) })
+    await settle()
+    expect(byTest('sign-in-again-dialog')).toBeNull()
+    expect(account()).toBe(personal.id)
+    expect(killSessionPtyMock).toHaveBeenCalledTimes(1)
+    expect(useHostAccountsStore.getState().waiting).toEqual([])
+    await act(async () => { personalReads('signed-in') })
+    await settle()
+    expect(killSessionPtyMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('a cancel never switches, also when the account turns signed in meanwhile', async () => {
+    await signInAsBefore()
+    cancelSignIn.mockImplementation(async () => { personalReads('signed-in'); answer({ ok: true, state: 'signed-in' }); return { ok: true } })
+    await press('sign-in-again-cancel')
+    expect(byTest('sign-in-again-dialog')).toBeNull()
+    expect(account()).toBe(work.id)
+    expect(killSessionPtyMock).not.toHaveBeenCalled()
+    expect(useHostAccountsStore.getState().waiting).toEqual([])
+    expect(useHostAccountsStore.getState().runs).toEqual([])
+  })
+
+  it('a sign-in that fails, then closed: nothing changes', async () => {
+    await signInAsBefore()
+    await act(async () => { answer({ ok: false, code: 'failed', message: 'No.' }) })
+    await settle()
+    await act(async () => { personalReads('signed-in') })
+    await press('sign-in-again-cancel')
+    expect(account()).toBe(work.id)
+    expect(useHostAccountsStore.getState().waiting).toEqual([])
+  })
+
+  it('signed in as someone else: the dialog for the new account stays up, and the tab goes on to nothing', async () => {
+    await signInAsBefore()
+    await act(async () => { answer({ ok: true, state: 'signed-in', separateAccountId: 'acc-sep' }) })
+    await settle()
+    expect(byTest('sign-in-again-dialog')).toBeNull()
+    expect(byTest('add-account-dialog')).not.toBeNull()
+    expect(account()).toBe(work.id)
+    expect(useHostAccountsStore.getState().waiting).toEqual([])
+  })
+
+  // While the dialog is open nothing takes it away, and nothing stands on top of it with the keys.
+  const aMessage = () => act(async () => { useHostAccountsStore.getState().showMessage({ title: 'Switch account', text: 'That switch did not go ahead.' }) })
+  /** Cancel, as main answers it: the sign-in under way ends too. */
+  const cancelDialog = async () => {
+    cancelSignIn.mockImplementation(async () => { answer({ ok: false, code: 'cancelled', message: 'Cancelled.' }); return { ok: true } })
+    await press('sign-in-again-cancel')
+  }
+
+  it('a message that comes while the dialog is open waits behind it: the sign-in goes on, the message shows after, no Signing in is left', async () => {
+    await signInAsBefore()
+    await aMessage()
+    await settle()
+    expect(byTest('sign-in-again-dialog')).not.toBeNull()
+    expect(byTest('host-signin-message')).toBeNull()
+    expect(cancelSignIn).not.toHaveBeenCalled()
+    await act(async () => { answer({ ok: true, state: 'signed-in' }) })
+    await settle()
+    expect(byTest('sign-in-again-dialog')).toBeNull()
+    expect(account()).toBe(personal.id)
+    expect(byTest('host-signin-message')).not.toBeNull()
+    expect(useHostAccountsStore.getState().waiting).toEqual([])
+  })
+
+  it('the Adopt question waits behind it too, and shows once the dialog is closed', async () => {
+    await signInAsBefore()
+    await act(async () => { useHostAccountsStore.getState().askAdopt({ did: 'd1', machineName: 'box', profileIds: [] }) })
+    await settle()
+    expect(byTest('sign-in-again-dialog')).not.toBeNull()
+    expect(byTest('host-adopt-confirm')).toBeNull()
+    await cancelDialog()
+    expect(byTest('host-adopt-confirm')).not.toBeNull()
+    expect(useHostAccountsStore.getState().waiting).toEqual([])
+  })
+
+  it('a notice of another tab waits behind it too: its list is not drawn over the dialog', async () => {
+    useSessionStore.setState({ sessions: [codexSession(), { ...codexSession(), id: 'sess-y' }] })
+    await signInAsBefore()
+    await act(async () => { useHostAccountsStore.getState().openNotice({ sessionId: 'sess-y', did: 'd1', machineName: 'box', profileId: personal.id, state: 'not-signed-in', signedInThere: [] }) })
+    await settle()
+    expect(byTest('sign-in-again-dialog')).not.toBeNull()
+    expect(byTest('switch-list')).toBeNull()
+    await cancelDialog()
+    expect(byTest('switch-list')).not.toBeNull()
+  })
+
+  it('the dialog going away any other way (the screen taken from it) gives the wait up at once', async () => {
+    await signInAsBefore()
+    await act(async () => { root.render(React.createElement(HostSignInNotice, { suppressed: true })) })
+    await settle()
+    expect(byTest('sign-in-again-dialog')).toBeNull()
+    expect(useHostAccountsStore.getState().waiting).toEqual([])
+  })
+
+  it('an account that leaves while its dialog is open gives the wait up, and a message that waited shows', async () => {
+    await signInAsBefore()
+    await aMessage()
     await act(async () => {
-      root.render(React.createElement(SessionContextMenu, {
-        x: 0, y: 0, session: codexSession(), hasGroup: false,
-        onRename: () => {}, onRemoveFromGroup: () => {}, onClose: () => {}, onDismiss,
-        canSwitchAccount: true, switchItems: items, onSwitchAccount: onSwitch,
-      }))
+      const snap = useProviderAccountsStore.getState().snapshot!
+      useProviderAccountsStore.setState({ snapshot: { ...snap, accounts: snap.accounts.filter((a) => a.id !== personal.id) } })
     })
-    act(() => { byTest('session-ctx-switch')!.click() })
-    act(() => { byTest('session-ctx-switch-other')!.click() })
-    expect(useSwitchDialogStore.getState().sessionId).toBe('sess-x')
-    useSwitchDialogStore.getState().close()
+    await settle()
+    expect(useHostAccountsStore.getState().waiting).toEqual([])
+    expect(byTest('host-signin-message')).not.toBeNull()
+  })
+
+  it('"A different account": Add account takes over, and the wait for this one is given up', async () => {
+    api().providerAccounts.beginSetup = vi.fn(async () => ({ ok: false, code: 'failed', message: 'No.' }))
+    await press('sign-in-again-different')
+    await press('sign-in-again-continue')
+    expect(byTest('add-account-dialog')).not.toBeNull()
+    expect(signInAgain).not.toHaveBeenCalled()
+    expect(useHostAccountsStore.getState().waiting).toEqual([])
+    expect(account()).toBe(work.id)
   })
 })

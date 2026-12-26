@@ -60,7 +60,7 @@ const { SHOWCASES_21, showcasesFor } = S
 const { ShowcaseVignette } = await import('../../../src/renderer/onboarding/ShowcaseVignette')
 const { changelog } = await import('../../../src/renderer/changelog')
 const { whatsNewAnchorFor, seenVersionFor } = await import('../../../src/renderer/onboarding/upgrade-flow')
-const { finalRelease } = await import('../../../src/shared/version-order')
+const { finalRelease, compareVersions } = await import('../../../src/shared/version-order')
 
 type Page = (typeof SHOWCASES_21)[number]
 const SHOWCASES: readonly Page[] = (S as any).SHOWCASES ?? SHOWCASES_21
@@ -724,6 +724,14 @@ describe('since tags: pinned, parseable, and curated for the newest release', ()
     'Sessions / Resume sessions window.': '2.1.3-beta.43',
     'Sessions / Earlier lines, on scroll.': '2.1.3-beta.43',
     'Sessions / Persistent in Codex.': '2.1.3-beta.43',
+    'Across the app / No more scrollbar.': '2.1.3-beta.44',
+    'Across the app / Transcripts from your machines.': '2.1.3-beta.44',
+    'Accounts & usage / Switch account, one list.': '2.1.3-beta.44',
+    'Accounts & usage / Your MCP servers come along.': '2.1.3-beta.44',
+    'Accounts & usage / A setup token for machines.': '2.1.3-beta.44',
+    'Sessions / A new conversation each time.': '2.1.3-beta.44',
+    'Sessions / What a session is running.': '2.1.3-beta.44',
+    'Sessions / Plain terminals, kept too.': '2.1.3-beta.44',
     'Accounts & usage / Codex credits.': '2.1.3-beta.38',
     'Sessions / Sessions through the helper.': '2.1.3-beta.38',
     'Sessions / Model and Effort menus.': '2.1.3-beta.38',
@@ -1006,6 +1014,20 @@ describe('since tags: pinned, parseable, and curated for the newest release', ()
     for (const x of [...B42, ...B43]) expect(titlesAt({ ...view, fresh: true }, '2.1.3-beta.43'), x).not.toContain(x)
   })
 
+  it('beta.44 tells what it brought, from its own build on; the two lines of Claude Code alone only while it is on', () => {
+    const view = { anchor: '2.1.3-beta.43', fresh: false, withClaude: true, withCodex: true }
+    const titlesAt = (v: typeof view, version: string): string[] =>
+      W.summaryContent(v, changelog, version).sections.flatMap((s) => s.items.map((i) => i.title))
+    const B44 = ['No more scrollbar.', 'Transcripts from your machines.', 'Switch account, one list.', 'Your MCP servers come along.', 'A setup token for machines.', 'A new conversation each time.', 'What a session is running.', 'Plain terminals, kept too.']
+    const CLAUDE_ONLY = ['Your MCP servers come along.', 'A setup token for machines.']
+    expect(titlesAt(view, '2.1.3-beta.44')).toEqual(B44)
+    expect(titlesAt({ ...view, withClaude: false }, '2.1.3-beta.44')).toEqual(B44.filter((t) => !CLAUDE_ONLY.includes(t)))
+    for (const x of B44) {
+      expect(titlesAt({ ...view, anchor: '2.1.2' }, '2.1.3-beta.43'), x).not.toContain(x)
+      expect(titlesAt({ ...view, fresh: true }, '2.1.3-beta.44'), x).not.toContain(x)
+    }
+  })
+
   it('the line on browser sign-ins holds on a computer with no key store too', () => {
     const items = W.WHATS_NEW_SECTIONS.flatMap((s) => s.items)
     expect(items.find((i) => i.title === 'Browser sign-ins.')!.desc).toBe("The built-in browser keeps its sign-ins encrypted with this computer's own key store, where it has one.")
@@ -1032,24 +1054,40 @@ describe('since tags: pinned, parseable, and curated for the newest release', ()
   // release of fixes alone needs none.
   const NO_LINE_OF_ITS_OWN: Readonly<Record<string, string>> = {}
 
+  // The release still being put together: the release sweep before its cut
+  // writes its lines. It passes without them only while package.json is older
+  // than it, so the version bump of the cut asks for them.
+  const STILL_BEING_PUT_TOGETHER = '2.1.3-beta.45'
+  const APP_VERSION: string = JSON.parse(readFileSync(resolve(__dirname, '../../../package.json'), 'utf8')).version
+
   type Release = { version: string; changes: ReadonlyArray<{ type: string }> }
   type Lines = ReadonlyArray<{ items: ReadonlyArray<{ since: string; freshOnly?: boolean }> }>
 
   /** What is wrong with the newest changelog entry that brought something new (the list is newest first), or null. */
-  function driftProblem(log: ReadonlyArray<Release>, sections: Lines, named: Readonly<Record<string, string>>): string | null {
+  function driftProblem(
+    log: ReadonlyArray<Release>,
+    sections: Lines,
+    named: Readonly<Record<string, string>>,
+    unreleased?: { release: string; appVersion: string },
+  ): string | null {
     const news = log.find((e) => e.changes.some((c) => c.type !== 'fix'))
     if (!news) return 'no changelog entry has a feature or an improvement'
     const own = sections.flatMap((s) => s.items).filter((it) => !it.freshOnly && it.since === news.version).length
     const why = named[news.version]
-    if (why === undefined) return own > 0 ? null : `no What's New line of ${news.version}'s own`
+    if (why === undefined) {
+      const notCutYet = unreleased?.release === news.version && compareVersions(unreleased.appVersion, news.version) < 0
+      return own > 0 || notCutYet ? null : `no What's New line of ${news.version}'s own`
+    }
     if (!why.trim()) return `${news.version} is named with no reason`
     return own === 0 ? null : `${news.version} is named as having no line, and it has ${own}`
   }
 
   it('DRIFT GUARD: the newest changelog release with something new has a line of its own for upgraders, or is named here with why', () => {
     // Writing the next release's changelog entry fails this until its lines
-    // (tagged with its own version) are added, or its reason is written above.
-    expect(driftProblem(changelog, ALL_SECTIONS, NO_LINE_OF_ITS_OWN)).toBeNull()
+    // (tagged with its own version) are added, or its reason is written above,
+    // or it is named above as still being put together.
+    const unreleased = { release: STILL_BEING_PUT_TOGETHER, appVersion: APP_VERSION }
+    expect(driftProblem(changelog, ALL_SECTIONS, NO_LINE_OF_ITS_OWN, unreleased)).toBeNull()
     for (const v of Object.keys(NO_LINE_OF_ITS_OWN)) expect(changelog.some((e) => e.version === v), `${v} is not a changelog entry`).toBe(true)
   })
 
@@ -1073,6 +1111,23 @@ describe('since tags: pinned, parseable, and curated for the newest release', ()
     expect(driftProblem(bare, sets, { '2.1.3-beta.42': 'nothing a person sees' })).toBeNull()
     expect(driftProblem(bare, sets, { '2.1.3-beta.42': ' ' })).toBe('2.1.3-beta.42 is named with no reason')
     expect(driftProblem([older], sets, { '2.1.3-beta.40': 'why' })).toBe('2.1.3-beta.40 is named as having no line, and it has 1')
+  })
+
+  it('DRIFT GUARD: a release still being put together passes without lines only until its version bump', () => {
+    const better = { type: 'improvement' }
+    const sets: Lines = [{ items: [{ since: '2.1.3-beta.42' }] }]
+    const log = [{ version: '2.1.3-beta.44', changes: [better] }]
+    const at = (appVersion: string) => driftProblem(log, sets, {}, { release: '2.1.3-beta.44', appVersion })
+    // Before the cut package.json is older than the release.
+    expect(at('2.1.3-beta.43')).toBeNull()
+    // From the version bump on, its lines are asked for like any other release's.
+    for (const v of ['2.1.3-beta.44', '2.1.3-beta.45', '2.1.3-rc.1', '2.1.3']) {
+      expect(at(v), v).toBe('no What\'s New line of 2.1.3-beta.44\'s own')
+    }
+    // It holds for that one release alone, and no reason written by hand stands in for it.
+    const next = [{ version: '2.1.3-beta.45', changes: [better] }, ...log]
+    expect(driftProblem(next, sets, {}, { release: '2.1.3-beta.44', appVersion: '2.1.3-beta.43' })).toBe('no What\'s New line of 2.1.3-beta.45\'s own')
+    expect(Object.keys(NO_LINE_OF_ITS_OWN)).not.toContain('2.1.3-beta.44')
   })
 })
 

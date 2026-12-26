@@ -22,6 +22,7 @@ import { installFakeCodex, signInFakeRealm } from './fake-codex'
 import { isolatedLaunchEnv } from './isolated-env'
 import { FIRST_SCREENS, confirmable, type FirstScreen } from './codex-first-screens'
 import { editorSave, fillEditorFolder, fillEditorName, openNewConfigEditor, pickEditorHarness, saveEditor } from './config-editor'
+import { clickOrRead } from './launch-stall'
 
 const APP_PATH = path.resolve(__dirname, '../../../out/main/index.js')
 const IS_WIN = process.platform === 'win32'
@@ -191,11 +192,11 @@ async function createCodexConfigIn(page: Page, o: { label: string; dir: string }
 
 /** Bring a session's tab to the front from the sidebar's Running tab. */
 export async function openSession(page: Page, label: string): Promise<void> {
-  await page.locator('[data-testid="panel-tab-running"]').click()
+  const running = page.locator('[data-testid="panel-tab-running"]')
+  await clickOrRead(running, 'open session: the Running tab', () => expect(running).toHaveAttribute('aria-selected', 'true'))
   const card = page.locator('.session-card').filter({ hasText: label }).first()
   await expect(card, `no session card for ${label} in the Running tab`).toBeVisible({ timeout: 30000 })
-  await card.click()
-  await expect(page.locator('[data-terminal-active]')).toHaveCount(1, { timeout: 10000 })
+  await clickOrRead(card, `open session ${label}: its card`, () => expect(page.locator('[data-terminal-active]')).toHaveCount(1, { timeout: 10000 }))
 }
 
 /** The session id of the terminal on screen. */

@@ -17,8 +17,7 @@ import { SessionWatchdog } from './session-watchdog'
 import { CLAUDE_DETECTORS, CODEX_DETECTORS } from './detectors'
 import type { WatchdogAdapter, WatchdogChecks, WatchdogPublicState, WatchdogStatus } from './session-watchdog'
 import { readXtermScreen } from '../../shared/codex-screen'
-import { hasActiveMonitors, nextSubflowTrack, NO_SUBFLOWS, readSubflowRows, SUBFLOW_TAIL_LINES } from './patterns'
-import type { SubflowTrack } from './patterns'
+import { hasActiveMonitors } from './patterns'
 import { onHookEvent } from '../session-signals/hooks'
 import { readConfig } from '../config-manager'
 import { logInfo, logWarn, logError } from '../debug-logger'
@@ -314,10 +313,6 @@ interface Entry {
   /** 2.1.3-beta.13 B2: the last window title the pane's
    *  output set (null: none yet), for Codex's send gate (codex-patterns.ts). */
   title: string | null
-  /** 2.1.3-beta.32 D52: the background task rows under
-   *  the prompt as the last scan read them, the moment one last changed, and
-   *  the flag (patterns.ts nextSubflowTrack). Read at every scan. */
-  subflows: SubflowTrack
 }
 
 /** Serialize the pane's last `maxLines` rendered lines (screen + genuinely
@@ -491,29 +486,6 @@ export class WatchdogManager {
     return true
   }
 
-  // 2.1.3-beta.32 D52: read the session's background task
-  // rows at this scan, silent or not, and step the flag. Returns true when the
-  // flag flipped, so the pass fires one onHealthChange, as a flip of silent
-  // does. A session whose rows cannot be read (not a Claude Code pane, a read
-  // that threw) reads as having none.
-  private evaluateSubflows(entry: Entry): boolean {
-    // The read looks at the last SUBFLOW_TAIL_LINES rows of the pane's text.
-    // The text is cut of its trailing blank rows, which are at most the screen's
-    // own (term.rows), so the screen's rows and those rows are enough: the same
-    // last rows as a full TAIL_MAX_LINES read, at a fraction of its cost, at
-    // every scan of every session (a read of the whole window is 0.5 to 0.9 ms).
-    // A blank screen reads as no rows rather than the scrollback's old ones.
-    const text = this.claudePane(entry, Math.min(TAIL_MAX_LINES, entry.term.rows + SUBFLOW_TAIL_LINES))
-    let rows: ReturnType<typeof readSubflowRows> = []
-    if (text !== null) {
-      try { rows = readSubflowRows(text) } catch { rows = [] }
-    }
-    const next = nextSubflowTrack(entry.subflows, rows, this.now())
-    const flipped = next.active !== entry.subflows.active
-    entry.subflows = next
-    return flipped
-  }
-
   private ensureHookSubscription(): void {
     if (this.hookUnsub) return
     // The gateway's events, from the session signals module (ADR-030 row 13).
@@ -538,7 +510,6 @@ export class WatchdogManager {
     const run = () => {
       this.tickTimer = null
       let silenceChanged = false
-      let subflowsChanged = false
       // Read the silence window ONCE per pass (fix #4): evaluateSilence must not
       // re-read+parse the settings file per session per tick.
       const window = this.silenceWindowMs()
@@ -551,16 +522,9 @@ export class WatchdogManager {
         } catch (err) {
           logError(`[watchdog] tick() threw for ${sessionId}`, err)
         }
-        // D52 (#562): the sub-flow rows, at every scan, guarded on their own so
-        // a throwing tick() does not stop them being read.
-        try {
-          if (this.evaluateSubflows(entry)) subflowsChanged = true
-        } catch (err) {
-          logError(`[watchdog] the sub-flow read threw for ${sessionId}`, err)
-        }
       }
-      // One push for the pass, whether silence, the sub-flow flag or both flipped.
-      if (silenceChanged || subflowsChanged) { try { this.host.onHealthChange?.() } catch { /* host gone */ } }
+      // One push for the pass, however many silences flipped.
+      if (silenceChanged) { try { this.host.onHealthChange?.() } catch { /* host gone */ } }
       // A throwing stall reader must not kill the tick either (fix #5).
       try { this.lastStalls = this.readStalls() } catch { /* keep the last value */ }
       this.currentTickMs = this.computeTickMs(this.lastStalls)
@@ -645,7 +609,7 @@ export class WatchdogManager {
       scrollback: HEADLESS_SCROLLBACK,
       allowProposedApi: true,
     })
-    const entry: Entry = { wd, provider, term, ansiClamp: { residual: '' }, feedTimer: null, lastDataAt: this.now(), silent: false, graceUntil: 0, status: wd.getState().status, incident: 0, title: null, subflows: NO_SUBFLOWS }
+    const entry: Entry = { wd, provider, term, ansiClamp: { residual: '' }, feedTimer: null, lastDataAt: this.now(), silent: false, graceUntil: 0, status: wd.getState().status, incident: 0, title: null }
     term.onTitleChange((title) => { entry.title = title })
     this.entries.set(sessionId, entry)
     if (this.startedAt === null) this.startedAt = this.now()
@@ -923,15 +887,14 @@ export class WatchdogManager {
     }
   }
 
-  /** The rendered pane of a Claude Code session (by default the
-   *  TAIL_MAX_LINES window getTail reads; `maxLines` for a read that needs
-   *  fewer), or null: the monitors footer and the background task rows (D52)
-   *  are Claude Code's; Codex draws neither. Guarded: a pane-read throw reads
-   *  as no pane, never kills a scan or a health push. */
-  private claudePane(e: Entry, maxLines = TAIL_MAX_LINES): string | null {
+  /** The rendered pane of a Claude Code session (the TAIL_MAX_LINES window
+   *  getTail reads), or null: the monitors footer is Claude Code's; Codex
+   *  draws none. Guarded: a pane-read throw reads as no pane, never kills a
+   *  scan or a health push. */
+  private claudePane(e: Entry): string | null {
     if (e.provider !== 'claude') return null
     try {
-      return readPanePair(e.term, maxLines, false).text
+      return readPanePair(e.term, TAIL_MAX_LINES, false).text
     } catch {
       return null
     }
@@ -955,9 +918,6 @@ export class WatchdogManager {
         // pane changes only on graced click-redraw output, so reading it per
         // snapshot (not per feed burst) is both cheap and current.
         hasMonitors: e.silent ? this.paneHasMonitors(e) : false,
-        // D52 (#562): the flag the last scan set (evaluateSubflows); read at
-        // every scan, so it has a history whether or not the session is silent.
-        hasSubflows: e.subflows.active,
       }
     })
     return {

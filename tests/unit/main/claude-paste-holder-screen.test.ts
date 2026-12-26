@@ -160,7 +160,7 @@ describe('a paste on a tab the session helper holds on this computer', () => {
     const { id, run } = tab(new FakeHeldRun(null))
     h.views.set(id, wrappedView(0))
     const result = await settle(input.pasteFromClipboard(id, CTRL_V, null))
-    expect(result).toEqual({ outcome: 'placeholder' })
+    expect(result).toEqual({ outcome: 'placeholder', unsure: true })
     expect(run.writes).toEqual([CTRL_V])
     expect(h.asks.length).toBeGreaterThan(0)
     expect(h.infos.some((m) => m === `[clipboard-paste] ${id}: no new placeholder seen on its terminal view, and it cannot be told whether the picture arrived: the prompt could not be read for part of the wait; not-footer-row (8 rows read, 2 under the prompt box)`)).toBe(true)

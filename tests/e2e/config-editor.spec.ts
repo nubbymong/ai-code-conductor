@@ -26,7 +26,7 @@
  *   Secrets group is saved (the row says Saved when it is opened again), the
  *   config file holds the flag and never the value, and the launched shell
  *   got the value as a real argument.
- * - Organise: shut until pressed, then a Group and a Section to pick.
+ * - Organise: shut until pressed, then a Group to pick.
  * - a config made by picking the machine (no host is typed): the saved
  *   target is the machine's.
  *
@@ -285,7 +285,7 @@ test.describe('The config editor (beta.39, PR 1)', () => {
     await closeEditor()
   })
 
-  test('Organise is a real group: shut until pressed, then a Group and a Section to pick', async () => {
+  test('Organise is a real group: shut until pressed, then a Group to pick', async () => {
     await openNewConfigEditor(page(), 30_000)
     await pickEditorHarness(page(), 'claude')
     await openEditorMore(page())
@@ -294,7 +294,6 @@ test.describe('The config editor (beta.39, PR 1)', () => {
     await expect(hasUx('organise-group')).toBeHidden()
     await openEditorGroup(page(), 'organise')
     await expect(hasUx('organise-group')).toBeVisible()
-    await expect(hasUx('organise-section')).toBeVisible()
     await closeEditor()
   })
 
@@ -319,8 +318,8 @@ test.describe('The config editor (beta.39, PR 1)', () => {
     record('remote-group-lines', remote)
     expect(remote.secrets).toBe('SSH password')
     expect(remote.startup).toBe('after connecting: source env.sh')
-    // Persistent is the default on a machine, so a config with nothing else set says Default (it says Persistent off only when it is off).
-    expect(remote.session).toBe('Default')
+    // Persistent is the default on a machine, so it is not said (only Persistent off is); Index transcripts is a row there too.
+    expect(remote.session).toBe('transcripts indexed')
     // A Save with nothing changed: the stored target and fields stay as they were.
     const before = savedBy(REMOTE.label)
     await saveEditor(page())
@@ -410,10 +409,10 @@ test.describe('The config editor (beta.39, PR 1)', () => {
     await hasUx(`machine-${MACHINE.did}`).click()
     await expect(hasUx(`machine-${MACHINE.did}`)).toHaveAttribute('aria-checked', 'true')
     await expect(hasUx('machine-this')).toHaveAttribute('aria-checked', 'false')
-    // On a machine: Persistent and After connecting are there, Index transcripts and the secret argument are not.
+    // On a machine: Persistent, Index transcripts (from 2.1.3-beta.44) and After connecting are there, the secret argument is not.
     await openEditorGroup(page(), 'session')
     await expect(hasUx('session-persistent')).toBeVisible()
-    await expect(hasUx('session-logs')).toHaveCount(0)
+    await expect(hasUx('session-logs')).toBeVisible()
     await openEditorGroup(page(), 'startup')
     await expect(hasUx('startup-after-connecting')).toBeVisible()
     await fillEditorName(page(), MADE_REMOTE)

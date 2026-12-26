@@ -3,6 +3,7 @@
 //
 //   CCC_STAGE_ROOT=<root> node gen-sessions.cjs --n 25 [--mode idle|busy|fill] [--off none|tokenomics|logging|hooks] [--load <spec>|off]
 //   CCC_STAGE_ROOT=<root> node gen-sessions.cjs --mode busy      only the mode (the running fake CLIs read it within 2 s)
+//   CCC_STAGE_ROOT=<root> node gen-sessions.cjs --terminals 12   plain local terminals instead of --n's Claude sessions
 //
 // --n writes N Claude sessions into the staging session-state.json, for the start-up prompt to offer
 // and Resume to open: the seed's Claude sessions first, then copies of them with their own ids and
@@ -31,6 +32,7 @@ const fs = require('fs')
 const path = require('path')
 const crypto = require('crypto')
 const S = require(path.join(__dirname, '..', 'readme-shots', 'stage', 'stage-root.js'))
+const TERM = require('./lib/terminals.cjs')
 
 const OFF_SETTING = Object.freeze({ tokenomics: 'tokenomicsEnabled', logging: 'loggingEnabled', hooks: 'hooksEnabled' })
 const MODES = Object.freeze(['idle', 'busy', 'fill', 'busy-nohooks'])
@@ -105,6 +107,14 @@ function planSessions(templates, n) {
   return out
 }
 
+/** N plain local terminals made from the seed's terminal-only session, each with its own id (another for each N, so no
+ *  run finds what the helper kept of an earlier run's) and name, and with the command that proves its shell. */
+function planTerminals(sessions, n) {
+  const t = (sessions || []).find((s) => s && s.shellOnly && !s.sshConfig)
+  if (!t) throw new Error('the seeded session-state.json has no terminal-only session to copy')
+  return Array.from({ length: n }, (_, i) => ({ from: null, session: { ...t, id: hash(`ccc-perf-terminal-${n}-${i}`).slice(0, 24), customName: `shell ${i + 1}`, terminalOptions: { ...t.terminalOptions, command: TERM.COMMAND, args: '' } } }))
+}
+
 /** Write JSON so a reader never sees half of it: a temporary file beside it,
  *  then a rename over it (tried again for up to a second while a reader or a
  *  scanner holds the file). fsx (for the unit suite) stands in for fs. */
@@ -141,7 +151,9 @@ function generate(argv, stage) {
   if (loadArg !== undefined && loadArg !== 'off') { try { load = parseLoadSpec(loadArg, stage.ROOT) } catch (e) { throw new S.StageRefusal(e.message) } }
   const off = opt('--off')
   if (off !== undefined && off !== 'none' && !OFF_SETTING[off]) throw new S.StageRefusal(`--off is none, ${Object.keys(OFF_SETTING).join(', ')}; not ${off}`)
-  const nArg = opt('--n')
+  const terminals = opt('--terminals')
+  if (terminals !== undefined && opt('--n') !== undefined) throw new S.StageRefusal('--terminals and --n are two lists of sessions: give one')
+  const nArg = terminals !== undefined ? terminals : opt('--n')
   const n = nArg === undefined ? null : Number(nArg)
   if (nArg !== undefined && (!Number.isInteger(n) || n < 1 || n > MAX_SESSIONS)) throw new S.StageRefusal(`--n is a whole number from 1 to ${MAX_SESSIONS}, not ${nArg}`)
 
@@ -172,8 +184,9 @@ function generate(argv, stage) {
     }
     say('transcripts and databases put back as seeded')
 
-    const templates = claudeTemplates(readJson(templateFile).sessions)
-    const planned = planSessions(templates, n)
+    const seeded = readJson(templateFile).sessions
+    const templates = claudeTemplates(seeded)
+    const planned = terminals !== undefined ? planTerminals(seeded, n) : planSessions(templates, n)
     const record = []
     for (const { session, from } of planned) {
       const dir = path.join(projects, slugOf(session.resumeCwd || session.workingDirectory))
@@ -195,7 +208,8 @@ function generate(argv, stage) {
     const fakeStage = path.join(stage.NPM_BIN, 'fake-stage.json')
     if (!fs.existsSync(fakeStage)) throw new S.StageRefusal(`no ${fakeStage}: seed the root first`)
     writeJson(fakeStage, { ...readJson(fakeStage), copies: Object.fromEntries(planned.filter((p) => p.from).map((p) => [p.session.resumeUuid, p.from])) })
-    say(`${n} Claude sessions written (${Math.min(n, templates.length)} seeded, ${n - Math.min(n, templates.length)} copies; ${record.filter((r) => r.transcript).length} with a transcript)`)
+    say(terminals !== undefined ? `${n} plain terminals written`
+      : `${n} Claude sessions written (${Math.min(n, templates.length)} seeded, ${n - Math.min(n, templates.length)} copies; ${record.filter((r) => r.transcript).length} with a transcript)`)
   }
 
   if (loadArg !== undefined) {

@@ -1,6 +1,6 @@
 // 2.1.3-beta.43 (OPT40 PR 5): one publisher says what the window is told about services, and
 // when. It sends at once when something a person can see outside the open Services page flips
-// (a service's state, a sleeping or sub-flow mark of a session, a freeze, a lost hang notice),
+// (a service's state, a sleeping mark of a session, a freeze, a lost hang notice),
 // and nothing else: counters, the pulses of the children and the terminals' output are read by
 // the page itself while it is open (tests/unit/renderer/services-panel-reads-while-open.test.tsx).
 // A second flip inside a quarter second is held to the end of it and the last state is sent.
@@ -25,7 +25,7 @@ function world() {
   const rows: Record<string, Partial<ServiceHealth>> = { hooks: {}, logging: {}, helper: {}, mcp: {} }
   const sessions: WatchdogSessionMonitor[] = [session('a'), session('b')]
   const freezes: FreezeEntry[] = []
-  const state = { raise: [] as string[], weekRead: false, hang: null as HangNotice | null, beats: 0, fail: false }
+  const state = { raise: [] as string[], weekRead: false, hang: null as HangNotice | null, outOfStep: [] as string[], beats: 0, fail: false }
   const picture = (): DiagnosticsSnapshot => {
     if (state.fail) throw new Error('no picture')
     state.beats++
@@ -37,6 +37,7 @@ function world() {
       ...(state.raise.length ? { raise: [...state.raise] } : {}),
       ...(state.weekRead ? { weekRead: true as const } : {}),
       ...(state.hang ? { hang: state.hang } : {}),
+      ...(state.outOfStep.length ? { outOfStep: [...state.outOfStep] } : {}),
     }
   }
   return { rows, sessions, freezes, state, picture }
@@ -81,11 +82,11 @@ describe('what the window is told about services', () => {
     ['the session helper card saying why it is down', (w) => { w.rows.helper = { state: 'crashed', lastError: { message: 'no helper', ts: 1 } } }],
     ['a session going quiet (the sleeping moon)', (w) => { w.sessions[0].silent = true }],
     ['a quiet session with monitors (no moon)', (w) => { w.sessions[0].hasMonitors = true }],
-    ['sub-flows running behind a turn (the working mark)', (w) => { w.sessions[1].hasSubflows = true }],
     ['a freeze (Slow)', (w) => { w.freezes.push({ at: 10, ms: 30_000, kind: 'main', report: 'r' }) }],
     ['a cause the week raised', (w) => { w.state.raise = ['disk'] }],
     ['the week read whole', (w) => { w.state.weekRead = true }],
     ['the last run that did not answer', (w) => { w.state.hang = { fromMs: 5, text: 't', report: 'r' } as HangNotice }],
+    ['a terminal out of step (its tab says so)', (w) => { w.state.outOfStep = ['aaaaaaaaaaaaaaaaaaaaaaaa'] }],
   ]
 
   it.each(flips)('%s is sent at once, and once', (_name, flip) => {

@@ -30,6 +30,7 @@ import * as path from 'path'
 import {
   canvasOwnershipOf,
   deleteCanvas,
+  listAllCanvases,
   listResumableCanvases,
   openOwnCanvasForSession,
   resumeCanvasForSession,
@@ -39,7 +40,7 @@ import {
   type CanvasReviewDebt,
 } from './canvas-store'
 import { sameWorkspace } from './canvas-rules'
-import { dropReviewsForCanvas, getReviewCountsForCanvas, rebindReviewsToSession, reviewStoreFileExists } from './canvas-review-store'
+import { dropReviewsForCanvas, getReviewCountsForCanvas, rebindReviewsToSession, reviewStoreFileExists, type CanvasReviewCounts } from './canvas-review-store'
 import { isPtySessionLive } from '../session-registry'
 import { getTranscriptBinder } from '../logging/logging-service'
 import { listProfiles } from '../account-profiles'
@@ -51,6 +52,9 @@ import {
   type CanvasDismissResult,
   type CanvasResumeResult,
   type ResumableRow,
+  type CanvasSessionTotals,
+  type CanvasTotalsAnswer,
+  type CanvasTotalsEntry,
 } from '../../shared/canvas'
 
 /** Transcript basenames are the conversation's uuid; matching key only. */
@@ -270,15 +274,17 @@ function openTileSet(openTileSessionIds: readonly string[] | undefined): Set<str
  *
  * Takes NO hint, deliberately: see `isSessionLive`.
  */
-export function canvasLivenessQuery(): CanvasLivenessQuery {
-  return { isSessionLive, reviewDebt }
+export function canvasLivenessQuery(countsOf: CountsOf = getReviewCountsForCanvas): CanvasLivenessQuery {
+  return { isSessionLive, reviewDebt: (canvasId) => reviewDebt(canvasId, countsOf) }
 }
+
+type CountsOf = (canvasId: string) => CanvasReviewCounts | null
 
 /** rc.15 review R10: the review debt the resume gate reads -- the SAME four
  *  counts Mark complete refuses over, from the same store; a store that exists
  *  but cannot be read is 'unreadable' (debt), an absent one 'none'. */
-function reviewDebt(canvasId: string): CanvasReviewDebt {
-  const counts = getReviewCountsForCanvas(canvasId)
+function reviewDebt(canvasId: string, countsOf: CountsOf): CanvasReviewDebt {
+  const counts = countsOf(canvasId)
   if (counts) return { draftNotes: counts.draftNotes, openNotes: counts.openNotes, addressedNotes: counts.addressedNotes, liveRounds: counts.liveRounds }
   return reviewStoreFileExists(canvasId) ? 'unreadable' : 'none'
 }
@@ -293,8 +299,8 @@ function workspaceCheckFor(sessionId: string): CanvasWorkspaceCheck {
 /** How many LIVE notes plus unsent drafts a canvas is carrying — the "N notes"
  *  a resume row shows. An unreadable review store costs the number, never the
  *  row: 0 here means "nothing to report", and the row still lists. */
-function liveNoteCount(canvasId: string): number {
-  const counts = getReviewCountsForCanvas(canvasId)
+function liveNoteCount(canvasId: string, countsOf: CountsOf): number {
+  const counts = countsOf(canvasId)
   if (!counts) return 0
   return counts.openNotes + counts.addressedNotes + counts.draftNotes
 }
@@ -316,12 +322,13 @@ export function listResumableRows(
   sessionId: string,
   openTileSessionIds: readonly string[] = [],
   configNameOf?: (configId: string) => string | undefined,
+  countsOf: CountsOf = getReviewCountsForCanvas,
 ): ResumableRow[] {
   const info = spawnInfo.get(sessionId)
-  const rows = listResumableCanvases(sessionId, canvasLivenessQuery(), {
+  const rows = listResumableCanvases(sessionId, canvasLivenessQuery(countsOf), {
     isEligible: workspaceCheckFor(sessionId),
     ...(info?.configId ? { configId: info.configId } : {}),
-    noteCountOf: liveNoteCount,
+    noteCountOf: (canvasId) => liveNoteCount(canvasId, countsOf),
     ...(configNameOf ? { configNameOf } : {}),
   })
   // THE HINT'S ONLY REMAINING JOB, and it is cosmetic: do not OFFER to resume a
@@ -331,6 +338,41 @@ export function listResumableRows(
   // somebody who is looking at the thing it describes.
   const onScreen = openTileSet(openTileSessionIds)
   return rows.filter((row) => !onScreen.has(row.expectedOwnerSessionId))
+}
+
+/**
+ * What the Canvas buttons of the tabs asked about show, in one answer. The listing answers for
+ * one asker, so it is asked for each of them; each rounds file is read once for the whole call.
+ * Ownership, privacy and resume are the listing's own functions. `openTileSessionIds` are the
+ * tabs on screen: a canvas of one of them is not offered to resume.
+ */
+export function canvasTotalsFor(
+  sessionIds: readonly string[],
+  openTileSessionIds: readonly string[] = [],
+  configNameOf?: (configId: string) => string | undefined,
+): CanvasTotalsAnswer {
+  const counted = new Map<string, CanvasReviewCounts | null>()
+  const countsOf: CountsOf = (canvasId) => {
+    let counts = counted.get(canvasId)
+    if (counts === undefined) counted.set(canvasId, (counts = getReviewCountsForCanvas(canvasId)))
+    return counts
+  }
+  const answers = [...new Set(sessionIds)].map((sessionId): [string, CanvasSessionTotals] => {
+    const entries = listAllCanvases([], canvasCwdForSession(sessionId), sessionId, isSessionLive)
+      .filter((e) => (e.ownedByThisSession || e.isActiveForThisSession) && !e.completed)
+      .map(({ canvasId, title, lastRenderedAt, ownedByThisSession, isActiveForThisSession, awaitingReview, awaitingReviewAt }): CanvasTotalsEntry => {
+        const counts = countsOf(canvasId)
+        // With no rounds file the canvas was never annotated and nothing is owed. One that is there and
+        // cannot be read gives no count: "could not tell" is not "nothing owed".
+        const openReviewCount = counts ? counts.openReviewIds.length : reviewStoreFileExists(canvasId) ? undefined : 0
+        return {
+          canvasId, title, lastRenderedAt, ownedByThisSession, isActiveForThisSession, awaitingReview, awaitingReviewAt,
+          openReviewCount,
+        }
+      })
+    return [sessionId, { entries, resumables: listResumableRows(sessionId, openTileSessionIds, configNameOf, countsOf) }]
+  })
+  return { bySessionId: Object.fromEntries(answers) }
 }
 
 /**

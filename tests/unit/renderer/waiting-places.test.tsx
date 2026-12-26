@@ -129,6 +129,7 @@ export const PLACES: readonly Place[] = [
   P('Add account, starting', C + 'settings/accounts/AddProviderAccountDialog.tsx', 'column', 'Starting ${…}', '${…}-starting-wait', T + 'accounts-dialogs.test.tsx', { ids: ['add-account-starting-wait'], once: 'press' }),
   P('Add account, stopping', C + 'settings/accounts/AddProviderAccountDialog.tsx', 'column', 'Stopping', 'add-account-stopping-wait', T + 'accounts-dialogs.test.tsx', { once: 'press' }),
   P('Sign in again, stopping', C + 'settings/accounts/AddProviderAccountDialog.tsx', 'column', 'Stopping', 'sign-in-again-stopping-wait', T + 'accounts-dialogs.test.tsx', { once: 'press' }),
+  P('Accounts page, setup token approval', C + 'accounts/bar/SetupTokenRow.tsx', 'edge', 'Approve in your browser', 'setup-token-wait', T + 'setup-token-row.test.tsx', { once: 'press', user: true, own: 'changed' }),
   P('Accounts page, signing in', C + 'accounts/SignInLayers.tsx', 'edge', 'Signing in now', 'accounts-signing-in-wait', T + 'accounts-line-parity.test.tsx', { once: 'status', user: true }),
   P('Settings accounts, signing in', C + 'settings/accounts/ManagedAccountsSection.tsx', 'edge', 'Signing in now', 'pending-setup-signing-wait', T + 'accounts-surface.test.tsx', { once: 'status', user: true }),
   P('Settings accounts, discarding', C + 'settings/accounts/ManagedAccountsSection.tsx', 'edge', 'Discarding now', 'pending-setup-discarding-wait', T + 'accounts-surface.test.tsx', { once: 'status' }),
@@ -264,12 +265,12 @@ function proofGaps(p: Place, body: string): string[] {
 }
 
 describe('the places that wait: each mount of the part is one place, held by its id', () => {
-  it('names every one of the 61 mounts in 37 files, once (a mount nobody registered, or one that is gone, fails)', () => {
+  it('names every one of the 62 mounts in 38 files, once (a mount nobody registered, or one that is gone, fails)', () => {
     const mounts = allMounts()
-    expect(mounts.length).toBe(61)
-    expect(new Set(mounts.map((m) => m.file)).size).toBe(37)
-    expect(PLACES.length).toBe(61)
-    expect(new Set(PLACES.map((p) => p.file)).size).toBe(37)
+    expect(mounts.length).toBe(62)
+    expect(new Set(mounts.map((m) => m.file)).size).toBe(38)
+    expect(PLACES.length).toBe(62)
+    expect(new Set(PLACES.map((p) => p.file)).size).toBe(38)
     const problems: string[] = []
     for (const m of mounts) {
       if (m.testIds.length !== 1) problems.push(`${m.file}: a ${m.form} of the part with ${m.testIds.length} test ids (each mount names itself, once): ${m.words.join(' / ')}`)
@@ -340,7 +341,7 @@ describe('how each place is held: at once, a long late point for the user\'s own
     // The reasons are the three of the plan's rule, and the presses are the most of them.
     const by = { press: 0, status: 0, step: 0 }
     for (const p of PLACES) if (p.once) by[p.once]++
-    expect(by).toEqual({ press: 19, status: 8, step: 3 })
+    expect(by).toEqual({ press: 20, status: 8, step: 3 })
   })
 
   it('a wait the user is doing is late after a minute, not five seconds, and no other place sets its own late point', () => {

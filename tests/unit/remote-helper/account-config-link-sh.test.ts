@@ -52,7 +52,7 @@ describe.skipIf(!POSIX || !BASE)('the account script gives an account\'s folder 
       home: h, own, account,
       link: path.join(account, '.claude'),
       /** One `account` exec; `link` `-` is what an app that names none sends. */
-      prepare: (mode: 'make' | 'refresh', link = '.claude', first?: string) => run('account', [P, mode, '.claude', 'projects,memory', 'CLAUDE.md', 'settings.json', 'keep', 'any', link], first),
+      prepare: (mode: 'make' | 'refresh', link = '.claude', first?: string, firstRun = '-') => run('account', [P, mode, '.claude', 'projects,memory', 'CLAUDE.md', 'settings.json', 'keep', 'any', link, firstRun], first),
       signOut: () => run('signout', ['folder', P, 'CLAUDE_CONFIG_DIR', 'true', 'logout']),
       /** A folder signed in there before this change: made with no second name, its sign-in files in it. */
       signedInBefore() {
@@ -78,6 +78,17 @@ describe.skipIf(!POSIX || !BASE)('the account script gives an account\'s folder 
     const held = at.isSymbolicLink() ? fs.readlinkSync(p) : at.isDirectory() ? fs.readdirSync(p).sort().join(',') : fs.readFileSync(p, 'utf8')
     return [at.isSymbolicLink() ? 'link' : at.isDirectory() ? 'folder' : 'file', at.ino, held]
   }
+
+  it('writes the first run mark only into a folder that has no file for it, as a setup token\'s start asks (2.1.3-beta.44)', () => {
+    const h = home()
+    const file = path.join(h.account, '.claude.json')
+    expect(h.prepare('make', '-', undefined, '.claude.json:hasCompletedOnboarding').lines).toEqual(['end ok'])
+    expect(fs.readFileSync(file, 'utf8')).toBe('{"hasCompletedOnboarding":true}\n')
+    expect(fs.statSync(file).mode & 0o777).toBe(0o600)
+    fs.writeFileSync(file, '{"a":1}\n')
+    expect(h.prepare('make', '-', undefined, '.claude.json:hasCompletedOnboarding').lines).toEqual(['end ok'])
+    expect(fs.readFileSync(file, 'utf8')).toBe('{"a":1}\n')
+  })
 
   it('a folder signed in before: one refresh, and it is the same folder under both names, every file of it in place', () => {
     const a = home()

@@ -1,10 +1,8 @@
-import { useEffect, useState } from 'react'
-
 /**
  * The sidebar's search (2.1.3-beta.33 lane SB; the approved "Sidebar and title
  * bar" mockup v8, canvas 5b62f2d2c19a90a247b94b0e, its .t-search and .t-sug).
- * It is there only while the list shows holds more than the panel can show
- * (a live measure of the list, never a count of its rows), or while it has
+ * It is there only while the list that shows holds more than the panel can
+ * show (read by ListEdges, never a count of its rows), or while it has
  * something typed in it. It dims what does not match, so nothing moves, and
  * names up to six matches under the field: the colour, the name with the
  * typed part in bold, the machine. Enter or a click goes to one; Escape
@@ -13,9 +11,6 @@ import { useEffect, useState } from 'react'
 
 /** How many names the suggestions list at most (v8 suggest: slice(0, 6)). */
 export const SUGGEST_MAX = 6
-
-/** How long after a change the list is measured again (v8 syncSearchSoon). */
-export const MEASURE_DELAY_MS = 70
 
 /** One thing the search can go to: a saved entry or a running session. */
 export interface SearchItem {
@@ -70,45 +65,4 @@ export function suggestionsFor(items: readonly SearchItem[], q: string): Suggest
     .sort((a, b) => a.rank - b.rank || a.order - b.order)
     .slice(0, SUGGEST_MAX)
     .map(({ it, rank }) => ({ ...it, rank, at: it.name.toLowerCase().indexOf(key) }))
-}
-
-/** Whether a list holds more than its box shows (v8 overflows). */
-export function listOverflows(el: Pick<HTMLElement, 'scrollHeight' | 'clientHeight'> | null | undefined): boolean {
-  return !!el && el.scrollHeight > el.clientHeight + 1
-}
-
-/**
- * Whether the list `getEl` names overflows, measured live: at once, then
- * again a moment after the list's own size changes, a row comes or goes, a
- * group folds (any change under it), or the window is resized. `key`
- * names the list (the view showing), so a change of view measures the new
- * one.
- */
-export function useListOverflow(getEl: () => HTMLElement | null, key: unknown): boolean {
-  const [over, setOver] = useState(false)
-  useEffect(() => {
-    const el = getEl()
-    if (!el) { setOver(false); return }
-    let timer: ReturnType<typeof setTimeout> | undefined
-    const measure = () => setOver(listOverflows(el))
-    const soon = () => {
-      if (timer) clearTimeout(timer)
-      timer = setTimeout(measure, MEASURE_DELAY_MS)
-    }
-    measure()
-    const resize = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(soon) : null
-    resize?.observe(el)
-    const mutation = typeof MutationObserver !== 'undefined' ? new MutationObserver(soon) : null
-    mutation?.observe(el, { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-expanded', 'data-state', 'data-density'] })
-    window.addEventListener('resize', soon)
-    return () => {
-      if (timer) clearTimeout(timer)
-      resize?.disconnect()
-      mutation?.disconnect()
-      window.removeEventListener('resize', soon)
-    }
-    // getEl reads refs; the list is named by key.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key])
-  return over
 }

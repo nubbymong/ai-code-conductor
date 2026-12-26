@@ -9,6 +9,57 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 > `src/renderer/changelog.ts`. After editing that file, run `npm run changelog`
 > (CI enforces that this file is in sync via `npm run changelog:check`).
 
+## [2.1.3-beta.44] - 2026-12-26
+
+### Warnings
+- If you go back to 2.1.3-beta.43, its Tokenomics counts the usage copied from your other machines as this computer's, its Transcripts shows those conversations under a long code in place of the machine's name, and your sections are drawn again; a section's own configs may then be in a group of its name.
+- The warnings of 2.1.3-beta.43 still apply, except that the session helper can no longer be turned off, as its switches are gone, and that Switch account now lists every account you added, with Sign in beside one that is not signed in on that machine.
+
+> Switch account is one list, and after a sign-in the session goes on to that account by itself. The left panel has groups only and no scrollbar, a card shows what its session is running, and the conversations of your tabs on other machines are in Transcripts and Tokenomics.
+
+### Added
+- A card shows what its session is running.
+- The conversations of your tabs on other machines are in Transcripts and Tokenomics. A machine can be left out of both, on the Machines page.
+- A Claude Code account can have a setup token, and Claude Code signs in with it on the machines you tick. This is a preview.
+- A config can start a new conversation each time. Thanks to ssbn for the contribution.
+- Restart is in a session's right-click menu.
+
+### Changed
+- Switch account is one list. It opens at what you pressed, asks what it needs in one panel, and after a sign-in the session goes on to that account by itself, the status line saying where it is going.
+- Switch account asks first when work is still running or a question is open. A Claude Code session keeps your MCP servers through it, here and on your machines.
+- The lists in the left panel have no scrollbar. When there is more above or below, a chevron shows at that edge.
+- The left panel has groups only, and your sections show as groups in the same order. Right-click a group's name for its menu, double-click it to rename; its small arrow points down while the list is open. In Saved, a group stays until you delete it, also when it is empty.
+- The session helper keeps your terminals on this computer, plain ones too (one run as administrator opens as before), and its two switches are gone. On Windows, a plain terminal that 2.1.3-beta.43 opened without the helper still ends once, with this update; from the next update on, Keep running keeps your plain terminals too. A session running on the earlier session helper is not stopped or restarted by the new one.
+- Ask Conductor shows when your question is waiting and lets you cancel it, and keeps your last five questions that were not sent.
+- The Model menu and the config editor follow the account: a Codex account is offered only the models on its own list, once the app has read it, and Anthropic's Mythos models show for a Claude account once a session on it has answered with one.
+- A Codex session you are not looking at shows its own model and level on its card.
+- Sentinel now checks the versions on your machines too.
+- On a Mac, the app tells you once what it needs before macOS asks. For a Mac you added that runs macOS 26 or later, the Machines page says beforehand what macOS may ask before a paste, and where the setting is.
+- On a Linux computer with no key store, the app says how a password, a GitHub sign-in or a protected note is kept there before it saves one.
+- Each skill now follows its switch: the canvas skills with Agent tools, the browser skill with Vision too. A Codex session on another machine gets them, and removing a machine takes the app's skills off it.
+- A conversation that is not copied says why in its Transcripts pane.
+- The config editor checks the host and user name when you save.
+- The app asks for your Claude usage under its own name, AI Dev Conductor.
+
+### Fixed
+- On Windows, a window that takes no click and no key after a start is found by the app itself and loaded again before anything is open.
+- A prompt that starts with a folder path such as /home/me/notes is no longer lost on its way into Codex.
+- On Codex, a prompt button that starts with / is now sent.
+- A prompt button sends its text to Codex whole, also when the computer is busy. When Codex is far too slow to take it in, the app takes the text back and says it was not sent.
+- On Codex, an open panel such as /status is no longer read as text at your prompt.
+- A terminal whose width gets out of step is put right by the app. If that does not do it, the tab says so, and Restart puts it right.
+- The app no longer starts the session helper's program again and again while it is open.
+- On Claude Code, the Session Watchdog no longer takes a usage limit, server error or safeguard notice quoted in your own message for a real one, in screen reader mode too.
+- A throwaway account now works all of its last day and goes inactive at midnight after it.
+- A machine no longer stays shown as Checking after the check is over, which could leave a session under Left running with nothing to press.
+- A user name with an apostrophe or brackets now works on a machine you added.
+- A message that sends you to Adopt now says where it is: the account's Machines row on the Accounts page.
+- Links in an account's claude.ai or ChatGPT page open for screen readers and Voice Access.
+- On Linux, an account page closed because the key store does not answer offers Start again when no sign-in is kept on it.
+- Costs that stood under a wrong model name are put right.
+- The canvas list no longer says a canvas could not be read when it was only never annotated.
+- An empty tick box is dark in the dark theme.
+
 ## [2.1.3-beta.43] - 2026-12-24
 
 ### Warnings
@@ -3244,6 +3295,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Tab attention indicators for waiting prompts
 - Context usage tracking via statusline API
 
+[2.1.3-beta.44]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.44
 [2.1.3-beta.43]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.43
 [2.1.3-beta.42]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.42
 [2.1.3-beta.41]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.41

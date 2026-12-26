@@ -358,7 +358,7 @@ describe('a Codex SSH tab through the session helper', () => {
     ssh.host = {
       answer: (c) => {
         if (c.script === 'hold') return { stdout: `AICC-HASH ${c.values[0]} ok ${SHA}\n${JSON.stringify({ ...holder.record(), endpoint: `/tmp/aicc-1000/${holder.sid}-0123456789abcdef.sock` })}\n` }
-        if (c.script === 'reads' || c.script === 'files') return { stdout: result(c.values[0], {}) }
+        if (c.script === 'reads' || c.script === 'files' || c.script === 'homeskills') return { stdout: result(c.values[0], {}) }
         return { code: 1 }
       },
       bridge: () => holder.connect(),
@@ -383,7 +383,8 @@ describe('a Codex SSH tab through the session helper', () => {
     // Codex sign-in, the tab having no account of its own.
     // 2.1.3-beta.42 (PARI42 PR 5, D16): this computer holds no Codex account here, which start-up and a Check do not read, so the tab's
     // own start reads its machine once for the header's Codex part (the one exec of the accounts script; the launch is as it was).
-    expect(ssh.scripts().filter((x) => x !== 'accounts')).toEqual(['field', 'hold', 'files', 'bridge'])
+    // LEFT44 (c): the app's skills are placed in Codex's own folder there, after the session's files.
+    expect(ssh.scripts().filter((x) => x !== 'accounts')).toEqual(['field', 'hold', 'files', 'homeskills', 'bridge'])
     expect(ssh.scripts().filter((x) => x === 'accounts')).toHaveLength(1)
     expect(ssh.calls.find((c) => c.script === 'field')!.values.slice(5)).toEqual(['.codex/auth.json', 'tokens.id_token.email'])
     expect(remoteTabConversation(id)).toBeUndefined()

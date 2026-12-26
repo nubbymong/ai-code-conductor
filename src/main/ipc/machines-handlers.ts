@@ -21,7 +21,7 @@ import { appWindowSender } from './trusted-sender'
  * The Machines page's IPC (2.1.3-beta.6, plan section C).
  *
  * Four doors, all answered by ONE MachinesSource that main plugs in. This file
- * is the seam: the default source below says the session helper is off and
+ * is the seam: the default source below says the session helper is starting and
  * holds nothing, and the helper work swaps in the real one with
  * setMachinesSource. The page never sees a rejected call: a source that throws
  * or does not answer in time reads as a helper that did not answer, in a plain
@@ -31,11 +31,8 @@ import { appWindowSender } from './trusted-sender'
  * Re-attach also need an id of the session-id shape (HELD_SESSION_ID).
  */
 
-/** The sentences the default source gives when the helper setting is off. The page's own
- *  Off sentence already says where to switch it on, so the status carries no detail. */
-export const MACHINES_OFF_SELF_TEST = 'The session helper is off, so there is nothing to test.'
-export const MACHINES_OFF_END = 'The session helper is off, so it holds no terminal to end.'
-export const MACHINES_OFF_REATTACH = 'The session helper is off, so it holds no terminal to re-attach.'
+/** What the default source says to a self-test: the helper is not plugged in yet. */
+export const MACHINES_NOT_READY_SELF_TEST = 'The session helper is not ready yet, so there is nothing to test.'
 
 /** Sentences for what goes wrong between the page and the source. The no-answer one is
  *  shared with the page (src/shared/machines.ts). */
@@ -46,9 +43,7 @@ export const MACHINES_NOT_APP = 'Only the app window can ask the session helper.
  *  sends, whose line the page draws (machine-reason-words.ts). */
 export const MACHINES_SENTENCE_CODES: Readonly<Record<string, MachineReasonCode>> = Object.freeze({
   // The self-test's row, not an action's notice (section 3.4): Self-test: Not available.
-  [MACHINES_OFF_SELF_TEST]: 'self-test-not-available',
-  [MACHINES_OFF_END]: 'helper-off',
-  [MACHINES_OFF_REATTACH]: 'helper-off',
+  [MACHINES_NOT_READY_SELF_TEST]: 'self-test-not-available',
   [MACHINES_BAD_ID]: 'not-held',
   [MACHINES_NOT_APP]: 'refused',
   [MACHINES_NO_ANSWER]: 'no-answer',
@@ -73,18 +68,18 @@ export const MACHINES_STATUS_TIMEOUT_MS = 8_000
 export const MACHINES_ACTION_TIMEOUT_MS = 15_000
 export const MACHINES_SELF_TEST_TIMEOUT_MS = 30_000
 
-/** The source used until the helper work plugs a real one in: helper off, nothing held. */
+/** The source used until the helper work plugs a real one in: starting, nothing held. */
 export function defaultMachinesSource(): MachinesSource {
   return {
     status: async () => ({
       id: 'this-computer',
       name: 'This computer',
-      helper: { state: 'off' },
+      helper: { state: 'starting' },
       sessions: [],
     }),
-    runSelfTest: async () => ({ ok: false, at: Date.now(), detail: MACHINES_OFF_SELF_TEST }),
-    endSession: async () => ({ ok: false, message: MACHINES_OFF_END }),
-    reattach: async () => ({ ok: false, message: MACHINES_OFF_REATTACH }),
+    runSelfTest: async () => ({ ok: false, at: Date.now(), detail: MACHINES_NOT_READY_SELF_TEST }),
+    endSession: async () => ({ ok: false, message: MACHINES_BAD_ID }),
+    reattach: async () => ({ ok: false, message: MACHINES_BAD_ID }),
   }
 }
 
@@ -160,12 +155,12 @@ export function registerMachinesHandlers(
     return answer('tools', TOOLS_MODE_TIMEOUT_MS + 3_000, () => tools().read(refresh === true), () => TOOLS_NOT_READ)
   })
 
-  ipcMain.handle(IPC.MACHINES_STATUS, async (event): Promise<MachineStatus> => {
+  ipcMain.handle(IPC.MACHINES_STATUS, async (event, quiet?: unknown): Promise<MachineStatus> => {
     if (!fromApp(event)) {
       logWarn('[machines] status refused: not the app window')
       return failedStatus(MACHINES_NOT_APP)
     }
-    const status = await answer('status', MACHINES_STATUS_TIMEOUT_MS, () => getSource().status(), () => failedStatus(MACHINES_NO_ANSWER))
+    const status = await answer('status', MACHINES_STATUS_TIMEOUT_MS, () => getSource().status(quiet === true), () => failedStatus(MACHINES_NO_ANSWER))
     // 2.1.3-beta.23: this computer's system, for its card,
     // whatever the source says of the helper. A read that fails adds nothing.
     try {

@@ -9,7 +9,7 @@
 //! aicc-helper version
 //! aicc-helper hello --nonce <32 hex> --session <sid> [--state <state>] [--sha256 <64 hex>]
 //! aicc-helper selftest [--nonce <32 hex>]
-//! aicc-helper hold --store <folder> --session <sid> [--label <text>] [--away <seconds> | --until-ended] [--ring-bytes N] [--detach] [--hook-port]
+//! aicc-helper hold --store <folder> --session <sid> [--label <text>] [--away <seconds> | --until-ended] [--ring-bytes N] [--detach] [--hook-port] [--announce]
 //! aicc-helper list --store <folder>
 //! aicc-helper field --file <path under home> (--key <dotted key> | --keys <dotted key>[,...])     (every system; Windows from 2.1.3-beta.30)
 //! aicc-helper hook [--store <folder>] [--session <sid>]      (each left out: AICC_HELPER_STORE, AICC_HELPER_SESSION)
@@ -107,6 +107,13 @@ const MIN_RING_BYTES: usize = 1024;
 const MAX_RING_BYTES: usize = 64 * 1024 * 1024;
 /// How long `hold --detach` waits for the holder's record.
 const DETACH_WAIT: Duration = Duration::from_secs(15);
+/// How often `hold --detach` looks for the holder's record: every terminal's
+/// start waits for it, so often at first; a slow start is looked at less.
+const DETACH_POLL: Duration = Duration::from_millis(2);
+const DETACH_POLL_SLOW: Duration = Duration::from_millis(25);
+const DETACH_POLL_SLOW_AFTER: Duration = Duration::from_secs(1);
+
+const _: () = assert!(DETACH_POLL.as_millis() < 10);
 /// `hold`'s exit status when a holder for the session is already running.
 const EXIT_ALREADY_RUNNING: u8 = 3;
 /// The most of a failed holder's message `hold --detach` passes on.
@@ -393,7 +400,7 @@ fn end_children_with_selftest() {
 }
 
 fn cmd_hold(args: &[String]) -> ExitCode {
-    let a = match Args::parse(args, &["--store", "--session", "--label", "--away", "--ring-bytes"], &["--detach", "--until-ended", "--hook-port"]) {
+    let a = match Args::parse(args, &["--store", "--session", "--label", "--away", "--ring-bytes"], &["--detach", "--until-ended", "--hook-port", "--announce"]) {
         Ok(a) => a,
         Err(e) => return usage(&e),
     };
@@ -437,7 +444,7 @@ fn cmd_hold(args: &[String]) -> ExitCode {
     // but its standard error (`detach.rs`).
     #[cfg(unix)]
     detach::close_inherited_descriptors();
-    let opts = Options { store: store_dir, sid, label, lifetime, ring_bytes, hook_port };
+    let opts = Options { store: store_dir, sid, label, lifetime, ring_bytes, hook_port, announce: a.flag("--announce") };
     match serve::run(opts) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) if serve::already_running(&e) => {
@@ -486,6 +493,7 @@ fn detached(store_dir: &Path, sid: &str, label: &str, lifetime: Lifetime, ring_b
     if hook_port {
         again.push("--hook-port".to_string());
     }
+    again.push("--announce".to_string());
     // No other thread of this process starts a child while this runs, as
     // `spawn_detached` needs on Windows: the reader below starts after it.
     let started = match detach::spawn_detached(&exe, &again, &store_dir) {
@@ -500,10 +508,25 @@ fn detached(store_dir: &Path, sid: &str, label: &str, lifetime: Lifetime, ring_b
     let mut child = started.child;
     // What the holder says before it is ready: why it failed, if it does.
     let (said_tx, said) = mpsc::channel();
+    // Sent when the holder says its record is written: the wait below ends
+    // then, without waiting for its next look.
+    let (ready_tx, ready) = mpsc::channel();
     if let Some(stderr) = child.stderr.take() {
         let read = std::thread::Builder::new().spawn(move || {
             let mut text = Vec::new();
-            let _ = stderr.take(MAX_HOLDER_MESSAGE).read_to_end(&mut text);
+            let mut stderr = stderr.take(MAX_HOLDER_MESSAGE);
+            let mut some = [0u8; 512];
+            let mut told = false;
+            loop {
+                match stderr.read(&mut some) {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => text.extend_from_slice(&some[..n]),
+                }
+                if !told && text.windows(serve::READY_LINE.len()).any(|w| w == serve::READY_LINE) {
+                    told = true;
+                    let _ = ready_tx.send(());
+                }
+            }
             let _ = said_tx.send(text);
         });
         // Without a reader the failure is still reported, only without the
@@ -549,7 +572,12 @@ fn detached(store_dir: &Path, sid: &str, label: &str, lifetime: Lifetime, ring_b
                 return if status.code() == Some(i32::from(EXIT_ALREADY_RUNNING)) { ExitCode::from(EXIT_ALREADY_RUNNING) } else { ExitCode::from(1) };
             }
         }
-        std::thread::sleep(Duration::from_millis(25));
+        let look = if wait_began.elapsed() < DETACH_POLL_SLOW_AFTER { DETACH_POLL } else { DETACH_POLL_SLOW };
+        // With nothing left to tell (no reader, or the holder's pipe has
+        // ended) the wait is a plain one.
+        if let Err(mpsc::RecvTimeoutError::Disconnected) = ready.recv_timeout(look) {
+            std::thread::sleep(look);
+        }
     }
     // The wait is over, and what the line below says is read now: the last
     // gap (from the start of the last check to here) counts like the others
@@ -608,11 +636,11 @@ struct WaitFacts {
 /// record file that did not read; a record of another process; the holder's
 /// own record, seen only by the last read), how long the wait lasted, the
 /// longest gap between two checks and how long before the end of the wait the
-/// last check began. A gap far above the sleep between checks (25 ms) says this
-/// process, or the machine, was held, or that a check itself blocked (a
-/// record read, a check of the holder's process): the line does not tell those
-/// apart. Where the holder did not write its record in time the line begins as
-/// it always did.
+/// last check began. A gap far above the sleep between checks (2 ms, 25 ms
+/// after the first second) says this process, or the machine, was held, or
+/// that a check itself blocked (a record read, a check of the holder's
+/// process): the line does not tell those apart. Where the holder did not
+/// write its record in time the line begins as it always did.
 fn holder_wait_failure(f: &WaitFacts) -> String {
     let pid = f.pid;
     let secs = DETACH_WAIT.as_secs();

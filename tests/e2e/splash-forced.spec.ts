@@ -33,6 +33,21 @@ async function until<T>(what: string, limitMs: number, read: () => T | undefined
   }
 }
 
+/** A module Electron loads before the app: when the splash's window was ready to show (main counts its time from there, splash-window.ts) and when it
+ *  was closed, by main's own clock. The page's first paint and the test's first sight of it can both come well after main has begun to count. */
+function splashClock(dir: string): string {
+  const file = path.join(dir, 'splash-clock.cjs')
+  fs.writeFileSync(file, `const { app } = require('electron')
+globalThis.__splashClock = {}
+app.on('browser-window-created', (_e, w) => {
+  let splash = false
+  w.once('ready-to-show', () => { splash = /resources[\\\\/]splash[\\\\/]index\\.html/.test(decodeURI(w.webContents.getURL())); if (splash) globalThis.__splashClock.up = Date.now() })
+  w.once('closed', () => { if (splash) globalThis.__splashClock.gone = Date.now() })
+})
+`)
+  return file
+}
+
 test('the splash stands with the app\'s window under it, and the window draws nothing that waits until the splash is gone', async () => {
   test.setTimeout(90_000)
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ccc-e2e-splash-'))
@@ -40,20 +55,13 @@ test('the splash stands with the app\'s window under it, and the window draws no
   let app: ElectronApplication | undefined
   try {
     app = await electron.launch({
-      args: [APP_PATH, `--user-data-dir=${path.join(dataDir, 'electron-userdata')}`],
+      args: ['-r', splashClock(dataDir), APP_PATH, `--user-data-dir=${path.join(dataDir, 'electron-userdata')}`],
       env: isolatedLaunchEnv(dataDir, { CCC_FORCE_SPLASH: '1', E2E_HEADLESS: undefined }),
     })
 
     // Two windows: the splash's page, and the app's (the splash is the first to open).
     const splash = await until('the splash window', 30_000, () => splashOf(app!))
     const seenAt = Date.now()
-    // When the splash page drew its first frame, on the machine's clock, as the page itself records it (where it has recorded none yet, when its load
-    // began, which is earlier still). Main counts the splash's time from that frame, and the test can first see the page well after it.
-    const drawnAt = await splash.evaluate(async () => {
-      const paint = (): PerformanceEntry | undefined => performance.getEntriesByType('paint')[0]
-      for (let i = 0; i < 10 && !paint(); i++) await new Promise((r) => setTimeout(r, 50))
-      return performance.timeOrigin + (paint()?.startTime ?? 0)
-    })
     const main = await until('the app window', 30_000, () => appOf(app!))
     say(`splash page ${new URL(splash.url()).pathname.split('/').slice(-3).join('/')}; app window at +${Date.now() - seenAt} ms`)
 
@@ -69,7 +77,7 @@ test('the splash stands with the app\'s window under it, and the window draws no
     // While the splash stands: the app's window draws no waiting block, no set-up screen, no prompt (read until it ends).
     let sawWaiting = 0
     let reads = 0
-    const ended = new Promise<number>((resolve) => { splash.once('close', () => resolve(Date.now())) })
+    const ended = new Promise<void>((resolve) => { splash.once('close', () => resolve()) })
     const stop = { v: false }
     void ended.then(() => { stop.v = true })
     while (!stop.v && reads < 400) {
@@ -80,19 +88,23 @@ test('the splash stands with the app\'s window under it, and the window draws no
       await new Promise((r) => setTimeout(r, 100))
     }
     let backstop: NodeJS.Timeout | undefined
-    const closedAt = await Promise.race([ended, new Promise<number>((_r, rej) => { backstop = setTimeout(() => rej(new Error('the splash did not end within its backstop')), 20_000) })])
+    await Promise.race([ended, new Promise<never>((_r, rej) => { backstop = setTimeout(() => rej(new Error('the splash did not end within its backstop')), 20_000) })])
     if (backstop) clearTimeout(backstop)
-    const stood = Math.round(closedAt - drawnAt)
-    say(`the splash stood about ${stood} ms (its first frame to close; first seen ${Math.round(seenAt - drawnAt)} ms after that frame); ${reads} reads of the app window, ${sawWaiting} waiting blocks or prompts seen`)
+    const clock = await until('the moments main shows and closes the splash', 10_000, async () => {
+      const c = await app!.evaluate(() => (globalThis as unknown as { __splashClock: { up?: number; gone?: number } }).__splashClock)
+      return c.up !== undefined && c.gone !== undefined ? { up: c.up, gone: c.gone } : undefined
+    })
+    const stood = clock.gone - clock.up
+    say(`the splash stood ${stood} ms by main's clock (from its show to its close; first seen ${seenAt - clock.up} ms after that); ${reads} reads of the app window, ${sawWaiting} waiting blocks or prompts seen`)
 
-    // Not before its time from its first frame, and inside its backstop. The splash stands until the app is ready, however long that takes, so the
+    // Not before its time from its show, and inside its backstop. The splash stands until the app is ready, however long that takes, so the
     // upper bound is the backstop for both forms (the still form is told apart by still=1 in the address above); the whole show must not have ended
     // as the still form does.
     if (still) {
-      expect(stood, 'the still splash stood at least its 1.6 s').toBeGreaterThan(1_400)
+      expect(stood, 'the still splash stood at least its 1.6 s').toBeGreaterThanOrEqual(1_590)
       expect(stood, 'the still splash ended inside its backstop').toBeLessThan(18_000)
     } else {
-      expect(stood, 'the splash stood at least its 5.2 s').toBeGreaterThan(4_500)
+      expect(stood, 'the splash stood at least its 5.2 s').toBeGreaterThanOrEqual(5_190)
       expect(stood, 'the splash ended inside its backstop').toBeLessThan(18_000)
     }
     expect(sawWaiting, 'nothing that waits for the user was drawn under the splash').toBe(0)

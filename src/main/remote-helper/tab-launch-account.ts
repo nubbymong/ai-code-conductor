@@ -67,6 +67,8 @@ export interface TabLaunchRecord {
   at: number
   /** launchAddressDigest of the address the launch named; none where it named none, or in a record from before it. */
   addressDigest?: string
+  /** 2.1.3-beta.44: the session was started on the account's setup token. */
+  token?: true
 }
 
 export interface TabLaunchAccountsDeps {
@@ -125,7 +127,7 @@ function entryOf(raw: unknown): [string, TabLaunchRecord] | null {
   if (typeof o.machineId !== 'string' || !REMOTE_DID_RE.test(o.machineId)) return null
   if (o.profileId !== null && !isAccountId(o.profileId)) return null
   if (typeof o.at !== 'number' || !Number.isFinite(o.at) || o.at < 0) return null
-  return [o.tabId, { machineId: o.machineId, profileId: o.profileId as string | null, at: o.at, ...digestOf(o.addressDigest) }]
+  return [o.tabId, { machineId: o.machineId, profileId: o.profileId as string | null, at: o.at, ...digestOf(o.addressDigest), ...(o.token === true ? { token: true as const } : {}) }]
 }
 
 function load(): void {
@@ -176,13 +178,13 @@ function save(): void {
 /** A launch of tab `tabId` on machine `machineId`, on the account this
  *  computer holds for it (`profileId`), or none, naming the address of this
  *  digest (launchAddressDigest), or none. Never throws. */
-export function noteTabLaunch(tabId: string, machineId: string, profileId: string | null, addressDigest?: string): void {
+export function noteTabLaunch(tabId: string, machineId: string, profileId: string | null, addressDigest?: string, token?: boolean): void {
   try {
     if (!REATTACH_TAB_ID.test(tabId) || !REMOTE_DID_RE.test(machineId)) return
     if (profileId !== null && !isAccountId(profileId)) return
     load()
     entries.delete(tabId)
-    entries.set(tabId, { machineId, profileId, at: now(), ...digestOf(addressDigest) })
+    entries.set(tabId, { machineId, profileId, at: now(), ...digestOf(addressDigest), ...(token ? { token: true as const } : {}) })
     bound()
     onAgreement.delete(tabId)
     save()

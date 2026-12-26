@@ -16,6 +16,8 @@
  * read by its code instead (shared/picture-words.ts), never by its sentence.
  */
 import { LEFT_OUT_LEAD } from '../../shared/extra-args-marks'
+import { NOT_HELD_LEAD } from '../../shared/not-held-note'
+import type { SubmitNotDeliveredReason } from '../../shared/types'
 import { decisionNoticeFailed, decisionNoticeSendable, decisionNoticeText, type CanvasDecisionNotice } from '../../shared/canvas-decision-notice'
 import { markerRefOf } from '../../shared/canvas-marker-line'
 
@@ -36,8 +38,11 @@ export const TOAST_WORDS = {
   /** 2.1.3-beta.42 (REACH41 PR 4): a kept tab's start launched its program on the tab's conversation (its session was over): a state, and it goes by itself. */
   conversationResumed: 'Conversation resumed',
   sendAgain: 'Send again',
-  /** 2.1.3-beta.43: an Ask Conductor question not sent, told by the Ask tab while its card cannot be seen. */
-  questionNotSent: 'Question not sent',
+  /** 2.1.3-beta.44: an Ask Conductor question not sent, as the Ask tab says it: no one screen word is read for a question. */
+  promptNotReady: 'Not sent: prompt not ready',
+  stillStarting: 'Not sent: still starting',
+  cancel: 'Cancel',
+  alreadySent: 'Already sent',
   more: 'More',
   copyLine: 'Copy line',
   copied: 'Copied',
@@ -84,6 +89,21 @@ export const IN_THE_WAY_WORDS = Object.freeze({
   textAtPrompt: 'Text at the prompt: send or clear it',
   question: 'A question is open: answer it first',
   starting: (name: string) => `${name} is still starting`,
+})
+
+/** #333: why a text was not sent, as a state and a few words (the owner's
+ *  rule: no explanatory sentence), each naming only what was read: a prompt
+ *  button's, and an Ask Conductor question's. `prompt-on-screen` alone is a
+ *  question or a picker on the screen; `refused-text` is main refusing the
+ *  text itself (empty, over the channel's cap, or holding a control character
+ *  the app does not type); `session-gone` is any session's. */
+export const NOT_SENT_WORDS: Readonly<Record<SubmitNotDeliveredReason, string>> = Object.freeze({
+  'busy-timeout': 'Not sent: session busy',
+  'prompt-on-screen': IN_THE_WAY_WORDS.question,
+  'too-tall': 'Not sent: text too tall',
+  'not-drawn': 'Not sent: check the prompt',
+  'refused-text': TOAST_WORDS.textRefused,
+  'session-gone': 'Not sent: session not running',
 })
 
 /** The hover of "Copy not taken": when a program's copy is taken. */
@@ -244,6 +264,8 @@ const NOTE_RULES: ReadonlyArray<{ test: (note: string) => boolean; words: (note:
   },
   { test: (n) => n.startsWith(LEFT_OUT_LEAD), words: () => ({ text: LAUNCH_WORDS.argsLeftOut, hint: ['edit the config'] }) },
   { test: (n) => n.startsWith('Plan mode is not on:'), words: () => ({ text: LAUNCH_WORDS.planModeOff, hint: ['read-only, type ', { code: '/plan' }] }) },
+  // 2.1.3-beta.44: a terminal the session helper did not take (session-helper/helper-pty.ts notHeldSentence).
+  { test: (n) => n.startsWith(NOT_HELD_LEAD), words: () => ({ text: LAUNCH_WORDS.notHeld, hint: ['Ends with the app'] }) },
 ]
 
 /** The states of a start's notes (NOTE_RULES). */
@@ -251,6 +273,7 @@ export const LAUNCH_WORDS = {
   notCarried: 'Conversation not carried',
   argsLeftOut: 'CLI arguments left out',
   planModeOff: 'Plan mode not on',
+  notHeld: 'Not held',
 } as const
 
 /** A note given as a sentence, in the toast's words, with the sentence as

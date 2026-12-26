@@ -20,6 +20,18 @@ export const APP_FEATURES = [
     ],
   },
   {
+    id: 'app.key-store',
+    name: 'No key store on this computer',
+    files: [R + 'components/NoKeyStoreAsk.tsx'],
+    knowledge: [{ section: 'privacy', starts: 'On a Linux computer with no key store', covers: 'you save it or stop' }],
+    guide: [],
+    tour: [],
+    elements: [
+      { id: 'app.key-store.question', name: 'Before a secret is saved', anchor: { testid: 'no-key-store' }, kinds: ['notice'] },
+      { id: 'app.key-store.accepted', name: 'Saved without a key store', anchor: { setting: 'noKeyStoreAccepted' }, kinds: ['choice'], states: ['ticked', 'unticked'], does: 'Set by Save in that question, which is then not asked again' },
+    ],
+  },
+  {
     id: 'app.close',
     name: 'Close the app, and Update and restart',
     files: [R + 'components/KeepRunningDialog.tsx', R + 'components/SessionChips.tsx', R + 'components/CloseSessionRow.tsx'],

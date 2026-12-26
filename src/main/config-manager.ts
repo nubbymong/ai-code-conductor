@@ -13,7 +13,7 @@ import { readTextOffThread } from './config-read-offthread'
 import { logInfo, logError, logWarn } from './debug-logger'
 import { atomicWriteSecure, mkdirSecure, hardenCredentialDir, hardenCredentialDirForWrite, hardenCredentialDirOffThread, hardenCredentialFile } from './account-profiles'
 import { configSaves } from './config-saves'
-import { GITHUB_CONFIG_FILE, ACCOUNT_DASHBOARD_FILE, SESSION_ACCOUNTS_FILE, CONFIG_ACCOUNTS_FILE, TAB_LAUNCH_ACCOUNTS_FILE, SECRET_CONFIG_DIR_FILES } from './config-dir-files'
+import { GITHUB_CONFIG_FILE, ACCOUNT_DASHBOARD_FILE, SESSION_ACCOUNTS_FILE, CONFIG_ACCOUNTS_FILE, TAB_LAUNCH_ACCOUNTS_FILE, SETUP_TOKENS_FILE, SECRET_CONFIG_DIR_FILES } from './config-dir-files'
 import { unknownAssistantOf } from '../shared/providers/ids'
 
 // All config file names
@@ -233,7 +233,7 @@ export const APP_META_FILE_NAME: string = CONFIG_FILES.appMeta
  *  more. */
 const DAILY_COPY_FILES: readonly string[] = [
   ...Object.values(CONFIG_FILES),
-  GITHUB_CONFIG_FILE, ACCOUNT_DASHBOARD_FILE, SESSION_ACCOUNTS_FILE, CONFIG_ACCOUNTS_FILE, TAB_LAUNCH_ACCOUNTS_FILE,
+  GITHUB_CONFIG_FILE, ACCOUNT_DASHBOARD_FILE, SESSION_ACCOUNTS_FILE, CONFIG_ACCOUNTS_FILE, TAB_LAUNCH_ACCOUNTS_FILE, SETUP_TOKENS_FILE,
 ]
 
 export function snapshotConfig(): void {

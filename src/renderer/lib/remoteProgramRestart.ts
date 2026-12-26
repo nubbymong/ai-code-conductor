@@ -56,7 +56,7 @@ export function updateInstalledOnScreen(provider: ProviderId | undefined, lines:
 export function backgroundTasksOnScreen(provider: ProviderId | undefined, lines: readonly ScreenLine[] | null): number {
   const rule = tryGetRendererProvider(provider ?? DEFAULT_PROVIDER_ID)?.backgroundTasksOnScreen
   if (!rule) return 0
-  const n = rule(lines)
+  const n = rule(lines)?.total ?? 0
   return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0
 }
 

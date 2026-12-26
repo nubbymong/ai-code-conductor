@@ -91,7 +91,7 @@ describe('the window tells main when the list changes', () => {
     sessionsAtWork.mockClear()
     ;(window as unknown as { electronAPI: unknown }).electronAPI = { vision: { sessionsAtWork } }
     useSessionStore.setState({ sessions: [tab('a'), tab('b', { sessionType: 'ssh', remoteVia: 'helper' })] as Session[] })
-    useActiveStore.setState({ activeIds: new Set<string>(), subflowIds: new Set<string>() })
+    useActiveStore.setState({ activeIds: new Set<string>(), running: {} })
     useSleepStore.setState({ silentSince: {}, attentionDismissedAt: {} })
   })
 
@@ -108,13 +108,13 @@ describe('the window tells main when the list changes', () => {
     useSessionStore.setState({ sessions: [tab('a', { contextPercent: 12 }), tab('b', { sessionType: 'ssh', remoteVia: 'helper' })] as Session[] })
     useActiveStore.setState({ activeIds: new Set(['b']) })
     expect(sent).toHaveLength(2)
-    // Sub-flows count as the card counts them.
-    useActiveStore.setState({ subflowIds: new Set(['a']) })
+    // What a session runs counts as the card counts it.
+    useActiveStore.setState({ running: { a: { agents: 0, shells: 1, watchers: 0 } } })
     expect(sent[sent.length - 1].sort()).toEqual(['a', 'b'])
     // Asking for you takes it off.
     useSessionStore.setState({ sessions: [tab('a', { needsAttention: true }), tab('b', { sessionType: 'ssh', remoteVia: 'helper' })] as Session[] })
     expect(sent[sent.length - 1]).toEqual(['b'])
-    useActiveStore.setState({ activeIds: new Set<string>(), subflowIds: new Set<string>() })
+    useActiveStore.setState({ activeIds: new Set<string>(), running: {} })
     expect(sent[sent.length - 1]).toEqual([])
   })
 

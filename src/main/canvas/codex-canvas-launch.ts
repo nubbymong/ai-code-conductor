@@ -13,7 +13,7 @@ import * as fs from 'fs'
 import type { CanvasSessionGuidance } from '../../shared/types'
 import type { RealmOwnership } from '../../shared/providers'
 import { getResourcesDirectory } from '../ipc/setup-handlers'
-import { readConductorToolSwitches } from '../conductor-tools-switch'
+import { readConductorToolSwitches, skillsSwitchedOff } from '../conductor-tools-switch'
 import { codexDesignatedWorktree } from './codex-canvas-roots'
 import { codexLaunchGuidance, codexGuidanceNotStaged } from './codex-guidance'
 import { logWarn } from '../debug-logger'
@@ -97,6 +97,7 @@ function guidanceFor(input: CodexCanvasLaunchInput): CanvasSessionGuidance | nul
     // itself, as the saved settings hold it (settings that cannot be read
     // say nothing is switched off).
     toolsSwitchedOff: toolsSwitchedOff(),
+    skillsOff: skillsSwitchedOff(),
     managed,
     managedSkillsDir: skillsDir,
     ruleSkillsDir,

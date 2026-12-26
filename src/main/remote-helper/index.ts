@@ -66,6 +66,7 @@ import { IPC, ptyUsualPathNoteChannel } from '../../shared/ipc-channels'
 import { typeLaunchFirstCommand } from '../session-input/first-command'
 import { REMOTE_ROUTE_REASONS, SSH_THROUGH_HELPER, isUnderTmuxReason, routeNoteOf, routeStateLine, type RemoteActionResult, type RemoteMachineSessions } from '../../shared/remote-machines'
 import type { HelperUpdateNotice } from '../../shared/helper-update'
+import { setupTokenReaches } from '../../shared/setup-token'
 import type { HostAccountNotice, HostAccountsState, HostAdoptRequest, HostAdoptResult, HostMachineAccounts, HostSignOutRequest, HostSignOutResult } from '../../shared/host-accounts'
 import type { CodexOptions, DetachedRemote, DetachedRemoteLiveness, SessionSandboxState, SshEndRemoteResult, SubmitTextResult } from '../../shared/types'
 import { DEFAULT_PROVIDER_ID, PROVIDER_IDS, unknownAssistantOf, type ProviderId } from '../../shared/providers/ids'
@@ -97,16 +98,21 @@ import { noteLinkGivenUp } from '../helper-health'
 import { HelperUpdateWait, forgetHelperUpdateTab, retryNextStart, shellReadThisRun, sweepEarlierSoon, takeRetryPress, updateFailedLately, waitForHelperUpdate, type UpdateOwner } from './helper-update'
 import type { HolderKind } from './scripts'
 import { HOST_READS_MAX, hostReadProblem, sessionFilesInput } from './session-files'
+import { launchAddressDigest, tabLaunchRecord } from './tab-launch-account'
 import type { RemoteSignalDeps } from './signals'
+import type { MachineConversations } from '../logging/machine-conversations'
+import type { ConversationFiles } from '../session-helper/protocol'
+import { tkAccountKey, type TkProvider } from '../tokenomics/tk-types'
 import { signInTabOf, watchingSignIn } from './sign-in-notice'
 import { logoutCleanUp, machineName, type RemoteMachineRecord, type RemoteMachines } from './machines'
+import { macAsksFirst } from '../../shared/machine-setup'
 import { updateOnMachine } from './program-update'
 import { UPDATE_FAILURE_WORDS, type ProgramUpdateResult } from '../../shared/program-update'
 import type { SshRunner, SshTarget } from './ssh-exec'
 import type { HostPair } from './manifest'
 import { registerRemoteReviewSession } from './review-sessions'
 import { sshTargetText, type MachineSystem } from '../../shared/remote-os'
-import { onFreshStart, resumeUnlessFresh, startsFresh } from '../fresh-conversation'
+import { onFreshStart, resumeUnlessFresh, startsFresh, startsWhenStarted } from '../fresh-conversation'
 import { sendStartNote } from '../start-notes'
 import { conversationWord } from './conversation-word'
 import { launchSessionName } from '../session-name-launch'
@@ -155,12 +161,17 @@ export interface RemoteHelperDeps {
    *  (session-input submitFirstCommand), given by
    *  ipc/remote-machines-handlers.ts. Absent: no such command is typed. */
   typeFirstCommand?: (sessionId: string, command: string, opts: { readyWaitMs: number; stillWanted: () => boolean; interrupted: () => void }) => Promise<SubmitTextResult>
+  /** 2.1.3-beta.44: what a tab's session says is copied here (logging/machine-conversations.ts). Absent: nothing is. */
+  conversations?: Pick<MachineConversations, 'watch' | 'attached' | 'full' | 'reads'>
   /** 2.1.3-beta.20 section 3.1.4: what this computer holds of an account
    *  for its sign-in, read when a sign-in tab starts: its email (so the CLI's
    *  sign-in asks for that account) and its sign-in method (fix round,
    *  MINOR-5: as this computer's own sign-in of it uses). Absent, or a field
    *  left out: none is named, and the method is the CLI's default. */
   profileSignIn?: (profileId: string) => { email?: string; method?: string }
+  /** 2.1.3-beta.44: the account's setup token for machine `did` and the address this computer chose it for, or null where the
+   *  machine is not ticked for it (setup-token.ts forStart). Absent: no start takes one. */
+  setupTokenFor?: (profileId: string, did: string) => Promise<{ token: string; email: string } | null>
   /** The clock of the owner of the tries (reach.ts) and of the view it tells the window (reach-push.ts). Absent: the system's. A seam for tests, which move a fake one by hand. */
   reachClock?: ReachClock
   /**
@@ -689,7 +700,10 @@ export interface RemoteTabPaste {
   readonly pngOnly?: boolean
   readonly notAvailable?: string
   readonly oldHolder?: boolean
+  /** Its machine is a Mac whose macOS asks before a picture is used. */
+  readonly asksFirst?: boolean
   put(bytes: Buffer, kind: 'png' | 'jpg'): Promise<{ name: string; sha256: string; press?: PictureKey }>
+  shown(): void
 }
 
 /** The paste of this app session's open tab through the helper, or null:
@@ -698,12 +712,28 @@ export function remoteTabPaste(sessionId: string): RemoteTabPaste | null {
   const pty = transportOf(sessionId)?.open
   if (!pty) return null
   const notAvailable = pty.pasteNotAvailable
+  let m: RemoteMachineRecord | undefined
+  try { m = deps?.machines.get(pty.machineDid) } catch { m = undefined }
+  const asksFirst = m?.os === 'Darwin' && macAsksFirst(m.release?.version)
   return {
-    standIn: pty.pasteStandIn, key: pty.imagePasteKey, put: (bytes, kind) => pty.putPicture(bytes, kind),
+    standIn: pty.pasteStandIn, key: pty.imagePasteKey,
+    ...(asksFirst ? { asksFirst: true as const } : {}),
+    put: (bytes, kind) => pty.putPicture(bytes, kind),
+    // 2.1.3-beta.44: a picture that has shown at the prompt of a Mac that asks is noted on the tab's machine; one shown on
+    // an older macOS is not, so what its newer one asks is still said beforehand.
+    shown: () => {
+      if (!asksFirst) return
+      try { deps?.machines.notePictureShown(pty.machineDid) } catch { /* an older store, or the record's own */ }
+    },
     ...(pty.pasteByPngOnly ? { pngOnly: true } : {}),
     ...(notAvailable !== undefined ? { notAvailable } : {}),
     ...(pty.pasteOldHolder ? { oldHolder: true } : {}),
   }
+}
+
+/** 2.1.3-beta.44: the reads of the conversation files of this app session's open tab through the helper, or undefined. */
+export function remoteTabConversationFiles(sessionId: string): ConversationFiles | undefined {
+  return transportOf(sessionId)?.open?.conversationFiles
 }
 
 /** 2.1.3-beta.21 (ADR-032): the holder's screen read of this app session's
@@ -992,7 +1022,7 @@ export function restoredTabStanding(sessionId: string, tab: { ssh: SSHOptions; c
 type HelperHold = { anchored?: true; noReattach?: true }
 
 /** The flow state of a tab through the helper (src/preload/index.ts types it). */
-export type RemoteHelperFlow = { state: string; kept?: { did: string }; nothing?: true; waits?: true; unreached?: true; clear?: true; resumed?: true; running?: true } & HelperHold
+export type RemoteHelperFlow = { state: string; kept?: { did: string }; nothing?: true; waits?: true; unreached?: true; clear?: true; resumed?: true; running?: true; conversations?: boolean; copyFull?: true } & HelperHold
 
 /** Keeps how the helper holds tab `sessionId`'s session now started (HelperHold). */
 function noteHeldAs(sessionId: string, hold: { anchored?: boolean; noReattach?: boolean }): void {
@@ -1013,7 +1043,17 @@ export function remoteHelperFlowState(sessionId: string): RemoteHelperFlow | nul
   const did = keptOn.get(sessionId)
   // 2.1.3-beta.32 (lane L15): a tab waiting for its machine's helper update has started nothing yet either.
   if (started instanceof NoticePty || started instanceof HelperUpdateWait) return { state: SSH_THROUGH_HELPER, ...(did ? { kept: { did } } : {}), nothing: true, ...(started instanceof HelperUpdateWait ? { waits: true as const } : {}) }
-  return { state: SSH_THROUGH_HELPER, ...(did ? { kept: { did } } : {}), ...part?.held }
+  // 2.1.3-beta.44: whether the tab's conversation is copied here (the window offers Transcripts): yes while its holder gives the
+  // files, no while its machine is left out or it is attached to one that gives none, and nothing is said while its machine has
+  // not answered. And whether a bound was reached.
+  const reads = deps?.conversations?.reads(sessionId)
+  const copied = reads === false ? false : remoteTabConversationFiles(sessionId) ? true : reads && part?.open?.linkUp ? false : undefined
+  return { state: SSH_THROUGH_HELPER, ...(did ? { kept: { did } } : {}), ...part?.held, ...(copied === undefined ? {} : { conversations: copied }), ...(deps?.conversations?.full(sessionId) ? { copyFull: true as const } : {}) }
+}
+
+/** 2.1.3-beta.44: push tab `sessionId`'s flow state again (what is kept of its conversation changed). */
+export function sendRemoteFlowState(win: OutputWindow, sessionId: string): void {
+  if (!win.isDestroyed()) win.webContents.send(`${IPC.SSH_FLOW_STATE}:${sessionId}`, remoteHelperFlowState(sessionId))
 }
 
 /** 2.1.3-beta.32 (lane L15): tab `sessionId` waits for the
@@ -1227,7 +1267,7 @@ function ownNameLaunch(folder: Pick<RemoteLaunchOptions, 'configDir' | 'cliConfi
  * section 3), and the conversation the tab is on, or the user's ask to pick
  * one (2.1.3-beta.25 phase 2).
  */
-export function remoteLaunchOf(via: ProviderRemoteLaunch, m: RemoteMachineRecord, options: RemoteSpawnOptions, settings: Readonly<Record<string, unknown>> | null, systemPrefersDark: () => boolean, sid: string, cols: number, rows: number, tools = false, resumes = false, launchAs: Pick<RemoteLaunchOptions, 'configDir' | 'cliConfigDir' | 'signIn' | 'conversation' | 'pickConversation'> = {}, sudoToken?: string, tmuxName?: string): RemoteLaunchPlan {
+export function remoteLaunchOf(via: ProviderRemoteLaunch, m: RemoteMachineRecord, options: RemoteSpawnOptions, settings: Readonly<Record<string, unknown>> | null, systemPrefersDark: () => boolean, sid: string, cols: number, rows: number, tools = false, resumes = false, launchAs: Pick<RemoteLaunchOptions, 'configDir' | 'cliConfigDir' | 'signIn' | 'conversation' | 'pickConversation' | 'skillsOff'> = {}, sudoToken?: string, tmuxName?: string): RemoteLaunchPlan {
   const remotePath = options.ssh?.remotePath
   const sessionName = launchSessionName({ configLabel: options.configLabel, isAsk: options.isAsk, extraArgs: options.extraArgs })
   const launchOptions: RemoteLaunchOptions = {
@@ -1259,6 +1299,7 @@ export function remoteLaunchOf(via: ProviderRemoteLaunch, m: RemoteMachineRecord
     cwd: remoteCwd(remotePath, m.home),
     settings,
     tools,
+    ...(launchAs.skillsOff?.length ? { skillsOff: launchAs.skillsOff } : {}),
   }
   const own = via.hostReads(launchOptions, m)
   // A start on an added account reads the user's own settings file too, for the program's settings part (ADR-068),
@@ -1378,6 +1419,10 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
   // only remove a resume (fresh-conversation.ts), never add one.
   const fresh = startsFresh(options)
   if (fresh) conversations.delete(sessionId)
+  // A config's New conversation each time ('when-started'): the conversation is
+  // left out of this launch, and let go of only once a new session runs
+  // (onRunning below), so an attach, or a start that never happens, keeps it.
+  const whenStarted = startsWhenStarted(options)
   // Review round 2: a restored tab's saved conversation is the tab's from its
   // first start this run, before anything decides whether the tab can start:
   // a start that starts nothing (a machine not checked, and the rest) keeps it for the next save and the next Restart, as one that
@@ -1565,7 +1610,7 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
   // lost connection, so its next start carries on its conversation once it
   // showed it this run, was restored, or is a Re-attach.
   // Never a start that begins a new conversation (`fresh`).
-  const resumes = !fresh && (marked || route.noReattach === true
+  const resumes = !fresh && !whenStarted && (marked || route.noReattach === true
     ? (marked ? keptShown : clockShown).has(sessionId) || restoredTabs.has(sessionId) || ssh.reconnect === true
     : !persistent && clockShown.has(sessionId))
   // 2.1.3-beta.26: a plain terminal is its machine's login shell, with nothing of its provider.
@@ -1585,10 +1630,14 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
    *  Read before the launch: this start's own CLI sets the mark too, and its SessionStart can be heard before the first attach (a link
    *  that dropped between the launch and the attach has its missed events replayed ahead of the answer), where it would hide the word. */
   let emptyBefore = false
+  /** The conversation the tab was on before this start. */
+  let before: string | null | undefined
   try {
     // The app's tools go to the tab only while it serves them (asked once, at the start).
     let tools = false
     try { tools = d.signals?.toolsServed() === true } catch { tools = false }
+    let skillsOff: readonly string[] = []
+    try { skillsOff = d.signals?.skillsOff?.() ?? [] } catch { skillsOff = [] }
     // 2.1.3-beta.25 phase 2: for a provider that resumes by its hook events,
     // the conversation this tab's hook events named (kept across a Restart),
     // else the one a restored tab was saved on (kept at the top). Review
@@ -1597,7 +1646,8 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
     const pick = !!remote.conversationOf && options.useResumePicker === true
     const held = conversations.get(sessionId)
     emptyBefore = held?.empty !== undefined
-    const kept = remote.conversationOf && !pick ? resumeUnlessFresh(options, held?.id ? { id: held.id, cwd: held.cwd, ...(held.did ? { did: held.did } : {}) } : undefined) : undefined
+    before = held?.id
+    const kept = remote.conversationOf && !pick && !whenStarted ? resumeUnlessFresh(options, held?.id ? { id: held.id, cwd: held.cwd, ...(held.did ? { did: held.did } : {}) } : undefined) : undefined
     // A provider that resumes by id only in
     // the folder the conversation ran in (Claude Code) is handed it only for
     // a launch in that folder; a reconnect elsewhere begins a new conversation
@@ -1620,7 +1670,7 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
     // None for a container config (its saved password is the engine's), on the container route and on the tmux route alike.
     const sudo = apart ? undefined : sudoAnswerFor(mm, ssh, ssh.postCommand)
     const launchFor = (machine: RemoteMachineRecord, account: Pick<RemoteLaunchOptions, 'configDir' | 'cliConfigDir'> = {}): RemoteLaunchPlan =>
-      remoteLaunchOf(remote, machine, { ...options, ...(apart ? { ssh: launchSsh } : {}), provider: providerId }, settings, d.systemPrefersDark, remoteSessionId(sessionId), cols, rows, tools, resumes, { ...account, ...(conversation ? { conversation } : {}), ...(pick ? { pickConversation: true } : {}) }, sudo?.token, tmuxName)
+      remoteLaunchOf(remote, machine, { ...options, ...(apart ? { ssh: launchSsh } : {}), provider: providerId }, settings, d.systemPrefersDark, remoteSessionId(sessionId), cols, rows, tools, resumes, { ...account, ...(conversation ? { conversation } : {}), ...(pick ? { pickConversation: true } : {}), skillsOff }, sudo?.token, tmuxName)
     const launchOn = (account: Pick<RemoteLaunchOptions, 'configDir' | 'cliConfigDir'> = {}): RemoteLaunchPlan => launchFor(mm, account)
     // 2.1.3-beta.20 section 3.1.7: the config's account decides. Its launch
     // on its own folder there, and the same on the machine's own sign-in;
@@ -1631,6 +1681,16 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
     namedAccount = profileId
     const folder = accounts && profileId ? accountLaunchFolder(accounts, m, profileId) : undefined
     const plan = folder ? launchOn(folder) : launchOn()
+    // 2.1.3-beta.44: a ticked machine's start takes the account's setup token. Not where a command of the config's runs first
+    // (it would be in that command's environment, and on some shells in a file of its own), nor a start that attaches under tmux.
+    const setup = tmuxName === undefined && setupTokenReaches(options.ssh) ? remote.setupToken : undefined
+    const setupTokenFor = d.setupTokenFor
+    const tokenOf = {
+      ...(setup && setupTokenFor && profileId
+        ? { setupToken: async () => { const t = await setupTokenFor(profileId, m.did); return t ? { name: setup.envVar, value: t.token, clears: setup.clears(), email: t.email } : null } }
+        : {}),
+      ...(remote.setupToken ? { tokenSession: () => tokenSessionAddress(d, sessionId, m.did) } : {}),
+    }
     // 2.1.3-beta.42 (PARI42 PR 4, D4): whether this start carries anything to carry on with (an id, or the CLI's own list), by the
     // package's own rule asked with the options the launch itself got (the plan's: its `reconnect` is the ssh option or `resumes`), so the
     // decision cannot drift from the arguments: a start meant to carry on that carries nothing begins a new conversation, never the
@@ -1639,8 +1699,16 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
     let account: RemoteTabAccount | undefined
     if (accounts && profileId && folder) {
       const own = launchOn()
-      account = { profileId, via: accounts, signIn: false, own: { plan: own, spec: own.spec }, ...ownNameLaunch(folder, launchOn), notice: (n) => sendNotice(win, n), aliases: accountAliasesOf(settings) }
+      account = { profileId, via: accounts, signIn: false, ...tokenOf, own: { plan: own, spec: own.spec }, ...ownNameLaunch(folder, launchOn), notice: (n) => sendNotice(win, n), aliases: accountAliasesOf(settings) }
     }
+    // 2.1.3-beta.44: what the session says is copied here, filed under the machine; nothing for a launch that names no files.
+    const format = plan.first.conversationFiles?.format
+    const copied = (signals: RemoteSignalDeps): RemoteSignalDeps => (format && d.conversations
+      ? d.conversations.watch(signals, {
+        appId: sessionId, did: m.did, provider: providerId, format, cwd: remoteCwd(sshHere.remotePath, mm.home), configLabel: options.configLabel ?? 'default',
+        ...(options.configId ? { configId: options.configId } : {}), ...(profileId ? { profileId } : {}), accountKey: tkAccountKey(providerId as TkProvider, profileId),
+      })
+      : signals)
     // 2.1.3-beta.42 (lane REACH41, PR 3): a restored tab's first start, read before this start makes its mark (lastPath).
     restoredStart = restoredTabs.has(sessionId) && !lastPath.has(sessionId)
     pty = helperPtyOf(d, {
@@ -1659,8 +1727,10 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
       // sign-in started on that, not on its account folder's plan). A tab in a container reads its container's own door instead (its
       // account is the container's: PARI42 PR 8's `limits.read`, for a provider that keeps a copy of the limits), and none for a
       // provider that names no notice or has no accounts on hosts.
-      ...(d.signals ? { signals: notingTyping(watchingSignIn(remote.conversationOf ? keepingConversation(d.signals, remote, remoteCwd(sshHere.remotePath, mm.home), mm.did) : d.signals, remote, signInTabOf({ apart, machine: m, accounts, profileId, usage: () => remote.accountUsage?.(pty.launchOptions ?? plan.options), ...(run && remote.limitsCopyFile ? { readAccount: async () => (await pty.askLimitsNow())?.account?.email ?? null } : {}) }), { read: (rec, via) => readMachineAccounts(accountsCtx(d), rec, via), log: d.log })) } : {}),
+      ...(d.signals ? { signals: copied(notingTyping(watchingSignIn(remote.conversationOf ? keepingConversation(d.signals, remote, remoteCwd(sshHere.remotePath, mm.home), mm.did) : d.signals, remote, signInTabOf({ apart, machine: m, accounts, profileId, usage: () => remote.accountUsage?.(pty.launchOptions ?? plan.options), ...(run && remote.limitsCopyFile ? { readAccount: async () => (await pty.askLimitsNow())?.account?.email ?? null } : {}) }), { read: (rec, via) => readMachineAccounts(accountsCtx(d), rec, via), log: d.log }))) } : {}),
       ...(account ? { account } : {}),
+      // Switch account keeps the MCP servers of a tab on the machine itself (a container tab has no sign-in there).
+      ...(remote.mcpServersFile && !apart ? { servers: remote.mcpServersFile } : {}),
       ...(sudo ? { sudo } : {}),
       // Never attached to the session its CLI's Restart ended.
       ...(replacing ? { replaceKept: true } : {}),
@@ -1835,6 +1905,7 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
   // plan phase 3: a Codex session's too, with Codex's own detectors).
   pty.onRunning(() => {
     if (over) return
+    d.conversations?.attached(sessionId)
     try {
       d.watchdog?.arm(sessionId, { provider: providerId, shellOnly: options.shellOnly === true, ask: options.isAsk === true, cols: pty.cols, rows: pty.rows })
     } catch (err) {
@@ -1845,6 +1916,13 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
     // typed there, once, by the run screen's rule; never on an attach to a
     // session kept for the tab, which launched nothing.
     if (firstCommand && options.shellOnly !== true && !pty.attachedToKept) typeFirstCommand(d, win, sessionId, pty, firstCommand)
+    // 'when-started': a new session runs (no attach, to the helper's session or an earlier build's tmux one), so the conversation the
+    // tab was on is let go of, unless the new one has named its own already. A mark of one just begun stays.
+    const now = conversations.get(sessionId)
+    if (whenStarted && !pty.attachedToKept && tmuxName === undefined && before && now?.id === before) {
+      if (now.empty !== undefined) conversations.set(sessionId, { id: null, cwd: now.cwd, empty: now.empty })
+      else conversations.delete(sessionId)
+    }
     // 2.1.3-beta.42 (lane REACH41, PR 4): a kept tab's start that LAUNCHED its program on the tab's conversation (its session was over) says so:
     // one push of its own on the flow state, here at its first attach, never in the catch-up answer (remoteHelperFlowState), which a reloaded
     // window asks for and would hear it again. Not an attach to the session its machine kept (nothing was launched), not a tab that is new,
@@ -1857,7 +1935,8 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
     const answered = restoredStart && !pty.waited
     // PARI42 PR 4, D4: `resumed` only for a launch that carried an id: with none, nothing was resumed, and the word below says so instead.
     const resumed = resumes && carriesOn && !opensList && !replacing && pty.untilEnded && !pty.attachedToKept
-    if ((answered || resumed) && !isPartnerPtyId(sessionId) && !win.isDestroyed()) {
+    // 2.1.3-beta.44: a tab whose conversation is watched is told whether it is copied, one whose holder gives no files too.
+    if ((answered || resumed || d.conversations?.reads(sessionId) !== undefined) && !isPartnerPtyId(sessionId) && !win.isDestroyed()) {
       win.webContents.send(`${IPC.SSH_FLOW_STATE}:${sessionId}`, { ...(remoteHelperFlowState(sessionId) ?? { state: SSH_THROUGH_HELPER, ...(pty.untilEnded ? { kept: { did: m.did } } : {}) }), ...(answered ? { running: true as const } : {}), ...(resumed ? { resumed: true as const } : {}) } satisfies RemoteHelperFlow)
     }
     // 2.1.3-beta.42 (PARI42 PR 4, D4): a start meant to carry on that carries nothing begins a new conversation, never the newest one in
@@ -2090,6 +2169,15 @@ function plainTerminalPty(win: OutputWindow, d: RemoteHelperDeps, sessionId: str
     kill(signal)
   }
   return pty
+}
+
+/** 2.1.3-beta.44: the address of the account this tab's session on machine `did` was started on with a setup token, from its
+ *  launch's record; null for any other session, and where the account has been signed in as another one here since. */
+function tokenSessionAddress(d: RemoteHelperDeps, sessionId: string, did: string): string | null {
+  const record = tabLaunchRecord(sessionId)
+  if (!record?.token || record.machineId !== did || !record.profileId) return null
+  const email = d.profileSignIn?.(record.profileId).email
+  return email && launchAddressDigest(email) === record.addressDigest ? email : null
 }
 
 /** 2.1.3-beta.25 phase 2: a tab's signals, with the conversation each of its
@@ -2780,17 +2868,17 @@ async function signOutForRemoveOf(m: RemoteMachineRecord, via: RemoteAccounts): 
     const one = run.elsewhere.length === 1
     // Round 2 (R1): every one named by this computer's accounts: most likely its own from an earlier install whose id was lost.
     parts.push(run.elsewhere.every(isHeld)
-      ? `${sentenceStart(joinNames(run.elsewhere.map(nameOf)))}: ${one ? 'its folder' : 'their folders'} there ${one ? 'carries' : 'carry'} another install's mark, and may be this computer's own from an earlier install of the app; ${one ? 'it was' : 'they were'} left as ${one ? 'it is' : 'they are'}. To sign ${one ? 'it' : 'them'} out from here, add the machine again and choose Adopt on its card; or sign ${one ? 'it' : 'them'} out on that machine.`
+      ? `${sentenceStart(joinNames(run.elsewhere.map(nameOf)))}: ${one ? 'its folder' : 'their folders'} there ${one ? 'carries' : 'carry'} another install's mark, and may be this computer's own from an earlier install of the app; ${one ? 'it was' : 'they were'} left as ${one ? 'it is' : 'they are'}. To sign ${one ? 'it' : 'them'} out from here, add the machine again and choose Adopt on the machine in ${one ? 'the' : 'each'} account's Machines row on the Accounts page; or sign ${one ? 'it' : 'them'} out on that machine.`
       : `${one ? 'One account folder' : `${run.elsewhere.length} account folders`} there ${one ? 'is' : 'are'} used by the app on another computer, and ${one ? 'was' : 'were'} left as ${one ? 'it is' : 'they are'}.`)
   }
   return { ok: true, message: parts.join(' ') }
 }
 
 /**
- * Round 2 (R1): Adopt on a machine's card, the user's own choice: folders
- * the machine's last read names as another install's, for accounts this
- * computer holds (its own from an earlier install whose id was lost, most
- * likely), get this install's marker; nothing is signed in, out or removed.
+ * Round 2 (R1): Adopt in an account's Machines row on the Accounts page, the
+ * user's own choice: folders the machine's last read names as another
+ * install's, for accounts this computer holds (its own from an earlier install
+ * whose id was lost, most likely), get this install's marker; nothing is signed in, out or removed.
  * Any other id is refused before anything runs (adoptAccountFolders).
  */
 export async function adoptRemoteAccounts(req: HostAdoptRequest): Promise<HostAdoptResult> {

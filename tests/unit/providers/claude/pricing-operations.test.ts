@@ -66,6 +66,13 @@ describe('the Claude package prices its own models', () => {
     expect(ops.price('no-such-model')).toBeNull()
   })
 
+  it('prices each model offered only where served, from the rows built into the app', () => {
+    const ops = claudeOps()
+    for (const [id, input, output, read, write] of [['claude-mythos-5-2', 8, 40, 0.2, 10], ['claude-mythos-5-1', 10, 50, 0.25, 12.5], ['claude-mythos-5', 10, 50, 1, 12.5]] as const) {
+      expect(ops.price(id), id).toMatchObject({ inputPer1M: input, outputPer1M: output, cachedInputPer1M: read, cacheWritePer1M: write })
+    }
+  })
+
   it('reads the list\'s Claude models through the shared checks, as tk-pricing did: cache rates default to a tenth and five quarters of input', () => {
     const parsed = claudeOps().parseList(LIST)
     expect([...parsed.keys()].sort()).toEqual(['claude-haiku-4-5-20251001', 'claude-opus-5', 'claude-sonnet-5'])

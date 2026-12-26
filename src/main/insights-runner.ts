@@ -489,9 +489,9 @@ export function insightsTerminalEnv(env: Record<string, string>, platform: NodeJ
 
 /** The /insights terminals running now (one per account whose report is at
  *  step 1), each with what ends it at quit. They are main's own, outside
- *  pty-manager, so killAllPty never reaches them (#317). With the agent
- *  sessions' setting on, each runs through the session helper (spawnRunPty),
- *  and its kill ends its holder. */
+ *  pty-manager, so killAllPty never reaches them (#317). Each runs through the
+ *  session helper where it can (spawnRunPty), and its kill then ends its
+ *  holder. */
 const insightsPtys = new Map<IPty, () => void>()
 
 /** The id an account's report terminal runs under (spawnRunPty): the same
@@ -528,8 +528,8 @@ export function killInsightsPty(): void {
 }
 
 /**
- * Spawn Claude interactively in a terminal (spawnRunPty: node-pty, or the session helper with the
- * agent sessions' setting on), type /insights, wait for report.html to update, then /exit.
+ * Spawn Claude interactively in a terminal (spawnRunPty: the session helper, or node-pty where
+ * it cannot), type /insights, wait for report.html to update, then /exit.
  * This is needed because /insights is a TUI slash command, not a CLI argument.
  */
 async function spawnClaudeInsights(home: string | null, runId: string, timeoutMs = 600000): Promise<{ code: number; output: string }> {
@@ -572,8 +572,8 @@ async function spawnClaudeInsights(home: string | null, runId: string, timeoutMs
     logInfo(`[insights] Spawning Claude PTY for /insights: ${cmd} in ${cwd} (home=${home ?? 'default'})`)
 
     // The start holds the main thread: timed, a slow one logged by name only.
-    // Through the session helper only while the agent sessions' setting is on
-    // (2.1.3-beta.9, plan section B1); otherwise node-pty's spawn, as before.
+    // Through the session helper (2.1.3-beta.9, plan section B1; always on
+    // from 2.1.3-beta.44), or node-pty's spawn where it cannot hold it.
     const proc = timedStart(cmd, () => spawnRunPty({ runId, kind: 'claude' }, cmd, [], {
       name: 'xterm-256color',
       cols: 120,

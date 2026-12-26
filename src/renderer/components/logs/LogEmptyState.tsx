@@ -28,6 +28,8 @@ export interface LogEmptyStateProps {
   agentName?: string
   /** For 'ssh': the machine's short name (its own name, else its host). */
   machine?: string
+  /** For 'ssh' with the machine left out on the Machines page (2.1.3-beta.44): the way there. */
+  onOpenMachines?: () => void
   /** For 'logging-off': Turn on, when the global switch or the assistant's Index row (Settings, Logs) is what is off; none for a session's own opt-out. */
   onTurnOn?: () => void
   className?: string
@@ -62,7 +64,7 @@ function copyFor(reason: LogEmptyReason, watchedCwd?: string | null, agentName =
 }
 
 /** A centred, muted empty state matching the Layout C transcript chrome. */
-export default function LogEmptyState({ reason, watchedCwd, agentName, machine, onTurnOn, className }: LogEmptyStateProps) {
+export default function LogEmptyState({ reason, watchedCwd, agentName, machine, onTurnOn, onOpenMachines, className }: LogEmptyStateProps) {
   const { title, body } = copyFor(reason, watchedCwd, agentName, machine)
   return (
     <div
@@ -71,7 +73,9 @@ export default function LogEmptyState({ reason, watchedCwd, agentName, machine, 
       className={`flex h-full flex-1 items-center justify-center bg-[var(--surface-stage)] ${className ?? ''}`}
       style={{ transition: 'opacity 200ms ease' }}
     >
-      {reason === 'logging-off' ? (
+      {onOpenMachines ? (
+        <LogState className="lg-off" words="Left out on the Machines page" action="Open Machines" onAction={onOpenMachines} />
+      ) : reason === 'logging-off' ? (
         <LogState className="lg-off" words={title} action={onTurnOn ? 'Turn on' : undefined} onAction={onTurnOn} />
       ) : (
         <div className="max-w-[300px] px-6 text-center">

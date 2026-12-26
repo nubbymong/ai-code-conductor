@@ -127,7 +127,8 @@ const { default: AgentToolsPage } = await import('../../../src/renderer/componen
 const { default: MemoryPage } = await import('../../../src/renderer/components/MemoryPage')
 const { AccountsRoute } = await import('../../../src/renderer/components/accounts/AccountsRoute')
 const { default: ConductorServicesPanel } = await import('../../../src/renderer/components/ConductorServicesPanel')
-const { SwitchAccountDialog } = await import('../../../src/renderer/components/switch-account/SwitchAccountDialog')
+const { SwitchMenuHost } = await import('../../../src/renderer/components/switch-account/SwitchMenu')
+const { openSwitchMenu } = await import('../../../src/renderer/components/switch-account/switchMenuStore')
 const { AnnounceBox } = await import('../../../src/renderer/components/command-bar/AnnounceBox')
 const { default: BroadcastChooser } = await import('../../../src/renderer/components/command-bar/BroadcastChooser')
 // The parts of Settings that read a session's record.
@@ -363,13 +364,14 @@ describe.each(SHAPES)('an open page or pane that shows no figure draws nothing o
       memoryPage: createElement(MemoryPage, {}),
       accountsPage: createElement(AccountsRoute, { onClose: () => {}, onNavigateToSessions: () => {}, onOpenTokenomics: () => {} }),
       servicesPanel: createElement(ConductorServicesPanel, { open: true, onClose: () => {} } as any),
-      switchDialog: createElement(SwitchAccountDialog, { sessionId: 's0', notice: null }),
+      switchList: createElement(SwitchMenuHost, { notice: null }),
       announceBox: createElement(AnnounceBox, { rect: { left: 0, top: 0, bottom: 0 } as DOMRect, draft: '', typeOnly: false, side: 'all', onSide: () => {}, onDraft: () => {}, onSend: () => {}, onChoose: () => {}, onClose: () => {} } as any),
       broadcastChooser: createElement(BroadcastChooser, { label: 'go', listed: IDS, pressedId: 's0', onAnswer: () => {} }),
       commandsTab: createElement(CustomCommandsTab),
       githubAccountPanel: createElement(AccountPanel, { profile: GH_PROFILE, index: 0 }),
       statusLineTab: createElement(SettingsPage, { initialTab: 'statusline' }),
     }
+    openSwitchMenu('s0', 'strip', null, false)
     const shown: Record<string, HTMLDivElement> = {}
     for (const [name, node] of Object.entries(open)) shown[name] = mount(counted(name, node))
     await flush()

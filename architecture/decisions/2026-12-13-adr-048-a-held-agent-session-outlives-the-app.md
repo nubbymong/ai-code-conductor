@@ -116,3 +116,12 @@ Consequences of the amendment:
 - The default-on path is exercised end to end by the crash keepers check only;
   every other e2e seed sets the route off by name, so beta.39's deletion lane
   should make the default path the one they run.
+
+## Amendment: the helper is always on (2026-12-24)
+
+From 2.1.3-beta.44 there is no setting for the helper. Every terminal on this
+computer that it can hold is held, agent sessions and plain terminals alike.
+This replaces point 1 of the PR 3 amendment above: `agentSessionsThroughHelper`,
+its guard `agentHelperDefaultOnMigrated` and the plain terminals' own setting
+are no longer read and no longer written; a value saved before changes nothing.
+A tab the helper cannot hold runs the usual way and says so in its toast.

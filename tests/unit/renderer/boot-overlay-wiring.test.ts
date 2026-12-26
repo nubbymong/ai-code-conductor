@@ -89,7 +89,7 @@ describe('SessionContextMenu is placed inside the viewport', () => {
   const PART = readSrc('src/renderer/components/ui/ItemMenu.tsx')
 
   it('the session menu mounts the part and places nothing itself', () => {
-    expect(MENU).toContain("import { ItemMenu, menuBlock, menuLabel, menuRule, type MenuEntry, type MenuItem } from '../ui/ItemMenu'")
+    expect(MENU).toContain("import { ItemMenu, menuLabel, menuRule, type MenuEntry } from '../ui/ItemMenu'")
     expect(MENU).toContain('<ItemMenu')
     expect(MENU).not.toMatch(/placeMenu|ResizeObserver|position: 'fixed'/)
   })

@@ -16,7 +16,8 @@ import { useResolvedTheme } from '../hooks/useThemeController'
 import { useRegionTypography } from '../hooks/useTypography'
 import { useAccountProfilesStore } from '../stores/accountProfilesStore'
 import { resolveAccountNameByEmail } from '../../shared/account-chip-color'
-import { useSwitchDialogStore } from './switch-account/SwitchAccountDialog'
+import { openSwitchMenu } from './switch-account/switchMenuStore'
+import { useSwitchNext } from './switch-account/useSwitchNext'
 import { machineOwnAccountName, nameByEmail, sessionProviderAccount } from '../utils/accountChip'
 import { useProviderAccountChip, useEmailChipColourKey, useSwitchAccountItems } from '../hooks/useAccountChip'
 import { resolveIdentityColor } from '../../shared/identity-colors'
@@ -27,8 +28,11 @@ import { DEFAULT_PROVIDER_ID } from '../../shared/providers'
 import AiUsageChip from './github/AiUsageChip'
 import { allowanceCreditsOf, codexCreditsText, creditsCount } from './accounts/usage-parts'
 import { RestartControl } from './RestartControl'
+import { RowDot, RowTick } from './switch-account/SwitchRows'
+import { SIGNING_IN, SWITCH_WAITING } from './accounts/words'
 import { useTabLinkStore } from '../stores/tabLinkStore'
-import { sendCodexCommand, codexFooterShown, codexFooterAfter, codexCommandNoteTitle, type CodexFooterReading } from '../lib/codexComposer'
+import { sendCodexCommand, codexCommandNoteTitle } from '../lib/codexComposer'
+import { readShownTab, readTabScreen, screenRules } from '../stores/activeStore'
 import { sessionViewKey } from '../utils/tabViewKeys'
 import { typeAtClaudePrompt } from '../lib/claudePrompt'
 import type { ProviderId, RemoteUsageNotShown } from '../../shared/types'
@@ -102,35 +106,22 @@ const EMPTY_HIDDEN: string[] = []
  *  and the Model and Effort controls' notes too (2.1.3-beta.38). */
 export const CODEX_NOTE_MS = 6000
 
-/** How often the shown live Codex session's footer is read. */
-const FOOTER_READ_MS = 1000
-
-const sameFooter = (a: CodexFooterReading | null | undefined, b: CodexFooterReading | null | undefined): boolean =>
-  !!a && !!b && a.model === b.model && a.level === b.level && a.planMode === b.planMode
+/** How often the tab on show is looked at for what its screen says. */
+const SHOWN_READ_MS = 1000
 
 /**
- * P3.8 rounds 2 and 3 (PM1, T19), CXF38 (2.1.3-beta.38): Codex's own footer
- * on the shown tab's live run, read once a second while `active` (the footer
- * row under its composer, by the typing gate's rule and the session's
- * models): its model, its level and its Plan mode, for the Model, Effort and
- * mode controls, through the record. The last reading holds while no footer
- * shows (a popup or a prompt is up) and goes with the run; it is written to
- * the tab's record only when it changed (runtime only).
+ * The tab on show's run, while it is live: its screen is read by the one reader
+ * of every open tab (stores/activeStore.ts), at once, and then once a second
+ * where it printed since. What it reads goes to the tab's record (its model,
+ * level and mode) and to what it runs.
  */
-function useCodexFooterReading(session: Session | null, active: boolean): void {
+function useShownTabReading(session: Session | null, active: boolean): void {
   const sessionId = session?.id ?? null
   const run = active && session ? session.createdAt : null
   React.useEffect(() => {
     if (sessionId === null || run === null) return
-    const read = () => {
-      const now = codexFooterShown(sessionId)
-      if (now === null) return
-      const store = useSessionStore.getState()
-      const record = store.sessions.find((x) => x.id === sessionId)
-      if (record && record.createdAt === run && !sameFooter(record.codexFooter, now)) store.updateSession?.(sessionId, { codexFooter: codexFooterAfter(record.codexFooter, now) })
-    }
-    read()
-    const t = setInterval(read, FOOTER_READ_MS)
+    readTabScreen(sessionId)
+    const t = setInterval(() => readShownTab(sessionId), SHOWN_READ_MS)
     return () => clearInterval(t)
   }, [sessionId, run])
 }
@@ -230,10 +221,10 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
   const providerChip = useProviderAccountChip(session)
   const emailColourKey = useEmailChipColourKey(session?.accountEmail, { profiles, overrides: accountColourOverrides }, session?.accountColour)
   const canSwitchAccount = canSwitchAccountForSession({ provider: session?.provider, isSsh: !!session?.sshConfig, viaHelper: helperTab.viaHelper, shellOnly: !!session?.shellOnly, profileCount: profiles.length, providerAccountCount: switchItems.length })
-  // CXF38: the shown tab's Codex footer, read once a second while its run is
-  // live (useCodexFooterReading).
+  // 2.1.3-beta.44: what the account of this line says of a switch.
+  const next = useSwitchNext(session, switchItems)
+  useShownTabReading(session, !!session && !!screenRules(session) && !session.ptyExited && !session.neverStarted)
   const isCodexSession = !!session && session.provider === 'codex'
-  useCodexFooterReading(session, isCodexSession && !session.ptyExited && !session.neverStarted)
   // Copilot AI-credit meter gate. The chip self-gates on githubAiUsageEnabled
   // (returns null when off), so we read the same flag here to avoid rendering
   // an orphaned separator with no chip after it.
@@ -492,33 +483,49 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
           the read-only chip (single-account / SSH — honours sl.showAccount).
           Previously this was split between the telemetry cluster (chip) and the
           controls cluster (pill), so the account jumped left/right by session.
-          2.1.3-beta.33 (lane V1, L8's open point 2; the approved Switch
-          Account menu and dialog mockup v3): the pill opens the one Switch
-          Account dialog, as the session menu's "Other accounts..." does
-          (switch-account/SwitchAccountDialog.tsx), not a list of its own. */}
+          2.1.3-beta.44 (the approved drawing "Switch account" v4): the pill
+          opens the one Switch account list above itself
+          (switch-account/SwitchMenu.tsx), and says where a switch that waits
+          is going, and that a sign-in the list started is under way. */}
       {canSwitchAccount ? (
         <div className="shrink-0" data-strip-acct="" onClickCapture={holdWhileLinked}>
           <button
-            onClick={() => useSwitchDialogStore.getState().open(sessionId)}
+            onClick={(e) => openSwitchMenu(sessionId, 'strip', e.currentTarget, e.detail === 0)}
+            onKeyDown={(e) => {
+              if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return
+              e.preventDefault()
+              if (!useTabLinkStore.getState().links[sessionId]) openSwitchMenu(sessionId, 'strip', e.currentTarget, true)
+            }}
             aria-haspopup="dialog"
+            aria-expanded={next.open}
+            data-switch-door={`strip-${sessionId}`}
             data-testid="strip-account-pill"
-            className={CONTROL_PILL}
+            className={next.changed ? `${CONTROL_PILL} sl-new` : CONTROL_PILL}
             style={{
-              background: 'var(--surface-raised)',
-              border: '1px solid var(--border-subtle)',
-              color: 'var(--text-secondary)',
+              background: next.open ? 'var(--surface-overlay)' : 'var(--surface-raised)',
+              border: next.open ? '1px solid var(--border-strong)' : '1px solid var(--border-subtle)',
+              color: next.open ? 'var(--text-primary)' : 'var(--text-secondary)',
             }}
             onMouseEnter={(e) => { e.currentTarget.style.background = 'var(--surface-overlay)'; e.currentTarget.style.color = 'var(--text-primary)' }}
-            onMouseLeave={(e) => { e.currentTarget.style.background = 'var(--surface-raised)'; e.currentTarget.style.color = 'var(--text-secondary)' }}
-            title="Switch account (respawns + resumes this session)"
+            onMouseLeave={(e) => { if (next.open) return; e.currentTarget.style.background = 'var(--surface-raised)'; e.currentTarget.style.color = 'var(--text-secondary)' }}
+            title={next.address || 'Switch account'}
           >
-            <span className="flex items-center gap-1">
+            <span className="flex items-center gap-1.5">
               <span
                 className="w-1.5 h-1.5 rounded-full shrink-0"
                 style={{ backgroundColor: accountDot }}
                 aria-hidden
               />
               <span className="truncate max-w-[16rem]">{accountName ?? 'Account'}</span>
+              {next.to && (
+                <span className="sl-to" title={SWITCH_WAITING} data-testid="strip-switch-waiting">
+                  <RowTick on={false} to colour="var(--text-secondary)" />
+                  <RowDot colour={next.to.colour} />
+                  <span>{next.to.name}</span>
+                  {next.to.address && <span className="sl-addr">{next.to.address}</span>}
+                </span>
+              )}
+              {next.signingIn && <span className="sl-say" data-testid="strip-signing-in">{SIGNING_IN}</span>}
             </span>
           </button>
         </div>

@@ -20,14 +20,17 @@ import { logInfo, logWarn } from '../debug-logger'
 import { sshProgram } from '../ssh-program'
 import { instanceRecordPath } from '../session-helper/install'
 import { getConductorMcpPort, recordHeldToolSession, serveToolStream } from '../conductor-mcp-server'
-import { conductorToolsMasterOn } from '../conductor-tools-switch'
+import { conductorToolsMasterOn, skillsSwitchedOff } from '../conductor-tools-switch'
 import { beginHelperHooks, endHelperHooks, helperHookEvent } from '../session-signals/hooks'
 import { dispatchHelperStatus, endHelperAccount, moveHelperAccount, noteHelperLimits, noteHelperNoReading, noteHelperSignInMethod, noteHelperRelinked, noteHelperRunFacts, noteHelperStart, setHelperAccount } from '../session-signals/helper-status'
 import { forgetMachineReach, noteMachineChecked, setRemoteHelperDeps, setRemoteMachinesUnavailable, remoteTabsOn, listRemoteSessions, endRemoteSession, endRemoteTab, restartRemoteProgram, type RemoteSignalDeps } from '../remote-helper'
 import { accountsLeftText, adoptRemoteAccounts, readRemoteAccounts, remoteAccountsState, signOutForRemove, signOutRemoteAccount } from '../remote-helper'
 import { REMOVE_SIGN_OUT_EXEC_MS, SIGN_OUT_EXEC_MS, forgetHostAccounts, setHostAccountsListener } from '../remote-helper/host-accounts'
 import { listProfiles } from '../account-profiles'
+import { listProviderPackages } from '../providers/core'
+import { providerOnNow } from '../provider-accounts'
 import { logNamesChanged, type LogMachine } from '../log-facts'
+import { sentinelMachinesChanged, setSentinelMachines } from '../sentinel'
 import { getAuthMethod } from '../account-web/session-store'
 import { isValidProfileId } from '../../shared/profile-id'
 import { forgetAccountSettingsPlace } from '../managed-launch-state'
@@ -36,8 +39,10 @@ import type { RemoteMemoryAnswer } from '../../shared/memory-map'
 import { REMOTE_MEMORY_TIMEOUT_MS } from '../memory-remote'
 import { remoteHelperWatchdog } from '../watchdog/remote-helper-tab'
 import { submitFirstCommand } from '../session-input'
+import { appMachineConversations } from '../logging/machine-conversations'
 import { readDetachedRemotesRegistry } from '../session-state'
 import { forgetMachineSessions } from '../session-accounts'
+import { appSetupTokens } from '../setup-token'
 import { CONTAINER_SWEEP_WAIT_MS, sweepContainers, sweepContainersWithin } from '../remote-helper/container'
 import { MACHINE_TEXT, RemoteMachines, fileStore, machineTextCode, readBuildHelpers } from '../remote-helper/machines'
 import { reasonDataText, type MachineReasonCode } from '../../shared/machine-reason-words'
@@ -51,6 +56,7 @@ import { secureScriptFoldersRule } from '../owner-only-folders'
 import { SignInDialogs } from '../remote-helper/sign-in-dialog'
 import * as path from 'path'
 import { deleteMachineCredential, machineCredentialStoreAvailable, readCredential, readMachineCredential, saveMachineCredential } from '../credential-store'
+import { keyStoreKind } from '../key-store'
 import { bundledHelperPath } from '../session-helper/install'
 import { readHostReviewMaterial, runOnHost } from '../remote-helper/review'
 import { hostRunEnv } from '../remote-helper/session'
@@ -60,6 +66,8 @@ import { CONTAINER_SAVE_REFUSED, readContainerSave } from '../../shared/containe
 import { MACHINES_NOT_APP, answer } from './machines-handlers'
 import { appWindowSender } from './trusted-sender'
 import { keptFileIo } from '../kept-file-io'
+import { beforeLocalNetwork } from '../mac-permission'
+import { findSavedConfig } from '../spawn-credential-binding'
 
 /**
  * The Machines page's doors for remote machines (2.1.3-beta.17, plan section
@@ -87,6 +95,7 @@ import { keptFileIo } from '../kept-file-io'
 /** A tab through the helper: its status line, hook events and tool streams. */
 const remoteSignals: RemoteSignalDeps = {
   toolsServed: () => conductorToolsMasterOn() && getConductorMcpPort() > 0,
+  skillsOff: () => skillsSwitchedOff(),
   status: (appPtyId, line) => dispatchHelperStatus(appPtyId, line),
   runFacts: (appPtyId, facts) => noteHelperRunFacts(appPtyId, facts),
   began: (appPtyId) => beginHelperHooks(appPtyId),
@@ -250,6 +259,13 @@ const APP_SESSION_ID_RE = /^[A-Za-z0-9_-]{1,128}$/
  *  section 1.2): past the start's own work, never on its way. */
 export const STARTUP_SESSIONS_DELAY_MS = 5_000
 
+/** A machine's password is also kept from an answer to ssh's own question, which asks nothing about how it is kept. Where this
+ *  computer has no key store, it is kept only once the person has said so. */
+export function keepMachinePassword(did: string, password: string): boolean {
+  if (keyStoreKind() === 'none' && savedSettings()?.noKeyStoreAccepted !== true) return false
+  return saveMachineCredential(did, password)
+}
+
 /** The saved settings; null when they do not read. */
 function savedSettings(): Record<string, unknown> | null {
   try {
@@ -260,6 +276,9 @@ function savedSettings(): Record<string, unknown> | null {
 }
 
 let listMachines: (() => readonly LogMachine[]) | null = null
+let recordedDids: (() => string[] | null) | null = null
+/** Every machine the records name; null where they could not be read. */
+export const recordedMachineDids = (): string[] | null => recordedDids?.() ?? null
 /** The added machines, for the names the app log says (#849). */
 export function logMachines(): readonly LogMachine[] {
   return listMachines?.() ?? []
@@ -350,12 +369,19 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
     void Promise.resolve().then(() => runner.version()).then((v) => signIn.noteVersion(v), () => { /* read again at the first exec */ })
     // #849: a change of the list is a change of the names the app log says.
     const records = fileStore(recordsFile, keptFileIo('remote-machines'))
+    recordedDids = () => machines?.recordedDids() ?? null
     listMachines = () => machines?.list().map((m) => ({ did: m.did, name: m.label, user: m.user, host: m.host, port: m.port })) ?? []
     machines = new RemoteMachines({
-      runner, store: { ...records, write: (f) => { const done = records.write(f); logNamesChanged(); return done } },
+      runner, store: { ...records, write: (f) => { const done = records.write(f); logNamesChanged(); sentinelMachinesChanged(); return done } },
       bundled: () => readBuildHelpers(where), inUse: remoteTabsOn, log: logInfo,
       // 2.1.3-beta.20 section 3.1.8: Remove signs out each account signed in there first, or names where to end each.
       signOutAccounts: signOutForRemove, accountsLeft: accountsLeftText,
+      // LEFT44 (c): where each assistant that takes the app's skills from a folder of its own there lists them, and whether
+      // it is on in the app.
+      skillHomes: () => listProviderPackages().flatMap((p) => {
+        const home = p.session.remoteLaunch?.skillsHome
+        return home ? [{ home, on: providerOnNow(p.id) }] : []
+      }),
       // A machine off the list goes with what the app keeps of it: its
       // accounts' last read, the lines its starts left on an account's
       // details (2.1.3-beta.42), and (2.1.3-beta.31) the app's
@@ -364,7 +390,8 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
       // forgets the machine, on Remove and on Remove anyway, so a Remove that
       // outlives the door's wait (REMOTE_REMOVE_TIMEOUT_MS) is covered too.
       // 2.1.3-beta.42: and the waits on it end (the owner of the tries); a passed Check lets the owner go of what it kept.
-      forgotten: (did) => { forgetHostAccounts(did); forgetMachineSessions(did); forgetMachineReach(did); forgetAccountSettingsPlace(did) },
+      // 2.1.3-beta.44: and the copies of its conversations (what Transcripts and Tokenomics hold of them stays).
+      forgotten: (did) => { forgetHostAccounts(did); forgetMachineSessions(did); forgetMachineReach(did); forgetAccountSettingsPlace(did); void appSetupTokens()?.forgetMachine(did); void appMachineConversations()?.removed(did) },
       checked: noteMachineChecked,
       // 2.1.3-beta.21: a Check reads the machine's Codex
       // version and model list by the Codex package's own rules.
@@ -372,10 +399,12 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
       // 2.1.3-beta.25 plan phase 4, fix round 1: and Claude Code's version, for a Claude review there.
       claudeReviewer: registeredClaudeRemoteReview,
       // 2.1.3-beta.32 (plan D41, D56): a machine's own password, under its id.
-      machinePassword: { available: machineCredentialStoreAvailable, read: readMachineCredential, save: saveMachineCredential, remove: deleteMachineCredential },
+      machinePassword: { available: machineCredentialStoreAvailable, read: readMachineCredential, save: keepMachinePassword, remove: deleteMachineCredential },
     })
     // A line written before this read the list as empty: the names are read again now that it is there.
     logNamesChanged()
+    // 2.1.3-beta.44: the versions its last Check read go into Sentinel's own comparison, now and at every change of the list.
+    setSentinelMachines(() => machines?.list().map((m) => ({ did: m.did, name: m.label, versions: { claude: m.claudeVersion, codex: m.codex?.version ?? undefined } })) ?? [])
     registerUpgradeMoveHandlers({ trusted, machines: () => machines, runner, recordsFile, version: () => app.getVersion(), log: logInfo })
     // 2.1.3-beta.20 section 3.1.6: each read of a machine's accounts reaches the renderer as it lands.
     setHostAccountsListener((m) => {
@@ -409,6 +438,13 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
       // ready prompt (a Codex Plan mode launch's /plan), through the session
       // input module's door.
       typeFirstCommand: (id, command, o) => submitFirstCommand(id, command, o),
+      // 2.1.3-beta.44: what a tab's session says is copied here (made by src/main/index.ts, once its services are there).
+      conversations: {
+        watch: (signals, tab) => appMachineConversations()?.watch(signals, tab) ?? signals,
+        attached: (id) => appMachineConversations()?.attached(id),
+        full: (id) => appMachineConversations()?.full(id) === true,
+        reads: (id) => appMachineConversations()?.reads(id),
+      },
       registry: readDetachedRemotesRegistry,
       // 2.1.3-beta.42 (REACH41 PR 6): the one echo of an outage and this computer's address towards a machine: the app's own wiring gives
       // them, so no test that plugs the remote helper in starts a process or resolves a name (remote-helper/index.ts).
@@ -422,6 +458,8 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
         const email = listProfiles().find((p) => p.id === id)?.accountEmail || undefined
         return { ...(email ? { email } : {}), method: getAuthMethod(id) }
       },
+      // 2.1.3-beta.44: a ticked machine's start takes the account's setup token.
+      setupTokenFor: async (profileId, did) => await appSetupTokens()?.forStart(profileId, did) ?? null,
     })
     // 2.1.3-beta.21: a remote tab's codex_review runs on
     // its machine: its record, the read of the change there and the run there.
@@ -483,12 +521,19 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
     }, (): RemoteMachinesState => ({ available: true, bundled: { ok: false, why: REMOTE_STATE_UNREAD }, bundledCode: 'remote-state-unread', machines: [], candidates: [] }))
   })
 
+  // On a Mac, before a user's press reaches a machine on the local network, the notice, once (mac-permission.ts).
+  const toldBeforeReaching = async (host: unknown): Promise<void> => {
+    const notice = beforeLocalNetwork(host, getWindow())
+    if (notice) await notice
+  }
+
   ipcMain.handle(IPC.MACHINES_REMOTE_PREPARE, async (event, configId: unknown): Promise<RemoteConsent> => {
     // 2.1.3-beta.32 (plan D57): every refusal with its code, or bounded as data.
     if (!trusted(event)) { logWarn('[machines] remote add refused: not the app window'); return codedConsent({ ok: false, message: MACHINES_NOT_APP }) }
     const m = machines
     if (!m) return codedConsent({ ok: false, message: REMOTE_NOT_AVAILABLE })
     if (typeof configId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(configId)) return codedConsent({ ok: false, message: NOT_A_CONFIG })
+    await toldBeforeReaching(findSavedConfig(readConfig('configs'), configId)?.sshConfig?.host)
     return codedConsent(await answer('remote prepare', REMOTE_STATE_TIMEOUT_MS, () => m.prepare(readConfig('configs'), configId), (): RemoteConsent => ({ ok: false, message: MACHINES_NO_ANSWER })))
   })
 
@@ -504,6 +549,7 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
     if (!trusted(event)) { logWarn('[machines] remote connect refused: not the app window'); return codedConnect({ ok: false, message: MACHINES_NOT_APP }) }
     const m = machines
     if (!m) return codedConnect({ ok: false, message: REMOTE_NOT_AVAILABLE })
+    await toldBeforeReaching((req as { host?: unknown } | null)?.host)
     return codedConnect(await answer('remote connect', REMOTE_ACTION_TIMEOUT_MS, () => m.connect(req, readConfig('configs')), (): RemoteConnectAnswer => ({ ok: false, message: MACHINES_NO_ANSWER })))
   })
 
@@ -542,6 +588,10 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
     const m = machines
     if (!m) return refuse(REMOTE_NOT_AVAILABLE)
     if (typeof did !== 'string' || !REMOTE_DID_RE.test(did)) return refuse(NOT_LISTED)
+    // A records file that does not read is said by the Check itself.
+    let host: string | undefined
+    try { host = m.get(did)?.host } catch { host = undefined }
+    await toldBeforeReaching(host)
     return codedRemote(await answer('remote check', REMOTE_ACTION_TIMEOUT_MS, async () => {
       const r = await m.check(did)
       // 2.1.3-beta.39 (containers under machines): a Check that passed also sweeps what a session left in a running container of the machine's entries, after its answer (it logs for itself).
@@ -597,7 +647,8 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
   })
 
   // 2.1.3-beta.20 section 3.1.8: Sign out of one account on one machine (the machine's own sign-in only once confirmed).
-  // Round 2 (R1): Adopt, the user's own choice on a machine's card: a device id and 1 to 64 profile ids of this computer's shape, nothing else.
+  // Round 2 (R1): Adopt, the user's own choice in an account's Machines row on the Accounts page: a device id and 1 to 64
+  // profile ids of this computer's shape, nothing else.
   ipcMain.handle(IPC.MACHINES_REMOTE_ACCOUNTS_ADOPT, async (event, req: unknown): Promise<HostAdoptResult> => {
     const no = (message: string): HostAdoptResult => ({ ok: false, message, adopted: [] })
     if (!trusted(event)) { logWarn('[machines] remote adopt refused: not the app window'); return no(MACHINES_NOT_APP) }

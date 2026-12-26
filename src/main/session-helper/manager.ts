@@ -1,8 +1,7 @@
 /**
  * The session helper on This computer (2.1.3-beta.6, plan section B).
  *
- * With Settings, General, "Plain terminals through the session helper" on, a
- * Terminal only tab and a partner terminal start inside a holder of the
+ * A Terminal only tab and a partner terminal start inside a holder of the
  * helper instead of straight under the app, so the terminal outlives an app
  * crash: at the next start the app finds every held terminal, keeps each one
  * alive at once (a holder nobody attaches to ends itself after two minutes),
@@ -10,26 +9,25 @@
  * first. A held terminal no tab shows is listed on the Machines page, where
  * Re-attach opens a tab on it and End ends it. A normal quit ends every one.
  *
- * Off (the default), every terminal starts exactly as before: spawnPlainPty
- * is then node-pty's own spawn with the same arguments. Nothing else here
- * runs then, but for a start's clean-up of old helper copies (2.1.3-beta.15,
- * below).
+ * From 2.1.3-beta.44 every terminal on this computer is held, with no setting:
+ * the manager is made and started at every start of the app. A terminal the
+ * helper cannot take (no helper, one that failed, an elevated tab, a launch it
+ * would refuse) starts the usual way, node-pty's own spawn with the same
+ * arguments, and its tab says so (helper-pty.ts markNotHeld).
  * Only a terminal the renderer marks plain (a Terminal only tab, a partner
- * terminal) comes here: SSH sessions and the app's own shell tabs (a sign-in,
- * an install or update command, the first-run install terminal) never do.
+ * terminal) comes here as a plain one: SSH sessions and the app's own shell
+ * tabs (a sign-in, an install or update command, the first-run install
+ * terminal) never do.
  *
- * 2.1.3-beta.7 (plan section A3): a second setting, "... sessions through the session
- * helper" (agentSessionsThroughHelper), carries the local agent sessions too (each
- * provider's CLI in a tab): spawnAgentPty. Off by default until 2.1.3-beta.38, on since
- * (RECP3 PR 3). The launch is the one the PTY manager builds, unchanged: the same program,
- * arguments, folder and environment, and a typed launch line is still typed. A program that
- * reads one exact Windows command line goes as the launch's `line`, and one on node-pty's
- * bundled ConPTY asks for the helper's copy of it (`conpty`). Until 2.1.3-beta.38 a crash
- * ended every agent session at the next start and its tab resumed the conversation the usual
- * way (plan s11, Q1); since then Windows keeps it (KeptRecord) and macOS and Linux still end
- * it. Either setting brings the helper up; after a crash, or
- * with an agent session a quit could not end in time, it comes up with both
- * off too, to end what was left held.
+ * 2.1.3-beta.7 (plan section A3): the local agent sessions too (each provider's
+ * CLI in a tab): spawnAgentPty. The launch is the one the PTY manager builds,
+ * unchanged: the same program, arguments, folder and environment, and a typed
+ * launch line is still typed. A program that reads one exact Windows command
+ * line goes as the launch's `line`, and one on node-pty's bundled ConPTY asks
+ * for the helper's copy of it (`conpty`). Until 2.1.3-beta.38 a crash ended
+ * every agent session at the next start and its tab resumed the conversation
+ * the usual way (plan s11, Q1); since then Windows keeps it (KeptRecord) and
+ * macOS and Linux still end it.
  *
  * 2.1.3-beta.8 (plan section B2): an app update on Windows lets go of each
  * held plain or partner terminal whose tab was saved, instead of ending it
@@ -48,8 +46,8 @@
  * holder passes on reaches the session signals module under the tab's id.
  * From 2.1.3-beta.14 (S16 step 2) PreToolUse goes that way too.
  *
- * 2.1.3-beta.9 (plan section B1): with the agent sessions' setting on,
- * Insights' Claude Code report runs through the helper too (spawnRunPty): a
+ * 2.1.3-beta.9 (plan section B1): Insights' Claude Code report runs through
+ * the helper too (spawnRunPty): a
  * terminal of the app's own, not a tab's, under the run's own id. It takes the
  * agent sessions' path: a crash's start ends it, Re-attach refuses it, and the
  * Machines page lists it with End. It has no per-session settings file, so its
@@ -61,7 +59,7 @@
  * (toolRoute).
  *
  * 2.1.3-beta.11 (plan section B2): app-wiring.ts gives them for Claude Code
- * and Codex, so with the agent sessions' setting on, a held session's CLI
+ * and Codex, so a held session's CLI
  * starts the helper's relay as its Conductor tool server in place of the
  * loopback server: a Claude Code session's MCP config file is switched once
  * its holder launched it and before its launch line is typed, and a Codex
@@ -76,7 +74,7 @@
  * attached again has one log line.
  *
  * 2.1.3-beta.14 (plan section A1, S16 step 4):
- * an app update on Windows, with the agent sessions' setting on, lets go of
+ * an app update on Windows lets go of
  * a held agent session of a saved tab too, with its CLI running, when its
  * tool calls (and a Claude Code session's hook events) go through its holder,
  * and records it for the next start; its kill keeps the files its launch
@@ -88,8 +86,7 @@
  *
  * 2.1.3-beta.17 (plan section B1, S16 steps 5 and 6): the
  * next start keeps each such session for its restored tab (keptAtStart) when
- * the mark says the last run ended for an update, the agent sessions'
- * setting is on, its provider's take-over is wired (deps.takeOver), its
+ * the mark says the last run ended for an update, its provider's take-over is wired (deps.takeOver), its
  * holder's record is in the store and its tab is among the saved sessions;
  * any other is ended as before. The tab's spawn takes it over with no launch
  * (takeOverKept): the terminal is shown again, its replay first, as a plain
@@ -114,16 +111,6 @@
  * connections for the holder's screen reads with the screen's title, and its
  * terminal hands out the read (HelperPty.screenRead): its composer rule reads
  * the holder's screen, and main opens no pane of its own for it.
- *
- * 2.1.3-beta.15 (plan section B1): a start with both
- * settings off, no running mark and no agent record makes no manager; it
- * removes the old helper copies instead (removeOldCopiesWithHelperOff): the
- * installed helper lists the holders once, and every version or staging
- * folder no listed holder's version needs goes. A manager made later in that
- * run copies only once that has ended (deps.copyAfter). 2.1.3-beta.19 (plan
- * section 6.5): with no holder listed, the empty kept
- * folder and the store holding nothing, or only its lock, that a run with a
- * setting on left go too, then the helper's folder if it is then empty.
  *
  * 2.1.3-beta.18 (plan section 5, ADR-030 S12): a held
  * Codex session's hook events go through its holder too (hookRoute, by its
@@ -153,7 +140,7 @@ import { spawnEndingConsoleHost } from '../console-host-end'
 import { watchPtyStart, type PtyStartAbout } from '../pty-start-failure'
 import { processGone } from '../process-alive'
 import { HolderConnection, HolderError, type ConnectionOptions } from './connection'
-import { HelperPty, NothingStartedError, type HandReconnect, type HelperPtyDriver, type RedrawWay } from './helper-pty'
+import { HelperPty, NothingStartedError, type HandReconnect, type HelperPtyDriver, type RedrawWay, markNotHeld } from './helper-pty'
 import {
   APP_CAP,
   APP_PTY_ID_RE,
@@ -233,14 +220,6 @@ export interface RunSpawnContext {
   kind: ProviderId
 }
 
-/** Which terminals the helper carries: the two settings. */
-export interface HelperRouting {
-  /** "Plain terminals through the session helper". */
-  plain: boolean
-  /** The agent sessions' setting (agentSessionsThroughHelper). */
-  agents: boolean
-}
-
 export interface SessionHelperDeps {
   platform?: NodeJS.Platform
   /** The per-user folder (install.ts helperRootDir). */
@@ -299,11 +278,6 @@ export interface SessionHelperDeps {
   /** How long after Resume a session kept for a restored tab not shown yet is
    *  served its Conductor tool calls (UNSEEN_SERVE_AFTER_MS; tests shorten it). */
   unseenServeAfterMs?: number
-  /** The start-up clean-up of old helper copies a start with both settings
-   *  off began (2.1.3-beta.15, plan section B1;
-   *  app-wiring.ts, removeOldCopiesWithHelperOff): the copy is made only once
-   *  it has ended, so it never removes the copy made now. */
-  copyAfter?: Promise<unknown>
   /** The helper's tray icon (2.1.3-beta.37, lane TRAY37; Windows only): the
    *  app process the tray watches, and the installed app its menu opens (null
    *  in a dev run, which has none). app-wiring.ts gives this process; absent,
@@ -639,12 +613,9 @@ export const HELPER_SENTENCE_CODES: Readonly<Record<keyof typeof HELPER_SENTENCE
   notHeld: 'not-held',
   alreadyShowing: 'already-showing',
   noAnswer: 'no-answer',
-  // The self-test's row while the helper is off (section 3.4): Self-test: Not available.
-  selfTestOff: 'self-test-not-available',
+  // The self-test's row where it cannot run (section 3.4): Self-test: Not available.
   selfTestUnavailable: 'self-test-not-available',
   insideJob: null,
-  offNothingToEnd: 'helper-off',
-  offNothingToReattach: 'helper-off',
   agentNotReattached: 'resumes-in-tab',
   updating: 'app-updating',
   agentNotCleared: null,
@@ -696,11 +667,8 @@ export const HELPER_SENTENCES = {
   notHeld: 'That terminal is no longer held.',
   alreadyShowing: 'That terminal is already showing in a tab.',
   noAnswer: 'The session helper did not answer.',
-  selfTestOff: 'The session helper is off, so there is nothing to test.',
   selfTestUnavailable: 'The session helper cannot run its self-test now.',
   insideJob: 'Windows keeps the session helper inside the app\'s own job here, so a held terminal ends when the app does and does not survive a crash.',
-  offNothingToEnd: 'The session helper is off, so it holds no terminal to end.',
-  offNothingToReattach: 'The session helper is off, so it holds no terminal to re-attach.',
   agentNotReattached: 'An agent session cannot be re-attached. Its own tab resumes the conversation.',
   updating: 'The app is being updated. Re-attach the terminal once the new version has opened.',
   agentNotCleared: '[The session helper still runs the session this tab had before, and could not end it, so a second one was not started. Restart this tab in a few minutes.]',
@@ -736,19 +704,6 @@ function shownIn(tabId: string): { tabId?: string } {
  *  is on this computer, so it can see this process. */
 function appPidFor(conn: HolderConnection): number | undefined {
   return conn.hello.caps.includes(APP_CAP) ? process.pid : undefined
-}
-
-/** The Machines page's line while the switch is off and terminals are still
- *  held. `runs` of the `n` are reports of the app's own (2.1.3-beta.9), which
- *  have no tab: they go when the report finishes. */
-export function offStillHoldingSentence(n: number, runs = 0): string {
-  const one = n === 1
-  const until = runs <= 0
-    ? (one ? 'its tab closes' : 'their tabs close')
-    : runs >= n
-      ? (one ? 'its report finishes' : 'their reports finish')
-      : 'their tabs close or their reports finish,'
-  return `Switched off. It still holds ${one ? '1 terminal' : `${n} terminals`} until ${until} or you end ${one ? 'it' : 'them'} here.`
 }
 
 const VERSION_TIMEOUT_MS = 10_000
@@ -790,15 +745,8 @@ const MARKER = 'app-running.json'
 const BINDINGS = 'bindings.json'
 /** The folder of the records of agent sessions an update kept running (S16 step 4). */
 const KEPT = 'kept'
-/** The holders' store (protocol section 15), and the lock file the helper
- *  makes in it and never removes (helper/src/store.rs LOCK_FILE). */
+/** The holders' store (protocol section 15). */
 const STORE = 'store'
-const STORE_LOCK = '.lock'
-/** 2.1.3-beta.38 (RECP3 PR 3): the tray's mark that it has told this Windows
- *  user it keeps sessions (helper/src/tray.rs TOLD), a plain file in the
- *  store. A store holding nothing else, or only it and the lock, is one
- *  nothing needs (leftoversIn), and goes with both. */
-const STORE_TOLD = '.told'
 /** How long a start keeps a session an update kept running for its restored
  *  tab to take over (S16 step 5) while no restored tab waits for it unseen:
  *  from the start until Resume restores its tab (the Resume sessions window left open,
@@ -860,8 +808,8 @@ const UNSEEN_SERVE_AFTER_MS = 3_000
  * none (a Codex session's take-over then writes its hook file again).
  *
  * 2.1.3-beta.38 (crash recovery phase 3): the same record is written for a
- * held agent session the app can take back (recordable: Windows, the agent
- * sessions' setting on, its routes through its holder, its provider's
+ * held agent session the app can take back (recordable: Windows, its routes
+ * through its holder, its provider's
  * take-over wired) once its launch has succeeded, and again only when one of
  * its facts changes (writeLaunchRecord), so a start after a crash keeps it
  * for its tab as one after an update does. `tab`: the tab's saved entry as
@@ -1143,8 +1091,6 @@ export class SessionHelperManager implements MachinesSource {
   private readonly store: string
   private readonly deps: Required<Pick<SessionHelperDeps, 'exec' | 'spawnDirect' | 'newTabId' | 'log' | 'now' | 'conptySource' | 'sleep' | 'processGone' | 'writeRecord'>> & SessionHelperDeps
 
-  /** Plain terminals go through the helper (the first setting). */
-  private plainOn = false
   /** 2.1.3-beta.40: the line about a Claude Code version the app did not know
    *  at a launch has been written (once a run, not once a tab). */
   private claudeVersionUnknownLogged = false
@@ -1154,8 +1100,6 @@ export class SessionHelperManager implements MachinesSource {
   /** 2.1.3-beta.43: a launch of this run ended turns with no tool event heard by
    *  http (hookRoute's look): later launches send theirs by command. */
   private toolPostUnheard = false
-  /** Agent sessions go through the helper (the second setting). */
-  private agentsOn = false
   private started = false
   /** This run began after a crash: what the store holds is kept, not ended. */
   private afterCrash = false
@@ -1220,7 +1164,7 @@ export class SessionHelperManager implements MachinesSource {
   private readonly reclaimed = new Map<string, HolderRecord>()
   /** Settles once the ends the last releaseForUpdate sent were answered. */
   private updateEnds: Promise<void> = Promise.resolve()
-  private state: HelperState = 'off'
+  private state: HelperState = 'starting'
   private detail: string | undefined
   /** 2.1.3-beta.32 (plan D57): the code beside `detail`, and its data. */
   private detailCode: MachineReasonCode | undefined
@@ -1289,11 +1233,6 @@ export class SessionHelperManager implements MachinesSource {
     }
   }
 
-  /** On: either setting is. */
-  private get enabled(): boolean {
-    return this.plainOn || this.agentsOn
-  }
-
   onChange(listener: (() => void) | null): void {
     this.changeListener = listener
   }
@@ -1302,25 +1241,10 @@ export class SessionHelperManager implements MachinesSource {
     try { this.changeListener?.() } catch { /* the listener's own */ }
   }
 
-  /** The state the Services row is read from: switched off with terminals
-   *  still held, the helper is still at work for them. */
-  private rowState(held: number): HelperState {
-    return this.enabled || held > 0 ? this.state : 'off'
-  }
-
-  /** True while either setting is on. */
-  isEnabled(): boolean {
-    return this.enabled
-  }
-
-  /** True while a new plain terminal goes through the helper. */
-  routesPlain(): boolean {
-    return this.plainOn && !this.quitting && !this.updating
-  }
-
-  /** True while a new agent session goes through the helper. */
-  routesAgents(): boolean {
-    return this.agentsOn && !this.quitting && !this.updating
+  /** True while a new terminal goes through the helper: no quit has begun and
+   *  no update has let go of the held ones. */
+  holdsNew(): boolean {
+    return !this.quitting && !this.updating
   }
 
   /**
@@ -1380,48 +1304,15 @@ export class SessionHelperManager implements MachinesSource {
   }
 
   /**
-   * Switch on (at start-up, or when a setting is turned on), with which
-   * terminals the helper carries: plain terminals unless `plain` is false,
-   * agent sessions only when `agents` is true. Both false is a start with
-   * both settings off that still has something to deal with: a crash's held
-   * terminals, or agent sessions a quit could not end in time. Nothing new
-   * is carried then. What runs synchronously decides, before any tab can
-   * ask, which held terminals a restored tab takes over and which agent
-   * sessions are ended, so a tab restored at once already waits for that
-   * end; the copy, the listing and the self-test follow. The answer settles
-   * once all of those have, the self-test included (it reads and runs the
-   * copy): the app does not wait for it, a test's teardown does.
-   *
-   * With both settings off after a crash, a plain terminal the crash left
-   * held is still kept for its tab, as one is when its setting is switched
-   * off during a run: only agent sessions are ended (plan s11, Q1).
+   * Once a run, at start-up (app-wiring.ts). What runs synchronously decides,
+   * before any tab can ask, which held terminals a restored tab takes over and
+   * which agent sessions are ended, so a tab restored at once already waits for
+   * that end; the copy, the listing and the self-test follow. The answer
+   * settles once all of those have, the self-test included (it reads and runs
+   * the copy): the app does not wait for it, a test's teardown does.
    */
-  start(opts: { atStartup: boolean; plain?: boolean; agents?: boolean }): Promise<void> {
-    this.plainOn = opts.plain ?? true
-    this.agentsOn = opts.agents ?? false
-    if (this.started) {
-      if (this.state === 'starting') {
-        this.changed()
-        return Promise.resolve()
-      }
-      if (this.info) {
-        // Set up already. One that failed its own self-test is tested again,
-        // and this start settles once that test has.
-        const tested = this.state === 'failed' ? this.selfTestSettled() : Promise.resolve()
-        this.changed()
-        // A setting switched on after a start with both off: the tray now.
-        return Promise.all([tested, this.startTray()]).then(() => undefined)
-      }
-      // A helper that could not be set up is tried again.
-      this.installing = null
-      this.installRetryAt = null
-      this.state = 'starting'
-      this.detail = undefined
-      this.detailCode = undefined
-      this.detailData = undefined
-      this.changed()
-      return this.bringUp(this.afterCrash)
-    }
+  start(opts: { atStartup: boolean }): Promise<void> {
+    if (this.started) return this.up ?? Promise.resolve()
     this.started = true
     this.state = 'starting'
     let crashed = false
@@ -1515,25 +1406,6 @@ export class SessionHelperManager implements MachinesSource {
     return up
   }
 
-  /** A setting changed while the helper is on: which terminals it carries from now on. */
-  setRouting(routing: HelperRouting): void {
-    this.plainOn = routing.plain
-    this.agentsOn = routing.agents
-    // 2.1.3-beta.38: a session's record only while the agent sessions go
-    // through the helper: switched off, each goes now, so a crash from here
-    // ends them and their tabs resume; on again, each is looked at again.
-    if (routing.agents) this.recordsAllDue()
-    else this.unwriteLaunchRecords()
-    this.changed()
-  }
-
-  /** Switch off: new terminals start the usual way. Terminals already through
-   *  the helper keep running until their tabs close, and a held terminal a
-   *  restored tab comes back to is still shown again. */
-  stopRouting(): void {
-    this.setRouting({ plain: false, agents: false })
-  }
-
   private async bringUp(crashed: boolean): Promise<void> {
     const info = await this.installed()
     // A quit that began meanwhile has ended everything: nothing more to bring up.
@@ -1600,7 +1472,7 @@ export class SessionHelperManager implements MachinesSource {
 
   /**
    * The helper's tray icon (2.1.3-beta.37, lane TRAY37): on Windows, once the
-   * helper is ready with either setting on, `aicc-helper tray` from the
+   * helper is ready, `aicc-helper tray` from the
    * checked copy, once a run. The tray is a process of the helper's own that
    * outlives the app (it starts it as `hold --detach` starts a holder), one
    * per store and Windows user session: a running one is handed this app's
@@ -1612,7 +1484,7 @@ export class SessionHelperManager implements MachinesSource {
   private startTray(): Promise<void> {
     const tray = this.deps.tray
     if (this.trayStart) return this.trayStart.then(() => undefined)
-    if (!tray || this.os !== 'windows' || !this.enabled || this.quitting || !this.info || this.state !== 'ready') return Promise.resolve()
+    if (!tray || this.os !== 'windows' || this.quitting || !this.info || this.state !== 'ready') return Promise.resolve()
     const begun = this.runTrayStart(tray).then((up) => {
       this.trayUp = up
       return up
@@ -1625,10 +1497,10 @@ export class SessionHelperManager implements MachinesSource {
     try {
       const exe = await this.checkedExe()
       if (this.quitting) return false
-      // 2.1.3-beta.38 (RECP3 PR 3): `--agents` while agent sessions go
-      // through the helper: the tray then tells this Windows user once, for
-      // this store, that it keeps them (helper/src/tray.rs FIRST_TITLE).
-      const args = ['tray', '--store', this.store, '--app-pid', String(tray.appPid), ...(tray.open ? ['--open', tray.open] : []), ...(this.agentsOn ? ['--agents'] : [])]
+      // 2.1.3-beta.38 (RECP3 PR 3): `--agents`, agent sessions go through the
+      // helper: the tray then tells this Windows user once, for this store,
+      // that it keeps them (helper/src/tray.rs FIRST_TITLE).
+      const args = ['tray', '--store', this.store, '--app-pid', String(tray.appPid), ...(tray.open ? ['--open', tray.open] : []), '--agents']
       const r = await this.deps.exec(exe, args, TRAY_START_TIMEOUT_MS)
       const said = lastLine(r.stdout)
       if (r.code === 0 && said.startsWith(TRAY_LINE)) {
@@ -1674,8 +1546,6 @@ export class SessionHelperManager implements MachinesSource {
 
   private async install(): Promise<InstalledHelper | null> {
     const { bundled } = this.deps
-    // A start-up clean-up of old copies still running (deps.copyAfter) ends first.
-    if (this.deps.copyAfter) await this.deps.copyAfter.catch(() => undefined)
     try {
       if (!fs.statSync(bundled).isFile()) throw new Error('not a file')
     } catch {
@@ -1722,6 +1592,13 @@ export class SessionHelperManager implements MachinesSource {
     if (this.state !== 'failed' || this.info || this.installRetryAt === null || this.quitting) return
     if (this.deps.now() < this.installRetryAt) return
     this.deps.log('[session-helper] trying the helper copy again')
+    void this.setUpAgain()
+  }
+
+  /** Set the helper up once more, from the version check on: a later
+   *  terminal's for a copy that could not be put in place, and a person's
+   *  Start (runSelfTest) for any set-up that failed. */
+  private setUpAgain(): Promise<void> {
     this.installRetryAt = null
     this.installing = null
     this.state = 'starting'
@@ -1729,7 +1606,7 @@ export class SessionHelperManager implements MachinesSource {
     this.detailCode = undefined
     this.detailData = undefined
     this.changed()
-    void this.bringUp(this.afterCrash)
+    return this.bringUp(this.afterCrash)
   }
 
   /**
@@ -1792,21 +1669,37 @@ export class SessionHelperManager implements MachinesSource {
     return heldSessionId(`${seed}/after/${randomId()}`)
   }
 
+  /** Why a terminal starting now cannot go through the helper; null when it
+   *  can (starting counts: its holder waits for the helper). A copy that could
+   *  not be put in place is tried again here. */
+  private cannotHold(): string | null {
+    this.retryInstallIfDue()
+    return this.state === 'starting' || this.state === 'ready' ? null : this.detail ?? HELPER_SENTENCES.notInstalled
+  }
+
+  /** A tab's terminal the helper does not take: started the usual way, and its
+   *  tab says so (markNotHeld). A usual start that throws throws as ever
+   *  and says nothing. */
+  private unheld(label: string, why: string, direct: () => IPty): IPty {
+    const usual = direct()
+    this.deps.log(`[session-helper] ${label}: started the usual way, and its tab says it is not held, because ${why}`)
+    return markNotHeld(usual, why)
+  }
+
   /**
-   * A plain or partner terminal: through a holder when the plain terminals'
-   * setting is on and the helper can carry it, else node-pty's spawn with
-   * these same arguments.
+   * A plain or partner terminal: through a holder when the helper can carry
+   * it, else node-pty's spawn with these same arguments.
    * A held terminal waiting for this tab is shown again whatever the state:
    * taking it over runs no copy of the helper and launches nothing.
    */
   spawn(ctx: PlainSpawnContext, file: string, args: SpawnArgs, opts: SpawnOptions): IPty {
     const direct = () => this.deps.spawnDirect(file, args, opts)
-    if (ctx.plain !== true || typeof args === 'string' || !APP_PTY_ID_RE.test(ctx.sessionId)) return direct()
+    if (ctx.plain !== true || !APP_PTY_ID_RE.test(ctx.sessionId)) return direct()
     const sid = this.sidFor(ctx.sessionId)
     // While an update goes on nothing is taken over either: the kill that
     // follows would end it, and the next version shows it again.
     const adopt = this.quitting || this.updating || this.live.has(sid) ? undefined : this.adoptable.get(sid)
-    if (adopt) {
+    if (adopt && Array.isArray(args)) {
       this.adoptable.delete(sid)
       this.reclaimed.delete(sid)
       // 2.1.3-beta.34 (lane UH): taken over after the update kept it running.
@@ -1816,19 +1709,18 @@ export class SessionHelperManager implements MachinesSource {
       const held = this.launchSpec(file, args, opts)
       return this.track(new HelperPty({ sid, label: ctx.sessionId, spec: held, adopt, driver: { ...this.plainDriver(direct, false), restartsWhenLost: true }, redraw: this.redrawFor(held) }), ctx.sessionId)
     }
-    if (!this.routesPlain()) return direct()
-    this.retryInstallIfDue()
-    if (this.state !== 'starting' && this.state !== 'ready') return direct()
+    if (!this.holdsNew()) return direct()
+    if (typeof args === 'string') return this.unheld(ctx.sessionId, 'its command is given as one line', direct)
     // An elevated tab runs its shell under gsudo or sudo, which ask for a
     // password at their own console: left the usual way, also when only the
     // program says so.
-    if (ctx.elevated || /^g?sudo(\.exe)?$/i.test(file.split(/[\\/]/).pop() ?? '')) return direct()
-    const spec = this.launchSpec(file, args, opts)
+    if (ctx.elevated || /^g?sudo(\.exe)?$/i.test(file.split(/[\\/]/).pop() ?? '')) return this.unheld(ctx.sessionId, 'it asks for administrator rights', direct)
+    const cannot = this.cannotHold()
+    if (cannot) return this.unheld(ctx.sessionId, cannot, direct)
+    // 2.1.3-beta.44: a plain terminal ends as it does without the helper.
+    const spec: LaunchSpec = { ...this.launchSpec(file, args, opts), usualEnd: true }
     const refused = checkLaunch(spec, this.os)
-    if (refused) {
-      this.deps.log(`[session-helper] ${ctx.sessionId}: started the usual way, because the helper would refuse ${refused.why}`)
-      return direct()
-    }
+    if (refused) return this.unheld(ctx.sessionId, `the helper would refuse ${refused.why}`, direct)
     this.pinOwnId(ctx.sessionId, sid)
     // A tab: one that starts the usual way after all says so (notHeldNote),
     // and one whose holder is gone starts again (restartsWhenLost).
@@ -1865,7 +1757,7 @@ export class SessionHelperManager implements MachinesSource {
 
   /**
    * An agent session (a provider's CLI in a local tab): through a holder when
-   * its setting is on and the helper can carry this launch, else node-pty's
+   * the helper can carry this launch, else node-pty's
    * spawn with these same arguments. Never a take-over here: a held agent
    * session a crash left is ended, not shown again (plan s11, Q1), and one
    * an update kept running is taken over by takeOverKept, which runs no
@@ -1909,10 +1801,13 @@ export class SessionHelperManager implements MachinesSource {
       notCleared = true
       throw new NothingStartedError(`the holder ${whose} had before is still running and could not be ended`)
     }
-    const usualWay = (why: string, said: boolean): IPty => {
+    // `said`: the log says why (a run's). `tabSays`: what a tab says of it (unheld); null, nothing.
+    const usualWay = (why: string, said: boolean, tabSays: string | null): IPty => {
       if (!this.endingFor(ctx)) {
+        const start = (): IPty => this.deps.spawnDirect(file, args, opts)
+        if (tabSays !== null && !ctx.run) return this.unheld(ctx.sessionId, tabSays, start)
         if (said) this.deps.log(`[session-helper] ${ctx.sessionId}: started the usual way, because ${why}`)
-        return this.deps.spawnDirect(file, args, opts)
+        return start()
       }
       // Not through the helper, but only once that holder is gone: a terminal
       // whose hold waits for it and then hands over to the usual start (none
@@ -1920,6 +1815,7 @@ export class SessionHelperManager implements MachinesSource {
       const driver: HelperPtyDriver = {
         ...this.driver(direct, false, false),
         ...own,
+        ...(ctx.run === true || tabSays === null ? {} : { notHeldNote: true as const }),
         hold: async (_sid, _label, abandoned) => {
           await cleared()
           if (abandoned()) throw new NothingStartedError('it was ended before it started')
@@ -1928,12 +1824,11 @@ export class SessionHelperManager implements MachinesSource {
       }
       return new HelperPty({ sid, label: ctx.sessionId, spec, driver, redraw: this.redrawFor(spec) })
     }
-    if (!this.routesAgents()) return usualWay('agent sessions do not go through the session helper now', false)
-    this.retryInstallIfDue()
-    // A run says so in the log; a tab's session does not (as before).
-    if (this.state !== 'starting' && this.state !== 'ready') return usualWay(`the session helper is ${this.state}`, ctx.run === true)
+    if (!this.holdsNew()) return usualWay('the app is quitting or being updated', false, null)
+    const cannot = this.cannotHold()
+    if (cannot) return usualWay(`the session helper is ${this.state}`, ctx.run === true, cannot)
     const refused = checkLaunch(spec, this.os)
-    if (refused) return usualWay(`the helper would refuse ${refused.why}`, true)
+    if (refused) return usualWay(`the helper would refuse ${refused.why}`, true, `the helper would refuse ${refused.why}`)
     const hooks = this.hookRoute(ctx, sid, false, false, undefined, spec)
     const tools = this.toolRoute(ctx, sid, { file, args, opts })
     // B2: a provider whose composer rule reads its held session's screen from
@@ -3072,9 +2967,9 @@ export class SessionHelperManager implements MachinesSource {
    * its tab. A terminal still starting and one whose tab was not saved are
    * left to the kill that follows, which ends them as before.
    *
-   * An agent session (2.1.3-beta.14, plan section A1, S16 step 4): with the
-   * agent sessions' setting on, one whose tab is saved the same way is let go
-   * of too, with its CLI running, when its tool calls go through its holder
+   * An agent session (2.1.3-beta.14, plan section A1, S16 step 4): one whose
+   * tab is saved the same way is let go of too, with its CLI running, when its
+   * tool calls go through its holder
    * and, for a provider whose hook events can go through one (deps.hooks:
    * Claude Code), its hook events too. Its release is recorded first, in the
    * helper's folder (`kept/<session id>.json`): the provider, the conversation
@@ -3184,8 +3079,8 @@ export class SessionHelperManager implements MachinesSource {
    * - `keptForTab`: an agent session the last update kept for its restored
    *   tab, not taken over yet (keptForTabs; its tab is not shown). The update
    *   does not reach it: its keeper lets go (B1f) or drops at the exit, and
-   *   the next start keeps it for its tab again, with the agent sessions'
-   *   setting on and its provider's take-over wired (keptAtStart).
+   *   the next start keeps it for its tab again, with its provider's
+   *   take-over wired (keptAtStart).
    * - `runsOn`: a plain or partner terminal kept with no terminal of this run
    *   showing it (keptWithNoTerminal). The update does not reach it either:
    *   it runs on past the exit, and the next start keeps it again for the tab
@@ -3207,7 +3102,7 @@ export class SessionHelperManager implements MachinesSource {
       out.push({ how: 'release', sid, label: w.label, forTab: !keeps || this.deps.takeOver?.[keeps.kind] === true, w, keeps, record })
     }
     for (const [sid, e] of this.keptForTabs) {
-      if (!this.agentsOn || this.deps.takeOver?.[e.kept.provider] !== true || !savedTab(e.kept.label)) continue
+      if (this.deps.takeOver?.[e.kept.provider] !== true || !savedTab(e.kept.label)) continue
       out.push({ how: 'keptForTab', sid, label: e.kept.label, forTab: true })
     }
     for (const [sid, r] of this.keptWithNoTerminal()) {
@@ -3273,14 +3168,13 @@ export class SessionHelperManager implements MachinesSource {
     return false
   }
 
-  /** The routes of an agent session an update may keep running: the agent
-   *  sessions' setting on, its tool calls through its holder, and its hook
+  /** The routes of an agent session an update may keep running: its tool calls
+   *  through its holder, and its hook
    *  events too when its provider's can go through one, unless its provider's
    *  take-over writes its hook file again (keptOnGateway, 2.1.3-beta.18:
    *  Codex's, as before it had a hook route). Null otherwise. `hooks`: its
    *  hook events go through its holder. */
   private keepable(w: HelperPty): { kind: ProviderId; hooks: boolean } | null {
-    if (!this.agentsOn) return null
     const routes = this.agentRoutes.get(w)
     if (!routes || !routes.tools.isOn()) return null
     const hooks = routes.hooks?.isOn() === true
@@ -3416,7 +3310,7 @@ export class SessionHelperManager implements MachinesSource {
     })
   }
 
-  /** Every record's facts looked at again (the saved tabs, or the setting). */
+  /** Every record's facts looked at again (the saved tabs). */
   private recordsAllDue(): void {
     for (const sid of this.launchRecords.keys()) this.recordDue(sid)
   }
@@ -3500,16 +3394,6 @@ export class SessionHelperManager implements MachinesSource {
     this.removeKeptRecord(sid)
   }
 
-  /** Every launch record's file removed now, its session still followed
-   *  (agent sessions switched off: on again, each is written again). */
-  private unwriteLaunchRecords(): void {
-    for (const [sid, r] of this.launchRecords) {
-      r.seq++
-      r.wanted = null
-      if (!r.w.isReleased) this.removeKeptRecord(sid)
-    }
-  }
-
   /** Every launch record removed now (a quit). */
   private dropAllLaunchRecords(): void {
     for (const [sid, r] of [...this.launchRecords]) {
@@ -3531,7 +3415,7 @@ export class SessionHelperManager implements MachinesSource {
    * At start (S16 steps 4 and 5): the agent sessions the last run's update
    * kept running, as its records name them. Each is kept for its restored
    * tab to take over (takeOverKept) when this start follows that update
-   * (`updated`: the running mark says so), the agent sessions' setting is on,
+   * (`updated`: the running mark says so),
    * its provider's take-over is wired (deps.takeOver), its holder's record is
    * in the store, and its tab is among the saved sessions this start restores
    * (deps.savedTabs, when given): a keeper holds its holder (its away clock
@@ -3560,10 +3444,10 @@ export class SessionHelperManager implements MachinesSource {
    * null); when it is missing or does not read, the records decide, and each
    * one's saved tab entry is kept for the session load (tabsFromRecords). The
    * ones still ended, each with its reason logged and its tab offered
-   * resumed: its holder is gone; its provider has no take-over; the agent
-   * sessions' setting is off now; not on Windows; its tab is not among the
-   * saved tabs when the saved file reads. Answers the sessions it ended, each
-   * with its line logged, so the sweep after it names none of them again.
+   * resumed: its holder is gone; its provider has no take-over; this is not
+   * Windows; its tab is not among the saved tabs when the saved file reads.
+   * Answers the sessions it ended, each with its line logged, so the sweep
+   * after it names none of them again.
    * Each ended one's tab is answered stopped (its holder gone) or, after a
    * crash only, notKept (any other reason: this start's own rule) to the
    * restore notice (handoverOutcomes; fix rounds 2 and 3). Right after an
@@ -3592,8 +3476,7 @@ export class SessionHelperManager implements MachinesSource {
       const record = held.get(sid)
       const why = !crashed ? 'the last run quit normally'
         : this.os !== 'windows' ? 'it is not on Windows'
-          : !this.agentsOn ? 'agent sessions do not go through the session helper now'
-            : this.deps.takeOver?.[kept.provider] !== true ? 'a take-over of this provider\'s sessions is not built'
+          : this.deps.takeOver?.[kept.provider] !== true ? 'a take-over of this provider\'s sessions is not built'
               : !record ? HOLDER_ENDED
                 : savedTabs()?.has(kept.label) === false ? 'its tab is not among the saved sessions'
                   : null
@@ -4004,8 +3887,6 @@ export class SessionHelperManager implements MachinesSource {
    */
   shutdown(): Promise<void> | null {
     this.quitting = true
-    this.plainOn = false
-    this.agentsOn = false
     // 2.1.3-beta.38: a quit ends its sessions, so it leaves no record of them.
     this.dropAllLaunchRecords()
     // A write in flight is dropped (the quit made it stale) and waited for.
@@ -4074,8 +3955,7 @@ export class SessionHelperManager implements MachinesSource {
   }
 
   serviceState(): SessionHelperServiceState {
-    const held = this.heldIds().size
-    return { state: this.rowState(held), held, lastError: this.lastError }
+    return { state: this.state, held: this.heldIds().size, lastError: this.lastError }
   }
 
   // ── the Machines page ──────────────────────────────────────────────────────
@@ -4166,42 +4046,48 @@ export class SessionHelperManager implements MachinesSource {
     return this.heldRecords()
   }
 
+  /** The holders' records on disk whose process still runs, oldest first: what the listing gives, by no program.
+   *  Asked again and again while the app is open, so the main process never waits for the disk here. */
+  private async storedHeld(): Promise<HolderRecord[]> {
+    return (await readStoreAside(this.store, this.os)).filter((r) => !this.deps.processGone(r.pid)).sort((a, b) => a.started - b.started || (a.session < b.session ? -1 : 1))
+  }
+
   private knownRecord(id: string): HolderRecord | undefined {
     return this.listing.find((r) => r.session === id) ?? this.heldRecords().find((r) => r.session === id)
   }
 
-  async status(): Promise<MachineStatus> {
+  /** `quiet` (2.1.3-beta.44, the Accounts page's repeated read): the held terminals with no program started. */
+  async status(quiet = false): Promise<MachineStatus> {
     const base = { id: 'this-computer' as const, name: 'This computer' }
-    const heldNow = this.heldIds().size
-    if (!this.enabled && heldNow === 0) return { ...base, helper: { state: 'off' }, sessions: [] }
-    const sessions = (await this.heldListing()).map((r) => this.toHeld(r)).filter((s): s is HeldSession => s !== null)
+    const records = !quiet ? await this.heldListing() : this.info ? await this.storedHeld() : this.heldRecords()
+    const sessions = records.map((r) => this.toHeld(r)).filter((s): s is HeldSession => s !== null)
     // 2.1.3-beta.32 (plan D57, section 3.4): the joined sentence stays for
     // older readers; beside it, each part on its own: the reason's code and
-    // data, whether the helper can outlive the app here, and what it still
-    // holds while it is off.
-    const still = !this.enabled ? { terminals: Math.max(heldNow, sessions.length), runs: sessions.filter((s) => s.run === true).length } : null
-    const detail = [
-      this.detail,
-      this.insideJob ? HELPER_SENTENCES.insideJob : undefined,
-      still ? offStillHoldingSentence(still.terminals, still.runs) : undefined,
-    ].filter(Boolean).join(' ')
+    // data, and whether the helper can outlive the app here.
+    const detail = [this.detail, this.insideJob ? HELPER_SENTENCES.insideJob : undefined].filter(Boolean).join(' ')
     return {
       ...base,
       helper: {
-        state: this.enabled ? this.state : 'off',
+        state: this.state,
         ...(this.version ? { version: this.version } : {}),
         ...(this.selfTest ? { selfTest: this.selfTest } : {}),
         ...(detail ? { detail } : {}),
         ...(this.detail && this.detailCode ? { detailCode: this.detailCode, ...(this.detailData ? { detailData: this.detailData } : {}) } : {}),
         ...(this.insideJob ? { outlivesApp: false } : {}),
-        ...(still ? { stillHolds: still } : {}),
       },
       sessions,
     }
   }
 
   async runSelfTest(): Promise<SelfTestResult> {
-    if (!this.enabled) return { ok: false, at: this.deps.now(), detail: HELPER_SENTENCES.selfTestOff, detailCode: 'self-test-not-available' }
+    // 2.1.3-beta.44: a helper that could not be set up at all (its version
+    // check among the reasons) is set up again first; that runs a self-test of
+    // its own, which is this one's answer.
+    if (this.state === 'failed' && !this.info && !this.quitting) {
+      this.deps.log('[session-helper] setting the helper up again')
+      await this.setUpAgain()
+      if (this.info && this.selfTest) return this.selfTest
+    }
     let exe: string
     try {
       exe = await this.checkedExe()
@@ -4247,7 +4133,6 @@ export class SessionHelperManager implements MachinesSource {
   }
 
   private async endHeld(id: string): Promise<MachineActionResult> {
-    if (!this.enabled && !this.heldIds().has(id)) return { ok: false, message: HELPER_SENTENCES.offNothingToEnd }
     const w = this.live.get(id)
     if (w && w.throughHelper) {
       w.kill()
@@ -4255,7 +4140,7 @@ export class SessionHelperManager implements MachinesSource {
       return { ok: true }
     }
     let record = this.knownRecord(id)
-    if (!record && this.enabled) {
+    if (!record) {
       try { record = (await this.list()).find((r) => r.session === id) } catch { /* below */ }
     }
     if (!record) return { ok: false, message: HELPER_SENTENCES.notHeld }
@@ -4277,7 +4162,6 @@ export class SessionHelperManager implements MachinesSource {
   }
 
   private async reattachHeld(id: string): Promise<MachineActionResult> {
-    if (!this.enabled && !this.heldIds().has(id)) return { ok: false, message: HELPER_SENTENCES.offNothingToReattach }
     // Nothing moves while an update goes on (also when one began while the
     // listing ran): the next version shows each kept terminal in its own tab.
     if (this.updating) return { ok: false, message: HELPER_SENTENCES.updating }
@@ -4370,190 +4254,42 @@ export function getSessionHelper(): SessionHelperManager | null {
 }
 
 /**
- * The PTY manager's spawn for a shell-only terminal. Exactly node-pty's spawn
- * with these arguments (spawnWithNodePty) unless it is a plain terminal
- * (`ctx.plain`) and the plain terminals' setting is on, or the helper holds a
- * terminal this tab comes back to.
+ * The PTY manager's spawn for a shell-only terminal. A plain terminal
+ * (`ctx.plain`) goes to the helper; any other, and one during a quit or an
+ * update that no held terminal waits for, is exactly node-pty's spawn with
+ * these arguments (spawnWithNodePty).
  */
 export function spawnPlainPty(ctx: PlainSpawnContext, file: string, args: SpawnArgs, opts: SpawnOptions): IPty {
   const m = current
-  const p = !m || ctx.plain !== true || (!m.routesPlain() && !m.holdsFor(ctx.sessionId)) ? spawnWithNodePty(file, args, opts, { start: 'shell', id: ctx.sessionId }) : m.spawn(ctx, file, args, opts)
+  const p = !m || ctx.plain !== true || (!m.holdsNew() && !m.holdsFor(ctx.sessionId)) ? spawnWithNodePty(file, args, opts, { start: 'shell', id: ctx.sessionId }) : m.spawn(ctx, file, args, opts)
   sayLaunch(ctx.sessionId, { route: 'local' }) // S2.8: node-pty's own, unless the helper took it (its track said so first)
   return p
 }
 
 /**
- * The PTY manager's spawn for a local agent session (2.1.3-beta.7). Exactly
- * node-pty's spawn with these arguments (spawnWithNodePty) unless the agent
- * sessions' setting is on, or this tab's earlier holder is still being ended
- * (then it starts after that end).
+ * The PTY manager's spawn for a local agent session (2.1.3-beta.7): the
+ * helper's (spawnAgent). During a quit or an update it is exactly node-pty's
+ * spawn with these arguments (spawnWithNodePty), unless this tab's earlier
+ * holder is still being ended (then it starts after that end).
  */
 export function spawnAgentPty(ctx: AgentSpawnContext, file: string, args: SpawnArgs, opts: SpawnOptions): IPty {
   const m = current
-  const p = !m || (!m.routesAgents() && !m.endingFor(ctx)) ? spawnWithNodePty(file, args, opts, { start: 'agent', id: ctx.sessionId, assistant: ctx.kind }) : m.spawnAgent(ctx, file, args, opts)
+  const p = !m || (!m.holdsNew() && !m.endingFor(ctx)) ? spawnWithNodePty(file, args, opts, { start: 'agent', id: ctx.sessionId, assistant: ctx.kind }) : m.spawnAgent(ctx, file, args, opts)
   sayLaunch(ctx.sessionId, { route: 'local' }) // S2.8: node-pty's own, unless the helper took it (its track said so first)
   return p
 }
 
 /**
  * The spawn for a terminal of a run of the app's own (2.1.3-beta.9, plan
- * section B1): Insights' Claude Code report. Exactly node-pty's spawn with
- * these arguments (spawnWithNodePty) unless the agent sessions' setting is
- * on, or an earlier holder of the same run is still being ended (then it
- * starts after that end); otherwise the agent sessions' path under the run's
- * id (spawnRun).
+ * section B1): Insights' Claude Code report, on the agent sessions' path under
+ * the run's id (spawnRun). During a quit or an update it is exactly node-pty's
+ * spawn with these arguments (spawnWithNodePty), unless an earlier holder of
+ * the same run is still being ended (then it starts after that end).
  */
 export function spawnRunPty(ctx: RunSpawnContext, file: string, args: SpawnArgs, opts: SpawnOptions): IPty {
   const m = current
-  if (!m || (!m.routesAgents() && !m.endingFor({ sessionId: ctx.runId, kind: ctx.kind }))) return spawnWithNodePty(file, args, opts, { start: 'run', id: ctx.runId, assistant: ctx.kind })
+  if (!m || (!m.holdsNew() && !m.endingFor({ sessionId: ctx.runId, kind: ctx.kind }))) return spawnWithNodePty(file, args, opts, { start: 'run', id: ctx.runId, assistant: ctx.kind })
   return m.spawnRun(ctx, file, args, opts)
-}
-
-/** True when the app's running mark is in the helper's folder: the last run
- *  that had the helper on did not quit normally. */
-export function crashMarkIn(root: string): boolean {
-  try {
-    return fs.existsSync(path.join(root, MARKER))
-  } catch {
-    return false
-  }
-}
-
-/**
- * 2.1.3-beta.15 (plan section B1): a start with both
- * settings off, no running mark and no agent record makes no manager, so the
- * manager's clean-up of old version folders (bringUp) never runs and every
- * update would leave its copy behind. This one runs instead (app-wiring.ts),
- * only when the helper's folder holds a version or staging folder or, from
- * 2.1.3-beta.19 (below), a kept or store folder that nothing needs (folder
- * reads only, so a user who never used the helper starts nothing): the installed
- * helper lists the holders (no copy is made and no holder is started), and
- * every version folder no listed holder's version needs goes, with the
- * staging folders a failed copy left (removeOldVersionFolders, with no current
- * folder). A listing that fails removes nothing, and so does `stop()`
- * answering true once the listing is back (a setting turned on meanwhile: the
- * manager owns the folder from then, and waits for this to end before it
- * copies, deps.copyAfter). One log line names what went. Answers the names
- * removed from the helper's folder.
- *
- * 2.1.3-beta.19 (plan section 6.5): a run with a setting
- * on leaves an empty kept folder and a store holding only its lock (beta.18's
- * post-publish check), so the start also runs for those (leftoversIn). After
- * the version folders, and only when the listing named no holder and `stop()`
- * still answers false: kept goes if it is empty and store if it holds nothing,
- * or only its lock, each only while the other holds nothing else either and no
- * running mark is there (read again then), then the helper's folder if it is
- * then empty. Each folder goes with a plain folder removal, so one that is no
- * longer empty stays. The same log line names them.
- */
-export async function removeOldCopiesWithHelperOff(opts: { root: string; bundled: string; stop: () => boolean; log: (message: string) => void; platform?: NodeJS.Platform; exec?: SessionHelperDeps['exec'] }): Promise<string[]> {
-  if ((!oldCopiesIn(opts.root) && leftoversIn(opts.root).length === 0) || opts.stop()) return []
-  let versions: Set<string>
-  let held: number
-  try {
-    if (!fs.statSync(opts.bundled).isFile()) throw new Error('the installed helper is not a file')
-    const r = await (opts.exec ?? execHelper)(opts.bundled, ['list', '--store', path.join(opts.root, STORE)], LIST_TIMEOUT_MS)
-    if (r.code !== 0) throw new Error(firstLine(r.stderr) || `the helper exited with ${r.code}`)
-    const listing = readListing(lastLine(r.stdout), helperOs(opts.platform))
-    if (!listing) throw new Error('the helper answered a listing that does not read')
-    versions = new Set(listing.sessions.map((s) => s.helper))
-    held = listing.sessions.length
-  } catch (err) {
-    opts.log(`[session-helper] with both settings off, the held terminals could not be listed, so no old helper folder is removed: ${message(err)}`)
-    return []
-  }
-  if (opts.stop()) return []
-  const removed = await removeOldVersionFolders(opts.root, null, versions)
-  // Synchronous from this check on: a manager made meanwhile (stop() true)
-  // owns the folder, and nothing of its runs between the check and the removals.
-  const left: { removed: string[]; rootGone: boolean } = held === 0 && !opts.stop() ? removeLeftovers(opts.root) : { removed: [], rootGone: false }
-  const said = [...removed, ...left.removed.map((name) => (name === KEPT ? `${KEPT} (empty)` : `${STORE} (no record)`))]
-  if (left.rootGone) said.push('then the helper folder itself (empty)')
-  if (said.length > 0) opts.log(`[session-helper] with both settings off, removed old helper folder(s): ${said.join(', ')}`)
-  return [...removed, ...left.removed]
-}
-
-/** True when the helper's folder holds a version folder or a staging folder
- *  a failed copy left (one folder read). */
-function oldCopiesIn(root: string): boolean {
-  try {
-    return fs.readdirSync(root, { withFileTypes: true }).some((d) => d.isDirectory() && (d.name.startsWith('.new-') || HELPER_FOLDER_RE.test(d.name)))
-  } catch {
-    return false
-  }
-}
-
-/**
- * 2.1.3-beta.19 (plan section 6.5): the folders a run with a setting on left
- * that nothing needs: kept when it is empty, store when it holds nothing, or
- * only its lock (a plain file), and from 2.1.3-beta.38 the tray's told mark
- * (STORE_TOLD, a plain file) beside it or alone. A store with nothing in it is what a removal
- * leaves that took the lock and could not take the folder (on Windows a holder
- * still ending has the store as its working folder), so the next start takes
- * it. None when the running mark is there, or when either one holds anything
- * else (a record, a temporary file, a folder) or is not a plain folder (a
- * link): then both stay, as anything there may need the other. Two folder
- * reads; no holder is asked.
- */
-function leftoversIn(root: string): string[] {
-  if (crashMarkIn(root)) return []
-  const kept = plainFolderNames(path.join(root, KEPT))
-  const store = plainFolderNames(path.join(root, STORE))
-  if (kept === null || store === null) return []
-  const keptEmpty = kept !== undefined && kept.length === 0
-  // The lock and the tray's told mark (2.1.3-beta.38), each a plain file, are all a bare store may hold.
-  const storeBare = store !== undefined && store.every((name) => (name === STORE_LOCK || name === STORE_TOLD) && plainFile(path.join(root, STORE, name)))
-  if ((kept !== undefined && !keptEmpty) || (store !== undefined && !storeBare)) return []
-  return [...(keptEmpty ? [KEPT] : []), ...(storeBare ? [STORE] : [])]
-}
-
-/** The names in a plain folder (not a link); undefined when nothing is
- *  there, null when it is not a plain folder or does not read. */
-function plainFolderNames(dir: string): string[] | null | undefined {
-  let st: fs.Stats
-  try {
-    st = fs.lstatSync(dir)
-  } catch (err) {
-    return (err as NodeJS.ErrnoException).code === 'ENOENT' ? undefined : null
-  }
-  if (!st.isDirectory()) return null
-  try {
-    return fs.readdirSync(dir)
-  } catch {
-    return null
-  }
-}
-
-function plainFile(file: string): boolean {
-  try {
-    return fs.lstatSync(file).isFile()
-  } catch {
-    return false
-  }
-}
-
-/** Removes what leftoversIn names now, then the helper's folder if it is then
- *  empty: each with a plain folder removal (a folder that is no longer empty
- *  stays), the store's lock, when it is there, just before its folder. What
- *  cannot go stays, and the next start looks again: a store whose lock went
- *  and whose folder did not holds nothing, which leftoversIn takes too. */
-function removeLeftovers(root: string): { removed: string[]; rootGone: boolean } {
-  const removed: string[] = []
-  for (const name of leftoversIn(root)) {
-    try {
-      if (name === STORE) for (const file of [STORE_TOLD, STORE_LOCK]) fs.rmSync(path.join(root, STORE, file), { force: true })
-      fs.rmdirSync(path.join(root, name))
-      removed.push(name)
-    } catch { /* in use, or no longer empty: the next start looks again */ }
-  }
-  let rootGone = false
-  try {
-    if (fs.readdirSync(root).length === 0) {
-      fs.rmdirSync(root)
-      rootGone = true
-    }
-  } catch { /* gone already, or in use */ }
-  return { removed, rootGone }
 }
 
 /** Why the running mark was left: "update" when an app update let go of the
@@ -4568,19 +4304,6 @@ function markReason(marker: string): 'update' | 'kept' | null {
   } catch {
     return null
   }
-}
-
-/**
- * True when the helper's store has a record of an agent session: a holder a
- * run left, because its quit could not wait for the end it sent (or it
- * crashed). The next start makes the manager for it whatever the settings
- * say, so the tab, restored, waits for that holder's end before it starts its
- * CLI again. Read strictly, as the manager reads its store; no holder is asked.
- * A record of one an update kept running (S16 step 4) counts too, read or
- * not, so the start that ends it also removes what it left.
- */
-export function agentRecordsIn(root: string, platform?: NodeJS.Platform): boolean {
-  return readStore(path.join(root, STORE), helperOs(platform)).some((r) => heldIdKind(r.session) === 'agent') || readKeptStore(root, helperOs(platform)).length > 0
 }
 
 /**
@@ -4616,14 +4339,34 @@ function readStore(store: string, os: HelperOs): HolderRecord[] {
   }
   const out: HolderRecord[] = []
   for (const name of names) {
-    const m = /^(.+)\.json$/.exec(name)
-    if (!m || !SID_RE.test(m[1])) continue
+    const session = sessionOfRecordFile(name)
+    if (session === null) continue
     try {
       const r = readRecord(JSON.parse(fs.readFileSync(path.join(store, name), 'utf8')), os)
-      if (r && r.session === m[1]) out.push(r)
+      if (r && r.session === session) out.push(r)
     } catch { /* being written, or not a record */ }
   }
   return out
+}
+
+/** The same records without holding the main process, one file at a time. */
+async function readStoreAside(store: string, os: HelperOs): Promise<HolderRecord[]> {
+  const out: HolderRecord[] = []
+  for (const name of await fs.promises.readdir(store).catch(() => [])) {
+    const session = sessionOfRecordFile(name)
+    if (session === null) continue
+    try {
+      const r = readRecord(JSON.parse(await fs.promises.readFile(path.join(store, name), 'utf8')), os)
+      if (r && r.session === session) out.push(r)
+    } catch { /* being written, or not a record */ }
+  }
+  return out
+}
+
+/** The session a file of the store is the record of, or null for any other file. */
+function sessionOfRecordFile(name: string): string | null {
+  const m = /^(.+)\.json$/.exec(name)
+  return m && SID_RE.test(m[1]) ? m[1] : null
 }
 
 /**

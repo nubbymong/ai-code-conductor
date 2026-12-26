@@ -23,11 +23,10 @@ const C = 'src/renderer/components/'
 
 /** The menus on the part, by their number: every live menu, nothing is owed. 41 is the Start session dialog's
  *  Account menu, 42 the status strip's Effort menu, 43 a page tab's menu, 44, 45 and 46 the Logs page's More,
- *  the open conversation's More and its Export, 47 the status strip's mode menu. */
+ *  the open conversation's More and its Export, 47 the status strip's mode menu, 48 a saved group's heading. */
 export const MENUS: readonly MenuDef[] = [
   { n: 1, name: 'Session row', fn: C + 'sidebar/SessionContextMenu.tsx#sessionMenu' },
   { n: 2, name: 'Config row', fn: C + 'sidebar/sidebarMenus.tsx#configMenu' },
-  { n: 3, name: 'Saved group header', fn: C + 'sidebar/sidebarMenus.tsx#groupMenu' },
   { n: 4, name: 'Quick Start header', fn: C + 'sidebar/sidebarMenus.tsx#quickStartMenu' },
   { n: 5, name: 'Running group header', fn: C + 'sidebar/sidebarMenus.tsx#runningHeadMenu' },
   { n: 6, name: "The sidebar's own", fn: C + 'sidebar/sidebarMenus.tsx#sidebarMenu' },
@@ -71,6 +70,7 @@ export const MENUS: readonly MenuDef[] = [
   { n: 45, name: 'Conversation more', fn: C + 'logs/OpenConversation.tsx#conversationMenu' },
   { n: 46, name: 'Conversation export', fn: C + 'logs/ConversationButtons.tsx#exportMenu' },
   { n: 47, name: 'Mode', fn: C + 'strip/ModeControl.tsx#modeMenu' },
+  { n: 48, name: 'Saved group header', fn: C + 'sidebar/sidebarMenus.tsx#savedHeadMenu' },
 ]
 
 /** The numbers of the live menus. */
@@ -82,16 +82,17 @@ export const MOVED: readonly number[] = MENUS.map((m) => m.n)
  *  conversation caret (CXF38 part 2, 2.1.3-beta.38): Pick a conversation is
  *  a choice inside the Restart warning, and the caret is no more. */
 export const RETIRED: Record<number, string> = {
+  3: 'a saved group\'s heading as sections drew it: its one entry moved the group to a section, and the panel has groups only (2.1.3-beta.44; its heading\'s own menu is 48)',
   14: 'the tab header\'s conversation caret: Pick a conversation is a choice in the Restart warning',
 }
 
 /** Rule 4: every mount of the part, by file: how many it draws, and the menus they are. */
 export const MOUNTS: Record<string, { mounts: number; menus: number[]; what: string; again?: true }> = {
-  'src/renderer/components/Sidebar.tsx': { mounts: 5, menus: [2, 3, 5, 6, 9], what: "a config row's (Saved and Quick Start), a saved group's heading, a Running group's heading, the sidebar's own (its empty space, icon rail and top strip), and New" },
+  'src/renderer/components/Sidebar.tsx': { mounts: 4, menus: [2, 5, 6, 9, 48], what: "a config row's (Saved and Quick Start), a group heading's (Running's and Saved's, one mount), the sidebar's own (its empty space, icon rail and top strip), and New" },
   'src/renderer/components/sidebar/QuickStartPanel.tsx': { mounts: 1, menus: [4], what: "the Quick Start heading's" },
   'src/renderer/components/sidebar/AskConductorDock.tsx': { mounts: 1, menus: [7], what: "a dock row's (Ask Conductor's, the tip's)" },
   'src/renderer/components/sidebar/LeftRunningSection.tsx': { mounts: 1, menus: [8], what: "a left-running card's" },
-  'src/renderer/components/sidebar/SessionContextMenu.tsx': { mounts: 1, menus: [1], what: "a session row's, Switch account's accounts in its layer to the side" },
+  'src/renderer/components/sidebar/SessionContextMenu.tsx': { mounts: 1, menus: [1], what: "a session row's" },
   'src/renderer/components/TabBar.tsx': { mounts: 2, menus: [10, 11, 43], what: "a session tab's own, More tabs, and a page tab's (the tab's mount, drawn with the page tab's entries: Pin tab while it is not pinned, then Close)" },
   'src/renderer/components/TabToast.tsx': { mounts: 1, menus: [12], what: "a tab notice's More menu" },
   'src/renderer/components/TerminalContextMenu.tsx': { mounts: 1, menus: [13], what: "the terminal's right-click menu, at the pointer on the terminal" },
@@ -147,7 +148,7 @@ export const CONTEXT: Record<string, { count: number; what: string }> = {
   'src/renderer/components/CanvasPauseShield.tsx': { count: 1, what: 'the canvas pause shield swallows a right-click on the paused canvas' },
   'src/renderer/components/CommandBar.tsx': { count: 7, what: "the command bar's menus open at the pointer: a band's (21), a section label's and its chip's (19), a command button's and its row's in N more (16), a core tool's (17), the bar's own (20)" },
   'src/renderer/components/CommandDialog.tsx': { count: 1, what: 'the command dialog keeps a right-click from reaching what is under it' },
-  'src/renderer/components/Sidebar.tsx': { count: 9, what: "the sidebar's menus open at the pointer: its own (6), a config row's (2), a saved group's (3), a Running group's (5), a session row's (1)" },
+  'src/renderer/components/Sidebar.tsx': { count: 7, what: "the sidebar's menus open at the pointer: its own (6), a config row's (2), a Saved group's (48), a Running group's (5), a session row's (1)" },
   'src/renderer/components/TabBar.tsx': { count: 2, what: "a session tab hands its right-click to its menu (10), a page tab to its menu (43)" },
   'src/renderer/components/command-bar/AnnounceBox.tsx': { count: 2, what: "Announce's compose box: a right-click on its backdrop is an inert dismiss, one inside it stays there" },
   'src/renderer/components/command-bar/ArgsPopover.tsx': { count: 2, what: "the arguments popover: a right-click on its backdrop is an inert dismiss, one inside it is swallowed" },
@@ -159,12 +160,13 @@ export const CONTEXT: Record<string, { count: number; what: string }> = {
   'src/renderer/components/sidebar/ConfigLoadFailedRailIndicator.tsx': { count: 1, what: "the sidebar rail's config notice: a right-click on its backdrop is an inert dismiss" },
   'src/renderer/components/sidebar/ConfigRow.tsx': { count: 1, what: "a config row hands its right-click to its entry row (2)" },
   'src/renderer/components/sidebar/EntryRow.tsx': { count: 1, what: "a config row opens its menu at the pointer (2)" },
-  'src/renderer/components/sidebar/GroupHead.tsx': { count: 2, what: "a group heading hands its right-click (and its name's) to its menu (3, 5)" },
-  'src/renderer/components/sidebar/GroupHeader.tsx': { count: 1, what: "a saved group heading hands its right-click to its menu (3)" },
+  'src/renderer/components/sidebar/GroupHead.tsx': { count: 1, what: "a group heading hands its right-click, its name's too, to its menu (5, 48)" },
+  'src/renderer/components/sidebar/GroupHeader.tsx': { count: 1, what: "a Saved group heading hands its right-click to its menu (48)" },
   'src/renderer/components/sidebar/QuickStartPanel.tsx': { count: 2, what: "the Quick Start heading (4) and its rows (2) open their menu at the pointer" },
   'src/renderer/components/sidebar/LeftRunningSection.tsx': { count: 1, what: "a left-running card opens its menu at the pointer (8)" },
   'src/renderer/components/sidebar/SessionGroupHeader.tsx': { count: 1, what: "a Running group heading hands its right-click to its menu (5)" },
   'src/renderer/components/sidebar/SessionRow.tsx': { count: 1, what: "a session row hands its right-click to its menu (1)" },
+  'src/renderer/components/switch-account/SwitchMenu.tsx': { count: 1, what: 'the Switch account list keeps a right-click from reaching what is under it' },
   'src/renderer/components/tokenomics/SessionDetailDrawer.tsx': { count: 1, what: 'the tokenomics drawer keeps a right-click from reaching what is under it' },
 }
 

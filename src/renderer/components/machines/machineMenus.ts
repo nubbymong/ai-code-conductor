@@ -4,17 +4,23 @@
 // action that asks first has the ellipsis (R2), and one that ends or
 // removes is red (R5). An item refused while the page is busy says so.
 import { MACHINE_ACTIONS } from '../../../shared/machine-reason-words'
-import type { MenuEntry, MenuItem } from '../ui/ItemMenu'
+import { menuRule, type MenuEntry, type MenuItem } from '../ui/ItemMenu'
 import { MENU_WHY, MENU_WORDS, asks } from '../ui/menuWords'
 import { MACHINES_PAGE_WORDS as W, tabsOpenText } from './words'
 
 const item = (testId: string, id: string, label: string, run: () => void, more: Partial<MenuItem> = {}): MenuItem => ({ id, label, run, testId: `${testId}-${id}`, ...more })
 
-/** Another machine's bar head (31): Remove…, refused while a tab runs
- *  there or while the page is busy. */
-export function machineBarMenu(s: { inUse: number; busy: boolean }, act: { remove: () => void }, testId: string): MenuEntry[] {
+/** Another machine's bar head (31): whether its transcripts are read (a
+ *  tick, 2.1.3-beta.44), then Remove…, refused while a tab runs there or
+ *  while the page is busy. */
+export function machineBarMenu(s: { inUse: number; busy: boolean; read: boolean }, act: { remove: () => void; setRead: (read: boolean) => void }, testId: string): MenuEntry[] {
   const why = s.inUse > 0 ? tabsOpenText(s.inUse) : s.busy ? MENU_WHY.busy : null
-  return [item(testId, 'remove', asks(MENU_WORDS.remove), act.remove, { red: true, ...(why ? { why } : {}) })]
+  return [
+    // Written out, not through item(): the feature map reads a mapped menu's entries from these literals.
+    { id: 'transcripts', label: W.readTranscripts, check: s.read, run: () => act.setRead(!s.read), testId: `${testId}-transcripts` },
+    menuRule('before-remove'),
+    { id: 'remove', label: asks(MENU_WORDS.remove), run: act.remove, red: true, testId: `${testId}-remove`, ...(why ? { why } : {}) },
+  ]
 }
 
 /** A session row of a machine (32): Go to tab where it has one, Re-attach,

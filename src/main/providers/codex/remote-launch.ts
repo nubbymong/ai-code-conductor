@@ -102,6 +102,7 @@ import { codexImagePasteKey } from './clipboard-paste'
 import { remoteCliNotFoundWhere } from '../types'
 import { codexRemoteUpdateArgv } from './install-recipes'
 import { CODEX_SETTINGS } from './settings'
+import { PLUGIN_SKILLS, pluginFlatFiles, STAGED_SKILL_MARK_TEXT } from '../../canvas/canvas-plugin-text'
 import type { ProviderRemoteLaunch, RemoteAccountUsage, RemoteAccounts, RemoteHelperCommands, RemoteHostField, RemoteLaunch, RemoteLaunchMachine, RemoteLaunchOptions } from '../types'
 
 export { CODEX_REMOTE_HOOK_KEEP, CODEX_REMOTE_STATUS_KEEP } from './remote-status'
@@ -523,9 +524,22 @@ export function codexRemoteConversation(payload: Readonly<Record<string, unknown
   return typeof id === 'string' && CODEX_CONVERSATION_ID_RE.test(id) ? id : null
 }
 
+/** Codex lists skills only from its own folder (and a project's), so a session on a machine is given the app's where a session here
+ *  on this computer's sign-in has them: the app's marked folders in ~/.codex/skills, which an account's folder there links to. With
+ *  the tools served: those the switches allow are placed and the app's others taken away; with Agent tools off: all taken away;
+ *  with the tools not served for another reason: left as they are. */
+function codexRemoteSkills(o: Pick<RemoteLaunchOptions, 'tools' | 'skillsOff'>): { files: Array<{ name: string; content: string }>; homeSkills?: RemoteLaunch['homeSkills'] } {
+  const off = o.skillsOff ?? []
+  if (!o.tools && off.length < PLUGIN_SKILLS.length) return { files: [] }
+  const skills = o.tools ? pluginFlatFiles('text', off).filter((f) => PLUGIN_SKILLS.some(([flat]) => flat === f.name)) : []
+  const files = skills.length > 0 ? [...skills, { name: 'sk-mark', content: STAGED_SKILL_MARK_TEXT }] : []
+  return { files, homeSkills: { home: CODEX_REMOTE_ACCOUNTS.links.home, names: skills.map((f) => f.name) } }
+}
+
 export const codexRemoteLaunch: ProviderRemoteLaunch = {
   // Decided Q1: a Codex session has no usual SSH path, and none is built.
   helperOnly: true,
+  skillsHome: CODEX_REMOTE_ACCOUNTS.links.home,
   // Codex reads its own config on the host; the app reads nothing there first.
   hostReads: () => [],
   // 2.1.3-beta.34 (Restart session v2, D4): its package manager's update on
@@ -559,6 +573,7 @@ export const codexRemoteLaunch: ProviderRemoteLaunch = {
   launch: (o: RemoteLaunchOptions, m: RemoteLaunchMachine, helper: RemoteHelperCommands): RemoteLaunch => {
     // A sign-in tab runs Codex's own sign-in in the account's folder there.
     if (o.signIn) return codexSignInLaunch(o, m)
+    const skills = codexRemoteSkills(o)
     return {
       program: codexRemoteProgram(m),
       args: codexRemoteArgs(o, helper, m),
@@ -566,9 +581,12 @@ export const codexRemoteLaunch: ProviderRemoteLaunch = {
       // #854: and Codex is told it is reached over the network, so what it
       // copies comes back to this computer (over-ssh-env.ts).
       env: { ...codexRemoteEnv(helper, o), ...codexOverSshEnv(m.flavour === 'windows') },
-      files: [{ name: CODEX_REMOTE_LAUNCH_FILE, content: codexRemoteLaunchFile(o, helper) }],
+      files: [{ name: CODEX_REMOTE_LAUNCH_FILE, content: codexRemoteLaunchFile(o, helper) }, ...skills.files],
+      ...(skills.homeSkills ? { homeSkills: skills.homeSkills } : {}),
       statusKeep: CODEX_REMOTE_STATUS_KEEP,
       hookKeep: CODEX_REMOTE_HOOK_KEEP,
+      // The session's rollouts, and those of its sub-agents, by the id their first line gives for the session they belong to.
+      conversationFiles: { named: ['transcript_path', 'agent_transcript_path'], firstLine: { type: 'session_meta', id: 'payload.parent_thread_id' }, format: 'codex-rollout' },
       hookKinds: CODEX_HOOK_EVENTS,
       // Plan phase 3 fix round 1: Codex's composer rule types by reading the
       // holder's screen there, so the tab's connection asks for it.

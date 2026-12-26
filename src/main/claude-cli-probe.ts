@@ -2,7 +2,7 @@ import { execFile, type ChildProcess } from 'child_process'
 import * as os from 'os'
 import { posix } from 'path'
 import { logInfo } from './debug-logger'
-import { findInLoginShell, findOnPosixPathAsync, loginShellNamesProgram, loginShellPathReadAsync, loginShellWithOwnPath, shFamilyLoginShell } from './login-shell'
+import { findInLoginShell, findOnPosixPathAsync, loginShellNamesProgram, loginShellPathReadAsync, loginShellWithOwnPath, programAShellNamed, shFamilyLoginShell } from './login-shell'
 import { findOnWindowsPathAsync, findWithPowerShellProfile, folderFileTest, isRegularFileAsync, pathWalkDeadline, windowsEnvValue, windowsPathRefreshCount, withPathWalkDeadline, type PathWalkInFlight, type PowerShellProfileLookup } from './windows-programs'
 
 /**
@@ -58,9 +58,10 @@ import { findOnWindowsPathAsync, findWithPowerShellProfile, folderFileTest, isRe
  * a loop of invocations costs one process set instead of three per call.
  */
 export interface ClaudeCliProbe {
-  /** True only when a probe actually resolved a path. Fail-closed on error. */
+  /** True only when a probe found Claude Code. Fail-closed on error. */
   installed: boolean
-  /** The resolved path, when one was found. */
+  /** Its full path, when one was found: the only form the app runs. A shell
+   *  that names it by an alias or a function alone gives none. */
   path?: string
   /** Which probe answered (or last failed) -- for the log and the notice. */
   probe: string
@@ -618,18 +619,22 @@ async function runProbe(): Promise<ClaudeCliProbe> {
     names: loginShellNamesProgram,
   })
   // Found: it named a program between the markers (the interactive shell's
-  // answer is taken only for a file).
-  let line = asked.interactive ? asked.files[0] : asked.said ? firstLine(asked.said.found) : null
-  if (line) {
+  // answer is taken only for a file). The path is that answer when it is a full
+  // path, else the file of that name on the PATH the shell gave; with neither
+  // there is no path for the app to run.
+  if (asked.interactive || loginShellNamesProgram(asked)) {
+    const file = asked.files[0]
     const how = asked.interactive ? '-lic' : '-lc'
+    // `line`, as the other found line: the log's own list of what it hands on counts both.
+    const line = file ?? 'by name only, with no path to run'
     logInfo(`[setup] Claude CLI found: ${line} (${shell} ${how} "command -v claude")`)
-    return withLoginShellAnswer({ installed: true, path: line, probe: `${shell} ${how} 'command -v claude'` }, { found: line })
+    return withLoginShellAnswer({ installed: true, ...(file ? { path: file } : {}), probe: `${shell} ${how} 'command -v claude'` }, file ? { found: file } : 'none')
   }
   // The login shell named none: its plain "not found", or no answer to go by.
   // `which` below never changes that for a headless run (loginShellAnswers).
   const loginShell: LoginShellAnswer = asked.status === 'miss' ? 'miss' : 'none'
 
-  line = await probeOnce('which', ['claude'])
+  const line = programAShellNamed(await probeOnce('which', ['claude']))
   if (line) {
     logInfo(`[setup] Claude CLI found: ${line} (which claude)`)
     return withLoginShellAnswer({ installed: true, path: line, probe: 'which claude' }, loginShell)

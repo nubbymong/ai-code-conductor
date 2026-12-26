@@ -35,20 +35,27 @@ export const runningHeadMenu = (v: { onRename: () => void; onCloseAll: () => voi
   { id: 'close', label: 'Close all', red: true, run: v.onCloseAll, testId: 'head-menu-close' },
 ]
 
+/** 48 A saved group's heading: Start all (off while it holds no config), Rename…, and Delete, which keeps its configs. */
+export const savedHeadMenu = (v: { empty: boolean; onStartAll: () => void; onRename: () => void; onDelete: () => void }): MenuEntry[] => [
+  { id: 'start-all', label: 'Start all', run: v.onStartAll, why: v.empty ? 'Nothing to start' : null, testId: 'head-menu-start-all' },
+  { id: 'rename', label: asks(MENU_WORDS.rename), run: v.onRename, testId: 'head-menu-rename' },
+  { id: 'delete', label: 'Delete', red: true, run: v.onDelete, testId: 'head-menu-delete' },
+]
+
 /** 7 A dock row's (Ask Conductor's, the tip's): Hide …, which asks first. */
 export const dockRowMenu = (v: { name: string; onHide: () => void }): MenuEntry[] => [
   { id: 'hide', label: asks(`Hide ${v.name}`), run: v.onHide, attrs: { 'ux-id': 'dock-row-menu-hide' } },
 ]
 
 /** 9 New: what to create, each asking for more (the new config dialog, the
- *  new section's name). */
-export const newMenu = (v: { onConfig: () => void; onSection: () => void }): MenuEntry[] => [
+ *  new group's name). */
+export const newMenu = (v: { onConfig: () => void; onGroup: () => void }): MenuEntry[] => [
   { id: 'config', label: asks('Config'), keys: 'Ctrl+T', run: v.onConfig, testId: 'new-menu-config' },
-  { id: 'section', label: asks('Section'), run: v.onSection, testId: 'new-menu-section' },
+  { id: 'group', label: asks('Group'), run: v.onGroup, testId: 'new-menu-group' },
 ]
 
 /** A name to make, in the place of the item that asked for it (New group…,
- *  New section…): Enter or OK makes it (a name is needed); Escape leaves the
+ *  Rename…): Enter or OK makes it (a name is needed); Escape leaves the
  *  field, back to that item, and the menu stays. The menu's Up, Down and Tab
  *  still move or close; every other key is the field's. */
 function NameField({ placeholder, onOk, onCancel }: { placeholder: string; onOk: (name: string) => void; onCancel: () => void }) {
@@ -76,7 +83,7 @@ function NameField({ placeholder, onOk, onCancel }: { placeholder: string; onOk:
   )
 }
 
-/** The names to move a row to (a group, a section), under their label:
+/** The names to move a row to (a group), under their label:
  *  Remove from … while it is in one, the others, then New …, which opens its
  *  field in its place. */
 function moveTo(v: {
@@ -107,31 +114,11 @@ function moveTo(v: {
   ]
 }
 
-/** What moves a row to a section: a config's (2), a saved group's (3). */
-export interface SectionMove {
-  sections: readonly { id: string; name: string }[]
-  sectionId?: string
-  naming: boolean
-  onMoveToSection: (sectionId: string | undefined) => void
-  onNameSection: () => void
-  onCreateSection: (name: string) => void
-  onStopNaming: () => void
-}
-const sectionMove = (v: SectionMove): MenuEntry[] => moveTo({
-  id: 'section', label: MENU_WORDS.moveToSection, remove: 'Remove from section', make: 'New section', field: 'Section name',
-  places: v.sections, current: v.sectionId, naming: v.naming,
-  onMove: v.onMoveToSection, onName: v.onNameSection, onMake: v.onCreateSection, onStopNaming: v.onStopNaming,
-})
-
-/** 3 A saved group's heading: the section it lives in (a config in a group
- *  lives in its group's). */
-export const groupMenu = (v: SectionMove): MenuEntry[] => sectionMove(v)
-
 /** 2 A config row's (Saved, and Quick Start's rows): what a click on it does
  *  (Start; Open and Start another while it runs; Select on a Quick Start
  *  row), its pin, Edit…, then Duplicate and Delete (not from Quick Start),
  *  then where it lives. A start its harness refuses says the harness's state. */
-export const configMenu = (v: Omit<SectionMove, 'naming'> & {
+export const configMenu = (v: {
   running: boolean
   /** Opened from a Quick Start row: Select there, no Duplicate or Delete. */
   quick?: boolean
@@ -141,8 +128,8 @@ export const configMenu = (v: Omit<SectionMove, 'naming'> & {
   startHover?: string
   groups: readonly { id: string; name: string }[]
   groupId?: string
-  /** The field open in its menu now: a new group's name, a new section's, its own name. */
-  naming?: 'group' | 'section' | 'rename' | null
+  /** The field open in its menu now: a new group's name, or its own name. */
+  naming?: 'group' | 'rename' | null
   /** A config whose editor this version cannot open (its assistant is one it does not have): Rename in place of Edit…. */
   renameOnly?: boolean
   onRename?: (name: string) => void
@@ -158,6 +145,7 @@ export const configMenu = (v: Omit<SectionMove, 'naming'> & {
   onMoveToGroup: (groupId: string | undefined) => void
   onNameGroup: () => void
   onCreateGroup: (name: string) => void
+  onStopNaming: () => void
 }): MenuEntry[] => [
   ...(v.running
     ? [
@@ -183,6 +171,4 @@ export const configMenu = (v: Omit<SectionMove, 'naming'> & {
     places: v.groups, current: v.groupId, naming: v.naming === 'group',
     onMove: v.onMoveToGroup, onName: v.onNameGroup, onMake: v.onCreateGroup, onStopNaming: v.onStopNaming,
   }),
-  // A config in a group lives in its group's section.
-  ...(v.groupId ? [] : [menuRule('sections'), ...sectionMove({ ...v, naming: v.naming === 'section' })]),
 ]

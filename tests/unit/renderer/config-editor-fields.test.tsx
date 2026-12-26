@@ -5,7 +5,8 @@
  *   (a) every field of a saved config has a place: the table is closed over
  *       the config's type and over each harness's own options, at run time as
  *       well as in the typechecker;
- *   (b) every one of the dialog's 42 fields has a named row, and every row the
+ *   (b) every one of the dialog's 41 fields has a named row (its Section field
+ *       went with the sections in 2.1.3-beta.44), and every row the
  *       editor says applies to a harness on this computer or on a machine is
  *       drawn, none else;
  *   (c) the rows and groups each harness draws on each place, by the one rule;
@@ -30,7 +31,7 @@ composeRendererProviders()
 const HARNESSES: Harness[] = [...PROVIDER_IDS, 'terminal']
 const PLACES: Where[] = ['local', 'machine']
 const REGISTRY = { models: [], families: [], schemaVersion: 1 } as never
-const names = { groupName: (id: string) => (id === 'maps' ? 'Maps' : undefined), sectionName: () => undefined }
+const names = { groupName: (id: string) => (id === 'maps' ? 'Maps' : undefined) }
 
 const draftOf = (over: Partial<Draft> = {}, harness: Harness = HARNESSES[0]): Draft => ({
   ...openDraft(undefined, { registry: REGISTRY, firstChoosable: harness }), harness, label: 'Maps', ...over,
@@ -72,10 +73,10 @@ describe('FIELDS (a): every field of a saved config has a place', () => {
 })
 
 describe('FIELDS (c): the rows and groups each harness draws on each place', () => {
-  it('there are 42 fields in the keep-list, each with a row the editor has', () => {
+  it('there are 41 fields in the keep-list, each with a row the editor has', () => {
     const withAccount = PROVIDER_IDS.filter((id) => tryGetRendererProvider(id)?.configForm?.hasAccount).length
     const total = FIELDS.reduce((n, f) => n + (f.each ? PROVIDER_IDS.length : f.account ? withAccount : 1), 0)
-    expect(total).toBe(42)
+    expect(total).toBe(41)
     for (const f of FIELDS) expect(Object.keys(ROWS), f.name).toContain(f.row)
   })
 
@@ -174,6 +175,39 @@ describe('FIELDS (d): the one line of each group', () => {
   })
 })
 
+describe('New conversation each time', () => {
+  it('has a row for every harness with a conversation, on both places, and none for a plain terminal', () => {
+    for (const w of PLACES) {
+      for (const id of PROVIDER_IDS) expect(rowsFor(id, w).has('session-new-conversation'), `${id} ${w}`).toBe(true)
+      expect(rowsFor('terminal', w).has('session-new-conversation')).toBe(false)
+    }
+    expect(placeTable().has('alwaysNewConversation')).toBe(true)
+  })
+
+  it('is read from a config, and named on the Session line while it is on', () => {
+    const on = openDraft(savedConfig({ alwaysNewConversation: true } as never), { registry: REGISTRY, firstChoosable: HARNESSES[0] })
+    expect(on.alwaysNew).toBe(true)
+    expect(openDraft(savedConfig({} as never), { registry: REGISTRY, firstChoosable: HARNESSES[0] }).alwaysNew).toBe(false)
+    expect(summaries(draftOf({ alwaysNew: true }), names).session).toBe('New conversation each time · transcripts indexed')
+    expect(summaries(draftOf({ alwaysNew: true }, 'terminal'), names).session).toBe('Default')
+  })
+})
+
+describe('New conversation each time: what a save stores', () => {
+  beforeEach(() => { stubBridge(); resetStores() })
+
+  it('true once switched on, nothing once switched off', async () => {
+    for (const [stored, saved] of [[undefined, true], [true, undefined]] as const) {
+      const m = await mountEditor({ initial: savedConfig(stored ? { alwaysNewConversation: stored } as never : {}) })
+      m.press('session-new-conversation-switch')
+      await m.save()
+      expect(m.onConfirm, String(stored)).toHaveBeenCalledTimes(1)
+      expect((m.onConfirm.mock.calls[0][0] as Record<string, unknown>).alwaysNewConversation).toBe(saved)
+      m.unmount()
+    }
+  })
+})
+
 describe('FIELDS (b): every row the editor says applies is drawn, and none else', () => {
   beforeEach(() => { stubBridge(); resetStores() })
 
@@ -196,4 +230,46 @@ describe('FIELDS (b): every row the editor says applies is drawn, and none else'
       m.unmount()
     })
   }
+})
+
+describe('the config editor checks the host and user name when you save', () => {
+  beforeEach(() => { resetStores(); stubBridge() })
+  const onMachine = (host: string, username: string) => savedConfig({
+    sessionType: 'ssh', sshConfig: { host, port: 22, username, remotePath: '~' },
+  } as never)
+
+  it.each([
+    ['-box', 'builder', 'Host refused'],
+    ['two words', 'builder', 'Host refused'],
+    ['box', '-builder', 'User name refused'],
+  ])('host %j, user %j: said under Machine, and Save waits', async (host, username, word) => {
+    const m = await mountEditor({ initial: onMachine(host, username) })
+    expect(m.state('field-machine')).toBe(word)
+    expect(m.ux('state-field-machine')!.getAttribute('data-tone')).toBe('danger')
+    expect(m.ux('state-field-machine')!.getAttribute('title')).toBeTruthy()
+    await m.save()
+    expect(m.onConfirm).not.toHaveBeenCalled()
+    m.unmount()
+  })
+
+  it('a machine its config names Windows takes the Windows rule: a name only that rule refuses is said', async () => {
+    const windows = savedConfig({ sessionType: 'ssh', sshConfig: { host: 'box', port: 22, username: 'CORP+builder', remotePath: '~', remoteOs: 'windows' } } as never)
+    const m = await mountEditor({ initial: windows })
+    expect(m.state('field-machine')).toBe('User name refused')
+    await m.save()
+    expect(m.onConfirm).not.toHaveBeenCalled()
+    m.unmount()
+  })
+
+  it.each([
+    ['box', 'builder'],
+    ['box', ''],
+    ['box', 'CORP+builder'],
+  ])('host %j, user %j: nothing is said, and Save goes', async (host, username) => {
+    const m = await mountEditor({ initial: onMachine(host, username) })
+    expect(m.state('field-machine')).toBeNull()
+    await m.save()
+    expect(m.onConfirm).toHaveBeenCalledTimes(1)
+    m.unmount()
+  })
 })

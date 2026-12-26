@@ -24,9 +24,9 @@ vi.mock('../../../src/renderer/stores/sessionStore', () => {
   useSessionStore.getState = () => SESSION_STATE
   return { useSessionStore }
 })
-const CONFIG_STATE: any = { configs: [], groups: [], sections: [] }
+const CONFIG_STATE: any = { configs: [], groups: [] }
 vi.mock('../../../src/renderer/stores/configStore', () => {
-  ;['addConfig','updateConfig','removeConfig','addGroup','renameGroup','removeGroup','toggleGroupCollapsed','moveConfigToGroup','addSection','renameSection','removeSection','toggleSectionCollapsed','moveGroupToSection','moveConfigToSection','togglePinned','duplicateConfig','reorderConfigs'].forEach(k => CONFIG_STATE[k] = () => {})
+  ;['addConfig','updateConfig','removeConfig','addGroup','renameGroup','removeGroup','toggleGroupCollapsed','moveConfigToGroup','togglePinned','duplicateConfig','reorderConfigs'].forEach(k => CONFIG_STATE[k] = () => {})
   const useConfigStore: any = (sel?: any) => (sel ? sel(CONFIG_STATE) : CONFIG_STATE)
   useConfigStore.getState = () => CONFIG_STATE
   return { useConfigStore }
@@ -55,7 +55,7 @@ describe('Sidebar "Ungrouped" configs header (Saved tab, phase 6)', () => {
   let container: HTMLDivElement; let root: Root
   beforeEach(() => {
     container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container)
-    CONFIG_STATE.configs = []; CONFIG_STATE.groups = []; CONFIG_STATE.sections = []
+    CONFIG_STATE.configs = []; CONFIG_STATE.groups = []
     SESSION_STATE.sessions = []
   })
   afterEach(() => { act(() => root.unmount()); container.remove() })
@@ -83,13 +83,6 @@ describe('Sidebar "Ungrouped" configs header (Saved tab, phase 6)', () => {
     const loose = Array.from(rows).find((r) => r.textContent!.includes('cfg c2'))!
     expect(header!.compareDocumentPosition(loose) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(rowLabels().length).toBe(3)
-  })
-
-  it('shows the header when only a SECTION sits above the loose tail', () => {
-    CONFIG_STATE.sections = [{ id: 's1', name: 'Work' }]
-    CONFIG_STATE.configs = [cfg('c1', { sectionId: 's1' }), cfg('c2')]
-    renderSaved()
-    expect(container.querySelector(HEADER)).not.toBeNull()
   })
 
   it('does NOT show the header (or the divider) when EVERY config is loose', () => {
@@ -132,7 +125,7 @@ describe('Sidebar "Ungrouped" configs header (Saved tab, phase 6)', () => {
     const loose = rows.find((r) => r.textContent!.includes('cfg c2')) as HTMLElement
     expect(loose.getAttribute('draggable')).toBe('true')
     // The context menu opens from the row (it is wired, not swallowed by the
-    // new section wrapper).
+    // header).
     act(() => {
       loose.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 10, clientY: 10 }))
     })

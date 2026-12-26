@@ -23,10 +23,10 @@
 // refused untyped), the refusal cases of the block above green there too.
 // Its F6 cases (the CI run of the real CLI on three systems): Ctrl+U clears
 // the line the cursor is on, to its start (on Windows a two-line draft kept
-// its first line after one), so a take-back of several lines goes a line at
-// a time (fix round 1: a line of nothing but white space, which the
-// reading cannot see cleared, is passed after one read; red on 2da16e413,
-// which stopped there); Codex on Windows drops an emoji from a bracketed
+// its first line after one), and at a line's start the line break before it
+// (Codex's textarea.rs, rust-v0.153.4 and 0.180.0), so since SLSH44 a
+// take-back of several lines is a counted number of Ctrl+U in one write,
+// two for each line less one, the spare ones doing nothing; Codex on Windows drops an emoji from a bracketed
 // paste, and (plan D24) the rest, shown whole, is sent without it and the
 // answer counts it (`leftOut`; red on 2da16e413, which left it unsent); and
 // 0.157.1's trust prompt ("Trust this folder?") reads as a prompt on screen.
@@ -43,6 +43,8 @@ import {
   type ComposerSubmitDeps,
 } from '../../../src/main/providers/codex/composer-submit'
 import { codexComposerDraft, codexPickerShown, type ScreenLine } from '../../../src/shared/codex-screen'
+import { STATUS_PANEL_ROWS } from '../../helpers/codex-status-panel'
+import { codexDoorMembers } from '../../../src/main/providers/codex/run-screen-doors'
 import { pasteClipboardIntoCodexComposer } from '../../../src/main/providers/codex/session-screen'
 
 const P = String.fromCharCode(0x203a)
@@ -87,9 +89,6 @@ interface SimOptions {
   /** A bracketed paste is not taken as one: its marks arrive as keys, and
    *  Codex types the printable part of them ("[200~" and "[201~"). */
   pasteNotTaken?: boolean
-  /** Ctrl+U at the start of a line also takes the line break before it (as
-   *  an Emacs-style kill may); by default it does nothing there. */
-  ctrlUJoins?: boolean
   /** A turn shows from the first text written on: the text is drawn, but
    *  never confirmed while it runs (fix round 1, a take-back of a drawn
    *  text). */
@@ -138,6 +137,23 @@ interface SimOptions {
   plainInPieces?: boolean
   /** Ctrl+U changes nothing. */
   ctrlUIgnored?: boolean
+  /** Codex's slash popup: while the composer holds only a command's name, its
+   *  rows stand where the footer does (tui-slash-popup.txt), the names that
+   *  start so, or "no matches". */
+  popup?: readonly string[]
+  /** TYPE44: Codex takes more than its paste burst's 8 ms between the first
+   *  key of a plain write and the next, as recorded on Windows with 0.180.0
+   *  with the write split by a probe. A "/" first then stands in the box alone, the command list
+   *  opens, and the next "/" takes the list's first command (this name) as a
+   *  completion, that "/" gone: "/p11/notes" reads "/model p11notes". */
+  firstKeyAlone?: string
+  /** TYPE44: the command list as Codex 0.180.0 draws it, over the composer
+   *  with the footer still under it; and, over "/goal " once its space is in,
+   *  the list of the words that command takes (read off that Codex's screen
+   *  by the probe of this change). */
+  popupAbove?: boolean
+  /** TYPE44: the command list stays up over a name whose space is in. */
+  popupStays?: boolean
 }
 
 /** Codex 0.172.0's model picker rows as that recording draws them (the list
@@ -150,6 +166,9 @@ const PICKER_ROWS: ScreenLine[] = [
   plain(String.fromCharCode(0x2193)),
   plain(`  enter select ${DOT} esc back`),
 ]
+
+/** A write of nothing but the take-back key, once or more. */
+const onlyTakeBackKeys = (data: string): boolean => [...data].every((c) => c === TAKE_BACK_KEY)
 
 /** A simulated Codex composer, with the rule's deps over it. */
 function sim(opts: SimOptions = {}) {
@@ -231,6 +250,12 @@ function sim(opts: SimOptions = {}) {
     if (kind === 'trust157') return [plain('  Folder access'), plain('  /private/var/folders/demo/work'), plain('  Trust this folder? Codex can read, edit, and run files here, subject to your permission settings. Folder settings'), plain('  can run code automatically, even without a model request. Continue only if you trust these files. Your trust'), plain('  decision will be saved.'), plain(`${P} 1. Trust and continue`), plain('  2. Quit'), plain(`  enter continue ${DOT} esc quit`)]
     if (kind === 'offer') return [...head, plain('  Meet GPT-6 Sol'), plain(''), plain('  Our latest Sol is more intelligent and more efficient so your usage limits go further.'), plain(''), plain(`${P} 1. Try new model`), plain('  2. Use existing model'), plain(''), plain(`  enter/esc confirm ${DOT} ctrl+c quit`)]
     const rule = opts.borders ? [plain(String.fromCharCode(0x2500).repeat(cols))] : []
+    if (opts.popup && (opts.popupStays ? /^\/[^\s/]* ?$/ : /^\/[^\s/]*$/).test(composer)) {
+      const names = opts.popup.filter((n) => n.startsWith(composer.trimEnd()))
+      const list = names.length > 0 ? names.map((n, i) => plain(`${opts.popupAbove && i === 0 ? `${P} ` : '  '}${n}  a command of Codex's own`)) : [plain('  no matches')]
+      return opts.popupAbove ? [...head, ...list, ...composerRows(), footer] : [...head, ...composerRows(), plain(''), ...list]
+    }
+    if (opts.popupAbove && composer === '/goal ') return [...head, plain(`${P} clear`), plain('  edit'), plain('  pause'), plain('  resume'), plain(`${P} /goal`), footer]
     return [...head, ...(busy() ? [plain('\u2022 Working (2s \u2022 esc to interrupt)')] : []), ...rule, ...composerRows().map(narrowed), ...rule, footer]
   }
 
@@ -253,21 +278,24 @@ function sim(opts: SimOptions = {}) {
         if (opts.pickerOnEnter) picker = true
         return
       }
-      if ((opts.pasteBurst || opts.enterBreaksLine) && (data === TAKE_BACK_KEY || data === TAKE_BACK_JOIN_KEY)) {
+      // One write may hold the take-back key more than once: each is a key of its own.
+      const takingBack = data !== '' && onlyTakeBackKeys(data)
+      if ((opts.pasteBurst || opts.enterBreaksLine) && (takingBack || data === TAKE_BACK_JOIN_KEY)) {
         // A key that is no character ends the burst: its keys are drawn first.
         if (pending) { composer += pending.text; pending = null }
         burstUntil = null
       }
-      if (data === TAKE_BACK_KEY && opts.ctrlUIgnored) return
-      if (data === TAKE_BACK_KEY) {
-        // F6: the line the cursor (at the end) is on, to its start; a folded
+      if (takingBack && opts.ctrlUIgnored) return
+      if (takingBack) {
+        // F6: the line the cursor (at the end) is on, to its start, or at its start the line break before it; a folded
         // paste is one placeholder, cleared whole.
         ctrlUSeen = true
         pending = null
-        if ([...composer].length > 1000) { composer = ''; return }
-        const bol = composer.lastIndexOf('\n') + 1
-        if (bol < composer.length) composer = composer.slice(0, bol)
-        else if (bol > 0 && opts.ctrlUJoins) composer = composer.slice(0, bol - 1)
+        for (let i = 0; i < data.length; i++) {
+          if ([...composer].length > 1000) { composer = ''; continue }
+          const bol = composer.lastIndexOf('\n') + 1
+          composer = composer.slice(0, bol < composer.length ? bol : Math.max(0, bol - 1))
+        }
         return
       }
       if (data === TAKE_BACK_JOIN_KEY) { composer = [...composer].slice(0, -1).join(''); return }
@@ -280,6 +308,11 @@ function sim(opts: SimOptions = {}) {
           ? `[200~${data.slice(PASTE_START.length, -PASTE_END.length)}[201~`
           : data.slice(PASTE_START.length, -PASTE_END.length)
         if (opts.pasteDropsAstral) text = [...text].filter((ch) => (ch.codePointAt(0) ?? 0) <= 0xffff).join('')
+      }
+      // Into an empty box only: a later write's "/" finds no list open over words already there.
+      if (opts.firstKeyAlone && data.startsWith('/') && composer === '' && !pending) {
+        const next = data.indexOf('/', 1)
+        if (next > 0) text = `${opts.firstKeyAlone} ${data.slice(1, next)}${data.slice(next + 1)}`
       }
       if (opts.pasteBurst && (opts.pasteBurst.keys === 'all' || !data.startsWith(PASTE_START))) burstKey(t + (opts.pasteBurst.lastKeyMs ?? 0), text)
       else {
@@ -670,9 +703,10 @@ describe('the take-back key needs a reading of the screen (ADR-009 round 2)', ()
       ...s.deps,
       write: (data) => {
         keys.push(data)
-        if (data === TAKE_BACK_KEY) started = true
-        // Not emptyFirst: the prompt takes the key, and the text stays.
-        if (data !== TAKE_BACK_KEY || emptyFirst) s.deps.write(data)
+        const takingBack = onlyTakeBackKeys(data)
+        if (takingBack) started = true
+        // Not emptyFirst: the prompt takes the keys, and the text stays.
+        if (!takingBack || emptyFirst) s.deps.write(data)
       },
       readScreen: () => {
         if (!started) return s.deps.readScreen()
@@ -693,17 +727,17 @@ describe('the take-back key needs a reading of the screen (ADR-009 round 2)', ()
     const logs: string[] = []
     const r = await submitToCodexComposer(MARKER, { ...deps, log: (m) => logs.push(m) }, { readyWaitMs: 10_000 })
     expect(r).toEqual({ delivered: false, reason: 'not-drawn', typed: true })
-    expect(keys).toEqual([MARKER, ENTER, TAKE_BACK_KEY])
+    expect(keys).toEqual([MARKER, ENTER, TAKE_BACK_KEY.repeat(3)])
     expect(s.submitted).toEqual([])
     expect(logs).toContain('a prompt came up as the text was taken back; no further key sent')
   })
 
-  it('a prompt that comes up as the text is taken back, after the composer was read empty: not drawn, no typed', async () => {
+  it('a prompt that comes up as the text is taken back, after the composer was read empty: not drawn, and typed, its Enter having gone', async () => {
     const { deps, keys } = takeBackMeetsPrompt(true)
     const logs: string[] = []
     const r = await submitToCodexComposer(MARKER, { ...deps, log: (m) => logs.push(m) }, { readyWaitMs: 10_000 })
-    expect(r).toEqual({ delivered: false, reason: 'not-drawn' })
-    expect(keys).toEqual([MARKER, ENTER, TAKE_BACK_KEY, TAKE_BACK_JOIN_KEY, TAKE_BACK_KEY])
+    expect(r).toEqual({ delivered: false, reason: 'not-drawn', typed: true })
+    expect(keys).toEqual([MARKER, ENTER, TAKE_BACK_KEY.repeat(3)])
     expect(logs).toContain('a prompt came up as the text was taken back; no further key sent')
   })
 
@@ -850,6 +884,14 @@ describe('a caller\'s bound from its call, and its say before typing (PR #746 re
     expect(s.writes).toEqual([])
   })
 
+  it('at a ready prompt the caller is told once, as the text is about to be written', async () => {
+    const s = sim()
+    const told: number[] = []
+    const r = await submitToCodexComposer(MARKER, s.deps, { readyWaitMs: 5_000, stillWanted: (writing?: boolean) => { if (writing) told.push(s.writes.length); return true } })
+    expect(r).toEqual({ delivered: true })
+    expect(told).toEqual([0])
+  })
+
   it('green on 8bbd33ad too: never asked once the text is typed, so what was typed is confirmed and submitted', async () => {
     const s = sim()
     let typed = false
@@ -947,23 +989,17 @@ describe('2.1.3-beta.31 (#538 change 4): a text with line breaks, a tab or an em
     expect(s.composer).toBe(`Ship it ${LF}Thanks all mine`)
   })
 
-  it.each([
-    ['Ctrl+U does nothing at the start of a line', false],
-    ['Ctrl+U at the start of a line takes the line break too', true],
-  ])('a paste of several lines not confirmed is taken back a line at a time (F6: one Ctrl+U left the first line), %s', async (_name, ctrlUJoins) => {
-    const s = sim({ pasteNotTaken: true, ctrlUJoins })
+  it('a paste of several lines not confirmed is taken back by two Ctrl+U for each line less one, in one write (F6: one left the first line)', async () => {
+    const s = sim({ pasteNotTaken: true })
     const text = `one${LF}two${LF}three`
     expect(await submitToCodexComposer(text, s.deps, { readyWaitMs: 10_000, paste: true })).toEqual({ delivered: false, reason: 'not-drawn' })
-    expect(s.writes.map((w) => w.data)).toEqual([paste(text), TAKE_BACK_KEY, TAKE_BACK_JOIN_KEY, TAKE_BACK_KEY, TAKE_BACK_JOIN_KEY, TAKE_BACK_KEY])
+    expect(s.writes.map((w) => w.data)).toEqual([paste(text), TAKE_BACK_KEY.repeat(5)])
     expect(s.composer).toBe('')
     expect(s.submitted).toEqual([])
   })
 
-  it.each([
-    ['Ctrl+U does nothing at the start of a line', false],
-    ['Ctrl+U at the start of a line takes the line break too', true],
-  ])('fix round 1: a paste with an empty line between two, not confirmed, is taken back whole (clearing the empty line shows no change), %s', async (_name, ctrlUJoins) => {
-    const s = sim({ pasteNotTaken: true, ctrlUJoins })
+  it('fix round 1: a paste with an empty line between two, not confirmed, is taken back whole', async () => {
+    const s = sim({ pasteNotTaken: true })
     const text = `one${LF}${LF}three`
     expect(await submitToCodexComposer(text, s.deps, { readyWaitMs: 10_000, paste: true })).toEqual({ delivered: false, reason: 'not-drawn' })
     expect(s.composer).toBe('')
@@ -971,14 +1007,11 @@ describe('2.1.3-beta.31 (#538 change 4): a text with line breaks, a tab or an em
     noCtrlC(s.writes)
   })
 
-  it.each([
-    ['Ctrl+U does nothing at the start of a line', false],
-    ['Ctrl+U at the start of a line takes the line break too', true],
-  ])('fix round 1: a paste that ends in a line break, drawn but never confirmed (a turn shows), is taken back whole, %s', async (_name, ctrlUJoins) => {
-    const s = sim({ busyFromWrite: true, ctrlUJoins })
+  it('fix round 1: a paste that ends in a line break, drawn but never confirmed (a turn shows), is taken back whole', async () => {
+    const s = sim({ busyFromWrite: true })
     const text = `one${LF}two${LF}`
     expect(await submitToCodexComposer(text, s.deps, { readyWaitMs: 10_000, paste: true })).toEqual({ delivered: false, reason: 'not-drawn' })
-    expect(s.writes.map((w) => w.data).filter((d) => d === TAKE_BACK_KEY)).toHaveLength(3)
+    expect(s.writes.map((w) => w.data)).toEqual([paste(text), TAKE_BACK_KEY.repeat(5)])
     expect(s.composer).toBe('')
     expect(s.submitted).toEqual([])
   })
@@ -993,33 +1026,30 @@ describe('2.1.3-beta.31 (#538 change 4): a text with line breaks, a tab or an em
       ['a turn that ends as the take-back starts (the composer reads ready once it is empty)', { busyFromWrite: true, busyEndsAtCtrlU: true }],
       ['the paste not taken (its marks typed first)', { pasteNotTaken: true }],
     ])('a paste that begins with blank lines, not confirmed, is taken back whole, the blank lines too: %s', async (_name, opts) => {
-      for (const ctrlUJoins of [false, true]) {
-        for (const text of [EMPTY_LINES, SPACE_LINES]) {
-          const s = sim({ ...opts, ctrlUJoins })
-          expect(await submitToCodexComposer(text, s.deps, { readyWaitMs: 10_000, paste: true })).toEqual({ delivered: false, reason: 'not-drawn' })
-          expect(s.writes.map((w) => w.data), JSON.stringify({ text, ctrlUJoins })).toEqual(sequence(text, [TAKE_BACK_KEY, TAKE_BACK_JOIN_KEY, TAKE_BACK_KEY, TAKE_BACK_JOIN_KEY, TAKE_BACK_KEY]))
-          expect(s.composer, JSON.stringify({ text, ctrlUJoins })).toBe('')
-          expect(s.submitted).toEqual([])
-          noCtrlC(s.writes)
-        }
+      for (const text of [EMPTY_LINES, SPACE_LINES]) {
+        const s = sim(opts)
+        expect(await submitToCodexComposer(text, s.deps, { readyWaitMs: 10_000, paste: true })).toEqual({ delivered: false, reason: 'not-drawn' })
+        expect(s.writes.map((w) => w.data), JSON.stringify(text)).toEqual(sequence(text, [TAKE_BACK_KEY.repeat(5)]))
+        expect(s.composer, JSON.stringify(text)).toBe('')
+        expect(s.submitted).toEqual([])
+        noCtrlC(s.writes)
       }
     })
 
-    it('a composer read empty while a line above still shows something is not keyed past: nothing more is sent', async () => {
-      // From the first Ctrl+U on, the screen shows the composer empty, as a
-      // composer that had hidden the first line would.
+    it('a composer read empty right after the take-back gets no further key: the keys went in one write', async () => {
+      // From the take-back on, the screen shows the composer empty.
       const s = sim({ busyFromWrite: true })
       const empty = [plain('  Tip: New Build faster with Codex.'), { text: `${P} Ask Codex to do anything`, typed: P }, plain(`  gpt-5.5 medium ${DOT} C:\\dev\\demo`)]
-      const deps: ComposerSubmitDeps = { ...s.deps, readScreen: () => (s.writes.some((w) => w.data === TAKE_BACK_KEY) ? empty : s.deps.readScreen()) }
+      const deps: ComposerSubmitDeps = { ...s.deps, readScreen: () => (s.writes.some((w) => onlyTakeBackKeys(w.data)) ? empty : s.deps.readScreen()) }
       const text = `one${LF}two`
       await submitToCodexComposer(text, deps, { readyWaitMs: 10_000, paste: true })
-      expect(s.writes.map((w) => w.data)).toEqual(sequence(text, [TAKE_BACK_KEY]))
+      expect(s.writes.map((w) => w.data)).toEqual(sequence(text, [TAKE_BACK_KEY.repeat(3)]))
     })
 
     it.each([
-      ['its last line', `Hi${LF}${PARTY}`, [TAKE_BACK_KEY, TAKE_BACK_JOIN_KEY, TAKE_BACK_KEY]],
-      ['a line between two', `Hi${LF}${PARTY}${LF}there`, [TAKE_BACK_KEY, TAKE_BACK_JOIN_KEY, TAKE_BACK_KEY, TAKE_BACK_JOIN_KEY, TAKE_BACK_KEY]],
-    ])('a line of nothing but emoji, dropped by the composer (Windows), is passed after one read: %s', async (_name, text, keys) => {
+      ['its last line', `Hi${LF}${PARTY}`, [TAKE_BACK_KEY.repeat(3)]],
+      ['a line between two', `Hi${LF}${PARTY}${LF}there`, [TAKE_BACK_KEY.repeat(5)]],
+    ])('a line of nothing but emoji, dropped by the composer (Windows), is counted like any other: %s', async (_name, text, keys) => {
       const s = sim({ pasteDropsAstral: true, busyFromWrite: true })
       expect(await submitToCodexComposer(text, s.deps, { readyWaitMs: 10_000, paste: true })).toEqual({ delivered: false, reason: 'not-drawn' })
       expect(s.writes.map((w) => w.data)).toEqual(sequence(text, keys))
@@ -1027,11 +1057,11 @@ describe('2.1.3-beta.31 (#538 change 4): a text with line breaks, a tab or an em
       expect(s.submitted).toEqual([])
     })
 
-    it('the same text on a composer that keeps its emoji (Linux, macOS) is taken back whole too: keys are taken in order, so passing the emoji line after one read is safe either way', async () => {
+    it('the same text on a composer that keeps its emoji (Linux, macOS) is taken back whole too, by the same keys', async () => {
       const text = `Hi${LF}${PARTY}`
       const s = sim({ busyFromWrite: true })
       expect(await submitToCodexComposer(text, s.deps, { readyWaitMs: 10_000, paste: true })).toEqual({ delivered: false, reason: 'not-drawn' })
-      expect(s.writes.map((w) => w.data)).toEqual(sequence(text, [TAKE_BACK_KEY, TAKE_BACK_JOIN_KEY, TAKE_BACK_KEY]))
+      expect(s.writes.map((w) => w.data)).toEqual(sequence(text, [TAKE_BACK_KEY.repeat(3)]))
       expect(s.composer).toBe('')
     })
   })
@@ -1039,51 +1069,43 @@ describe('2.1.3-beta.31 (#538 change 4): a text with line breaks, a tab or an em
   it('a paste the session does not take as one (its marks typed) is never confirmed, never sent, and taken back whole', async () => {
     const s = sim({ pasteNotTaken: true })
     expect(await submitToCodexComposer(TWO_SHORT, s.deps, { readyWaitMs: 10_000, paste: true })).toEqual({ delivered: false, reason: 'not-drawn' })
-    expect(s.writes.map((w) => w.data)).toEqual([paste(TWO_SHORT), TAKE_BACK_KEY, TAKE_BACK_JOIN_KEY, TAKE_BACK_KEY])
+    expect(s.writes.map((w) => w.data)).toEqual([paste(TWO_SHORT), TAKE_BACK_KEY.repeat(3)])
     expect(s.composer).toBe('')
     expect(s.submitted).toEqual([])
   })
 
-  it('a take-back stops at a line the user typed into meanwhile: no further key, their text kept', async () => {
+  it('what the user types as the take-back goes is kept: its keys are one write, so none of them comes after theirs', async () => {
     const s = sim({ pasteNotTaken: true })
+    let typed = false
     const deps: ComposerSubmitDeps = {
       ...s.deps,
       write: (data) => {
         s.deps.write(data)
-        // The user types on the first line once the app's first Ctrl+U is in.
-        if (data === TAKE_BACK_KEY && !typedBeside) {
-          typedBeside = true
-          s.deps.write(TAKE_BACK_JOIN_KEY)
-          s.deps.write(' mine')
-          s.advanceTo(s.now + 1_000)
-        }
+        if (!typed && data.startsWith(TAKE_BACK_KEY)) { typed = true; s.deps.write(' mine'); s.advanceTo(s.now + 1_000) }
       },
     }
-    let typedBeside = false
     await submitToCodexComposer(TWO_SHORT, deps, { readyWaitMs: 10_000, paste: true })
-    expect(s.writes.map((w) => w.data).filter((d) => d === TAKE_BACK_KEY)).toHaveLength(1)
-    expect(s.composer).toBe('[200~Stand-up in five minutes. mine')
+    expect(s.writes.map((w) => w.data).filter((d) => d.startsWith(TAKE_BACK_KEY))).toEqual([TAKE_BACK_KEY.repeat(3)])
+    expect(s.composer).toBe(' mine')
   })
 
-  // #853: the count is asked before every key of a take-back, a further round's and a blank line's too.
+  // #853: a key of the user's since the take-back's keys may have sent the text ahead of them, and it is said so.
   it.each([
-    ['two lines, as the first Ctrl+U goes', TWO_SHORT, { pasteNotTaken: true }, TAKE_BACK_KEY, [TAKE_BACK_KEY]],
-    ['two lines, as the Backspace goes', TWO_SHORT, { pasteNotTaken: true }, TAKE_BACK_JOIN_KEY, [TAKE_BACK_KEY, TAKE_BACK_JOIN_KEY]],
-    ['blank lines first, as the first Ctrl+U goes', `${LF}${LF}Hello`, { busyFromWrite: true }, TAKE_BACK_KEY, [TAKE_BACK_KEY]],
-    ['blank lines first, as the Backspace goes', `${LF}${LF}Hello`, { busyFromWrite: true }, TAKE_BACK_JOIN_KEY, [TAKE_BACK_KEY, TAKE_BACK_JOIN_KEY]],
-  ])('a key of the user\'s during a take-back of several lines: no further key (%s)', async (_name, text, opts, at, keys) => {
+    ['two lines', TWO_SHORT, { pasteNotTaken: true }, 3],
+    ['blank lines first', `${LF}${LF}Hello`, { busyFromWrite: true }, 5],
+  ])('a key of the user\'s as the take-back of several lines goes: not said cleared (%s)', async (_name, text, opts, count) => {
     const s = sim(opts)
     let theirs = 0
-    const deps: ComposerSubmitDeps = { ...s.deps, userKeys: () => theirs, write: (data) => { s.deps.write(data); if (data === at) theirs = 1 } }
+    const deps: ComposerSubmitDeps = { ...s.deps, userKeys: () => theirs, write: (data) => { s.deps.write(data); if (data.startsWith(TAKE_BACK_KEY)) theirs = 1 } }
     expect(await submitToCodexComposer(text, deps, { readyWaitMs: 10_000, paste: true })).toEqual({ delivered: false, reason: 'not-drawn', typed: true })
-    expect(s.writes.map((w) => w.data)).toEqual([paste(text), ...keys])
+    expect(s.writes.map((w) => w.data)).toEqual([paste(text), TAKE_BACK_KEY.repeat(count)])
   })
 
-  it('a folded paste not confirmed is one placeholder, cleared by one Ctrl+U', async () => {
+  it('a folded paste not confirmed is one placeholder: the first key clears it, the spare ones do nothing', async () => {
     const text = `${ascii(600)}${LF}${ascii(600)}`
     const s = sim({ foldShortBy: 1 })
     expect(await submitToCodexComposer(text, s.deps, { readyWaitMs: 10_000, paste: true })).toEqual({ delivered: false, reason: 'not-drawn' })
-    expect(s.writes.map((w) => w.data)).toEqual([paste(text), TAKE_BACK_KEY])
+    expect(s.writes.map((w) => w.data)).toEqual([paste(text), TAKE_BACK_KEY.repeat(3)])
     expect(s.composer).toBe('')
   })
 
@@ -1250,12 +1272,12 @@ describe('CODEX177 round 3: Enter past the paste burst\'s window, and delivered 
     const text = `p11 probe ann-door-emoji-1 party done${LF}second line`
     const s = sim({ enterBreaksLine: true })
     const r = await submitToCodexComposer(text, s.deps, { readyWaitMs: 10_000, paste: true })
-    expect(r).toEqual({ delivered: false, reason: 'not-drawn' })
+    expect(r).toEqual({ delivered: false, reason: 'not-drawn', typed: true })
     expect(s.submitted).toEqual([])
     expect(s.composer).toBe('')
     expect(s.writes[0].data).toBe(paste(text))
     expect(s.writes[1].data).toBe(ENTER)
-    expect(s.writes.slice(2).every((w) => w.data === TAKE_BACK_KEY || w.data === TAKE_BACK_JOIN_KEY)).toBe(true)
+    expect(s.writes.slice(2).every((w) => onlyTakeBackKeys(w.data))).toBe(true)
     noCtrlC(s.writes)
   })
 
@@ -1263,7 +1285,7 @@ describe('CODEX177 round 3: Enter past the paste burst\'s window, and delivered 
     const text = `p11 probe ann-door-folded-1 ${'a long first line '.repeat(10).trim()}${LF}${'x'.repeat(1_100)}`
     const s = sim({ enterBreaksLine: true })
     const r = await submitToCodexComposer(text, s.deps, { readyWaitMs: 10_000, paste: true })
-    expect(r).toEqual({ delivered: false, reason: 'not-drawn' })
+    expect(r).toEqual({ delivered: false, reason: 'not-drawn', typed: true })
     expect(s.submitted).toEqual([])
     expect(s.composer).toBe('')
   })
@@ -1314,13 +1336,13 @@ describe('CODEX177 round 4: the check after Enter decides on the last readable r
     const r = await submitToCodexComposer(MARKER, { ...deps, log: (m) => logs.push(m) }, { readyWaitMs: 10_000 })
     expect(a.sinceEnter()).toBeGreaterThanOrEqual(2_000)
     expect(reads).toBeGreaterThan(20)
-    expect(r).toEqual({ delivered: false, reason: 'not-drawn' })
+    expect(r).toEqual({ delivered: false, reason: 'not-drawn', typed: true })
     expect(s.submitted).toEqual([])
     expect(s.composer).toBe('')
     expect(s.writes[0].data).toBe(MARKER)
     expect(s.writes[1].data).toBe(ENTER)
     expect(s.writes.slice(2).length).toBeGreaterThan(0)
-    expect(s.writes.slice(2).every((w) => w.data === TAKE_BACK_KEY || w.data === TAKE_BACK_JOIN_KEY)).toBe(true)
+    expect(s.writes.slice(2).every((w) => onlyTakeBackKeys(w.data))).toBe(true)
     expect(logs.some((m) => /could not be read after Enter/.test(m))).toBe(false)
     noCtrlC(s.writes)
   })
@@ -1470,7 +1492,7 @@ describe('CODEX177 round 4: a command that opens a picker, checked after its Ent
   it('a command taken as a line break still holds the text: not delivered, not cut short by the picker rule', async () => {
     const s = sim({ enterBreaksLine: true })
     const r = await submitToCodexComposer('/model', s.deps, { readyWaitMs: 10_000, command: true })
-    expect(r).toEqual({ delivered: false, reason: 'not-drawn' })
+    expect(r).toEqual({ delivered: false, reason: 'not-drawn', typed: true })
     expect(s.submitted).toEqual([])
     expect(s.now - s.writes[1].at).toBeGreaterThanOrEqual(2_000)
   })
@@ -1603,6 +1625,40 @@ describe('#880: the Enter over a prompt that cannot be read, and a prompt with n
       expect(await submitToCodexComposer(MARKER, { ...s.deps, readScreen: () => screen }, { readyWaitMs: 1_000, explain: true }), why).toEqual({ delivered: false, reason: 'busy-timeout', why })
       expect(s.writes).toEqual([])
     }
+  })
+
+  // TYPE44: a command with a "/" in its words is typed name first. The same rule holds between the two writes: a
+  // prompt that cannot be read holds its words back no more than it holds back its Enter.
+  const UNKNOWN_UNDER = [plain('  Tip: New Build faster with Codex.'), plain(''), plain(`${P} /goal`), plain('a row the app does not know'), plain(''), plain('  my own status line')]
+
+  it.each([['no prompt box at all', UNREADABLE], ['a row the app does not know under the composer', UNKNOWN_UNDER]] as const)('a command typed name first over %s: its words and its Enter all the same, through a button and a retry', async (_what, after) => {
+    for (const text of ['/goal fix src/main', '/review check src/main']) {
+      for (const way of ['button', 'retry'] as const) {
+        const { s, deps } = thenShows(after)
+        const door = codexDoorMembers({ has: () => true, submit: (_id, t, opts) => submitToCodexComposer(t, deps, opts) })
+        if (way === 'button') expect(await door.prompt('t', text, { readyWaitMs: 10_000, maxCodePoints: 4_000, enterDelayMs: 0 }, {} as never), `${way}: ${text}`).toEqual({ outcome: 'sent' })
+        else expect(await door.retry('t', text, { readyWaitMs: 10_000, readyBy: 60_000 }), `${way}: ${text}`).toMatchObject({ delivered: true })
+        const space = text.indexOf(' ') + 1
+        expect(s.writes.map((w) => w.data), `${way}: ${text}`).toEqual([text.slice(0, space), text.slice(space), ENTER])
+        expect(s.submitted, `${way}: ${text}`).toEqual([text])
+      }
+    }
+  })
+
+  it('with Codex saying it asks, or a list up, the words of a command are not typed', async () => {
+    const opts = { readyWaitMs: 10_000, command: true }
+    const asked = thenShows(UNREADABLE)
+    expect(await submitToCodexComposer('/goal fix src/main', { ...asked.deps, asking: () => asked.s.writes.length > 0 }, opts)).toEqual({ delivered: false, reason: 'prompt-on-screen', typed: true })
+    expect(asked.s.writes.map((w) => w.data)).toEqual(['/goal '])
+    const listed = thenShows(PICKER_ROWS)
+    expect(await submitToCodexComposer('/goal fix src/main', listed.deps, opts)).toEqual({ delivered: false, reason: 'not-drawn' })
+    expect(listed.s.writes.map((w) => w.data)).toEqual(['/goal '])
+    // Codex's own command list still drawn over the name is a list up too, also where a row the app does not know
+    // stands under the composer and the prompt box cannot be read.
+    const over = thenShows([plain('  Tip: New Build faster with Codex.'), plain(''), plain(`${P} /goal     set or view the goal`), plain('  /model    choose the model'),
+      plain(`${P} /goal`), plain('a row the app does not know'), plain(''), plain('  my own status line')])
+    expect(await submitToCodexComposer('/goal fix src/main', over.deps, opts)).toEqual({ delivered: false, reason: 'not-drawn' })
+    expect(over.s.writes.map((w) => w.data)).toEqual(['/goal '])
   })
 })
 
@@ -1757,5 +1813,229 @@ describe('a turn with a goal that only the title shows', () => {
     expect(result).toMatchObject({ delivered: false, reason: 'busy-timeout' })
     expect(run.writes.filter((w) => w.includes('carry'))).toEqual([])
     expect(run.writes.filter((w) => w === '/').length).toBeLessThanOrEqual(2)
+  })
+})
+
+/** A text that is a slash and a name is Codex's own command whoever types it,
+ *  and its popup stands where the footer does: a prompt button's Send, an
+ *  Announce and the Watchdog's retry hand it to the composer as one. */
+describe('a prompt button or retry text that is one of Codex\'s commands', () => {
+  const COMMANDS = ['/status', '/statusline', '/review', '/compact', '/model']
+  const doorOver = (s: ReturnType<typeof sim>, seen: Array<boolean | undefined> = []) => codexDoorMembers({
+    has: () => true,
+    submit: (_id, text, opts) => { seen.push(opts.command); return submitToCodexComposer(text, s.deps, opts) },
+  })
+  const send = (s: ReturnType<typeof sim>, text: string, seen?: Array<boolean | undefined>) =>
+    doorOver(s, seen).prompt('t', text, { readyWaitMs: 10_000, maxCodePoints: 4_000, enterDelayMs: 0 }, {} as never)
+
+  it('a prompt button sends a bare command: confirmed under its popup, one Enter', async () => {
+    for (const text of ['/status', '/review', '/compact']) {
+      const s = sim({ popup: COMMANDS })
+      expect(await send(s, text), text).toEqual({ outcome: 'sent' })
+      expect(s.submitted, text).toEqual([text])
+      expect(s.writes.map((w) => w.data), text).toEqual([text, ENTER])
+    }
+  })
+
+  it('the Watchdog\'s retry sends it too', async () => {
+    const s = sim({ popup: COMMANDS })
+    const r = await doorOver(s).retry('t', '/status', { readyWaitMs: 10_000, readyBy: 10_000 })
+    expect(r).toMatchObject({ delivered: true })
+    expect(s.submitted).toEqual(['/status'])
+  })
+
+  it('a command with words after it, wrapped in a narrow pane, is sent', async () => {
+    const s = sim({ popup: COMMANDS, cols: 30 })
+    expect(await send(s, '/review the last commit of this branch please')).toEqual({ outcome: 'sent' })
+    expect(s.submitted).toEqual(['/review the last commit of this branch please'])
+  })
+
+  it('a slash and a name Codex has no command for ("no matches"), or a folder at the root, is sent as before', async () => {
+    for (const text of ['/nosuchthing', '/tmp']) {
+      const s = sim({ popup: COMMANDS })
+      expect(await send(s, text), text).toEqual({ outcome: 'sent' })
+      expect(s.submitted, text).toEqual([text])
+    }
+  })
+
+  it('a path, two lines and a slash with a space are text, not commands', async () => {
+    for (const text of ['/home/user/notes.txt', '/review this\nand that', '/ notes', ' /status', 'see /status']) {
+      const seen: Array<boolean | undefined> = []
+      const s = sim({ popup: COMMANDS })
+      await send(s, text, seen)
+      expect(seen, JSON.stringify(text)).toEqual([undefined])
+    }
+  })
+
+  it('a command waits for a question to be answered: nothing is typed into it', async () => {
+    const s = sim({ popup: COMMANDS, prompt: { kind: 'approval', from: 0, to: Number.POSITIVE_INFINITY } })
+    expect(await send(s, '/status')).toMatchObject({ outcome: 'not-sent' })
+    expect(s.writes).toEqual([])
+  })
+})
+
+// 2.1.3-beta.44: a panel Codex opens over its composer (/status in 0.180.0) takes the keys: a text waits for it to close.
+describe('a panel of Codex\'s own over the composer', () => {
+  const PANEL = STATUS_PANEL_ROWS.map(plain)
+
+  it('open: nothing typed, and the wait says a list is on its screen', async () => {
+    const s = sim()
+    expect(await submitToCodexComposer(MARKER, { ...s.deps, readScreen: () => PANEL }, { readyWaitMs: 1_000, explain: true })).toEqual({ delivered: false, reason: 'busy-timeout', why: 'list' })
+    expect(s.writes).toEqual([])
+  })
+
+  it('closed again: the text goes on by itself', async () => {
+    const s = sim()
+    const readScreen = (): ScreenLine[] => (s.deps.now() < 3_000 ? PANEL : s.deps.readScreen())
+    expect(await submitToCodexComposer(MARKER, { ...s.deps, readScreen }, { readyWaitMs: 10_000 })).toEqual({ delivered: true })
+    expect(s.writes.map((w) => w.data)).toEqual([MARKER, ENTER])
+    expect(s.writes[0].at).toBeGreaterThanOrEqual(3_000)
+  })
+})
+
+// TYPE44 (2.1.3-beta.44): a text that starts with a folder path reaches Codex
+// however its keys arrive. The simulated composer does what was recorded on
+// Windows with Codex 0.180.0, the write split by a probe, when the first "/"
+// landed alone (firstKeyAlone). Codex takes the space off again as it sends.
+describe('a text that starts with a folder path, when Codex takes its first key alone', () => {
+  const LIST = ['/model', '/status', '/review']
+  const PATHS = ['/p11/notes the folder, not a command', '//demo/share is a folder', '/ demo/notes is a folder', '/demo.d/notes holds them', '/p11/my notes are here']
+  const codex = () => sim({ popup: LIST, firstKeyAlone: '/model' })
+  const doorOver = (s: { deps: ComposerSubmitDeps }) => codexDoorMembers({ has: () => true, submit: (_id, text, opts) => submitToCodexComposer(text, s.deps, opts) })
+
+  it('the plain write (the Watchdog\'s retry) carries the space, and Codex gets its words as written', async () => {
+    for (const text of PATHS) {
+      const s = codex()
+      expect(await doorOver(s).retry('t', text, { readyWaitMs: 10_000, readyBy: 10_000 }), text).toMatchObject({ delivered: true })
+      expect(s.submitted.map((t) => t.trim()), text).toEqual([text])
+      expect(s.writes.map((w) => w.data), text).toEqual([` ${text}`, ENTER])
+    }
+  })
+
+  it('two lines and a very long one go as one paste, the space inside it', async () => {
+    for (const text of ['/p11/notes holds them\nread it first', `/p11/${ascii(1_200)}`]) {
+      const s = sim()
+      expect(await submitToCodexComposer(text, s.deps, { readyWaitMs: 10_000, paste: true }), text.slice(0, 40)).toEqual({ delivered: true })
+      expect(s.writes[0].data, text.slice(0, 40)).toBe(`${PASTE_START} ${pasteBody(text)}${PASTE_END}`)
+      expect(s.submitted.map((t) => t.trim()), text.slice(0, 40)).toEqual([text])
+    }
+  })
+
+  // A command with a "/" in its words meets the same gap: the later "/" takes the list's first command. Its
+  // name and space are written first, and the rest once the screen shows the name with no command list.
+  const COMMANDS = ['/goal fix src/main', '/review check src/main', '/goal /demo/x', '/rename p11 src/main']
+  const NAMES = ['/model', '/goal', '/review', '/rename']
+  const parts = (text: string): string[] => [text.slice(0, text.indexOf(' ') + 1), text.slice(text.indexOf(' ') + 1), ENTER]
+  const press = (s: { deps: ComposerSubmitDeps }, text: string) => doorOver(s).prompt('t', text, { readyWaitMs: 10_000, maxCodePoints: 4_000, enterDelayMs: 0 }, {} as never)
+
+  it.each([['under the composer', false], ['over it, as 0.180.0 draws it', true]] as const)('a command with a "/" in its words, the list %s: the name first, then the rest, through a button and a retry', async (_where, popupAbove) => {
+    for (const text of COMMANDS) {
+      const pressed = sim({ popup: NAMES, popupAbove, firstKeyAlone: '/model' })
+      expect(await press(pressed, text), text).toEqual({ outcome: 'sent' })
+      expect(pressed.writes.map((w) => w.data), text).toEqual(parts(text))
+      expect(pressed.submitted, text).toEqual([text])
+      const retried = sim({ popup: NAMES, popupAbove, firstKeyAlone: '/model' })
+      expect(await doorOver(retried).retry('t', text, { readyWaitMs: 10_000, readyBy: 10_000 }), text).toMatchObject({ delivered: true })
+      expect(retried.writes.map((w) => w.data), text).toEqual(parts(text))
+      expect(retried.submitted, text).toEqual([text])
+    }
+  })
+
+  it('a command of two lines: the name first, the rest as the paste it was', async () => {
+    const s = sim({ popup: NAMES, firstKeyAlone: '/model' })
+    expect(await press(s, '/goal fix src/main\nand src/shared')).toEqual({ outcome: 'sent' })
+    expect(s.writes.map((w) => w.data)).toEqual(['/goal ', `${PASTE_START}fix src/main\nand src/shared${PASTE_END}`, ENTER])
+    expect(s.submitted).toEqual(['/goal fix src/main\nand src/shared'])
+  })
+
+  it('while the list still stands over the name, the rest is not written: the name is taken back, not sent', async () => {
+    for (const popupAbove of [false, true]) {
+      const s = sim({ popup: NAMES, popupAbove, popupStays: true })
+      const before = s.now
+      expect(await press(s, '/goal fix src/main')).toMatchObject({ outcome: 'not-sent', reason: 'not-drawn' })
+      expect(s.writes.map((w) => w.data)).toEqual(['/goal ', TAKE_BACK_KEY])
+      expect(s.submitted).toEqual([])
+      expect(s.now - before).toBeGreaterThanOrEqual(SUBMIT_EXACT_CONFIRM_MS)
+    }
+  })
+
+  // Codex's own list is read off a row that was not on the screen before the name was written.
+  it('a reply on screen that lists commands in columns is no list of Codex\'s: the command is sent; its own list beside it still holds the words back', async () => {
+    const reply = [plain('  You can use these commands:'), plain('  /review   check my changes and find issues'), plain('')]
+    const underReply = (s: ReturnType<typeof sim>) => ({ deps: { ...s.deps, readScreen: () => [...reply, ...(s.deps.readScreen() ?? [])] } })
+    const text = '/review check src/main'
+    const pressed = sim({ popup: NAMES, popupAbove: true, firstKeyAlone: '/model' })
+    expect(await press(underReply(pressed), text)).toEqual({ outcome: 'sent' })
+    expect(pressed.submitted).toEqual([text])
+    const retried = sim({ popup: NAMES, popupAbove: true, firstKeyAlone: '/model' })
+    expect(await doorOver(underReply(retried)).retry('t', text, { readyWaitMs: 10_000, readyBy: 10_000 })).toMatchObject({ delivered: true })
+    expect(retried.submitted).toEqual([text])
+    const stays = sim({ popup: NAMES, popupAbove: true, popupStays: true })
+    expect(await press(underReply(stays), text)).toMatchObject({ outcome: 'not-sent', reason: 'not-drawn' })
+    expect(stays.writes.map((w) => w.data)).toEqual(['/review ', TAKE_BACK_KEY])
+    // The whole name stands there and nothing more of it is coming: given up at the confirm step's clock.
+    expect(stays.now).toBeLessThan(12_000)
+  })
+
+  it('a key of the user\'s after the name is written: the rest is not written, and nothing of theirs is cleared', async () => {
+    const s = sim({ popup: NAMES })
+    let theirs = 0
+    const deps: ComposerSubmitDeps = { ...s.deps, userKeys: () => theirs, write: (data) => { s.deps.write(data); if (data === '/goal ') theirs = 1 } }
+    expect(await submitToCodexComposer('/goal fix src/main', deps, { readyWaitMs: 10_000, command: true })).toEqual({ delivered: false, reason: 'not-drawn', typed: true })
+    expect(s.writes.map((w) => w.data)).toEqual(['/goal '])
+  })
+
+  it('a question that comes up as the name is written, even one soon gone: no further key', async () => {
+    const s = sim({ popup: NAMES, promptOnWrite: 'approval', promptOnWriteMs: 150 })
+    expect(await submitToCodexComposer('/goal fix src/main', s.deps, { readyWaitMs: 10_000, command: true })).toEqual({ delivered: false, reason: 'prompt-on-screen', typed: true })
+    expect(s.writes.map((w) => w.data)).toEqual(['/goal '])
+  })
+
+  it('a key of the user\'s pressed once the name is drawn: the words are not written, and it is said at once', async () => {
+    const s = sim({ popup: NAMES })
+    let theirs = 0
+    const deps: ComposerSubmitDeps = { ...s.deps, userKeys: () => theirs, readScreen: () => { if (s.composer === '/goal ') theirs = 1; return s.deps.readScreen() } }
+    expect(await submitToCodexComposer('/goal fix src/main', deps, { readyWaitMs: 10_000, command: true })).toEqual({ delivered: false, reason: 'not-drawn', typed: true })
+    expect(s.writes.map((w) => w.data)).toEqual(['/goal '])
+    expect(s.now).toBeLessThan(SUBMIT_EXACT_CONFIRM_MS)
+  })
+
+  it('the run ending once the name is written: nothing more is typed', async () => {
+    const s = sim({ popup: NAMES })
+    const deps: ComposerSubmitDeps = { ...s.deps, write: (data) => { s.deps.write(data); s.end() } }
+    expect(await submitToCodexComposer('/goal fix src/main', deps, { readyWaitMs: 10_000, command: true })).toEqual({ delivered: false, reason: 'session-gone' })
+    expect(s.writes.map((w) => w.data)).toEqual(['/goal '])
+  })
+
+  it('a command, a slash and a name alone, and a Windows path are typed as written', async () => {
+    // Through the retry door: a button's text that may go into a turn is typed
+    // "/" first (#880), which this composer does not model (the turn file does).
+    const typed = async (text: string) => {
+      const s = sim({ popup: LIST })
+      const result = await doorOver(s).retry('t', text, { readyWaitMs: 10_000, readyBy: 10_000 })
+      return { result, writes: s.writes.map((w) => w.data) }
+    }
+    for (const text of ['/status', '/review the last commit', '/status page is wrong', 'C:/demo/notes is a folder', 'read /p11/notes']) {
+      const { result, writes } = await typed(text)
+      expect(result, text).toMatchObject({ delivered: true })
+      expect(writes, text).toEqual([text, ENTER])
+    }
+    // Names Codex has no command for: what is typed is what is read here, Codex itself refuses them.
+    for (const text of ['/nosuchthing', '/tmp']) expect((await typed(text)).writes, text).toEqual([text, ENTER])
+  })
+
+  it('a path text of exactly 1,000 characters: with its space it is over what is typed whole, so it goes as one paste', async () => {
+    const text = `/demo/notes ${ascii(988)}`
+    expect([...text]).toHaveLength(1_000)
+    const s = sim({ popup: LIST, firstKeyAlone: '/model' })
+    expect(await doorOver(s).retry('t', text, { readyWaitMs: 10_000, readyBy: 10_000 })).toMatchObject({ delivered: true })
+    expect(s.writes.map((w) => w.data)).toEqual([`${PASTE_START} ${text}${PASTE_END}`, ENTER])
+  })
+
+  it('a command\'s name ended by a line break is a command: no space goes in front of it', async () => {
+    const s = sim({ popup: LIST })
+    const text = '/status\nand what is left'
+    expect(await submitToCodexComposer(text, s.deps, { readyWaitMs: 10_000, paste: true })).toEqual({ delivered: true })
+    expect(s.writes.map((w) => w.data)).toEqual([`${PASTE_START}${pasteBody(text)}${PASTE_END}`, ENTER])
   })
 })

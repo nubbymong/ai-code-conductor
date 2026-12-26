@@ -15,12 +15,11 @@
  * This is the real strip, its account pill clicked open the way a user opens
  * it; only the switch itself is a stand-in, so a pick is recorded, not run.
  *
- * 2.1.3-beta.33 (lane V1, L8's open point 2; the approved Switch Account
- * menu and dialog mockup v3): the strip's account pill opens the one Switch
- * Account dialog (switch-account/SwitchAccountDialog.tsx, drawn at the app's
- * root), as the session menu's "Other accounts..." does, and no list of its
- * own: no popup is left behind a page tab to hear its keys. The popup itself
- * still serves the Model and effort picker, and keeps its rule.
+ * 2.1.3-beta.44 (the approved drawing "Switch account" v4): the strip's
+ * account pill opens the one Switch account list (switch-account/SwitchMenu.tsx,
+ * drawn at the app's root), which closes when its tab leaves the screen
+ * (switch-menu.test.tsx) and takes no digit: nothing is left behind a page tab
+ * to hear a key.
  *
  * 2.1.3-beta.38 (lane MENU38): the Model and effort picker is the one menu
  * part (ui/ItemMenu.tsx), and the popup is gone. The part closes when its tab
@@ -68,7 +67,7 @@ const { composeRendererProviders } = await import('../../../src/renderer/provide
 const { ItemMenu } = await import('../../../src/renderer/components/ui/ItemMenu')
 const { modelMenu } = await import('../../../src/renderer/components/strip/ModelEffortControls')
 const { TabOnScreen } = await import('../../../src/renderer/stores/paneOcclusionStore')
-const { useSwitchDialogStore } = await import('../../../src/renderer/components/switch-account/SwitchAccountDialog')
+const { endHush, useSwitchMenuStore } = await import('../../../src/renderer/components/switch-account/switchMenuStore')
 
 let container: HTMLDivElement
 let root: Root
@@ -76,6 +75,7 @@ let switched: ReturnType<typeof vi.fn>
 let platform: unknown
 
 beforeEach(() => {
+  endHush()
   composeRendererProviders()
   // Switch account for Claude Code is offered on Windows (sessionLaunch.ts).
   platform = (window as any).electronPlatform
@@ -85,7 +85,7 @@ beforeEach(() => {
   settingsState.settings = { statusLine: { font: 'sans', fontSize: 11 }, theme: 'dark', accountAliases: {}, accountColourOverrides: {} }
   switched = vi.fn()
   switchAccount.fn = switched
-  useSwitchDialogStore.setState({ sessionId: null })
+  useSwitchMenuStore.getState().close()
   container = document.createElement('div')
   document.body.appendChild(container)
   root = createRoot(container)
@@ -96,7 +96,7 @@ afterEach(() => {
   ;(window as any).electronPlatform = platform
   delete (window as any).electronAPI
   switchAccount.fn = null
-  useSwitchDialogStore.setState({ sessionId: null })
+  useSwitchMenuStore.getState().close()
 })
 
 /** App's layout: the session area (the strip) and a page tab, both mounted, one shown. */
@@ -120,7 +120,7 @@ function Shell({ view, onPageKey }: { view: 'sessions' | 'page'; onPageKey: (e: 
 }
 
 const render = (view: 'sessions' | 'page', onPageKey: (e: KeyboardEvent) => void) => act(() => { root.render(<Shell view={view} onPageKey={onPageKey} />) })
-const pill = () => container.querySelector('[title="Switch account (respawns + resumes this session)"]') as HTMLButtonElement | null
+const pill = () => container.querySelector('[data-testid="strip-account-pill"]') as HTMLButtonElement | null
 const pickerOpen = () => (container.textContent ?? '').includes('Switch account')
 function press(el: Element, key: string, init: KeyboardEventInit = {}): KeyboardEvent {
   const e = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...init })
@@ -128,13 +128,13 @@ function press(el: Element, key: string, init: KeyboardEventInit = {}): Keyboard
   return e
 }
 
-describe("the strip's account pill opens the Switch Account dialog", () => {
-  it('a click asks for the dialog for its own tab; the strip draws no list of its own', () => {
+describe("the strip's account pill opens the Switch account list", () => {
+  it('a click asks for the list for its own tab; the strip draws no list of its own', () => {
     render('sessions', vi.fn())
     expect(pill(), 'the strip offers Switch account').not.toBeNull()
     expect(pill()!.getAttribute('aria-haspopup')).toBe('dialog')
     act(() => { pill()!.click() })
-    expect(useSwitchDialogStore.getState().sessionId).toBe('s1')
+    expect(useSwitchMenuStore.getState().open).toMatchObject({ sessionId: 's1', from: 'strip' })
     expect(pickerOpen()).toBe(false)
     expect(container.querySelector('[role="menu"], [role="listbox"]')).toBeNull()
   })

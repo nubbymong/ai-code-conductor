@@ -1,7 +1,7 @@
 {
   "src/main/account-auth-info.ts": 3,
   "src/main/account-identity.ts": 2,
-  "src/main/account-profiles.ts": 131,
+  "src/main/account-profiles.ts": 132,
   "src/main/account-settings.ts": 5,
   "src/main/account-web/claude-cli-auth.ts": 4,
   "src/main/account-web/orphan-partitions.ts": 2,
@@ -108,7 +108,7 @@
   "src/main/session-accounts.ts": 2,
   "src/main/session-helper/connection.ts": 1,
   "src/main/session-helper/install.ts": 3,
-  "src/main/session-helper/manager.ts": 27,
+  "src/main/session-helper/manager.ts": 17,
   "src/main/session-signals/status-file.ts": 7,
   "src/main/session-state.ts": 27,
   "src/main/sessions/launch-bindings.ts": 1,

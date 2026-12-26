@@ -861,6 +861,18 @@ describe('the two specs use them (read as text: they run only in the dispatched 
     expect(e4).not.toContain('clickOrRead(')
   })
 
+  it('the app machine check: the saved password case sends the first press of its second start through clickKept, under a label of its own (issue #816)', () => {
+    const machine = read('../e2e/remote-app-machine.spec.ts')
+    const from = machine.indexOf("test('a saved password (")
+    const to = machine.indexOf('const did = await addMachine(page, PASSWORD.id', from)
+    expect(from).toBeGreaterThan(0)
+    expect(to).toBeGreaterThan(from)
+    const leg = code(machine.slice(from, to))
+    expect(leg).toContain("await clickKept(page.locator('aside [data-tour=\"nav-insights\"]'), 'saved-password-first-press', () => expect(page.locator('[data-testid=\"page-tab\"][data-page=\"insights\"][aria-current=\"page\"]')).toBeVisible({ timeout: 10_000 }), {")
+    expect(leg).toContain('dataDir, repoRoot: WATCH_REPO_ROOT, record: note,')
+    expect(leg).not.toContain("openPage(page, 'insights')")
+  })
+
   it('hang-record and crash-keepers: no click is made with a bare locator.click; each goes through clickOrRead with an effect', () => {
     for (const [name, src] of [['hang-record', hang], ['crash-keepers', crash]] as const) {
       const c = code(src)
@@ -884,10 +896,12 @@ describe('the two specs use them (read as text: they run only in the dispatched 
     const helper = read('../e2e/helpers/config-editor.ts')
     const open = code(helper.slice(helper.indexOf('export async function openNewConfigEditor('), helper.indexOf('export async function pickEditorHarness(')))
     expect(open.length).toBeGreaterThan(0)
-    expect(helper).toContain("import { clickOrRead } from './launch-stall'")
+    expect(helper).toContain("import { clickOrRead, fillOrRead } from './launch-stall'")
     // Cancel of an editor left open, the Saved tab, New, Config.
     expect(open).not.toMatch(/\.click\(/)
     expect(open.match(/await clickOrRead\(/g)).toHaveLength(4)
+    // 2.1.3-beta.44: no field is typed outside fillOrRead.
+    expect(code(helper)).not.toMatch(/\.fill\(/)
   })
 
   it('hang-record: its comment says what the quit numbers are and where each bound is judged', () => {

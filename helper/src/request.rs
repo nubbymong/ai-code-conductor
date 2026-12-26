@@ -24,7 +24,10 @@
 //! holder's own Path. From 2.1.3-beta.31 (plan step L13.2) a
 //! `term.launch` may carry `inbox`, `true` alone, on every system: the
 //! session keeps the canvas decisions the app gives it (`inbox.rs`), and a
-//! put for a session whose launch did not ask is `bad-field`.
+//! put for a session whose launch did not ask is `bad-field`. From helper
+//! 0.7.0 a `term.launch` may carry `conversation`, on every system: which
+//! members of the session's hook events name its conversation's files
+//! (`conversation.rs`).
 //!
 //! `hook.event` is allowed only once `hooks` is acked: one hook event of the
 //! session, of a kind the session takes, its payload a JSON object of at most
@@ -186,6 +189,13 @@ pub struct Launch {
     /// The line of the limits reading (`reading`, from helper 0.6.0); None:
     /// not given.
     pub reading: Option<ReadingLine>,
+    /// Which members of the session's hook events name its conversation's
+    /// files (`conversation`, from helper 0.7.0; `conversation.rs`), on every
+    /// system; None: not given, and nothing of them is kept.
+    pub conversation: Option<crate::conversation::Word>,
+    /// A plain terminal's end (`usualEnd`, from 2.1.3-beta.44): ended as it
+    /// ends without the helper (`pty::SpawnOptions::usual_end`).
+    pub usual_end: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -239,7 +249,7 @@ type Fields = (&'static [&'static str], &'static [&'static str]);
 
 /// The types an app may send once `local` is acked, and their fields.
 const LOCAL_TYPES: [(&str, Fields); 5] = [
-    ("term.launch", (&["t", "id", "argv", "cwd", "env", "cols", "rows"], &["line", "conpty", "hookKinds", "appPid", "wayland", "envBase", "pathFirst", "inbox", "pictures", "reading"])),
+    ("term.launch", (&["t", "id", "argv", "cwd", "env", "cols", "rows"], &["line", "conpty", "hookKinds", "appPid", "wayland", "envBase", "pathFirst", "inbox", "pictures", "reading", "conversation", "usualEnd"])),
     ("term.attach", (&["t", "id", "from"], &["appPid"])),
     ("term.resize", (&["t", "id", "cols", "rows"], &[])),
     ("term.detach", (&["t", "id"], &[])),
@@ -384,11 +394,13 @@ fn env_of(v: &Value, re: Option<u64>) -> Result<(Vec<(String, String)>, Vec<Stri
         if value.contains('\0') {
             return refuse(CODE_BAD_FIELD, re, "an environment value holds a NUL character");
         }
-        // Names differing only in case are one variable on Windows, so they
-        // are refused on every OS: a launch means the same thing everywhere.
+        // Windows reads names without case, so two that differ only in case
+        // are one variable there; macOS and Linux have both. A name given
+        // twice in one spelling is refused everywhere.
         let key = name.to_uppercase();
-        if folded.contains(&key) {
-            return refuse(CODE_BAD_FIELD, re, "an environment name is given twice (case ignored)");
+        let twice = if cfg!(windows) { folded.contains(&key) } else { env.iter().any(|(n, _)| n == name) };
+        if twice {
+            return refuse(CODE_BAD_FIELD, re, "an environment name is given twice");
         }
         folded.push(key);
         env.push((name.clone(), value.to_string()));
@@ -473,7 +485,21 @@ pub fn parse_launch(v: &Value, id: u64) -> Result<Launch, Refusal> {
         Some(value) => Some(parse_reading(value, re)?),
         None => None,
     };
-    Ok(Launch { id, argv, cwd: cwd.to_string(), env, size, line, conpty, hook_kinds, app_pid, wayland, own_env, inbox, pictures, reading })
+    // `conversation` (from helper 0.7.0): an object of its own rules.
+    let conversation = match v.get("conversation") {
+        None => None,
+        Some(value) => match crate::conversation::parse_word(value) {
+            Some(word) => Some(word),
+            None => return refuse(CODE_BAD_FIELD, re, "conversation must name the members that name its files, or be left out"),
+        },
+    };
+    // `usualEnd` (from 2.1.3-beta.44): `true` alone, on every system.
+    let usual_end = match v.get("usualEnd") {
+        None => false,
+        Some(Value::Bool(true)) => true,
+        Some(_) => return refuse(CODE_BAD_FIELD, re, "usualEnd must be true, or left out"),
+    };
+    Ok(Launch { id, argv, cwd: cwd.to_string(), env, size, line, conpty, hook_kinds, app_pid, wayland, own_env, inbox, pictures, reading, conversation, usual_end })
 }
 
 /// `envBase` and `pathFirst` (from 2.1.3-beta.30, plan step L4.7, ADR-030
@@ -921,7 +947,8 @@ mod tests {
         assert_eq!(code(&launch(&p, "{\"A=B\":\"x\"}")), CODE_BAD_FIELD);
         assert_eq!(code(&launch(&p, "{\"\":\"x\"}")), CODE_BAD_FIELD);
         assert_eq!(code(&launch(&p, "{\"A\":1}")), CODE_BAD_FIELD);
-        assert_eq!(code(&launch(&p, "{\"Path\":\"a\",\"PATH\":\"b\"}")), CODE_BAD_FIELD);
+        // Two names that differ only in case are one variable on Windows alone.
+        assert_eq!(code_or_ok(&launch(&p, "{\"Path\":\"a\",\"PATH\":\"b\"}")), cfg!(windows).then_some(CODE_BAD_FIELD));
         assert_eq!(code(&launch(&p, "{\"A\":\"a\",\"A\":\"b\"}")), CODE_BAD_FIELD, "a repeated JSON key");
         assert_eq!(code(&launch(&p, "[]")), CODE_BAD_FIELD);
         let text = launch(&p, "{}").replace("\"cols\":80", "\"cols\":0");

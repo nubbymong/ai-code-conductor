@@ -27,7 +27,7 @@ let onChangedCb:
   | null = null
 const getState = vi.fn().mockResolvedValue(null)
 const reviewGetState = vi.fn().mockResolvedValue(null)
-const listAll = vi.fn().mockResolvedValue([])
+const totals = vi.fn().mockResolvedValue({ bySessionId: {} })
 ;(globalThis as any).window.electronAPI = {
   ...((globalThis as any).window?.electronAPI ?? {}),
   canvas: {
@@ -38,7 +38,7 @@ const listAll = vi.fn().mockResolvedValue([])
     },
     getState,
     reviewGetState,
-    listAll,
+    totals,
   },
 }
 
@@ -56,7 +56,7 @@ beforeEach(() => {
   useExcalidrawStore.getState().setOpen(SID, false)
   getState.mockResolvedValue(null)
   reviewGetState.mockResolvedValue(null)
-  listAll.mockResolvedValue([])
+  totals.mockResolvedValue({ bySessionId: {} })
   setupCanvasListener() // idempotent; first call arms, later calls no-op
   expect(onChangedCb).toBeTruthy()
 })

@@ -70,6 +70,7 @@ import { remoteSessionNameArgs } from '../../session-name-launch'
 import { remoteConfigDir } from '../remote-config-dir'
 import type { PasteKey, ProviderRemoteLaunch, RemoteAccounts, RemoteAccountUsage, RemoteHelperCommands, RemoteHostField, RemoteHostFile, RemoteHostRead, RemoteLaunch, RemoteLaunchMachine, RemoteLaunchOptions, RemoteStatusLine } from '../types'
 import type { CreditsInfo, UsageBucket } from '../../../shared/usage-types'
+import { CLAUDE_SETUP_TOKEN } from './setup-token'
 
 /** The Claude Code the launch starts on machine `m`: where its last Check
  *  found it. 2.1.3-beta.25 phase 2 (fix round 1): a machine's Check passes
@@ -304,6 +305,7 @@ export const CLAUDE_REMOTE_ACCOUNTS: RemoteAccounts = Object.freeze({
   configVar: CLAUDE_CONFIG_VAR,
   // #862: the folder's path has no .claude in it on a machine, and its saved results are reached through a link into ~/.claude.
   configLink: '.claude',
+  firstRun: '.claude.json:hasCompletedOnboarding',
   signOut: { program: 'claude', args: ['auth', 'logout'] },
   settings: CLAUDE_SETTINGS,
 })
@@ -643,6 +645,8 @@ export const claudeRemoteLaunch: ProviderRemoteLaunch = {
   // A switch that carried the conversation carries its
   // workflow journals to the id Claude Code goes on under there.
   companionHome: '.claude',
+  // A switch keeps the account's MCP servers there too: each sign-in's own file.
+  mcpServersFile: '.claude.json',
   accountField: claudeAccountField,
   // PARI42 PR 8: the account field's file is where Claude Code keeps its last /usage answer (cachedUsageUtilization).
   limitsCopyFile: (o, m) => claudeAccountField(o, m)?.file ?? null,
@@ -662,6 +666,7 @@ export const claudeRemoteLaunch: ProviderRemoteLaunch = {
   }),
   accountUsage: () => CLAUDE_ACCOUNT_USAGE,
   accounts: () => CLAUDE_REMOTE_ACCOUNTS,
+  setupToken: CLAUDE_SETUP_TOKEN,
   // 2.1.3-beta.21: a Claude Code tab asks for a review
   // on its machine, run there.
   reviewsOnMachine: true,
@@ -675,11 +680,13 @@ export const claudeRemoteLaunch: ProviderRemoteLaunch = {
     env: { ...claudeRemoteEnv(o), [CLAUDE_SESSION_ID_VAR]: helper.sid },
     files: [
       { name: REMOTE_SETTINGS_FILE, content: `${JSON.stringify(claudeRemoteSettings(helper, reads, !!o.configDir, claudeRemoteHostVersion(m), claudeRemoteSettingsApp(o)), null, 2)}\n` },
-      ...(o.tools ? [{ name: REMOTE_MCP_FILE, content: `${JSON.stringify(claudeRemoteMcp(helper), null, 2)}\n` }, ...pluginFlatFiles('text')] : []),
+      ...(o.tools ? [{ name: REMOTE_MCP_FILE, content: `${JSON.stringify(claudeRemoteMcp(helper), null, 2)}\n` }, ...pluginFlatFiles('text', o.skillsOff)] : []),
     ],
     ...(o.tools ? { pluginFiles: true } : {}),
     statusKeep: CLAUDE_STATUS_KEEP,
     hookKeep: CLAUDE_HOOK_KEEP,
+    // The session's transcripts, and the files beside them, by the events that name them.
+    conversationFiles: { named: ['transcript_path', 'agent_transcript_path'], beside: true, format: 'claude-jsonl' },
     // Lane MACP41: how it reads a picture, for a holder that offers `picture` (every system's).
     pictures: 'programs',
     imagePasteKey: claudeRemotePasteKey(o, m, reads),

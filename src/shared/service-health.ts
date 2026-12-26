@@ -124,13 +124,6 @@ export interface WatchdogSessionMonitor {
    *  triggers BY DESIGN, so the sleep indicator skips it (RC8). Computed only
    *  for silent sessions — the only ones the moon consults. */
   hasMonitors?: boolean
-  /** 2.1.3-beta.32 D52: true while Claude Code lists
-   *  background tasks (sub-agents, workflows) under the session's prompt and
-   *  the time on one of them changed, or a row appeared, within the last
-   *  120 s, as the Watchdog's scans read them. Read at every scan, silent or
-   *  not. The sleep indicator skips such a session, and its card's working
-   *  mark holds. */
-  hasSubflows?: boolean
 }
 
 /** Snapshot of the whole watchdog subsystem for the services view (#235). */
@@ -208,6 +201,8 @@ export interface DiagnosticsSnapshot {
   freezes?: FreezeEntry[]
   /** The last run's hang, when it left one: on every build. */
   hang?: HangNotice
+  /** The terminals whose width stayed apart after the app sent their size again (2.1.3-beta.44): each one's tab says so. */
+  outOfStep?: string[]
   /** The week's causes, longest first, at most 8 (2.1.3-beta.40; every build from beta.43). */
   week?: WeekRow[]
   /** The week's total: absent while main reads the freeze files, null when they could not all be read. */
@@ -226,6 +221,8 @@ export interface PtyIntegrityReport {
   sessionId: string
   bytesReceived: number
   cols: number
+  /** The rows the window told main with `cols`: what main sends the program again when the two widths stay apart. */
+  rows?: number
   /** The TerminalView mount the counts are from: a new opaque id each time the
    *  view's terminal effect starts (its counts start from 0 there). Main
    *  restarts its byte count for the session when it changes (a re-key that

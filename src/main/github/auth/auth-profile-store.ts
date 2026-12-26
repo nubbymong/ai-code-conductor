@@ -1,3 +1,4 @@
+import { canEncrypt } from '../../key-store'
 import { safeStorage } from 'electron'
 import { randomUUID } from 'node:crypto'
 import type { AuthProfile, GitHubConfig, RendererProfilePatch } from '../../../shared/github-types'
@@ -156,7 +157,7 @@ export class AuthProfileStore {
         if (typeof input.rawToken !== 'string' || input.rawToken.trim().length === 0) {
           throw new Error(`${input.kind} profile requires a non-empty rawToken`)
         }
-        if (!safeStorage.isEncryptionAvailable()) {
+        if (!canEncrypt()) {
           // Do NOT write anything — abort so the config file stays clean.
           throw new Error('OS keychain unavailable; cannot encrypt token')
         }
@@ -213,7 +214,7 @@ export class AuthProfileStore {
     //   - ciphertext was produced on a different machine/user (config copied)
     //   - the base64 blob is corrupt
     // Any of those should return null (callers flag for re-auth), not crash.
-    if (!safeStorage.isEncryptionAvailable()) return null
+    if (!canEncrypt()) return null
     try {
       const buf = Buffer.from(p.tokenCiphertext, 'base64')
       return safeStorage.decryptString(buf)
@@ -266,7 +267,7 @@ export class AuthProfileStore {
       if (typeof rawToken !== 'string' || rawToken.trim().length === 0) {
         throw new Error('rotateToken requires a non-empty rawToken')
       }
-      if (!safeStorage.isEncryptionAvailable()) {
+      if (!canEncrypt()) {
         throw new Error('OS keychain unavailable; cannot encrypt token')
       }
       const tokenCiphertext = safeStorage.encryptString(rawToken).toString('base64')

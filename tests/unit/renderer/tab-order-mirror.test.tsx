@@ -34,7 +34,7 @@ import type { Session } from '../../../src/renderer/stores/sessionStore'
 function s(id: string, configId?: string): Session {
   return { id, label: id, workingDirectory: '/x', model: 'opus', color: '#89b4fa', status: 'running', createdAt: 1, sessionType: 'local', ...(configId ? { configId } : {}) } as Session
 }
-const cfg = (id: string, over: { groupId?: string; sectionId?: string } = {}) => ({ id, label: id, workingDirectory: '/x', model: 'opus', color: '#89b4fa', sessionType: 'local', ...over }) as never
+const cfg = (id: string, over: { groupId?: string } = {}) => ({ id, label: id, workingDirectory: '/x', model: 'opus', color: '#89b4fa', sessionType: 'local', ...over }) as never
 
 let sideBox: HTMLDivElement
 let tabBox: HTMLDivElement
@@ -52,7 +52,7 @@ afterEach(() => {
   sideBox.remove()
   tabBox.remove()
   useSessionStore.setState({ sessions: [], activeSessionId: null })
-  useConfigStore.setState({ sections: [], groups: [], configs: [] } as never)
+  useConfigStore.setState({ groups: [], configs: [] } as never)
 })
 
 function draw(): void {
@@ -67,17 +67,16 @@ const sidebarOrder = () => Array.from(sideBox.querySelectorAll('[data-session-id
 const stripOrder = () => Array.from(tabBox.querySelectorAll('[data-testid="session-tab"]')).map((e) => e.getAttribute('aria-label'))
 
 describe('the strip draws what the sidebar draws, top to bottom as left to right', () => {
-  it('sections (their groups, then their loose), groups in no section, the loose; a gone group and a gone section too', () => {
+  it('the groups in their order, then the loose; a gone group too', () => {
     useConfigStore.setState({
-      sections: [{ id: 'B', name: 'B' }, { id: 'A', name: 'A' }],
-      groups: [{ id: 'G2', name: 'G2' }, { id: 'G1', name: 'G1', sectionId: 'A' }, { id: 'G3', name: 'G3', sectionId: 'gone-section' }],
+      groups: [{ id: 'B', name: 'B' }, { id: 'G1', name: 'G1' }, { id: 'A', name: 'A' }, { id: 'G2', name: 'G2' }, { id: 'G3', name: 'G3' }],
       configs: [
-        cfg('c-g1', { groupId: 'G1' }), cfg('c-a', { sectionId: 'A' }), cfg('c-b', { sectionId: 'B' }), cfg('c-g2', { groupId: 'G2' }),
-        cfg('c-g3', { groupId: 'G3' }), cfg('c-gone-group', { groupId: 'gone-group' }), cfg('c-gone-sec', { sectionId: 'gone-section' }), cfg('c-loose'),
+        cfg('c-g1', { groupId: 'G1' }), cfg('c-a', { groupId: 'A' }), cfg('c-b', { groupId: 'B' }), cfg('c-g2', { groupId: 'G2' }),
+        cfg('c-g3', { groupId: 'G3' }), cfg('c-gone-group', { groupId: 'gone-group' }), cfg('c-loose-2'), cfg('c-loose'),
       ],
     } as never)
     useSessionStore.setState({
-      sessions: [s('loose1', 'c-loose'), s('g2a', 'c-g2'), s('a1', 'c-a'), s('g1a', 'c-g1'), s('none'), s('b1', 'c-b'), s('g3a', 'c-g3'), s('gg', 'c-gone-group'), s('gs', 'c-gone-sec'), s('g1b', 'c-g1'), s('missing', 'c-missing')],
+      sessions: [s('loose1', 'c-loose'), s('g2a', 'c-g2'), s('a1', 'c-a'), s('g1a', 'c-g1'), s('none'), s('b1', 'c-b'), s('g3a', 'c-g3'), s('gg', 'c-gone-group'), s('gs', 'c-loose-2'), s('g1b', 'c-g1'), s('missing', 'c-missing')],
       activeSessionId: 'g1a',
     })
     draw()
@@ -88,7 +87,7 @@ describe('the strip draws what the sidebar draws, top to bottom as left to right
 
   it('follows a move live in both: a drag within a list, and a config that changes group', () => {
     useConfigStore.setState({
-      sections: [], groups: [{ id: 'G1', name: 'G1' }],
+      groups: [{ id: 'G1', name: 'G1' }],
       configs: [cfg('c-g1', { groupId: 'G1' }), cfg('c-loose')],
     } as never)
     useSessionStore.setState({ sessions: [s('loose1', 'c-loose'), s('g1a', 'c-g1'), s('g1b', 'c-g1')], activeSessionId: 'g1a' })

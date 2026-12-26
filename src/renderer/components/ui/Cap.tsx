@@ -78,16 +78,21 @@ interface CapPartProps {
   /** A dot of the part's own (an account's colour); else the state's dot. */
   dot?: React.ReactNode
   /** The part is a button: pressed, it does this. */
-  onPress?: () => void
+  onPress?: (e: React.MouseEvent<HTMLButtonElement>) => void
+  onKeyDown?: (e: React.KeyboardEvent<HTMLButtonElement>) => void
   pressed?: boolean
   hasPopup?: 'dialog' | 'menu'
+  /** What the part opens stands open. */
+  expanded?: boolean
+  /** The part is a door of the Switch account list: which one. */
+  door?: string
   ariaLabel?: string
   /** What follows the word: the part's one action, or its small control. */
   children?: React.ReactNode
 }
 
 /** One part of a group: its dot, its name, its word, then its action. */
-export function CapPart({ name, s, tone, word, title, testId, uxId, dot, onPress, pressed, hasPopup, ariaLabel, children }: CapPartProps) {
+export function CapPart({ name, s, tone, word, title, testId, uxId, dot, onPress, onKeyDown, pressed, hasPopup, expanded, door, ariaLabel, children }: CapPartProps) {
   const inner = (
     <>
       {dot ?? <span className="cap-dot" aria-hidden />}
@@ -110,8 +115,11 @@ export function CapPart({ name, s, tone, word, title, testId, uxId, dot, onPress
       <button
         type="button"
         onClick={onPress}
+        onKeyDown={onKeyDown}
         aria-pressed={pressed}
         aria-haspopup={hasPopup}
+        aria-expanded={expanded}
+        data-switch-door={door}
         aria-label={ariaLabel}
         {...common}
       >

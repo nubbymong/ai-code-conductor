@@ -3,12 +3,13 @@
 // useHelperCards computes are kept as the latest (latestHelperCards.ts), so
 // Ask Conductor's app state reads the cards the title bar's Services cap
 // computed instead of running the same reads a second time beside it.
-import { describe, it, expect, afterEach } from 'vitest'
+import { describe, it, expect, afterEach, vi } from 'vitest'
 import React, { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { useHelperCards } from '../../../src/renderer/components/services/useHelperCards'
 import { keepRead, useLatestHelperCards } from '../../../src/renderer/components/services/latestHelperCards'
 import { useSessionStore } from '../../../src/renderer/stores/sessionStore'
+import { HELPER_HEALTH_CLOSED_EVERY_MS, HELPER_HEALTH_READ_EVERY_MS } from '../../../src/shared/service-health'
 import type { HelperCardModel } from '../../../src/renderer/components/services/servicesModel'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
@@ -22,6 +23,7 @@ function Cap({ open }: { open: boolean }) {
 afterEach(() => {
   useLatestHelperCards.setState({ cards: null, last: new Map() })
   seen = null
+  vi.useRealTimers()
 })
 
 describe('latestHelperCards', () => {
@@ -82,5 +84,46 @@ describe('latestHelperCards', () => {
     expect([...useLatestHelperCards.getState().last.keys()].sort()).toEqual(['box-down', 'box-tab'])
     act(() => { root.unmount() })
     useSessionStore.setState({ sessions: [] })
+  })
+})
+
+// 2.1.3-beta.44: the cards are read every minute for as long as the app runs, and a status read starts the session helper's
+// program unless it is asked for quietly. The first read of each pace asks; each repeated one is quiet.
+describe('the cards\' repeated reads start no session helper program', () => {
+  const kept = (id: string, label: string) => ({ id, kind: 'plain', label, startedAt: 1, attached: false, tabOpen: true })
+  const mounted = async (status: (quiet?: boolean) => Promise<unknown>) => {
+    vi.useFakeTimers()
+    ;(globalThis as any).window.electronAPI = { machines: { status } }
+    const root = createRoot(document.createElement('div'))
+    const show = async (open: boolean) => { await act(async () => { root.render(<Cap open={open} />); await vi.advanceTimersByTimeAsync(0) }) }
+    const pass = async (ms: number) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms) }) }
+    await show(false)
+    return { root, show, pass }
+  }
+
+  it('asks at the first read and on opening Services, and quietly every time after, at both paces', async () => {
+    const status = vi.fn(async (_quiet?: boolean) => ({ helper: { state: 'ready' }, sessions: [] }))
+    const t = await mounted(status)
+    expect(status.mock.calls).toEqual([[false]])
+    for (let i = 0; i < 3; i++) await t.pass(HELPER_HEALTH_CLOSED_EVERY_MS)
+    expect(status.mock.calls.slice(1)).toEqual(Array(3).fill([true]))
+    await t.show(true)
+    expect(status.mock.calls.at(-1)).toEqual([false])
+    for (let i = 0; i < 3; i++) await t.pass(HELPER_HEALTH_READ_EVERY_MS)
+    expect(status.mock.calls.slice(-3)).toEqual(Array(3).fill([true]))
+    act(() => { t.root.unmount() })
+  })
+
+  it('a holder that ended leaves the card within one repeated read', async () => {
+    let held = [kept('h1', 'API'), kept('h2', 'Web')]
+    const status = vi.fn(async (_quiet?: boolean) => ({ helper: { state: 'ready' }, sessions: held }))
+    const t = await mounted(status)
+    const keeps = () => seen?.find((c) => c.key === 'this-computer')?.keeps
+    expect(keeps()).toEqual(['API', 'Web'])
+    held = [kept('h1', 'API')]
+    await t.pass(HELPER_HEALTH_CLOSED_EVERY_MS)
+    expect(status.mock.calls.at(-1)).toEqual([true])
+    expect(keeps()).toEqual(['API'])
+    act(() => { t.root.unmount() })
   })
 })

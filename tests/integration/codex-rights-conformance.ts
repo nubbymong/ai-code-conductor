@@ -35,9 +35,10 @@ import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 import { Terminal } from '@xterm/headless'
-import { spawn as spawnProcess } from 'node:child_process'
+import { execFile, spawn as spawnProcess } from 'node:child_process'
 import { spawn as spawnPty, type IPty } from 'node-pty'
 import { howItStands, startTerminal } from './codex-conformance-terminal'
+import { parseProcessList, processListCommand, processesUnder, stillRunning, type Proc } from '../helpers/processes-under'
 import { readXtermScreen, readCodexScreen, createCodexTitleWatch, type ScreenLine } from '../../src/shared/codex-screen'
 import { codexLeadingFlags, codexResumeRights, codexConductorToolFlags, codexDaemonAutoStartOffArgs, CODEX_DAEMON_AUTO_START_OFF } from '../../src/main/providers/codex/session-flags'
 import { codexVersionAtLeast, CODEX_C_WARNING_FROM } from '../../src/main/providers/codex/cli-contract'
@@ -224,6 +225,47 @@ function standInServer(events: Event[], writes: Map<string, { cmd: string; held:
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 
+/** How long after its end was asked a run's programs may still run. */
+export const GONE_MS = 20_000
+/** A time as Windows gives a process its start: 100 ns units since 1601. */
+export const fileTime = (ms: number): number => (ms + 11_644_473_600_000) * 10_000
+
+/** The process list, read without holding this process's loop. */
+function readProcesses(): Promise<Proc[]> {
+  const list = processListCommand(process.platform, process.env.SystemRoot)
+  return new Promise<Proc[]>((resolve, reject) => {
+    execFile(list.file, list.args, { encoding: 'utf8', timeout: 60_000, windowsHide: true, maxBuffer: 16 * 1024 * 1024 }, (err, stdout) => {
+      if (err) reject(err)
+      else try { resolve(parseProcessList(process.platform, stdout)) } catch (e) { reject(e as Error) }
+    })
+  })
+}
+
+/** The launcher of a run and every program under it. On Windows Codex is started through its Node launcher, which runs the
+ *  native program under it; `startedAt` stands for a launcher that has already ended. */
+export async function programsOfRun(launcher: number, startedAt: number, ended: boolean): Promise<Proc[]> {
+  const all = await readProcesses()
+  const own = (ended ? undefined : all.find((p) => p.pid === launcher)) ?? { pid: launcher, ppid: 0, name: 'node.exe', born: startedAt }
+  return [own, ...processesUnder([own, ...all.filter((p) => p.pid !== launcher)], launcher)]
+}
+
+/** Waits until each of them is gone, at most GONE_MS from `asked`; those that still run past it. */
+export async function stillThere(run: readonly Proc[], asked: number): Promise<Proc[]> {
+  const alive = (pid: number): boolean => { try { process.kill(pid, 0); return true } catch { return false } }
+  let listed = asked
+  for (;;) {
+    if (!run.some((p) => alive(p.pid))) return []
+    const late = Date.now() - asked >= GONE_MS
+    // An id that answers may be another program's by now: the list says, every two seconds and at the end.
+    if (late || Date.now() - listed >= 2_000) {
+      const left = stillRunning(run, await readProcesses())
+      listed = Date.now()
+      if (left.length === 0 || late) return left
+    }
+    await sleep(100)
+  }
+}
+
 export function describeCodexRights(suite: RightsSuite): void {
   const { version: VERSION, kind: KIND, osTag: OS_TAG, note } = suite
 
@@ -352,6 +394,7 @@ export function describeCodexRights(suite: RightsSuite): void {
       const term = new Terminal({ cols: COLS, rows: ROWS, allowProposedApi: true, scrollback: 0 })
       let title: string | null = null
       let exit: number | null = null
+      const startedAt = fileTime(Date.now() - 1_000)
       const child: IPty = startTerminal(spawnPty, file, argv, { name: 'xterm-256color', cols: COLS, rows: ROWS, cwd: over.cwd ?? d.work, env, ...suite.ptyOptions().options })
       term.onTitleChange((t) => { title = t })
       term.onData((data) => { if (exit === null) child.write(data) })
@@ -462,12 +505,35 @@ export function describeCodexRights(suite: RightsSuite): void {
         trustShown: () => trustShown,
         until,
       }
+      let drove = false
       try {
-        return await drive(tui)
+        const out = await drive(tui)
+        drove = true
+        return out
       } finally {
+        // On Windows the launcher runs the native Codex, which can outlive it and still hold this CODEX_HOME's database
+        // when the next run starts on it. So the programs of this run are read before its end is asked for, and each of
+        // them is gone before the run is over. A failure of the run itself is never replaced by this one.
+        let left: string | null = null
+        let run: Proc[] = []
+        if (WIN) {
+          try { run = await programsOfRun(child.pid, startedAt, exit !== null) } catch (err) { left = `the programs of this run could not be read (${(err as Error).name})` }
+        }
+        const asked = Date.now()
         try { child.kill() } catch { /* ended */ }
         await until(() => exit !== null, 5_000)
+        if (run.length > 0) {
+          try {
+            const there = await stillThere(run, asked)
+            if (there.length > 0) left = `still running ${GONE_MS / 1000} s after the end was asked for: ${there.map((p) => `${p.name} (${Math.round((fileTime(Date.now()) - p.born) / 10_000_000)} s old)`).join(', ')}`
+          } catch (err) { left = `the programs of this run could not be read (${(err as Error).name})` }
+          note(`rights end: ${run.length} program(s) of the run, ${left ?? 'all gone'} ${Date.now() - asked} ms after the end was asked for`)
+        }
         try { term.dispose() } catch { /* gone */ }
+        if (left !== null) {
+          if (drove) throw new Error(left)
+          note(`rights end: ${left}`)
+        }
       }
     }
     interface Tui {

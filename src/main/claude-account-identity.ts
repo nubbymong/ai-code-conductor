@@ -79,6 +79,8 @@ export function getClaudeAccount(sessionId: string): string | null { return bySe
 /** The profileId a session spawned under (undefined => default/single-account). */
 export function getClaudeProfileId(sessionId: string): string | undefined { return captured.has(sessionId) ? runProfile(sessionId) : undefined }
 export function getClaudeAccountMap(): ReadonlyMap<string, string> { return bySession }
+/** The profile a session runs under, here or (as its status line or its start names one) on another machine. */
+export function sessionAccountProfile(sessionId: string): string | undefined { return getClaudeProfileId(sessionId) ?? remoteProfileBySession.get(sessionId) }
 /** What captureClaudeAccount took for the session (its account and profile), and nothing else: S2.6 H1, a run's own
  *  release when its process is gone and its tab goes on, so the account mark of a newer run of the tab on another
  *  machine (below) stays. */

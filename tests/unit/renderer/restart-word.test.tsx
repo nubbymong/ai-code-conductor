@@ -45,14 +45,14 @@ vi.mock('../../../src/renderer/lib/remoteProgramRestart', async (original) => ({
   ...(await original<typeof import('../../../src/renderer/lib/remoteProgramRestart')>()),
   restartProgramOnMachine: async () => { programRestart.calls++; return { ok: true as const } },
 }))
-vi.mock('../../../src/renderer/hooks/useSwitchAccount', () => ({ useSwitchAccount: () => () => {} }))
+vi.mock('../../../src/renderer/hooks/useSwitchAccount', () => ({ useSwitchAccount: () => () => {}, useSwitchChoiceStore: (pick: (s: object) => unknown) => pick({ waiting: {} }) }))
 vi.mock('../../../src/renderer/hooks/useThemeController', () => ({ useResolvedTheme: () => 'dark' }))
 
 const { default: SessionStatusStrip } = await import('../../../src/renderer/components/SessionStatusStrip')
 const { composeRendererProviders } = await import('../../../src/renderer/providers')
 const { RestartWord, restartWord, RESTART_RAISED_STYLE } = await import('../../../src/renderer/components/RestartWord')
 const { useTabLinkStore } = await import('../../../src/renderer/stores/tabLinkStore')
-const { useSwitchDialogStore } = await import('../../../src/renderer/components/switch-account/SwitchAccountDialog')
+const { useSwitchMenuStore } = await import('../../../src/renderer/components/switch-account/switchMenuStore')
 
 let container: HTMLDivElement
 let root: Root
@@ -351,21 +351,29 @@ describe('the strip is held back while its tab is not live (lane V3, b3)', () =>
     expect(picker()).not.toBeNull()
   })
 
-  it('the Switch account pill opens nothing while the tab is not live (a switch respawns the CLI), and opens the dialog once it is', () => {
+  it('the Switch account pill opens nothing while the tab is not live (a switch respawns the CLI), and opens the list at itself once it is', () => {
     profilesState.profiles = [{ id: 'p1', name: 'Main', isPrimary: true, accountEmail: 'main@work.example' }, { id: 'p2', name: 'Second', accountEmail: 'second@work.example' }]
-    useSwitchDialogStore.setState({ sessionId: null } as never)
+    useSwitchMenuStore.getState().close()
     strip()
     const pill = container.querySelector('[data-testid="strip-account-pill"]') as HTMLButtonElement
     expect(pill.parentElement!.hasAttribute('data-strip-acct')).toBe(true)
     for (const state of ['attaching', 'restarting', 'off'] as const) {
       link(state)
       act(() => { pill.click() })
-      expect((useSwitchDialogStore.getState() as any).sessionId ?? null, state).toBeNull()
+      expect(useSwitchMenuStore.getState().open, state).toBeNull()
+      act(() => { pill.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true })) })
+      expect(useSwitchMenuStore.getState().open, state).toBeNull()
     }
     link(null)
     act(() => { pill.click() })
-    expect((useSwitchDialogStore.getState() as any).sessionId).toBe('s1')
-    act(() => { useSwitchDialogStore.setState({ sessionId: null } as never) })
+    expect(useSwitchMenuStore.getState().open).toMatchObject({ sessionId: 's1', from: 'strip' })
+    expect(pill.getAttribute('aria-expanded')).toBe('true')
+    expect(pill.getAttribute('aria-haspopup')).toBe('dialog')
+    expect(pill.getAttribute('data-switch-door')).toBe('strip-s1')
+    act(() => { useSwitchMenuStore.setState({ open: null }) })
+    act(() => { pill.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true })) })
+    expect(useSwitchMenuStore.getState().open).toMatchObject({ sessionId: 's1', from: 'strip', keys: true })
+    act(() => { useSwitchMenuStore.setState({ open: null }) })
   })
 
   it('the stylesheet holds them back to .4, eased, the controls without a press, Restart raised while it restarts', () => {

@@ -14,14 +14,13 @@
 //    is ended first and the tab starts on it with its conversation. Today's
 //    plain SSH tab never switches.
 //
-// 2.1.3-beta.33 (the approved "Switch Account
-// menu and dialog" mockup v3): the notice is the Switch Account dialog, open
-// for the tab with the notice's answers kept. The notice's account carries
-// Sign in on its row (it then reads "Signing in"), an account signed in there
-// is one press (the notice's "Use this account"), and Close is its Cancel. No
-// sentence and no Adopt (owner, 2026-12-09: adoption is part of the first
-// install); the Adopt question itself, its words and its result stay, asked
-// from the Accounts bar and the Machines page (askAdopt).
+// 2.1.3-beta.44 (the approved drawing "Switch account" v4): the notice is the
+// one Switch account list, open for the tab with the notice's answers kept.
+// The notice's account carries Sign in on its row, an account signed in there
+// is one press (the notice's "Use this account"), and closing the list is its
+// Cancel. No sentence and no Adopt (owner, 2026-12-09: adoption is part of the
+// first install); the Adopt question itself, its words and its result stay,
+// asked from the Accounts bar and the Machines page (askAdopt).
 //
 // PURE: the real notice, stores and hook; a fake window.electronAPI; the
 // tab's Restart is a spy (useRestartSession is mocked), so nothing spawns.
@@ -49,12 +48,12 @@ vi.mock('../../../src/renderer/session-persistence', async () => {
 })
 
 const { default: HostSignInNotice } = await import('../../../src/renderer/components/HostSignInNotice')
-const { useSwitchDialogStore } = await import('../../../src/renderer/components/switch-account/SwitchAccountDialog')
+const { endHush, openSwitchMenu, useSwitchMenuStore } = await import('../../../src/renderer/components/switch-account/switchMenuStore')
 const { forgetSwitchListReads } = await import('../../../src/renderer/components/switch-account/useSwitchList')
 const { ACCOUNT_STATE_WORDS } = await import('../../../src/shared/account-state-words')
 const { USED_BY_ANOTHER_INSTALL } = await import('../../../src/renderer/components/accounts/words')
 const { sentencesIn } = await import('./no-sentence-harness')
-const { useSwitchAccount, useSwitchChoiceStore, answerSwitchChoice, claudeSwitchBackTarget, forgetClaudeSwitchBack, switchHelperTabNoted } = await import('../../../src/renderer/hooks/useSwitchAccount')
+const { useSwitchAccount, useSwitchChoiceStore, answerSwitchChoice, claudeSwitchBackTarget, forgetClosedTabSwitch, switchHelperTabNoted } = await import('../../../src/renderer/hooks/useSwitchAccount')
 const { SwitchAccountTabHost } = await import('../../../src/renderer/components/SwitchAccountChoice')
 const { registerScreenReader } = await import('../../../src/renderer/components/terminal/screenRegistry')
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
@@ -102,12 +101,30 @@ async function mount(node: React.ReactNode): Promise<void> {
   await act(async () => { root.render(<>{node}</>) })
   await settle()
 }
-const dialog = () => document.querySelector('[data-testid="switch-account-dialog"]')
+const dialog = () => document.querySelector('[data-testid="switch-list"]')
 const byTest = (id: string) => document.querySelector(`[data-testid="${id}"]`) as HTMLElement | null
+// The list ignores a press for a moment after what is under the pointer has
+// changed: each press here is made a while after the one before it (the clock
+// these tests read moves a second on for each).
+const realNow = Date.now.bind(Date)
+let later = 0
+let clock: { mockRestore: () => void } | null = null
 async function click(el: Element | null) {
   expect(el, 'the control is there').not.toBeNull()
+  later += 1000
   await act(async () => { (el as HTMLElement).click() })
   await settle()
+}
+/** The list's own way of closing: Escape. */
+async function closeList() {
+  await act(async () => { document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
+  await settle()
+}
+/** The line a row's reason reads as, the pointer on it. */
+async function reason(row: Element | null): Promise<string | null> {
+  expect(row, 'the row is there').not.toBeNull()
+  await act(async () => { row!.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })) })
+  return byTest('switch-row-reason')?.textContent ?? null
 }
 async function push(n: HostAccountNotice) {
   await act(async () => { notify?.(n) })
@@ -119,13 +136,16 @@ const refused = (sessionId: string, state: 'not-signed-in' | 'someone-else' | 'n
 })
 
 beforeEach(() => {
+  endHush()
+  later = 0
+  clock = vi.spyOn(Date, 'now').mockImplementation(() => realNow() + later)
   restartSpy.mockClear()
   resetHostAccountsStore()
-  useSwitchDialogStore.getState().close()
+  useSwitchMenuStore.getState().close()
   forgetSwitchListReads()
   useSwitchChoiceStore.getState().clear()
   // L5.4: where a tab was switched from is noted per tab id; none carries over between cases.
-  for (const id of ['tab-1', 'tab-2', 'tab-3', 'tab-4']) forgetClaudeSwitchBack(id)
+  for (const id of ['tab-1', 'tab-2', 'tab-3', 'tab-4']) forgetClosedTabSwitch(id)
   notify = null
   endTab = vi.fn(async () => ({ ok: true, message: 'Ended.' }))
   ;(window as any).electronAPI = {
@@ -150,18 +170,19 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  clock?.mockRestore()
   act(() => root?.unmount())
   container?.remove()
   delete (window as any).electronAPI
 })
 
 describe('the not-signed-in notice before a helper launch (frame 2)', () => {
-  it('a launch that started nothing opens the Switch Account dialog: the machine by its name, Sign in on the notice\'s account, the account signed in there to press, Close; no Lend, no sentence', async () => {
+  it('a launch that started nothing opens the one list: the machine by its name, Sign in on the notice\'s account, the account signed in there to press; no Lend, no sentence', async () => {
     await mount(<HostSignInNotice />)
     expect(dialog()).toBeNull()
     await push(refused('tab-1', 'not-signed-in'))
     expect(dialog()).not.toBeNull()
-    expect(byTest('switch-account-machine')?.textContent).toBe('Rocky')
+    expect(byTest('switch-list-machine')?.textContent).toBe('Rocky')
     // The tab's own account (the one refused): its tick, and Sign in.
     expect(byTest('switch-row-p2')?.getAttribute('aria-current')).toBe('true')
     expect(byTest('switch-row-p2-action')?.textContent).toBe('Sign in')
@@ -169,7 +190,6 @@ describe('the not-signed-in notice before a helper launch (frame 2)', () => {
     expect(byTest('switch-row-p1')?.tagName).toBe('BUTTON')
     expect(byTest('switch-row-p1')?.getAttribute('data-action')).toBe('switch')
     expect(byTest('switch-row-p1-action')).toBeNull()
-    expect(byTest('switch-account-close')?.textContent).toBe('Close')
     // Lend from this computer is left out, not greyed (Q7); no Adopt; no sentence.
     expect(document.body.textContent).not.toMatch(/lend|adopt/i)
     expect(dialog()!.querySelector('p')).toBeNull()
@@ -177,12 +197,32 @@ describe('the not-signed-in notice before a helper launch (frame 2)', () => {
     expect(sentencesIn(dialog()!, ['Rocky', 'Work', 'Personal', 'Hobby'])).toEqual([])
   })
 
+  it.each([['left', 0], ['right', 2]] as const)('a %s press outside the notice\'s list is its Cancel, and reaches nothing under it', async (_word, button) => {
+    await mount(<HostSignInNotice />)
+    await push(refused('tab-1', 'not-signed-in'))
+    later += 1000
+    const under = document.createElement('div')
+    const heard: string[] = []
+    for (const t of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click', 'contextmenu']) under.addEventListener(t, () => heard.push(t))
+    document.body.appendChild(under)
+    // The release's events come in one task, as a browser sends them.
+    for (const part of [['pointerdown', 'mousedown'], ['pointerup', 'mouseup', button === 2 ? 'contextmenu' : 'click']]) {
+      await act(async () => { for (const type of part) under.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, button, detail: 1 })) })
+    }
+    await settle()
+    expect(dialog()).toBeNull()
+    expect(useHostAccountsStore.getState().notices).toEqual([])
+    expect(restartSpy).not.toHaveBeenCalled()
+    expect(heard).toEqual([])
+    under.remove()
+  })
+
   it('signed in there as another account: Sign in, its one reason line as the hover; with no other account signed in there, nothing to press', async () => {
     there(read('not-signed-in', 'someone-else'))
     await mount(<HostSignInNotice />)
     await push({ kind: 'launch-refused', sessionId: 'tab-1', refusal: { did: DID, machineName: 'Rocky (dev@rocky.lan:22)', profileId: 'p2', state: 'someone-else', identity: 'other@x.io', signedInThere: [], text: '' } })
     expect(byTest('switch-row-p2-action')?.textContent).toBe('Sign in')
-    expect(byTest('switch-row-p2-action')?.getAttribute('title')).toBe('Other account')
+    expect(await reason(byTest('switch-row-p2'))).toBe('Other account')
     expect(dialog()!.querySelector('button[data-action="switch"]')).toBeNull()
   })
 
@@ -195,15 +235,19 @@ describe('the not-signed-in notice before a helper launch (frame 2)', () => {
     expect(dialog()).toBeNull()
   })
 
-  it('Sign in opens a sign-in tab on its saved config, and the row reads Signing in; once it ends signed in, the tab starts on that account', async () => {
+  it('Sign in opens a sign-in tab on its saved config and the list goes; its row reads Signing in while it runs, and once it ends signed in, the tab starts on that account', async () => {
     await mount(<HostSignInNotice />)
     await push(refused('tab-1', 'not-signed-in'))
     await click(byTest('switch-row-p2-action'))
-    // The notice is answered; the dialog stays for the tab, its row "Signing in".
+    // The notice is answered and the list has gone; opened again, the row
+    // reads Signing in and takes no press.
     expect(useHostAccountsStore.getState().notices).toEqual([])
-    expect(dialog()).not.toBeNull()
+    expect(dialog()).toBeNull()
+    await act(async () => { openSwitchMenu('tab-1', 'strip', null, false) })
+    await settle()
     expect(byTest('switch-row-p2-action')?.textContent).toBe('Signing in')
-    expect((byTest('switch-row-p2-action') as HTMLButtonElement).disabled).toBe(true)
+    expect(byTest('switch-row-p2')?.getAttribute('aria-disabled')).toBe('true')
+    await closeList()
     const signIn = useSessionStore.getState().sessions.find((s) => s.remoteAccountSignIn)
     expect(signIn).toMatchObject({ label: 'Sign in on Rocky: Personal', sessionType: 'ssh', shellOnly: true, transient: true, provider: 'claude', profileId: 'p2' })
     expect(signIn?.sshConfig).toMatchObject({ host: 'rocky.lan', port: 22, username: 'dev', detachable: false })
@@ -237,7 +281,7 @@ describe('the not-signed-in notice before a helper launch (frame 2)', () => {
     await mount(<HostSignInNotice />)
     await push(refused('tab-1', 'not-signed-in'))
     await click(byTest('switch-row-p2-action'))
-    expect(byTest('switch-account-problem')).toBeNull()
+    expect(byTest('switch-list-problem')).toBeNull()
     expect(useSessionStore.getState().sessions.find((s) => s.remoteAccountSignIn)?.sshConfig).toMatchObject({ host: 'rocky.lan', port: 22, username: 'dev', remotePath: '~' })
   })
 
@@ -251,17 +295,17 @@ describe('the not-signed-in notice before a helper launch (frame 2)', () => {
     await mount(<HostSignInNotice />)
     await push(refused('tab-1', 'not-signed-in'))
     await click(byTest('switch-row-p2-action'))
-    expect(byTest('switch-account-problem')).toBeNull()
+    expect(byTest('switch-list-problem')).toBeNull()
     const tab = useSessionStore.getState().sessions.find((s) => s.remoteAccountSignIn)
     expect(tab?.sshConfig).toMatchObject({ host: 'rocky.lan', port: 22, username: 'dev', remotePath: '~' })
     expect(tab?.sshConfig?.hasPassword).toBeUndefined()
     expect(tab?.configId).toBeUndefined()
   })
 
-  it('a press on an account signed in there starts the tab on it (a new tab: a new conversation); Close starts nothing', async () => {
+  it('a press on an account signed in there starts the tab on it (a new tab: a new conversation); closing the list starts nothing', async () => {
     await mount(<HostSignInNotice />)
     await push(refused('tab-1', 'not-signed-in'))
-    await click(byTest('switch-account-close'))
+    await closeList()
     expect(dialog()).toBeNull()
     expect(restartSpy).not.toHaveBeenCalled()
     await push(refused('tab-1', 'not-signed-in'))
@@ -297,7 +341,7 @@ describe('Switch Account on a tab through the session helper (frame 3)', () => {
     // Review MINOR (L5.1): the question comes first here too;
     // Cancel opens nothing.
     await switchTo(kept, 'p2', 'none')
-    expect(useSwitchChoiceStore.getState().request).toMatchObject({ sessionId: 'tab-2', fromName: 'Work', toName: 'Personal' })
+    expect(useSwitchChoiceStore.getState().request).toMatchObject({ sessionId: 'tab-2', toId: 'p2' })
     expect(dialog()).toBeNull()
     await act(async () => { answerSwitchChoice('cancel') })
     await settle()
@@ -306,7 +350,7 @@ describe('Switch Account on a tab through the session helper (frame 3)', () => {
     container.remove()
     await switchTo(kept, 'p2', 'carry')
     expect(dialog()).not.toBeNull()
-    expect(dialog()!.textContent).toContain('Switch account')
+    expect(byTest('switch-list-rows')!.getAttribute('aria-label')).toBe('Switch account')
     expect(byTest('switch-row-p2-action')?.textContent).toBe('Sign in')
     expect(useHostAccountsStore.getState().notices[0]).toMatchObject({ kind: 'switch', carry: true })
     expect(useHostAccountsStore.getState().notices[0].newConversation).toBeUndefined()
@@ -357,7 +401,7 @@ describe('Switch Account on a tab through the session helper (frame 3)', () => {
   it('a tab that started asks first: nothing is ended while it asks, and Cancel ends and moves nothing', async () => {
     useHostAccountsStore.getState().setAccounts({ machines: [read('signed-in-here', 'signed-in-here')] })
     await switchTo(kept, 'p2', 'none')
-    expect(useSwitchChoiceStore.getState().request).toMatchObject({ sessionId: 'tab-2', fromName: 'Work', toName: 'Personal' })
+    expect(useSwitchChoiceStore.getState().request).toMatchObject({ sessionId: 'tab-2', toId: 'p2' })
     expect(endTab).not.toHaveBeenCalled()
     expect(restartSpy).not.toHaveBeenCalled()
     await act(async () => { answerSwitchChoice('cancel') })
@@ -388,7 +432,8 @@ describe('Switch Account on a tab through the session helper (frame 3)', () => {
     endTab.mockResolvedValueOnce({ ok: false, message: 'rocky.lan could not be reached.' })
     await switchTo(kept, 'p2')
     expect(restartSpy).toHaveBeenCalledTimes(1)
-    expect(restartSpy).toHaveBeenCalledWith()
+    // The switch did not happen, so the tab keeps its conversation, also with New conversation each time.
+    expect(restartSpy).toHaveBeenCalledWith(undefined, { keepConversation: true })
     expect(useSessionStore.getState().sessions[0].profileId).toBe('p1')
     expect(byTest('host-signin-message')?.textContent).toContain('The switch did not happen')
   })
@@ -477,10 +522,10 @@ describe('the wait for a sign-in is the sign-in tab\'s own, and is dropped on ev
     expect(restartSpy).toHaveBeenCalledWith({ profileId: 'p1' })
   })
 
-  it('a later notice for the tab, then Close: the sign-in\'s end starts nothing', async () => {
+  it('a later notice for the tab, then closing it: the sign-in\'s end starts nothing', async () => {
     const signIn = await signInFromNotice()
     await push(refused('tab-1', 'not-signed-in'))
-    await click(byTest('switch-account-close'))
+    await closeList()
     await push(ended(signIn))
     expect(restartSpy).not.toHaveBeenCalled()
   })
@@ -575,7 +620,7 @@ describe('a folder that may be this computer\'s own from an earlier install', ()
     kind: 'launch-refused', sessionId: 'tab-1',
     refusal: { did: DID, machineName: 'Rocky (dev@rocky.lan:22)', profileId: 'p2', state: 'not-signed-in', adoptable: true, signedInThere: ['p1'], text: '' },
   })
-  it('the dialog offers no Adopt and no Sign in for it, its one reason line as the hover; another account and Close stay', async () => {
+  it('the list offers no Adopt and no Sign in for it, its one reason line as the hover; another account stays', async () => {
     // The machine's read, as main sends it with such a refusal: every such folder is this computer's.
     there({ ...read('signed-in-here', 'not-signed-in'), elsewhere: ['p2'], mayBeEarlierInstall: true })
     await mount(<HostSignInNotice />)
@@ -584,10 +629,9 @@ describe('a folder that may be this computer\'s own from an earlier install', ()
     expect(byTest('switch-row-p2-action')).toBeNull()
     // Its folder may be this computer's own, which the app cannot tell: a
     // line that is true either way, with no earlier-install word.
-    expect(byTest('switch-row-p2')?.getAttribute('title')).toBe(USED_BY_ANOTHER_INSTALL)
+    expect(await reason(byTest('switch-row-p2'))).toBe(USED_BY_ANOTHER_INSTALL)
     expect(dialog()!.textContent).not.toMatch(/adopt|earlier install|migrat/i)
     expect(byTest('switch-row-p1')?.getAttribute('data-action')).toBe('switch')
-    expect(byTest('switch-account-close')).not.toBeNull()
     expect(useHostAccountsStore.getState().adoptAsk).toBeNull()
   })
 
@@ -599,7 +643,7 @@ describe('a folder that may be this computer\'s own from an earlier install', ()
     await push(adoptable())
     expect(byTest('switch-row-p2-action')).toBeNull()
     // Known to be the app's on another computer: D54's own line.
-    expect(byTest('switch-row-p2')?.getAttribute('title')).toBe(ACCOUNT_STATE_WORDS['used-elsewhere'].reason)
+    expect(await reason(byTest('switch-row-p2'))).toBe(ACCOUNT_STATE_WORDS['used-elsewhere'].reason)
     expect(dialog()!.textContent).not.toMatch(/adopt/i)
   })
 
@@ -705,10 +749,10 @@ describe('a folder that may be this computer\'s own from an earlier install', ()
     // A tab that started asks first; carried, as before.
     await act(async () => { answerSwitchChoice('carry') })
     await settle()
-    expect(dialog()?.textContent).toContain('Switch account')
+    expect(byTest('switch-list-rows')!.getAttribute('aria-label')).toBe('Switch account')
     expect(dialog()!.textContent).not.toMatch(/adopt/i)
     expect(byTest('switch-row-p2-action')).toBeNull()
-    await click(byTest('switch-account-close'))
+    await closeList()
     await act(async () => { useHostAccountsStore.getState().askAdopt({ did: DID, machineName: 'Rocky', profileIds: ['p2'], tab: { label: 'web-app', profileId: 'p2', kind: 'switch' } }) })
     await settle()
     await click(byTest('host-adopt-run'))
@@ -791,14 +835,14 @@ describe('a refused start that carried the conversation carries it again', () =>
 
 // MINOR-4 (round 1): the notice and its message take the keyboard focus, and give it back.
 describe('focus', () => {
-  it('the dialog starts on the first account a press switches to and gives focus back on Close; the message starts on OK', async () => {
+  it('the list starts on the first account a press switches to and gives focus back as it closes; the message starts on OK', async () => {
     const outside = document.createElement('button')
     document.body.appendChild(outside)
     outside.focus()
     await mount(<HostSignInNotice />)
     await push(refused('tab-1', 'not-signed-in'))
     expect(document.activeElement).toBe(byTest('switch-row-p1'))
-    await click(byTest('switch-account-close'))
+    await closeList()
     expect(document.activeElement).toBe(outside)
     await act(async () => { useHostAccountsStore.getState().showMessage({ title: 'Switch account', text: 'x' }) })
     await settle()
@@ -806,11 +850,11 @@ describe('focus', () => {
     outside.remove()
   })
 
-  it('nothing to press: it starts on Close; Escape is Close, and the tab waits for nothing', async () => {
+  it('nothing to switch to: the list itself has the keys, no Sign in under Enter; Escape closes it, and the tab waits for nothing', async () => {
     there(read('not-signed-in', 'not-signed-in'))
     await mount(<HostSignInNotice />)
     await push(refused('tab-1', 'not-signed-in', []))
-    expect(document.activeElement).toBe(byTest('switch-account-close'))
+    expect(document.activeElement).toBe(dialog())
     await act(async () => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
     await settle()
     expect(dialog()).toBeNull()
@@ -826,9 +870,8 @@ describe('an account whose folder there is another computer\'s', () => {
     await mount(<HostSignInNotice />)
     await push(refused('tab-1', 'not-signed-in'))
     expect(byTest('switch-row-p2-action')).toBeNull()
-    expect(byTest('switch-row-p2')?.getAttribute('title')).toBe(ACCOUNT_STATE_WORDS['used-elsewhere'].reason)
+    expect(await reason(byTest('switch-row-p2'))).toBe(ACCOUNT_STATE_WORDS['used-elsewhere'].reason)
     expect(byTest('switch-row-p1')?.getAttribute('data-action')).toBe('switch')
-    expect(byTest('switch-account-close')).not.toBeNull()
   })
 })
 
@@ -924,7 +967,7 @@ describe('Switch back after a carried switch that went through the notice (L5.4)
 
   it('the notice itself notes nothing: Cancel, and a tab that is on that account some other way has no Switch back', async () => {
     await switchThroughNotice('p2', 'carry')
-    await click(byTest('switch-account-close'))
+    await closeList()
     expect(restartSpy).not.toHaveBeenCalled()
     expect(claudeSwitchBackTarget({ ...live()!, profileId: 'p2' })).toBeNull()
   })
@@ -975,7 +1018,7 @@ describe('a refused start that asked for a new conversation (L5.2)', () => {
     await push(refusedFor('tab-3'))
     expect(useHostAccountsStore.getState().notices[0]).toMatchObject({ kind: 'launch', carry: true })
     expect(useHostAccountsStore.getState().notices[0].newConversation).toBeUndefined()
-    await click(byTest('switch-account-close'))
+    await closeList()
     noteStartCarried('tab-3', false, true)
     expect(startedFresh('tab-3')).toBe(true)
     await push(refusedFor('tab-3'))
@@ -1020,13 +1063,12 @@ describe('a refused start that asked for a new conversation (L5.2)', () => {
   })
 })
 
-// 2.1.3-beta.33: the dialog the session menu's "Other
-// accounts..." opened shares the host with the Adopt question and its
+// The list a door asked for shares the host with the Adopt question and its
 // messages: it steps aside while one of those shows, and comes back after.
-describe('the Switch Account dialog the session menu asked for', () => {
+describe('the Switch account list a door asked for', () => {
   it('steps aside while a message or the Adopt question shows, and comes back after', async () => {
     await mount(<HostSignInNotice />)
-    await act(async () => { useSwitchDialogStore.getState().open('tab-1') })
+    await act(async () => { openSwitchMenu('tab-1', 'strip', null, false) })
     await settle()
     expect(dialog()).not.toBeNull()
     await act(async () => { useHostAccountsStore.getState().showMessage({ title: 'Switch account', text: 'x' }) })
@@ -1040,5 +1082,41 @@ describe('the Switch Account dialog the session menu asked for', () => {
     expect(dialog()).toBeNull()
     await click(byTest('host-adopt-cancel'))
     expect(dialog()).not.toBeNull()
+  })
+})
+
+describe('a Sign in the list started on a machine, for a tab of its own', () => {
+  it('once it ends signed in, the tab goes on to that account as a pick of it would', async () => {
+    useSessionStore.setState({ sessions: [tab({ id: 'tab-2', profileId: 'p1', remoteVia: 'helper', remoteDid: DID })], activeSessionId: 'tab-2' })
+    await mount(<HostSignInNotice />)
+    await act(async () => { openSwitchMenu('tab-2', 'strip', null, false) })
+    await settle()
+    await click(byTest('switch-row-p2-action'))
+    const signIn = useSessionStore.getState().sessions.find((s) => s.remoteAccountSignIn)!
+    expect(useHostAccountsStore.getState().waiting).toMatchObject([{ sessionId: 'tab-2', signInTabId: signIn.id, did: DID, profileId: 'p2', mode: 'pick' }])
+    // Main reads the machine before it says the sign-in ended.
+    there(read('signed-in-here', 'signed-in-here'))
+    await push({ kind: 'sign-in-ended', sessionId: signIn.id, did: DID, profileId: 'p2', state: 'signed-in-here' })
+    expect(useHostAccountsStore.getState().waiting).toEqual([])
+    // A tab that started is asked what a pick asks.
+    expect(useSwitchChoiceStore.getState().request).toMatchObject({ sessionId: 'tab-2', toId: 'p2' })
+    await act(async () => { answerSwitchChoice('carry') })
+    await settle()
+    expect(restartSpy).toHaveBeenCalledWith({ profileId: 'p2', carryConversation: true })
+  })
+})
+
+describe('a sign-in tab on a machine for one of two accounts of one name', () => {
+  it('is named by the account\'s address', async () => {
+    useAccountProfilesStore.setState({ profiles: [
+      { id: 'p1', name: 'Work', accountEmail: 'w@x.io', active: true } as never,
+      { id: 'p2', name: 'Work', accountEmail: 'p@x.io', active: true } as never,
+    ] })
+    useSessionStore.setState({ sessions: [tab({ id: 'tab-2', profileId: 'p1', remoteVia: 'helper', remoteDid: DID })], activeSessionId: 'tab-2' })
+    await mount(<HostSignInNotice />)
+    await act(async () => { openSwitchMenu('tab-2', 'strip', null, false) })
+    await settle()
+    await click(byTest('switch-row-p2-action'))
+    expect(useSessionStore.getState().sessions.find((s) => s.remoteAccountSignIn)!.label).toBe('Sign in on Rocky: p@x.io')
   })
 })

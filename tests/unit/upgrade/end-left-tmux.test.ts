@@ -7,6 +7,8 @@
  */
 import { describe, it, expect } from 'vitest'
 import type { ChildProcess } from 'child_process'
+import { tmpdir } from 'os'
+import { join } from 'path'
 import { endLeftTmux, safeSid } from '../../../src/main/upgrade/end-left-tmux'
 import type { SshRunner, SshTarget } from '../../../src/main/remote-helper/ssh-exec'
 import type { LeaseOptions, SshSignIn } from '../../../src/main/remote-helper/askpass'
@@ -49,6 +51,23 @@ function signInRecording(): SshSignIn & { asked: Array<[SshTarget, LeaseOptions 
     lease: async (t, _v, o) => { asked.push([t, o]); order.push(`lease ${at(t)}`); return o?.ownPassword ? { env: { AICC_ASKPASS: '1' }, end: () => null } : null },
     retry: (t) => { order.push(`retry ${at(t)}`) },
     asking: (t) => { order.push(`asking ${at(t)}`) },
+  }
+}
+
+/** A sign-in whose lease counts its ends. */
+function leasing(): { signIn: SshSignIn; ended: () => number; taken: () => number } {
+  let taken = 0
+  let ended = 0
+  return { signIn: { ...signInRecording(), lease: async () => { taken++; return { env: { AICC_ASKPASS: '1' }, end: () => { ended++; return null } } } }, ended: () => ended, taken: () => taken }
+}
+/** Runs `run` with no temp folder to make the app's ssh file in. */
+async function withNoTemp(run: () => Promise<void>): Promise<void> {
+  const before = { TEMP: process.env.TEMP, TMP: process.env.TMP, TMPDIR: process.env.TMPDIR }
+  try {
+    for (const k of Object.keys(before)) process.env[k] = join(tmpdir(), 'aicc-no-such-folder-here', 'deeper')
+    await run()
+  } finally {
+    for (const [k, v] of Object.entries(before)) { if (v === undefined) delete process.env[k]; else process.env[k] = v }
   }
 }
 
@@ -165,6 +184,27 @@ describe('the ender', () => {
     const { config, left } = oldOf({})
     const got = await endLeftTmux(deps(r), left, config, false)
     expect(got.kind).toBe('notReached')
+  })
+
+  // 2.1.3-beta.44: the sign-in taken for an End is given back whatever stops the ssh from starting.
+  it('the app\'s ssh file cannot be written: nothing runs, and the sign-in is given back', async () => {
+    const l = leasing()
+    const r = runner(() => ({ code: 0 }), l.signIn)
+    const { config, left } = oldOf({ username: "o'brien", hasPassword: true }, { username: "o'brien" })
+    await withNoTemp(async () => {
+      expect((await endLeftTmux(deps(r), left, config, false)).kind).toBe('notReached')
+    })
+    expect(r.execs).toEqual([])
+    expect([l.taken(), l.ended()]).toEqual([1, 1])
+  })
+
+  it('the ssh does not start: not reached, and the sign-in is given back', async () => {
+    const l = leasing()
+    const r = runner(() => ({ code: 0 }), l.signIn)
+    r.spawn = (() => { throw new Error('no ssh') }) as SshRunner['spawn']
+    const { config, left } = oldOf({ hasPassword: true })
+    expect((await endLeftTmux(deps(r), left, config, false)).kind).toBe('notReached')
+    expect([l.taken(), l.ended()]).toEqual([1, 1])
   })
 
   it('a Windows machine: its clean-up only, no tmux', async () => {

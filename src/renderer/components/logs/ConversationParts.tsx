@@ -5,7 +5,7 @@
 import type { ReactNode } from 'react'
 import { CardHarnessPill } from '../sidebar/Badges'
 import { getModelShort } from '../tokenomics/modelColors'
-import { AccountDot, MachineHeadMark } from './ConversationList'
+import { AccountDot, MachineHeadMark, useMachineName } from './ConversationList'
 import LogState from './LogState'
 import { WaitColumn } from '../ui/Waiting'
 import { costOf, hoursOf, inProject, numOf, pathTail, projectWords, whenOf } from './list-words'
@@ -27,12 +27,13 @@ export function ConversationMeta({ facts, cost, accountName, now }: {
   now: number
 }) {
   const project = projectWords(facts.projectCwd, facts.projectIsHome)
+  const nameOf = useMachineName()
   const machine = facts.machineId ?? ''
   const accounts = facts.accounts
   return (
     <div className="lg-meta" data-testid="logs-meta" data-ux-id="logs-conversation-meta">
       {project && <span className="lg-where" title={facts.projectCwd ?? undefined}>{FOLDER}{project}</span>}
-      <span className="lg-mach"><MachineHeadMark id={machine} />{machine || 'This computer'}</span>
+      <span className="lg-mach"><MachineHeadMark id={machine} />{machine ? nameOf(machine) : 'This computer'}</span>
       <CardHarnessPill harness={facts.provider} model={cost.model ? getModelShort(cost.model) : undefined} />
       {accounts.length > 0 && (
         <span className="lg-accts">

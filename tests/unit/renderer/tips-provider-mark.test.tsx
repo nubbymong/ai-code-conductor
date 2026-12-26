@@ -50,6 +50,8 @@ const CLAUDE_ONLY = [
   // 2.1.3-beta.34: the session name Claude Code takes and gives back (lane NS),
   // and Ask Conductor's band and panes, on Claude Code only (lane AC).
   'tip.session-name', 'tip.ask-conductor-band',
+  // 2.1.3-beta.44: a setup token is Claude Code's own.
+  'tip.setup-token',
 ]
 const CODEX_ONLY = [
   'tip.codex-sessions', 'tip.codex-accounts-reviewer', 'tip.codex-restart-pick', 'tip.codex-check-sign-in', 'tip.codex-chatgpt-sign-in',

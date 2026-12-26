@@ -150,10 +150,12 @@ instance of it. You can run many sessions from the same config.
   Conductor).
   A config whose *Runs on* is Container (a Terminal only, Claude Code or
   Codex tab) goes through the helper too, on a Linux machine, a Mac or a Windows machine: the app
-  places the session helper in the container for the tab and removes it when
-  the last tab there ends, so nothing of the app stays in the container. A
-  Terminal only tab is the container's login shell, and it ends when that
-  shell ends. A container that is not running says *Stopped*, with *Retry*; one
+  places the session helper in the container for the tab and, when the last tab
+  there ends, removes it and the skills it put in the container's `.codex`
+  skills folder, so nothing of the app stays in the container; a container
+  stopped by then keeps both until a later session in it ends or a Check finds
+  it running. A Terminal only tab is the container's login shell, and it ends
+  when that shell ends. A container that is not running says *Stopped*, with *Retry*; one
   that is not there says *Not found*, with *Edit config*; a Windows container
   says *Not supported*, and an engine the machine cannot run says *No engine*,
   with *Check*. A container on a Windows machine goes through the helper too, as Docker Desktop's Linux containers do, and has no sudo: a saved sudo password is never used or sent for it. A config whose container
@@ -174,9 +176,8 @@ instance of it. You can run many sessions from the same config.
   stay open once opened. The header above a partner names the two, switches
   between them, shows the folder of the one in view, and goes back to the
   assistant by its name. A tab on this computer has its one partner, and
-  Partner opens it as before. With *Plain terminals through the session
-  helper* on, This computer's partner is kept by the session helper on this
-  computer, as a local partner is.
+  Partner opens it as before. This computer's partner is held by the
+  session helper on this computer, as a local partner is.
 - **Command buttons, here or on the machine.** On an SSH tab, a **Command**
   button runs where its dialog's **Where it runs** says: on the machine (by
   its own name), or on **This computer**. A press of a This computer button
@@ -349,12 +350,14 @@ instance of it. You can run many sessions from the same config.
   Any other symbol the app does not take is refused, with a sentence that
   names the character, for example: The remote directory cannot hold &
   (U+0026). A
-  sign-in name with an apostrophe, a backtick, & ( ) { or } cannot be reached
-  yet: the ssh on this computer refuses such a name on its command line, so
-  Add and Check say so before connecting. For an account you sign in there,
-  reach the machine with its saved password, not a key: a key sign-in cannot
-  unlock Windows' data protection there, so a CLI that keeps its sign-in that
-  way cannot sign in.
+  sign-in name with an apostrophe, a backtick, & ( ) { or } works: the ssh on
+  this computer refuses such a name on its command line, so the app names it in
+  a small ssh configuration file of its own, which also includes your own ssh
+  configuration and the system's. Only where this computer's ssh is OpenSSH
+  10.0 can such a name not be reached, and Add and Check say so before
+  connecting. For an account you sign in there, reach the machine with its
+  saved password, not a key: a key sign-in cannot unlock Windows' data
+  protection there, so a CLI that keeps its sign-in that way cannot sign in.
 - **SSH Persistent where logind ends your processes at logout.** An SSH
   Persistent tab goes through the session helper on a checked machine. Where the machine's logind does not end your processes
   when you log out, the helper keeps it until you end it; a Mac has no logind,
@@ -385,8 +388,10 @@ instance of it. You can run many sessions from the same config.
 - **Restart, on this computer or on its machine.** **Restart**, at the right
   of every session's status line, ends Claude Code or Codex where it runs and
   starts it again on the same conversation (by its id; a tab with none of its
-  own yet starts a new one), with the tab's account, folder, model
-  and partner terminal kept. Every press opens a short warning first, *Restart
+  own yet starts a new one, and so does a config with **New conversation each
+  time** on, under Session behaviour), with the tab's account, folder, model
+  and partner terminal kept. A session card's right-click menu has the same
+  **Restart**. Every press opens a short warning first, *Restart
   session*, with the session's state; **Tell session** asks a busy session to
   stop its background agents and commands, then write a resume prompt, and nothing restarts
   until you press **Restart**. When an update is waiting, Restart says so,
@@ -442,7 +447,11 @@ are listed.
 
 - **The bar.** Press a card for its bar on the right: **Setup** (first, and
   only where the last Check found a setting that limits the machine: each one,
-  where to change it there, and **Check again**; the card says how many),
+  where to change it there, and **Check again**; the card says how many. A Mac
+  on macOS 26 or later also has it until a picture of the app has shown in a
+  session there (one shown on an older macOS does not count), to say that macOS may ask on that Mac: accept it on its own
+  screen or through Screen Sharing, and where the setting is: System Settings,
+  Privacy and Security, Paste from Other Apps),
   **Running** (the
   terminals and sessions there, with **Go to tab**, **Re-attach** and
   **End**), **VMs and containers**, **Accounts**, **Connection** (for another
@@ -487,7 +496,8 @@ are listed.
   keeps it in its credential store. A form filled from a config that keeps
   a password uses that config's password when you type none. Where this
   computer has no credential store the app can use, Saved password is
-  refused, and **Key file** still works.
+  refused, and **Key file** still works. On a Linux computer with no key store
+  the app says so first, and saves the password with a fixed key if you go on.
 - **After an app update.** The helper on each machine you added updates
   itself when a tab next starts there: the tab's screen is held back while
   its status line says **Updating helper**, and a session the machine keeps
@@ -515,7 +525,8 @@ are listed.
   **Accounts** page: open it, and choose **Sign in on** the machine in its
   **Machines** row's menu. The tab that runs the sign-in closes itself once
   it is done. A machine's bar lists the accounts signed in there, with
-  **Sign out**.
+  **Sign out**. A Claude Code account can also use its setup token there, a
+  preview (see Setup token below).
 
 ### The Statuses button
 
@@ -646,12 +657,11 @@ helper measured meanwhile.
 
 ### The tray icon (Windows)
 
-While either of the session helper's settings is on, the helper shows an
+The session helper shows an
 AI Code Conductor icon in the notification area (Windows may put it behind
 the arrow there at first). It stays when the app stops answering or closes,
 so you can still see what became of the Claude Code and Codex sessions the
-helper holds. The first time it starts with Claude Code and Codex sessions
-through the session helper on, one quiet Windows notification from it says
+helper holds. The first time it starts, one quiet Windows notification from it says
 *Sessions are kept here: If AI Code Conductor crashes or updates, your
 sessions keep running for 30 minutes. Quitting ends them.* **Grey**: just started. **Green**: the app is running
 (*AI Code Conductor: 5 sessions running*). **Amber**: sessions are held and
@@ -753,15 +763,23 @@ runs, are neither counted nor ended there. The icon goes by itself once the app 
   one paste and is sent. On Windows, Codex drops a character it cannot take,
   such as an emoji, from that paste: the prompt is sent without it, and the
   tab's toast says how many characters were left out.
+- The left panel has saved configs and groups: **New** makes a **Config** or a
+  **Group**. Sections from an earlier version are shown as groups, in the same
+  order. The lists have no scrollbar: a chevron at an edge says there is more
+  that way, and a press on it moves the list.
+- Right-click a group's name for its menu, and double-click it to rename it. The
+  small arrow beside the name points down while the list is open and right when
+  it is folded.
 - In the sidebar, **drag** a session card or a saved config to a new place in
   its own group or list, or give it the focus and press **Alt+Up** or
   **Alt+Down**. A row moves only inside the list it is in: to put a config in
-  another group, right-click it and choose **Move to group** or **Move to
-  section**. A session is drawn in its config's group, and a new session joins
-  the bottom of its group.
+  another group, right-click it and choose **Move to group**. A session is
+  drawn in its config's group, and a new session joins the bottom of its group.
+- A group stays in **Saved** until you delete it, also when it is empty: it
+  shows 0, and a config dragged onto it moves into it. Right-click a group's
+  heading there for **Start all**, **Rename** and **Delete**.
 - Drag a group by its header, a group of one too, to move it, with everything
-  in it, above or below another group of its own list (the groups of one
-  section, or the groups in no section). With the focus on its header,
+  in it, above or below another group. With the focus on its header,
   **Alt+Up** or **Alt+Down** (**Option** on a Mac) moves it one place. The tab
   bar follows the sidebar's order.
 
@@ -897,8 +915,8 @@ machines it is signed in on; right-click it (or press **Shift+F10**) for
 A state that needs a sentence shows as a word or two, such as **Needs
 attention**; point at it for the sentence. A **throwaway** account drops to
 the free plan on a day you enter in its details (the app cannot detect it):
-from 7 days out its card counts the days left, and on the day it says **Free
-plan**.
+from 7 days out its card counts the days left, on the day itself it says **Last
+day**, and after midnight it says **Free plan** and becomes inactive.
 An account added with no name takes its assistant's name and the next number,
 and its details ask for a better one.
 
@@ -955,11 +973,46 @@ everything else in your settings still run, and a session can read and write
 whatever you can. A hook you configure runs under whichever account the session
 uses, so treat it as shared across accounts. Isolation also stops at this
 machine: a Claude Code tab on another machine (preview) uses its account's own
-sign-in there, or the machine's own for a config with no account. CCC does not
-sign an account in for you: Claude Code signs in from the account's own stored
-login exactly as it does in a normal terminal. The app
-never renews a sign-in itself either: Claude Code renews an account's sign-in
-when a session opens on it.
+sign-in there, or, on a machine ticked for it, the account's setup token (a
+preview, see Setup token below). A config with no account starts on the one
+account ticked or signed in there where that account is what would sign it in,
+asks which when there are two or more, and otherwise uses the machine's own
+sign-in. CCC does not sign an account in for you: on this computer Claude Code
+signs in from the account's own stored login exactly as it does in a normal
+terminal. The app never renews a sign-in itself either: Claude Code renews an
+account's sign-in when a session opens on it.
+
+### Setup token
+
+A setup token signs in Claude Code on the machines you added, without signing
+in on each one. It is a preview. In an account's details on the Accounts page,
+under Sign-in, press **Make** beside **Setup token**. Your browser opens;
+approve as the account the row names. The token lasts a year.
+
+The app shows the new token once, by how it starts, with **Copy**. Then tick,
+under **Machines** in the same details, the machines it signs in. A Claude Code
+session you start on a ticked machine uses it. A new tab there asks which
+account when two or more are signed in or ticked on that machine, and starts on
+a ticked one when it is the only account there.
+
+- The token is kept encrypted on this computer and is never saved on a machine.
+  On a machine it is in the environment of the session it is used for, so the
+  programs that session starts can read it, those your login shell's start-up
+  files start among them. It is never written to a file there, never on a
+  command line and never in the app's own records. If a start-up file clears the environment,
+  nothing is started and the tab says the setup token did not reach the session.
+- Remote Control and the claude.ai connectors do not work in a session that
+  uses the token.
+- A config with an **After connecting** command or a container does not take
+  the token, and neither does a session an older version left under tmux. Those
+  use the sign-in on the machine.
+- The row says so when no start takes the token: **Ended on** its date, **Made
+  for another account** when the account now has another address, or **Could
+  not be read on this computer**. **Replace** makes a new one.
+- **Delete** removes it from this computer. The token itself stays valid until
+  its date.
+- A computer with no key store of its own makes none.
+- On a Mac only your primary account (your normal Claude sign-in) can make one.
 
 ## Choosing your assistants (Claude Code and Codex)
 
@@ -1174,7 +1227,7 @@ confirm it (see *Sign-in recovery* below).
   *plan* only while Codex shows its Plan mode.
 - **Restart.** **Restart**, at the right of a Codex session's status line,
   carries on with the same conversation (a new one if the session had none
-  yet). Its warning offers **Pick a conversation**: with it on, Restart lists
+  yet, or if its config has **New conversation each time**). Its warning offers **Pick a conversation**: with it on, Restart lists
   the session's recent conversations in the terminal (type a number to pick one, or `n` for a new one). The list
   includes the project's other git worktrees, tagged with the worktree's name,
   and leads with a session's name where you gave it one. A Codex session that
@@ -1201,6 +1254,9 @@ confirm it (see *Sign-in recovery* below).
   restarts there and carries on in the same conversation, which CCC copies
   into that account's folder. When the conversation cannot come along whole,
   the tab's toast says **Conversation not carried**; point at it for why.
+  While a session works, keeps background work running, or has its
+  assistant's question open, a switch asks first (Claude Code and Codex
+  alike): **Wait for it**, **Switch now** or **Cancel**.
 - **Status line.** A Codex session's status line shows its account, model and
   effort, tokens, lines changed (counted from Codex's edits), duration (the
   conversation's running time, carried on across restarts) and its 5-hour and
@@ -1520,13 +1576,22 @@ Linux), then `npm install -g @anthropic-ai/claude-code`.
   folder `CODEX_HOME` names), where Codex lists them for every session that
   uses that folder, started in CCC or not. CCC rewrites or removes only the skill
   folders it marked as its own, removes them when you turn Codex or
-  Agent tools off, and never touches a skill of your own with the same name, or a
+  Agent tools off (the browser skill also when you turn Vision off), and never
+  touches a skill of your own with the same name, or a
   link of yours at that name: the session then uses yours, and the canvas page
   names it. Rename yours, or run the session on a Codex account you added with
   **Add account** on the Accounts page. A Codex skills folder that is itself a link is never
   written into (the canvas page says the skills could not be put there). The
   copies stay if you uninstall CCC: turn Codex or Agent tools off
   first, or delete the three folders afterwards.
+- **Skills follow their switches.** A session is given the canvas review and
+  canvas plan skills while Agent tools are on, and the browser skill while Vision
+  is on too, here and on a machine you added. A Codex session on a machine gets
+  them in that machine's own `.codex` skills folder. A Codex session starting
+  there with a switch off removes them, for sessions already running in that
+  folder too; a Check of the machine while Codex is off in the app removes them,
+  and so does removing the machine. Another computer of yours that uses that
+  machine puts them back at its next Codex start there.
 - **Ask Conductor on Codex cannot pass on emoji typed into Codex's prompt.**
   When the question has to be typed into Codex's prompt, CCC removes the
   characters it cannot take first, and the Ask Conductor row says how many. Say
@@ -1549,7 +1614,8 @@ Linux), then `npm install -g @anthropic-ai/claude-code`.
 
 Every local Claude and Codex session's conversation is indexed locally (never
 leaves your machine); a Codex session's is read from its own Codex account's
-folder. The **Transcripts** tab (called Logs before 2.1.3) is a
+folder. A tab on a machine you added has its conversation copied to this
+computer and indexed the same way (below). The **Transcripts** tab (called Logs before 2.1.3) is a
 list of conversations with a chat-style transcript viewer and search beside it.
 A conversation that was resumed into a new file is one conversation, and the
 copy is hidden. A conversation is called by the name
@@ -1614,9 +1680,45 @@ many failed. A word that says a press did not do what it said (**Failed**,
 Transcripts follows a running conversation live only while a Transcripts view is on screen,
 the Transcripts tab or a session's Transcripts pane. With none on screen the app reads a
 running session's transcript about once a minute, and a view that opens catches
-up, so a conversation can trail by up to a minute until then. A session on
-another machine is not read: its Transcripts pane says the machine's name over
-**Not read**.
+up, so a conversation can trail by up to a minute until then.
+
+**Conversations of your other machines.** A Claude Code or Codex tab on a
+machine you added has its conversation copied to this computer as each turn
+ends, and once the tab's connection is up after a start or an attach, by the
+same switches as a session here: with Indexing off (for the app, that assistant or that config) only the
+numbers Tokenomics counts are written, never a word, and with Tokenomics off
+too nothing is copied. As for a session here, switching Indexing off stops the
+words at once and switching it on counts for tabs started after; what was said
+meanwhile is never taken, also in a conversation forked from one. A
+conversation the app has not met before, begun before Indexing was last
+switched on, is taken from where it then ends. It is listed,
+searched and exported under the machine's name, and counted in Tokenomics. No
+page waits for a machine. A file is copied up to 512 MB and one machine up to
+2 GB; past that the tab's Transcripts pane says **Too large to copy** and
+nothing more is asked for. A Claude sign-in made inside a tab is followed: what
+is used from then on counts toward the account signed in; for Codex the tab
+keeps the account it was started on.
+
+A machine is read until you turn that off. To leave one out, turn off
+**Transcripts and usage** in its bar on the Machines page (or untick **Read
+transcripts and usage** in the bar's menu) and press **Stop reading**: its
+copies and its rows in Transcripts and Tokenomics are removed from this
+computer, and the machine keeps its own. Ticking it again takes them from the
+files there, without what was said while it was left out or with Indexing off,
+and words you deleted do not come back.
+Removing the machine
+deletes its copies and keeps the rows. Remove a machine and add it again, and it
+counts as a new machine: its conversations are read from the start. Deleting a
+conversation in Transcripts,
+by hand or by Keep for, cuts its copy to the numbers, and **Delete all** does
+that to every copy, with Indexing on or off; a copy in use at that moment is cut
+at the next turn on that machine or at the app's next start. Words you deleted
+do not come back; what is said after is copied as before. Resume from the
+Transcripts page is not
+offered for these (**Other machine**). The tab of a machine left out says
+**Left out on the Machines page** in its Transcripts pane, with **Open
+Machines**; a tab whose helper gives no conversations says the machine's name
+over **Not read**.
 
 **Indexing** (called Logging before 2.1.3; Settings, General, in the Transcripts group after Sentinel, or one saved
 config's own setting) turns indexing off at once, for sessions already running
@@ -1712,9 +1814,9 @@ Tokenomics shows Claude Code and Codex apart once both have usage:
   Claude usage to the account profile a local session runs under, from this
   version on. A session resumed under another account profile counts toward
   that one from then on; what it used before keeps its account.
-- Tokenomics counts this computer only, as its header says (*This
-  computer*): a session on another machine, over SSH or through the session
-  helper, is not counted.
+- Tokenomics counts this computer and the Claude Code and Codex tabs on the
+  machines you added, as its header says (*This computer*, or *This computer and
+  machines*): a session started on a machine outside the app is not counted.
 - Older usage, sessions run outside the app and sessions with
   no account profile read *Not recorded*, and usage cannot be assigned by
   hand, with one exception: when a local session that reads *Not recorded*
@@ -1799,8 +1901,8 @@ the arrow keys walk every item, including one that cannot be used now (it
 says why on a line under it); **Home** and **End** jump; **Enter** or
 **Space** presses; **Escape** or **Tab** closes the menu and gives the keys
 back to what opened it. On a row with a right-click menu, the menu key or **Shift+F10** opens it.
-An item with **›** at its end opens its own menu beside it (Switch account's
-accounts): **Right** opens it, **Left** or **Escape** goes back.
+An item with **›** at its end opens its own menu beside it (**Colour** on a
+command bar section, for one): **Right** opens it, **Left** or **Escape** goes back.
 An item that asks something before it acts ends in **…**; **End**,
 **Delete** and **Remove** are red.
 

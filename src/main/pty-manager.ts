@@ -21,7 +21,7 @@ import { getCodexLogBinder } from './logging/codex-log-binder'
 import { providerIndexingOff } from './logging/should-register-run'
 import { UUID_RE } from './logging/transcript-discovery'
 import { captureResumeTarget, noteKillForResume } from './restart-resume-target'
-import { resumeUnlessFresh, onFreshStart } from './fresh-conversation'
+import { resumeUnlessFresh, onFreshStart, dropResumeAtFreshStart } from './fresh-conversation'
 import { buildResumeTranscriptPath, quoteArgForShell, expandResumeTargetCwd } from './spawn-claude-command'
 import { forgetSessionName } from './logging/session-name-sidecar'
 import { logInfo, logError, logWarn } from './debug-logger'
@@ -281,7 +281,7 @@ export function applyLoggingSwitches(): void {
  *  conversation logs field for an assistant (claudeOptions for Claude,
  *  codexOptions for Codex), read from the configs as saved now: true when it
  *  is off, false when on, undefined when the config is not saved. */
-function savedConfigLoggingOff(configs: unknown, configId: string | undefined, provider: 'claude' | 'codex'): boolean | undefined {
+export function savedConfigLoggingOff(configs: unknown, configId: string | undefined, provider: 'claude' | 'codex'): boolean | undefined {
   if (!configId || !Array.isArray(configs)) return undefined
   const config = (configs as Array<{ id?: unknown; claudeOptions?: { loggingEnabled?: unknown }; codexOptions?: { loggingEnabled?: unknown } } | null>)
     .find((c) => !!c && c.id === configId)
@@ -1482,7 +1482,7 @@ function spawnPtyResolved(
   const cols = options?.cols || 120
   const rows = options?.rows || 30
 
-  let ptyProcess: pty.IPty, takenOver: KeptSessionTakenOver | null, run: Run | null = null // S16 step 5: a kept session its restored tab takes over (launch-bindings.ts)
+  let ptyProcess: pty.IPty, takenOver: KeptSessionTakenOver | null = null, run: Run | null = null // S16 step 5: a kept session its restored tab takes over (launch-bindings.ts)
   // P3.12 round 6 (Z1): when this launch's Codex process was started (taken before
   // its spawn): the moment the session became not indexed, when it launched so.
   let codexLaunchedAt: number | undefined
@@ -1962,7 +1962,6 @@ function spawnPtyResolved(
       throw err
     }
   }
-
   // appStartedCli: a local provider session starts its CLI here (localLaunch is
   // null for a terminal tab and for SSH). A sign-in tab stays a
   // terminal here (agent null, appStartedCli false), and `signInProvider`
@@ -1970,6 +1969,7 @@ function spawnPtyResolved(
   // (Run.signInProvider).
   const launchAgent = options?.provider ?? 'claude'
   run = adoptRun(sessionId, { ptyProcess, window: win, agent: options?.shellOnly ? null : launchAgent, appStartedCli: localLaunch !== null, ...(signInPtyProvider !== null ? { signInProvider: signInPtyProvider } : {}) }, launchWriteScheduled)
+  if (!takenOver) dropResumeAtFreshStart(sessionId, options) // a new conversation: the old one is let go of now a process runs, not while the start was held
   const exiting = run // S2.6 H3: its exit point armed first; a throw before the live mark ends it as `failed`, then the session
   try {
     armSessionExit(exiting, (exitCode) => runExited(exiting, exitCode))

@@ -121,7 +121,7 @@ import { execFileSync } from 'node:child_process'
 import { Terminal } from '@xterm/headless'
 import { spawn as spawnPty, type IPty } from 'node-pty'
 import { howItStands, startTerminal } from './codex-conformance-terminal'
-import { readXtermScreen, readCodexScreen, createCodexTitleWatch, codexComposerDraft, codexTextTyped, codexPromptKeeps, codexSandboxScreen, CODEX_SANDBOX_SCREEN_WORDS, CODEX_MXC_FAILURE_WORDS, codexCommandTyped, codexFooterReading, codexFooterModels, codexModelLine, codexBackgroundTerminals, CODEX_MODEL_LINE_MIN_VERSION, codexDialogShown, type ScreenLine } from '../../src/shared/codex-screen'
+import { readXtermScreen, readCodexScreen, createCodexTitleWatch, codexComposerDraft, codexTextTyped, codexPromptKeeps, codexSandboxScreen, CODEX_SANDBOX_SCREEN_WORDS, CODEX_MXC_FAILURE_WORDS, codexCommandTyped, codexFooterReading, codexFooterModels, codexModelLine, codexBackgroundTerminals, CODEX_MODEL_LINE_MIN_VERSION, codexDialogShown, codexListShown, codexPromptBoxText, type ScreenLine } from '../../src/shared/codex-screen'
 import { pasteShown, pasteParts } from '../helpers/codex-paste-shown'
 import { wholeJsonLines } from '../helpers/whole-json-lines'
 import { codexLeadingFlags, codexDenyProfileArgs, codexWindowsSandboxArgs, codexConductorToolFlags, codexLoopbackToolEntries, codexRelayEntries, codexDaemonAutoStartOffArgs, CODEX_DAEMON_AUTO_START_OFF } from '../../src/main/providers/codex/session-flags'
@@ -129,12 +129,14 @@ import { codexHookConfigArgs, codexHookCommand, CODEX_HOOK_SCRIPT, CODEX_HOOK_WR
 import { routeAttentionEvent } from '../../src/main/attention-source'
 import { questionScreenKey, questionScreenOutput, forgetQuestionWatch } from '../../src/main/question-watch'
 import type { HookEvent } from '../../src/shared/hook-types'
+import type { PromptButtonResult } from '../../src/shared/types'
 import { createToolStandIn, type ToolStandInEvent } from './codex-tool-stand-in'
 import { askCodexMxcInBackground } from '../../src/main/providers/codex/index'
 import { codexMxcReadingFor } from '../../src/main/providers/codex/discovery'
 import { codexFileChoices } from '../../src/main/providers/codex/settings'
 import { CODEX_C_WARNING_FROM, CODEX_HOLDS_QUESTIONS_MIN_VERSION, CODEX_MXC_MIN_VERSION, codexVersionAtLeast } from '../../src/main/providers/codex/cli-contract'
-import { submitToCodexComposer, needsBracketedPaste, PASTE_START, PASTE_END, TAKE_BACK_KEY, TAKE_BACK_JOIN_KEY, type ComposerSubmitDeps, type ComposerSubmitResult } from '../../src/main/providers/codex/composer-submit'
+import { codexDoorMembers } from '../../src/main/providers/codex/run-screen-doors'
+import { submitToCodexComposer, needsBracketedPaste, PASTE_START, PASTE_END, TAKE_BACK_KEY, TAKE_BACK_JOIN_KEY, SUBMIT_EXACT_CONFIRM_MS, type ComposerSubmitDeps, type ComposerSubmitResult } from '../../src/main/providers/codex/composer-submit'
 import { pasteClipboardIntoCodexComposer } from '../../src/main/providers/codex/session-screen'
 import { codexImagePasteKey } from '../../src/main/providers/codex/clipboard-paste'
 import {
@@ -159,7 +161,8 @@ import { CODEX_LOGIN_BROWSER_PROVEN } from '../../src/main/providers/codex/cli-e
 import { bringAccountSettings, bringSettingsAtStart } from '../../src/main/account-settings'
 import { CODEX_SETTINGS, CODEX_SETTINGS_MARK } from '../../src/main/providers/codex/settings'
 import { recorderSource, recorderBrowserValue, browserLaunchVerdict, browserExpectation, printedHttpsLink } from './browser-recorder-lib'
-import { describeCodexRights } from './codex-rights-conformance'
+import { describeCodexRights, fileTime, GONE_MS, programsOfRun, stillThere } from './codex-rights-conformance'
+import type { Proc } from '../helpers/processes-under'
 
 // The attention source pushes to a window; here its pushes are read by the case.
 vi.mock('../../src/main/ipc/channel-handlers', () => ({ pushAttention: () => {} }))
@@ -1213,6 +1216,42 @@ function f6PtyOptions(): { id: string; options: Record<string, unknown> } {
   return { id: 'system', options: { useConpty: true } }
 }
 
+// SLSH44 (2.1.3-beta.44): the door shown the real CLI's screen late, as on a
+// busy computer: no load, and no wait added to the app.
+type SeenScreen = { lines: ScreenLine[] | null; title: string | null }
+const seenNow = (deps: ComposerSubmitDeps): SeenScreen => ({ lines: deps.readScreen(), title: deps.readTitle?.() ?? null })
+/** Every read is `ms` old: each keeps the screen as it is then, and the door is shown the newest one kept at least
+ *  `ms` before (the screen of the call's start until there is one). */
+function readsLate(deps: ComposerSubmitDeps, ms: number): ComposerSubmitDeps {
+  const kept: Array<SeenScreen & { at: number }> = []
+  let shown = seenNow(deps)
+  return {
+    ...deps,
+    // The door reads the title, then the screen.
+    readTitle: () => {
+      kept.push({ ...seenNow(deps), at: Date.now() })
+      while (kept.length > 0 && kept[0].at <= Date.now() - ms) shown = kept.shift()!
+      return shown.title
+    },
+    readScreen: () => shown.lines,
+  }
+}
+/** Nothing new is read for `ms` from the door's first write: the screen stays as it was just before it. */
+function readsHeldBack(deps: ComposerSubmitDeps, ms: number): ComposerSubmitDeps {
+  let until = 0
+  let held: SeenScreen | null = null
+  const shown = (): SeenScreen => (held !== null && Date.now() < until ? held : seenNow(deps))
+  return {
+    ...deps,
+    readTitle: () => shown().title,
+    readScreen: () => shown().lines,
+    write: (d) => {
+      if (held === null) { held = seenNow(deps); until = Date.now() + ms }
+      deps.write(d)
+    },
+  }
+}
+
 describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG}, ${KIND || '?'} ${VERSION || '?'})`, () => {
   const events: F6Event[] = []
   const readings: Array<Record<string, unknown>> = []
@@ -1228,6 +1267,8 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
   let startedOn = ''
   /** The words this block's Codex starts with: a tab's leading flags, and the daemon entry. */
   let f6Args: string[] = []
+  /** TYPE44: told once each chunk of output has been drawn, while a door's call is watched. */
+  let onScreen: (() => void) | null = null
 
   const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
   const settled = () => new Promise<boolean>((r) => { if (!term) { r(false); return } term.write('', () => r(true)) })
@@ -1343,7 +1384,7 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
     term.onData((d) => { child?.write(d) })
     child = startTerminal(spawnPty, file, argv, { name: 'xterm-256color', cols: F6_COLS, rows: F6_ROWS, cwd: dirs.work, env, ...mode.options })
     titles = createCodexTitleWatch()
-    child.onData((d) => { term?.write(d); titles.feed(d) })
+    child.onData((d) => { term?.write(d, () => onScreen?.()); titles.feed(d) })
     child.onExit(({ exitCode }) => { exited = exitCode })
     note(`F6 setup: ${mode.id} ConPTY on ${OS_TAG}; ${F6_COLS}x${F6_ROWS}; model stand-in on 127.0.0.1:${port}`)
     // The screens Codex may show before its composer (probe P11's rules).
@@ -1507,9 +1548,58 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
     await rawReading('c: emoji in a bracketed paste', 'ann-paste-emoji-1', `${PASTE_START}${text}${PASTE_END}`, text)
   }, F6_CASE_MS)
 
+  /** TYPE44: the screen's rows as a watched call keeps them. */
+  const keptRows = (): string[] => screen().map((l) => l.text).filter((t) => t.trim() !== '').slice(-14)
+  /** The screens kept of one watched call: the first ones and the latest. */
+  const SCREENS_KEPT = 60
+  /** TYPE44: one call of a door of the app, and, where its answer is not sent, what it did: the rows just before its
+   *  first write, each different screen drawn after it with the time since that write, the writes, the door's own
+   *  lines, and at the answer the rows, the draft and box text the app reads, whether it reads a list and the window
+   *  title. All read at the answer, before anything waits for the turn; no wait is added and nothing is tried twice. */
+  async function watched<T>(what: string, sent: (r: T) => boolean, call: (deps: ComposerSubmitDeps) => Promise<T>): Promise<T> {
+    const deps = doorDeps()
+    const began = Date.now()
+    let wroteAt: number | null = null
+    let rowsBefore: string[] = []
+    let last = ''
+    const screens: Array<{ ms: number; rows: string[] }> = []
+    const writes: Array<{ ms: number; data: string }> = []
+    const lines: string[] = []
+    onScreen = () => {
+      if (wroteAt === null) return
+      const rows = keptRows()
+      const seen = rows.join(LF)
+      if (seen === last) return
+      last = seen
+      screens.push({ ms: Date.now() - wroteAt, rows })
+      if (screens.length > SCREENS_KEPT) screens.splice(SCREENS_KEPT / 2, 1)
+    }
+    try {
+      const result = await call({
+        ...deps,
+        write: (d) => {
+          if (wroteAt === null) { rowsBefore = keptRows(); last = rowsBefore.join(LF); wroteAt = Date.now() }
+          writes.push({ ms: Date.now() - wroteAt, data: d.slice(0, 200) })
+          deps.write(d)
+        },
+        log: (msg, tag) => { lines.push(msg); deps.log?.(msg, tag) },
+      })
+      if (!sent(result)) {
+        const at = screen()
+        record({
+          case: `not sent: ${what}`, result, msToWrite: wroteAt === null ? null : wroteAt - began, msToAnswer: wroteAt === null ? null : Date.now() - wroteAt,
+          writes, rowsBefore, screens, rows: keptRows(), draft: codexComposerDraft(at, null), box: codexPromptBoxText(at, null),
+          list: codexListShown(at, null), title, log: lines,
+        })
+      }
+      return result
+    } finally { onScreen = null }
+  }
+
   /** The app's own prompt door into this Codex: submitToCodexComposer with `paste`. */
-  async function door(text: string): Promise<ComposerSubmitResult> {
-    const deps: ComposerSubmitDeps = {
+  const door = (text: string): Promise<ComposerSubmitResult> => watched<ComposerSubmitResult>('the prompt door', (r) => r.delivered, (deps) => submitToCodexComposer(text, deps, { readyWaitMs: 20_000, paste: true }))
+  function doorDeps(): ComposerSubmitDeps {
+    return {
       readScreen: () => screen(),
       readTitle: () => title,
       settle: settled,
@@ -1521,8 +1611,11 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
       // CODEX177 round 3: the door's own lines, in the job's log.
       log: (msg) => note(`F6 door: ${msg}`),
     }
-    return submitToCodexComposer(text, deps, { readyWaitMs: 20_000, paste: true })
   }
+  /** A prompt button's Send, through the package's own member, which hands a command line to the composer as one.
+   *  `typed`: told each of its writes. */
+  const button = (text: string, typed: string[] = []) => watched('a prompt button', (r: PromptButtonResult) => r.outcome === 'sent', (deps) => codexDoorMembers({ has: () => true, submit: (_id, t, o) => submitToCodexComposer(t, { ...deps, write: (d) => { typed.push(d); deps.write(d) } }, o) })
+    .prompt('f6', text, { readyWaitMs: 20_000, maxCodePoints: 4_000, enterDelayMs: 0 }, {} as never))
 
   it('the start was on a file the app merged (ADR-068): the user\'s key binding left out whole, its other setting brought', () => {
     expect(startedOn).toContain('project_doc_max_bytes = 65536')
@@ -1598,7 +1691,61 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
     await clean()
   }, F6_CASE_MS)
 
-  it('reading (e): the take-back\'s keys (Ctrl+U, then Backspace and Ctrl+U a line at a time) clear a three-line paste', async () => {
+  it('a prompt button sends one of Codex\'s own commands: confirmed under its list of commands, and it runs with no turn', async () => {
+    expect(started, notReady()).toBe(true)
+    await clean()
+    const turns = () => events.filter((e) => e.ev === 'request' && e.kind === 'turn').length
+    const before = turns()
+    const result = await button('/status')
+    await sleep(1_500)
+    await settled()
+    record({ case: 'door: a command of Codex\'s own from a prompt button', result, turnsMade: turns() - before, rows: rowsShown() })
+    expect(result).toEqual({ outcome: PROVE_RED ? WRONG : 'sent' })
+    expect(turns() - before, '/status is Codex\'s own: no request to the model').toBe(0)
+    // From 0.180.0 /status opens a panel of its own over the composer: the app reads it as a list, and Esc closes it.
+    if (codexVersionAtLeast(VERSION, '0.180.0')) {
+      expect(codexListShown(screen()), PROVE_RED ? WRONG : 'the panel is read as a list').toBe(PROVE_RED ? WRONG : true)
+      write('\x1b')
+      expect(await readyEmpty(15_000), 'the composer again').toBe(true)
+    }
+    await clean()
+  }, F6_CASE_MS)
+
+  it('a prompt button sends a text that starts with a path as text: one turn with all of it', async () => {
+    expect(started, notReady()).toBe(true)
+    await clean()
+    const run = 'ann-door-path-1'
+    const text = `/p11/notes p11 probe ${run} a folder's path, not a command`
+    const result = await button(text)
+    const got = await turnText(run)
+    record({ case: 'door: a text that starts with a path, from a prompt button', result, turn: got })
+    expect(result).toEqual({ outcome: 'sent' })
+    expect(got, PROVE_RED ? WRONG : 'the turn carries the text exactly').toBe(PROVE_RED ? WRONG : text)
+    await clean()
+  }, F6_CASE_MS)
+
+  // SLSH44: a text goes once and whole, or is said not sent, and either way nothing is left at the prompt. The last
+  // case reads nothing new for longer than the wait for the "/", so the take-back of an unseen "/" is what runs.
+  it.each<[string, string, (run: string) => string, (deps: ComposerSubmitDeps) => ComposerSubmitDeps]>([
+    ['a button\'s text read 900 ms late', 'ann-late-text-1', (run) => `p11 probe ${run} carry on please`, (deps) => readsLate(deps, 900)],
+    ['a text that starts with a path read 900 ms late', 'ann-late-path-1', (run) => `/p11/notes p11 probe ${run} a folder, not a command`, (deps) => readsLate(deps, 900)],
+    ['a text that starts with a path, its "/" not seen in time', 'ann-late-slash-1', (run) => `/p11/notes p11 probe ${run} a folder, not a command`, (deps) => readsHeldBack(deps, SUBMIT_EXACT_CONFIRM_MS + 1_000)],
+  ])('%s goes once and whole or is said not sent, and the composer is empty after it', async (name, run, make, late) => {
+    expect(started, notReady()).toBe(true)
+    await clean()
+    const text = make(run)
+    const result = await watched('a prompt button read late', (r: PromptButtonResult) => r.outcome === 'sent', (deps) => codexDoorMembers({ has: () => true, submit: (_id, t, o) => submitToCodexComposer(t, late(deps), o) })
+      .prompt('f6', text, { readyWaitMs: 20_000, maxCodePoints: 4_000, enterDelayMs: 0 }, {} as never))
+    const empty = await readyEmpty(15_000)
+    const got = await turnText(run, result.outcome === 'sent' ? F6_TURN_MS : 5_000)
+    const turns = events.filter((e) => e.ev === 'request' && e.kind === 'turn' && e.run === run).length
+    record({ case: `door: ${name}`, result, turn: got, turns, empty, ...(empty ? {} : { rows: rowsShown() }) })
+    expect(empty, PROVE_RED ? WRONG : 'nothing is left at the prompt').toBe(PROVE_RED ? WRONG : true)
+    expect({ got, turns }).toEqual(result.outcome === 'sent' ? { got: text, turns: 1 } : { got: null, turns: 0 })
+    await clean()
+  }, F6_CASE_MS)
+
+  it('reading (e): the take-back\'s keys (one write of Ctrl+U, two for each line less one) clear a three-line paste', async () => {
     expect(started, notReady()).toBe(true)
     await clean()
     const run = 'ann-takeback-1'
@@ -1607,12 +1754,11 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
     await sleep(2_000)
     await settled()
     const drafts: Array<string | null> = [codexComposerDraft(screen(), null)]
-    for (const keys of [[TAKE_BACK_KEY], [TAKE_BACK_JOIN_KEY, TAKE_BACK_KEY], [TAKE_BACK_JOIN_KEY, TAKE_BACK_KEY]]) {
-      for (const k of keys) { write(k); await sleep(400) }
-      await sleep(600)
-      await settled()
-      drafts.push(codexComposerDraft(screen(), null))
-    }
+    // As composer-submit.ts takes a paste of three lines back (SLSH44).
+    write(TAKE_BACK_KEY.repeat(5))
+    await sleep(1_000)
+    await settled()
+    drafts.push(codexComposerDraft(screen(), null))
     const got = await turnText(run, 3_000)
     record({ case: 'e: take-back keys on three lines', drafts, turn: got })
     expect(drafts[0]).toBe(text.replace(/\s+/g, ''))
@@ -1733,6 +1879,45 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
     const models = codexFooterModels(['gpt-5.5', 'GPT-5.5', ...cat.models.flatMap((m) => [m.id, m.label])], { unlisted: true })
     await modelLine('model line: a model pick', line, { model: target!.id, level: 'low' }, models)
   }, F6_CASE_MS)
+
+  // TYPE44 (2.1.3-beta.44): a command with a "/" in the words after it is typed name first, the words once the name
+  // stands with no command list over it. /rename changes nothing but the session's own name, which Codex adds to
+  // session_index.jsonl in its home. After check 10, whose footers carry the name the run already had.
+  it('a prompt button sends a command with a "/" in its words: the name first, then the words, kept as written', async () => {
+    expect(started, notReady()).toBe(true)
+    await clean()
+    const turns = () => events.filter((e) => e.ev === 'request' && e.kind === 'turn').length
+    const before = turns()
+    const name = 'p11 src/main'
+    const typed: string[] = []
+    const result = await button(`/rename ${name}`, typed)
+    const kept = (): boolean => { try { return fs.readFileSync(path.join(base, 'codex', 'session_index.jsonl'), 'utf8').includes(`"thread_name":"${name}"`) } catch { return false } }
+    const named = await until(kept, 15_000)
+    record({ case: 'door: a command with a "/" in its words from a prompt button', result, typed, named: named === true, turnsMade: turns() - before, rows: rowsShown() })
+    expect(result).toEqual({ outcome: PROVE_RED ? WRONG : 'sent' })
+    expect(typed, 'the name and its space, the words, Enter').toEqual(['/rename ', name, '\r'])
+    expect(named, PROVE_RED ? WRONG : 'Codex keeps the name as it was written').toBe(PROVE_RED ? WRONG : true)
+    expect(turns() - before, '/rename is Codex\'s own: no request to the model').toBe(0)
+    await clean()
+  }, F6_CASE_MS)
+
+  // 0.180.0's notes change /usage and /analytics without saying how they draw: recorded once, signed out, with what the
+  // app's list rule reads of them. Nothing is asserted of them, so this runs last.
+  it('records what /usage and /analytics draw with no account (0.180.0 on)', async () => {
+    if (!codexVersionAtLeast(VERSION, '0.180.0')) return
+    expect(started, notReady()).toBe(true)
+    for (const command of ['/usage', '/analytics']) {
+      await clean()
+      write(command)
+      await sleep(1_500)
+      write('\r')
+      await sleep(4_000)
+      await settled()
+      record({ case: `record: ${command} with no account`, rows: rowsShown(), readAsList: codexListShown(screen()) })
+      write('\x1b')
+      await sleep(1_000)
+    }
+  }, F6_CASE_MS)
 })
 
 // ── Typing into a working Codex (2.1.3-beta.42, #853 and #851) ────────────
@@ -1847,7 +2032,8 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
     turnContexts(): Array<Record<string, unknown>>
     /** A turn of this run was stopped: Codex says so on screen, or its record does. */
     stopped(): boolean
-    stop(): Promise<void>
+    /** Ends the run, and returns once its programs are gone; what still ran past the bound, or null. Never throws. */
+    stop(): Promise<string | null>
   }
 
   /** The last rows drawn, for a reading. */
@@ -1865,6 +2051,7 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
     let title: string | null = null
     let exited: number | null = null
     term.onTitleChange((t) => { title = t })
+    const startedAt = fileTime(Date.now() - 1_000)
     const child: IPty = startTerminal(spawnPty, file, argv, { name: 'xterm-256color', cols, rows: F6_ROWS, cwd: work, env, ...f6PtyOptions().options })
     term.onData((d) => { child.write(d) })
     // The title as the app reads it for a wait (codex-screen.ts): a spinner frame left standing is no turn.
@@ -1898,9 +2085,26 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
         .flatMap((line) => { try { const o = JSON.parse(line) as { type?: string; payload?: Record<string, unknown> }; return o.type === 'turn_context' && o.payload ? [o.payload] : [] } catch { return [] } }),
       stopped: () => /Conversation interrupted/i.test(tui.shown()) || rolloutFiles().filter((f) => !before.has(f)).some((f) => fs.readFileSync(f, 'utf8').includes('"turn_aborted"')),
       async stop() {
+        // As the rights suite ends a run (codex-rights-conformance.ts): on Windows the launcher runs the native Codex, which can outlive it and still hold
+        // this CODEX_HOME's database when the next run starts on it (a disk I/O error there). So the run's programs are read before its end is asked for,
+        // and each of them is gone before the run is over.
+        let left: string | null = null
+        let run: Proc[] = []
+        if (process.platform === 'win32') {
+          try { run = await programsOfRun(child.pid, startedAt, exited !== null) } catch (err) { left = `the programs of this run could not be read (${(err as Error).name})` }
+        }
+        const asked = Date.now()
         try { child.kill() } catch { /* ended */ }
         await sleep(500)
         try { term.dispose() } catch { /* gone */ }
+        if (run.length > 0) {
+          try {
+            const there = await stillThere(run, asked)
+            if (there.length > 0) left = `still running ${GONE_MS / 1000} s after the end was asked for: ${there.map((p) => p.name).join(', ')}`
+          } catch (err) { left = `the programs of this run could not be read (${(err as Error).name})` }
+        }
+        if (left !== null) record({ case: 'end of a run', left })
+        return left
       },
     }
     const answered = new Map<string, number>()
@@ -2013,7 +2217,15 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
   /** One Codex for `body`, stopped after it; in `folder` where one is named. */
   async function withTui(body: (tui: Tui) => Promise<void>, folder?: 'short' | 'long'): Promise<void> {
     const tui = await launch(folder ? dirs[folder] : dirs.work)
-    try { await body(tui) } finally { await tui.stop() }
+    let done = false
+    try {
+      await body(tui)
+      done = true
+    } finally {
+      // A program of the run that is still there fails the test, and never takes the place of the test's own failure.
+      const left = await tui.stop()
+      if (left !== null && done) throw new Error(left)
+    }
   }
 
   it('(a) a one-line text typed into a held turn is in the next request of the same turn, once', () => withTui(async (tui) => {
@@ -2031,6 +2243,46 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
     expect(carrying(text)).toHaveLength(1)
     expect(carrying(text)[0].userTexts!.filter((t) => t === text)).toHaveLength(1)
     expect(tui.turnContexts().length, PROVE_RED ? WRONG : 'the same turn').toBe(PROVE_RED ? 2 : 1)
+    expect(tui.stopped(), 'the turn was not stopped').toBe(false)
+  }), TURN_CASE_MS)
+
+  // TYPE44 (2.1.3-beta.44): through the prompt button's own door, so its turn
+  // rule is what is read: a text that starts with a folder path is a plain
+  // message, and goes into the running turn as one.
+  it('(a) a prompt button\'s text that starts with a folder path goes into a held turn, as written, once', () => withTui(async (tui) => {
+    await held(tui, 'hold-path-1')
+    const text = '/demo/notes is a folder, carry on please'
+    const door = codexDoorMembers({ has: () => true, submit: (_id, t, o) => submitToCodexComposer(t, depsOf(tui), o) })
+    const result = await door.prompt('turn', text, { readyWaitMs: 60_000, maxCodePoints: 4_000, enterDelayMs: 0 }, {} as never)
+    record({ case: '(a) a folder path sent', result, seen: seen('hold-path-1', text), ...(result.outcome === 'sent' ? {} : { rows: lastRows(tui) }) })
+    expect(result).toEqual({ outcome: 'sent' })
+    stand!.release('hold-path-1')
+    expect(await until(() => carrying(text).length > 0, 30_000), 'the text reaches the model').toBe(true)
+    await sleep(2_000)
+    record({ case: '(a) a folder path', requests: carrying(text).length, turns: tui.turnContexts().length })
+    expect(carrying(text)).toHaveLength(1)
+    expect(carrying(text)[0].userTexts!.filter((t) => t === text)).toHaveLength(1)
+    expect(tui.turnContexts().length, PROVE_RED ? WRONG : 'the same turn').toBe(PROVE_RED ? 2 : 1)
+    expect(tui.stopped(), 'the turn was not stopped').toBe(false)
+  }), TURN_CASE_MS)
+
+  // SLSH44: the same in a held turn, every read 900 ms old.
+  it.each([
+    ['a button\'s text', 'late', 'carry on please, said by a button'],
+    ['a text that starts with a path', 'latepath', '/demo/notes is a folder, read late, carry on'],
+  ])('(a) %s read 900 ms late in a held turn goes once or is said not sent, and the composer is empty after it', (name, key, text) => withTui(async (tui) => {
+    const run = `hold-${key}-1`
+    await held(tui, run)
+    const door = codexDoorMembers({ has: () => true, submit: (_id, t, o) => submitToCodexComposer(t, readsLate(depsOf(tui), 900), o) })
+    const result = await door.prompt('turn', text, { readyWaitMs: 60_000, maxCodePoints: 4_000, enterDelayMs: 0 }, {} as never)
+    record({ case: `(a) ${name} read late`, result, seen: seen(run, text), ...(result.outcome === 'sent' ? {} : { rows: lastRows(tui) }) })
+    stand!.release(run)
+    const reached = await until(() => carrying(text).length > 0, result.outcome === 'sent' ? 30_000 : 5_000)
+    const empty = await tui.ready(30_000)
+    await sleep(2_000)
+    record({ case: `(a) ${name} read late, after its turn`, requests: carrying(text).length, reached, empty, ...(empty ? {} : { rows: lastRows(tui) }) })
+    expect(empty, PROVE_RED ? WRONG : 'nothing is left at the prompt').toBe(PROVE_RED ? WRONG : true)
+    expect(carrying(text)).toHaveLength(result.outcome === 'sent' ? 1 : 0)
     expect(tui.stopped(), 'the turn was not stopped').toBe(false)
   }), TURN_CASE_MS)
 
@@ -2072,10 +2324,16 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
     const first = turnRequests(run)[0]
     const takes = goesInTurn(line)
     const sent = take(tui, line, { command: true })
+    // A line the door gives up in the turn (a read back that came too late) waits for the turn's end, and this case holds
+    // the turn until the door returns: end it after 45 s, so the case fails saying why and does not run out its time.
+    let waited = false
+    const guard = takes ? setTimeout(() => { waited = true; record({ case: `(c) ${line}: still waiting after 45 s`, rows: lastRows(tui) }); stand!.release(run, 'plan') }, 45_000) : undefined
     if (!takes) { await sleep(4_000); expect(stand!.release(run, 'plan')).toBe(true) }
     const result = await sent
+    clearTimeout(guard)
     record({ case: `(c) ${line} sent`, takes, result, seen: seen(run) })
     expect(result).toEqual({ delivered: true })
+    expect(waited, 'the line was typed into the held turn, not after it').toBe(false)
     if (takes) expect(stand!.release(run, 'plan')).toBe(true)
     expect(await until(() => turnRequests(run).length > 1, 30_000), 'the request after the tool call').toBe(true)
     const second = turnRequests(run)[1]

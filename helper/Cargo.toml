@@ -20,7 +20,7 @@
 
 [package]
 name = "aicc-helper"
-version = "0.6.0"
+version = "0.7.0"
 edition = "2021"
 rust-version = "1.90"
 publish = false
@@ -99,6 +99,10 @@ libc = "=0.2.172"
 # (hook_http.rs, capability `hook-http`, ADR-061), and a holder runs the line
 # its launch declared for the limits reading (reading.rs, capability
 # `reading`): the standard library only, so no feature and no crate is added.
+# From helper 0.7.0 the conversation read (conversation.rs) reads a file's
+# volume and id (FileSystem, already on), and a launch may ask that a plain
+# terminal end as it does without the helper (capability `usual-end`): no
+# feature is added.
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "=0.59.0", default-features = false, features = [
   "Win32_Foundation",

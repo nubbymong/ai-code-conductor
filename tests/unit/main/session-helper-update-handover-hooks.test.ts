@@ -81,7 +81,7 @@ const CLAUDE_TAB = 'abcdef0123456789abcdee31'
 const PLAIN_TAB = 'abcdef0123456789abcdee32'
 const CONV = '019dd000-0001-7000-8000-00000000003a'
 const claudeSid = heldAgentSessionId(CLAUDE_TAB, 'claude')
-const ON_AGENTS = { atStartup: true, plain: false, agents: true }
+const ON = { atStartup: true }
 const SAVED = new Set([CLAUDE_TAB])
 const SIZE = { cols: 120, rows: 30 }
 const read = { hook_event_name: 'PreToolUse', tool_name: 'Read', tool_use_id: 'toolu_b1f_1' }
@@ -128,7 +128,7 @@ function makeManager(run: number, o: { serveMs?: number } = {}): SessionHelperMa
   return m
 }
 
-async function startedWith(m: SessionHelperManager, o = ON_AGENTS): Promise<SessionHelperManager> {
+async function startedWith(m: SessionHelperManager, o = ON): Promise<SessionHelperManager> {
   await m.start(o)
   await until(() => m.serviceState().state === 'ready', 'the helper to be ready')
   setSessionHelper(m)
@@ -272,7 +272,7 @@ describe('B1f: the hook events made after an update lets go of a kept Claude Cod
     expect(hc.ended).toBe(false)
   })
 
-  it('the update dialog\'s count names a session still kept for its restored tab not shown, as the update keeps it for its tab again; the agent sessions\' switch off, it is not named', async () => {
+  it('the update dialog\'s count names a session still kept for its restored tab not shown, as the update keeps it for its tab again', async () => {
     const { m1, claude, hc } = await runOne()
     await update(m1, [claude])
     exit(m1)
@@ -284,10 +284,6 @@ describe('B1f: the hook events made after an update lets go of a kept Claude Cod
     // reads what the update leaves running for a tab, not only this run's terminals.
     expect([...m2.tabsKeptThroughUpdate(new Set([CLAUDE_TAB, PLAIN_TAB]))]).toEqual([CLAUDE_TAB])
     expect([...m2.tabsKeptThroughUpdate(new Set([PLAIN_TAB]))]).toEqual([])
-    // With the switch off the next start would end it (keptAtStart): not counted.
-    m2.setRouting({ plain: false, agents: false })
-    expect([...m2.tabsKeptThroughUpdate(new Set([CLAUDE_TAB]))]).toEqual([])
-    m2.setRouting({ plain: false, agents: true })
     // The count let go of nothing: the update still does it, and its tab takes it over after.
     expect(detaches(hc)).toBe(1)
     await update(m2, [])
@@ -362,7 +358,7 @@ describe('B1f: the hook events made after an update lets go of a kept Claude Cod
   })
 
   it('pin: a plain terminal (no hook events) is let go of as before: closed with no term.detach, its holder kept for the next start', async () => {
-    const m1 = await startedWith(makeManager(1), { atStartup: true, plain: true, agents: false })
+    const m1 = await startedWith(makeManager(1), { atStartup: true })
     const plain = spawnPlainPty({ sessionId: PLAIN_TAB, plain: true }, SHELL, [], agentOpts())
     await until(() => [...helper.holders.values()].some((h) => !!h.attached), 'the plain terminal to attach')
     const hp = [...helper.holders.values()][0]
@@ -373,21 +369,6 @@ describe('B1f: the hook events made after an update lets go of a kept Claude Cod
     exit(m1)
     expect(detaches(hp)).toBe(0)
     expect(hp.ended).toBe(false)
-  })
-
-  it('pin: the agent sessions\' switch off: a Claude Code tab starts the usual way and an update lets go of nothing and sends no detach', async () => {
-    // Both switches off: the helper is not started, so it never reads ready.
-    const m1 = makeManager(1)
-    await m1.start({ atStartup: true, plain: false, agents: false })
-    setSessionHelper(m1)
-    const claude = spawnAgentPty({ sessionId: CLAUDE_TAB, kind: 'claude' }, SHELL, [], agentOpts())
-    await tick(50)
-    expect(ptySpawn).toHaveBeenCalledTimes(1)
-    m1.noteSavedTabs([{ id: CLAUDE_TAB, label: 'Claude' }])
-    expect(m1.releaseForUpdate(SAVED)).toBe(0)
-    await m1.endsForUpdate()
-    claude.kill()
-    expect(helper.holders.size).toBe(0)
   })
 
   it('pin: a normal quit (no update) ends every held agent session with term.end: nothing is let go of, detached or kept', async () => {

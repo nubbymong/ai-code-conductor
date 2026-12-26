@@ -27,9 +27,9 @@ describe('sidebar context menus — Quick Start + running lock', () => {
     act(() => root.render(React.createElement(ItemMenu, {
       label: 'Config',
       items: configMenu({
-        running: false, groups: [], sections: [],
+        running: false, groups: [],
         onStart: () => {}, onOpen: () => {}, onStartAnother: () => {}, onSelect: () => {}, onPin: () => {}, onEdit: () => {}, onDuplicate: () => {}, onDelete: () => {},
-        onMoveToGroup: () => {}, onNameGroup: () => {}, onCreateGroup: () => {}, onMoveToSection: () => {}, onNameSection: () => {}, onCreateSection: () => {}, onStopNaming: () => {},
+        onMoveToGroup: () => {}, onNameGroup: () => {}, onCreateGroup: () => {}, onStopNaming: () => {},
         ...over,
       } as any),
       at: { x: 0, y: 0, from: container },
