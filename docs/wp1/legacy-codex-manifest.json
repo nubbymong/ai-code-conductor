@@ -1,9 +1,9 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-26T20:25:37.013Z",
-  "head": "89ebbefb39464e4b034e5c15562cb88c6cd9a032",
-  "tree": "4950da0e69db793ef8fb4dd8e3da7d9fa366be02",
-  "scannedWorkingTree": false,
+  "generatedAt": "2026-12-26T22:31:29.355Z",
+  "head": "2e49054abf469c61eee147c2fe3034b7f52be980",
+  "tree": "1aad3a1d75f34b06d7d8f3513ad9b005cbd44551",
+  "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
     {
@@ -140,8 +140,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1474,
-  "pathDigest": "de18ac2041a746967dfced6f399275154bbc7336793409a9acc6f665a5627c5f",
+  "matchedPathCount": 1472,
+  "pathDigest": "a95b786628136622f0bcffb14b60d6629f10aa9ff29b781267f5aafc3a3b1002",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -206,7 +206,7 @@
       "predicates": [
         "P12"
       ],
-      "lineCount": 255
+      "lineCount": 253
     },
     {
       "path": "docs/ci-notes.md",
@@ -3457,7 +3457,7 @@
       "predicates": [
         "P11"
       ],
-      "lineCount": 4
+      "lineCount": 2
     },
     {
       "path": "src/renderer/components/settings/accounts/accounts-ui.tsx",
@@ -3719,7 +3719,7 @@
         "P10",
         "P11"
       ],
-      "lineCount": 120
+      "lineCount": 119
     },
     {
       "path": "src/renderer/providers/codex/mode.ts",
@@ -3762,23 +3762,8 @@
       "lineCount": 31
     },
     {
-      "path": "src/renderer/setup/UpdateFlow.tsx",
-      "predicates": [
-        "P11"
-      ],
-      "lineCount": 1
-    },
-    {
       "path": "src/renderer/setup/UpdatePicture.tsx",
       "predicates": [
-        "P11"
-      ],
-      "lineCount": 2
-    },
-    {
-      "path": "src/renderer/setup/finish-rows.ts",
-      "predicates": [
-        "P05",
         "P11"
       ],
       "lineCount": 2
@@ -10945,7 +10930,7 @@
         "P10",
         "P13"
       ],
-      "lineCount": 13
+      "lineCount": 25
     },
     {
       "path": "tests/unit/renderer/update-flow.test.tsx",
@@ -10953,7 +10938,7 @@
         "P05",
         "P13"
       ],
-      "lineCount": 8
+      "lineCount": 23
     },
     {
       "path": "tests/unit/renderer/update-from-beta41-saved-tabs.test.ts",
