@@ -5,8 +5,10 @@
  * of what changed.
  *
  * Its check makes its own pictures, packs them with pack.py and compares the
- * packs. It runs where Python has Pillow and numpy, at the versions of
- * scripts/guide-walks/requirements.txt in the workflow that installs them.
+ * packs. It runs here where Python has Pillow and numpy. CI's test jobs have
+ * neither, so the check runs in the packing job of guide-walks.yml, which
+ * installs them at the versions of scripts/guide-walks/requirements.txt, and by
+ * hand (python -B scripts/guide-walks/compare.py --self-test).
  */
 import { describe, it, expect } from 'vitest'
 import { execFileSync } from 'child_process'

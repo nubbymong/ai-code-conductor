@@ -323,6 +323,7 @@ jobs:
 
       - name: Check the ring of the sheets on a made-up picture
         run: python -B scripts/guide-walks/sheets.py --self-test
+      - run: python -B scripts/guide-walks/compare.py --self-test
 
       - name: Take the recordings
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
