@@ -25,6 +25,13 @@ describe('machines to set up', () => {
     expect(machineRows(sessions, configs, new Set(['dev@build.lan:22', 'dev@192.168.1.20:22', 'dev@there.lan:22']))).toEqual([])
   })
 
+  it('a saved config with no port is the machine at port 22, set up or not', () => {
+    const bare = [ssh('n', 'rack.lan', { sshConfig: { host: 'rack.lan', username: 'dev' } })]
+    const waiting = [{ id: 's1', label: 'One', configId: 'n' }]
+    expect(machineRows(waiting, bare, new Set()).map((r) => [r.target, r.port])).toEqual([['dev@rack.lan:22', 22]])
+    expect(machineRows(waiting, bare, new Set(['dev@rack.lan:22']))).toEqual([])
+  })
+
   it('a config with no session about to come back has no row', () => {
     expect(machineRows([], configs, new Set())).toEqual([])
   })
