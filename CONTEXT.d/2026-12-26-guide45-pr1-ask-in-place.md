@@ -14,12 +14,20 @@
 - What goes with a question: the question, the paragraphs of the app's guide
   that match its words (`shared/ask-material.ts`, at most 24,000 characters),
   the app's version, the system and the names of the assistants switched on. A
-  question that matches nothing is answered in the box with no run.
+  question that matches nothing is answered in the box with no run; a question
+  made of small words alone ("What is this?") gets the guide's opening topic.
 - One question at a time. A run ends at 60 seconds, or at once on Cancel, with
-  everything it started. No further run is started while four are unfinished.
+  everything it started, also while its launch is still being prepared. No
+  further run is started while four are unfinished.
+- A run that cannot start says why in the box: Not signed in, Limit reached,
+  Not installed, Update needed, that the assistant could not be started, or
+  that the sign-in needs your confirmation each time (with Open as a session to
+  confirm it, and no Try again).
 - From Codex 0.179.0 the text-only command line also switches off what put
   this computer's folder paths into the request. This applies to Sentinel's
-  Codex check too. Older releases keep their command line.
+  Codex check too. Older releases keep their command line. The three settings
+  are on the closed list of `-c` keys (ADR-049), and the Codex conformance case
+  runs a control without them.
 
 **What each program adds or still lists**, read by the conformance cases:
 
@@ -48,7 +56,8 @@ conformance job (`tests/integration/*-ask-in-place.test.ts`).
 - What is new: "Ask about the app from the sidebar and read the answer there."
 - Changed here already: the Ask Conductor paragraph of the app's knowledge
   that the new press made untrue, its two tips, its tour card and the README
-  line. The closed card looks as it did.
+  line; PRIVACY.md (a row for the answer in place) and the line in the tip that
+  lists network requests. The closed card looks as it did.
 
 **ADR-009 note.** New: two channels, `ask:answer` and `ask:cancel`, answered
 only for the app window's own main frame; the question is a string of at most
