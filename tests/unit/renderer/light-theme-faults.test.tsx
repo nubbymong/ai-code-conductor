@@ -11,7 +11,9 @@
  * which cannot be read on the light command row. They take the token of words
  * on the brand's pale wash (that pale blue in the dark theme, the brand's own
  * value in the light one), and this reads both themes' values out of styles.css
- * and computes the contrast of the words on the wash they sit on.
+ * and computes the contrast of the words on the wash they sit on. The chosen
+ * chip of the note window and "Add note" of the notes list are the same words
+ * on the same wash, and are held the same way.
  */
 import React from 'react'
 import fs from 'node:fs'
@@ -64,6 +66,7 @@ vi.mock('../../../src/renderer/components/WebviewButton', () => ({ default: () =
 const { default: CommandBar } = await import('../../../src/renderer/components/CommandBar')
 const { default: CommandDialog } = await import('../../../src/renderer/components/CommandDialog')
 const { default: NoteDialog } = await import('../../../src/renderer/components/NoteDialog')
+const { default: NotesTool } = await import('../../../src/renderer/components/command-bar/NotesTool')
 const { ConfirmCard } = await import('../../../src/renderer/components/command-bar/menus')
 const { scrim } = await import('../../../src/renderer/components/ui/Dialog')
 
@@ -199,5 +202,47 @@ describe('+ Add and its arrow can be read in both themes', () => {
     for (const part of ['command-add-button', 'command-add-caret']) {
       expect(colour(byTest(part)!.style.color, 0), part).toEqual(colour('#5cb0ff', 0))
     }
+  })
+})
+
+describe('the other blue words on the pale wash can be read in both themes', () => {
+  /** The words of `el` on its own wash, over the surface `under` is painted with. */
+  const ratioOf = (el: HTMLElement, under: HTMLElement, theme: 0 | 1): number =>
+    contrast(colour(el.style.color, theme), washOver(el.style.background, colour(under.style.background, theme), theme))
+  const themes = [['dark', 0], ['light', 1]] as const
+
+  it('the chosen chip of where a note shows', async () => {
+    await act(async () => { root.render(<NoteDialog configId="cfg" onSave={vi.fn()} onCancel={vi.fn()} />) })
+    const window_ = container.querySelector<HTMLElement>('[role="dialog"]')!
+    for (const id of ['note-scope-global', 'note-scope-config']) {
+      const chip = byTest(id)!
+      act(() => { chip.click() })
+      expect(chip.getAttribute('aria-checked'), id).toBe('true')
+      for (const [name, theme] of themes) {
+        const ratio = ratioOf(chip, window_, theme)
+        expect(ratio, `${name}, ${id}: ${chip.style.color} = ${ratio.toFixed(2)} to 1`).toBeGreaterThanOrEqual(4.5)
+      }
+      expect(colour(chip.style.color, 0), id).toEqual(colour('#5cb0ff', 0))
+    }
+  })
+
+  it('"Add note" in the notes list', async () => {
+    await act(async () => { root.render(<NotesTool configId="cfg" />) })
+    await act(async () => { byTest('notes-tool')!.click() })
+    const add = byTest('notes-add')!
+    const list = byTest('notes-popover')!
+    for (const [name, theme] of themes) {
+      const ratio = ratioOf(add, list, theme)
+      expect(ratio, `${name}: ${add.style.color} = ${ratio.toFixed(2)} to 1`).toBeGreaterThanOrEqual(4.5)
+    }
+    expect(colour(add.style.color, 0)).toEqual(colour('#5cb0ff', 0))
+  })
+
+  it('no file writes the pale blue itself: it is in the stylesheet\'s tokens', () => {
+    const written = (fs.readdirSync(RENDERER, { recursive: true }) as string[])
+      .map((f) => f.split(path.sep).join('/'))
+      .filter((f) => /\.(tsx?|css)$/.test(f) && f !== 'styles.css')
+      .filter((f) => /#5cb0ff/i.test(fs.readFileSync(path.join(RENDERER, f), 'utf8')))
+    expect(written, 'take var(--text-on-brand-wash)').toEqual([])
   })
 })
