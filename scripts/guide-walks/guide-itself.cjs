@@ -3,8 +3,8 @@
 // each draws pictures of its own, in that theme, not one colour, and no picture
 // of another; an entry still to come (types.ts STILL_TO_COME) draws none. The
 // pictures leave the document when the page is left and when it is closed, and
-// the page asks nothing of the network. Runs only on a GitHub-hosted Windows
-// runner.
+// the page asks nothing of the network, which counts only where the pictures it
+// does ask for were heard. Runs only on a GitHub-hosted Windows runner.
 //
 // The app is this checkout's own build, made with the pictures laid out
 // (unpack.cjs or fetch.cjs, then `npm run build`), run by Electron itself:
@@ -151,6 +151,9 @@ async function check(page, theme, packs, { guide = guideNames(), ms = LOOK_MS } 
   await press(page.locator('.tab[data-page="help"] [data-testid="page-tab-close"]'), 'Close on the guide\u2019s tab')
   await wait(drawsNothing(page), `the guide closed (${theme})`)
   await wait(async () => (await page.locator(test('guide-view')).count()) === 0 || 'its view is still there', `the guide closed (${theme})`)
+  // The pictures are files the page asks for. One that heard none of them was not listening, and cannot say
+  // that nothing else was asked.
+  if (!asked.some((u) => u.includes('guide-pictures/'))) throw new Error(`the guide (${theme}) heard no picture asked for, so nothing says what else it asked for`)
   const network = overNetwork(asked)
   if (network.length) throw new Error(`the guide (${theme}) asked the network for ${network.length} address(es), the first: ${network[0].split('?')[0]}`)
   return drew
