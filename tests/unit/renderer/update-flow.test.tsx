@@ -339,3 +339,56 @@ describe('a machine\'s set-up outlives its page', () => {
     await settle()
   })
 })
+
+describe('the name, the passphrase and Set up all', () => {
+  const at = (id: string, host: string) => ({ id, label: `${host} tests`, sessionType: 'ssh', sshConfig: { host, port: 22, username: 'dev', remotePath: '/w' } })
+  beforeEach(() => {
+    useSessionStore.setState({ sessions: [] })
+    useRemoteSignInStore.setState({ asks: [], claimed: [] })
+    useHostAccountsStore.setState({ loaded: true, available: true, machines: [] })
+  })
+
+  it('the name the field starts with is sent at a set-up where it was never touched', async () => {
+    world()
+    await open(due({ page: 'finish' }))
+    await click($('machine-set-up'))
+    expect(remote.rename).toHaveBeenCalledWith('m1', 'build')
+  })
+
+  it('Set up all says how many a press brings further and runs exactly those: one ready, one that did not answer; a password waits for the person', async () => {
+    useConfigStore.setState({ configs: [at('c1', 'build.lan'), at('c2', 'stage.lan'), at('c3', 'old.lan')] as never })
+    world()
+    const tried: string[] = []
+    remote.prepare.mockImplementation(async (id: string) => {
+      tried.push(id)
+      if (id === 'c2' && tried.filter((x) => x === 'c2').length === 1) return { ok: false, message: 'timed out', failure: { reach: 'silent' } }
+      if (id === 'c3') return { ok: false, message: 'refused', failure: { reach: 'sign-in', missed: 'password' } }
+      return { ok: true, token: `t-${id}` }
+    })
+    await open(due({ page: 'finish' }), [{ id: 's1', label: 'A', configId: 'c1' }, { id: 's2', label: 'B', configId: 'c2' }, { id: 's3', label: 'C', configId: 'c3' }])
+    await click(all('machine-set-up')[1])
+    await click(all('machine-set-up')[2])
+    expect(all('machine-row').map((r) => r.dataset.state)).toEqual(['ready', 'silent', 'password'])
+    expect($('finish-set-up-all')!.textContent).toBe('Set up both')
+    tried.length = 0
+    await click($('finish-set-up-all'))
+    expect(tried.sort()).toEqual(['c1', 'c2'])
+  })
+
+  it('a key that needs its passphrase is asked for as a passphrase, not as a password', async () => {
+    let done: (v: unknown) => void = () => {}
+    world()
+    remote.add.mockReturnValue(new Promise((res) => { done = res }))
+    await open(due({ page: 'finish' }))
+    await click($('machine-set-up'))
+    await act(async () => { useRemoteSignInStore.getState().add({ id: 'q2', machine: 'dev@build.lan:22', kind: 'passphrase', subject: '/k/id_ed25519', firstConnection: false, waitMs: 60_000, arrivedAt: Date.now() } as never) })
+    await settle()
+    expect($('machine-secret')!.getAttribute('aria-label')).toBe('Passphrase')
+    expect(text()).toContain('asks for the passphrase of the key /k/id_ed25519.')
+    expect(text()).not.toContain('Password for')
+    await click($('machine-set-up'))
+    expect($('machine-hint')!.textContent).toBe('Type the passphrase first.')
+    done({ ok: true, message: '', did: 'm1' })
+    await settle()
+  })
+})
