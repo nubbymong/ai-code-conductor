@@ -3,9 +3,10 @@
 // the folder there is, and the next start moves the first run's folder to it before anything opens a file
 // (first-run-folder.ts). One folder is chosen: the resources folder is the one inside it.
 import * as fs from 'fs'
+import * as os from 'os'
 import * as path from 'path'
 import { atomicWriteFileSync } from './atomic-write'
-import { folderUnusable, getDataDirectory, getDefaultDataDir, getResourcesDirectory, isDevOrE2eRun } from './data-paths'
+import { folderUnusable, getDataDirectory, getDefaultDataDir, getResourcesDirectory, isDevOrE2eRun, type SavedFolderNotUsed } from './data-paths'
 import { FIRST_RUN_MOVE_PENDING, newFolderRefusal } from './first-run-folder'
 import { newSetupUnderWay, type FirstSetupFolder, type FolderChoiceAnswer } from '../shared/first-setup'
 
@@ -90,4 +91,23 @@ export async function chooseSetupFolder(dir: string, ports: FirstSetupFolderPort
     return { ok: false, why: 'not-saved' }
   }
   return { ok: true, restart: true }
+}
+
+/** The computer's own name, without its domain; empty where the system gives none. */
+export function computerName(hostname: () => string = os.hostname): string {
+  try { return hostname().split('.')[0].trim() } catch { return '' }
+}
+
+/** Whether a folder a person typed is there and is a folder. */
+export async function folderThere(dir: string): Promise<boolean> {
+  if (folderUnusable(dir) !== null) return false
+  try { return (await fs.promises.stat(dir)).isDirectory() } catch { return false }
+}
+
+/** What the start says for saved folders it did not use (data-paths.ts savedFoldersNotUsed), or null. */
+export function startFolderLine(notUsed: readonly SavedFolderNotUsed[]): string | null {
+  if (notUsed.length === 0) return null
+  return notUsed
+    .map((n) => `The saved ${n.setting === 'DataDirectory' ? 'data' : 'resources'} folder cannot be used, so this one is used instead: ${n.using}`)
+    .join('\n')
 }

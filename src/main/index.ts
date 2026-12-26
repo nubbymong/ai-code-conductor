@@ -73,7 +73,7 @@ import { registerSetupHandlers, getResourcesDirectory, getDataDirectory, killCli
 // Direct from data-paths, not the handlers barrel: this runs at module scope
 // before app-ready, so it must not pull the IPC registration side of that module
 // in ahead of time.
-import { devSessionDataDir, onResourcesDirectoryChanged, dataFoldersUnreadable } from './data-paths'
+import { devSessionDataDir, onResourcesDirectoryChanged, dataFoldersUnreadable, savedFoldersNotUsed } from './data-paths'
 import { fullLocalAppData } from './dev-data-root'
 import { ensureHelpWorkspace } from './help-workspace'
 import { registerScreenshotHandlers } from './ipc/screenshot-handlers'
@@ -206,6 +206,7 @@ import { logNamesChanged, setLogNames } from './log-facts'
 import { accountAliasesOf } from './remote-helper/host-accounts'
 import { canonicaliseEmail } from '../shared/account-chip-color'
 import { APP_NAME } from '../shared/app-name'
+import { startFolderLine } from './first-setup-folder'
 import { stopAssistantRun, runSignInTerminal, stopSignInTerminals } from './assistant-run'
 
 // Install global error handlers that log to file
@@ -1011,6 +1012,13 @@ if (!gotTheLock) {
       logInfo(`[main] createWindow failed: ${err}`)
       closeSplashWindow()
       throw err
+    }
+    // A saved folder this start could not use: said once, with the folder used instead.
+    const folderLine = startFolderLine(savedFoldersNotUsed())
+    if (folderLine) {
+      mainWindow?.once('ready-to-show', () => {
+        if (mainWindow) void dialog.showMessageBox(mainWindow, { type: 'none', title: APP_NAME, message: folderLine }).catch(() => {})
+      })
     }
 
     const getWindow = () => mainWindow

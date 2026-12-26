@@ -7,7 +7,7 @@ import { join, parse } from 'node:path'
 
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: () => {}, logWarn: () => {}, logError: () => {}, logDebug: () => {} }))
 
-const { firstSetupFolder, chooseSetupFolder, realFolderPorts } = await import('../../../src/main/first-setup-folder')
+const { firstSetupFolder, chooseSetupFolder, realFolderPorts, computerName, folderThere, startFolderLine } = await import('../../../src/main/first-setup-folder')
 const { FIRST_RUN_MOVE_PENDING } = await import('../../../src/main/first-run-folder')
 type Ports = import('../../../src/main/first-setup-folder').FirstSetupFolderPorts
 
@@ -121,5 +121,38 @@ describe('a choice of folder', () => {
     const w = world()
     mkdirSync(w.note)
     expect(await chooseSetupFolder(join(w.root, 'chosen'), w.ports)).toEqual({ ok: false, why: 'not-saved' })
+  })
+})
+
+describe('the two reads of the setup', () => {
+  it("answers the computer's own name, without its domain", () => {
+    expect(computerName(() => 'studio-pc.example.test')).toBe('studio-pc')
+    expect(computerName(() => 'studio-pc')).toBe('studio-pc')
+    expect(computerName(() => { throw new Error('no name') })).toBe('')
+  })
+
+  it('answers whether a typed folder is there and is a folder, and nothing else', async () => {
+    const w = world()
+    writeFileSync(join(w.root, 'a-file'), 'x')
+    expect(await folderThere(w.from)).toBe(true)
+    for (const typed of [join(w.root, 'nothing'), join(w.root, 'a-file'), 'relative', '']) {
+      expect(await folderThere(typed), typed).toBe(false)
+    }
+  })
+})
+
+describe('the line at start for a saved folder that cannot be used', () => {
+  it('says which folder is used instead, for each of the two, and nothing when both were used', () => {
+    expect(startFolderLine([])).toBeNull()
+    expect(startFolderLine([{ setting: 'DataDirectory', using: '/home/u/data' }]))
+      .toBe('The saved data folder cannot be used, so this one is used instead: /home/u/data')
+    expect(startFolderLine([{ setting: 'DataDirectory', using: '/d' }, { setting: 'ResourcesDirectory', using: '/d/resources' }])!.split('\n'))
+      .toEqual(['The saved data folder cannot be used, so this one is used instead: /d', 'The saved resources folder cannot be used, so this one is used instead: /d/resources'])
+  })
+
+  it('is shown by the app at its start, in a box with no sound of its own', () => {
+    const index = readFileSync(join(__dirname, '..', '..', '..', 'src', 'main', 'index.ts'), 'utf8')
+    expect(index).toMatch(/startFolderLine\(savedFoldersNotUsed\(\)\)/)
+    expect(index).toMatch(/showMessageBox\(mainWindow, \{ type: 'none', title: APP_NAME, message: folderLine \}\)/)
   })
 })
