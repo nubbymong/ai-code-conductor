@@ -245,8 +245,8 @@
     },
     {
       "title": "Its accounts",
-      "says": "Open Accounts to see who is signed in on it.",
-      "words": "accounts signed in sign login machine",
+      "says": "Open Accounts to see who is signed in on it. Software lists the helper and each assistant found there.",
+      "words": "accounts signed in sign login machine software helper assistant version",
       "view": [
         "bar"
       ],
@@ -268,6 +268,10 @@
         {
           "file": "src/renderer/components/machines/BarParts.tsx",
           "testid": "machines-bar-accounts-list"
+        },
+        {
+          "file": "src/renderer/components/machines/Bars.tsx",
+          "testid": "machines-bar-software"
         }
       ]
     },
