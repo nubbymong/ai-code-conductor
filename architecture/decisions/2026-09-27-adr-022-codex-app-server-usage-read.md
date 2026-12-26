@@ -139,6 +139,40 @@ owner decision and a new ADR.
    reads `auth.json`. (ADR-023, 2026-10-01, adds the credits count to what is
    kept; nothing else in this bound changes.)
 
+## Amendment, 26 December 2026 (2.1.3-beta.45, #904): the read runs on a newer Codex
+
+**Decision.** Bounds 5 and 6 change in one point. The read is tried when
+discovery proved the CLI and the app may use its version
+(`codexCompatibilityAllowsUse`: `supported` or `too-new`), the rule the
+model list read has had since ADR-052. A `too-old` or `unknown` version is
+still never read. A read refused for the version is said once per start of the
+app in the app log, with no account and no figure.
+
+**Why.** Codex releases often, and an install ahead of the tested range is the
+normal case. Refusing it left an account with no session open on the figure it
+last had, for days.
+
+**What still guards it.** Everything else in bounds 1 to 4 and 8: a managed
+realm only, the realm held with its sign-in lock, the executable captured once
+and started only while discovery still names it at the same version, the
+version the helper reports itself, the caller's last word, one helper at a
+time, the deadlines, the constant argv, the three messages, and the strict
+reading of the answer. An answer of another shape marks that executable
+unsupported; an unknown method does the same; neither gives a figure.
+
+**Strict figures (bound 8).** A figure needs the share used and the window's
+length. A window of the account's own limit with no length the reader knows
+(absent, null, not a whole number of minutes above 0, or past its bound) makes
+the whole answer no reading: the account keeps the last one it had, with its
+age. It is never drawn under a guessed name. In a further limit that window
+alone is left out. A spend limit (`individualLimit`) is no figure of its own.
+
+**Tested range.** The newest tested Codex is now 0.180.0 (evidence:
+`docs/wp1/evidence/codex-tested-range-2026-11-19.md`). The messages the read
+sends and the parts it reads are the same on 0.177.1 and 0.180.0 (CI run
+51933306634 generated both schemas); the 0.180.0 excerpt is
+`tests/fixtures/codex/app-server/0.180.0/usage-schema.json`.
+
 ## Evidence
 
 The three messages were compared offline on 0.153.4 (the minimum), 0.155.1
