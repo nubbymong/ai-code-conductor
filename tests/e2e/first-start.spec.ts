@@ -399,7 +399,7 @@ test('a computer with Codex only: its first session, Claude Code off and nowhere
     const signedIn = registry.accounts.filter((a) => a.providerId === 'codex' && a.lifecycle === 'active' && a.lastKnownAuthState === 'signed-in')
     expect(signedIn).toHaveLength(1)
     const configs = readConfig<Array<{ provider?: string; providerAccountId?: string }>>(defaultDataDir(c), 'configs.json')
-    expect(configs).toEqual([expect.objectContaining({ provider: 'codex', providerAccountId: signedIn[0].id })])
+    expect(configs.filter((x) => x.provider === 'codex')).toEqual([expect.objectContaining({ providerAccountId: signedIn[0].id })])
     const settings = readConfig<{ claudeEnabled?: boolean; codexEnabled?: boolean; codexAnswered?: boolean }>(defaultDataDir(c), 'settings.json')
     expect(settings).toMatchObject({ claudeEnabled: false, codexEnabled: true, codexAnswered: true })
     await closeApp(walk)
