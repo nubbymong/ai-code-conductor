@@ -13,6 +13,8 @@ import type { UpdateDue } from '../../../src/renderer/setup/update-due'
 vi.mock('../../../src/renderer/utils/config-saver', () => ({ saveConfigNow: vi.fn(), saveConfigDebounced: vi.fn() }))
 const restart = vi.hoisted(() => vi.fn())
 vi.mock('../../../src/renderer/hooks/useRestartSession', () => ({ restartSessionNow: restart }))
+const switched = vi.hoisted(() => vi.fn(async () => ({ ok: true })))
+vi.mock('../../../src/renderer/onboarding/save-provider-choice', () => ({ switchAssistant: switched }))
 
 const CURRENT = '2.1.3-beta.45'
 const due = (over: Partial<UpdateDue> = {}): UpdateDue => ({ page: 'new', road: 'stable', seen: '2.1.2', again: false, ...over })
@@ -52,9 +54,10 @@ const open = async (d: UpdateDue = due(), sessions = SESSIONS) => {
 beforeEach(() => {
   onDone.mockReset()
   restart.mockReset()
+  switched.mockClear()
   useAppMetaStore.setState({ meta: {}, isLoaded: true })
   useConfigStore.setState({ configs: [SERVER] as never })
-  useSettingsStore.setState((s) => ({ settings: { ...s.settings, localMachineName: 'DESK', loggingConsentSeen: true } }))
+  useSettingsStore.setState((s) => ({ settings: { ...s.settings, localMachineName: 'DESK', loggingConsentSeen: true, codexAnswered: undefined, codexEnabled: undefined } }))
   useProviderAccountsStore.setState({ snapshot: null, loaded: false })
 })
 afterEach(unmount)
@@ -205,5 +208,33 @@ describe('the other rows', () => {
     await type($('finish-name'), 'Study')
     await click($('setup-next'))
     expect(useSettingsStore.getState().settings.localMachineName).toBe('Study')
+  })
+})
+
+// WP1.5, WP1.34: an update keeps what was working: an assistant nobody was ever asked about, that a saved config
+// uses, is switched on without a question, and one that was switched off on purpose stays off.
+describe('an assistant after an update (WP1.5, WP1.34)', () => {
+  const USED = [{ id: 'x1', label: 'Staging API', sessionType: 'local', provider: 'codex' }] as never
+
+  it('never answered for, and a saved config uses it: switched on once, with no question', async () => {
+    world()
+    useConfigStore.setState({ configs: USED })
+    await open(due(), [])
+    expect(switched.mock.calls).toEqual([['codex', true]])
+  })
+
+  it('switched off on purpose: it stays off', async () => {
+    world()
+    useConfigStore.setState({ configs: USED })
+    useSettingsStore.setState((s) => ({ settings: { ...s.settings, codexAnswered: true, codexEnabled: false } }))
+    await open(due(), [])
+    expect(switched).not.toHaveBeenCalled()
+  })
+
+  it('never answered for and used by nothing: left alone', async () => {
+    world()
+    useSettingsStore.setState((s) => ({ settings: { ...s.settings, codexAnswered: undefined, codexEnabled: undefined } }))
+    await open(due(), [])
+    expect(switched).not.toHaveBeenCalled()
   })
 })

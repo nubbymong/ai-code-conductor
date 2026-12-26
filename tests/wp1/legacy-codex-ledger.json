@@ -2,7 +2,7 @@
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "manifestPathDigest": "1e6d83546833c942c1cc983a927adf1a464fb6b84e95b97e214d23f27911ab70",
-  "manifestHead": "81f2c0036b92a42894a786754a79644554813d62",
+  "manifestHead": "3db642ca9247076bf29b42ce2a13774eb0e0ffa6",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -591,6 +591,31 @@
       "path": "tests/unit/renderer/training-screenshots-exist.test.ts",
       "disposition": "delete",
       "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.45 removed the old Feature Guide's pictures under src/renderer/assets/training, which only this test looked for; the page shows the recorded app, covered by tests/unit/renderer/guide-page.test.tsx"
+    },
+    {
+      "path": "tests/unit/renderer/boot-gate-onboarding.test.ts",
+      "disposition": "delete",
+      "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.45 replaced the old update pages, gates and modal with the two after-update pages; the boot chain that held the old pages is one update turn now, covered by tests/unit/renderer/boot-gates.test.ts"
+    },
+    {
+      "path": "tests/unit/renderer/onboarding-overflow.test.ts",
+      "disposition": "delete",
+      "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.45 replaced the old update pages, gates and modal with the two after-update pages; the frame whose overflow it pinned went with the old pages, covered by tests/unit/renderer/update-flow.test.tsx"
+    },
+    {
+      "path": "tests/unit/renderer/whats-new-exactly-once.test.ts",
+      "disposition": "delete",
+      "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.45 replaced the old update pages, gates and modal with the two after-update pages; what is new shows once for each version by the one rule, covered by tests/unit/renderer/update-due.test.ts"
+    },
+    {
+      "path": "tests/unit/renderer/whats-new-gate.test.ts",
+      "disposition": "delete",
+      "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.45 replaced the old update pages, gates and modal with the two after-update pages; the gate of the old notes is gone with the notes modal, covered by tests/unit/renderer/update-due.test.ts"
+    },
+    {
+      "path": "tests/unit/renderer/whats-new-range.test.tsx",
+      "disposition": "delete",
+      "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.45 replaced the old update pages, gates and modal with the two after-update pages; the range of entries a person sees is the one rule of the new page, covered by tests/unit/renderer/update-whats-new.test.tsx"
     }
   ],
   "entries": [
@@ -4628,9 +4653,11 @@
         "P14"
       ],
       "category": "OTHER",
-      "disposition": "delete",
-      "evidence": "2.1.3-beta.45 after an update: deleted with the old update pages, gates and modal, which What is new and Finish setting up replace (WP1.68); tests/unit/renderer/update-flow.test.tsx",
-      "note": "matched since 2.1.3-beta.25 plan phase 5 (was not matched); P14: a comment naming Codex as the provider whose accounts here carry no email"
+      "disposition": "replace",
+      "evidence": "2.1.3-beta.25 plan phase 5 (ADR-032 R4), the phase 4 leftover: a usage source that names the tab's account (RemoteAccountUsage.account, Codex's, whose accounts here carry no email) is matched by that id while this computer lists it; the email match is unchanged for every other source (WP1.68); tests/unit/main/statusline-helper-account.test.ts",
+      "note": "matched since 2.1.3-beta.25 plan phase 5 (was not matched); P14: a comment naming Codex as the provider whose accounts here carry no email",
+      "resolved": true,
+      "resolvedEvidence": "2.1.3-beta.40 split this file into src/main/session-signals/status-post.ts, helper-status.ts and status-file.ts, each function moved, the status post's without the old SSH path's terminal check; the match of a usage source that names the tab's account by its id is in helper-status.ts, whose comment no longer names Codex (WP1.68); tests/unit/main/statusline-helper-account.test.ts (\"bars for that account, though no account here has an email: the label is the host's read, the reading this computer's of that account\")"
     },
     {
       "path": "src/main/terminal-query-responder.ts",
@@ -4849,9 +4876,11 @@
         "P11"
       ],
       "category": "ACCOUNT",
-      "disposition": "delete",
-      "evidence": "2.1.3-beta.45 after an update: deleted with the old update pages, gates and modal, which What is new and Finish setting up replace (WP1.39, WP1.60, WP1.41, WP1.2); tests/unit/renderer/update-flow.test.tsx",
-      "note": ""
+      "disposition": "replace",
+      "evidence": "WP2 P3 usage track MP4 (owner decision 2026-09-27, docs/wp1/owner-decisions-2026-09-27.md; the approved canvas, Account usage option A, D2, D4, D5): the Account usage page lists each provider that is on in its own section; Codex's accounts come from the registry the renderer already holds and their allowance views from the provider-neutral usage stream (never a provider-specific channel); nothing of Codex is asked for until it is answered on and nothing of Claude Code while it is off (WP1.39, WP1.60 enable/disable); account-usage-panel-streaming.test.tsx; account-usage-panel.test.tsx; WP2 P3 usage track MP5 (owner decision 2026-09-27, docs/wp1/owner-decisions-2026-09-27.md; the approved canvas, usage footer option B, D2, D3): the next-reset re-render moved to a shared hook the footer uses too; account-usage-panel-streaming.test.tsx; WP2 P3 usage track MP4 review fixes: each provider loads on its own (a switch re-streams only that provider, Refresh both); an account the registry adds, or one whose sign-in changes, reads again alone; a window focus reloads quietly at most once a minute; Retry rows name their account; a failed Claude Code list keeps its heading without a count; section headings are headings and each bar names its bucket (WP1.39, WP1.60 enable/disable); account-usage-panel-streaming.test.tsx; account-usage-panel.test.tsx; WP2 P3 usage track MP6 review fixes: a window focus reloads Codex alone (Claude Code's closed accounts call a rate-limited endpoint and keep their cadence); a registry copy arriving while the stream runs reads nothing again (WP1.60 enable/disable); account-usage-panel-streaming.test.tsx; WP2 P3 usage track MP8 (owner decision 2026-09-27, docs/wp1/owner-decisions-2026-09-27.md, the scoped WP1.41 exception; ADR-022): the page closing stops its Codex stream in main (WP1.60 enable/disable); account-usage-panel-streaming.test.tsx; WP2 P3 usage track MP8 round 2 (VM walk and review fixes; the scoped WP1.41 exception; ADR-022): only opening the page, Refresh and a card's Retry ask for a fresh Codex read; the focus reload and a registry change show what is there (WP1.60 enable/disable); account-usage-panel-streaming.test.tsx; WP2 PR 3 P3.4: the D5 line moved to lib/claudeOff.ts (CLAUDE_OFF_ACCOUNTS_LINE) so the onboarding recap reads the same words; unchanged here (WP1.2); the onboarding recap left the app in 2.1.3-beta.45 with its test; WP2 PR 4 P4.11 (7ea29159): an open page's Updated line ages, on Claude's cards and Codex's alike (WP1.33); account-usage-panel-streaming.test.tsx; 2.1.3-beta.20 (the approved mockup v1): the page is one grid of every provider's cards with a provider filter (All, Claude Code, Codex) in place of the per-provider sections, sorted by 5h left, weekly left or name once the readings settle, in three bands; every card is drawn at once and animates its meters until its reading lands; a Codex card says what is left and offers Read usage again in its menu (WP1.39, WP1.60 enable/disable); tests/unit/renderer/account-usage-grid.test.ts; account-usage-panel.test.tsx; account-usage-panel-streaming.test.tsx; 2.1.3-beta.25: the page has no Refresh and reads what main holds; a Codex card says what is used, keeps Read usage again in its menu, and an open session on it puts it In use (WP1.39, WP1.60 enable/disable); account-usage-panel.test.tsx; account-usage-panel-streaming.test.tsx",
+      "note": "",
+      "resolved": true,
+      "resolvedEvidence": "2.1.3-beta.27: the Account usage page is deleted and the Accounts page replaces it (src/renderer/components/accounts/); its loading half moved unchanged into useAccountsPageData (main's held figures only, the quiet re-read while on screen, the Codex stream stopped on close, nothing of a provider that is off asked for), its cards became the ledger's lines; account-usage-panel.test.tsx and account-usage-panel-streaming.test.tsx were deleted with it, the second ported as tests/unit/renderer/accounts-page-data.test.tsx (WP1.39, WP1.60 enable/disable); tests/unit/renderer/accounts-page-data.test.tsx, tests/unit/renderer/accounts-page.test.tsx, tests/unit/renderer/accounts-usage-cell.test.tsx, tests/unit/renderer/accounts-ledger.test.ts"
     },
     {
       "path": "src/renderer/components/AccountsPanel.tsx",
@@ -4859,9 +4888,11 @@
         "P11"
       ],
       "category": "ACCOUNT",
-      "disposition": "delete",
-      "evidence": "2.1.3-beta.45 after an update: deleted with the old update pages, gates and modal, which What is new and Finish setting up replace (WP1.39, WP1.60, WP1.33); tests/unit/renderer/update-flow.test.tsx",
-      "note": "matches P11 only through the claudeCodeOn import; no legacy Codex code"
+      "disposition": "replace",
+      "evidence": "WP2 visual fixes (VM audit 2026-09-25): the Claude card offers \"Add an account\" when it lists none and no add while Claude Code is off (claudeCodeOn, from the Codex introduction's module, is the one test of Claude Code being on), and its notes use --text-muted (WP1.39, WP1.60 enable/disable); accounts-panel-claude-card.test.tsx (renamed in 2.1.3-beta.27 to tests/unit/renderer/settings-accounts-reviewer-off.test.tsx); WP2 final fixes (VM capture at 7a3245ba): an inactive account's email, \"setup incomplete\" and the primary and inactive chips use --text-muted, not --color-overlay0, which is not Codex code (WP1.33); tests/unit/renderer/token-contrast.test.ts; the account rename field draws the strong keyboard focus ring and its placeholder is --text-muted, which is not Codex code (WP1.33); tests/unit/renderer/settings-select-focus.test.ts; the colour swatches, Remove account and Add an account draw the strong focus ring in place of a faint one, a selected swatch shows its selection as a box-shadow so the ring is not overridden, and the swatches' focus ring sits outside that one so a focused selected swatch shows both, which is not Codex code (WP1.33); tests/unit/renderer/settings-select-focus.test.ts",
+      "note": "matches P11 only through the claudeCodeOn import; no legacy Codex code",
+      "resolved": true,
+      "resolvedEvidence": "2.1.3-beta.27: the Claude profile panel is deleted with Settings, Accounts' account rows; each ability of its rows has a home on the account's line on the Accounts page, tested before the row went: Edit opens the identity editor (the legacy editor while the account list is not available), the primary profile has no Make inactive or Remove, an unnamed profile shows its email once, the per-account isolation notice, Make active and Make inactive with the tabs a refusal names, Remove, the sign-in flow and SSO browser, claude.ai Sign in, Open my artifacts and Sign out (WP1.39, WP1.58); tests/unit/renderer/accounts-line-parity.test.tsx, tests/unit/renderer/accounts-row-actions.test.tsx, tests/unit/renderer/accounts-page.test.tsx, tests/unit/renderer/settings-accounts-reviewer-off.test.tsx"
     },
     {
       "path": "src/renderer/components/AgentCanvasPane.tsx",
@@ -4936,9 +4967,11 @@
         "P11"
       ],
       "category": "UI-ONLY",
-      "disposition": "delete",
-      "evidence": "2.1.3-beta.45 after an update: deleted with the old update pages, gates and modal, which What is new and Finish setting up replace (WP1.6); tests/unit/renderer/update-flow.test.tsx",
-      "note": ""
+      "disposition": "replace",
+      "evidence": "WP2 final fixes: the page mounts the Claude review card beside the Codex one and names Claude review among the tools a stopped server takes down (WP1.6); conductor-mcp-page.test.ts, codex-review-sub-tool.test.ts (both deleted in 2.1.3-beta.38 with the page; their cases moved to tests/unit/renderer/agent-tools-page.test.tsx and tests/unit/renderer/code-review-tools.test.tsx); the header reads \"Running on port <n>\" (WP2 final fixes, VM capture at 38cbc9d7); conductor-mcp-page.test.ts",
+      "note": "",
+      "resolved": true,
+      "resolvedEvidence": "2.1.3-beta.38, the approved Agent tools page (WP1.6): the work landed; the Conductor MCP page is deleted and the Agent tools page replaces it (src/renderer/components/AgentToolsPage.tsx, which names no Codex): a spanner, one master switch and three rows, Vision, Agent Canvas and Code review, each with the machines whose sessions use it now; Code review ends in the Codex review and Claude review switches, each by the rule main offers its tool on; the five cards, the port line and the list of tools a stopped server takes down went with the page, and its no Sentinel badge case moved with it; tests/unit/renderer/agent-tools-page.test.tsx; since 2.1.3-beta.39 (AGT39 PR 2) the page is one tray, Vision, Agent Canvas (Always on), Codex review and Claude review, with Host screenshots as a fifth row until 2.1.3-beta.40 deleted it with the old SSH path (\"four rows in order: Vision, Agent Canvas, the two review tools; each name is visible text\"), a review switch that cannot run is the page's own row (tests/unit/renderer/agent-tools-page.test.tsx (\"a review that cannot run\")), by the rule in tests/unit/renderer/code-review-tools.test.tsx (\"every state a switch can be blocked in has a reason from the list, and a live one has none\")"
     },
     {
       "path": "src/renderer/components/FeatureGuidePage.tsx",
@@ -5099,9 +5132,11 @@
         "P11"
       ],
       "category": "UI-ONLY",
-      "disposition": "delete",
-      "evidence": "2.1.3-beta.45 after an update: deleted with the old update pages, gates and modal, which What is new and Finish setting up replace (WP1.2, WP1.3); tests/unit/renderer/update-flow.test.tsx",
-      "note": "session surface (runtime work package); provider conditionals here are outside the WP1 core/shared AST rule scope"
+      "disposition": "replace",
+      "evidence": "WP2 upgrade walk: the resume prompt restores every saved session as before, names whose conversations stay resumable by provider (Claude, Codex, or both) instead of Claude alone, and wears the launch surfaces' own tag on a session whose provider cannot launch now, which reopens as Not started (WP1.2, WP1.3); tests/unit/renderer/resume-window.test.tsx, tests/unit/renderer/app-lifecycle-wiring.test.ts",
+      "note": "session surface (runtime work package); provider conditionals here are outside the WP1 core/shared AST rule scope",
+      "resolved": true,
+      "resolvedEvidence": "2.1.3-beta.43 (#825, WP1.3): the corner card is deleted and ResumeWindow.tsx stands in its place; a saved session whose provider cannot launch now wears the launch rule's own tag on its chip and reopens as Not started, with no list of providers in the window; tests/unit/renderer/resume-window.test.tsx"
     },
     {
       "path": "src/renderer/components/SessionDialog.tsx",
@@ -5112,9 +5147,14 @@
         "P11"
       ],
       "category": "LAUNCH",
-      "disposition": "delete",
-      "evidence": "2.1.3-beta.45 after an update: deleted with the old update pages, gates and modal, which What is new and Finish setting up replace (WP1.38, WP1.42, WP1.2, WP1.6); tests/unit/renderer/update-flow.test.tsx",
-      "note": "Codex sessions choose a provider account from the Accounts snapshot; each provider's on/off is read from its saved switch (settings.claudeEnabled, settings.codexEnabled); codexOptions form unchanged"
+      "disposition": "replace",
+      "evidence": "session-dialog-tokens.test.tsx (deleted with the session dialog in 2.1.3-beta.39; its cases moved to tests/unit/renderer/config-editor-carried.test.tsx, tests/unit/renderer/config-editor-top.test.tsx) adapted (WP1.38); WP2 commit 6c: the Codex account picker, its choice saved as the config's providerAccountId (WP1.38, WP1.42); tests/unit/renderer/session-dialog-codex-account.test.tsx; WP2 commit 6e review fix: the Claude Code choice is disabled with the reason while Claude Code is off, and a new config starts on a provider that is on (WP1.2); tests/unit/renderer/claude-off-launch.test.tsx; WP2 commit 6f: a new config can open on the Codex card (initialProvider), for the Codex introduction's \"Start a Codex session\" (WP1.2); the introduction left the app in 2.1.3-beta.45, and its test with it; WP2 commit 6g: the Codex-off note is the launch reason naming Settings, Accounts, and the Codex fields link only to Settings, Accounts (WP1.6); tests/unit/renderer/session-dialog-codex-account.test.tsx; WP2 PR 3 P3.4 follow-up (row 14): with Claude Code off the SSH Persistent card is disabled for Terminal only, with the reason under the cards, as it is for Codex (a terminal-only session launches no Claude then, so nothing would persist) (WP1.2); tests/unit/renderer/claude-off-launch.test.tsx; WP2 PR 3 P3.8 (rows 39, 40): the Codex model and effort, as Claude's: an edit reopens what is stored (Default: nothing saved), an effort the model cannot run is dropped on load and on save (WP1.68); session-dialog-codex-model.test.tsx (deleted with the session dialog in 2.1.3-beta.39; its cases moved to tests/unit/renderer/config-editor-carried.test.tsx, tests/unit/renderer/config-editor-save.test.tsx, tests/unit/renderer/config-editor-groups.test.tsx, tests/unit/renderer/codex-models.test.ts); WP2 PR 3 P3.8 round 1 (rows 39, 40): a new Codex config starts as a new Claude config does (the first model, Default effort) (WP1.68); session-dialog-codex-model.test.tsx (deleted with the session dialog in 2.1.3-beta.39; its cases moved to tests/unit/renderer/config-editor-carried.test.tsx, tests/unit/renderer/config-editor-save.test.tsx, tests/unit/renderer/config-editor-groups.test.tsx, tests/unit/renderer/codex-models.test.ts); WP2 PR 3 P3.11 (row 62, extra CLI arguments; parity) (WP1.68): the one Extra CLI arguments field in the Codex section, saved as codexOptions.extraArgs; session-dialog-codex-extra-args.test.tsx (deleted with the session dialog in 2.1.3-beta.39; its cases moved to tests/unit/renderer/config-editor-carried.test.tsx, tests/unit/renderer/config-editor-groups.test.tsx, tests/unit/shared/extra-args.test.ts); WP2 PR 3 P3.11 round 1 (ADR-009 pass 1, spec and quality findings) (WP1.68): the Extra CLI arguments field says why a value is refused under it and Save waits, for either assistant; session-dialog-codex-extra-args.test.tsx (deleted with the session dialog in 2.1.3-beta.39; its cases moved to tests/unit/renderer/config-editor-carried.test.tsx, tests/unit/renderer/config-editor-groups.test.tsx, tests/unit/shared/extra-args.test.ts); WP2 PR 3 P3.12 (rows 31, 32, 65; logs and GitHub context; parity) (WP1.68): the one Index conversation logs field in both sections, Codex's saved as codexOptions.loggingEnabled; session-dialog-codex-logging.test.tsx (deleted with the session dialog in 2.1.3-beta.39; its cases moved to tests/unit/renderer/config-editor-groups.test.tsx, tests/unit/renderer/config-editor-carried.test.tsx); WP2 PR 3 fixer 9 (gate 3, quality item 7, row 62): the refused-value message is tied to the input (aria-invalid, aria-describedby) with no live region, the footer's status line the one announcer; a Claude Code config opened with a refused saved value holds Save (WP1.68); session-dialog-codex-extra-args.test.tsx (deleted with the session dialog in 2.1.3-beta.39; its cases moved to tests/unit/renderer/config-editor-carried.test.tsx, tests/unit/renderer/config-editor-groups.test.tsx, tests/unit/shared/extra-args.test.ts); WP2 PR 3 fixer 10 (gate 3 quality nit 1, row 62): the Extra CLI arguments label names its input (htmlFor, and an id from the help key) (WP1.68); session-dialog-codex-extra-args.test.tsx (deleted with the session dialog in 2.1.3-beta.39; its cases moved to tests/unit/renderer/config-editor-carried.test.tsx, tests/unit/renderer/config-editor-groups.test.tsx, tests/unit/shared/extra-args.test.ts)",
+      "note": "Codex sessions choose a provider account from the Accounts snapshot; each provider's on/off is read from its saved switch (settings.claudeEnabled, settings.codexEnabled); codexOptions form unchanged",
+      "adaptsTests": [
+        "tests/unit/renderer/session-dialog-tokens.test.tsx"
+      ],
+      "resolved": true,
+      "resolvedEvidence": "2.1.3-beta.39, the approved config editor (WP1.68): the work landed; the session dialog is deleted and the config editor replaces it (src/renderer/components/ConfigEditor.tsx, ADR-056); its second-harness rows (account, launch confirmation, model, effort, permissions, extra arguments, logs, folder, machine) are rows of the editor; tests/unit/renderer/config-editor-account.test.tsx, tests/unit/renderer/config-editor-carried.test.tsx, tests/unit/renderer/config-editor-groups.test.tsx"
     },
     {
       "path": "src/renderer/components/SessionDialog/CodexFormFields.tsx",
@@ -5124,9 +5164,11 @@
         "P11"
       ],
       "category": "LAUNCH",
-      "disposition": "delete",
-      "evidence": "2.1.3-beta.45 after an update: deleted with the old update pages, gates and modal, which What is new and Finish setting up replace (WP1.41, WP1.7, WP1.68); tests/unit/renderer/update-flow.test.tsx",
-      "note": "the CLI-missing and too-old notes come from main's discovery in the Accounts snapshot (providerAccountsStore, utils/launchAccount.ts) instead of codexAccountStore"
+      "disposition": "replace",
+      "evidence": "session-dialog-tokens.test.tsx (deleted with the session dialog in 2.1.3-beta.39; its cases moved to tests/unit/renderer/config-editor-carried.test.tsx, tests/unit/renderer/config-editor-top.test.tsx) adapted (WP1.41); WP2 commit 6g: the CLI-missing banner reads main's discovery from the Accounts snapshot instead of codexAccountStore and links to Settings, Accounts (WP1.7); tests/unit/renderer/session-dialog-codex-account.test.tsx; WP2 commit 6g round 1: the banner appears in an open dialog once start-up discovery says the CLI is missing (WP1.7); tests/unit/renderer/session-dialog-codex-account.test.tsx; WP2 reconfirm (owner decision 2026-09-26): while Codex is not set up the field says so, its words opening Accounts, instead of the missing-account notice (WP1.7); tests/unit/renderer/update-flow.test.tsx; WP2 PR 3 P3.8 (rows 39, 40): the Model and Reasoning effort fields list the registry's Codex models (Default first) and Codex's levels per model, unsupported ones disabled, a model change dropping an effort it cannot run (WP1.68); session-dialog-codex-model.test.tsx (deleted with the session dialog in 2.1.3-beta.39; its cases moved to tests/unit/renderer/config-editor-carried.test.tsx, tests/unit/renderer/config-editor-save.test.tsx, tests/unit/renderer/config-editor-groups.test.tsx, tests/unit/renderer/codex-models.test.ts); WP2 PR 3 P3.8 round 1 (row 69): a Plan mode permissions choice (WP1.68); session-dialog-codex-model.test.tsx (deleted with the session dialog in 2.1.3-beta.39; its cases moved to tests/unit/renderer/config-editor-carried.test.tsx, tests/unit/renderer/config-editor-save.test.tsx, tests/unit/renderer/config-editor-groups.test.tsx, tests/unit/renderer/codex-models.test.ts); WP2 PR 3 P3.8 round 2 (row 69): Plan mode says it starts read-only (WP1.68); session-dialog-codex-model.test.tsx (deleted with the session dialog in 2.1.3-beta.39; its cases moved to tests/unit/renderer/config-editor-carried.test.tsx, tests/unit/renderer/config-editor-save.test.tsx, tests/unit/renderer/config-editor-groups.test.tsx, tests/unit/renderer/codex-models.test.ts)",
+      "note": "the CLI-missing and too-old notes come from main's discovery in the Accounts snapshot (providerAccountsStore, utils/launchAccount.ts) instead of codexAccountStore",
+      "resolved": true,
+      "resolvedEvidence": "2.1.3-beta.39, the approved config editor (WP1.68): the work landed; the second harness's form fields are that harness's own config-form member and the editor's account, model, effort and permission rows; the file is deleted; tests/unit/renderer/config-editor-account.test.tsx, tests/unit/renderer/config-editor-carried.test.tsx"
     },
     {
       "path": "src/renderer/components/SessionDialog/ProviderSegmentedControl.tsx",
@@ -5134,9 +5176,11 @@
         "P11"
       ],
       "category": "UI-ONLY",
-      "disposition": "delete",
-      "evidence": "2.1.3-beta.45 after an update: deleted with the old update pages, gates and modal, which What is new and Finish setting up replace (WP1.6, WP1.21); tests/unit/renderer/update-flow.test.tsx",
-      "note": "re-dispositioned in WP2 commit 6g (was retain); the component has no production consumer (the session dialog draws its own provider cards)"
+      "disposition": "replace",
+      "evidence": "WP2 commit 6g: its Codex-off copy names Settings, Accounts instead of the retired Codex tab (WP1.6); no pointer to the retired tab anywhere in src, pinned by the source sweep in tests/unit/renderer/settings-codex-tab-retired.test.tsx; WP2 PR 4 P4.11 (4bf3d0ac): the Codex chip's Beta pill is gone (row 54) (WP1.21); provider-segmented-control.test.tsx (deleted with the session dialog in 2.1.3-beta.39; its cases moved to tests/unit/renderer/config-editor-top.test.tsx, tests/unit/renderer/config-editor-carried.test.tsx)",
+      "note": "re-dispositioned in WP2 commit 6g (was retain); the component has no production consumer (the session dialog draws its own provider cards)",
+      "resolved": true,
+      "resolvedEvidence": "2.1.3-beta.39, the approved config editor (WP1.21): the work landed; the component is deleted with the session dialog; the editor's harness tabs take its place; tests/unit/renderer/config-editor-top.test.tsx, tests/unit/renderer/config-editor-carried.test.tsx"
     },
     {
       "path": "src/renderer/components/SessionHeader.tsx",
@@ -5353,9 +5397,11 @@
         "P11"
       ],
       "category": "REVIEW-MCP",
-      "disposition": "delete",
-      "evidence": "2.1.3-beta.45 after an update: deleted with the old update pages, gates and modal, which What is new and Finish setting up replace (WP1.6); tests/unit/renderer/update-flow.test.tsx",
-      "note": "created by WP2; re-dispositioned in 2.1.3-beta.38 (was added): the card is deleted and replaced by the Code review row's Claude review switch, so the row takes the replace terminal state"
+      "disposition": "replace",
+      "evidence": "WP2 final fixes: the Conductor MCP page's Claude review card, offered to local Codex sessions, with the state main offers claude_review on and why not (WP1.6); codex-review-sub-tool.test.ts, conductor-mcp-page.test.ts (both deleted in 2.1.3-beta.38 with the card; their cases moved to tests/unit/renderer/code-review-tools.test.tsx and tests/unit/renderer/agent-tools-page.test.tsx)",
+      "note": "created by WP2; re-dispositioned in 2.1.3-beta.38 (was added): the card is deleted and replaced by the Code review row's Claude review switch, so the row takes the replace terminal state",
+      "resolved": true,
+      "resolvedEvidence": "2.1.3-beta.38, the approved Agent tools page (WP1.6): the work landed; the Claude review card is deleted and the page's Claude review switch replaces it (since 2.1.3-beta.39 a row of its own, built in src/renderer/components/AgentToolsPage.tsx from REVIEW_TOOL_ROWS and reviewToolView in src/renderer/components/settings/CodeReviewTools.tsx; ReviewSwitches is deleted): live while main would offer claude_review to a Codex session, else disabled and reading off with a short reason word and the reason as its title, by reviewToolView; tests/unit/renderer/agent-tools-page.test.tsx (\"a review that cannot run\"), tests/unit/renderer/code-review-tools.test.tsx (\"every state a switch can be blocked in has a reason from the list, and a live one has none\")"
     },
     {
       "path": "src/renderer/components/conductor-mcp/CodexReviewSubTool.tsx",
@@ -5364,9 +5410,11 @@
         "P11"
       ],
       "category": "REVIEW-MCP",
-      "disposition": "delete",
-      "evidence": "2.1.3-beta.45 after an update: deleted with the old update pages, gates and modal, which What is new and Finish setting up replace (WP1.6); tests/unit/renderer/update-flow.test.tsx",
-      "note": "re-dispositioned in WP2 commit 6g (was retain); a live status card built on ReviewSubToolCard.tsx"
+      "disposition": "replace",
+      "evidence": "WP2 commit 6g: the card says Codex review runs while Codex is on (Settings, Accounts) and Codex review is on (Settings, General, Built-in Tools) (WP1.6); tests/unit/renderer/settings-codex-tab-retired.test.tsx; WP2 final fixes: the card shows whether main offers codex_review now, by the conditions main asks (the built-in tools and the Codex review switch on, Codex on, a Codex account that can review), and why not, never a fixed Available (WP1.6); codex-review-sub-tool.test.ts (deleted in 2.1.3-beta.38 with the card; its live-rule cases moved to tests/unit/renderer/code-review-tools.test.tsx)",
+      "note": "re-dispositioned in WP2 commit 6g (was retain); a live status card built on ReviewSubToolCard.tsx",
+      "resolved": true,
+      "resolvedEvidence": "2.1.3-beta.38, the approved Agent tools page (WP1.6): the work landed; the Codex review card is deleted and the page's Codex review switch replaces it (since 2.1.3-beta.39 a row of its own, built in src/renderer/components/AgentToolsPage.tsx from REVIEW_TOOL_ROWS and reviewToolView in src/renderer/components/settings/CodeReviewTools.tsx; ReviewSwitches is deleted): live while main would offer codex_review (the built-in tools and the Codex review switch on, Codex on, a Codex account that can review), else disabled and reading off with a short reason word and the reason as its title, by reviewToolView; tests/unit/renderer/agent-tools-page.test.tsx (\"a review that cannot run\"), tests/unit/renderer/code-review-tools.test.tsx (\"every state a switch can be blocked in has a reason from the list, and a live one has none\")"
     },
     {
       "path": "src/renderer/components/conductor-mcp/ReviewSubToolCard.tsx",
@@ -5375,9 +5423,11 @@
         "P11"
       ],
       "category": "REVIEW-MCP",
-      "disposition": "delete",
-      "evidence": "2.1.3-beta.45 after an update: deleted with the old update pages, gates and modal, which What is new and Finish setting up replace (WP1.6); tests/unit/renderer/update-flow.test.tsx",
-      "note": "created by WP2; its P05 hit was the codexEnabled field of the settings it read; re-dispositioned in 2.1.3-beta.38 (was added): the card and reviewSubToolState are deleted and replaced, so the row takes the replace terminal state"
+      "disposition": "replace",
+      "evidence": "WP2 final fixes: reviewSubToolState, whether main offers a review tool now by the conditions main's createServer asks (offeredReviewTool), and the card both review cards share (WP1.6); codex-review-sub-tool.test.ts (deleted in 2.1.3-beta.38 with the card; its reviewSubToolState cases moved to tests/unit/renderer/code-review-tools.test.tsx)",
+      "note": "created by WP2; its P05 hit was the codexEnabled field of the settings it read; re-dispositioned in 2.1.3-beta.38 (was added): the card and reviewSubToolState are deleted and replaced, so the row takes the replace terminal state",
+      "resolved": true,
+      "resolvedEvidence": "2.1.3-beta.38, the approved Agent tools page (WP1.6): the work landed; the shared review card and reviewSubToolState are deleted; whether a review switch on the page can be on is reviewToolView's answer (src/renderer/components/settings/CodeReviewTools.tsx; since 2.1.3-beta.39 the page is its only caller and the Settings switches are gone), and the reviewSubToolState cases moved to tests/unit/renderer/code-review-tools.test.tsx (since 2.1.3-beta.39 the rule's cases, \"reviewToolView: off and cannot run\" and \"every state a switch can be blocked in has a reason from the list, and a live one has none\", with the page's side in tests/unit/renderer/agent-tools-page.test.tsx (\"a review that cannot run\"))"
     },
     {
       "path": "src/renderer/components/github/config/HooksGatewaySection.tsx",
@@ -5923,40 +5973,6 @@
       "note": "session/logs/sidebar surface (runtime work package); provider conditionals here are outside the WP1 core/shared AST rule scope"
     },
     {
-      "path": "src/renderer/onboarding/CodexReconfirmPage.tsx",
-      "predicates": [
-        "P01",
-        "P11"
-      ],
-      "category": "SETUP",
-      "disposition": "delete",
-      "evidence": "2.1.3-beta.45 after an update: deleted with the old update pages, gates and modal, which What is new and Finish setting up replace (WP1.34, WP1.60, WP1.21); tests/unit/renderer/update-flow.test.tsx",
-      "note": "approved mockup .ccc-canvas/upgrade-codex-confirm.html, screen 1; the Codex mark is the app's ProviderMark"
-    },
-    {
-      "path": "src/renderer/onboarding/CodexReplacePage.tsx",
-      "predicates": [
-        "P01",
-        "P11"
-      ],
-      "category": "SETUP",
-      "disposition": "delete",
-      "evidence": "2.1.3-beta.45 after an update: deleted with the old update pages, gates and modal, which What is new and Finish setting up replace (WP1.34, WP1.60); tests/unit/renderer/update-flow.test.tsx",
-      "note": "shown once; moving a session or config off that sign-in is the launch confirmation's offer (LaunchAckConfirm)"
-    },
-    {
-      "path": "src/renderer/onboarding/CodexSetupStep.tsx",
-      "predicates": [
-        "P01",
-        "P04",
-        "P11"
-      ],
-      "category": "SETUP",
-      "disposition": "delete",
-      "evidence": "2.1.3-beta.45 after an update: deleted with the old update pages, gates and modal, which What is new and Finish setting up replace (WP1.2, WP1.18, WP1.43, WP1.17); tests/unit/renderer/update-flow.test.tsx",
-      "note": "replaces the legacy Codex onboarding pages in the flow"
-    },
-    {
       "path": "src/renderer/onboarding/CodexSignInStep.tsx",
       "predicates": [
         "P01",
@@ -6044,29 +6060,6 @@
       "note": ""
     },
     {
-      "path": "src/renderer/onboarding/codex-reconfirm-gate.ts",
-      "predicates": [
-        "P01",
-        "P05",
-        "P11"
-      ],
-      "category": "SETUP",
-      "disposition": "delete",
-      "evidence": "2.1.3-beta.45 after an update: deleted with the old update pages, gates and modal, which What is new and Finish setting up replace (WP1.34, WP1.60); tests/unit/renderer/update-flow.test.tsx",
-      "note": ""
-    },
-    {
-      "path": "src/renderer/onboarding/codex-replace-gate.ts",
-      "predicates": [
-        "P01",
-        "P11"
-      ],
-      "category": "SETUP",
-      "disposition": "delete",
-      "evidence": "2.1.3-beta.45 after an update: deleted with the old update pages, gates and modal, which What is new and Finish setting up replace (WP1.34, WP1.60); tests/unit/renderer/update-flow.test.tsx",
-      "note": ""
-    },
-    {
       "path": "src/renderer/onboarding/gate.ts",
       "predicates": [
         "P11"
@@ -6075,16 +6068,6 @@
       "disposition": "delete",
       "evidence": "2.1.3-beta.45 one short setup: deleted with the old setup, whose pages the one short setup replaces (WP1.1, WP1.33); tests/unit/renderer/setup-flow.test.tsx",
       "note": "existing gate adapted; Codex named in a comment"
-    },
-    {
-      "path": "src/renderer/onboarding/harness-run.ts",
-      "predicates": [
-        "P11"
-      ],
-      "category": "SETUP",
-      "disposition": "delete",
-      "evidence": "2.1.3-beta.45 after an update: deleted with the old update pages, gates and modal, which What is new and Finish setting up replace (WP1.34); tests/unit/renderer/update-flow.test.tsx",
-      "note": "names Codex only for its one sign-in page"
     },
     {
       "path": "src/renderer/onboarding/onboarding.css",
@@ -6571,9 +6554,11 @@
         "P11"
       ],
       "category": "UI-ONLY",
-      "disposition": "delete",
-      "evidence": "2.1.3-beta.45 after an update: deleted with the old update pages, gates and modal, which What is new and Finish setting up replace (WP1.68); tests/unit/renderer/update-flow.test.tsx",
-      "note": "P05 gone since 2.1.3-beta.18 section 4; P11: the composer route's names and comments"
+      "disposition": "replace",
+      "evidence": "2.1.3-beta.17 section C6: sendImageToCodexSession asks main's image door to paste a saved image into a Codex session on this computer as Codex's own paste; main's not-taken gets today's line by the Codex typing rule (sendImagePathToCodex); not-taken with left gets the image-at-prompt note and nothing typed; sendImageToSession hands a local Codex session there (WP1.68); image-transfer-codex.test.ts (deleted in 2.1.3-beta.22 with the path route); 2.1.3-beta.18 section 4: the provider comparison is gone; every local session goes through main's image door and its image line (WP1.68); image-transfer-line.test.ts (deleted in 2.1.3-beta.22 with the path route); 2.1.3-beta.22: both routes went with the path route, and the old SSH path's fetch request that stays is held by image-transfer-fetch-request.test.ts (deleted in 2.1.3-beta.40 with the old SSH path) (WP1.68); 2.1.3-beta.22 (ADR-032): recheck after review round 1: the one-line wrapper that held the deleted helper-tab branch folded into sendFetchRequestFor, one write as before, and its test renamed for what it holds (WP1.68); image-transfer-fetch-request.test.ts; 2.1.3-beta.40: the file is deleted with the old SSH path (WP1.68); tests/unit/main/path-route-deleted.test.ts",
+      "note": "P05 gone since 2.1.3-beta.18 section 4; P11: the composer route's names and comments",
+      "resolved": true,
+      "resolvedEvidence": "2.1.3-beta.22 (ADR-032): the path route's image lines (the Codex composer line and Claude Code's typed line), its saved-file flow and the plain terminal's typed path were deleted; the file keeps only the old SSH path's fetch request, names no Codex and compares no provider (WP1.68); image-transfer-fetch-request.test.ts (deleted in 2.1.3-beta.40 with the old SSH path), tests/unit/main/path-route-deleted.test.ts; 2.1.3-beta.40: the fetch request and this file are deleted with the old SSH path; tests/unit/main/path-route-deleted.test.ts holds that the file is gone"
     },
     {
       "path": "src/renderer/utils/launchAccount.ts",
@@ -7347,9 +7332,11 @@
         "P13"
       ],
       "category": "TEST",
-      "disposition": "delete",
-      "evidence": "2.1.3-beta.45 after an update: deleted with the old update pages, gates and modal, which What is new and Finish setting up replace (WP1.58, WP1.2); tests/unit/renderer/update-flow.test.tsx",
-      "note": "P05: the seed writes codexEnabled (with codexAnswered), as tests/e2e/codex-session-creation.spec.ts does"
+      "disposition": "replace",
+      "evidence": "WP1.58: two copy assertions follow the session dialog's Codex notes, now \"Codex can't run over SSH in this release\" and \"Codex runs on this computer only\" (WP2 commit 6c; WP1.2); the instance now seeds Codex on and answered (an unanswered Codex greys the Codex card, owner decision U1 2026-09-26), and the Codex x SSH case first checks the card is offered, so SSH is what greys it; every case otherwise unchanged; adapted in place: session-dialog-permutations.spec.ts (deleted with the session dialog in 2.1.3-beta.39; its cases moved to tests/e2e/config-editor.spec.ts, tests/unit/renderer/config-editor-spec-flows.test.tsx)",
+      "note": "P05: the seed writes codexEnabled (with codexAnswered), as tests/e2e/codex-session-creation.spec.ts does",
+      "resolved": true,
+      "resolvedEvidence": "2.1.3-beta.39, the approved config editor (WP1.58): the work landed; the session dialog's permutation cases moved into the config editor's spec and its flow test; tests/e2e/config-editor.spec.ts, tests/unit/renderer/config-editor-spec-flows.test.tsx"
     },
     {
       "path": "tests/e2e/session-restore.spec.ts",
@@ -14655,30 +14642,6 @@
       "note": "created by lane GOAL43"
     },
     {
-      "path": "tests/unit/renderer/codex-reconfirm-gate.test.ts",
-      "predicates": [
-        "P01",
-        "P05",
-        "P13"
-      ],
-      "category": "TEST",
-      "disposition": "delete",
-      "evidence": "2.1.3-beta.45 after an update: deleted with the old update pages, gates and modal, which What is new and Finish setting up replace (WP1.34, WP1.60); tests/unit/renderer/update-flow.test.tsx",
-      "note": ""
-    },
-    {
-      "path": "tests/unit/renderer/codex-reconfirm-page.test.tsx",
-      "predicates": [
-        "P01",
-        "P05",
-        "P13"
-      ],
-      "category": "TEST",
-      "disposition": "delete",
-      "evidence": "2.1.3-beta.45 after an update: deleted with the old update pages, gates and modal, which What is new and Finish setting up replace (WP1.34, WP1.60, WP1.43, WP1.21); tests/unit/renderer/update-flow.test.tsx",
-      "note": ""
-    },
-    {
       "path": "tests/unit/renderer/codex-remote-copy.test.ts",
       "predicates": [
         "P01",
@@ -14687,18 +14650,6 @@
       "category": "TEST",
       "disposition": "added",
       "evidence": "new 2.1.3-beta.25 plan phase 2, review fix round 1 test: no user-facing surface (the tips library, the Feature Guide cards, the onboarding notes, the guided tour, Hello Codex, the 2.1.1 showcase page, app-knowledge, the user guide, the README) still says Codex runs on this computer only or that the dialog turns its SSH options off, and each says where Codex runs now (WP1.68); tests/unit/renderer/codex-remote-copy.test.ts",
-      "note": ""
-    },
-    {
-      "path": "tests/unit/renderer/codex-replace-page.test.tsx",
-      "predicates": [
-        "P01",
-        "P04",
-        "P13"
-      ],
-      "category": "TEST",
-      "disposition": "delete",
-      "evidence": "2.1.3-beta.45 after an update: deleted with the old update pages, gates and modal, which What is new and Finish setting up replace (WP1.34, WP1.60); tests/unit/renderer/update-flow.test.tsx",
       "note": ""
     },
     {
@@ -14723,9 +14674,11 @@
         "P13"
       ],
       "category": "TEST",
-      "disposition": "delete",
-      "evidence": "2.1.3-beta.45 after an update: deleted with the old update pages, gates and modal, which What is new and Finish setting up replace (WP1.33, WP1.6, WP1.60); tests/unit/renderer/update-flow.test.tsx",
-      "note": "its P04 and P05 hits are fixture data (providers.codex, codexEnabled, and the ~/.codex sign-in the no-reviewer reason names)"
+      "disposition": "replace",
+      "evidence": "WP1.33 mapping: WP2 commit 7 reworded the Codex review card to the real conditions the tool is offered under, and the WP2 final fixes made the card show the state main offers codex_review on (the built-in tools and the Codex review switch on, Codex on, a Codex account that can review) and added the Claude review card; both are tested here, with their Off and Unavailable states and the reason each gives (WP1.6); codex-review-sub-tool.test.ts (deleted in 2.1.3-beta.38 with the review cards; its cases moved to tests/unit/renderer/code-review-tools.test.tsx); WP2 final fixes: a case pins that each status pill draws with its contrast-pinned semantic token; WP2 PR 4 P4.7 fix pass 6 (d4c9fcb2): the provider fixture carries the in-use count every snapshot carries (WP1.60); codex-review-sub-tool.test.ts",
+      "note": "its P04 and P05 hits are fixture data (providers.codex, codexEnabled, and the ~/.codex sign-in the no-reviewer reason names)",
+      "resolved": true,
+      "resolvedEvidence": "2.1.3-beta.38, the approved Agent tools page (WP1.6, WP1.33): the work landed; this file is deleted with the Conductor MCP page's review cards; its reviewSubToolState cases (the conditions main offers each review tool on: the master and the tool's switch, the reviewing provider off or never answered for, no account that can review, the first account list, Claude review while Codex is off, a Claude Code preference main could not read) moved to tests/unit/renderer/code-review-tools.test.tsx, as each switch's live or inert state and its title; since 2.1.3-beta.39 (AGT39 PR 2) they are the rule's cases there (\"reviewToolView: off and cannot run\", \"reviewToolView: not set up (the user has not said they use the provider)\", \"every state a switch can be blocked in has a reason from the list, and a live one has none\"), the master is the page's and not the rule's (\"reviewToolView: the tools master is not the rule's concern\"; tests/unit/renderer/agent-tools-page.test.tsx \"the master off makes the rows inert and dim, and moves nothing: each switch keeps its position and its word\"), a blocked switch is the page's \"a review that cannot run\", and a switch saved off is the page's (tests/unit/renderer/agent-tools-page.test.tsx \"a switch saved off reads Off and turns back on\"); the cards' Available, Off, Not set up and Unavailable pills and their contrast-pinned tones went with the cards; tests/unit/renderer/code-review-tools.test.tsx"
     },
     {
       "path": "tests/unit/renderer/codex-screen-background-terminals.test.ts",
@@ -14914,9 +14867,11 @@
         "P13"
       ],
       "category": "TEST",
-      "disposition": "delete",
-      "evidence": "2.1.3-beta.45 after an update: deleted with the old update pages, gates and modal, which What is new and Finish setting up replace (WP1.58, WP1.6); tests/unit/renderer/update-flow.test.tsx",
-      "note": ""
+      "disposition": "replace",
+      "evidence": "WP1.58: the page now has five sub-tool cards, the Claude review card included, and the \"Available\" case is about host transfer, since the review cards follow their own conditions (WP2 final fixes; WP1.6); adapted in place: conductor-mcp-page.test.ts (deleted in 2.1.3-beta.38 with the page; its cases moved to tests/unit/renderer/agent-tools-page.test.tsx); the header case pins \"Running on port 19333\" (WP2 final fixes)",
+      "note": "",
+      "resolved": true,
+      "resolvedEvidence": "2.1.3-beta.38, the approved Agent tools page (WP1.58, WP1.33): the work landed; this file is deleted with the Conductor MCP page; its cases moved to tests/unit/renderer/agent-tools-page.test.tsx: the five cards are rows (\"four rows in order: Vision, Agent Canvas, the two review tools; each name is visible text\" since 2.1.3-beta.40, and \"has no Bundled label and no count\"), the no Sentinel badge case (\"names no Sentinel finding tagged for this page\"), and the page is the same with the tool server down (\"with the tool server down it is the same page\"); the port line and the list of tools a stopped server takes down went with the page; host screenshots was a row of its own in 2.1.3-beta.39 and is deleted with its tool in 2.1.3-beta.40 (\"no Host screenshots row, and a saved hostTransfer stays in the file, shown by no row, through another switch's press\"), pinned in tests/unit/renderer/agent-tools-page.test.tsx"
     },
     {
       "path": "tests/unit/renderer/config-editor-account.test.tsx",
@@ -15065,16 +15020,6 @@
       "disposition": "added",
       "evidence": "new 2.1.3-beta.45 file (tests/unit/renderer/guide-frame.test.tsx): the Feature Guide page as the app places it: its field, a feature asked for and the button; its Codex mention is a settings fixture; no provider name compared by the app (WP1.68); tests/unit/renderer/guide-frame.test.tsx",
       "note": "created by GUIDE45 PR 7"
-    },
-    {
-      "path": "tests/unit/renderer/harness-run.test.ts",
-      "predicates": [
-        "P13"
-      ],
-      "category": "TEST",
-      "disposition": "delete",
-      "evidence": "2.1.3-beta.45 after an update: deleted with the old update pages, gates and modal, which What is new and Finish setting up replace (WP1.33); tests/unit/renderer/update-flow.test.tsx",
-      "note": ""
     },
     {
       "path": "tests/unit/renderer/header-cli-sign-in.test.tsx",
@@ -15448,49 +15393,6 @@
       "note": ""
     },
     {
-      "path": "tests/unit/renderer/notes-run-arm.test.tsx",
-      "predicates": [
-        "P13"
-      ],
-      "category": "TEST",
-      "disposition": "delete",
-      "evidence": "2.1.3-beta.45 after an update: deleted with the old update pages, gates and modal, which What is new and Finish setting up replace (WP1.68); tests/unit/renderer/update-flow.test.tsx",
-      "note": "P13: a case hands harnessRun its codexSetupHandOff flag (false); no Codex code path, nothing here starts Codex"
-    },
-    {
-      "path": "tests/unit/renderer/onboarding-codex-setup.test.tsx",
-      "predicates": [
-        "P01",
-        "P04",
-        "P13"
-      ],
-      "category": "TEST",
-      "disposition": "delete",
-      "evidence": "2.1.3-beta.45 after an update: deleted with the old update pages, gates and modal, which What is new and Finish setting up replace (WP1.2, WP1.60, WP1.17, WP1.43); tests/unit/renderer/update-flow.test.tsx",
-      "note": ""
-    },
-    {
-      "path": "tests/unit/renderer/onboarding-flow-stubs.tsx",
-      "predicates": [
-        "P13"
-      ],
-      "category": "TEST",
-      "disposition": "delete",
-      "evidence": "2.1.3-beta.45 after an update: deleted with the old update pages, gates and modal, which What is new and Finish setting up replace (WP1.34); tests/unit/renderer/update-flow.test.tsx",
-      "note": "helper, not a test"
-    },
-    {
-      "path": "tests/unit/renderer/onboarding-focus-trap.test.tsx",
-      "predicates": [
-        "P05",
-        "P13"
-      ],
-      "category": "TEST",
-      "disposition": "delete",
-      "evidence": "2.1.3-beta.45 after an update: deleted with the old update pages, gates and modal, which What is new and Finish setting up replace (WP1.34, WP1.6); tests/unit/renderer/update-flow.test.tsx",
-      "note": ""
-    },
-    {
       "path": "tests/unit/renderer/onboarding-gate.test.ts",
       "predicates": [
         "P05",
@@ -15500,27 +15402,6 @@
       "category": "TEST",
       "disposition": "delete",
       "evidence": "2.1.3-beta.45 one short setup: deleted with the old setup it tested (WP1.33); tests/unit/renderer/setup-flow.test.tsx",
-      "note": ""
-    },
-    {
-      "path": "tests/unit/renderer/onboarding-initial-focus.test.tsx",
-      "predicates": [
-        "P13"
-      ],
-      "category": "TEST",
-      "disposition": "delete",
-      "evidence": "2.1.3-beta.45 after an update: deleted with the old update pages, gates and modal, which What is new and Finish setting up replace (WP1.1, WP1.2, WP1.34); tests/unit/renderer/update-flow.test.tsx",
-      "note": ""
-    },
-    {
-      "path": "tests/unit/renderer/onboarding-provider-flow.test.tsx",
-      "predicates": [
-        "P05",
-        "P13"
-      ],
-      "category": "TEST",
-      "disposition": "delete",
-      "evidence": "2.1.3-beta.45 after an update: deleted with the old update pages, gates and modal, which What is new and Finish setting up replace (WP1.1, WP1.2, WP1.3, WP1.34); tests/unit/renderer/update-flow.test.tsx",
       "note": ""
     },
     {
@@ -15594,9 +15475,11 @@
         "P13"
       ],
       "category": "TEST",
-      "disposition": "delete",
-      "evidence": "2.1.3-beta.45 after an update: deleted with the old update pages, gates and modal, which What is new and Finish setting up replace (WP1.21); tests/unit/renderer/update-flow.test.tsx",
-      "note": ""
+      "disposition": "replace",
+      "evidence": "new WP2 PR 4 P4.11 (row 54) test (4bf3d0ac): the provider chip's Codex choice carries no Beta pill (WP1.21); provider-segmented-control.test.tsx (deleted with the session dialog in 2.1.3-beta.39; its cases moved to tests/unit/renderer/config-editor-top.test.tsx, tests/unit/renderer/config-editor-carried.test.tsx)",
+      "note": "",
+      "resolved": true,
+      "resolvedEvidence": "2.1.3-beta.39, the approved config editor (WP1.21, WP1.33): the work landed; the harness choice is the editor's harness tabs, with no Beta pill on the second harness; the test file is deleted with the session dialog and its cases moved to tests/unit/renderer/config-editor-top.test.tsx, tests/unit/renderer/config-editor-carried.test.tsx"
     },
     {
       "path": "tests/unit/renderer/providers-card-check-again.test.tsx",
@@ -15700,9 +15583,11 @@
         "P13"
       ],
       "category": "TEST",
-      "disposition": "delete",
-      "evidence": "2.1.3-beta.45 after an update: deleted with the old update pages, gates and modal, which What is new and Finish setting up replace (WP1.58, WP1.2, WP1.3); tests/unit/renderer/update-flow.test.tsx",
-      "note": ""
+      "disposition": "replace",
+      "evidence": "WP1.58: adapted in place for the WP2 upgrade walk: cases added for the note naming each provider whose conversations stay resumable, and for the tag on a saved session whose provider is off or not set up (it reopens as Not started), live as the switch flips (WP1.2, WP1.3); no existing assertion changed; tests/unit/renderer/resume-window.test.tsx",
+      "note": "",
+      "resolved": true,
+      "resolvedEvidence": "2.1.3-beta.43 (#825, WP1.3): deleted with the card it tested; the launch tag on a saved session whose provider cannot launch is now pinned by tests/unit/renderer/resume-window.test.tsx"
     },
     {
       "path": "tests/unit/renderer/resume-window.test.tsx",
@@ -15820,9 +15705,11 @@
         "P13"
       ],
       "category": "TEST",
-      "disposition": "delete",
-      "evidence": "2.1.3-beta.45 after an update: deleted with the old update pages, gates and modal, which What is new and Finish setting up replace (WP1.68); tests/unit/renderer/update-flow.test.tsx",
-      "note": "created by WP2 PR 3 P3.11; jsdom, mocked IPC"
+      "disposition": "replace",
+      "evidence": "new WP2 PR 3 P3.11 (row 62) test (session-dialog-codex-extra-args.test.tsx (deleted with the session dialog in 2.1.3-beta.39; its cases moved to tests/unit/renderer/config-editor-carried.test.tsx, tests/unit/renderer/config-editor-groups.test.tsx, tests/unit/shared/extra-args.test.ts)): the real session dialog renders Claude's Extra CLI arguments field in the Codex section and saves it as codexOptions.extraArgs, trimmed; an edit keeps what is stored; Claude's field unchanged (WP1.68); WP2 PR 3 P3.11 round 1 (ADR-009 pass 1, spec and quality findings) (WP1.68): the refused value said under the field and Save held back; session-dialog-codex-extra-args.test.tsx (deleted with the session dialog in 2.1.3-beta.39; its cases moved to tests/unit/renderer/config-editor-carried.test.tsx, tests/unit/renderer/config-editor-groups.test.tsx, tests/unit/shared/extra-args.test.ts); WP2 PR 3 fixer 9 (gate 3, quality item 7, row 62): the refused-value message is tied to the input (aria-invalid, aria-describedby) with no live region, the footer's status line the one announcer; a Claude Code config opened with a refused saved value holds Save (WP1.68); session-dialog-codex-extra-args.test.tsx (deleted with the session dialog in 2.1.3-beta.39; its cases moved to tests/unit/renderer/config-editor-carried.test.tsx, tests/unit/renderer/config-editor-groups.test.tsx, tests/unit/shared/extra-args.test.ts); WP2 PR 3 fixer 10 (ADR-009 D3 and gate 3 quality nit 1, row 62): the footer is a status region, in the page and empty before a refused value, the same element after it; the field's accessible name is its label in both sections (WP1.68); session-dialog-codex-extra-args.test.tsx (deleted with the session dialog in 2.1.3-beta.39; its cases moved to tests/unit/renderer/config-editor-carried.test.tsx, tests/unit/renderer/config-editor-groups.test.tsx, tests/unit/shared/extra-args.test.ts)",
+      "note": "created by WP2 PR 3 P3.11; jsdom, mocked IPC",
+      "resolved": true,
+      "resolvedEvidence": "2.1.3-beta.39, the approved config editor (WP1.68, WP1.33): the work landed; the one Startup arguments row serves both harnesses, says why a value is refused and holds Save; the test file is deleted with the session dialog and its cases moved to tests/unit/renderer/config-editor-carried.test.tsx, tests/unit/renderer/config-editor-groups.test.tsx, tests/unit/shared/extra-args.test.ts"
     },
     {
       "path": "tests/unit/renderer/session-dialog-codex-logging.test.tsx",
@@ -15834,9 +15721,11 @@
         "P13"
       ],
       "category": "TEST",
-      "disposition": "delete",
-      "evidence": "2.1.3-beta.45 after an update: deleted with the old update pages, gates and modal, which What is new and Finish setting up replace (WP1.68); tests/unit/renderer/update-flow.test.tsx",
-      "note": "created by WP2 PR 3 P3.12"
+      "disposition": "replace",
+      "evidence": "new WP2 PR 3 P3.12 test (session-dialog-codex-logging.test.tsx (deleted with the session dialog in 2.1.3-beta.39; its cases moved to tests/unit/renderer/config-editor-groups.test.tsx, tests/unit/renderer/config-editor-carried.test.tsx)): the one Index conversation logs field in the Codex section, saved as codexOptions.loggingEnabled (WP1.68)",
+      "note": "created by WP2 PR 3 P3.12",
+      "resolved": true,
+      "resolvedEvidence": "2.1.3-beta.39, the approved config editor (WP1.68, WP1.33): the work landed; the Index logs row is one row of the editor for both harnesses; the test file is deleted with the session dialog and its cases moved to tests/unit/renderer/config-editor-groups.test.tsx, tests/unit/renderer/config-editor-carried.test.tsx"
     },
     {
       "path": "tests/unit/renderer/session-dialog-codex-model.test.tsx",
@@ -15848,9 +15737,11 @@
         "P13"
       ],
       "category": "TEST",
-      "disposition": "delete",
-      "evidence": "2.1.3-beta.45 after an update: deleted with the old update pages, gates and modal, which What is new and Finish setting up replace (WP1.68); tests/unit/renderer/update-flow.test.tsx",
-      "note": "created by WP2 PR 3 P3.8; jsdom, mocked IPC"
+      "disposition": "replace",
+      "evidence": "new WP2 PR 3 P3.8 (rows 39, 40) test (session-dialog-codex-model.test.tsx (deleted with the session dialog in 2.1.3-beta.39; its cases moved to tests/unit/renderer/config-editor-carried.test.tsx, tests/unit/renderer/config-editor-save.test.tsx, tests/unit/renderer/config-editor-groups.test.tsx, tests/unit/renderer/codex-models.test.ts)): the real session dialog offers the registry's Codex models and Codex's levels per model, drops an effort a model cannot run on a model change, on load and on save, and an edit keeps what is stored (WP1.68); WP2 PR 3 P3.8 round 1 (rows 40, 69) added the new-config default and Plan mode cases (WP1.68); WP2 PR 3 P3.8 round 2: Plan mode says it starts read-only (WP1.68)",
+      "note": "created by WP2 PR 3 P3.8; jsdom, mocked IPC",
+      "resolved": true,
+      "resolvedEvidence": "2.1.3-beta.39, the approved config editor (WP1.68, WP1.33): the work landed; the second harness's Model and Effort picks are the editor's Model and Effort rows, an edit reopening what is stored; the test file is deleted with the session dialog and its cases moved to tests/unit/renderer/config-editor-carried.test.tsx, tests/unit/renderer/config-editor-save.test.tsx, tests/unit/renderer/config-editor-groups.test.tsx, tests/unit/renderer/codex-models.test.ts"
     },
     {
       "path": "tests/unit/renderer/session-dialog-credentials.test.tsx",
@@ -15879,9 +15770,11 @@
         "P13"
       ],
       "category": "TEST",
-      "disposition": "delete",
-      "evidence": "2.1.3-beta.45 after an update: deleted with the old update pages, gates and modal, which What is new and Finish setting up replace (WP1.33, WP1.68); tests/unit/renderer/update-flow.test.tsx",
-      "note": "re-dispositioned in WP2 PR 3 P3.12 (was retain)"
+      "disposition": "replace",
+      "evidence": "existing test retained unchanged; must stay green on the merge candidate (WP1.33); listed in docs/wp1/baseline-test-inventory.json; WP2 PR 3 P3.12 (rows 31, 32, 65; logs and GitHub context; parity) (WP1.68): the toggle is in a Codex config too; session-dialog-logging-toggle.test.tsx (deleted with the session dialog in 2.1.3-beta.39; its cases moved to tests/unit/renderer/config-editor-groups.test.tsx, tests/unit/renderer/config-editor-carried.test.tsx)",
+      "note": "re-dispositioned in WP2 PR 3 P3.12 (was retain)",
+      "resolved": true,
+      "resolvedEvidence": "2.1.3-beta.39, the approved config editor (WP1.68): the work landed; the Index logs row is a row of the config editor on both harnesses; the test file is deleted with the session dialog; tests/unit/renderer/config-editor-groups.test.tsx, tests/unit/renderer/config-editor-carried.test.tsx"
     },
     {
       "path": "tests/unit/renderer/session-dialog-terminal-options.test.tsx",
@@ -15899,9 +15792,11 @@
         "P13"
       ],
       "category": "TEST",
-      "disposition": "delete",
-      "evidence": "2.1.3-beta.45 after an update: deleted with the old update pages, gates and modal, which What is new and Finish setting up replace (WP1.58); tests/unit/renderer/update-flow.test.tsx",
-      "note": ""
+      "disposition": "replace",
+      "evidence": "WP1.58: the codexAccountStore mock is gone (WP2 commit 6g); the Codex banner case seeds the Accounts snapshot instead; adapted in place: session-dialog-tokens.test.tsx (deleted with the session dialog in 2.1.3-beta.39; its cases moved to tests/unit/renderer/config-editor-carried.test.tsx, tests/unit/renderer/config-editor-top.test.tsx)",
+      "note": "",
+      "resolved": true,
+      "resolvedEvidence": "2.1.3-beta.39, the approved config editor (WP1.58): the work landed; the dialog's token and banner cases moved to the editor's frame and carried tests; the test file is deleted with the session dialog; tests/unit/renderer/config-editor-carried.test.tsx, tests/unit/renderer/config-editor-top.test.tsx"
     },
     {
       "path": "tests/unit/renderer/session-header-restart-menu.test.tsx",
@@ -16760,28 +16655,6 @@
       "category": "TEST",
       "disposition": "added",
       "evidence": "2.1.3-beta.43 lane WEBS43: a chatgpt.com account's page is one case of the closed page and of Start again, which calls its own sign-out (WP1.68); tests/unit/renderer/webview-pane-key-store.test.tsx",
-      "note": ""
-    },
-    {
-      "path": "tests/unit/renderer/whats-new-lines.test.tsx",
-      "predicates": [
-        "P04",
-        "P05",
-        "P13"
-      ],
-      "category": "TEST",
-      "disposition": "delete",
-      "evidence": "2.1.3-beta.45 after an update: deleted with the old update pages, gates and modal, which What is new and Finish setting up replace (WP1.33, WP1.2, WP1.21, WP1.35); tests/unit/renderer/update-flow.test.tsx",
-      "note": ""
-    },
-    {
-      "path": "tests/unit/renderer/whatsnew-anchor-harness.test.tsx",
-      "predicates": [
-        "P13"
-      ],
-      "category": "TEST",
-      "disposition": "delete",
-      "evidence": "2.1.3-beta.45 after an update: deleted with the old update pages, gates and modal, which What is new and Finish setting up replace (WP1.34); tests/unit/renderer/update-flow.test.tsx",
       "note": ""
     },
     {

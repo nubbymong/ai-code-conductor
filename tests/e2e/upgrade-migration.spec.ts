@@ -13,25 +13,26 @@
  * skips, and (POSIX entries) a session an older build left under tmux,
  * whose tmux session the spec starts on the runner first.
  *
- * The start: the notes, then the machines page with a row per machine and
- * the left-running session; nothing reaches the machine before its
- * Install (no new helper folder appears); End ends the tmux session; Install
- * answers the Add panel's consent and puts a real helper there; Skip on the
- * other row; Continue ends the run. Then the plain and the Persistent tabs
- * start through the session helper; the container config (2.1.3-beta.39,
- * containers under machines) starts through the helper placed in the leg's
- * container where the leg has Docker and a container (REMOTE_UPGRADE_CONTAINER:
- * the Linux x64 entry), and says its engine is not there on the Mac entry and on
- * the Windows entry (a Windows machine's container is the helper's too, since
- * CON39 PR 4; no runner has Docker Desktop with Linux containers); the container
- * config with a command of its own (2.1.3-beta.39, lane CPC39) starts through the
- * session helper on every entry too, its command running first on the MACHINE as
- * a step of its own, as 2.1.2 ran it, and the container only after the step's
- * exit status 0 (the log lines show the order); the one whose command fails
- * (exit 3) never enters the container, and says so in words that name the
- * command; the skipped machine's tab starts nothing
- * and says Needs helper: Install. A second start on the same folder shows
- * no page, and logs no counts line (the mark is there).
+ * The start (2.1.3-beta.45, "After an update"): What is new on one page, then
+ * the app; nothing reaches the machine before a press (no new helper folder
+ * appears). The first start of the plain config opens the window that sets its
+ * machine up: one press puts a real helper there, the session then starts by
+ * itself, and a session left under tmux is never ended by it. Then the
+ * Persistent tab starts through the session helper; the container config
+ * (2.1.3-beta.39, containers under machines) starts through the helper placed
+ * in the leg's container where the leg has Docker and a container
+ * (REMOTE_UPGRADE_CONTAINER: the Linux x64 entry), and says its engine is not
+ * there on the Mac entry and on the Windows entry (a Windows machine's
+ * container is the helper's too, since CON39 PR 4; no runner has Docker Desktop
+ * with Linux containers); the container config with a command of its own
+ * (2.1.3-beta.39, lane CPC39) starts through the session helper on every entry
+ * too, its command running first on the MACHINE as a step of its own, as 2.1.2
+ * ran it, and the container only after the step's exit status 0 (the log lines
+ * show the order); the one whose command fails (exit 3) never enters the
+ * container, and says so in words that name the command; the config on the
+ * second address asks to set its machine up, and starts nothing when that is
+ * cancelled. A second start on the same folder shows no page, and logs no
+ * counts line (the mark is there).
  */
 import { test, expect, _electron as electron, type ElectronApplication, type Page } from '@playwright/test'
 import { spawnSync } from 'child_process'
@@ -151,14 +152,18 @@ async function stop(): Promise<void> {
   await closeIsolatedApp({ app: a, dataDir }, { keepDataDir: true })
 }
 
-const rowOf = (target: string) => page.locator(`[data-testid="machines-move-row"][data-target="${target}"]`)
-const target = (host: string) => `${hosts.user}@${host}:${hosts.port}`
+const setUpWindow = () => page.locator('[data-testid="set-up-machine"]')
 
-async function launchConfig(label: string): Promise<string> {
+/** A press on a saved config's row, as a user starts it. */
+async function pressConfig(label: string): Promise<void> {
   await page.locator('[data-testid="panel-tab-saved"]').click()
   const row = page.locator('[data-testid="config-row"]').filter({ hasText: label }).first()
   await expect(row, `no saved config row for ${label}`).toBeVisible({ timeout: 15_000 })
   await row.press('Enter')
+}
+
+/** The PTY id of the session that started from `label`. */
+async function sessionOf(label: string): Promise<string> {
   await page.locator('[data-testid="panel-tab-running"]').click()
   const card = page.locator('.session-card').filter({ hasText: label }).first()
   await expect(card, `no session card for ${label}`).toBeVisible({ timeout: 30_000 })
@@ -168,6 +173,11 @@ async function launchConfig(label: string): Promise<string> {
   const id = await active.getAttribute('data-terminal-session')
   if (!id) throw new Error('the active terminal names no session')
   return id
+}
+
+async function launchConfig(label: string): Promise<string> {
+  await pressConfig(label)
+  return sessionOf(label)
 }
 
 /** The main process's line for tab `id`'s start, from line `from` on. */
@@ -245,77 +255,51 @@ test.describe('the upgrade migration from 2.1.2, through the real app (the Remot
     }
   })
 
-  test('the notes, then the machines page: a row per machine, the left-running session, nothing reached before Install', async () => {
+  test('What is new on one page, then the app; nothing reaches the machine', async () => {
     test.setTimeout(180_000)
     const before = helperFolders()
     await start('first')
-    await expect(page.locator('.ob-root')).toBeVisible({ timeout: 30_000 })
-    await expect(page.locator('.ob-root h2')).toContainText('What\'s new since', { timeout: 15_000 })
-    await page.locator('.ob-root .cta').click()
-    await expect(page.locator('[data-testid="machines-move-rows"]')).toBeVisible({ timeout: 15_000 })
+    await expect(page.getByTestId('update-new')).toBeVisible({ timeout: 40_000 })
     // The counts line, logged once at the config load (main's plan read).
     await expect.poll(() => mainLines.some((l) => l.startsWith('[upgrade] old configs:')), { message: 'no counts line', timeout: 15_000 }).toBe(true)
     const counts = mainLines.find((l) => l.startsWith('[upgrade] old configs:'))
     note('counts', counts ?? null)
     expect(counts, 'no counts line').toBe(`[upgrade] old configs: machines 2, configs 7, left-running ${IS_WIN ? 0 : 1}, left elsewhere 0, skipped entries 0, switch never saved; page due`)
-    expect(await rowOf(target('127.0.0.1')).getAttribute('data-state')).toBe('needsHelper')
-    expect(await rowOf(target('localhost')).getAttribute('data-state')).toBe('needsHelper')
-    for (const c of [PLAIN, KEPT, BOXED, BOXED_CLI, BOXED_CMD, BOXED_FAIL]) await expect(rowOf(target('127.0.0.1')).locator('[data-testid="machines-move-configs"]')).toContainText(c.label)
-    await expect(rowOf(target('localhost')).locator('[data-testid="machines-move-configs"]')).toHaveText(SKIP.label)
-    if (!IS_WIN) await expect(page.locator(`[data-testid="machines-move-left-row"][data-session="${LEFT.id}"]`)).toHaveAttribute('data-state', 'underTmux')
-    // Nothing reaches the machine before its Install.
-    expect(helperFolders()).toEqual(before)
-    note('page-rows', await page.locator('[data-testid="machines-move-row"]').evaluateAll((rs) => rs.map((r) => [(r as HTMLElement).dataset.target, (r as HTMLElement).dataset.state])))
-  })
-
-  test('End ends the session left under tmux (POSIX entries)', async () => {
-    test.skip(IS_WIN, 'no tmux on a Windows machine')
-    test.setTimeout(120_000)
-    const left = page.locator(`[data-testid="machines-move-left-row"][data-session="${LEFT.id}"]`)
-    await left.locator('[data-testid="machines-move-end"]').click()
-    await expect(left).toHaveAttribute('data-state', 'ended', { timeout: 60_000 })
-    expect(tmux('has-session', '-t', `=${TMUX_NAME}`).status, 'the tmux session is still there after End').not.toBe(0)
-  })
-
-  test('Install answers the consent and puts a real helper on the machine; Skip on the other; Continue ends the run', async () => {
-    test.setTimeout(300_000)
-    const before = helperFolders()
-    const row = rowOf(target('127.0.0.1'))
-    await row.locator('[data-testid="machines-move-install"]').click()
-    const until = Date.now() + 240_000
-    let asked = 0
-    while (Date.now() < until) {
-      const state = await row.getAttribute('data-state')
-      if (state === 'added' || state === 'notReached') break
-      const consent = row.locator('[data-testid="remote-consent-install"]')
-      if (await consent.count()) {
-        if (asked === 0) await expect(row.locator('[data-testid="remote-consent-text"]')).toHaveText(`Install helper on ${hosts.user}@127.0.0.1?`)
-        asked++
-        await consent.click()
-      }
+    const flow = page.locator('[data-testid="update-new"], [data-testid="update-finish"]')
+    for (let i = 0; i < 3 && (await flow.count()) > 0; i++) {
+      await page.getByTestId('setup-next').click()
       await sleep(500)
     }
-    note('install', { state: await row.getAttribute('data-state'), asked, reason: await row.locator('[data-testid="machines-move-reason"]').allInnerTexts() })
-    expect(await row.getAttribute('data-state')).toBe('added')
-    const now = helperFolders()
-    expect(now.filter((d) => !before.includes(d)), 'no new helper folder on the machine after Install').toHaveLength(1)
-    await rowOf(target('localhost')).locator('[data-testid="machines-move-skip"]').click()
-    expect(await rowOf(target('localhost')).getAttribute('data-state')).toBe('skipped')
-    await page.locator('[data-testid="machines-move-continue"]').click()
-    await expect(page.locator('.ob-root')).toHaveCount(0, { timeout: 15_000 })
+    await expect(flow).toHaveCount(0, { timeout: 20_000 })
     await expect(page.locator('[data-tour="new-config"]')).toBeVisible({ timeout: 20_000 })
+    expect(helperFolders()).toEqual(before)
+  })
+
+  test('the first start of the plain config sets its machine up in one press and then starts by itself', async () => {
+    test.setTimeout(300_000)
+    const before = helperFolders()
+    const from = mainLines.length
+    await pressConfig(PLAIN.label)
+    await expect(setUpWindow()).toBeVisible({ timeout: 30_000 })
+    await expect(setUpWindow()).toContainText('Set up this machine')
+    expect(helperFolders(), 'something reached the machine before the press').toEqual(before)
+    await setUpWindow().getByTestId('machine-set-up').click()
+    await expect(setUpWindow()).toHaveCount(0, { timeout: 240_000 })
+    const now = helperFolders()
+    expect(now.filter((d) => !before.includes(d)), 'no new helper folder on the machine after Set up').toHaveLength(1)
+    const plain = await sessionOf(PLAIN.label)
+    const plainLine = await routeLine(plain, from)
+    note('plain', plainLine)
+    expect(plainLine).toMatch(/through the session helper on /)
+    // Setting a machine up never ends the session an older build left under tmux.
+    if (!IS_WIN) expect(tmux('has-session', '-t', `=${TMUX_NAME}`).status, 'the left session was ended').toBe(0)
     const marks = mainLines.filter((l) => l.startsWith('[upgrade]'))
     note('upgrade-lines', marks)
   })
 
-  test('after Continue: plain and Persistent tabs through the helper, the container config in the leg\'s container (or refused where the leg has none), the skipped machine\'s tab Needs helper', async () => {
+  test('after Set up: the Persistent tab through the helper, the container config in the leg\'s container (or refused where the leg has none), the other machine\'s config asks to set it up', async () => {
     test.setTimeout(300_000)
     let from = mainLines.length
-    const plain = await launchConfig(PLAIN.label)
-    const plainLine = await routeLine(plain, from)
-    note('plain', plainLine)
-    expect(plainLine).toMatch(/through the session helper on /)
-    from = mainLines.length
     const kept = await launchConfig(KEPT.label)
     const keptLine = await routeLine(kept, from)
     note('kept', keptLine)
@@ -381,12 +365,16 @@ test.describe('the upgrade migration from 2.1.2, through the real app (the Remot
     await sleep(2000)
     expect(mainLines.slice(from).filter((l) => /: a tab opens container /.test(l)), 'a failed command enters no container').toEqual([])
     console.log(`[upgrade-spec] boxed-fail route: ${boxedFailLine}\n[upgrade-spec] boxed-fail step: ${failStepLine}\n[upgrade-spec] boxed-fail refusal: ${failRefusal}`)
+    // The second address is another machine, never set up: its start asks, and Cancel starts nothing.
     from = mainLines.length
-    const skipped = await launchConfig(SKIP.label)
-    const skippedLine = await routeLine(skipped, from)
-    note('skipped', skippedLine)
-    expect(skippedLine).toContain(`${skipped}: nothing started, because its machine is not added on the Machines page`)
-    await screenShows(skipped, /Needs helper: Install/)
+    await pressConfig(SKIP.label)
+    await expect(setUpWindow()).toBeVisible({ timeout: 30_000 })
+    await setUpWindow().getByTestId('set-up-cancel').click()
+    await expect(setUpWindow()).toHaveCount(0, { timeout: 15_000 })
+    await sleep(2000)
+    await page.locator('[data-testid="panel-tab-running"]').click()
+    await expect(page.locator('.session-card').filter({ hasText: SKIP.label })).toHaveCount(0)
+    expect(mainLines.slice(from).filter((l) => l.includes('[remote-helper]') && l.includes('through the session helper on')), 'something started on a machine not set up').toEqual([])
   })
 
   test('a second start on the same folder: no page, no counts line', async () => {
@@ -396,8 +384,7 @@ test.describe('the upgrade migration from 2.1.2, through the real app (the Remot
     await start('second')
     await expect(page.locator('[data-tour="new-config"]')).toBeVisible({ timeout: 30_000 })
     await sleep(3000)
-    await expect(page.locator('[data-testid="machines-move-rows"]')).toHaveCount(0)
-    await expect(page.locator('.ob-root')).toHaveCount(0)
+    await expect(page.locator('[data-testid="update-new"], [data-testid="update-finish"]')).toHaveCount(0)
     expect(mainLines.slice(from).filter((l) => l.startsWith('[upgrade] old configs:')), 'a counts line after the mark').toEqual([])
   })
 })

@@ -127,9 +127,9 @@
         "tests/wp1/tokenomics-realm-discovery.test.ts",
         "tests/unit/main/codex-unanswered-service.test.ts",
         "tests/unit/main/provider-startup-no-adoption.test.ts",
-        "tests/unit/renderer/codex-reconfirm-gate.test.ts",
-        "tests/unit/renderer/codex-reconfirm-page.test.tsx",
-        "tests/e2e/codex-reconfirm-upgrade.spec.ts"
+        "tests/unit/renderer/update-flow.test.tsx",
+        "tests/unit/renderer/update-finish-rows.test.ts",
+        "tests/e2e/update-flow.spec.ts"
       ],
       "evidence": [
         "docs/wp1/owner-decisions-2026-09-26.md"
@@ -363,7 +363,7 @@
       "kind": "automated",
       "tests": [
         "tests/wp1/install-recipes.test.ts",
-        "tests/unit/renderer/onboarding-codex-setup.test.tsx",
+        "tests/unit/renderer/setup-assistants.test.tsx",
         "tests/unit/renderer/providers-card-install-commands.test.tsx"
       ],
       "evidence": [],
@@ -377,7 +377,6 @@
       "kind": "automated",
       "tests": [
         "tests/wp1/install-recipes.test.ts",
-        "tests/unit/renderer/onboarding-codex-setup.test.tsx",
         "tests/unit/renderer/providers-card-install-commands.test.tsx",
         "tests/unit/main/assistant-run.test.ts",
         "tests/unit/renderer/setup-assistants.test.tsx"
@@ -696,15 +695,15 @@
       "title": "Onboarding registry/version-gate tests prove fresh-install and upgrade steps appear exactly once",
       "kind": "automated",
       "tests": [
-        "tests/unit/renderer/onboarding-provider-flow.test.tsx",
+        "tests/unit/renderer/update-due.test.ts",
         "tests/unit/renderer/setup-flow.test.tsx"
       ],
       "evidence": [],
       "status": "evidenced",
       "currentTests": [
         "tests/unit/renderer/setup-due.test.ts",
-        "tests/unit/renderer/harness-run.test.ts",
-        "tests/unit/renderer/whats-new-exactly-once.test.ts"
+        "tests/unit/renderer/update-flow.test.tsx",
+        "tests/unit/renderer/update-due.test.ts"
       ]
     },
     {
@@ -856,8 +855,7 @@
       "tests": [
         "tests/wp1/account-lifecycle.test.ts",
         "tests/unit/main/provider-startup-no-adoption.test.ts",
-        "tests/unit/main/codex-unanswered-service.test.ts",
-        "tests/unit/renderer/onboarding-codex-setup.test.tsx"
+        "tests/unit/main/codex-unanswered-service.test.ts"
       ],
       "evidence": [
         "docs/wp1/owner-decisions-2026-09-26.md"
@@ -1118,7 +1116,7 @@
       "kind": "automated",
       "tests": [
         "tests/wp1/mode-matrix.test.ts",
-        "tests/e2e/codex-reconfirm-upgrade.spec.ts",
+        "tests/e2e/update-flow.spec.ts",
         "tests/e2e/codex-mode-restart.spec.ts",
         "tests/e2e/codex-mode-enable-disable.spec.ts",
         "tests/e2e/codex-real-launch.spec.ts"
