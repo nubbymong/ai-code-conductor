@@ -144,7 +144,6 @@
         "went",
         "card"
       ],
-      "rest": "after",
       "cut": true,
       "acts": [
         {
@@ -167,13 +166,6 @@
       "words": "next tip another more",
       "view": [
         "foot"
-      ],
-      "rest": "after",
-      "shows": [
-        {
-          "file": "src/renderer/components/sidebar/AskConductorDock.tsx",
-          "uxid": "sidebar-tip-pill"
-        }
       ],
       "acts": [
         {
