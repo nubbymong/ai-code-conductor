@@ -154,11 +154,14 @@ describe('a machine to set up', () => {
     expect(onDone).toHaveBeenCalled()
   })
 
-  it('gone: the machine says why on one line', async () => {
-    world({ prepare: { ok: false, message: 'No such folder there.' } })
+  // Every reason main gives for a refused step is a sentence this app writes: none is put in the machine's mouth, and none is cut.
+  it('a refused step shows the app\'s own reason as it is, whole, and never as the words of the machine', async () => {
+    const reason = 'This build of the app carries no session helper, so no machine can be set up from it. Install a released build of the app and press Set up again, or use the machine as it is until then.'
+    world({ prepare: { ok: false, message: reason } })
     await open(due({ page: 'finish' }))
     await click($('machine-set-up'))
-    expect(text()).toContain('The helper could not be put there. The machine said: No such folder there.')
+    expect($('machine-note')!.textContent).toBe(`The helper could not be put there. ${reason}`)
+    expect(text()).not.toContain('The machine said')
     expect(remote.add).not.toHaveBeenCalled()
   })
 
