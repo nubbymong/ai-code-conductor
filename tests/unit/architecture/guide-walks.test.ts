@@ -176,18 +176,18 @@ describe('each rule bites', () => {
     expect(featuresWithoutEntry(w)).toEqual([expect.stringMatching(/^Feature "New thing" \(new\.thing, src\/renderer\/components\/New\.tsx\) has no guide entry\..* silent about them\.$/)])
     w.features.at(-1)!.entries.push('tips')
     w.nobodyOpens['new.thing'] = 'no entry shows it'
-    expect(featuresWithoutEntry(w)).toEqual([expect.stringContaining('take it off NOBODY_OPENS')])
+    expect(featuresWithoutEntry(w)).toEqual([expect.stringContaining('take it off NO_ENTRY')])
     const gone = copy()
     gone.nobodyOpens['no.such.feature'] = 'gone'
     gone.nobodyOpens['waiting.part'] = ' '
-    expect(featuresWithoutEntry(gone)).toEqual([expect.stringContaining('no.such.feature is listed and is no feature of the map'), expect.stringContaining('waiting.part is listed as something nobody opens, with no reason')])
+    expect(featuresWithoutEntry(gone)).toEqual([expect.stringContaining('no.such.feature is listed and is no feature of the map'), expect.stringContaining('waiting.part is listed as a feature with no guide entry, with no reason')])
   })
 
   it('1: a feature that names an entry which shows nothing of it', () => {
     const w = copy()
     const tab = w.features.find((f) => f.id === 'tab-strip.page-tab')!
     tab.entries = ['tips']
-    expect(entriesThatShowNothing(w)).toEqual([expect.stringMatching(/^Feature "Page tab" \(tab-strip\.page-tab\) names the guide entry "Tips and shortcuts", and no step of it shows or presses anything of that feature\./)])
+    expect(entriesThatShowNothing(w)).toEqual([expect.stringMatching(/^Feature "Page tab" \(tab-strip\.page-tab\) names the guide entry "Tips and shortcuts", and no step of it shows or presses anything of that feature\..*list the feature on NO_ENTRY\.$/)])
     // A walk still to come holds words only: a link to one is not judged.
     tab.entries = ['coming-back']
     expect(entriesThatShowNothing(w)).toEqual([])
