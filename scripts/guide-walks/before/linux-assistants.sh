@@ -20,11 +20,19 @@ check_files() {
 }
 
 # The processes of <account> are ended, and nothing goes on while one of them is
-# still there: asked every tenth of a second, for 10 seconds at most.
+# still there: asked every tenth of a second, for 10 seconds at most. pgrep ends
+# with 1 when it found none; any code but that and 0 says it could not ask.
 end_processes() {
-  local who=$1 asked=0
+  local who=$1 asked=0 found
   pkill -KILL -u "$who" || true
-  while pgrep -u "$who" > /dev/null; do
+  while :; do
+    found=0
+    pgrep -u "$who" > /dev/null || found=$?
+    case $found in
+      0) ;;
+      1) return 0 ;;
+      *) refuse "could not ask whether a process of $who was still there (pgrep ended with $found)" ;;
+    esac
     asked=$((asked + 1))
     [ "$asked" -le 100 ] || refuse "a process of $who was still there 10 seconds after it was ended"
     sleep 0.1
