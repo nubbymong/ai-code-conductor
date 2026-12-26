@@ -390,7 +390,7 @@ export function cardStateLabel(conn: CardConn, state: CardState, time?: string, 
  * one. A rest of the pointer on it says what runs, in one hover of the app's
  * own: the part has an empty title, so the pill's does not show too.
  */
-export function CardStatePill({ conn, state, time, container, agent, link, run: runs }: { conn: CardConn; state: CardState; time?: string; container?: string; agent?: string; link?: TabLinkState; run?: CardRun }) {
+export function CardStatePill({ conn, state, time, container, agent, link, run: runs, where }: { conn: CardConn; state: CardState; time?: string; container?: string; agent?: string; link?: TabLinkState; run?: CardRun; /** A picture's own words for where it runs; a real session's are the connection's. */ where?: string }) {
   // 2.1.3-beta.33 (lane V1; the approved "Notices and dialogs" mockup v1, its
   // re-attaching): while the session is not there yet (re-attaching or
   // restarting: stores/tabLinkStore.ts) the state is the grey dots, said
@@ -400,7 +400,7 @@ export function CardStatePill({ conn, state, time, container, agent, link, run: 
   const shown: CardState = link === 'off' ? 'disconnected' : state
   const at = linking || link === 'off' ? undefined : time
   const run = !linking && (shown === 'working' || shown === 'waiting') ? runs : undefined
-  const label = linking ? `${CARD_CONN_SAY[conn]}${conn === 'box' && container ? `: ${container}` : ''}, ${linkSay(link)}` : `${cardStateLabel(conn, shown, at, container)}${run ? `, ${run.words}` : ''}`
+  const label = linking ? `${CARD_CONN_SAY[conn]}${conn === 'box' && container ? `: ${container}` : ''}, ${linkSay(link)}` : where !== undefined ? `${where}, ${CARD_STATE_SAY[shown]}` : `${cardStateLabel(conn, shown, at, container)}${run ? `, ${run.words}` : ''}`
   // Where the hover stands: under the count, ending where the pill ends.
   const [hover, setHover] = useState<{ top: number; right: number } | null>(null)
   const counting = run !== undefined

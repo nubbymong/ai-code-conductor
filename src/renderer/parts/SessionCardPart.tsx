@@ -23,9 +23,11 @@ export interface SessionCardPartProps {
   model?: string
   effort?: string
   uxId?: string
+  /** The picture's own words for where it runs, for its state pill. */
+  where?: string
 }
 
-export default function SessionCardPart({ name, state, conn, machine, harness, color, label, contextPercent, account, model, effort, uxId }: SessionCardPartProps) {
+export default function SessionCardPart({ name, state, conn, machine, harness, color, label, contextPercent, account, model, effort, uxId, where }: SessionCardPartProps) {
   const attention = state === 'waiting'
   useEffect(() => { if (attention) injectAttentionStyles() }, [attention])
   const pct = contextPercent ?? 0
@@ -48,7 +50,7 @@ export default function SessionCardPart({ name, state, conn, machine, harness, c
       <span className="cd-rows">
         <span className="cd-top">
           <span className="cd-nm"><span className="cd-name">{name}</span></span>
-          <CardStatePill conn={conn} state={state} agent={harnessName(harness)} />
+          <CardStatePill conn={conn} state={state} agent={harnessName(harness)} where={where} />
         </span>
         <span className="cd-mach meta"><span className="cd-mach-n">{machine}</span></span>
         <span className="cd-bar">

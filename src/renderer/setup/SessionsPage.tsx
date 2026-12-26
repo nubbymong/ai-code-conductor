@@ -11,27 +11,27 @@ const EXAMPLE_HARNESS = 'claude'
 const EXAMPLE_ACCOUNT = { name: 'jane@example.com', color: 'var(--status-success)' }
 const EXAMPLE_MODEL = 'Opus 5.6'
 
-interface Example { name: string; state: CardState; conn: CardConn; machine: string; color: string; contextPercent: number; title: string; say: string }
+interface Example { name: string; state: CardState; conn: CardConn; machine: string; color: string; contextPercent: number; title: string; say: string; where?: string }
 
 const NEEDS_YOU: Example = { name: 'Checkout flow', state: 'waiting', conn: 'local', machine: 'Local', color: '#c071e0', contextPercent: 38, title: 'Needs you', say: 'it asked, or it finished' }
 const OTHERS: readonly Example[] = [
   { name: 'API tests', state: 'working', conn: 'local', machine: 'Local', color: '#6ea8fe', contextPercent: 61, title: 'Working', say: 'busy now' },
   { name: 'Docs site', state: 'idle', conn: 'local', machine: 'Local', color: '#e8915c', contextPercent: 12, title: 'Idle', say: 'ready for you' },
   { name: 'Billing export', state: 'ended', conn: 'local', machine: 'Local', color: '#5ec9a4', contextPercent: 74, title: 'Ended', say: 'its program stopped' },
-  { name: 'Search index', state: 'disconnected', conn: 'helper', machine: 'Build server', color: '#9a8cf0', contextPercent: 47, title: 'Disconnected', say: 'lost its machine' },
+  { name: 'Search index', state: 'disconnected', conn: 'helper', machine: 'Build server', color: '#9a8cf0', contextPercent: 47, title: 'Disconnected', say: 'lost its machine', where: 'Another machine over SSH' },
 ]
 
 const card = (e: Example, uxId: string) => (
   <SessionCardPart
     name={e.name} state={e.state} conn={e.conn} machine={e.machine} harness={EXAMPLE_HARNESS} color={e.color}
     label={`A session card: ${e.name}, ${e.title.toLowerCase()}`} contextPercent={e.contextPercent} account={EXAMPLE_ACCOUNT}
-    model={EXAMPLE_MODEL} effort="high" uxId={uxId}
+    model={EXAMPLE_MODEL} effort="high" uxId={uxId} where={e.where}
   />
 )
 
 const mark = (e: Example, hero: boolean) => (
   <div className={hero ? 'setup-bm hero' : 'setup-bm'}>
-    <span className="setup-bm-pill"><CardStatePill conn={e.conn} state={e.state} /></span>
+    <span className="setup-bm-pill"><CardStatePill conn={e.conn} state={e.state} where={e.where} /></span>
     <span className="setup-bm-t"><strong>{e.title}</strong><span>{e.say}</span></span>
   </div>
 )
