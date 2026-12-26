@@ -151,9 +151,9 @@ installer another way, through main, and these rules hold for it:
   command-button secrets. One runs at a time, and it is stopped when the window
   goes away or the app quits.
 - **A start that cannot go on says so.** Where a chosen data folder waits and
-  that start cannot read the saved folder settings, or cannot put a half saved
-  record back, the person sees a short error and the app closes, with both
-  folders as they are for the next start.
+  that start cannot read the saved folder settings, cannot put a half saved
+  record back, or finds the recorded folder away, the person sees a short error
+  and the app closes, with both folders as they are for the next start.
 
 ## Consequences
 

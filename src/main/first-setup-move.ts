@@ -8,7 +8,7 @@ import * as path from 'path'
 import { mirrorsHomeEntry, setupProfileLinks, sharedRoot } from './account-profiles'
 import { DATA_FOLDERS_NO_ANSWER, DATA_FOLDER_NOT_READ, folderUnusable, forgetFolderSettings, getDefaultDataDir, isDevOrE2eRun } from './data-paths'
 import { holdLogFile, logError, logInfo, logWarn, releaseLogFile } from './debug-logger'
-import { FIRST_RUN_MOVE_PENDING, moveFirstRunFolder, type FirstRunMovePorts, type HomeLinks } from './first-run-folder'
+import { FIRST_RUN_MOVE_MARK, FIRST_RUN_MOVE_PENDING, moveFirstRunFolder, type FirstRunMovePorts, type HomeLinks } from './first-run-folder'
 import { chosenFolderRefusal, noteFolderNotMoved, rulesOf, sameFolder, setupUnderWay } from './first-setup-folder'
 import { secureOwnerOnlyFolders } from './owner-only-folders'
 import { composeProviders } from './providers/compose'
@@ -84,8 +84,9 @@ class StartStops extends Error {
 }
 
 /** Makes the move that waits, or gives it up with everything where it was. Never throws. Answers null where the start
- *  goes on, else the short error it stops with, where the saved folders cannot be read or a half saved record cannot be
- *  put back: the note and both folders are then left for a later start, and the log stays held, so no file is written. */
+ *  goes on, else the short error it stops with, where the saved folders cannot be read, a half saved record cannot be
+ *  put back, or the recorded folder is away: the note and both folders are then left for a later start, and the log
+ *  stays held, so no file is written and no folder made. */
 export async function finishWaitingFolderMove(ports: WaitingMovePorts = realMovePorts): Promise<string | null> {
   if (!folderMoveWaiting(ports)) return null
   await ports.holdLog()
@@ -145,6 +146,14 @@ async function move(ports: WaitingMovePorts): Promise<void> {
     DataDirectory: is(data, target) ? (unset ? '' : from) : data ?? '',
     ResourcesDirectory: is(resources, resourcesIn(target)) ? (unset ? '' : resourcesIn(from)) : resources ?? '',
   }
+  /** The names in the chosen folder; one that cannot be listed stops the start. */
+  const inChosen = async (): Promise<string[]> => {
+    try {
+      return await fs.promises.readdir(target)
+    } catch (err) {
+      throw new StartStops(DATA_FOLDER_NOT_READ, `the chosen data folder cannot be read: ${said(err)}`)
+    }
+  }
   /** Both settings as they were. A record left half saved stops the start until it can be put back. */
   const putBack = (): void => {
     const write = (name: Setting, value: string): boolean => { try { return ports.write(name, value) } catch { return false } }
@@ -153,7 +162,10 @@ async function move(ports: WaitingMovePorts): Promise<void> {
     if (is(saved('ResourcesDirectory'), resourcesIn(target))) ok = write('ResourcesDirectory', before.ResourcesDirectory) && ok
     if (!ok) throw new StartStops(savedFoldersStopLine(platform), 'a half saved folder record could not be put back')
   }
-  if (!(is(data, target) && is(resources, resourcesIn(target)))) {
+  if (is(data, target) && is(resources, resourcesIn(target))) {
+    // The app points at the chosen folder: away, it is not made again, and a later start goes on with the move.
+    await inChosen()
+  } else {
     const oneOf = (value: string | null, a: string, b: string): boolean => value === null || is(value, a) || is(value, b)
     if (!oneOf(data, from, target) || !oneOf(resources, resourcesIn(from), resourcesIn(target))) {
       logWarn('[first-setup] the folders were saved as others since one was chosen: nothing is moved')
@@ -185,8 +197,8 @@ async function move(ports: WaitingMovePorts): Promise<void> {
     await done()
     logInfo(`[first-setup] the data folder was moved${result.left.length ? `; ${result.left.length} entries were left in the old one` : ''}`)
   } else if (recorded(target)) {
-    // A move that had finished before, its note still there.
-    await done()
+    // A move that had finished before, its note still there. One still marked keeps its note for a later start.
+    if (!(await inChosen()).includes(FIRST_RUN_MOVE_MARK)) await done()
   } else {
     putBack()
     await fs.promises.rm(note, { force: true })
