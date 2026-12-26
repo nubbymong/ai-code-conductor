@@ -70,7 +70,7 @@
     "@types/ws": "^8.18.2",
     "axe-core": "^4.13.0",
     "dom-accessibility-api": "^0.7.1",
-    "electron": "44.13.3",
+    "electron": "45.7.0",
     "electron-builder": "^26.15.3",
     "electron-vite": "^6.0.0",
     "esbuild": "^0.28.2",
