@@ -31,7 +31,7 @@ export interface AskAnswerDeps {
   assistantsOn(): readonly string[]
   /** The assistant's review operations, or null when it claims none. */
   review(providerId: ProviderId): ProviderReviewOperations | null
-  accounts(): Pick<AccountsService, 'prepareLaunch'> | null
+  accounts(): Pick<AccountsService, 'prepareLaunch' | 'snapshot'> | null
   /** The app's version and the system it runs on, as the run is told them. */
   version: string
   system: string
@@ -54,7 +54,6 @@ export const ASK_UNFINISHED_MAX = 4
 
 /** The refusal of a launch, in the words the box has. */
 const LAUNCH_REASON: Readonly<Record<string, AskFail>> = {
-  'cli-unavailable': 'not-installed',
   'not-found': 'not-signed-in',
   lifecycle: 'not-signed-in',
   'provider-not-set-up': 'not-signed-in',
@@ -62,6 +61,15 @@ const LAUNCH_REASON: Readonly<Record<string, AskFail>> = {
   'sign-in-changed': 'not-signed-in',
   'acknowledgement-required': 'unverified',
   'provider-disabled': 'no-assistant',
+}
+
+/** Why the assistant's program cannot be run, from what the service found of
+ *  it: absent, too old, or neither (moved, changed or not checked). */
+function programReason(accounts: Pick<AccountsService, 'snapshot'>, providerId: ProviderId): AskFail {
+  const found = accounts.snapshot().providers.find((p) => p.providerId === providerId)
+  if (found?.discoveryState === 'missing') return 'not-installed'
+  if (found?.compatibility === 'too-old' || found?.compatibility === 'unsupported') return 'update-needed'
+  return 'program-unavailable'
 }
 
 /** Why a run that started came to nothing, from what its program said. */
@@ -114,7 +122,7 @@ export function createAskAnswers(deps: AskAnswerDeps): AskAnswers {
         pending = launch.then((late) => { if (late.ok) release = () => late.lease.release() }, () => {})
         return failed('cancelled')
       }
-      if (!prepared.ok) return failed(LAUNCH_REASON[prepared.code] ?? 'no-answer')
+      if (!prepared.ok) return failed(prepared.code === 'cli-unavailable' ? programReason(accounts, providerId) : LAUNCH_REASON[prepared.code] ?? 'no-answer')
       release = () => prepared.lease.release()
       if (stop.signal.aborted) return failed('cancelled')
       folder = await mkdtemp(path.join(deps.tmp, FOLDER_PREFIX))

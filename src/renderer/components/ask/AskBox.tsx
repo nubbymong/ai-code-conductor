@@ -44,7 +44,9 @@ export function AskBox({ place, onClose, onOpenSession, autoFocus }: AskBoxProps
   const field = useRef<HTMLInputElement>(null)
   const pane = useRef<HTMLDivElement>(null)
   const asking = phase === 'asking'
-  const words = phase === 'failed' && reason ? ASK_FAIL_WORDS[reason] : ''
+  // A sign-in that asks at each launch cannot ask here: a session can, so the box says so and offers no Try again.
+  const confirm = reason === 'unverified'
+  const words = phase === 'failed' && reason ? ASK_FAIL_WORDS[reason] + (confirm && onOpenSession ? ' Open as a session to confirm it.' : '') : ''
   const whole = phase === 'answered' ? answer : words
 
   useEffect(() => { if (autoFocus) field.current?.focus() }, [autoFocus])
@@ -119,9 +121,9 @@ export function AskBox({ place, onClose, onOpenSession, autoFocus }: AskBoxProps
       </div>
       {/* Said once, when it is whole: nothing changes here while it is being answered. */}
       <div aria-live="polite" aria-atomic="true" className="sr-only" data-testid="ask-said">{whole}</div>
-      {(phase === 'failed' || onOpenSession) && (
+      {((phase === 'failed' && !confirm) || onOpenSession) && (
         <div className="askbox-actions">
-          {phase === 'failed' && <button type="button" className="askbox-link focus-ring" data-testid="ask-again" data-ux-id={ux('again')} onClick={() => { ask(question); field.current?.focus() }}>Try again</button>}
+          {phase === 'failed' && !confirm && <button type="button" className="askbox-link focus-ring" data-testid="ask-again" data-ux-id={ux('again')} onClick={() => { ask(question); field.current?.focus() }}>Try again</button>}
           {onOpenSession && <button type="button" className="askbox-link focus-ring askbox-session" data-testid="ask-open-session" data-ux-id={ux('open-session')} onClick={onOpenSession}>Open as a session</button>}
         </div>
       )}

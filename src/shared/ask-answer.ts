@@ -12,7 +12,11 @@ export type AskFail =
   | 'not-signed-in'
   | 'limit-reached'
   | 'not-installed'
-  /** A sign-in this app cannot check: a session asks the person first; the box cannot. */
+  /** The assistant's program is older than this app runs. */
+  | 'update-needed'
+  /** The program was found, or could not be checked, and cannot be run now. */
+  | 'program-unavailable'
+  /** A sign-in this app cannot check: a session asks the person at each launch; the box cannot. */
   | 'unverified'
   | 'no-answer'
   | 'cancelled'
@@ -33,7 +37,9 @@ export const ASK_FAIL_WORDS: Readonly<Record<AskFail, string>> = Object.freeze({
   'not-signed-in': 'Not signed in',
   'limit-reached': 'Limit reached',
   'not-installed': 'Not installed',
-  unverified: 'This sign-in is unverified: confirm that this launch may use it.',
+  'update-needed': 'Update needed',
+  'program-unavailable': 'The assistant could not be started. Check it in Settings, Accounts.',
+  unverified: 'This sign-in needs your confirmation each time.',
   'no-answer': 'No answer came',
   cancelled: '',
   busy: 'No answer came',
