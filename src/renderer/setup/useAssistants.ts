@@ -10,7 +10,7 @@ import {
 } from '../stores/providerAccountsStore'
 import { switchAssistant } from '../onboarding/save-provider-choice'
 import { rowView, type AccountFact, type RowDo, type RowFacts, type RowView } from './assistant-row'
-import { signedInAccount } from './session-account'
+import { accountSignedIn, signedInAccount, takenBack, type SignedInHere } from './session-account'
 
 /** The most output of one run that is kept. */
 const LINES_KEPT = 40
@@ -29,7 +29,7 @@ interface Local {
   signing: boolean
   signInLines: string[]
   signInEnded: boolean
-  signedIn?: SignedInAs
+  signedIn?: SignedInHere
   /** The accounts whose state was asked of the program, once each. */
   asked: string[]
   asking: number
@@ -81,9 +81,14 @@ function programThere(snapshot: ReturnType<typeof useProviderAccountsStore.getSt
 }
 
 function accountOf(snapshot: ReturnType<typeof useProviderAccountsStore.getState>['snapshot'], id: ProviderId, local: Local): { fact: AccountFact; accountId?: string } {
-  if (local.signedIn) return { fact: { kind: 'signed-in', name: local.signedIn.checked ? local.signedIn.name : null }, accountId: signedInAccount(snapshot, id)?.id }
+  const said = local.signedIn && !takenBack(snapshot, local.signedIn) ? local.signedIn : undefined
   const yes = signedInAccount(snapshot, id)
-  if (yes) return { fact: { kind: 'signed-in', name: yes.providerLabel?.trim() || accountDisplayName(snapshot, yes) }, accountId: yes.id }
+  if (yes) {
+    // The one signed in here is named as its sign-in named it (an account that was not read stays not checked).
+    const name = said && yes.id === said.accountId ? (said.who.checked ? said.who.name : yes.providerLabel?.trim() || null) : yes.providerLabel?.trim() || accountDisplayName(snapshot, yes)
+    return { fact: { kind: 'signed-in', name }, accountId: yes.id }
+  }
+  if (said) return { fact: { kind: 'signed-in', name: said.who.checked ? said.who.name : null }, accountId: said.accountId }
   const mine = selectProviderAccounts(snapshot, id).filter((a) => a.lifecycle === 'active' && !a.external && !a.unverified && a.operationalState !== 'blocked')
   if (local.asking > 0 || (switchedOn(snapshot, id) && mine.some((a) => a.lastKnownAuthState === 'unknown' && !local.asked.includes(a.id)))) return { fact: { kind: 'checking' } }
   return { fact: { kind: 'none' } }
@@ -156,7 +161,7 @@ export function useAssistants(): Assistants {
   useEffect(() => {
     for (const id of ids) {
       const local = locals[id] ?? EMPTY
-      if (local.signedIn || !switchedOn(snapshot, id) || !programThere(snapshot, id, local)) continue
+      if (!switchedOn(snapshot, id) || !programThere(snapshot, id, local)) continue
       for (const a of selectProviderAccounts(snapshot, id)) {
         if (a.lifecycle !== 'active' || a.external || a.unverified || a.lastKnownAuthState !== 'unknown' || local.asked.includes(a.id)) continue
         if (askedRef.current.has(a.id)) continue
@@ -207,6 +212,20 @@ export function useAssistants(): Assistants {
     return r.ok
   }, [patch])
 
+  /** The list as it is once a sign-in has ended, and the account it signed in; one whose state the list does not hold as
+   *  signed in is asked once. */
+  const readSignedIn = useCallback(async (id: ProviderId, who: SignedInAs): Promise<SignedInHere> => {
+    const read = () => useProviderAccountsStore.getState()
+    await read().hydrate()
+    let account = accountSignedIn(read().snapshot, id, who)
+    if (account && account.lastKnownAuthState !== 'signed-in') {
+      await providerAccountActions.checkSignIn(account.id)
+      await read().hydrate()
+      account = accountSignedIn(read().snapshot, id, who) ?? account
+    }
+    return { who, accountId: account?.id, state: account?.lastKnownAuthState, revision: read().snapshot?.revision ?? 0 }
+  }, [])
+
   const signIn = useCallback(async (id: ProviderId) => {
     if (!(await switchOn(id))) return
     patch(id, { signing: true, signInLines: [], signInEnded: false, problem: undefined })
@@ -218,11 +237,13 @@ export function useAssistants(): Assistants {
         patch(id, { signing: false, signInEnded: true, problem: r.message })
         return
       }
-      patch(id, r.signIn.outcome === 'signed-in' ? { signing: false, signedIn: r.signIn.who } : { signing: false, signInEnded: true })
+      if (r.signIn.outcome !== 'signed-in') { patch(id, { signing: false, signInEnded: true }); return }
+      const signedIn = await readSignedIn(id, r.signIn.who)
+      patch(id, { signing: false, signedIn })
     } catch {
       patch(id, { signing: false, signInEnded: true, problem: DID_NOT_WORK })
     }
-  }, [patch, switchOn])
+  }, [patch, switchOn, readSignedIn])
 
   const run = useCallback(async (id: ProviderId, purpose: 'install' | 'update') => {
     const f = factsRef.current(id)
