@@ -127,10 +127,13 @@ function makeCertificates(deps, dir) {
   return { ca: path.join(dir, 'ca.pem'), tls: { key: deps.readFile(path.join(dir, 'leaf.key')), cert: deps.readFile(path.join(dir, 'leaf.pem')) } }
 }
 
-/** Undo what was changed: the hosts file as it read before, and the folder with
- *  the run's key gone, even where the file cannot be written. */
+/** Undo what was changed: the hosts file as it read before (`hosts`, null where
+ *  it was never written), and the folder with the run's key gone, even where
+ *  the file cannot be written. */
 function putBack(deps, hosts, folder) {
-  try { deps.writeFile(HOSTS_FILE, hosts) } catch (e) { console.error(`the hosts file was not put back: ${e.message}`) }
+  if (hosts !== null) {
+    try { deps.writeFile(HOSTS_FILE, hosts) } catch (e) { console.error(`the hosts file was not put back: ${e.message}`) }
+  }
   deps.remove(folder)
 }
 
@@ -139,6 +142,10 @@ let running = null
 async function setUp(env, deps) {
   if (!running) {
     const dir = deps.makeFolder()
+    // Registered before anything is put in the folder, so that a set-up that
+    // stops half way is undone too.
+    let hosts = null
+    process.on('exit', () => putBack(deps, hosts, dir))
     const { ca, tls } = makeCertificates(deps, dir)
     const handle = (req, res) => {
       const a = req.method === 'GET' ? answer(req.url) : { status: 404, headers: {}, body: { message: 'Not Found' } }
@@ -153,8 +160,8 @@ async function setUp(env, deps) {
       names.push(['::1', `::1 ${HOST}`])
     } catch (e) { console.log(`  github stand-in: no server on ::1 (${e.code || e.message})`) }
     const before = deps.readFile(HOSTS_FILE).toString('utf8')
+    hosts = before
     deps.writeFile(HOSTS_FILE, `${before}\r\n${names.map(([, line]) => line).join('\r\n')}\r\n`)
-    process.on('exit', () => putBack(deps, before, dir))
     running = { ca }
   }
   env.NODE_EXTRA_CA_CERTS = running.ca
