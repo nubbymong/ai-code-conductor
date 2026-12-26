@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "ea17ff22265a44a3c06457f89b891c815a3df25ffddcf0c7ca3ca3c171bab61e",
-  "manifestHead": "bc3da88f27a2e287ce1a67ca79bbe68e8658726c",
+  "manifestPathDigest": "39cffbe40860e966b892cb54e62fa0ccee8da0c869c0d77a7fdb5a0db6d7cf68",
+  "manifestHead": "9508f8ec6c1cc99cd5b3f5e3a7934051dac90797",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -14378,6 +14378,16 @@
       "disposition": "added",
       "evidence": "new 2.1.3-beta.28 user-facing surface sweep test: the beta.28 changelog entry says in its first warning that the update onto this version still asks once, and that a Claude Code or Codex session an update kept running is ended after five minutes without its tab; says the two-minute Save sessions window for the terminals and the Claude Code and Codex sessions the session helper holds; carries beta.27's standing warnings forward; words the close and update dialogs, the first tab's start-up checks, a plain SSH tab's usage and the Accounts page as the app does; no provider name is compared and no Codex code path is added (WP1.68); tests/unit/renderer/beta28-release-copy.test.ts",
       "note": "created by the 2.1.3-beta.28 surface sweep"
+    },
+    {
+      "path": "tests/unit/renderer/beta30-release-copy.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.45 lane GUIDE45 PR 2: the pin of the user guide's sentence on where a Codex config runs names Codex here, as the sentence does; no provider name is compared (WP1.56, WP1.66); tests/unit/renderer/beta30-release-copy.test.ts",
+      "note": "P13: pinned words of the user guide"
     },
     {
       "path": "tests/unit/renderer/beta34-release-copy.test.ts",

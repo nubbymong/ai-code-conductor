@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-26T15:36:02.893Z",
-  "head": "bc3da88f27a2e287ce1a67ca79bbe68e8658726c",
-  "tree": "be55efa846ade7544aa3d291b735db9b8bf243a4",
+  "generatedAt": "2026-12-26T16:40:28.071Z",
+  "head": "9508f8ec6c1cc99cd5b3f5e3a7934051dac90797",
+  "tree": "949599e13a821db88b0635bc7d691035b8d4bdb4",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -140,8 +140,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1505,
-  "pathDigest": "ea17ff22265a44a3c06457f89b891c815a3df25ffddcf0c7ca3ca3c171bab61e",
+  "matchedPathCount": 1506,
+  "pathDigest": "39cffbe40860e966b892cb54e62fa0ccee8da0c869c0d77a7fdb5a0db6d7cf68",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -206,7 +206,7 @@
       "predicates": [
         "P12"
       ],
-      "lineCount": 260
+      "lineCount": 262
     },
     {
       "path": "docs/ci-notes.md",
@@ -9717,6 +9717,13 @@
       "lineCount": 2
     },
     {
+      "path": "tests/unit/renderer/beta30-release-copy.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 1
+    },
+    {
       "path": "tests/unit/renderer/beta34-release-copy.test.ts",
       "predicates": [
         "P13"
@@ -11639,7 +11646,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 513,
+      "lineCount": 550,
       "truncated": true
     },
     {
