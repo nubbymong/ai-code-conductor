@@ -17,19 +17,25 @@ The map takes both sets, so nothing that was counted on 25 Dec is left behind.
 ### What changed
 
 - Light theme: the command button window, the note window and the delete question dim the
-  app with the veil that knows the theme, and + Add on the command bar takes the brand's
-  token for words. A test computes the contrast (4.5 to 1 at least) and fails on a window
-  that writes its own black.
+  app with the veil that knows the theme. + Add on the command bar, Add note in the notes
+  list and the chosen place of a note take one new token for words on the brand's pale wash:
+  the pale blue they had in the dark theme, so dark is unchanged, and the brand's own value
+  in the light one (they measured 1.2 to 1.7 to 1 there). A test computes the contrast
+  (4.5 to 1 at least), fails on a file that writes that blue itself and on a window that
+  writes its own black.
 - Settings: an empty Tokenomics list says "No account recorded yet", and the status line
   preview names the model a new session starts with, read from the assistants.
 - The map holds the parts the walks name, in four new layers (Agent Canvas, Command row,
   Config window, Transcripts) and three old ones. Unmapped elements 1239 to 1200; menus
   not on the map 38 to 34.
 - The judge reads a menu's row function, a menu entry's own test id and an id a file hands
-  to a shared control, and reads the guide from its walks.
+  to a shared control, and reads the guide from its walks. A title written beside a handed
+  id is that control's hover: the account part of the header, the assistant tabs of the
+  config editor and its Create button say theirs now.
 - `tests/unit/architecture/guide-walks.test.ts`: every feature has a guide entry (or is on
   a list with why), every page is opened by one, no walk names a part that is gone, every
-  step keeps the rules. 14 entries are claimed by no feature yet.
+  step keeps the rules. A feature names an entry only where the entry shows it. 14 entries
+  are claimed by no feature yet.
 - Walks that named a left panel button or a part of the config window another way name its
   new test id: command buttons, status line, transcripts, assistants, code review, credits,
   GitHub, machines and remote sessions. A session is still named by itself.
@@ -55,9 +61,9 @@ No change to app-knowledge, tips or README: none of their lines became untrue.
 - `first-config.json` and `session-marks.json` still name some parts by their UX id; those
   parts have a test id and a place on the map now (config groups, machine field, assistant
   tabs and colour), so the walks can name the test id.
-- Features with no guide entry yet: the More tabs count, the crash page, the left panel's
-  show or hide button.
+- Features with no guide entry yet: the More tabs count, the left panel's show or hide
+  button, the status line's mode, the row above a terminal's earlier lines, the notice
+  after a launch, the setup token, the question where there is no key store, the window
+  that closes the app, the crash page.
 - The older sketch pad and the Artifacts button are on no map, so they are not on the list
   of things nobody opens.
-- Pale blue words in the note window and the Notes tool may be hard to read in the light
-  theme; this change does not touch them.
