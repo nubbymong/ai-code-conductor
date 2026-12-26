@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "f1662682381633e9640054a3d1326e4e86f71940a041cdeb5f1c3560c3f70c9d",
-  "manifestHead": "d086befa57096f9b2cf7bf06775a81e1e3c3394a",
+  "manifestPathDigest": "58812ed5d8f10b28be0696de8a9cdca722ee41bbbdfc93f25fd7857d5427ef1b",
+  "manifestHead": "680f1edfb4211faf40ef893aac47c9d54865c12c",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -2419,11 +2419,12 @@
       "path": "scripts/readme-shots/stage/content.js",
       "predicates": [
         "P07",
+        "P10",
         "P14"
       ],
       "category": "SCRIPTS",
       "disposition": "retain",
-      "evidence": "unchanged observable behaviour; baseline suite green at 6bafcc33 (docs/wp1/baseline-2026-09-19.md); runs unchanged in the merge-candidate suite (WP1.33); screenshot-staging fake, not part of the test harness; WP2 PR 4 (c65d0b19): changed by those commits (WP1.33); tests/unit/scripts/readme-stage.test.ts",
+      "evidence": "unchanged observable behaviour; baseline suite green at 6bafcc33 (docs/wp1/baseline-2026-09-19.md); runs unchanged in the merge-candidate suite (WP1.33); screenshot-staging fake, not part of the test harness; WP2 PR 4 (c65d0b19): changed by those commits (WP1.33); tests/unit/scripts/readme-stage.test.ts; predicates now [P07,P10,P14]: P10 is met by the CLI rollout field limit_id in the sample history, which is no onboarding step (2.1.3-beta.45); tests/unit/scripts/guide-stage-history.test.ts",
       "note": ""
     },
     {
@@ -16804,6 +16805,16 @@
       "disposition": "added",
       "evidence": "new 2.1.3-beta.45 test: the Codex stand-in read by the app's own screen, rollout, model, usage, text-only and hook readers, in a folder and a CODEX_HOME of its own (WP1.68); tests/unit/scripts/fake-guide-codex.test.ts",
       "note": ""
+    },
+    {
+      "path": "tests/unit/scripts/guide-stage-history.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.45 test (tests/unit/scripts/guide-stage-history.test.ts): the sample history of the second Codex account, written into a folder of the test’s own and read by the app’s own last-seen reader; no Codex code path of the app changed (WP1.68)",
+      "note": "created by the Feature Guide walks of another machine (GUIDE45)"
     },
     {
       "path": "tests/unit/scripts/guide-walks-at-work.test.ts",
