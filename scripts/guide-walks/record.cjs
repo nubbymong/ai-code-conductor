@@ -798,7 +798,7 @@ async function flatShare(page, file, view) {
 async function judgeBoxes(ctx, walk, steps, views, dir) {
   const wrong = []
   for (const step of steps) {
-    const faults = boxes.faultsOf(step, views)
+    const faults = boxes.faultsAt(step, views)
     const view = boxes.pickView(step.view, views)
     if (view) {
       const picture = boxes.restPicture(step)

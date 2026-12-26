@@ -262,6 +262,10 @@ def pack_walk(folder):
                 out['after'] = chain.state(act['after'])
             step['acts'].append(out)
         step['shows'] = [pick(t, ['id', 'file', 'name', 'box', 'boxBefore', 'in', 'view']) for t in s.get('shows') or []]
+        # The lists open in that picture, their places alone: the page moves its view to hold them (guide/view.ts).
+        lists = [{'box': one['box']} for one in s.get('lists') or []]
+        if lists:
+            step['lists'] = lists
         step['still'] = chain.state((s.get('atRest') or {}).get('picture') or s['after'])
         steps.append(step)
     header = {

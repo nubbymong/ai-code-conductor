@@ -227,10 +227,16 @@ describe('both sizes of the stage', () => {
     expect(B.faultsAt(low, views)).toEqual([])
   })
 
-  it('what cannot be held at half the real size is a fault of the small stage, named', () => {
-    const big = step({ view: ['whole'], acts: [{ do: 'wait' }], shows: [{ box: [0, 0, 1500, 940] as Box, name: 'All of it', in: ['before', 'after'] }] })
-    expect(B.faultsOf(big, views)).toEqual([])
-    expect(B.faultsAt(big, views).join()).toMatch(/at the small stage: "All of it" is not wholly inside/)
+  it('a part longer than the small stage even at half the real size stands by its upper left, which is no fault', () => {
+    const panel = step({ view: ['side'], acts: [{ do: 'wait' }], shows: [{ box: [0, 0, 360, 940] as Box, name: 'Detail', in: ['before', 'after'] }] })
+    expect(B.faultsOf(panel, { side: { b: [0, 0, 500, 940] } })).toEqual([])
+    expect(B.faultsAt(panel, { side: { b: [0, 0, 500, 940] } })).toEqual([])
+  })
+
+  it('parts that cannot be held together at half the real size are a fault of the small stage, named', () => {
+    const apart = step({ view: ['whole'], acts: [{ do: 'wait' }], shows: [{ box: [0, 0, 100, 40] as Box, name: 'Top', in: ['before', 'after'] }, { box: [1400, 900, 100, 40] as Box, name: 'Foot', in: ['before', 'after'] }] })
+    const near = { whole: { b: [200, 100, 900, 600] as Box } }
+    expect(B.faultsAt(apart, near).join()).toMatch(/at the small stage: "Foot" is not wholly inside/)
   })
 
   it('the large stage is judged by the view as it is picked, so a walk still says where to look', () => {

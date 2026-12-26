@@ -10,12 +10,14 @@
  * guide-page-walks.json beside this file, which the job reads too). A fake Codex answers the field's question
  * (helpers/fake-codex.ts), and the session is a plain terminal.
  *
- * With GUIDE_PAGE_OUT set, the last test also saves what the page looks like at
- * two sizes in both themes, to be looked at beside the approved page.
+ * With GUIDE_PAGE_OUT set, it also saves what the page looks like at two sizes
+ * in both themes, to be looked at beside the approved page, and the stage of the
+ * steps the picture moves for in the smallest window the app takes.
  */
 import { test, expect, type Page } from '@playwright/test'
 import fs from 'fs'
 import path from 'path'
+import { createRequire } from 'module'
 import { launchIsolatedApp, closeIsolatedApp, type IsolatedApp } from './helpers/electron-app'
 import { installFakeCodex, fakeCodexEnv, FAKE_CODEX_VERSION } from './helpers/fake-codex'
 import { seedCodexAccount, fakeDirOf } from './helpers/codex-mode'
@@ -26,6 +28,12 @@ const TEXTS = path.join(ROOT, 'src', 'renderer', 'guide', 'pictures')
 const OUT = process.env.GUIDE_PAGE_OUT
 const SIZES = [{ width: 1100, height: 700 }, { width: 1500, height: 940 }] as const
 const THEMES = ['dark', 'light'] as const
+/** The smallest window the app takes (src/main/splash-plan.ts), and the stage the recorder checks in it (boxes.cjs). */
+const SMALLEST = { width: 1280, height: 720 }
+const { STAGE_SMALL } = createRequire(__filename)('../../scripts/guide-walks/lib/boxes.cjs') as { STAGE_SMALL: { w: number; h: number } }
+/** The steps whose picture moves furthest to hold what they point at in that window, to be looked at: one with no
+ *  pictures in this build is passed over. */
+const MOVED: ReadonlyArray<readonly [GuideName, number]> = [['status-line', 3], ['status-line', 8], ['command-buttons', 1], ['command-buttons', 5], ['tokenomics', 6], ['transcripts', 5], ['transcripts', 2], ['transcripts', 7], ['restart', 7], ['remote-sessions', 4]]
 const QUESTION = 'How do I start another session?'
 const ANSWER = 'Fake answer: press New at the top of the sidebar.'
 
@@ -167,6 +175,22 @@ test('a button rings the part of the session it means', async () => {
   await expect(id('guide-found')).toHaveCount(0, { timeout: 10_000 })
 })
 
+test('the stage in the smallest window the app takes is no smaller than the recorder checks', async () => {
+  test.setTimeout(60_000)
+  await sizePage(SMALLEST)
+  await openGuide()
+  const [name] = pick(NEEDS.opens)
+  await openFeature(name)
+  const stage = await id('guide-stage').evaluate((el) => ({ w: el.clientWidth, h: el.clientHeight }))
+  if (OUT) {
+    fs.mkdirSync(OUT, { recursive: true })
+    fs.writeFileSync(path.join(OUT, `stage-${SMALLEST.width}x${SMALLEST.height}.json`), JSON.stringify(stage))
+  }
+  expect(stage.w, `the stage is ${stage.w} wide, the recorder checks ${STAGE_SMALL.w}`).toBeGreaterThanOrEqual(STAGE_SMALL.w)
+  expect(stage.h, `the stage is ${stage.h} high, the recorder checks ${STAGE_SMALL.h}`).toBeGreaterThanOrEqual(STAGE_SMALL.h)
+  await sizePage(SIZES[1])
+})
+
 test('what the page looks like at two sizes in both themes', async () => {
   test.skip(!OUT, 'no folder to save the pictures in (GUIDE_PAGE_OUT)')
   test.setTimeout(240_000)
@@ -227,4 +251,27 @@ test('what the page looks like at two sizes in both themes', async () => {
   await field().press('Enter')
   await expect(id('ask-answer')).toContainText(ANSWER, { timeout: 30_000 })
   await save('field-with-an-answer')
+})
+
+test('the steps whose picture moves most, at rest in the smallest window in both themes', async () => {
+  test.skip(!OUT, 'no folder to save the pictures in (GUIDE_PAGE_OUT)')
+  test.setTimeout(240_000)
+  fs.mkdirSync(OUT!, { recursive: true })
+  await sizePage(SMALLEST)
+  await openGuide()
+  for (const [name, step] of MOVED) {
+    if (!pictured.has(name) || walkOf(name).steps.length < step) continue
+    await openFeature(name)
+    await id(`guide-step-${name}-${step}`).click()
+    await page.waitForTimeout(300)
+    await expect(id('guide-play'), `${name} step ${step} did not come to rest`).toHaveAttribute('data-on', '0', { timeout: 30_000 })
+    for (const theme of THEMES) {
+      await page.emulateMedia({ colorScheme: theme })
+      await expect(page.locator(`html[data-theme="${theme}"]`)).toHaveCount(1)
+      await page.waitForTimeout(700)
+      await id('guide-stage').screenshot({ path: path.join(OUT!, `moved-${name}-${step}-${theme}.png`) })
+    }
+    await page.emulateMedia({ colorScheme: 'dark' })
+  }
+  await sizePage(SIZES[1])
 })
