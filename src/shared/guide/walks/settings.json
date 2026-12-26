@@ -102,14 +102,22 @@
       "parts": [
         {
           "file": "src/renderer/components/SettingsPage.tsx",
+          "button": "General"
+        },
+        {
+          "file": "src/renderer/components/SettingsPage.tsx",
           "button": "About"
+        },
+        {
+          "file": "src/renderer/components/BuildIdentityLine.tsx",
+          "testid": "build-identity-line"
         },
         {
           "file": "src/renderer/components/SettingsPage.tsx",
           "button": "View full changelog"
         }
       ],
-      "pad": 260
+      "pad": 24
     },
     "theme": {
       "parts": [
@@ -254,8 +262,14 @@
       "rest": "after",
       "shows": [
         {
-          "file": "src/renderer/components/SettingsPage.tsx",
-          "button": "View full changelog"
+          "file": "src/renderer/components/BuildIdentityLine.tsx",
+          "testid": "build-identity-line",
+          "with": [
+            {
+              "file": "src/renderer/components/SettingsPage.tsx",
+              "button": "View full changelog"
+            }
+          ]
         }
       ],
       "acts": [
