@@ -94,12 +94,16 @@ export const SUBMIT_CONFIRM_POLL_MS = 100
 export const SUBMIT_EXACT_MAX_CODE_POINTS = 1000
 /** How long the exact mode polls for the whole text to be drawn (PB9: a
  *  1,000-code-point text drew in 0.48 to 0.62 s; a 26-character one was once
- *  not drawn at 0.4 s), and, SLSH44, how long nothing of a text still coming
- *  may move before it is given up. */
+ *  not drawn at 0.4 s). */
 export const SUBMIT_EXACT_CONFIRM_MS = 5_000
+/** SLSH44: how long nothing of a text may move, once a read has seen it move,
+ *  before it is given up, as long as a part of it is missing. A typed space shows nothing, so the pause at a word's
+ *  end is two keys long: with two busy processes a core Windows 11 takes 2 s a
+ *  key, and at 5 s every one of ten texts was given up at such a pause. */
+export const SUBMIT_STILL_COMING_MS = 15_000
 /** SLSH44: the longest one text is waited for, counted from when it first
  *  went. Only a stop for a box that never comes to rest: what ends the wait is
- *  SUBMIT_EXACT_CONFIRM_MS in which nothing has moved. Codex takes keys in as
+ *  SUBMIT_STILL_COMING_MS in which nothing has moved. Codex takes keys in as
  *  fast as the machine lets it. Measured in the built app on four cores, over
  *  all presses: Windows 11 takes 0.4 s a character with one busy process a
  *  core and 2 s with two, Windows Server 0.9 s and 5 s; so 86 characters can
@@ -558,6 +562,13 @@ function stillMoving(box: string | null, before: string | null, own: readonly st
   return box !== null && box !== before && holdsOnlyOwnText(box, own, folded)
 }
 
+/** SLSH44: whether `box` holds the whole of the app's own text, or Codex's
+ *  paste placeholder alone: nothing more of it is coming. */
+function holdsAllOwnText(box: string, own: readonly string[], folded: boolean): boolean {
+  if (folded && PASTED_DRAFT_RE.test(box)) return true
+  return own.some((t) => t.replace(/\s+/g, '') === box || (folded && pastedParts(box, t) === 'whole'))
+}
+
 /** CODEX177 (2.1.3-beta.37): whether a composer holding `draft`
  *  (codexComposerDraft's reading), read after the Enter, still holds this
  *  submission's text: a part of it and nothing else (holdsOnlyOwnText, an
@@ -640,7 +651,7 @@ function stillHolds(draft: string, own: readonly string[], folded: boolean): boo
  *    that no longer shows it, or a key of the user's meanwhile (one not drawn
  *    yet would go with it), starts that wait again. Then the answer waits,
  *    within SUBMIT_EXACT_CONFIRM_MS (SLSH44: a busy Codex takes the Enter
- *    seconds late), for the composer to read empty: read
+ *    seconds late; SUBMIT_STILL_COMING_MS where the text was slow too), for the composer to read empty: read
  *    empty, or holding none of the text, delivered. Still holding the text
  *    (or a part of it, or its placeholder) at the end: not delivered
  *    (`not-drawn`, always `typed`), and the text is taken back as in step 6,
@@ -785,8 +796,8 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
 
   // SLSH44: the wait for a text written at the prompt. Its first clock is the
   // confirm step's own; past it the wait goes on while each read finds the box
-  // holding another piece of the text (each starts SUBMIT_EXACT_CONFIRM_MS
-  // again), no longer than CODEX_TEXT_LONGEST_MS from the text's first write,
+  // holding another piece of the text (each gives it SUBMIT_STILL_COMING_MS
+  // more, the whole of it only the confirm step's clock), no longer than CODEX_TEXT_LONGEST_MS from the text's first write,
   // and not once the user has pressed a key: one Codex has not taken yet is on
   // no read, and the Enter would send it with the text. A question that comes
   // up while the text is still coming gets what was written before it in any
@@ -795,6 +806,8 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
   const longestMs = Math.max(CODEX_TEXT_LONGEST_MS, confirmFor)
   /** When the text's longest wait ends; null again once it has waited for a turn instead. */
   let pressEnds: number | null = null
+  /** Whether this press has been waited for past its first clock: Codex is slow, at the Enter too. */
+  let slow = false
   const textWait = (wroteAt: number, own: readonly string[], before: string) => {
     let box = before
     let first = wroteAt + confirmFor
@@ -805,7 +818,7 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
       found(held: string | null): void {
         if (!stillMoving(held, box, own, folded)) return
         box = held as string
-        until = Math.max(until, deps.now() + SUBMIT_EXACT_CONFIRM_MS)
+        until = Math.max(first, deps.now() + (holdsAllOwnText(box, own, folded) ? SUBMIT_EXACT_CONFIRM_MS : SUBMIT_STILL_COMING_MS))
       },
       /** A key of the user's since `keys`, past the first clock: the wait ends at once. */
       theirs: (keys: number): boolean => deps.now() >= first && userKeys() !== keys,
@@ -814,7 +827,10 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
         if (now < first) return false
         const done = now >= until || now >= (pressEnds as number)
         // Still coming: waited on past its first clock only because the box has moved.
-        if (!done) deps.late?.()
+        if (!done) {
+          slow = true
+          deps.late?.()
+        }
         return done
       },
       /** A text held for a turn: its clocks start again. */
@@ -1201,7 +1217,7 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
         lastDraft = draft
       } else if (opts.command === true && shot.lines && codexPickerShown(shot.lines)) return sent
       // SLSH44: a busy Codex takes the Enter seconds late.
-      if (deps.now() - enteredAt >= SUBMIT_EXACT_CONFIRM_MS) break
+      if (deps.now() - enteredAt >= (slow ? SUBMIT_STILL_COMING_MS : SUBMIT_EXACT_CONFIRM_MS)) break
     }
     if (lastDraft === null) {
       log('no composer on screen to read after the Enter; not delivered, no further key')
@@ -1318,7 +1334,7 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
   if (head) {
     deps.write(head)
     const headAt = deps.now()
-    const headWait = textWait(headAt, own, '')
+    const headWait = textWait(headAt, [head], '')
     for (;;) {
       await deps.sleep(SUBMIT_CONFIRM_POLL_MS)
       if (!deps.live()) return notDelivered('session-gone')
@@ -1527,7 +1543,7 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
         return sent
       }
       // SLSH44: a busy Codex takes the Enter seconds late.
-      if (deps.now() - enteredAt >= SUBMIT_EXACT_CONFIRM_MS) break
+      if (deps.now() - enteredAt >= (slow ? SUBMIT_STILL_COMING_MS : SUBMIT_EXACT_CONFIRM_MS)) break
     }
     if (lastDraft === null) {
       log('no composer on screen to read after Enter (a prompt or a picker is up, or the screen was not drawn); delivered, no further key')

@@ -32,14 +32,16 @@ Change.
 - The take-back waits while Codex is still drawing or removing that text.
 - The app waits while its text is still coming. Codex takes keys in as fast as
   the computer lets it (measured in the built app with one busy process a core:
-  0.4 s a character on Windows 11, 0.9 s on Windows Server). Each
-  read that finds more of the text in the composer starts the 5 s clock again,
-  no longer than five minutes from when the text first went: a stop for a box
+  0.4 s a character on Windows 11, 0.9 s on Windows Server; with two a core 2 s
+  on Windows 11). Each read that finds more of the text in the composer gives it
+  15 s more (a typed space shows nothing, so a pause can be two keys long), no
+  longer than five minutes from when the text first went: a stop for a box
   that never comes to rest. A key of the user's ends the longer wait.
 - At a prompt at rest a "/" shown within 5 s is soon enough; the turn's shorter
   hold counts once a read shows a turn running. The hold before the Enter is as
   it was.
-- After the Enter the composer gets 5 s to empty (it had 2 s). A text not seen
+- After the Enter the composer gets 5 s to empty (it had 2 s), 15 s where its
+  text was slow to come. A text not seen
   gone by then is answered as one that may have been sent, and is never typed
   again by itself.
 - A long text that Codex draws as itself, taken in too slowly to be seen as one

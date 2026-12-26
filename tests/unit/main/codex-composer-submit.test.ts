@@ -1973,6 +1973,8 @@ describe('a text that starts with a folder path, when Codex takes its first key 
     const stays = sim({ popup: NAMES, popupAbove: true, popupStays: true })
     expect(await press(underReply(stays), text)).toMatchObject({ outcome: 'not-sent', reason: 'not-drawn' })
     expect(stays.writes.map((w) => w.data)).toEqual(['/review ', TAKE_BACK_KEY])
+    // The whole name stands there and nothing more of it is coming: given up at the confirm step's clock.
+    expect(stays.now).toBeLessThan(12_000)
   })
 
   it('a key of the user\'s after the name is written: the rest is not written, and nothing of theirs is cleared', async () => {
