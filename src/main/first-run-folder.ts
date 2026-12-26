@@ -20,11 +20,15 @@ import * as fs from 'fs/promises'
 import * as path from 'path'
 import { isValidProfileId, PROFILES_ROOT_DIRNAME } from './profile-id'
 import type { ProviderHomeThrowaway } from './providers/core'
+import type { FolderMoveFailure } from '../shared/first-setup'
 
 /** The note in the new folder while the move is under way: what was put there, so that a start after a crash knows its
  *  own copy from someone else's files, and finishes taking the old folder away. */
 export const FIRST_RUN_MOVE_MARK = '.first-run-move.json'
 const MARK_TMP = `${FIRST_RUN_MOVE_MARK}.tmp`
+/** The note in the old folder of the folder chosen for the next start (first-setup-folder.ts): the app's own, never
+ *  copied. */
+export const FIRST_RUN_MOVE_PENDING = '.first-run-move-pending.json'
 /** The Finder's own note about a folder: not copied, and no reason to call a folder used. */
 const FINDER_NOTE = '.DS_Store'
 
@@ -64,8 +68,7 @@ export interface FirstRunMovePorts {
   checkpoint?(step: FirstRunMoveStep): void | Promise<void>
 }
 
-export type FirstRunMoveFailure =
-  | 'not-in-setup' | 'nothing-to-move' | 'folder-refused' | 'not-empty' | 'unknown-entry' | 'not-private' | 'copy-failed' | 'changed' | 'record-failed'
+export type FirstRunMoveFailure = FolderMoveFailure
 export type FirstRunMoveResult =
   /** `left`: what could not be taken out of the old folder, or linked again, by its path below the folder. */
   | { moved: true; left: string[] }
@@ -147,7 +150,7 @@ async function look(root: string, ports: FirstRunMovePorts, platform: NodeJS.Pla
   const walk = async (rel: string): Promise<string | null> => {
     for (const name of (await fs.readdir(path.join(root, rel))).sort()) {
       const at = rel ? path.join(rel, name) : name
-      if (name === FINDER_NOTE) continue
+      if (name === FINDER_NOTE || at === FIRST_RUN_MOVE_PENDING) continue
       if (at === FIRST_RUN_MOVE_MARK || at === MARK_TMP) return at
       const full = path.join(root, at)
       const st = await fs.lstat(full, { bigint: true })
@@ -409,6 +412,27 @@ async function takeOldAway(from: string, to: string, mark: Mark, ports: FirstRun
 const no = (why: FirstRunMoveFailure, detail?: string): FirstRunMoveResult => ({ moved: false, why, ...(detail ? { detail } : {}) })
 const said = (err: unknown): string => (err instanceof Error ? err.message : String(err))
 
+/** Why `to` cannot take the folder at `from` by where the two are: the app's folder rule, or one inside the other. */
+async function placeRefusal(from: string, to: string, folderRefusal: (dir: string) => string | null, platform: NodeJS.Platform): Promise<string | null> {
+  const refused = folderRefusal(to)
+  if (refused !== null) return refused
+  const [was, willBe] = [spelling(await whereIs(from), platform), spelling(await whereIs(to), platform)]
+  return holds(was, willBe) || holds(willBe, was) ? 'one folder is inside the other' : null
+}
+
+/** Why `to` cannot take the folder at `from`, by the move's own rules before anything is written, or null: the page
+ *  asks this as a folder is chosen. */
+export async function newFolderRefusal(
+  from: string,
+  to: string,
+  folderRefusal: (dir: string) => string | null,
+  platform: NodeJS.Platform = process.platform,
+): Promise<'folder-refused' | 'not-empty' | null> {
+  if (await placeRefusal(from, to, folderRefusal, platform) !== null) return 'folder-refused'
+  const target = await targetState(from, to, platform, false).catch((): Target => ({ is: 'unusable' }))
+  return target.is === 'unusable' ? 'folder-refused' : target.is === 'used' ? 'not-empty' : null
+}
+
 /** Moves the first run's data folder `from` to `to`. Run again after a crash, it goes on from where the folders are. */
 export async function moveFirstRunFolder(from: string, to: string, ports: FirstRunMovePorts): Promise<FirstRunMoveResult> {
   const platform = ports.platform ?? process.platform
@@ -423,10 +447,8 @@ export async function moveFirstRunFolder(from: string, to: string, ports: FirstR
   }
 
   if (!ports.setupUnderWay()) return no('not-in-setup')
-  const refused = ports.folderRefusal(to)
+  const refused = await placeRefusal(from, to, ports.folderRefusal, platform)
   if (refused !== null) return no('folder-refused', refused)
-  const [was, willBe] = [spelling(await whereIs(from), platform), spelling(await whereIs(to), platform)]
-  if (holds(was, willBe) || holds(willBe, was)) return no('folder-refused', 'one folder is inside the other')
   if (!(await lstatOrNull(from))?.isDirectory()) return no('nothing-to-move')
   if (target.is === 'unusable') return no('folder-refused', 'not a folder that can be used')
   if (target.is === 'used') return no('not-empty')

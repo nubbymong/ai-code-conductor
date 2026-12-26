@@ -1,4 +1,5 @@
-// What the one short setup asks of main, and what main answers (2.1.3-beta.45). Types only: no rule lives here.
+// What the one short setup asks of main, and what main answers (2.1.3-beta.45), with the one rule main and the window
+// share: whether the new setup of this install is under way.
 
 /** Who an assistant's first sign-in on this computer signed in, as read after it. A browser the program opens by itself
  *  can hold another account's sign-in, so the answer names the account, or says that it was not read. */
@@ -9,3 +10,33 @@ export type FirstSignInAnswer =
   | { outcome: 'signed-in'; who: SignedInAs }
   | { outcome: 'given-up' }
   | { outcome: 'failed' }
+
+/** Why a waiting move of the first run's data folder was not made (first-run-folder.ts). */
+export type FolderMoveFailure =
+  | 'not-in-setup' | 'nothing-to-move' | 'folder-refused' | 'not-empty' | 'unknown-entry' | 'not-private' | 'copy-failed' | 'changed' | 'record-failed'
+
+/** The app's data folder, as the setup shows it. */
+export interface FirstSetupFolder {
+  dir: string
+  /** The app's own default folder. */
+  isDefault: boolean
+  /** Whether the setup can move it: the setup is under way, and the folder is the default one with its resources
+   *  folder inside it. A person who chose two folders keeps two. */
+  canChange: boolean
+  /** Why the folder chosen before this start was not moved to. */
+  notMoved?: FolderMoveFailure
+}
+
+export type FolderChoiceProblem = 'not-in-setup' | 'not-full-path' | 'not-usable' | 'not-empty' | 'not-saved'
+
+/** `restart`: the app starts again and moves the first run's folder there; false when nothing changes. */
+export type FolderChoiceAnswer = { ok: true; restart: boolean } | { ok: false; why: FolderChoiceProblem }
+
+/** Whether the new setup of this install is under way, from app-meta.json: it has named the page it is on and has not
+ *  finished, and no earlier setup or release was ever finished here. Anything else is no. */
+export function newSetupUnderWay(appMeta: unknown): boolean {
+  if (!appMeta || typeof appMeta !== 'object' || Array.isArray(appMeta)) return false
+  const m = appMeta as { setupPage?: unknown; setupDone?: unknown; onboardingCompletedVersion?: unknown; lastSeenVersion?: unknown }
+  const onAPage = (typeof m.setupPage === 'string' && m.setupPage !== '') || (typeof m.setupPage === 'number' && Number.isFinite(m.setupPage))
+  return onAPage && !m.setupDone && !m.onboardingCompletedVersion && !m.lastSeenVersion
+}
