@@ -146,6 +146,8 @@ async function check(page, theme, packs, { guide = guideNames(), ms = LOOK_MS } 
   await openGuide(page)
   await wait(drawsOnly(page, pack), `the guide opened again (${theme})`)
   // Closed: the page is gone, and so is every picture.
+  // A tab shows its Close, and lets it be pressed, while the pointer is on the tab.
+  await page.locator('.tab[data-page="help"]').hover()
   await press(page.locator('.tab[data-page="help"] [data-testid="page-tab-close"]'), 'Close on the guide\u2019s tab')
   await wait(drawsNothing(page), `the guide closed (${theme})`)
   await wait(async () => (await page.locator(test('guide-view')).count()) === 0 || 'its view is still there', `the guide closed (${theme})`)

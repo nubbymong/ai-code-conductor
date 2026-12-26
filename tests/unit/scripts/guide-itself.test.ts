@@ -32,6 +32,8 @@ function fakeApp(faults: Faults = {}) {
   let on: 'help' | 'other' | 'closed' = 'other'
   // The one page tab: a page that is not pinned is given up when another opens.
   let pinned = false
+  // A tab's Close takes the pointer only while the pointer is on the tab.
+  let hovered = ''
   let listener = (_r: { url: () => string }) => {}
   const done: string[] = []
   const pictures = () => {
@@ -44,9 +46,11 @@ function fakeApp(faults: Faults = {}) {
   const at = (css: string): Record<string, unknown> => ({
     filter: () => at(css),
     waitFor: async () => {},
+    hover: async () => { hovered = css },
     click: async (how?: { button?: string }) => {
       done.push(how?.button === 'right' ? `right ${css}` : css)
       if (how?.button === 'right') return
+      if (css.includes('page-tab-close') && hovered !== '.tab[data-page="help"]') throw new Error('locator.click: Timeout 30000ms exceeded.')
       if (css.includes('page-tab-menu-pin')) pinned = !faults.pinLost
       const name = /guide-name-([a-z]+)/.exec(css)?.[1]
       if (name) { open = name; if (faults.asks) listener({ url: () => faults.asks! }) }
