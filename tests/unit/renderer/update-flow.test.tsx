@@ -3,11 +3,16 @@
 import React from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { $, all, click, install, mount, settle, text, type, unmount } from './update-mount'
+import { act } from 'react'
 import { UpdateFlow } from '../../../src/renderer/setup/UpdateFlow'
 import { useAppMetaStore } from '../../../src/renderer/stores/appMetaStore'
 import { useConfigStore } from '../../../src/renderer/stores/configStore'
 import { useSettingsStore } from '../../../src/renderer/stores/settingsStore'
 import { useProviderAccountsStore } from '../../../src/renderer/stores/providerAccountsStore'
+import { useSessionStore } from '../../../src/renderer/stores/sessionStore'
+import { useRemoteSignInStore } from '../../../src/renderer/stores/remoteSignInStore'
+import { usePasteHintStore } from '../../../src/renderer/stores/pasteHintStore'
+import { useHostAccountsStore } from '../../../src/renderer/stores/hostAccountsStore'
 import type { UpdateDue } from '../../../src/renderer/setup/update-due'
 
 vi.mock('../../../src/renderer/utils/config-saver', () => ({ saveConfigNow: vi.fn(), saveConfigDebounced: vi.fn() }))
@@ -250,5 +255,85 @@ describe('the Transcripts line', () => {
     await click($('setup-next'))
     expect(onDone).toHaveBeenCalled()
     expect(useSettingsStore.getState().settings.loggingConsentSeen).toBe(true)
+  })
+})
+
+// One record for each machine, above the pages: page 2, the window and the tab read it, so nothing is lost when a page goes.
+describe('a machine\'s set-up outlives its page', () => {
+  const TAB = { id: 's1', configId: 'c1', label: 'API tests', sessionType: 'ssh', workingDirectory: '/w', status: 'idle', createdAt: 1, ptyExited: true, sshConfig: SERVER.sshConfig }
+  const ASK = { id: 'q1', machine: 'dev@build.lan:22', kind: 'password', subject: 'dev@build.lan', firstConnection: true, waitMs: 60_000, arrivedAt: Date.now() }
+  /** An add that answers when the test says so. */
+  const held = () => {
+    let answer: (v: unknown) => void = () => {}
+    const p = new Promise((res) => { answer = res })
+    return { p, answer: (v: unknown) => answer(v) }
+  }
+  let notices: Array<{ tab: string; text: string; action?: string }>
+  beforeEach(() => {
+    notices = []
+    useSessionStore.setState({ sessions: [TAB] as never, activeSessionId: null })
+    useRemoteSignInStore.setState({ asks: [], claimed: [] })
+    useHostAccountsStore.setState({ loaded: true, available: true, machines: [] })
+    usePasteHintStore.setState({
+      notify: (tab: string, n: { text: string; action?: { label: string } }) => { notices.push({ tab, text: n.text, ...(n.action ? { action: n.action.label } : {}) }) },
+      resolve: () => {},
+    } as never)
+  })
+
+  it('set up, then Back and Continue: the row is still done, and no press adds it a second time', async () => {
+    world()
+    await open()
+    await click($('setup-next'))
+    await click($('machine-set-up'))
+    expect($('machine-done')).not.toBeNull()
+    await click($('setup-back'))
+    await click($('setup-next'))
+    expect($('machine-done')).not.toBeNull()
+    expect($('machine-set-up')).toBeNull()
+    expect(remote.add).toHaveBeenCalledTimes(1)
+  })
+
+  it('left while it runs, then failed: the tab says what is missing, with the button that goes on', async () => {
+    const add = held()
+    world()
+    remote.add.mockReturnValue(add.p)
+    await open(due({ page: 'finish' }))
+    await click($('machine-set-up'))
+    await click($('setup-next'))
+    await act(async () => { unmount() })
+    await act(async () => { add.answer({ ok: false, message: 'ssh: timed out', failure: { reach: 'silent' } }) })
+    await settle()
+    expect(notices.at(-1)).toEqual({ tab: 's1', text: 'build does not answer', action: 'Try again' })
+  })
+
+  it('the question of ssh stands on the row while it shows, and goes to the app\'s own box when the row goes', async () => {
+    const add = held()
+    world()
+    remote.add.mockReturnValue(add.p)
+    await open(due({ page: 'finish' }))
+    await click($('machine-set-up'))
+    await act(async () => { useRemoteSignInStore.getState().add(ASK as never) })
+    await settle()
+    expect($('machine-secret')!.getAttribute('aria-label')).toBe('Password for dev at build.lan')
+    expect(useRemoteSignInStore.getState().claimed).toContain('dev@build.lan:22')
+    await act(async () => { unmount() })
+    expect(useRemoteSignInStore.getState().claimed).not.toContain('dev@build.lan:22')
+    add.answer({ ok: true, message: '', did: 'm1' })
+    await settle()
+  })
+
+  it('the answer typed on the row goes to ssh and is not kept', async () => {
+    const add = held()
+    world()
+    remote.add.mockReturnValue(add.p)
+    await open(due({ page: 'finish' }))
+    await click($('machine-set-up'))
+    await act(async () => { useRemoteSignInStore.getState().add(ASK as never) })
+    await settle()
+    await type($('machine-secret'), 'correct horse')
+    await click($('machine-set-up'))
+    expect(remote.signInAnswer).toHaveBeenCalledWith({ id: 'q1', answer: 'correct horse', keep: false })
+    add.answer({ ok: true, message: '', did: 'm1' })
+    await settle()
   })
 })
