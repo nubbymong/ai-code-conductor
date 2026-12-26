@@ -168,7 +168,7 @@ describe('the review round on lane L6', () => {
 
   it('does not say the account sign-in is for a Linux machine only, and points a Mac at what is untried', () => {
     expect(section('accounts')).toContain('a Claude Code tab on a machine you added (Linux, macOS or Windows), where each account signs in once on that machine')
-    expect(section('accounts')).toContain('for what has not been tried on a Mac or a Windows machine, see Known issues, Remote sessions through the session helper')
+    expect(section('accounts')).toContain('on a Mac or a Windows machine, signing in there has not been tried with a real account yet')
     const readme = read('README.md')
     // 2.1.3-beta.30 (plan section 7, L9): a Windows machine's card lists accounts too, and README names it.
     expect(readme).toContain('can sign in once on a Linux machine, a Mac or a Windows machine you added (on a Mac or a Windows machine, signing in has not been tried with a real account yet;')

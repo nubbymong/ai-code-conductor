@@ -78,10 +78,10 @@ describe('the Feature Guide, Ask Conductor, the tip and the user guide', () => {
     const s = section('services')
     // The beta.34 wording stays. (Services v2, 2.1.3-beta.43: the week is one line, on every build.)
     expect(s).toContain('Not tracked when nothing could be named')
-    for (const w of ['ends with one line, This week', 'New on a cause the week before did not have', 'over 5 percent of a core for six hours in a row', 'says Slow, in amber', 'opens Advanced at the line', 'The line is on every build', 'App when the app\'s own work used most of it', 'PC busy when the PC was loaded']) expect(s).toContain(w)
+    for (const w of ['ends with one line, This week', 'New on a cause the week before did not have', 'over 5 percent of a core for six hours in a row', 'says Slow, in amber', 'opens Advanced at the line', 'App when the app\'s own work used most of it', 'PC busy when the PC was loaded']) expect(s).toContain(w)
     const t = section('troubleshooting')
     // From beta.43 the hourly file is gone: the minute lines of app.log hold what it held of memory and processor.
-    for (const w of ['no longer writes freeze-counts.jsonl', 'the [minute] lines of app.log', 'memory and processor use', 'also carries cpu', 'its Copy gives each cause and each of today\'s freezes with its report']) expect(t).toContain(w)
+    for (const w of ['On every build, Services, Advanced ends with This week', 'The [minute] lines of app.log', 'memory and processor use', 'Its cpu part tells whose freeze it was', 'its Copy gives each cause and each of today\'s freezes with its report']) expect(t).toContain(w)
     for (const w of ['the programs the app started', 'hidden, unfocused and in front']) expect(t).not.toContain(w)
   })
 

@@ -58,8 +58,8 @@ describe('the 2.1.3-beta.42 changelog line for Vision\'s browser', () => {
 describe('the Feature Guide and the known issues', () => {
   it('the services card: the browser starts at the first call, ends after 15 minutes, a browser you started stays, Idle is not a fault', () => {
     const s = section('services')
-    expect(s).toContain('the app starts the browser when an agent first uses a vision tool, not when the app starts, ends it 15 minutes after the last vision call once no session that holds a page in it is working')
-    expect(s).toContain('a browser you started with Start browser stays until Stop browser, until Vision or Agent tools go off, or until the app quits')
+    expect(s).toContain('the app starts the browser when an agent first uses a vision tool. It ends it 15 minutes after the last vision call, once no session that holds a page in it is working')
+    expect(s).toContain('it then stays until Stop browser, until Vision or Agent tools go off, or until the app quits')
     expect(s).toContain('After Stop browser, the next vision call does not start the browser again')
     expect(s).toContain('Idle while nothing has needed it (it starts at the first vision call, and is not a fault)')
     expect(s).toContain('Starting (with a moving line along the row)')

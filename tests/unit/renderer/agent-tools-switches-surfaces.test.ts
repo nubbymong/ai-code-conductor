@@ -40,11 +40,11 @@ describe('the Vision browser follows its switch: what every surface says', () =>
 
   it('the Feature Guide (Ask Conductor answers from it): the services card and the tools card', () => {
     const services = section('services')
-    expect(services).toContain('(while Vision and Agent tools are on, the app starts the browser when an agent first uses a vision tool, not when the app starts, ends it 15 minutes after the last vision call once no session that holds a page in it is working, and starts it again if it stops by itself in between, up to four times in a row)')
-    expect(services).toContain('Start browser is refused while a switch is off, and says Vision is off or Agent tools are off (turning either off stops the browser, and turning it back on starts nothing: the next vision call does)')
+    expect(services).toContain('While Vision and Agent tools are on, the app starts the browser when an agent first uses a vision tool. It ends it 15 minutes after the last vision call, once no session that holds a page in it is working, and starts it again if it stops by itself, up to four times in a row.')
+    expect(services).toContain('it is refused while a switch is off (Vision is off, Agent tools are off)')
     expect(services).not.toContain('(the app starts it when it starts, and again')
     // The sentence the existing Stop browser pin reads whole is untouched.
-    expect(services).toContain('Stop browser ends it for this run; one that failed says Not started or Not stopped')
+    expect(services).toContain('Stop browser ends it for this run. One that failed says Not started or Not stopped')
     const tools = section('tools')
     expect(tools).toContain('Vision off stops the browser (so does turning Agent tools off); a vision tool a session calls after that says which switch is off.')
   })

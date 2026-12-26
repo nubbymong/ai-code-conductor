@@ -550,9 +550,9 @@ describe('the model and the code', () => {
   it('the Feature Guide names each dash a Usage can show, with its workaround', () => {
     const k = APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'services')!.body.replace(/\s+/g, ' ')
     // A session on a helper before 0.4.0; one this window holds no link to; the console host and setsid gaps.
-    expect(k).toContain("a session on a session helper from before this version (earlier than 0.4.0) shows a line of dashes in a machine's Sessions block")
+    expect(k).toContain("a session on a session helper earlier than 0.4.0 shows a line of dashes in a machine's Sessions block")
     expect(k).toContain('Workaround: restart that tab')
-    expect(k).toContain("a session that keeps running with no tab open in this window may show a line of dashes in its machine's Sessions block")
+    expect(k).toContain('A session still running with no tab open in this window may show such a line too.')
     expect(k).toContain('Workaround: open its tab, then close and open Services.')
     expect(k).toContain('leaves out the console host Windows starts beside each terminal (conhost.exe)')
     expect(k).not.toMatch(/\u2014/)

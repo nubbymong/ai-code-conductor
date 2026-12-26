@@ -1373,7 +1373,7 @@ describe('surfaces after the 2.1.1-beta.3 fixes', () => {
 
   it('the scripts folder: what the app will not run, and how to clear what sits in a script\'s place or the lib folder\'s', () => {
     const t = body('troubleshooting')
-    expect(t).toContain("A session may open without the resume list or the app's status line, or a Codex session without hooks, and the log name a script file or folder. The app runs its status line, the resume list and a Codex session's hooks only from its own copy of each script")
+    expect(t).toContain("A session may open without the resume list or the app's status line, or a Codex session without hooks, and the app log then names a script file or folder. The app runs its status line, the resume list and a Codex session's hooks only from its own copy of each script")
     expect(t).toContain('the app never deletes what a folder holds.')
     expect(t).toContain('the app log says the scripts/lib folder is not a real folder.')
     expect(t).toContain('close the app, move that file or folder out of the scripts folder, and start the app again.')

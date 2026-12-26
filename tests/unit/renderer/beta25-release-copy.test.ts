@@ -45,7 +45,7 @@ describe('app-knowledge says the same', () => {
 
   it('Snap reaches a Codex session on a machine too', () => {
     // 2.1.3-beta.30 (plan section 7, L9): and a Windows machine.
-    expect(ALL_KNOWLEDGE).toContain('and a Claude Code tab or a Codex session through the session helper on a Linux or Windows machine')
+    expect(ALL_KNOWLEDGE).toContain('a Claude Code or Codex session, on this computer or, through the session helper, on a Linux, Mac or Windows machine')
   })
 
   

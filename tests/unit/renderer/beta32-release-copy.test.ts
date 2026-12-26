@@ -316,7 +316,8 @@ describe('pass 2: the Services overlay v3', () => {
     // 2.1.3-beta.33 (lane V3, finding 21): the pill's hover is the state in
     // words now; the card is named in the overlay, not on the pill.
     // Moved (STAT40, 2.1.3-beta.40): the dot no longer turns amber or beats for a card that needs you; a lost machine is its own part of the bar, only while a tab is open on it.
-    expect(s).toContain('A session helper that needs you no longer turns the Services dot or makes it beat. A machine whose link is lost is a part of its own, first in the group:')
+    expect(s).toContain('A machine\'s session helper that needs you does not turn the Services dot.')
+    expect(s).toContain('A machine whose link is lost comes first in the group')
     expect(s).toContain('It shows only while a tab is open on that machine; with none open, the machine\'s card in the overlay says so and the bar says nothing. Point at the pill and it says the state in words (Services: down, Services: slow, and so on); the overlay shows which card.')
     expect(s).not.toContain('and the dot beats a few times, with no word')
     expect(s).not.toContain('point at the pill for which card')

@@ -44,8 +44,10 @@ describe('the button dialog, as the surfaces say it (2.1.3-beta.38)', () => {
     expect(knowledge).toContain('says Secret: every shell beside Shows in (point at it: its secret then rides every shell you open on this computer)')
     expect(knowledge).toContain('says how many more its secret reaches, such as Secret: +1 config.')
     expect(knowledge).not.toContain('(All configs only, No arguments)')
-    expect(knowledge).toContain('(All configs only, Has arguments)')
-    expect(knowledge).toContain('A prompt button that shows in This config only or Selected configs, or one with arguments, cannot send to every session')
+    expect(knowledge).toContain('cannot send to every session (Has arguments)')
+    expect(knowledge).toContain('cannot keep Broadcast on (All configs only)')
+    expect(knowledge).toContain('A prompt button with arguments cannot send to every session')
+    expect(knowledge).toContain('one that shows in This config only or Selected configs cannot keep Broadcast on')
     expect(knowledge).toContain('On a command or page button Broadcast is off and says Prompt only.')
     // Pinned by the beta.36 copy test, kept word for word.
     expect(knowledge).toContain('Turn on Broadcast, under More in its edit dialog')

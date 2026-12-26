@@ -209,7 +209,7 @@ describe('the surfaces beside the entry say what the merged beta does', () => {
     const once = 'An update from 2.1.3-beta.27 or earlier still asks, once, as opening the app again does.'
     expect(read('src/renderer/training-steps.ts')).toContain(`the tab shows the same session again, however long those pages stay open. ${once.slice(0, -1)}',`)
     expect(read('README.md')).toContain(`even a tab you open later. ${once}`)
-    expect(flat(section('updates'))).toContain(once)
+    expect(flat(section('updates'))).toContain('An update from 2.1.2, or 2.1.3-beta.27 or earlier, asks once as well.')
   })
 
   it('the README keeps both hand-merged lines: the update restore and the rate limit countdown', () => {
@@ -225,7 +225,8 @@ describe('the surfaces beside the entry say what the merged beta does', () => {
 
   it('the Feature Guide says an update from beta.27 or earlier still asks once, and what each dialog line means', () => {
     const closing = APP_KNOWLEDGE_SECTIONS.map((s) => flat(s.body)).join('\n')
-    expect(closing).toContain('So does the start after an update made while that window was still unanswered, or after an update from an older version that does not mark the tabs it saves.')
+    expect(closing).toContain('So does the start after an update made while the Resume sessions window was still unanswered.')
+    expect(closing).toContain('An update from 2.1.2, or 2.1.3-beta.27 or earlier, asks once as well.')
     // 2.1.3-beta.32 (lane L10): the update dialog's buttons are Keep running and Close all (lane L15)
     expect(closing).toContain('A tab that reads Not started (its provider is off, or its start was refused) runs nothing: it comes back as it is, at an update and at a quit alike, and Close all has nothing to end in it.')
     expect(closing).toContain('Close all ends every session and closes its tab, except that an SSH Persistent session keeps running on its host while its tab closes.')

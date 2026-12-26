@@ -46,6 +46,7 @@ describe('a refusal to use an account\'s sign-in folders names the resources fol
     const all = APP_KNOWLEDGE_SECTIONS.map((s) => s.body).join('\n')
     const issue = all.split('\n').find((line) => line.includes("if the app cannot make an account's sign-in folders readable by you alone"))
     expect(issue, 'the known issue for a refused sign-in folder').toBeTruthy()
-    expect(issue!).toContain(REMEDY)
+    // The guide names no product in it ("the app's"); every other word is the refusal's.
+    expect(issue!).toContain(REMEDY.replace("AI Code Conductor's", "the app's"))
   })
 })

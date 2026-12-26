@@ -172,11 +172,11 @@ describe('the Feature Guide and what Ask Conductor knows', () => {
   it('says the Accounts card and its details as v2 draws them, with no part v2 took away', () => {
     const a = section('accounts')
     expect(a).toContain('A card has the account\'s name with its role (Primary, or a provider\'s Default), its sessions, one pie of its week with the share used beside it (a red 5h mark follows it only while the 5-hour window is used up and the week is not)')
-    expect(a).toContain('Usage, with each limit it reports as a pie with its share used and the hours to its reset as one number (the 5-hour one only while it is used up and the week is not)')
+    expect(a).toContain('Usage shows each limit it reports as a pie with its share used and the hours to its reset (the 5-hour one only while it is used up and the week is not).')
     expect(knowledge).not.toMatch(BETA32_ACCOUNTS_CARD)
     // The details hide the 5-hour limit unless it is the blocker (UsageCell.tsx
     // barBuckets), so no sentence says they show every limit.
-    expect(a).toContain('Its details show each limit the account reports (the 5-hour one only while it is used up and the week is not), each as a pie')
+    expect(a).toContain('In its details a used-up limit counts the hours until it is back.')
     expect(a).not.toContain('show every limit')
   })
 

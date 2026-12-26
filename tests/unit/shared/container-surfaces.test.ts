@@ -100,7 +100,8 @@ describe('the Feature Guide', () => {
   })
 
   it('says a config with a command of its own beside a container runs it on the machine first, and its saved sudo password is the engine\'s alone, never given to that command', () => {
-    expect(ALL).toContain('a config that runs in a container and has a command of its own runs that command on the machine first, as a step of its own, and enters the container only when it ends with exit status 0 (see Remote sessions); its saved sudo password is the container engine\'s only, read by the machine\'s sudo and going nowhere else, never given to that command')
+    expect(ALL).toContain('A config that runs in a container and has a command of its own runs that command on the machine first, as a step of its own, and enters the container only when it ends with exit status 0 (see Remote sessions).')
+    expect(ALL).toContain('Its saved sudo password is the container engine\'s only, read by the machine\'s sudo and going nowhere else, never given to that command.')
     expect(ALL).toContain('runs the command on the machine first, as a step of its own through the session helper, and enters the container only when the command ends with exit status 0; a command that fails says Command failed, with Retry, and nothing is started in the container')
     expect(ALL).not.toContain('a config that runs in a container and has a command of its own keeps the usual SSH path')
     expect(ALL).not.toContain('A config in a container with a command of its own beside its Runs on keeps the usual SSH path on any machine for now')

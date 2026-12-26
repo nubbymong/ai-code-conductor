@@ -43,7 +43,7 @@ describe('the lost machine, Not reporting and Copy report, said right on every s
     const s = section('services')
     expect(s).not.toContain('), ;')
     expect(s).not.toContain(', ;')
-    expect(s).toContain('A helper that gives no report because it is older than this version reads No report (see Known issues); a helper that holds sessions and has stopped reporting reads Not reporting.')
+    expect(s).toContain('A helper too old to report reads No report until it is updated (Check on its machine); a helper that holds sessions and has stopped reporting reads Not reporting.')
     expect(s).not.toContain('has given no report')
     expect(s).not.toContain('(its helper gave no report)')
     expect(s).toContain('Not reporting (its helper holds sessions and has stopped reporting)')
@@ -51,7 +51,7 @@ describe('the lost machine, Not reporting and Copy report, said right on every s
 
   it('the lost machine part says what Unreachable is, Disconnected on This computer, the fold, and that Reconnect leaves a live link alone', () => {
     const s = section('services')
-    expect(s).toContain('on This computer it reads Disconnected')
+    expect(s).toContain('on This computer, Disconnected')
     expect(s).toContain('never touches a tab whose link is up')
     expect(s).toContain('With more than one machine lost, the bar folds them into one part that says how many (2 machines)')
     expect(guide).toContain('**Disconnected** on This computer')
@@ -62,7 +62,7 @@ describe('the lost machine, Not reporting and Copy report, said right on every s
 
   it('This week has a Copy, and each surface that tells a user to report a freeze says so', () => {
     const s = section('services')
-    expect(s).toContain("Its Copy puts on the clipboard the week's causes")
+    expect(s).toContain("The line's Copy puts on the clipboard the week's causes")
     expect(s).toContain("then each of today's freezes with its report")
     expect(s).toContain('A freeze is never a toast')
     expect(section('troubleshooting')).toContain('To report a freeze, press Copy on This week')
@@ -79,13 +79,12 @@ describe('the lost machine, Not reporting and Copy report, said right on every s
 })
 
 describe('the Feature Guide, Ask Conductor, the tips, the tour card, the README and the user guide', () => {
-  it('Services says the lost machine part, Slow on every build, the 10 s wait and the keepers', () => {
+  it('Services says the lost machine part, Slow, the 10 s wait and the keepers', () => {
     const s = section('services')
     for (const w of [
-      'The line is on every build.',
       'one freeze of 20 s or more, or three of 5 s or more ending within 10 minutes of each other',
       'Down, Degraded and Fallback show only after 10 seconds',
-      'A machine whose link is lost is a part of its own, first in the group',
+      'A machine whose link is lost comes first in the group',
       'It shows only while a tab is open on that machine',
       'reads Not reporting',
       'the card says Kept and their names, up to three',
