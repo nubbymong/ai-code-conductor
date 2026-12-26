@@ -5373,4 +5373,13 @@ describe('2.1.3-beta.45: what goes with a question answered in place', () => {
     expect(body).toContain("The assistant's own program may add a short note of its own, such as the empty folder it runs in, and Codex also sends the AGENTS.md in its account's folder, if there is one.")
     expect(body).not.toContain('With the question go only')
   })
+
+  // The box answers one question from the guide: covering the assistant too is the session's.
+  it('says on the tour card, in both lists, that covering the assistant is what a session does', () => {
+    const card = trainingSteps.find((x) => x.id === 'ask-conductor')!
+    for (const lines of [card.highlights, card.withoutClaude!.highlights!]) {
+      expect(lines.filter((l) => l.startsWith('As a session it covers **both** the Conductor and the assistant it runs on'))).toHaveLength(1)
+      expect(lines.filter((l) => l.startsWith('Covers '))).toEqual([])
+    }
+  })
 })
