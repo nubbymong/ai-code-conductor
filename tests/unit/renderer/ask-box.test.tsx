@@ -26,7 +26,7 @@ const { useSessionStore } = await import('../../../src/renderer/stores/sessionSt
 const { useAskAnswerStore } = await import('../../../src/renderer/stores/askAnswerStore')
 const { AskBox } = await import('../../../src/renderer/components/ask/AskBox')
 const { ASK_NOT_FOUND } = await import('../../../src/shared/ask-answer')
-const { resetTitle } = await import('../../../src/renderer/components/accounts/UsageCell')
+const { shortDate } = await import('../../../src/renderer/components/accounts/ledger')
 
 let container: HTMLDivElement
 let root: Root
@@ -71,6 +71,8 @@ const key = (el: HTMLElement, name: string, extra: Record<string, unknown> = {})
 const ask = (value: string) => { type(value); key(input(), 'Enter') }
 const end = async (v: unknown) => { await act(async () => { settle(v); await Promise.resolve() }) }
 const Q = 'How do I start another session?'
+/** The clock of the cases that say a day: a Monday morning. */
+const NOW = new Date(2026, 11, 7, 6, 0)
 
 describe('one press on the card', () => {
   it('opens the field with the cursor in it, and opens no tab', () => {
@@ -224,20 +226,47 @@ describe('asking', () => {
     expect(pane()).toContain('Not signed in')
   })
 
-  it('a limit with a known end says whose it is and when it ends, in the words of the Accounts page', async () => {
-    const resetsAt = new Date(Date.now() + 2 * 3_600_000).toISOString()
-    render()
-    click(card())
-    ask(Q)
-    await end({ ok: false, reason: 'limit-reached', resetsAt })
-    const words = `This account's limit is reached. ${resetTitle({ resetsAt }, Date.now(), true)}.`
-    expect(words).toMatch(/\. Back (Today|Tomorrow) \d\d:\d\d\.$/)
-    expect(pane()).toBe(`> ${Q}\n\n${words}`)
-    expect(said()).toBe(words)
-    // The next one, with nothing known of its end, says the two words again.
-    click(t('ask-again')!)
-    await end({ ok: false, reason: 'limit-reached' })
-    expect(pane()).toBe(`> ${Q}\n\nLimit reached`)
+  // A whole sentence in the box. The day and the clock are the Accounts page's own
+  // (one time style in the app), so the far day reads as the machine writes it.
+  it.each<[string, Date, () => string]>([
+    ['today', new Date(2026, 11, 7, 8, 42), () => 'today at 08:42'],
+    ['tomorrow', new Date(2026, 11, 8, 8, 42), () => 'tomorrow at 08:42'],
+    ['a later day', new Date(2026, 11, 10, 8, 0), () => `on ${shortDate(new Date(2026, 11, 10, 8, 0).getTime(), NOW.getTime())} at 08:00`],
+  ])('a limit that ends %s says whose it is and when it resets, in one sentence', async (_day, ends, when) => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      vi.setSystemTime(NOW)
+      render()
+      click(card())
+      ask(Q)
+      await end({ ok: false, reason: 'limit-reached', resetsAt: ends.toISOString() })
+      const words = `This account's limit is reached. It resets ${when()}.`
+      expect(pane()).toBe(`> ${Q}\n\n${words}`)
+      expect(said()).toBe(words)
+      // The next one, with nothing known of its end, says the two words again.
+      click(t('ask-again')!)
+      await end({ ok: false, reason: 'limit-reached' })
+      expect(pane()).toBe(`> ${Q}\n\nLimit reached`)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('a limit whose end has passed, or cannot be read, says the two words', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      vi.setSystemTime(NOW)
+      render()
+      click(card())
+      ask(Q)
+      await end({ ok: false, reason: 'limit-reached', resetsAt: new Date(NOW.getTime() - 60_000).toISOString() })
+      expect(pane()).toBe(`> ${Q}\n\nLimit reached`)
+      click(t('ask-again')!)
+      await end({ ok: false, reason: 'limit-reached', resetsAt: 'not a time' })
+      expect(pane()).toBe(`> ${Q}\n\nLimit reached`)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it.each([
