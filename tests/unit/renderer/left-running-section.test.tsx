@@ -21,11 +21,13 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
 import type { DetachedRemote } from '../../../src/shared/types'
+import { APP_KNOWLEDGE_SECTIONS } from '../../../src/shared/app-knowledge'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
 const endRemote = vi.fn<[string | { sessionId: string; configId?: string }], Promise<void>>()
 const reconnectHeld = vi.fn<[string], Promise<string>>()
+const endTab = vi.fn<[string, (string | undefined)?], Promise<{ ok: boolean }>>(() => Promise.resolve({ ok: true }))
 const addSession = vi.fn()
 const persistSessionState = vi.fn()
 
@@ -34,6 +36,7 @@ Object.defineProperty(window, 'electronAPI', {
   configurable: true,
   value: {
     ssh: { endRemote },
+    machines: { remote: { endTab } },
     session: { save: vi.fn() },
     pty: { reconnectHeld, onRemoteReach: () => () => {}, readRemoteReach: () => Promise.resolve({ machines: [], waiting: [], taken: [], ended: [], notMade: [] }) },
   },
@@ -627,13 +630,46 @@ describe('Left running — retargeted saved config (#54)', () => {
   })
 
   it('Remove from the dialog forgets the card WITHOUT ending through the edited config', async () => {
+    endTab.mockClear()
     await mount()
     await click(cards()[0])
     await click(q('[data-testid="rr-retargeted-remove"]'))
     expect(endRemote).not.toHaveBeenCalled() // would have killed ccc-det-1 on other.box
+    expect(endTab).not.toHaveBeenCalled() // a session kept under tmux has no helper to end it: forget only
     expect(useDetachedRemotesStore.getState().entries).toEqual([])
     expect(persistSessionState).toHaveBeenCalled()
     expect(q('[data-testid="rr-retargeted-dialog"]')).toBeNull()
+  })
+
+  // A session its machine's helper keeps is found there by its id, whatever the config says now: the dialog's Remove is the menu's.
+  const helperCard = () => entry({ port: 22, runtime: { type: 'host' }, mux: 'helper', did: 'did-1' })
+
+  it('a session the helper keeps: the dialog says Remove ends it on the machine it was left on, and names no command', async () => {
+    useDetachedRemotesStore.setState({ entries: [helperCard()] })
+    await mount()
+    await click(cards()[0])
+    const text = q('[data-testid="rr-retargeted-dialog"]')!.textContent ?? ''
+    expect(text).toContain('Removing ends the session on dev@pi.local, the machine it was left on, and forgets the card.')
+    expect(text).not.toContain('tmux')
+    expect(text).not.toContain('keeps running')
+  })
+
+  it('a session the helper keeps: Remove from the dialog ends it on its own machine, never through the edited config', async () => {
+    endTab.mockClear()
+    useDetachedRemotesStore.setState({ entries: [helperCard()] })
+    await mount()
+    await click(cards()[0])
+    await click(q('[data-testid="rr-retargeted-remove"]'))
+    expect(endTab).toHaveBeenCalledTimes(1)
+    expect(endTab).toHaveBeenCalledWith('det-1', 'did-1')
+    expect(endRemote).not.toHaveBeenCalled()
+    expect(useDetachedRemotesStore.getState().entries).toEqual([])
+  })
+
+  it('what the app knows says what Remove does for each kind, as the dialog does', () => {
+    const said = APP_KNOWLEDGE_SECTIONS.map((s) => s.body).join('\n')
+    expect(said).toContain('For a session the session helper keeps, Remove ends it on the machine it was left on. For one an older version kept under tmux, Remove only forgets the card, and the dialog names the command that ends it there.')
+    expect(said).not.toContain('offers only Remove, together with the command')
   })
 
   it('Cancel keeps the card and the entry', async () => {

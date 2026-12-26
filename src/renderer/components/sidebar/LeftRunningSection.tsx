@@ -130,7 +130,7 @@ type CardModal =
   | { kind: 'no-config'; entry: DetachedRemote }
   /** The saved config still exists but was EDITED to point elsewhere after the
    *  remote was left running (#54): resuming through it would land on the wrong
-   *  destination, so Remove only — and say where the session really is. */
+   *  destination, so Remove only, which says what it does to the session. */
   | { kind: 'retargeted'; entry: DetachedRemote; config: TerminalConfig }
 
 interface ContextMenuState {
@@ -255,8 +255,9 @@ export default function LeftRunningSection({ liveSessionIds, onRevealSession }: 
     const pairing = pairDetachedEntry(entry, configs)
     // A RETARGETED entry is never ended through its config (#54): that config
     // now dials a different host, main refuses the target anyway, and the real
-    // remote would be left running with the user told nothing. The dialog says
-    // where it is and how to end it there; Remove only forgets the card.
+    // remote would be left running with the user told nothing. For one kept
+    // under tmux the dialog says where it is and how to end it there, and
+    // Remove only forgets the card.
     // 2.1.3-beta.19: one the session helper keeps is ended through it, on the
     // machine its entry names (no config needed: the helper finds it by id).
     if (mightBeLive && entry.mux === 'helper') {
@@ -477,13 +478,14 @@ export default function LeftRunningSection({ liveSessionIds, onRevealSession }: 
           label={modal.entry.label || modal.entry.sessionId}
           was={describeDestination(modal.entry)}
           now={describeConfigDestination(modal.config)}
-          tmuxTarget={tmuxExactTarget(modal.entry.sessionId)}
+          // A card with no state was kept under tmux: nothing here can end it on the machine it was left on, so the dialog says how.
+          tmuxTarget={cardStateOf(modal.entry, view) === null ? tmuxExactTarget(modal.entry.sessionId) : null}
           onRemove={() => {
             const e = modal.entry
             setModal(null)
-            // Forget only (see removeRemote): the remote is on a host this
-            // config no longer reaches.
-            void removeRemote(e, false)
+            // The menu's Remove (see removeRemote): one the helper keeps is ended on its own machine, one kept under tmux is only
+            // forgotten, as this config no longer reaches it.
+            void removeRemote(e, true)
           }}
           onCancel={() => setModal(null)}
         />
@@ -565,13 +567,15 @@ function MissingConfigDialog({ label, host, onRemove, onCancel }: {
 /** The saved config still exists but was EDITED to point somewhere else after
  *  the remote was left running (#54). Resuming through it would land on the
  *  wrong destination and End through it would kill the wrong host's session
- *  (main refuses that target too), so the only offer is to forget the card —
- *  and to say where the session really is, so the user can end it there. */
+ *  (main refuses that target too), so the only offer is Remove. One the session
+ *  helper keeps is ended by it on the machine it was left on. One kept under
+ *  tmux (`tmuxTarget`) is only forgotten: the dialog says where the session
+ *  really is, so the user can end it there. */
 function RetargetedConfigDialog({ label, was, now, tmuxTarget, onRemove, onCancel }: {
   label: string
   was: string
   now: string
-  tmuxTarget: string
+  tmuxTarget: string | null
   onRemove: () => void
   onCancel: () => void
 }) {
@@ -582,7 +586,9 @@ function RetargetedConfigDialog({ label, was, now, tmuxTarget, onRemove, onCance
         <DialogHeader
           title={`${label} — its saved config now points elsewhere.`}
           titleId="rr-retargeted-title"
-          subtitle={`It was left running on ${was}; the config has since been edited to ${now}. Resuming through it would land on the wrong destination, so this card can only be removed. Removing forgets the card here; the remote session keeps running on ${was} until you end it there (tmux kill-session -t ${tmuxTarget}).`}
+          subtitle={`It was left running on ${was}; the config has since been edited to ${now}. Resuming through it would land on the wrong destination, so this card can only be removed. ${tmuxTarget === null
+            ? `Removing ends the session on ${was}, the machine it was left on, and forgets the card.`
+            : `Removing forgets the card here; the remote session keeps running on ${was} until you end it there (tmux kill-session -t ${tmuxTarget}).`}`}
           glyph={DEAD_GLYPH}
           glyphAccent="var(--status-warning)"
           onClose={onCancel}

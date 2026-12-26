@@ -335,6 +335,8 @@ export interface ElectronAPI {
       askPrompt?: string
       /** The Logs page's Start from this: `askPrompt` is the opening text of a new conversation, not a question. Main keeps the text for a session that is not Ask only under this flag. */
       startFrom?: boolean
+      /** What this start is named by: main sends it back with the pty:exit that ends it (renderer utils/spawnExitHold.ts). */
+      startMark?: string
       /** Session kind: an Ask Conductor one-shot. Keeps a watchdog off it (#266). */
       isAsk?: boolean
       resume?: { uuid: string; cwd: string }
@@ -415,7 +417,7 @@ export interface ElectronAPI {
     tabsComingBack: (sessionIds: string[]) => void
     tabShown: (sessionId: string) => void
     onData: (sessionId: string, callback: (data: string) => void) => () => void
-    onExit: (sessionId: string, callback: (exitCode: number) => void) => () => void
+    onExit: (sessionId: string, callback: (exitCode: number, startMark?: string) => void) => () => void
     /** The tab's next output chunk is its restored replay,
      *  made at its holder's size (shared/replay-at-holder-size.ts; read the
      *  notice with readReplayAtHolderSize). */

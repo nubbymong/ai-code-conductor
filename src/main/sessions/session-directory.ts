@@ -231,6 +231,15 @@ export interface Run {
   readonly ended: Promise<boolean>
   /** The window of the spawn that started it: its output and its exit go there. */
   readonly window: BrowserWindow
+  /** What that window named its start, sent back with the pty:exit that ends it (public issue 908). Who sends which:
+   *   - a run that ends by itself, or a replaced one that ends before the next start is asked for: its own start's;
+   *   - a replaced run that ends while a start waits or once one runs: no exit (a waiting start is handed its end);
+   *   - a start that came to nothing: its own, on the end it was handed, else on a -1 of its own; refused after a wait
+   *     while the replaced process has still to end, it sends none and names that end (nameEndingRuns);
+   *   - refused or failed in the answer to pty:spawn with no end handed to it: no exit; the replaced run's end keeps
+   *     its own mark, and the window ends the tab by the answer;
+   *   - a start the window did not name: the exit carries the code alone. */
+  readonly startMark?: string
   /** The agent CLI it runs, or null for a plain shell (WP2: a provider
    *  switch-off must see running sessions). */
   readonly agent: ProviderId | null
@@ -377,6 +386,8 @@ export interface PendingStart {
    *  on a failed installer launch). Not on the supersede path, which clears
    *  the start before killPty runs, or with the window destroyed. */
   readonly window: BrowserWindow
+  /** What the window named this start: the exit that says it came to nothing names it (Run.startMark). */
+  readonly startMark?: string
   /** The agent the start will run (null: a plain shell), so turning a
    *  provider off sees a start that has not landed yet. */
   readonly agent?: ProviderId | null
@@ -569,7 +580,7 @@ function leave(r: Slots, run: RunSlots): void {
  *  registration), with the launch line's hold when one is queued behind it.
  *  A run it replaces in place is `ending`, as a killed one, and lets go of
  *  its input. */
-export function adoptRun(id: string, fields: Pick<Run, 'ptyProcess' | 'window' | 'agent' | 'appStartedCli' | 'signInProvider'>, launchPending = false): Run {
+export function adoptRun(id: string, fields: Pick<Run, 'ptyProcess' | 'window' | 'agent' | 'appStartedCli' | 'signInProvider' | 'startMark'>, launchPending = false): Run {
   const r = slots(id)
   const end = processEnd(fields.ptyProcess)
   let settleEnded!: (reported: boolean) => void
@@ -585,6 +596,12 @@ export function adoptRun(id: string, fields: Pick<Run, 'ptyProcess' | 'window' |
   else r.runOrder = ++clock
   r.run = run
   return run
+}
+
+/** A start that came to nothing left the session's end to the process it replaced: that end, still to come, is said of
+ *  this start, the only one its window knows (public issue 908; Run.startMark). */
+export function nameEndingRuns(id: string, startMark: string | undefined): void {
+  for (const run of records.get(id)?.ending ?? []) (run as RunSlots).startMark = startMark
 }
 
 /** The session's current run, if any, is its process no more (before S2.2,

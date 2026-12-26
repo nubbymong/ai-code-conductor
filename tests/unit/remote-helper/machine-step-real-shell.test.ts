@@ -14,7 +14,7 @@ vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_
  * - cmd.exe (windowsCmdStepLine): the one-line form, status 0 and 3; the file form (a command that holds %), `set X=1%` then
  *   `exit /b 3` ends with 3, and the file is emptied.
  * - Windows PowerShell and PowerShell 7 (POWERSHELL_STEP_SCRIPT): a failing cmdlet ends with 1, `exit 4` with 4, a clean
- *   command with 0, and each start takes under 10 s (STEP_START_MS in tests/helpers/step-start-env.ts; with the machine's
+ *   command with 0, and the median start of the row takes under 10 s (STEP_START_MS in tests/helpers/step-start-env.ts; with the machine's
  *   PSModuleAnalysisCachePath kept in the environment, and the module path as a logon has it, a start reads the cache of a
  *   PowerShell that has run there, without them each start took 17 to 35 s on the windows-2025 and windows-11-arm runners, #802).
  *   Windows PowerShell has one warm-up start before its row (warmUpWindowsPowerShell), which stays 12 s so 5.1 writes that
@@ -32,7 +32,8 @@ vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_
  * row, and the status); POWERSHELL_STEP_SCRIPT exiting 0 after a failed command (the failing cmdlet row); the environment
  * without PSModuleAnalysisCachePath, or with PowerShell 7's own folders in PSModulePath (step-start-env.test.ts alone: the row's time on the runner catches neither, as the
  * warm-up writes the cache and PowerShell 7's folders only make a start faster); a start
- * not passed through timedStart, or a warm-up that is timed or not named (step-start-env.test.ts reads the row's source).
+ * not passed through the row's timer (rowStarts), a row that does not judge its starts, or a warm-up that is timed or not named
+ * (step-start-env.test.ts reads the row's source).
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import { spawn, spawnSync } from 'child_process'
@@ -41,7 +42,7 @@ import * as os from 'os'
 import * as path from 'path'
 import { MACHINE_STEP_WRAPPER, POST_CONNECT_ENV, SUDO_ENV, machineStepLaunchSpec } from '../../../src/main/remote-helper/session'
 import type { RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
-import { STEP_START_MS, WARM_UP_COMMAND, stepStartEnv, timedStart, warmUpLine } from '../../helpers/step-start-env'
+import { STEP_START_MS, WARM_UP_COMMAND, rowStarts, stepStartEnv, warmUpLine } from '../../helpers/step-start-env'
 
 const WIN = process.platform === 'win32'
 const POSIX = !WIN && fs.existsSync('/bin/sh')
@@ -221,15 +222,18 @@ if (WIN) describe('the machine step on the real Windows shells (CPC39)', () => {
         if (warm.status !== 0) throw new Error(`the Windows PowerShell warm-up start ended with ${String(warm.status)} (${String(warm.error ?? '')}${warm.stdout}${warm.stderr}) after ${Math.round(took)} ms`)
       }, 180_000)
 
-      it('a clean command ends with 0, a failing cmdlet with 1, a thrown error with 1, exit 4 with 4; the command is no argument; each start takes under 10 s', () => {
-        // Each start is timed: a Windows PowerShell with no module analysis cache analyses the machine's module folders at its first cmdlet, 17 to 35 s a start.
-        const quick = (what: string, command: string) => timedStart(`${outer}: ${what}`, STEP_START_MS, () => start(outer, command))
+      it('a clean command ends with 0, a failing cmdlet with 1, a thrown error with 1, exit 4 with 4; the command is no argument; the median start takes under 10 s', () => {
+        // Each start is timed, and the four are judged together: a Windows PowerShell with no module analysis cache analyses the machine's module
+        // folders at its first cmdlet, 17 to 35 s at EVERY start, which their median shows; one start that stalls on a busy runner does not.
+        const starts = rowStarts(STEP_START_MS)
+        const quick = (what: string, command: string) => starts.start(`${outer}: ${what}`, () => start(outer, command))
         expect(quick('a clean command', 'Get-Date | Out-Null').r.status).toBe(0)
         const failing = quick('a failing cmdlet', `Get-Item -LiteralPath '${path.join(base, 'no such file')}'`)
         expect(failing.r.status, `${failing.r.stdout}${failing.r.stderr}`).toBe(1)
         expect(JSON.stringify(failing.spec.argv)).not.toContain('no such file')
         expect(quick('a thrown error', "throw 'x'").r.status).toBe(1)
         expect(quick('exit 4', 'exit 4').r.status).toBe(4)
+        starts.judge()
       }, 180_000)
     })
   }

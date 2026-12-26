@@ -119,7 +119,9 @@ export const RELEASE_ROWS = [
   /** The launch's telemetry watcher. */
   { row: 'telemetry', block: 'cleanup' },
   /** A turn's pending idle mark goes with the run it was for (P3.10 Q1), with the approval and the open call. Held:
-   *  the attention source says so where it sets each (attention-source.ts routeAttentionEvent). */
+   *  the attention source says so where it sets each (attention-source.ts routeAttentionEvent). The kill a spawn opens
+   *  with leaves it where the start may go on with the same session (goesOn); letGoAtNewRun lets go of it, before the new
+   *  process is started, where it does not. */
   { row: 'idleMarks', block: 'cleanup', held: true },
   /** The windows the status line script last read for a local tab, kept to be drawn under its live figures (PARI42
    *  D24): they are the run's, an account's, so the next run of the id (a Restart, a Switch account) starts without
@@ -359,12 +361,30 @@ function walkById(r: Row, tabId: string, call: () => void): void {
   else walkRow(r.row, call)
 }
 
-/** The end of a run: every row of its four blocks, in the table's order, once. */
-export function walkRunEnd<E extends { readonly id: string }>(rows: RunEndCalls<E>, cleanup: CleanupCalls, end: E): void {
+/** The end of a run: every row of its four blocks, in the table's order, once. `end.leaves`: a held row this walk leaves
+ *  as it is, to be let go of, or not, by the start that follows. */
+export function walkRunEnd<E extends { readonly id: string; readonly leaves?: HeldRow }>(rows: RunEndCalls<E>, cleanup: CleanupCalls, end: E): void {
   for (const r of RUN_END) {
+    if (r.row === end.leaves) continue
     if (r.block === 'cleanup') walkById(r, end.id, () => cleanup[r.row as keyof CleanupCalls](end.id))
     else walkRow(r.row, () => rows[r.row as keyof RunEndCalls<E>](end))
   }
+}
+
+/** Whether a start goes on with the session before it, rather than starting a new one: a session kept for this tab, to
+ *  be taken over or already taken over (`keptOrTaken`: an app update kept it running), or one on another machine that it
+ *  comes back to (the session helper there keeps it). What that session asked, and the mark its last turn armed, stay.
+ *  On another machine only a reload of the window reaches this: a Restart, a Reconnect and an exit let go before. */
+export function goesOn(keptOrTaken: boolean, start: { readonly ssh?: unknown; readonly remoteVia?: string } | undefined): boolean {
+  return keptOrTaken || (start?.ssh !== undefined && start.remoteVia === 'helper')
+}
+
+/** Asked once a spawn's take-over is decided and before it starts a process: where it goes on with no session (none
+ *  taken over, and none on another machine to come back to), what the tab waited on (idleMarks), which the spawn's own
+ *  kill may have left, is let go of. Before the start, so nothing the new run opens as it starts is let go with it (a
+ *  CLI that asks about its folder before its first hook is heard only by the watch its run opens then). */
+export function letGoAtNewRun(tabId: string, tookOver: boolean, start: Parameters<typeof goesOn>[1]): void {
+  if (!goesOn(tookOver, start)) walkRow('idleMarks', () => letGo('idleMarks', tabId))
 }
 
 /** The cleanup block alone, in its order, once: the session's end walks it
