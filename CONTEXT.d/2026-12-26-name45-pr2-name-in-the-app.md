@@ -1,0 +1,47 @@
+## 2026-12-26 -- the new name everywhere a person or an assistant reads it (NAME45 PR 2)
+
+The rest of the name: main's messages, the descriptions of the app's tools, the help folder and its
+skills, the canvas skills, the Ask Conductor welcome, Sentinel, the window, the pickers' scripts, the
+launcher and release scripts, and the documents. A sentence that needs no name lost it ("the app").
+The name comes from APP_NAME (src/shared/app-name.ts).
+
+tests/unit/architecture/one-name.test.ts reads every tracked file of the program, the installer, the
+helper, the scripts and the documents and fails on a former name or the former short form. It was red
+with 342 finds before the changes. What keeps a former name stands on its list with a reason: two
+rules for program files, folders and registry keys, and 65 places in 34 files (former names said as
+former names, markers earlier releases wrote, names earlier installs are recognised by). The list only
+shrinks. The mac permission messages and the training step named in the first pull request's fragment
+needed nothing: the file name is already taken from MAC_FILE_NAME and the tour is gone.
+
+Markers that stay letter by letter, so an older session, a settings file already written and a held
+terminal are still found: the CLAUDE.md head line, the two Codex settings markers, the staged skill
+folder's mark, the tool server's and tools' names, the AICC_ and CCC_ variables. Nothing that reads a
+text of an earlier release needed a second spelling. One stored text did: an open Sentinel finding
+that the installed Codex is too old kept its old title; it is now raised afresh with the words in
+hand, as a machine's finding already is.
+
+Also here: the canvas plugin is version 1.5.2 (its texts changed); the status line script's head has
+no name (the remote parity scan reads that script's template); the inactive account's refusal names
+the menu item as written, Switch account; the services row for the app reads App.
+
+Preview: every remote session goes through the session helper, so remote sessions, the Machines page
+and the helper as a whole are no preview. The word stays on Codex on another machine, containers, the
+setup token and a code review on another machine; tests/unit/architecture/preview-word.test.ts holds
+it. The decision record of the helper keeps the old sentences as built; the test that compares them
+with the code drops the three words.
+
+Lines for the beta.45 entry: What is new is covered by the first pull request's line about the name.
+The guide (app-knowledge), the tips and the user guide are changed here. The README is the guide
+work's (GUIDE45 PR 11).
+
+Left for other pull requests: src/renderer/onboarding/WhatsNewV2Step.tsx and
+src/renderer/components/LogsWipeModal.tsx (the update flow replaces them, SET45 PR 5; the first and
+CodexReconfirmPage.tsx also still call remote sessions a preview), and README.md. Both tests list
+these; whichever merges second removes the entries that no longer match.
+
+Review note (ADR-009): touches the text of the Conductor MCP server's tool descriptions and
+refusals, one recovery sentence of that server, the app's account refusals, and deployed scripts'
+messages and comments. No channel, argument, path, check or permission changed. The one change of
+behaviour is Sentinel's: an open version finding is dropped and raised again when its title differs.
+To try against it: a muted or dismissed finding must stay as it is, and a finding of another subject
+must not be dropped.
