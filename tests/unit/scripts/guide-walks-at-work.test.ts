@@ -88,6 +88,18 @@ describe('the Excalidraw walk: draw on it', () => {
   })
 })
 
+// Closing the page leaves the keyboard outside the terminal, where the key
+// sends the picture and presses Enter: the words name the click the walk makes.
+describe('the Excalidraw walk: what the last two steps tell a reader to do', () => {
+  it('paste it: close both, click in the terminal, then press the key', () => {
+    expect(step('excalidraw', 'Paste it into the session').says).toBe('Close Excalidraw and the page. Click in the terminal and press Alt+V: your sketch is in the prompt.')
+  })
+
+  it('copy it: closing Excalidraw drops the drawing, and the walk still says so', () => {
+    expect(step('excalidraw', 'Copy your sketch').says).toBe('Copy to clipboard copies the picture with your drawing on it; closing Excalidraw drops the drawing.')
+  })
+})
+
 // The sentence names the model and the effort: one ring goes round both.
 describe('your first config: the running session', () => {
   it('rings the model and the effort as one', () => {
