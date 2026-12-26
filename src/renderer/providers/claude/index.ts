@@ -19,7 +19,6 @@ export const claudeDescriptor: RendererProviderDescriptor = {
     paths: ['M12 2v8.5M12 13.5V22M2 12h8.5M13.5 12H22M4.93 4.93l6.01 6.01M13.06 13.06l6.01 6.01M19.07 4.93l-6.01 6.01M10.94 13.06l-6.01 6.01'],
   },
   copy: {
-    enableQuestion: 'Do you use Claude Code?',
     enabledSubtitle: 'Anthropic’s Claude Code CLI, run in your own terminal sessions with per-account isolation.',
     cliMissing: 'We couldn’t find the Claude Code CLI',
     cliMissingHint: 'Install it from Anthropic’s official instructions, then re-check.',

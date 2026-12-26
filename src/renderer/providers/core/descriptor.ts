@@ -120,7 +120,6 @@ export interface AuthMethodDescriptor {
 }
 
 export interface ProviderCopy {
-  enableQuestion: string
   enabledSubtitle: string
   cliMissing: string
   cliMissingHint: string

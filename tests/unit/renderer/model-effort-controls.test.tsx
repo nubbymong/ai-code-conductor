@@ -249,7 +249,7 @@ let fake: FakeState = { model: 'kite-2', level: 'calm' }
 function fakeDescriptor(id: string = DEFAULT_PROVIDER_ID): any {
   return {
     id, displayName: 'Kite', shortName: 'Kite', maturity: 'beta', accentToken: '--kite',
-    copy: { enableQuestion: '', enabledSubtitle: '', cliMissing: '', cliMissingHint: '', notSignedIn: '', signedInHint: '' },
+    copy: { enabledSubtitle: '', cliMissing: '', cliMissingHint: '', notSignedIn: '', signedInHint: '' },
     setupSteps: [{ id: 'detect', kind: 'detect', title: 'Find it' }], authMethods: [], actions: () => [],
     modelControl: {
       models: () => [{ id: 'kite-2', label: 'Kite 2', older: false }, { id: 'kite-1', label: 'Kite 1', older: true }],

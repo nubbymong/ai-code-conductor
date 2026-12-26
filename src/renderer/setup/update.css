@@ -64,7 +64,6 @@
 .setup-root .up-end { display: flex; align-items: center; gap: 10px; flex: none; }
 .setup-root .setup-cta.quiet { background: transparent; color: var(--text-primary); box-shadow: inset 0 0 0 1px var(--border-strong); }
 .setup-root .up-main-cta { margin-right: 12px; }
-.setup-root .up-ask-half { margin: 0; font-size: 14px; color: var(--text-secondary); text-align: center; }
 .setup-root .up-steps { display: grid; justify-items: end; gap: 6px; max-width: 320px; }
 .setup-root .up-steps .up-note, .setup-root .up-steps .up-field { justify-self: stretch; }
 /* The "Set up this machine" window: the pages' own controls, without their full window. */
