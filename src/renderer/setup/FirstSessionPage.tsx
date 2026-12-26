@@ -1,13 +1,15 @@
 // Page 8 of the setup, "Your first session" (2.1.3-beta.45, the approved drawing): a project folder and one of the
-// assistants that are ready. Start is held until the folder is there and one assistant is ready; its line speaks of
-// the folder alone (with no assistant ready the flow goes back to the assistants). What Start makes is a saved config
-// like any other (first-session-config.ts), and the flow starts it.
+// assistants that are ready. Start is held until the folder is there and an assistant is chosen; its line speaks of
+// the folder, or says to choose where the chosen assistant is no longer ready (with none ready at all the flow goes
+// back to the assistants). The first ready one is chosen only while the person has chosen none. What Start makes is a
+// saved config like any other (first-session-config.ts), and the flow starts it.
 import React, { useEffect, useRef, useState } from 'react'
 import { HarnessGlyph } from '../components/sidebar/Badges'
 import { SetupPage } from './SetupPage'
 
 export const FOLDER_WANTED = 'Choose a project folder to start.'
 export const FOLDER_ABSENT = 'This folder is not there. Choose another one.'
+export const ASSISTANT_WANTED = 'Choose an assistant to start.'
 /** Typing rests this long before a folder that is not there is said. */
 const SAY_AFTER_MS = 500
 
@@ -37,7 +39,11 @@ export function FirstSessionPage({ assistants, step, steps, onBack, onStart }: F
   const [asked, setAsked] = useState(false)
   const browseRef = useRef<HTMLButtonElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
-  const chosen = assistants.some((a) => a.id === picked) ? picked! : assistants[0]?.id ?? null
+  const chosen = picked === null ? assistants[0]?.id ?? null : assistants.some((a) => a.id === picked) ? picked : null
+  /** The one the keyboard reaches: the chosen one, else the first. */
+  const reached = chosen ?? assistants[0]?.id
+  /** The chosen one is gone and others are ready: the page says to choose. */
+  const toChoose = !chosen && assistants.length > 0
   const value = folder.trim()
 
   // What is typed is checked as it changes; a late answer for an earlier text is dropped. A folder that is not there
@@ -68,7 +74,7 @@ export function FirstSessionPage({ assistants, step, steps, onBack, onStart }: F
    *  field takes the focus. */
   const why = () => {
     const reason = !value ? FOLDER_WANTED : there === false ? FOLDER_ABSENT : null
-    if (!reason) return
+    if (!reason) { if (toChoose) setAsked(true); return }
     setAsked(true)
     setLine(reason)
     inputRef.current?.focus()
@@ -91,6 +97,8 @@ export function FirstSessionPage({ assistants, step, steps, onBack, onStart }: F
     setPicked(next.id)
     e.currentTarget.querySelector<HTMLButtonElement>(`[data-pick="${next.id}"]`)?.focus()
   }
+
+  const shown = line ?? (toChoose ? ASSISTANT_WANTED : null)
 
   return (
     <SetupPage
@@ -115,7 +123,7 @@ export function FirstSessionPage({ assistants, step, steps, onBack, onStart }: F
           <div className="setup-fs-c" role="radiogroup" aria-labelledby="setup-assistant-label" data-testid="setup-first-assistant" onKeyDown={move}>
             {assistants.map((a) => (
               <button
-                key={a.id} type="button" className="setup-pick" role="radio" aria-checked={a.id === chosen} tabIndex={a.id === chosen ? 0 : -1}
+                key={a.id} type="button" className="setup-pick" role="radio" aria-checked={a.id === chosen} tabIndex={a.id === reached ? 0 : -1}
                 data-pick={a.id} data-testid={`setup-pick-${a.id}`} onClick={() => setPicked(a.id)}
               >
                 <span className="setup-pmark" data-harness={a.id} aria-hidden="true"><HarnessGlyph harness={a.id} /></span>
@@ -128,7 +136,7 @@ export function FirstSessionPage({ assistants, step, steps, onBack, onStart }: F
           </div>
         </div>
       </div>
-      <p className={asked ? 'setup-fs-why why-on' : 'setup-fs-why'} id="setup-first-why" role="status" data-testid="setup-first-why" style={line ? undefined : { visibility: 'hidden' }}>{line}</p>
+      <p className={asked ? 'setup-fs-why why-on' : 'setup-fs-why'} id="setup-first-why" role="status" data-testid="setup-first-why" style={shown ? undefined : { visibility: 'hidden' }}>{shown}</p>
     </SetupPage>
   )
 }
