@@ -14,8 +14,8 @@ What the app does now:
 - A prompt that takes more than 3 seconds says Waiting for Codex until it is
   sent; a heads-up being typed cannot be taken back.
 - A run the app makes itself on an account with no session (a code review, an
-  Ask Conductor answer in place, a Sentinel analysis, a cloud agent, an
-  Insights report) makes that account due for the background read as it ends,
+  Ask Conductor answer in place, a Sentinel analysis, an Insights report)
+  makes that account due for the background read as it ends,
   however it ends: ahead of the others, never within 10 minutes of its last
   reading or read, never a sign-in renewal. A review with no session naming
   an account runs on the reviewer default, else the provider's default
