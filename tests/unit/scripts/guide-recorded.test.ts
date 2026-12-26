@@ -69,6 +69,9 @@ describe('the text that names the pictures', () => {
     ['has a key of its own', { ...filled([oneEntry()]), note: 'x' }, /keys/],
     ['is of another form', filled([oneEntry()], { v: 2 }), /form 1/],
     ['names a run with no pack', { v: 1, run: 7, commit: null, version: null, packs: [] }, /no pack/],
+    ['has no list of packs', { v: 1, run: 7, commit: COMMIT, version: '1.2.3', packs: 'all' }, /no list of packs/],
+    ['gives a pack a key of its own', filled([{ ...oneEntry(), note: 'x' } as Entry]), /name, size and SHA-256 alone/],
+    ['leaves a pack without its size', filled([{ name: 'canvas-dark.pack', sha256: 'b'.repeat(64) } as Entry]), /name, size and SHA-256 alone/],
     ['names a pack and no run', filled([oneEntry()], { run: null }), /run/],
     ['names a commit that is none', filled([oneEntry()], { commit: 'main' }), /commit/],
     ['names a version that is none', filled([oneEntry()], { version: 'next' }), /version/],
@@ -123,13 +126,13 @@ function checkout(recorded: Recorded = filled(PACKS.map(([n, d]) => entryOf(n, d
 }
 
 /** GitHub: the run's artifacts and the release's file. */
-function github({ run, release }: { run?: Buffer | 'expired' | 'none'; release?: Buffer }) {
+function github({ run, release, releaseSize }: { run?: Buffer | 'expired' | 'none'; release?: Buffer; releaseSize?: number }) {
   const asked: string[] = []
   const ask: Ask = (path) => {
     asked.push(path)
     if (path === 'actions/runs/7/artifacts?per_page=100') return run === undefined || run === 'none' ? null : { artifacts: [{ id: 3, name: 'guide-packs', expired: run === 'expired', size_in_bytes: run === 'expired' ? 1 : run.length }] }
     if (path === 'actions/artifacts/3/zip') return Buffer.isBuffer(run) ? run : null
-    if (path === 'releases/tags/v1.2.3') return release ? { assets: [{ id: 9, name: 'guide-pictures-1.2.3.zip', size: release.length }] } : null
+    if (path === 'releases/tags/v1.2.3') return release ? { assets: [{ id: 9, name: 'guide-pictures-1.2.3.zip', size: releaseSize ?? release.length }] } : null
     if (path === 'releases/assets/9') return release ?? null
     throw new Error(`unasked: ${path}`)
   }
@@ -235,6 +238,15 @@ describe('the pictures taken into a build', () => {
     expect(readdirSync(box.texts)).toEqual(['snap-dark.json'])
   })
 
+  it('nothing is written, and nothing downloaded, when the release’s file is too large to take', () => {
+    const box = checkout()
+    const got = fetch(box, { run: 'expired', release: zipOf(PACKS), releaseSize: 200 * 1024 * 1024 })
+    expect(got.code).toBe(1)
+    expect(got.said).toMatch(/guide-pictures-1\.2\.3\.zip is too large/)
+    expect(got.asked).not.toContain('releases/assets/9')
+    untouched(box)
+  })
+
   it('nothing is written when the text is not in its form', () => {
     const box = checkout()
     box.write(lib().RECORDED_FILE, '{}')
@@ -242,5 +254,55 @@ describe('the pictures taken into a build', () => {
     expect(got.code).toBe(1)
     expect(got.asked).toEqual([])
     untouched(box)
+  })
+})
+
+// ── the zip a download is ────────────────────────────────────────────────────
+type Zipped = { name: string; size: number; read: () => Buffer }
+const zips = () => req('./lib/github.cjs') as { zipEntries: (data: Buffer) => Zipped[] }
+
+/** One file's zip, changed in its directory entry, its local header or its end. */
+function damaged(change: (zip: Buffer, at: { entry: number; end: number }) => void, stored = false): Buffer {
+  const zip = zipOf([['a.pack', Buffer.from('words that are long enough to squeeze, words that are long enough')]], { stored })
+  const end = zip.length - 22
+  change(zip, { entry: zip.readUInt32LE(end + 16), end })
+  return zip
+}
+
+describe('a zip that cannot be trusted is refused', () => {
+  it.each<[string, Buffer]>([
+    ['says it is of the 64-bit form by its count', damaged((z, { end }) => z.writeUInt16LE(0xffff, end + 10))],
+    ['says it is of the 64-bit form by its directory’s place', damaged((z, { end }) => z.writeUInt32LE(0xffffffff, end + 16))],
+    ['has its directory past its end', damaged((z, { end }) => z.writeUInt32LE(z.length, end + 16))],
+    ['has no entry where its directory says', damaged((z, { entry }) => z.writeUInt32LE(0, entry))],
+  ])('when it %s', (_what, zip) => {
+    expect(() => zips().zipEntries(zip)).toThrow(/not a zip that can be read/)
+  })
+
+  it.each<[string, Buffer]>([
+    ['is encrypted', damaged((z, { entry }) => z.writeUInt16LE(1, entry + 8))],
+    ['is packed another way', damaged((z, { entry }) => z.writeUInt16LE(12, entry + 10))],
+    ['has no header of its own', damaged((z) => z.writeUInt32LE(0, 0))],
+    ['names a header past the zip', damaged((z, { entry }) => z.writeUInt32LE(z.length, entry + 42))],
+    ['is longer than the zip', damaged((z, { entry }) => z.writeUInt32LE(z.length, entry + 20))],
+  ])('a file of it %s: it is not read', (_what, zip) => {
+    const [entry] = zips().zipEntries(zip)
+    expect(() => entry.read()).toThrow(/not a zip that can be read/)
+  })
+
+  it('a file that is not of the size its directory says is not read', () => {
+    for (const stored of [false, true]) {
+      const [longer] = zips().zipEntries(damaged((z, { entry }) => z.writeUInt32LE(1000, entry + 24), stored))
+      expect(() => longer.read()).toThrow(/not of the size its zip says/)
+      const [shorter] = zips().zipEntries(damaged((z, { entry }) => z.writeUInt32LE(3, entry + 24), stored))
+      expect(() => shorter.read()).toThrow()
+    }
+  })
+
+  it('reads a whole one, stored or squeezed', () => {
+    for (const stored of [false, true]) {
+      const [entry] = zips().zipEntries(damaged(() => {}, stored))
+      expect(entry.read().toString()).toMatch(/^words that are long enough/)
+    }
   })
 })

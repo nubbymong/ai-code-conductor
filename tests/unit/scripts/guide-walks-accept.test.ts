@@ -54,6 +54,10 @@ interface World {
   build?: string
   walk?: (feature: string) => string
   steps?: (feature: string) => Array<Record<string, unknown>> | undefined
+  /** The run's commit holds no package.json. */
+  noPackage?: boolean
+  /** What GitHub says the size of the run's packs is. */
+  artifactSize?: number
 }
 
 /** A checkout with its walks and the empty list, and the folder a run's artifacts were laid in. */
@@ -90,13 +94,13 @@ function world(over: World = {}) {
   const ask: Ask = (path) => {
     asked.push(path)
     if (path === 'actions/runs/7') return info
-    if (path === 'actions/runs/7/artifacts?per_page=100') return { artifacts: [{ id: 3, name: 'guide-packs', expired: !zip, size_in_bytes: zip?.length ?? 1 }] }
+    if (path === 'actions/runs/7/artifacts?per_page=100') return { artifacts: [{ id: 3, name: 'guide-packs', expired: !zip, size_in_bytes: over.artifactSize ?? zip?.length ?? 1 }] }
     if (path === 'actions/artifacts/3/zip') return zip
     throw new Error(`unasked: ${path}`)
   }
   const git: Git = {
     isAncestor: () => over.ancestor ?? 'yes',
-    show: (commit, file) => (commit === COMMIT && file === 'package.json' ? JSON.stringify({ version: over.version ?? '1.2.3' }) : null),
+    show: (commit, file) => (!over.noPackage && commit === COMMIT && file === 'package.json' ? JSON.stringify({ version: over.version ?? '1.2.3' }) : null),
   }
   const accept = ({ env = { CCC_SHOTS_DENYLIST: list } as Record<string, string | undefined>, run = 7 as string | number } = {}) => {
     const said: string[] = []
@@ -185,6 +189,11 @@ describe('a run that is not this repository’s green, whole recording is refuse
     ['from a commit the checkout has not', { ancestor: 'missing' }, /git fetch origin/],
     ['whose version is another than its commit’s', { version: '9.9.9' }, /version 1\.2\.3, not 9\.9\.9/],
     ['whose files are gone', { zip: () => 'expired' }, /files are gone/],
+    ['whose commit has no package.json', { noPackage: true }, /has no package\.json/],
+    ['whose packs are too large to take', { artifactSize: 200 * 1024 * 1024 }, /guide-packs is too large/],
+    ['with a pack of no step', { steps: (feature) => (feature === 'canvas' ? [] : undefined) }, /canvas (dark|light).*holds no step/],
+    ['with a step that has no picture', { steps: (feature) => (feature === 'canvas' ? [{ n: 1, title: 'One', acts: [], still: 0 }, { n: 2, title: 'Two', acts: [], still: 1 }] : undefined) }, /canvas (dark|light).*has no picture/],
+    ['with a step whose picture is past the pack’s last', { steps: (feature) => (feature === 'canvas' ? [{ n: 1, title: 'One', acts: [], still: 1 }, { n: 2, title: 'Two', acts: [], still: 2 }] : undefined) }, /canvas (dark|light).*has no picture/],
     ['that has not one of the features', { packs: (name, data) => (name === 'memory-light.pack' ? null : data) }, /memory-light\.pack.*missing/],
     ['with a pack of another walk', { walk: (feature) => (feature === 'canvas' ? walkText(feature, ['One', 'Changed']) : walkText(feature, ['One', 'Two'])) }, /canvas-dark.*another walk/],
     ['with a file that is no picture', { packs: (name, data) => (name === 'canvas-dark.pack' ? packOf({ feature: 'canvas', walk: walkText('canvas', ['One', 'Two']), pictures: [Buffer.from('not a picture at all, a text')] }) : data) }, /not a picture/],
@@ -237,6 +246,7 @@ describe('the run’s text', () => {
     ['a step has no text', (rec) => rmSync(at(rec, '02-text.txt')), /canvas dark.*step 2.*no text/],
     ['a walk has no steps.json', (rec) => rmSync(at(rec, 'steps.json')), /canvas dark.*no steps\.json/],
     ['the text is of another recording', (rec) => write(at(rec, 'steps.json'), JSON.stringify({ walkSha256: 'e'.repeat(64) })), /canvas dark.*another recording/],
+    ['a steps.json is not JSON', (rec) => write(at(rec, 'steps.json'), '{ cut short'), /canvas dark.*steps\.json cannot be read/],
   ])('is not whole where %s', (_what, text, why) => {
     refused(world({ text }), why)
   })
