@@ -38,6 +38,7 @@
   call to one fails: no command runs, no file is written or read. It sends no
   project instruction file, and it does send the instruction file of the
   account's own folder, for which it has no switch.
+- Before Codex 0.179.0 the request also carries the list of the account folder's skills with where they are kept.
 
 **Proof.** `tests/unit/shared/ask-material.test.ts` (with `ask-truths.ts`: the
 questions of a new person and what the picked text must say),
