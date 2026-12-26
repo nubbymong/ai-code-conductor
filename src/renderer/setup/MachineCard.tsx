@@ -68,7 +68,7 @@ export function MachineSteps({ record, primary, button }: {
   const word = state.kind === 'silent' || state.kind === 'helper' ? TRY_AGAIN : password || key ? GO_ON : button
   const secretLabel = passphrase ? passphrase.label : passwordFor(record.user, record.host)
   const note = state.kind === 'silent' ? SILENT
-    : state.kind === 'helper' ? helperFailed(state.said)
+    : state.kind === 'helper' ? helperFailed(state.reason)
       : state.kind === 'key' ? NO_KEY
         : question?.again ? (passphrase ? BAD_PASSPHRASE : BAD_PASSWORD)
           : state.kind === 'ready' && state.stopped ? STOPPED : null

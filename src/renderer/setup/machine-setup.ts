@@ -1,5 +1,5 @@
 // What a machine's row says after a step of its setup (2.1.3-beta.45, the approved drawing). Pure: the kind of
-// failure main names, never the machine's words, decides what to press next.
+// failure main names, never the text of its message, decides what to press next.
 import type { RemoteFailure } from '../../shared/remote-machines'
 import type { UnsupportedSystem } from '../../shared/unsupported-machine'
 
@@ -10,7 +10,7 @@ export type MachineState =
   | { kind: 'password' }
   | { kind: 'key' }
   | { kind: 'silent' }
-  | { kind: 'helper'; said: string }
+  | { kind: 'helper'; reason: string }
   | { kind: 'unsupported'; machine: UnsupportedSystem }
   | { kind: 'done'; did: string }
 
@@ -22,6 +22,6 @@ export function failedState(r: { message?: string; failure?: RemoteFailure }, pa
   if (f?.unsupported) return { kind: 'unsupported', machine: f.unsupported }
   if (f?.reach === 'sign-in') return passwordTried || f.missed === 'password' ? { kind: 'password' } : { kind: 'key' }
   if (f?.reach && NOT_REACHED.has(f.reach)) return { kind: 'silent' }
-  const said = (r.message ?? '').replace(/\s+/g, ' ').trim().slice(0, 160).replace(/\.+$/, '')
-  return { kind: 'helper', said: said || 'nothing' }
+  // Main's message for a refused add is one of the app's own sentences, never the machine's words.
+  return { kind: 'helper', reason: (r.message ?? '').replace(/\s+/g, ' ').trim().replace(/\.+$/, '') }
 }
