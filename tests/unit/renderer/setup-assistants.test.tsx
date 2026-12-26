@@ -348,6 +348,16 @@ describe.each<Id>(['claude', 'codex'])('the row of %s', (id) => {
     expect(who[id]).toBe('jane@example.com')
   })
 
+  it('a check that answers before main has pushed the new state is not read as signed out', async () => {
+    // Main pushes the changed list after its answer, not before it: the list is read again.
+    nowIs(id, found(id, { preference: 'on' }))
+    accounts = [{ id: 'a1', providerId: id, identityId: 'i1', lifecycle: 'active', isProviderDefault: true, isReviewerDefault: false, authMethod: 'browser', providerLabel: 'jane@example.com', lastKnownAuthState: 'unknown', operationalState: 'ready', identityAssurance: 'user-asserted', realmLifecycle: 'active', external: false, unverified: false, legacyLinked: true }]
+    providerAccounts.refreshStatus.mockImplementation(async () => { accounts = [{ ...accounts[0], lastKnownAuthState: 'signed-in' }]; return { ok: true, state: 'signed-in' } })
+    await open()
+    await flush()
+    expect(state(id)).toBe('ready')
+  })
+
   it('the other way to sign in gives the browser one up and opens the add-account dialog for that way', async () => {
     if (id === 'claude') return
     nowIs(id, found(id))
