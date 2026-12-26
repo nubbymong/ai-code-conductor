@@ -34,7 +34,7 @@ export type GuideName = (typeof GUIDE_NAMES)[number]
  *  is recorded. PR 11 takes this away. */
 export const STILL_TO_COME: readonly GuideName[] = [
   'saved-configs', 'ask', 'kept-and-sent', 'tips',
-  'restart', 'snap', 'dynamic-workflows', 'coming-back',
+  'restart', 'snap', 'coming-back',
   'tokenomics', 'insights', 'memory', 'sentinel',
   'accounts', 'services', 'agent-tools', 'settings', 'orchestration',
 ]
