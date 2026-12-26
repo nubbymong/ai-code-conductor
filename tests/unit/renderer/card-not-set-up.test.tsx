@@ -46,7 +46,7 @@ describe('a tab whose machine is not set up', () => {
   })
 
   it('an ended tab of a machine that is set up reads ended; before the machines are read nothing is claimed', () => {
-    useHostAccountsStore.setState({ machines: [{ did: 'm1', host: 'build.lan', port: 22, user: 'dev' }] as never, loaded: true, available: true })
+    useHostAccountsStore.setState({ machines: [{ did: 'm1', name: 'build', label: 'build', target: 'dev@build.lan:22' }] as never, loaded: true, available: true })
     draw()
     expect(state()).toBe('ended')
     useHostAccountsStore.setState({ machines: [], loaded: false, available: true })

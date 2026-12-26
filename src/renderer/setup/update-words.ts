@@ -2,6 +2,7 @@
 // A line is tagged with the first version that brought what it says, so who reads it follows from the order of
 // versions: a person from a stable release reads the five big ones, a person from a beta of this release line what
 // came after theirs.
+import { REMOTE_ROUTE_ACTION_WORDS } from '../../shared/remote-machines'
 import { compareVersions } from '../../shared/version-order'
 import type { Road } from './update-due'
 
@@ -72,7 +73,7 @@ export const BACK_LABEL = 'Back:'
 export const STAYS_SAVED = 'Stays in Saved:'
 export const STAY_SAVED = 'Stay in Saved:'
 export const SET_UP = 'Set up'
-export const SET_UP_AND_START = 'Set up and start'
+export const SET_UP_AND_START = REMOTE_ROUTE_ACTION_WORDS.install
 export const SET_UP_BOTH = 'Set up both machines'
 export const setUpAll = (n: number): string => `Set up all ${n} machines`
 export const setUpWaiting = (name: string): string => `Setting up ${name}`

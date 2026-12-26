@@ -163,7 +163,7 @@ export function remoteFolderProblem(folder: unknown, windowsHost: boolean): stri
 
 /** The one sentence a refused folder is told with, where its config is
  *  added or edited (the New Session dialog) and by the spawn's door
- *  (ipc/pty-handlers.ts), or null when the folder is taken. */
+ *  (sshDoorIssues below, which ipc/pty-handlers.ts asks), or null when the folder is taken. */
 export function remoteFolderRefusal(folder: unknown, windowsHost: boolean): string | null {
   const why = remoteFolderProblem(folder, windowsHost)
   return why === null ? null : `${why.charAt(0).toUpperCase()}${why.slice(1)}.`

@@ -257,7 +257,7 @@ function formatWatchdogCountdown(totalSeconds: number): string {
    ========================================================================== */
 
 /** What a card says of its session, one state at a time. */
-export type CardState = 'working' | 'sleeping' | 'waiting' | 'idle' | 'ended' | 'error' | 'disconnected' | 'retry' | 'gaveup'
+export type CardState = 'working' | 'sleeping' | 'waiting' | 'idle' | 'ended' | 'notset' | 'error' | 'disconnected' | 'retry' | 'gaveup'
 /** Where a session runs: this computer, SSH, SSH Persistent kept by the
  *  session helper or in tmux, SSH Persistent its machine does not keep
  *  (mockup v7 'unkept'), or a container over SSH. */
@@ -269,7 +269,7 @@ export const CARD_ALERTS: ReadonlySet<CardState> = new Set<CardState>(['error', 
 
 /** A state, for a reader and on a rest of the pointer (never drawn as text). */
 export const CARD_STATE_SAY: Readonly<Record<CardState, string>> = {
-  working: 'working', sleeping: 'sleeping', waiting: 'needs you', idle: 'idle', ended: 'ended',
+  working: 'working', sleeping: 'sleeping', waiting: 'needs you', idle: 'idle', ended: 'ended', notset: 'not set up',
   error: 'error', disconnected: 'disconnected', retry: 'Watchdog retry', gaveup: 'Watchdog gave up',
 }
 /** Where it runs, for a reader and on a rest of the pointer. */
@@ -283,7 +283,7 @@ export const CARD_CONN_SAY: Readonly<Record<CardConn, string>> = {
  *  those alerts. */
 export interface GroupFlags { need: number; alert: number; worst?: CardState }
 
-type GlyphName = 'here' | 'ssh' | 'link' | 'tmux' | 'unkept' | 'box' | 'play' | 'moon' | 'idle' | 'ended' | 'hg' | 'again' | 'gaveup' | 'off' | 'alert' | 'need' | 'dots' | 'h-shell' | 'h-other' | 'fast' | 'spark' | 'bolt' | 'x' | 'check' | 'lock' | 'saved' | 'pulse'
+type GlyphName = 'here' | 'ssh' | 'link' | 'tmux' | 'unkept' | 'box' | 'play' | 'moon' | 'idle' | 'ended' | 'notset' | 'hg' | 'again' | 'gaveup' | 'off' | 'alert' | 'need' | 'dots' | 'h-shell' | 'h-other' | 'fast' | 'spark' | 'bolt' | 'x' | 'check' | 'lock' | 'saved' | 'pulse'
 
 /** The mockup's marks, one per meaning: no two states share one. */
 const GLYPHS: Readonly<Record<GlyphName, { vb: string; body: React.ReactNode }>> = {
@@ -297,6 +297,8 @@ const GLYPHS: Readonly<Record<GlyphName, { vb: string; body: React.ReactNode }>>
   moon: { vb: '0 0 24 24', body: <path fill="currentColor" d="M20.6 14.2A8.8 8.8 0 0 1 9.8 3.4a8.8 8.8 0 1 0 10.8 10.8Z" /> },
   idle: { vb: '0 0 24 24', body: <circle cx="12" cy="12" r="7.5" fill="none" stroke="currentColor" strokeWidth="2.6" /> },
   ended: { vb: '0 0 24 24', body: <rect x="5.5" y="5.5" width="13" height="13" rx="2.5" fill="currentColor" /> },
+  /* A tab whose machine is not set up: a dashed ring, as the approved "After an update" drawing has it. */
+  notset: { vb: '0 0 24 24', body: <circle cx="12" cy="12" r="7.5" fill="none" stroke="currentColor" strokeWidth="2.6" strokeDasharray="3.93 3.93" /> },
   hg: { vb: '0 0 24 24', body: <path fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" d="M6 2h12M6 22h12M8 2c0 4 4 6 4 8s-4 4-4 8M16 2c0 4-4 6-4 8s4 4 4 8" /> },
   again: { vb: '0 0 24 24', body: <g fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M20 11a8 8 0 0 0-14.4-4.3M4 13a8 8 0 0 0 14.4 4.3" /><path d="M5 2.5v4.5h4.5M19 21.5V17h-4.5" /></g> },
   gaveup: { vb: '0 0 24 24', body: <g fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><circle cx="12" cy="12" r="8.5" /><path d="M6.2 17.8 17.8 6.2" /></g> },
@@ -346,7 +348,7 @@ export type { GlyphName as CardGlyphName }
 
 const CONN_GLYPH: Readonly<Record<CardConn, GlyphName>> = { local: 'here', ssh: 'ssh', helper: 'link', tmux: 'tmux', unkept: 'unkept', box: 'box' }
 const STATE_GLYPH: Readonly<Record<CardState, GlyphName>> = {
-  working: 'play', sleeping: 'moon', waiting: 'need', idle: 'idle', ended: 'ended',
+  working: 'play', sleeping: 'moon', waiting: 'need', idle: 'idle', ended: 'ended', notset: 'notset',
   error: 'alert', disconnected: 'off', retry: 'hg', gaveup: 'gaveup',
 }
 /** The test ids today's chips carried, kept on the parts that say the same. */

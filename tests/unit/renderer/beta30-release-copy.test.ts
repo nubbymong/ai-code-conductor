@@ -426,7 +426,10 @@ describe('no surface promises a Remote OS setting or a drive-path folder the app
     // read the remote OS of the machine added at the config's target too
     // (shared/remote-os.ts); the pins follow the code.
     expect(read('src/renderer/components/config-editor/draft.ts')).toContain('configFolderRefusal(d.remotePath.trim(), sshFields(d, c.initial), c.systems)')
-    expect(read('src/main/ipc/pty-handlers.ts')).toContain('const folder = remoteFolderRefusal(s.remotePath, s.remoteOs === \'windows\')')
+    // 2.1.3-beta.45: the door's two checks of a start's words are one function, which the set-up's own look asks too.
+    expect(read('src/main/ipc/pty-handlers.ts')).toContain('for (const issue of sshDoorIssues(s)) ctx.addIssue(')
+    expect(read('src/shared/remote-names.ts')).toContain('const windows = s.remoteOs === \'windows\'')
+    expect(read('src/shared/remote-names.ts')).toContain('const folder = remoteFolderRefusal(s.remotePath, windows)')
   })
 })
 

@@ -38,6 +38,7 @@ import GroupBlock from './sidebar/GroupBlock'
 import SessionGroupHeader from './sidebar/SessionGroupHeader'
 import UngroupedSessionsHeader from './sidebar/UngroupedSessionsHeader'
 import { attentionShown, cardStateOf, groupFlagsOf } from './sidebar/cardState'
+import { useNotSetUpRule } from './sidebar/useMachineNotSetUp'
 import type { GroupFlags } from './sidebar/Badges'
 import UngroupedConfigsHeader from './sidebar/UngroupedConfigsHeader'
 import { runningConfigCounts, sessionInstanceOrdinals, failedStartConfigIds, startingConfigIds } from './sidebar/savedConfigsView'
@@ -142,6 +143,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowTi
   // empty-state — reads `sessions` and so agrees with what is rendered.
   const askSession = findAskSession(allSessions)
   const sessions = allSessions.filter((s) => s.kind !== 'ask')
+  const notSetUpRule = useNotSetUpRule()
   const { configs, groups, addConfig, updateConfig, removeConfig, addGroup, renameGroup, removeGroup, toggleGroupCollapsed, moveConfigToGroup, togglePinned, duplicateConfig, reorderConfigs } = useConfigStore()
   // SSH Persistent (resume liveness): the amber re-attachable counters read what main says of the cards (the one view, heard once for
   // the app). Nothing is probed from here, and no count of entries starts a read.
@@ -1272,6 +1274,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowTi
     needsAttention: attentionShown(s, activeSessionId === s.id && currentView === 'sessions'),
     working: false,
     asleep: false,
+    notSetUp: notSetUpRule(s),
   })))
 
   // Helper to render a session row with multi-select and keyboard nav

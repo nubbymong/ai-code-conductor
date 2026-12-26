@@ -64,12 +64,13 @@ export function attentionShown(session: Pick<Session, 'needsAttention' | 'openQu
  */
 export function cardStateOf(
   session: Pick<Session, 'status' | 'ptyExited' | 'watchdog'>,
-  flags: { needsAttention: boolean; working: boolean; asleep: boolean },
+  flags: { needsAttention: boolean; working: boolean; asleep: boolean; notSetUp?: boolean },
 ): CardState {
   if (session.status === 'error') return 'error'
   if (session.watchdog?.gaveUp) return 'gaveup'
   if (session.status === 'disconnected') return 'disconnected'
-  if (session.ptyExited) return 'ended'
+  // A tab of a machine that is not set up never started anything: it says that, not that something ended.
+  if (session.ptyExited) return flags.notSetUp ? 'notset' : 'ended'
   if (flags.needsAttention) return 'waiting'
   if (session.watchdog && session.watchdog.status !== 'monitoring') return 'retry'
   if (flags.working) return 'working'

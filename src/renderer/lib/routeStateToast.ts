@@ -37,7 +37,6 @@ import { useConfigStore } from '../stores/configStore'
 import { useMachineSetupStore } from '../stores/machineSetupStore'
 import { persistsThere, startingName, targetOf } from '../setup/finish-rows'
 import { machineTabNotice, routeNoteOrigin } from '../setup/machine-tab'
-import { SET_UP_AND_START } from '../setup/update-words'
 import { terminalNoteLine } from '../utils/launchNote'
 
 /** The sidebar's door to a config's editor (Sidebar requestEditConfig). */
@@ -156,7 +155,7 @@ export function sayRouteNote(ptyId: string, note: string, deps: RouteActionDeps 
     origin: routeNoteOrigin(ptyId),
     run: tabRunStamp(tab),
     ...(started ? { queue: true, untilSeen: true } : {}),
-    ...(action && (!setUp || setUp.action) ? { action: { label: setUp?.action ?? (action === 'install' ? SET_UP_AND_START : REMOTE_ROUTE_ACTION_WORDS[action]), run: routeActionRun(action, ptyId, deps) } } : {}),
+    ...(action && (!setUp || setUp.action) ? { action: { label: setUp?.action ?? REMOTE_ROUTE_ACTION_WORDS[action], run: routeActionRun(action, ptyId, deps) } } : {}),
   }
   usePasteHintStore.getState().notify(tabId, notice)
   return true

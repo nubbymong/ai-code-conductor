@@ -2,6 +2,7 @@ import React, { useRef } from 'react'
 import { useSessionStore, type Session } from '../../stores/sessionStore'
 import { CARD_ALERTS, CardHarnessPill, CardStatePill, harnessName, rgbChannels, useHarnessFit, useSinceLabel, useWatchdogLeft } from './Badges'
 import { cardConnOf, cardMeterClass, cardRunOf, cardStateOf, cardWorking } from './cardState'
+import { useNotSetUpRule } from './useMachineNotSetUp'
 import { tryGetRendererProvider } from '../../providers/core'
 import { containerNameOf } from './transportBadge'
 import { isAsleep, useSleepStore } from '../../stores/sleepStore'
@@ -153,7 +154,8 @@ export default function SessionRow({ session, isActive, needsAttention, isRenami
   // counts as working too.
   const outputMoving = useActiveStore((s) => s.activeIds.has(session.id) || s.running[session.id] !== undefined)
   const working = cardWorking({ agent: isAgentSession, outputMoving, asleep, needsAttention: needsAttention || session.needsAttention === true })
-  const state = cardStateOf(session, { needsAttention, working, asleep })
+  const notSetUp = useNotSetUpRule()(session)
+  const state = cardStateOf(session, { needsAttention, working, asleep, notSetUp })
   const conn = cardConnOf(session)
   // 2.1.3-beta.33 (lane V1; the approved "Notices and dialogs" mockup v1, its
   // re-attaching): while its session is not there yet (stores/tabLinkStore.ts)

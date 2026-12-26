@@ -188,7 +188,7 @@ export type RemoteRouteAction = 'install' | 'check' | 'retry' | 'end' | 'editCon
 
 /** Each action's words, one to three words. */
 export const REMOTE_ROUTE_ACTION_WORDS: Readonly<Record<RemoteRouteAction, string>> = Object.freeze({
-  install: 'Install',
+  install: 'Set up and start',
   check: 'Check',
   retry: 'Retry',
   end: 'End',
@@ -219,7 +219,7 @@ export const REMOTE_UNDER_TMUX_STATE = 'Under tmux'
  * name the difference.
  */
 export const REMOTE_ROUTE_STATES: Readonly<Record<RemoteRouteReason, Readonly<RemoteRouteState>>> = Object.freeze({
-  notAdded: { state: 'Needs helper', action: 'install' },
+  notAdded: { state: 'Not set up', action: 'install' },
   notChecked: { state: 'Not checked', action: 'check' },
   cleanUpUnknown: { state: 'Not checked', action: 'check' },
   noHelper: { state: 'No helper build', action: null },

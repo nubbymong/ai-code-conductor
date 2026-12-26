@@ -43,13 +43,13 @@ describe('every reason key has a state and at most one action', () => {
     }
   })
 
-  it('an action is one to three words, or none', () => {
+  it('an action is one to three words, or none; a machine not set up has the approved drawing\'s four', () => {
     for (const k of KEYS) {
       const { action } = REMOTE_ROUTE_STATES[k]
       if (action === null) continue
       const words = REMOTE_ROUTE_ACTION_WORDS[action]
       expect(wordsOf(words), k).toBeGreaterThanOrEqual(1)
-      expect(wordsOf(words), k).toBeLessThanOrEqual(3)
+      expect(wordsOf(words), k).toBeLessThanOrEqual(k === 'notAdded' ? 4 : 3)
       expect(words, k).not.toMatch(/[.:;,]/)
     }
   })
