@@ -61,3 +61,21 @@ export function newSetupUnderWay(appMeta: unknown): boolean {
   const onAPage = (typeof m.setupPage === 'string' && m.setupPage !== '') || (typeof m.setupPage === 'number' && Number.isFinite(m.setupPage))
   return onAPage && !m.setupDone && !m.onboardingCompletedVersion && !m.lastSeenVersion
 }
+
+/** What app-meta.json says of this install: a setup or a release was finished here (this setup, or an older app's, which
+ *  also showed what is new), the new setup is under way, an older app left its marks without finishing, or nothing. */
+export function firstSetupMarks(appMeta: unknown): 'finished' | 'under-way' | 'in-use' | 'none' {
+  const m = (appMeta && typeof appMeta === 'object' && !Array.isArray(appMeta) ? appMeta : {}) as Record<string, unknown>
+  if (m.setupDone || m.onboardingCompletedVersion || m.lastSeenVersion) return 'finished'
+  if (newSetupUnderWay(m)) return 'under-way'
+  return m.onboardingAppVersion || m.lastTrainingVersion !== undefined || m.hasCreatedFirstConfig ? 'in-use' : 'none'
+}
+
+/** Main's answer to "is this computer still in its first setup?", from one read of app-meta.json: no file yet is yes
+ *  (nothing was ever in use here), and a file that does not read is no. */
+export function firstSetupAsks(read: { outcome: string; value?: unknown }): boolean {
+  if (read.outcome === 'absent') return true
+  if (read.outcome !== 'ok') return false
+  const marks = firstSetupMarks(read.value)
+  return marks === 'under-way' || marks === 'none'
+}

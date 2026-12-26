@@ -125,6 +125,9 @@ export interface AccountsServiceDeps {
    *  installed since the app started is found without a restart. A throw is
    *  ignored. Absent: nothing to bring up to date. */
   refreshPath?: () => Promise<unknown>
+  /** Whether this computer is still in its first setup, whose page of assistants asks about every one of them: only
+   *  then may a look (discover's version check, nothing else) run for one not answered for yet. Absent: never. */
+  firstSetupAsks?: () => boolean
   /** What a check the user asked for adds when it did not find the CLI: the
    *  publisher's own install folder holds it but PATH does not name it, or a
    *  restart would help (main's install-folder-path.ts). Display text only.
@@ -951,8 +954,11 @@ export class AccountsService {
     // every process a provider starts: off refuses, and so does a saved on/off
     // that cannot be read now (no answer is never a yes).
     const refused = this.launchRefusal(p.id)
+    // The one exception: the first setup's page shows each assistant as not installed or with its version before
+    // anything is pressed. One switched off, or a setting that cannot be read, is refused there too.
+    const setupLooks = refused?.code === 'provider-not-set-up' && this.deps.firstSetupAsks?.() === true
     // Check again is on Settings, Accounts itself: say what happened, not where to look.
-    if (refused) {
+    if (refused && !setupLooks) {
       if (refused.code === 'provider-off') return failure('provider-disabled')
       if (refused.code === 'provider-not-set-up') return failure('provider-not-set-up', `${p.displayName} is not set up yet, so it was not checked. Turn it on first.`)
       return failure('provider-state-unknown', `This app could not read its settings file, so it did not check ${p.displayName}. Try again, or restart the app.`)

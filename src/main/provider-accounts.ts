@@ -23,6 +23,7 @@ import {
   reconcileLegacyAccountStores, sameDirectory,
 } from './provider-account-registry'
 import { readConfigChecked } from './config-manager'
+import { firstSetupAsks } from '../shared/first-setup'
 import { logInfo, logError } from './debug-logger'
 import { nodeToolsFound } from './node-tools-probe'
 import { refreshWindowsPath } from './windows-path-refresh'
@@ -139,6 +140,8 @@ export function initProviderAccounts(opts: {
     // D3), and a check the user asked for brings PATH up to date first (D4).
     nodeToolsFound: () => nodeToolsFound(),
     refreshPath: () => refreshWindowsPath(),
+    // Read each time: the setup ends in the same run.
+    firstSetupAsks: () => firstSetupAsks(readConfigChecked('appMeta', { quarantineUnparseable: false, kept: true })),
     // A check that still finds nothing looks in the publisher's own install
     // folder, and on Windows the user may have main add that one folder to
     // PATH (install-folder-path.ts; ADR-024).

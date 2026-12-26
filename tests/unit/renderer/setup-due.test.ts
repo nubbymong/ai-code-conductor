@@ -5,6 +5,7 @@ import { describe, it, expect } from 'vitest'
 import * as fs from 'fs'
 import * as path from 'path'
 import { setupCovers, setupDue } from '../../../src/renderer/setup/due'
+import { firstSetupAsks } from '../../../src/shared/first-setup'
 import { setupPages, pageToShow, nextHeld, type HoldState } from '../../../src/renderer/setup/pages'
 
 const fixture = (folder: string, file: string): Record<string, unknown> =>
@@ -109,5 +110,21 @@ describe('the setup covers the window only where the config was read', () => {
     expect(setupCovers({}, 0, false)).toBe(true)
     expect(setupCovers({}, 0, true)).toBe(false)
     expect(setupCovers({ setupDone: '2.1.3-beta.45' }, 0, false)).toBe(false)
+  })
+})
+
+// Main asks the same marks before the setup's look at an assistant nobody has said yes to.
+describe('whether this computer is still in its first setup, as main reads app-meta.json', () => {
+  it('is yes while there is no file, none of an older app\'s marks, or the new setup under way', () => {
+    expect(firstSetupAsks({ outcome: 'absent' })).toBe(true)
+    expect(firstSetupAsks({ outcome: 'ok', value: {} })).toBe(true)
+    expect(firstSetupAsks({ outcome: 'ok', value: { setupPage: 'sessions' } })).toBe(true)
+  })
+
+  it('is no once a setup or a release was finished here, for what an older app left, and for a file that does not read', () => {
+    for (const value of [{ setupDone: '2.1.3-beta.45' }, { onboardingCompletedVersion: 3 }, { lastSeenVersion: '2.1.2' }, { setupPage: 'sessions', setupDone: 'x' }, { onboardingAppVersion: '2.1.2' }, { lastTrainingVersion: '' }, { hasCreatedFirstConfig: true }]) {
+      expect(firstSetupAsks({ outcome: 'ok', value }), JSON.stringify(value)).toBe(false)
+    }
+    expect(firstSetupAsks({ outcome: 'unreadable' })).toBe(false)
   })
 })

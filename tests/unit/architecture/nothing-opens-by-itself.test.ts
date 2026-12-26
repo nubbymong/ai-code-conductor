@@ -50,9 +50,13 @@ const sources = (readdirSync(renderer, { recursive: true }) as string[]).filter(
 describe('what a page that went had stored as seen', () => {
   it('is read by nothing in the window, so no mark, dot or count can come from it', () => {
     expect(sources.length).toBeGreaterThan(200)
-    // setup/due.ts reads two of them only to know that an older app was in use on this computer, so that no setup is
-    // shown to it. It makes no mark, dot or count.
     const found = sources.filter((f) => SEEN.test(readFileSync(resolve(renderer, f), 'utf8'))).map((f) => f.replace(/\\/g, '/'))
-    expect(found).toEqual(['setup/due.ts'])
+    expect(found).toEqual([])
+    // shared/first-setup.ts, which the window and main both ask, reads two of them only to know that an older app was in
+    // use on this computer, so that no setup is shown to it. It makes no mark, dot or count.
+    const shared = resolve(__dirname, '../../../src/shared')
+    const sharedSources = (readdirSync(shared, { recursive: true }) as string[]).filter((f) => /\.tsx?$/.test(f))
+    const readers = sharedSources.filter((f) => SEEN.test(readFileSync(resolve(shared, f), 'utf8'))).map((f) => f.replace(/\\/g, '/'))
+    expect(readers).toEqual(['first-setup.ts'])
   })
 })
