@@ -236,6 +236,7 @@ describe('a part of the drawing tool', () => {
   it.each([
     ['canvas', '.excalidraw canvas.interactive'],
     ['rectangle', '.excalidraw label:has(> [data-testid="toolbar-rectangle"])'],
+    ['red', '.excalidraw [data-testid="color-top-pick-#e03131"]'],
   ])('is its %s', (sketch, css) => {
     const asked: string[] = []
     locate({ locator: (c: string) => { asked.push(c); return {} } }, { file, sketch })

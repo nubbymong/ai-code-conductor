@@ -68,6 +68,18 @@ describe('the sample CLI and a pasted picture', () => {
 
 // The status line's walk and the credits walk leave the same figures off the
 // strip and differ only in its reset times.
+// The drawing tool starts in black, which its dark theme turns into a pale
+// grey that does not show on a light page: the step would show no drawing.
+describe('the drawing of the Excalidraw walk', () => {
+  it('is made in red, chosen before the drag', () => {
+    const walk = JSON.parse(readFileSync(join(__dirname, '../../../src/shared/guide/walks/excalidraw.json'), 'utf8')) as {
+      steps: { acts: { do: string; target?: { sketch?: string } }[] }[]
+    }
+    const draw = walk.steps.find((s) => s.acts.some((a) => a.do === 'drag'))
+    expect(draw?.acts.map((a) => `${a.do} ${a.target?.sketch}`)).toEqual(['press rectangle', 'press red', 'drag canvas'])
+  })
+})
+
 describe('the figures a walk leaves off the status line', () => {
   it.each([['status-line', true], ['credits', false]])('%s: reset times %s, the other figures off, the rest of the settings kept', (walk, reset) => {
     const res = mkdtempSync(join(tmpdir(), 'strip-settings-'))
