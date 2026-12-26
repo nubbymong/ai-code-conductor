@@ -165,3 +165,39 @@ describe('the first session', () => {
     expect(radios()[0].getAttribute('aria-checked')).toBe('true')
   })
 })
+
+describe('a chosen assistant that is no longer ready', () => {
+  const checked = () => radios().filter((r) => r.getAttribute('aria-checked') === 'true').map((r) => r.dataset.pick)
+
+  it('is not changed for another without a press: nothing is chosen, Start is held and the page says to choose', async () => {
+    await open()
+    await press('setup-project-browse')
+    await press('setup-pick-codex')
+    await open([TWO[0]])
+    expect(checked()).toEqual([])
+    expect(start().getAttribute('aria-disabled')).toBe('true')
+    expect(said()).toBe('Choose an assistant to start.')
+    await press('setup-next')
+    expect(onStart).not.toHaveBeenCalled()
+    // The one left can still be reached with the keyboard, and pressing it chooses it.
+    expect(radios().map((r) => r.tabIndex)).toEqual([0])
+    await press('setup-pick-claude')
+    expect(said()).toBeNull()
+    await press('setup-next')
+    expect(onStart).toHaveBeenCalledWith({ folder: '/there', providerId: 'claude' })
+  })
+
+  it('is chosen again when it comes back', async () => {
+    await open()
+    await press('setup-pick-codex')
+    await open([TWO[0]])
+    await open()
+    expect(checked()).toEqual(['codex'])
+  })
+
+  it('with no press yet, the first ready one is chosen', async () => {
+    await open()
+    await open([TWO[1]])
+    expect(checked()).toEqual(['codex'])
+  })
+})
