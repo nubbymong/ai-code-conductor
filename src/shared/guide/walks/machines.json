@@ -205,8 +205,8 @@
     },
     {
       "title": "Its card",
-      "says": "Each machine has a card: whether it answers, its system and its processor.",
-      "words": "card state reachable system processor",
+      "says": "Check looks again at what is there. The card says whether it answers, its system and processor.",
+      "words": "card state reachable system processor check again",
       "view": [
         "bar"
       ],
@@ -217,6 +217,18 @@
         }
       ],
       "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/machines/Bars.tsx",
+            "testid": "machines-bar-check"
+          },
+          "expect": {
+            "file": "src/renderer/components/machines/BarParts.tsx",
+            "testid": "machines-bar-accounts-count",
+            "has": "1 signed in"
+          }
+        },
         {
           "do": "rest",
           "target": {
@@ -233,24 +245,12 @@
     },
     {
       "title": "Its accounts",
-      "says": "Check looks again at what is there. Open Accounts to see who is signed in on it.",
-      "words": "accounts signed in sign check login machine",
+      "says": "Open Accounts to see who is signed in on it.",
+      "words": "accounts signed in sign login machine",
       "view": [
         "bar"
       ],
       "acts": [
-        {
-          "do": "press",
-          "target": {
-            "file": "src/renderer/components/machines/Bars.tsx",
-            "testid": "machines-bar-check"
-          },
-          "expect": {
-            "file": "src/renderer/components/machines/BarParts.tsx",
-            "testid": "machines-bar-accounts-count",
-            "has": "1 signed in"
-          }
-        },
         {
           "do": "press",
           "target": {
