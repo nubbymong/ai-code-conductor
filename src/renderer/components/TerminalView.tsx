@@ -2427,12 +2427,13 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         // start a later one has taken over, however late it is told (public issue 908). A spawn that failed keeps the old
         // way: the end of the run it replaced ends the tab.
         const holding = exitHold.state === 'pending' || exitHold.state === 'in-flight'
-        if (!holding && (startCameToNothing || (!startFailed && startMark !== undefined && isEarlierStartExit(startMark, currentSpawnToken(sessionId))))) return
+        const current = startMark === undefined ? undefined : currentSpawnToken(sessionId)
+        if (!holding && (startCameToNothing || (!startFailed && isEarlierStartExit(startMark, current)))) return
         // What was decided when this terminal was lost
         // (utils/heldTerminalLost.ts), read at its exit whether this view
         // holds or drops the exit, so it never reaches a later one.
         const lost = takeLostExit(sessionId)
-        if (!exitHold.exit(exitCode, startMark, currentSpawnToken(sessionId))) return
+        if (!exitHold.exit(exitCode, startMark, current)) return
         // Starting again on its own: no line (its new view shows a note), and
         // the spawn tracker stays for that Restart's own kill.
         // Lane L15 review (MAJOR; the mockup's Restarting): the app starts it
