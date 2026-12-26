@@ -320,7 +320,7 @@
           "target": {
             "terminal": "accept edits on"
           },
-          "text": "add a sitemap"
+          "text": "check the promo code rules"
         },
         {
           "do": "key",
@@ -395,6 +395,13 @@
             }
           ]
         }
+      ],
+      "rest": "after",
+      "shows": [
+        {
+          "map": "tab-strip.session-tab.tab",
+          "text": "marketing"
+        }
       ]
     },
     {
@@ -427,6 +434,13 @@
               "terminal": "dev@studio"
             }
           ]
+        }
+      ],
+      "rest": "after",
+      "shows": [
+        {
+          "file": "src/renderer/components/PartnerTerminalPane.tsx",
+          "testid": "partner-header"
         }
       ]
     }
