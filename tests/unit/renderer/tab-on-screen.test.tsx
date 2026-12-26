@@ -29,11 +29,10 @@
  * useSurfaceOnScreen() and hears nothing while its tab is hidden; the
  * architecture guard holds every other one to the same rule.
  *
- * Follow-up 3: two layers a listing had put outside every tab on a wrong
- * premise. The Settings page draws its own Replay Training walkthrough
- * (TrainingWalkthrough, help mode), and AddProfileModal's focus trap, held on
- * the body for its portalled form, stayed live over the inline device flow it
- * returns instead (closing the dialog unseen and leaving the sign-in polling).
+ * Follow-up 3: a layer a listing had put outside every tab on a wrong
+ * premise. AddProfileModal's focus trap, held on the body for its portalled
+ * form, stayed live over the inline device flow it returns instead (closing
+ * the dialog unseen and leaving the sign-in polling).
  *
  * Follow-up 5: switching that trap off for the card must not cost the focus
  * the dialog gave back before. Every way the dialog closes returns focus to the
@@ -74,7 +73,7 @@ const { useFocusTrap } = await import('../../../src/renderer/hooks/useFocusTrap'
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
 const { default: AiUsagePopover } = await import('../../../src/renderer/components/AiUsagePopover')
 const { default: AddProfileModal } = await import('../../../src/renderer/components/github/config/AddProfileModal')
-const { default: TrainingWalkthrough } = await import('../../../src/renderer/components/TrainingWalkthrough')
+
 const { useAppMetaStore } = await import('../../../src/renderer/stores/appMetaStore')
 const { useSettingsStore, DEFAULT_SETTINGS } = await import('../../../src/renderer/stores/settingsStore')
 const { useGitHubStore } = await import('../../../src/renderer/stores/githubStore')
@@ -485,30 +484,7 @@ describe('a hand-written key listener of a layer in a hidden tab hears nothing (
   })
 })
 
-describe('two layers the first listing got wrong (follow-up 3)', () => {
-  describe('the Replay Training walkthrough the Settings page draws (help mode)', () => {
-    it('left open, then Ctrl+1 to a session: Escape in the terminal reaches it, and the card stays; back on Settings it closes on Escape', () => {
-      const update = vi.fn()
-      const before = { meta: useAppMetaStore.getState().meta, update: useAppMetaStore.getState().update, settings: useSettingsStore.getState().settings }
-      useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS } })
-      useAppMetaStore.setState({ meta: { lastTrainingVersion: '' }, update } as never)
-      try {
-        const onClose = vi.fn()
-        hiddenThenShown({
-          in: 'page',
-          layer: <TrainingWalkthrough onClose={onClose} showAll mode="help" />,
-          acted: () => onClose.mock.calls.length,
-        })
-        // It was drawn the whole time (a hidden page keeps it mounted), and closing stamped the tour as seen.
-        expect(container.querySelector('[data-testid="memory-page"] [role="dialog"]')).toBeTruthy()
-        expect(update).toHaveBeenCalledTimes(1)
-      } finally {
-        useAppMetaStore.setState({ meta: before.meta, update: before.update } as never)
-        useSettingsStore.setState({ settings: before.settings })
-      }
-    })
-  })
-
+describe('a layer the first listing got wrong (follow-up 3)', () => {
   describe('the GitHub add-account dialog, with its sign-in code showing', () => {
     const flow = { flowId: 'flow-1', userCode: 'ABCD-1234', verificationUri: 'https://github.com/login/device', interval: 5, expiresIn: 900 }
     let github: { ghcliDetect: ReturnType<typeof vi.fn>; oauthStart: ReturnType<typeof vi.fn>; oauthPoll: ReturnType<typeof vi.fn>; oauthCancel: ReturnType<typeof vi.fn> }

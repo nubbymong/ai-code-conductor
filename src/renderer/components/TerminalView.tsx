@@ -467,7 +467,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
   // on `claude-running` → focus falls back to <body> → the trust-this-
   // folder prompt's Enter goes to nothing. Subscribe to the flow state
   // here and pull focus into xterm the moment Claude is up. Skipped
-  // when a modal is open so the walkthrough's focus trap wins.
+  // when a modal is open so the modal's focus trap wins.
   // SSH tmux enhancement (items 8/9/10): persistence status + remote account,
   // pushed by main. Merged into the session store so the sidebar icon + header
   // pills reflect them for the session's whole life (this TerminalView stays
@@ -1415,7 +1415,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       // keyboard focus into xterm. Without this, the very first prompt
       // (Claude's "trust this folder?" in SSH, shell PS1) silently
       // eats keystrokes that hit the body element instead of the
-      // terminal. Skipped while a modal is up so the tour / config
+      // terminal. Skipped while a modal is up so the config and other
       // dialogs keep their focus trap.
       // Whether the tab is active NOW, not when this effect began: a tab
       // restored behind another waits here for a size until it is first

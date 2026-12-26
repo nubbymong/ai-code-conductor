@@ -46,8 +46,9 @@ recorder on a person's own computer.
 
 **Left for later pull requests.** The guide's page itself; accepting a run's
 packs into the build (the committed list of pack names, sizes and hashes, the
-release check, the two ignored picture folders); the other 26 features' walks;
-the answers and the app's own knowledge.
+release check, the two ignored picture folders); the walks of the other
+features (GUIDE45 PR 5 brings six of them); the answers and the app's own
+knowledge.
 
 ## Other surfaces
 

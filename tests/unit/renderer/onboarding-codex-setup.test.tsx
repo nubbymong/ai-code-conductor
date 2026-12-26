@@ -397,7 +397,7 @@ describe('Codex CLI not found', () => {
       await render(snap({ discoveryState: 'missing', version: undefined }))
       await click('codex-setup-check-again')
       expect(byTest('codex-path-hint-text')!.textContent).toBe(
-        'Codex is installed in ~/.local/bin, but the PATH your login shell builds does not include that folder, so this app cannot find it. Run this once in a terminal. It adds the folder to ~/.profile, which the app reads through your login shell; then press Check again. An installer may name ~/.zshrc or ~/.bashrc instead, which the app does not read.',
+        'Codex is installed in ~/.local/bin, but the PATH your login shell builds does not include that folder, so your own terminals do not find it. Run this once in a terminal. It adds the folder to ~/.profile, which the app reads through your login shell; then press Check again. An installer may name ~/.zshrc or ~/.bashrc instead, which the app does not read.',
       )
       expect(byTest('codex-path-line')!.textContent).toBe(line)
       expect(byTest('codex-setup-after-install')).toBeNull()

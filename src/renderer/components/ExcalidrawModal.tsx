@@ -36,8 +36,7 @@ export default function ExcalidrawModal({ backgroundImage, onClose }: Props) {
   // Trap focus inside the modal so keyboard users can't tab into the
   // underlying app while annotating. Also handles Escape → close, so
   // we don't need a separate document keydown listener — `useFocusTrap`
-  // owns both concerns the same way it does in the GitHub onboarding
-  // / config modals.
+  // owns both concerns the same way it does in the config modals.
   useFocusTrap(dialogRef, true, onClose)
 
   // Clear any pending copy-status reset on unmount so a quick close

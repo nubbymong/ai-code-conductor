@@ -1460,24 +1460,6 @@ export const TIPS_LIBRARY: Tip[] = [
   },
 
   {
-    id: 'tip.hello-codex-replay',
-    category: 'ui-navigation',
-    complexity: 'simple',
-    priority: 45,
-    provider: 'codex',
-    requires: ['sessions.codex-config'],
-    variants: {
-      primary: {
-        shortText: 'Replay the Codex introduction',
-        title: 'See the Codex introduction again',
-        body: 'Press **Show the Codex introduction** on the Codex card in the Feature Guide, or on the Codex row in Settings, Accounts. Both appear once a Codex account you added is signed in.',
-        actionLabel: 'Open the Feature Guide',
-        actionTarget: 'help',
-      },
-    },
-  },
-
-  {
     id: 'tip.multi-account',
     category: 'sessions',
     complexity: 'intermediate',

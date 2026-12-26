@@ -32,6 +32,7 @@ vi.mock('../../../src/renderer/hooks/useLaunchConfig', async (importOriginal) =>
 
 const { default: ConfigRow } = await import('../../../src/renderer/components/sidebar/ConfigRow')
 const { default: QuickStartPanel } = await import('../../../src/renderer/components/sidebar/QuickStartPanel')
+const { configsToEnableMultiSpawn } = await import('../../../src/renderer/utils/multiSpawn')
 const { alreadyRunningLaunchCopy, cannotSelectCopy, flattenPopoverCopy } =
   await import('../../../src/renderer/hooks/useLaunchConfig')
 
@@ -246,5 +247,27 @@ describe('QuickStartPanel — the same rule, the same way out', () => {
     render({ selectMode: true, running: new Map([['c1', 1]]) })
     expect(q('[data-testid="quick-start-select-checkbox"]')).toBeNull()
     expect(q('[data-testid="quick-start-select-lock"]')).toBeTruthy()
+  })
+})
+
+// The page that listed the configs with several copies is gone (SET45). The
+// switch-on it sat behind stays, with no page and no question: the row is where
+// a person sees it, with the ×N control a Multi Spawn config has.
+describe('the silent switch-on for a config that already runs several copies', () => {
+  let container: HTMLDivElement; let root: Root
+  beforeEach(() => { container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container) })
+  afterEach(() => { act(() => root.unmount()); container.remove() })
+
+  it('a copy brought back and a session left running on the machine turn it on, and its row then offers ×N', () => {
+    const remoteCfg = cfg({ sessionType: 'ssh', sshConfig: { host: 'pi.local', port: 22, username: 'dev', remotePath: '~/w' } })
+    const left = { sessionId: 'det-1', configId: 'c1', host: 'pi.local', username: 'dev', remotePath: '~/w', mux: 'tmux', label: 'c1', detachedAt: 1 }
+    const ids = configsToEnableMultiSpawn([remoteCfg], [{ id: 's1', configId: 'c1' }], [left] as never)
+    expect(ids).toEqual(['c1'])
+
+    act(() => root.render(React.createElement(ConfigRow, {
+      config: { ...remoteCfg, allowMultiSpawn: true }, runningCount: 0, onLaunch: () => {}, onLaunchMany: () => {},
+      onEdit: () => {}, onDelete: () => {}, onContextMenu: () => {},
+    } as any)))
+    expect(container.querySelector('[data-testid="config-row-multi-spawn"]')).not.toBeNull()
   })
 })

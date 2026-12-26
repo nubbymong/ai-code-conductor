@@ -1,11 +1,11 @@
 // The move of the first run's data folder (src/main/first-run-folder.ts), with real files in folders this file makes.
 // Links are first-run-folder-links.test.ts.
 import { describe, it, expect, afterEach, vi } from 'vitest'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import * as fsp from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { moveFirstRunFolder, FIRST_RUN_MOVE_MARK, type FirstRunMovePorts, type FirstRunMoveStep } from '../../../src/main/first-run-folder'
+import { moveFirstRunFolder, FIRST_RUN_MOVE_MARK, FIRST_RUN_MOVE_PENDING, type FirstRunMovePorts, type FirstRunMoveStep } from '../../../src/main/first-run-folder'
 import { CODEX_THROWAWAY } from '../../../src/main/providers/codex/realm-paths'
 
 // What was flushed to the disk, in order: the real calls, noted.
@@ -87,6 +87,15 @@ describe('a move', () => {
     expect(w.seen.recorded).toBe(w.to)
     expect(w.seen.relinked).toEqual(['p1'])
     expect(existsSync(join(w.to, FIRST_RUN_MOVE_MARK))).toBe(false)
+  })
+
+  it('does not count the note of the chosen folder as left behind: its caller takes it away after the move', async () => {
+    const w = world()
+    const before = holdsOf(w.from)
+    writeFileSync(join(w.from, FIRST_RUN_MOVE_PENDING), JSON.stringify({ to: w.to }))
+    expect(await w.move()).toEqual({ moved: true, left: [] })
+    expect(holdsOf(w.to)).toEqual(before)
+    expect(readdirSync(w.from)).toEqual([FIRST_RUN_MOVE_PENDING])
   })
 
   it.each(['win32', 'darwin', 'linux'] as const)('the same move with the system set to %s', async (platform) => {
@@ -182,6 +191,42 @@ describe('what an assistant makes in an account home for one run', () => {
   })
 })
 
+describe('what stays in the old folder by its name', () => {
+  const STAYING = {
+    helper: '<folder>',
+    [join('helper', '1.0.0-abc')]: '<folder>',
+    [join('helper', '1.0.0-abc', 'aicc-helper')]: 'a program',
+  }
+  function withHelper(extra: Partial<FirstRunMovePorts> = {}) {
+    const w = world({ stays: ['helper'], ...extra })
+    mkdirSync(join(w.from, 'helper', '1.0.0-abc'), { recursive: true })
+    writeFileSync(join(w.from, 'helper', '1.0.0-abc', 'aicc-helper'), 'a program')
+    return w
+  }
+
+  it.each(['win32', 'darwin', 'linux'] as const)('is neither copied nor taken away, and is not counted as left behind (%s)', async (platform) => {
+    const w = withHelper({ platform })
+    expect(await w.move()).toEqual({ moved: true, left: [] })
+    expect(existsSync(join(w.to, 'helper'))).toBe(false)
+    expect(holdsOf(w.from)).toEqual(STAYING)
+  })
+
+  it('may be written to while the folder is moved', async () => {
+    const w = withHelper()
+    w.ports.checkpoint = (step) => { if (step === 'copied') writeFileSync(join(w.from, 'helper', 'late'), 'late') }
+    expect(await w.move()).toEqual({ moved: true, left: [] })
+    expect(readFileSync(join(w.from, 'helper', 'late'), 'utf8')).toBe('late')
+  })
+
+  it('stays when a later start takes the old folder away', async () => {
+    const w = withHelper({ checkpoint: crashAt('recorded') })
+    await expect(w.move()).rejects.toThrow(Crash)
+    delete w.ports.checkpoint
+    expect(await w.move()).toEqual({ moved: true, left: [] })
+    expect(holdsOf(w.from)).toEqual(STAYING)
+  })
+})
+
 describe('refused before anything is written', () => {
   const untouched = async (w: ReturnType<typeof world>, why: string): Promise<void> => {
     const before = holdsOf(w.from)
@@ -273,6 +318,17 @@ describe('anything that fails leaves everything where it was', () => {
     expect(holdsOf(w.to)).toEqual({ 'transcripts.db': 'theirs' })
   })
 
+  it('a copy that fails at a name another program took leaves that file, whatever the failure says', async () => {
+    const w = world()
+    w.ports.checkpoint = (step) => { if (step === 'marked') writeFileSync(join(w.to, 'transcripts.db'), 'theirs') }
+    w.ports.copy = async (a, b) => {
+      if (b.endsWith('transcripts.db')) throw Object.assign(new Error('the file is in use'), { code: 'EBUSY' })
+      await fsp.copyFile(a, b)
+    }
+    expect(await w.move()).toMatchObject({ moved: false, why: 'copy-failed' })
+    expect(holdsOf(w.to)).toEqual({ 'transcripts.db': 'theirs' })
+  })
+
   it.each([['says no', () => false], ['throws', () => { throw new Error('no') }]])('a record that %s', async (_how, record) => {
     await failed(world({ record }), 'record-failed')
   })
@@ -308,6 +364,33 @@ describe('a start after a crash', () => {
     expect(await w.move()).toEqual({ moved: true, left: [] })
     expect(holdsOf(w.to)).toEqual(before)
     expect(existsSync(w.from)).toBe(false)
+  })
+
+  it('an old file and its copy that grew by the same text stay: only the size tells them from the ones copied', async () => {
+    const w = world({ checkpoint: crashAt('recorded') })
+    await expect(w.move()).rejects.toThrow(Crash)
+    for (const root of [w.from, w.to]) appendFileSync(join(root, 'transcripts.db'), ', and more')
+    // The note is given the old file's new time, so that the time does not tell them apart.
+    const noted = join(w.to, FIRST_RUN_MOVE_MARK)
+    const note = JSON.parse(readFileSync(noted, 'utf8')) as { files: Array<{ rel: string; mtime: string }> }
+    note.files.find((f) => f.rel === 'transcripts.db')!.mtime = String(statSync(join(w.from, 'transcripts.db'), { bigint: true }).mtimeNs)
+    writeFileSync(noted, JSON.stringify(note))
+    delete w.ports.checkpoint
+
+    const out = await w.move()
+
+    expect(out).toMatchObject({ moved: true })
+    expect((out as { left: string[] }).left).toContain('transcripts.db')
+    expect(readFileSync(join(w.from, 'transcripts.db'), 'utf8')).toBe('database, and more')
+  })
+
+  it('a start cut off while the note itself was being written leaves a folder that is still taken', async () => {
+    const w = world()
+    mkdirSync(w.to)
+    writeFileSync(join(w.to, `${FIRST_RUN_MOVE_MARK}.tmp`), '{ half')
+    const before = holdsOf(w.from)
+    expect(await w.move()).toEqual({ moved: true, left: [] })
+    expect(holdsOf(w.to)).toEqual(before)
   })
 
   it('a copy left half made is made again', async () => {

@@ -45,7 +45,7 @@ function dataDirCandidates(): { brand: string; legacy: string[] } {
   }
 }
 
-function getDefaultDataDir(): string {
+export function getDefaultDataDir(): string {
   const { brand, legacy } = dataDirCandidates()
   if (fs.existsSync(brand)) return brand
   for (const dir of legacy) {
@@ -147,6 +147,10 @@ function readSaved(setting: FolderSetting, saved: string | null, maySave: boolea
  *  for the data or resources folder. */
 export const DATA_FOLDERS_NO_ANSWER = 'The Windows registry did not answer when asked where your data is. Nothing was changed. Start the app again.'
 
+/** The same where no registry was asked: a start of the chosen folder's move cannot read what says where its data is,
+ *  or the folder it names (first-setup-move.ts). */
+export const DATA_FOLDER_NOT_READ = 'The app cannot read its data folder. Nothing was changed. Start the app again.'
+
 /** The start's check of its data and resources folders, made before
  *  anything reads or writes them (index.ts, first thing once the app is
  *  ready): null when both resolved, DATA_FOLDERS_NO_ANSWER when the registry
@@ -194,6 +198,20 @@ function devOrE2eRoot(): { root: string | null | undefined; source: 'E2E' | 'DEV
   // The label mirrors devDataRoot's order (CCC_E2E_DATA_DIR first when it is
   // not empty); it names the variable for the log line only.
   return { root, source: process.env.CCC_E2E_DATA_DIR ? 'E2E' : 'DEV', devFolder: root === null && !packaged }
+}
+
+/** Whether this run keeps a dev or end-to-end folder, whatever is saved. */
+export function isDevOrE2eRun(): boolean {
+  const { root, devFolder } = devOrE2eRoot()
+  return !!root || devFolder
+}
+
+/** The folders are read again at the next ask: they were changed by other than the setters below, at a start before
+ *  anything had used them (first-setup-folder.ts). */
+export function forgetFolderSettings(): void {
+  cachedDataDir = null
+  cachedResourcesDir = null
+  dataDirFromRegistry = false
 }
 
 // Read data directory from registry (cached after first call)
@@ -330,7 +348,7 @@ export function firstRunResourcesDirectory(): string | null {
  *  a drive (C:\data, D:\) or a share (\\server\share\x), never \data, /data or
  *  C:data, which lead to different folders from one start to the next;
  *  elsewhere a path from /. One rule for a typed folder and a saved one. */
-function folderUnusable(dir: unknown): string | null {
+export function folderUnusable(dir: unknown): string | null {
   if (typeof dir !== 'string' || dir.trim() === '') return 'the path is empty'
   const full = process.platform === 'win32' ? windowsPathFolderIsFullyQualified(dir) : path.posix.isAbsolute(dir)
   return full ? null : 'the path is not a full path'

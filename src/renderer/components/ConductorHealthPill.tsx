@@ -1,6 +1,6 @@
 import React from 'react'
 import { CapWord } from './ui/Cap'
-import { requestWeekFocus } from '../lib/week-raise'
+import { requestWeekFocus } from '../lib/services-slow'
 import type { Tone } from '../lib/services-reading'
 import { useTitleStatusStore } from '../stores/titleStatusStore'
 

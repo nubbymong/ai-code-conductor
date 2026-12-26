@@ -318,11 +318,10 @@ describe('C6: settleOnboardingFinish / settleWhatsNewOnly stamped shapes', () =>
   const ghUpdates: Array<Record<string, unknown>> = []
   const state = { seen: 0, ghRejects: false }
   beforeEach(() => { updates.length = 0; ghUpdates.length = 0; state.seen = 0; state.ghRejects = false })
-  it('full finish stamps every step, the onboarding version, the app version and the training version; what\'s-new-only never touches completedSteps', async () => {
+  it('full finish stamps every step, the onboarding version and the app version; what\'s-new-only never touches completedSteps', async () => {
     vi.doMock('../../src/renderer/stores/appMetaStore', () => ({ useAppMetaStore: { getState: () => ({ update: (u: Record<string, unknown>) => updates.push(u) }) } }))
     vi.doMock('../../src/renderer/stores/githubStore', () => ({ useGitHubStore: { getState: () => ({ updateConfig: async (u: Record<string, unknown>) => { ghUpdates.push(u); if (state.ghRejects) throw new Error('gh config unavailable') } }) } }))
     vi.doMock('../../src/renderer/onboarding/whats-new-gate', () => ({ markWhatsNewSeen: () => { state.seen++ } }))
-    vi.doMock('../../src/renderer/training-steps', () => ({ currentTrainingVersion: () => 'T-test' }))
     ;(globalThis as any).__APP_VERSION__ = '9.9.9-wp1'
     const { settleOnboardingFinish, settleWhatsNewOnly } = await import('../../src/renderer/onboarding/settle')
     const { STEPS, ONBOARDING_VERSION } = await import('../../src/renderer/onboarding/steps')
@@ -333,12 +332,13 @@ describe('C6: settleOnboardingFinish / settleWhatsNewOnly stamped shapes', () =>
     expect(Object.values(full.completedSteps as object).every((v) => v === '9.9.9-wp1')).toBe(true)
     expect(full.onboardingCompletedVersion).toBe(ONBOARDING_VERSION)
     expect(full.onboardingAppVersion).toBe('9.9.9-wp1')
-    expect(full.lastTrainingVersion).toBe('T-test')
+    // SET45: the walkthrough went, and no finish writes its mark.
+    expect(full).not.toHaveProperty('lastTrainingVersion')
     expect(state.seen).toBe(1)
     expect(ghUpdates).toEqual([{ seenOnboardingVersion: '9.9.9-wp1' }])
     settleWhatsNewOnly()
     expect(updates).toHaveLength(2)
-    expect(updates[1]).toEqual({ onboardingAppVersion: '9.9.9-wp1', lastTrainingVersion: 'T-test' })
+    expect(updates[1]).toEqual({ onboardingAppVersion: '9.9.9-wp1' })
     expect(state.seen).toBe(2)
     // A failing GitHub-config write is swallowed: the finish still completes.
     state.ghRejects = true

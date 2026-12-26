@@ -54,7 +54,7 @@ describe('PathHintNotice: the run-once command on macOS and Linux', () => {
     const hint = { kind: 'shell-profile' as const, folder: '~/.local/bin', file: '~/.zprofile', line: ZSH_COMMAND }
     await act(async () => { root.render(React.createElement(PathHintNotice, { hint, toolName: 'Claude Code', providerId: 'claude', testIdPrefix: 't' })) })
     expect(byTest('t-path-hint-text')!.textContent).toBe(
-      'Claude Code is installed in ~/.local/bin, but the PATH your login shell builds does not include that folder, so this app cannot find it. Run this once in a terminal. It adds the folder to ~/.zprofile, which the app reads through your login shell; then press Check again. An installer may name ~/.zshrc or ~/.bashrc instead, which the app does not read.',
+      'Claude Code is installed in ~/.local/bin, but the PATH your login shell builds does not include that folder, so your own terminals do not find it. Run this once in a terminal. It adds the folder to ~/.zprofile, which the app reads through your login shell; then press Check again. An installer may name ~/.zshrc or ~/.bashrc instead, which the app does not read.',
     )
     expect(byTest('t-path-line')!.textContent).toBe(ZSH_COMMAND)
     await act(async () => { byTest('t-path-copy')!.click() })

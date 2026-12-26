@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Run it for me shows one line, the one it will type.
 - Stricter checks on the folder that is added to PATH and on the fixed install address.
 - On a Mac or Linux, Claude Code and Codex are now found where their own installers put them, even when your shell's PATH does not include that folder.
+- No tour, no showcase and no introduction opens by itself any more.
 
 ### Fixed
 - A folder that is not a full path is refused, and a save that did not happen leaves no new folder behind.
@@ -23,6 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - With csh or tcsh, the line that adds a folder to PATH goes to ~/.tcshrc or ~/.cshrc.
 - When Windows does not announce a PATH change, the app says to quit it and open it again.
 - While the app says Claude Code is installed but not yet usable, the footer's CLI help no longer offers to install it again or asks whether it is already installed, also while it is checking.
+- The title bar says Slow only while the app is slow.
 
 ## [2.1.3-beta.44] - 2026-12-25
 

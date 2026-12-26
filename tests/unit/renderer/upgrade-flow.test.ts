@@ -91,7 +91,7 @@ describe('decideUpgradeFlow', () => {
   })
 
   it('crossing a release line shows what is new AND re-runs the tour', () => {
-    // The owner's ask in one case: 2.0 users must walk the tour again on 2.1.
+    // The owner's ask in one case: 2.0 users must walk setup again on 2.1.
     const d = decideUpgradeFlow({ lastSeenVersion: '2.0.0', currentVersion: '2.1.0' })
     expect(d).toMatchObject({ kind: 'upgrade', showTour: true, showWhatsNew: true })
     expect(d.reason).toBe('crossed-line')
@@ -447,7 +447,7 @@ describe('bootWhatsNewSurface — which surface carries the notes this launch', 
     // Reversed from the original on 2026-08-21. This case used to return
     // 'modal' — and it is the case that actually shipped, because the pending
     // changelog entry is authored ahead of the version bump, so every dev and
-    // preview build read as a within-line upgrade with no tour. That is how a
+    // preview build read as a within-line upgrade with no setup. That is how a
     // wall-of-text modal was what an upgrader saw. There is no modal arm now:
     // the harness opens in what's-new-only mode.
     expect(bootWhatsNewSurface({ tourWillRun: false, whatsNewDue: true })).toBe('tour')
@@ -521,7 +521,7 @@ describe('decideUpgradeFlow — a "seen" stamp no build of that version ever wro
   })
 
   it('a fresh install stays a fresh install even if some build ran before', () => {
-    // No stamp at all means the tour never finished; the tour, not the notes,
+    // No stamp at all means setup never finished; setup, not the notes,
     // is what that user gets (deriveOnboarding has them). lastRunVersion must
     // not turn that into an upgrade.
     const d = decideUpgradeFlow({ lastRunVersion: '2.1.0-beta.15', currentVersion: '2.1.0-beta.16' })

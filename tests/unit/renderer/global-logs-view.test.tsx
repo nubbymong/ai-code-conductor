@@ -508,7 +508,9 @@ describe('GlobalLogsView: search', () => {
   it('typing reads the search once the typing stops, and the matches replace the list: the line with the word marked, the time, the project', async () => {
     search.mockResolvedValue([hit(), hit({ idx: 9, machineId: 'pi', snippet: `second ${O}needle${C}` })])
     const { container } = await mount(<GlobalLogsView />)
-    await typeInto(searchBox(container), 'needle')
+    await typeInto(searchBox(container), 'needle', 0)
+    // The page searches on a timer of its own once the typing stops: the search itself is waited for, not a fixed time.
+    await act(async () => { await vi.waitFor(() => expect(search).toHaveBeenCalled()) })
     expect(search).toHaveBeenCalledTimes(1)
     expect(search).toHaveBeenCalledWith({ query: 'needle', limit: 101 }) // one more than is shown, so "100+" is true
     const hits = allById(container, 'log-hit')

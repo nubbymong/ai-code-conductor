@@ -93,7 +93,7 @@ export function seenVersionOf(meta: { lastSeenVersion?: string; lastRunVersion?:
 }
 
 /** The What's New anchor for this build, from a seen version (see
- *  `whatsNewAnchorFor`): what the summary and the showcase diff from. */
+ *  `whatsNewAnchorFor`): what the summary diffs from. */
 export function whatsNewAnchorFrom(seen: string | undefined): string | undefined {
   try {
     return whatsNewAnchorFor({ seenVersion: seen, currentVersion: runningVersion(), releases: changelog })

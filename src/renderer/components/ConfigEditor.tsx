@@ -73,8 +73,6 @@ interface Props {
   initial?: Partial<TerminalConfig>
   /** Live sessions of the config being edited (0 / absent = none): edits shape future launches, and the footer says so. */
   liveSessionCount?: number
-  /** A new config's harness, chosen up front (the guided first config): used while it can be chosen. */
-  initialProvider?: ProviderId
   /** The row menu's Duplicate and Delete, on an edit. */
   onDuplicate?: () => void
   onDelete?: () => void
@@ -86,7 +84,7 @@ const liveNote = (n: number): string =>
 
 const colourName = (k: string): string => k.charAt(0).toUpperCase() + k.slice(1).replace(/-/g, ' ')
 
-export default function ConfigEditor({ onConfirm, onCancel, initial, liveSessionCount = 0, initialProvider, onDuplicate, onDelete }: Props) {
+export default function ConfigEditor({ onConfirm, onCancel, initial, liveSessionCount = 0, onDuplicate, onDelete }: Props) {
   const isEdit = !!initial
   const registry = useRegistryStore((s) => s.registry)
   const theme = useResolvedTheme()
@@ -100,7 +98,7 @@ export default function ConfigEditor({ onConfirm, onCancel, initial, liveSession
   const persistentReason = usePersistentHeldReason()
   // 2.1.3-beta.44: a new config starts on a model the default account of its harness is served.
   const registryOf = (id: ProviderId) => registryForAccount(registry, sessionServedModels(id, {}, useProviderAccountsStore.getState().snapshot))
-  const [d, setD] = useState<Draft>(() => openDraft(initial, { registry, registryOf, firstChoosable: firstChoosable(tabs, initialProvider), defaultFolder: useSettingsStore.getState().settings.defaultWorkingDirectory, firstHarnessOff: !!persistentReason }))
+  const [d, setD] = useState<Draft>(() => openDraft(initial, { registry, registryOf, firstChoosable: firstChoosable(tabs), defaultFolder: useSettingsStore.getState().settings.defaultWorkingDirectory, firstHarnessOff: !!persistentReason }))
   const update = (f: (d: Draft) => Draft) => setD(f)
   const baseline = useRef('')
   if (baseline.current === '') baseline.current = JSON.stringify(d)

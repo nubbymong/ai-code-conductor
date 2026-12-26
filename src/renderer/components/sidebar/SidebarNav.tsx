@@ -15,7 +15,7 @@ interface SidebarNavProps {
 
 const navItems: { view: ViewType; icon: React.ReactNode; label: string }[] = [
   {
-    // The view id keeps its old name (saved page tabs, the tour's anchor); the button reads Orchestration preview.
+    // The view id keeps its old name (saved page tabs, the data-tour anchor); the button reads Orchestration preview.
     view: 'cloud-agents',
     label: 'Orchestration preview',
     icon: <FlowIcon size={20} strokeWidth={1.5} />
@@ -159,7 +159,7 @@ function NavButton({ item, currentView, onViewChange, insightsStatus, insightsMe
   // Scope to the Insights item. Unscoped, a
   // running Insights job rewrote EVERY nav button's title -> aria-label (so
   // screen readers announced the whole rail as "Insights running...", and any
-  // aria-label selector — the guided tour's Settings step — stopped matching)
+  // aria-label selector — stopped matching)
   // and tinted every icon blue.
   const isInsightsAnimating = isInsightsActive && (insightsStatus === 'running' || insightsStatus === 'extracting_kpis')
   // The Orchestration preview (the view id cloud-agents) shows mock data and
@@ -186,8 +186,9 @@ function NavButton({ item, currentView, onViewChange, insightsStatus, insightsMe
         onViewChange(item.view)
       }}
       aria-label={title}
-      // Stable tour anchor: `title` is legitimately dynamic (collapsed state,
-      // logs-disabled, running jobs), so the tour must not target aria-label.
+      // Stable anchor for the end-to-end specs and scripts (an older name):
+      // `title` is legitimately dynamic (collapsed state, logs-disabled,
+      // running jobs), so they must not target aria-label.
       data-tour={`nav-${item.view}`}
       aria-disabled={isLogsDisabled || undefined}
       tabIndex={isLogsDisabled ? -1 : undefined}

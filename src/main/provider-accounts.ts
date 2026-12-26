@@ -8,7 +8,7 @@ import { randomBytes } from 'node:crypto'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { AccountsService, SecretHandleStore, listProviderPackages } from './providers/core'
-import type { ProviderEnablementSpec } from './providers/core'
+import type { AccountsServiceDeps, ProviderEnablementSpec } from './providers/core'
 import { isCapabilityKey, isOpaqueId, isProviderId } from '../shared/providers'
 import type { AccountsResult, AccountsSnapshot, AccountView, ProviderId, ProviderPreference, ScopedCapabilityKey, CapabilityPlatform } from '../shared/providers'
 import { defaultAccountName, isCalendarDay, type AccountDashboardFields } from '../shared/account-types'
@@ -106,16 +106,19 @@ export function experimentalFromSettings(settings: Record<string, unknown> | nul
 }
 
 /** Build the service once the registry has been loaded (or failed to).
- *  `unleasedSessions` and `legacyRecordInUse` come from the composition
- *  root (pty-manager, the Claude session identities), so this module imports
- *  no PTY or provider session code. */
+ *  `unleasedSessions`, `legacyRecordInUse` and `signInTerminal` come from
+ *  the composition root (pty-manager, the Claude session identities,
+ *  assistant-run), so this module imports no PTY or provider session code. */
 export function initProviderAccounts(opts: {
   unleasedSessions?: (providerId: ProviderId) => number
   legacyRecordInUse?: (providerId: ProviderId, legacyId: string) => boolean
+  signInTerminal?: AccountsServiceDeps['signInTerminal']
 } = {}): AccountsService {
   service = new DashboardAccountsService({
     ...(opts.unleasedSessions ? { unleasedSessions: opts.unleasedSessions } : {}),
     ...(opts.legacyRecordInUse ? { legacyRecordInUse: opts.legacyRecordInUse } : {}),
+    // The terminal an assistant's own first sign-in runs in (assistant-run.ts).
+    ...(opts.signInTerminal ? { signInTerminal: opts.signInTerminal } : {}),
     // Asked afresh each time: a resources-directory change re-creates it.
     store: () => getAccountRegistry(),
     // Once the load has run, a registry missing or unloaded (its load threw)

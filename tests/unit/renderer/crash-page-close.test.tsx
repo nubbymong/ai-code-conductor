@@ -184,7 +184,7 @@ describe('the layers of a close stand beside the app, in a boundary of their own
     for (const i of at) expect(i).toBeGreaterThan(-1)
     expect(at).toEqual([...at].sort((a, b) => a - b))
     // Those layers and the app's own covering surfaces share one layer (WINDOW_CLOSE_Z), where the later one paints above: a close's stand after.
-    for (const s of ['<ResumeWindow', '<RestoringCover', '<OnboardingRun', '<HelloCodexHost']) {
+    for (const s of ['<ResumeWindow', '<RestoringCover', '<OnboardingRun']) {
       expect(app, `${s} is in the app's boundary`).toContain(s)
       expect(layers).not.toContain(s)
     }

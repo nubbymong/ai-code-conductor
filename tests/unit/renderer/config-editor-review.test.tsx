@@ -238,7 +238,8 @@ describe('REVIEW ACCOUNT: a state has its action', () => {
     open([])
     const opened = vi.fn()
     window.addEventListener('app:openAccounts', opened)
-    const n = await mount({ initialProvider: ACC })
+    const n = await mount()
+    n.press(`tab-${ACC}`)
     n.type('field-name', 'api'); n.type('field-folder', 'C:\\proj')
     expect(n.state('field-account')).toBe('Sign in first')
     const action = n.ux('account-action') as HTMLButtonElement

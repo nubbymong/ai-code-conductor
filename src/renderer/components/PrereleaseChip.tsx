@@ -13,7 +13,7 @@ function prereleaseChipLabel(): string {
 
 /**
  * The Beta (or RC) chip beside the app's name. The title bar shows it, and so
- * does the first-run walkthrough's own top bar, which covers the title bar:
+ * does the first-run setup's own top bar, which covers the title bar:
  * one component, so the two cannot drift apart.
  *
  * Shown only while the update channel in effect is beta. The settings store

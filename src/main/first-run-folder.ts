@@ -20,11 +20,15 @@ import * as fs from 'fs/promises'
 import * as path from 'path'
 import { isValidProfileId, PROFILES_ROOT_DIRNAME } from './profile-id'
 import type { ProviderHomeThrowaway } from './providers/core'
+import type { FolderMoveFailure } from '../shared/first-setup'
 
 /** The note in the new folder while the move is under way: what was put there, so that a start after a crash knows its
  *  own copy from someone else's files, and finishes taking the old folder away. */
 export const FIRST_RUN_MOVE_MARK = '.first-run-move.json'
 const MARK_TMP = `${FIRST_RUN_MOVE_MARK}.tmp`
+/** The note in the old folder of the folder chosen for the next start (first-setup-folder.ts): the app's own, never
+ *  copied. */
+export const FIRST_RUN_MOVE_PENDING = '.first-run-move-pending.json'
 /** The Finder's own note about a folder: not copied, and no reason to call a folder used. */
 const FINDER_NOTE = '.DS_Store'
 
@@ -52,11 +56,14 @@ export interface FirstRunMovePorts {
    *  record is put back by the caller). Its answer is not read: isRecorded says what was saved. */
   record(to: string): unknown
   /** Whether `to` is the recorded data folder now. The old folder is taken away only while it is, and a recorded
-   *  folder is never copied over. */
+   *  folder is never copied over. Throws where that cannot be read, and then nothing more is taken from either folder. */
   isRecorded(to: string): boolean
   links: HomeLinks
   /** What the assistants' packages say their programs make in an account home for one run (homeThrowaway). */
   throwaway: readonly ProviderHomeThrowaway[]
+  /** Entries of the old folder that are not the move's, by their path below it: neither copied, looked into nor taken
+   *  away. */
+  stays?: readonly string[]
   /** Makes one account home's links again in its new place (account-profiles.ts setupProfileLinks). */
   relink(homeName: string): void | Promise<void>
   /** Test seams: the copy of one file, and a place to stop at between the steps. */
@@ -64,8 +71,7 @@ export interface FirstRunMovePorts {
   checkpoint?(step: FirstRunMoveStep): void | Promise<void>
 }
 
-export type FirstRunMoveFailure =
-  | 'not-in-setup' | 'nothing-to-move' | 'folder-refused' | 'not-empty' | 'unknown-entry' | 'not-private' | 'copy-failed' | 'changed' | 'record-failed'
+export type FirstRunMoveFailure = FolderMoveFailure
 export type FirstRunMoveResult =
   /** `left`: what could not be taken out of the old folder, or linked again, by its path below the folder. */
   | { moved: true; left: string[] }
@@ -139,6 +145,10 @@ async function isSecondNameOf(st: BigIntStats, target: string): Promise<boolean>
   return !!other && other.isFile() && other.dev === st.dev && other.ino === st.ino
 }
 
+/** Whether the entry at `rel` is one that stays in the old folder. */
+const staying = (rel: string, ports: FirstRunMovePorts, platform: NodeJS.Platform): boolean =>
+  (ports.stays ?? []).some((kept) => (caseless(platform) ? kept.toLowerCase() === rel.toLowerCase() : kept === rel))
+
 /** Everything in `root`, looked at with lstat and never gone through a link; or the first entry that stops a move. */
 async function look(root: string, ports: FirstRunMovePorts, platform: NodeJS.Platform): Promise<Found | { unknown: string }> {
   const found: Found = { dirs: [], files: [], links: [], throwaway: [] }
@@ -147,7 +157,7 @@ async function look(root: string, ports: FirstRunMovePorts, platform: NodeJS.Pla
   const walk = async (rel: string): Promise<string | null> => {
     for (const name of (await fs.readdir(path.join(root, rel))).sort()) {
       const at = rel ? path.join(rel, name) : name
-      if (name === FINDER_NOTE) continue
+      if (name === FINDER_NOTE || at === FIRST_RUN_MOVE_PENDING || staying(at, ports, platform)) continue
       if (at === FIRST_RUN_MOVE_MARK || at === MARK_TMP) return at
       const full = path.join(root, at)
       const st = await fs.lstat(full, { bigint: true })
@@ -321,7 +331,8 @@ async function targetState(from: string, to: string, platform: NodeJS.Platform, 
   } catch {
     return { is: 'unusable' }
   }
-  if (names.length === 0) return { is: 'empty' }
+  // A folder that holds only the app's half written note is one a start was cut off in: nothing was copied yet.
+  if (names.length === 0 || (names.length === 1 && names[0] === MARK_TMP)) return { is: 'empty' }
   const mark = await readMark(to)
   if (!mark || spelling(mark.from, platform) !== spelling(from, platform)) return { is: 'used' }
   // Recorded, or noted as recorded: what becomes of it is the caller's, and it is no half made copy.
@@ -393,9 +404,10 @@ async function takeOldAway(from: string, to: string, mark: Mark, ports: FirstRun
       await fs.rmdir(from)
     }
   } catch {
-    // What is still in it, by its first level; the folder itself where that cannot be read.
+    // What is still in it, by its first level, but for what stays by its name and the note of the chosen folder (the
+    // caller takes that away); the folder itself where that cannot be read.
     const names = await fs.readdir(from).catch((): string[] => [])
-    left.push(...(names.length ? names.filter((name) => !left.includes(name)) : ['.']))
+    left.push(...(names.length ? names.filter((name) => name !== FIRST_RUN_MOVE_PENDING && !left.includes(name) && !staying(name, ports, ports.platform ?? process.platform)) : ['.']))
   }
   for (const { rel } of mark.dirs) {
     const parts = rel.split(path.sep)
@@ -408,6 +420,27 @@ async function takeOldAway(from: string, to: string, mark: Mark, ports: FirstRun
 
 const no = (why: FirstRunMoveFailure, detail?: string): FirstRunMoveResult => ({ moved: false, why, ...(detail ? { detail } : {}) })
 const said = (err: unknown): string => (err instanceof Error ? err.message : String(err))
+
+/** Why `to` cannot take the folder at `from` by where the two are: the app's folder rule, or one inside the other. */
+async function placeRefusal(from: string, to: string, folderRefusal: (dir: string) => string | null, platform: NodeJS.Platform): Promise<string | null> {
+  const refused = folderRefusal(to)
+  if (refused !== null) return refused
+  const [was, willBe] = [spelling(await whereIs(from), platform), spelling(await whereIs(to), platform)]
+  return holds(was, willBe) || holds(willBe, was) ? 'one folder is inside the other' : null
+}
+
+/** Why `to` cannot take the folder at `from`, by the move's own rules before anything is written, or null: the page
+ *  asks this as a folder is chosen. */
+export async function newFolderRefusal(
+  from: string,
+  to: string,
+  folderRefusal: (dir: string) => string | null,
+  platform: NodeJS.Platform = process.platform,
+): Promise<'folder-refused' | 'not-empty' | null> {
+  if (await placeRefusal(from, to, folderRefusal, platform) !== null) return 'folder-refused'
+  const target = await targetState(from, to, platform, false).catch((): Target => ({ is: 'unusable' }))
+  return target.is === 'unusable' ? 'folder-refused' : target.is === 'used' ? 'not-empty' : null
+}
 
 /** Moves the first run's data folder `from` to `to`. Run again after a crash, it goes on from where the folders are. */
 export async function moveFirstRunFolder(from: string, to: string, ports: FirstRunMovePorts): Promise<FirstRunMoveResult> {
@@ -423,10 +456,8 @@ export async function moveFirstRunFolder(from: string, to: string, ports: FirstR
   }
 
   if (!ports.setupUnderWay()) return no('not-in-setup')
-  const refused = ports.folderRefusal(to)
+  const refused = await placeRefusal(from, to, ports.folderRefusal, platform)
   if (refused !== null) return no('folder-refused', refused)
-  const [was, willBe] = [spelling(await whereIs(from), platform), spelling(await whereIs(to), platform)]
-  if (holds(was, willBe) || holds(willBe, was)) return no('folder-refused', 'one folder is inside the other')
   if (!(await lstatOrNull(from))?.isDirectory()) return no('nothing-to-move')
   if (target.is === 'unusable') return no('folder-refused', 'not a folder that can be used')
   if (target.is === 'used') return no('not-empty')
@@ -466,12 +497,14 @@ export async function moveFirstRunFolder(from: string, to: string, ports: FirstR
     }
     for (const file of found.files) {
       const [source, dest] = [path.join(from, file.rel), path.join(to, file.rel)]
-      wrote.files.push(file.rel)
+      // Only a name that is free now can become this run's: whatever a copy says of another one, it is not ours.
+      const free = !(await lstatOrNull(dest))
+      if (free) wrote.files.push(file.rel)
       try {
         await copy(source, dest)
       } catch (err) {
-        // A name that was taken before the copy came to it is not this run's.
-        if ((err as NodeJS.ErrnoException).code === 'EEXIST') wrote.files.pop()
+        // A name taken between the look and the copy is not this run's either.
+        if (free && (err as NodeJS.ErrnoException).code === 'EEXIST') wrote.files.pop()
         throw err
       }
       const st = await fs.lstat(source)

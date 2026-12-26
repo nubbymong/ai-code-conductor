@@ -179,7 +179,7 @@ describe('the surfaces beside the entry name the Accounts page', () => {
     expect(card.title).toBe('Accounts')
     for (const s of APP_KNOWLEDGE_SECTIONS) expect(s.body, s.id).not.toContain('Account usage page')
     for (const t of TIPS_LIBRARY) expect(JSON.stringify(t.variants), t.id).not.toContain('Account usage page')
-    for (const file of ['src/renderer/training-steps.ts', 'src/renderer/components/GuidedTour.tsx', 'src/renderer/onboarding/hello-codex.ts', 'src/renderer/onboarding/showcase-pages.ts', 'src/renderer/onboarding/WhatsNewV2Step.tsx', 'README.md', 'PRIVACY.md', 'docs/USER_GUIDE.md']) {
+    for (const file of ['src/renderer/training-steps.ts', 'src/renderer/onboarding/WhatsNewV2Step.tsx', 'README.md', 'PRIVACY.md', 'docs/USER_GUIDE.md']) {
       expect(read(file), file).not.toContain('Account usage page')
     }
   })

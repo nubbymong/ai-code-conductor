@@ -56,8 +56,8 @@ export type WindowMotion = 'hidden' | 'unfocused' | null
  *  stopped while the window has no focus. */
 export const ALLOWED_LOOPS: Readonly<Record<string, string>> = {
   '.rr-host-check': 'the host-check dot, while a check of a kept session is in flight; also the bottom bar\'s CLI dot while it has no settled answer (CLIC40, BottomBar.tsx)',
-  '.ob-root .sv-wd-dot': 'the tour art, while the tour is open',
-  '.ob-root .sv-caret': 'the tour art, while the tour is open',
+  '.ob-root .sv-wd-dot': 'art nothing draws now; the rule stays in onboarding.css while this entry does',
+  '.ob-root .sv-caret': 'art nothing draws now; the rule stays in onboarding.css while this entry does',
 }
 
 /** The waiting part's two loops (components/ui/Waiting.tsx, #823): the light that

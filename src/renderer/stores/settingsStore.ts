@@ -383,12 +383,6 @@ export interface AppSettings {
    *  servicesViewOf: absent (a file from before this field, beta.31 or stable)
    *  and any other value read Simple. */
   servicesView?: 'simple' | 'advanced'
-  /** 2.1.3-beta.40 (FRZ40 PR 4): the repeated causes the Services part of the title bar has said
-   *  Slow for and that the week line has since shown (2.1.3-beta.42, #827: Services open in
-   *  Advanced; opening it in Simple sees none), kept so a restart does not say them again. A cause is
-   *  dropped when it leaves the week's raise, so a return says Slow again (lib/week-raise.ts
-   *  seenOf and nextSeen). Absent = none seen. */
-  servicesWeekSeen?: string[]
   /** 2.1.3-beta.40 (lane STAT40, PR 2; the approved "Title bar statuses" v1): which title bar groups sit on the bar (are
    *  pinned), per group, with `'*'` for every group that has no pin of its own. A group that is not pinned shows a part on
    *  the bar only while it is news. Read through isPinned (lib/titleStatus.ts): the group's own key, else `'*'`, else

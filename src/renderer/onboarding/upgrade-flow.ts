@@ -10,9 +10,9 @@
  *
  * Three outcomes, and which one you get depends on how far you moved:
  *
- *   fresh install      no stored version   → the tour, and no "what's new",
+ *   fresh install      no stored version   → setup, and no "what's new",
  *                                            because nothing is new to you
- *   crossed a line     2.0.x → 2.1.x       → what's new since 2.0, AND the tour
+ *   crossed a line     2.0.x → 2.1.x       → what's new since 2.0, AND setup
  *                                            again: a new line is worth walking
  *   moved within one   2.1.0-b13 → -b14    → what's new only
  *
@@ -40,7 +40,7 @@ export interface UpgradeFlowInput {
   lastRunVersion?: string
   /** The version now running (`__APP_VERSION__`, i.e. this build). */
   currentVersion: string
-  /** 'beta' testers re-walk the tour on every version; see `showTour`. */
+  /** The update channel: on 'beta', every version change asks for `showTour`. */
   channel?: string
 }
 
@@ -84,7 +84,7 @@ export interface UpgradeFlowDecision {
   kind: 'first-install' | 'upgrade' | 'nothing'
   /** Show the What's New surface. Never true on a first install. */
   showWhatsNew: boolean
-  /** Run the full-screen tour. True on a first install, on a crossed release
+  /** Run the full-screen setup. True on a first install, on a crossed release
    *  line, and for beta testers on any version change. */
   showTour: boolean
   /** Why, in a word — for logging and for tests that assert the REASON rather
@@ -96,9 +96,9 @@ export function decideUpgradeFlow(input: UpgradeFlowInput): UpgradeFlowDecision 
   const { lastSeenVersion, currentVersion, channel } = input
 
   if (!lastSeenVersion) {
-    // Nothing is "new" to someone who has never run it. They get the tour.
-    // A record of an earlier RUN does not change that: no stamp means the tour
-    // never finished, and the tour is what that user is owed.
+    // Nothing is "new" to someone who has never run it. They get setup.
+    // A record of an earlier RUN does not change that: no stamp means setup
+    // never finished, and setup is what that user is owed.
     return { kind: 'first-install', showWhatsNew: false, showTour: true, reason: 'no-stored-version' }
   }
 
@@ -217,7 +217,7 @@ export function lastFinalBefore(version: string, releases: readonly VersionedEnt
 }
 
 /**
- * Where the What's New summary and showcase diff FROM: the "anchor".
+ * Where the What's New summary diffs FROM: the "anchor".
  *
  * `seenVersion` is the #369-clamped stamp (`seenVersionFor`), read from the
  * boot snapshot BEFORE this launch stamps `lastRunVersion` (App.tsx), so a

@@ -37,6 +37,12 @@ const menuPick = (id: string) => act(() => { (document.querySelector(`[data-test
 let m: Mounted | null = null
 let bridge: Bridge
 const mount = async (p: Parameters<typeof mountEditor>[0] = {}) => (m = await mountEditor(p))
+/** A new config moved to the account harness's tab, as a user opens one. */
+const onAccountTab = async (p: Parameters<typeof mountEditor>[0] = {}) => {
+  const n = await mount(p)
+  n.press(`tab-${ACC}`)
+  return n
+}
 beforeEach(() => { bridge = stubBridge(); resetStores(); openSnapshot(); _resetConfigAccountsStoreForTest() })
 afterEach(() => { m?.unmount(); m = null; document.body.innerHTML = '' })
 
@@ -119,7 +125,7 @@ describe('CARRIED: a config saved on another machine keeps its account', () => {
 
   it('a new config on a machine with no account here runs on the machine\'s own sign-in: nothing of this computer holds it back', async () => {
     openSnapshot([])
-    const n = await mount({ initialProvider: ACC, machines: [buildBox()] })
+    const n = await onAccountTab({ machines: [buildBox()] })
     n.type('field-name', 'remote-new')
     n.press(`machine-${BUILD_BOX.did}`)
     expect(n.state('field-account')).toBeNull()
@@ -130,7 +136,7 @@ describe('CARRIED: a config saved on another machine keeps its account', () => {
   })
 
   it('a pick saves the account picked there; this computer\'s own sign-in and an account that cannot start are not offered', async () => {
-    const n = await mount({ initialProvider: ACC, machines: [buildBox()] })
+    const n = await onAccountTab({ machines: [buildBox()] })
     n.type('field-name', 'remote-work')
     n.press(`machine-${BUILD_BOX.did}`)
     n.press('field-account')
@@ -179,7 +185,7 @@ describe('CARRIED: a config saved on another machine keeps its account', () => {
   })
 
   it('a confirmation ticked while on This computer is not handed on once the config is on a machine', async () => {
-    const n = await mount({ initialProvider: ACC, machines: [buildBox()] })
+    const n = await onAccountTab({ machines: [buildBox()] })
     n.type('field-name', 'moved'); n.type('field-folder', 'C:\\proj')
     n.press('field-account'); menuPick(local.id)
     n.press('account-confirm')
@@ -229,7 +235,7 @@ describe('CARRIED: an edit shows the account the config last ran on', () => {
   })
 
   it('a new config reads no record', async () => {
-    const n = await mount({ initialProvider: ACC })
+    const n = await onAccountTab()
     expect(shown(n)).toContain('Work')
   })
 
@@ -382,7 +388,7 @@ describe('CARRIED: Model and Effort picks (menus 15 and 42) reach the saved conf
   const rows = (kind: 'model' | 'effort') => [...document.querySelectorAll(`[data-testid="${kind}-menu-item"]`)] as HTMLElement[]
   const pickAt = (kind: 'model' | 'effort', i: number) => { const r = rows(kind)[i]; const v = r.getAttribute('data-value'); act(() => { r.click() }); return v }
   const fresh = async () => {
-    const n = await mount({ initialProvider: FIRST })
+    const n = await mount()
     n.type('field-name', 'proj'); n.type('field-folder', 'C:\\proj')
     return n
   }
@@ -513,7 +519,7 @@ describe('CARRIED: a harness whose CLI was not found, or that is not set up yet'
 
   it('a CLI main did not find says so under the account, naming Settings, Accounts, and holds nothing', async () => {
     withProvider({ discoveryState: 'missing', version: undefined })
-    const n = await mount({ initialProvider: ACC })
+    const n = await onAccountTab()
     expect(n.state('field-account')).toBe('Not found')
     expect(n.ux('state-field-account')!.getAttribute('title')).toMatch(/Open Settings, Accounts to install it or check again\.$/)
     n.type('field-name', 'x'); n.type('field-folder', 'C:\\proj')
@@ -522,23 +528,23 @@ describe('CARRIED: a harness whose CLI was not found, or that is not set up yet'
 
   it.each([['invalid', 'was found but did not run as expected'], ['error', 'could not be checked']])('a CLI in the state %s gets the same pointer', async (state, words) => {
     withProvider({ discoveryState: state, version: undefined })
-    const n = await mount({ initialProvider: ACC })
+    const n = await onAccountTab()
     expect(n.state('field-account')).toBe('Not found')
     expect(n.ux('state-field-account')!.getAttribute('title')).toContain(words)
   })
 
   it('a found CLI, or no answer yet, says nothing', async () => {
-    const n = await mount({ initialProvider: ACC })
+    const n = await onAccountTab()
     expect(n.state('field-account')).toBeNull()
     n.unmount()
     useProviderAccountsStore.setState({ snapshot: null, loaded: false })
-    const k = await mount({ initialProvider: ACC })
+    const k = await onAccountTab()
     expect(k.state('field-account')).toBeNull()
   })
 
   it('the note appears in the open editor as soon as the start-up discovery says the CLI is missing', async () => {
     withProvider({ discoveryState: 'unchecked', version: undefined })
-    const n = await mount({ initialProvider: ACC })
+    const n = await onAccountTab()
     expect(n.state('field-account')).toBeNull()
     act(() => { withProvider({ discoveryState: 'missing', version: undefined }) })
     expect(n.state('field-account')).toBe('Not found')
@@ -554,7 +560,7 @@ describe('CARRIED: a harness whose CLI was not found, or that is not set up yet'
 
   it('too old a CLI holds a new config, with the account row saying Update needed', async () => {
     withProvider({ version: '0.150.2', compatibility: 'too-old' })
-    const n = await mount({ initialProvider: ACC })
+    const n = await onAccountTab()
     expect(n.state('field-account')).toBe('Update needed')
     expect((n.ux('btn-save') as HTMLButtonElement).disabled).toBe(true)
   })

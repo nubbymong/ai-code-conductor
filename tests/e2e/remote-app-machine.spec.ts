@@ -706,12 +706,6 @@ function seed(dir: string): void {
   fs.writeFileSync(path.join(config, 'command-bar-ui.json'), JSON.stringify({ upgradeReviewVersion: 1 }, null, 2))
   // macOS: the app's own home names the run's keychain as its default, as the account does for the run.
   if (IS_MAC) note('app-home-keychain', useRunKeychain(isolatedHomeDir(dir)))
-  // The Allow Multi Spawn page: a start that finds saved configs shows it once
-  // over the whole app (its boot gate), and the run's first launch would be
-  // that start. Marked as offered, so the app opens on its own pages.
-  const metaFile = path.join(config, 'app-meta.json')
-  const meta = JSON.parse(fs.readFileSync(metaFile, 'utf8')) as Record<string, unknown>
-  fs.writeFileSync(metaFile, JSON.stringify({ ...meta, multiSpawnIntroVersion: meta.setupVersion }, null, 2))
 }
 
 function watch(app: ElectronApplication): void {
@@ -3060,9 +3054,6 @@ function seedRc1(dir: string, folder: string): void {
   fs.writeFileSync(path.join(config, 'configs.json'), JSON.stringify([
     { id: RC1.id, label: RC1.label, workingDirectory: folder, color: '#89b4fa', sessionType: 'local', provider: 'claude' },
   ], null, 2))
-  const metaFile = path.join(config, 'app-meta.json')
-  const meta = JSON.parse(fs.readFileSync(metaFile, 'utf8')) as Record<string, unknown>
-  fs.writeFileSync(metaFile, JSON.stringify({ ...meta, multiSpawnIntroVersion: meta.setupVersion }, null, 2))
 }
 
 // Declared where the remote preview's describe above runs (its test.skip says where), so this file keeps that one skip.
@@ -3567,9 +3558,6 @@ function seedDirect(dir: string, folder: string): void {
   fs.writeFileSync(path.join(config, 'configs.json'), JSON.stringify([
     { id: DIRECT.id, label: DIRECT.label, workingDirectory: folder, color: '#a6e3a1', sessionType: 'local', provider: 'claude' },
   ], null, 2))
-  const metaFile = path.join(config, 'app-meta.json')
-  const meta = JSON.parse(fs.readFileSync(metaFile, 'utf8')) as Record<string, unknown>
-  fs.writeFileSync(metaFile, JSON.stringify({ ...meta, multiSpawnIntroVersion: meta.setupVersion }, null, 2))
 }
 
 /** The median of the numbers given (null for none). */

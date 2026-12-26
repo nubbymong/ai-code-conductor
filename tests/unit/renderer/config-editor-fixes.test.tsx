@@ -102,7 +102,7 @@ describe('FIX: Settings\' Default Working Directory is a new config\'s Folder', 
   })
 
   it('a new Terminal config opens on it too', async () => {
-    const n = await mount({ initialProvider: 'terminal' })
+    const n = await mount()
     n.press('tab-terminal')
     expect(folderOf(n)).toBe('C:\\work\\default')
   })

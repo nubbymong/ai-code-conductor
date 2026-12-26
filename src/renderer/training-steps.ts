@@ -59,10 +59,7 @@ export const trainingSteps: TrainingStep[] = [
   {
     id: 'session-options',
     title: 'Session Configuration',
-    // Re-versioned for the 2.1 dialog rebuild: currentTrainingVersion() is the
-    // MAX sinceVersion across steps, and getNewSteps() returns only steps newer
-    // than the version the user last saw. With every step pinned at <= 2.0.0,
-    // nobody already on 2.x was ever shown the rebuilt dialog.
+    // Re-versioned for the 2.1 dialog rebuild (the guide's "since" chip).
     sinceVersion: '2.1.0',
     section: 'getting-started',
     summary:
@@ -162,14 +159,7 @@ export const trainingSteps: TrainingStep[] = [
     // WP2 (2.1.1): the one Accounts surface for both providers -- the
     // Providers card (on/off, installed version, install commands) and the
     // Codex accounts beside the Claude ones.
-    // Pinned at 2.1.1 (the guide's "since 2.1" chip) and NOT higher, on
-    // purpose. Nothing opens the tour by itself after an update any more:
-    // onboarding's settle stamps lastTrainingVersion (onboarding/settle.ts),
-    // and App opens the walkthrough only from the Feature Guide's Feature
-    // tour, which shows every card. A sinceVersion above the 2.1.1 that
-    // existing profiles already hold would show them nothing. (It no longer
-    // holds the boot chain either: PR 4 VM final took the tour-due wait out of
-    // utils/bootGates.ts, since nothing opens the tour by itself.)
+    // Pinned at 2.1.1: the guide's "since 2.1" chip.
     id: 'provider-accounts',
     title: 'Providers and Accounts',
     sinceVersion: '2.1.1',
@@ -206,7 +196,7 @@ export const trainingSteps: TrainingStep[] = [
   {
     // 2.1.3-beta.27: the Accounts page, one line
     // per account. Pinned at 2.1.3 for the reason the Machines card gives:
-    // nothing opens the tour by itself after an update, so the pin only sets
+    // nothing opens a card by itself after an update, so the pin only sets
     // the guide's "since 2.1" chip. Every line that names Claude names Codex
     // too, so the card reads as written with Codex alone.
     id: 'accounts',
@@ -249,17 +239,7 @@ export const trainingSteps: TrainingStep[] = [
     // Guide "explains every feature", and the help surface itself was the one
     // missing from it (#372).
     //
-    // 2.1.1, deliberately ABOVE the 2.1.0 cards, and the reason is the whole
-    // point of the entry. getNewSteps() keeps steps with sinceVersion >
-    // lastVersion, and TrainingWalkthrough stamps lastTrainingVersion =
-    // currentTrainingVersion() on close, so every beta user who has already run
-    // the 2.1 tour holds '2.1.0'. At 2.1.0 this card is filtered OUT for them
-    // and getNewSteps() returns nothing: the one cohort that already has
-    // the feature and does not know what it does would never be shown it --
-    // which is the discovery gap #372 was filed about. At 2.1.1 they are shown
-    // exactly this one card; the other 2.1.0 cards are not > 2.1.0, so nothing
-    // else is re-surfaced. Same move, same reason, as the session-options
-    // re-version above. Users arriving from 2.0.x get the card either way.
+    // 2.1.1: the guide's "since" chip.
     // The badge is unaffected -- FeatureGuidePage's shortVersion() renders both
     // 2.1.0 and 2.1.1 as "since 2.1".
     id: 'ask-conductor',
@@ -344,7 +324,6 @@ export const trainingSteps: TrainingStep[] = [
       { label: 'Auth', value: 'The Accounts page: Add account' },
       { label: 'Reviewer', value: 'The Accounts page: an account\'s menu -> Make reviewer' },
       { label: 'chatgpt.com', value: 'The Accounts page: open the account\'s line -> chatgpt.com, Sign in (or a Codex session\'s right-click menu)' },
-      { label: 'Introduction', value: 'Show the Codex introduction, on this card once you have said you use Codex and a Codex account you added is signed in' },
     ],
     proTip:
       'Sign in once per Codex account on the Accounts page; each Codex session runs under the account its config picks (the default unless you choose another). Spend lands in Tokenomics under the account it ran on, side by side with Claude, and each account\'s allowance is on the Accounts page.',
@@ -676,11 +655,7 @@ export const trainingSteps: TrainingStep[] = [
     screenshotFilename: 'step-tokenomics.jpg',
   },
   {
-    // 2.1.3-beta.6. Pinned at 2.1.3: nothing opens the tour by itself after an
-    // update (see the comment on the provider-accounts card), so the pin only
-    // sets the guide's "since 2.1" chip and raises currentTrainingVersion() to
-    // 2.1.3, the stamp the onboarding settle and the tour's close write. The
-    // card's place in the Feature tour is its place in this list.
+    // 2.1.3-beta.6. Pinned at 2.1.3: the guide's "since 2.1" chip.
     id: 'machines',
     title: 'Machines',
     sinceVersion: '2.1.3',
@@ -891,14 +866,13 @@ export const trainingSteps: TrainingStep[] = [
       'Shortcuts -- rebind every keyboard shortcut',
       'GitHub -- sign in (OAuth / PAT / gh CLI) and configure per-session integration',
       'Custom Commands -- every command button across your configs, and what a prompt button does in every session: **Send the prompt** (the default) or **Type it only**, which leaves its text for you to send with Enter; **Announce** follows the same choice. Each button\'s row gives its kind, where it runs and where it shows',
-      'About -- version, build time, replay training, view What\'s New',
+      'About -- version, build time, view What\'s New',
       'Services -- the **Statuses** button, just left of the theme toggle, holds the title bar\'s statuses: open it for a row and a pin on each group; a pinned group is on the bar, and one that is not pinned slides a part out beside the button only for news, and takes it back when the news clears. **Services**, beside Sentinel in the title bar\'s first group, opens the Services overlay: a row for each background service (hooks gateway, Transcripts, Tokenomics, Watchdog, MCP server, whose menu also has **Start browser** and **Stop browser** for Vision\'s browser) with its real state and a Restart where one makes sense, and one card for each machine, with everything that runs there and **Open machine** in its menu. **Simple** or **Advanced**, as you chose last; Advanced ends This computer\'s card with **This week**, how many freezes and for how long, and a freeze that is slow now makes the part say **Slow**; a press opens that line. Each card\'s CPU and memory are read once, as the page opens: the app\'s main, window and GPU on This computer, and each machine\'s helper and sessions. A machine you added that is unreachable shows in the title bar, with **Reconnect**, only while a tab is open on it or a session you left running waits for it',
     ],
     howToTrigger: [
       { label: 'Open', value: 'Click  ⚙  in the sidebar nav' },
       { label: 'Statuses', value: 'Title bar → Statuses, left of the theme toggle' },
       { label: 'Services', value: 'Title bar → Services (first group)' },
-      { label: 'Replay tour', value: 'About → Replay Training' },
       { label: 'What\'s new', value: 'About → View full changelog' },
     ],
     proTip:
@@ -974,7 +948,7 @@ export const trainingSteps: TrainingStep[] = [
       'The megaphone at the start of the Global buttons -- **Announce**: write one message and send it to every open session, the Local or Remote ones, or the ones you pick',
       'Alt+Up / Alt+Down -- move the session card, saved config or group header with the focus up or down a place in its own list (or drag it there; a group drags by its header, with everything in it)',
       'Alt+V -- paste a clipboard image into a Claude Code or Codex session: the app presses the assistant\x27s own paste key, so the image shows as [Image #1] and no path is typed; with focus outside the terminal it also sends a short sentence and Enter. Ctrl+V pastes a picture too when the clipboard holds only a picture. In a plain terminal, or a session\'s partner shell in a partner view, Alt+V goes to the program there as a key',
-      'Esc -- close browser pane / dismiss tour / cancel context menu',
+      'Esc -- close browser pane / cancel context menu',
       'Any right-click or ... menu -- the arrow keys walk it, Enter picks, Escape or Tab closes it; Right opens a layer such as a section\'s Colour, and an item that cannot be used says why under it',
       'Status bar -- live tokens, cost, rate limits',
     ],
@@ -988,7 +962,7 @@ export const trainingSteps: TrainingStep[] = [
         'The megaphone at the start of the Global buttons -- **Announce**: write one message and send it to every open session, the Local or Remote ones, or the ones you pick',
         'Alt+Up / Alt+Down -- move the session card, saved config or group header with the focus up or down a place in its own list (or drag it there; a group drags by its header, with everything in it)',
         'Alt+V -- paste a clipboard image into a Codex session: the app presses Codex\x27s own paste key, so the image shows as [Image #1] and no path is typed; with focus outside the terminal it also sends a short sentence and Enter. Ctrl+V pastes a picture too when the clipboard holds only a picture. In a plain terminal, or a session\'s partner shell in a partner view, Alt+V goes to the program there as a key',
-        'Esc -- close browser pane / dismiss tour / cancel context menu',
+        'Esc -- close browser pane / cancel context menu',
         'Any right-click or ... menu -- the arrow keys walk it, Enter picks, Escape or Tab closes it; Right opens a layer such as a section\'s Colour, and an item that cannot be used says why under it',
         'Status bar -- live tokens, cost, rate limits',
       ],
@@ -1108,7 +1082,7 @@ export const trainingSteps: TrainingStep[] = [
 ]
 
 /** The cards for the assistants in use, each with its copy for that mode
- *  (P4.11, row 14), for the Feature Guide and the Feature tour. With Codex
+ *  (P4.11, row 14), for the Feature Guide. With Codex
  *  alone, a card that needs Claude Code is not shown and a card with copy for
  *  that mode shows it; with Claude Code alone, a card that needs Codex as well
  *  is not shown; with
@@ -1117,44 +1091,4 @@ export function stepsForAssistants(steps: readonly TrainingStep[], only: OnlyAss
   if (only === 'codex') return steps.filter((s) => !s.needsClaude).map((s) => (s.withoutClaude ? { ...s, ...s.withoutClaude } : s))
   if (only === 'claude') return steps.filter((s) => !s.needsCodex)
   return [...steps]
-}
-
-/** Returns the highest sinceVersion across all training steps */
-export function currentTrainingVersion(): string {
-  let max = '0.0.0'
-  for (const step of trainingSteps) {
-    if (compareTrainingVersions(step.sinceVersion, max) > 0) {
-      max = step.sinceVersion
-    }
-  }
-  return max
-}
-
-/** Returns steps added after the given version, or all if no version provided */
-export function getNewSteps(lastVersion?: string): TrainingStep[] {
-  if (!lastVersion) return trainingSteps
-  return trainingSteps.filter(
-    (step) => compareTrainingVersions(step.sinceVersion, lastVersion) > 0
-  )
-}
-
-/** major.minor.patch of a version; what follows the numbers (a prerelease
- *  such as -beta.2 or -rc.10) is not read, and an unreadable one is 0.0.0. */
-function versionCore(v: string): [number, number, number] {
-  const m = /^v?(\d+)\.(\d+)\.(\d+)/.exec(typeof v === 'string' ? v.trim() : '')
-  return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : [0, 0, 0]
-}
-
-/** Compare two tour versions: >0 if a is newer, <0 if older, 0 if the same.
- *  A prerelease is read as its release, since a 2.1.1 beta carries the 2.1.1
- *  cards (PR 4 VM final: '2.1.1-beta.2' split on dots read as 2.1.0, so the
- *  2.1.1 cards counted as unseen). */
-export function compareTrainingVersions(a: string, b: string): number {
-  const pa = versionCore(a)
-  const pb = versionCore(b)
-  for (let i = 0; i < 3; i++) {
-    const diff = pa[i] - pb[i]
-    if (diff !== 0) return diff
-  }
-  return 0
 }

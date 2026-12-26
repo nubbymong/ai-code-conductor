@@ -97,8 +97,9 @@
 //  - NOT checked: that a MOUNT_INDEPENDENT reason is true (a person reads
 //    those), and the mounts of a component the scan cannot see (one not drawn
 //    as a JSX element).
-// Keyed by component alone, the first listing put TrainingWalkthrough outside
-// every tab while the Settings page drew a second one inline in its own tab.
+// Keyed by component alone, the first listing put a walkthrough (since gone)
+// outside every tab while the Settings page drew a second one inline in its own
+// tab.
 import { describe, it, expect } from 'vitest'
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, relative, resolve, sep } from 'node:path'
@@ -133,7 +134,6 @@ const PINNED: Record<string, number> = {
   'src/renderer/components/MultiAccountStatusline.tsx#IdentityOverflow': 1, // the account overflow, only while `open`
   'src/renderer/components/command-bar/NotesTool.tsx#NotesTool': 2, // the popover and its backdrop, only while a note is open
   'src/renderer/components/sidebar/ConfigLoadFailedRailIndicator.tsx#ConfigLoadFailedRailIndicator': 2, // the notice and its backdrop, only while `open`
-  'src/renderer/components/TrainingWalkthrough.tsx#TrainingWalkthrough': 3, // the dialog card and the two frames around it: held while first-run or expanded; the collapsed help card is a corner card the app stays usable beside, deliberately NOT held
 }
 
 /**
@@ -160,8 +160,6 @@ const KEYS_OUTSIDE_TABS: Record<string, { listeners: number; why: string }> = {
     'Ctrl+/ toggles the GitHub panel, an app-wide shortcut the tips library documents as working from anywhere in the app' },
   'src/renderer/components/TipCard.tsx#TipCard': { listeners: 1, why:
     'the tip card: a window-level card App draws outside every tab' },
-  'src/renderer/components/GuidedTour.tsx#GuidedTour': { listeners: 1, why:
-    'the guided tour: a window-level overlay App draws outside every tab' },
   'src/renderer/components/SshEndNoticeDialog.tsx#SshEndNoticeDialog': { listeners: 1, why:
     'the End notice: a window-level dialog App draws outside every tab, above every other dialog' },
   'src/renderer/components/NoKeyStoreAsk.tsx#NoKeyStoreAsk': { listeners: 1, why:
@@ -172,8 +170,6 @@ const KEYS_OUTSIDE_TABS: Record<string, { listeners: number; why: string }> = {
     "the footer's account overflow: the footer is outside every tab and always on screen" },
   'src/renderer/components/sidebar/ConfigLoadFailedRailIndicator.tsx#ConfigLoadFailedRailIndicator': { listeners: 1, why:
     "the sidebar rail's config-load notice: the rail is outside every tab and always on screen" },
-  'src/renderer/onboarding/HelloCodex.tsx#HelloCodex': { listeners: 3, why:
-    'the Codex introduction: a window-level page App draws outside every tab' },
   'src/renderer/onboarding/CodexReconfirmPage.tsx#CodexReconfirmPage': { listeners: 1, why:
     'a window-level onboarding page App draws outside every tab' },
   'src/renderer/onboarding/CodexReplacePage.tsx#CodexReplacePage': { listeners: 1, why:
@@ -196,7 +192,7 @@ const KEYS_OUTSIDE_TABS: Record<string, { listeners: number; why: string }> = {
  * render them, up to the root; this is every file on those paths (its own file
  * too, when it renders itself or a sibling does). An entry above is keyed by
  * component, but a component can be drawn from more than one place, and the
- * listing was wrong exactly that way once: TrainingWalkthrough was filed as a
+ * listing was wrong exactly that way once: a walkthrough (since gone) was filed as a
  * window-level overlay App draws, while the Settings page draws a second one
  * inline in its own tab (follow-up 3). So the premise is checked per mount
  * site: a new mount in another file fails here until someone has checked that
@@ -207,7 +203,6 @@ const KEYS_OUTSIDE_TABS: Record<string, { listeners: number; why: string }> = {
 const DRAWN_FROM: Record<string, string[]> = {
   'src/renderer/components/Sidebar.tsx#Sidebar': ['src/renderer/App.tsx'],
   'src/renderer/components/TipCard.tsx#TipCard': ['src/renderer/App.tsx'],
-  'src/renderer/components/GuidedTour.tsx#GuidedTour': ['src/renderer/App.tsx'],
   'src/renderer/components/SshEndNoticeDialog.tsx#SshEndNoticeDialog': ['src/renderer/App.tsx'],
   'src/renderer/components/NoKeyStoreAsk.tsx#NoKeyStoreAsk': ['src/renderer/App.tsx'],
   // the dock is the sidebar's: App draws the Sidebar, the Sidebar the dock, the dock this
@@ -215,8 +210,6 @@ const DRAWN_FROM: Record<string, string[]> = {
   // the footer's: App draws the BottomBar, which draws the account statusline
   'src/renderer/components/MultiAccountStatusline.tsx#IdentityOverflow': ['src/renderer/App.tsx', 'src/renderer/components/BottomBar.tsx', 'src/renderer/components/MultiAccountStatusline.tsx'],
   'src/renderer/components/sidebar/ConfigLoadFailedRailIndicator.tsx#ConfigLoadFailedRailIndicator': ['src/renderer/App.tsx', 'src/renderer/components/Sidebar.tsx'],
-  // the setup flow's step (OnboardingHarness) and the one-time takeover (HelloCodexHost)
-  'src/renderer/onboarding/HelloCodex.tsx#HelloCodex': ['src/renderer/App.tsx', 'src/renderer/onboarding/HelloCodex.tsx', 'src/renderer/onboarding/OnboardingHarness.tsx'],
   'src/renderer/onboarding/CodexReconfirmPage.tsx#CodexReconfirmPage': ['src/renderer/App.tsx'],
   'src/renderer/onboarding/CodexReplacePage.tsx#CodexReplacePage': ['src/renderer/App.tsx'],
 }
@@ -568,7 +561,6 @@ describe('menus, popovers and backdrops register over the native panes', () => {
     for (const k of [
       'src/renderer/components/ui/ItemMenu.tsx#ItemMenu',
       'src/renderer/components/RestartControl.tsx#RestartWarning',
-      'src/renderer/components/GuidedTour.tsx#GuidedTour',
       'src/renderer/components/command-bar/menus.tsx#ConfirmCard',
       'src/renderer/components/command-bar/ArgsPopover.tsx#ArgsPopover',
     ]) expect(keys.has(k), k).toBe(true)
@@ -810,7 +802,7 @@ describe('keys: a hand-written key listener acts only while what it belongs to i
       .map(([k, pinned]) => `${k}: drawn from ${JSON.stringify(drawnFrom(k.split('#')[1]))}, pinned at ${JSON.stringify(pinned)}`)
     expect(
       wrong,
-      'a component listed as outside every tab is drawn from a file the pin does not name: open that place and check it is outside every tab too (App.tsx outside TabOnScreen, the sidebar, the footer). If it is drawn inside a page tab or the session area (the Settings page drew a second TrainingWalkthrough), give the component the on-screen check (useSurfaceOnScreen()) and take it off KEYS_OUTSIDE_TABS and DRAWN_FROM; otherwise update the pin',
+      'a component listed as outside every tab is drawn from a file the pin does not name: open that place and check it is outside every tab too (App.tsx outside TabOnScreen, the sidebar, the footer). If it is drawn inside a page tab or the session area (the Settings page once drew a second overlay of its own), give the component the on-screen check (useSurfaceOnScreen()) and take it off KEYS_OUTSIDE_TABS and DRAWN_FROM; otherwise update the pin',
     ).toEqual([])
   })
 
@@ -819,7 +811,7 @@ describe('keys: a hand-written key listener acts only while what it belongs to i
     const unpinned = Object.keys(KEYS_OUTSIDE_TABS).filter((k) => !accountedFor(k))
     expect(
       unpinned,
-      'a KEYS_OUTSIDE_TABS entry has no mount pin: a component drawn outside every tab needs its mount files pinned in DRAWN_FROM (the first listing put TrainingWalkthrough there while the Settings page drew a second one inside its own tab); an app-wide shortcut, or one whose own test acts only for what is on screen, is named in MOUNT_INDEPENDENT with why its listing does not rest on where it is mounted',
+      'a KEYS_OUTSIDE_TABS entry has no mount pin: a component drawn outside every tab needs its mount files pinned in DRAWN_FROM (the first listing put a walkthrough there while the Settings page drew a second one inside its own tab); an app-wide shortcut, or one whose own test acts only for what is on screen, is named in MOUNT_INDEPENDENT with why its listing does not rest on where it is mounted',
     ).toEqual([])
   })
 
@@ -859,7 +851,7 @@ describe('keys: a hand-written key listener acts only while what it belongs to i
     expect(stray, 'a pin for a component that is no longer listed: remove it').toEqual([])
     // The components the report named: mounted from one place or more, all outside the tabs.
     expect(drawnFrom('SettingsPage'), 'the scan reads JSX mounts').toContain('src/renderer/App.tsx')
-    expect(drawnFrom('TrainingWalkthrough'), 'the Settings page draws its own walkthrough, which the scan must see').toContain('src/renderer/components/SettingsPage.tsx')
+    expect(drawnFrom('GitHubConfigTab'), 'the Settings page draws its GitHub tab, which the scan must see').toContain('src/renderer/components/SettingsPage.tsx')
     expect(drawnFrom('Sidebar')).toEqual(['src/renderer/App.tsx'])
   })
 })

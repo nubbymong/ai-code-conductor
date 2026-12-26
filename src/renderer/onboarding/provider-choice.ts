@@ -36,7 +36,7 @@ export function usesCodex(s: ProviderChoiceView): boolean {
 }
 
 /** The one assistant in use when only one is (usesClaude, usesCodex), for
- *  copy that names the assistants (the guided tour, the Feature Guide).
+ *  copy that names the assistants (the Feature Guide, the Agent Hub).
  *  Null when both are, and when neither is (a state setup never leaves), so
  *  that copy then reads as it does with both on. */
 export type OnlyAssistant = 'claude' | 'codex' | null

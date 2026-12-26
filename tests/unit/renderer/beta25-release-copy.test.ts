@@ -133,15 +133,8 @@ describe('the Feature Guide cards', () => {
 describe('the remote Codex preview is named as one, in the app on every system', () => {
   // Each sentence that tells every user, on any system, where Codex runs.
   const PINS: Array<[string, string]> = [
-    ['src/renderer/onboarding/hello-codex.ts', 'Codex sessions run on this computer, and, as a preview, on another machine through the session helper.'],
-    ['src/renderer/onboarding/hello-codex.ts', '"SSH and SSH Persistent run Codex through the session helper only'],
-    ['src/renderer/onboarding/hello-codex.ts', "'Through the session helper (preview)'"],
-    ['src/renderer/onboarding/codex-art.tsx', 'Through the session helper (preview)'],
     ['src/renderer/onboarding/AssistantsStep.tsx', 'or on another machine through the session helper (a preview).'],
     ['src/renderer/onboarding/CodexReconfirmPage.tsx', 'or on another machine through the session helper (a preview).'],
-    ['src/renderer/onboarding/showcase-pages.ts', 'and on another machine through the session helper as a preview.'],
-    ['src/renderer/components/GuidedTour.tsx', "'Codex, here or, as a preview, on another machine through the session helper'"],
-    ['src/renderer/components/GuidedTour.tsx', 'Codex on another machine through the session helper, a preview'],
     ['src/renderer/training-steps.ts', 'as a preview, on another machine through the session helper, on its Codex account'],
     // 2.1.3-beta.30 (plan section 7, L9): the preview runs in the app on every system, and a Codex
     // config runs on a Mac or a Windows machine you added too, so README says so.
@@ -156,7 +149,7 @@ describe('the remote Codex preview is named as one, in the app on every system',
   }
 
   it('no surface still says the preview is in the app on Windows only, or that Codex there runs on Linux only', () => {
-    for (const file of ['src/renderer/onboarding/hello-codex.ts', 'src/renderer/onboarding/codex-art.tsx', 'src/renderer/onboarding/AssistantsStep.tsx', 'src/renderer/onboarding/CodexReconfirmPage.tsx', 'src/renderer/onboarding/showcase-pages.ts', 'src/renderer/components/GuidedTour.tsx', 'src/renderer/training-steps.ts', 'src/renderer/tips-library.ts']) {
+    for (const file of ['src/renderer/onboarding/AssistantsStep.tsx', 'src/renderer/onboarding/CodexReconfirmPage.tsx', 'src/renderer/training-steps.ts', 'src/renderer/tips-library.ts']) {
       expect(read(file), file).not.toMatch(/a preview in the app on Windows|in a Windows preview|\(Windows preview\)|In the app on Windows, SSH|\(Windows, a preview|\*\*off by default\*\* \(Windows\)/)
     }
     expect(read('src/renderer/tips-library.ts')).not.toContain('a Codex config runs on Linux through the session helper only')
@@ -220,16 +213,6 @@ describe('README and the Hello Codex page', () => {
     expect(read('README.md')).toContain('and so does a Codex config (through the helper only): it has run on Linux x86-64, and on a Windows machine it starts and shows its own sign-in screen; Codex on an arm64 Linux machine has not been tried yet.')
   })
 
-  it('the Hello Codex hooks line says Codex asks again after an update brings a new session helper to a machine', () => {
-    const h = read('src/renderer/onboarding/hello-codex.ts')
-    expect(h).toContain('choose Trust all and continue. On another machine it asks again for the first session after an update brings a new session helper there.')
-  })
-
-  it('the Hello Codex launch page says an account signed in on the machine, not only its own sign-in', () => {
-    const h = read('src/renderer/onboarding/hello-codex.ts')
-    expect(h).toContain('on a Codex account signed in on that machine or on its own sign-in')
-    expect(h).not.toContain("on that machine's own sign-in, and the dialog says so")
-  })
 })
 
 describe('a whole Codex session on a machine is named as not tried yet (cut condition, final recheck)', () => {

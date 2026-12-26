@@ -274,10 +274,6 @@ describe('the surfaces beside it: the remote preview on every system, and a Wind
     expect(tip('tip.remote-sessions-helper').variants.primary.body).toContain('(Ubuntu, Rocky Linux, Debian, Fedora, a Raspberry Pi, the Linux penguin, a plain laptop outline for a Mac, or the Windows mark)')
     expect(tip('tip.remote-sessions-helper').variants.primary.body).toContain('(a Linux machine whose logind ends your processes when you log out, or a Windows machine that ends a session when its connection closes)')
     expect(read('src/main/remote-helper/machines.ts')).toContain('This machine ends a session when its connection closes.')
-    // L9 fix round (the review's NIT 12): the tour's comment says every system.
-    // 2.1.3-beta.38 (the remote cutover, ADR-046): there is no switch to draw.
-    expect(read('src/renderer/components/GuidedTour.tsx')).toContain('with no switch from 2.1.3-beta.38')
-    expect(read('src/renderer/components/GuidedTour.tsx')).not.toContain('app on Windows only (its switch is drawn there alone)')
   })
 })
 
@@ -352,7 +348,7 @@ describe('the known issues beta.30 adds, each with its workaround', () => {
   })
 })
 
-// Item E: the Feature Guide cards (the tour's own cards) and the user guide take
+// Item E: the Feature Guide cards and the user guide take
 // a Windows machine, and no longer place the remote preview in the Windows app.
 describe('the tour cards and the user guide: a Windows machine, and the preview on every system', () => {
   const card = (id: string): string => {

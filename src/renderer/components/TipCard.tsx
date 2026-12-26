@@ -162,7 +162,7 @@ export default function TipCard({ onClose, onNavigate, sidebarCollapsed }: Props
   // same marker TerminalView uses for its own focus arbitration.
   //
   // Known limit of the marker: overlays that are not aria-modal (the command
-  // bar's popovers, band menus, the guided tour) still lose one Escape to the
+  // bar's popovers, band menus) still lose one Escape to the
   // card while it is open -- the key closes the card, a second reaches them.
   // Extending the query to menus would self-match the card's own ⋯ menu, so
   // the trade stays as-is; a menu-first check keeps the card's own menu sane.

@@ -73,8 +73,6 @@ const ALLOWED: Record<string, string> = {
     'acts only when the list of accounts left out changes (leftOutSeen ref)',
   'components/TokenomicsPage.tsx#TokenomicsPage:.setState':
     'set up with a dispose: the session detail is let go only on a real open (ranEnabled), the drawer the reader had stays',
-  'components/TrainingWalkthrough.tsx#TrainingWalkthrough:setPhase':
-    'the fade timer: it does nothing while the shown step is the one asked for',
   'components/accounts/AccountsPage.tsx#AccountsPage:setBar':
     'closes the bar of an account that is gone; nothing to close when it is there',
   'components/accounts/AccountsPage.tsx#AccountsPage:setBarMenu':

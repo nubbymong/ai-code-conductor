@@ -190,7 +190,7 @@
   /* Onboarding harness — the AI Code Conductor brand blue (NOT the app teal);
      scoped to the first-run flow. This family was orange under the previous
      branding. BrandMark had already been redrawn in the brand azure, so the
-     tour showed a BLUE logo sitting inside ORANGE chrome. The values below are
+     setup pages showed a BLUE logo sitting inside ORANGE chrome. The values below are
      the monogram's own gradient stop (#2F9BFF) lightened and deepened for the
      bright/deep roles, so the flow matches the mark, the splash and the icon. */
   --ob: #2f9bff;
@@ -363,7 +363,7 @@
   /* Onboarding harness — brand blue, light values (darkened for contrast on
      the light substrate, same treatment as --accent and the effort ramp). */
   --ob: #1668c4;
-  /* The light end of the button gradient (.cta, .run, the tour's Next) sits
+  /* The light end of the button gradient (.cta, .run) sits
      under the near-white label, so it is a mid azure, not a bright one: every
      point of the gradient clears 4.5:1 (token-contrast.test.ts). */
   --ob-bright: #145db0;
@@ -422,7 +422,7 @@ body {
   -webkit-app-region: no-drag;
 }
 /* While a page covers the whole window (the onboarding pages, the one-time
-   pages and introduction drawn in the same shell, and the Multi Spawn page),
+   pages drawn in the same shell, the resume and restoring screens),
    App makes the app behind it inert, and then that app declares no drag or
    no-drag region at all. Those pages come BEFORE it in
    the DOM. If Electron folds the regions in DOM order (a drag region is
@@ -2028,7 +2028,8 @@ button.sc-chip:focus-visible { outline: 1px dashed color-mix(in srgb, var(--acce
    the user watches from another window is seen, and a signal that already ran
    is not started again. The loops: the host-check dot, Tailwind's endless
    utilities (the one use left is the field that waits for a shortcut key) and
-   the tour's own art. The waiting part's two loops are in none of it: they run
+   two loops of art that nothing draws now (onboarding.css). The waiting part's
+   two loops are in none of it: they run
    for as long as the window is shown. tests/unit/renderer/window-motion.test.ts holds the two
    rules and motion-census.test.ts every animation they can reach. */
 html[data-window-motion='hidden'] :not(#window-motion-none),

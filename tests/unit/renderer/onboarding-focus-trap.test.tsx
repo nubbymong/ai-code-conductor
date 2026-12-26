@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 /**
  * The window-covering surfaces keep keyboard focus (VM audit 2026-09-25,
- * item 1): Tab and Shift+Tab used to walk out of the onboarding pages and
- * Hello Codex (takeover and replay) into the hidden title bar and sidebar.
+ * item 1): Tab and Shift+Tab used to walk out of the onboarding pages into
+ * the hidden title bar and sidebar.
  *
  * Verifies:
  *   - the onboarding shell keeps Tab inside it: round from the last control
@@ -13,8 +13,6 @@
  *     tabindex -1 and disabled controls are not stops; nothing is trapped
  *     while the shell is stepped aside (hidden) for a terminal;
  *   - it gives way to a dialog open above it (its keys are that dialog's);
- *   - the Hello Codex takeover and a replay keep Tab in, and the close dialog
- *     above the takeover keeps its own Tab, Escape and arrows (6f A1);
  *   - the harness tells App when it steps aside and comes back, and App
  *     makes the app behind inert on exactly the covering surfaces
  *     (appCovered), with the close dialogs outside the inert part.
@@ -60,8 +58,6 @@ const ok = () => Promise.resolve({ ok: true })
 const h = React.createElement
 const { OnboardingShell } = await import('../../../src/renderer/onboarding/OnboardingShell')
 const { OnboardingHarness } = await import('../../../src/renderer/onboarding/OnboardingHarness')
-const { HelloCodexTakeover, helloCodexShowing } = await import('../../../src/renderer/onboarding/HelloCodex')
-const { useHelloCodexStore } = await import('../../../src/renderer/onboarding/hello-codex')
 const { tabStops } = await import('../../../src/renderer/onboarding/contain-focus')
 const { default: KeepRunningDialog } = await import('../../../src/renderer/components/KeepRunningDialog')
 const { composeRendererProviders } = await import('../../../src/renderer/providers')
@@ -86,7 +82,6 @@ beforeEach(() => {
   useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS }, isLoaded: true })
   useAppMetaStore.setState({ meta: {} })
   useProviderAccountsStore.setState({ snapshot: null, loaded: true })
-  useHelloCodexStore.setState({ open: null })
   usePaneOcclusionStore.setState({ overlays: 0 })
 })
 afterEach(() => {
@@ -206,60 +201,7 @@ describe('the onboarding shell keeps Tab on its pages', () => {
   })
 })
 
-describe('Hello Codex, the takeover and a replay, keep Tab in', () => {
-  it('replay: Tab from the primary button (the last control) goes round to the first stop (the window minimize), not the title bar', async () => {
-    await render(h(Around, null, h(HelloCodexTakeover, { replay: true, onClose: vi.fn(), onStartSession: vi.fn() })))
-    expect(active()).toBe('hc-primary')
-    expect(await tab()).toBe(true)
-    expect(active()).toBe(FIRST)
-    expect(await tab(true)).toBe(true)
-    expect(active()).toBe('hc-primary')
-  })
-
-  it('takeover: the same, once it has armed', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
-    try {
-      await render(h(Around, null, h(HelloCodexTakeover, { onClose: vi.fn(), onStartSession: vi.fn() })))
-      await act(async () => { vi.advanceTimersByTime(1000) })
-    } finally {
-      vi.useRealTimers()
-    }
-    byTest('hc-primary')!.focus()
-    expect(await tab()).toBe(true)
-    expect(active()).toBe(FIRST)
-  })
-
-  it('6f A1: with the close dialog open above the takeover, Tab, Escape and the arrows stay the dialog\'s', async () => {
-    const onClose = vi.fn()
-    const onCancel = vi.fn()
-    await render(h(React.Fragment, null,
-      h(HelloCodexTakeover, { replay: true, onClose, onStartSession: vi.fn() }),
-      h(KeepRunningDialog, { mode: 'close', tabs: [{ id: 'a', sessionType: 'local' }, { id: 'b', sessionType: 'local' }], onKeepRunning: vi.fn(), onCloseAll: vi.fn(), onCancel })))
-    const dialog = document.querySelector('[role="dialog"][aria-modal="true"]:not([data-testid="hello-codex"])') as HTMLElement
-    const buttons = Array.from(dialog.querySelectorAll('button'))
-    buttons[buttons.length - 1].focus()
-    const before = document.activeElement
-    await tab()
-    // The takeover did not pull focus back onto itself.
-    expect(byTest('hello-codex')!.contains(document.activeElement)).toBe(false)
-    expect(dialog.contains(document.activeElement) || document.activeElement === before).toBe(true)
-    await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true })) })
-    expect(byTest('hc-heading')!.textContent).toBe('Hello, Codex')
-    await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })) })
-    expect(onCancel).toHaveBeenCalledTimes(1)
-    expect(onClose).not.toHaveBeenCalled()
-  })
-})
-
 describe('the app behind is inert while a covering surface shows', () => {
-  it('helloCodexShowing is the host\'s render rule: a replay always, the takeover on its turn', () => {
-    expect(helloCodexShowing('replay', false)).toBe(true)
-    expect(helloCodexShowing('replay', true)).toBe(true)
-    expect(helloCodexShowing('takeover', true)).toBe(true)
-    expect(helloCodexShowing('takeover', false)).toBe(false)
-    expect(helloCodexShowing(null, true)).toBe(false)
-  })
-
   it('the harness tells App when it steps aside for a terminal and when it comes back', async () => {
     useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS, codexEnabled: true, claudeEnabled: false }, isLoaded: true })
     const onAsideChange = vi.fn()
@@ -283,12 +225,11 @@ describe('the app behind is inert while a covering surface shows', () => {
   describe('App wiring (source: App is too large to render here)', () => {
     const APP = readFileSync(resolve(__dirname, '../../../src/renderer/App.tsx'), 'utf8').replace(/\r\n/g, '\n')
 
-    it('appCovered is the onboarding pages (unless aside), the one-time Codex question, the Multi Spawn page, the one-time replace page (O5), or Hello Codex on screen', () => {
+    it('appCovered is the onboarding pages (unless aside), the one-time Codex question, or the one-time replace page (O5)', () => {
       // 2.1.3-beta.42 (#825): and the Restoring cover, which has no button: the app under it takes nothing while sessions come back.
       // 2.1.3-beta.43 (PR 8): and the Resume sessions window before it.
-      expect(APP).toContain("const appCovered = (bootGate === 'onboarding' && !onboardingAside) || bootGate === 'resume' || bootGate === 'restoring' || bootGate === 'codexReconfirm' || bootGate === 'multiSpawnIntro' || bootGate === 'codexReplace' || helloCodexShowing(helloCodexOpen, boot.helloCodexTurn && !splashUp)")
+      expect(APP).toContain("const appCovered = (bootGate === 'onboarding' && !onboardingAside) || bootGate === 'resume' || bootGate === 'restoring' || bootGate === 'codexReconfirm' || bootGate === 'codexReplace'\n")
       expect(APP).toContain('onAsideChange={setOnboardingAside}')
-      expect(APP).toContain('const helloCodexOpen = useHelloCodexStore((s) => s.open)')
     })
 
     it('the title bar, sidebar, sessions and bottom bar sit in one inert wrapper; the close dialogs do not', () => {
@@ -302,8 +243,8 @@ describe('the app behind is inert while a covering surface shows', () => {
       expect(APP.slice(open, title).match(/</g)!.length).toBe(1)
       // The wrapper closes right after the bottom bar's own wrapper.
       const after = APP.slice(bottom).split('\n').slice(1, 4).map((l) => l.trim())
-      expect(after).toEqual(['</div>', '</div>', "{bootGate === 'training' && ("])
-      for (const surface of ['<HelloCodexHost', '<OnboardingRun', '<CodexReconfirmPage', '<MultiSpawnStartupPage', '<CodexReplacePage']) {
+      expect(after).toEqual(['</div>', '</div>', '{/* First-config creation (from the empty-state button). The REAL config'])
+      for (const surface of ['<OnboardingRun', '<CodexReconfirmPage', '<CodexReplacePage']) {
         expect(APP.indexOf(surface), `${surface} is outside the inert part`).toBeLessThan(open)
       }
       // The close dialogs stand after the app's whole boundary, in one of their own (crash-page-close.test.tsx).

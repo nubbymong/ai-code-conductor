@@ -17,13 +17,13 @@ export function stub(id: string) {
 }
 
 /** The release-notes page, which the harness renders twice: for upgraders
- *  and, with `fresh`, as the showcase a fresh install meets after Welcome. */
+ *  and, with `fresh`, as the list a fresh install meets after Welcome. */
 export function WhatsNewStub(props: Nav & { fresh?: boolean }) {
   return stub(props.fresh ? 'whatsNewV2Fresh' : 'whatsNewV2')(props)
 }
 
 /** The finish page ends the run through its own buttons. */
-export function FinishStub({ onSkip }: { onTour: () => void; onSkip: () => void }) {
+export function FinishStub({ onSkip }: { onSkip: () => void }) {
   return (
     <div data-testid="page" data-page="finish">
       <button type="button" data-testid="stub-finish" onClick={onSkip}>Finish</button>

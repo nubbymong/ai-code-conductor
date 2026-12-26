@@ -61,7 +61,7 @@ describe('the Feature Guide opens on a card it is asked for', () => {
 
   it('its section, the card in view, and the ask used up', async () => {
     const shown = vi.fn()
-    await act(async () => { root.render(<FeatureGuidePage onNavigateToSessions={() => {}} onStartTour={() => {}} openCard={{ id: 'machines' }} onCardShown={shown} />) })
+    await act(async () => { root.render(<FeatureGuidePage onNavigateToSessions={() => {}} openCard={{ id: 'machines' }} onCardShown={shown} />) })
     await act(async () => { await frame() })
     expect(cardIds()).toContain('card-machines')
     expect(shown).toHaveBeenCalledTimes(1)
@@ -71,7 +71,7 @@ describe('the Feature Guide opens on a card it is asked for', () => {
 
   it('from another section, and over a search: the search is cleared and the card shown', async () => {
     const shown = vi.fn()
-    const render = (openCard: { id: string } | null) => act(async () => { root.render(<FeatureGuidePage onNavigateToSessions={() => {}} onStartTour={() => {}} openCard={openCard} onCardShown={shown} />) })
+    const render = (openCard: { id: string } | null) => act(async () => { root.render(<FeatureGuidePage onNavigateToSessions={() => {}} openCard={openCard} onCardShown={shown} />) })
     await render(null)
     const search = container.querySelector('input[placeholder="Search features\u2026"]') as HTMLInputElement
     expect(search).not.toBeNull()
@@ -96,7 +96,7 @@ describe('the Feature Guide opens on a card it is asked for', () => {
 
   it('a card the guide does not list leaves the guide as it was', async () => {
     const shown = vi.fn()
-    await act(async () => { root.render(<FeatureGuidePage onNavigateToSessions={() => {}} onStartTour={() => {}} openCard={{ id: 'no-such-card' }} onCardShown={shown} />) })
+    await act(async () => { root.render(<FeatureGuidePage onNavigateToSessions={() => {}} openCard={{ id: 'no-such-card' }} onCardShown={shown} />) })
     await act(async () => { await frame() })
     expect(scrolled).toEqual([])
     expect(shown).toHaveBeenCalledTimes(1)

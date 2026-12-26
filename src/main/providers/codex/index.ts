@@ -12,7 +12,7 @@ import { CODEX_ENABLEMENT } from './enablement'
 import { CODEX_SETTINGS } from './settings'
 import { CODEX_LOCAL_LAUNCH } from './local-launch'
 import { CODEX_LIFECYCLE } from './lifecycle'
-import { resolveCodexBinary, resolveCodexBinaryAsync, buildCodexSpawn, CODEX_SPAWN_PART, codexHookDataDir, sweepStaleCodexPickFolders, warmNodeExeOnPosix } from './spawn'
+import { resolveCodexBinary, resolveCodexBinaryAsync, buildCodexSpawn, CODEX_SPAWN_PART, codexHookDataDir, sweepStaleCodexPickFolders, warmNodeExeOnPosix, CODEX_INSTALL_FOLDER } from './spawn'
 import { openCodexScreen, feedCodexScreen, resizeCodexScreen, closeCodexScreen, hasCodexScreen, submitCodexText, submitCodexClipboard, readCodexQuestion, onCodexRun } from './session-screen'
 import { CODEX_CLIPBOARD_PASTE } from './clipboard-paste'
 import { codexDoorMembers } from './run-screen-doors'
@@ -48,7 +48,7 @@ import type { CodexAuthDeps, CodexAuthOperations } from './auth-operations'
 import { createCodexRealmFolders, createCodexRealmLocks, resolveCodexRealmRoots, readCodexSignInFile, readCodexSignInIdentity } from './realm-folders'
 import { carryCodexRollout } from './conversation-carry'
 import type { CodexConversationCarry } from './conversation-carry'
-import { codexExternalDefaultHome, codexHomeDisplay, codexManagedRealmSkillsDir } from './realm-paths'
+import { codexExternalDefaultHome, codexHomeDisplay, codexManagedRealmSkillsDir, CODEX_THROWAWAY } from './realm-paths'
 import { createCodexLiveUsage, createCodexUsageOperations, createCodexCarryMarks, codexRolloutIdFromName, newestCarriedStamp, realCodexUsageFsPort } from './usage'
 import type { CodexLiveUsage, CodexUsageFsPort, CodexCarryMarks, CodexCarryMarksPort } from './usage'
 import type { CodexFolderLookup, CodexFsEntry, CodexRealmFsPort, CodexRealmFolderDeps, CodexRealmFolderLimits } from './realm-folders'
@@ -823,6 +823,9 @@ export function createCodexPackage(deps: CodexPackageDeps = {}): ProviderPackage
     ambientAuthVariables: codexAmbientAuthVariables,
     ownedLaunchVariables: codexOwnedLaunchVariables,
     enablement: CODEX_ENABLEMENT,
+    // Where the CLI's own installer puts it, and what the CLI makes in an account's home for one run.
+    installFolder: CODEX_INSTALL_FOLDER,
+    homeThrowaway: CODEX_THROWAWAY,
     // No `managedLaunch`: the app writes no Codex settings file of its own, so it
     // has nothing to sanitise, and no CLI floor has been established. The keys
     // it brings into the account's config.toml, the CLI's own file, are the
