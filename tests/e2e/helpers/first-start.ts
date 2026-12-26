@@ -24,6 +24,8 @@ const REGISTRY_KEY = 'HKCU\\Software\\AI Code Conductor'
 const USER_ENV_KEY = 'HKCU\\Environment'
 /** Every computer's own folder starts with this, so what one added to the PATH is told apart. */
 const COMPUTER_PREFIX = 'ccc-first-'
+/** The password of a computer's own keychain: it holds nothing but what this run puts there. */
+const KEYCHAIN_WORD = 'first-start'
 const PROXY_KEY = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings'
 /** A port nothing listens on: a proxy that refuses. */
 const REFUSING = '127.0.0.1:9'
@@ -54,6 +56,19 @@ function forgetAddedFolders(): void {
 /** A computer the app was never used on: a home of its own with nothing in it. */
 export interface Computer { dir: string; home: string }
 
+/** A Mac has a login keychain before any app starts: this computer gets one of its own, unlocked, as its default. With
+ *  none, macOS asks a question on the screen that holds the app and every program that keeps a sign-in there. */
+function giveKeychain(home: string): void {
+  for (const dir of ['Preferences', 'Keychains']) fs.mkdirSync(path.join(home, 'Library', dir), { recursive: true })
+  const keychain = path.join(home, 'Library', 'Keychains', 'login.keychain-db')
+  const security = (...args: string[]): void => { execFileSync('security', args, { env: { ...process.env, HOME: home }, stdio: 'ignore', timeout: 20_000 }) }
+  security('create-keychain', '-p', KEYCHAIN_WORD, keychain)
+  security('set-keychain-settings', keychain)
+  security('unlock-keychain', '-p', KEYCHAIN_WORD, keychain)
+  security('list-keychains', '-d', 'user', '-s', keychain)
+  security('default-keychain', '-d', 'user', '-s', keychain)
+}
+
 export function newComputer(): Computer {
   guard()
   // The folders an earlier scenario saved, and what its installers added to the user's PATH: a computer never used has
@@ -63,7 +78,9 @@ export function newComputer(): Computer {
     forgetAddedFolders()
   }
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), COMPUTER_PREFIX))
-  return { dir, home: isolatedHomeDir(dir) }
+  const home = isolatedHomeDir(dir)
+  if (IS_MAC) giveKeychain(home)
+  return { dir, home }
 }
 
 export function removeComputer(c: Computer): void {
@@ -204,7 +221,11 @@ async function mainWindow(app: ElectronApplication): Promise<Page> {
   const until = Date.now() + 90_000
   for (;;) {
     for (const page of app.windows()) {
-      const bridged = await page.evaluate(() => !!(window as unknown as { electronAPI?: unknown }).electronAPI).catch(() => false)
+      // Bounded: an app that is held answers nothing, and the deadline below must still be read.
+      const bridged = await Promise.race([
+        page.evaluate(() => !!(window as unknown as { electronAPI?: unknown }).electronAPI).catch(() => false),
+        new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 5_000)),
+      ])
       if (bridged) return page
     }
     if (Date.now() > until) throw new Error('the app window did not open')
@@ -218,12 +239,20 @@ async function resize(walk: Pick<Walk, 'app' | 'page'>, width: number, height: n
   await win.dispose()
 }
 
+/** The whole screen as it stands, on a Mac: a system's question in front of the app is in no picture of its window. */
+export function pictureOfTheScreen(name: string): void {
+  if (!IS_MAC) return
+  fs.mkdirSync(OUT, { recursive: true })
+  try { execFileSync('screencapture', ['-x', path.join(OUT, `screen-${name}.png`)], { stdio: 'ignore', timeout: 20_000 }) } catch { /* no screen to take */ }
+}
+
 export async function openApp(computer: Computer, env: Record<string, string | undefined> = {}): Promise<Walk> {
   guard()
   const openedAt = Date.now()
   const app = await electron.launch({
     executablePath: appPath(),
-    args: [`--user-data-dir=${path.join(computer.dir, 'electron-userdata')}`],
+    // Playwright gives the stand-in keychain to a development Electron only, so the packaged app is given it here.
+    args: [`--user-data-dir=${path.join(computer.dir, 'electron-userdata')}`, ...(IS_MAC ? ['--use-mock-keychain'] : [])],
     env: isolatedLaunchEnv(computer.dir, {
       CCC_E2E_DATA_DIR: undefined,
       LOCALAPPDATA: path.join(computer.home, 'AppData', 'Local'),
@@ -231,7 +260,14 @@ export async function openApp(computer: Computer, env: Record<string, string | u
       ...env,
     }),
   })
-  const page = await mainWindow(app)
+  let page: Page
+  try {
+    page = await mainWindow(app)
+  } catch (err) {
+    pictureOfTheScreen(`no-window-${path.basename(computer.dir)}`)
+    app.process().kill('SIGKILL')
+    throw err
+  }
   await page.waitForLoadState('domcontentloaded')
   const walk = { app, page, computer, openedAt }
   await resize(walk, 1280, 800)

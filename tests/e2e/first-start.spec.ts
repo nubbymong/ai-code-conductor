@@ -21,7 +21,7 @@ import fs from 'fs'
 import path from 'path'
 import {
   actionOf, bareEnv, closeApp, defaultDataDir, endRelaunched, installStandIns, IS_MAC, IS_WIN, newComputer, note,
-  onPage, openApp, press, pressCount, programs, readConfig, refusingProxy, removeComputer, shot, STAND_IN_EMAIL,
+  onPage, openApp, pictureOfTheScreen, press, pressCount, programs, readConfig, refusingProxy, removeComputer, shot, STAND_IN_EMAIL,
   standInEnv, startPresses, waitRow, type Computer, type Walk,
 } from './helpers/first-start'
 
@@ -87,7 +87,7 @@ async function signIn(page: Page, id: string): Promise<void> {
 /** The rows as they stand when the page's look for the assistants ended. */
 async function looked(walk: Walk, states: readonly string[]): Promise<void> {
   const from = Date.now()
-  await onPage(walk.page, 'assistants', 90_000)
+  await onPage(walk.page, 'assistants', 90_000).catch((err) => { pictureOfTheScreen('no-setup'); throw err })
   for (const id of ASSISTANTS) await waitRow(walk.page, id, states, 120_000)
   note('look for the assistants, ms', Date.now() - from)
 }
