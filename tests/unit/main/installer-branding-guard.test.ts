@@ -5604,8 +5604,8 @@ describe('installer: the uninstaller removes the program files as electron-build
 
 describe('installer: an update the app started skips the pages it has no need of, and a first install keeps every page (static)', () => {
   it('the app tells Setup an update with its own flag, never with the one electron-builder reads to keep shortcuts, and names no kind of install', () => {
-    // The ruling: the update path changes no shortcut (creation, deletion, names): the taskbar-pin fault is decided with the rename.
-    // electron-builder's --updated makes Setup keep the shortcuts it finds (setIsTryToKeepShortcuts, pinned below), so the app does not pass it.
+    // electron-builder's --updated makes Setup keep the shortcuts it finds (setIsTryToKeepShortcuts, pinned below). The app does not pass
+    // it, so every update makes the shortcuts again, under the name the app has now.
     const src = readFileSync(join(ROOT, 'src', 'main', 'installer-arguments.ts'), 'utf-8')
     const code = src.split('\n').filter((l) => !/^\s*\/\//.test(l)).join('\n')
     expect(code).toContain("export const UPDATE_ARGUMENT = '--ccc-update'")

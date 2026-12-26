@@ -8,9 +8,9 @@
 //
 // Two things are left out on purpose.
 //  - --updated, the flag electron-builder reads. With it Setup keeps the desktop and Start menu shortcuts it finds instead of making them
-//    again (setIsTryToKeepShortcuts in its installUtil.nsh), and the update path changes no shortcut: how a shortcut is made, kept,
-//    renamed or deleted is decided with the rename. The app's own flag is read by build/installer.nsh alone; no electron-builder code
-//    reads it, so it skips no page of electron-builder's and changes no shortcut there.
+//    again (setIsTryToKeepShortcuts in its installUtil.nsh). Without it, as here, Setup makes both again at every update, under the name
+//    the app has now, and a desktop shortcut a person had removed comes back. The app's own flag is read by build/installer.nsh alone; no
+//    electron-builder code reads it, so it skips no page of electron-builder's and changes no shortcut there.
 //  - /allusers and /currentuser, the kind of install the update replaces. Setup reads which kinds are recorded as it starts (the
 //    install records under HKLM and HKCU), and an update that has exactly one recorded takes it from there (the customInstallMode hook
 //    in build/installer.nsh): it is asked only when both kinds are recorded. A guess from where the running program sits would be
