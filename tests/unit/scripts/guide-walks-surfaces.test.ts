@@ -13,7 +13,7 @@ import { createRequire } from 'module'
 const WALKS = resolve(__dirname, '..', '..', '..', 'scripts', 'guide-walks')
 const req = createRequire(join(WALKS, 'record.cjs'))
 const { camera, met } = req('./record.cjs') as {
-  camera: (page: unknown, zone: unknown, how?: object) => Promise<{ still: () => Promise<Buffer>; quick: () => Promise<Buffer> }>
+  camera: (page: unknown, zone: unknown, how?: object) => Promise<{ still: () => Promise<Buffer>; quick: (how?: { frame?: boolean }) => Promise<Buffer | null> }>
   met: (page: unknown, expect: unknown) => Promise<boolean>
 }
 const surfaces = req('./lib/surfaces.cjs') as { webPageOf: (page: unknown) => Promise<unknown> }
@@ -26,15 +26,17 @@ type Layer = { data: string; x: number; y: number }
  *  whether it is on screen. What it is asked to run, it runs over a document of
  *  its own, so that the code's own questions are the ones answered. */
 function other(url: string, { text = '', width = 1244, height = 686, visible = true } = {}) {
+  const now = { visible, closed: false }
   const inPage = (fn: () => unknown) => {
     const g = globalThis as Record<string, unknown>
     const was = { document: g.document, innerWidth: g.innerWidth, innerHeight: g.innerHeight }
-    Object.assign(g, { document: { visibilityState: visible ? 'visible' : 'hidden', body: { innerText: text } }, innerWidth: width, innerHeight: height })
+    Object.assign(g, { document: { visibilityState: now.visible ? 'visible' : 'hidden', body: { innerText: text } }, innerWidth: width, innerHeight: height })
     try { return fn() } finally { Object.assign(g, was) }
   }
   return {
+    now,
     url: () => url,
-    evaluate: async (fn: () => unknown) => inPage(fn),
+    evaluate: async (fn: () => unknown) => { if (now.closed) throw new Error('Target page, context or browser has been closed'); return inPage(fn) },
     frames: () => [{ evaluate: async () => ({ title: '', text, values: [], terminals: [], sizes: [], drawn: [] }) }],
     mainFrame: () => null,
   }
@@ -58,6 +60,15 @@ function window_(rest: ReturnType<typeof other>[], viewport: { x: number; y: num
     mainFrame: () => null,
   }
   return { page, shots, laid }
+}
+
+/** From now on a page other than the window gives no picture. `meanwhile` is what it does when asked for one. */
+function noPicture(w: ReturnType<typeof window_>, meanwhile: () => void = () => {}) {
+  const context = w.page.context
+  w.page.context = () => {
+    const c = context()
+    return { ...c, newCDPSession: async (p: unknown) => (p === w.page ? c.newCDPSession(p) : { send: () => { meanwhile(); return new Promise<{ data: string }>(() => {}) } }) }
+  }
 }
 
 const WEB = 'http://localhost:5173/'
@@ -90,11 +101,12 @@ describe('a web page in a session, in the picture', () => {
 
   // Close ends the page while the pictures of that act are being taken.
   it.each(['still', 'quick'] as const)('closes while its picture is taken: the %s picture is the window’s alone', async (kind) => {
-    const w = window_([other(WEB)], BOX)
+    const web = other(WEB)
+    const w = window_([web], BOX)
     const context = w.page.context
     w.page.context = () => {
       const c = context()
-      return { ...c, newCDPSession: async (p: unknown) => (p === w.page ? c.newCDPSession(p) : { send: async () => { throw new Error('cdpSession.send: Target page, context or browser has been closed') } }) }
+      return { ...c, newCDPSession: async (p: unknown) => (p === w.page ? c.newCDPSession(p) : { send: async () => { web.now.closed = true; throw new Error('cdpSession.send: Target page, context or browser has been closed') } }) }
     }
     const cam = await camera(w.page, null)
     expect(String(await cam[kind]())).toBe(kind === 'still' ? 'window as webp' : 'window as jpeg')
@@ -112,13 +124,27 @@ describe('a web page in a session, in the picture', () => {
   })
 
   // A view taken away a moment ago may never answer: the run must not stand.
-  it.each(['still', 'quick'] as const)('gives no picture of itself: the %s picture is the window’s alone', async (kind) => {
+  // Where it has gone, or is hidden, the window's picture is what the screen
+  // shows. Where it is still there, that picture would show an empty pane.
+  it.each(['still', 'quick'] as const)('is still on the screen and gives no picture: the %s picture fails', async (kind) => {
     const w = window_([other(WEB)], BOX)
-    const context = w.page.context
-    w.page.context = () => {
-      const c = context()
-      return { ...c, newCDPSession: async (p: unknown) => (p === w.page ? c.newCDPSession(p) : { send: () => new Promise<{ data: string }>(() => {}) }) }
-    }
+    noPicture(w)
+    const cam = await camera(w.page, null, { otherMs: 30 })
+    await expect(cam[kind]()).rejects.toThrow('the page beside the window gave no picture')
+    expect(w.laid).toEqual([])
+  })
+
+  it('is still on the screen and gives no picture: a frame of a move is left out', async () => {
+    const w = window_([other(WEB)], BOX)
+    noPicture(w)
+    const cam = await camera(w.page, null, { otherMs: 30 })
+    expect(await cam.quick({ frame: true })).toBeNull()
+  })
+
+  it.each([['hidden', 'still'], ['hidden', 'quick'], ['closed', 'still'], ['closed', 'quick']] as const)('gives no picture and is %s meanwhile: the %s picture is the window’s alone', async (what, kind) => {
+    const web = other(WEB)
+    const w = window_([web], BOX)
+    noPicture(w, () => { if (what === 'hidden') web.now.visible = false; else web.now.closed = true })
     const cam = await camera(w.page, null, { otherMs: 30 })
     expect(String(await cam[kind]())).toBe(kind === 'still' ? 'window as webp' : 'window as jpeg')
     expect(w.laid).toEqual([])

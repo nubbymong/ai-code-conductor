@@ -7,7 +7,7 @@
  * No browser and no app: the page is a few functions that answer as told. The
  * run's folders are made in a folder of this test's own.
  */
-import { describe, it, expect, afterEach } from 'vitest'
+import { describe, it, expect, afterEach, vi } from 'vitest'
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync } from 'fs'
 import { tmpdir } from 'os'
 import { isAbsolute, join, relative, resolve } from 'path'
@@ -96,6 +96,32 @@ describe('a step’s pictures', () => {
     await expect(recordWalk({ ...ctx, aside: run.aside }, WALK, run.dir)).rejects.toThrow(/private text/)
     expect(pictures(run.dir)).toEqual([])
     expect(pictures(run.aside)).toEqual([])
+  }, 20000)
+})
+
+// What the camera says of a page beside the window that gives no picture, and
+// what the recording then does (the camera's own rule is in
+// guide-walks-surfaces.test.ts).
+describe('a page beside the window that gives no picture', () => {
+  it('leaves out the frames of a move, and the log counts them', async () => {
+    const said: string[] = []
+    const log = vi.spyOn(console, 'log').mockImplementation((line: unknown) => { said.push(String(line)) })
+    try {
+      const ctx = window_()
+      const picture = await ctx.cam.quick()
+      ctx.cam.quick = (async (how?: { frame?: boolean }) => (how?.frame ? null : picture)) as typeof ctx.cam.quick
+      const recorded = await record(ctx) as unknown as { steps: { acts: { frames: unknown[] }[] }[] }
+      expect(recorded.steps[0].acts[0].frames).toEqual([])
+      expect(said.join('\n')).toMatch(/note: [1-9]\d* frame\(s\) left out: the page beside the window gave no picture/)
+    } finally {
+      log.mockRestore()
+    }
+  }, 20000)
+
+  it('fails a step by its name where a still picture cannot be taken', async () => {
+    const ctx = window_()
+    ctx.cam.still = async () => { throw new Error('the page beside the window gave no picture') }
+    await expect(record(ctx)).rejects.toThrow('WALK FAILED Made up: step 1 "One": the page beside the window gave no picture')
   }, 20000)
 })
 
