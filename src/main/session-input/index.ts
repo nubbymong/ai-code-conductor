@@ -497,7 +497,7 @@ function promptOutcomeWords(result: PromptButtonResult): string {
  * section 4 moved it, unchanged, into the Claude Code package's run screen
  * (providers/claude/run-screen.ts).
  */
-export function submitPrompt(sessionId: string, text: string, mode: PromptButtonMode, onWaiting?: (canTakeBack: boolean) => void, stillWanted?: () => boolean): Promise<PromptButtonResult> {
+export function submitPrompt(sessionId: string, text: string, mode: PromptButtonMode, onWaiting?: (canTakeBack: boolean) => void, stillWanted?: (writing?: boolean) => boolean): Promise<PromptButtonResult> {
   const pressedFor = port().run(sessionId)
   const chars = [...text].length
   const now = Date.now()
@@ -529,7 +529,7 @@ export function submitPrompt(sessionId: string, text: string, mode: PromptButton
       writing = now
       if (said !== undefined) say(!now)
     }
-    return stillWanted()
+    return stillWanted(now)
   })
   lastPromptPress.set(sessionId, press)
   setTimeout(forget, PROMPT_REPEAT_WINDOW_MS)
