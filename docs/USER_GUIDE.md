@@ -1021,8 +1021,8 @@ row per provider:
   [Installing or updating Codex](#installing-or-updating-codex)).
 
 A fresh install's setup begins with **Your assistants**: the ones that are ready
-when you go on from that page are switched on, and the others off. You can
-change this at any time on the Providers card.
+when you go on from that page are switched on, and one the app found not ready
+is switched off. You can change this at any time on the Providers card.
 
 Coming from an earlier version? The app does not ask whether you use Codex.
 Where a saved config or a sign-in here already uses it and you never switched

@@ -1,6 +1,6 @@
 /**
  * 2.1.3-beta.42 (lane MACP41, stage 8, #814): what the public texts about the Machines page's Setup section say (the Feature Guide
- * paragraph Ask Conductor reads, the changelog line, the Feature Guide card's highlight, the lane's fragment). Each says only what the page
+ * paragraph Ask Conductor reads, the changelog line, the lane's fragment). Each says only what the page
  * does, in the page's words. PURE: reads the texts.
  */
 import fs from 'node:fs'
@@ -48,7 +48,6 @@ describe('what is said of Check again', () => {
     'the Feature Guide paragraph': knowledge(),
     'the changelog line': lineWith('src/renderer/changelog.ts', 'A machine you added now says what it is missing'),
     'CHANGELOG.md': lineWith('CHANGELOG.md', 'A machine you added now says what it is missing'),
-    'the guided tour highlight': lineWith('src/renderer/training-steps.ts', '**Setup**, first in the bar'),
     'the fragment': read('CONTEXT.d/2026-12-21-macp41-stage8-setup-rows.md'),
     'the section\'s own comment': read('src/renderer/components/machines/SetupParts.tsx'),
   }

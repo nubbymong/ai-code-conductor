@@ -3,7 +3,7 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { STEP_ENV_KEEP, STEP_START_MS, WARM_UP_COMMAND, WARM_UP_STAY_S, stepStartEnv, timedStart, warmUpLine } from '../../helpers/step-start-env'
+import { STEP_ENV_KEEP, STEP_START_MS, WARM_UP_COMMAND, WARM_UP_STAY_S, stepStartEnv, rowStarts, warmUpLine } from '../../helpers/step-start-env'
 
 const SYSTEM_ROOT = 'C:\\Windows'
 const NODE_FOLDER = 'C:\\tools\\node'
@@ -84,17 +84,40 @@ describe('the environment the step rows give a Windows shell', () => {
   })
 })
 
-describe('the time a step start may take', () => {
-  /** A clock that reads each of `readings` once, in order. */
-  const clock = (...readings: number[]) => { let i = 0; return () => readings[i++] }
+describe('the time the starts of a row may take', () => {
+  /** A row of starts on a stand-in clock, the n-th taking `times[n]` ms, then judged. */
+  const judged = (times: number[], said: string[] = []): void => {
+    let at = 0
+    const starts = rowStarts(STEP_START_MS, () => at, (line) => said.push(line))
+    const got = times.map((ms, n) => starts.start(`powershell: start ${n + 1}`, () => { at += ms; return n }))
+    expect(got, 'each start gives back what it returned').toEqual(times.map((_, n) => n))
+    starts.judge()
+  }
 
-  it('gives back what the start returned when it took less than the limit', () => {
-    expect(timedStart('powershell: a clean command', STEP_START_MS, () => ({ status: 0 }), clock(100, 100 + STEP_START_MS - 1))).toEqual({ status: 0 })
+  it('fails a row in which every start is slow, naming the median and each start and its time', () => {
+    expect(() => judged([17_000, 25_854.4, 35_000, 18_000])).toThrow('the median start took 21927 ms to start and end, the limit is 10000 ms (powershell: start 1 17000 ms, powershell: start 2 25854 ms, powershell: start 3 35000 ms, powershell: start 4 18000 ms)')
+    expect(() => judged([STEP_START_MS, STEP_START_MS, STEP_START_MS, STEP_START_MS])).toThrow(/the median start took 10000 ms/)
   })
 
-  it('fails a start that took the limit or more, naming the start and its time', () => {
-    expect(() => timedStart('powershell: a clean command', STEP_START_MS, () => 0, clock(0, 25_854.4))).toThrow('powershell: a clean command took 25854 ms to start and end, the limit is 10000 ms')
-    expect(() => timedStart('pwsh: exit 4', STEP_START_MS, () => 4, clock(5, 5 + STEP_START_MS))).toThrow(/pwsh: exit 4 took 10000 ms/)
+  it('passes a row in which one start stalled among quick ones', () => {
+    expect(() => judged([430, 14_656, 470, 510])).not.toThrow()
+    expect(() => judged([STEP_START_MS - 1, STEP_START_MS - 1, STEP_START_MS - 1, STEP_START_MS - 1])).not.toThrow()
+  })
+
+  it('prints each start and its time as it ends, then the median', () => {
+    const said: string[] = []
+    judged([430, 14_656, 470, 510], said)
+    expect(said).toEqual([
+      'powershell: start 1 took 430 ms to start and end',
+      'powershell: start 2 took 14656 ms to start and end',
+      'powershell: start 3 took 470 ms to start and end',
+      'powershell: start 4 took 510 ms to start and end',
+      'the median start took 490 ms, the limit is 10000 ms',
+    ])
+  })
+
+  it('never passes a row that timed no start', () => {
+    expect(() => judged([])).toThrow('no start was timed')
   })
 
   it('is a limit of ten seconds or less, never one raised to let a slow start pass', () => {
@@ -124,11 +147,14 @@ describe('the PowerShell rows of the real-shell step test', () => {
   const row = source.slice(source.indexOf("describe(outer === 'powershell'"), source.indexOf('if (HAS_GIT_BASH) describe'))
   const warm = row.slice(row.indexOf('function warmUpWindowsPowerShell'), row.indexOf("it('a clean command"))
 
-  it('start the shell only through timedStart, with the limit of the helper, at every one of the four timed starts', () => {
+  it('start the shell only through the row\'s timer, with the limit of the helper, at every one of the four timed starts, and judge them after the last', () => {
     expect(row.length).toBeGreaterThan(200)
     expect(row.match(/\bquick\(/g)).toHaveLength(4)
     expect(row.match(/\bstart\(outer/g)).toHaveLength(2) // the one inside `quick`, and the warm-up's
-    expect(row).toContain("timedStart(`${outer}: ${what}`, STEP_START_MS,")
+    expect(row).toContain('const starts = rowStarts(STEP_START_MS)')
+    expect(row).toContain("starts.start(`${outer}: ${what}`, () => start(outer, command))")
+    expect(row.match(/\bstarts\.judge\(\)/g)).toHaveLength(1)
+    expect(row.lastIndexOf('quick(')).toBeLessThan(row.indexOf('starts.judge()'))
   })
 
   it('warm Windows PowerShell, and only Windows PowerShell, once before its row, in a named hook that is not timed against the limit of a start', () => {
@@ -136,7 +162,7 @@ describe('the PowerShell rows of the real-shell step test', () => {
     expect(row.match(/\bbeforeAll\(/g)).toHaveLength(1)
     expect(warm).toContain('start(outer, WARM_UP_COMMAND)')
     expect(warm).toContain('console.log(warmUpLine(')
-    expect(warm).not.toContain('timedStart')
+    expect(warm).not.toContain('starts.')
     expect(warm).not.toContain('STEP_START_MS')
   })
 

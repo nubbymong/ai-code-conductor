@@ -184,7 +184,7 @@ describe('the surfaces beside the entry say what the merged beta does', () => {
     // account's details in the right bar, and Escape closes them.
     expect(JSON.stringify(tip.variants)).not.toContain('Several lines can be open at once')
     for (const s of APP_KNOWLEDGE_SECTIONS) expect(s.body, s.id).not.toMatch(/one line is open at a time/i)
-    for (const file of ['src/renderer/training-steps.ts', 'README.md', 'docs/USER_GUIDE.md']) expect(read(file), file).not.toMatch(/one line is open at a time/i)
+    for (const file of ['README.md', 'docs/USER_GUIDE.md']) expect(read(file), file).not.toMatch(/one line is open at a time/i)
     expect(read('docs/USER_GUIDE.md')).not.toContain('Lines open and close on their own')
     expect(read('docs/USER_GUIDE.md')).toContain('Escape closes the details.')
   })
@@ -197,9 +197,6 @@ describe('the surfaces beside the entry say what the merged beta does', () => {
   })
 
   it('every surface that says an update with Save sessions asks nothing says an update from beta.27 or earlier still asks once', () => {
-    // 2.1.3-beta.43 (the tips): the accounts tip says what holds from here on; the pages below keep the older case.
-    const once = 'An update from 2.1.3-beta.27 or earlier still asks, once, as opening the app again does.'
-    expect(read('src/renderer/training-steps.ts')).toContain(`the tab shows the same session again, however long those pages stay open. ${once.slice(0, -1)}',`)
     // GUIDE45: the README names 2.1.2 as the page below does; the tour keeps the older sentence until its own lane.
     expect(read('README.md')).toContain('even a tab you open later. An update from 2.1.2, or 2.1.3-beta.27 or earlier, asks once.')
     expect(flat(section('updates'))).toContain('An update from 2.1.2, or 2.1.3-beta.27 or earlier, asks once as well.')

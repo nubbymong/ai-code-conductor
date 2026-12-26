@@ -224,7 +224,7 @@ export interface AppSettings {
    *  tool groups the server registers. Absent = on (pre-upgrade configs). */
   conductorToolsEnabled?: boolean
   conductorTools?: ConductorToolsSettings
-  /** Codex on/off (onboarding's assistants page, the one-time "Do you use
+  /** Codex on/off (the setup's assistants page, the one-time "Do you use
    *  Codex?" page after an update, the Providers card in Settings, Accounts,
    *  or adding a Codex account). Counts only together with `codexAnswered`
    *  (main ignores it otherwise, and hydrate drops it: migrateCodexAnswer).
@@ -270,8 +270,8 @@ export interface AppSettings {
    *  profiles — there is nothing to pick. */
   resumeAccountMode?: 'ask' | 'auto-last'
   updateChannel: UpdateChannel
-  /** True once the user has explicitly picked an update channel (the
-   *  onboarding Review page, or Settings -> General). A real choice, kept
+  /** True once the user has explicitly picked an update channel (Settings ->
+   *  General). A real choice, kept
    *  either way. Without it the channel follows the build: a saved 'beta'
    *  stays beta, otherwise the running build's own channel
    *  (effectiveUpdateChannel, applied in hydrate and by main's updater).
@@ -738,8 +738,8 @@ export const useSettingsStore = create<SettingsState>((set) => ({
       ...DEFAULT_SETTINGS,
       ...saved,
       // The channel main's updater uses (the saved choice, or
-      // else this build's own channel), so the title bar chip, the footer pill,
-      // Settings and the Review page show it from the first screen. It never
+      // else this build's own channel), so the title bar chip, the footer pill
+      // and Settings show it from the first screen. It never
       // sets updateChannelChosen: only the user's own pick does.
       updateChannel: effectiveUpdateChannel(settings, runningAppVersion()),
       // Deep-merge nested objects so users with older saved configs still pick up

@@ -161,7 +161,6 @@ const ALLOWED: Record<string, Array<[string, string]>> = {
   ],
   'src/renderer/components/github/config/github-feature-meta.tsx': [['Workflow runs, logs', 'a GitHub Actions run\'s logs']],
   'src/renderer/setup/update-words.ts': [['Old terminal logs', 'the recordings older versions made of the terminal\'s bytes, which nothing reads: not the list of conversations']],
-  'src/renderer/training-steps.ts': [['watch logs', 'a user\'s own logs, watched in a side shell'], ['called Logs before 2.1.3', OLD_NAME], ['called Logging before 2.1.3', OLD_NAME]],
   'src/shared/app-knowledge.ts': [
     ['sign-in log', 'an assistant\'s own log file'], ['its session log', 'an assistant\'s own log file'],
     ['called Logging in older versions', OLD_NAME], ['Open logs', MENU],
@@ -226,11 +225,6 @@ describe('no screen, tip or guide calls conversations logs', () => {
     expect(leftOf('Open logs', 'src/renderer/components/ui/menuWords.ts')).toEqual([])
     // Show log went with the Services page's event log (#849): a word the menus no longer have is not excused.
     expect(leftOf('Show log', 'src/renderer/components/ui/menuWords.ts').map((f) => f.word)).toEqual(['log'])
-  })
-
-  it('an allowed phrase excuses the word it contains and no other near it', () => {
-    expect(leftOf('Transcripts (called Logs before 2.1.3) keeps each', 'src/renderer/training-steps.ts')).toEqual([])
-    expect(leftOf('(called Logs before 2.1.3) and Logs keeps each', 'src/renderer/training-steps.ts').map((f) => f.word)).toEqual(['Logs'])
   })
 
   it('every user-read find is the app\'s own log or history, with its reason', () => {

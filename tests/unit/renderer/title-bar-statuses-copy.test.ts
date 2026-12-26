@@ -8,7 +8,6 @@ import { resolve } from 'node:path'
 import { changelog } from '../../../src/renderer/changelog'
 import { APP_KNOWLEDGE_SECTIONS } from '../../../src/shared/app-knowledge'
 import { TIPS_LIBRARY } from '../../../src/renderer/tips-library'
-import { trainingSteps } from '../../../src/renderer/training-steps'
 
 const ROOT = resolve(__dirname, '../../..')
 const flat = (s: string): string => s.replace(/\r\n/g, '\n').replace(/\s+/g, ' ')
@@ -16,7 +15,6 @@ const read = (file: string): string => flat(readFileSync(resolve(ROOT, file), 'u
 const section = (id: string): string => flat(APP_KNOWLEDGE_SECTIONS.find((s) => s.id === id)!.body)
 const tip = (id: string) => TIPS_LIBRARY.find((t) => t.id === id)
 const tipText = (id: string): string => flat(JSON.stringify(tip(id)?.variants ?? {}))
-const card = (id: string): string => flat(JSON.stringify(trainingSteps.find((s) => s.id === id)))
 
 const entry = changelog.find((e) => e.version === '2.1.3-beta.40')!
 const descriptions = (): string => entry.changes.map((c) => flat(c.description)).join('\n')
@@ -110,23 +108,6 @@ describe('the review round of the fold', () => {
     expect(text).toContain('Sentinel\'s count on its logo is in its row of the list')
     // CHANGELOG.md is generated from it, and is in sync (the changelog guard); the sentence is there too.
     expect(read('CHANGELOG.md')).toContain('The list is remembered across restarts, the newest 200')
-  })
-})
-
-describe('the training cards', () => {
-  it('the Settings card and the Sentinel card say where the statuses are', () => {
-    expect(card('settings')).toContain('the **Statuses** button')
-    expect(card('settings')).toContain('Title bar → Statuses')
-    expect(card('sentinel')).toContain('slides out of a folded bar')
-  })
-
-  it('the Settings card names the General row (Title bar statuses: Hidden or Always shown, under Theme)', () => {
-    expect(card('settings')).toContain('theme, **Title bar statuses** (Hidden or Always shown, under Theme), security toggles')
-  })
-
-  it('no card carries a version above the 2.1.1 the others are pinned at (a higher one would raise the training version)', () => {
-    const versions = trainingSteps.map((s) => s.sinceVersion)
-    expect(versions.some((v) => v.includes('beta.40'))).toBe(false)
   })
 })
 

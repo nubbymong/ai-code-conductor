@@ -84,6 +84,12 @@ describe('no remote sessions switch', () => {
     const declared = files.find((f) => f.rel === DECLARED_IN)!
     expect(declared.text.split(DECLARATION).length - 1).toBe(1)
   })
+
+  it('Settings shows no remote sessions switch', () => {
+    const page = readFileSync(resolve(ROOT, 'src/renderer/components/SettingsPage.tsx'), 'utf8')
+    expect(page).not.toContain('data-testid="setting-remote-sessions-helper"')
+    expect(page).not.toContain('remoteSessionsThroughHelper')
+  })
 })
 
 // The cutover's fix round (review MAJOR 1, MINOR 5 and 6): the words a user
@@ -94,7 +100,7 @@ describe('no remote sessions switch', () => {
 // answer), fails here. "A preview" as a maturity label is not the switch's
 // state and is not read here; the history in the changelog is not either.
 describe('no surface a user reads names the switch, or a fallback the cutover took away', () => {
-  const SURFACES = ['src/shared/app-knowledge.ts', 'src/renderer/tips-library.ts', 'src/renderer/training-steps.ts', 'README.md', 'docs/USER_GUIDE.md']
+  const SURFACES = ['src/shared/app-knowledge.ts', 'src/renderer/tips-library.ts', 'README.md', 'docs/USER_GUIDE.md']
   const STALE = [
     'the remote sessions setting off',
     'turn the preview off',
@@ -108,7 +114,7 @@ describe('no surface a user reads names the switch, or a fallback the cutover to
   ]
   const flatText = (rel: string): string => readFileSync(resolve(ROOT, rel), 'utf8').replace(/\\'/g, '\'').replace(/\s+/g, ' ').toLowerCase()
 
-  it('none of the stale lines is in the Feature Guide, the tips, the tour, the README or the user guide', () => {
+  it('none of the stale lines is in the Feature Guide, the tips, the README or the user guide', () => {
     const found: string[] = []
     for (const rel of SURFACES) {
       const text = flatText(rel)

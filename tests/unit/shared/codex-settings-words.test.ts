@@ -8,7 +8,6 @@ import * as fs from 'fs'
 import * as path from 'path'
 import { APP_KNOWLEDGE_SECTIONS } from '../../../src/shared/app-knowledge'
 import { TIPS_LIBRARY } from '../../../src/renderer/tips-library'
-import { trainingSteps } from '../../../src/renderer/training-steps'
 import { changelog } from '../../../src/renderer/changelog'
 import { codexDescriptor } from '../../../src/renderer/providers/codex'
 import { sandboxFor } from '../../../src/main/providers/codex/permissions'
@@ -18,7 +17,6 @@ const root = path.join(__dirname, '../../..')
 const doc = (file: string): string => fs.readFileSync(path.join(root, file), 'utf8').replace(/\s+/g, ' ')
 const body = (id: string): string => APP_KNOWLEDGE_SECTIONS.find((s) => s.id === id)?.body ?? ''
 const tip = (id: string): string => TIPS_LIBRARY.find((t) => t.id === id)?.variants.primary.body ?? ''
-const card = (id: string): string => JSON.stringify(trainingSteps.find((s) => s.id === id) ?? {})
 
 describe('the Feature Guide on your own Codex settings', () => {
   it('says how a key follows your file again, and that a running tab keeps what it has', () => {
@@ -66,7 +64,6 @@ describe('the known issues of this release', () => {
 
   it('a dropped link without Persistent is waited for about 95 seconds, as the release notes say', () => {
     for (const s of APP_KNOWLEDGE_SECTIONS) expect(s.body, s.id).not.toMatch(/(connection|link) (returns|comes back|drops).{0,20}within two minutes/)
-    expect(card('session-options')).not.toContain('within two minutes')
   })
 })
 
@@ -75,7 +72,6 @@ describe('the pages a user reads are true of this release', () => {
     for (const text of [body('remote-sessions'), tip('tip.remote-add-mac'), doc('README.md'), ...TIPS_LIBRARY.map((t) => t.variants.primary.body ?? '')]) {
       expect(text).not.toMatch(/image paste and code reviews are not available/i)
     }
-    expect(card('snap')).toContain('a Linux machine, a Mac or a Windows machine')
   })
 
   it('a Codex session on another machine shows its credits', () => {

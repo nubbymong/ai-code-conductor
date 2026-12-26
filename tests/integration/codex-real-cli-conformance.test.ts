@@ -2281,7 +2281,11 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
     const run = `hold-${key}-1`
     await held(tui, run)
     const door = codexDoorMembers({ has: () => true, submit: (_id, t, o) => submitToCodexComposer(t, readsLate(depsOf(tui), 900), o) })
+    // A text the door takes back waits for the turn's end, and this case ends the turn only once the door has answered:
+    // end it after 45 s, so that neither waits for the other, and record what stood on screen.
+    const guard = setTimeout(() => { record({ case: `(a) ${name} read late: still waiting after 45 s`, rows: lastRows(tui) }); stand!.release(run) }, 45_000)
     const result = await door.prompt('turn', text, { readyWaitMs: 60_000, maxCodePoints: 4_000, enterDelayMs: 0 }, {} as never)
+    clearTimeout(guard)
     record({ case: `(a) ${name} read late`, result, seen: seen(run, text), ...(result.outcome === 'sent' ? {} : { rows: lastRows(tui) }) })
     stand!.release(run)
     const reached = await until(() => carrying(text).length > 0, result.outcome === 'sent' ? 30_000 : 5_000)

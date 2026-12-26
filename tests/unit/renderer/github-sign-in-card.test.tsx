@@ -188,4 +188,3 @@ describe('under React StrictMode, as the app runs in development', () => {
     expect(cancels('flow-strict-gone')).toBe(1)
   })
 })
-

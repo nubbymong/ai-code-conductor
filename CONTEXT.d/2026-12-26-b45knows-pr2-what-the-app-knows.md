@@ -32,43 +32,33 @@ What changed:
   the text picked, as "quit" is its only word that counts.
 
 Tests. A test that pinned a sentence that went was removed or moved to the new
-one; a check of another text or of code inside such a test stayed. Where a removed
-test also held words that still stand, those checks are back under their old
-blocks (30 tests, 88 checks): the 84 sentences were altered at once, then put
-back, and each was noticed. Counted by a run of each changed file as it was beside
-the file as it is: 2,193 tests before, 2,072 after, in 53 files;
-`knowledge-rules.test.ts` adds 93. Files with fewer: app-knowledge 346 to 277;
-the release-copy files of betas 25, 26, 29 to 33, 35 and 36: 28 to 24, 24 to 23,
-26 to 22, 35 to 34, 28 to 27, 36 to 30, 25 to 24, 13 to 10, 14 to 13;
-container-surfaces 27 to 21; codex-settings-words 18 to 13;
+one; a check of another text or of code inside such a test stayed, or is back.
+Where a removed test also held words that still stand, those checks are back
+under their old blocks (44 tests, 108 checks). For the first 88 of them, the 84
+sentences were altered at once, then put back, and each was noticed. The check of
+the merge then found twenty more, in the topics, the user guide, the README and
+two tips; each of those was seen to fail with its sentence altered. Counted by a
+run of each changed file as it was beside the file as it is: 2,193 tests before,
+2,086 after, in 53 files; `knowledge-rules.test.ts` adds 93. Files with fewer:
+app-knowledge 346 to 289; the release-copy files of betas 25, 26, 29, 30, 32,
+33, 35 and 36: 28 to 24, 24 to 23, 26 to 22, 35 to 34, 36 to 31, 25 to 24, 13 to
+10, 14 to 13; container-surfaces 27 to 21; codex-settings-words 18 to 13;
 post-connect-opens-surfaces 8 to 4; electron-44-release-copy 7 to 5;
 post-connect-cli 5 to 4; remote-sudo-surfaces 8 to 6; remote-logind-surfaces 5 to
 3; helper-tab-defects 4 to 2; password-sign-in 4 to 2;
 disconnected-reconnect-copy 6 to 5; macp41-picture-copy 11 to 9;
 macu42-release-copy 6 to 5; macu42-vision-copy 11 to 10.
 
+The counts above are the lane's own. At the merge the old Feature Guide's card
+data (`training-steps.ts`) went, as no screen drew it any more, with the tests
+and checks that only read it; a test that also held another text kept that
+half.
+
 For the merge. These sentences are true of this base and change with other pull
 requests; each is named by how it opens.
 
-- With the one short setup (lane SET45, PR 4):
-  - providers: "It asks for no data or resources folder", "Setup's first step
-    saves two folders", "If either folder is empty", "A fresh install asks Which
-    assistants will you use?", "If Claude Code is not installed, the first setup
-    screen", "That screen also offers Use Codex only", "Choosing Codex during
-    setup".
-  - troubleshooting: "If the app stops during setup", "The page lists the install
-    commands", "On a Mac or Linux, Stop it and continue", "The setup screens where
-    you choose", "These screens and the pages after them", "If you only use
-    Codex", "First setup checks the version", and the words "first-run setup
-    terminal" in "This does not yet cover".
-  - shortcuts: the Title bar statuses page in "The pages that are new after your
-    version", and "the first-run setup shows it" (the Beta mark).
-  - services: "A setup page, Title bar statuses". codex: "Yes turns Codex on and
-    opens the Set up Codex page".
-  - known-issues: "Setup can say a folder could not be saved", and "right after
-    first setup" in the missing status line entry.
-  - first-run: the whole topic is written from that lane's branch; it is true once
-    that is merged. The user guide's first-start part is that lane's.
+- With the one short setup (lane SET45, PR 4): settled by the merge of the two
+  lanes.
 - With what an update shows (SET45, PR 5):
   - updates: "An update asks first", "Before you choose", and from "Every session
     comes back behind one Restoring cover" down to "A notice then names".
@@ -78,13 +68,7 @@ requests; each is named by how it opens.
     now signs in inside the app's own folder" (the 2.1.0 words).
   - machines: "At the first start after an update from 2.1.2". known-issues: "The
     Machines page shown after an update".
-- That setup branch says the Feature Guide hides cards by assistant; at this base
-  the guide has no cards. It is checked in that pull request's review.
 - The tested Codex version is this base's.
-- With the one short setup (SET45, PR 4): the tour (`training-steps.ts`) still
-  words several things as the topics did before. The user guide's and the
-  README's first-start, setup and tour sentences were not read against the topics
-  here.
 
 ADR-009 note: text, tips and tests, two refusal sentences and the word Folder in
 two more. No check, argument or launch line changed. An attacker should try: the

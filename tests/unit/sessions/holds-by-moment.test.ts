@@ -207,7 +207,7 @@ const { rememberSessionName, getRememberedName } = await import('../../../src/ma
 const { effortHeldForTest, _emitForTest: emitEffort } = await import('../../../src/main/effort-tracker')
 const { routeAttentionEvent } = await import('../../../src/main/attention-source')
 const { openWebview, closeWebview, webviewOpenForTest } = await import('../../../src/main/webview-manager')
-const { setKeptTakeOver } = await import('../../../src/main/sessions/kept-launches')
+const { setKeptTakeOver, setKeptTabSignals } = await import('../../../src/main/sessions/kept-launches')
 const { setRemoteHelperDeps } = await import('../../../src/main/remote-helper')
 const { remoteSessionId } = await import('../../../src/main/remote-helper/session')
 const { FakeSsh, result } = await import('../remote-helper/fake-ssh')
@@ -318,7 +318,7 @@ const TABLE: Record<Moment, Array<[point: string, holds: string, why: string]>> 
   M14a: [
     ['served', 'M', 'the served session holds its tool record and no run'],
     ['heard', 'M S B A P N F V', 'what the served session hears is taken with no run'],
-    ['takenOver', 'L M N F V', 'the take-over\'s own kill walks the cleanup by id: what the served session took goes, and the kept session taken over is a run with its own tool record'],
+    ['takenOver', 'L M A N F V', 'the take-over\'s own kill walks the cleanup by id: what the served session took goes, bar what it waits on (the same session goes on), and the kept session taken over is a run with its own tool record'],
   ],
   // The same, then its unserve instead.
   M14b: [
@@ -532,6 +532,8 @@ async function drive(kind: Kind, k: number, moment: Moment): Promise<void> {
       at('unserved')
     } else {
       let kept: StandIn | null = null
+      // As the session helper says it until the take-over (kept-launches.ts keptForItsTab).
+      setKeptTabSignals({ waits: (sessionId: string) => sessionId === id && kept === null, shown: () => {}, closed: () => {} } as never)
       setKeptTakeOver((sessionId, provider) => {
         if (sessionId !== id || provider !== SECOND) return null
         kept = h.make('kept-agent', [])
@@ -539,6 +541,9 @@ async function drive(kind: Kind, k: number, moment: Moment): Promise<void> {
       })
       await kind.start(id)
       expect(kept, 'the shown tab took the kept session over').not.toBeNull()
+      // The kill left the kept session's status file, and the take-over reads it and takes it away off the main thread
+      // (status-file.ts showKeptStatus): waited for, so the point reads the same on every system.
+      await vi.waitFor(() => expect(fs.existsSync(statusFile(id))).toBe(false))
       at('takenOver')
     }
     check()
@@ -653,6 +658,7 @@ function endAll(): void {
   h.failAfterStart.clear()
   h.mcpPort = 0
   setKeptTakeOver(null)
+  setKeptTabSignals(null)
   vi.clearAllTimers()
   vi.useRealTimers()
   h.osPlatform = null

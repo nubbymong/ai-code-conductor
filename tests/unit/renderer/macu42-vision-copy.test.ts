@@ -6,7 +6,7 @@
 //     workaround as the code does it (2.1.3-beta.42 review: after Stop browser a vision call starts nothing until
 //     Start browser, and a browser started with Start browser stays until it is stopped);
 //   - the Feature Guide's services and tools cards, and the known issue for a Mac with the workaround it gives;
-//   - the tip, the README, the user guide and the training step;
+//   - the tip, the README and the user guide;
 //   - the running log's fragment: its measured table, and nothing private in it.
 // The Mac reading is the hosted macOS runner's only (scripts/ci/vision-browser-probe.mjs); the copy says that.
 import { describe, it, expect } from 'vitest'
@@ -80,7 +80,7 @@ describe('the Feature Guide and the known issues', () => {
 })
 
 describe('the other surfaces', () => {
-  it('the tip, the README, the user guide and the training step say it the same way', () => {
+  it('the tip, the README and the user guide say it the same way', () => {
     const tip = TIPS_LIBRARY.find((t) => t.id === 'tip.vision-system')!.variants.primary.body
     expect(tip).toContain('at the first use and closes it 15 minutes after the last one, once no session with a page in it is working')
     const readme = read('README.md')
@@ -90,7 +90,6 @@ describe('the other surfaces', () => {
     expect(guide).toContain('reads *Idle* until an agent first uses a vision tool')
     expect(guide).toContain('ends 15 minutes after the last vision call, once no session that holds a page in it is working; while it starts the row draws a moving line')
     expect(guide).toContain('A browser you started with Start stays until Stop, until Vision or Agent tools go off, or until the app quits')
-    expect(read('src/renderer/training-steps.ts')).not.toContain(OLD_WORDS)
   })
 })
 

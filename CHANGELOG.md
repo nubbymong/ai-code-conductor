@@ -43,6 +43,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A Codex account with no session open is read again in the background with newer Codex versions too.
 - /resume from a command button is no longer said to be not sent when Codex has opened its list of conversations.
 - Ask Conductor also says when a limit is over for an account with no session open, where the app has its last reading.
+- A session you restart no longer reads as ended while it is running, with the old "Process exited" line above its new screen (#908).
+- After an app update, a session that finished its turn or asked you something while the app was updating still shows that it needs you (#906).
+- Remove on a Left running card whose saved config now points elsewhere ends a session the session helper keeps on the machine it was left on, not only the card.
 
 ## [2.1.3-beta.44] - 2026-12-26
 

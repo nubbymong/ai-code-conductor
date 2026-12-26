@@ -26,7 +26,6 @@ import { resolve } from 'node:path'
 import { changelog } from '../../../src/renderer/changelog'
 import { APP_KNOWLEDGE_SECTIONS } from '../../../src/shared/app-knowledge'
 import { TIPS_LIBRARY } from '../../../src/renderer/tips-library'
-import { trainingSteps } from '../../../src/renderer/training-steps'
 import { CLAUDE_ALLOWED, CLAUDE_ARG_TABLE, claudeExtraArgsProblem } from '../../../src/shared/extra-args'
 import { claudeExtraArgsMarks, extraArgsMark, LEFT_OUT_LEAD } from '../../../src/shared/extra-args-marks'
 import { readClaudeScreenWhy } from '../../../src/shared/claude-screen'
@@ -38,7 +37,6 @@ const read = (file: string): string => flat(readFileSync(resolve(ROOT, file), 'u
 const section = (id: string): string => flat(APP_KNOWLEDGE_SECTIONS.find((s) => s.id === id)!.body)
 const knowledge = APP_KNOWLEDGE_SECTIONS.map((s) => flat(s.body)).join('\n')
 const tipBody = (id: string): string => flat(TIPS_LIBRARY.find((t) => t.id === id)!.variants.primary.body)
-const card = (id: string): string => flat(JSON.stringify(trainingSteps.find((s) => s.id === id)!))
 
 const entry = changelog.find((e) => e.version === '2.1.3-beta.31')!
 const previous = changelog.find((e) => e.version === '2.1.3-beta.30')!
@@ -288,9 +286,13 @@ describe('the Feature Guide says what beta.31 changed', () => {
   it('still said: Announce, the neutral row, the pills, line breaks, reordering and drive paths', () => {
     expect(section('shortcuts')).toContain('press Alt+Up or Alt+Down to move the one with the focus up or down a place.')
   })
+
+  it('still said: a session\'s Permissions pill is on its status strip', () => {
+    expect(section('sessions')).toContain('session\'s Permissions pill is on its status strip, beside the Model and Effort every session has there, not on the command bar.')
+  })
 })
 
-describe('the tips, the cards, the user guide and README', () => {
+describe('the tips, the user guide and README', () => {
   it('new tips for Announce, saved views, throwaway accounts, reordering, drive paths and the account question', () => {
     expect(tipBody('tip.announce')).toContain('**Send announcement to**')
     expect(tipBody('tip.accounts-saved-views')).toContain('**New view**')
@@ -347,27 +349,6 @@ describe('the tips, the cards, the user guide and README', () => {
     expect(claudeExtraArgsProblem('--print')).toContain('in a Terminal only tab')
     for (const v of ['--setting-sources=project', '--restricted']) expect(claudeExtraArgsProblem(v), v).toContain('the settings file the app gives every session carries your user settings')
     expect(`${p.shortText}\n${p.title}\n${p.body}\n${p.focusHint}`).toMatch(/^[\x20-\x7e\n]*$/)
-  })
-
-  it('the Accounts, Multiple Accounts, Tips and Machines cards', () => {
-    // 2.1.3-beta.32 (lane L10): accounts are in the order of their week
-    expect(card('accounts')).toContain('**Available** (free to start on)')
-    expect(card('accounts')).not.toContain('Most room now')
-    // 2.1.3-beta.32 (lane L10): the Accounts page shows one card per account
-    expect(card('multi-account')).toContain('shows every account as a card')
-    expect(card('tips')).toContain('**Announce**')
-    expect(card('tips')).toContain('Alt+Up / Alt+Down')
-    expect(card('machines')).toContain('**Carry conversation** or start a **New conversation**')
-  })
-
-  it('the cards show no superseded screen: the tips card names the cropped shell shot', () => {
-    // Fix round 1: v2-shell-hero.jpg showed the command row before Announce,
-    // the rail before Machines and Accounts moved, and a 2.1.1-beta.2 footer;
-    // it is cropped to the tabs, the session header and the terminal.
-    // step-tips.jpg showed the retired Settings tab and an older shortcut
-    // list, so the tips card takes the cropped shot until a recapture.
-    expect(trainingSteps.find((s) => s.id === 'tips')!.screenshotFilename).toBe('v2-shell-hero.jpg')
-    expect(trainingSteps.filter((s) => s.screenshotFilename.startsWith('step-tips'))).toEqual([])
   })
 
   it('the user guide and README', () => {
