@@ -37,7 +37,7 @@ export function OnboardingShell({
   // The pages cover the whole window, so Tab stays on them (contain-focus.ts):
   // it used to walk out to the title bar and sidebar hidden underneath. Not
   // while stepped aside: the terminal the page opened is the user's then.
-  // The one-time Codex pages are drawn in this shell too.
+  // The one-time pages are drawn in this shell too.
   const rootRef = useRef<HTMLDivElement>(null)
   useContainFocus(rootRef, !hidden)
   return (

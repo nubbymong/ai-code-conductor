@@ -1,5 +1,5 @@
 // Keyboard focus for the surfaces that cover the whole window: the onboarding
-// pages and the one-time Codex pages, which are drawn in the same onboarding
+// pages and the one-time pages, which are drawn in the same onboarding
 // shell (OnboardingShell). While one is
 // showing, Tab and Shift+Tab stay inside it: without this they walked out to
 // the title bar and sidebar hidden underneath (VM audit, 2026-09-25). The app
@@ -102,7 +102,7 @@ export interface ContainFocusOptions {
  * kind gives way to a trap on a surface drawn inside it (innerTrapOpen: the
  * GitHub sign-in card on the setup step). It listens
  * in the bubble phase, so a page's own key guard (capture phase: the one-time
- * Codex pages take Escape there) still comes first, and a key a control has
+ * pages take Escape there) still comes first, and a key a control has
  * already handled (defaultPrevented) is left alone.
  */
 export function useContainFocus(ref: RefObject<HTMLElement | null>, active: boolean, options: ContainFocusOptions = {}): void {
