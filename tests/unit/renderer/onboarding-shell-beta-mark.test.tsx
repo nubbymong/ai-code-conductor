@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 /**
- * The first-run walkthrough covers the whole window, the
+ * The first-run setup covers the whole window, the
  * title bar and the footer included, so the Beta chip and pill
  * put on screen from the first page were in the page but hidden behind
- * it. The walkthrough's own top bar (OnboardingShell), which stands in for the
+ * it. The setup's own top bar (OnboardingShell), which stands in for the
  * title bar, showed only the logo and the app name, so a fresh beta install
- * showed no Beta mark a user could see until the walkthrough ended.
+ * showed no Beta mark a user could see until setup ended.
  *
  * The shell now carries the title bar's chip: the same component, under the
  * same rule. It shows while the update channel in effect is beta (the
@@ -60,7 +60,7 @@ afterEach(() => {
   delete (globalThis as any).__APP_VERSION__
 })
 
-/** Start the app as `version` with `saved` in the settings file, and paint a walkthrough page. */
+/** Start the app as `version` with `saved` in the settings file, and paint a setup page. */
 async function startWalkthrough(version: string, saved: Record<string, unknown>): Promise<void> {
   ;(globalThis as any).__APP_VERSION__ = version
   useSettingsStore.getState().hydrate(saved as never)
@@ -76,7 +76,7 @@ async function pick(channel: 'beta' | 'stable'): Promise<void> {
   })
 }
 
-/** The walkthrough top bar's chip text ("Beta" or "RC"), or null when there is none. */
+/** The setup top bar's chip text ("Beta" or "RC"), or null when there is none. */
 function shellChip(): string | null {
   const bar = container.querySelector('.ob-root .top')!
   const chip = [...bar.querySelectorAll('span')].find((s) => s.textContent === 'Beta' || s.textContent === 'RC')
@@ -132,7 +132,7 @@ describe('the walkthrough shows the Beta mark from its first page', () => {
     const inTitle = container.querySelector('[data-testid="title"] [data-testid="prerelease-chip"]') as HTMLElement | null
     expect(inShell?.textContent).toBe('RC')
     expect(inTitle?.textContent).toBe('RC')
-    // The title bar adds only its left margin; the walkthrough bar spaces its items itself.
+    // The title bar adds only its left margin; the setup bar spaces its items itself.
     expect(inTitle!.className).toBe(`${inShell!.className} ml-2`)
     expect(inShell!.getAttribute('style')).toBe(inTitle!.getAttribute('style'))
   })

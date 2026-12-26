@@ -1,5 +1,9 @@
 # Hello Codex: the Codex introduction (WP2, commit 6 renderer)
 
+RETIRED in 2.1.3-beta.45: the introduction and its replay left the app (no tour,
+showcase or introduction opens by itself any more). This file is kept as the
+record of what was built; the files and tests it names are gone.
+
 Status: BUILT in WP2 commit 6f, with the review round 1 fixes. The owner
 approved the mockup on the Agent Canvas (`.ccc-canvas/hello-codex.html`, v1,
 2026-09-24) as drawn, then approved two changes on the commit 6 canvas

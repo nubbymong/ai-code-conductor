@@ -20,7 +20,6 @@ import os from 'os'
 import { execFileSync } from 'child_process'
 import { browserProcesses, endVisionLeftovers, lineKeeper, taskkillTree, visionLineKeeper, visionStarts } from './vision-leftover'
 import { emptyGitHubConfig } from '../../../src/shared/github-constants'
-import { currentTrainingVersion } from '../../../src/renderer/training-steps'
 import { STEPS, ONBOARDING_VERSION } from '../../../src/renderer/onboarding/steps'
 import { isolatedLaunchEnv } from './isolated-env'
 import { closeBootSurfaces } from './boot-surfaces'
@@ -200,7 +199,7 @@ export function seedCleanConfig(dataDir: string): void {
   // version, not the changelog: the changelog head is AHEAD of the running
   // version on any build between two releases, which would read as an upgrade,
   // open the harness in what's-new-only mode, and block every test behind a
-  // full-screen page. lastTrainingVersion suppresses the first-run tour.
+  // full-screen page.
   const appVersion = JSON.parse(
     fs.readFileSync(path.resolve(__dirname, '../../../package.json'), 'utf-8'),
   ).version as string
@@ -210,7 +209,6 @@ export function seedCleanConfig(dataDir: string): void {
       {
         setupVersion: appVersion,
         lastSeenVersion: appVersion,
-        lastTrainingVersion: currentTrainingVersion(),
         hasCreatedFirstConfig: true,
         accountGateDecided: true,
         // The v2 onboarding harness (bootGates priority 1.5) outranks every gate
@@ -227,9 +225,8 @@ export function seedCleanConfig(dataDir: string): void {
       2,
     ),
   )
-  // Suppress the GitHub first-run onboarding modal (the last boot gate):
-  // seenOnboardingVersion='permanent', with authProfiles empty so the
-  // "No auth profiles yet" empty-state still surfaces.
+  // A GitHub config with authProfiles empty, so the "No auth profiles yet"
+  // empty-state surfaces.
   fs.writeFileSync(
     path.join(config, 'github-config.json'),
     JSON.stringify({ ...emptyGitHubConfig(), seenOnboardingVersion: 'permanent' }, null, 2),

@@ -80,18 +80,10 @@ function unionMembers(file: string, name: string): string[] {
   })
   return out
 }
-/** The ids written on the tour's steps (the STEPS array of GuidedTour.tsx). */
+/** The tour's steps. The tour went in SET45, so there are none; the list, its
+ *  ceiling and the elements' `tour` field leave with the guide's next pass. */
 export function tourSteps(): Array<{ id: string; title: string }> {
-  const out: Array<{ id: string; title: string }> = []
-  walk(parseSource(readFile('src/renderer/components/GuidedTour.tsx')!, 'GuidedTour.tsx'), (n: N) => {
-    if (n.type === 'VariableDeclarator' && n.id.name === 'STEPS' && n.init?.type === 'ArrayExpression') {
-      for (const step of n.init.elements) {
-        const prop = (name: string) => step.properties.find((p: N) => p.key.name === name)?.value.value as string
-        out.push({ id: prop('id'), title: prop('title') })
-      }
-    }
-  })
-  return out
+  return []
 }
 
 export function loadWorld(): World {

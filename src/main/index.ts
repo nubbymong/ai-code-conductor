@@ -73,7 +73,7 @@ import { registerSetupHandlers, getResourcesDirectory, getDataDirectory, killCli
 // Direct from data-paths, not the handlers barrel: this runs at module scope
 // before app-ready, so it must not pull the IPC registration side of that module
 // in ahead of time.
-import { devSessionDataDir, onResourcesDirectoryChanged, dataFoldersUnreadable } from './data-paths'
+import { devSessionDataDir, onResourcesDirectoryChanged, dataFoldersUnreadable, savedFoldersNotUsed } from './data-paths'
 import { fullLocalAppData } from './dev-data-root'
 import { ensureHelpWorkspace } from './help-workspace'
 import { registerScreenshotHandlers } from './ipc/screenshot-handlers'
@@ -128,6 +128,7 @@ import { endLeftoverConsoleHostsAtStart } from './console-host-leftovers'
 import { createServiceRegistry, createServiceStateLog, createServicesPublisher } from './services/service-registry'
 import { PtyIntegrityMonitor, setPtyIntegrityMonitor, getPtyIntegrityMonitor } from './services/pty-integrity-monitor'
 import { registerProviderAccountsHandlers } from './ipc/provider-accounts-handlers'
+import { registerFirstSetupHandlers } from './ipc/first-setup-handlers'
 import { registerProgramUpdateHandlers } from './ipc/program-update-handlers'
 import { registerCodexReviewHandlers } from './ipc/codex-review-handlers'
 import { registerExeHandlers, stopAllCapturedRuns } from './ipc/exe-handlers'
@@ -206,6 +207,10 @@ import { trackIpcCalls, watchIpcMessages } from './ipc-call-tracking'
 import { logNamesChanged, setLogNames } from './log-facts'
 import { accountAliasesOf } from './remote-helper/host-accounts'
 import { canonicaliseEmail } from '../shared/account-chip-color'
+import { APP_NAME } from '../shared/app-name'
+import { startFolderLine } from './first-setup-folder'
+import { finishWaitingFolderMove, folderMoveWaiting } from './first-setup-move'
+import { stopAssistantRun, runSignInTerminal, stopSignInTerminals } from './assistant-run'
 
 // Install global error handlers that log to file
 installGlobalErrorHandlers()
@@ -599,7 +604,7 @@ function createWindow(): void {
   // unmistakable next to a running prod window. Guard page-title-updated so the
   // renderer's <title> can't overwrite it. No-op in prod.
   if (!app.isPackaged) {
-    const devTitle = 'AI Code Conductor — DEV'
+    const devTitle = `${APP_NAME} — DEV`
     mainWindow.on('page-title-updated', (e) => { e.preventDefault(); mainWindow?.setTitle(devTitle) })
     mainWindow.setTitle(devTitle)
   }
@@ -646,17 +651,24 @@ if (!gotTheLock) {
   // #872: the spelling check fetches no dictionary, in any session (spell-check.ts).
   app.on('session-created', (made) => keepSpellCheckLocal(made))
 
-  app.whenReady().then(() => {
+  // 2.1.3-beta.45: a data folder the setup chose is moved to now, before anything opens a file. With none waiting,
+  // nothing of it runs. A move this start cannot go on from answers the short error it stops with.
+  let movingFolder = folderMoveWaiting()
+  const folderMoved = (movingFolder ? finishWaitingFolderMove() : Promise.resolve(null))
+    .catch((err) => { logError('[first-setup] the waiting folder move failed:', err); return null })
+    // A start that stops makes no window either.
+    .then((stop) => { movingFolder = stop !== null; return stop })
+  void folderMoved.then((folderStop) => app.whenReady().then(() => {
     // 2.1.3-beta.36: the data and resources folders, before anything reads or
     // writes them. When the Windows registry did not answer for either, on a
     // second and longer try too (registry.ts readRegistry), the start stops
     // here with a short error: read as "not set", the data folder would show
     // first-run setup over the user's data, and the resources folder would
     // put CONFIG in another folder. No window has been made yet.
-    const foldersUnreadable = dataFoldersUnreadable()
+    const foldersUnreadable = dataFoldersUnreadable() ?? folderStop
     if (foldersUnreadable) {
       logError(`[main] ${foldersUnreadable}`)
-      dialog.showErrorBox('AI Code Conductor cannot start', foldersUnreadable)
+      dialog.showErrorBox(`${APP_NAME} cannot start`, foldersUnreadable)
       app.exit(1)
       return
     }
@@ -703,6 +715,14 @@ if (!gotTheLock) {
     // hard-exit teardown (hard-exit.ts) runs before the exit, as on an update.
     // The normal quit ends the file threads and writes the usage saves that wait for one (quitTeardown);
     // an update install and SIGTERM skip it, so they run the same two steps last (FRZ40 review round).
+    // An installer or a first sign-in the setup left running ends here too: the terminals first, then a sign-in run
+    // inside the app, then at once the kills that are still choosing what to end.
+    onHardExit(() => {
+      try { stopAssistantRun(true) } catch { /* none running */ }
+      try { stopSignInTerminals(true) } catch { /* none running */ }
+      try { getAccountsService()?.stopFirstSignIns() } catch { /* no accounts service */ }
+      try { flushPendingProviderCliKills() } catch { /* nothing pending */ }
+    })
     onHardExit(() => {
       try { shutdownFileThreads() } catch { /* never started */ }
       try { flushConfigSavesAtQuit() } catch { /* best-effort */ }
@@ -730,7 +750,7 @@ if (!gotTheLock) {
       composeProviders()
     } catch (err) {
       console.error('[main] composeProviders failed:', err)
-      dialog.showErrorBox('AI Code Conductor cannot start', `Provider registration failed:\n\n${String(err)}`)
+      dialog.showErrorBox(`${APP_NAME} cannot start`, `Provider registration failed:\n\n${String(err)}`)
       app.exit(1)
       return
     }
@@ -765,6 +785,8 @@ if (!gotTheLock) {
         // or archived through the accounts service either (the sessions-only
         // check the profile handlers' Make inactive makes).
         legacyRecordInUse: (id, legacyId) => id === 'claude' && sessionsOnProfile(legacyId).length > 0,
+        // An assistant's own first sign-in runs in a terminal main owns (assistant-run.ts).
+        signInTerminal: (providerId, command, opts) => runSignInTerminal(command, providerId, opts),
       })
       getAccountsService()?.subscribe(logNamesChanged)
       // #849: a sign-in and a sign-out are marks of the app log's minute line.
@@ -1008,6 +1030,13 @@ if (!gotTheLock) {
       closeSplashWindow()
       throw err
     }
+    // A saved folder this start could not use: said once, with the folder used instead.
+    const folderLine = startFolderLine(savedFoldersNotUsed())
+    if (folderLine) {
+      mainWindow?.once('ready-to-show', () => {
+        if (mainWindow) void dialog.showMessageBox(mainWindow, { type: 'none', title: APP_NAME, message: folderLine }).catch(() => {})
+      })
+    }
 
     const getWindow = () => mainWindow
     registerPtyHandlers(getWindow)
@@ -1114,7 +1143,7 @@ if (!gotTheLock) {
     // carries an x64 app and an arm64 app, so the app says which build it is
     // and the architecture it runs as. The release install job reads this
     // line from app.log on the Windows on Arm runner, and a field log shows it.
-    try { logInfo(`[boot] AI Code Conductor ${app.getVersion()} running as ${process.platform}-${process.arch}`) } catch { /* start-up goes on */ }
+    try { logInfo(`[boot] ${APP_NAME} ${app.getVersion()} running as ${process.platform}-${process.arch}`) } catch { /* start-up goes on */ }
     registerAccountProfilesHandlers(getWindow)
     // 2.1.3-beta.31 (#534): the Accounts dashboard's channels.
     registerAccountsHandlers(getWindow)
@@ -1169,6 +1198,8 @@ if (!gotTheLock) {
     holdVisionOffForDevRun(process.env, app.isPackaged)
     registerVisionHandlers(getWindow)
     registerProviderAccountsHandlers(getWindow, getAccountsService)
+    // The one short setup: a chosen data folder is moved to at the next start, so the app ends and starts again.
+    registerFirstSetupHandlers({ getWindow, getService: getAccountsService, restart: () => { askRelaunch(); app.quit() } })
     // 2.1.3-beta.34 (Restart session v2): the harnesses' update readings and a restart's install step.
     registerProgramUpdateHandlers(getWindow, getAccountsService)
     registerCodexReviewHandlers()
@@ -1904,11 +1935,11 @@ if (!gotTheLock) {
     logError('[boot] startup failed -- the app may be partially initialised:', err)
     try {
       dialog.showErrorBox(
-        'AI Code Conductor failed to start cleanly',
+        `${APP_NAME} failed to start cleanly`,
         `Startup hit an error and some features may not work. Please restart the app.\n\n${err instanceof Error ? (err.stack ?? err.message) : String(err)}`,
       )
     } catch { /* dialog unavailable (very early failure) */ }
-  })
+  }))
 
   // rc.14 review F2: on macOS, Cmd+Q emits before-quit
   // BEFORE any window close, so this body used to run -- every PTY, MCP,
@@ -1955,6 +1986,11 @@ try { getWatchdogManager()?.disposeAll() } catch { /* never init */ }
     // Kill any GUI-subsystem tool still being captured (#379). Its stdio is
     // piped to us, so leaving it running orphans a process nobody can see.
     try { stopAllCapturedRuns() } catch { /* never started */ }
+    // An installer or a first sign-in the setup left running is ended at once,
+    // its whole tree with it. The terminals first, so the force is not late.
+    try { stopAssistantRun(true) } catch { /* none running */ }
+    try { stopSignInTerminals(true) } catch { /* none running */ }
+    try { getAccountsService()?.stopFirstSignIns() } catch { /* no accounts service */ }
     // Usage track MP8: a fresh usage read under way is stopped first, so the
     // flush below kills its helper too, and none starts again.
     try { getAccountsService()?.stopUsageReads() } catch { /* no accounts service */ }
@@ -2031,7 +2067,7 @@ try { getWatchdogManager()?.disposeAll() } catch { /* never init */ }
 
   // On macOS, re-create the window when the dock icon is clicked and no windows exist
   app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) {
+    if (!movingFolder && BrowserWindow.getAllWindows().length === 0) {
       createWindow()
     }
   })

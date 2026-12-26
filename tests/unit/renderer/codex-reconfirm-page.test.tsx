@@ -63,7 +63,6 @@ const { CodexReconfirmPage, NO_NEEDS_CLAUDE } = await import('../../../src/rende
 const { AddProviderAccountDialog } = await import('../../../src/renderer/components/settings/accounts/AddProviderAccountDialog')
 const { useSettingsStore, DEFAULT_SETTINGS } = await import('../../../src/renderer/stores/settingsStore')
 const { useProviderAccountsStore } = await import('../../../src/renderer/stores/providerAccountsStore')
-const { codexSetUp } = await import('../../../src/renderer/onboarding/hello-codex')
 const { default: APP_SOURCE } = await import('../../../src/renderer/App.tsx?raw')
 
 let container: HTMLDivElement
@@ -307,25 +306,6 @@ describe('adding a Codex account is a yes (E), and never adopts', () => {
     expect(pa.setEnabled).not.toHaveBeenCalled()
     expect(updateSpy).not.toHaveBeenCalled()
     expect(pa.beginSetup).toHaveBeenCalledWith({ providerId: 'codex', method: 'browser' })
-  })
-})
-
-describe('Hello Codex after the answer (F)', () => {
-  const managed = { id: 'acc-work', providerId: 'codex' as const, identityId: 'id-work', lifecycle: 'active' as const, isProviderDefault: true, isReviewerDefault: false, authMethod: 'browser' as const, lastKnownAuthState: 'signed-in' as const, operationalState: 'ready' as const, identityAssurance: 'user-asserted' as const, realmLifecycle: 'active' as const, external: false, unverified: false, legacyLinked: false, runningSessions: 0, runningReviews: 0, consumers: 0 }
-  const external = { ...managed, id: 'acc-local', external: true, unverified: true, authMethod: 'external' as const, identityAssurance: 'realm-only' as const }
-  const withCodex = (preference: 'on' | 'undecided' | 'off', accounts: typeof managed[]) => snapshot({
-    providers: [provider({ providerId: 'claude', displayName: 'Claude Code' }), provider({ providerId: 'codex', displayName: 'Codex', preference, enabled: preference !== 'off' })],
-    accounts: [claudeMain, ...accounts],
-  })
-
-  it('after Yes (on) and a signed-in account added in the app: set up, so the introduction is due', () => {
-    expect(codexSetUp(withCodex('on', [managed]))).toBe(true)
-  })
-  it('unanswered, even with such an account: not set up', () => {
-    expect(codexSetUp(withCodex('undecided', [managed]))).toBe(false)
-  })
-  it('only the sign-in already on this computer: still excluded', () => {
-    expect(codexSetUp(withCodex('on', [external]))).toBe(false)
   })
 })
 

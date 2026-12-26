@@ -54,9 +54,9 @@
 //     `claude auth status` (a direct claude.exe on Windows only). For their
 //     other paths, the same call sets the quit hold (quit-hold.ts), which
 //     each of the four reads in the same step as its own start. No other
-//     start is held. And only the before-quit teardown sets either
-//     (flushFirstStartWarmups, through flushPendingProviderCliKills): the
-//     exit that installs an update and SIGTERM end the app without it.
+//     start is held. The before-quit teardown sets both, and so does the step
+//     the exit that installs an update and SIGTERM run (index.ts), each
+//     through flushPendingProviderCliKills (flushFirstStartWarmups).
 import { Worker } from 'node:worker_threads'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -407,9 +407,9 @@ export function warmFirstStart(program: string, env: FirstStartEnvSource): Promi
   return warmup().warm(program, env)
 }
 
-/** At the app's before-quit teardown (index.ts, through
- *  flushPendingProviderCliKills; the exit that installs an update and SIGTERM
- *  do not call it): a warm-up's program still running is ended, and from
+/** At the app's before-quit teardown, and at the exit that installs an update
+ *  and SIGTERM (index.ts, through flushPendingProviderCliKills): a warm-up's
+ *  program still running is ended, and from
  *  then on no warm-up starts and no caller of warmFirstStart is answered,
  *  also when none was asked for before the quit. The quit hold
  *  (quit-hold.ts) is set at the same moment, for the four starts that ask

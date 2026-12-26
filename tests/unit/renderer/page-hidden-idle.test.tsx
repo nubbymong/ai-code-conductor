@@ -124,7 +124,7 @@ const closedPages: string[] = []
 let navigated = 0
 const ACTIONS: PageActions = {
   onNavigateToSessions: () => { navigated++ }, onClosePage: (p) => { closedPages.push(p) }, onOpenTokenomics: noop, onOpenMachine: noop, onJumpToSession: noop,
-  onLogsSessionConsumed: noop, onUpdateRequested: noop, onGuideCardShown: noop, onStartTour: noop,
+  onLogsSessionConsumed: noop, onUpdateRequested: noop, onGuideCardShown: noop,
 }
 const BODY: Omit<PageBodyProps, 'page' | 'shown'> = { actions: ACTIONS, logsSession: null, settingsTab: null, updateBusy: false, machineFocus: undefined, guideCard: null }
 /** The page body, as App renders it. */

@@ -54,8 +54,8 @@ export const dialogSegStyle = (selected: boolean, disabled?: boolean): React.CSS
  * (ResumeWindow, RestoringCover) and the crash page (ErrorBoundary.tsx).
  * Closing the window can be asked for from anywhere,
  * including from under the surfaces that cover the whole window: the
- * onboarding pages (`.ob-root`, z-index 100), the dialogs opened over them
- * (z-[110]) and the introduction's takeover and replay (z-50). A close dialog
+ * onboarding pages (`.ob-root`, z-index 100) and the dialogs opened over them
+ * (z-[110]). A close dialog
  * painted underneath one of those was invisible and still held the focus, so
  * a blind Enter saved the sessions and quit (VM audit 2026-09-25). Nothing
  * else in the app's HTML paints above this layer, and the native panes (the

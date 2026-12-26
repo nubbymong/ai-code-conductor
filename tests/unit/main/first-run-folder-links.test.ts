@@ -9,7 +9,7 @@ import { existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, r
 import * as fsp from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
-import { moveFirstRunFolder, type FirstRunMovePorts } from '../../../src/main/first-run-folder'
+import { moveFirstRunFolder, newFolderRefusal, type FirstRunMovePorts } from '../../../src/main/first-run-folder'
 import { _setRootsForTest, mirrorsHomeEntry, setupProfileLinks, SHARED_DIR_NAMES } from '../../../src/main/account-profiles'
 import { composeProviders } from '../../../src/main/providers/compose'
 import { CODEX_THROWAWAY } from '../../../src/main/providers/codex/realm-paths'
@@ -167,6 +167,18 @@ describe('second names inside the data folder', () => {
     linkSync(join(w.from, 'config', 'settings.json'), join(w.from, 'config', 'again.json'))
     expect(await w.move()).toEqual({ moved: true, left: [] })
     expect(readFileSync(join(w.to, 'config', 'again.json'), 'utf8')).toBe('{}')
+  })
+})
+
+describe('a folder chosen for the next start', () => {
+  it('that is a link to another folder is refused as it is chosen', async () => {
+    const w = world()
+    const behind = `${w.to}-behind`
+    mkdirSync(behind)
+    symlinkSync(behind, w.to, 'junction')
+    expect(await newFolderRefusal(w.from, w.to, () => null)).toBe('folder-refused')
+    expect(readdirSync(behind)).toEqual([])
+    unlinkSync(w.to)
   })
 })
 

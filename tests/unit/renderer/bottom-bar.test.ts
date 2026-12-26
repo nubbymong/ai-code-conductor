@@ -454,6 +454,7 @@ describe('BottomBar: Claude Code installed in Anthropic\'s folder, off PATH', ()
   }
   const commandsShown = () => !!(byTest('bottombar-recipes-install') || byTest('bottombar-cli-npm-install-command'))
   const looksShown = () => !!byTest('bottombar-cli-looks')
+  const helpHeading = () => document.getElementById('bottombar-cli-help-title')?.textContent
   const buttonTexts = () => [...byTest('bottombar-cli-help')!.querySelectorAll('button')].map((b) => b.textContent)
 
   for (const [what, hint, recipes, notice] of [
@@ -468,6 +469,13 @@ describe('BottomBar: Claude Code installed in Anthropic\'s folder, off PATH', ()
       try {
         expect(await checkAgainIn(hint, recipes)).toBe(true)
         expect(byTest(notice)).not.toBeNull()
+        // The heading says what the notice says, in either theme.
+        for (const theme of ['dark', 'light']) {
+          document.documentElement.setAttribute('data-theme', theme)
+          expect(helpHeading(), theme).toBe('Claude Code needs one more step')
+        }
+        document.documentElement.removeAttribute('data-theme')
+        expect(byTest('bottombar-cli-help')!.textContent).not.toContain('Not Found')
         expect(commandsShown()).toBe(false)
         expect(looksShown()).toBe(false)
         expect(buttonTexts()).toEqual(expect.arrayContaining(['Close', 'Check again']))
@@ -608,6 +616,7 @@ describe('BottomBar: Claude Code installed in Anthropic\'s folder, off PATH', ()
     const kept = { cli: api.cli, pa: api.providerAccounts }
     try {
       expect(await checkAgainIn({ kind: 'restart', unresolved: true }, RECIPES)).toBe(true)
+      expect(helpHeading(), 'a note beside the not-found words leaves the heading').toBe('Claude CLI Not Found')
       expect(byTest('bottombar-cli-after-install')).not.toBeNull()
       expect(byTest('bottombar-path-restart')).not.toBeNull()
       expect(commandsShown()).toBe(true)
@@ -685,7 +694,9 @@ describe('BottomBar: Claude Code installed in Anthropic\'s folder, off PATH', ()
     const { cliHelpLooksText } = await import('../../../src/renderer/onboarding/PathHintNotice')
     expect(cliHelpLooksText('win32')).toContain('%USERPROFILE%' + String.fromCharCode(92) + '.local' + String.fromCharCode(92) + 'bin')
     expect(cliHelpLooksText('win32')).toContain('the app offers to add it')
-    expect(cliHelpLooksText('darwin')).toContain('~/.local/bin')
-    expect(cliHelpLooksText('linux')).toContain('the app shows the line to add')
+    for (const platform of ['darwin', 'linux']) {
+      expect(cliHelpLooksText(platform)).toContain('looks in ~/.local/bin, where Anthropic\'s installer puts it, and runs it from there')
+      expect(cliHelpLooksText(platform)).toContain('it shows a command to run once, with Copy, for the shell file your login shell reads (~/.zprofile for zsh, ~/.tcshrc or else ~/.cshrc for tcsh and csh); the app never edits that file')
+    }
   })
 })

@@ -32,11 +32,10 @@
  * - services-this-week-dark.png and -light.png, statuses-slow-bar-dark.png and
  *   -light.png, services-slow-now-dark.png and -light.png (2.1.3-beta.40,
  *   lane STAT40; the week in one line, 2.1.3-beta.43): the title bar's Services
- *   part says Slow, and Services opens in Advanced at the week's line, focused,
- *   for either reason (a cause the week raised; a freeze that is slow now, on
- *   every build). Stand-in figures (a week of two causes, one raised; a freeze
- *   of 24 s) answer the panel, as main answers them; the view the user chose is
- *   not saved by the press (the settings file is read back).
+ *   part says Slow while a freeze is slow now (every build), and Services opens
+ *   in Advanced at the week's line, focused. Stand-in figures (a week of two
+ *   causes; a freeze of 24 s) answer the panel, as main answers them; the view
+ *   the user chose is not saved by the press (the settings file is read back).
  * - services-slow-two-machines-dark.png (2.1.3-beta.43): the same press at 1280
  *   by 540 with two added machines whose cards arrive after the panel is shown:
  *   the line whole in the box, the fade off.
@@ -654,11 +653,12 @@ test.describe('The Services overlay\'s usage reads, beside mockup v4 (beta.36 la
     { cause: 'Not tracked', times: 2, ms: 8_000 },
   ]
 
-  test('Slow for a cause the week raised: a press opens Services in Advanced at the week line, and keeps the view', async () => {
+  test('Slow with a week of causes: a press opens Services in Advanced at the week line, and keeps the view', async () => {
     test.setTimeout(60_000)
     await shut()
     await answer({ 'machines:status': status('ready') })
-    await slowRows({ week: WEEK, raise: [WEEK[0].cause], weekRead: true, weekTotal: { times: 6, ms: 69_000 } })
+    const at = Date.now() - 3 * 60_000 - 24_000
+    await slowRows({ freezes: [{ at, ms: 24_000, kind: 'main', report: 'froze 24 s' }], week: WEEK, weekTotal: { times: 6, ms: 69_000 } })
     await expect(pill().locator('.cap-word[data-on]')).toHaveText('Slow', { timeout: 15_000 })
     await pill().click()
     await expect(panel()).toHaveAttribute('data-open', 'true', { timeout: 10_000 })

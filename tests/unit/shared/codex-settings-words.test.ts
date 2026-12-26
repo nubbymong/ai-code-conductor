@@ -106,10 +106,6 @@ describe('the known issues of this release', () => {
   it('a dropped link without Persistent is waited for about 95 seconds, as the release notes say', () => {
     for (const s of APP_KNOWLEDGE_SECTIONS) expect(s.body, s.id).not.toMatch(/(connection|link) (returns|comes back|drops).{0,20}within two minutes/)
     expect(card('session-options')).not.toContain('within two minutes')
-    // The guided tour is a component: its words are read from its source.
-    const tour = doc('src/renderer/components/GuidedTour.tsx')
-    expect(tour).not.toContain('within two minutes')
-    expect(tour).toContain('a dropped link returns within about 95 seconds')
   })
 })
 

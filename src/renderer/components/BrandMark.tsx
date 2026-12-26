@@ -1,7 +1,7 @@
 // The AI Code Conductor brand monogram — the C-ring (blue->light gradient) with
 // the A (azure) and I (light) inside it, the same mark as the app icon and the
-// boot splash. Replaces the earlier radial starburst so the onboarding/tour
-// carries the product brand. Paths are the monogram subset of the brand SVG
+// boot splash. Replaces the earlier radial starburst so the onboarding pages
+// carry the product brand. Paths are the monogram subset of the brand SVG
 // (resources/splash logo), cropped to a tight square viewBox. Sizing + the
 // drop-shadow come from CSS (`.ob-root .mark` / `.ob-root .blogo`); fills are
 // set here because this is a filled mark, not the stroked line-art it replaced.

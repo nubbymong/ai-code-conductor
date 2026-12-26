@@ -221,6 +221,21 @@ export const IPC = {
   SETUP_SPAWN_CLI_SETUP: 'setup:spawnCliSetup',
   SETUP_KILL_CLI_SETUP: 'setup:killCliSetup',
 
+  // 2.1.3-beta.45: the one short setup (ipc/first-setup-handlers.ts). The LINE and ENDED channels are main's own sends
+  // to the window that asked; the rest are asked by the app's own window.
+  FIRST_SETUP_RUN: 'firstSetup:run',
+  FIRST_SETUP_STOP_RUN: 'firstSetup:stopRun',
+  FIRST_SETUP_RUN_LINE: 'firstSetup:runLine',
+  FIRST_SETUP_RUN_ENDED: 'firstSetup:runEnded',
+  FIRST_SETUP_SIGN_IN: 'firstSetup:signIn',
+  FIRST_SETUP_CANCEL_SIGN_IN: 'firstSetup:cancelSignIn',
+  FIRST_SETUP_SIGN_IN_LINE: 'firstSetup:signInLine',
+  FIRST_SETUP_FOLDER: 'firstSetup:folder',
+  FIRST_SETUP_PICK_FOLDER: 'firstSetup:chooseFolder',
+  FIRST_SETUP_USE_FOLDER: 'firstSetup:useFolder',
+  FIRST_SETUP_COMPUTER_NAME: 'firstSetup:computerName',
+  FIRST_SETUP_FOLDER_THERE: 'firstSetup:folderThere',
+
   // #374: write a glyph-corruption diagnostic (atlas event log + a window
   // screenshot) so a user who sees the fault can capture and share it.
   DIAGNOSTICS_CAPTURE_GLYPH: 'diagnostics:captureGlyph',

@@ -62,7 +62,7 @@ function run(meta: Meta, launches: Launch[]): string[] {
   return shown
 }
 
-/** A machine that finished the tour on `v` (the tour's finish stamps lastSeenVersion). */
+/** A machine that finished setup on `v` (setup's finish stamps lastSeenVersion). */
 const settledOn = (v: string, legacy = false): Meta =>
   legacy ? { lastSeenVersion: v, setupVersion: v } : { lastSeenVersion: v, setupVersion: v, lastRunVersion: v }
 
@@ -122,11 +122,11 @@ describe('a version change shows the page exactly once', () => {
   })
 
   it('a fresh install never sees the page until its SECOND build', () => {
-    // No stamp: the tour runs instead (its finish stamps lastSeenVersion, which
-    // the simulation models as the tour having settled on the first build).
+    // No stamp: setup runs instead (its finish stamps lastSeenVersion, which
+    // the simulation models as setup having settled on the first build).
     const meta: Meta = {}
     expect(run(meta, [{ version: '2.1.0-beta.16' }])).toEqual([])
-    // The tour's finish.
+    // Setup's finish.
     meta.lastSeenVersion = '2.1.0-beta.16'
     expect(run(meta, [{ version: '2.1.0-beta.16' }, { version: '2.1.0-beta.17' }, { version: '2.1.0-beta.17' }]))
       .toEqual(['2.1.0-beta.17'])

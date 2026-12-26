@@ -5,7 +5,7 @@
  * rendered the empty "Screenshot will appear here" placeholder on first run
  * (R-034). This test asserts that can never regress.
  *
- * It mirrors TrainingWalkthrough's getScreenshot() resolution: a step is
+ * It mirrors FeatureGuidePage's getScreenshot() resolution: a step is
  * considered satisfied if either the generic <base>.jpg OR a platform variant
  * (<base>-win.jpg / <base>-mac.jpg) exists.
  */

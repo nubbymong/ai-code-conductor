@@ -6,7 +6,7 @@
 //     Ask Conductor and installer lines the lanes left for the cut, and the
 //     rest of beta.33's carried in one line;
 //   - the update screen: the beta.34 lines (the VM check of the candidate,
-//     finding 1; their tags are in whatsnew-showcase.test.tsx);
+//     finding 1; their tags are in whats-new-lines.test.tsx);
 //   - the Feature Guide and Ask Conductor: freeze tracking, the one Restart's
 //     caret, and the known issues with their workarounds (Switch account
 //     lists one machine's accounts, its Sign in leaves the dialog open, an

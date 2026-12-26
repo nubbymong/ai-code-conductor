@@ -127,6 +127,38 @@ Three mechanisms come with it:
   when that would help: the tool is in a folder the registry's PATH names
   that the running app could not take in.
 
+## Amendment, 2026-12-26: the one short setup (2.1.3-beta.45)
+
+Points 3 and 4 above describe Settings and the first-run screen, where the
+window types the line into a terminal. The pages of the one short setup run an
+installer another way, through main, and these rules hold for it:
+
+- **The press beside the line is the confirmation.** A page that offers a run
+  shows the exact line, and for an installer the host it downloads from, in the
+  row that has the press. No second dialog is asked.
+- **The window sends names, never text.** `firstSetup:run` takes the assistant,
+  the recipe's id and its method. Main finds that recipe in the assistant's
+  package and builds the line itself (`src/main/assistant-run.ts`). An update
+  runs only where the accounts service lists it for the install it found.
+- **The channel list is whole.** The setup's channels are the `FIRST_SETUP_*`
+  entries of `src/shared/ipc-channels.ts`. Each asked channel has a strict
+  schema and answers only the main frame of the app's own window
+  (`src/main/ipc/first-setup-handlers.ts`). None takes a command, a program to
+  run or terminal input.
+- **A terminal the app owns.** The line runs in a terminal main opens, and the
+  page shows its output as plain lines. It is a shell only, never elevated by
+  the app, with the app's own environment, which holds none of the
+  command-button secrets. One runs at a time, and it is stopped when the window
+  goes away or the app quits.
+- **A start that cannot go on says so.** Where a chosen data folder waits and
+  that start cannot read the note of the chosen folder or the saved folder
+  settings, cannot put a half saved record back, or finds the recorded folder
+  away or with nothing in it, the person sees a short error and the app closes,
+  with both folders as they are for the next start.
+- **The session helper's own folder is not moved.** It lies in the default data
+  folder on Windows and macOS, and stays where the app looks for it: it is
+  neither copied nor taken away.
+
 ## Consequences
 
 - A user can install Claude Code or Codex from setup on a computer with

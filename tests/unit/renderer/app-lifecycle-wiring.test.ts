@@ -640,7 +640,6 @@ describe('the Allow Multi Spawn grandfathering counts the restore-time tally, ne
       configsToEnableMultiSpawn,
       copiesAsRestored: (s: Array<{ id: string; neverStarted?: boolean }>, ids: string[]) => s.map((x) => (x.neverStarted && ids.includes(x.id) ? { ...x, neverStarted: undefined } : x)),
       useConfigStore: { getState: () => ({ updateConfig }) },
-      setMultiSpawnAutoEnabled: () => {},
     })()
     return updateConfig.mock.calls.map((c) => c[0])
   }

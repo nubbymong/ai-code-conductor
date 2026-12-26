@@ -104,7 +104,7 @@ export interface OpenInput {
   registry: ModelRegistry
   /** 2.1.3-beta.44: the registry as the account a harness's new config starts on reads it; absent: `registry`. */
   registryOf?: (harness: ProviderId) => ModelRegistry
-  /** The harness a new config starts on: the one asked for up front (the guided first config) while it can be chosen, else the first that can. */
+  /** The harness a new config starts on: the first that can be chosen. */
   firstChoosable: Harness
   /** Settings' Default Working Directory: where a new config's Folder starts. */
   defaultFolder?: string

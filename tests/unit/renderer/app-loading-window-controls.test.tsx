@@ -3,7 +3,7 @@
  * follow-up 2: App's own Loading early return (shown
  * while it checks the setup state and loads the config) replaces the whole
  * app, title bar included, and the main window has no frame on Windows and
- * Linux. Unlike the setup screens and the Multi Spawn page, it had no
+ * Linux. Unlike the setup screens, it had no
  * minimize, maximize or close, and nothing to drag the window by.
  *
  * Verifies:

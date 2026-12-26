@@ -17,7 +17,7 @@ describe('AccountLaunchGate is suppressed by the boot-gate chain', () => {
 
   it('App passes the live boot gate to the account picker', () => {
     // Without this the per-session account pickers of a restore paint on top of
-    // the Multi Spawn startup page, which by design comes AFTER resume. Held by
+    // a page that by design comes AFTER resume. Held by
     // the Resume sessions window too, which covers the app (launchDialogsSuppressed).
     expect(APP).toContain('<AccountLaunchGate suppressed={launchDialogsHeld(turnGate, splashUp)} />')
     expect(APP).toContain('<LaunchAckConfirm suppressed={launchDialogsHeld(turnGate, splashUp)} />')
@@ -49,27 +49,22 @@ describe('every gate renders on its own name alone (#609)', () => {
   const APP = readSrc('src/renderer/App.tsx')
 
   it('the resume prompt no longer second-guesses the chain', () => {
-    // It kept !tourActive from the days it rendered outside the chain, which
-    // with GuidedTour's bootGate === null meant a boot with saved sessions AND
-    // a chained tour painted neither and stranded pendingRestore.
+    // It kept a condition of its own from the days it rendered outside the
+    // chain, which with another overlay's own condition meant a boot with saved
+    // sessions painted neither and stranded pendingRestore.
     // 2.1.3-beta.42 (WAIT42 PR 6): the restore with nothing asked keeps the turn that stands (turnGate), the prompt is drawn on the turn that is drawn (bootGate).
     expect(APP).toContain("{turnGate === 'resume' && pendingRestore && (")
-    expect(APP).not.toMatch(/bootGate === 'resume'[^\n]*!tourActive/)
+    expect(APP).not.toMatch(/bootGate === 'resume'[^\n]*!showGuidedConfig/)
   })
 
-  it('the tour and the first-config dialog render on their own gates', () => {
-    expect(APP).toContain("{bootGate === 'guidedTour' && (")
+  it('the first-config dialog renders on its own gate', () => {
     expect(APP).toContain("{bootGate === 'guidedConfig' && (")
-    expect(APP, 'the tour must not wait for an empty chain any more')
-      .not.toContain('{tourActive && bootGate === null && (')
   })
 
   it('no render site negates another gate\'s trigger', () => {
     // That split decision IS the bug: the chain picks one surface, the render
     // site vetoes it, and nothing paints.
-    for (const trigger of ['!tourActive', '!showGuidedConfig']) {
-      expect(APP, `${trigger} must not gate a render site`).not.toContain(trigger)
-    }
+    expect(APP, '!showGuidedConfig must not gate a render site').not.toContain('!showGuidedConfig')
   })
 
   it('the new-account prompt is suppressed by ANY gate, not just onboarding', () => {

@@ -63,27 +63,6 @@ export function ClaudeBadge({ needsAttention }: { needsAttention: boolean }) {
   )
 }
 
-export function ShellBadge() {
-  return (
-    <div
-      className="flex items-center justify-center w-4 h-4 rounded shrink-0 bg-sky/15 text-sky"
-      title="Terminal only"
-      data-testid="type-badge-shell"
-    >
-      {/* Prompt chevron + a solid block cursor (canvas review 2026-08-19,
-          option C). Replaces the code-brackets glyph, which read as "code"
-          rather than "a shell" and, in grey, as disabled next to the tinted
-          Claude and Codex chips. Sky is the terminal's own hue: peach Claude,
-          mauve Codex, sky terminal — SSH stays blue and tmux green, so the
-          transport family never shares a colour with the type family. */}
-      <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-        <polyline points="4 6 10 12 4 18" fill="none" />
-        <rect x="12.5" y="14.5" width="8" height="4" rx="1" stroke="none" />
-      </svg>
-    </div>
-  )
-}
-
 export function SshBadge() {
   return (
     <div
@@ -218,7 +197,7 @@ export function SshContainerBadge({ container }: { container?: string }) {
 /**
  * The SSH row's ONE transport chip, chosen by `resolveTransportBadge`. Every
  * surface that shows transport renders this, so ConfigRow, Quick Start, the
- * running-session cards and the startup page cannot drift apart again.
+ * running-session cards cannot drift apart again.
  */
 export function TransportBadge({ kind, container, keeper }: { kind: TransportBadgeKind; container?: string; keeper?: PersistentKeeper }) {
   if (kind === 'container') return <SshContainerBadge container={container} />
@@ -227,29 +206,8 @@ export function TransportBadge({ kind, container, keeper }: { kind: TransportBad
   return null
 }
 
-export function CodexBadge() {
-  return (
-    <div
-      className="flex items-center justify-center w-4 h-4 rounded shrink-0 bg-mauve/20 text-mauve"
-      title="Codex"
-      data-testid="type-badge-codex"
-    >
-      {/*
-        OpenAI-style mark: rounded lobed outline with a centred plus
-        cross, drawn into the same 10x10 viewBox the Claude badge uses
-        so layout stays identical. (Not the literal six-arc OpenAI
-        rosette -- a simplified glyph that still reads as "OpenAI" at
-        the 10px sidebar size where the rosette's detail would mush.)
-        Mauve, not green: green is tmux's colour (canvas review 2026-08-19).
-      */}
-      <CodexGlyph size={10} />
-    </div>
-  )
-}
-
-/** The second harness's glyph alone, at any size: the badge above and ProviderMark
- *  draw the same mark, so a surface that needs it bigger never redraws it. Its
- *  drawing is its window descriptor's icon (HarnessGlyph). */
+/** The second harness's glyph alone, at any size. Its drawing is its window
+ *  descriptor's icon (HarnessGlyph), as ProviderMark's is. */
 export function CodexGlyph({ size = 10 }: { size?: number }) {
   return <HarnessGlyph harness="codex" size={size} />
 }
@@ -260,8 +218,8 @@ export function ClaudeGlyph({ size = 10 }: { size?: number }) {
 }
 
 /**
- * A provider's mark at the size a surface needs: the session type badges'
- * own tile and glyph (peach Claude, mauve Codex), sized up. Settings,
+ * A provider's mark at the size a surface needs: a tinted tile with the
+ * harness's glyph (peach Claude, mauve Codex). Settings,
  * Accounts and anything else that names a provider use this, so a provider
  * looks the same wherever it appears. `mono` draws the glyph alone, larger,
  * in the muted text colour and with no tinted tile: the Accounts page's
@@ -281,37 +239,6 @@ export function ProviderMark({ providerId, size = 16, title, mono = false }: { p
     >
       <HarnessGlyph harness={providerId} size={glyph} />
     </span>
-  )
-}
-
-/**
- * The session TYPE badge — exactly one per row, always in the same place.
- *
- * Before this a Claude Code session had no icon at all, Codex and Shell had
- * one inline after the name, and SSH/tmux was a separate text badge in the
- * same spot: four treatments across five cards, and the common case marked
- * by absence. Now every row shows its type here (canvas review 2026-08-19,
- * "one home, every type"); SSH/tmux stay separate badges — they are the
- * transport, not the type — and sit immediately left of this.
- */
-export function SessionTypeBadge({ kind }: { kind: 'claude' | 'codex' | 'shell' }) {
-  if (kind === 'shell') return <ShellBadge />
-  if (kind === 'codex') return <CodexBadge />
-  return <ClaudeTypeBadge />
-}
-
-/** Claude Code, as a TYPE mark: fixed peach, never attention-coloured. The
- *  older ClaudeBadge above flips colour with attention state and is kept for
- *  the callers that want that. */
-export function ClaudeTypeBadge() {
-  return (
-    <div
-      className="flex items-center justify-center w-4 h-4 rounded shrink-0 bg-peach/20 text-peach"
-      title="Claude Code"
-      data-testid="type-badge-claude"
-    >
-      <ClaudeGlyph size={10} />
-    </div>
   )
 }
 

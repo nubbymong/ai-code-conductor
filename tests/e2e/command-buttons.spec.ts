@@ -130,11 +130,6 @@ function seed(dataDir: string): void {
   fs.writeFileSync(path.join(config, 'command-bar-ui.json'), JSON.stringify({ upgradeReviewVersion: 1 }, null, 2))
   const configs = CONFIGS.map((c) => ({ workingDirectory: work, color: '', sessionType: 'local', provider: 'claude', ...c }))
   fs.writeFileSync(path.join(config, 'configs.json'), JSON.stringify(configs, null, 2))
-  // The Allow Multi Spawn page is shown once over the whole app when a start
-  // finds saved configs; marked as offered, as sidebar-group-drag.spec.ts does.
-  const metaFile = path.join(config, 'app-meta.json')
-  const meta = JSON.parse(fs.readFileSync(metaFile, 'utf8')) as Record<string, unknown>
-  fs.writeFileSync(metaFile, JSON.stringify({ ...meta, multiSpawnIntroVersion: meta.setupVersion }, null, 2))
 }
 
 const page = (): Page => {

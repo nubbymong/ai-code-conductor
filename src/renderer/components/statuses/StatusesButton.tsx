@@ -42,7 +42,6 @@ export function StatusesButton({ dot, open, flyoutId, onToggle, onEscape, onLeav
         }}
         onBlur={(e) => { if (open) onLeave?.(e.relatedTarget as Node | null) }}
         data-testid="status-button"
-        data-tour="statuses"
         data-ux-id="status-button"
       >
         <span className="cap-dot" aria-hidden data-testid="status-button-dot" data-ux-id="status-button-dot" />

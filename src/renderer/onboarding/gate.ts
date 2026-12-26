@@ -83,7 +83,7 @@ export function shouldReonboardForVersion(
 
 /**
  * The pages that are NEW to someone arriving at this build — the "any settings
- * from the first-run tour that are released in this version" half of the
+ * from the first-run setup that are released in this version" half of the
  * upgrade surface (user call 2026-08-21).
  *
  * Compares each step's `sinceVersion` against the version the user last ran.

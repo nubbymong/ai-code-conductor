@@ -868,7 +868,7 @@ describe('the PR 4 user-facing sweep (P4.11)', () => {
   const privacy = fs.readFileSync(path.join(root, 'PRIVACY.md'), 'utf8').replace(/\s+/g, ' ')
 
   it('the Feature Guide filter is said where Ask Conductor reads it (review P411C-10, P411-2)', () => {
-    expect(body('providers')).toMatch(/The Feature Guide and its tour show the cards for the assistants you use: with Codex alone, the cards for features that need Claude Code \(Dynamic Workflows and Multiple Accounts\) and Code review are not shown, and with Claude Code alone, Code review is not shown, since it needs both\./)
+    expect(body('providers')).toMatch(/The Feature Guide shows the cards for the assistants you use: with Codex alone, the cards for features that need Claude Code \(Dynamic Workflows and Multiple Accounts\) and Code review are not shown, and with Claude Code alone, Code review is not shown, since it needs both\./)
   })
 
   it('Artifacts: shown for an SSH Claude session signed in as a local account too, not only a local one', () => {
@@ -1316,7 +1316,7 @@ describe('installing from setup, in What\'s New (2.1.1-beta.2) and the Feature G
 
 // The PATH finding of the first-run test (2026-10-10; ADR-024): Anthropic's
 // installer leaves Claude Code in its own folder, off PATH. What's New, the
-// Feature Guide, the tour, the tips and Known issues say what the app does
+// Feature Guide, the tips and Known issues say what the app does
 // then, in the words it shows, and none still says the commands are only to
 // copy.
 describe("an installer's folder off PATH, in What's New, the Feature Guide, the tour, the tips and Known issues", () => {
@@ -1455,7 +1455,6 @@ describe('tips after the 2.1.1-beta.3 sweep', () => {
     const all = JSON.stringify(TIPS_LIBRARY)
     expect(all).not.toMatch(/already on this computer \(in `~\/\.codex`/)
     expect(all).not.toMatch(/on its row, which first signs out every app that uses that sign-in/)
-    expect(tip('tip.hello-codex-replay').body).not.toMatch(/does not count/)
   })
   it("the Feature Guide tip says an update shows a short summary, and the full notes stay in What's New", () => {
     const b = titled('Feature Guide').body
@@ -2767,7 +2766,7 @@ describe('the 2.1.3-beta.9 sweep', () => {
     expect(m).toContain('a report the app could not end, after a crash for example, is ended at the next start')
     expect(m).toContain("A Codex account's report runs as before.")
     // 2.1.3-beta.44: Settings has no row for the helper, so the Insights line
-    // is the Machines section's (above) and the tour's (below).
+    // is the Machines section's (above) and the Feature Guide card's (below).
     const settingsPage = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'src', 'renderer', 'components', 'SettingsPage.tsx'), 'utf8')
     expect(settingsPage).not.toContain('sessions through the session helper')
     expect(settingsPage).not.toContain("Insights' Claude Code report runs this way too.")
@@ -4131,7 +4130,7 @@ describe('the Accounts page sweep', () => {
     expect(page).not.toContain('**Not in use**')
     expect(page).not.toContain('Open two lines at once')
     expect(page).not.toContain('one line is open at a time')
-    // Its place in the Feature tour: after the Providers and Accounts card.
+    // Its place in the Feature Guide: after the Providers and Accounts card.
     const ids = trainingSteps.map((s) => s.id)
     expect(ids.indexOf('accounts')).toBe(ids.indexOf('provider-accounts') + 1)
   })
@@ -4197,10 +4196,6 @@ describe('the Accounts page sweep', () => {
     const settings = flat('src', 'renderer', 'components', 'SettingsPage.tsx')
     expect(settings).not.toContain('open the account usage view')
     expect(settings).toContain('once your usage limits load (start a session once).')
-    // The Hello Codex showcase's drawing of the page carries the page's own button.
-    const art = flat('src', 'renderer', 'onboarding', 'codex-art.tsx')
-    expect(art).not.toContain('Add Codex account')
-    expect(art).toContain('>Add account</span>')
   })
 
   // Round 4, X1: the reviewer choice moved to the Accounts page (Make reviewer, and
@@ -4778,7 +4773,7 @@ describe('sessions outlive the app and the helper says so (2.1.3-beta.38)', () =
   const UPDATE_TIP = 'With **Claude Code and Codex sessions through the session helper** on as well, a Claude Code or Codex session is kept too, and waits **30 minutes** for the new version: the new version reopens your tabs by itself'
   // Review finding 10: the notice's buttons and a screen reader, with the way round.
   const READER = "On Windows, a screen reader reads the session helper's notice's Open app and Close as named items, not as buttons, and the keyboard cannot reach them, because the notice never takes the keyboard from what you are typing in. Workaround: open the tray icon's menu from the keyboard (Windows key+B, then the arrow keys to the AI Code Conductor icon, and Enter): Open AI Code Conductor there does what Open app does, and the notice goes by itself once the app is back."
-  // Review finding 7: the guided tour's Machines card says the same.
+  // Review finding 7: the Feature Guide's Machines card says the same.
   const TOUR_CRASH = 'On Windows a Claude Code or Codex session outlives a crash too: it waits 30 minutes for the app, and the next start takes it back in its tab; on macOS and Linux it is ended after a crash, and its tab resumes the conversation.'
   const TOUR_TRAY = 'green while the app runs, amber when it has sent its sessions nothing for over a minute or has closed while Claude Code or Codex sessions are held, with how long until they end, and red once the first of them ends within 5 minutes'
   const TOUR_HELD = 'A Claude Code or Codex session has **End** only. After a crash on Windows it waits 30 minutes for the app, and the next start takes it back in its tab; on macOS and Linux it is ended, reading **No tab, ending** until it is gone, and its tab resumes the conversation.'
@@ -5030,7 +5025,7 @@ describe('the 2.1.3-beta.38 Codex credits, refresh and Pick a conversation text 
     expect(tip.body).toContain('its warning offers Pick a conversation: with it on, Restart lists the session\'s recent conversations in the terminal')
     expect(`${tip.body} ${tip.focusHint}`).not.toMatch(/caret/i)
     expect(JSON.stringify(trainingSteps)).not.toMatch(/caret in the session header/)
-    for (const f of ['src/renderer/onboarding/hello-codex.ts', 'src/renderer/onboarding/showcase-pages.ts', 'README.md']) expect(file(f), f).not.toMatch(/caret/i)
+    for (const f of ['README.md']) expect(file(f), f).not.toMatch(/caret/i)
     expect(file('docs/USER_GUIDE.md')).toContain("Its warning offers **Pick a conversation**: with it on, Restart lists the session's recent conversations in the terminal")
     expect(file('docs/USER_GUIDE.md')).not.toMatch(/conversation caret|caret in its header/)
     expect(file('README.md')).toContain("use **Pick a conversation**, in a Codex session's Restart warning, to go back to an earlier conversation")

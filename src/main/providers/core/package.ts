@@ -188,13 +188,15 @@ export interface FirstSignInRun {
   /** Runs the program in a terminal of the app's own until it ends, or until the person gives up ('stopped'). */
   terminal(command: FirstSignInCommand): Promise<'ended' | 'stopped' | 'not-started'>
 }
-export type FirstSignInOutcome = 'signed-in' | 'given-up' | 'failed'
+/** How a package's first sign-in ended. `account`: who the program says is signed in, read after the sign-in, or
+ *  absent where it names no one. */
+export type FirstSignInResult = { outcome: 'signed-in'; account?: string } | { outcome: 'given-up' } | { outcome: 'failed' }
 
 export interface ProviderSetupOperations {
   discover(): Promise<DiscoveryResult>
   /** 2.1.3-beta.45: the package's own way of signing in on this computer while the app holds no account of this
    *  assistant. Absent: the app makes an account of its own and signs it in as Settings does. */
-  firstSignIn?(run: FirstSignInRun): Promise<FirstSignInOutcome>
+  firstSignIn?(run: FirstSignInRun): Promise<FirstSignInResult>
   /** `installed`: what discovery last resolved, so an update command updates
    *  that same install (the one sessions run). */
   installRecipes(platform: CapabilityPlatform, installed?: InstalledCli): readonly InstallRecipe[]

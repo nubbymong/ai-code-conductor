@@ -77,10 +77,6 @@ function seedConfig(dataDir: string): void {
   fs.writeFileSync(path.join(config, 'configs.json'), JSON.stringify([
     { id: CONFIG_ID, label: 'Alpha site', workingDirectory: work, color: '', identityColorKey: 'indigo', sessionType: 'local', provider: 'claude' },
   ], null, 2))
-  // The Allow Multi Spawn page is shown once over the whole app when a start finds saved configs: marked as offered.
-  const metaFile = path.join(config, 'app-meta.json')
-  const meta = JSON.parse(fs.readFileSync(metaFile, 'utf8')) as Record<string, unknown>
-  fs.writeFileSync(metaFile, JSON.stringify({ ...meta, multiSpawnIntroVersion: meta.setupVersion }, null, 2))
 }
 
 const OUT = process.env.LOGS_E2E_OUT ?? path.resolve(__dirname, '../../test-results/logs-page')

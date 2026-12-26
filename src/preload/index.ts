@@ -825,6 +825,23 @@ export interface ElectronAPI {
     onSourceConfigured: (callback: (configured: boolean) => void) => () => void
     onServerConnected: (callback: (connected: boolean) => void) => () => void
   }
+  /** 2.1.3-beta.45: what the one short setup asks of main (ipc/first-setup-handlers.ts). */
+  firstSetup: {
+    runInstaller: (request: import('../shared/first-setup').AssistantRunRequest) => Promise<import('../shared/first-setup').AssistantRunStart>
+    stopRun: () => Promise<void>
+    onRunLine: (callback: (data: { providerId: ProviderId; line: string }) => void) => () => void
+    onRunEnded: (callback: (data: { providerId: ProviderId; outcome: import('../shared/first-setup').AssistantRunOutcome }) => void) => () => void
+    signIn: (providerId: ProviderId) => Promise<import('../shared/providers').AccountsResult<{ signIn: import('../shared/first-setup').FirstSignInAnswer }>>
+    cancelSignIn: (providerId: ProviderId) => Promise<import('../shared/providers').AccountsResult>
+    onSignInLine: (callback: (data: { providerId: ProviderId; line: string }) => void) => () => void
+    folder: () => Promise<import('../shared/first-setup').FirstSetupFolder>
+    /** null when the dialog was closed with nothing chosen. */
+    chooseFolder: () => Promise<string | null>
+    /** `restart` true: the app ends and starts again, and moves to the folder. */
+    useFolder: (dir: string) => Promise<import('../shared/first-setup').FolderChoiceAnswer>
+    computerName: () => Promise<string>
+    folderThere: (dir: string) => Promise<boolean>
+  }
   diagnostics: {
     captureGlyph: (payload: unknown) => Promise<{ ok: boolean; jsonPath?: string; imagePath?: string; error?: string }>
   }
@@ -1753,6 +1770,20 @@ const electronAPI: ElectronAPI = {
     probeCli: () => ipcRenderer.invoke(IPC.SETUP_PROBE_CLI),
     spawnCliSetup: (cols: number, rows: number) => ipcRenderer.invoke(IPC.SETUP_SPAWN_CLI_SETUP, cols, rows),
     killCliSetup: () => ipcRenderer.invoke(IPC.SETUP_KILL_CLI_SETUP),
+  },
+  firstSetup: {
+    runInstaller: (request) => ipcRenderer.invoke(IPC.FIRST_SETUP_RUN, request),
+    stopRun: () => ipcRenderer.invoke(IPC.FIRST_SETUP_STOP_RUN),
+    onRunLine: (callback) => onChannel(IPC.FIRST_SETUP_RUN_LINE, callback),
+    onRunEnded: (callback) => onChannel(IPC.FIRST_SETUP_RUN_ENDED, callback),
+    signIn: (providerId) => ipcRenderer.invoke(IPC.FIRST_SETUP_SIGN_IN, { providerId }),
+    cancelSignIn: (providerId) => ipcRenderer.invoke(IPC.FIRST_SETUP_CANCEL_SIGN_IN, { providerId }),
+    onSignInLine: (callback) => onChannel(IPC.FIRST_SETUP_SIGN_IN_LINE, callback),
+    folder: () => ipcRenderer.invoke(IPC.FIRST_SETUP_FOLDER),
+    chooseFolder: () => ipcRenderer.invoke(IPC.FIRST_SETUP_PICK_FOLDER),
+    useFolder: (dir) => ipcRenderer.invoke(IPC.FIRST_SETUP_USE_FOLDER, { dir }),
+    computerName: () => ipcRenderer.invoke(IPC.FIRST_SETUP_COMPUTER_NAME),
+    folderThere: (dir) => ipcRenderer.invoke(IPC.FIRST_SETUP_FOLDER_THERE, { dir }),
   },
   diagnostics: {
     captureGlyph: (payload: unknown) => ipcRenderer.invoke(IPC.DIAGNOSTICS_CAPTURE_GLYPH, payload),

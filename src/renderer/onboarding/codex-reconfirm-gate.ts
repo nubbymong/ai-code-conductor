@@ -6,10 +6,9 @@
  * the Codex sign-in already on the computer is never taken in (O5, owner
  * decision 2026-10-11): a Codex account is always added in the app.
  *
- * The page (CodexReconfirmPage) is a boot gate, like the Allow Multi Spawn
- * startup page (multi-spawn-intro-gate.ts), and it follows the same split:
- * this module decides at BOOT, from meta read before anything stamps, whether
- * the page is armed for this launch; App keeps it up until the user answers.
+ * The page (CodexReconfirmPage) is a boot gate: this module decides at BOOT,
+ * from meta read before anything stamps, whether the page is armed for this
+ * launch; App keeps it up until the user answers.
  *
  * The marker is the answer itself, `settings.codexAnswered`, written with
  * `codexEnabled` by every way of answering (saveProviderSwitch): this page,

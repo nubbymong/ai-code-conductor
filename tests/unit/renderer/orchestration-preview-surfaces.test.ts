@@ -2,7 +2,7 @@
  * The user-facing surfaces of the Orchestration preview (2.1.3-beta.39, PREV39
  * PR 2): what a user reads about the page that was Cloud Agents. The
  * changelog is the only one of these with a CI guard of its own (it must match
- * CHANGELOG.md); the Feature Guide reference, the tip, the tour's rail card,
+ * CHANGELOG.md); the Feature Guide reference, the tip, the guide's rail card,
  * the README, the user guide and the feature request form drift without one, so
  * each is read here. PRIVACY.md needs nothing: the preview makes no request and
  * reads nothing but the saved list, and its cloud agents sentence stays true.
