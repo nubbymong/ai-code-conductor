@@ -13,6 +13,10 @@ export type QueuedSignIn = RemoteSignInAsk & { arrivedAt: number }
 
 interface RemoteSignInState {
   asks: QueuedSignIn[]
+  /** 2.1.3-beta.45: machines (`user@host:port`) whose question a row of "after an update" asks itself. */
+  claimed: string[]
+  claim: (machine: string) => void
+  unclaim: (machine: string) => void
   add: (ask: QueuedSignIn) => void
   drop: (id: string) => void
   clear: () => void
@@ -20,6 +24,9 @@ interface RemoteSignInState {
 
 export const useRemoteSignInStore = create<RemoteSignInState>((set) => ({
   asks: [],
+  claimed: [],
+  claim: (machine) => set((s) => ({ claimed: [...s.claimed, machine] })),
+  unclaim: (machine) => set((s) => { const i = s.claimed.indexOf(machine); return i < 0 ? s : { claimed: s.claimed.filter((_, n) => n !== i) } }),
   add: (ask) => set((s) => ({ asks: [...s.asks, ask] })),
   drop: (id) => set((s) => ({ asks: s.asks.filter((a) => a.id !== id) })),
   clear: () => set({ asks: [] }),

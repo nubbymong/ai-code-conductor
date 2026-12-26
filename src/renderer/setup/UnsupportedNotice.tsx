@@ -1,0 +1,20 @@
+// A machine the session helper has no build for (2.1.3-beta.45, the approved drawing): a notice with one button that
+// opens a new public issue holding only the system and the processor. The row, the panel and Add a machine draw it.
+import React, { useState } from 'react'
+import { ASK_ON_GITHUB, GITHUB_NOTE, GITHUB_OPENED, unsupportedIssueUrl, unsupportedLine, type UnsupportedSystem } from '../../shared/unsupported-machine'
+
+export function UnsupportedNotice({ machine, lineClass = 'up-note' }: { machine: UnsupportedSystem; lineClass?: string }) {
+  const [opened, setOpened] = useState(false)
+  return (
+    <div data-testid="unsupported-machine">
+      <p className={lineClass} data-testid="unsupported-line">{unsupportedLine(machine)}</p>
+      <div className="up-field">
+        <button type="button" className="setup-act" data-testid="unsupported-ask"
+          onClick={() => { void window.electronAPI.shell.openExternal(unsupportedIssueUrl(machine)); setOpened(true) }}>
+          {ASK_ON_GITHUB}
+        </button>
+        <span className={lineClass} data-testid="unsupported-note">{opened ? GITHUB_OPENED : GITHUB_NOTE}</span>
+      </div>
+    </div>
+  )
+}

@@ -97,7 +97,8 @@ function Question({ ask, onDone }: { ask: QueuedSignIn; onDone: (id: string) => 
 }
 
 export default function RemoteSignInDialog({ suppressed = false }: { suppressed?: boolean }) {
-  const head = useRemoteSignInStore((s) => s.asks[0] ?? null)
+  // A question a row of "after an update" asks on itself is not asked again here (2.1.3-beta.45).
+  const head = useRemoteSignInStore((s) => s.asks.find((a) => !s.claimed.includes(a.machine)) ?? null)
   useEffect(() => {
     const on = window.electronAPI?.machines?.remote?.onSignInAsk
     if (typeof on !== 'function') return
