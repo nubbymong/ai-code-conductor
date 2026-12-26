@@ -86,8 +86,9 @@ describe('Sidebar panel tabs (two-mode left panel)', () => {
     expect(newButton).toBeTruthy()
     expect(newButton!.textContent).toMatch(/new/i)
     expect(document.querySelector('[data-testid="new-menu"]')).toBeNull()
-    // The old fly-out disclosure stays gone — the only expander is the New menu button.
-    const disclosures = Array.from(container.querySelectorAll('button')).filter(b => b.getAttribute('aria-expanded') !== null)
+    // The old fly-out disclosure stays gone — the only expander in the list's part of the panel is the
+    // New menu button. The Ask card below the list opens its own box and says so.
+    const disclosures = Array.from(container.querySelectorAll('button')).filter(b => b.getAttribute('aria-expanded') !== null && b.getAttribute('data-testid') !== 'sidebar-ask-card')
     expect(disclosures).toEqual([newButton])
   })
 

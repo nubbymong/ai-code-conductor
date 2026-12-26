@@ -138,6 +138,8 @@ const ARGS: Readonly<Record<CodexCliOperation, readonly string[]>> = {
   // conformance job loads them, where a value of the wrong type is refused.
   // An unknown top-level key is ignored, not refused, so their spelling is
   // pinned by tests/unit/providers/codex/analysis-features.test.ts.
+  // From CODEX_ANALYSIS_QUIET_FROM, codexCommandLine adds what leaves this
+  // computer's folders out of the request (CODEX_ANALYSIS_QUIET).
   // No -m (round 2): Codex runs its own default model for the
   // account, as the list that CLI offers names it. Round 3: code_mode and
   // code_mode_host too (both CLIs' feature lists name them; code_mode_host is
@@ -281,8 +283,24 @@ export function codexCommandLine(
 ): CodexCommand | { refused: string } {
   const constant = ARGS[operation]
   if (!constant) return { refused: 'not a Codex CLI operation this app runs' }
-  const args = codexExecFlags(constant, version)
+  const flagged = codexExecFlags(constant, version)
+  const args = operation === 'analysis' ? withQuietRequest(flagged, version) : flagged
   return cliCommandLine(executable, NO_COMMAND_RUNS.has(operation) ? withNoCommandSandbox(args, platform) : args, platform, env, 'Codex')
+}
+
+/** 2.1.3-beta.45: what a text-only analysis also leaves out of its request,
+ *  from the release these were proven on: the environment block (its working
+ *  folder, a path under this computer's user folder), the list of the account
+ *  folder's skills (paths too), and the ask-the-user tool. An older or unread
+ *  version keeps its argv. Spelled as tests/unit/providers/codex/
+ *  analysis-features.test.ts pins them. */
+export const CODEX_ANALYSIS_QUIET_FROM = '0.179.0'
+export const CODEX_ANALYSIS_QUIET: readonly string[] = Object.freeze([
+  'include_environment_context=false', 'skills.include_instructions=false', 'tools.experimental_request_user_input.enabled=false',
+])
+function withQuietRequest(args: readonly string[], version: string | null | undefined): readonly string[] {
+  if (!codexVersionAtLeast(version, CODEX_ANALYSIS_QUIET_FROM) || args[args.length - 1] !== '-') return args
+  return [...args.slice(0, -1), ...CODEX_ANALYSIS_QUIET.flatMap((value) => ['-c', value]), '-']
 }
 
 /** The reasoning efforts a review's argv is built with:

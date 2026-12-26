@@ -145,6 +145,7 @@ import {
   CODEX_MIN_SUPPORTED_VERSION, CODEX_PINNED_CLI_VERSION, codexReviewArgs, CODEX_REVIEW_EFFORTS,
   codexReviewCommandLine, codexAgentCommandLine,
 } from '../../src/main/providers/codex'
+import { CODEX_ANALYSIS_QUIET, CODEX_ANALYSIS_QUIET_FROM } from '../../src/main/providers/codex/cli-runner'
 import type { CodexCliOperation, CodexRunResult, CodexFileStat } from '../../src/main/providers/codex'
 import { withInstalledCodexModels, buildModelPickerRows, buildEffortRows, type ModelRegistry } from '../../src/shared/model-registry'
 import { applyRolloutLine, newRolloutReadState } from '../../src/main/providers/codex/telemetry'
@@ -297,6 +298,8 @@ function launchSets(head: readonly string[]): Array<[string, string[]]> {
     ['a session here', withDaemonKey([...head, ...codexLoopbackToolEntries(19333, LAUNCH_SID), ...tools, ...hooks])],
     ['a held session, or one on another machine', withDaemonKey([...head, ...codexRelayEntries({ helperPath, store: path.join(path.dirname(helperPath), 'store'), sid: LAUNCH_SID }), ...tools, ...hooks])],
     ['a background run on Windows', settingsOf(background.args)],
+    // The keys a text-only analysis also gets from that release on, loaded where the app gives them.
+    ...(codexVersionAtLeast(VERSION, CODEX_ANALYSIS_QUIET_FROM) ? [['a text-only analysis\'s own keys', CODEX_ANALYSIS_QUIET.flatMap((value) => ['-c', value])] as [string, string[]]] : []),
   ]
 }
 
@@ -901,7 +904,9 @@ describe.skipIf(!LIVE)(`the real Codex CLI, no sign-in (${OS_TAG}, ${KIND || '?'
       const k = key.split('.')
       return p.length === k.length && p.every((seg, i) => seg === '*' || seg === k[i])
     }
-    const launched = routes.keys.filter((k) => k.route === '-c' && k.emittedBy.some((kind) => kind !== 'probe' && kind !== 'deny-profile'))
+    // A key only a text-only analysis from a later release is given is not loaded on an older one.
+    const later = codexVersionAtLeast(VERSION, CODEX_ANALYSIS_QUIET_FROM) ? [] : CODEX_ANALYSIS_QUIET.map((value) => value.slice(0, value.indexOf('=')))
+    const launched = routes.keys.filter((k) => k.route === '-c' && !later.includes(k.key) && k.emittedBy.some((kind) => kind !== 'probe' && kind !== 'deny-profile'))
     const unloaded = launched.filter((k) => !loaded.some((key) => matches(k.key, key))).map((k) => k.key)
     if (problems.length === 0 && unloaded.length > 0) problems.push(`keys a launch gives that no set loaded: ${unloaded.join(', ')}`)
     expect(problems, PROVE_RED ? `${WRONG}\n${problems.join('\n')}` : problems.join('\n')).toEqual([])

@@ -132,6 +132,7 @@ import { registerFirstSetupHandlers } from './ipc/first-setup-handlers'
 import { registerProgramUpdateHandlers } from './ipc/program-update-handlers'
 import { registerCodexReviewHandlers } from './ipc/codex-review-handlers'
 import { registerExeHandlers, stopAllCapturedRuns } from './ipc/exe-handlers'
+import { registerAskHandlers, stopAskAnswers } from './ipc/ask-handlers'
 import { registerRegistryHandlers } from './ipc/registry-handlers'
 import { sentinelModelDataChanged } from './sentinel/index'
 import { refreshModelRegistry, getRegistry as modelRegistry } from './model-registry-service'
@@ -1202,6 +1203,10 @@ if (!gotTheLock) {
     // 2.1.3-beta.34 (Restart session v2): the harnesses' update readings and a restart's install step.
     registerProgramUpdateHandlers(getWindow, getAccountsService)
     registerCodexReviewHandlers()
+    // 2.1.3-beta.45 (GUIDE45): Ask Conductor's answer where it was asked, to the
+    // app's own window only. A run still going ends with the app.
+    registerAskHandlers(getWindow)
+    onHardExit(() => { stopAskAnswers(); flushPendingProviderCliKills() })
     registerExeHandlers()
     registerChannelHandlers()
     startRulesEngine()
@@ -1992,6 +1997,8 @@ try { getWatchdogManager()?.disposeAll() } catch { /* never init */ }
     // WP2 PR 4, P4.5: a Codex cloud agent still running is stopped here too,
     // so the flush below ends its whole tree (as killAllAgents a Claude agent).
     try { stopBackgroundAgentRuns() } catch { /* none running */ }
+    // A question being answered in place is stopped too, so the flush below ends its run's whole tree.
+    try { stopAskAnswers() } catch { /* none running */ }
     // A headless CLI run stopped but still reading its process table would
     // otherwise leave its chain below cmd.exe running once the app is gone.
     try { flushPendingProviderCliKills() } catch { /* nothing pending */ }

@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-26T07:08:35.870Z",
-  "head": "4acfb9d63590ae6f36e2e557836693f54e4bb5cc",
-  "tree": "0b633ec8e7817535be54de030d03bb258e57dd71",
+  "generatedAt": "2026-12-26T07:22:17.205Z",
+  "head": "2debb3dd1f865b5f0161b0643ea817d9011aed00",
+  "tree": "bd54079086f88919b5ecfa6946be7b1b715e5b3d",
   "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 6763,
-  "excludedFileCount": 1240,
-  "scannedFileCount": 5523,
+  "trackedFileCount": 6784,
+  "excludedFileCount": 1241,
+  "scannedFileCount": 5543,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -140,8 +140,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1486,
-  "pathDigest": "dc490b4d96580f35cb89568a0357a34f8ed36a7c9ee9b909b19d02c3acf2ec99",
+  "matchedPathCount": 1497,
+  "pathDigest": "0c11322bfdba77ab918956172343cc62ae83d60a8ab86df2e9c232c8c8c12f51",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -149,7 +149,7 @@
         "P04",
         "P14"
       ],
-      "lineCount": 288
+      "lineCount": 292
     },
     {
       "path": ".github/workflows/upstream-cli-watch.yml",
@@ -177,7 +177,7 @@
       "predicates": [
         "P12"
       ],
-      "lineCount": 91
+      "lineCount": 92
     },
     {
       "path": "README.md",
@@ -2317,7 +2317,7 @@
         "P01",
         "P14"
       ],
-      "lineCount": 256
+      "lineCount": 263
     },
     {
       "path": "src/main/providers/codex/clipboard-paste.ts",
@@ -4441,6 +4441,13 @@
       "lineCount": 1
     },
     {
+      "path": "tests/e2e/ask-in-place.spec.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 10
+    },
+    {
       "path": "tests/e2e/cloud-agents.spec.ts",
       "predicates": [
         "P13"
@@ -5433,6 +5440,20 @@
       "lineCount": 12
     },
     {
+      "path": "tests/integration/ask-in-place-lib.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 1
+    },
+    {
+      "path": "tests/integration/claude-ask-in-place.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 4
+    },
+    {
       "path": "tests/integration/claude-conformance-ci.mjs",
       "predicates": [
         "P13"
@@ -5452,6 +5473,15 @@
         "P13"
       ],
       "lineCount": 1
+    },
+    {
+      "path": "tests/integration/codex-ask-in-place.test.ts",
+      "predicates": [
+        "P01",
+        "P04",
+        "P13"
+      ],
+      "lineCount": 39
     },
     {
       "path": "tests/integration/codex-cli-compat-env.test.ts",
@@ -5558,7 +5588,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 499,
+      "lineCount": 502,
       "truncated": true
     },
     {
@@ -5784,7 +5814,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 6
+      "lineCount": 10
     },
     {
       "path": "tests/unit/architecture/waiting-exceptions.ts",
@@ -6160,12 +6190,34 @@
       "lineCount": 12
     },
     {
+      "path": "tests/unit/main/ask-answer-process.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 4
+    },
+    {
+      "path": "tests/unit/main/ask-answer.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 8
+    },
+    {
       "path": "tests/unit/main/ask-conductor-handoff-ipc.test.ts",
       "predicates": [
         "P07",
         "P13"
       ],
       "lineCount": 18
+    },
+    {
+      "path": "tests/unit/main/ask-handlers.test.ts",
+      "predicates": [
+        "P10",
+        "P13"
+      ],
+      "lineCount": 10
     },
     {
       "path": "tests/unit/main/ask-help-folder-runs.test.ts",
@@ -6718,7 +6770,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 166
+      "lineCount": 169
     },
     {
       "path": "tests/unit/main/codex-user-keys.test.ts",
@@ -8210,6 +8262,13 @@
       "lineCount": 4
     },
     {
+      "path": "tests/unit/providers/claude/analysis-run.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 2
+    },
+    {
       "path": "tests/unit/providers/claude/auth-operations.test.ts",
       "predicates": [
         "P13"
@@ -8252,7 +8311,7 @@
         "P01",
         "P13"
       ],
-      "lineCount": 27
+      "lineCount": 29
     },
     {
       "path": "tests/unit/providers/codex/app-server-client.test.ts",
@@ -8690,7 +8749,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 314
+      "lineCount": 316
     },
     {
       "path": "tests/unit/providers/codex/spawn-extra-args.test.ts",
@@ -9517,6 +9576,14 @@
         "P13"
       ],
       "lineCount": 6
+    },
+    {
+      "path": "tests/unit/renderer/ask-box.test.tsx",
+      "predicates": [
+        "P05",
+        "P13"
+      ],
+      "lineCount": 4
     },
     {
       "path": "tests/unit/renderer/ask-conductor-codex-handoff.test.ts",
@@ -11520,8 +11587,22 @@
         "P04",
         "P13"
       ],
-      "lineCount": 826,
+      "lineCount": 830,
       "truncated": true
+    },
+    {
+      "path": "tests/unit/shared/ask-material.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 1
+    },
+    {
+      "path": "tests/unit/shared/ask-truths.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 3
     },
     {
       "path": "tests/unit/shared/claude-update-notice.test.ts",

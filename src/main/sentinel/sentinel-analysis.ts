@@ -15,6 +15,7 @@ import { redactFailure, redactHead } from '../providers/review-support'
 import { ANALYSIS_UNREACHABLE_WORDS } from '../../shared/sentinel-analysis-contract'
 import { evidenceIsQuoted, normaliseQuoteText, quoteKey, dropTokenRuns } from './sentinel-quote'
 import { handledBy } from './sentinel-handled'
+import { CLAUDE_ANALYSIS_ARGS, CLAUDE_ANALYSIS_DENIED_TOOLS, CLAUDE_TEXT_RUN_SWITCHES, CLAUDE_ANALYSIS_ENV } from '../providers/text-run'
 
 export { evidenceIsQuoted } from './sentinel-quote'
 
@@ -32,10 +33,10 @@ const CCC_BREAKING_SURFACE = [
 // the launch flags (1) and the session files the status line, usage and
 // resume read (3).
 const CODEX_BREAKING_SURFACE = [
-  '1. Session launch: how `codex` is started (the flags the Conductor passes: -m <model>, -c key=value overrides (from 0.175.0 Codex takes -c only for keys on its frozen legacy-field list; every key the Conductor passes is on that list: model_reasoning_effort, web_search, agents.enabled, project_doc_max_bytes, project_root_markers, windows.sandbox, approvals_reviewer, default_permissions, permissions.*, hooks.*, mcp_servers.conductor.*, features.daemon_auto_start; its CI proves each one loads, so the deprecation of -c and --config is NOT a break (it belongs in deprecations), but a release that drops one of these keys from the list, or stops taking -c, is), --sandbox, --ask-for-approval and the resume subcommand, and from 0.156.0 --no-daemon; codex exec --no-subagents from 0.179.0, --effort and --web-search from 0.180.0; config.toml may give model_reasoning_effort and approvals_reviewer; on Windows the windows.sandbox=mxc|elevated|unelevated key, the MXC check `codex sandbox --permission-profile`, the .sandbox/setup_marker.json version and the sandbox setup screens; the CODEX_HOME environment variable; PATH and the npm or standalone install layout). Break = Conductor Codex sessions will not start, ignore their settings, or stop at a sandbox setup.',
+  '1. Session launch: how `codex` is started (the flags the Conductor passes: -m <model>, -c key=value overrides (from 0.175.0 Codex takes -c only for keys on its frozen legacy-field list; every key the Conductor passes is on that list: model_reasoning_effort, web_search, agents.enabled, project_doc_max_bytes, project_root_markers, windows.sandbox, approvals_reviewer, default_permissions, permissions.*, hooks.*, mcp_servers.conductor.*, features.daemon_auto_start, include_environment_context, skills.*, tools.*; its CI proves each one loads, so the deprecation of -c and --config is NOT a break (it belongs in deprecations), but a release that drops one of these keys from the list, or stops taking -c, is), --sandbox, --ask-for-approval and the resume subcommand, and from 0.156.0 --no-daemon; codex exec --no-subagents from 0.179.0, --effort and --web-search from 0.180.0; config.toml may give model_reasoning_effort and approvals_reviewer; on Windows the windows.sandbox=mxc|elevated|unelevated key, the MXC check `codex sandbox --permission-profile`, the .sandbox/setup_marker.json version and the sandbox setup screens; the CODEX_HOME variable; PATH and the npm or standalone install layout). Break = Conductor Codex sessions will not start, ignore their settings, or stop at a sandbox setup.',
   '2. Terminal embedding: the Codex TUI inside xterm.js (its composer and footer lines, the /model, /compact, /plan and /permissions commands the Conductor types, alternate screen, escape sequences). Break = the session renders garbled or the commands the Conductor types stop working.',
   '3. Session files: the rollout JSONL files under CODEX_HOME/sessions (session_meta, turn_context and token_count events with usage and rate limits) that the Conductor reads for its status line, usage, cost and resume. Break = status line, usage or resume readouts die.',
-  '4. Config & account files: the CODEX_HOME layout (config.toml, the sign-in file, the sessions folder), the output of `codex login status`, `codex --version` and `codex debug models`, which the Conductor\'s per-account folders, sign-in checks and model list depend on. Break = accounts, sign-in or the model list break.',
+  '4. Config & account files: the CODEX_HOME layout (config.toml, the sign-in file, the sessions folder), the output of `codex login status`, `codex --version` and `codex debug models`, which the Conductor\'s accounts, sign-in checks and model list need. Break = one of those stops.',
 ].join('\n')
 
 const BreakingChangeSchema = z.object({
@@ -58,65 +59,9 @@ const OutputSchema = z.object({
   deprecations: z.array(DeprecationSchema).max(5).catch(() => []),
 })
 
-/** Round 2: the second layer, every tool name the pinned CLI knows, denied
- *  by name (commas, no spaces: the headless spawner's argv rule). */
-export const CLAUDE_ANALYSIS_DENIED_TOOLS = [
-  'Agent', 'Task', 'Bash', 'BashOutput', 'KillShell', 'KillBash', 'PowerShell', 'REPL', 'JavaScript', 'Monitor', 'Read', 'Write', 'Edit',
-  'MultiEdit', 'NotebookEdit', 'NotebookRead', 'Glob', 'Grep', 'LS', 'LSP', 'WebFetch', 'WebSearch', 'WebBrowser', 'TodoWrite', 'Skill',
-  'SlashCommand', 'ToolSearch', 'ExitPlanMode', 'EnterPlanMode', 'EnterWorktree', 'ExitWorktree', 'AskUserQuestion', 'SendMessage',
-  'SendUserMessage', 'ListAgents', 'TaskCreate', 'TaskUpdate', 'TaskGet', 'TaskList', 'TaskOutput', 'TaskStop', 'CronCreate', 'CronDelete',
-  'CronList', 'RemoteTrigger', 'PushNotification', 'Sleep', 'Artifact', 'ListMcpResourcesTool', 'ReadMcpResourceTool',
-].join(',')
-
-/** The analysis argv (P3.9 rounds 1 and 2). The run is text in, JSON out:
- *  - `--tools=` is the empty tool list (the CLI's "" disables every tool),
- *    written with `=` so the one argument survives the headless spawner's
- *    shell (`--tools ""` would lose the empty argument; claude-headless.ts);
- *  - `--setting-sources=` loads no user, project or local settings file
- *    (their permissions, hooks, plugins and instructions): the CLI's own
- *    empty list, the form it passes to its own child runs;
- *  - `--strict-mcp-config` with no --mcp-config loads no MCP server;
- *  - the denied names are a second layer;
- *  - `--no-session-persistence` (round 3) keeps no transcript of the run in
- *    the account's projects folder;
- *  - `--output-format stream-json` with `--verbose` (the CLI takes the stream
- *    only with both; owner answers review): the run's events as they come,
- *    read while it runs (createClaudeRetryWatch); its last result line is the
- *    envelope the json format prints alone (claudeResultLine).
- *  The run's working folder is an empty one of its own (sentinel/index.ts). */
-export const CLAUDE_ANALYSIS_ARGS: readonly string[] = [
-  '-p', '--model', 'sonnet', '--output-format', 'stream-json', '--verbose', '--no-session-persistence', '--strict-mcp-config', '--setting-sources=', '--tools=', '--disallowedTools', CLAUDE_ANALYSIS_DENIED_TOOLS,
-]
-
-/** Claude Code's own switches for a text-only run: no CLAUDE.md or memory
- *  file of any scope, no auto memory, and no git status or git instructions
- *  in its context. The analysis's (CLAUDE_ANALYSIS_ENV) and the Insights
- *  roll-up's written analysis's (insights-cross-account.ts). */
-export const CLAUDE_TEXT_RUN_SWITCHES: Readonly<Record<string, string>> = Object.freeze({
-  CLAUDE_CODE_DISABLE_CLAUDE_MDS: '1',
-  CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1',
-  CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS: '1',
-})
-
-/** Claude Code's own switches for the analysis run: the text-only run's
- *  (CLAUDE_TEXT_RUN_SWITCHES), and its retry backstop. */
-export const CLAUDE_ANALYSIS_ENV: Readonly<Record<string, string>> = Object.freeze({
-  ...CLAUDE_TEXT_RUN_SWITCHES,
-  // PR 4 (owner answers review): a backstop for a Claude Code that prints no
-  // retry line (the pinned 2.1.287 to 2.1.289 print one; which older versions
-  // do not is unread, and the VM run checks 2.1.278, the managed floor), where
-  // the watch below sees nothing. Its
-  // default, 10 retries, outlasts the 3-minute cap when the service cannot be
-  // reached (Windows test VM: 192.7 s, then killed and tried again, 6 minutes
-  // in all). With 8 it gives its own reason inside the cap, said as
-  // unreachable, one attempt: 95.5 s of backoff, about 120 s with its 25%
-  // jitter, plus about 3 s for each of 9 refused requests (an estimate from
-  // that run). The one setting also covers answered retries (408, 409, 429,
-  // 5xx, 529): an analysis rides out an overloaded service for up to 8
-  // retries instead of 10; the two dropped would come about 128 to 160 s into
-  // the backoff, where the 3-minute cap ends most runs anyway.
-  CLAUDE_CODE_MAX_RETRIES: '8',
-})
+// The run's own form (its argv, denied tool names and switches) is shared with
+// the Claude package's text-only run: providers/text-run.ts.
+export { CLAUDE_ANALYSIS_ARGS, CLAUDE_ANALYSIS_DENIED_TOOLS, CLAUDE_TEXT_RUN_SWITCHES, CLAUDE_ANALYSIS_ENV }
 
 /** The largest settings file read for its transport variables (the CLI's own cap). */
 const SETTINGS_READ_MAX_BYTES = 2 * 1024 * 1024

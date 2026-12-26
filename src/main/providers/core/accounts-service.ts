@@ -512,6 +512,8 @@ export class AccountsService {
    *  found in its session history: an account read that recently is not
    *  read again. */
   private readonly usageSeenAt = new Map<string, number>()
+  /** That reading itself (heldUsage). */
+  private readonly usageSeen = new Map<string, UsageReading>()
   /** How often each account has been settled: a reading from a read that
    *  began before the last settle is never kept. */
   private readonly usageEpoch = new Map<string, number>()
@@ -3321,7 +3323,19 @@ export class AccountsService {
     const at = r.readingAt
     if (typeof at !== 'number' || !Number.isFinite(at)) return
     const held = this.usageSeenAt.get(accountId)
-    if (held === undefined || at > held) this.usageSeenAt.set(accountId, at)
+    if (held === undefined || at > held) { this.usageSeenAt.set(accountId, at); this.usageSeen.set(accountId, r) }
+  }
+
+  /** The readings of an account's allowance held in memory now: the last one
+   *  read, the newest one shown from its sessions and what its open sessions
+   *  report (Ask Conductor's "limit reached"). Nothing is read or started. */
+  async heldUsage(accountId: string): Promise<UsageReading[]> {
+    const ready = this.ready()
+    const a = 'ok' in ready ? undefined : findAccount(ready.doc, accountId)
+    const p = a ? this.usagePackage(a.providerId) : null
+    if (!a || !p) return []
+    const live = await p.usage.live({ authRealmId: a.authRealmId }).catch(() => null)
+    return [this.usageFresh.get(a.id)?.reading, this.usageSeen.get(a.id), live?.ok ? live.reading : null].filter((r): r is UsageReading => !!r)
   }
 
   /** The accounts the background check may read now: of a provider that is
@@ -3813,6 +3827,7 @@ export class AccountsService {
     this.usageEpoch.set(accountId, (this.usageEpoch.get(accountId) ?? 0) + 1)
     this.usageFresh.delete(accountId)
     this.usageSeenAt.delete(accountId)
+    this.usageSeen.delete(accountId)
     this.usageFailedAt.delete(accountId)
     let open = true
     const unbar = () => {

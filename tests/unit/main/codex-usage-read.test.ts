@@ -1453,3 +1453,38 @@ describe('the account\'s own model list (ADR-052)', () => {
     expect(a).toBeTruthy()
   })
 })
+
+// 2.1.3-beta.45: what is held of an account's allowance, for Ask Conductor's "limit reached".
+describe('the readings held in memory', () => {
+  const HOUR = 3_600_000
+  const report = (pct: number): AllowanceReading => ({ limits: [{ limitId: CODEX_DEFAULT_LIMIT_ID, limitName: null, readingAt: 5000, primary: { windowMinutes: 300, usedPercent: pct, resetsAt: null }, secondary: null }], planType: 'pro', readingAt: 5000 })
+
+  it('gives the last one read, with nothing read or started, and none for an account that is not there', async () => {
+    const t = await setup()
+    const a = await addCodexAccount(t.h, 'A')
+    expect(await t.h.service.heldUsage(a)).toEqual([])
+    expect(await t.h.service.backgroundUsageRead(a, 3 * HOUR)).toBe('ok')
+    await until(() => t.h.leases.count(a) === 0, 'the read lease to go')
+    const runs = t.h.runs.length
+    const held = await t.h.service.heldUsage(a)
+    expect(held).toHaveLength(1)
+    expect(held[0].buckets.length).toBeGreaterThan(0)
+    expect(t.h.runs).toHaveLength(runs)
+    expect(await t.h.service.heldUsage('no-such-account')).toEqual([])
+  })
+
+  it('gives what an open session reports, keeps the one shown after it ends, and drops all of it when the account is settled', async () => {
+    const t = await setup()
+    const a = await addCodexAccount(t.h, 'A')
+    const open = await t.h.service.openTabUsage({ accountId: a })
+    if (!open.ok) throw new Error('no tab')
+    open.tab.record(report(88))
+    expect((await t.h.service.heldUsage(a)).map((r) => r.buckets[0].percent)).toEqual([88])
+    await t.h.service.readAccountUsage({ accountId: a })
+    open.tab.close()
+    expect((await t.h.service.heldUsage(a)).map((r) => r.buckets[0].percent)).toEqual([88])
+    expect(helperRuns(t.h)).toEqual([])
+    expect(await t.h.service.setLifecycle({ accountId: a, lifecycle: 'inactive' })).toMatchObject({ ok: true })
+    expect(await t.h.service.heldUsage(a)).toEqual([])
+  })
+})

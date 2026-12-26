@@ -795,7 +795,7 @@ describe('the read: the route of each -c key the app sets, at four Codex version
 // holds each file's count of them exactly as recorded.
 // ---------------------------------------------------------------------------
 const { codexRemoteArgs } = await import('../../../../src/main/providers/codex/remote-launch')
-const { codexCommandLine, codexReviewArgs, codexReviewCommandLine } = await import('../../../../src/main/providers/codex/cli-runner')
+const { codexCommandLine, codexReviewArgs, codexReviewCommandLine, CODEX_ANALYSIS_QUIET_FROM } = await import('../../../../src/main/providers/codex/cli-runner')
 const { codexRemoteReview } = await import('../../../../src/main/providers/codex/remote-review')
 const { codexAgentArgs } = await import('../../../../src/main/providers/codex/agent-run')
 const { codexDenyProfileArgs, codexLoopbackToolEntries, codexRelayEntries } = await import('../../../../src/main/providers/codex/session-flags')
@@ -920,6 +920,11 @@ function launchKindEntries(): Record<string, string[]> {
     ]
     const analysis = [
       ...appEntries(asList(codexCommandLine(WIN_EXE, 'analysis', 'win32', SHELL_ENV))),
+      // And as the newest tested release is given it (its flags take some keys'
+      // place), and as a release the quiet request reaches is given it: the keys
+      // a text-only analysis also gets from there are on -c, so they need rows.
+      ...appEntries(asList(codexCommandLine(WIN_EXE, 'analysis', 'win32', SHELL_ENV, CODEX_MAX_TESTED_VERSION))),
+      ...appEntries(asList(codexCommandLine(WIN_EXE, 'analysis', 'win32', SHELL_ENV, CODEX_ANALYSIS_QUIET_FROM))),
       ...appEntries(asList(codexCommandLine('/opt/codex/bin/codex', 'insights', 'linux', {}))),
     ]
     const agent = appEntries(codexAgentArgs({ model: 'gpt-5.5', effort: 'high', sandbox: 'workspace-write', windowsSandbox: 'mxc' }) as string[])
@@ -1017,8 +1022,9 @@ describe('the scan: every launch kind\'s -c entries against the closed list the 
     // a drop shrinks this list in the same commit, so a count cannot fall and
     // later grow back unseen.
     const ALLOWED: Record<string, number> = {
-      // cli-runner.ts: one of them reads its own constants' -c to give Codex's flag instead (codexExecFlags).
-      'agent-run.ts': 1, 'cli-runner.ts': 18, 'held-tool-launch.ts': 3, 'hooks.ts': 1,
+      // cli-runner.ts: one of them reads its own constants' -c to give Codex's flag instead (codexExecFlags);
+      // one gives a text-only analysis its quiet keys, from a release above the read's newest (2.1.3-beta.45).
+      'agent-run.ts': 1, 'cli-runner.ts': 19, 'held-tool-launch.ts': 3, 'hooks.ts': 1,
       'session-flags.ts': 16, 'spawn.ts': 2,
     }
     const dir = path.resolve(__dirname, '../../../../src/main/providers/codex')

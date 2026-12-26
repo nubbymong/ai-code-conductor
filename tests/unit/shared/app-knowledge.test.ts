@@ -30,6 +30,7 @@ import { PROGRAM_COPY_GESTURE_MS, PROGRAM_COPY_MAX_BYTES } from '../../../src/sh
 import { PICTURE_ROWS } from '../../../src/shared/picture-words'
 import { HELPER_CODEX_NO_PLACEHOLDER_NOTE } from '../../../src/main/paste/helper-route'
 import { PARTNER_NOT_TYPED } from '../../../src/renderer/lib/tab-toast-words'
+import { CODEX_ANALYSIS_QUIET_FROM } from '../../../src/main/providers/codex/cli-runner'
 import { DEV_CHANNELS_WARNING } from './claude-screens'
 
 describe('app knowledge is publishable', () => {
@@ -5388,5 +5389,30 @@ describe('the setup of beta.45: what a Mac or Linux needs, and a saved folder th
 
   it('the Feature Guide says that a start names the folder it uses in place of a saved one', () => {
     expect(body('providers')).toContain('when nothing of the app\'s is there it is not used, and the default folder is. The app then says so at start, and names the folder it uses instead.')
+  })
+})
+
+// 2.1.3-beta.45 (GUIDE45): what goes with a question answered in place, and what the assistant's own program adds to it.
+describe('2.1.3-beta.45: what goes with a question answered in place', () => {
+  it('says what the app gives the assistant, and what the assistant\'s own program adds', () => {
+    const body = APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'ask-conductor')!.body
+    expect(body).toContain("The app gives the assistant only your question, the guide text picked for it, the app's version, your system and which assistants are on")
+    expect(body).toContain("The assistant's own program may add a short note of its own, such as the empty folder it runs in, and Codex also sends the AGENTS.md in its account's folder, if there is one.")
+    expect(body).not.toContain('With the question go only')
+  })
+
+  // Below the release the app can leave it out from, the list of skills goes along too.
+  it('says which list an older Codex also sends', () => {
+    const body = APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'ask-conductor')!.body
+    expect(body).toContain(`Before Codex ${CODEX_ANALYSIS_QUIET_FROM} the request also carries the list of the account folder's skills with where they are kept.`)
+  })
+
+  // The box answers one question from the guide: covering the assistant too is the session's.
+  it('says on the tour card, in both lists, that covering the assistant is what a session does', () => {
+    const card = trainingSteps.find((x) => x.id === 'ask-conductor')!
+    for (const lines of [card.highlights, card.withoutClaude!.highlights!]) {
+      expect(lines.filter((l) => l.startsWith('As a session it covers **both** the Conductor and the assistant it runs on'))).toHaveLength(1)
+      expect(lines.filter((l) => l.startsWith('Covers '))).toEqual([])
+    }
   })
 })

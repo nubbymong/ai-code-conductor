@@ -25,6 +25,15 @@
   too except on Standard, Read-only and Plan (the app always says itself who
   approves where Codex asks you); a background run uses `codex exec`'s own
   flags where the version has them. The amendment at the end is the rule.
+- Added to: 2026-12-26 (2.1.3-beta.45, GUIDE45). Three keys, given to the
+  text-only analysis alone and from 0.179.0 alone:
+  `include_environment_context`, `skills.include_instructions` and
+  `tools.experimental_request_user_input.enabled`, each `false`, so that the
+  request carries no environment block and no list of the account folder's
+  skills, and offers no tool that asks the user a question. No flag sets
+  any of them, and all are on the legacy list (read at rust-v0.175.0,
+  0.177.1, 0.177.4, 0.179.0 and 0.180.0). Like the amendment of 23 Dec, an
+  exception to decision point 4: an older or unread version keeps its line.
 - Related: ADR-009 (the lane touches PTY argv construction; its note is in
   the lane's fragment). Numbered 049 because ADR-048 (a held agent session
   outlives the app) is the last ADR before this one on the beta.38 branch.
