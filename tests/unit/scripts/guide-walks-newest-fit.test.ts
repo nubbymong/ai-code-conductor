@@ -148,7 +148,14 @@ describe('the runs recordings are taken from', () => {
 
 describe('the walks the guide page check looks at', () => {
   const REPO = resolve(__dirname, '..', '..', '..')
-  const needs = () => JSON.parse(readFileSync(join(REPO, 'scripts', 'guide-walks', 'guide-page-walks.json'), 'utf8')) as Needs
+  const LIST = 'tests/e2e/guide-page-walks.json'
+  const needs = () => JSON.parse(readFileSync(join(REPO, LIST), 'utf8')) as Needs
+
+  it('stand with the check, so a change of them does not ask for a new recording of the app', () => {
+    const { madeOf } = createRequire(join(REPO, 'scripts', 'guide-walks', 'lib', 'made-of.cjs'))('./made-of.cjs') as { madeOf: (file: string) => boolean }
+    expect(existsSync(join(REPO, LIST))).toBe(true)
+    expect(madeOf(LIST)).toBe(false)
+  })
 
   it('are walks of this tree with the steps each case takes, so each case can be met', () => {
     const cases = Object.entries(needs()).filter(([k]) => k !== '$comment')
