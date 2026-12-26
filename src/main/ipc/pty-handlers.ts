@@ -47,7 +47,7 @@ import { getPtyIntegrityMonitor } from '../services/pty-integrity-monitor'
 import type { PtyIntegrityReport } from '../../shared/service-health'
 import type { SshRuntime, SshEndRemoteResult, SubmitTextResult, PromptButtonResult } from '../../shared/types'
 import { detachedDestinationAgrees, normalizeSshPort } from '../../shared/detached-destination'
-import { remoteFolderRefusal, usualPathUserNameProblem, SSH_HOST_RE } from '../../shared/remote-names'
+import { sshDoorIssues, SSH_HOST_RE, SSH_PORT_MAX, SSH_PORT_MIN } from '../../shared/remote-names'
 import { withResolvedRemoteOs, type MachineSystem } from '../../shared/remote-os'
 import { readDetachedRemotesRegistry } from '../session-state'
 import { noteSessionSpawnForCanvas } from '../canvas/canvas-session-link'
@@ -131,7 +131,7 @@ interface RendererSSHOptions {
 // a Linux account such as winbind's `CORP+jdoe` still starts here.
 const sshSchema = z.object({
   host: z.string().min(1).regex(SSH_HOST_RE, 'host has invalid characters'),
-  port: z.number().int().min(1).max(65535),
+  port: z.number().int().min(SSH_PORT_MIN).max(SSH_PORT_MAX),
   username: z.string().min(1),
   // Gated at the IPC boundary. 2.1.3-beta.30 (lane L7 part 2g, the
   // orchestrator's decision of 6 Dec 2026: the beta takes no more than the
@@ -181,10 +181,7 @@ const sshSchema = z.object({
   // for this check where the tab's machine was added as a Windows machine
   // (shared/remote-os.ts withResolvedRemoteOs), so a config made in the New
   // Session dialog, which names no Remote OS, gets the Windows rules there.
-  const user = usualPathUserNameProblem(s.username, s.remoteOs === 'windows')
-  if (user) ctx.addIssue({ code: 'custom', path: ['username'], message: `username has invalid characters: ${user}` })
-  const folder = remoteFolderRefusal(s.remotePath, s.remoteOs === 'windows')
-  if (folder) ctx.addIssue({ code: 'custom', path: ['remotePath'], message: folder })
+  for (const issue of sshDoorIssues(s)) ctx.addIssue({ code: 'custom', path: [issue.path], message: issue.message })
 }).optional()
 
 /** The checker's refusal of a start as one line, each field by its path. */

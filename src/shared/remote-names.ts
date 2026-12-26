@@ -202,3 +202,37 @@ export function launchFolderProblem(folder: unknown, windowsHost: boolean): stri
   }
   return null
 }
+
+/** The port range pty:spawn's door takes (its ssh schema). */
+export const SSH_PORT_MIN = 1
+export const SSH_PORT_MAX = 65535
+
+/** The fields of a saved SSH config the start's door reads. */
+export interface SshStartFields {
+  host?: unknown
+  port?: unknown
+  username?: unknown
+  remotePath?: unknown
+  /** The resolved remote OS where the caller knows it (shared/remote-os.ts), else the config's own. */
+  remoteOs?: unknown
+}
+
+/** What pty:spawn's door says of an SSH config's user name and folder (its superRefine asks this, and only this), in order. */
+export function sshDoorIssues(s: { username: string; remotePath: string; remoteOs?: unknown }): Array<{ path: 'username' | 'remotePath'; message: string }> {
+  const windows = s.remoteOs === 'windows'
+  const issues: Array<{ path: 'username' | 'remotePath'; message: string }> = []
+  const user = usualPathUserNameProblem(s.username, windows)
+  if (user) issues.push({ path: 'username', message: `username has invalid characters: ${user}` })
+  const folder = remoteFolderRefusal(s.remotePath, windows)
+  if (folder) issues.push({ path: 'remotePath', message: folder })
+  return issues
+}
+
+/** Whether a start of this config is refused at the door before anything is asked of its machine: a window that would set
+ *  the machine up is never opened for one, and the start says what is wrong with the config itself. */
+export function sshStartRefused(s: SshStartFields): boolean {
+  if (typeof s.host !== 'string' || !SSH_HOST_RE.test(s.host)) return true
+  if (typeof s.port !== 'number' || !Number.isInteger(s.port) || s.port < SSH_PORT_MIN || s.port > SSH_PORT_MAX) return true
+  if (typeof s.username !== 'string' || !s.username || typeof s.remotePath !== 'string' || !s.remotePath) return true
+  return sshDoorIssues({ username: s.username, remotePath: s.remotePath, remoteOs: s.remoteOs }).length > 0
+}

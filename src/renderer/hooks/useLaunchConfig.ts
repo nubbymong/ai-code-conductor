@@ -16,6 +16,7 @@ import { useHostAccountsStore } from '../stores/hostAccountsStore'
 import { useSetUpMachineStore } from '../stores/setUpMachineStore'
 import { targetOf } from '../setup/finish-rows'
 import { sessionMachine } from '../utils/hostAccounts'
+import { sshStartRefused } from '../../shared/remote-names'
 
 /** What the launch rule reads of a config. */
 export type LaunchGateConfig = Pick<TerminalConfig, 'provider' | 'shellOnly'>
@@ -389,7 +390,8 @@ export function useLaunchConfig(): (config: TerminalConfig, opening?: LaunchOpen
     // once it is. Nothing is asked before the machines were read.
     const target = targetOf(config)
     const hosts = useHostAccountsStore.getState()
-    if (target && hosts.loaded && hosts.available && !sessionMachine(config, hosts.machines)) {
+    // A config the start's own door refuses is never asked to set up a machine: its start says what is wrong with it.
+    if (target && config.sshConfig && hosts.loaded && hosts.available && !sessionMachine(config, hosts.machines) && !sshStartRefused(config.sshConfig)) {
       useSetUpMachineStore.getState().ask({ config, target: target.target, then: () => { launch(config, opening) } })
       return ''
     }
