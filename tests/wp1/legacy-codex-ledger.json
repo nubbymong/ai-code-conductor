@@ -17572,6 +17572,16 @@
       "note": ""
     },
     {
+      "path": "tests/unit/shared/guide-search.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3 lane GUIDE45 PR 9: the list of ordinary questions asked of the guide's field has one that turns on the second assistant, by its name; words of a question only, no provider name is compared and no Codex code path is added (WP1.68); tests/unit/shared/guide-search.test.ts",
+      "note": "newly names Codex in GUIDE45 PR 9"
+    },
+    {
       "path": "tests/unit/shared/insights-codex-report.test.ts",
       "predicates": [
         "P01",

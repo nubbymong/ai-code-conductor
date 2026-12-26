@@ -42,18 +42,18 @@ describe('the GitHub panel: a ring goes round the whole section a step is about'
     ['Its checks', 'ci'],
     ['Its reviews', 'reviews'],
   ])('%s: the section %s, from its heading to its last row', (title, section) => {
-    expect(rings(step('github', title))).toEqual([[section]])
+    expect(rings(step('github', title))).toEqual([[`github-section-${section}`]])
   })
 
   it('the pull request step names Open in GitHub, the pointer on it', () => {
     const s = step('github', 'The pull request')
     expect(s.says).toContain('Open in GitHub')
-    expect(s.acts.map((a) => [a.do, a.target && named(a.target)])).toEqual([['rest', 'Open in GitHub']])
+    expect(s.acts.map((a) => [a.do, a.target && named(a.target)])).toEqual([['rest', 'github-open-pr']])
   })
 
   // With nothing but a wait the pointer stayed on the step before's row.
   it('the reviews step rests on its own heading', () => {
-    expect(step('github', 'Its reviews').acts.map((a) => [a.do, a.target && named(a.target)])).toEqual([['rest', 'Reviews & Comments 0 open']])
+    expect(step('github', 'Its reviews').acts.map((a) => [a.do, a.target && named(a.target)])).toEqual([['rest', 'github-toggle-reviews']])
   })
 })
 
@@ -63,8 +63,8 @@ describe('AI credits: a step is only true when what it says is on the screen', (
   // press is the mouse's, so no focus frame is in the picture.
   it('what each model used: one press on the list’s line, and the open list', () => {
     const s = step('credits', 'What each model used')
-    expect(s.acts.map((a) => [a.do, a.target && named(a.target), a.at?.length])).toEqual([['press', 'AI usage', 2]])
-    expect(s.acts[0].expect).toEqual({ file: 'src/renderer/components/AiUsagePopover.tsx', label: 'AI usage', has: 'Covered' })
+    expect(s.acts.map((a) => [a.do, a.target && named(a.target), a.at?.length])).toEqual([['press', 'ai-usage-popover', 2]])
+    expect(s.acts[0].expect).toEqual({ file: 'src/renderer/components/AiUsagePopover.tsx', testid: 'ai-usage-popover', has: 'Covered' })
   })
 
   // The walk's strip has readings turned off (before/credits and its state), so

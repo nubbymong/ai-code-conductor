@@ -94,8 +94,8 @@ describe('the walk of the Switch account list', () => {
   it('waits, after the switch, for the weekly figure of the account moved to on the strip', () => {
     const walk = JSON.parse(readFileSync(join(REPO, 'src', 'shared', 'guide', 'walks', 'switch-account.json'), 'utf8')) as { steps: { title: string; acts: { expect?: unknown }[] }[] }
     const moved = walk.steps.find((s) => s.title === 'The session goes on')!
-    const expected = moved.acts.flatMap((a) => [a.expect].flat()) as { within?: string; label?: string; has?: string }[]
-    const weekly = expected.find((e) => e && e.label === 'Weekly rate limit used')
+    const expected = moved.acts.flatMap((a) => [a.expect].flat()) as { within?: string; testid?: string; has?: string }[]
+    const weekly = expected.find((e) => e && e.testid === 'limit-meter-weekly')
     expect(weekly).toMatchObject({ within: '[data-strip]', has: `${account('sam').buckets.weekly}%` })
   })
 })
