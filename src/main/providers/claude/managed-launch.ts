@@ -144,7 +144,7 @@ export function isClaudeAuthorityEnvVariable(name: string): boolean {
  *  select the model account, its credentials or its provider, so it stays (D13
  *  item 3). The remaining command-executing keys -- `fileSuggestion`,
  *  `processWrapper`, `policyHelpers`, `statusLine`, `subagentStatusLine` -- are
- *  unrelated settings and are preserved too (D13 item 4). AICC does not sandbox
+ *  unrelated settings and are preserved too (D13 item 4). The app does not sandbox
  *  code the same OS user can already run (D17). */
 export const CLAUDE_CREDENTIAL_HELPER_SETTINGS_KEYS: readonly string[] = Object.freeze([
   'apiKeyHelper',
@@ -235,7 +235,7 @@ function jsonErrorPosition(e: unknown): string {
  *  instruction: the reader cannot act on any of these, and a dead-end action
  *  is the same defect as a dead-end `action` string. */
 const PROJECT_SCAN_SKIP_DETAIL: Record<ProjectScanSkipReason, string> = {
-  'network-path': 'The working directory is on a network path, which AI Code Conductor never reads on the launch path because a slow share was measured freezing the app.',
+  'network-path': 'The working directory is on a network path, which the app never reads on the launch path because a slow share was measured freezing the app.',
   'thread-ceiling': 'Earlier project checks never returned (a wedged mount holds each one), so this session\'s check could not be started in time.',
   'timed-out': 'The project settings check did not answer within its deadline.',
   'unreadable': 'A project settings file, or the git file that says which repository root Claude Code reads settings from, could not be read in full, so what applies is unknown.',
@@ -424,7 +424,7 @@ export function claudeManagedCliCompatibility(found: string | null | undefined):
       state: 'unknown',
       required,
       found: null,
-      message: `Claude Code's version has not been confirmed (the version check has not answered yet, or could not run the CLI), so multi-account isolation cannot be confirmed. AI Code Conductor requires ${required} or newer for managed multi-account sessions.`,
+      message: `Claude Code's version has not been confirmed (the version check has not answered yet, or could not run the CLI), so multi-account isolation cannot be confirmed. Managed multi-account sessions need ${required} or newer.`,
     }
   }
   const version = found.trim()
@@ -437,7 +437,7 @@ export function claudeManagedCliCompatibility(found: string | null | undefined):
     state: 'too-old',
     required,
     found: version,
-    message: `Claude Code ${version} is older than ${required}, the oldest version managed multi-account launches have been verified on. Update Claude Code (\`claude update\`, or re-run the native installer) before relying on multiple accounts in AI Code Conductor.`,
+    message: `Claude Code ${version} is older than ${required}, the oldest version managed multi-account launches have been verified on. Update Claude Code (\`claude update\`, or re-run the native installer) before relying on multiple accounts in the app.`,
   }
 }
 
@@ -493,7 +493,7 @@ export function claudeManagedLaunchPreflight(input: ManagedLaunchPreflightInput)
       severity: 'blocked',
       title: 'Claude Code version not yet verified',
       detail: compatibility.message,
-      action: `Run \`claude --version\` in a terminal and confirm it reports ${compatibility.required} or newer. If it does and this stays, the app log lines marked [claude-version] say why the check could not run it. If AI Code Conductor cannot find the CLI at all, check that \`claude\` is on your PATH (on macOS and Linux, the PATH your login shell sets).`,
+      action: `Run \`claude --version\` in a terminal and confirm it reports ${compatibility.required} or newer. If it does and this stays, the app log lines marked [claude-version] say why the check could not run it. If the app cannot find the CLI at all, check that \`claude\` is on your PATH (on macOS and Linux, the PATH your login shell sets).`,
     })
   }
 
@@ -512,7 +512,7 @@ export function claudeManagedLaunchPreflight(input: ManagedLaunchPreflightInput)
       // No instruction: the reader cannot act on this, and a dead-end action is
       // the same defect as a dead-end `action` string. It is here to stop the
       // report reading as "checked, all clear", and nothing more.
-      detail: 'AI Code Conductor writes a sanitised copy of your shared settings into each account when it builds that account\'s home. This launch did not build one, so this report says nothing about that copy either way.',
+      detail: 'The app writes a sanitised copy of your shared settings into each account when it builds that account\'s home. This launch did not build one, so this report says nothing about that copy either way.',
     })
   } else if (s?.refused) {
     findings.push({
@@ -532,7 +532,7 @@ export function claudeManagedLaunchPreflight(input: ManagedLaunchPreflightInput)
       // name under N case variants yields N entries, and the result is stored in
       // a ring, crossed over IPC and rendered as a single list item
       // (adversarial round 4).
-      detail: `Removed from the copy AI Code Conductor writes (your own settings.json is unchanged): ${summariseNames(s.removed)}.`,
+      detail: `Removed from the copy the app writes (your own settings.json is unchanged): ${summariseNames(s.removed)}.`,
     })
   }
 
@@ -566,8 +566,8 @@ export function claudeManagedLaunchPreflight(input: ManagedLaunchPreflightInput)
       id: 'repository-settings-refused',
       severity: 'blocked',
       title: 'This project carries settings that could redirect the account, so the session was not started',
-      detail: `Found in the project's own settings files: ${summariseNames(input.repositorySettingsKeys)}. AI Code Conductor does not modify project or repository files, and has no control that makes a managed session safe to start under them.`,
-      action: 'Remove those keys from the project\'s .claude/settings.json or settings.local.json (or move them to your own shared settings, which AI Code Conductor sanitises per account), then start the session again. A session outside a managed account is not gated.',
+      detail: `Found in the project's own settings files: ${summariseNames(input.repositorySettingsKeys)}. The app does not modify project or repository files, and has no control that makes a managed session safe to start under them.`,
+      action: 'Remove those keys from the project\'s .claude/settings.json or settings.local.json (or move them to your own shared settings, which the app sanitises per account), then start the session again. A session outside a managed account is not gated.',
     })
   }
   //    A verdict is a verdict FOR the directories it was formed for. When the

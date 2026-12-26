@@ -24,6 +24,7 @@ import { buildStatuslineSetting } from './statusline-command'
 import { deployScriptFile, deployScriptBytes } from '../../script-deploy'
 import { checkDeployedScript } from '../../script-folders'
 import { logWarn } from '../../debug-logger'
+import { APP_NAME } from '../../../shared/app-name'
 import { issueMcpSessionToken } from '../../conductor-mcp-server'
 
 /** The status line script's name in `<resourcesDir>/scripts/`. */
@@ -80,7 +81,7 @@ export async function deployClaudeStatuslineScript(resourcesDir: string): Promis
   // The per-session status FILE is now the fallback, kept for sessions whose
   // settings predate the URL bake-in and for an MCP server that failed to bind.
   const scriptContent = `#!/usr/bin/env node
-// AI Code Conductor - Statusline bridge script
+// ${APP_NAME} - Statusline bridge script
 // Reads JSON from stdin (sent by Claude Code), enriches it with account +
 // usage (shared gather), then POSTs it to the Conductor's /status endpoint;
 // falls back to writing the per-session status file the app's watcher tails.

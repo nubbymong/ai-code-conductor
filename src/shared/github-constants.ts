@@ -133,7 +133,7 @@ export const GITHUB_CACHE_SCHEMA_VERSION = 1
 export const GITHUB_CONFIG_UNREADABLE =
   'The GitHub settings file (github-config.json) could not be read, so nothing was changed. ' +
   'Close other programs that may be using it, or move github-config.json out of the CONFIG folder ' +
-  'in the AI Code Conductor resources folder and sign in to GitHub again.'
+  'in the app\'s resources folder and sign in to GitHub again.'
 
 // What the user is told when the file read but the save of a change failed.
 // The save stages a copy and renames it over the file, so a save that failed
