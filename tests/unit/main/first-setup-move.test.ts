@@ -34,8 +34,16 @@ function holdsOf(root: string, dir = root): Record<string, string> {
 
 class Crash extends Error {}
 
+/** A saved setting as each system's store answers it: the settings file of macOS and Linux gives an empty text back as
+ *  it was written (platform-config-store.ts), the Windows registry reads one as not there (registry.ts). */
+type Answers = (stored: string | undefined) => string | null
+const STORES: ReadonlyArray<readonly [string, Answers]> = [
+  ['macOS and Linux', (stored) => stored ?? null],
+  ['Windows', (stored) => stored || null],
+]
+
 /** A first run's default folder with a note of the folder chosen, the saved settings, and the ports over them. */
-function world(o: { note?: string | null; settings?: (w: { from: string; to: string }) => Record<string, string> } = {}) {
+function worldOf(answers: Answers, o: { note?: string | null; settings?: (w: { from: string; to: string }) => Record<string, string> } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'ccc-setup-move-'))
   made.push(root)
   const [from, to] = [join(root, 'default'), join(root, 'chosen')]
@@ -57,7 +65,7 @@ function world(o: { note?: string | null; settings?: (w: { from: string; to: str
     devRun: () => false,
     defaultDataDirectory: () => from,
     pathProblem: (dir) => folderUnusable(dir),
-    read: (name) => settings.get(name) || null,
+    read: (name) => answers(settings.get(name)),
     write: (name, value) => { seen.writes.push([name, value]); seen.order.push('write'); settings.set(name, value); return true },
     makePrivate: async (dir) => { mkdirSync(dir, { recursive: true }); return true },
     links: { realHome: join(root, 'home'), sharedRoot: join(root, 'home', '.claude'), sharedNames: [], mirrored: () => false },
@@ -68,142 +76,185 @@ function world(o: { note?: string | null; settings?: (w: { from: string; to: str
     forgetFolders: () => { seen.order.push('forget') },
     copy: async (a, b) => { seen.order.push('copy'); await fsp.copyFile(a, b) },
   }
-  const saved = (): [string | null, string | null] => [ports.read('DataDirectory'), ports.read('ResourcesDirectory')]
+  // What is saved, an empty value being none.
+  const saved = (): [string | null, string | null] => [ports.read('DataDirectory') || null, ports.read('ResourcesDirectory') || null]
   const notMoved = async (): Promise<string | undefined> => (await firstSetupFolder({
     ...realFolderPorts, devRun: () => false, defaultDataDirectory: () => from, dataDirectory: () => from, resourcesDirectory: () => join(from, 'resources'),
   })).notMoved
   return { root, from, to, note, files, settings, seen, ports, saved, notMoved, run: () => finishWaitingFolderMove(ports) }
 }
 
-describe('a start with no folder chosen', () => {
-  it('does nothing at all', async () => {
-    const w = world({ note: null })
-    expect(folderMoveWaiting(w.ports)).toBe(false)
-    await w.run()
-    expect(w.seen).toEqual({ order: [], writes: [] })
-    expect(holdsOf(w.from)).toEqual(w.files)
-  })
+describe.each(STORES)('with the saved settings as %s answers them', (_system, answers) => {
+  const world = (o?: Parameters<typeof worldOf>[1]) => worldOf(answers, o)
 
-  it('is what a dev run is, whatever its folder holds', () => {
-    const w = world()
-    expect(folderMoveWaiting(w.ports)).toBe(true)
-    expect(folderMoveWaiting({ ...w.ports, devRun: () => true })).toBe(false)
-  })
-})
-
-describe('a start with a folder chosen', () => {
-  it('moves the folder, records both folders, and takes the note away', async () => {
-    const w = world()
-    await w.run()
-    expect(holdsOf(w.to)).toEqual(w.files)
-    expect(existsSync(w.from)).toBe(false)
-    expect(w.saved()).toEqual([w.to, join(w.to, 'resources')])
-    expect(await w.notMoved()).toBeUndefined()
-  })
-
-  it('holds the log file from before the first copy until the move is over', async () => {
-    const w = world()
-    await w.run()
-    expect(w.seen.order[0]).toBe('hold')
-    expect(w.seen.order.at(-1)).toBe('release')
-    expect(w.seen.order.indexOf('copy')).toBeLessThan(w.seen.order.indexOf('write'))
-  })
-
-  it('moves a default folder that is saved by name too', async () => {
-    const w = world({ settings: ({ from }) => ({ DataDirectory: from, ResourcesDirectory: join(from, 'resources') }) })
-    await w.run()
-    expect(w.saved()).toEqual([w.to, join(w.to, 'resources')])
-  })
-
-  it('leaves everything where folders were saved as something else since', async () => {
-    const elsewhere = join(tmpdir(), 'ccc-somewhere-else')
-    const w = world({ settings: () => ({ ResourcesDirectory: elsewhere }) })
-    await w.run()
-    expect(w.seen.writes).toEqual([])
-    expect(holdsOf(w.from)).toEqual(w.files)
-    expect(existsSync(w.to)).toBe(false)
-  })
-
-  it('takes away a note that does not read, and moves nothing', async () => {
-    for (const note of ['{ not json', '{}', '{"to":5}']) {
-      const w = world({ note })
+  describe('a start with no folder chosen', () => {
+    it('does nothing at all', async () => {
+      const w = world({ note: null })
+      expect(folderMoveWaiting(w.ports)).toBe(false)
       await w.run()
-      expect(existsSync(w.note), note).toBe(false)
+      expect(w.seen).toEqual({ order: [], writes: [] })
       expect(holdsOf(w.from)).toEqual(w.files)
+    })
+
+    it('is what a dev run is, whatever its folder holds', () => {
+      const w = world()
+      expect(folderMoveWaiting(w.ports)).toBe(true)
+      expect(folderMoveWaiting({ ...w.ports, devRun: () => true })).toBe(false)
+    })
+  })
+
+  describe('a start with a folder chosen', () => {
+    it('moves the folder, records both folders, and takes the note away', async () => {
+      const w = world()
+      await w.run()
+      expect(holdsOf(w.to)).toEqual(w.files)
+      expect(existsSync(w.from)).toBe(false)
+      expect(w.saved()).toEqual([w.to, join(w.to, 'resources')])
+      expect(await w.notMoved()).toBeUndefined()
+    })
+
+    it('holds the log file from before the first copy until the move is over', async () => {
+      const w = world()
+      await w.run()
+      expect(w.seen.order[0]).toBe('hold')
+      expect(w.seen.order.at(-1)).toBe('release')
+      expect(w.seen.order.indexOf('copy')).toBeLessThan(w.seen.order.indexOf('write'))
+    })
+
+    it('moves a default folder that is saved by name too', async () => {
+      const w = world({ settings: ({ from }) => ({ DataDirectory: from, ResourcesDirectory: join(from, 'resources') }) })
+      await w.run()
+      expect(w.saved()).toEqual([w.to, join(w.to, 'resources')])
+    })
+
+    it('leaves everything where folders were saved as something else since', async () => {
+      const elsewhere = join(tmpdir(), 'ccc-somewhere-else')
+      const w = world({ settings: () => ({ ResourcesDirectory: elsewhere }) })
+      await w.run()
       expect(w.seen.writes).toEqual([])
-    }
+      expect(holdsOf(w.from)).toEqual(w.files)
+      expect(existsSync(w.to)).toBe(false)
+      // Said, never silent: the page that shows the folder has why the choice was not carried out.
+      expect(existsSync(w.note)).toBe(false)
+      expect(await w.notMoved()).toBe('changed')
+    })
+
+    it('takes away a note that does not read, and moves nothing', async () => {
+      for (const note of ['{ not json', '{}', '{"to":5}']) {
+        const w = world({ note })
+        await w.run()
+        expect(existsSync(w.note), note).toBe(false)
+        expect(holdsOf(w.from)).toEqual(w.files)
+        expect(w.seen.writes).toEqual([])
+      }
+    })
+
+    it('keeps the note for the next start while the saved settings do not read', async () => {
+      const w = world()
+      w.ports.read = () => { throw new Error('no answer') }
+      await w.run()
+      expect(existsSync(w.note)).toBe(true)
+      expect(existsSync(w.to)).toBe(false)
+    })
+
+    it('leaves everything where it was on a full disk, and says why', async () => {
+      const w = world()
+      w.ports.copy = async () => { throw Object.assign(new Error('no space'), { code: 'ENOSPC' }) }
+      await w.run()
+      expect(holdsOf(w.from)).toEqual(w.files)
+      expect(existsSync(w.to)).toBe(false)
+      expect(w.seen.writes).toEqual([])
+      expect(await w.notMoved()).toBe('copy-failed')
+    })
+
+    it('puts both settings back when only one could be saved, and says why', async () => {
+      const w = world()
+      const write = w.ports.write
+      w.ports.write = (name, value) => (name === 'ResourcesDirectory' && value.startsWith(w.to) ? false : write(name, value))
+      await w.run()
+      expect(w.saved()).toEqual([null, null])
+      expect(holdsOf(w.from)).toEqual(w.files)
+      expect(existsSync(w.to)).toBe(false)
+      expect(await w.notMoved()).toBe('record-failed')
+    })
+
+    it('a record that was put back leaves the same choice able to be made again, and it is carried out', async () => {
+      const w = world()
+      const write = w.ports.write
+      w.ports.write = (name, value) => (name === 'ResourcesDirectory' && value.startsWith(w.to) ? false : write(name, value))
+      await w.run()
+      w.ports.write = write
+      writeFileSync(w.note, JSON.stringify({ to: w.to }))
+
+      await w.run()
+
+      expect(holdsOf(w.to)).toEqual(w.files)
+      expect(existsSync(w.from)).toBe(false)
+      expect(w.saved()).toEqual([w.to, join(w.to, 'resources')])
+    })
   })
 
-  it('keeps the note for the next start while the saved settings do not read', async () => {
-    const w = world()
-    w.ports.read = () => { throw new Error('no answer') }
-    await w.run()
-    expect(existsSync(w.note)).toBe(true)
-    expect(existsSync(w.to)).toBe(false)
-  })
+  describe('a start after one that was cut off', () => {
+    it.each(['marked', 'copied', 'recorded'] as const)('cut off after "%s": the next one finishes the move', async (step) => {
+      const w = world()
+      w.ports.checkpoint = (at) => { if (at === step) throw new Crash() }
+      await w.run()
+      delete w.ports.checkpoint
+      await w.run()
+      expect(holdsOf(w.to)).toEqual(w.files)
+      expect(existsSync(w.from)).toBe(false)
+      expect(w.saved()).toEqual([w.to, join(w.to, 'resources')])
+    })
 
-  it('leaves everything where it was on a full disk, and says why', async () => {
-    const w = world()
-    w.ports.copy = async () => { throw Object.assign(new Error('no space'), { code: 'ENOSPC' }) }
-    await w.run()
-    expect(holdsOf(w.from)).toEqual(w.files)
-    expect(existsSync(w.to)).toBe(false)
-    expect(w.seen.writes).toEqual([])
-    expect(await w.notMoved()).toBe('copy-failed')
-  })
+    it.each(['DataDirectory', 'ResourcesDirectory'])('cut off with only %s saved: it is put back, and the move is made', async (only) => {
+      const w = world()
+      // The process ends between the two writes: the copy is made, one setting is saved and the other is not.
+      w.ports.checkpoint = (at) => {
+        if (at !== 'copied') return
+        w.settings.set(only, only === 'DataDirectory' ? w.to : join(w.to, 'resources'))
+        throw new Crash()
+      }
+      await w.run()
+      expect(w.saved().filter(Boolean)).toHaveLength(1)
 
-  it('puts both settings back when only one could be saved, and says why', async () => {
-    const w = world()
-    const write = w.ports.write
-    w.ports.write = (name, value) => (name === 'ResourcesDirectory' && value.startsWith(w.to) ? false : write(name, value))
-    await w.run()
-    expect(w.saved()).toEqual([null, null])
-    expect(holdsOf(w.from)).toEqual(w.files)
-    expect(existsSync(w.to)).toBe(false)
-    expect(await w.notMoved()).toBe('record-failed')
-  })
-})
+      delete w.ports.checkpoint
+      await w.run()
 
-describe('a start after one that was cut off', () => {
-  it.each(['marked', 'copied', 'recorded'] as const)('cut off after "%s": the next one finishes the move', async (step) => {
-    const w = world()
-    w.ports.checkpoint = (at) => { if (at === step) throw new Crash() }
-    await w.run()
-    delete w.ports.checkpoint
-    await w.run()
-    expect(holdsOf(w.to)).toEqual(w.files)
-    expect(existsSync(w.from)).toBe(false)
-    expect(w.saved()).toEqual([w.to, join(w.to, 'resources')])
-  })
+      expect(holdsOf(w.to)).toEqual(w.files)
+      expect(existsSync(w.from)).toBe(false)
+      expect(w.saved()).toEqual([w.to, join(w.to, 'resources')])
+    })
 
-  it.each(['DataDirectory', 'ResourcesDirectory'])('cut off with only %s saved: it is put back, and the move is made', async (only) => {
-    const w = world()
-    // The process ends between the two writes: the copy is made, one setting is saved and the other is not.
-    w.ports.checkpoint = (at) => {
-      if (at !== 'copied') return
-      w.settings.set(only, only === 'DataDirectory' ? w.to : join(w.to, 'resources'))
-      throw new Crash()
-    }
-    await w.run()
-    expect(w.saved().filter(Boolean)).toHaveLength(1)
+    it('cut off between the two writes and then while it copies: a later start makes the move', async () => {
+      const w = world()
+      w.ports.checkpoint = (at) => {
+        if (at !== 'copied') return
+        w.settings.set('DataDirectory', w.to)
+        throw new Crash()
+      }
+      await w.run()
+      w.ports.checkpoint = (at) => { if (at === 'marked') throw new Crash() }
+      await w.run()
+      delete w.ports.checkpoint
 
-    delete w.ports.checkpoint
-    await w.run()
+      await w.run()
 
-    expect(holdsOf(w.to)).toEqual(w.files)
-    expect(existsSync(w.from)).toBe(false)
-    expect(w.saved()).toEqual([w.to, join(w.to, 'resources')])
-  })
+      expect(holdsOf(w.to)).toEqual(w.files)
+      expect(existsSync(w.from)).toBe(false)
+      expect(w.saved()).toEqual([w.to, join(w.to, 'resources')])
+      expect(await w.notMoved()).toBeUndefined()
+    })
 
-  it('takes away quietly a note left after a finished move', async () => {
-    const w = world()
-    await w.run()
-    mkdirSync(w.from, { recursive: true })
-    writeFileSync(w.note, JSON.stringify({ to: w.to }))
-    await w.run()
-    expect(existsSync(w.from)).toBe(false)
-    expect(holdsOf(w.to)).toEqual(w.files)
-    expect(await w.notMoved()).toBeUndefined()
+    it('takes away quietly a note left after a finished move', async () => {
+      const w = world()
+      await w.run()
+      mkdirSync(w.from, { recursive: true })
+      writeFileSync(w.note, JSON.stringify({ to: w.to }))
+      await w.run()
+      expect(existsSync(w.from)).toBe(false)
+      expect(holdsOf(w.to)).toEqual(w.files)
+      expect(await w.notMoved()).toBeUndefined()
+    })
   })
 })
 
