@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "fbf8f89506985b06a9ef5abb511e8a74ad87a90198b42d1755305e41a66d7c24",
-  "manifestHead": "2966a4fa4e6520f6a0c863334457d47912ad2250",
+  "manifestPathDigest": "ea17ff22265a44a3c06457f89b891c815a3df25ffddcf0c7ca3ca3c171bab61e",
+  "manifestHead": "bc3da88f27a2e287ce1a67ca79bbe68e8658726c",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -15286,6 +15286,16 @@
       "disposition": "added",
       "evidence": "2.1.3-beta.44: a new tab on a machine asks which account among those signed in or ticked there, and a program whose accounts sign in by registry (Codex's) asks none there (WP1.68); tests/unit/renderer/machine-start-accounts.test.ts",
       "note": "names Codex for the registry case only; no legacy Codex code path"
+    },
+    {
+      "path": "tests/unit/renderer/machines-nav.test.tsx",
+      "predicates": [
+        "P13"
+      ],
+      "category": "OTHER",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.25 plan phase 4: Codex accounts sign in on a remote machine and reviews run there both ways; new code that names Codex for those, with no legacy Codex code path (WP1.68); tests/unit/renderer/machines-nav.test.tsx",
+      "note": "Codex accounts on a machine (registry account ids as folders, CODEX_HOME), and reviews on the machine"
     },
     {
       "path": "tests/unit/renderer/machines-page-518.test.tsx",

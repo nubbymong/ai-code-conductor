@@ -1,9 +1,9 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-26T13:56:12.913Z",
-  "head": "2966a4fa4e6520f6a0c863334457d47912ad2250",
-  "tree": "8c54d5c41e56f072ef9117b33c083fef3ab27b5c",
-  "scannedWorkingTree": true,
+  "generatedAt": "2026-12-26T15:36:02.893Z",
+  "head": "bc3da88f27a2e287ce1a67ca79bbe68e8658726c",
+  "tree": "be55efa846ade7544aa3d291b735db9b8bf243a4",
+  "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
     {
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 6798,
-  "excludedFileCount": 1209,
-  "scannedFileCount": 5589,
+  "trackedFileCount": 6802,
+  "excludedFileCount": 1210,
+  "scannedFileCount": 5592,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -140,8 +140,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1502,
-  "pathDigest": "fbf8f89506985b06a9ef5abb511e8a74ad87a90198b42d1755305e41a66d7c24",
+  "matchedPathCount": 1505,
+  "pathDigest": "ea17ff22265a44a3c06457f89b891c815a3df25ffddcf0c7ca3ca3c171bab61e",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -9714,7 +9714,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 1
+      "lineCount": 2
     },
     {
       "path": "tests/unit/renderer/beta34-release-copy.test.ts",
@@ -10333,6 +10333,13 @@
     },
     {
       "path": "tests/unit/renderer/machine-start-accounts.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 1
+    },
+    {
+      "path": "tests/unit/renderer/machines-nav.test.tsx",
       "predicates": [
         "P13"
       ],
@@ -11632,7 +11639,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 493,
+      "lineCount": 513,
       "truncated": true
     },
     {
@@ -11766,7 +11773,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 21
+      "lineCount": 23
     },
     {
       "path": "tests/unit/shared/insights-codex-report.test.ts",
@@ -11781,7 +11788,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 5
+      "lineCount": 18
     },
     {
       "path": "tests/unit/shared/machine-setup-rows.test.ts",
