@@ -66,12 +66,6 @@ describe('an act', () => {
     expect(p.said).toEqual([['down', { button: 'left' }], ['move', 550, 650, { steps: 16 }], ['up', { button: 'left' }]])
   })
 
-  it('a drag may end at a share of the far part, past its edge too', async () => {
-    const p = page()
-    await (await prepare(p, { do: 'drag', target: { testid: 'a' }, to: { testid: 'b' }, toAt: [1.5, 2] }, find([]))).go()
-    expect(p.said[1]).toEqual(['move', 650, 800, { steps: 16 }])
-  })
-
   it('a scroll turns the wheel over the part; a resting pointer presses nothing; a key and a wait need no part', async () => {
     const p = page()
     const asked: unknown[] = []

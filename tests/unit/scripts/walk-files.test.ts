@@ -96,8 +96,8 @@ function parts(walk: Walk): [string, PartRef][] {
   const act = (where: string, a: WalkAct) => {
     if (a.target) out.push([where, a.target])
     if (a.to) out.push([`${where} to`, a.to])
-    // Words of a session's web page and Snap's page are not parts of the app's code.
-    for (const e of ([] as object[]).concat(a.expect ?? [])) if (!('web' in e) && !('snap' in e)) out.push([`${where} expects`, ('gone' in e ? (e as { gone: PartRef }).gone : e) as PartRef])
+    // Words of a session's web page are not a part of the app's code.
+    for (const e of ([] as object[]).concat(a.expect ?? [])) if (!('web' in e)) out.push([`${where} expects`, ('gone' in e ? (e as { gone: PartRef }).gone : e) as PartRef])
   }
   for (const [i, a] of (walk.sample?.setup ?? []).entries()) act(`setup ${i + 1}`, a)
   walk.steps.forEach((s, i) => {

@@ -172,8 +172,8 @@ function reader(page) {
   const unread = new Set()
   const read = async () => {
     const now = page()
-    // A web page in a session and Snap's page are pages of their own: their
-    // text is read like the window's (lib/surfaces.cjs).
+    // A web page in a session is a page of its own: its text is read like the
+    // window's (lib/surfaces.cjs).
     const beside = []
     for (const p of surfaces.others(now)) {
       if (await p.evaluate(() => document.visibilityState === 'visible').catch(() => false)) beside.push(...p.frames())

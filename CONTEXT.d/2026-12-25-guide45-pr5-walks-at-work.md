@@ -2,8 +2,8 @@
 
 **What landed.** Walks of the two assistants side by side, of each one
 reviewing the other's changes, of the GitHub panel, of the Copilot credits
-figure, of a web page in a session, of Excalidraw and of Snap, recorded from
-the built app on the hosted runners.
+figure, of a web page in a session and of Excalidraw, recorded from the built
+app on the hosted runners.
 
 - GitHub's answers on the runner come from a small stand-in that the run makes
   itself: a certificate, the name `api.github.com` pointed at this machine and a
@@ -18,26 +18,24 @@ the built app on the hosted runners.
 - Everything on screen is made up: the person, the repository, the pull
   request, the checks, the reviews, the usage figures and the findings.
 
-**What the recorder learned.** A session's web page and Snap's page are pages
-of their own, each photographed where the screen has it and read for private
-text like the window's. A walk may wait for words on a web page, give its
-pointer and keys to Snap's page, and start the app at the screen's own scale
-(Snap's page cannot be matched to a display under a forced scale). The web page
-shown is a made-up shop served inside the run.
+**What the recorder learned.** A session's web page is a page of its own: it is
+photographed where the screen has it, read for private text like the window's,
+and a walk may wait for words on it. A view the app has hidden under a dialog is
+not pictured. The web page shown is a made-up shop served inside the run.
 
 **What the pictures leave out.** The credits walk's status line leaves off the
 reset times and the cost, token, changed-line and duration figures, so the
-Copilot figure has room. Snap takes the session's own test output, not a
-drawing in a window of its own.
+Copilot figure has room.
 
-**Not finished.** The dynamic workflows walk stays without steps until a session
-card counts the agents.
+**Not finished.** The Snap walk stays without steps: Snap's page comes up when
+the app runs at the screen's own scale, but the one recording made that way
+stopped in its setup, before its first step. The dynamic workflows walk stays
+without steps until a session card counts the agents.
 
 **ADR-009 note.** Touches scripts that only run on a hosted runner: a stand-in
 for `api.github.com` that writes the machine's hosts file and trusts a
-certificate made in the run, a hook that sets the runner's screen size for the
-Snap walk, a web server on the runner's own addresses, and hooks that write
-into the recorder's own stage.
+certificate made in the run, a web server on the runner's own addresses, and
+hooks that write into the recorder's own stage.
 An attacker should try to make the stand-in run on a person's computer (a set of
 environment variables alone must not be enough), to find a key or certificate
 left in the artifacts, and to find a real address, account or repository in a

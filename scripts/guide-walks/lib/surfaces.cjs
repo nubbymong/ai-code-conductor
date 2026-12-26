@@ -1,13 +1,9 @@
-// The window's picture holds its own page only. Two things the screen shows
-// over it are pages of their own, each a target of the same debugging port: the
-// web page in a session (a native view laid over the pane) and Snap's page over
-// the whole screen. The recorder photographs each at its own target and puts it
-// where the screen has it, reads its text like the window's, and gives a walk's
-// pointer and keys to Snap's page where the walk says so.
+// The window's picture holds its own page only. The web page in a session is a
+// native view laid over the pane, a page of its own and a target of its own on
+// the same debugging port: the recorder photographs it there, puts it where the
+// screen has it, and reads its text like the window's.
 'use strict'
 
-/** Snap's own page (src/renderer/snap-overlay.html), one for each display. */
-const OVERLAY_PAGE = /\/snap-overlay\.html(?:[?#]|$)/
 /** A web page of a session is the only page here loaded over http(s). */
 const WEB_PAGE = /^https?:/
 /** The box of the browser pane that the web page is laid over (WebviewPane.tsx). */
@@ -15,15 +11,6 @@ const VIEWPORT = '[data-testid="browser-viewport"]'
 
 /** Every page of the app but `page`. */
 const others = (page) => (page.context && page.context().pages ? page.context().pages().filter((p) => p !== page) : [])
-
-/** Snap's page while it covers the screen with its picture up, else null. */
-async function overlayOf(page) {
-  for (const p of others(page)) {
-    if (!OVERLAY_PAGE.test(p.url())) continue
-    if (await p.evaluate(() => document.visibilityState === 'visible' && document.body.classList.contains('pictured')).catch(() => false)) return p
-  }
-  return null
-}
 
 /** The web page a session shows now and the box it stands in, or null: a page
  *  that is hidden, or shrunk away behind a window of the app, is not on the
@@ -88,4 +75,4 @@ async function laid(page, base, layers, mime) {
   return Buffer.from(data, 'base64')
 }
 
-module.exports = { others, overlayOf, webPageOf, webTextOf, shotOf, laid }
+module.exports = { others, webPageOf, webTextOf, shotOf, laid }

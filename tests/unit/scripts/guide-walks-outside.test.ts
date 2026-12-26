@@ -1,12 +1,10 @@
 /**
- * [host] What the walks of a web page, of Excalidraw and of Snap bring to a
- * recording: a made-up web page served inside the run, the sample CLI's answer
- * to a pasted picture, and Snap's screen, which only a GitHub-hosted Windows
- * runner is given.
+ * [host] What the walks of a web page and of Excalidraw bring to a recording:
+ * a made-up web page served inside the run and the sample CLI's answer to a
+ * pasted picture; and the figures two walks leave off the status line.
  *
  * The server here listens on this computer's own addresses, on a port of the
- * system's choosing, and is closed by the test. Nothing sets a screen: the
- * command is a stand-in that only keeps what it was asked.
+ * system's choosing, and is closed by the test.
  */
 import { readFileSync, mkdtempSync, rmSync, copyFileSync, mkdirSync, writeFileSync } from 'node:fs'
 import { get } from 'node:http'
@@ -47,11 +45,11 @@ describe('the made-up web page of the run', () => {
 
 describe('the sample CLI and a pasted picture', () => {
   const paste = () => require(join(WALKS, 'stand-in/picture-paste.cjs'))
-  const made = (how?: object) => {
+  const made = () => {
     const folder = mkdtempSync(join(tmpdir(), 'picture-paste-'))
     folders.push(folder)
     copyFileSync(join(STAGE, 'fake-guide.js'), join(folder, 'fake-guide.js'))
-    paste().add(folder, how)
+    paste().add(folder)
     return readFileSync(join(folder, 'fake-guide.js'), 'utf8')
   }
 
@@ -60,45 +58,11 @@ describe('the sample CLI and a pasted picture', () => {
     const copy = made()
     expect(copy).toContain('[Image #1] ')
     expect(() => new Script(copy.replace(/^#!.*/, ''))).not.toThrow()
-    expect(copy).not.toContain(paste().ANSWER)
     expect(readFileSync(join(STAGE, 'fake-guide.js'), 'utf8')).toBe(before)
   })
 
-  it('answers Snap’s sentence where the walk asks, and no other prompt', () => {
-    const copy = made({ answer: true })
-    expect(copy).toContain(paste().ANSWER)
-    // The copy runs on its own: nothing of this file's names is left in it.
-    expect(copy).not.toContain('ANSWER_MS')
-    expect(() => new Script(copy.replace(/^#!.*/, ''))).not.toThrow()
-    expect(paste().ASKS.test('[Image #1]  I just snapped a region of my screen, please view it.')).toBe(true)
-    expect(paste().ASKS.test('Snap the screen')).toBe(false)
-  })
-
   it('stops when the sample CLI no longer reads as expected', () => {
-    expect(() => paste().copy('const nothing = 1', {})).toThrow(/does not read as expected/)
-  })
-})
-
-describe('Snap’s screen', () => {
-  const snap = () => require(join(WALKS, 'before/snap.cjs'))
-  const runner = { platform: 'win32', env: { GITHUB_ACTIONS: 'true', RUNNER_ENVIRONMENT: 'github-hosted' }, user: 'runneradmin', exists: () => true }
-
-  it.each([
-    ['a desktop', { ...runner, env: {} }],
-    ['a desktop that says it is Actions', { ...runner, env: { GITHUB_ACTIONS: 'true' } }],
-    ['another account', { ...runner, user: 'someone' }],
-    ['a machine with no runner image', { ...runner, exists: () => false }],
-    ['another system', { ...runner, platform: 'linux' }],
-  ])('is never set on %s', (_what, facts) => {
-    const ran: unknown[] = []
-    expect(() => snap().setScreen({ facts, run: (...a: unknown[]) => { ran.push(a) } })).toThrow(/refusing/)
-    expect(ran).toEqual([])
-  })
-
-  it('is set to 1920 by 1080 on a GitHub-hosted Windows runner', () => {
-    const ran: [string, string[]][] = []
-    snap().setScreen({ facts: runner, run: (program: string, args: string[]) => { ran.push([program, args]) } })
-    expect(ran).toEqual([['pwsh', ['-NoProfile', '-NonInteractive', '-Command', 'Set-DisplayResolution -Width 1920 -Height 1080 -Force']]])
+    expect(() => paste().copy('const nothing = 1')).toThrow(/does not read as expected/)
   })
 })
 

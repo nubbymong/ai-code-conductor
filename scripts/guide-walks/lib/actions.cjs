@@ -31,7 +31,7 @@ async function prepare(page, act, find) {
     const button = act.do === 'right-press' ? 'right' : 'left'
     await page.mouse.down({ button })
     if (to) {
-      const end = pointIn(to.box, act.toAt)
+      const end = pointIn(to.box)
       await page.mouse.move(end[0], end[1], { steps: 16 })
     }
     await page.mouse.up({ button })
