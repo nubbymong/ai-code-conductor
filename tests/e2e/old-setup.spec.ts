@@ -20,6 +20,10 @@ type Button = readonly [name: string, selector: string]
 const SHELL = '[data-tour="new-config"]'
 const FINISH: Button = ['finish: Skip to the app', 'button.skip:has-text("Skip to the app")']
 
+// The old terminal is where Claude Code is signed in. It is left once the stand-in there has signed in: on Windows the
+// program's end turns the button into Done, elsewhere the shell stays open and the same button reads Skip & Continue.
+const TERMINAL = 'Claude Code terminal: leave it'
+
 const SKIPS: readonly Button[] = [
   ['showcase: Skip the showcase', '[data-ux-id="whatsnew-skip"]'],
   ['Codex introduction: Skip', '[data-testid="hc-skip"]'],
@@ -30,7 +34,7 @@ const MAIN: readonly Button[] = [
   ['sign-in dialog: Add account', '[data-testid="add-account-finish"]'],
   ['folders: Continue', '[data-testid="setup-continue"]'],
   ['Claude Code not found: Use Codex only', '[data-testid="setup-codex-only-button"]'],
-  ['Claude Code terminal: Done', '[data-testid="setup-cli-finish"]:has-text("Done")'],
+  [TERMINAL, '[data-testid="setup-cli-finish"]'],
   ['welcome', '[data-testid="welcome-next"]'],
   ['showcase', '[data-ux-id="whatsnew-cta"]'],
   ['assistants', '[data-testid="assistants-continue"]'],
@@ -44,6 +48,7 @@ const MAIN: readonly Button[] = [
   ['notice: Keep indexing', '[aria-labelledby="logging-consent-heading"] button:has-text("Keep indexing")'],
   ['notice: Later', '[aria-labelledby="github-onboarding-title"] button:has-text("Later")'],
   ['page button', 'button.cta'],
+  ['page: Continue anyway', 'button.foot-skip'],
 ]
 
 /** What tells one screen from the next: its headings and its foot's words. */
@@ -58,10 +63,11 @@ async function visibleButtons(page: Page): Promise<string[]> {
     .map((b) => `${(b.textContent ?? '').trim().slice(0, 40)} [${b.getAttribute('data-testid') ?? b.className.slice(0, 30)}]${b.disabled ? ' disabled' : ''}`))
 }
 
-async function firstReady(page: Page, buttons: readonly Button[], dialog: boolean): Promise<Button | null> {
+async function firstReady(page: Page, buttons: readonly Button[], dialog: boolean, signedIn: () => boolean): Promise<Button | null> {
   for (const b of buttons) {
     // With the sign-in dialog open, only its own button is a button of the screen.
     if (dialog && !b[1].includes('add-account-')) continue
+    if (b[0] === TERMINAL && !signedIn()) continue
     const at = page.locator(b[1]).first()
     if (await at.isVisible().catch(() => false) && await at.isEnabled().catch(() => false)) return b
   }
@@ -78,7 +84,7 @@ async function throughSetup(walk: Walk, buttons: readonly Button[]): Promise<str
   for (;;) {
     if (Date.now() > until) break
     const dialog = await page.locator('[data-testid="add-account-dialog"]').isVisible().catch(() => false)
-    const next = await firstReady(page, buttons, dialog)
+    const next = await firstReady(page, buttons, dialog, () => fs.existsSync(path.join(walk.computer.home, '.claude', '.credentials.json')))
     if (next) {
       const before = await screen(page)
       const target = page.locator(next[1]).first()
