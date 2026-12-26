@@ -592,6 +592,12 @@ export function adoptRun(id: string, fields: Pick<Run, 'ptyProcess' | 'window' |
   return run
 }
 
+/** A start that came to nothing left the session's end to the process it replaced: that end, still to come, is said of
+ *  this start, the only one its window knows (public issue 908; Run.startMark). */
+export function nameEndingRuns(id: string, startMark: string | undefined): void {
+  for (const run of records.get(id)?.ending ?? []) (run as RunSlots).startMark = startMark
+}
+
 /** The session's current run, if any, is its process no more (before S2.2,
  *  `ptySessions.delete(id)`): `ending` at a kill (into `ending` until its exit
  *  is walked), `ended` at the session's end (its exit is the one being

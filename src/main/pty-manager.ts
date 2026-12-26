@@ -70,7 +70,7 @@ import { getWatchdogManager } from './watchdog/watchdog-manager'
 import { emitRunOutput, emitSessionOutput, MAIN_LINE, setSessionOutputWatchdog, type RunOutputRoute } from './session-output'
 import { emitDeferredSpawnFailure, sendSessionExit, writeDeferredSpawnFailureReason } from './sessions/exit-notice'
 export { emitDeferredSpawnFailure, writeDeferredSpawnFailureReason }
-import { walkingEnd, adoptRun, clearPendingStart, currentRun, currentRuns, dropRun, dropSpawnClaims, awaitedEndOf, indexedOf, indexedSessions, isCurrent, keyHeldByNewer, spawnSeq, takeKey, isLiveOrStarting, markRestart, openSession, runFolders, setIndexed, setNotIndexed, setRunFolder, pendingStart, pendingStarts, closeSessionKeys, runningIds, setAccount, holdProfile, takeProfileHold, setPendingStart, takeRestart, beginLaunch, sayLaunch, type LaunchOwnFacts, type ParkedEnd, type PendingStart, type Run, type RunInput } from './sessions/session-directory'
+import { walkingEnd, adoptRun, nameEndingRuns, clearPendingStart, currentRun, currentRuns, dropRun, dropSpawnClaims, awaitedEndOf, indexedOf, indexedSessions, isCurrent, keyHeldByNewer, spawnSeq, takeKey, isLiveOrStarting, markRestart, openSession, runFolders, setIndexed, setNotIndexed, setRunFolder, pendingStart, pendingStarts, closeSessionKeys, runningIds, setAccount, holdProfile, takeProfileHold, setPendingStart, takeRestart, beginLaunch, sayLaunch, type LaunchOwnFacts, type ParkedEnd, type PendingStart, type Run, type RunInput } from './sessions/session-directory'
 import { repeatOf } from './sessions/run-input'
 import { goesOn, letGoAtNewRun, walkCleanup, walkRunEnd, walkSessionEnd, type CleanupCalls, type RunEndCalls, type SessionEndCalls } from './sessions/release-table'
 import { questionScreenKey } from './question-watch'
@@ -1065,7 +1065,7 @@ function deferSpawnUntil<T>(
   //  - that process was ended and has still to report its end (the session
   //    is recorded as live, with no PTY and no teardown handed over): the
   //    reason now and no exit from here, because its end is the session's end
-  //    and sends the exit when it arrives;
+  //    and sends the exit when it arrives, named as this start's;
   //  - the session had no process (a first launch): the reason and the
   //    start's own `pty:exit -1`.
   const failed: { sessionEnded?: true } = {}
@@ -1084,7 +1084,7 @@ function deferSpawnUntil<T>(
       forgetSessionForCanvas(sessionId)
       if (isPtySessionLive(sessionId)) {
         logError(`[profiles] session ${sessionId}: deferred spawn failed with no PTY while the process it replaced has still to report its end -- the reason is written now, and that end tells the renderer`)
-        writeDeferredSpawnFailureReason(win, sessionId, err)
+        writeDeferredSpawnFailureReason(win, sessionId, err); nameEndingRuns(sessionId, startMark) // the window knows of no refusal: that end must name this start
         return
       }
       logError(`[profiles] session ${sessionId}: fresh deferred spawn failed with no PTY -- notifying the renderer the start ended`)
