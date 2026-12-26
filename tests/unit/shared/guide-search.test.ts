@@ -24,8 +24,8 @@ describe('a typed question opens the step that answers it', () => {
     ['reject a mockup', 'canvas', 'Reject this version'],
     ['which assistant', 'first-config', 'Choose the assistant'],
     ['how full is the context', 'status-line', 'How full the context is'],
-    // Restart, resume and new conversation is recorded now and comes first; Transcripts' "Go back to it" is listed after.
-    ['resume a conversation', 'restart', 'The conversation goes on'],
+    // Restart, resume and new conversation has a step of its own for it; Transcripts' "Go back to it" is listed after.
+    ['resume a conversation', 'restart', 'Resume it'],
     ['where does it run', 'remote-sessions', 'Choose where it runs'],
     ['change the font size', 'settings', 'The size of the text'],
   ])('%s', (question, feature, title) => {
@@ -33,7 +33,7 @@ describe('a typed question opens the step that answers it', () => {
   })
 
   it('finds a step for a question about the model', () => {
-    expect(opens('change the model')![1]).toMatch(/model/i)
+    expect(opens('change the model')).toEqual(['status-line', 'Pick another model'])
   })
 
   it.each(['zebra', 'how do I export a pdf', 'translate my code into french'])('%s: nothing fits', (question) => {
@@ -118,10 +118,8 @@ describe('a question no feature holds every word of', () => {
   it.each([
     ['How do I open a web page inside a session?', 'web-page', 'web-page'],
     ['How do I get my sessions back after closing the app?', 'coming-back', 'coming-back'],
-    ['What happens to my sessions after a crash?', 'agent-tools', 'coming-back'],
     ['Can I start several sessions from one config?', 'first-config', 'first-config'],
     ['Please show me how to add a machine', 'machines', 'machines'],
-    ['switch to a different account', 'assistants', 'switch-account'],
   ] as const)('%s: keeps the features that hold the most of its words', (question, opened, answers) => {
     const hits = guideFind(question)!
     expect(hits[0]?.name).toBe(opened)
@@ -134,6 +132,70 @@ describe('a question no feature holds every word of', () => {
 
   it('finds nothing where no feature holds half of the words', () => {
     expect(guideFind('zebra quagga colour')).toEqual([])
+  })
+})
+
+/** Ordinary questions, each with the feature and the step Enter must open (null: a feature with no steps yet). */
+const ASKED: readonly (readonly [string, GuideName, string | null])[] = [
+  ['How do I add another account?', 'accounts', 'Add an account'],
+  ['Which account is used for new sessions by default?', 'accounts', 'The default accounts'],
+  ['How do I switch a tool off?', 'agent-tools', 'Switch one off'],
+  ['Can I ask a question about the app?', 'ask', null],
+  ['How do I turn on Codex?', 'assistants', 'Switch Codex on'],
+  ['reject a mockup', 'canvas', 'Reject this version'],
+  ['Can another assistant give a second opinion on my changes?', 'code-review', 'Ask for a review'],
+  ['How do I get my sessions back after closing the app?', 'coming-back', null],
+  ['What happens to my sessions after a crash?', 'coming-back', null],
+  ['make my own button', 'command-buttons', 'Add a command button'],
+  ['How many copilot credits have I used?', 'credits', 'The figure under the terminal'],
+  ['How do I run many agents at once?', 'dynamic-workflows', 'Ask for one in a prompt'],
+  ['Can I draw on a web page?', 'excalidraw', 'Freeze a web page'],
+  ['How do I change the colour', 'first-config', 'Pick a colour'],
+  ['which assistant', 'first-config', 'Choose the assistant'],
+  ['How do I start another session?', 'first-config', 'Press New, then Config'],
+  ['Can I start several sessions from one config?', 'first-config', 'Press New, then Config'],
+  ['Do the checks of my pull request pass?', 'github', 'Its checks'],
+  ['Run a new insights report', 'insights', 'Run it anew'],
+  ['Where are my transcripts stored?', 'kept-and-sent', 'Conversations kept here'],
+  ['Please show me how to add a machine', 'machines', 'Add a machine'],
+  ['Where are my memory files?', 'memory', 'One memory'],
+  ['Can sessions work as a team?', 'orchestration', 'The plan'],
+  ['where does it run', 'remote-sessions', 'Choose where it runs'],
+  ['How do I restart a session?', 'restart', 'Restart under the terminal'],
+  ['resume a conversation', 'restart', 'Resume it'],
+  ['How do I keep a note with a config?', 'saved-configs', 'Keep a note with it'],
+  ['Move a config into a group', 'saved-configs', 'Move it to a group'],
+  ['Will a new release break anything?', 'sentinel', 'One release'],
+  ['Which processes are using my cpu?', 'services', 'What runs on this one'],
+  ['what does the bell mean', 'session-marks', 'Needs you'],
+  ['change the font size', 'settings', 'The size of the text'],
+  ['How do I switch to dark mode?', 'settings', 'Dark or light'],
+  ['How do I take a screenshot?', 'snap', null],
+  ['how full is the context', 'status-line', 'How full the context is'],
+  ['change the model', 'status-line', 'Pick another model'],
+  ['when does my limit reset', 'status-line', 'When a limit resets'],
+  ['switch to a different account', 'switch-account', 'Open it from the session'],
+  ['What are the keyboard shortcuts?', 'tips', 'Keyboard shortcuts'],
+  ['How much money have I spent?', 'tokenomics', 'What it has cost'],
+  ['search old conversations', 'transcripts', 'Search them'],
+  ['Where are my old conversations?', 'transcripts', 'Open Transcripts'],
+  ['How do I open a web page inside a session?', 'web-page', 'Press Browser'],
+  ['How do I send an email?', 'status-line', 'Which account it uses'],
+]
+
+describe('the questions people ask open the feature and the step that answer them', () => {
+  it.each(ASKED)('%s', (question, feature, title) => {
+    expect(opens(question)).toEqual([feature, title])
+  })
+
+  it('has a question for every feature of the guide', () => {
+    expect(GUIDE_NAMES.filter((name) => !ASKED.some(([, feature]) => feature === name))).toEqual([])
+  })
+
+  // No feature answers this one. The list it gives may not be empty (a feature holds one of its two words), so what
+  // heads it says nothing about sending: the step that says which account, by its email address, a session uses.
+  it('a question no feature answers opens no step that would send anything', () => {
+    expect(opens('How do I send an email?')).toEqual(['status-line', 'Which account it uses'])
   })
 })
 
