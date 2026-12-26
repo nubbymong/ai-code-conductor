@@ -465,4 +465,27 @@ describe('the terminal of a first sign-in', () => {
     expect(await running).toBe('stopped')
     expect(w.seen.atOnce).toEqual([true])
   })
+
+  it.each([['linux', [false, true]], ['darwin', [false, true]], ['win32', [false]]] as const)('at a quit after a give-up, with the program ended and its tree not yet gone, the force goes out where something can be left (%s)', async (platform, atOnce) => {
+    const w = world({ platform, lingering: true })
+    const giveUp = new AbortController()
+    const running = signIn(w, giveUp.signal)
+    giveUp.abort()
+    w.end()
+    stopSignInTerminals(true)
+    expect(w.seen.atOnce).toEqual(atOnce)
+    w.treeGone()
+    expect(await running).toBe('stopped')
+  })
+
+  it('at a quit after a give-up, with the program still running, the force goes out at once', async () => {
+    const w = world({ lingering: true })
+    const giveUp = new AbortController()
+    const running = signIn(w, giveUp.signal)
+    giveUp.abort()
+    stopSignInTerminals(true)
+    expect(w.seen.atOnce).toEqual([false, true])
+    w.treeGone()
+    expect(await running).toBe('stopped')
+  })
 })
