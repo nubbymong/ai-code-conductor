@@ -1678,6 +1678,106 @@ describe('SLSH44: the app waits as long as its text is still coming', () => {
     expect(s.sent).toEqual([{ text: TEXT86, inTurn: true }])
   })
 
+  it('a text taken back in a turn that runs past the longest wait is waited for as ever once the turn has ended', async () => {
+    const s = codex({ turnEndsAt: 400_000, keysPerSecond: 8, keyPause: { after: 80, ms: 17_000 } })
+    expect(await press(s, TEXT86)).toEqual({ outcome: 'sent' })
+    expect(s.sent).toEqual([{ text: TEXT86, inTurn: false }])
+  })
+
+  // The first text is not drawn when its wait ends: its take-back goes behind it, and the next press comes after both.
+  it.each([0.5, 0.25])('two presses in a row, %f keys a second and a pause of 4 s: nothing of the app is left at the prompt', async (keysPerSecond) => {
+    const s = atRest({ keysPerSecond, keyPause: { after: 1, ms: 4_000 } })
+    await press(s, 'carry on please')
+    await press(s, 'then run the tests')
+    expect(await drained(s)).toBe('')
+    expect(s.sent.every((m) => m.text === 'carry on please' || m.text === 'then run the tests')).toBe(true)
+  })
+
+  it('a text not drawn in time keeps the keys until it has come and gone, and the ones behind it are not timed out by that', async () => {
+    const s = atRest({ keysPerSecond: 0.5, keyPause: { after: 1, ms: 4_000 } })
+    let late = 0
+    s.deps.late = () => { late = s.now }
+    expect(await press(s, 'carry on please')).toEqual(UNSENT)
+    expect(s.writes).toEqual(['/', withSlash('carry on please'), TAKE_BACK_KEY])
+    expect(s.composer).toBe('')
+    const at = s.now
+    expect(await drained(s)).toBe('')
+    expect(at).toBeGreaterThan(30_000)
+    expect(at - late).toBeLessThan(1_000)
+  })
+
+  it('a text never drawn at all: the keys are held 15 s more, not longer', async () => {
+    const s = atRest({ keysPerSecond: 8, keyPause: { after: 1, ms: 200_000 } })
+    expect(await press(s, 'carry on please')).toEqual(UNSENT)
+    expect(s.now).toBeGreaterThan(19_000)
+    expect(s.now).toBeLessThan(24_000)
+    expect(await drained(s)).toBe('')
+  })
+
+  it('a key of the user\'s, or a question, ends that wait at once', async () => {
+    const keyed = atRest({ keysPerSecond: 8, keyPause: { after: 1, ms: 200_000 } })
+    keyed.userPressesQueued('x', 9_000)
+    expect(await press(keyed, 'carry on please')).toEqual(UNSENT)
+    expect(keyed.now).toBeLessThan(9_500)
+    const asked = atRest({ keysPerSecond: 8, keyPause: { after: 1, ms: 200_000 } })
+    asked.asksAt(9_000)
+    await press(asked, 'carry on please')
+    expect(asked.now).toBeLessThan(9_500)
+    expect(asked.writes).toEqual(['/', withSlash('carry on please'), TAKE_BACK_KEY])
+    expect(asked.answered).toBe(false)
+  })
+
+  // The box reads whole, with a row of Codex's command list under it: a text is not confirmed over one.
+  it('a text that comes slowly, stands there whole and is not confirmed is given up after the shorter wait', async () => {
+    const s = atRest({ keysPerSecond: 4 })
+    const read = s.deps.readScreen
+    let wholeAt = 0
+    s.deps.readScreen = () => {
+      const lines = read()
+      if (s.composer !== TEXT86 || !lines) return lines
+      wholeAt ||= s.now
+      const at = lines.map((l) => l.text.startsWith(P)).lastIndexOf(true)
+      return [...lines.slice(0, at + 1), plain('  /model      choose what model and reasoning effort to use'), ...lines.slice(at + 2)]
+    }
+    let backAt = 0
+    const write = s.deps.write
+    s.deps.write = (d) => { if (d === TAKE_BACK_KEY) backAt ||= s.now; write(d) }
+    await press(s, TEXT86)
+    expect(wholeAt).toBeGreaterThan(20_000)
+    expect(backAt - wholeAt).toBeGreaterThan(4_500)
+    expect(backAt - wholeAt).toBeLessThan(6_500)
+  })
+
+  // One read that takes longer than a turn's hold, at a prompt at rest: the one after the first write of exactly `after`.
+  const oneSlowRead = (after: string): ReturnType<typeof codex> => {
+    const slowReads = { after, count: 1, ms: 900 }
+    const s = atRest({ slowReads })
+    const write = s.deps.write
+    s.deps.write = (d) => { write(d); if (d === after) slowReads.after = 'none' }
+    return s
+  }
+  it('a read that took longer than the hold is too old to type on: the "/" is taken back and the text goes on the next try', async () => {
+    const s = oneSlowRead('/')
+    expect(await press(s, TEXT86)).toEqual({ outcome: 'sent' })
+    expect(s.writes).toEqual(['/', TAKE_BACK_JOIN_KEY, '/', withSlash(TEXT86), SEND])
+    expect(s.sent).toEqual([{ text: TEXT86, inTurn: false }])
+  })
+
+  it('the same for a long text, at the read that shows its "/" gone', async () => {
+    const s = oneSlowRead(TAKE_BACK_JOIN_KEY)
+    expect(await press(s, LONG)).toEqual({ outcome: 'sent' })
+    expect(s.writes).toEqual(['/', TAKE_BACK_JOIN_KEY, '/', TAKE_BACK_JOIN_KEY, paste(LONG), SEND])
+    expect(s.sent).toEqual([{ text: LONG, inTurn: false }])
+  })
+
+  it('a long text taken in parts, 5.5 s after its first placeholder: sent at the first try', async () => {
+    const long = `carry on ${'abcdefghij '.repeat(200).trimEnd()}`
+    const s = atRest({ pasteInPieces: { pieces: 2, every: 5_500 }, drawsLong: (c) => `[Pasted Content ${c.length} chars]` })
+    s.deps.textReadsAsKeys = false
+    expect(await press(s, long)).toEqual({ outcome: 'sent' })
+    expect(s.writes).toEqual(['/', TAKE_BACK_JOIN_KEY, paste(long), SEND])
+  })
+
   it('the "/" drawn after 2.7 s at rest: sent', async () => {
     const s = atRest({ slashTakes: [2_700] })
     expect(await press(s, TEXT86)).toEqual({ outcome: 'sent' })
