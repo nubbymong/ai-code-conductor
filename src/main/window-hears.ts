@@ -94,6 +94,7 @@ export interface HearingWindow {
 export interface HearingDeps {
   platform: NodeJS.Platform
   getWindow: () => HearingWindow | null
+  /** A clock that only goes forward: the limit is measured with it, and the computer's own clock can be set back at any moment. */
   now: () => number
   /** Runs `fn` after `ms`; the answer takes it back. */
   after: (ms: number, fn: () => void) => () => void
@@ -192,7 +193,7 @@ export function windowHearing(getWindow: () => BrowserWindow | null): (event: Ip
   const hearing = createWindowHearing({
     platform: process.platform,
     getWindow,
-    now: () => Date.now(),
+    now: () => performance.now(),
     after: (ms, fn) => { const t = setTimeout(fn, ms); return () => clearTimeout(t) },
     info: logInfo,
     warn: logWarn,
