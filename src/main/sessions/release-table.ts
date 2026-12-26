@@ -119,7 +119,8 @@ export const RELEASE_ROWS = [
   /** The launch's telemetry watcher. */
   { row: 'telemetry', block: 'cleanup' },
   /** A turn's pending idle mark goes with the run it was for (P3.10 Q1), with the approval and the open call. Held:
-   *  the attention source says so where it sets each (attention-source.ts routeAttentionEvent). */
+   *  the attention source says so where it sets each (attention-source.ts routeAttentionEvent). The kill a spawn opens
+   *  with leaves it: whether the spawn's process is a new run is known only once it runs (letGoAtNewRun). */
   { row: 'idleMarks', block: 'cleanup', held: true },
   /** The windows the status line script last read for a local tab, kept to be drawn under its live figures (PARI42
    *  D24): they are the run's, an account's, so the next run of the id (a Restart, a Switch account) starts without
@@ -359,12 +360,22 @@ function walkById(r: Row, tabId: string, call: () => void): void {
   else walkRow(r.row, call)
 }
 
-/** The end of a run: every row of its four blocks, in the table's order, once. */
-export function walkRunEnd<E extends { readonly id: string }>(rows: RunEndCalls<E>, cleanup: CleanupCalls, end: E): void {
+/** The end of a run: every row of its four blocks, in the table's order, once. `end.leaves`: a held row this walk leaves
+ *  as it is, to be let go of, or not, by the start that follows. */
+export function walkRunEnd<E extends { readonly id: string; readonly leaves?: HeldRow }>(rows: RunEndCalls<E>, cleanup: CleanupCalls, end: E): void {
   for (const r of RUN_END) {
+    if (r.row === end.leaves) continue
     if (r.block === 'cleanup') walkById(r, end.id, () => cleanup[r.row as keyof CleanupCalls](end.id))
     else walkRow(r.row, () => rows[r.row as keyof RunEndCalls<E>](end))
   }
+}
+
+/** A spawn's process runs. What the tab waited on (idleMarks) is let go of here when the process is a new run: not one
+ *  the spawn took over (an app update kept it running), nor one it came back to on another machine (the session helper
+ *  there keeps it). The same session goes on in both, so what it asked and the mark its last turn armed stay. */
+export function letGoAtNewRun(tabId: string, tookOver: boolean, start: { readonly ssh?: unknown; readonly remoteVia?: string } | undefined): void {
+  if (tookOver || (start?.ssh !== undefined && start.remoteVia === 'helper')) return
+  walkRow('idleMarks', () => letGo('idleMarks', tabId))
 }
 
 /** The cleanup block alone, in its order, once: the session's end walks it

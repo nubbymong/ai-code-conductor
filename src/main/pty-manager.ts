@@ -72,7 +72,7 @@ import { emitDeferredSpawnFailure, sendSessionExit, writeDeferredSpawnFailureRea
 export { emitDeferredSpawnFailure, writeDeferredSpawnFailureReason }
 import { walkingEnd, adoptRun, clearPendingStart, currentRun, currentRuns, dropRun, dropSpawnClaims, awaitedEndOf, indexedOf, indexedSessions, isCurrent, keyHeldByNewer, spawnSeq, takeKey, isLiveOrStarting, markRestart, openSession, runFolders, setIndexed, setNotIndexed, setRunFolder, pendingStart, pendingStarts, closeSessionKeys, runningIds, setAccount, holdProfile, takeProfileHold, setPendingStart, takeRestart, beginLaunch, sayLaunch, type LaunchOwnFacts, type ParkedEnd, type PendingStart, type Run, type RunInput } from './sessions/session-directory'
 import { repeatOf } from './sessions/run-input'
-import { walkCleanup, walkRunEnd, walkSessionEnd, type CleanupCalls, type RunEndCalls, type SessionEndCalls } from './sessions/release-table'
+import { letGoAtNewRun, walkCleanup, walkRunEnd, walkSessionEnd, type CleanupCalls, type RunEndCalls, type SessionEndCalls } from './sessions/release-table'
 import { questionScreenKey } from './question-watch'
 import { armSessionExit, awaitRunEnded, checkWhenGone, closeWhenGone, confirmEndAtGrace, EXIT_GRACE_MS, holdRunFolder, letGoOfRunKeys, onQuitGone, releaseLeaseWhenGone, sessionEndedBeforeExit } from './sessions/process-gone'
 import { setLaunchBindingPorts, lifecycleCore, noteLaunchProvider, mintCodexHooks, keepCodexHooks, bindCodexLease, bindCodexPane, bindLoggingRun, unbindLaunchFiles, unbindLaunchProvider, unbindLaunchTelemetry, unbindLaunchRegistrations, takeOverKeptLaunch, removeFailedLaunchFiles, keepServedToken, keptForItsTab, releaseRunFiles, releaseRunToken, type KeptSessionTakenOver } from './sessions/launch-bindings'
@@ -1413,8 +1413,7 @@ function spawnPtyResolved(
   // Claude non-shell, non-SSH sessions. Kept (the Claude Code tab slot) AFTER
   // killPty (whose cleanup row lets go of it), so a fresh capture survives its own kill.
   const capturedResumeTarget = captureResumeTarget(sessionId, !options?.ssh && !options?.shellOnly && (options?.provider ?? 'claude') === 'claude')
-
-  killPty(sessionId)
+  killPty(sessionId, { leaves: 'idleMarks' }) // what the tab waits on goes only where a new run starts (letGoAtNewRun, below)
   openSession(sessionId) // S2.6 H1: before this spawn acquires anything; its keys are claimed in the record's key table
 
   if (capturedResumeTarget) {
@@ -1913,6 +1912,7 @@ function spawnPtyResolved(
   const launchAgent = options?.provider ?? 'claude'
   run = adoptRun(sessionId, { ptyProcess, window: win, agent: options?.shellOnly ? null : launchAgent, appStartedCli: localLaunch !== null, startMark: options?.startMark, ...(signInPtyProvider !== null ? { signInProvider: signInPtyProvider } : {}) }, launchWriteScheduled)
   if (!takenOver) dropResumeAtFreshStart(sessionId, options) // a new conversation: the old one is let go of now a process runs, not while the start was held
+  letGoAtNewRun(sessionId, takenOver !== null, options) // and what the tab waited on, where this process is a new run
   const exiting = run // S2.6 H3: its exit point armed first; a throw before the live mark ends it as `failed`, then the session
   try {
     armSessionExit(exiting, (exitCode) => runExited(exiting, exitCode))
@@ -2286,7 +2286,7 @@ export const RESTART_KILLS_MAX = 512
 /** Why a kill came: a Restart's (the `pty:kill` IPC; its next process
  *  follows), a close (the session's end) or a sweep's (`quit`: killAllPty, a quit's
  *  pending starts and forced kills). Absent: a spawn's own kill of the process it replaces. */
-export interface KillPtyOptions { reason?: 'restart' | 'close' | 'quit' }
+export interface KillPtyOptions { reason?: 'restart' | 'close' | 'quit'; leaves?: 'idleMarks' }
 
 export function killPty(sessionId: string, opts: KillPtyOptions = {}): void {
   noteKillForResume(sessionId, opts.reason === 'quit' ? undefined : opts.reason) // T8b: a Restart's kill reads the conversation first (restart-resume-target.ts)
@@ -2314,7 +2314,7 @@ export function killPty(sessionId: string, opts: KillPtyOptions = {}): void {
     }
   }
   // #849: a run's end is that run's work, often inside a newer start's.
-  forRun(currentRun(sessionId), () => endRun(sessionId, opts.reason ?? 'replaced'))
+  forRun(currentRun(sessionId), () => endRun(sessionId, opts.reason ?? 'replaced', opts.leaves))
 }
 
 /** Why a run ends (plan 2.4). Only `close` and `restart` change what happens; `replaced` covers every kill with no reason (a
@@ -2322,7 +2322,7 @@ export function killPty(sessionId: string, opts: KillPtyOptions = {}): void {
  *  (endAgentRunsInFolder), `quit` (sweeps), `io` (a write/resize error: S2.6 H4), `failed` (S2.6 H3) do what it does. */
 type EndWhy = 'close' | 'restart' | 'replaced' | 'folder' | 'quit' | 'io' | 'failed'
 /** What endRun reads before the kill head, handed to each of its rows. */
-interface RunEnd { readonly id: string; readonly why: EndWhy; readonly run: Run | null }
+interface RunEnd { readonly id: string; readonly why: EndWhy; readonly run: Run | null; readonly leaves?: 'idleMarks' }
 
 /** The kill head (T2), the kill and the kill tail (T4) rows of the release table (sessions/release-table.ts, each row's why). */
 const RUN_END_ROWS: RunEndCalls<RunEnd> = {
@@ -2359,8 +2359,8 @@ const RUN_END_ROWS: RunEndCalls<RunEnd> = {
  *  without a run. A tab with no run walks the table too (a cancelled start, a process already ended: its cleanup and kill
  *  tail). Leaves a pending start in place (ADR-009 round 1: endAgentRunsInFolder ends a run while its own respawn waits);
  *  killPty cancels one first. */
-function endRun(sessionId: string, why: EndWhy): void {
-  const end: RunEnd = { id: sessionId, why, run: currentRun(sessionId) }
+function endRun(sessionId: string, why: EndWhy, leaves?: 'idleMarks'): void {
+  const end: RunEnd = { id: sessionId, why, run: currentRun(sessionId), leaves }
   if (end.run) logInfo(`[pty] Killing PTY for session ${sessionId}`)
   walkingEnd(end.run, () => walkRunEnd(RUN_END_ROWS, CLEANUP_ROWS, end))
 }

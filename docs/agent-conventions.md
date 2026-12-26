@@ -51,7 +51,10 @@ npm run test:e2e     # Playwright
   line that first stores it, under a row of the release table marked `held`,
   with one release function per row that takes the tab's id. The table lets go
   of it at that row's own place: a cleanup row at every cleanup walk, a
-  session-end row at the session's end, a tab-close row at the tab's close. A
+  session-end row at the session's end, a tab-close row at the tab's close (bar
+  one: the kill a spawn opens with leaves `idleMarks`, which `letGoAtNewRun`
+  lets go of once the spawn's process runs as a new run, and not after a
+  take-over or a comeback to a session another machine's helper keeps). A
   hold never refuses, never lets go at once, and never keeps the tab's record.
   Do not add a call by id to `pty-manager.ts` for such state; a new kind of
   holding gets a new held row in the table. A row stays fixed (a call by id)
