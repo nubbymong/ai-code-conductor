@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 /** 2.1.3-beta.45, the name of this computer in the short setup: filled in, must not be empty, saved in Settings. */
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
 import React, { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
@@ -55,6 +57,14 @@ describe('name this computer', () => {
     expect([field().selectionStart, field().selectionEnd]).toEqual([0, 9])
     expect(shown()).toEqual(['STUDIO-PC', 'STUDIO-PC'])
     expect(Array.from(container.querySelectorAll('figcaption')).map((e) => e.textContent)).toEqual(['In each session\'s header', 'On the Machines page'])
+  })
+
+  it('is in the blue of words on a wash, as drawn, in both previews and both themes', () => {
+    const css = readFileSync(path.resolve(__dirname, '../../../src/renderer/setup/setup.css'), 'utf8')
+    expect(css).toContain('.setup-root .setup-nw .setup-nw-name { color: var(--text-on-brand-wash);')
+    // The token is defined for both themes.
+    const tokens = readFileSync(path.resolve(__dirname, '../../../src/renderer/styles.css'), 'utf8')
+    expect(tokens.match(/^\s*--text-on-brand-wash:/gm)!.length).toBeGreaterThanOrEqual(2)
   })
 
   it('cannot be left empty', async () => {
