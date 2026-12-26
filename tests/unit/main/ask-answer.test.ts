@@ -215,7 +215,7 @@ describe('one question at a time, and Cancel', () => {
     ready()
     expect(await first).toEqual({ ok: false, reason: 'cancelled' })
     expect(h.runs).toEqual([])
-    expect(release).toHaveBeenCalledTimes(1)
+    await vi.waitFor(() => expect(release).toHaveBeenCalledTimes(1))
     expect(fs.readdirSync(tmp)).toEqual([])
   })
 
@@ -223,6 +223,46 @@ describe('one question at a time, and Cancel', () => {
     const h = setup({ timeoutMs: 20, run: (input) => new Promise((resolve) => input.signal!.addEventListener('abort', () => resolve({ ok: false, code: 'cancelled', message: 'x' }))) })
     expect(await h.ask.answer(QUESTION)).toEqual({ ok: false, reason: 'no-answer' })
     expect(h.release).toHaveBeenCalledTimes(1)
+  })
+
+  /** An accounts port whose launch arrives only when the test says so. */
+  function slowLaunch() {
+    const arrive: Array<() => void> = []
+    const release = vi.fn()
+    const accounts: AskAnswerDeps['accounts'] = () => ({
+      prepareLaunch: () => new Promise((resolve) => { arrive.push(() => resolve({ ok: true, lease: { release }, binding: { authRealmId: 'r' }, executable: '/x', env: {} } as never)) }),
+    })
+    return { accounts, arrive, release }
+  }
+
+  it('ends at its time while the launch is still being prepared, and gives back a launch that arrives later', async () => {
+    const slow = slowLaunch()
+    const h = setup({ timeoutMs: 20, accounts: slow.accounts })
+    expect(await h.ask.answer(QUESTION)).toEqual({ ok: false, reason: 'no-answer' })
+    expect(slow.release).not.toHaveBeenCalled()
+    slow.arrive[0]()
+    await vi.waitFor(() => expect(slow.release).toHaveBeenCalledTimes(1))
+    expect(h.runs).toEqual([])
+    expect(fs.readdirSync(tmp)).toEqual([])
+  })
+
+  it('counts a launch still being prepared among the unfinished until it arrives, after Cancel too', async () => {
+    const slow = slowLaunch()
+    const h = setup({ accounts: slow.accounts })
+    for (let i = 0; i < ASK_UNFINISHED_MAX; i++) {
+      const out = h.ask.answer(QUESTION)
+      h.ask.cancel()
+      expect(await out).toEqual({ ok: false, reason: 'cancelled' })
+    }
+    expect(await h.ask.answer(QUESTION)).toEqual({ ok: false, reason: 'busy' })
+    slow.arrive[0]()
+    await vi.waitFor(() => expect(slow.release).toHaveBeenCalledTimes(1))
+    const next = h.ask.answer(QUESTION)
+    expect(slow.arrive).toHaveLength(ASK_UNFINISHED_MAX + 1)
+    h.ask.cancel()
+    expect(await next).toEqual({ ok: false, reason: 'cancelled' })
+    for (const arrive of slow.arrive.slice(1)) arrive()
+    await vi.waitFor(() => expect(slow.release).toHaveBeenCalledTimes(ASK_UNFINISHED_MAX + 1))
   })
 
   it('Cancel with nothing running does nothing', () => {
