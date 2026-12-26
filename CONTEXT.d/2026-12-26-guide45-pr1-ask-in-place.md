@@ -23,6 +23,15 @@
   Not installed, Update needed, that the assistant could not be started, or
   that the sign-in needs your confirmation each time (with Open as a session to
   confirm it, and no Try again).
+- In the sidebar's card the three questions to try stand until the first
+  question of that opening is sent; then they are not drawn and the answer has
+  their room. Closing the card and opening it again brings them back. The
+  setup's and the guide's pages keep them.
+- Where the app already holds the reading of the account that was asked, a
+  limit reached reads "This account's limit is reached." and then when it is
+  back, worded as on the Accounts page ("Back Today 16:00."). The readings are
+  the ones in memory; nothing is read or started for it, and with none the box
+  says "Limit reached".
 - From Codex 0.179.0 the text-only command line also switches off what put
   this computer's folder paths into the request. This applies to Sentinel's
   Codex check too. Older releases keep their command line. The three settings
@@ -54,6 +63,8 @@ conformance job (`tests/integration/*-ask-in-place.test.ts`).
 - Changelog: "Ask Conductor answers where you ask. Press its card, type your
   question and read the answer right under it. Open as a session is still
   there for a longer talk."
+- Changelog, the same entry: "If the account's limit is reached, the box says
+  when it is back, where the app already knows."
 - What is new: "Ask about the app from the sidebar and read the answer there."
 - Changed here already: the Ask Conductor paragraph of the app's knowledge
   that the new press made untrue, its two tips, its tour card and the README
