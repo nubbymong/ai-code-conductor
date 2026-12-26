@@ -202,6 +202,10 @@
      dark BROWN chosen for orange and reads muddy over blue. */
   --ob-on: #04121f;
   --field: #0c1117;
+  /* The Feature Guide's drawn pointer (renderer/guide/Pointer.tsx): a
+     system pointer over a recorded window, the same in both themes. */
+  --guide-pointer: #ffffff;
+  --guide-pointer-edge: #10151c;
 }
 
 /* Light theme — "foggy daylight" not "bright sunlight". The first
@@ -369,6 +373,8 @@
   /* Filled --ob is dark enough in light mode that near-white reads best. */
   --ob-on: #f2f6fb;
   --field: #cdd5e0;
+  --guide-pointer: #ffffff;
+  --guide-pointer-edge: #10151c;
 }
 
 body {
