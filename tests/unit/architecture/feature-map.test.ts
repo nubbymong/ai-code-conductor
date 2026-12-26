@@ -53,7 +53,7 @@ const CEILINGS = {
   usageIds: 29,
   guideEntries: 14,
   tourSteps: 0,
-  // 16 to 19: the three topics GUIDE45 PR 2 added (names, first-start, updates) are about the app as a whole,
+  // 16 to 19: the three topics GUIDE45 PR 2 added (names, first-run, updates) are about the app as a whole,
   // not about one screen, so no feature of the map carries them.
   knowledgeSections: 19,
   tips: 128,

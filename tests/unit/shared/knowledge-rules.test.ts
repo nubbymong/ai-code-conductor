@@ -100,7 +100,7 @@ const AT_MOST: Readonly<Record<string, number>> = {
   shortcuts: 14400,
   troubleshooting: 11400,
   'known-issues': 30000,
-  'first-start': 7000,
+  'first-run': 7000,
   updates: 5000,
   names: 2000,
 }
@@ -144,7 +144,7 @@ describe('a known issue says what happens and what to do, briefly', () => {
 
 describe('the three topics that were missing', () => {
   it('are there', () => {
-    expect(topics.map((s) => s.id)).toEqual(expect.arrayContaining(['first-start', 'updates', 'names']))
+    expect(topics.map((s) => s.id)).toEqual(expect.arrayContaining(['first-run', 'updates', 'names']))
   })
   it('the overview names both older names in one line', () => {
     const line = paragraphs('overview').find((p) => p.includes('Claude Command Center'))

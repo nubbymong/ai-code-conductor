@@ -35,7 +35,7 @@ Some things still carry the name AI Code Conductor: the program file on Windows,
 They keep these names so that what is already on your computer stays where it is: your data is not moved, and your shortcuts and permissions keep working.`
   },
   {
-    id: 'first-start',
+    id: 'first-run',
     title: 'The first start: setup',
     body: `What happens on the first start of the app: a new install opens on setup, one short walk with one thing on each page and Back to return. It is never shown to a person who updates. Closed part way, it comes back to the page it was on.
 
