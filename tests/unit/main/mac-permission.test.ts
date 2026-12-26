@@ -30,6 +30,7 @@ vi.mock('electron', () => ({
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: (m: string) => { warned.push(m) }, logError: vi.fn() }))
 
 const mac = await import('../../../src/main/mac-permission')
+const { APP_NAME, MAC_FILE_NAME } = await import('../../../src/shared/app-name')
 type Deps = import('../../../src/main/mac-permission').MacPermissionDeps
 
 /** macOS's answers in turn, the last one again after that. */
@@ -46,6 +47,15 @@ function fake(answers: string[], openIt = false) {
   }
   return { deps, calls }
 }
+
+describe('the app is named by its own name', () => {
+  it('where macOS is about to ask, and by the name its lists show where a person is sent to one', () => {
+    for (const message of [mac.SCREEN_RECORDING_BEFORE_MESSAGE, mac.FOLDER_BEFORE_MESSAGE, mac.NETWORK_BEFORE_MESSAGE]) expect(message).toContain(`macOS may ask whether ${APP_NAME} can `)
+    expect(mac.SCREEN_RECORDING_NEEDED_MESSAGE).toContain(`switch on ${MAC_FILE_NAME}, `)
+    expect(mac.SCREEN_RECORDING_RESTRICTED_MESSAGE).toContain(`for ${MAC_FILE_NAME}.`)
+    expect(mac.FOLDER_REFUSED_MESSAGE).toBe(`${APP_NAME} cannot open this folder. In System Settings, Privacy and Security, Files and Folders, switch it on for ${MAC_FILE_NAME}.`)
+  })
+})
 
 describe('the flow, for a folder', () => {
   it('not asked yet: says so first, then makes macOS ask; granted says nothing more', async () => {
