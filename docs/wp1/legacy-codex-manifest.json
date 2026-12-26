@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-25T22:15:07.766Z",
-  "head": "9df4d3abaf804838ed14ef7b43bdb913f10238a9",
-  "tree": "a6ac930cc6209bebeccdf2c3368f9461da0cf03f",
+  "generatedAt": "2026-12-26T02:00:55.269Z",
+  "head": "ce55d21d3010767dda37ba2c0c48002d7f0ca6b3",
+  "tree": "79f2ac2291885ff7a198014cfbc896a29a183945",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,8 +116,8 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 6658,
-  "excludedFileCount": 1229,
+  "trackedFileCount": 6660,
+  "excludedFileCount": 1231,
   "scannedFileCount": 5429,
   "unscopedFileCount": 16,
   "unscoped": [
@@ -2295,7 +2295,7 @@
         "P01",
         "P14"
       ],
-      "lineCount": 189
+      "lineCount": 210
     },
     {
       "path": "src/main/providers/codex/conversation-carry.ts",
@@ -5542,7 +5542,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 499,
+      "lineCount": 501,
       "truncated": true
     },
     {
@@ -6406,7 +6406,7 @@
         "P01",
         "P13"
       ],
-      "lineCount": 264
+      "lineCount": 265
     },
     {
       "path": "tests/unit/main/codex-composer-turn.test.ts",
@@ -6414,7 +6414,7 @@
         "P01",
         "P13"
       ],
-      "lineCount": 176
+      "lineCount": 232
     },
     {
       "path": "tests/unit/main/codex-effort-allowlist.test.ts",
@@ -6636,7 +6636,7 @@
         "P01",
         "P13"
       ],
-      "lineCount": 183
+      "lineCount": 200
     },
     {
       "path": "tests/unit/main/codex-session-turn.test.ts",
