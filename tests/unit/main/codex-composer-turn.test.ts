@@ -1624,6 +1624,15 @@ describe('SLSH44: the app waits as long as its text is still coming', () => {
     })
   })
 
+  // At 1.4 keys a second all but the last few characters are in when the longest wait ends: the take-back is read clear.
+  it('no second try once the longest wait of the press is over: taken back, and answered as not sent', async () => {
+    const s = atRest({ keysPerSecond: 1.4 })
+    expect(await press(s, TEXT86)).toEqual({ outcome: 'not-sent', reason: 'not-drawn' })
+    expect(s.writes).toEqual(['/', withSlash(TEXT86), TAKE_BACK_KEY])
+    expect(await drained(s)).toBe('')
+    expect(s.sent).toEqual([])
+  })
+
   it('a stall of 4 s in the middle: sent', async () => {
     const s = atRest({ keysPerSecond: 8, keyPause: { after: 45, ms: 4_000 } })
     expect(await press(s, TEXT86)).toEqual({ outcome: 'sent' })
