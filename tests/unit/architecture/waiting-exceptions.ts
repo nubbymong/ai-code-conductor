@@ -42,7 +42,6 @@ export const WAIT_EXCEPTIONS: readonly WaitException[] = [
   button(C + 'github/config/AddProfileModal.tsx', 'Starting', 1, 'Sign in with GitHub, while its sign-in starts'),
   button(C + 'HostSignInNotice.tsx', 'Adopting...', 1, 'Adopt; the dialog also draws the line on the button\'s edge'),
   button(C + 'InsightsPage.tsx', 'Checking…', 2, 'Re-check sign-ins and Refresh'),
-  button(C + 'LogsWipeModal.tsx', 'Deleting…', 1, 'the delete; the dialog also draws the line on the button\'s edge'),
   button(C + 'NewAccountPrompt.tsx', 'Adding...'),
   button(C + 'NewAgentDialog.tsx', 'Dispatching...'),
   button(C + 'settings/accounts/ProvidersCard.tsx', 'Checking...', 1, 'Check now and Check again'),

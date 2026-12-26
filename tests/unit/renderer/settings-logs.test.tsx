@@ -161,6 +161,15 @@ describe('Settings, General: the Logs group', () => {
       expect(byId('settings-logs-row-old')).toBeNull()
     })
 
+    it('while they go, the line says Deleting', async () => {
+      confirm.mockReturnValue(new Promise(() => {}))
+      await render()
+      await press(byId('settings-logs-old-delete'))
+      await press(byId('settings-logs-old-sure'))
+      expect(byId('settings-logs-old-wait').getAttribute('data-wait-form')).toBe('edge')
+      expect(byId('settings-logs-row-old').textContent).toContain('Deleting')
+    })
+
     it('a delete that failed keeps the line and its Delete', async () => {
       confirm.mockRejectedValue(new Error('in use'))
       await render()

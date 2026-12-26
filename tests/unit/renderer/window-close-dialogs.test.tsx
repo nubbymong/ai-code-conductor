@@ -282,7 +282,7 @@ describe('the native panes hide while a window-close surface shows', () => {
     const hook = app.indexOf('useOccludesNativePanes(isClosing)')
     expect(hook, 'App calls useOccludesNativePanes(isClosing)').toBeGreaterThan(0)
     // Rules of Hooks: before the first early return of the component.
-    const firstReturn = app.indexOf('if (!configLoaded || logsWipeBytes === null) {')
+    const firstReturn = app.indexOf('if (!configLoaded) {')
     expect(firstReturn, 'App\'s first early return').toBeGreaterThan(0)
     expect(hook).toBeLessThan(firstReturn)
     expect(app.match(/useOccludesNativePanes\(/g)!.length, 'one call in App').toBe(1)

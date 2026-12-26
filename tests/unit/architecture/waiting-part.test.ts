@@ -117,7 +117,7 @@ describe('the one waiting part: every wait of src/renderer uses it', () => {
     expect(THE_EIGHT_THAT_STAY).toHaveLength(8)
   })
 
-  it('the part is mounted in exactly the places that were converted: 55 mounts in 36 files (one taken out, or one added, is seen)', () => {
+  it('the part is mounted in exactly the places that were converted: 55 mounts in 35 files (one taken out, or one added, is seen)', () => {
     const mounts = new Map<string, number>()
     for (const full of sourceFiles(RENDERER)) {
       if (!full.endsWith('.tsx')) continue
@@ -131,7 +131,7 @@ describe('the one waiting part: every wait of src/renderer uses it', () => {
     // 2.1.3-beta.45: Ask Conductor's answer in place, while it is being answered (one WaitEdge).
     // 2.1.3-beta.45: the old setup window and pages went, with their seven waits (the one short setup draws none of them).
     // 2.1.3-beta.45: the old pages of an update went with their two, and the delete of old logs on their page has one.
-    expect(mounts.size).toBe(36)
+    expect(mounts.size).toBe(35)
     const total = [...mounts.values()].reduce((a, b) => a + b, 0)
     expect(total).toBe(55)
   })

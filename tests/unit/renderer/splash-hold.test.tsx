@@ -244,7 +244,7 @@ describe('the first window, under a splash and after it', () => {
 })
 
 describe('what is shown of the turn that stands', () => {
-  it.each(['logsWipe', 'onboarding', 'guidedConfig', 'codexReconfirm', 'loggingConsent', 'resume', 'codexReplace'] as const)('%s is not drawn under a splash, and is at the word', (gate) => {
+  it.each(['onboarding', 'guidedConfig', 'codexReconfirm', 'loggingConsent', 'resume', 'codexReplace'] as const)('%s is not drawn under a splash, and is at the word', (gate) => {
     expect(shownGate(gate, true)).toBeNull()
     expect(shownGate(gate, false)).toBe(gate)
   })
@@ -350,7 +350,7 @@ describe('App wires it (source)', () => {
 
   it('reads the splash once at the top, with the rest of the hooks', () => {
     expect(nth(/const splashUp = useSplashUp\(\)/g)).toBe(1)
-    const firstReturn = APP.indexOf('if (!configLoaded || logsWipeBytes === null) {')
+    const firstReturn = APP.indexOf('if (!configLoaded) {')
     expect(firstReturn, 'App\'s first early return').toBeGreaterThan(0)
     expect(APP.indexOf('const splashUp = useSplashUp()')).toBeLessThan(firstReturn)
   })

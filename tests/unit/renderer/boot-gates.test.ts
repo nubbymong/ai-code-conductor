@@ -1,7 +1,7 @@
 /**
  * Boot-gate sequencing unit tests.
  *
- * First-launch gates (the old-logs question, the setup, "after an update", logging consent, the restore) each have an
+ * First-launch gates (the setup, "after an update", logging consent, the restore) each have an
  * independent trigger, so without a shared priority they mount simultaneously and stack (VM finding #1, 2026-06-13).
  * pickBootGate is the single priority chain: it returns the one gate allowed to render right now, or null when none
  * should.
@@ -12,7 +12,6 @@ import { pickBootGate, appReadyWord, pageDueNotDrawn, launchDialogsSuppressed, t
 function makeState(overrides: Partial<BootGateState> = {}): BootGateState {
   return {
     configLoaded: true,
-    logsWipeBytes: 0,
     showGuidedConfig: false,
     loggingConsentSeen: true,
     resumePending: false,
@@ -38,7 +37,7 @@ describe('pickBootGate — the first-config dialog owns a turn (#609)', () => {
   })
 
   it('NO input combination selects a gate that has no turn — exhaustive sweep', () => {
-    const known = new Set(['logsWipe', 'setup', 'update', 'guidedConfig', 'loggingConsent', 'restoring', 'resume'])
+    const known = new Set(['setup', 'update', 'guidedConfig', 'loggingConsent', 'restoring', 'resume'])
     const flags = ['setupDue', 'updateDue', 'updateUndecided', 'showGuidedConfig', 'loggingConsentSeen', 'resumePending', 'restoring'] as const
     for (let mask = 0; mask < (1 << flags.length); mask++) {
       const over: Record<string, boolean> = {}
@@ -50,18 +49,13 @@ describe('pickBootGate — the first-config dialog owns a turn (#609)', () => {
 })
 
 describe('pickBootGate', () => {
-  it('shows nothing before config loads, while the wipe check runs, or before "after an update" is decided', () => {
+  it('shows nothing before config loads, or before "after an update" is decided', () => {
     expect(pickBootGate(makeState({ configLoaded: false, loggingConsentSeen: false }))).toBeNull()
-    expect(pickBootGate(makeState({ logsWipeBytes: null, loggingConsentSeen: false }))).toBeNull()
     expect(pickBootGate(makeState({ updateUndecided: true, resumePending: true, loggingConsentSeen: false }))).toBeNull()
   })
 
   it('old terminal logs take no turn of the start: no window asks about them', () => {
     expect(pickBootGate({ ...makeState(), logsWipeBytes: 12345 } as BootGateState)).toBeNull()
-  })
-
-  it('logs wipe outranks every other pending gate', () => {
-    expect(pickBootGate(makeState({ logsWipeBytes: 12345, loggingConsentSeen: false, resumePending: true }))).toBe('logsWipe')
   })
 
   it('resume shows once every gate above it is resolved, after the one-time consent notice', () => {
@@ -88,10 +82,6 @@ describe('pickBootGate: after an update (2.1.3-beta.45)', () => {
     expect(pickBootGate({ ...state, updateDue: false })).toBe('loggingConsent')
   })
 
-  it('asks of the old logs on its own page, so the wipe question does not stand before it', () => {
-    expect(pickBootGate(makeState({ updateDue: true, logsWipeBytes: 10 }))).toBe('update')
-  })
-
   it('holds the launch dialogs back, and tells the splash that a screen needs the user', () => {
     expect(launchDialogsSuppressed('update')).toBe(true)
     expect(appReadyWord({ boot: makeState({ updateDue: true }), restoring: false })).toBe(false)
@@ -100,7 +90,7 @@ describe('pickBootGate: after an update (2.1.3-beta.45)', () => {
 
 describe('launchDialogsSuppressed: every gate holds the launch dialogs (#825)', () => {
   it('held while a gate stands, shown after', () => {
-    for (const gate of ['logsWipe', 'setup', 'update', 'guidedConfig', 'loggingConsent', 'restoring', 'resume'] as const) {
+    for (const gate of ['setup', 'update', 'guidedConfig', 'loggingConsent', 'restoring', 'resume'] as const) {
       expect(launchDialogsSuppressed(gate), gate).toBe(true)
     }
     expect(launchDialogsSuppressed(null)).toBe(false)
@@ -119,11 +109,9 @@ describe('a page that may be due and is not yet drawn', () => {
 })
 
 describe('pickBootGate — the one short setup (2.1.3-beta.45)', () => {
-  it('has the screen on a computer the app was never used on, over every other turn but the wipe', () => {
+  it('has the screen on a computer the app was never used on, over every other turn', () => {
     const state = makeState({ setupDue: true, loggingConsentSeen: false, showGuidedConfig: true, resumePending: true, restoring: true })
     expect(pickBootGate(state)).toBe('setup')
-    expect(pickBootGate({ ...state, logsWipeBytes: 10 })).toBe('logsWipe')
-    expect(pickBootGate({ ...state, logsWipeBytes: null })).toBeNull()
     expect(pickBootGate({ ...state, configLoaded: false })).toBeNull()
   })
 

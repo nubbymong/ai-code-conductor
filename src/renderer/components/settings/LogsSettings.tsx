@@ -8,6 +8,8 @@
 //   Index subagents   loggingSubagents (on unless false; a change applies to sessions started after)
 //   Keep for          Forever, 1 year, 90 days, 30 days (loggingKeepDays; null is Forever)
 //   Size              the index's size, Reclaim space and Delete all
+//   Old terminal logs what earlier betas recorded, only while those files exist: their size and Delete, asked once in
+//                     place (the same delete page 2 of "after an update" has; no window asks about them)
 //
 // With Logging off nothing is indexed, so the rows that would read as still working (the Index rows, Index
 // subagents, Keep for) are not drawn, as Session Watchdog does not draw its options when it is off. Size stays,
@@ -103,6 +105,10 @@ export function LogsSettings({ settings, inUse, save, reveal, onRevealed }: Logs
   const [deleting, setDeleting] = useState<{ busy: boolean; failed: DeleteRefusal | null } | null>(null)
   const [reclaiming, setReclaiming] = useState(false)
   const [said, setSaid] = useState<Said>(NOTHING)
+  // The old terminal logs of earlier betas: their size while the files exist, and where the delete stands.
+  const [old, setOld] = useState(0)
+  const [oldStep, setOldStep] = useState<'ask' | 'sure' | 'busy'>('ask')
+  const [oldFailed, setOldFailed] = useState(false)
   const read = storage && storage !== 'failed' ? storage : null // (an answer that is not a size is no size)
   /** The counts are real: read, and the index's conversation build is done. */
   const known = read !== null && read.ready
@@ -129,10 +135,29 @@ export function LogsSettings({ settings, inUse, save, reveal, onRevealed }: Logs
       () => { if (alive.current) setStorage('failed') },
     )
   }, [])
+  const askOld = useCallback(async (): Promise<number> => {
+    const bytes = await window.electronAPI.logsWipe.detect().then((d) => (d.present ? d.totalBytes : 0))
+    if (alive.current) setOld(bytes)
+    return bytes
+  }, [])
+  const deleteOld = async () => {
+    setOldStep('busy')
+    setOldFailed(false)
+    try {
+      await window.electronAPI.logsWipe.confirm()
+      // What is left is what is said: a file in use stays.
+      if ((await askOld()) > 0 && alive.current) setOldFailed(true)
+    } catch {
+      if (alive.current) setOldFailed(true)
+    }
+    if (alive.current) setOldStep('ask')
+  }
   useOnLoggingBack(ask)
   useEffect(() => {
     alive.current = true
     ask()
+    // A look that does not answer leaves the line out.
+    void askOld().catch(() => undefined)
     const off = window.electronAPI.logs2.onNewMessages((e) => { if (e.built) ask() })
     return () => { alive.current = false; off() }
   }, [ask])
@@ -254,6 +279,22 @@ export function LogsSettings({ settings, inUse, save, reveal, onRevealed }: Logs
             <span className={WORD} style={said.bad ? BAD : undefined} role="status" data-tone={said.bad ? 'bad' : undefined} data-testid="settings-logs-reclaimed">{reclaiming ? <span className="relative"><WaitEdge word="Reclaiming" appearAfterMs={0} testId="settings-logs-reclaim-wait" /></span> : said.word}</span>
           </div>
         </Field>
+        {old > 0 && (
+          <Field label="Old terminal logs" testId="settings-logs-row-old">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+              <span className="text-sm text-text tabular-nums" data-testid="settings-logs-old-size">{formatLogBytes(old)}</span>
+              {oldStep === 'ask' && <button type="button" className={BUTTON} style={BAD} onClick={() => setOldStep('sure')} data-testid="settings-logs-old-delete">Delete</button>}
+              {oldStep === 'sure' && (
+                <>
+                  <button type="button" className={BUTTON} style={BAD} onClick={() => void deleteOld()} data-testid="settings-logs-old-sure">{`Delete ${formatLogBytes(old)}`}</button>
+                  <button type="button" className={BUTTON} onClick={() => setOldStep('ask')} data-testid="settings-logs-old-cancel">Cancel</button>
+                </>
+              )}
+              {oldStep === 'busy' && <span className="relative"><WaitEdge word="Deleting" appearAfterMs={0} testId="settings-logs-old-wait" /></span>}
+              <span className={WORD} style={BAD} role="status" data-testid="settings-logs-old-word">{oldFailed && oldStep === 'ask' ? 'Not deleted' : ''}</span>
+            </div>
+          </Field>
+        )}
       </Section>
       {asked && (
         <PagePortal>

@@ -9,7 +9,6 @@ import type { BootGateState } from '../../../src/renderer/utils/bootGates'
 
 const loaded: BootGateState = {
   configLoaded: true,
-  logsWipeBytes: 0,
   loggingConsentSeen: true,
 }
 const state = (over: Partial<AppReadyState> & { boot?: Partial<BootGateState> } = {}): AppReadyState => ({
@@ -22,17 +21,11 @@ describe('appReadyWord: nothing is said while the app still loads', () => {
   it('the config is still loading', () => {
     expect(appReadyWord(state({ boot: { configLoaded: false } }))).toBeNull()
   })
-  it('the config is in, and the check for old transcripts has not answered', () => {
-    expect(appReadyWord(state({ boot: { logsWipeBytes: null } }))).toBeNull()
-  })
 })
 
 describe('appReadyWord: false for every screen that needs the user', () => {
   it('the one short setup', () => {
     expect(appReadyWord(state({ boot: { setupDue: true } }))).toBe(false)
-  })
-  it('the delete of old transcripts', () => {
-    expect(appReadyWord(state({ boot: { logsWipeBytes: 4096 } }))).toBe(false)
   })
   it('the pages after an update', () => {
     expect(appReadyWord(state({ boot: { updateDue: true } }))).toBe(false)
@@ -76,7 +69,6 @@ describe('appReadyWord: nothing to restore, and a restore under way', () => {
     expect(appReadyWord(state({ restoring: true }))).toBe(true)
   })
   it('a restore under way never outranks a screen that needs the user', () => {
-    expect(appReadyWord(state({ restoring: true, boot: { logsWipeBytes: 1 } }))).toBe(false)
     expect(appReadyWord(state({ restoring: true, boot: { updateDue: true } }))).toBe(false)
     expect(appReadyWord(state({ restoring: true, boot: { setupDue: true } }))).toBe(false)
   })

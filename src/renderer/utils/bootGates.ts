@@ -1,20 +1,18 @@
 /**
  * Boot-gate sequencing.
  *
- * First-launch gates each have an independent trigger (wipe detection IPC, the start's own marks, settings flags,
+ * First-launch gates each have an independent trigger (the start's own marks, settings flags,
  * staggered boot timers), so left alone they mount simultaneously and stack -- DOM order, not intent, decided who
  * painted on top. pickBootGate is the single priority chain: exactly one gate may render at a time.
  *
  * Priority (highest first):
- *   1. logsWipe        -- blocking + destructive decision; nothing shows until detection has resolved AND any wipe is
- *                         done. Not on a start that shows "after an update": the old logs are a row of its page 2.
- *   2. setup           -- the one short setup of a computer the app was never used on (setup/due.ts).
- *   3. update          -- "after an update" (2.1.3-beta.45, setup/UpdateFlow.tsx): what is new, what is left to do,
+ *   1. setup           -- the one short setup of a computer the app was never used on (setup/due.ts).
+ *   2. update          -- "after an update" (2.1.3-beta.45, setup/UpdateFlow.tsx): what is new, what is left to do,
  *                         then the sessions. The sessions that come back unasked start behind it.
- *   4. guidedConfig    -- the first-config editor, opened from the empty state. It launches a session, so a due
- *                         loggingConsent notice (5) is shown before it.
- *   5. loggingConsent  -- one-time notice, ahead of the sessions: it says what a session that starts will keep.
- *   6. restoring, 7. resume -- the saved sessions come back: `restoring` is the run that brings every session back
+ *   3. guidedConfig    -- the first-config editor, opened from the empty state. It launches a session, so a due
+ *                         loggingConsent notice (4) is shown before it.
+ *   4. loggingConsent  -- one-time notice, ahead of the sessions: it says what a session that starts will keep.
+ *   5. restoring, 6. resume -- the saved sessions come back: `restoring` is the run that brings every session back
  *                         behind one cover, `resume` the Resume sessions window for the rest.
  *
  * Sentinel is not a gate (it owns no turn in the sequence); it is simply suppressed while any gate is up, as is the
@@ -28,7 +26,6 @@
  */
 
 export type BootGate =
-  | 'logsWipe'
   | 'setup'
   | 'update'
   | 'guidedConfig'
@@ -38,8 +35,6 @@ export type BootGate =
 
 export interface BootGateState {
   configLoaded: boolean
-  /** null = wipe detection still running, 0 = nothing to wipe, >0 = wipe pending. */
-  logsWipeBytes: number | null
   /** The one short setup is due (setup/due.ts). Optional: absent === false. */
   setupDue?: boolean
   /** "After an update" is due (setup/update-due.ts). Optional: absent === false. */
@@ -59,8 +54,7 @@ export interface BootGateState {
 
 export function pickBootGate(s: BootGateState): BootGate | null {
   if (!s.configLoaded) return null
-  if (s.logsWipeBytes === null || s.updateUndecided) return null
-  if (s.logsWipeBytes > 0 && !s.updateDue) return 'logsWipe'
+  if (s.updateUndecided) return null
   if (s.setupDue) return 'setup'
   if (s.updateDue) return 'update'
   // Above the timers below: opened by a user action that has already happened. P3.12 round 2 (W9): the first-config
@@ -112,7 +106,7 @@ export interface AppReadyState {
 
 /**
  * The word the window says to the splash, as one pure function beside pickBootGate:
- *   null   nothing yet: the config or the check for old transcripts is still loading
+ *   null   nothing yet: the config is still loading
  *   false  no restore is under way: a screen that needs the user is due (the setup, any boot gate, or one
  *          that is a timer away), or there is nothing to restore
  *   true   a restore is under way and nothing needs the user first
@@ -121,7 +115,7 @@ export interface AppReadyState {
  * says what its run says: true while it is under way, false from its end (its cover may stand a little longer), whatever is due after it.
  */
 export function appReadyWord(s: AppReadyState): boolean | null {
-  if (!s.boot.configLoaded || s.boot.logsWipeBytes === null) return null
+  if (!s.boot.configLoaded) return null
   const gate = pickBootGate(s.boot)
   if (gate === 'restoring') return s.restoring
   if (gate !== null) return false

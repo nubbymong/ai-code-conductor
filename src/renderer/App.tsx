@@ -94,7 +94,6 @@ import { useHostAccountsStore } from './stores/hostAccountsStore'
 import { updateDue, type UpdateDue } from './setup/update-due'
 import type { WaitingSession } from './setup/finish-rows'
 import { changelog } from './changelog'
-import LogsWipeModal from './components/LogsWipeModal'
 import { pickBootGate, appReadyWord, pageDueNotDrawn, type BootGate } from './utils/bootGates'
 import { useSplashUp, shownGate, launchDialogsHeld } from './lib/splash-hold'
 import { AppReady } from './components/AppReady'
@@ -164,9 +163,6 @@ export default function App() {
     show('sessions')
   }
   const [configLoaded, setConfigLoaded] = useState(false)
-  // Logs v2 first-run wipe gate: null = not yet detected, >0 = old artifacts
-  // present (show the blocking modal), 0 = nothing to wipe (or already wiped).
-  const [logsWipeBytes, setLogsWipeBytes] = useState<number | null>(null)
   // 2.1.3-beta.42 (WAIT42 PR 6, #825): the splash is up while the address says so and main has not said splash-gone. Under it the window draws
   // its ground and its buttons, the app, or the Restoring cover, and nothing that waits for the user (lib/splash-hold.ts).
   const splashUp = useSplashUp()
@@ -553,24 +549,6 @@ export default function App() {
       setConfigLoaded(true)
     }
   }
-
-  // Logs v2 first-run wipe detection. Runs once after config loads: detect the
-  // OLD log artifacts and, if present, surface the blocking LogsWipeModal (which
-  // performs the deletion on confirm). Detection-driven + idempotent — once wiped
-  // nothing is detected, so this is a no-op on every subsequent launch.
-  useEffect(() => {
-    if (!configLoaded || logsWipeBytes !== null) return
-    let cancelled = false
-    void (async () => {
-      try {
-        const inv = await window.electronAPI.logsWipe.detect()
-        if (!cancelled) setLogsWipeBytes(inv.present ? inv.totalBytes : 0)
-      } catch {
-        if (!cancelled) setLogsWipeBytes(0)   // fail-open: never block boot on a detect error
-      }
-    })()
-    return () => { cancelled = true }
-  }, [configLoaded, logsWipeBytes])
 
   // ── Allow Multi Spawn grandfathering (phase 4) ───────────────────────────
   // Configs created before Allow Multi Spawn existed had no such limit, and
@@ -1182,13 +1160,9 @@ export default function App() {
     )
   }
 
-  // Show loading while loading config. Also hold
-  // until logsWipe detection resolves: pickBootGate returns null while
-  // logsWipeBytes === null, so rendering the shell here would flash an
-  // ungated, interactive app for a few frames before a due gate (the setup,
-  // onboarding, wipe) pops over it. No title bar here, so the screen draws the
+  // Show loading while loading config. No title bar here, so the screen draws the
   // window's own buttons and a drag bar (AppLoadingScreen).
-  if (!configLoaded || logsWipeBytes === null) {
+  if (!configLoaded) {
     return <AppLoadingScreen />
   }
 
@@ -1308,7 +1282,6 @@ export default function App() {
     updateDue: !!updateRun,
     updateUndecided: updateRun === undefined,
     restoring: unaskedRestore || restoreRunOn,
-    logsWipeBytes,
     showGuidedConfig,
     loggingConsentSeen: !loggingConsentDueNow,
     resumePending: pendingRestore !== null && !unaskedRestore,
@@ -1339,9 +1312,6 @@ export default function App() {
             it is shown when none of these does. */}
         <FrontCover restoreRunOn={restoreRunOn} dialogsHeld={launchDialogsHeld(turnGate, splashUp)} pageDue={pageDueNotDrawn(turnGate, bootGateState)} />
         {bootGate === 'setup' && <SetupFlow onDone={() => setView('sessions')} />}
-        {bootGate === 'logsWipe' && logsWipeBytes !== null && (
-          <LogsWipeModal totalBytes={logsWipeBytes} onComplete={() => setLogsWipeBytes(0)} />
-        )}
         {bootGate === 'update' && updateRun && (
           <UpdateFlow due={updateRun} current={__APP_VERSION__} sessions={updateSessions} onDone={() => { setUpdateRun(null); setView('sessions') }} />
         )}
