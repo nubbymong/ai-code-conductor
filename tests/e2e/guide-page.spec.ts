@@ -259,6 +259,9 @@ test('the steps whose picture moves most, at rest in the smallest window in both
   fs.mkdirSync(OUT!, { recursive: true })
   await sizePage(SMALLEST)
   await openGuide()
+  // The case before leaves its question in the field, which narrows the list to what fits it.
+  await field().press('Escape')
+  await expect(names()).toHaveCount(GUIDE_NAMES.length)
   for (const [name, step] of MOVED) {
     if (!pictured.has(name) || walkOf(name).steps.length < step) continue
     await openFeature(name)
