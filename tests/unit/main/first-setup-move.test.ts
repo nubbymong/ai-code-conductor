@@ -223,6 +223,21 @@ describe.each(STORES)('with the saved settings as %s answers them', (_system, an
       expect(await w.notMoved()).toBe('record-failed')
     })
 
+    it('puts both settings back when the second write answers no although it saved', async () => {
+      const w = world()
+      const write = w.ports.write
+      // As a store that does not answer in time may: the value is saved, and the answer is no.
+      w.ports.write = (name, value) => {
+        const saved = write(name, value)
+        return name === 'ResourcesDirectory' && value.startsWith(w.to) ? false : saved
+      }
+      await w.run()
+      expect(w.saved()).toEqual([null, null])
+      expect(holdsOf(w.from)).toEqual(w.files)
+      expect(existsSync(w.to)).toBe(false)
+      expect(await w.notMoved()).toBe('record-failed')
+    })
+
     it('a record that was put back leaves the same choice able to be made again, and it is carried out', async () => {
       const w = world()
       const write = w.ports.write
