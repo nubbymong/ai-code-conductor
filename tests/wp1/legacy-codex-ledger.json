@@ -2,7 +2,7 @@
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "manifestPathDigest": "9d5072516da714480bef4020040040a845f476c1ded8a9528bb8c764adca41da",
-  "manifestHead": "fe54865c9d5d9cc0906a803ab8d6f826a0b97959",
+  "manifestHead": "d22201df84b7082dc52bb13051b567f000caa4ff",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -571,6 +571,11 @@
       "path": "tests/unit/renderer/whatsnew-showcase.test.tsx",
       "disposition": "replace",
       "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.45 deleted this baseline test with the showcase of pages; every rule of the What's New list it held is in tests/unit/renderer/whats-new-lines.test.tsx"
+    },
+    {
+      "path": "tests/unit/renderer/training-screenshots-exist.test.ts",
+      "disposition": "delete",
+      "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.45 removed the old Feature Guide's pictures under src/renderer/assets/training, which only this test looked for; the page shows the recorded app, covered by tests/unit/renderer/guide-page.test.tsx"
     }
   ],
   "entries": [
