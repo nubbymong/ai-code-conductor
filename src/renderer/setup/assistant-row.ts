@@ -36,6 +36,8 @@ export interface RowFacts {
   account: AccountFact
   /** A refusal or a failure to say on the row, in main's or the app's own words. */
   problem?: string
+  /** This computer runs Windows: its shell prints where in a command an error stands. */
+  windows?: boolean
 }
 
 export type RowState = 'looking' | 'unchecked' | 'missing' | 'installing' | 'failed' | 'nopath' | 'adding' | 'update' | 'updating' | 'signin' | 'signing-in' | 'ready'
@@ -50,6 +52,31 @@ const UNANSWERED: readonly RowState[] = ['looking', 'unchecked']
 /** The assistants that have not answered, a look that failed among them: nothing is switched off on one of these. */
 export const unansweredIds = <Id,>(rows: ReadonlyArray<{ id: Id; view: { state: RowState }; lookFailed?: boolean }>): Set<Id> =>
   new Set(rows.filter((r) => r.lookFailed === true || UNANSWERED.includes(r.view.state)).map((r) => r.id))
+
+/** Of Windows PowerShell's error report: a line that opens with a plus sign (the command, the marks under it, and the
+ *  category and id of the error). */
+const PLUS_LINE = /^\s*\+(\s|$)/
+/** The line above those: it ends with a line number and a column number, in any language. */
+const AT_LINE = /:\s*\d+\D*:\s*\d+$/
+
+/**
+ * What a failed install printed on Windows without the lines that only say where in the command the error stands: the
+ * At line, and the lines that open with a plus sign, with what was wrapped off them. The error's own words stay whole.
+ * The rule goes by the form of a line, never by a translated word, and where nothing would be left the lines stay as
+ * they came.
+ */
+export function withoutPositionLines(lines: string[]): string[] {
+  /** The indent of what was wrapped off the plus line just left out (one less than its own); 0 for none. */
+  let wrapped = 0
+  const kept = lines.filter((line, i) => {
+    const indent = line.length - line.trimStart().length
+    if (PLUS_LINE.test(line)) { wrapped = Math.max(0, indent - 1); return false }
+    if (wrapped > 0 && indent === wrapped) return false
+    wrapped = 0
+    return !(AT_LINE.test(line) && PLUS_LINE.test(lines[i + 1] ?? ''))
+  })
+  return kept.length > 0 ? kept : lines
+}
 
 export interface RowView {
   state: RowState
@@ -122,7 +149,7 @@ export function rowView(f: RowFacts): RowView {
     const recipe = f.recipe
     const extra = f.pathHint?.kind === 'restart' ? pathHintText(f.pathHint, f.name) : undefined
     if (f.ran?.purpose === 'install' && f.ran.outcome === 'not-found' && recipe) {
-      return view({ state: 'failed', f1: 'Not installed', f2: '', action: { word: 'Try again', do: 'install', busy: false }, note: failedNote(f.name), extra, command: recipe.displayCommand, lines: f.lines })
+      return view({ state: 'failed', f1: 'Not installed', f2: '', action: { word: 'Try again', do: 'install', busy: false }, note: failedNote(f.name), extra, command: recipe.displayCommand, lines: f.windows ? withoutPositionLines(f.lines) : f.lines })
     }
     const said = v.discoveryState === 'invalid' ? 'Did not run' : v.discoveryState === 'error' ? 'Could not be checked' : 'Not installed'
     return view({

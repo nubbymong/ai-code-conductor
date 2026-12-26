@@ -211,6 +211,7 @@ export function useAssistants(): Assistants {
       signInEnded: l.signInEnded,
       account: accountOf(snapshot, id, l).fact,
       problem: l.problem,
+      windows: window.electronPlatform === 'win32',
     }
   }
 
