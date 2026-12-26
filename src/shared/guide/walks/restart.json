@@ -332,14 +332,7 @@
         "page",
         "term"
       ],
-      "rest": "after",
       "cut": true,
-      "shows": [
-        {
-          "map": "tab-strip.session-tab.tab",
-          "text": "storefront"
-        }
-      ],
       "acts": [
         {
           "do": "press",
