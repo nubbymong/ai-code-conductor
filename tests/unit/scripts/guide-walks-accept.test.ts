@@ -193,6 +193,19 @@ describe('a run that is not this repository’s green, whole recording is refuse
     refused(world(over), why)
   })
 
+  // A pack is held to its walk step by step: a take that stopped short, or
+  // carries another title, is not the walk's recording.
+  const step = (n: number, title: string) => ({ n, title, acts: [], still: 1 })
+  it.each<[string, Array<Record<string, unknown>>, RegExp]>([
+    ['lacks the last step of its walk', [step(1, 'One')], /canvas (dark|light).*lacks step 2 "Two"/],
+    ['lacks the first step of its walk', [step(2, 'Two')], /canvas (dark|light).*lacks step 1 "One"/],
+    ['has a step under another title', [step(1, 'One'), step(2, 'Twice')], /canvas (dark|light).*lacks step 2 "Two"/],
+    ['has a step under another number', [step(1, 'One'), step(3, 'Two')], /canvas (dark|light).*lacks step 2 "Two"/],
+    ['holds a step more than its walk', [step(1, 'One'), step(2, 'Two'), step(2, 'Two')], /canvas (dark|light).*holds 3 steps, its walk 2/],
+  ])('a pack that %s', (_what, steps, why) => {
+    refused(world({ steps: (feature) => (feature === 'canvas' ? steps : undefined) }), why)
+  })
+
   it('the run is not a number', () => {
     const box = world()
     expect(box.accept({ run: '7/../8' }).code).toBe(1)
@@ -232,7 +245,7 @@ describe('the run’s text', () => {
     ['a step’s text', { text: (rec) => write(at(rec, '01-text.txt'), `Sessions of ${TERM}\n`) }],
     ['a file of the run', { text: (rec) => write(join(rec, 'guide-rec-1', 'to-map.json'), JSON.stringify([{ name: `a ${TERM.toUpperCase()} row` }])) }],
     ['a rule of its own', { text: (rec) => write(at(rec, '01-text.txt'), 'C:\\Users\\qrobertson\\notes\n') }],
-    ['a pack’s own words', { steps: (feature) => (feature === 'canvas' ? [{ n: 1, title: `For ${TERM}`, acts: [], still: 1 }, { n: 2, title: 'Two', acts: [], still: 1 }] : undefined) }],
+    ['a pack’s own words', { steps: (feature) => (feature === 'canvas' ? [{ n: 1, title: 'One', says: `For ${TERM}`, acts: [], still: 1 }, { n: 2, title: 'Two', acts: [], still: 1 }] : undefined) }],
   ])('holds something private in %s: refused, naming the file and the rule and not the words', (_what, over) => {
     const got = refused(world(over), /private text/)
     expect(got.said).not.toMatch(new RegExp(TERM, 'i'))
