@@ -31,7 +31,7 @@ vi.mock('../../../src/main/ipc/setup-handlers', () => {
   const nodeOs = require('node:os') as typeof import('node:os')
   const nodePath = require('node:path') as typeof import('node:path')
   const dir = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), 'ccc-codex-roots-res-'))
-  return { getResourcesDirectory: () => dir, getDataDirectory: () => dir, registerSetupHandlers: () => {}, writeCliSetupPty: () => {} }
+  return { getResourcesDirectory: () => dir, getDataDirectory: () => dir, registerSetupHandlers: () => {} }
 })
 vi.mock('electron', () => ({
   app: { getPath: () => '/mock/userData', getAppPath: () => process.cwd(), on: () => {}, quit: () => {} },

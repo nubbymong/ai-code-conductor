@@ -135,7 +135,6 @@
     "src/renderer/components/MachineRows.tsx",
     "src/renderer/components/SessionHeader.tsx",
     "src/renderer/components/SessionStatusStrip.tsx",
-    "src/renderer/components/SetupDialog.tsx",
     "src/renderer/components/Sidebar.tsx",
     "src/renderer/components/SshFlowOverlay.tsx",
     "src/renderer/components/SwitchAccountChoice.tsx",

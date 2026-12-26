@@ -1,20 +1,17 @@
 /**
- * WP2: the two remaining ways main starts Claude Code on its own account are
- * refused while Claude Code is off, through the one launch rule:
+ * WP2: the way main starts Claude Code on its own account is refused while
+ * Claude Code is off, through the one launch rule:
  *
  *  - Sentinel: a user's Re-run (a `claude --version` probe, then an analysis
  *    that is a `claude -p` run) is refused with the reason in the panel; the
  *    automatic start-up check runs its CLI-free model-coverage check and then
  *    starts no Claude at all (no probe runs unasked for a provider that is
  *    off).
- *  - The first-run CLI setup terminal, which runs Claude Code itself (its
- *    folder-trust prompt): refused before any PTY is spawned, answered so the
- *    setup terminal says why.
  *
- * The REAL Sentinel service, the REAL setup handler and the REAL launch gate;
+ * The REAL Sentinel service and the REAL launch gate;
  * the accounts service's answer is scripted (its rule is proven against real
- * settings in provider-launch-gate.test.ts), and the headless spawner and
- * node-pty are faked, so nothing runs.
+ * settings in provider-launch-gate.test.ts), and the headless spawner is
+ * faked, so nothing runs.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import * as fs from 'fs'
@@ -70,10 +67,6 @@ vi.mock('../../../src/main/account-profiles', async (orig) => ({
   resolveHeadlessProfileHome: () => ({ home: null, profileId: null }),
   listProfiles: () => [],
 }))
-// The CLI setup terminal.
-const ptySpawn = vi.fn(() => ({ onData: vi.fn(), onExit: vi.fn(), kill: vi.fn(), write: vi.fn() }))
-vi.mock('node-pty', () => ({ spawn: (...a: unknown[]) => ptySpawn(...(a as [])) }))
-vi.mock('../../../src/main/pty-manager', () => ({ resolveClaudeForPty: () => ({ cmd: 'claude' }) }))
 vi.mock('../../../src/main/update-watcher', () => ({ getInstallPath: () => '', getProjectRootPath: () => '' }))
 vi.mock('../../../src/main/claude-cli-probe', () => ({ probeClaudeCli: vi.fn() }))
 vi.mock('../../../src/main/data-paths', () => ({
@@ -97,7 +90,6 @@ beforeEach(() => {
   hold.headless = null
   fetchArticleModelIds.mockClear()
   fetchChangelog.mockClear()
-  ptySpawn.mockClear()
 })
 afterEach(() => { fs.rmSync(dir, { recursive: true, force: true }) })
 
@@ -219,53 +211,3 @@ describe("Sentinel's Claude runs are Claude Code in use while they run", () => {
   })
 })
 
-describe('the first-run CLI setup terminal runs Claude Code', () => {
-  const setupHandler = async () => {
-    const real = await vi.importActual<typeof import('../../../src/main/ipc/setup-handlers')>('../../../src/main/ipc/setup-handlers')
-    real.registerSetupHandlers()
-    return handlers.get('setup:spawnCliSetup')!
-  }
-
-  it('refused while Claude Code is off: no PTY, and the answer says why', async () => {
-    const h = await setupHandler()
-    acct.claude = 'off'
-    await expect(h({ sender: {} }, 100, 20)).resolves.toEqual({ refused: { code: 'provider-off', providerId: 'claude', message: OFF_TEXT } })
-    expect(ptySpawn).not.toHaveBeenCalled()
-  })
-
-  it('the terminal is Claude Code in use while it is open: counted from its start, not once it exits, never when refused', async () => {
-    const real = await vi.importActual<typeof import('../../../src/main/ipc/setup-handlers')>('../../../src/main/ipc/setup-handlers')
-    const h = await setupHandler()
-    acct.claude = 'off'
-    await h({ sender: {} }, 100, 20)
-    expect(real.countCliSetupInUse()).toBe(0)
-    acct.claude = 'on'
-    await h({ sender: {} }, 100, 20)
-    expect(real.countCliSetupInUse()).toBe(1)
-    // The terminal exits.
-    const term = ptySpawn.mock.results.at(-1)!.value as { onExit: ReturnType<typeof vi.fn> }
-    const onExit = term.onExit.mock.calls[0][0] as (e: { exitCode: number }) => void
-    onExit({ exitCode: 0 })
-    expect(real.countCliSetupInUse()).toBe(0)
-  })
-
-  // P3.15 round 4 (P2): the user types into this terminal; an error on its
-  // input or its output (node-pty's Windows sockets) never quits the app.
-  it('round 4 (P2): an error on the input or output of the terminal is caught', async () => {
-    const { EventEmitter } = await import('events')
-    const inSocket = new EventEmitter()
-    const outSocket = new EventEmitter()
-    outSocket.on('error', (err: NodeJS.ErrnoException) => { if (outSocket.listeners('error').length < 2) throw err })
-    ptySpawn.mockImplementationOnce(() => ({ onData: vi.fn(), onExit: vi.fn(), kill: vi.fn(), write: vi.fn(), _agent: { inSocket }, on: (ev: string, l: (...a: unknown[]) => void) => { outSocket.on(ev, l) } }) as never)
-    const h = await setupHandler()
-    await expect(h({ sender: {} }, 100, 20)).resolves.toBe('__cli_setup__')
-    expect(() => inSocket.emit('error', Object.assign(new Error('write EAGAIN'), { code: 'EAGAIN' }))).not.toThrow()
-    expect(() => outSocket.emit('error', Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' }))).not.toThrow()
-  })
-
-  it('with Claude Code on, the terminal starts as before', async () => {
-    const h = await setupHandler()
-    await expect(h({ sender: {} }, 100, 20)).resolves.toBe('__cli_setup__')
-    expect(ptySpawn).toHaveBeenCalledTimes(1)
-  })
-})

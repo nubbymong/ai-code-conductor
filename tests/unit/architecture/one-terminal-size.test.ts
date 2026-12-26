@@ -14,9 +14,6 @@
 // (a FitAddon's: a property or a variable named `fit` that is not called does
 // not count); a name a second store of sizes would go by.
 //
-// SetupDialog fits its own terminal, which has no tab, and is the one other
-// file that may call fit().
-//
 // Reads source files only; nothing is started.
 import { describe, it, expect } from 'vitest'
 import { readdirSync, readFileSync } from 'node:fs'
@@ -25,7 +22,6 @@ import { join, relative, resolve, sep } from 'node:path'
 const ROOT = resolve(__dirname, '..', '..', '..')
 const RENDERER = join(ROOT, 'src', 'renderer')
 const THE_RULE = 'src/renderer/components/terminal/terminalSize.ts'
-const SETUP = 'src/renderer/components/SetupDialog.tsx'
 
 const SENDS = /\bpty\s*\??\.\s*resize\s*(?:\?\.\s*)?\(/
 const FITS = /\.fit\s*(?:\?\.\s*)?\(\s*\)/
@@ -54,19 +50,18 @@ describe('one rule gives every terminal its size', () => {
   const files = sourceFiles(RENDERER)
   const read = (re: RegExp): string[] => files.filter((f) => re.test(code(readFileSync(f, 'utf-8')))).map(repoPath).sort()
 
-  it('reads the renderer\'s source (the terminal view and the setup dialog are among it)', () => {
+  it('reads the renderer\'s source (the terminal view is among it)', () => {
     const names = files.map(repoPath)
     expect(names.length).toBeGreaterThan(200)
     expect(names).toContain('src/renderer/components/TerminalView.tsx')
-    expect(names).toContain(SETUP)
   })
 
   it('a session\'s size is sent in one file of the window', () => {
     expect(read(SENDS)).toEqual([THE_RULE])
   })
 
-  it('a FitAddon is fitted by that file, and by the setup dialog for its own terminal', () => {
-    expect(read(FITS)).toEqual([SETUP, THE_RULE])
+  it('a FitAddon is fitted by that file alone', () => {
+    expect(read(FITS)).toEqual([THE_RULE])
   })
 
   it('no other file of the window keeps a terminal\'s size', () => {

@@ -46,7 +46,6 @@ vi.mock('../../../src/main/ipc/setup-handlers', () => {
     getResourcesDirectory: () => h.dir,
     getDataDirectory: () => h.dir,
     registerSetupHandlers: () => {},
-    writeCliSetupPty: () => {},
   }
 })
 

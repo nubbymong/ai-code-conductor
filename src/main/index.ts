@@ -69,7 +69,7 @@ import { installClientCertificatePolicy } from './client-certificate'
 import { keepSpellCheckLocal } from './spell-check'
 import { focusExistingWindow } from './second-instance'
 import { askRelaunch, endSessionsForClose, relaunchOnce, relaunchOptions, relaunchWanted, SESSION_CAP_MS, windowHiddenForClose, windowMade } from './close-sessions'
-import { registerSetupHandlers, getResourcesDirectory, getDataDirectory, killCliSetupPty } from './ipc/setup-handlers'
+import { registerSetupHandlers, getResourcesDirectory, getDataDirectory } from './ipc/setup-handlers'
 // Direct from data-paths, not the handlers barrel: this runs at module scope
 // before app-ready, so it must not pull the IPC registration side of that module
 // in ahead of time.
@@ -2023,16 +2023,12 @@ try { getWatchdogManager()?.disposeAll() } catch { /* never init */ }
     killSpawnedBrowser()
     stopConductorMcpServer()
     killAllAgents()
-    // The first-run Claude Code setup terminal is main's own, outside
-    // pty-manager, so killAllPty does not reach it. Only the setup screen's
-    // own ways out used to stop it; Alt+F4, the taskbar and Cmd+Q now do too.
-    // Safe when none runs, and after the screen already stopped it. It cannot
-    // throw, and runs before killAllPty so a throw there cannot skip it.
-    killCliSetupPty()
-    // And a setup token's, while its approval is waited for.
+    // A setup token's terminal is main's own, outside pty-manager, while its
+    // approval is waited for: killAllPty does not reach it, so it ends here,
+    // before killAllPty so a throw there cannot skip it.
     appSetupTokens()?.stop()
     // So is an Insights report's /insights terminal (#317), for the same
-    // reason; it cannot throw either.
+    // reason; it cannot throw.
     killInsightsPty()
     killAllPty()
     // Every terminal through the session helper ends with a normal quit: the
@@ -2057,13 +2053,12 @@ try { getWatchdogManager()?.disposeAll() } catch { /* never init */ }
   app.on('window-all-closed', () => {
     // On macOS, apps conventionally stay running when all windows are closed
     // (the user quits via Cmd+Q or the app menu) -- but not their PTYs: rc.15
-    // review R6, see onAllWindowsClosed. The setup terminal is one of them
-    // (a setup screen closed with the red button), ended first so a throw in
-    // killAllPty cannot skip it.
+    // review R6, see onAllWindowsClosed. A setup token's terminal is one of
+    // them, ended first so a throw in killAllPty cannot skip it.
     onAllWindowsClosed({
       platform: process.platform,
       quit: () => app.quit(),
-      endStragglerPtys: () => { killCliSetupPty(); appSetupTokens()?.stop(); killAllPty() },
+      endStragglerPtys: () => { appSetupTokens()?.stop(); killAllPty() },
     })
   })
 

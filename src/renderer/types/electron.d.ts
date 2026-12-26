@@ -844,22 +844,7 @@ export interface ElectronAPI {
   setup: {
     /** Answers once main has checked that the window hears keys; asked before the config is read. */
     windowHears: () => Promise<void>
-    getDefaultDataDir: () => Promise<string>
-    selectDataDir: () => Promise<string | null>
-    /** true once saved, and only then. Not saved: false, or null when the
-     *  reason is that the settings file did not read
-     *  (shared/setup-folder-save.ts). Neither reads as true. */
-    setDataDir: (dir: string) => Promise<import('../../shared/setup-folder-save').FolderSaveAnswer>
-    getDataDir: () => Promise<string>
-    getResourcesDir: () => Promise<string>
-    selectResourcesDir: () => Promise<string | null>
-    /** As setDataDir. */
-    setResourcesDir: (dir: string) => Promise<import('../../shared/setup-folder-save').FolderSaveAnswer>
-    isCliReady: () => Promise<boolean>
     probeCli: () => Promise<{ installed: boolean; path?: string; probe: string; pathHint?: PathHintView }>
-    /** null: closed, or asked for again, before it started (nothing started). */
-    spawnCliSetup: (cols: number, rows: number) => Promise<string | import('../../shared/providers').ProviderLaunchRefused | null>
-    killCliSetup: () => Promise<boolean>
   }
   /** 2.1.3-beta.45: what the one short setup asks of main (ipc/first-setup-handlers.ts). */
   firstSetup: {

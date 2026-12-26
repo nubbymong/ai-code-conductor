@@ -234,7 +234,7 @@ export function CodexSetupStep({ onNext, onBack, stepAside, returns }: {
     // A path hint that says what helps (Codex is in a folder PATH lacks, or a
     // restart would help) takes the place of the not-found row, as the setup
     // screen's and the footer's take the place of their not-found words
-    // (SetupDialog, BottomBar), and of the install commands too, which those
+    // (the setup's page, BottomBar), and of the install commands too, which those
     // two keep: Codex is installed, and installing it again
     // would not help. It stays while a check runs, so
     // Check again does not bring the not-found row back for a moment, and a

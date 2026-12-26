@@ -509,7 +509,7 @@ export function insightsRunId(profileId: string | undefined): string {
 }
 
 /** #317: sends a kill to every /insights terminal still running. The app's
- *  quit teardown calls it (index.ts, beside killCliSetupPty): a report in
+ *  quit teardown calls it (index.ts): a report in
  *  progress at a normal quit used to leave Claude Code and its console host
  *  running after the app had gone. On Windows, node-pty holds the kill of a
  *  terminal that has shown no output yet until its first output.

@@ -83,7 +83,7 @@ vi.mock('../../../src/main/sessions/release-table', async (importOriginal) => {
     Object.fromEntries(Object.entries(calls).map(([row, fn]) => [row, (x: unknown) => { h.journal.push(`${tag} ${row}`); return (fn as (y: unknown) => unknown)(x) }])) as T
   return { ...real, walkSessionEnd: ((rows, cleanup, end) => real.walkSessionEnd(tap(rows, 'row'), tap(cleanup, 'cleanup'), end)) as typeof real.walkSessionEnd }
 })
-vi.mock('../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => h.root, getDataDirectory: () => h.root, registerSetupHandlers: () => {}, writeCliSetupPty: () => {} }))
+vi.mock('../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => h.root, getDataDirectory: () => h.root, registerSetupHandlers: () => {} }))
 vi.mock('../../../src/main/logging/logging-service', () => ({
   getLogSupervisor: () => new Proxy({}, { get: (_t, k) => (k === 'then' ? undefined : k === 'runEnd' ? () => h.fx('runEnd') : () => undefined) }),
   getTranscriptBinder: () => ({ registerRun() {}, notifyTranscriptPath() {}, endRun: () => h.fx('binderEndRun') }),

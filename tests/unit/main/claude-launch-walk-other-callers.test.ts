@@ -1,7 +1,6 @@
 // Windows: the callers of the Claude Code resolution that are not a session's
-// launch. The path the Find Claude step shows (ipc/cli-handlers.ts,
-// IPC.CLI_PATH) and the first-run setup terminal (ipc/setup-handlers.ts,
-// setup:spawnCliSetup) resolve Claude Code the way a launch does
+// launch. The path IPC.CLI_PATH answers (ipc/cli-handlers.ts) resolves Claude
+// Code the way a launch does
 // (providers/claude/spawn.ts): a walk of PATH under a minute old is the
 // answer, found or not, and PATH is not walked again in place.
 //
@@ -118,8 +117,6 @@ const { WINDOWS_PATH_WALK_WAIT_MS, _resetFolderFileTestForTest } = await import(
 const { claudeOnWindowsPathAsync, recordClaudeOnWindows, CLAUDE_NOT_ON_PATH, CLAUDE_PATH_NOT_ANSWERING, _resetClaudeWindowsLookupForTest } = await import('../../../src/main/claude-cli-probe')
 const { registerCliHandlers } = await import('../../../src/main/ipc/cli-handlers')
 const { IPC } = await import('../../../src/shared/ipc-channels')
-// The shared test setup replaces setup-handlers with a stub; this suite drives the real one.
-const setup = await vi.importActual<typeof import('../../../src/main/ipc/setup-handlers')>('../../../src/main/ipc/setup-handlers')
 
 const GONE = 'S:\\gone'
 const TOOLS = 'C:\\Tools'
@@ -134,8 +131,6 @@ const savedPath = process.env.PATH
 const handler = (channel: string) => (...args: unknown[]): Promise<unknown> => Promise.resolve(h.handlers.get(channel)!({ sender: {} }, ...args))
 const cliCheck = handler(IPC.CLI_CHECK)
 const cliPath = handler(IPC.CLI_PATH)
-const spawnCliSetup = (): Promise<unknown> => handler('setup:spawnCliSetup')(100, 20)
-const killCliSetup = handler('setup:killCliSetup')
 /** Claude Code is put into a folder PATH already names. */
 const install = (): void => { h.present = new Set([CLAUDE.toLowerCase()]) }
 
@@ -154,13 +149,10 @@ beforeEach(() => {
   Object.defineProperty(process, 'platform', { value: 'win32', configurable: true })
   h.handlers.clear()
   registerCliHandlers()
-  setup.registerSetupHandlers()
 })
 afterEach(async () => {
   h.hung = new Set()
   release()
-  // A setup terminal a case started is ended, so the next starts with none.
-  await killCliSetup()
   vi.useRealTimers()
   _resetClaudeLaunchWalkForTest()
   _resetClaudeWindowsLookupForTest()
@@ -170,7 +162,7 @@ afterEach(async () => {
   else process.env.PATH = savedPath
 })
 
-describe('the path the Find Claude step shows (IPC.CLI_PATH)', () => {
+describe('the path IPC.CLI_PATH answers', () => {
   // Mutation to prove this can fail: resolve without waiting for the walk.
   it('shows a Claude Code installed since a walk under a minute old found none, as the check beside it does', async () => {
     process.env.PATH = TOOLS
@@ -231,109 +223,3 @@ describe('the path the Find Claude step shows (IPC.CLI_PATH)', () => {
   })
 })
 
-describe('the first-run setup terminal (setup:spawnCliSetup)', () => {
-  // Mutation to prove this can fail: resolve without waiting for the walk.
-  it('starts a Claude Code installed since a walk under a minute old found none', async () => {
-    process.env.PATH = TOOLS
-    armClaudeLaunchWalk()
-    expect(await claudeOnWindowsPathAsync(process.env), 'a walk just now: none').toBeNull()
-    install()
-    expect(await spawnCliSetup()).toBe('__cli_setup__')
-    expect(h.order).toEqual([`warm ${CLAUDE}`, `pty ${CLAUDE}`])
-    expect(h.walksInPlace, 'nothing was walked in place').toEqual([])
-  })
-
-  it('with Claude Code in no folder PATH names it is refused as before, with the same message: never a bare name', async () => {
-    process.env.PATH = TOOLS
-    armClaudeLaunchWalk()
-    await expect(spawnCliSetup()).rejects.toThrow(CLAUDE_NOT_ON_PATH)
-    expect(h.order).toEqual([])
-    expect(h.walksInPlace).toEqual([])
-  })
-
-  // Mutations to prove this can fail: refuse with the not-found message;
-  // start the later folder's Claude Code; walk in place after the wait.
-  it('with a PATH folder that has not answered by the walk\'s deadline it is refused, saying so: not the not-found message, never the later folder\'s Claude Code, nothing warmed up and nothing walked in place', async () => {
-    vi.useFakeTimers()
-    process.env.PATH = `${GONE};${TOOLS}`
-    h.hung = new Set([GONE.toLowerCase()])
-    install()
-    armClaudeLaunchWalk()
-    const outcome = spawnCliSetup().then(() => 'started', (e: Error) => e.message)
-    await vi.advanceTimersByTimeAsync(DEADLINE)
-    expect(await outcome).toBe(CLAUDE_PATH_NOT_ANSWERING)
-    expect(h.order).toEqual([])
-    expect(h.walksInPlace).toEqual([])
-  })
-
-  it('off Windows nothing is walked or waited for, though main has started: the user\'s login shell finds Claude Code by name, as before', async () => {
-    h.platform = 'linux'
-    Object.defineProperty(process, 'platform', { value: 'linux', configurable: true })
-    process.env.PATH = `${GONE};${TOOLS}`
-    h.hung = new Set([GONE.toLowerCase()])
-    armClaudeLaunchWalk()
-    expect(await spawnCliSetup()).toBe('__cli_setup__')
-    expect(h.walks).toEqual([])
-    expect(h.walksInPlace).toEqual([])
-    expect(h.order.filter((step) => step.startsWith('warm'))).toEqual([])
-  })
-
-  it('with a recent answer kept nothing is waited for: no walk, and the terminal starts what the answer names', async () => {
-    process.env.PATH = TOOLS
-    armClaudeLaunchWalk()
-    recordClaudeOnWindows(TOOLS, CLAUDE, Date.now())
-    expect(await spawnCliSetup()).toBe('__cli_setup__')
-    expect(h.order).toEqual([`warm ${CLAUDE}`, `pty ${CLAUDE}`])
-    expect(h.walks).toEqual([])
-    expect(h.walksInPlace).toEqual([])
-  })
-
-  // The walk can take seconds. Mutation to prove these can fail: go on to
-  // the warm-up after the walk without asking again.
-  it('closed while PATH is walked: no terminal, nothing warmed up, and nothing counts as Claude Code in use', async () => {
-    process.env.PATH = `${GONE};${TOOLS}`
-    h.hung = new Set([GONE.toLowerCase()])
-    install()
-    armClaudeLaunchWalk()
-    const started = spawnCliSetup()
-    await vi.waitFor(() => expect(h.held).toHaveLength(1))
-    expect(h.order).toEqual([])
-    expect(await killCliSetup()).toBe(true)
-    release()
-    expect(await started).toBeNull()
-    expect(h.order).toEqual([])
-    expect(h.walksInPlace).toEqual([])
-    expect(setup.countCliSetupInUse()).toBe(0)
-  })
-
-  it('Claude Code switched off while PATH is walked: refused, and nothing of it is warmed up or started', async () => {
-    process.env.PATH = `${GONE};${TOOLS}`
-    h.hung = new Set([GONE.toLowerCase()])
-    install()
-    armClaudeLaunchWalk()
-    const started = spawnCliSetup()
-    await vi.waitFor(() => expect(h.held).toHaveLength(1))
-    h.refused = OFF
-    release()
-    expect(await started).toEqual({ refused: OFF })
-    expect(h.order).toEqual([])
-  })
-
-  it('a second start while the first waits for the walk: both wait for one walk, and only the newer one starts a terminal', async () => {
-    process.env.PATH = `${GONE};${TOOLS}`
-    h.hung = new Set([GONE.toLowerCase()])
-    install()
-    armClaudeLaunchWalk()
-    const first = spawnCliSetup()
-    await vi.waitFor(() => expect(h.held).toHaveLength(1))
-    const second = spawnCliSetup()
-    // The second has reached its own wait (it asks no folder again).
-    await new Promise((r) => setTimeout(r, 20))
-    release()
-    expect(await first).toBeNull()
-    expect(await second).toBe('__cli_setup__')
-    expect(h.walks).toEqual([CLAUDE_NAMES])
-    expect(h.order).toEqual([`warm ${CLAUDE}`, `pty ${CLAUDE}`])
-    expect(setup.countCliSetupInUse()).toBe(1)
-  })
-})

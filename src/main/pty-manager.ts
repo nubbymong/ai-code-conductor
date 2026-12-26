@@ -30,7 +30,7 @@ import { checkDeployedScript } from './script-folders'
 import { bundledConptyFailed, BUNDLED_EARLY_EXIT_MS } from './bundled-conpty'
 import { guardPtyIo, PTY_IO_FAILED_GRACE_MS, PTY_IO_FAILED_TEXT } from './pty-input-guard'
 import { processGone } from './process-alive'
-import { writeCliSetupPty, getResourcesDirectory } from './ipc/setup-handlers'
+import { getResourcesDirectory } from './ipc/setup-handlers'
 import { teardownVisionSession } from './vision-manager'
 
 import { resolveHostColorScheme } from './providers/host-color-scheme'
@@ -2132,8 +2132,6 @@ function writeChunked(run: Run | null, data: string): void {
   })
 }
 
-/** The CLI setup terminal's 300 ms repeat check: it is the setup screen's, not a tab, so it has no run to carry it. */
-const cliSetupSubmits: Pick<RunInput, 'lastSubmit'> = { lastSubmit: null }
 
 // 2.1.3-beta.9 A1, A2: the session input module (./session-input) types for
 // the app (the Watchdog's retry, a canvas marker, Ask Conductor's question, a
@@ -2189,13 +2187,13 @@ export function writePty(sessionId: string, data: string): void {
   // size, never its text, BEFORE the duplicate-submit suppressor, so a
   // dropped line does not arm it against the user's own resend.
   const session = currentRun(sessionId)
-  if (!session && sessionId !== '__cli_setup__') {
+  if (!session) {
     logInfo(`[pty] Dropped write for ${sessionId} (${Buffer.byteLength(data)} bytes): ${pendingStart(sessionId) ? 'its spawn has not started' : 'it has no process'}`)
     return
   }
   // The 300 ms repeat check (sessions/run-input.ts): a double send of the
   // same submitted line is suppressed; keystrokes and escapes never are.
-  const repeat = repeatOf(session?.input ?? cliSetupSubmits, data, Date.now())
+  const repeat = repeatOf(session.input, data, Date.now())
   if (repeat !== null) {
     // Do NOT log the payload content — it can contain user prompts,
     // credentials, or other sensitive text that we don't want in log files.
@@ -2205,9 +2203,7 @@ export function writePty(sessionId: string, data: string): void {
   }
   questionScreenKey(sessionId, data) // #861: a key may answer a question, so a watched screen is read again.
   try {
-    if (!session) {
-      writeCliSetupPty(data)
-    } else if (!session.input.launchPending) {
+    if (!session.input.launchPending) {
       if (data.length > WRITE_CHUNK_SIZE) {
         writeChunked(session, data)
       } else {

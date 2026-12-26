@@ -203,7 +203,6 @@ export const NOT_YET: { readonly elements: Readonly<Record<string, number>> } = 
     'src/renderer/components/settings/TokenomicsSettings.tsx': 2,
     'src/renderer/components/SettingsPage.tsx': 39,
     'src/renderer/components/SettingsRange.tsx': 1,
-    'src/renderer/components/SetupDialog.tsx': 3,
     'src/renderer/components/sidebar/AskConductorDock.tsx': 14,
     'src/renderer/components/sidebar/Badges.tsx': 12,
     'src/renderer/components/sidebar/ConfigLoadFailedRailIndicator.tsx': 3,

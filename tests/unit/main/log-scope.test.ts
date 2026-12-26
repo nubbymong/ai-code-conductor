@@ -96,7 +96,7 @@ vi.mock('child_process', async (importOriginal) => {
     exec: refuse as unknown as typeof real.exec, fork: refuse as unknown as typeof real.fork,
   }
 })
-vi.mock('../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => h.root, getDataDirectory: () => h.root, registerSetupHandlers: () => {}, writeCliSetupPty: () => {} }))
+vi.mock('../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => h.root, getDataDirectory: () => h.root, registerSetupHandlers: () => {} }))
 vi.mock('../../../src/main/logging/logging-service', () => ({ getLogSupervisor: () => null, getTranscriptBinder: () => null }))
 vi.mock('../../../src/main/console-host-end', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/main/console-host-end')>()),

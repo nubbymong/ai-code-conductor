@@ -35,8 +35,8 @@
 // This reads every src/main/**/*.ts file and finds, in each file outside the
 // module, every place that types into a session's terminal:
 //  - writePty, writeSubmittedLine, pastePty, writeCanvasMarkerLine,
-//    handOffAskQuestion, submitCodexText, submitCodexImage (2.1.3-beta.17
-//    C6) or writeCliSetupPty named in code,
+//    handOffAskQuestion, submitCodexText or submitCodexImage (2.1.3-beta.17
+//    C6) named in code,
 //    under any name: imported, or destructured (from a namespace, a require, a
 //    dynamic import, an assignment or a parameter, renamed or not, with a
 //    default or nested), then called, or handed on as a value (an argument, a
@@ -45,8 +45,7 @@
 //    (a string, or a template literal with no expressions), called or handed
 //    on. A destructured one counts where it is read and at each use. A call
 //    counts once. A namespace of a module that exports one (the PTY manager,
-//    the Codex run screen's module, the first-run terminal's handlers) handed
-//    on whole (spread, passed, stored, read by a computed key, re-exported)
+//    the Codex run screen's module) handed on whole (spread, passed, stored, read by a computed key, re-exported)
 //    counts too. The module's own exports are the door: a name imported or
 //    destructured from src/main/session-input, or read from a namespace of
 //    it, is not counted, whatever it is (but what a codexRunScreen of it
@@ -77,7 +76,7 @@
 //    any name, constructor parameter property or `this` field set from those,
 //    through casts, `!`, `?.`, `??`, aliases and destructuring; and, as a
 //    backstop, by name: `.write` read from anything named ptyProcess,
-//    cliSetupPty, codexRun or pane (the Codex run screen's record of a run, still named pane, which holds
+//    codexRun or pane (the Codex run screen's record of a run, still named pane, which holds
 //    the raw writer the PTY manager hands it), or destructured under another
 //    name from a property of one of those names.
 // Each site is grouped by the named function it is in (a function
@@ -123,9 +122,9 @@ const MODULE_DIR = 'src/main/session-input/'
 const MODULE_ENTRY = 'src/main/session-input/index.ts'
 
 /** The functions that type into a session: today's, and the ones they replaced. */
-const TYPING_FUNCTIONS = new Set(['writePty', 'writeSubmittedLine', 'pastePty', 'writeCanvasMarkerLine', 'handOffAskQuestion', 'submitCodexText', 'submitCodexImage', 'submitCodexClipboard', 'writeCliSetupPty'])
+const TYPING_FUNCTIONS = new Set(['writePty', 'writeSubmittedLine', 'pastePty', 'writeCanvasMarkerLine', 'handOffAskQuestion', 'submitCodexText', 'submitCodexImage', 'submitCodexClipboard'])
 /** The modules that export one: a namespace of one handed on whole hands them on. */
-const TYPING_MODULES = new Set(['src/main/pty-manager', 'src/main/providers/codex/session-screen', 'src/main/ipc/setup-handlers'])
+const TYPING_MODULES = new Set(['src/main/pty-manager', 'src/main/providers/codex/session-screen'])
 /** A PTY handle's types, and (2.1.3-beta.18 section 4) the typing a door hands
  *  a run screen's member, whose write is the write port's. */
 const PTY_TYPES = new Set(['IPty', 'HelperPty', 'RunScreenTyping'])
@@ -136,7 +135,7 @@ const SCREEN_TYPES = new Set(['SessionRunScreen'])
 const DOOR_SCREEN = 'codexRunScreen'
 /** The property an indexed type names a PTY handle or a run screen by (`PtySession['ptyProcess']`). */
 const INDEXED = { pty: 'ptyProcess', screen: 'runScreen' } as const
-const BY_NAME = new Set(['ptyProcess', 'cliSetupPty', 'codexRun', 'pane'])
+const BY_NAME = new Set(['ptyProcess', 'codexRun', 'pane'])
 /** Calls that take an element out of a list or a map. */
 const COLLECTION_READS = new Set(['get', 'at', 'values', 'entries', 'find', 'findLast', 'pop', 'shift'])
 /** Calls that hand each element of a list or a map to their callback's first parameter. */
@@ -153,7 +152,7 @@ type Allowed = { count: number; why: string; until: string }
 const ALLOWED: Record<string, Record<string, Allowed>> = {
   'src/main/pty-manager.ts': {
     '(top level)': { count: 1, why: "the session input module's write port, registered when the PTY manager loads: writePty, the one writer the module types through", until: 'stays' },
-    writePty: { count: 2, why: "writePty itself: the tab's own keystrokes (pty:write) and the module's one writer, with the duplicate guard and the launch-pending buffer; and its hand-off of the first-run terminal's keys to writeCliSetupPty (declared exception 10)", until: 'stays' },
+    writePty: { count: 1, why: "writePty itself: the tab's own keystrokes (pty:write) and the module's one writer, with the duplicate guard and the launch-pending buffer", until: 'stays' },
     writeChunked: { count: 1, why: "writePty's chunked writer, for a write over 256 bytes", until: 'stays' },
     releaseLaunchHold: { count: 1, why: 'the replay of the writes held while the launch line was pending', until: 'S11 (the launch spec, locally)' },
     spawnPtyResolved: {
@@ -172,10 +171,6 @@ const ALLOWED: Record<string, Record<string, Allowed>> = {
   },
   'src/main/ipc/pty-handlers.ts': {
     registerPtyHandlers: { count: 1, why: "pty:write, the renderer's own typing into the tab", until: "S13 (the renderer's typing moves once main holds a Claude Code screen)" },
-  },
-  'src/main/ipc/setup-handlers.ts': {
-    writeCliSetupPty: { count: 1, why: 'the first-run terminal (declared exception 10)', until: 'stays (exception 10)' },
-    registerSetupHandlers: { count: 1, why: 'the first-run terminal: its claude line (declared exception 10)', until: 'stays (exception 10)' },
   },
   'src/main/insights-runner.ts': {
     sendInsights: { count: 1, why: "Insights' own report terminal: /insights", until: 'S18' },
@@ -874,7 +869,6 @@ describe('the check sees each way of typing into a session (verify the verifier)
     ['handOffAskQuestion from the PTY manager', `import { handOffAskQuestion } from '../pty-manager'\nhandOffAskQuestion(win, id, q)`],
     ['submitCodexText', `import { submitCodexText as send } from './session-screen'\nsend(id, text, { readyWaitMs: 1 })`],
     ['submitCodexImage', `import { submitCodexImage as paste } from './session-screen'\npaste(id, path, words, { readyWaitMs: 1 })`],
-    ['writeCliSetupPty', `import { writeCliSetupPty } from './ipc/setup-handlers'\nwriteCliSetupPty('x')`],
     ['a typing function handed on as an argument', `import { writePty } from './pty-manager'\ninitWatchdog(writePty)`],
     ['a typing function handed on as a property', `import { writePty } from './pty-manager'\nstart({ write: writePty })`],
     ['a typing function handed on as a shorthand property', `import { writePty } from './pty-manager'\nstart({ writePty })`],
@@ -901,7 +895,7 @@ describe('the check sees each way of typing into a session (verify the verifier)
     ['a ptyProcess destructured under another name', `const { ptyProcess: p } = session\np.write('x')`],
     ['a ptyProcess destructured in a parameter', `function f({ ptyProcess: p }) { p.write('x') }`],
     ['a ptyProcess destructured from a nested object', `const { session: { ptyProcess: p } } = entry\np.write('x')`],
-    ['a backstop name destructured under another name', `const { cliSetupPty: c } = holder\nc.write('x')`],
+    ['a backstop name destructured under another name', `const { codexRun: c } = holder\nc.write('x')`],
     ['a write destructured from a PTY handle', `const { write } = s.ptyProcess\nwrite('x')`],
     ['a write destructured from a PTY handle under another name', `function f(t: IPty) { const { write: w } = t; w('x') }`],
     ['a run screen destructured', `const { runScreen } = getProvider('codex')\nrunScreen!.submit(id, t, o)`],
@@ -965,7 +959,6 @@ describe('the check sees each way of typing into a session (verify the verifier)
     ['the PTY manager re-exported as a namespace', `export * as pm from './pty-manager'`],
     // By name, as a backstop.
     ['by name: ptyProcess', `function f(ptyProcess) { ptyProcess.write('x') }`],
-    ['by name: cliSetupPty', `cliSetupPty?.write(data)`],
     ['by name: codexRun', `const f = (codexRun) => codexRun.write(bytes)`],
     ['by name: the run screen\'s pane', `const pane = panes.get(id)\npane.write(data)`],
     ['by name: a field of another object', `deps.ptyProcess.write('x')`],
@@ -1058,7 +1051,7 @@ describe('the check sees each way of typing into a session (verify the verifier)
   })
 
   it('groups each site by the named function it is in', () => {
-    const code = `function outer() {\n  const inner = () => {\n    sessions.get(id)?.ptyProcess.write('a')\n  }\n  ptyProcess.write('b')\n}\nclass C { send() { cliSetupPty.write('c') } }\nstart({ write: (d) => codexRun.write(d) })`
+    const code = `function outer() {\n  const inner = () => {\n    sessions.get(id)?.ptyProcess.write('a')\n  }\n  ptyProcess.write('b')\n}\nclass C { send() { codexRun.write('c') } }\nstart({ write: (d) => codexRun.write(d) })`
     expect(typingSites(code).map((s) => `${s.line} ${s.in}`)).toEqual(['3 inner', '5 outer', '7 send', '8 (top level)'])
   })
 

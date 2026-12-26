@@ -150,7 +150,6 @@ const OLD_NAME = 'the old name once, beside the new, so the Feature Guide, the t
 const MENU = 'the word of Sentinel\'s menu (Open logs): the app\'s own log, not a conversation'
 const ALLOWED: Record<string, Array<[string, string]>> = {
   'src/renderer/components/CapturedRunModal.tsx': [['Stop showing this log', 'the output of a command the user ran, not a conversation']],
-  'src/renderer/components/SetupDialog.tsx': [['session configs and logs', OWN], ['Terminal logs', OWN]],
   'src/shared/feature-map/settings.ts': [['Logs before 2.1.3', 'the feature map\'s name for the Settings group\'s hover: the old name once']],
   'src/renderer/components/ui/menuWords.ts': [['Open logs', MENU]],
   'src/renderer/components/settings/LogsSettings.tsx': [['Logs before 2.1.3', 'the Settings group\'s hover: the old name once, so a search for logs finds where the group went']],

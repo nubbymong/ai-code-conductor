@@ -72,7 +72,7 @@ vi.mock('../../../src/main/ssh-program', async (importOriginal) => ({
 }))
 vi.mock('../../../src/main/ipc/setup-handlers', () => ({
   getResourcesDirectory: () => path.join(h.root, 'resources'), getDataDirectory: () => path.join(h.root, 'resources'),
-  registerSetupHandlers: () => {}, writeCliSetupPty: () => {},
+  registerSetupHandlers: () => {},
 }))
 vi.mock('../../../src/main/logging/logging-service', () => ({
   getLogSupervisor: () => null,

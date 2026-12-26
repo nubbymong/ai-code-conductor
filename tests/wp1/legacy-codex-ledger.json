@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "8161f17d95dba7775d388a7e37a53af2d2ebb5f325e8afb4df1cf8b161dd7ca6",
-  "manifestHead": "367f7cfc6a0522b1d021723f1e940216b6adfd8e",
+  "manifestPathDigest": "e90bd1b977d3b9880e74dc1a5d902ef2a656e53999309273562b0985cdae1cfe",
+  "manifestHead": "f2f885d269a8a54e85ea32ea9129d9a122105ff1",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -4808,7 +4808,7 @@
       ],
       "category": "ACCOUNT",
       "disposition": "replace",
-      "evidence": "boot refresh through the provider-neutral Accounts store (tests/unit/renderer/provider-accounts-store.test.ts, WP1.57); WP2 commit 6g: the codexAccountStore refresh is removed and app:openSettings opens Settings, Accounts for the retired Codex tab id (WP1.6); tests/unit/renderer/settings-codex-tab-retired.test.tsx; WP2 commit 6e review fix: \"Use Codex only\" on either setup screen hands the run to the Codex setup page, through setup-handoff.ts (WP1.34); tests/unit/renderer/setup-codex-only.test.tsx; WP2 commit 6f: hosts the Codex introduction's one-time takeover (last in the boot chain, after any open dialog) and its replay, and opens New saved config with Codex chosen for \"Start a Codex session\" (WP1.6); the introduction left the app in 2.1.3-beta.45, and its test with it; WP2 commit 6f review round 1: the boot-chain decision comes from bootChain, and \"Start a Codex session\" is held while the resume prompt waits (WP1.6); the introduction left the app in 2.1.3-beta.45, and its test with it; WP2 commit 6g round 1: its app:openSettings listener is openSettingsHandler, driven with real events (WP1.6); tests/unit/renderer/settings-codex-tab-retired.test.tsx; WP2 visual fixes (VM audit 2026-09-25): the app behind the onboarding pages and the Hello Codex takeover or replay is inert while they cover the window (not while the pages step aside for a terminal), and the close dialogs and the Closing overlay paint on the top layer above them (WP1.34, WP1.6); tests/unit/renderer/onboarding-focus-trap.test.tsx; tests/unit/renderer/window-close-dialogs.test.tsx; WP2 reconfirm (owner decision 2026-09-26): the one-time \"Do you use Codex?\" gate, decided at boot from the pre-stamp meta, rendered on its turn, covering the app, a Yes handing over to the Codex setup page (WP1.34, WP1.6); tests/unit/renderer/codex-reconfirm-page.test.tsx, tests/unit/renderer/onboarding-focus-trap.test.tsx; WP2 PR 4 P4.1 review A-1 (integration round 2): the app starts the Codex marker notice listener at boot beside the canvas listener, so a marker a Codex session did not get is kept while the canvas page is closed (WP1.68); tests/unit/renderer/codex-canvas-notices.test.tsx; WP2 PR 4 (59dd48c7): changed by those commits (WP1.68); tests/unit/renderer/codex-canvas-notices.test.tsx",
+      "evidence": "boot refresh through the provider-neutral Accounts store (tests/unit/renderer/provider-accounts-store.test.ts, WP1.57); WP2 commit 6g: the codexAccountStore refresh is removed and app:openSettings opens Settings, Accounts for the retired Codex tab id (WP1.6); tests/unit/renderer/settings-codex-tab-retired.test.tsx; WP2 commit 6e review fix: \"Use Codex only\" on either setup screen hands the run to the Codex setup page, through setup-handoff.ts (WP1.34); the old setup window and its hand-off left the app in 2.1.3-beta.45 (tests/unit/renderer/setup-flow.test.tsx); WP2 commit 6f: hosts the Codex introduction's one-time takeover (last in the boot chain, after any open dialog) and its replay, and opens New saved config with Codex chosen for \"Start a Codex session\" (WP1.6); the introduction left the app in 2.1.3-beta.45, and its test with it; WP2 commit 6f review round 1: the boot-chain decision comes from bootChain, and \"Start a Codex session\" is held while the resume prompt waits (WP1.6); the introduction left the app in 2.1.3-beta.45, and its test with it; WP2 commit 6g round 1: its app:openSettings listener is openSettingsHandler, driven with real events (WP1.6); tests/unit/renderer/settings-codex-tab-retired.test.tsx; WP2 visual fixes (VM audit 2026-09-25): the app behind the onboarding pages and the Hello Codex takeover or replay is inert while they cover the window (not while the pages step aside for a terminal), and the close dialogs and the Closing overlay paint on the top layer above them (WP1.34, WP1.6); tests/unit/renderer/onboarding-focus-trap.test.tsx; tests/unit/renderer/window-close-dialogs.test.tsx; WP2 reconfirm (owner decision 2026-09-26): the one-time \"Do you use Codex?\" gate, decided at boot from the pre-stamp meta, rendered on its turn, covering the app, a Yes handing over to the Codex setup page (WP1.34, WP1.6); tests/unit/renderer/codex-reconfirm-page.test.tsx, tests/unit/renderer/onboarding-focus-trap.test.tsx; WP2 PR 4 P4.1 review A-1 (integration round 2): the app starts the Codex marker notice listener at boot beside the canvas listener, so a marker a Codex session did not get is kept while the canvas page is closed (WP1.68); tests/unit/renderer/codex-canvas-notices.test.tsx; WP2 PR 4 (59dd48c7): changed by those commits (WP1.68); tests/unit/renderer/codex-canvas-notices.test.tsx",
       "note": "boot refresh goes through the provider-neutral store instead of codexAccountStore"
     },
     {
@@ -5171,8 +5171,8 @@
         "P11"
       ],
       "category": "SETUP",
-      "disposition": "replace",
-      "evidence": "WP2 commit 6e: first-run setup lets a Codex-only user continue without Claude Code (WP1.2); tests/unit/renderer/setup-codex-only.test.tsx; WP2 provider-off enforcement (main refuses every launch of a provider that is off; WP1.60 enable/disable): the CLI setup terminal says why main refused it; tests/unit/renderer/setup-cli-provider-off.test.tsx; WP2 visual fixes (VM audit 2026-09-25): each setup screen opens with focus on its primary control, the Claude CLI setup terminal takes the focus, and Retry has it again after a failed check (WP1.1, WP1.2); tests/unit/renderer/onboarding-initial-focus.test.tsx",
+      "disposition": "delete",
+      "evidence": "2.1.3-beta.45 one short setup: deleted with the old setup, whose pages the one short setup replaces (WP1.1, WP1.33); tests/unit/renderer/setup-flow.test.tsx",
       "note": "existing dialog adapted: \"Use Codex only\" when the Claude CLI is missing"
     },
     {
@@ -6129,7 +6129,7 @@
       ],
       "category": "SETUP",
       "disposition": "added",
-      "evidence": "WP2 commit 6e provider choice rules (WP1.1, WP1.2, WP1.3); tests/unit/renderer/onboarding-provider-flow.test.tsx; WP2 reconfirm (owner decision 2026-09-26): Use Codex only records the answer (codexAnswered), and the in-memory Yes of the one-time Codex question (WP1.34); tests/unit/renderer/setup-codex-only.test.tsx, tests/unit/renderer/onboarding-provider-flow.test.tsx; WP2 PR 3 P3.4 review fix: onlyAssistantInUse, the one assistant in use when only one is (from usesClaude and usesCodex; null for both or neither), shared by the guided tour and the Feature Guide (WP1.2); SET45: the guided tour went, and the Feature Guide is its reader (WP1.2); tests/unit/renderer/feature-guide-provider-filter.test.tsx, tests/unit/renderer/claude-off-launch.test.tsx",
+      "evidence": "WP2 commit 6e provider choice rules (WP1.1, WP1.2, WP1.3); tests/unit/renderer/onboarding-provider-flow.test.tsx; WP2 reconfirm (owner decision 2026-09-26): Use Codex only records the answer (codexAnswered), and the in-memory Yes of the one-time Codex question (WP1.34); tests/unit/renderer/onboarding-provider-flow.test.tsx; WP2 PR 3 P3.4 review fix: onlyAssistantInUse, the one assistant in use when only one is (from usesClaude and usesCodex; null for both or neither), shared by the guided tour and the Feature Guide (WP1.2); SET45: the guided tour went, and the Feature Guide is its reader (WP1.2); tests/unit/renderer/feature-guide-provider-filter.test.tsx, tests/unit/renderer/claude-off-launch.test.tsx",
       "note": "pure"
     },
     {
@@ -6159,8 +6159,8 @@
         "P11"
       ],
       "category": "SETUP",
-      "disposition": "added",
-      "evidence": "WP2 commit 6e App setup wiring: \"Use Codex only\" on either setup screen hands the run to the Codex setup page; the harness gate; the start-up Claude CLI step (WP1.2, WP1.34); tests/unit/renderer/setup-codex-only.test.tsx",
+      "disposition": "delete",
+      "evidence": "2.1.3-beta.45 one short setup: deleted with the old setup, whose pages the one short setup replaces (WP1.1, WP1.33); tests/unit/renderer/setup-flow.test.tsx",
       "note": "pure wiring App routes through"
     },
     {
@@ -16164,8 +16164,8 @@
         "P13"
       ],
       "category": "TEST",
-      "disposition": "added",
-      "evidence": "first-run install (24c1dbfc) test, extended by its review fix (2026-10-10, ADR-024): the PATH prompt and Not now keep every way on, Use Codex only included; Exit on every Setup screen and one button rule (WP1.18); tests/unit/renderer/setup-cli-install.test.tsx",
+      "disposition": "delete",
+      "evidence": "2.1.3-beta.45 one short setup: deleted with the old setup it tested (WP1.33); tests/unit/renderer/setup-flow.test.tsx",
       "note": "host-safe: jsdom, electronAPI stand-ins"
     },
     {
@@ -16176,8 +16176,8 @@
         "P13"
       ],
       "category": "TEST",
-      "disposition": "added",
-      "evidence": "WP2 commit 6e first-run setup without Claude (WP1.2); tests/unit/renderer/setup-codex-only.test.tsx; WP2 reconfirm (owner decision 2026-09-26): Use Codex only records the answer (WP1.34); tests/unit/renderer/setup-codex-only.test.tsx",
+      "disposition": "delete",
+      "evidence": "2.1.3-beta.45 one short setup: deleted with the old setup it tested (WP1.33); tests/unit/renderer/setup-flow.test.tsx",
       "note": ""
     },
     {

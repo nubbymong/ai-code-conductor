@@ -210,17 +210,7 @@ export const IPC = {
   // Setup
   /** The page's first question: answered once main has checked that the window hears keys. */
   SETUP_WINDOW_HEARS: 'setup:windowHears',
-  SETUP_GET_DEFAULT_DATA_DIR: 'setup:getDefaultDataDir',
-  SETUP_SELECT_DATA_DIR: 'setup:selectDataDir',
-  SETUP_SET_DATA_DIR: 'setup:setDataDir',
-  SETUP_GET_DATA_DIR: 'setup:getDataDir',
-  SETUP_GET_RESOURCES_DIR: 'setup:getResourcesDir',
-  SETUP_SELECT_RESOURCES_DIR: 'setup:selectResourcesDir',
-  SETUP_SET_RESOURCES_DIR: 'setup:setResourcesDir',
-  SETUP_IS_CLI_READY: 'setup:isCliReady',
   SETUP_PROBE_CLI: 'setup:probeCli',
-  SETUP_SPAWN_CLI_SETUP: 'setup:spawnCliSetup',
-  SETUP_KILL_CLI_SETUP: 'setup:killCliSetup',
 
   // 2.1.3-beta.45: the one short setup (ipc/first-setup-handlers.ts). The LINE and ENDED channels are main's own sends
   // to the window that asked; the rest are asked by the app's own window.

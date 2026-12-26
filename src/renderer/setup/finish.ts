@@ -1,7 +1,6 @@
 // What the end of the setup writes (2.1.3-beta.45): the notice that conversations are indexed as seen (page four said
 // it), the setup as done, the marks an earlier version reads, so that going back to one opens no setup there, and, in
 // main, the folders in use.
-import { codexAnswered } from '../onboarding/codex-reconfirm-gate'
 import { useAppMetaStore } from '../stores/appMetaStore'
 import { useSettingsStore } from '../stores/settingsStore'
 import { LOGGING_CONSENT_VERSION } from '../utils/logging-consent'
@@ -19,7 +18,7 @@ export async function finishShortSetup(version: string): Promise<void> {
     loggingConsentVersion: LOGGING_CONSENT_VERSION,
     // No assistant was switched on or off on the way (the page was passed with none ready): an earlier version would
     // ask about it, so the answer is no.
-    ...(codexAnswered(settings) ? {} : { codexEnabled: false, codexAnswered: true }),
+    ...(settings.codexAnswered === true ? {} : { codexEnabled: false, codexAnswered: true }),
   })
   useAppMetaStore.getState().update({
     setupDone: version,

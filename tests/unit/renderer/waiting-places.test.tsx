@@ -86,7 +86,6 @@ export const PLACES: readonly Place[] = [
   P('Services, a row restarting', C + 'services/ServicesParts.tsx', 'edge', 'restarting', 'services-restart-wait', T + 'services-not-answering.test.tsx', { once: 'status', own: 'changed' }),
   // The screens that open on a wait
   P('The app\'s own Loading screen', C + 'AppLoadingScreen.tsx', 'cover', 'Loading', 'app-loading-wait', HERE),
-  P('Setup, first look', C + 'SetupDialog.tsx', 'cover', 'Loading', 'setup-loading-wait', T + 'setup-window-controls.test.tsx'),
   P('Closing or updating cover', C + 'ClosingCover.tsx', 'cover', ['Updating', 'Closing'], 'closing-wait', T + 'closing-cover.test.tsx'),
   // 2.1.3-beta.42 (#825, WAIT42 PR 7): the cover every restored session comes back behind. Its 300 ms quiet is the run's (the cover is not drawn before it).
   P('Restoring cover', C + 'RestoringCover.tsx', 'cover', 'Restoring', 'restoring-wait', T + 'restoring-cover.test.tsx'),
@@ -117,8 +116,6 @@ export const PLACES: readonly Place[] = [
   P('Browser pane, page loading', C + 'WebviewPane.tsx', 'edge', 'loading', 'browser-loading-wait', T + 'webview-pane-browser.test.tsx'),
   P('Browser pane, waiting for the page', C + 'WebviewPane.tsx', 'edge', 'waiting for the page', 'browser-watch-wait', T + 'webview-pane-browser.test.tsx', { once: 'status' }),
   // Setup and onboarding
-  P('Setup, Claude Code install check', C + 'SetupDialog.tsx', 'column', 'Checking for Claude Code', 'setup-cli-install-checking', T + 'setup-cli-install.test.tsx', { once: 'press' }),
-  P('Setup, CLI check', C + 'SetupDialog.tsx', 'column', 'Checking for the Claude Code CLI', 'setup-cli-checking', T + 'setup-cli-hard-stop.test.tsx', { once: 'step' }),
   P('Find Claude, checking', O + 'FindClaudeStep.tsx', 'column', 'Checking for Claude Code', 'find-claude-wait', A, { once: 'step' }),
   P('Codex setup, checking', O + 'CodexSetupStep.tsx', 'column', 'Checking for the Codex CLI', 'codex-setup-checking-wait', T + 'onboarding-codex-setup.test.tsx', { once: 'step' }),
   P('Codex setup, Check again', O + 'CodexSetupStep.tsx', 'edge', 'Checking', 'codex-check-again-wait', T + 'onboarding-codex-setup.test.tsx', { once: 'press', own: 'changed' }),
@@ -267,12 +264,12 @@ function proofGaps(p: Place, body: string): string[] {
 }
 
 describe('the places that wait: each mount of the part is one place, held by its id', () => {
-  it('names every one of the 63 mounts in 39 files, once (a mount nobody registered, or one that is gone, fails)', () => {
+  it('names every one of the 60 mounts in 38 files, once (a mount nobody registered, or one that is gone, fails)', () => {
     const mounts = allMounts()
-    expect(mounts.length).toBe(63)
-    expect(new Set(mounts.map((m) => m.file)).size).toBe(39)
-    expect(PLACES.length).toBe(63)
-    expect(new Set(PLACES.map((p) => p.file)).size).toBe(39)
+    expect(mounts.length).toBe(60)
+    expect(new Set(mounts.map((m) => m.file)).size).toBe(38)
+    expect(PLACES.length).toBe(60)
+    expect(new Set(PLACES.map((p) => p.file)).size).toBe(38)
     const problems: string[] = []
     for (const m of mounts) {
       if (m.testIds.length !== 1) problems.push(`${m.file}: a ${m.form} of the part with ${m.testIds.length} test ids (each mount names itself, once): ${m.words.join(' / ')}`)
@@ -343,7 +340,7 @@ describe('how each place is held: at once, a long late point for the user\'s own
     // The reasons are the three of the plan's rule, and the presses are the most of them.
     const by = { press: 0, status: 0, step: 0 }
     for (const p of PLACES) if (p.once) by[p.once]++
-    expect(by).toEqual({ press: 20, status: 8, step: 3 })
+    expect(by).toEqual({ press: 19, status: 8, step: 2 })
   })
 
   it('a wait the user is doing is late after a minute, not five seconds, and no other place sets its own late point', () => {

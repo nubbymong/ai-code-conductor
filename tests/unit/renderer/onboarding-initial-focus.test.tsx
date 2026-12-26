@@ -1,13 +1,10 @@
 // @vitest-environment jsdom
 /**
  * Each page's primary button has focus when the page opens (VM audit
- * 2026-09-25, item 2: focus was left on the page body on first-run setup,
- * Welcome, the assistants page and Set up Codex).
+ * 2026-09-25, item 2: focus was left on the page body on Welcome, the
+ * assistants page and Set up Codex).
  *
  * Verifies:
- *   - first-run setup: Continue on the folders screen, Retry on the "Claude
- *     Code is not installed" screen, and Continue again after Back (each
- *     screen is mounted afresh);
  *   - Welcome: "Let's go"; the assistants page: Continue;
  *   - Set up Codex, per state: the first install command's button (Check
  *     again when none can take focus), the first sign-in method, the
@@ -38,51 +35,16 @@ const pa = {
   installRecipes: vi.fn(async () => RECIPES),
   setEnabled: vi.fn(ok),
 }
-const setup = {
-  getDefaultDataDir: vi.fn(async () => 'C:\\data'),
-  getResourcesDir: vi.fn(async () => 'C:\\resources'),
-  selectDataDir: vi.fn(async () => null),
-  selectResourcesDir: vi.fn(async () => null),
-  setDataDir: vi.fn(async () => true),
-  setResourcesDir: vi.fn(async () => true),
-  probeCli: vi.fn(async () => ({ installed: false, probe: 'where claude' })),
-  spawnCliSetup: vi.fn(async () => '__cli_setup__'),
-  killCliSetup: vi.fn(async () => true),
-}
 ;(globalThis as any).window.electronAPI = {
   ...(globalThis as any).window.electronAPI,
   providerAccounts: pa,
-  setup,
-  pty: { onData: vi.fn(() => () => {}), onExit: vi.fn(() => () => {}), write: vi.fn() },
   config: { ...((globalThis as any).window.electronAPI?.config ?? {}), save: vi.fn(async () => true) },
 }
 vi.mock('../../../src/renderer/utils/config-saver', () => ({ saveConfigNow: vi.fn() }))
-// A terminal that, like xterm, keeps its keyboard input in a textarea it puts
-// in the container it is opened in, and focuses that textarea on focus().
-vi.mock('@xterm/xterm', () => ({
-  Terminal: class {
-    cols = 80
-    rows = 24
-    input: HTMLTextAreaElement | null = null
-    loadAddon() {}
-    open(el: HTMLElement) {
-      this.input = document.createElement('textarea')
-      this.input.setAttribute('data-testid', 'xterm-input')
-      el.appendChild(this.input)
-    }
-    focus() { this.input?.focus() }
-    write() {}
-    writeln() {}
-    onData() {}
-    dispose() { this.input?.remove() }
-  },
-}))
-vi.mock('@xterm/addon-fit', () => ({ FitAddon: class { fit() {} } }))
 
 const { WelcomeStep } = await import('../../../src/renderer/onboarding/WelcomeStep')
 const { AssistantsStep } = await import('../../../src/renderer/onboarding/AssistantsStep')
 const { CodexSetupStep } = await import('../../../src/renderer/onboarding/CodexSetupStep')
-const { default: SetupDialog } = await import('../../../src/renderer/components/SetupDialog')
 const { useProviderAccountsStore } = await import('../../../src/renderer/stores/providerAccountsStore')
 const { useSettingsStore, DEFAULT_SETTINGS } = await import('../../../src/renderer/stores/settingsStore')
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
@@ -99,12 +61,9 @@ beforeEach(() => {
   pa.discover.mockImplementation(async () => ({ ok: true, installation: useProviderAccountsStore.getState().snapshot!.providers[1] }))
   pa.installRecipes.mockClear()
   pa.installRecipes.mockResolvedValue(RECIPES)
-  setup.probeCli.mockReset()
-  setup.probeCli.mockResolvedValue({ installed: false, probe: 'where claude' })
   resetProviderChoiceForTests()
   useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS }, isLoaded: true })
   useSessionStore.setState({ sessions: [], activeSessionId: null })
-  ;(globalThis as any).ResizeObserver = class { observe() {} disconnect() {} }
 })
 afterEach(() => {
   act(() => { root.unmount() })
@@ -135,61 +94,6 @@ async function render(el: React.ReactElement) {
   await act(async () => { root.render(el) })
   await flush()
 }
-
-describe('first-run setup', () => {
-  it('the folders screen opens on Continue', async () => {
-    await render(<SetupDialog onComplete={vi.fn()} />)
-    expect(byTest('setup-continue')).not.toBeNull()
-    expect(focused()).toBe('setup-continue')
-  })
-
-  it('the "Claude Code is not installed" screen opens on Retry, and Back opens the folders screen on Continue again', async () => {
-    await render(<SetupDialog onComplete={vi.fn()} />)
-    await act(async () => { byTest('setup-continue')!.click() })
-    await flush()
-    expect(byTest('setup-cli-missing')).not.toBeNull()
-    expect(focused()).toBe('setup-cli-retry')
-    // A real click focuses what it clicks (jsdom's click() does not): Back
-    // has focus when it goes, as it does for a user.
-    byTest('setup-cli-back')!.focus()
-    await act(async () => { byTest('setup-cli-back')!.click() })
-    await flush()
-    expect(focused()).toBe('setup-continue')
-  })
-
-  it('Retry has the focus again when its check comes back still "not installed"', async () => {
-    await render(<SetupDialog onComplete={vi.fn()} initialStep={2} />)
-    expect(focused()).toBe('setup-cli-retry')
-    let answer!: (v: unknown) => void
-    setup.probeCli.mockImplementation(() => new Promise((r) => { answer = r }))
-    await act(async () => { byTest('setup-cli-retry')!.click() })
-    // Disabled while it checks: the browser drops the focus it had.
-    expect((byTest('setup-cli-retry') as HTMLButtonElement).disabled).toBe(true)
-    dropFocusToBody()
-    await act(async () => { answer({ installed: false, probe: 'where claude' }) })
-    await flush()
-    expect(byTest('setup-cli-missing')).not.toBeNull()
-    expect(focused()).toBe('setup-cli-retry')
-  })
-
-  it('the Claude CLI Setup screen gives the terminal the focus once it opens', async () => {
-    setup.probeCli.mockResolvedValue({ installed: true, path: 'C:\\bin\\claude.cmd', probe: 'where claude.cmd' })
-    // The terminal opens once its container has a size, on an animation frame.
-    Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => 800 })
-    Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: () => 400 })
-    const raf = window.requestAnimationFrame
-    ;(window as any).requestAnimationFrame = (cb: FrameRequestCallback) => { cb(0); return 1 }
-    try {
-      await render(<SetupDialog onComplete={vi.fn()} initialStep={2} />)
-      expect(byTest('xterm-input')).not.toBeNull()
-      expect(focused()).toBe('xterm-input')
-    } finally {
-      delete (HTMLElement.prototype as any).clientWidth
-      delete (HTMLElement.prototype as any).clientHeight
-      ;(window as any).requestAnimationFrame = raf
-    }
-  })
-})
 
 describe('Welcome and the assistants page', () => {
   it('Welcome opens on "Let\'s go"', async () => {

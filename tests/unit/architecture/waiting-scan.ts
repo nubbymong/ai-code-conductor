@@ -1,6 +1,6 @@
 // The net's reader (#823, WAIT42 PR 3): what waiting-part.test.ts judges. It reads a
 // source file as text (one @babel/parser pass, the one renderer-scan.ts shares) and
-// finds each WAIT, never the component around it: GlobalLogsView, SetupDialog, App and
+// finds each WAIT, never the component around it: GlobalLogsView, App and
 // LogsSettings hold several, and one right wait must not excuse the next. Three kinds:
 //
 //  (a) A WAITING WORD: a text that starts with one of WAIT_WORDS (the whole word,
