@@ -20,22 +20,24 @@ export const SMALL: ReadonlySet<string> = new Set((
   'just only too very also app conductor much many way another happen something anything'
 ).split(' '))
 
-/** Words a person says for a word the guide uses. */
-export const ALSO: Readonly<Record<string, readonly string[]>> = {
-  computer: ['machine'],
-  machine: ['computer'],
-  quit: ['close'],
-  closing: ['quit', 'close'],
-  old: ['past'],
-  past: ['old'],
-  conversation: ['transcript'],
-  picture: ['image', 'screenshot'],
-  image: ['picture'],
-  draw: ['sketch', 'excalidraw'],
-  sketch: ['draw', 'excalidraw'],
-  limit: ['usage'],
-  full: ['filled', 'context'],
-}
+/** Words a person says for a word the guide uses. A Map: a question's word such
+ *  as constructor must not find a property every object carries. */
+export const ALSO: ReadonlyMap<string, readonly string[]> = new Map([
+  ['computer', ['machine']],
+  ['machine', ['computer']],
+  ['quit', ['close']],
+  ['closing', ['quit', 'close']],
+  ['old', ['past']],
+  ['past', ['old']],
+  ['conversation', ['transcript']],
+  ['picture', ['image', 'screenshot']],
+  ['image', ['picture']],
+  ['draw', ['sketch', 'excalidraw']],
+  ['sketch', ['draw', 'excalidraw']],
+  ['limit', ['usage']],
+  ['full', ['filled', 'context']],
+  ['logging', ['log']],
+])
 
 /** One word as it is compared: a plural and its singular are one word. */
 export function stem(word: string): string {
@@ -61,7 +63,7 @@ export function askTokens(question: string): string[] {
 }
 
 /** A word of a question, and the words that say the same. */
-export const formsOf = (word: string): string[] => [word, ...(ALSO[word] ?? [])]
+export const formsOf = (word: string): string[] => [word, ...(ALSO.get(word) ?? [])]
 
 /** Whether a set of words holds the word: itself, or one that starts the other
  *  when both are longer than three letters (run and running). */

@@ -68,3 +68,16 @@
 
 /* The one ring a button of the guide leaves on the thing it went to (opens.ts). */
 .fg-found { position: fixed; z-index: 1000; box-sizing: border-box; border: 2px solid var(--accent); border-radius: 8px; box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 30%, transparent); pointer-events: none; }
+
+/* The field in the page's head (Field.tsx): Ask Conductor's box, of which the head shows the field alone; the answer
+   stands under it, over the page. */
+.fg-ask { position: relative; width: 312px; max-width: 46vw; height: 26px; }
+.fg-ask .askbox { position: absolute; z-index: 30; top: 0; right: 0; width: 100%; padding: 0; gap: 6px; }
+.fg-ask .askbox-row { flex-wrap: nowrap; }
+.fg-ask .askbox .askbox-field { flex: 1; flex-basis: 0; height: 26px; font-size: 13px; }
+.fg-ask .askbox .askbox-go { flex: none; height: 26px; }
+.fg-ask .askbox-go[data-testid="ask-go"], .fg-ask .askbox-chips { display: none; }
+.fg-ask[data-answer="0"] :is(.askbox-answer, .askbox-actions) { display: none; }
+.fg-ask .askbox-answer { box-shadow: 0 14px 30px -12px color-mix(in srgb, black 60%, transparent); }
+.fg-ask .askbox-actions { padding: 6px 10px; border-radius: 8px; border: 1px solid var(--border-subtle); background: var(--surface-overlay); }
+.fg-ask-off { position: absolute; z-index: 30; top: 32px; right: 0; width: 100%; margin: 0; box-sizing: border-box; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border-subtle); background: var(--surface-overlay); font-size: 12px; line-height: 17px; color: var(--text-primary); }

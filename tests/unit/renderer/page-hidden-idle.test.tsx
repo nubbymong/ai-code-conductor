@@ -580,15 +580,13 @@ describe('a page shown again keeps what the user had open', () => {
   })
 
   // ---- Feature Guide
-  it('Feature Guide: the card it was asked for is scrolled to once, not again at each show', async () => {
-    const { trainingSteps } = await import('../../../src/renderer/training-steps')
-    const step = trainingSteps.find((s) => s.section)!
+  it('Feature Guide: the feature it was asked for is scrolled to once, not again at each show', async () => {
     const scroll = vi.fn()
     ;(HTMLElement.prototype as any).scrollIntoView = scroll
     try {
-      const c: PageCase = { ...CASES.find((x) => x.page === 'help')!, props: { guideCard: { id: step.id } } }
+      const c: PageCase = { ...CASES.find((x) => x.page === 'help')!, props: { guideCard: { id: 'machines' } } }
       await mountShown(c)
-      expect(scroll, 'scrolled to the card it was asked for').toHaveBeenCalledTimes(1)
+      expect(scroll, 'scrolled to the feature it was asked for').toHaveBeenCalledTimes(1)
       await hide(c)
       await showAgain(c)
       await hide(c)

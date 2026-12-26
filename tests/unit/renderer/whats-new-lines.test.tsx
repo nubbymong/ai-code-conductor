@@ -1031,16 +1031,6 @@ describe('#463 — since-2.0 coverage and the first-run cohort', () => {
     render()
     expect(q('whatsnew-heading')!.textContent).toBe("What's new since 2.1.0")
   })
-
-  it('the Feature Guide does not claim its history is the notes shown after an update', () => {
-    // FeatureGuidePage.tsx's What's New blurb said "the same notes you're
-    // shown after an update"; the update page is a curated summary.
-    const src = readFileSync(resolve(__dirname, '../../../src/renderer/components/FeatureGuidePage.tsx'), 'utf8')
-    const blurb = /eyebrow="What's New" title="Release history" blurb="([^"]*)"/.exec(src)?.[1] ?? ''
-    expect(blurb).not.toBe('')
-    expect(blurb).not.toMatch(/same notes/i)
-    expect(blurb.includes(EM_DASH)).toBe(false)
-  })
 })
 
 // ── #525: the rename/roadmap prelude ──────────────────────────────────

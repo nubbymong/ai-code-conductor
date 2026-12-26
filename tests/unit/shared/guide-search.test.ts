@@ -2,7 +2,7 @@
 // the words the Feature Guide's field and Ask Conductor's guide text compare,
 // and the step a typed question opens. The questions are the approved page's.
 import { describe, it, expect } from 'vitest'
-import { guideFind, askTokens, holds, wordsOf } from '../../../src/shared/guide/search'
+import { guideFind, askTokens, holds, wordsOf, formsOf } from '../../../src/shared/guide/search'
 import { GUIDE_NAMES, GUIDE_WALKS } from '../../../src/shared/guide'
 
 /** The feature and the title of the step a question opens. */
@@ -85,5 +85,10 @@ describe('words', () => {
     expect(holds(new Set(['running']), 'run')).toBe(false)
     expect(holds(new Set(['sessions']), 'sess')).toBe(true)
     expect(holds(new Set(['load']), 'loading')).toBe(true)
+  })
+
+  it('takes a word every object carries as a word like any other', () => {
+    expect(formsOf('constructor')).toEqual(['constructor'])
+    expect(() => guideFind('constructor of a session')).not.toThrow()
   })
 })

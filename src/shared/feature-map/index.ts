@@ -104,7 +104,6 @@ export const NOT_YET: { readonly elements: Readonly<Record<string, number>> } = 
     'src/renderer/components/ErrorBoundary.tsx': 1,
     'src/renderer/components/ExcalidrawModal.tsx': 1,
     'src/renderer/components/ExcalidrawPane.tsx': 9,
-    'src/renderer/components/FeatureGuidePage.tsx': 9,
     'src/renderer/components/github/AiUsageChip.tsx': 2,
     'src/renderer/components/github/AutoDetectBanner.tsx': 4,
     'src/renderer/components/github/config/AccountPanel.tsx': 12,

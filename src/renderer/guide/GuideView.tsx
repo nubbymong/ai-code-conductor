@@ -15,8 +15,9 @@ import { GUIDE_GROUPS, GUIDE_NAMES, type GuideName, type GuideOpens } from '../.
 import { GUIDE_WALKS } from '../../shared/guide'
 import { useOnChangeLayout, useSurfaceOnScreen } from '../stores/paneOcclusionStore'
 
-/** A feature to open, at a step; `n` counts the asks. */
-export interface GuideAsk { name: GuideName; step: number; n: number }
+/** A feature to open, at a step; `n` counts the asks. With `through`, a first
+ *  visit plays through (a link from elsewhere; a question's step plays once). */
+export interface GuideAsk { name: GuideName; step: number; n: number; through?: boolean }
 
 export interface GuideViewProps {
   theme: GuideTheme
@@ -35,12 +36,12 @@ export function GuideView({ theme, query, ask, onShow, onFocusField }: GuideView
   const seen = useRef<Set<GuideName>>(new Set())
   const [open, setOpen] = useState<Open>(() => {
     const name = ask?.name ?? LISTED[0]
-    return { name, step: ask?.step ?? 0, through: !ask, n: 0 }
+    return { name, step: ask?.step ?? 0, through: ask ? !!ask.through : true, n: 0 }
   })
   const [asked, setAsked] = useState(ask?.n ?? 0)
   if (ask && ask.n !== asked) {
     setAsked(ask.n)
-    setOpen({ name: ask.name, step: ask.step, through: false, n: open.n + 1 })
+    setOpen({ name: ask.name, step: ask.step, through: !!ask.through && !seen.current.has(ask.name), n: open.n + 1 })
   }
   const guide = useGuide(open, theme, active)
 

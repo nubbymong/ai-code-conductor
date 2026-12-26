@@ -37,7 +37,6 @@ export const WAIT_EXCEPTIONS: readonly WaitException[] = [
   button(C + 'CanvasQueuePopover.tsx', 'Discarding…'),
   button(C + 'ExcalidrawModal.tsx', 'Copying…', 1, 'the button label of a copy under way'),
   button(C + 'ExcalidrawPane.tsx', 'Copying…', 1, 'the copy button\'s label while a copy runs'),
-  button(C + 'FeatureGuidePage.tsx', 'Opening…', 1, 'Ask, while Ask Conductor opens'),
   button(C + 'github/config/AccountPanel.tsx', 'Starting', 1, 'Re-authorize, while its sign-in starts'),
   button(C + 'github/config/AddProfileModal.tsx', 'Starting', 1, 'Sign in with GitHub, while its sign-in starts'),
   button(C + 'HostSignInNotice.tsx', 'Adopting...', 1, 'Adopt; the dialog also draws the line on the button\'s edge'),

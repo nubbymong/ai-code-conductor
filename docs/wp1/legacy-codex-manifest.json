@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-26T05:42:09.797Z",
-  "head": "cdd77074b18170e6a47fcb10d9b9ce45b81100ff",
-  "tree": "f653de8c53bb452d3f463601ca2456272ef022e3",
+  "generatedAt": "2026-12-26T05:53:01.220Z",
+  "head": "a39aeff32ca297caa67d32db54074352ff8d7b38",
+  "tree": "bd9aa5fbd8c411e9d694a0cdf0c2e7cf362b931c",
   "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -140,8 +140,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1493,
-  "pathDigest": "fb8ec660802ab9f2ad53e2d2ba6eb66fdcbb65c137ac28f529a1bd78af39fe3b",
+  "matchedPathCount": 1492,
+  "pathDigest": "0474136a92538d187cac7b75d1913f45ebbc7994bd746b7fe0cd38779bc4a8a6",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -3134,13 +3134,6 @@
         "P11"
       ],
       "lineCount": 5
-    },
-    {
-      "path": "src/renderer/components/FeatureGuidePage.tsx",
-      "predicates": [
-        "P11"
-      ],
-      "lineCount": 4
     },
     {
       "path": "src/renderer/components/HostSignInNotice.tsx",
@@ -9677,7 +9670,7 @@
         "P05",
         "P13"
       ],
-      "lineCount": 85
+      "lineCount": 71
     },
     {
       "path": "tests/unit/renderer/claude-off-onboarding.test.tsx",
@@ -10046,14 +10039,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 39
-    },
-    {
-      "path": "tests/unit/renderer/feature-guide-summary-rich.test.tsx",
-      "predicates": [
-        "P13"
-      ],
-      "lineCount": 3
+      "lineCount": 24
     },
     {
       "path": "tests/unit/renderer/fixtures/accounts-page-seeds.ts",
@@ -10075,6 +10061,14 @@
         "P13"
       ],
       "lineCount": 110
+    },
+    {
+      "path": "tests/unit/renderer/guide-frame.test.tsx",
+      "predicates": [
+        "P05",
+        "P13"
+      ],
+      "lineCount": 7
     },
     {
       "path": "tests/unit/renderer/header-cli-sign-in.test.tsx",

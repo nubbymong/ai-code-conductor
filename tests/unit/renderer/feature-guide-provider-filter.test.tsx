@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 /**
  * [host] P4.11 (row 14, Codex-only mode with no Claude noise; PR 3 gate 6's
- * observation): the Feature Guide shows the cards for the assistants in use,
- * each with its copy for that mode.
+ * observation): the training cards for the assistants in use, each with its
+ * copy for that mode (training-steps.ts).
  *
  * Verifies:
  *   - a card about something only Claude Code has in this release (Dynamic
@@ -14,26 +14,15 @@
  *   - with Codex alone, no line a shown card holds names Claude unless it
  *     names Codex too (a line about both assistants), and the cards that hold
  *     Claude-only lines show their copy for that mode;
- *   - the guide page's sections, rail counts and search follow the filter;
- *   - the Ask card names the assistant Ask runs on.
+ *
+ * The page that drew them is gone (2.1.3-beta.45, GUIDE45): these hold the
+ * cards until the data goes.
  */
-import React from 'react'
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { createRoot, type Root } from 'react-dom/client'
-import { act } from 'react'
+import { describe, it, expect } from 'vitest'
 
-;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
-
-vi.mock('../../../src/renderer/hooks/useThemeController', () => ({ useResolvedTheme: () => 'dark' }))
 ;(window as any).electronPlatform = 'win32'
 
 const { trainingSteps, stepsForAssistants } = await import('../../../src/renderer/training-steps')
-const { useSettingsStore, DEFAULT_SETTINGS } = await import('../../../src/renderer/stores/settingsStore')
-const { useProviderAccountsStore } = await import('../../../src/renderer/stores/providerAccountsStore')
-const { useAppMetaStore } = await import('../../../src/renderer/stores/appMetaStore')
-const { default: FeatureGuidePage } = await import('../../../src/renderer/components/FeatureGuidePage')
-const { snapshot } = await import('./accounts-snapshot-harness')
-
 const { choiceSettings, onlyAssistantInUse } = await import('../../../src/renderer/onboarding/provider-choice')
 // The saved switches for each choice, as Settings saves them.
 const CODEX_ONLY = choiceSettings('codex')
@@ -108,106 +97,5 @@ describe('stepsForAssistants', () => {
     // and its card says so in every mode.
     expect(text('memory-visualiser')).toMatch(/Codex accounts' own memories are not on this page/)
     expect(text('memory-visualiser')).not.toMatch(/KPI strip|reading drawer|frontmatter|each Codex account's own memories/)
-  })
-})
-
-let container: HTMLDivElement
-let root: Root
-
-function setProviders(over: Partial<typeof BOTH>) {
-  useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS, ...over }, isLoaded: true })
-}
-
-beforeEach(() => {
-  container = document.createElement('div')
-  document.body.appendChild(container)
-  root = createRoot(container)
-  useProviderAccountsStore.setState({ snapshot: snapshot(), loaded: true })
-})
-afterEach(() => {
-  act(() => { root.unmount() })
-  container.remove()
-})
-
-const guide = async () => {
-  await act(async () => { root.render(<FeatureGuidePage onNavigateToSessions={() => {}} />) })
-}
-const railCount = (id: string) => container.querySelector(`[data-ux-id="rail-${id}"]`)?.textContent ?? ''
-const cardShown = (id: string) => container.querySelector(`[data-ux-id="card-${id}"]`) !== null
-async function open(section: string) {
-  const btn = container.querySelector(`[data-ux-id="rail-${section}"]`) as HTMLButtonElement
-  await act(async () => { btn.click() })
-}
-async function search(text: string) {
-  const input = container.querySelector('[data-ux-id="search"]') as HTMLInputElement
-  const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
-  await act(async () => { set.call(input, text); input.dispatchEvent(new Event('input', { bubbles: true })) })
-}
-
-describe('the Feature Guide page', () => {
-  it('Codex alone: Productivity shows no Dynamic Workflows card and its rail count follows', async () => {
-    setProviders(CODEX_ONLY)
-    await guide()
-    const all = trainingSteps.filter((s) => s.section === 'productivity').length
-    expect(railCount('productivity')).toContain(String(all - 1))
-    await open('productivity')
-    expect(cardShown('dynamic-workflows')).toBe(false)
-    expect(cardShown('excalidraw')).toBe(true)
-    expect(container.querySelector('[data-ux-id="content"]')!.textContent).not.toMatch(/Claude/)
-  })
-
-  it('Codex alone: Admin shows the Insights card (P4.7); Getting started no Multiple Accounts card', async () => {
-    setProviders(CODEX_ONLY)
-    await guide()
-    await open('admin')
-    expect(cardShown('insights')).toBe(true)
-    expect(cardShown('memory-visualiser')).toBe(true)
-    await open('getting-started')
-    expect(cardShown('multi-account')).toBe(false)
-    expect(cardShown('provider-accounts')).toBe(true)
-  })
-
-  it('Codex alone: search finds no hidden card', async () => {
-    setProviders(CODEX_ONLY)
-    await guide()
-    await search('workflow')
-    expect(cardShown('dynamic-workflows')).toBe(false)
-  })
-
-  it('Claude Code alone: Integrations shows the Codex card and no Code review card; both on shows both', async () => {
-    setProviders(CLAUDE_ONLY)
-    await guide()
-    await open('integrations')
-    expect(cardShown('codex-provider')).toBe(true)
-    expect(cardShown('code-review')).toBe(false)
-    expect(container.querySelector('[data-ux-id="section-hero"]')!.textContent).toMatch(/Codex, browser automation, agents, GitHub and the Agent Canvas/)
-    act(() => { root.unmount() })
-    root = createRoot(container)
-    setProviders(BOTH)
-    await guide()
-    await open('integrations')
-    expect(cardShown('codex-provider')).toBe(true)
-    expect(cardShown('code-review')).toBe(true)
-    await open('productivity')
-    expect(cardShown('dynamic-workflows')).toBe(true)
-  })
-
-  it('the Ask card names the assistant Ask runs on', async () => {
-    const note = () => container.querySelector('[data-ux-id="ask-card"]')!.textContent ?? ''
-    setProviders(CODEX_ONLY)
-    await guide()
-    expect(note()).toContain('Opens a Codex session already primed with this guide')
-    expect(note()).toContain('Uses your normal Codex usage.')
-    expect(note()).not.toMatch(/Claude/)
-    act(() => { root.unmount() })
-    root = createRoot(container)
-    setProviders(CLAUDE_ONLY)
-    await guide()
-    expect(note()).toContain('Opens a Claude session already primed with this guide')
-    act(() => { root.unmount() })
-    root = createRoot(container)
-    setProviders({ ...BOTH, askConductorProvider: 'codex' } as never)
-    await guide()
-    expect(note()).toContain('Opens a Codex session already primed with this guide')
   })
 })
