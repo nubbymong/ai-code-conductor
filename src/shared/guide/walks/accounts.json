@@ -48,7 +48,7 @@
       "parts": [
         {
           "file": "src/renderer/components/sidebar/SidebarNav.tsx",
-          "tour": "nav-accounts"
+          "testid": "nav-accounts"
         }
       ],
       "max": 1
@@ -66,7 +66,7 @@
       "parts": [
         {
           "file": "src/renderer/components/sidebar/SidebarNav.tsx",
-          "tour": "nav-rail"
+          "testid": "nav-rail"
         },
         {
           "file": "src/renderer/components/accounts/AccountCard.tsx",
@@ -118,7 +118,7 @@
           "do": "press",
           "target": {
             "file": "src/renderer/components/sidebar/SidebarNav.tsx",
-            "tour": "nav-accounts"
+            "testid": "nav-accounts"
           },
           "expect": {
             "file": "src/renderer/components/accounts/AccountCard.tsx",
@@ -238,7 +238,7 @@
           "do": "press",
           "target": {
             "file": "src/renderer/components/accounts/AccountsPage.tsx",
-            "button": "Add account"
+            "testid": "accounts-add"
           },
           "expect": {
             "file": "src/renderer/components/accounts/bar/AddAccount.tsx",

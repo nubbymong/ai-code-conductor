@@ -35,7 +35,7 @@ export default function SectionFrame({
   return (
     <section className="border-b border-surface0" data-section-id={id} data-testid={`github-section-${id}`}>
       <button
-        data-testid={`github-section-toggle-${id}`}
+        data-testid={`github-toggle-${id}`}
         aria-expanded={!collapsed}
         aria-controls={`sec-body-${id}`}
         className="w-full flex items-center gap-2 px-3 py-2 text-left hover:bg-surface0/50 focus:outline focus:outline-2 focus:outline-blue"

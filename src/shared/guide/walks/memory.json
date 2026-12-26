@@ -48,7 +48,7 @@
       "parts": [
         {
           "file": "src/renderer/components/sidebar/SidebarNav.tsx",
-          "tour": "nav-memory"
+          "testid": "nav-memory"
         }
       ],
       "max": 1
@@ -81,7 +81,7 @@
           "do": "press",
           "target": {
             "file": "src/renderer/components/sidebar/SidebarNav.tsx",
-            "tour": "nav-memory"
+            "testid": "nav-memory"
           },
           "expect": {
             "file": "src/renderer/components/memory/MemoryTree.tsx",

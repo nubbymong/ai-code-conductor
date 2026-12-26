@@ -137,7 +137,8 @@ export const TAB_STRIP_FEATURES = [
   {
     id: 'tab-strip.tab-keys',
     name: 'Tab keys',
-    files: [R + 'hooks/useKeyboardShortcuts.ts', R + 'utils/shortcuts.ts', R + 'components/Sidebar.tsx'],
+    // SettingsPage.tsx: the keys are listed and changed there (Settings, Shortcuts).
+    files: [R + 'hooks/useKeyboardShortcuts.ts', R + 'utils/shortcuts.ts', R + 'components/Sidebar.tsx', R + 'components/SettingsPage.tsx'],
     knowledge: [{ section: 'shortcuts', starts: 'Ctrl+T creates a new config.', covers: "Ctrl+Tab switches sessions and pages, in the strip's order" }],
     guide: ['tips'],
     tour: [],

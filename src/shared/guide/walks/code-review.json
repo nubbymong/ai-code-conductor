@@ -210,16 +210,14 @@
           },
           "expect": {
             "file": "src/renderer/components/SettingsPage.tsx",
-            "button": "Accounts",
-            "nth": 1
+            "testid": "settings-tab-accounts"
           }
         },
         {
           "do": "press",
           "target": {
             "file": "src/renderer/components/SettingsPage.tsx",
-            "button": "Accounts",
-            "nth": 1
+            "testid": "settings-tab-accounts"
           },
           "expect": {
             "file": "src/renderer/components/settings/accounts/AccountsSurface.tsx",

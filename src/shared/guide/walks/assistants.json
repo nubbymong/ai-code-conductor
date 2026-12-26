@@ -21,7 +21,7 @@
           "do": "press",
           "target": {
             "file": "src/renderer/components/settings/accounts/ProvidersCard.tsx",
-            "label": "Turn Codex on"
+            "testid": "provider-switch-codex"
           }
         }
       ]
@@ -335,16 +335,14 @@
         },
         "expect": {
           "file": "src/renderer/components/SettingsPage.tsx",
-          "button": "Accounts",
-          "nth": 1
+          "testid": "settings-tab-accounts"
         }
       },
       {
         "do": "press",
         "target": {
           "file": "src/renderer/components/SettingsPage.tsx",
-          "button": "Accounts",
-          "nth": 1
+          "testid": "settings-tab-accounts"
         },
         "expect": {
           "file": "src/renderer/components/settings/accounts/ProvidersCard.tsx",

@@ -127,7 +127,7 @@
       "parts": [
         {
           "file": "src/renderer/components/AccountLaunchGate.tsx",
-          "label": "Choose account for this session"
+          "testid": "account-launch-gate"
         }
       ],
       "max": 1

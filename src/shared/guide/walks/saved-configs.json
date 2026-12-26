@@ -70,7 +70,7 @@
         },
         {
           "file": "src/renderer/components/Sidebar.tsx",
-          "label": "Config"
+          "testid": "config-menu"
         }
       ],
       "pad": 16
@@ -191,7 +191,7 @@
       "shows": [
         {
           "file": "src/renderer/components/Sidebar.tsx",
-          "label": "Config"
+          "testid": "config-menu"
         }
       ],
       "acts": [
@@ -231,7 +231,7 @@
       "shows": [
         {
           "file": "src/renderer/components/Sidebar.tsx",
-          "label": "Config"
+          "testid": "config-menu"
         }
       ],
       "acts": [

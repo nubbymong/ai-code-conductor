@@ -227,7 +227,7 @@
           },
           "expect": {
             "file": "src/renderer/components/config-editor/MachineField.tsx",
-            "uxid": "container"
+            "testid": "config-editor-container"
           }
         }
       ]

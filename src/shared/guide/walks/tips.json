@@ -7,7 +7,7 @@
     "opens": {
       "sidebar": {
         "file": "src/renderer/components/sidebar/AskConductorDock.tsx",
-        "uxid": "sidebar-tip-pill"
+        "testid": "sidebar-tip-pill"
       }
     }
   },
@@ -51,7 +51,7 @@
       "parts": [
         {
           "file": "src/renderer/components/sidebar/AskConductorDock.tsx",
-          "uxid": "sidebar-tip-pill"
+          "testid": "sidebar-tip-pill"
         }
       ],
       "pad": 60
@@ -64,7 +64,7 @@
         },
         {
           "file": "src/renderer/components/sidebar/AskConductorDock.tsx",
-          "uxid": "sidebar-tip-pill"
+          "testid": "sidebar-tip-pill"
         }
       ],
       "pad": 16
@@ -73,7 +73,7 @@
       "parts": [
         {
           "file": "src/renderer/components/sidebar/AskConductorDock.tsx",
-          "uxid": "sidebar-tip-pill"
+          "testid": "sidebar-tip-pill"
         },
         {
           "file": "src/renderer/components/MemoryPage.tsx",
@@ -87,20 +87,19 @@
       "parts": [
         {
           "file": "src/renderer/components/SettingsPage.tsx",
-          "button": "Shortcuts"
-        },
-        {
-          "file": "src/renderer/utils/shortcuts.ts",
-          "button": "Ctrl+T"
+          "testid": "settings-tab-shortcuts"
         },
         {
           "file": "src/renderer/components/SettingsPage.tsx",
-          "button": "Test",
-          "nth": 0
+          "testid": "shortcut-keys-newConfig"
         },
         {
           "file": "src/renderer/components/SettingsPage.tsx",
-          "button": "Reset to Defaults"
+          "testid": "shortcut-test-newConfig"
+        },
+        {
+          "file": "src/renderer/components/SettingsPage.tsx",
+          "testid": "settings-shortcuts-reset"
         }
       ],
       "pad": 24
@@ -127,7 +126,7 @@
           "do": "press",
           "target": {
             "file": "src/renderer/components/sidebar/AskConductorDock.tsx",
-            "uxid": "sidebar-tip-pill"
+            "testid": "sidebar-tip-pill"
           },
           "expect": {
             "file": "src/renderer/components/TipCard.tsx",
@@ -172,12 +171,12 @@
           "do": "press",
           "target": {
             "file": "src/renderer/components/sidebar/AskConductorDock.tsx",
-            "uxid": "sidebar-tip-next"
+            "testid": "sidebar-tip-next"
           },
           "expect": {
             "file": "src/renderer/components/sidebar/AskConductorDock.tsx",
-            "uxid": "sidebar-tip-pill",
-            "text": "tokens as well as cost"
+            "text": "tokens as well as cost",
+            "testid": "sidebar-tip-pill"
           }
         }
       ]
@@ -192,8 +191,8 @@
       "rest": "after",
       "shows": [
         {
-          "file": "src/renderer/utils/shortcuts.ts",
-          "button": "Ctrl+T"
+          "file": "src/renderer/components/SettingsPage.tsx",
+          "testid": "shortcut-keys-newConfig"
         }
       ],
       "acts": [
@@ -201,11 +200,11 @@
           "do": "press",
           "target": {
             "file": "src/renderer/components/sidebar/SidebarNav.tsx",
-            "tour": "nav-settings"
+            "testid": "nav-settings"
           },
           "expect": {
             "file": "src/renderer/components/SettingsPage.tsx",
-            "button": "Shortcuts"
+            "testid": "settings-tab-shortcuts"
           },
           "leave": true
         },
@@ -213,11 +212,11 @@
           "do": "press",
           "target": {
             "file": "src/renderer/components/SettingsPage.tsx",
-            "button": "Shortcuts"
+            "testid": "settings-tab-shortcuts"
           },
           "expect": {
-            "file": "src/renderer/utils/shortcuts.ts",
-            "button": "Ctrl+T"
+            "file": "src/renderer/components/SettingsPage.tsx",
+            "testid": "shortcut-keys-newConfig"
           }
         }
       ]
@@ -232,21 +231,22 @@
       "rest": "after",
       "shows": [
         {
-          "file": "src/renderer/utils/shortcuts.ts",
-          "button": "Ctrl+Shift+T"
+          "file": "src/renderer/components/SettingsPage.tsx",
+          "testid": "shortcut-keys-newConfig",
+          "has": "Ctrl+Shift+T"
         }
       ],
       "acts": [
         {
           "do": "press",
           "target": {
-            "file": "src/renderer/utils/shortcuts.ts",
-            "button": "Ctrl+T"
+            "file": "src/renderer/components/SettingsPage.tsx",
+            "testid": "shortcut-keys-newConfig"
           },
           "expect": {
             "gone": {
-              "file": "src/renderer/utils/shortcuts.ts",
-              "button": "Ctrl+T"
+              "file": "src/renderer/components/SettingsPage.tsx",
+              "testid": "shortcut-keys-newConfig"
             }
           }
         },
@@ -254,8 +254,9 @@
           "do": "key",
           "key": "Control+Shift+T",
           "expect": {
-            "file": "src/renderer/utils/shortcuts.ts",
-            "button": "Ctrl+Shift+T"
+            "file": "src/renderer/components/SettingsPage.tsx",
+            "testid": "shortcut-keys-newConfig",
+            "has": "Ctrl+Shift+T"
           }
         }
       ]

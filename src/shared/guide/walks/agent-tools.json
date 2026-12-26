@@ -48,7 +48,7 @@
       "parts": [
         {
           "file": "src/renderer/components/sidebar/SidebarNav.tsx",
-          "tour": "nav-vision"
+          "testid": "nav-vision"
         }
       ],
       "max": 1
@@ -85,7 +85,7 @@
           "do": "press",
           "target": {
             "file": "src/renderer/components/sidebar/SidebarNav.tsx",
-            "tour": "nav-vision"
+            "testid": "nav-vision"
           },
           "expect": {
             "file": "src/renderer/components/AgentToolsPage.tsx",

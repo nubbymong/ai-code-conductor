@@ -48,7 +48,7 @@
       "parts": [
         {
           "file": "src/renderer/components/sidebar/SidebarNav.tsx",
-          "tour": "nav-insights"
+          "testid": "nav-insights"
         }
       ],
       "max": 1
@@ -57,7 +57,7 @@
       "parts": [
         {
           "file": "src/renderer/components/sidebar/SidebarNav.tsx",
-          "tour": "nav-insights"
+          "testid": "nav-insights"
         },
         {
           "file": "src/renderer/components/InsightsPage.tsx",
@@ -101,7 +101,7 @@
           "do": "press",
           "target": {
             "file": "src/renderer/components/sidebar/SidebarNav.tsx",
-            "tour": "nav-insights"
+            "testid": "nav-insights"
           },
           "expect": {
             "file": "src/renderer/components/InsightsPage.tsx",
@@ -142,6 +142,16 @@
         "report"
       ],
       "cut": true,
+      "shows": [
+        {
+          "file": "src/renderer/components/insights/InsightsSections.tsx",
+          "testid": "insights-section-glance"
+        },
+        {
+          "file": "src/renderer/components/KpiSidebar.tsx",
+          "testid": "insights-summary"
+        }
+      ],
       "acts": [
         {
           "do": "wait"
@@ -157,6 +167,12 @@
       ],
       "rest": "after",
       "cut": true,
+      "shows": [
+        {
+          "file": "src/renderer/components/insights/InsightsSections.tsx",
+          "testid": "insights-section-features"
+        }
+      ],
       "acts": [
         {
           "do": "scroll",

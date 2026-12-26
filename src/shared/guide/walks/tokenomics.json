@@ -50,7 +50,7 @@
       "parts": [
         {
           "file": "src/renderer/components/sidebar/SidebarNav.tsx",
-          "tour": "nav-tokenomics"
+          "testid": "nav-tokenomics"
         }
       ],
       "max": 1
@@ -76,7 +76,7 @@
       "parts": [
         {
           "file": "src/renderer/components/tokenomics/SessionDetailDrawer.tsx",
-          "label": "Session detail"
+          "testid": "tk-session-detail"
         },
         {
           "file": "src/renderer/components/tokenomics/CostOverTimeChart.tsx",
@@ -112,7 +112,7 @@
           "do": "press",
           "target": {
             "file": "src/renderer/components/sidebar/SidebarNav.tsx",
-            "tour": "nav-tokenomics"
+            "testid": "nav-tokenomics"
           },
           "expect": {
             "file": "src/renderer/components/tokenomics/KpiRow.tsx",
@@ -159,7 +159,7 @@
       "shows": [
         {
           "file": "src/renderer/components/tokenomics/FilterBar.tsx",
-          "button": "30d"
+          "testid": "tk-range-30d"
         },
         {
           "file": "src/renderer/components/tokenomics/CostOverTimeChart.tsx",
@@ -171,12 +171,12 @@
           "do": "press",
           "target": {
             "file": "src/renderer/components/tokenomics/FilterBar.tsx",
-            "button": "30d"
+            "testid": "tk-range-30d"
           },
           "expect": {
             "file": "src/renderer/components/tokenomics/FilterBar.tsx",
-            "button": "30d",
-            "within": "body:has(button[aria-pressed=\"true\"]:text-is(\"30d\"))"
+            "within": "body:has(button[aria-pressed=\"true\"]:text-is(\"30d\"))",
+            "testid": "tk-range-30d"
           }
         }
       ]
@@ -209,6 +209,12 @@
       ],
       "cut": true,
       "rest": "after",
+      "shows": [
+        {
+          "file": "src/renderer/components/tokenomics/ModelCacheDonut.tsx",
+          "testid": "tk-model-cache"
+        }
+      ],
       "acts": [
         {
           "do": "scroll",
@@ -234,7 +240,7 @@
       "shows": [
         {
           "file": "src/renderer/components/tokenomics/SessionDetailDrawer.tsx",
-          "label": "Session detail"
+          "testid": "tk-session-detail"
         }
       ],
       "acts": [
@@ -247,7 +253,7 @@
           },
           "expect": {
             "file": "src/renderer/components/tokenomics/SessionDetailDrawer.tsx",
-            "label": "Session detail"
+            "testid": "tk-session-detail"
           }
         }
       ]

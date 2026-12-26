@@ -142,9 +142,9 @@
             {
               "file": "src/renderer/components/terminal/RateLimitBar.tsx",
               "within": "[data-strip]",
-              "label": "Weekly rate limit used",
               "titled": true,
-              "has": "20%"
+              "has": "20%",
+              "testid": "limit-meter-weekly"
             }
           ]
         }
@@ -278,7 +278,7 @@
         "do": "press",
         "target": {
           "file": "src/renderer/components/sidebar/SidebarNav.tsx",
-          "tour": "nav-accounts"
+          "testid": "nav-accounts"
         },
         "expect": [
           {
@@ -293,7 +293,7 @@
         "do": "press",
         "target": {
           "file": "src/renderer/components/PageFrame.tsx",
-          "label": "Close"
+          "testid": "page-close"
         },
         "expect": {
           "gone": {

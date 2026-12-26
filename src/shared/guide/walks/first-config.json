@@ -105,7 +105,7 @@
       "parts": [
         {
           "file": "src/renderer/components/ConfigEditor.tsx",
-          "uxid": "dialog"
+          "testid": "config-editor-window"
         },
         {
           "file": "src/renderer/components/config-editor/ModelEffortFields.tsx",
@@ -123,7 +123,7 @@
       "parts": [
         {
           "file": "src/renderer/components/ConfigEditor.tsx",
-          "uxid": "dialog"
+          "testid": "config-editor-window"
         }
       ],
       "max": 0.6,
@@ -133,7 +133,7 @@
       "parts": [
         {
           "file": "src/renderer/components/ConfigEditor.tsx",
-          "uxid": "dialog"
+          "testid": "config-editor-window"
         }
       ],
       "max": 0.6,
@@ -143,7 +143,7 @@
       "parts": [
         {
           "file": "src/renderer/components/AccountLaunchGate.tsx",
-          "label": "Choose account for this session"
+          "testid": "account-launch-gate"
         }
       ]
     },
@@ -228,7 +228,7 @@
       "shows": [
         {
           "file": "src/renderer/components/ConfigEditor.tsx",
-          "uxid": "harness"
+          "testid": "config-editor-tabs"
         }
       ],
       "acts": [
@@ -317,7 +317,7 @@
           "do": "press",
           "target": {
             "file": "src/renderer/components/ConfigEditor.tsx",
-            "uxid": "colour-rose"
+            "testid": "config-editor-colour-rose"
           }
         }
       ]
@@ -333,7 +333,7 @@
       "shows": [
         {
           "file": "src/renderer/components/config-editor/MachineField.tsx",
-          "uxid": "field-machine"
+          "testid": "config-machine"
         }
       ],
       "acts": [
@@ -341,7 +341,7 @@
           "do": "rest",
           "target": {
             "file": "src/renderer/components/config-editor/MachineField.tsx",
-            "uxid": "machine-this"
+            "testid": "config-machine-this"
           },
           "aim": "in"
         }
@@ -466,21 +466,21 @@
       "shows": [
         {
           "file": "src/renderer/components/config-editor/groups.tsx",
-          "uxid": "group-permissions",
           "with": [
             {
               "file": "src/renderer/components/config-editor/groups.tsx",
-              "uxid": "group-startup"
+              "testid": "config-group-startup"
             },
             {
               "file": "src/renderer/components/config-editor/groups.tsx",
-              "uxid": "group-session"
+              "testid": "config-group-session"
             },
             {
               "file": "src/renderer/components/config-editor/groups.tsx",
-              "uxid": "group-organise"
+              "testid": "config-group-organise"
             }
-          ]
+          ],
+          "testid": "config-group-permissions"
         }
       ],
       "acts": [
@@ -492,7 +492,7 @@
           },
           "expect": {
             "file": "src/renderer/components/config-editor/groups.tsx",
-            "uxid": "group-permissions"
+            "testid": "config-group-permissions"
           }
         }
       ]

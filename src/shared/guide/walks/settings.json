@@ -48,7 +48,7 @@
       "parts": [
         {
           "file": "src/renderer/components/sidebar/SidebarNav.tsx",
-          "tour": "nav-settings"
+          "testid": "nav-settings"
         }
       ],
       "max": 1
@@ -57,7 +57,7 @@
       "parts": [
         {
           "file": "src/renderer/components/SettingsPage.tsx",
-          "button": "Status Line"
+          "testid": "settings-tab-statusline"
         },
         {
           "file": "src/renderer/components/SettingsPage.tsx",
@@ -71,11 +71,11 @@
       "parts": [
         {
           "file": "src/renderer/components/SettingsPage.tsx",
-          "button": "Font & Size"
+          "testid": "settings-tab-uifont"
         },
         {
           "file": "src/renderer/components/SettingsPage.tsx",
-          "label": "Size"
+          "testid": "settings-typography-size"
         }
       ],
       "pad": 110
@@ -84,11 +84,11 @@
       "parts": [
         {
           "file": "src/renderer/components/SettingsPage.tsx",
-          "button": "Font & Size"
+          "testid": "settings-tab-uifont"
         },
         {
           "file": "src/renderer/components/SettingsPage.tsx",
-          "label": "Panels size"
+          "testid": "settings-typography-panels-size"
         }
       ],
       "pad": 40
@@ -97,11 +97,11 @@
       "parts": [
         {
           "file": "src/renderer/components/SettingsPage.tsx",
-          "button": "General"
+          "testid": "settings-tab-general"
         },
         {
           "file": "src/renderer/components/SettingsPage.tsx",
-          "button": "About"
+          "testid": "settings-tab-about"
         },
         {
           "file": "src/renderer/components/BuildIdentityLine.tsx",
@@ -109,7 +109,7 @@
         },
         {
           "file": "src/renderer/components/SettingsPage.tsx",
-          "button": "View full changelog"
+          "testid": "settings-view-changelog"
         }
       ],
       "pad": 24
@@ -122,7 +122,7 @@
         },
         {
           "file": "src/renderer/components/SettingsPage.tsx",
-          "uxid": "settings-ask-conductor-runs-on"
+          "testid": "settings-ask-conductor-runs-on"
         }
       ],
       "pad": 60
@@ -141,7 +141,7 @@
           "do": "press",
           "target": {
             "file": "src/renderer/components/sidebar/SidebarNav.tsx",
-            "tour": "nav-settings"
+            "testid": "nav-settings"
           },
           "expect": {
             "file": "src/renderer/components/SettingsPage.tsx",
@@ -159,6 +159,12 @@
         "theme"
       ],
       "cut": true,
+      "shows": [
+        {
+          "file": "src/renderer/components/SettingsPage.tsx",
+          "testid": "settings-theme"
+        }
+      ],
       "acts": [
         {
           "do": "wait"
@@ -192,7 +198,7 @@
           "do": "press",
           "target": {
             "file": "src/renderer/components/SettingsPage.tsx",
-            "button": "Status Line"
+            "testid": "settings-tab-statusline"
           },
           "expect": {
             "file": "src/renderer/components/SettingsPage.tsx",
@@ -213,7 +219,7 @@
       "shows": [
         {
           "file": "src/renderer/components/SettingsPage.tsx",
-          "label": "Size"
+          "testid": "settings-typography-size"
         }
       ],
       "acts": [
@@ -221,11 +227,11 @@
           "do": "press",
           "target": {
             "file": "src/renderer/components/SettingsPage.tsx",
-            "button": "Font & Size"
+            "testid": "settings-tab-uifont"
           },
           "expect": {
             "file": "src/renderer/components/SettingsPage.tsx",
-            "label": "Size"
+            "testid": "settings-typography-size"
           }
         }
       ]
@@ -242,7 +248,7 @@
           "do": "rest",
           "target": {
             "file": "src/renderer/components/SettingsPage.tsx",
-            "label": "Panels size"
+            "testid": "settings-typography-panels-size"
           }
         }
       ]
@@ -262,7 +268,7 @@
           "with": [
             {
               "file": "src/renderer/components/SettingsPage.tsx",
-              "button": "View full changelog"
+              "testid": "settings-view-changelog"
             }
           ]
         }
@@ -272,11 +278,11 @@
           "do": "press",
           "target": {
             "file": "src/renderer/components/SettingsPage.tsx",
-            "button": "About"
+            "testid": "settings-tab-about"
           },
           "expect": {
             "file": "src/renderer/components/SettingsPage.tsx",
-            "button": "View full changelog"
+            "testid": "settings-view-changelog"
           }
         }
       ]
