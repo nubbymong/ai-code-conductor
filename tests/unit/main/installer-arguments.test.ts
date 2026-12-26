@@ -4,8 +4,8 @@
 // update has no need of (its Welcome page and the question of who the install is for when one kind is recorded), shows the install-location page
 // once, and its last page starts the app. It passes no kind of
 // install: Setup reads which kinds are recorded itself (build/installer.nsh, installer-branding-guard.test.ts), and it passes none of the
-// words electron-builder reads, `--updated` above all: with it Setup keeps the shortcuts it finds instead of making them again, and the
-// update path changes no shortcut (the fault of the taskbar pin is decided with the rename).
+// words electron-builder reads, `--updated` above all: with it Setup keeps the shortcuts it finds instead of making them again. Without it
+// Setup makes both again under the name the app has now; what that does to a taskbar pin is shown by no test.
 import { describe, it, expect } from 'vitest'
 import { UPDATE_ARGUMENT, updaterInstallerArguments } from '../../../src/main/installer-arguments'
 

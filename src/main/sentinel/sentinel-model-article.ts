@@ -17,6 +17,7 @@
 import { logInfo } from '../debug-logger'
 import { readPublicText, type PublicTextFetch } from '../public-text-read'
 import { MIN_PLAUSIBLE_IDS } from './sentinel-models'
+import { REQUEST_NAME } from '../../shared/app-name'
 
 export const MODEL_ARTICLE_URL = 'https://platform.claude.com/docs/en/about-claude/model-deprecations.md'
 /** The most bytes read of the page (it is about 15 KB). */
@@ -107,7 +108,7 @@ export async function fetchArticleModelIds(
     outsideReason: 'redirected out of the documentation',
     maxBytes: MODEL_ARTICLE_MAX_BYTES,
     timeoutMs,
-    headers: { accept: 'text/markdown, text/plain;q=0.9, */*;q=0.1', 'user-agent': 'ai-code-conductor-sentinel' },
+    headers: { accept: 'text/markdown, text/plain;q=0.9, */*;q=0.1', 'user-agent': `${REQUEST_NAME}-sentinel` },
   })
   if (!got.ok) {
     logInfo(`[sentinel] the model list page could not be read: ${got.reason}; the list shipped with this build is used`)

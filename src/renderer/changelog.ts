@@ -47,6 +47,8 @@ export const changelog: ChangelogEntry[] = [
     date: '2026-12-25',
     changes: [
       { type: 'feature', description: 'Ask Conductor answers where you ask. Press its card, type your question and read the answer right under it. Open as a session is still there for a longer talk.' },
+      { type: 'improvement', description: 'The app is now called AI Dev Conductor. Your data and settings stay.' },
+      { type: 'improvement', description: 'The installer has its own icon.' },
       { type: 'improvement', description: 'If the account\'s limit is reached, the box says when it is back, where the app already knows.' },
       { type: 'improvement', description: 'Setup on Windows no longer asks for the data and resources folders. A new install chooses them when the app first opens; an install that has them keeps them.' },
       { type: 'improvement', description: 'Run it for me shows one line, the one it will type.' },

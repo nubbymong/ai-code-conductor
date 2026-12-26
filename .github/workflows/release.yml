@@ -1403,6 +1403,13 @@ jobs:
           echo "path=${DMG}" >> $GITHUB_OUTPUT
           echo "name=$(basename ${DMG})" >> $GITHUB_OUTPUT
 
+      # The volume, the Info.plist and the app's first log line name the program
+      # as package.json's productName does; the .app keeps its file name.
+      - name: Check the name the Mac shows
+        env:
+          DMG: ${{ steps.dmg.outputs.path }}
+        run: node scripts/ci/shown-name-check.mjs mac --dmg "$DMG"
+
       - name: Upload macOS artifact
         uses: actions/upload-artifact@v7
         with:
@@ -1556,6 +1563,15 @@ jobs:
       - name: Verify the session helper is packaged
         run: npm run verify:helper
 
+      # The menu entry and the app's first log line name the program as
+      # package.json's productName does.
+      - name: Check the name Linux shows
+        run: |
+          set -euo pipefail
+          sudo apt-get update -q && sudo apt-get install -y -q xvfb
+          images=(dist/*.AppImage)
+          xvfb-run -a node scripts/ci/shown-name-check.mjs linux --appimage "${images[0]}"
+
       - name: Upload Linux artifact
         uses: actions/upload-artifact@v7
         with:
@@ -1665,19 +1681,19 @@ jobs:
           # checksums step above for why the legacy duplicate is gone.
           case "$CHANNEL" in
             stable)
-              RELEASE_NAME="AI Code Conductor"
+              RELEASE_NAME="AI Dev Conductor"
               LABEL="**Stable Release**"
               ;;
             beta)
-              RELEASE_NAME="AI Code Conductor Beta"
+              RELEASE_NAME="AI Dev Conductor Beta"
               LABEL="**Beta Release** (pre-release)"
               ;;
             dev)
-              RELEASE_NAME="AI Code Conductor Dev"
+              RELEASE_NAME="AI Dev Conductor Dev"
               LABEL="**Dev Release** (experimental)"
               ;;
             *)
-              RELEASE_NAME="AI Code Conductor ${CHANNEL}"
+              RELEASE_NAME="AI Dev Conductor ${CHANNEL}"
               LABEL="**${CHANNEL} Release**"
               ;;
           esac

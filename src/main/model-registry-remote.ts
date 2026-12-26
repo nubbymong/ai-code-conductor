@@ -6,6 +6,7 @@
 // public-text-read.ts: the one host and, on it, the app's own repository, at
 // most 256 KB, an answer within 5 s. What comes back is only text: it is used
 // only after model-registry-data.ts has checked it.
+import { REQUEST_NAME } from '../shared/app-name'
 import { MODEL_DATA_FORMAT } from './model-registry-data'
 import { readPublicText, type PublicTextFetch, type PublicTextRead } from './public-text-read'
 
@@ -38,6 +39,6 @@ export async function fetchModelDataText(
     outsideReason: 'redirected out of the app\'s repository',
     maxBytes: MODEL_DATA_MAX_BYTES,
     timeoutMs: opts.timeoutMs ?? MODEL_DATA_TIMEOUT_MS,
-    headers: { accept: 'application/json', 'user-agent': 'ai-code-conductor' },
+    headers: { accept: 'application/json', 'user-agent': REQUEST_NAME },
   })
 }

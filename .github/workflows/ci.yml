@@ -1374,8 +1374,9 @@ jobs:
   # fresh data folder, so whether it reads the file is not shown), and the
   # updated app starts. The x64 build is 2.1.3-beta.29's published installer,
   # downloaded from its release and refused unless its SHA-256 is the one
-  # pinned here. A session kept across the update is not held by these jobs;
-  # each says so.
+  # pinned here. A session kept across the update is held by one job alone
+  # (2.1.3-beta.45: a terminal of the former helper, read with the new one);
+  # the others say they hold none.
   # 2.1.3-beta.42 (WAIT42 PR 5): four of the ten jobs (the ones named "started
   # as the app does") start the new Setup the way the app's own updater now
   # does, silent with its one flag and no kind of install, over an older
@@ -1464,6 +1465,81 @@ jobs:
             arch: arm64
             scope: per-machine
             updater: 'yes'
+          # 2.1.3-beta.45 (the program's new name): from 2.1.2 and from beta.44, for this user and for every user, with the old app closed and
+          # open, each started the way the app starts it: one entry in the Apps list under the new name, one link under the new name in each
+          # place that had one and none under the former one, the folder and the registry key as they were, the sign-in stand-ins and the
+          # seeded data still there. "then back" runs the former installer over the new build. One leg with the app open also has the former
+          # install's helper hold a terminal, which the new install's helper reads after the update (--held).
+          - path: new name, from 2.1.2, per user, app closed
+            os: windows-2025
+            from: stable212
+            before: x64
+            arch: x64
+            scope: per-user
+            updater: 'yes'
+            seed: tests/fixtures/upgrade/stable-2.1.2
+          - path: new name, from 2.1.2, per user, app open
+            os: windows-2025
+            from: stable212
+            before: x64
+            arch: x64
+            scope: per-user
+            updater: 'yes'
+            open: 'yes'
+          - path: new name, from 2.1.2, all users, app closed, desktop link removed
+            os: windows-2025
+            from: stable212
+            before: x64
+            arch: x64
+            scope: per-machine
+            updater: 'yes'
+            seed: tests/fixtures/upgrade/stable-2.1.2
+            removed: 'yes'
+          - path: new name, from 2.1.2, all users, app open
+            os: windows-2025
+            from: stable212
+            before: x64
+            arch: x64
+            scope: per-machine
+            updater: 'yes'
+            open: 'yes'
+          - path: new name, from beta.44, per user, app closed, then back
+            os: windows-2025
+            from: beta44
+            before: x64
+            arch: x64
+            scope: per-user
+            updater: 'yes'
+            seed: tests/fixtures/upgrade/beta-latest
+            back: 'yes'
+          - path: new name, from beta.44, per user, app open
+            os: windows-2025
+            from: beta44
+            before: x64
+            arch: x64
+            scope: per-user
+            updater: 'yes'
+            seed: tests/fixtures/upgrade/beta-latest
+            open: 'yes'
+            held: 'yes'
+          - path: new name, from beta.44, all users, app closed
+            os: windows-2025
+            from: beta44
+            before: x64
+            arch: x64
+            scope: per-machine
+            updater: 'yes'
+            seed: tests/fixtures/upgrade/beta-latest
+          - path: new name, from beta.44, all users, app open, then back
+            os: windows-2025
+            from: beta44
+            before: x64
+            arch: x64
+            scope: per-machine
+            updater: 'yes'
+            seed: tests/fixtures/upgrade/beta-latest
+            open: 'yes'
+            back: 'yes'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     permissions:
@@ -1498,6 +1574,10 @@ jobs:
           SEED: ${{ matrix.seed }}
           SCOPE: ${{ matrix.scope }}
           UPDATER: ${{ matrix.updater }}
+          OPEN: ${{ matrix.open }}
+          BACK: ${{ matrix.back }}
+          REMOVED: ${{ matrix.removed }}
+          HELD: ${{ matrix.held }}
         run: |
           $ErrorActionPreference = 'Stop'
           $exe = @(Get-ChildItem installer -File -Filter 'AI-Code-Conductor-*.exe')
@@ -1518,6 +1598,11 @@ jobs:
             $from = Join-Path (Resolve-Path old) 'AI-Code-Conductor-2.1.3-beta.37.exe'
             Invoke-WebRequest -UseBasicParsing -Uri "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/releases/download/v2.1.3-beta.37/AI-Code-Conductor-2.1.3-beta.37.exe" -OutFile $from
             $sum = '4ee37924f32d3faf94099a560baa2a4b694581f96adbc6bdf85269393d51b633'
+          } elseif ($env:FROM -eq 'beta44') {
+            New-Item -ItemType Directory -Force -Path old | Out-Null
+            $from = Join-Path (Resolve-Path old) 'AI-Code-Conductor-2.1.3-beta.44.exe'
+            Invoke-WebRequest -UseBasicParsing -Uri "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/releases/download/v2.1.3-beta.44/AI-Code-Conductor-2.1.3-beta.44.exe" -OutFile $from
+            $sum = 'e04ad01d47777974e45ea13c601cc7be68b3251303e4a269498a171ca16654c3'
           } else {
             $from = $to
             $sum = (Get-FileHash -Algorithm SHA256 -LiteralPath $to).Hash.ToLowerInvariant()
@@ -1527,6 +1612,10 @@ jobs:
           $mode = @()
           if ($env:SCOPE) { $mode += @('--scope', $env:SCOPE) }
           if ($env:UPDATER -eq 'yes') { $mode += '--updater' }
+          if ($env:OPEN -eq 'yes') { $mode += '--open' }
+          if ($env:BACK -eq 'yes') { $mode += '--back' }
+          if ($env:REMOVED -eq 'yes') { $mode += '--removed-desktop-link' }
+          if ($env:HELD -eq 'yes') { $mode += '--held' }
           node scripts/ci/windows-install-check.mjs update --from $from --from-sha256 $sum --to $to --before $env:BEFORE --arch $env:ARCH --files app-files/windows-app-files.json @seed @mode
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 

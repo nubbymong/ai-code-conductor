@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to AI Code Conductor (formerly Claude Command Center) are documented here.
+All notable changes to AI Dev Conductor (formerly AI Code Conductor and Claude Command Center) are documented here.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Ask Conductor answers where you ask. Press its card, type your question and read the answer right under it. Open as a session is still there for a longer talk.
 
 ### Changed
+- The app is now called AI Dev Conductor. Your data and settings stay.
+- The installer has its own icon.
 - If the account's limit is reached, the box says when it is back, where the app already knows.
 - Setup on Windows no longer asks for the data and resources folders. A new install chooses them when the app first opens; an install that has them keeps them.
 - Run it for me shows one line, the one it will type.

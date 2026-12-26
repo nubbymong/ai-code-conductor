@@ -654,20 +654,20 @@ helper measured meanwhile.
 ### The tray icon (Windows)
 
 The session helper shows an
-AI Code Conductor icon in the notification area (Windows may put it behind
+AI Dev Conductor icon in the notification area (Windows may put it behind
 the arrow there at first). It stays when the app stops answering or closes,
 so you can still see what became of the Claude Code and Codex sessions the
 helper holds. The first time it starts, one quiet Windows notification from it says
-*Sessions are kept here: If AI Code Conductor crashes or updates, your
+*Sessions are kept here: If AI Dev Conductor crashes or updates, your
 sessions keep running for 30 minutes. Quitting ends them.* **Grey**: just started. **Green**: the app is running
-(*AI Code Conductor: 5 sessions running*). **Amber**: sessions are held and
+(*AI Dev Conductor: 5 sessions running*). **Amber**: sessions are held and
 the app is not there for them. Either it is still open but has sent nothing
-to the sessions it had open for over a minute (*AI Code Conductor is not
+to the sessions it had open for over a minute (*AI Dev Conductor is not
 responding. 5 sessions still running*), or it has closed, crashed or been
-ended in Task Manager (*AI Code Conductor closed. 5 sessions held, 27
+ended in Task Manager (*AI Dev Conductor closed. 5 sessions held, 27
 minutes left.*). It turns amber the same way, with no session held as with
 some, when the app's window or its page stops answering for a few seconds
-(*AI Code Conductor is not responding*); otherwise, with no session held,
+(*AI Dev Conductor is not responding*); otherwise, with no session held,
 it stays green while the app runs.
 **Red**: the app is gone and the first held session ends within 5 minutes.
 Each held Claude Code or Codex session waits 30 minutes for the app,
@@ -677,16 +677,16 @@ issues in the Feature Guide.
 
 **The notice.** When the app closes, crashes or is ended while the helper
 holds Claude Code or Codex sessions, a small window at the lower right of
-the screen says so once: *AI Code Conductor closed*, then how many sessions
+the screen says so once: *AI Dev Conductor closed*, then how many sessions
 are still running and how many minutes they wait for the app, with
 **Open app** (it starts the app as the icon's menu does) and **Close**.
 When the app stops answering (its window or its page, with or without
 sessions held, or the sessions it had open for over a minute), the tray icon
 turns amber, and once it has been silent for 20 seconds the same window
-says *AI Code Conductor is not responding*, then *Your 5 sessions
+says *AI Dev Conductor is not responding*, then *Your 5 sessions
 are safe. Give it a minute before ending it.* (with none held, *Give it a
 minute before ending it.*), with **Close** only. If you end a frozen app in Task
-Manager, end AI Code Conductor alone, not the *AI Code Conductor session
+Manager, end AI Dev Conductor alone, not the *AI Dev Conductor session
 keeper* entries: those hold your sessions for its next start. The notice
 never takes the keyboard from what you are typing in, is dark (with a dark
 title bar) while Windows' apps are in dark mode and light otherwise, changes
@@ -697,7 +697,7 @@ answering. It does not come up after a normal quit, after the PC wakes from
 sleep, or while an update restarts the app, unless the app is still gone two
 minutes later.
 
-Click or right-click the icon for its menu: **Open AI Code Conductor** starts
+Click or right-click the icon for its menu: **Open AI Dev Conductor** starts
 the app as the Start menu does, and **End all sessions** ends every held
 Claude Code and Codex session once you confirm **End 5 sessions** (Cancel is
 the default; Escape cancels). Plain terminals, and an Insights report the app
