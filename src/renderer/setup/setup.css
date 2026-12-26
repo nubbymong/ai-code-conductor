@@ -1,0 +1,62 @@
+/* The one short setup (2.1.3-beta.45), drawn in the app's own tokens so it follows both themes. */
+.setup-root {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  color: var(--text-primary);
+  background: var(--surface-base);
+  --setup-mono: 'JetBrains Mono', ui-monospace, 'Cascadia Mono', Consolas, monospace;
+}
+.setup-root :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.setup-root h1, .setup-root h2, .setup-root h3, .setup-root p, .setup-root figure { margin: 0; }
+.setup-root [hidden] { display: none !important; }
+.setup-root .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.setup-root button { cursor: pointer; }
+.setup-root button[aria-disabled="true"] { cursor: default; }
+
+/* The field behind the page. */
+.setup-root .setup-field { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.setup-root .setup-glow { position: absolute; left: 50%; top: 34%; width: 760px; height: 760px; transform: translate(-50%,-50%); background: radial-gradient(circle, var(--ob-soft) 0%, rgba(0,0,0,0) 62%); }
+.setup-root .setup-ring { position: absolute; left: 50%; top: 34%; transform: translate(-50%,-50%); border-radius: 50%; border: 1px solid var(--ob-line); }
+.setup-root .r1 { width: 360px; height: 360px; opacity: .22; }
+.setup-root .r2 { width: 560px; height: 560px; opacity: .13; }
+.setup-root .r3 { width: 780px; height: 780px; opacity: .07; }
+
+/* The top bar: the mark and the name, and the window's own buttons. */
+.setup-root .setup-top { position: relative; z-index: 2; display: flex; align-items: center; gap: 11px; padding: 22px 34px; }
+.setup-root .setup-blogo { width: 22px; height: 22px; flex: none; }
+.setup-root .setup-bname { font-size: 13px; font-weight: 600; color: var(--text-secondary); }
+.setup-root .setup-winctl { margin: -8px -22px -8px auto; }
+
+/* The page. */
+.setup-root .setup-pages { position: relative; z-index: 2; flex: 1; display: flex; flex-direction: column; min-height: 0; }
+.setup-root .setup-page { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+.setup-root .setup-scroll { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; overflow-y: auto; padding: 10px 24px; }
+.setup-root .setup-inner { width: min(680px, 100%); max-width: 100%; margin-top: auto; margin-bottom: auto; }
+.setup-root .setup-inner-wide { width: min(760px, 100%); }
+.setup-root .setup-h { font-size: 34px; line-height: 1.2; font-weight: 600; letter-spacing: -.01em; margin: 0 0 8px; text-align: center; }
+.setup-root .setup-h.solo { margin-bottom: 22px; }
+.setup-root .setup-h:focus-visible { outline: none; }
+.setup-root .setup-h-mark { display: inline-block; width: 40px; height: 40px; margin-right: 14px; vertical-align: -7px; }
+.setup-root .setup-hero { display: flex; justify-content: center; margin: -8px 0 6px; }
+.setup-root .setup-hero-mark { width: 48px; height: 48px; }
+.setup-root .setup-line { font-size: 14.5px; line-height: 1.55; color: var(--text-secondary); text-align: center; margin: 0 auto 20px; max-width: 60ch; }
+.setup-root .why-on { color: var(--status-warning); }
+
+/* Below the page: Back, the dots and the main button. */
+.setup-root .setup-foot { position: relative; z-index: 2; display: flex; align-items: center; gap: 12px; padding: 20px 34px 28px; }
+.setup-root .setup-back { border: 1px solid var(--border-strong); background: transparent; color: var(--text-secondary); border-radius: 10px; padding: 11px 18px; font-size: 14px; }
+.setup-root .setup-back:hover { color: var(--text-primary); }
+.setup-root .setup-dots { display: flex; align-items: center; gap: 7px; margin-left: auto; margin-right: 6px; }
+.setup-root .setup-dots i { width: 7px; height: 7px; border-radius: 999px; background: var(--border-strong); }
+.setup-root .setup-dots i.on { width: 18px; background: var(--ob); }
+.setup-root .setup-next-wrap { display: flex; flex-direction: column; align-items: center; }
+.setup-root .setup-cta { border: 0; border-radius: 11px; padding: 12px 28px; font-size: 15px; font-weight: 680; background: linear-gradient(135deg, var(--ob-bright), var(--ob-deep)); color: var(--ob-on); box-shadow: 0 8px 24px var(--ob-soft); }
+.setup-root .setup-cta:hover { filter: brightness(1.06); }
+.setup-root .setup-cta[aria-disabled="true"] { background: var(--surface-raised); color: var(--text-muted); box-shadow: inset 0 0 0 1px var(--border-strong); cursor: default; filter: none; }
+.setup-root .setup-quiet { display: inline-flex; align-items: center; gap: 7px; padding: 10px 8px 0; border: 0; border-radius: 8px; background: none; font-size: 13px; color: var(--text-secondary); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: color-mix(in srgb, var(--text-secondary) 50%, transparent); }
+.setup-root .setup-quiet:hover { color: var(--text-primary); }
