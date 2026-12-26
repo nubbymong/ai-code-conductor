@@ -3,6 +3,7 @@
 // is never asked about. An assistant has a row only when something on this computer uses it and it is not ready; what
 // differs between two assistants is a field of its package or a setting the shared tables name for it.
 import { persistentTab } from '../../shared/ssh-persistent'
+import { sshTargetText } from '../../shared/remote-os'
 import type { TerminalConfig } from '../stores/configStore'
 import { harnessOfConfig } from '../components/config-editor/draft'
 import type { ProviderId } from '../../shared/providers'
@@ -35,7 +36,9 @@ export interface MachineRow extends Target {
 export function targetOf(config: Pick<TerminalConfig, 'sessionType' | 'sshConfig'> | undefined): Target | null {
   const s = config?.sessionType === 'ssh' ? config.sshConfig : undefined
   if (!s || !s.host || !s.username) return null
-  return { target: `${s.username}@${s.host}:${s.port}`, user: s.username, host: s.host, port: s.port }
+  // A config saved with no port is the machine at port 22, in the one form a target is written in.
+  const port = s.port ?? 22
+  return { target: sshTargetText({ username: s.username, host: s.host, port }), user: s.username, host: s.host, port }
 }
 
 /** A saved config whose session is kept on its machine (SSH Persistent). */
