@@ -630,29 +630,16 @@ describe('contrast: every onboarding badge and badge-like pill, both themes', ()
   // attribute selector such as [class~="wait"], a tag or an id) is not found,
   // and a change to an ancestor's surface (a card whose background changes)
   // is only measured where it is listed in MEASURE below.
-  // P4.11 (row 54): the Codex Beta labels came off, and with them .as-beta
-  // and .rn-badge.rn-beta.
-  const FAMILIES = new Set(['badge', 'ma-badge', 'rn-badge', 'ob-new', 'pill', 'opt-tag'])
+  // P4.11 (row 54): the Codex Beta labels came off, and with them .as-beta.
+  // 2.1.3-beta.45: the old setup's pages went, and their pills with them.
+  const FAMILIES = new Set(['badge'])
   type Surface = [string, (mode: 0 | 1) => string]
   const raised: Surface = ['--surface-raised', (m) => token('surface-raised', m)]
-  const base: Surface = ['--surface-base (the page)', (m) => token('surface-base', m)]
-  const stage: Surface = ['--surface-stage', (m) => token('surface-stage', m)]
-  // The check rows and account rows are --surface-raised; an account row
-  // switched off is transparent over the page; the release-notes tiles are
-  // --surface-stage (their badges carry their own fill); "New in this release" is on the page; the
-  // approval card and the option rows are --surface-raised.
+  // The check rows are --surface-raised.
   const MEASURE: Record<string, Surface[]> = {
-    '.ob-root .ob-new': [base],
     '.ob-root .badge.ok': [raised],
-    '.ob-root .badge.wait': [raised],
     '.ob-root .badge.warn': [raised],
     '.ob-root .badge.pending': [raised],
-    '.ob-root .approve .ah .pill': [raised],
-    '.ob-root .ma-badge': [raised],
-    '.ob-root .ma-badge.off': [base],
-    '.ob-root .opt-tag': [raised],
-    '.ob-root .rn-badge.rn-now': [stage],
-    '.ob-root .rn-badge.rn-b22': [stage],
   }
   /** Rules that set a colour or background here but are not drawn as a badge
    *  (none today): selector -> why. */
@@ -675,8 +662,8 @@ describe('contrast: every onboarding badge and badge-like pill, both themes', ()
   }
 
   it('every rule naming a badge or pill class that paints is measured or exempt, and every measured selector exists', () => {
-    // 16 until 2.1.3-beta.45 took the .hc-badge rules out with the Codex drawings.
-    expect(named.length).toBeGreaterThanOrEqual(13)
+    // The plain badge and its three tones.
+    expect(named.length).toBeGreaterThanOrEqual(4)
     const unmeasured = named.filter((r) => paints(r.decls) && !(r.selector in MEASURE) && !(r.selector in EXEMPT))
       .map((r) => `${r.at ? `${r.at} ` : ''}${r.selector} { ${r.decls.trim()} }`)
     expect(unmeasured, `rules that paint a badge or pill but are not measured:\n${unmeasured.join('\n')}`).toEqual([])
@@ -762,9 +749,9 @@ describe('contrast: every onboarding badge and badge-like pill, both themes', ()
 /* ---- text on an onboarding gradient (VM capture at 7a3245ba) ------------- */
 
 describe('contrast: text on an onboarding gradient, at every stop and between them, both themes', () => {
-  // The Next / Continue / Let's go buttons (.cta) and the GitHub step's and
-  // the version check's buttons (.run) put a 13.5-15px label on a 135deg
-  // gradient. In light it started at #2f9bff: 3.3:1 under the first letters.
+  // The Next / Continue / Let's go buttons (.cta) put a 15px label on a
+  // 135deg gradient. In light it started at #2f9bff: 3.3:1 under the first
+  // letters.
   // EVERY rule in onboarding.css whose background is a gradient is either
   // measured here, against each text colour drawn on it, at every stop and
   // along the stretches between them, or exempt with a reason. A gradient
@@ -777,27 +764,16 @@ describe('contrast: text on an onboarding gradient, at every stop and between th
     .flatMap((r) => r.selectors.map((selector) => ({ selector, decls: r.decls, at: r.at })))
     .filter((r) => /gradient\(/.test(background(r.decls) ?? ''))
   const page = (m: 0 | 1) => [token('surface-base', m)]
-  /** The release notes' roadmap band, a wash of --surface-raised over the page. */
-  const roadmap = (m: 0 | 1) => backgroundColours(background(ruleOf(OB_CSS_TEXT, '.ob-root .rn-roadmap')), token('surface-base', m), m)
   type Target = { text: string[]; behind: (m: 0 | 1) => string[]; min: number; clip?: true }
   /** selector -> the rules whose `color` is drawn on it (its own, or the
    *  children that sit on it), what is behind it, and the minimum ratio. */
   const MEASURE: Record<string, Target> = {
     '.ob-root .cta': { text: ['.ob-root .cta'], behind: page, min: MIN },
-    '.ob-root .run': { text: ['.ob-root .run'], behind: page, min: MIN },
-    // A selected assistants card: its title inherits the card's colour; the
-    // Beta pill carries its own fill and is measured with the badges.
+    // A selected assistants card: its title inherits the card's colour.
     '.ob-root .as-card.sel': { text: ['.ob-root .as-card', '.ob-root .as-sub'], behind: page, min: MIN },
-    // The live roadmap tile: its name and caption (its badge carries its own fill).
-    '.ob-root .rn-tile.rn-live': { text: ['.ob-root .rn-tile', '.ob-root .rn-tname', '.ob-root .rn-tsub'], behind: roadmap, min: MIN },
-    // The product name, 46px at weight 800, is large text: 3:1.
-    '.ob-root .rn-name': { text: [], behind: pageAndGlow, min: 3, clip: true },
   }
   const EXEMPT: Record<string, string> = {
-    '.ob-root .glow': 'the page background glow, an empty element; text over it sits on at most --ob-soft over the page, which the eyebrow and the product name checks measure',
-    '.ob-root .sl-spot': 'an empty spotlight in the status line scene; what sits over it is the switches (no text) and the strip, which has its own --surface-raised fill',
-    '.ob-root .mini.s': 'the split-theme swatch on the theme choice: a picture of the two themes, no text',
-    '.ob-root .mini.s .rail': 'the rail of the split-theme swatch, no text',
+    '.ob-root .glow': 'the page background glow, an empty element; text over it sits on at most --ob-soft over the page, which the section head check measures',
   }
 
   it('every rule with a gradient background is measured or exempt, and each listed one is exactly one rule', () => {
@@ -873,7 +849,7 @@ describe('contrast: text on an onboarding gradient, at every stop and between th
 
 describe('contrast: text drawn in --ob-bright on the onboarding pages, both themes', () => {
   // --ob-bright is the light end of the button gradient and a text colour too:
-  // the section heads on What's New and the command bar step (11px capitals).
+  // the section heads on What's New (11px capitals).
   // EVERY rule whose text colour uses --ob-bright is listed here with what is
   // behind it; a new one fails until it is listed.
   const BEHIND: Record<string, (m: 0 | 1) => string[]> = {
