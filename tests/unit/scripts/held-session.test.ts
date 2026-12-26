@@ -31,7 +31,6 @@ type Holder = {
   pid: number
   programPid: number | null
   ring: string
-  ended: boolean
 }
 
 /** The machine: helpers by path, one holder, processes by pid with their start times. */
@@ -41,13 +40,16 @@ function machine(opts: { replay?: (ring: string) => string } = {}) {
   const calls: string[] = []
   const launches: Message[] = []
   const stopped: number[] = []
+  // What a test turns on after the hold: a terminal that answers nothing typed, a program listed as ended, a holder that
+  // stays after its session was ended.
+  const fault = { deaf: false, programExited: false, holderStays: false }
   const helpers = new Map<string, string>([
     [win32.join(OLD, 'resources', 'helper', 'aicc-helper.exe'), 'a'.repeat(64)],
     [win32.join(NEW, 'resources', 'helper', 'aicc-helper.exe'), 'b'.repeat(64)],
   ])
   const record = (h: Holder) => ({
     v: 1, session: h.sid, label: 'install-check', pid: h.pid, endpoint: '\\\\.\\pipe\\x', nonce: h.nonce, helper: '0.7.0',
-    started: 1, away: null, lifetime: 'until-ended', attached: false, child: h.programPid === null ? 'waiting' : 'running', code: null,
+    started: 1, away: null, lifetime: 'until-ended', attached: false, child: h.programPid === null ? 'waiting' : fault.programExited ? 'exited' : 'running', code: null,
   })
 
   function bridge(exe: string, sid: string) {
@@ -69,6 +71,7 @@ function machine(opts: { replay?: (ring: string) => string } = {}) {
       write: (bytes: Buffer) => {
         for (const frame of reader.push(bytes)) {
           if (frame.kind === 1) {
+            if (fault.deaf) continue
             const typed = frame.bytes.toString('utf8')
             // cmd.exe: the typed line shows as typed; its answer is the line with the caret dropped.
             output(`${typed}\n${typed.replace(/^echo /, '').replace(/\^/g, '').replace(/\r$/, '')}\r\n`)
@@ -87,10 +90,11 @@ function machine(opts: { replay?: (ring: string) => string } = {}) {
             const replay = opts.replay ? opts.replay(h.ring) : h.ring
             if (replay) child.stdout.write(encodeRawFrame(Buffer.from(replay)))
           } else if (m.t === 'term.end') {
-            h.ended = true
-            processes.delete(h.pid)
-            processes.delete(900)
-            holders.delete(sid)
+            if (!fault.holderStays) {
+              processes.delete(h.pid)
+              processes.delete(900)
+              holders.delete(sid)
+            }
             send({ t: 'term.ended', re: m.id })
           }
         }
@@ -107,7 +111,7 @@ function machine(opts: { replay?: (ring: string) => string } = {}) {
     hold: (exe: string, args: string[]) => {
       calls.push(`${exe} ${args.join(' ')}`)
       const sid = args[args.indexOf('--session') + 1]
-      const h: Holder = { sid, nonce: 'c'.repeat(32), pid: 800, programPid: null, ring: '', ended: false }
+      const h: Holder = { sid, nonce: 'c'.repeat(32), pid: 800, programPid: null, ring: '' }
       holders.set(sid, h)
       processes.set(800, 'holder-start')
       return `${JSON.stringify(record(h))}\n`
@@ -121,7 +125,7 @@ function machine(opts: { replay?: (ring: string) => string } = {}) {
     stepMs: 250,
     sleep: async () => {},
   }
-  return { system, holders, processes, calls, launches, stopped, helpers }
+  return { system, holders, processes, calls, launches, stopped, helpers, fault }
 }
 
 const hold = (m: ReturnType<typeof machine>, said: string[] = []) => holdTerminal({ installDir: OLD, env: ENV, log: (l: string) => said.push(l), system: m.system })
@@ -201,6 +205,29 @@ describe('a terminal held before an update and read back after it', () => {
       else m.processes.set(pid, start)
       expect((await read(m, held)).join('\n')).toMatch(new RegExp(`the ${what}`))
     }
+  })
+
+  it('names a terminal that shows its earlier output and then answers nothing typed into it', async () => {
+    const m = machine()
+    const held = await hold(m)
+    m.fault.deaf = true
+    const said: string[] = []
+    expect((await read(m, held, said)).join('\n')).toContain('HELD-B-')
+    expect(said.join('\n')).not.toContain('the terminal answers')
+  })
+
+  it('names a session the new helper lists with its program ended', async () => {
+    const m = machine()
+    const held = await hold(m)
+    m.fault.programExited = true
+    expect((await read(m, held)).join('\n')).toContain('lists holder 800 with its program exited')
+  })
+
+  it('names a holder that stays after its session was ended', async () => {
+    const m = machine()
+    const held = await hold(m)
+    m.fault.holderStays = true
+    expect((await read(m, held)).join('\n')).toContain('the holder (800) did not end')
   })
 
   it('names a terminal whose earlier output is not there: it is not the one held before', async () => {
