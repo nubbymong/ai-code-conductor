@@ -160,7 +160,7 @@ export const useMachineSetupStore = create<MachineSetupState>((set, get) => {
     const first = r.sessions[0]?.label ?? r.starts[0]?.config.label ?? r.name
     patch(target, { state: { kind: 'working', step: stepBringing(Math.max(1, r.sessions.length), first), bringing: true }, question: null })
     const name = get().records[target]!.name.trim() || r.startingName
-    if (name !== r.startingName) await window.electronAPI.machines.remote.rename(did, name).catch(() => undefined)
+    await window.electronAPI.machines.remote.rename(did, name).catch(() => undefined)
     // The list is read again first, so a start that follows finds the machine.
     await Promise.resolve(useHostAccountsStore.getState().load({ force: true })).catch(() => undefined)
     const now = get().records[target]!

@@ -43,6 +43,9 @@ export interface FinishPageProps {
 }
 
 
+/** The states a press brings further with nothing typed: Set up both and Set up all count and run exactly these. */
+const pressable = (s: MachineState): boolean => s.kind === 'ready' || s.kind === 'silent' || s.kind === 'helper'
+
 export function FinishPage({ rows, assistants, step, steps, onBack, onOpen }: FinishPageProps) {
   const saved = useSettingsStore((s) => s.settings.localMachineName)
   const configs = useConfigStore((s) => s.configs)
@@ -68,8 +71,9 @@ export function FinishPage({ rows, assistants, step, steps, onBack, onOpen }: Fi
   const assistantsLeft = assistantRows.some((r) => r.view.state !== 'ready')
   const machinesLeft = rows.machines.some((m) => !['done', 'unsupported'].includes(stateOf(m.target).kind))
   const settled = !machinesLeft && !assistantsLeft && (rows.machines.length > 0 || rows.assistants.length > 0)
-  const all = open.length >= 2 ? (open.length === 2 ? SET_UP_BOTH : setUpAll(open.length)) : null
-  const setUpEvery = () => { for (const m of open) if (stateOf(m.target).kind === 'ready') void useMachineSetupStore.getState().run(m.target) }
+  const eligible = rows.machines.filter((m) => pressable(stateOf(m.target)))
+  const all = eligible.length >= 2 ? (eligible.length === 2 ? SET_UP_BOTH : setUpAll(eligible.length)) : null
+  const setUpEvery = () => { for (const m of eligible) void useMachineSetupStore.getState().run(m.target) }
 
   return (
     <SetupPage id="finish" heading={settled ? ALL_SET : FINISH_HEADING} step={step} steps={steps} wide

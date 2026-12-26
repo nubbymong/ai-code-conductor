@@ -4,10 +4,11 @@
 import React, { useEffect, useState } from 'react'
 import { useMachineSetupStore, type MachineRecord } from '../stores/machineSetupStore'
 import { useRemoteSignInStore } from '../stores/remoteSignInStore'
+import { remoteSignInText } from '../../shared/remote-sign-in'
 import type { WaitingSession } from './finish-rows'
 import { UnsupportedNotice } from './UnsupportedNotice'
 import {
-  BAD_PASSWORD, BACK_LABEL, COMING_BACK, GO_ON, HELPER_LINE, KEY_FIRST, MACHINE_NAME_LABEL, NAME_MAX, NO_KEY,
+  BAD_PASSPHRASE, BAD_PASSWORD, BACK_LABEL, COMING_BACK, GO_ON, HELPER_LINE, KEY_FIRST, MACHINE_NAME_LABEL, NAME_MAX, NO_KEY, PASSPHRASE_FIRST,
   PASSWORD_FIRST, SET_UP, SILENT, STAYS_SAVED, STAY_SAVED, STOPPED, TRY_AGAIN, WAITING_FOR, helperFailed, passwordFor, stepBringing,
 } from './update-words'
 
@@ -56,18 +57,20 @@ export function MachineSteps({ record, primary, button }: {
   }, [working, target])
   const password = state.kind === 'password' || (question !== null)
   const key = state.kind === 'key'
+  // ssh asking for a key's passphrase is said as that, with the words the app's own box uses for it.
+  const passphrase = question?.kind === 'passphrase' ? remoteSignInText({ kind: 'passphrase', machine: target, subject: question.subject, firstConnection: false }) : null
   const press = () => {
-    if (question) { if (!value) { setHint(PASSWORD_FIRST); return } answer(target, value); setValue(''); setHint(null); return }
+    if (question) { if (!value) { setHint(passphrase ? PASSPHRASE_FIRST : PASSWORD_FIRST); return } answer(target, value); setValue(''); setHint(null); return }
     if (state.kind === 'password') { if (!value) { setHint(PASSWORD_FIRST); return } void run(target, { password: value }); setValue(''); setHint(null); return }
     if (state.kind === 'key') { if (!value.trim()) { setHint(KEY_FIRST); return } void run(target, { keyFile: value.trim() }); setHint(null); return }
     void run(target)
   }
   const word = state.kind === 'silent' || state.kind === 'helper' ? TRY_AGAIN : password || key ? GO_ON : button
-  const secretLabel = passwordFor(record.user, record.host)
+  const secretLabel = passphrase ? passphrase.label : passwordFor(record.user, record.host)
   const note = state.kind === 'silent' ? SILENT
     : state.kind === 'helper' ? helperFailed(state.said)
       : state.kind === 'key' ? NO_KEY
-        : question?.again ? BAD_PASSWORD
+        : question?.again ? (passphrase ? BAD_PASSPHRASE : BAD_PASSWORD)
           : state.kind === 'ready' && state.stopped ? STOPPED : null
   return (
     <>
@@ -79,13 +82,13 @@ export function MachineSteps({ record, primary, button }: {
           <div className="up-field">
             <input
               type={password ? 'password' : 'text'} autoComplete="off" autoFocus={!key} value={value} data-testid="machine-secret"
-              aria-label={password ? secretLabel : 'Key file'} placeholder={password ? 'Password' : 'Key file'}
+              aria-label={password ? secretLabel : 'Key file'} placeholder={password ? (passphrase ? passphrase.label : 'Password') : 'Key file'}
               onChange={(e) => { setValue(e.target.value); setHint(null) }}
               onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); press() } }}
             />
           </div>
         )}
-        {(password || key) && <p className="up-note">{password ? secretLabel : ''}</p>}
+        {(password || key) && <p className="up-note">{password ? (passphrase ? passphrase.prompt : secretLabel) : ''}</p>}
         {hint && <p className="up-note warn" data-testid="machine-hint">{hint}</p>}
       </div>
       <div className="up-act">

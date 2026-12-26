@@ -94,9 +94,11 @@ export const NAME_MAX = 40
 export const SILENT = 'It does not answer. Check that it is on, then try again.'
 export const passwordFor = (user: string, address: string): string => `Password for ${user} at ${address}`
 export const BAD_PASSWORD = 'That password was not taken. Type it again.'
+export const BAD_PASSPHRASE = 'That passphrase was not taken. Type it again.'
 export const NO_KEY = 'None of your keys was taken. Choose a key file.'
 export const helperFailed = (said: string): string => `The helper could not be put there. The machine said: ${said}.`
 export const PASSWORD_FIRST = 'Type the password first.'
+export const PASSPHRASE_FIRST = 'Type the passphrase first.'
 export const KEY_FIRST = 'Choose a key file first.'
 export const TRY_AGAIN = 'Try again'
 export const GO_ON = 'Go on'

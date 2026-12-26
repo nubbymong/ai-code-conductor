@@ -369,7 +369,7 @@ describe('the name, the passphrase and Set up all', () => {
     await click(all('machine-set-up')[1])
     await click(all('machine-set-up')[2])
     expect(all('machine-row').map((r) => r.dataset.state)).toEqual(['ready', 'silent', 'password'])
-    expect($('finish-set-up-all')!.textContent).toBe('Set up both')
+    expect($('finish-set-up-all')!.textContent).toBe('Set up both machines')
     tried.length = 0
     await click($('finish-set-up-all'))
     expect(tried.sort()).toEqual(['c1', 'c2'])
