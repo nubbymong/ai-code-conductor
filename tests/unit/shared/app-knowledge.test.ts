@@ -2354,7 +2354,9 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
 
   it('the Snap section says the clipboard route: the assistant\'s own paste key, no path, the picture stays on the clipboard', () => {
     const snap = body('draw')
-    expect(snap).toContain("Snap puts its picture on this computer's clipboard and presses the assistant's own paste key, so the picture arrives as that assistant's own pasted image ([Image #1]); the app then sends a short sentence about it and presses Enter. No file path is typed.")
+    expect(snap).toContain("Snap puts its picture on this computer's clipboard and presses the assistant's own paste key, so the picture arrives as that assistant's own pasted image ([Image #1]); the app then sends a short sentence about it and presses Enter.")
+    // Said once, in the useful shortcuts.
+    expect(body('shortcuts')).toContain("The app never types the picture's path.")
     expect(snap).toContain('The picture stays on your clipboard afterwards, as a Snipping Tool picture does, so you can paste it elsewhere. It is an ordinary clipboard item, so Windows clipboard history and sync follow your own Windows settings.')
     // 2.1.3-beta.39 (lane LEG39, PR 5): no tab takes the usual SSH path, so the sentence about a Snap into one is gone.
     expect(snap).not.toContain('a tab on the usual SSH path')

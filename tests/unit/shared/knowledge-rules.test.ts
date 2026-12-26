@@ -203,6 +203,13 @@ describe('a sentence that points at Known issues has its entry', () => {
 const FACTS: ReadonlyArray<readonly [string, string, RegExp]> = [
   // scripts-windows.ts, the account script: on a Windows machine the shared instruction files are copies.
   ['a Windows machine keeps copies of the instruction files', 'machines', /On a Windows machine CLAUDE\.md and AGENTS\.md are copies[^.]*each start[^.]*the machine's own file/],
+  // Each was a known issue with a way out, and the code still does what it said.
+  ['your own Codex hooks run in an added account from its config.toml', 'codex', /Hooks of your own run in an added account only from its own config\.toml/],
+  ['an API key in the environment is not used by Codex sessions', 'codex', /API key set in your environment is not used/],
+  ['a session on another machine sends the canvas the page itself', 'canvas-review-model', /sends the page itself, as HTML/],
+  ['a new account folder on a machine may show the welcome screens', 'machines', /welcome screens/],
+  ['the Transcripts list is built once after an update', 'pages', /Building list/],
+  ['ending a held session ends every program it started', 'sessions', /ends every program it started/],
 ]
 
 describe('a fact that left the known issues stands in its topic', () => {
