@@ -43,7 +43,9 @@ window put on its own pty:spawn (checked there: 1 to 40 letters, digits and
 dots). Main keeps it with that start and sends it back on the tab's own exit
 channel. Its one use is that the window ignores the end of a replaced start;
 main decides nothing by it, and only main sends pty:exit. The other two changes
-add no channel and no input.
+add no channel and no input. For an attacker to try: a mark outside that shape
+(the spawn's schema refuses it), and a mark dressed as a later start's (at most
+the window that wrote it misses the end of its own tab).
 
 src/main/pty-manager.ts (on the live SSH matrix's path list): changed are the
 start's mark (spawn options, the pending start, the adopted run, the session's
