@@ -29,6 +29,7 @@ export const SETUP_FEATURES = [
       { id: 'setup.assistants.stop', name: 'Stop or Cancel', anchor: { testid: 'assistant-stop-*' }, kinds: ['action'], does: 'Stops the install, or gives the sign-in up' },
       { id: 'setup.assistants.other-way', name: 'Another way in', anchor: { testid: 'assistant-way-*' }, kinds: ['action'], does: 'Opens the add-account dialog with a device code or an API key' },
       { id: 'setup.assistants.note', name: 'Why or what next', anchor: { testid: 'assistant-note-*' }, kinds: ['status'], states: ['not-installed', 'not-signed-in', 'signing-in'] },
+      { id: 'setup.assistants.skip', name: 'Skip for now', anchor: { testid: 'setup-skip' }, kinds: ['action'], does: 'Goes on without a first session; offered only when switched on' },
       { id: 'setup.assistants.problem', name: 'Why it did not save', anchor: { testid: 'setup-assistants-problem' }, kinds: ['notice'] },
     ],
   },

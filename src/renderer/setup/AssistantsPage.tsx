@@ -7,6 +7,7 @@ import { saveSwitchedOn } from '../onboarding/save-provider-choice'
 import { AddProviderAccountDialog } from '../components/settings/accounts/AddProviderAccountDialog'
 import { SetupPage } from './SetupPage'
 import { AssistantRow } from './AssistantRow'
+import { SKIP_FOR_NOW_OFFERED, SKIP_FOR_NOW_WORD } from './skip-for-now'
 import type { Assistants } from './useAssistants'
 
 /** "A", "A and B", "A, B and C". */
@@ -29,11 +30,11 @@ export interface AssistantsPageProps {
   steps: number
   onNext: () => void
   onBack?: () => void
-  /** A quiet line under Next. */
-  underNext?: React.ReactNode
+  /** Goes on without a first session. Shown only while Skip for now is offered. */
+  onSkip?: () => void
 }
 
-export function AssistantsPage({ assistants, step, steps, onNext, onBack, underNext }: AssistantsPageProps) {
+export function AssistantsPage({ assistants, step, steps, onNext, onBack, onSkip }: AssistantsPageProps) {
   const { rows, ready } = assistants
   const snapshot = useProviderAccountsStore((s) => s.snapshot)
   const [asked, setAsked] = useState(false)
@@ -68,7 +69,10 @@ export function AssistantsPage({ assistants, step, steps, onNext, onBack, underN
     <>
       <SetupPage
         id="assistants" heading="Your assistants" brand step={step} steps={steps}
-        onBack={onBack} onNext={() => { void next() }} held={held} onHeldPress={askWhy} underNext={underNext}
+        onBack={onBack} onNext={() => { void next() }} held={held} onHeldPress={askWhy}
+        underNext={SKIP_FOR_NOW_OFFERED && onSkip && (
+          <button type="button" className="setup-quiet" data-testid="setup-skip" onClick={onSkip}>{SKIP_FOR_NOW_WORD}</button>
+        )}
         line={(
           <>
             {APP_NAME} runs {joined(rows.map((r) => r.name))} side by side.<br />

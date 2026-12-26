@@ -79,15 +79,19 @@ const providerAccounts = {
   window: { isMaximized: async () => false, onMaximizedChanged: () => () => {}, minimize() {}, maximize() {}, close() {} },
 }
 
+const skip = vi.hoisted(() => ({ offered: false }))
+vi.mock('../../../src/renderer/setup/skip-for-now', () => ({ get SKIP_FOR_NOW_OFFERED() { return skip.offered }, SKIP_FOR_NOW_WORD: 'Skip for now' }))
+
 const { AssistantsPage, needLine, joined } = await import('../../../src/renderer/setup/AssistantsPage')
 const { useAssistants } = await import('../../../src/renderer/setup/useAssistants')
 const { useProviderAccountsStore } = await import('../../../src/renderer/stores/providerAccountsStore')
 const { useSettingsStore, DEFAULT_SETTINGS } = await import('../../../src/renderer/stores/settingsStore')
 
 const onNext = vi.fn()
+const onSkip = vi.fn()
 function Harness() {
   const assistants = useAssistants()
-  return <AssistantsPage assistants={assistants} step={1} steps={7} onNext={onNext} />
+  return <AssistantsPage assistants={assistants} step={1} steps={7} onNext={onNext} onSkip={onSkip} />
 }
 
 let container: HTMLDivElement
@@ -104,6 +108,8 @@ beforeEach(() => {
   providerAccounts.addToPath.mockImplementation(async () => ({ ok: true }))
   providerAccounts.setEnabled.mockImplementation(async () => ({ ok: true }))
   onNext.mockClear()
+  onSkip.mockClear()
+  skip.offered = false
   useProviderAccountsStore.setState({ snapshot: null, loaded: false })
   useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS }, isLoaded: true })
   container = document.createElement('div')
@@ -375,5 +381,29 @@ describe('leaving page 1', () => {
     await press('setup-next')
     expect(onNext).not.toHaveBeenCalled()
     expect(text('setup-assistants-problem')).toBe('No.')
+  })
+})
+
+describe('Skip for now', () => {
+  it('is off as it stands', async () => {
+    const real = await vi.importActual<typeof import('../../../src/renderer/setup/skip-for-now')>('../../../src/renderer/setup/skip-for-now')
+    expect(real.SKIP_FOR_NOW_OFFERED).toBe(false)
+  })
+
+  it('off, the page is the drawing: nothing under Next', async () => {
+    await open()
+    expect(get('setup-skip')).toBeNull()
+    expect(container.textContent).not.toContain('Skip for now')
+  })
+
+  it('on, a quiet link under Next goes past the page though nothing is ready, and saves nothing', async () => {
+    skip.offered = true
+    await open()
+    expect(text('setup-skip')).toBe('Skip for now')
+    expect(next().getAttribute('aria-disabled')).toBe('true')
+    await press('setup-skip')
+    expect(onSkip).toHaveBeenCalledTimes(1)
+    expect(onNext).not.toHaveBeenCalled()
+    expect(providerAccounts.setEnabled).not.toHaveBeenCalled()
   })
 })
