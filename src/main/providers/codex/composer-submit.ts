@@ -328,8 +328,9 @@ export interface ComposerSubmitDeps {
   /** #880: the CLI's own report that it is asking (its hooks). Read only where
    *  no footer stands under the composer, whose screen may not say so. */
   asking?: () => boolean
-  /** SLSH44: told on each read of a text still waited for past its first
-   *  clock, so that one queued behind it is not refused for that time. */
+  /** SLSH44: told on each read of a text still coming past its first clock,
+   *  so that one queued behind it is not refused for that time. A text nothing
+   *  is drawn of is not still coming. */
   late?: () => void
   now: () => number
   sleep: (ms: number) => Promise<void>
@@ -808,8 +809,10 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
       over(): boolean {
         const now = deps.now()
         if (now < first) return false
-        deps.late?.()
-        return now >= until || now >= (pressEnds as number)
+        const done = now >= until || now >= (pressEnds as number)
+        // Still coming: waited on past its first clock only because the box has moved.
+        if (!done) deps.late?.()
+        return done
       },
       /** A text held for a turn: its clocks start again. */
       restart(): void {
