@@ -19,6 +19,18 @@ check_files() {
   ( cd "$1" && sha256sum --strict --quiet -c SHA256SUMS ) || refuse 'a file is not what SHA256SUMS says'
 }
 
+# The processes of <account> are ended, and nothing goes on while one of them is
+# still there: asked every tenth of a second, for 10 seconds at most.
+end_processes() {
+  local who=$1 asked=0
+  pkill -KILL -u "$who" || true
+  while pgrep -u "$who" > /dev/null; do
+    asked=$((asked + 1))
+    [ "$asked" -le 100 ] || refuse "a process of $who was still there 10 seconds after it was ended"
+    sleep 0.1
+  done
+}
+
 # Read by another bash (the test), it gives the functions above and does nothing.
 [ "${BASH_SOURCE[0]}" = "$0" ] || return 0
 
@@ -93,8 +105,7 @@ install_machine() {
 reset_account() {
   local theme=$1
   case $theme in dark|light) ;; *) refuse "no such theme: $theme" ;; esac
-  pkill -KILL -u "$user" || true
-  sleep 1
+  end_processes "$user"
   rm -rf -- "${home:?}"
   mkdir -p "$home/.ssh" "$home/.claude" "$home/projects/site/src"
   cp -r /etc/skel/. "$home/"

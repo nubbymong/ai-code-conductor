@@ -203,6 +203,28 @@ describe('the script that puts node and the stand-ins on the Linux machine', () 
     expect(got.said).toContain("refusing: a file is not what SHA256SUMS says")
   })
 
+  it('removes the account\u2019s home only once none of its processes is left, waited for with a bound', () => {
+    const ended = code.findIndex((l) => l.trim() === 'end_processes "$user"')
+    const removes = code.findIndex((l) => l.includes('rm -rf -- "${home:?}"'))
+    expect(ended).toBeGreaterThanOrEqual(0)
+    expect(ended).toBeLessThan(removes)
+    // No wait of a fixed length stands for the condition.
+    expect(code.filter((l) => /^\s*sleep [1-9]/.test(l))).toEqual([])
+  })
+
+  // The function is called with stand-ins for the three programs it runs, so no process is touched.
+  it.skipIf(process.platform === 'win32')('asks until the account has no process left', () => {
+    const got = call('pkill() { :; }; n=0; pgrep() { n=$((n+1)); [ "$n" -le 3 ]; }; sleep() { echo "slept $1"; }; end_processes dev; echo gone')
+    expect(got).toMatchObject({ code: 0, out: 'slept 0.1\nslept 0.1\nslept 0.1\ngone\n' })
+  })
+
+  it.skipIf(process.platform === 'win32')('gives up after 10 seconds of asking, with a refusal that says why', () => {
+    const got = call('pkill() { :; }; pgrep() { return 0; }; slept=0; sleep() { slept=$((slept+1)); }; trap \'echo "$slept"\' EXIT; end_processes dev; echo gone')
+    expect(got.code).toBe(3)
+    expect(got.out).toBe('100\n')
+    expect(got.said).toContain('refusing: a process of dev was still there 10 seconds after it was ended')
+  })
+
   it('is handed to Linux with LF line ends, whatever the checkout gave it', () => {
     expect(machine.forLinux('set -e\r\nexit 0\r\n')).toBe('set -e\nexit 0\n')
     expect(machine.forLinux(text)).not.toContain('\r')
