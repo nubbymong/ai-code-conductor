@@ -92,9 +92,8 @@
           "testid": "tk-chart-metric"
         },
         {
-          "file": "src/renderer/components/tokenomics/KpiRow.tsx",
-          "testid": "tk-kpi-split",
-          "nth": 2
+          "file": "src/renderer/components/TabBar.tsx",
+          "testid": "page-tab"
         }
       ],
       "pad": 40
@@ -218,6 +217,7 @@
       "view": [
         "breakdown"
       ],
+      "cut": true,
       "rest": "after",
       "acts": [
         {
@@ -228,7 +228,7 @@
           },
           "by": [
             0,
-            200
+            260
           ]
         }
       ]
