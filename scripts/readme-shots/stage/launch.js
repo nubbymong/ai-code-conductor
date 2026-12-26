@@ -37,6 +37,14 @@ function installedExe(env) {
   return path.join(local, 'Programs', 'AI Code Conductor', 'AI Code Conductor.exe')
 }
 
+/** `home` as the app's home, with the folders a Windows home has: its variables. */
+function homeAt(home) {
+  const local = path.join(home, 'AppData', 'Local')
+  const roaming = path.join(home, 'AppData', 'Roaming')
+  for (const d of [path.join(home, '.claude'), local, roaming]) fs.mkdirSync(d, { recursive: true })
+  return { USERPROFILE: home, HOME: home, LOCALAPPDATA: local, APPDATA: roaming }
+}
+
 /**
  * The launch, without starting anything: the staging layout (checked), the
  * exe, its arguments, environment and working folder. `captureLaunchEnv` is
@@ -49,6 +57,9 @@ function planLaunch(env, captureLaunchEnv, opts = {}) {
   const port = opts.port || 9335
   const inspectPort = opts.inspectPort || 9229
   const launchEnv = captureLaunchEnv(stage.DATA, { ...env, ...DEAD_PROXY })
+  // CCC_STAGE_HOME (the Feature Guide recordings): the app's home is that folder, where the seed writes what a
+  // home holds, so a path of it that the app shows names it. Without it, the capture's own home.
+  if (env.CCC_STAGE_HOME) Object.assign(launchEnv, homeAt(stage.HOME))
   for (const k of ['USERPROFILE', 'HOME', 'LOCALAPPDATA', 'APPDATA', 'TEMP', 'TMP', 'CCC_E2E_DATA_DIR']) {
     if (!launchEnv[k] || !S.sameOrInside(launchEnv[k], stage.ROOT)) throw new S.StageRefusal(`the launch environment's ${k} is not inside the staging root`)
   }

@@ -83,18 +83,32 @@ const sampleSession = (label) => CONTENT.SESSIONS.find((x) => x.label === label)
 
 // ── the sample data and the app ──────────────────────────────────────────────
 function stageEnv(root) {
-  return { ...process.env, CCC_STAGE_ROOT: root, CCC_STAGE_APP_EXE: EXE, CCC_STAGE_SCALE: String(WINDOW.scale) }
+  return { ...process.env, CCC_STAGE_ROOT: root, CCC_STAGE_HOME: homeOf(root), CCC_STAGE_APP_EXE: EXE, CCC_STAGE_SCALE: String(WINDOW.scale) }
 }
 function script(env, file, args) {
   execFileSync(process.execPath, [path.join(STAGE_DIR, file), ...args], { env, stdio: 'inherit', timeout: 180000 })
 }
 
-/** Each theme has a start and a data folder of its own. */
+/** Each theme has a start and a data folder of its own, made in the walk's one folder: the app shows paths of
+ *  it (the Memory page), and they read the same in both themes. */
 const LAUNCH_ARGS = ['start', '--size', `${WINDOW.width}x${WINDOW.height}`]
-const rootOf = (id, theme) => `C:\\guide\\${id}-${theme}`
+const rootOf = (id) => `C:\\guide\\${id}`
+/** The app's home in that folder, named for the sample person. */
+const homeOf = (root) => path.join(root, CONTENT.ACCOUNTS.find((a) => a.primary).key)
+
+/** Removes what the other theme's recording left in the folder: only a folder the stage marked as its own. */
+async function clearRoot(root) {
+  if (!fs.existsSync(root)) return
+  STAGE_ROOTS.ensureMarker(root, { create: false })
+  for (let i = 0; ; i++) {
+    // A process that has just ended can hold a file a little longer.
+    try { return STAGE_ROOTS.removeNoFollow(root) } catch (e) { if (i >= 20) throw e; await sleep(500) }
+  }
+}
 
 async function startApp(id, walk, theme) {
-  const root = rootOf(id, theme)
+  const root = rootOf(id)
+  await clearRoot(root)
   const env = stageEnv(root)
   const seed = ['--app-version', VERSION, '--dom-terminals', '--guide', '--theme', theme]
   script(env, 'seed.js', seed)
@@ -935,7 +949,7 @@ async function main() {
   process.exit(0)
 }
 
-module.exports = { camera, recordWalk, stepsFile, heldDirOf, locate, nameOfRef, met, stageEnv }
+module.exports = { camera, recordWalk, stepsFile, heldDirOf, locate, nameOfRef, met, stageEnv, rootOf, clearRoot }
 
 // Run as a program, it refuses before anything else: the app starts only on a
 // GitHub-hosted Windows runner.
