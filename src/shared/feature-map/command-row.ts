@@ -26,6 +26,7 @@ export const COMMAND_ROW_FEATURES = [
     knowledge: [],
     guide: ['command-buttons'],
     elements: [
+      { id: 'command-row.dialog.backdrop', name: 'Behind the window', anchor: { testid: 'command-dialog' }, kinds: ['status'], states: ['shown'] },
       {
         id: 'command-row.dialog.window', name: '[data]', anchor: { testid: 'command-dialog-window' }, kinds: [],
         items: [
